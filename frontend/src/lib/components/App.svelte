@@ -1266,7 +1266,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         hasPasskey={sessionBoot.hasPasskey}
         caDownload={sessionBoot.caDownload}
         deviceName={sessionBoot.deviceName}
-        onClose={() => sessionBoot.startAfterLogin()}
+        pairingLogin={sessionBoot.pairingLogin}
+        onClose={(passkeyBacked) => sessionBoot.startAfterLogin(passkeyBacked)}
     />
 {:else}
 <!-- Not a live region: the countdown and the age change every second. The region under it

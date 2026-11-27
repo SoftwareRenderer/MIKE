@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
  * and a browser that cannot run a ceremony being left holding a button that can only fail.
  */
 import {
+    codeBuys,
     initialState,
     next,
     normalizePairingCode,
@@ -15,7 +16,22 @@ import {
 } from '$lib/utils/login-flow';
 import type { LoginState } from '$lib/utils/login-flow';
 
-const ready = { stage: 'signin', hasPasskey: true, support: 'available', entry: 'signin', error: '', tone: 'error', code: '', name: '' } as LoginState;
+const ready = { stage: 'signin', hasPasskey: true, support: 'available', pairingLogin: false, entry: 'signin', pending: '', error: '', tone: 'error', code: '', name: '' } as LoginState;
+
+describe('what a typed code can buy here', () => {
+    it('buys a passkey wherever one can be made, whatever the server says about codes', () => {
+        expect(codeBuys('available', false)).toBe('passkey');
+        expect(codeBuys('available', true)).toBe('passkey');
+    });
+
+    it('buys a session only where the server honours a code on its own', () => {
+        expect(codeBuys('no-api', true)).toBe('code');
+        expect(codeBuys('insecure-context', true)).toBe('code');
+        // Neither way out is what the dead-end body is for.
+        expect(codeBuys('no-api', false)).toBe('');
+        expect(codeBuys('insecure-context', false)).toBe('');
+    });
+});
 
 describe('the body this browser starts on', () => {
     it('asks for a pairing code when there is no passkey to ask for', () => {
@@ -37,6 +53,15 @@ describe('the body this browser starts on', () => {
         // of its own — a code typed here could only be spent on a prompt that never opens.
         expect(initialState(true, 'insecure-context').stage).toBe('unsupported');
         expect(initialState(false, 'no-api').stage).toBe('unsupported');
+    });
+
+    it('opens the code body instead of the dead end where a code signs the browser in', () => {
+        // On a server the operator opened with MIKE_ALLOW_PAIRING_LOGIN the code is the one control that
+        // works, so it is the body these browsers start on rather than an explanation.
+        expect(initialState(true, 'insecure-context', {}, '', true).stage).toBe('code');
+        expect(initialState(false, 'no-api', {}, '', true).stage).toBe('code');
+        expect(initialState(true, 'available', {}, '', true).stage).toBe('signin');
+        expect(initialState(false, 'available', {}, '', true).stage).toBe('code');
     });
 
     it('opens the code body for a pairing link whatever else is true', () => {
@@ -68,6 +93,22 @@ describe('the machine', () => {
         // render a button for it.
         const fresh = initialState(false, 'available');
         expect(next({ ...fresh, stage: 'signin' }, { type: 'back' }).stage).toBe('code');
+        // Nor does it walk a browser that cannot run a ceremony out of the only body it can use.
+        const codeOnly = initialState(true, 'no-api', {}, '', true);
+        expect(next({ ...codeOnly, stage: 'signin' }, { type: 'back' }).stage).toBe('code');
+    });
+
+    it('waits on the server, and says so, when the code is spent on a session', () => {
+        // The two waits are different things, and each names itself.
+        const waiting = next({ ...ready, stage: 'code', code: 'ABCD-2345' }, { type: 'code-signin' });
+        expect(waiting).toMatchObject({ stage: 'ceremony', entry: 'code', pending: 'code', error: '' });
+
+        const prompt = next({ ...ready, stage: 'code', code: 'ABCD-2345' }, { type: 'start' });
+        expect(prompt).toMatchObject({ stage: 'ceremony', entry: 'code', pending: 'passkey' });
+
+        // A refusal lands the person back on the code with nothing in flight, so the button lights again.
+        const refused = next({ ...waiting, error: 'x' }, { type: 'error', message: 'pairing code is not valid' });
+        expect(refused).toMatchObject({ stage: 'code', pending: '', error: 'pairing code is not valid' });
     });
 
     it('clears the message as soon as the person types', () => {

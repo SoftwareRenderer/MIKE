@@ -43,6 +43,7 @@ environment.
 |---------|-------------|
 | `MIKE_ENCRYPTION_KEY` | Required. Combined with the `installation_salt` (written on first boot), it derives the AES-256-GCM data key once per process using argon2id. If the key is incorrect, startup fails and names the affected providers. |
 | `MIKE_LOGIN_RATE_LIMIT` | Ceremony and pairing-code budget per client IP per minute (default `5`). Cannot be disabled; invalid values fall back to `5`. |
+| `MIKE_ALLOW_PAIRING_LOGIN` | Exactly `1` lets a valid pairing code open a session on a browser that cannot create a passkey. One code still buys one thing: the session instead of the passkey. Closed, the code buys a registration and nothing else. **`docs/passkeys.md → Pairing-Code Sign-In`**. |
 | `MIKE_REGISTRY_URL` | Extension registry index URL. Falls back to `https://registry.getmike.dev/registry.json`. Bare paths are resolved as local files relative to the CWD. |
 | `MIKE_UPDATE_URL` | Release manifest URL. Falls back to `https://getmike.dev/download/version.json`. Must use `https` (except loopback) and include a host. **`docs/auto-update.md`**. |
 | `MIKE_DISABLE_UPDATES` | Exactly `1` disables all release updates (checks, downloads, and installs). Overrides stored preferences. **`docs/auto-update.md`**. |

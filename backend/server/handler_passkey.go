@@ -17,8 +17,8 @@ import (
 )
 
 // The passkey surface. A pairing code authorizes a registration, the registration opens the session on the
-// browser that completed it, and every later sign-in is an assertion. The code never authenticates
-// anything: docs/passkeys.md owns the reason.
+// browser that completed it, and every later sign-in is an assertion. The code authenticates nothing unless
+// the operator opens MIKE_ALLOW_PAIRING_LOGIN: docs/passkeys.md owns the rule and the exception.
 
 const (
 	// maxCeremonyBodyBytes bounds a ceremony request body. A real one — client data plus an attestation
@@ -76,23 +76,31 @@ type ceremonyRequestPayload struct {
 }
 
 // decodeCeremonyRequest reads the envelope within the bound the verifier needs applied before its bytes
-// are read.
-func decodeCeremonyRequest(w http.ResponseWriter, r *http.Request) (ceremonyRequestPayload, bool) {
+// are read. responseRequired is false only for the sign-in a pairing code opens, which carries the receipt
+// and no credential.
+func decodeCeremonyRequest(w http.ResponseWriter, r *http.Request, responseRequired bool) (ceremonyRequestPayload, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxCeremonyBodyBytes)
 	var req ceremonyRequestPayload
 	if !httputil.DecodeJSON(w, r, &req) {
 		return req, false
 	}
-	if req.Ticket == "" || len(req.Response) == 0 {
+	if req.Ticket == "" || (responseRequired && !req.hasResponse()) {
 		JSONError(w, http.StatusBadRequest, "ticket and response are required")
 		return req, false
 	}
 	return req, true
 }
 
+// hasResponse reports whether the body carries the browser's credential. A JSON null says the same thing
+// as an absent field: there was no credential to send.
+func (p ceremonyRequestPayload) hasResponse() bool {
+	return len(p.Response) > 0 && string(p.Response) != "null"
+}
+
 // The pairing code is claimed here, not spent: the ticket carries the claim, and the code is spent by the
 // registration that lands. A browser that cannot run the ceremony — no prompt to show, no authenticator
-// behind it — has therefore bought nothing and can pair again with the same code.
+// behind it — has therefore bought nothing: it can pair again with the same code, or finish this ticket
+// without a credential (handlePasskeyRegisterFinish).
 func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Code string `json:"code"`
@@ -124,14 +132,26 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 // A finished registration is proof that this browser holds a new key and that the person verified
 // themselves to it, which is why the session is opened here — and it is where the pairing code is spent,
 // so a ceremony that never reached this call has cost the install nothing.
+//
+// With MIKE_ALLOW_PAIRING_LOGIN open the same door answers a second way: a ticket with no credential is a
+// browser that claimed its code at begin and could not create a passkey, and that code is what it signs in
+// with. Closed, that body stays the 400 it was.
 func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeCeremonyRequest(w, r)
+	req, ok := decodeCeremonyRequest(w, r, !s.settings.AllowPairingLogin)
 	if !ok {
 		return
 	}
 	host, err := s.relyingHost(r)
 	if err != nil {
 		refuseCeremony(w, "passkey registration", err)
+		return
+	}
+	if !req.hasResponse() {
+		if err := s.passkeys.PairingLogin(host, req.Ticket); err != nil {
+			refuseCeremony(w, "pairing-code sign-in", err)
+			return
+		}
+		s.openSession(w, r)
 		return
 	}
 	name, ok := passkeyName(w, req.Name, r.UserAgent())
@@ -166,7 +186,7 @@ func (s *Server) handlePasskeyAssertBegin(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handlePasskeyAssertFinish(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeCeremonyRequest(w, r)
+	req, ok := decodeCeremonyRequest(w, r, true)
 	if !ok {
 		return
 	}

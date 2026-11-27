@@ -59,6 +59,8 @@ class SessionBoot {
     caDownload = $state(false);
     /** What this browser reads as, from the same answer — the name the pairing form opens with. */
     deviceName = $state('');
+    /** Whether this server signs a browser in on a pairing code alone, from the same answer. */
+    pairingLogin = $state(false);
     /** First paint is this module's, not the board's: the session check decides what to paint. */
     isLoadingAuth = $state(true);
     /** The session check has not answered, so the wait is what the loading screen says. */
@@ -96,6 +98,7 @@ class SessionBoot {
             this.hasPasskey = session.hasPasskey;
             this.caDownload = session.caDownload;
             this.deviceName = session.deviceName;
+            this.pairingLogin = session.pairingLogin;
             this.isAuthenticated = session.authenticated;
             authResolved = true;
             clearTimeout(offlineTimer);
@@ -128,11 +131,12 @@ class SessionBoot {
     }
 
     /** The login form's answer: there is a session now, so the app replaces the form. */
-    async startAfterLogin(): Promise<void> {
+    async startAfterLogin(openedWithPasskey = true): Promise<void> {
         this.isAuthenticated = true;
         // A session exists only behind a finished ceremony, so this browser holds a passkey whatever the
-        // boot answer said — and after a sign-out the form must ask for that passkey, not for a code.
-        this.hasPasskey = true;
+        // boot answer said — and after a sign-out the form must ask for that passkey, not for a code. A
+        // session the pairing code opened is not that proof: no credential was written.
+        if (openedWithPasskey) this.hasPasskey = true;
         await this.startSession();
     }
 
@@ -168,6 +172,7 @@ class SessionBoot {
         this.hasPasskey = null;
         this.caDownload = false;
         this.deviceName = '';
+        this.pairingLogin = false;
         this.isLoadingAuth = true;
         this.bootSlow = false;
         this.hasLocalCache = false;

@@ -83,8 +83,8 @@ function deferredSession() {
  * The two bodies `/api/auth/session` answers with. `has_passkey` is the login form's branch, so the boot
  * hands it on whatever the answer said — the tests that do not care about it still have to answer it.
  */
-const SIGNED_IN: SessionAnswer = { authenticated: true, hasPasskey: true, caDownload: false, deviceName: '' };
-const SIGNED_OUT: SessionAnswer = { authenticated: false, hasPasskey: true, caDownload: false, deviceName: '' };
+const SIGNED_IN: SessionAnswer = { authenticated: true, hasPasskey: true, caDownload: false, deviceName: '', pairingLogin: false };
+const SIGNED_OUT: SessionAnswer = { authenticated: false, hasPasskey: true, caDownload: false, deviceName: '', pairingLogin: false };
 
 function cachedProject() {
     store.projects = [{ id: 'p1', name: 'repo', path: '/repo' } as Project];
@@ -185,6 +185,24 @@ describe('the two boot paths', () => {
         expect(sessionBoot.isAuthenticated).toBe(true);
         // A session exists only behind a passkey, so the form after a sign-out asks for one.
         expect(sessionBoot.hasPasskey).toBe(true);
+    });
+
+    it('keeps asking for the credential this browser has after a session a pairing code opened', async () => {
+        // The code opened a session and wrote no credential, so a sign-out must return to the code field,
+        // not to a passkey prompt with nothing to answer it.
+        api.checkSession.mockResolvedValue({ ...SIGNED_OUT, hasPasskey: false });
+        await sessionBoot.boot();
+        expect(sessionBoot.hasPasskey).toBe(false);
+        expect(sessionBoot.pairingLogin).toBe(false);
+
+        await sessionBoot.startAfterLogin(false);
+        expect(sessionBoot.isAuthenticated).toBe(true);
+        expect(sessionBoot.hasPasskey).toBe(false);
+
+        // The flag the gate's control depends on comes from the same answer as the rest.
+        api.checkSession.mockResolvedValue({ ...SIGNED_OUT, pairingLogin: true });
+        await sessionBoot.boot();
+        expect(sessionBoot.pairingLogin).toBe(true);
     });
 
     it('reads the mirror behind the offline button, and counts the age from its own arrival', async () => {

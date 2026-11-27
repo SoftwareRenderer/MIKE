@@ -22,7 +22,9 @@ All `/api/sessions` routes are session-authenticated and CSRF-guarded.
 
 ### Public Auth Endpoint
 `GET /api/auth/session` provides session status and basic info without requiring authentication:
-- **Status**: `authenticated`, `has_passkey`, `tls_ca_available`, and `csrf_token`.
+- **Status**: `authenticated`, `has_passkey`, `tls_ca_available`, `pairing_login`, and `csrf_token`.
+  `pairing_login` is the server's own answer about `MIKE_ALLOW_PAIRING_LOGIN`
+  (`docs/passkeys.md → Pairing-Code Sign-In`).
 - **Device Name**: The `device_name` is derived from the requesting browser's User-Agent, which the login form uses to pre-fill the device name field.
 
 ## Client Implementation

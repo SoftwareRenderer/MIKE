@@ -34,6 +34,8 @@ const (
 	EnvDisableUpdates    = "MIKE_DISABLE_UPDATES"
 	EnvRestrictMCP       = "MIKE_RESTRICT_MCP"
 	EnvRestrictStatReset = "MIKE_RESTRICT_STAT_RESET"
+	// EnvAllowPairingLogin lets a pairing code open a session on a browser that cannot create a passkey.
+	EnvAllowPairingLogin = "MIKE_ALLOW_PAIRING_LOGIN"
 	EnvExtMountRoots     = "MIKE_EXT_MOUNT_ROOTS"
 	EnvAgentPath         = "MIKE_AGENT_PATH"
 	EnvSkipSandboxSweep  = "MIKE_SANDBOX_SKIP_STARTUP_CLEANUP"
@@ -164,6 +166,9 @@ type Config struct {
 	// RestrictStatReset refuses an explicit reset of a project's token counters. Deleting a task or
 	// project still removes the rows it owns.
 	RestrictStatReset bool
+	// AllowPairingLogin lets a pairing code open a session on a browser that cannot create a passkey.
+	// Off by default. docs/passkeys.md.
+	AllowPairingLogin bool
 
 	// AllowPrivateSubmoduleHosts widens the address screen a repository-chosen submodule URL is checked
 	// against to the private ranges. The loopback, link-local and unspecified refusals are not part of it:
@@ -277,6 +282,7 @@ func Resolve(f Flags) (Config, error) {
 	c.DisableUpdates = resolveDisable(EnvDisableUpdates, &c.Warnings)
 	c.RestrictMCP = isOne(EnvRestrictMCP)
 	c.RestrictStatReset = isOne(EnvRestrictStatReset)
+	c.AllowPairingLogin = isOne(EnvAllowPairingLogin)
 	c.AllowPrivateSubmoduleHosts = isOne(EnvAllowPrivateSubmoduleHosts)
 	c.ExtMountRoots = splitPathList(os.Getenv(EnvExtMountRoots))
 	c.AgentPath = resolveString("", EnvAgentPath, "")
@@ -311,7 +317,7 @@ func Resolve(f Flags) (Config, error) {
 
 	// A switch set to anything but "1" stays closed, and says so: an operator who typed
 	// MIKE_ALLOW_ROOT_FS=true and got the jail would otherwise discover it by being refused.
-	for _, name := range []string{EnvAllowRootFS, EnvDangerZone, EnvTrustProxy, EnvGCDryRun, EnvPProf, EnvRestrictMCP, EnvRestrictStatReset, EnvAllowPrivateSubmoduleHosts} {
+	for _, name := range []string{EnvAllowRootFS, EnvDangerZone, EnvTrustProxy, EnvGCDryRun, EnvPProf, EnvRestrictMCP, EnvRestrictStatReset, EnvAllowPrivateSubmoduleHosts, EnvAllowPairingLogin} {
 		if v := os.Getenv(name); v != "" && v != "1" {
 			c.Warnings = append(c.Warnings, fmt.Sprintf("%s=%q is not the exact value 1, so it does nothing; set %s=1 to enable it or unset it to keep the current behaviour", name, v, name))
 		}

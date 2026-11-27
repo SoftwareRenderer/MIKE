@@ -9,7 +9,8 @@ import type { PairingCode, PasskeyInfo } from '$lib/types';
  *
  * A pairing code buys one **registration** and nothing else, so the first visit a browser makes is always
  * `register/begin` + `register/finish`, and every visit after it is an assertion. A session cookie is what
- * a *finished ceremony* earns — never the code, and never this module's word for "the code looked right".
+ * a *finished ceremony* earns — never the code, and never this module's word for "the code looked
+ * right". Only MIKE_ALLOW_PAIRING_LOGIN opens a second way in (`signInWithPairingCode`).
  *
  * The session answer and the finished ceremony are the only two places the CSRF token is handed out, so it
  * is stored here: a component that had to remember it would break every later write, not just this screen.
@@ -28,6 +29,8 @@ export interface SessionAnswer {
      *  server read nothing. The page never reads `navigator.userAgent`, so the form's guess and the name
      *  the registration falls back to cannot disagree. */
     deviceName: string;
+    /** Whether this server signs a browser in with a pairing code alone (MIKE_ALLOW_PAIRING_LOGIN). */
+    pairingLogin: boolean;
 }
 
 /**
@@ -77,6 +80,7 @@ export async function checkSession(): Promise<SessionAnswer> {
         hasPasskey: typeof data?.has_passkey === 'boolean' ? data.has_passkey : null,
         caDownload: data?.tls_ca_available === true,
         deviceName: typeof data?.device_name === 'string' ? data.device_name : '',
+        pairingLogin: data?.pairing_login === true,
     };
 }
 
@@ -109,17 +113,28 @@ async function beginCeremony(path: string, body: unknown): Promise<CeremonyBegin
 /**
  * One ceremony's second half: the browser's credential, verbatim. A finished one is what opens the
  * session, so the CSRF token the response header carries is stored here exactly as it was on the old
- * password login.
+ * password login. A body with no credential is the pairing-code sign-in's own: the ticket alone names the
+ * code this browser claimed.
  */
-async function finishCeremony(path: string, ticket: string, credential: PublicKeyCredential, name?: string): Promise<void> {
+async function finishCeremony(path: string, ticket: string, credential?: PublicKeyCredential, name?: string): Promise<void> {
     const res = await apiFetch(`${API_BASE}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticket, name: name ?? '', response: credentialToJSON(credential) }),
+        body: JSON.stringify({ ticket, name: name ?? '', ...(credential ? { response: credentialToJSON(credential) } : {}) }),
     });
     if (!res.ok) throw await apiError(res, t('app.login.failed'));
     const token = res.headers.get('X-CSRF-Token');
     if (token) setCsrfToken(token);
+}
+
+/** The first half of a pairing, with the code this browser typed. Both ways a code opens start here. */
+async function beginPairingWithCode(code: string): Promise<CeremonyBegin> {
+    try {
+        return await beginCeremony('/auth/passkey/register/begin', { code });
+    } catch (e) {
+        if (isAborted(e)) throw e;
+        throw new Error((e as Error)?.message || t('app.login.codeRejected'), { cause: e });
+    }
 }
 
 /**
@@ -128,17 +143,22 @@ async function finishCeremony(path: string, ticket: string, credential: PublicKe
  */
 export async function registerPasskeyWithCode(code: string, name = ''): Promise<void> {
     requirePasskeys();
-    let begun: CeremonyBegin;
-    try {
-        begun = await beginCeremony('/auth/passkey/register/begin', { code });
-    } catch (e) {
-        if (isAborted(e)) throw e;
-        throw new Error((e as Error)?.message || t('app.login.codeRejected'), { cause: e });
-    }
+    const begun = await beginPairingWithCode(code);
     const created = await runCeremony(
         navigator.credentials.create({ publicKey: creationOptions(publicKeyOf(begun, t('app.login.registerFailed')) as CredentialCreationJSON) }),
     );
     await finishCeremony('/auth/passkey/register/finish', begun.ticket, created, name);
+}
+
+/**
+ * Sign in with the pairing code alone, for a browser that cannot create a passkey, and only where the
+ * operator opened MIKE_ALLOW_PAIRING_LOGIN. The posts are the registration's own two minus the
+ * authenticator, so the code is spent by the same path and leaves no credential behind. No
+ * `requirePasskeys()` here: this is the path for a browser that would fail that check.
+ */
+export async function signInWithPairingCode(code: string): Promise<void> {
+    const begun = await beginPairingWithCode(code);
+    await finishCeremony('/auth/passkey/register/finish', begun.ticket);
 }
 
 /**

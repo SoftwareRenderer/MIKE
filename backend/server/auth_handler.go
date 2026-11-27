@@ -58,6 +58,8 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	if name, ok := guessedDeviceLabel(r.UserAgent()); ok {
 		body["device_name"] = name
 	}
+	// The login gate offers its pairing-code button only when this says yes.
+	body["pairing_login"] = s.settings.AllowPairingLogin
 
 	cookie, err := r.Cookie(sessionCookieName)
 	if err == nil && s.sessionMgr != nil {

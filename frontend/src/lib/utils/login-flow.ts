@@ -3,9 +3,10 @@
  *
  * Kept out of the component because the interesting part of this screen is not its markup: it is that a
  * fresh install must not ask anyone to sign in with a credential that does not exist yet, that a pairing
- * code is only ever an entrance to a **registration**, and that a browser which cannot run a ceremony must
- * be told so instead of sitting on a button that can only fail. Those are branches, and a branch this file
- * can answer is a branch a unit test can pin — which is more than a `.svelte` file can promise.
+ * code buys a **registration** and — only where the operator opened MIKE_ALLOW_PAIRING_LOGIN — a session,
+ * and that a browser which cannot run a ceremony must be told so instead of sitting on a button that can
+ * only fail. Those are branches, and a branch this file can answer is a branch a unit test can pin — which
+ * is more than a `.svelte` file can promise.
  */
 import type { PasskeySupport } from './webauthn';
 
@@ -13,12 +14,14 @@ import type { PasskeySupport } from './webauthn';
 type LoginStage =
     /** This install has a passkey: ask the browser for one. */
     | 'signin'
-    /** Type the pairing code. The only entrance a fresh install has. */
+    /** Type the pairing code. The entrance a fresh install has, and the only one left to a browser
+     *  that cannot run a ceremony when the server signs a code in. */
     | 'code'
-    /** A ceremony is running. Nothing else is clickable: two concurrent prompts on one authenticator is
-     *  one prompt, and the person cannot tell which one they answered. */
+    /** The form is waiting, on an authenticator or on the server. Nothing else is clickable: two
+     *  concurrent prompts on one authenticator is one prompt, and the person cannot tell which one they
+     *  answered. */
     | 'ceremony'
-    /** This browser cannot run a ceremony over this connection. */
+    /** This browser cannot run a ceremony over this connection, and no code signs it in either. */
     | 'unsupported';
 
 /** The body a finished ceremony returns to, so a refused passkey lands the person back where they were. */
@@ -28,14 +31,22 @@ type LoginEntry = 'signin' | 'code';
  *  Both are one line in the same place, and only the colour tells them apart. */
 export type LoginTone = 'error' | 'note';
 
+/** What the waiting stage waits on: the person's authenticator, or the server reading back a code. */
+type LoginPending = 'passkey' | 'code' | '';
+
 export interface LoginState {
     stage: LoginStage;
     /** Whether this install has any passkey. It decides the wording and the entrance, nothing else: the
      *  server answers the pairing question, and `null` means the session check could not read it. */
     hasPasskey: boolean | null;
     support: PasskeySupport;
+    /** Whether this server signs a browser in on a pairing code alone (`pairingLogin` in the session
+     *  answer). It decides whether the code body has a second way out, and whether a browser that cannot
+     *  run a ceremony has one at all. */
+    pairingLogin: boolean;
     /** The body a ceremony returns to, kept so a failure is not a dead end. */
     entry: LoginEntry;
+    pending: LoginPending;
     /** The server's or the browser's own words, shown once. Cleared by every move. */
     error: string;
     tone: LoginTone;
@@ -52,21 +63,33 @@ export type LoginEvent =
     | { type: 'code'; value: string }
     | { type: 'name'; value: string }
     | { type: 'start' }
+    | { type: 'code-signin' }
     | { type: 'error'; message: string; tone?: LoginTone };
 
 /** How long a device label is. `maxPasskeyNameLen` (`backend/server/handler_passkey.go`) is the source. */
 export const DEVICE_NAME_LIMIT = 64;
 
+/** What a typed code can buy in this browser: a passkey, a session on the code alone, or nothing. The
+ *  server's answer is half of it; the other half is whether this connection can run a ceremony at all. */
+export function codeBuys(support: PasskeySupport, pairingLogin: boolean): 'passkey' | 'code' | '' {
+    if (support === 'available') return 'passkey';
+    return pairingLogin ? 'code' : '';
+}
+
 /**
  * The body this browser starts on. `signin` is never the answer when there is no credential to offer, and
- * a pairing link is never answered by a sign-in: the code it carries can only buy a registration. A link is
- * the one arrival at the code body on a browser that cannot run the ceremony, so that body carries the
- * notice about the connection.
+ * a pairing link is always answered by the code body: the link carried the thing to spend.
  */
-function initialStage(hasPasskey: boolean | null, support: PasskeySupport, codeFromLink = ''): LoginStage {
+function initialStage(hasPasskey: boolean | null, support: PasskeySupport, codeFromLink = '', pairingLogin = false): LoginStage {
     if (codeFromLink) return 'code';
-    if (support !== 'available') return 'unsupported';
-    return hasPasskey === false ? 'code' : 'signin';
+    switch (codeBuys(support, pairingLogin)) {
+        case 'passkey':
+            return hasPasskey === false ? 'code' : 'signin';
+        case 'code':
+            return 'code';
+        default:
+            return 'unsupported';
+    }
 }
 
 /**
@@ -79,15 +102,18 @@ export function initialState(
     support: PasskeySupport,
     fromLink: { code?: string; name?: string } = {},
     guessedName = '',
+    pairingLogin = false,
 ): LoginState {
     const code = fromLink.code ?? '';
-    const stage = initialStage(hasPasskey, support, code);
+    const stage = initialStage(hasPasskey, support, code, pairingLogin);
     const entry: LoginEntry = stage === 'code' ? 'code' : 'signin';
     return {
         stage,
         hasPasskey,
         support,
+        pairingLogin,
         entry,
+        pending: '',
         error: '',
         tone: 'error',
         code: formatPairingCode(code),
@@ -106,12 +132,14 @@ export function next(state: LoginState, event: LoginEvent): LoginState {
         case 'back':
             // On a fresh install the code field IS the form, and this is how a person who arrived from a
             // pairing link gets out of it: back to the sign-in body, where "I have a code" is the way back.
+            const back = initialStage(state.hasPasskey, state.support, '', state.pairingLogin);
             return {
                 ...state,
-                stage: initialStage(state.hasPasskey, state.support),
-                entry: initialStage(state.hasPasskey, state.support) === 'code' ? 'code' : 'signin',
+                stage: back,
+                entry: back === 'code' ? 'code' : 'signin',
                 error: '',
                 tone: 'error',
+                pending: '',
                 code: '',
             };
         case 'code':
@@ -121,11 +149,20 @@ export function next(state: LoginState, event: LoginEvent): LoginState {
         case 'name':
             return { ...state, name: event.value, error: '' };
         case 'start':
-            return { ...state, stage: 'ceremony', entry: state.stage === 'code' ? 'code' : state.entry, error: '' };
+            return {
+                ...state,
+                stage: 'ceremony',
+                entry: state.stage === 'code' ? 'code' : state.entry,
+                pending: 'passkey',
+                error: '',
+            };
+        case 'code-signin':
+            // The code is typed and its ticket already claimed, so this waits on the server and says so.
+            return { ...state, stage: 'ceremony', entry: 'code', pending: 'code', error: '' };
         case 'error': {
             const tone = event.tone ?? 'error';
-            if (state.stage !== 'ceremony') return { ...state, error: event.message, tone };
-            return { ...state, stage: state.entry, error: event.message, tone };
+            if (state.stage !== 'ceremony') return { ...state, error: event.message, tone, pending: '' };
+            return { ...state, stage: state.entry, error: event.message, tone, pending: '' };
         }
     }
 }

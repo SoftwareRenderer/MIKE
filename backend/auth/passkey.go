@@ -247,6 +247,23 @@ func (p *Passkeys) FinishRegistration(ctx context.Context, host RelyingHost, tic
 	return id, nil
 }
 
+// PairingLogin spends a registration ticket's pairing code on a session rather than on a credential, for
+// the browser MIKE_ALLOW_PAIRING_LOGIN lets in when it cannot create a passkey. The ticket is the whole
+// argument: sealed, register-purpose only, and issued only for a code already claimed. The spend runs
+// before the caller writes the session, so a ticket nobody can open leaves no live session behind.
+func (p *Passkeys) PairingLogin(host RelyingHost, ticket string) error {
+	_, spendKey, err := p.tickets.Open(ticketPurposeRegister, ticket)
+	if err != nil {
+		return err
+	}
+	if _, err := p.codes.spend(spendKey); err != nil {
+		return err
+	}
+	logging.For(logging.Auth).Infof(
+		"opened a session for %s on a pairing code, with no passkey ceremony", host.RPID)
+	return nil
+}
+
 // BeginAssertion starts a sign-in. Only this host's credentials are offered, so the browser is not
 // prompted for a key whose signature could not be accepted here.
 func (p *Passkeys) BeginAssertion(ctx context.Context, host RelyingHost) (*protocol.CredentialAssertion, string, error) {
