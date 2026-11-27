@@ -413,6 +413,12 @@ only public `/api` paths besides `/api/health`, `GET /api/auth/session` and `GET
 public for the reason `docs/tls.md → Certificates on disk` gives. Each ceremony route declares its verb and
 runs behind the login rate limiter — `docs/passkeys.md` owns what the pairing code inside one of them
 is and is not allowed to buy.
+
+`POST /api/auth/passkey/register/finish` is the one route with two bodies, because one pairing code has two
+things it can buy. `{ticket, name, response}` is a registration. `{ticket}` alone, with `response` absent or
+`null`, is the sign-in a code opens when no passkey can be made, and `MIKE_ALLOW_PAIRING_LOGIN` decides
+whether that body is answered or refused. Every other ceremony body keeps demanding its response: the two
+`finish` routes share one decoder and it is told which of them is answering.
 `handler_preview.go`'s two `r.Method != http.MethodHead` checks suppress a HEAD *body*, not a
 request, and `handleTaskMessages` takes three verbs through one function.
 

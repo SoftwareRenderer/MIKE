@@ -190,7 +190,7 @@ var resolverEnv = []string{
 	EnvAgentPath, EnvSkipSandboxSweep, EnvTrustProxy, EnvLoginRateLimit, EnvAllowRootFS,
 	EnvDangerZone, EnvGCDryRun, EnvPProf, EnvMemoryBudgetPct, EnvUpdateURL, EnvDisableUpdates,
 	EnvRestrictMCP, EnvRestrictStatReset, EnvTLSCert, EnvTLSKey, EnvBuildOutputLimitMB,
-	EnvFileSizeLimitMB,
+	EnvFileSizeLimitMB, EnvAllowPairingLogin,
 }
 
 func clearResolverEnv(t testing.TB) {
@@ -229,7 +229,7 @@ func TestOptInSwitchesAreTheExactValueOne(t *testing.T) {
 		{value: " 1 ", want: false}, // not trimmed: the value is the literal, not a sentence
 	}
 	for _, tc := range cases {
-		for _, name := range []string{EnvAllowRootFS, EnvDangerZone, EnvTrustProxy, EnvGCDryRun, EnvPProf, EnvRestrictMCP, EnvRestrictStatReset} {
+		for _, name := range []string{EnvAllowRootFS, EnvDangerZone, EnvTrustProxy, EnvGCDryRun, EnvPProf, EnvRestrictMCP, EnvRestrictStatReset, EnvAllowPairingLogin} {
 			t.Run(name+"="+tc.value, func(t *testing.T) {
 				t.Setenv(name, tc.value)
 				c := mustResolve(t, Flags{})
@@ -249,6 +249,8 @@ func TestOptInSwitchesAreTheExactValueOne(t *testing.T) {
 					got = c.RestrictMCP
 				case EnvRestrictStatReset:
 					got = c.RestrictStatReset
+				case EnvAllowPairingLogin:
+					got = c.AllowPairingLogin
 				}
 				if got != tc.want {
 					t.Errorf("%s=%q resolved to %v, want %v", name, tc.value, got, tc.want)

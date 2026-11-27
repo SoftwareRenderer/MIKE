@@ -8,8 +8,11 @@ A **pairing code** authorizes a one-time registration. It does not authenticate 
 
 ## Security Invariants
 
-- **Session Opening**: A session opens only after a completed registration or assertion ceremony. No other route writes the session cookie.
-- **Pairing Code Lifecycle**: One code equals one passkey. A code is spent when the passkey is written. If registration fails, the code is restored.
+- **Session Opening**: A session opens only after a completed registration or assertion ceremony, or — while
+  the operator opens `MIKE_ALLOW_PAIRING_LOGIN` — on a pairing code spent without a credential at the
+  registration route. No other route writes the session cookie.
+- **Pairing Code Lifecycle**: One code equals one passkey, or one session where that switch is open. A code
+  is spent when the passkey or the session is written. If registration fails, the code is restored.
 - **Zero-Leakage**: Pairing codes are never logged, passed in query strings, or stored in environment variables. They are transmitted via URL fragments and kept in memory.
 - **Host Pinning**: Credentials are bound to the Relying Party ID (rpID) and origin of the request. A key minted at `localhost` cannot be used at a proxy domain.
 - **IP Refusal**: Bare IP addresses are refused as relying parties.
@@ -34,6 +37,39 @@ Handles the WebAuthn flow. It derives the `RelyingHost` (rpID, origin) from the 
 
 ### Tickets (`backend/auth/ticket.go`)
 Transports ceremony state between requests. Tickets are HMAC-SHA256 signed using `MIKE_ENCRYPTION_KEY` and have a limited TTL and payload size.
+
+### Pairing-Code Sign-In (`MIKE_ALLOW_PAIRING_LOGIN`)
+A passkey is the intended credential, and some browsers cannot make one: no `navigator.credentials`, a
+connection the browser will not treat as secure, or an authenticator that refuses. The switch is the
+operator's answer for those devices. Closed — the default — the two rules above are all there is.
+
+`POST /api/auth/passkey/register/finish` then answers two questions. A body with a `response` is a
+registration and is verified as one. A body with the ticket and no response asks for the session: the
+handler calls `Passkeys.PairingLogin`, which opens the register-purpose ticket and spends the code that
+ticket was sealed with, and the route ends in the same `openSession` a finished ceremony ends in.
+
+The ticket is what makes the second question answerable:
+
+- only `BeginRegistration` mints one, and only for a code `Claim` had already accepted;
+- it is sealed for the registration purpose, so an assertion ticket is refused at this door;
+- the code's `spendKey` is inside the HMAC, so the code a session opens on is the one that was typed.
+
+With the switch closed that body stays the 400 it was. `handleAuthSession` answers `pairing_login`, and
+`LoginModal` shows its second button only on that word. The form asks for it rather than falling back on its
+own — a prompt the person dismissed says nothing about whether they want a session.
+
+What the exception does not buy:
+
+- **A bare IP address.** `handlePasskeyRegisterBegin` refuses the code there before claiming it, so no
+  ticket exists to bring back. A hostname in `MIKE_ALLOWED_HOSTS` is the fix, as it is for `ErrHostCannotHostPasskeys`.
+- **A second thing for one code.** `PairingLogin` spends before the session is written, so a session write
+  that then fails costs one code and another mint. The reverse order would leave a live session behind for
+  every ticket a guesser cannot open.
+- **A weaker or a marked session.** It is an ordinary row in `sessions`, with the same 30 days and the same
+  Revoke button: `docs/sessions.md` owns that listing.
+
+`PairingLogin` logs one `Info` naming the relying party and that no ceremony ran. The code stays out of the
+line.
 
 ### Presentation & UI
 - **Pairing**: Codes are provided in URL fragments. The boot banner prints the code in a specific frame for
@@ -61,6 +97,10 @@ Stores one row per device. `ResetPasskeys` deletes all records within a transact
 - Concurrent registration attempts.
 - Ticket expiry and purpose validation.
 - Atomic reset and route refusals.
+
+`go test ./backend/server/ -run TestPairingCodeSignIn` holds the switch from both sides. Closed, a body with
+no credential is the 400 it always was, and the code is left unspent. Open, it opens a session and spends the
+code, so no passkey can be bought with it afterwards; the other ceremony's ticket is refused at the door.
 
 ### E2E & Frontend Tests
 - `make test-e2e SPECS=login`: Verifies the full pairing and login flow.

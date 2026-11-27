@@ -249,8 +249,10 @@ make test-podman-state                                   # the image entrypoint'
 Passkeys, not a password. There is no login password anywhere, and a route that opens a session on any other
 proof is a regression.
 
-- **A pairing code authorizes one registration and authenticates nothing**; a session exists only as the
-  answer to a finished ceremony.
+- **A pairing code authorizes one registration and authenticates nothing**; `MIKE_ALLOW_PAIRING_LOGIN=1` is
+  the one exception, for a browser that cannot make a passkey, and it spends the code on the session
+  instead of on the credential. A session exists only as the answer to a finished ceremony or to a spent
+  code. `docs/passkeys.md`.
 - **The rpID and origin are the request's**, so one install holds a different credential set per hostname,
   and a bare IP address is refused as a relying party.
 - **`--reset-passkeys` is the only way out of a lost device**: it deletes passkeys *and* sessions, and

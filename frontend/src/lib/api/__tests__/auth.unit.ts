@@ -108,7 +108,7 @@ describe('checkSession', () => {
         const { ensureCsrfToken } = await import('$lib/api/helpers');
 
         // `tls_ca_available` is the pairing notice's other branch: whether the CA download would answer.
-        await expect(checkSession()).resolves.toEqual({ authenticated: true, hasPasskey: true, caDownload: true, deviceName: '' });
+        await expect(checkSession()).resolves.toEqual({ authenticated: true, hasPasskey: true, caDownload: true, deviceName: '', pairingLogin: false });
         // One GET for the probe. A safe method asks for no token, so nothing probes ahead of it.
         expect(sessionAnswers).toBe(1);
         // The token came from that answer, so reading it back spends no further request.
@@ -122,7 +122,7 @@ describe('checkSession', () => {
         const { checkSession } = await import('$lib/api/auth');
         const { ensureCsrfToken } = await import('$lib/api/helpers');
 
-        await expect(checkSession()).resolves.toEqual({ authenticated: false, hasPasskey: false, caDownload: false, deviceName: '' });
+        await expect(checkSession()).resolves.toEqual({ authenticated: false, hasPasskey: false, caDownload: false, deviceName: '', pairingLogin: false });
         await expect(ensureCsrfToken()).resolves.toBe('');
         // The answer is the evidence: a signed-out browser is a server that replied.
         expect(reachabilityCalls).toEqual([true]);
@@ -135,7 +135,7 @@ describe('checkSession', () => {
 
         const { checkSession } = await import('$lib/api/auth');
 
-        await expect(checkSession()).resolves.toEqual({ authenticated: false, hasPasskey: null, caDownload: false, deviceName: '' });
+        await expect(checkSession()).resolves.toEqual({ authenticated: false, hasPasskey: null, caDownload: false, deviceName: '', pairingLogin: false });
         expect(reachabilityCalls).toEqual([true]);
     });
 
@@ -158,7 +158,16 @@ describe('checkSession', () => {
 
         // No flag is "this server offers no CA download", which is the safe reading: the notice then
         // says nothing rather than linking at a file that would not be served.
-        await expect(checkSession()).resolves.toEqual({ authenticated: false, hasPasskey: null, caDownload: false, deviceName: '' });
+        await expect(checkSession()).resolves.toEqual({ authenticated: false, hasPasskey: null, caDownload: false, deviceName: '', pairingLogin: false });
+    });
+
+    it('carries the server\'s answer that a pairing code signs this browser in', async () => {
+        // MIKE_ALLOW_PAIRING_LOGIN is the operator's decision; the gate offers the control on this word.
+        mockFetch.mockResolvedValue(res(200, { authenticated: false, pairing_login: true }));
+
+        const { checkSession } = await import('$lib/api/auth');
+
+        await expect(checkSession()).resolves.toMatchObject({ pairingLogin: true });
     });
 
     it('throws on a body that is not the answer, the boot path\'s outage branch', async () => {
@@ -271,6 +280,53 @@ describe('registerPasskeyWithCode', () => {
 
         await expect(registerPasskeyWithCode('ABCD-2345')).rejects.toThrow('does not treat this connection as secure');
         expect(mockFetch).not.toHaveBeenCalled();
+    });
+});
+
+describe('signInWithPairingCode', () => {
+    it('posts the code once and finishes with the ticket alone, asking nothing of the authenticator', async () => {
+        // The registration's two posts minus the browser's key: begin claims the code, and its ticket is
+        // what the session is opened on.
+        mockFetch
+            .mockResolvedValueOnce(res(200, { ticket: 'ticket-1', options: { publicKey: creationJSON } }))
+            .mockResolvedValueOnce(res(200, { status: 'ok' }, { 'X-CSRF-Token': 'code-token' }));
+
+        const { signInWithPairingCode } = await import('$lib/api/auth');
+        const { ensureCsrfToken } = await import('$lib/api/helpers');
+
+        await expect(signInWithPairingCode('ABCD-2345')).resolves.toBeUndefined();
+
+        expect(bodyOf(callTo('/auth/passkey/register/begin'))).toEqual({ code: 'ABCD-2345' });
+        // No credential field: the server reads that absence as the sign-in.
+        expect(bodyOf(callTo('/auth/passkey/register/finish'))).toEqual({ ticket: 'ticket-1', name: '' });
+        expect(JSON.stringify(bodyOf(callTo('/auth/passkey/register/finish')))).not.toContain('ABCD-2345');
+        expect(createCall).not.toHaveBeenCalled();
+        expect(getCall).not.toHaveBeenCalled();
+        // The session this opened needs a CSRF token like any other, or every later write fails.
+        await expect(ensureCsrfToken()).resolves.toBe('code-token');
+    });
+
+    it('signs a browser in that has no passkey API at all', async () => {
+        // The browser `requirePasskeys` refuses still gets in.
+        setBrowser({ api: false });
+        mockFetch
+            .mockResolvedValueOnce(res(200, { ticket: 'ticket-1', options: { publicKey: creationJSON } }))
+            .mockResolvedValueOnce(res(200, { status: 'ok' }));
+
+        const { signInWithPairingCode } = await import('$lib/api/auth');
+
+        await expect(signInWithPairingCode('ABCD-2345')).resolves.toBeUndefined();
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses a code the server refused, without a second post', async () => {
+        // A refused code is refused once, and nothing was spent.
+        mockFetch.mockResolvedValueOnce(res(401, { error: 'pairing code is not valid' }));
+
+        const { signInWithPairingCode } = await import('$lib/api/auth');
+
+        await expect(signInWithPairingCode('XXXX-XXXX')).rejects.toThrow('pairing code is not valid');
+        expect(mockFetch.mock.calls).toHaveLength(1);
     });
 });
 

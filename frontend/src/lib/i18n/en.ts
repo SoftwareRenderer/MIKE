@@ -1116,9 +1116,13 @@ const catalog = {
     'app.login.namePlaceholder': 'e.g. Work laptop',
     'app.login.nameHelp': 'This is what the device is called under Settings > Devices & passkeys.',
     'app.login.createPasskey': 'Create a passkey',
+    // The same code, spent on a session instead of on a passkey.
+    'app.login.signInWithCode': 'Sign in with this code',
     'app.login.back': 'Back',
     // The prompt is the browser's, so the wait is described from the browser's side.
     'app.login.waiting': 'Waiting for your device...',
+    // The other wait is the server's, not the device's.
+    'app.login.signingIn': 'Signing in...',
     'app.login.failed': 'Login failed',
     'app.login.signInFailed': 'Sign-in failed',
     'app.login.registerFailed': 'The passkey could not be created',

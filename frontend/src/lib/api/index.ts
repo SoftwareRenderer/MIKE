@@ -176,6 +176,7 @@ export {
     logout,
     registerPasskeyWithCode,
     signInWithPasskey,
+    signInWithPairingCode,
     isPasskeyCancelled,
     listPasskeys,
     renamePasskey,

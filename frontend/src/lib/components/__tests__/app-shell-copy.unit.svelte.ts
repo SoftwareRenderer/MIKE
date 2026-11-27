@@ -46,6 +46,40 @@ describe('app shell copy', () => {
             expect(container.querySelector('.login-btn')?.hasAttribute('disabled')).toBe(true);
         });
 
+        // Where the operator opened MIKE_ALLOW_PAIRING_LOGIN a typed code buys a session as well as a
+        // passkey, and the two ways out are two buttons.
+        describe('the session a pairing code opens on its own', () => {
+            it('offers both ways a typed code can be spent', () => {
+                const { container } = render(LoginModal, { hasPasskey: false, pairingLogin: true, onClose: () => { } });
+
+                // A passkey is still the better answer, so it keeps the emphasis and the right-hand place.
+                const buttons = [...container.querySelectorAll('.login-btn')].map((b) => b.textContent);
+                expect(buttons).toEqual([t('app.login.signInWithCode'), t('app.login.createPasskey')]);
+                // Neither is clickable before the eight characters are there.
+                for (const button of container.querySelectorAll('.login-btn')) {
+                    expect(button.hasAttribute('disabled')).toBe(true);
+                }
+            });
+
+            it('opens the code field for a browser that cannot make a passkey, as a sign-in', () => {
+                Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true });
+                const { container } = render(LoginModal, { hasPasskey: true, pairingLogin: true, onClose: () => { } });
+
+                // This body signs in; it does not pair.
+                expect(container.querySelector('h2')?.textContent).toBe(t('app.login.signIn'));
+                const buttons = [...container.querySelectorAll('.login-btn')].map((b) => b.textContent);
+                expect(buttons).toEqual([t('app.login.signInWithCode')]);
+                expect(container.textContent).not.toContain(t('app.login.unsupportedHint'));
+            });
+
+            it('says what it is waiting for, which is the server and not the authenticator', () => {
+                expect(t('app.login.signInWithCode')).toBe('Sign in with this code');
+                expect(t('app.login.signingIn')).toBe('Signing in...');
+                // The passkey's wait keeps its own sentence; the two must not be allowed to merge.
+                expect(t('app.login.waiting')).toBe('Waiting for your device...');
+            });
+        });
+
         it('labels the code field for the reader who cannot see the label', () => {
             const { container } = render(LoginModal, { hasPasskey: false, onClose: () => { } });
             const code = container.querySelector('input[type="text"]');

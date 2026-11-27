@@ -8,10 +8,11 @@
      * authenticator are one prompt the person cannot attribute), and a prompt the person dismissed is
      * shown as a sentence rather than in red.
      */
-    import { CA_DOWNLOAD, isPasskeyCancelled, registerPasskeyWithCode, signInWithPasskey } from '$lib/api';
+    import { CA_DOWNLOAD, isPasskeyCancelled, registerPasskeyWithCode, signInWithPairingCode, signInWithPasskey } from '$lib/api';
     import { t } from '$lib/i18n';
     import {
         DEVICE_NAME_LIMIT,
+        codeBuys,
         initialState,
         next,
         normalizePairingCode,
@@ -25,12 +26,14 @@
 
     /** `caDownload` is the server's own answer that it has a certificate authority to hand out, so the
      *  notice below never links at a file that would not be served. `deviceName` is its reading of this
-     *  browser, which the device-name field opens with. */
-    let { hasPasskey = null, caDownload = false, deviceName = '', onClose }: {
+     *  browser, which the device-name field opens with. `pairingLogin` is the server's answer on whether a
+     *  code alone signs this browser in. `onClose` is told whether a passkey backed the session. */
+    let { hasPasskey = null, caDownload = false, deviceName = '', pairingLogin = false, onClose }: {
         hasPasskey?: boolean | null;
         caDownload?: boolean;
         deviceName?: string;
-        onClose: () => void | Promise<void>;
+        pairingLogin?: boolean;
+        onClose: (passkeyBacked: boolean) => void | Promise<void>;
     } = $props();
 
     // A pairing link opens the code field with the code already in it. The link is the only way a second
@@ -47,7 +50,7 @@
     // svelte-ignore state_referenced_locally — the body this form opens on is decided once, when it is
     // created. The boot answer that feeds it is settled before the gate renders, and every later change
     // to it is a different screen.
-    let form = $state<LoginState>(initialState(hasPasskey, passkeySupport(), fromLink, deviceName));
+    let form = $state<LoginState>(initialState(hasPasskey, passkeySupport(), fromLink, deviceName, pairingLogin));
     let codeInput: HTMLInputElement | null = $state(null);
 
     /** A ceremony runs, so nothing else is clickable. */
@@ -60,6 +63,12 @@
     let canGoBack = $derived(body === 'code' && form.hasPasskey !== false);
     let canPair = $derived(body === 'signin' && !busy);
     let codeAccepted = $derived(pairingCodeReady(form.code));
+    /** What this browser's typed code can buy: a passkey, a session, or nothing. */
+    let codeWay = $derived(codeBuys(form.support, form.pairingLogin));
+    let offersPasskey = $derived(codeWay === 'passkey');
+    /** Whether the code's one job is to sign in. It decides the code body's title and which button is
+     *  primary — the code's button borrows the emphasis only when it is the body's only way out. */
+    let codeIsSignIn = $derived(codeWay === 'code');
 
     /**
      * Whether this screen should hand over the certificate. A browser with no passkey API has a fault no
@@ -83,7 +92,7 @@
         send({ type: 'start' });
         try {
             await signInWithPasskey();
-            await onClose();
+            await onClose(true);
         } catch (e) {
             report(e);
         }
@@ -94,10 +103,30 @@
         send({ type: 'start' });
         try {
             await registerPasskeyWithCode(normalizePairingCode(form.code), form.name.trim());
-            await onClose();
+            await onClose(true);
         } catch (e) {
             report(e);
         }
+    }
+
+    /** The other thing a typed code can buy, where the server allows it: the session, without a passkey.
+     *  Only ever a click of its own — a dismissed passkey prompt says nothing about wanting this. */
+    async function signInWithCode(): Promise<void> {
+        if (!codeAccepted) return;
+        send({ type: 'code-signin' });
+        try {
+            await signInWithPairingCode(normalizePairingCode(form.code));
+            await onClose(false);
+        } catch (e) {
+            report(e);
+        }
+    }
+
+    /** What Enter submits: the body's primary button. The keyboard must not send a browser that cannot
+     *  make a passkey to the authenticator. */
+    function submitCodeField(): void {
+        if (offersPasskey) void createPasskey();
+        else if (codeIsSignIn) void signInWithCode();
     }
 
     // The code field takes focus whenever a body shows one: on a fresh install that is the first body,
@@ -129,7 +158,7 @@
 {/snippet}
 
 {#snippet footer()}
-    {#if form.support !== 'available'}
+    {#if codeWay === ''}
         <span class="login-hint">{t('app.login.unsupportedHint')}</span>
     {:else}
         <div class="login-footer">
@@ -138,9 +167,16 @@
                 >{t('app.login.back')}</button>
             {/if}
             {#if body === 'code'}
-                <button type="button" class="login-btn btn btn-primary" disabled={busy || !codeAccepted} onclick={createPasskey}>
-                    {busy ? t('app.login.waiting') : t('app.login.createPasskey')}
-                </button>
+                {#if form.pairingLogin}
+                    <button type="button" class={`login-btn btn ${codeIsSignIn ? 'btn-primary' : 'login-secondary'}`} disabled={busy || !codeAccepted}
+                        onclick={signInWithCode}
+                    >{busy && form.pending === 'code' ? t('app.login.signingIn') : t('app.login.signInWithCode')}</button>
+                {/if}
+                {#if offersPasskey}
+                    <button type="button" class="login-btn btn btn-primary" disabled={busy || !codeAccepted} onclick={createPasskey}>
+                        {busy && form.pending === 'passkey' ? t('app.login.waiting') : t('app.login.createPasskey')}
+                    </button>
+                {/if}
             {:else}
                 <button type="button" class="login-btn btn btn-primary" disabled={busy} onclick={signIn}>
                     {busy ? t('app.login.waiting') : t('app.login.signInPasskey')}
@@ -187,7 +223,7 @@
                 placeholder={t('app.login.codePlaceholder')}
                 aria-label={t('app.login.codeAria')}
                 disabled={busy}
-                onkeydown={(e) => { if (e.key === 'Enter') void createPasskey(); }}
+                onkeydown={(e) => { if (e.key === 'Enter') submitCodeField(); }}
                 oninput={(e) => {
                     // Written to the field here rather than from the store's copy, so the caret goes back
                     // in the same turn the browser moved it.
@@ -215,7 +251,7 @@
                 placeholder={t('app.login.namePlaceholder')}
                 aria-label={t('app.login.nameAria')}
                 disabled={busy}
-                onkeydown={(e) => { if (e.key === 'Enter') void createPasskey(); }}
+                onkeydown={(e) => { if (e.key === 'Enter') submitCodeField(); }}
                 oninput={(e) => send({ type: 'name', value: e.currentTarget.value })}
             />
             <p class="login-hint">{t('app.login.nameHelp')}</p>
@@ -234,7 +270,8 @@
 
 {#snippet header({ title: _title }: { title: string })}
     <div class="login-header">
-        <h2>{body === 'code' ? t('app.login.pairTitle') : t('app.login.signIn')}</h2>
+        <!-- The code body pairs where a passkey can be made, and signs in where it cannot. -->
+        <h2>{body === 'code' && !codeIsSignIn ? t('app.login.pairTitle') : t('app.login.signIn')}</h2>
     </div>
 {/snippet}
 
