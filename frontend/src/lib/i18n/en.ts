@@ -593,6 +593,8 @@ const catalog = {
         one: '{count} other session revoked',
         other: '{count} sessions revoked',
     },
+    // The device a waiting pairing code signed in, named by what it reported about itself.
+    'settings.sessions.signedInToast': '{name} signed in',
     'settings.sessions.loadFailed': 'Failed to load sessions',
     'settings.sessions.revokeFailed': 'Failed to revoke session',
     'settings.sessions.revokeAllFailed': 'Failed to revoke other sessions',

@@ -21,6 +21,10 @@ import { openSettingsTab } from './helpers';
  * authenticator and walks the login form. They share one file because they share that ceremony and that
  * tab; a mint is not free (a lane server holds three live pairing codes), so the file runs serially.
  *
+ * One pairing code is spent two ways, and this file stages only one: the sign-in a pairing code opens needs
+ * `MIKE_ALLOW_PAIRING_LOGIN`, a startup variable (`docs/configuration.md`) global setup does not open for
+ * every isolated spec. `passkeys-pairing-watch.unit.svelte.ts` holds that half.
+ *
  * Runs in the `isolated` project: it registers and revokes the credentials — passkeys and the sessions they
  * opened — that every other spec's session is made of.
  *
@@ -46,6 +50,8 @@ const MINT_NAME = `${SECTION} .settings-create-input`;
 const CANCEL_CODES = 'button:has-text("Cancel the code")';
 const PAIRING_BOX = '.passkeys-pairing';
 const PAIRING_CODE = '.passkeys-code';
+const COUNTDOWN = '.passkeys-pairing-countdown';
+const EXPIRED_NOTE = '.passkeys-pairing-expired-note';
 
 const SESSIONS_SECTION = '.sessions-section';
 const SESSION_ROW = '.sessions-section .settings-row';
@@ -164,7 +170,7 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     await expect(page.locator('.passkeys-code')).toHaveText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
     // The picture is the same link, for a device that can scan rather than type.
     await expect(page.locator('img.passkeys-qr')).toHaveAttribute('src', /^data:image\/png;base64,/);
-    await expect(page.locator('.passkeys-pairing-countdown')).toContainText('expires in');
+    await expect(page.locator(COUNTDOWN)).toContainText('expires in');
     await expect(page.locator('.passkeys-url')).not.toBeEmpty();
 
     await page.locator(CANCEL_CODES).click();
@@ -172,9 +178,45 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     await expect(page.locator(PAIRING_BOX)).toHaveCount(0);
   });
 
+  test('a code that ran out reads as a fault, in the colour of one', async ({ page }) => {
+    // The client decides expiry from the code's own `expires_at`, so the fault is staged by answering the
+    // mint with a code that has already run out — no waiting five minutes for the server's TTL.
+    await page.route('**/api/auth/pairing', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'ABCD-2345',
+        url: 'https://localhost:3001/#pair=ABCD2345',
+        qr_png: 'data:image/png;base64,',
+        expires_at: new Date(Date.now() - 1000).toISOString(),
+      }),
+    }));
+    await openPasskeysSection(page);
+    await page.locator(MINT).click();
+
+    const note = page.locator(EXPIRED_NOTE);
+    await expect(note).toHaveText('This code has expired. Create a new one.');
+    // The countdown line, which would say the code still works, is gone.
+    await expect(page.locator(COUNTDOWN)).toHaveCount(0);
+
+    // Compared against a probe wearing the section's own error class rather than against a hard-coded
+    // colour, so the claim is "the colour of a fault here". The probe is pinned first: were it to inherit
+    // black, the comparison below would pass with nothing painted.
+    const fault = await page.evaluate(() => {
+      const probe = document.createElement('div');
+      probe.className = 'settings-list-error';
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    expect(fault).toBe('rgb(248, 81, 73)');
+    await expect(note).toHaveCSS('color', fault);
+  });
+
   test('a device paired with a minted code appears by itself, and can be revoked again', async ({ page, browser }) => {
     await openPasskeysSection(page);
     const before = await page.locator(ROW).count();
+    const sessionsBefore = await page.locator(SESSION_ROW).count();
 
     // The mint button is part of the subject: the watch that notices the new device starts from this click.
     await page.locator(MINT).click();
@@ -189,6 +231,9 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     // Oldest first, so the device that just joined is the last row.
     await expect(page.locator(ROW)).toHaveCount(before + 1, { timeout: 10000 });
     await expect(page.locator(PAIRING_BOX)).toHaveCount(0);
+    // The registration opened a session beside its passkey, and that list is the sibling section's own: the
+    // same watch re-reads it, so no Reload button is clicked between here and this row landing.
+    await expect(page.locator(SESSION_ROW)).toHaveCount(sessionsBefore + 1, { timeout: 10000 });
 
     await page.locator(ROW).last().locator(REVOKE).click();
     await page.locator(CONFIRM_BTN).click();

@@ -41,12 +41,18 @@ The **Sessions** section in Settings $\to$ **About** (`ConfigModal/SessionsSecti
 - Revoke individual sessions or sign out of all other sessions.
 - These actions are applied immediately, bypassing the modal's Save/Cancel flow.
 
+The section also re-reads itself without being asked: the About tab's pairing watch calls its `reload()`
+when a minted code spends itself (`docs/passkeys.md → Presentation & UI`). It is silent — the rows stay
+drawn while it fetches, because the person watching a pairing countdown is not served "Loading sessions..."
+in place of the list they are reading.
+
 The **API tokens** section manages a separate, narrower credential used for specific API routes (`docs/api.md`).
 
 ## Verification
 
 - **Backend Tests**: `backend/store/sessions_test.go`, `backend/auth/session_test.go`, `backend/server/handler_sessions_test.go`, `backend/types/idgen_test.go`.
-- **Frontend Tests**: `frontend/src/lib/api/__tests__/sessions.unit.ts`, `frontend/src/lib/api/__tests__/auth.unit.ts`.
+- **Frontend Tests**: `frontend/src/lib/api/__tests__/sessions.unit.ts`, `frontend/src/lib/api/__tests__/auth.unit.ts`,
+  and `ConfigModal/__tests__/passkeys-pairing-watch.unit.svelte.ts` for the re-read a pairing triggers.
 - **E2E Tests**: `frontend/tests/e2e/settings-passkeys.spec.ts` — the About tab's two credential sections are one file, because an "other" session is made by pairing a second device and only a ceremony can do that.
 
 `go test ./backend/auth/` verifies the hashed session and store logic. `npx playwright test settings-passkeys` verifies the UI and revocation flow.

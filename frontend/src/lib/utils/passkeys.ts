@@ -1,22 +1,48 @@
 /**
- * Reading a passkey list that changed underneath the reader.
+ * Reading the credential lists that changed underneath the reader.
  *
- * Settings → About re-reads `GET /api/auth/passkeys` while a pairing code is live, and the one question that
- * read has to answer is whether a credential *arrived*. It is answered by id and not by length: two devices
- * can register between two reads, a rename changes a row without changing the count, and the row that leaves
- * is a revoke, which is not a pairing.
+ * Settings → About re-reads both lists while a pairing code is live and asks whether the code was spent.
+ * The answer comes from ids, not from lengths: a rename changes a row without changing the count, and the
+ * row that leaves is a revoke. A code is spent two ways and only one of them writes a passkey, so the
+ * passkey row decides: one pairing announces once.
  */
-import type { PasskeyInfo } from '$lib/types';
+import type { PasskeyInfo, SessionInfo } from '$lib/types';
+
+/** Both credential lists, read together as one moment. */
+export interface CredentialRows {
+    passkeys: readonly PasskeyInfo[];
+    sessions: readonly SessionInfo[];
+}
+
+/** What the waiting code was spent on, carrying the row that says so: the section words its announcement
+ *  from what that row shows, so no label is decided here. */
+export type PairingArrival =
+    | { kind: 'passkey'; row: PasskeyInfo }
+    | { kind: 'session'; row: SessionInfo };
 
 /**
- * The newest row `before` does not hold, or `null` when nothing new arrived.
+ * What the code was spent on between two reads, or `null` when nothing arrived.
  *
- * `created_at` is fixed-width `RFC3339` UTC (`formatAuthTime`, `backend/server/handler_sessions.go`), so
- * comparing the text compares the instants — the same comparison the section's own row order makes.
+ * `before` is the read taken when the code was minted, so a row missing from it was written during the
+ * wait: no browser clock has to agree with the server's.
  */
-export function newlyPairedPasskey(before: readonly PasskeyInfo[], after: readonly PasskeyInfo[]): PasskeyInfo | null {
+export function pairingArrival(before: CredentialRows, after: CredentialRows): PairingArrival | null {
+    const paired = newestArrival(before.passkeys, after.passkeys);
+    if (paired) return { kind: 'passkey', row: paired };
+    // This browser's own row is not the device that just paired.
+    const signedIn = newestArrival(before.sessions, after.sessions.filter(row => !row.current));
+    return signedIn ? { kind: 'session', row: signedIn } : null;
+}
+
+/** The row `before` lacks with the newest `created_at`, or null when nothing arrived. Both lists store
+ *  `created_at` as fixed-width UTC text (`formatAuthTime`, `backend/server/handler_sessions.go`), so
+ *  comparing the text compares the instants. */
+function newestArrival<T extends { id: string; created_at: string }>(
+    before: readonly T[],
+    after: readonly T[],
+): T | null {
     const known = new Set(before.map(row => row.id));
-    let newest: PasskeyInfo | null = null;
+    let newest: T | null = null;
     for (const row of after) {
         if (known.has(row.id)) continue;
         if (!newest || row.created_at >= newest.created_at) newest = row;

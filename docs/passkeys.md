@@ -81,6 +81,16 @@ line.
 - **QR Codes**: Settings provides a PNG QR code for pairing links.
 - **Browser Flow**: `$lib/utils/login-flow.ts` manages the transition between the code field and passkey assertion.
 - **Management**: `ConfigModal/PasskeysSection.svelte` allows renaming and revoking devices.
+- **The pairing watch**: while a minted code is live, `ConfigModal/PasskeysSection.svelte` re-reads **both**
+  credential lists, because a code is spent two ways and only one of them writes a passkey.
+  `pairingArrival` (`$lib/utils/passkeys.ts`) reads the arrival out of the pair, and the passkey row decides,
+  so one pairing announces once. The panel offering the link leaves with the announcement and the sessions
+  list is re-read either way.
+- **The row is watched, not the code**: `FinishRegistration` and `PairingLogin` spend a code before the row it
+  pays for is written, and `undo` returns it when that write fails. A screen that asked the code whether it
+  was live would drop the panel a moment before the list can show the pairing, or over a code that still
+  works. The watch polls rather than listening: the app stream is subscribed by task and project and carries
+  no credential frame (`docs/api-contract.md`).
 
 ### Storage (`backend/store/passkeys.go`)
 Stores one row per device. `ResetPasskeys` deletes all records within a transaction.
@@ -104,6 +114,11 @@ code, so no passkey can be bought with it afterwards; the other ceremony's ticke
 
 ### E2E & Frontend Tests
 - `make test-e2e SPECS=login`: Verifies the full pairing and login flow.
-- `make test-e2e SPECS=settings-passkeys`: Verifies device management and pairing.
+- `make test-e2e SPECS=settings-passkeys`: Verifies device management and pairing. A device paired while the
+  About tab is open appears in **both** credential sections with no reload and no Refresh click; that is the
+  watch above, and it is the command that fails when it stops settling on its own.
+- `passkeys-pairing.unit.ts` holds `pairingArrival`; `passkeys-pairing-watch.unit.svelte.ts` holds the panel
+  leaving and the sibling list being re-read for each way a code is spent. The sign-in half lives only in
+  vitest: `MIKE_ALLOW_PAIRING_LOGIN` is read once at startup, so global setup does not open it for a spec.
 - `login-flow.unit.ts` & `app-shell-copy.unit.svelte.ts`: Verify the browser-side flow.
 - `TestPairingBannerPrintsOneRowPerAuthorizedHost` and `TestBootPairingPrintsAPairingURLForEveryAuthorizedHost` hold the banner's URL rows. `TestBootPairingURLNamesAHostThatCanCarryACredential` holds which address each URL names.
