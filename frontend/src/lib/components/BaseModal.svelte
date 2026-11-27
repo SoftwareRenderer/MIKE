@@ -12,6 +12,7 @@
         width = '640px',
         zIndex = Z.modal,
         floating = false,
+        dismissible = true,
         onBeforeClose,
         onClose,
         header,
@@ -31,8 +32,9 @@
         zIndex?: number;
         /* Non-modal floating window */
         floating?: boolean;
+        dismissible?: boolean;
         onBeforeClose?: () => boolean | Promise<boolean>;
-        onClose: () => void | Promise<void>;
+        onClose?: () => void | Promise<void>;
         header?: Snippet<[ { title: string } ]>;
         toolbar?: Snippet<[]>;
         footer?: Snippet<[]>;
@@ -57,7 +59,7 @@
     onMount(() => {
         triggerEl = document.activeElement as HTMLElement;
         if (modalEl && !floating) {
-            focusTrap = createFocusTrap(modalEl, handleClose);
+            focusTrap = createFocusTrap(modalEl, dismissible ? handleClose : undefined);
             queueMicrotask(() => focusTrap?.focusFirst());
         } else if (modalEl && floating) {
             // Focus the first focusable unless the content already took focus
@@ -82,7 +84,7 @@
      *  modal — otherwise Escape belongs to the app behind (e.g. clearing a
      *  gutter line selection in the editor). */
     function handleFloatingKeydown(e: KeyboardEvent) {
-        if (e.key === 'Escape' && modalEl && modalEl.contains(document.activeElement)) handleClose();
+        if (dismissible && e.key === 'Escape' && modalEl && modalEl.contains(document.activeElement)) handleClose();
     }
 
     async function handleClose() {
@@ -94,7 +96,7 @@
         closed = true;
         focusTrap?.destroy();
         focusTrap = null;
-        onClose();
+        await onClose?.();
         queueMicrotask(() => triggerEl?.focus());
     }
 </script>
@@ -117,7 +119,9 @@
             {:else}
                 <h2 id="modal-title">{title}</h2>
             {/if}
-            <button class="close-btn" onclick={handleClose} aria-label={t('app.close')} title={t('app.close')}><Icon src={closeIcon} width={16} height={16} /></button>
+            {#if dismissible}
+                <button class="close-btn" onclick={handleClose} aria-label={t('app.close')} title={t('app.close')}><Icon src={closeIcon} width={16} height={16} /></button>
+            {/if}
         </div>
         {#if toolbar}
             <div class="modal-toolbar">
