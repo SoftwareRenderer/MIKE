@@ -20,8 +20,9 @@ export function createFocusTrap(container: HTMLElement, onClose?: () => void) {
 
     function handleKeydown(e: KeyboardEvent) {
         if (e.key === 'Escape') {
+            if (!onClose) return;
             e.stopPropagation();
-            onClose?.();
+            onClose();
             return;
         }
         if (e.key !== 'Tab') return;
