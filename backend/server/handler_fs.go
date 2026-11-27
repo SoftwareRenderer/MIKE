@@ -804,7 +804,12 @@ func (s *Server) requiredProject(w http.ResponseWriter, r *http.Request) (*types
 // neither was supplied, which /api/fs allows for a bare browse. ok is false after
 // writing the response.
 func (s *Server) fsWorktreeRoot(w http.ResponseWriter, r *http.Request, project *types.Project) (root string, ok bool) {
-	taskID := r.URL.Query().Get("task")
+	return s.fsWorktreeRootForTask(w, project, r.URL.Query().Get("task"))
+}
+
+// fsWorktreeRootForTask is fsWorktreeRoot with the task as an argument: a paste across projects names two
+// trees and only one can be the request's own ?task=. The ownership check runs here for both.
+func (s *Server) fsWorktreeRootForTask(w http.ResponseWriter, project *types.Project, taskID string) (root string, ok bool) {
 	if taskID == "" {
 		if project != nil {
 			return project.Path, true
@@ -894,6 +899,33 @@ func projectFSRoots(project *types.Project, worktreeRoot string) []string {
 		roots = append(roots, wt)
 	}
 	return roots
+}
+
+// fsDeletionProtections is the set no file operation may remove or move away: the request's own trees,
+// every registered project's checkout, the worktree directory, the database directory and the working
+// directory. It is not the jail and must never feed it — the jail answers what a request may touch, not
+// what MIKE owns.
+func (s *Server) fsDeletionProtections(scopeRoots ...[]string) []string {
+	protected := []string{}
+	for _, roots := range scopeRoots {
+		protected = append(protected, roots...)
+	}
+	projects, err := s.store.ListProjects()
+	if err != nil {
+		// Keep the scope's own roots rather than refuse every delete.
+		logging.For(logging.HTTP).Warnf("deletion protections incomplete, project list unreadable: %v", err)
+	} else {
+		for _, p := range projects {
+			protected = append(protected, p.Path)
+		}
+	}
+	if s.configStore != nil {
+		protected = append(protected, s.configStore.WorkspaceDir(), s.configStore.DatabaseDir())
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		protected = append(protected, cwd)
+	}
+	return protected
 }
 
 // validateFSPath returns the host form of path, jailed to projectFSRoots() with every symlink
@@ -1001,7 +1033,14 @@ func fsBatchPaths(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 // because each check is a precondition of the next. project must not be nil, and ok is false after
 // the response is written.
 func (s *Server) fsRequestScope(w http.ResponseWriter, r *http.Request, project *types.Project) (fsScope, bool) {
-	worktreePath, ok := s.fsWorktreeRoot(w, r, project)
+	return s.fsScopeForTask(w, project, r.URL.Query().Get("task"))
+}
+
+// fsScopeForTask is fsRequestScope for a tree named by an id rather than by the query — the second tree
+// of a cross-project paste. Every scope a request honours is built here, so no call site can skip the
+// ownership and sandbox checks.
+func (s *Server) fsScopeForTask(w http.ResponseWriter, project *types.Project, taskID string) (fsScope, bool) {
+	worktreePath, ok := s.fsWorktreeRootForTask(w, project, taskID)
 	if !ok {
 		return fsScope{}, false
 	}

@@ -324,6 +324,10 @@ Enforced by the server process, so it holds for non-sandboxed projects too.
 
 - **File endpoints are jailed to the project plus the task the request names** — never the workspace dir —
   and containment checks the lexical **and** the symlink-resolved path.
+- **A paste between two trees jails each side to its own scope**, and the two root lists are never merged.
+- **A file request never moves, renames or deletes a project checkout or a task worktree**, nor a folder
+  holding one. One refusal (`fsutil.guardRemoval`) serves all three. A move between two trees copies under
+  the copy limits before it deletes. `docs/confinement.md → File endpoints`.
 - **A jailed read opens the file the check named**, not the name — `fsutil.OpenVerified` — because whoever
   owns the directory can move other bytes under that name in the gap.
 - **The no-project file flow is jailed to `$HOME` plus the declared directories**, decided once at startup

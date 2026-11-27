@@ -22,6 +22,7 @@
     import { t, type MessageKey } from '$lib/i18n';
     import { explorerPathHref } from '$lib/utils/app-link';
     import { confirmList, pasteTarget, rowIsSelectable } from '$lib/utils/file-selection';
+    import { fileClipboard } from '$lib/services/file-clipboard.svelte';
     import { baseName, folderName } from '$lib/utils/path';
     import { errorText } from '$lib/utils/error-text';
     import type { FsEvent } from '$lib/utils/fs-event';
@@ -393,9 +394,9 @@
 
     // ── Selection, the context menu, and the clipboard ──
     //
-    // The clipboard belongs to this panel alone: a cut must not survive a project switch.
+    // The clipboard is app state (services/file-clipboard.svelte.ts); `mutating` stays local.
 
-    let clipboard = $state<{ mode: 'copy' | 'cut'; paths: string[] } | null>(null);
+    const clipboard = fileClipboard;
     let menu = $state<{ x: number; y: number; entry: FsEntry | null } | null>(null);
     let renaming = $state<string | null>(null);
     let renameValue = $state('');
@@ -413,6 +414,10 @@
         return { projectId, taskId: taskId || undefined };
     }
 
+    function clipIsMine(): boolean {
+        return clipboard.belongsTo(opsScope());
+    }
+
     /** Held from the listing, which asks git once a directory, so the dialog asks git nothing. */
     let ignoredByPath = $derived.by(() => {
         const verdicts: Record<string, boolean> = {};
@@ -421,7 +426,7 @@
     });
 
     function isCut(path: string): boolean {
-        return clipboard?.mode === 'cut' && clipboard.paths.includes(path);
+        return clipboard.mode === 'cut' && clipIsMine() && clipboard.paths.includes(path);
     }
 
     function handleRowClick(e: MouseEvent, entry: FsEntry, index: number): void {
@@ -488,7 +493,7 @@
             items.push({ label: t('explorer.shared.newFileTitle'), icon: 'newfile', run: () => void toggleNewFile() });
             items.push({ label: t('explorer.shared.newFolder'), icon: 'newfolder', run: () => void toggleNewFolder() });
         }
-        if (clipboard) {
+        if (!clipboard.empty) {
             items.push({
                 label: t('explorer.shared.menuPaste'),
                 icon: 'paste',
@@ -505,7 +510,7 @@
 
     function setClipboard(mode: 'copy' | 'cut', paths: string[]): void {
         if (paths.length === 0) return;
-        clipboard = { mode, paths };
+        clipboard.set(mode, paths, opsScope());
         dialogStore.showToast(t(mode === 'copy' ? 'explorer.shared.copiedCount' : 'explorer.shared.cutCount', { count: paths.length }), 'success');
     }
 
@@ -557,13 +562,16 @@
 
     /** The keyboard names the folder being listed; the menu's Paste names the folder it was opened on (`pasteTarget`). */
     async function pasteInto(dest: string): Promise<void> {
-        const clip = clipboard;
-        if (!clip || mutating) return;
+        const mode = clipboard.mode;
+        const from = clipboard.scope;
+        if (!mode || !from || mutating) return;
+        const paths = clipboard.paths;
         mutating = true;
         try {
-            const res = clip.mode === 'copy'
-                ? await copyFsPaths(opsScope(), clip.paths, dest)
-                : await moveFsPaths(opsScope(), clip.paths, dest);
+            const source = clipIsMine() ? undefined : from;
+            const res = mode === 'copy'
+                ? await copyFsPaths(opsScope(), paths, dest, source)
+                : await moveFsPaths(opsScope(), paths, dest, source);
             reportOps(res, 'explorer.shared.pastedCount');
             await afterMutation();
             const renamed = res.done.filter(d => d.renamed && d.to);
@@ -574,10 +582,10 @@
                     items: renamed.map(d => t('explorer.shared.pasteRenamedEntry', { from: baseName(d.from), to: baseName(d.to || '') })),
                 });
             }
-            if (clip.mode === 'cut') {
-                clipboard = null;
-                onDeleted?.(res.done.map(d => d.from));
-            }
+            // A cut takes the rows away, and a paste that landed nothing has rows that are gone too; a clip
+            // that keeps offering them is worse than an empty one.
+            if (mode === 'cut' || res.done.length === 0) clipboard.clear();
+            if (mode === 'cut' && res.done.length > 0) onDeleted?.(res.done.map(d => d.from));
         } catch (e) {
             reportFailure(e);
         } finally {

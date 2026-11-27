@@ -51,6 +51,96 @@ func TestRemoveTreeRefusesTreeRoots(t *testing.T) {
 	}
 }
 
+// TestMoveRefusesTreeRoots: a move deletes its source, so the rule that keeps a project checkout and a
+// task worktree on disk has to hold there too.
+func TestMoveRefusesTreeRoots(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(src, dst string, protected []string) error
+	}{
+		{"move", MovePath},
+		{"move across trees", MoveAcrossTrees},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			checkout := filepath.Join(dir, "checkout")
+			worktree := filepath.Join(dir, "worktrees", "proj", "task-1")
+			writeTestFile(t, filepath.Join(checkout, "main.go"), "package main")
+			if err := os.MkdirAll(worktree, 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			protected := []string{checkout, worktree}
+			if err := tc.run(checkout, filepath.Join(worktree, "relocated"), protected); !errors.Is(err, ErrProtectedPath) {
+				t.Errorf("a move of the checkout root = %v, want ErrProtectedPath", err)
+			}
+			if _, err := os.Stat(filepath.Join(checkout, "main.go")); err != nil {
+				t.Errorf("a refused move must leave the checkout where it was: %v", err)
+			}
+			if err := tc.run(filepath.Join(dir, "worktrees"), filepath.Join(dir, "gone"), protected); !errors.Is(err, ErrProtectedPath) {
+				t.Errorf("a move of a folder holding a worktree = %v, want ErrProtectedPath", err)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, "gone")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("a refused move left a destination behind")
+			}
+		})
+	}
+}
+
+// TestMoveAcrossTreesCopiesBeforeItDeletes: two trees are never renamed over, so the copy carries the
+// limits and the source stands until the copy is done.
+func TestMoveAcrossTreesCopiesBeforeItDeletes(t *testing.T) {
+	dir := t.TempDir()
+	srcTree := filepath.Join(dir, "a", "pkg")
+	dstDir := filepath.Join(dir, "b", "in")
+	writeTestFile(t, filepath.Join(srcTree, "a.go"), "package a")
+	writeTestFile(t, filepath.Join(srcTree, "deep", "b.go"), "package b")
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// The two trees' own roots are protected; a folder inside one of them is not.
+	if err := MoveAcrossTrees(srcTree, filepath.Join(dstDir, "pkg"), []string{filepath.Join(dir, "a"), filepath.Join(dir, "b")}); err != nil {
+		t.Fatalf("MoveAcrossTrees: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dstDir, "pkg", "deep", "b.go")); err != nil || string(got) != "package b" {
+		t.Fatalf("moved content: %q, %v", got, err)
+	}
+	if _, err := os.Lstat(srcTree); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the source tree is still there: %v", err)
+	}
+}
+
+// TestMoveAcrossTreesRefusesOversizedFile: a rename would move a file the copy limits refuse, and a copy
+// that stopped halfway leaves the source where it was.
+func TestMoveAcrossTreesRefusesOversizedFile(t *testing.T) {
+	dir := t.TempDir()
+	srcTree := filepath.Join(dir, "a", "pkg")
+	dstDir := filepath.Join(dir, "b", "in")
+	writeTestFile(t, filepath.Join(srcTree, "a.go"), "package a")
+	big := filepath.Join(srcTree, "big.bin")
+	f, err := os.Create(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(CopyMaxBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := MoveAcrossTrees(srcTree, filepath.Join(dstDir, "pkg"), nil); !errors.Is(err, ErrCopyTooLarge) {
+		t.Fatalf("MoveAcrossTrees = %v, want ErrCopyTooLarge", err)
+	}
+	for _, kept := range []string{"a.go", "big.bin"} {
+		if _, err := os.Stat(filepath.Join(srcTree, kept)); err != nil {
+			t.Errorf("the refused move left %s behind: %v", kept, err)
+		}
+	}
+}
+
 func TestRemoveTreeRefusesGitPaths(t *testing.T) {
 	dir := t.TempDir()
 	// A worktree's .git is a file rather than a folder; both are refused.
@@ -287,7 +377,8 @@ func TestCopyAndMoveRefuseADestinationInsideTheSource(t *testing.T) {
 		run  func(src, dst string) error
 	}{
 		{"copy", CopyTree},
-		{"move", MovePath},
+		{"move", func(src, dst string) error { return MovePath(src, dst, nil) }},
+		{"move across trees", func(src, dst string) error { return MoveAcrossTrees(src, dst, nil) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -315,7 +406,7 @@ func TestMovePathAcrossOneFilesystem(t *testing.T) {
 	writeTestFile(t, src, "moved")
 	dst := filepath.Join(dir, "dst.txt")
 
-	if err := MovePath(src, dst); err != nil {
+	if err := MovePath(src, dst, nil); err != nil {
 		t.Fatalf("MovePath: %v", err)
 	}
 	if _, err := os.Lstat(src); !errors.Is(err, os.ErrNotExist) {

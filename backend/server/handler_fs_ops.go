@@ -14,12 +14,13 @@ import (
 	"mike/pkg/logging"
 )
 
-// Every path in a request is checked against the project before any of them is touched, so a
-// refused request moves nothing. A failure while running is reported for that one item and the
-// rest go ahead.
+// Every path is checked against the jail of the tree it belongs to before any of them is touched, so a
+// refused request moves nothing: the sources against `fromProject`/`fromTask`, the destination against
+// `project`/`task`. The two root lists are never merged. A failure while running is reported for that one
+// item and the rest go ahead.
 //
-// These work on the host filesystem even for a sandboxed project, because that is where the bind
-// mount's bytes are. fsScopeTarget converts the container path the browser sent.
+// These work on the host filesystem even for a sandboxed project, because that is where the bind mount's
+// bytes are. fsScopeTarget converts a container path by its own scope's project.
 
 // maxFSOpsBatch is the most paths one request may carry.
 const maxFSOpsBatch = 100
@@ -28,6 +29,10 @@ const maxFSOpsBatch = 100
 type fsOpsRequest struct {
 	Paths []string `json:"paths"`
 	Dest  string   `json:"dest"`
+	// FromProject and FromTask name the tree the paths are read from, when that is not the tree being
+	// written into. Absent means the request's own project and task.
+	FromProject string `json:"fromProject,omitempty"`
+	FromTask    string `json:"fromTask,omitempty"`
 }
 
 // fsOpsItem is one path of the answer, named the way the caller named it, so a caller browsing a
@@ -78,10 +83,38 @@ type fsOpsPath struct {
 type fsOpsBatch struct {
 	paths []fsOpsPath
 	dest  fsOpsPath
+	// protected is fsDeletionProtections for both scopes.
+	protected []string
+	// sameTree is whether the sources and the destination are one tree; only then may a move rename.
+	sameTree bool
 }
 
-// decodeFSOpsBatch decodes a batch and verifies all paths against the project jail.
-func (s *Server) decodeFSOpsBatch(w http.ResponseWriter, r *http.Request, needDest bool) (fsOpsBatch, bool) {
+// scopesAreOne is whether two scopes name the same tree — the only case where os.Rename is an honest move.
+func scopesAreOne(a, b fsScope) bool {
+	return a.project != nil && b.project != nil && a.project.ID == b.project.ID && a.worktreePath == b.worktreePath
+}
+
+// fsSourceScope is the tree a batch reads from; with neither field set it is the tree it writes into. A
+// task without a project is refused: a scope with no project has no jail.
+func (s *Server) fsSourceScope(w http.ResponseWriter, req fsOpsRequest, into fsScope) (fsScope, bool) {
+	if req.FromProject == "" && req.FromTask == "" {
+		return into, true
+	}
+	if req.FromProject == "" {
+		JSONError(w, http.StatusBadRequest, "fromTask requires fromProject")
+		return fsScope{}, false
+	}
+	project, err := s.store.GetProject(req.FromProject)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "project not found")
+		return fsScope{}, false
+	}
+	return s.fsScopeForTask(w, project, req.FromTask)
+}
+
+// decodeFSOpsBatch decodes a batch and resolves every path against its own scope's jail before any of them
+// is touched. allowFrom is set by the operations that read and write different trees.
+func (s *Server) decodeFSOpsBatch(w http.ResponseWriter, r *http.Request, needDest, allowFrom bool) (fsOpsBatch, bool) {
 	var req fsOpsRequest
 	if !httputil.DecodeJSON(w, r, &req) {
 		return fsOpsBatch{}, false
@@ -102,14 +135,27 @@ func (s *Server) decodeFSOpsBatch(w http.ResponseWriter, r *http.Request, needDe
 	if !ok {
 		return fsOpsBatch{}, false
 	}
-	scope, ok := s.fsRequestScope(w, r, project)
+	destScope, ok := s.fsRequestScope(w, r, project)
 	if !ok {
 		return fsOpsBatch{}, false
 	}
+	srcScope := destScope
+	if allowFrom {
+		if srcScope, ok = s.fsSourceScope(w, req, destScope); !ok {
+			return fsOpsBatch{}, false
+		}
+	} else if req.FromProject != "" || req.FromTask != "" {
+		// Only the paste reads and writes two trees.
+		JSONError(w, http.StatusBadRequest, "this operation reads and writes one tree")
+		return fsOpsBatch{}, false
+	}
 
-	batch := fsOpsBatch{}
+	batch := fsOpsBatch{
+		sameTree:  scopesAreOne(srcScope, destScope),
+		protected: s.fsDeletionProtections(srcScope.roots, destScope.roots),
+	}
 	for _, p := range req.Paths {
-		target, err := s.fsScopeTarget(scope, p)
+		target, err := s.fsScopeTarget(srcScope, p)
 		if err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return fsOpsBatch{}, false
@@ -119,7 +165,7 @@ func (s *Server) decodeFSOpsBatch(w http.ResponseWriter, r *http.Request, needDe
 	if !needDest {
 		return batch, true
 	}
-	dest, err := s.fsScopeTarget(scope, req.Dest)
+	dest, err := s.fsScopeTarget(destScope, req.Dest)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return fsOpsBatch{}, false
@@ -146,7 +192,7 @@ func (s *Server) decodeFSOpsBatch(w http.ResponseWriter, r *http.Request, needDe
 
 // handleFSDelete removes every path it is given, a folder together with everything under it.
 func (s *Server) handleFSDelete(w http.ResponseWriter, r *http.Request) {
-	batch, ok := s.decodeFSOpsBatch(w, r, false)
+	batch, ok := s.decodeFSOpsBatch(w, r, false, false)
 	if !ok {
 		return
 	}
@@ -158,7 +204,7 @@ func (s *Server) handleFSDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		// A project's checkout and a task's worktree are directories this server made and removes
 		// elsewhere.
-		if err := fsutil.RemoveTree(p.target.path, p.target.roots); err != nil {
+		if err := fsutil.RemoveTree(p.target.path, batch.protected); err != nil {
 			res.addFailure(p.asked, "delete", err)
 			continue
 		}
@@ -179,14 +225,19 @@ func (s *Server) handleFSMovePaths(w http.ResponseWriter, r *http.Request) {
 
 // fsOpsPaste is the paste. A name the destination already has is neither an error nor an overwrite:
 // the item lands as `name copy`, `name copy2`, … and the answer says which.
-func (s *Server) fsOpsPaste(w http.ResponseWriter, r *http.Request, move bool) {
-	batch, ok := s.decodeFSOpsBatch(w, r, true)
+func (s *Server) fsOpsPaste(w http.ResponseWriter, r *http.Request, moveAll bool) {
+	batch, ok := s.decodeFSOpsBatch(w, r, true, true)
 	if !ok {
 		return
 	}
 	op, run := "copy", fsutil.CopyTree
-	if move {
-		op, run = "move", fsutil.MovePath
+	if moveAll {
+		op = "move"
+		if batch.sameTree {
+			run = func(src, dst string) error { return fsutil.MovePath(src, dst, batch.protected) }
+		} else {
+			run = func(src, dst string) error { return fsutil.MoveAcrossTrees(src, dst, batch.protected) }
+		}
 	}
 	res := fsOpsResponse{Done: []fsOpsItem{}, Failed: []fsOpsItem{}}
 	for _, p := range batch.paths {
@@ -196,7 +247,7 @@ func (s *Server) fsOpsPaste(w http.ResponseWriter, r *http.Request, move bool) {
 		}
 		// Moving a file into the folder it is already in does nothing. Copying it there makes a
 		// duplicate, so only the move stops here.
-		if move && filepath.Dir(p.target.path) == batch.dest.target.path {
+		if moveAll && filepath.Dir(p.target.path) == batch.dest.target.path {
 			res.addDone(p.asked, "", false)
 			continue
 		}
@@ -254,7 +305,7 @@ func (s *Server) handleFSRenamePath(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusConflict, "that name is already taken in this folder")
 		return
 	}
-	if err := fsutil.MovePath(target.path, filepath.Join(dir, name)); err != nil {
+	if err := fsutil.MovePath(target.path, filepath.Join(dir, name), s.fsDeletionProtections(scope.roots)); err != nil {
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			JSONError(w, http.StatusNotFound, "file not found")

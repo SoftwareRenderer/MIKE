@@ -351,6 +351,94 @@ func TestFSMoveBetweenCheckoutAndWorktree(t *testing.T) {
 	}
 }
 
+// fsOpsWriteFile writes one file at a path the test chose.
+func fsOpsWriteFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFSMoveRefusesTheProjectCheckoutRoot: the checkout is inside the jail, so only the protection list
+// keeps it on disk — for a move as much as for a delete.
+func TestFSMoveRefusesTheProjectCheckoutRoot(t *testing.T) {
+	s := testServer(t)
+	projID := "fs-ops-move-root"
+	repo := fsOpsGitRepo(t, s, projID, map[string]string{"seed.txt": "seed", "keep.txt": "keep"})
+	taskID := createTestTask(t, s, projID, "move the root")
+	worktree, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
+	if err != nil {
+		t.Fatalf("create worktree: %v", err)
+	}
+
+	for _, route := range []string{"move", "delete"} {
+		status, res := fsOpsPost(t, s, route, projID, taskID, map[string]any{
+			"paths": []string{repo},
+			"dest":  worktree,
+		})
+		if status != http.StatusOK || len(res.Done) != 0 || len(res.Failed) != 1 {
+			t.Fatalf("%s: status %d, done/failed = %+v / %+v", route, status, res.Done, res.Failed)
+		}
+		if !strings.Contains(res.Failed[0].Reason, "cannot be deleted or moved") {
+			t.Errorf("%s: reason = %q, want the protected-directory refusal", route, res.Failed[0].Reason)
+		}
+	}
+	for _, name := range []string{"seed.txt", "keep.txt"} {
+		if _, err := os.Stat(filepath.Join(repo, name)); err != nil {
+			t.Fatalf("the project folder no longer holds %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
+		t.Errorf("the checkout is no longer a repository: %v", err)
+	}
+}
+
+// TestFSDeleteAndMoveRefuseAFolderHoldingAnotherProject: one project may be cloned inside another's
+// folder, so containment cannot say whether MIKE owns what is in there; only the project list can.
+func TestFSDeleteAndMoveRefuseAFolderHoldingAnotherProject(t *testing.T) {
+	s := testServer(t)
+	base := t.TempDir()
+	outer := filepath.Join(base, "outer")
+	inner := filepath.Join(outer, "inner")
+	for _, d := range []string{outer, inner} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fsOpsWriteFile(t, filepath.Join(outer, "mine.txt"), "mine")
+	fsOpsWriteFile(t, filepath.Join(inner, "theirs.txt"), "theirs")
+	if err := s.store.CreateProject(&types.Project{ID: "fs-ops-outer", Name: "Outer", Path: outer}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.CreateProject(&types.Project{ID: "fs-ops-inner", Name: "Inner", Path: inner}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, res := fsOpsPost(t, s, "delete", "fs-ops-outer", "", map[string]any{"paths": []string{inner}})
+	if status != http.StatusOK || len(res.Done) != 0 || len(res.Failed) != 1 {
+		t.Fatalf("delete: status %d, done/failed = %+v / %+v", status, res.Done, res.Failed)
+	}
+	if _, err := os.Stat(filepath.Join(inner, "theirs.txt")); err != nil {
+		t.Errorf("deleting the outer project's folder destroyed the inner project: %v", err)
+	}
+
+	// A different folder, so the move is not the no-op the paste short-circuits into "done".
+	movedTo := filepath.Join(outer, "moved-to")
+	if err := os.MkdirAll(movedTo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	status, res = fsOpsPost(t, s, "move", "fs-ops-outer", "", map[string]any{"paths": []string{inner}, "dest": movedTo})
+	if status != http.StatusOK || len(res.Done) != 0 || len(res.Failed) != 1 {
+		t.Fatalf("move: status %d, done/failed = %+v / %+v", status, res.Done, res.Failed)
+	}
+	if _, err := os.Stat(filepath.Join(inner, "theirs.txt")); err != nil {
+		t.Errorf("moving the outer project's folder destroyed the inner project: %v", err)
+	}
+}
+
 // TestFSMoveNeedsItsOwnTask: a task belonging to another project cannot point this request at its
 // worktree.
 func TestFSMoveNeedsItsOwnTask(t *testing.T) {
@@ -365,6 +453,204 @@ func TestFSMoveNeedsItsOwnTask(t *testing.T) {
 	})
 	if status == http.StatusOK {
 		t.Fatal("a move scoped to a task the project does not own succeeded")
+	}
+}
+
+// fsOpsWorktree starts a task of `projID`, gives it a worktree, puts `files` in it, and returns the task
+// id and the worktree path.
+func fsOpsWorktree(t *testing.T, s *Server, projID, prompt string, files map[string]string) (string, string) {
+	t.Helper()
+	taskID := createTestTask(t, s, projID, prompt)
+	worktree, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
+	if err != nil {
+		t.Fatalf("create worktree: %v", err)
+	}
+	for rel, body := range files {
+		fsOpsWriteFile(t, filepath.Join(worktree, rel), body)
+	}
+	return taskID, worktree
+}
+
+// TestFSCopyFromAnotherProject: the paths are read from the tree `fromProject` names and written into the
+// request's own tree.
+func TestFSCopyFromAnotherProject(t *testing.T) {
+	s := testServer(t)
+	src := fsOpsGitRepo(t, s, "fs-ops-cross-src", map[string]string{"a.txt": "a", "pkg/b.txt": "b"})
+	dst := fsOpsGitRepo(t, s, "fs-ops-cross-dst", map[string]string{"keep.txt": "k"})
+
+	status, res := fsOpsPost(t, s, "copy", "fs-ops-cross-dst", "", map[string]any{
+		"paths":       []string{filepath.Join(src, "a.txt"), filepath.Join(src, "pkg")},
+		"dest":        dst,
+		"fromProject": "fs-ops-cross-src",
+	})
+	if status != http.StatusOK || len(res.Done) != 2 || len(res.Failed) != 0 {
+		t.Fatalf("status %d, done/failed = %+v / %+v", status, res.Done, res.Failed)
+	}
+	// The answer names each destination the way the caller named it, in the order it named them.
+	for i, to := range []string{filepath.Join(dst, "a.txt"), filepath.Join(dst, "pkg")} {
+		if res.Done[i].To != to {
+			t.Errorf("done[%d].To = %q, want %q", i, res.Done[i].To, to)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "a.txt")); err != nil || string(got) != "a" {
+		t.Errorf("the file did not cross: %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "pkg", "b.txt")); err != nil || string(got) != "b" {
+		t.Errorf("the folder did not cross: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(src, "a.txt")); err != nil {
+		t.Errorf("a copy took from the source project: %v", err)
+	}
+}
+
+// TestFSCutFromAnotherProject: a cut across projects lands in the destination and leaves the source tree
+// holding nothing of its own.
+func TestFSCutFromAnotherProject(t *testing.T) {
+	s := testServer(t)
+	src := fsOpsGitRepo(t, s, "fs-ops-cut-src", map[string]string{"pkg/b.txt": "b"})
+	dst := fsOpsGitRepo(t, s, "fs-ops-cut-dst", map[string]string{"keep.txt": "k"})
+
+	status, res := fsOpsPost(t, s, "move", "fs-ops-cut-dst", "", map[string]any{
+		"paths":       []string{filepath.Join(src, "pkg")},
+		"dest":        dst,
+		"fromProject": "fs-ops-cut-src",
+	})
+	if status != http.StatusOK || len(res.Done) != 1 || len(res.Failed) != 0 {
+		t.Fatalf("status %d, done/failed = %+v / %+v", status, res.Done, res.Failed)
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "pkg", "b.txt")); err != nil || string(got) != "b" {
+		t.Errorf("the folder did not arrive: %q, %v", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(src, "pkg")); !os.IsNotExist(err) {
+		t.Errorf("the cut left the source behind: %v", err)
+	}
+}
+
+// TestFSCopyBetweenTaskWorktrees: a paste from one task's Explorer into another's, inside one project and
+// across two; each side is jailed to its own task's worktree.
+func TestFSCopyBetweenTaskWorktrees(t *testing.T) {
+	s := testServer(t)
+	fsOpsGitRepo(t, s, "fs-ops-wtsrc", map[string]string{"seed.txt": "seed"})
+	fsOpsGitRepo(t, s, "fs-ops-wtdst", map[string]string{"seed.txt": "seed"})
+
+	srcTask, srcWT := fsOpsWorktree(t, s, "fs-ops-wtsrc", "donor", map[string]string{"note.md": "note"})
+	dstTask, dstWT := fsOpsWorktree(t, s, "fs-ops-wtdst", "recipient", nil)
+
+	status, res := fsOpsPost(t, s, "copy", "fs-ops-wtdst", dstTask, map[string]any{
+		"paths":       []string{filepath.Join(srcWT, "note.md")},
+		"dest":        dstWT,
+		"fromProject": "fs-ops-wtsrc",
+		"fromTask":    srcTask,
+	})
+	if status != http.StatusOK || len(res.Done) != 1 || len(res.Failed) != 0 {
+		t.Fatalf("across projects: status %d, done/failed = %+v / %+v", status, res.Done, res.Failed)
+	}
+	if _, err := os.Stat(filepath.Join(dstWT, "note.md")); err != nil {
+		t.Fatalf("the file did not reach the other project's worktree: %v", err)
+	}
+
+	// Inside one project the two worktrees are still two trees, so this is a copy and not a rename.
+	fsOpsGitRepo(t, s, "fs-ops-wtsame", map[string]string{"seed.txt": "seed"})
+	one, oneWT := fsOpsWorktree(t, s, "fs-ops-wtsame", "donor", map[string]string{"x.txt": "x"})
+	two, twoWT := fsOpsWorktree(t, s, "fs-ops-wtsame", "recipient", nil)
+	status, res = fsOpsPost(t, s, "copy", "fs-ops-wtsame", two, map[string]any{
+		"paths":       []string{filepath.Join(oneWT, "x.txt")},
+		"dest":        twoWT,
+		"fromProject": "fs-ops-wtsame",
+		"fromTask":    one,
+	})
+	if status != http.StatusOK || len(res.Done) != 1 || len(res.Failed) != 0 {
+		t.Fatalf("within a project: status %d, done/failed = %+v / %+v", status, res.Done, res.Failed)
+	}
+	if _, err := os.Stat(filepath.Join(twoWT, "x.txt")); err != nil {
+		t.Errorf("the sibling worktree got nothing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(oneWT, "x.txt")); err != nil {
+		t.Errorf("a copy emptied the donor worktree: %v", err)
+	}
+}
+
+// TestFSCrossPasteCannotReachBeyondEitherJail: two jails, never merged — a source cannot come from the
+// destination's checkout, and a destination cannot be a folder in the source's.
+func TestFSCrossPasteCannotReachBeyondEitherJail(t *testing.T) {
+	s := testServer(t)
+	src := fsOpsGitRepo(t, s, "fs-ops-jail-src", map[string]string{"a.txt": "a"})
+	dst := fsOpsGitRepo(t, s, "fs-ops-jail-dst", map[string]string{"b.txt": "b"})
+
+	if status, _ := fsOpsPost(t, s, "copy", "fs-ops-jail-dst", "", map[string]any{
+		"paths":       []string{filepath.Join(dst, "b.txt")},
+		"dest":        dst,
+		"fromProject": "fs-ops-jail-src",
+	}); status == http.StatusOK {
+		t.Error("a source inside the destination project was accepted")
+	}
+	if status, _ := fsOpsPost(t, s, "copy", "fs-ops-jail-dst", "", map[string]any{
+		"paths":       []string{filepath.Join(src, "a.txt")},
+		"dest":        src,
+		"fromProject": "fs-ops-jail-src",
+	}); status == http.StatusOK {
+		t.Error("a destination inside the source project was accepted")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "a.txt")); !os.IsNotExist(err) {
+		t.Errorf("a refused paste still wrote: %v", err)
+	}
+}
+
+// TestFSSourceTaskNeedsItsOwnProject: a task alone names a worktree but not the project whose jail reads
+// it, and a scope with no project has no jail.
+func TestFSSourceTaskNeedsItsOwnProject(t *testing.T) {
+	s := testServer(t)
+	src := fsOpsGitRepo(t, s, "fs-ops-src-needs", map[string]string{"a.txt": "a"})
+	dst := fsOpsGitRepo(t, s, "fs-ops-dst-needs", map[string]string{"b.txt": "b"})
+	srcTask, srcWT := fsOpsWorktree(t, s, "fs-ops-src-needs", "donor", map[string]string{"n.md": "n"})
+
+	if status, _ := fsOpsPost(t, s, "copy", "fs-ops-dst-needs", "", map[string]any{
+		"paths":    []string{filepath.Join(srcWT, "n.md")},
+		"dest":     dst,
+		"fromTask": srcTask,
+	}); status != http.StatusBadRequest {
+		t.Errorf("fromTask alone: status %d, want 400", status)
+	}
+	if _, err := os.Stat(filepath.Join(src, "a.txt")); err != nil {
+		t.Errorf("the refused request disturbed the source: %v", err)
+	}
+}
+
+// TestFSSourceTaskMustBelongToItsProject: the ownership check a single-tree request runs has to run on the
+// source side too.
+func TestFSSourceTaskMustBelongToItsProject(t *testing.T) {
+	s := testServer(t)
+	fsOpsGitRepo(t, s, "fs-ops-own-src", map[string]string{"a.txt": "a"})
+	dst := fsOpsGitRepo(t, s, "fs-ops-own-dst", map[string]string{"b.txt": "b"})
+	foreignTask, foreignWT := fsOpsWorktree(t, s, "fs-ops-own-dst", "not the donor", map[string]string{"secret.md": "secret"})
+
+	if status, _ := fsOpsPost(t, s, "copy", "fs-ops-own-dst", "", map[string]any{
+		"paths":       []string{filepath.Join(foreignWT, "secret.md")},
+		"dest":        dst,
+		"fromProject": "fs-ops-own-src",
+		"fromTask":    foreignTask,
+	}); status == http.StatusOK {
+		t.Fatal("a source task from another project was honoured")
+	}
+}
+
+// TestFSDeleteCannotReadFromAnotherProject: only the paste reads and writes two trees.
+func TestFSDeleteCannotReadFromAnotherProject(t *testing.T) {
+	s := testServer(t)
+	src := fsOpsGitRepo(t, s, "fs-ops-del-src", map[string]string{"a.txt": "a"})
+	dst := fsOpsGitRepo(t, s, "fs-ops-del-dst", map[string]string{"b.txt": "b"})
+
+	if status, _ := fsOpsPost(t, s, "delete", "fs-ops-del-dst", "", map[string]any{
+		"paths":       []string{filepath.Join(dst, "b.txt")},
+		"fromProject": "fs-ops-del-src",
+	}); status != http.StatusBadRequest {
+		t.Errorf("delete with fromProject: status %d, want 400", status)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "b.txt")); err != nil {
+		t.Errorf("the refused delete removed the file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(src, "a.txt")); err != nil {
+		t.Errorf("the refused delete reached the other project: %v", err)
 	}
 }
 

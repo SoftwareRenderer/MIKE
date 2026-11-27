@@ -1,4 +1,6 @@
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
+
+import { fileClipboard } from '$lib/services/file-clipboard.svelte';
 
 // Patch svelte's lifecycle functions before any test file runs.
 // In jsdom, Svelte's SSR runtime doesn't have onMount/onDestroy.
@@ -72,3 +74,8 @@ if (typeof dialogPrototype.showModal !== 'function') {
         configurable: true,
     });
 }
+
+// The clipboard is app state, so one file's rows would be visible to the next. Every test starts empty.
+afterEach(() => {
+    fileClipboard.clear();
+});

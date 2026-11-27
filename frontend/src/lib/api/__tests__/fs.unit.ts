@@ -283,3 +283,33 @@ describe('readFsArchiveEntry', () => {
         expect(binary.message).toBe('not a text file');
     });
 });
+
+describe('the tree a batch operation reads from', () => {
+    const EMPTY = { done: [], failed: [] };
+
+    it('sends the source scope only when the paste crosses trees', async () => {
+        const { copyFsPaths, moveFsPaths } = await import('$lib/api/fs-ops');
+        mockFetch.mockResolvedValue(res(200, EMPTY));
+
+        await copyFsPaths({ projectId: 'p-b' }, ['/a/x.txt'], '/b', { projectId: 'p-a', taskId: 't-a' });
+        expect(sent(0).url.searchParams.get('project')).toBe('p-b');
+        expect(JSON.parse(sent(0).init.body)).toEqual({ paths: ['/a/x.txt'], dest: '/b', fromProject: 'p-a', fromTask: 't-a' });
+
+        // The ordinary paste names one tree, in the query, and nothing in the body.
+        await moveFsPaths({ projectId: 'p-b', taskId: 't-b' }, ['/b/x.txt'], '/b/sub');
+        expect(sent(1).url.searchParams.get('task')).toBe('t-b');
+        expect(JSON.parse(sent(1).init.body)).toEqual({ paths: ['/b/x.txt'], dest: '/b/sub' });
+    });
+
+    it('carries no source scope on a delete or a rename, which read and write one tree', async () => {
+        const { deleteFsPaths, renameFsPath } = await import('$lib/api/fs-ops');
+        mockFetch.mockResolvedValue(res(200, EMPTY));
+
+        await deleteFsPaths({ projectId: 'p-b' }, ['/b/x.txt']);
+        expect(JSON.parse(sent(0).init.body)).toEqual({ paths: ['/b/x.txt'] });
+
+        mockFetch.mockResolvedValue(res(200, { path: '/b/y.txt' }));
+        await renameFsPath({ projectId: 'p-b' }, '/b/x.txt', 'y.txt');
+        expect(JSON.parse(sent(1).init.body)).toEqual({ path: '/b/x.txt', name: 'y.txt' });
+    });
+});

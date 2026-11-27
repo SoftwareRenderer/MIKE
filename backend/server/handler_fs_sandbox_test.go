@@ -529,3 +529,39 @@ func TestFSMkdirOfASandboxedProjectMakesTheHostDirectory(t *testing.T) {
 		t.Error("creating a folder started the container")
 	}
 }
+
+// TestFSCrossProjectPasteUsesEachSidesOwnMount: each side is translated by the project of the scope it was
+// resolved against, so a source path wearing the destination's mount names no file.
+func TestFSCrossProjectPasteUsesEachSidesOwnMount(t *testing.T) {
+	s := testServer(t)
+	sandboxcheck.RequireAvailable(t, s.sandboxMgr)
+	srcRepo, dstRepo := t.TempDir(), t.TempDir()
+	fsOpsWriteFile(t, filepath.Join(srcRepo, "note.md"), "note\n")
+	fsOpsWriteFile(t, filepath.Join(dstRepo, "here.txt"), "here\n")
+	sandboxFSProject(t, s, "sb-cross-src", "sbsrc", srcRepo, true)
+	sandboxFSProject(t, s, "sb-cross-dst", "sbdst", dstRepo, true)
+
+	status, res := fsOpsPost(t, s, "copy", "sb-cross-dst", "", map[string]any{
+		"paths":       []string{sandbox.MountPath("sbsrc") + "/note.md"},
+		"dest":        sandbox.MountPath("sbdst"),
+		"fromProject": "sb-cross-src",
+	})
+	if status != http.StatusOK || len(res.Done) != 1 {
+		t.Fatalf("paste between two sandboxed projects: status %d, done %+v", status, res.Done)
+	}
+	// The answer keeps the caller's spelling: a sandboxed browser is never handed a host path.
+	if want := sandbox.MountPath("sbdst") + "/note.md"; res.Done[0].To != want {
+		t.Errorf("to = %q, want %q", res.Done[0].To, want)
+	}
+	if got, err := os.ReadFile(filepath.Join(dstRepo, "note.md")); err != nil || string(got) != "note\n" {
+		t.Errorf("the host bytes did not cross: %q, %v", got, err)
+	}
+
+	if status, _ := fsOpsPost(t, s, "copy", "sb-cross-dst", "", map[string]any{
+		"paths":       []string{sandbox.MountPath("sbdst") + "/here.txt"},
+		"dest":        sandbox.MountPath("sbdst"),
+		"fromProject": "sb-cross-src",
+	}); status == http.StatusOK {
+		t.Error("a source path wearing the destination's mount was read out of the source project")
+	}
+}

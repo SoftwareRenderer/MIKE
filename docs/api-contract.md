@@ -872,6 +872,15 @@ copy of every byte. A file route never runs a command inside a container.
   every row, and in the `..` row. A path that names no file inside that container — the checkout of a
   request that also named a task, whose container mounts only the worktree — is refused before anything
   is read (`fsContainerScope`, the one place a file route asks that question).
+- **A paste may read from one tree and write into another.** `POST /api/fs/copy` and `/move` take
+  `fromProject`/`fromTask` in the body for the tree the `paths` came from. The query's `project`/`task`
+  stays the tree being written into; absent `from*` fields mean one tree. Each side is contained,
+  sandbox-gated and container-spelling translated by its own project, and its `roots` come from its own
+  scope alone. The answer keeps the caller's own spelling in `from` and `to`, and never resolves either
+  into a host path. The batch refuses as a whole when either side names a path outside its own jail.
+  `POST /api/fs/delete` and `/rename` reject the `from*` fields outright: a delete that read its paths from
+  elsewhere would empty the wrong tree. `fromTask` without `fromProject` is a 400 — a scope with no
+  project has no jail. Both halves: `docs/confinement.md → File endpoints`.
 - **A browse starts nothing.** No file route creates or recreates a container, so a paused task stays
   paused while someone reads its files, and listing cannot block on a project image build. The image is
   made by the three things that need a running container: a task run, a terminal, and
@@ -899,7 +908,8 @@ copy of every byte. A file route never runs a command inside a container.
 
 Tests: `go test ./backend/server/ -run TestFSListingOfASandboxedProject` — a sandboxed listing that
 started a container, answered a host path, or offered an escaping link as a folder fails there — and
-`TestFSRoutesOfASandboxedProjectActOnTheHostBytes` for the paste and download halves.
+`TestFSRoutesOfASandboxedProjectActOnTheHostBytes` for the paste and download halves, with
+`TestFSCrossProjectPasteUsesEachSidesOwnMount` for the paste that reads from a second project.
 
 ## Creating a file is not saving one
 

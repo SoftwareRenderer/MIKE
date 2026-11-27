@@ -31,8 +31,9 @@ const GitDirName = ".git"
 
 // The errors a caller reports per item. None of them names a host path; the handler logs that.
 var (
-	// ErrProtectedPath: the path is a project checkout or a task worktree, or holds one.
-	ErrProtectedPath = errors.New("the project or task directory itself cannot be deleted")
+	// ErrProtectedPath: the path is a project checkout or a task worktree, or holds one. A move is
+	// refused by it as well as a delete; either way the directory is gone.
+	ErrProtectedPath = errors.New("the project or task directory itself cannot be deleted or moved")
 	// ErrGitPath: the path is or is under a .git directory. Copying a worktree's .git pointer gives a
 	// repository that answers for the wrong tree, deleting it breaks every worktree the project has,
 	// and writing it changes how git behaves in that checkout.
@@ -103,11 +104,20 @@ func splitName(name string) (stem, ext string) {
 // one, and anything under .git. A symlink at path is deleted, not followed.
 func RemoveTree(path string, protected []string) error {
 	clean := filepath.Clean(path)
-	if clean == string(filepath.Separator) || clean == "." || clean == "" {
-		return ErrProtectedPath
-	}
 	if HasGitSegment(clean) {
 		return ErrGitPath
+	}
+	if err := guardRemoval(clean, protected); err != nil {
+		return err
+	}
+	return os.RemoveAll(clean)
+}
+
+// guardRemoval refuses to take away a path MIKE owns: a protected root, a folder holding one, or the
+// filesystem root. A move's source needs the same rule; renaming a tree root away loses it either way.
+func guardRemoval(clean string, protected []string) error {
+	if clean == string(filepath.Separator) || clean == "." || clean == "" {
+		return ErrProtectedPath
 	}
 	for _, root := range protected {
 		if root == "" {
@@ -119,7 +129,7 @@ func RemoveTree(path string, protected []string) error {
 			return ErrProtectedPath
 		}
 	}
-	return os.RemoveAll(clean)
+	return nil
 }
 
 // CopyTree copies src to dst, which must not exist yet. Symlinks are copied as links with their
@@ -257,26 +267,42 @@ func copyFile(src, dst string, info fs.FileInfo) (err error) {
 }
 
 // MovePath moves src to dst. os.Rename does the whole job whenever both names are on one
-// filesystem; otherwise it copies and deletes, under the same limits as any other copy.
-func MovePath(src, dst string) error {
+// filesystem; otherwise it copies and deletes, under the same limits as any other copy. A move
+// between two trees goes through MoveAcrossTrees instead.
+func MovePath(src, dst string, protected []string) error {
+	return movePath(src, dst, protected, true)
+}
+
+// MoveAcrossTrees moves src to dst by copying, never renaming: between two trees on one filesystem
+// os.Rename succeeds, and pays neither CopyTree's limits nor its verified reads.
+func MoveAcrossTrees(src, dst string, protected []string) error {
+	return movePath(src, dst, protected, false)
+}
+
+func movePath(src, dst string, protected []string, allowRename bool) error {
 	srcClean, dstClean := filepath.Clean(src), filepath.Clean(dst)
 	if err := guardCopyTarget(srcClean, dstClean); err != nil {
+		return err
+	}
+	if err := guardRemoval(srcClean, protected); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(srcClean); err != nil {
 		return err
 	}
-	renameErr := os.Rename(srcClean, dstClean)
-	if renameErr == nil {
-		return nil
-	}
-	if !errors.Is(renameErr, syscall.EXDEV) {
-		return renameErr
+	if allowRename {
+		renameErr := os.Rename(srcClean, dstClean)
+		if renameErr == nil {
+			return nil
+		}
+		if !errors.Is(renameErr, syscall.EXDEV) {
+			return renameErr
+		}
 	}
 	if err := CopyTree(srcClean, dstClean); err != nil {
 		return err
 	}
-	return os.RemoveAll(srcClean)
+	return RemoveTree(srcClean, protected)
 }
 
 // ContextReader bounds a read by a context: each Read refuses once ctx is done, so a copy that would
