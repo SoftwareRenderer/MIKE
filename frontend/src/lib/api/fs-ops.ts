@@ -47,17 +47,23 @@ async function postFsOps<T>(route: FsOpsRoute, scope: FsOpsScope, body: Record<s
     return res.json();
 }
 
+function fromFields(from?: FsOpsScope): Record<string, string> {
+    if (!from) return {};
+    return from.taskId ? { fromProject: from.projectId, fromTask: from.taskId } : { fromProject: from.projectId };
+}
+
 export function deleteFsPaths(scope: FsOpsScope, paths: string[]): Promise<FsOpsResult> {
     return postFsOps<FsOpsResult>('delete', scope, { paths }, t('explorer.shared.errDeleteFiles'));
 }
 
-/** Copy every path into `dest`; a name already there gets a free one. */
-export function copyFsPaths(scope: FsOpsScope, paths: string[], dest: string): Promise<FsOpsResult> {
-    return postFsOps<FsOpsResult>('copy', scope, { paths, dest }, t('explorer.shared.errCopyFiles'));
+/** Copy every path into `dest`; a name already there gets a free one. `from` names the tree the paths
+ *  came from when that is another project's or another task's. */
+export function copyFsPaths(scope: FsOpsScope, paths: string[], dest: string, from?: FsOpsScope): Promise<FsOpsResult> {
+    return postFsOps<FsOpsResult>('copy', scope, { paths, dest, ...fromFields(from) }, t('explorer.shared.errCopyFiles'));
 }
 
-export function moveFsPaths(scope: FsOpsScope, paths: string[], dest: string): Promise<FsOpsResult> {
-    return postFsOps<FsOpsResult>('move', scope, { paths, dest }, t('explorer.shared.errMoveFiles'));
+export function moveFsPaths(scope: FsOpsScope, paths: string[], dest: string, from?: FsOpsScope): Promise<FsOpsResult> {
+    return postFsOps<FsOpsResult>('move', scope, { paths, dest, ...fromFields(from) }, t('explorer.shared.errMoveFiles'));
 }
 
 export async function renameFsPath(scope: FsOpsScope, path: string, name: string): Promise<string> {

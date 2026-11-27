@@ -45,6 +45,21 @@ projects too because the server process enforces them.
 - Both jails go through `fsutil.Contained`, which needs the lexical path *and* the symlink-resolved path
   inside a root: a task with an rw bind mount can plant `link -> /etc` in its own worktree and a lexical
   check reads through it. The preview asset root calls it too.
+- **A paste between two projects is two jails, never one.** `POST /api/fs/copy` and `/move` take
+  `fromProject`/`fromTask` for the tree the paths come from; `project`/`task` stays the tree being written
+  into. Each side is resolved by its own `fsScope`, built only through `fsRequestScope` or
+  `fsScopeForTask`, so `requireTaskOwnership` and `requireSandboxAvailable` run per side and a container
+  spelling is translated by its own project. Each `fsTarget.roots` comes from its own scope alone: merging
+  the two lists lets the destination's jail answer for a source read. `go test ./backend/server/ -run
+  TestFSCross` is the check, and `TestFSCrossPasteCannotReachBeyondEitherJail` is reachable without malice
+  — a person may clone one project inside another's folder.
+- **No file operation takes away a tree MIKE owns.** `fsutil.guardRemoval` refuses a project checkout, a
+  task worktree, any folder holding one, and every registered project's path. One refusal serves the
+  delete, the move and the rename: a move deletes its source, and a rename relocates it just as
+  completely. The list comes from `fsDeletionProtections`, and it is never the jail. A move between two
+  trees goes through `fsutil.MoveAcrossTrees`, which copies under `CopyTree`'s limits before it deletes:
+  `os.Rename` succeeds between two trees on one filesystem and pays neither.
+  `go test ./backend/fsutil/ -run TestMove` is the check.
 - **The jail names a file, and the open is checked against that name.** `fsutil.Contained` answers about
   a name; opening it is a second syscall, and the task owns the directory the name sits in. So the name is
   `Lstat`ed first and the opened file compared with that — `fsutil.OpenVerified`, refusing with

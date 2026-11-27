@@ -71,7 +71,7 @@ afterEach(() => {
     dialogStore.toast = null;
 });
 
-function openBrowser() {
+function openBrowser(overrides: Record<string, unknown> = {}) {
     return render(FileBrowserView, {
         props: {
             projectId: PROJECT,
@@ -84,6 +84,7 @@ function openBrowser() {
             onFileSelected: () => {},
             onPathChange: () => {},
             onDeleted: (paths: string[]) => { deleted.push(paths); },
+            ...overrides,
         },
     });
 }
@@ -471,5 +472,91 @@ describe('the clipboard says what it took', () => {
         await waitFor(() => expect(dialogStore.toast?.message).toBe('Pasted 1 item'));
         await new Promise(r => setTimeout(r, 100));
         expect(dialogStore.toast?.message).toBe('Pasted 1 item');
+    });
+});
+
+// The two listings a person copies between are never on screen together, so these tests mount one, tear
+// it down, and mount the other: the panel is gone and the rows it copied are not.
+describe('a paste that crosses trees', () => {
+    const OTHER = '/srv/other';
+
+    beforeEach(() => {
+        LISTING = {
+            [ROOT]: [{ name: 'a.txt', isDir: false, path: `${ROOT}/a.txt` }],
+            [OTHER]: [{ name: 'inhere.txt', isDir: false, path: `${OTHER}/inhere.txt` }],
+        };
+    });
+
+    async function enter(container: HTMLElement, dir: string) {
+        const rows = LISTING[dir].length;
+        const input = container.querySelector('.file-browser-path-input') as HTMLInputElement;
+        input.value = dir;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await fireEvent.keyDown(input, { key: 'Enter' });
+        await waitFor(() => expect(container.querySelectorAll('.file-browser-item').length).toBe(rows));
+    }
+
+    /** Take the one row of Alpha's listing with Ctrl+C or Ctrl+X, then close that panel. */
+    async function takeFromAlpha(key: 'c' | 'x'): Promise<void> {
+        const { container } = openBrowser({ projectId: 'proj-a' });
+        await enter(container, ROOT);
+        await fireEvent.click(rowEl(container, `${ROOT}/a.txt`)!);
+        await fireEvent.keyDown(listEl(container), { key, ctrlKey: true });
+        cleanup();
+    }
+
+    /** Open Beta's listing of the other folder and press Ctrl+V there. */
+    async function pasteIntoBeta(): Promise<void> {
+        const { container } = openBrowser({ projectId: 'proj-b', rootPath: OTHER });
+        await enter(container, OTHER);
+        await fireEvent.keyDown(listEl(container), { key: 'v', ctrlKey: true });
+    }
+
+    it('copies a row into another project, posting the project it came from', async () => {
+        await takeFromAlpha('c');
+
+        await pasteIntoBeta();
+
+        await waitFor(() => expect(postedTo('/api/fs/copy').length).toBe(1));
+        expect(postedTo('/api/fs/copy')[0]).toEqual({ paths: [`${ROOT}/a.txt`], dest: OTHER, fromProject: 'proj-a' });
+        await waitFor(() => expect(dialogStore.toast?.message).toBe('Pasted 1 item'));
+    });
+
+    it('cuts a row out of another project, posting the project it leaves', async () => {
+        await takeFromAlpha('x');
+
+        await pasteIntoBeta();
+
+        await waitFor(() => expect(postedTo('/api/fs/move').length).toBe(1));
+        expect(postedTo('/api/fs/move')[0]).toEqual({ paths: [`${ROOT}/a.txt`], dest: OTHER, fromProject: 'proj-a' });
+    });
+
+    it('dims nothing here for a cut whose rows live in another project', async () => {
+        await takeFromAlpha('x');
+
+        // Same path, other project: a row is greyed only in the tree its rows were cut from.
+        const { container } = openBrowser({ projectId: 'proj-b' });
+        await enter(container, ROOT);
+        expect(rowEl(container, `${ROOT}/a.txt`)?.className).not.toContain('is-cut');
+    });
+
+    it('forgets the rows a paste could not land at all', async () => {
+        responders = {
+            '/api/fs/copy': (body) => ({
+                status: 200,
+                body: { done: [], failed: [{ from: body.paths[0], reason: 'it no longer exists' }] },
+            }),
+        };
+        const { container } = openBrowser();
+        await enter(container, ROOT);
+        await fireEvent.click(rowEl(container, `${ROOT}/a.txt`)!);
+        await fireEvent.keyDown(listEl(container), { key: 'c', ctrlKey: true });
+        await fireEvent.keyDown(listEl(container), { key: 'v', ctrlKey: true });
+        await waitFor(() => expect(postedTo('/api/fs/copy').length).toBe(1));
+
+        await new Promise(r => setTimeout(r, 100));
+        await fireEvent.keyDown(listEl(container), { key: 'v', ctrlKey: true });
+        await new Promise(r => setTimeout(r, 30));
+        expect(postedTo('/api/fs/copy').length).toBe(1);
     });
 });
