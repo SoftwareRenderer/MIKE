@@ -31,17 +31,26 @@
     });
     const otherCount = $derived(sessions.filter(s => !s.current).length);
 
-    async function loadSessions() {
-        loading = true;
-        error = '';
+    async function loadSessions(silent = false) {
+        if (!silent) {
+            loading = true;
+            error = '';
+        }
         try {
             sessions = await listSessions();
         } catch (e: any) {
+            if (silent) return;
             error = e?.message || t('settings.sessions.loadFailed');
             sessions = [];
         } finally {
-            loading = false;
+            if (!silent) loading = false;
         }
+    }
+
+    /** Re-read the rows without the loading state. The rows stay drawn — during a pairing wait they are
+     *  what the person is watching, and a silent failure leaves them and the message standing. */
+    export function reload(): void {
+        void loadSessions(true);
     }
 
     async function handleRevoke(session: SessionInfo) {
@@ -114,7 +123,7 @@
             <button
                 type="button"
                 class="settings-btn-small"
-                onclick={loadSessions}
+                onclick={() => void loadSessions()}
                 disabled={loading || revokingOthers}
                 aria-label={t('settings.sessions.reloadTitle')}
                 title={t('settings.sessions.reloadTitle')}

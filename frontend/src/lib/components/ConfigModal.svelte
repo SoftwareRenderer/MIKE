@@ -43,6 +43,10 @@
 
     let { config, onClose, onSaved, onSignOut, onOpenCreatedExtension }: { config: Config | null; onClose: () => void; onSaved: () => void; onSignOut?: () => void | Promise<void>; /** The Extensions tab created an extension with its project and its first started task; the shell that owns the address bar opens that task. */ onOpenCreatedExtension?: (project: Project, task: Task) => void } = $props();
 
+    // The pairing watch in PasskeysSection can land a row in SessionsSection's list, and the two are
+    // siblings: the parent carries the re-read across.
+    let sessionsSection: { reload: () => void } | null = null;
+
     let workerProvider = $state('');
     let workerModel = $state('');
     let utilityProvider = $state('');
@@ -1130,11 +1134,11 @@
 
             <!-- The credentials that sign a browser in: mutates immediately, same rule as the
                  sessions and tokens under it. -->
-            <PasskeysSection />
+            <PasskeysSection reloadSessions={() => sessionsSection?.reload()} />
 
             <!-- Login sessions: mutates immediately (like the PWA button above),
                  so it is deliberately outside the dirty/Save flow. -->
-            <SessionsSection onSignOut={onSignOut} />
+            <SessionsSection bind:this={sessionsSection} onSignOut={onSignOut} />
 
             <!-- Bearer tokens for headless clients: same rule, same flow. -->
             <ApiTokensSection />

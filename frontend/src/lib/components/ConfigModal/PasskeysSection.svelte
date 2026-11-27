@@ -5,18 +5,23 @@
      * one more device register (`POST /api/auth/pairing`).
      *
      * Mutates immediately, so it sits outside the modal's Save/Cancel flow like the two sections under it,
-     * and it fetches when the About tab mounts. While a minted code is live the list is re-read, and the row
-     * that spends the code takes the code's panel with it. Two things are only ever held here: the code, which
-     * the server keeps in memory until it is spent, and the pairing URL, whose fragment holds that same code —
-     * which is why the URL is copyable and never fetched from here.
+     * and it fetches when the About tab mounts. While a minted code is live both credential lists are
+     * re-read, because either one can hold the row the code bought — `docs/passkeys.md → Presentation & UI`
+     * owns that rule. Two things are only ever held here: the code, which the server keeps in memory until
+     * it is spent, and the pairing URL, whose fragment holds that same code — which is why the URL is
+     * copyable and never fetched from here.
      */
     import type { PairingCode, PasskeyInfo } from '$lib/types';
-    import { listPasskeys, mintPairingCode, renamePasskey, revokePairingCodes, revokePasskey } from '$lib/api';
+    import { listPasskeys, listSessions, mintPairingCode, renamePasskey, revokePairingCodes, revokePasskey } from '$lib/api';
     import { dialogStore } from '$lib/stores';
-    import { newlyPairedPasskey } from '$lib/utils/passkeys';
+    import { pairingArrival } from '$lib/utils/passkeys';
+    import type { CredentialRows } from '$lib/utils/passkeys';
     import { formatAgeAndTooltip, formatElapsed } from '$lib/utils/format-time';
     import { DEVICE_NAME_LIMIT } from '$lib/utils/login-flow';
     import { t } from '$lib/i18n';
+
+    /** The sibling that owns the login-sessions list, which either spend writes into. */
+    let { reloadSessions }: { reloadSessions?: () => void } = $props();
 
     let passkeys = $state<PasskeyInfo[]>([]);
     // Starts true so the first paint is the loading state, not a flash of the empty state.
@@ -37,6 +42,9 @@
     let revokingCodes = $state(false);
     let copied = $state(false);
     let now = $state(Date.now());
+    /** The lists the arrival is judged against: the read taken when this code was minted, so a device that
+     *  joined before the wait began is not its spend. `null` until a read lands. */
+    let baseline: CredentialRows | null = null;
     /** How often the list is re-read while a code waits. The window it can run in is the code's own TTL. */
     const pairingPollMs = 2000;
 
@@ -125,6 +133,10 @@
             pairing = await mintPairingCode(mintName.trim());
             copied = false;
             now = Date.now();
+            // The wait begins with this code, so its baseline is read now and not awaited: a read that fails
+            // leaves `null`, and the watch's first tick takes it instead.
+            baseline = null;
+            void checkForPairing();
         } catch (e: any) {
             error = e?.message || t('api.mintPairingCode');
         } finally {
@@ -156,30 +168,43 @@
     }
 
     /**
-     * Re-read the list while a code is outstanding, and announce the device when one lands.
+     * Re-read both lists while a code is outstanding, and announce the device when one lands.
      *
      * Silent by design: it never touches `loading`, so the rows and the buttons are not swapped for
-     * "Loading devices…" under a person watching the countdown, and a failed read leaves both the list and
-     * the code as they were — **Cancel the code** and **Refresh** stay the visible actions.
+     * "Loading devices…" under a person watching the countdown, and a failed read leaves both lists and the
+     * code as they were — **Cancel the code** and **Refresh** stay the visible actions.
      */
     async function checkForPairing() {
-        // A write of ours owns the list meanwhile: a read that began before it must not put the old label,
+        // A write of ours owns the lists meanwhile: a read that began before it must not put the old label,
         // or a row that was just revoked, back on screen.
         if (savingId || revokingId || revokingCodes) return;
-        const before = passkeys;
-        let latest: PasskeyInfo[];
+        let latest: CredentialRows;
         try {
-            latest = await listPasskeys();
+            const [rows, logins] = await Promise.all([listPasskeys(), listSessions()]);
+            latest = { passkeys: rows, sessions: logins };
         } catch {
             return;
         }
         if (savingId || revokingId || revokingCodes) return;
-        const arrived = newlyPairedPasskey(before, latest);
-        passkeys = latest;
+        if (!baseline) {
+            baseline = latest;
+            return;
+        }
+        const arrived = pairingArrival(baseline, latest);
+        baseline = latest;
+        passkeys = [...latest.passkeys];
         if (!arrived) return;
-        // That row is the code's spend, so its panel leaves with the announcement.
+        // The row is the spend: the panel goes, and so does the name, which would otherwise label the next
+        // mint with this device.
         pairing = null;
-        dialogStore.showToast(t('settings.passkeys.pairedToast', { name: arrived.name }), 'success');
+        mintName = '';
+        reloadSessions?.();
+        if (arrived.kind === 'passkey') {
+            dialogStore.showToast(t('settings.passkeys.pairedToast', { name: arrived.row.name }), 'success');
+        } else {
+            const name = arrived.row.user_agent || t('settings.sessions.unknownDevice');
+            dialogStore.showToast(t('settings.sessions.signedInToast', { name }), 'success');
+        }
     }
 
     /** Copy the pairing link, code included: scanning the picture is the quick path, typing the code is
@@ -427,7 +452,13 @@
     .passkeys-pairing-countdown,
     .passkeys-pairing-expired-note {
         font-size: var(--text-xs);
+    }
+    .passkeys-pairing-countdown {
         color: var(--color-text-tertiary);
+    }
+    /* The red of this section's own error line: a code that ran out is a fault the person can act on. */
+    .passkeys-pairing-expired-note {
+        color: var(--color-status-red);
     }
 
 </style>
