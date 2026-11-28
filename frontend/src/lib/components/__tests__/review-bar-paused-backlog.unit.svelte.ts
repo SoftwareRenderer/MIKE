@@ -10,6 +10,7 @@ function renderBar(props: Record<string, unknown> = {}) {
             taskStatus: 'in_progress',
             taskExecutionState: 'paused',
             showResumeButton: false,
+            generating: false,
             showRestartButton: false,
             isStarting: false,
             isCommitting: false,
@@ -70,6 +71,15 @@ describe('ReviewBar paused bar', () => {
     // A fork stops the run it branches from, so mid-handoff that stop is not a question waiting to start.
     it('says nothing while the click that asked the question is still working', () => {
         expect(renderBar({ startingTurn: true }).bars()).toHaveLength(0);
+    });
+
+    // A Stop records the row as paused while the cancelled call is still sending.
+    it('says nothing while text from the turn is still arriving', async () => {
+        const { bars, rerender } = renderBar({ generating: true });
+        expect(bars()).toHaveLength(0);
+        // The guard must not stick off once the stream ends.
+        await rerender({ generating: false });
+        expect(bars()).toHaveLength(1);
     });
 
     // The panel asks a state question, so it reads the value handed in — which is the task's own

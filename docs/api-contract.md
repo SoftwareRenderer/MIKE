@@ -238,6 +238,13 @@ When the call ends the reader is shown what the rules say they must see. `types.
 a row cannot be readable by one path and withheld by the other. Reasoning that is the call's whole answer
 comes once, as one `reasoning` frame holding the complete text.
 
+The same preference also decides what the screen opens by itself. `ReasoningBlock`'s auto-open heuristic — a
+short reasoning, a row whose tool calls are its only other text, a call still streaming — reads the uncollapsed
+wire, where the text arrived unasked. `collapse_reasoning`, handed down by `reasoningProps` in
+`frontend/src/lib/components/Chat/ChatEntries.svelte`, keeps every row shut until the reader clicks the toggle.
+A row whose text is already in hand opens from those bytes; the `?full=1` read stays the path for the text that
+was withheld.
+
 Every collapsed call that reasoned ends with one more count frame, whichever way that rule went. Its `chars` is
 the call's full total, which the client counts into the context donut because stored reasoning costs the next
 call's context. It carries `message_id` too, naming the row that stores the reasoning: what "Show reasoning"
@@ -265,7 +272,8 @@ Tests: `backend/exec/loop_reasoning_test.go` for what the run sends, and `stream
 terminal state closing the count, a late count after `paused` drawing nothing and marking nothing streaming,
 and a resumed turn never being muted. The notice's own drawing is
 `chat-entries-collapsed-reasoning.unit.svelte.ts` (it survives whichever branch draws the entry, stays down
-while the call's own tool runs, and stays down over a stopped turn), and its figure is `reasoning-rate.unit.ts`
+while the call's own tool runs, stays down over a stopped turn, and keeps a whole-answer reasoning shut until
+the reader clicks), and its figure is `reasoning-rate.unit.ts`
 and `reasoning-block.unit.svelte.ts`. Both lanes are clicked through in
 `frontend/tests/e2e/collapsed-reasoning.spec.ts` and `frontend/tests/e2e/stop-thinking-notice.spec.ts`.
 That the buffer's newest count is always a closed one is
