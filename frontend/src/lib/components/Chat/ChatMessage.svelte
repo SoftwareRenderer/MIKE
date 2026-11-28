@@ -265,7 +265,7 @@
                 {projectId}
                 taskId={msgTaskId}
                 {isStreaming}
-                toolCallsLength={toolCalls.length}
+                toolCalls={toolCalls}
                 {content}
                 reasoningExpandedOverride={reasoningExpandedOverride}
                 onReasoningToggle={onReasoningToggle}
@@ -306,7 +306,7 @@
         {projectId}
         taskId={msgTaskId}
         {isStreaming}
-        toolCallsLength={toolCalls.length}
+        toolCalls={toolCalls}
         {content}
         reasoningExpandedOverride={reasoningExpandedOverride}
         onReasoningToggle={onReasoningToggle}

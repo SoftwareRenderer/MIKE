@@ -2,7 +2,8 @@
     import { getTaskMessageFull } from '$lib/api';
     import { t } from '$lib/i18n';
     import Spinner from '$lib/components/Spinner.svelte';
-    import { formatReasoningRate } from '$lib/utils/reasoning-rate';
+    import { formatReasoningRate, generatedChars } from '$lib/utils/reasoning-rate';
+    import type { ToolCallInfo } from '$lib/types';
 
     /** The figure is an average over the whole wait, so half a second is finer than it moves. */
     const PENDING_RATE_TICK_MS = 500;
@@ -14,7 +15,7 @@
         projectId?: string;
         taskId?: string;
         isStreaming?: boolean;
-        toolCallsLength?: number;
+        toolCalls?: ToolCallInfo[];
         content?: string;
         reasoningExpandedOverride?: boolean;
         onReasoningToggle?: (expanded: boolean) => void;
@@ -24,7 +25,7 @@
         reasoningPending?: { chars: number; startedAt: number };
     }
 
-    let { reasoningContent, hasReasoning = false, messageId, projectId, taskId, isStreaming = false, toolCallsLength = 0, content = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, reasoningPending }: Props = $props();
+    let { reasoningContent, hasReasoning = false, messageId, projectId, taskId, isStreaming = false, toolCalls = [], content = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, reasoningPending }: Props = $props();
 
     // Resolved reasoning content — fetched on-demand when backend suppresses it
     let reasoningLoading = $state(false);
@@ -68,13 +69,13 @@
         return stop;
     });
 
-    let pendingRate = $derived(pending ? formatReasoningRate(reasoningPending!.chars, pendingElapsed) : '');
+    let pendingRate = $derived(pending ? formatReasoningRate(generatedChars({ reasoningChars: reasoningPending!.chars, content, toolCalls }), pendingElapsed) : '');
 
     // Withheld text opens on a click, never on its own.
     let reasoningExpanded = $derived(
         reasoningExpandedOverride !== undefined
             ? reasoningExpandedOverride
-            : !!effectiveReasoning && effectiveReasoning !== '[HIDDEN]' && ((effectiveReasoning.length <= 200 && !content) || (toolCallsLength > 0 && !content) || (isStreaming && !toolCallsLength))
+            : !!effectiveReasoning && effectiveReasoning !== '[HIDDEN]' && ((effectiveReasoning.length <= 200 && !content) || (toolCalls.length > 0 && !content) || (isStreaming && toolCalls.length === 0))
     );
 
     async function handleReasoningToggle() {

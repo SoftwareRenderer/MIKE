@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { estimatedTokens, formatReasoningRate } from '$lib/utils/reasoning-rate';
+import { estimatedTokens, formatReasoningRate, generatedChars } from '$lib/utils/reasoning-rate';
 import { activeLocale } from '$lib/i18n/runtime.svelte';
+import type { ToolCallInfo } from '$lib/types';
 
 vi.mock('$lib/i18n/runtime.svelte', async (importOriginal) => {
     const real = await importOriginal<typeof import('$lib/i18n/runtime.svelte')>();
@@ -37,5 +38,59 @@ describe('the rate of a collapsed turn', () => {
     it('renders the number in the active locale and the unit in nobody\'s', () => {
         vi.mocked(activeLocale).mockReturnValue('de');
         expect(formatReasoningRate(40, 20000)).toBe('0,5 tok/s');
+    });
+});
+
+const toolCall = (over: Partial<ToolCallInfo>): ToolCallInfo => ({ toolId: 'tc-1', toolName: 'edit_file', args: {}, ...over });
+
+// A rate that says tokens per second prices every token the model wrote, and only those.
+describe('what the rate prices', () => {
+    it('counts the counted reasoning, the answer text and the arguments the call asked to be written', () => {
+        expect(generatedChars({
+            reasoningChars: 4000,
+            content: 'hello',
+            toolCalls: [toolCall({ raw_args: '{"a":1}' })],
+        })).toBe(4012);
+    });
+
+    // An agent adapter announces a call with its arguments parsed and no streamed body at all.
+    it('prices the arguments of a call that arrived with them parsed', () => {
+        expect(generatedChars({ reasoningChars: 0, toolCalls: [toolCall({ args: { a: 1 } })] })).toBe(7);
+    });
+
+    // Whose text it is decides, which tool asked for it does not.
+    it('prices a command as readily as a file body', () => {
+        expect(generatedChars({
+            reasoningChars: 0,
+            toolCalls: [toolCall({ toolName: 'bash', raw_args: '{"command":"make check"}' })],
+        })).toBe(24);
+    });
+
+    it('counts one argument body once, streamed text or parsed object', () => {
+        expect(generatedChars({ reasoningChars: 0, toolCalls: [toolCall({ args: { a: 1 }, raw_args: '{"a":1}' })] })).toBe(7);
+    });
+
+    it('prices nothing the model did not write', () => {
+        expect(generatedChars({
+            reasoningChars: 0,
+            toolCalls: [toolCall({ raw_args: '', result: 'the whole file the tool printed' })],
+        })).toBe(0);
+    });
+
+    it('says nothing about a call that generated nothing', () => {
+        expect(generatedChars({ reasoningChars: 0 })).toBe(0);
+        expect(generatedChars({ reasoningChars: -10 })).toBe(0);
+    });
+
+    // The corner this exists for: the thought stopped arriving at t=0 and the edit is still being written
+    // eight seconds later, with the reasoning count frozen behind it.
+    it('keeps the figure at the writing rate while a tool call streams its body', () => {
+        expect(formatReasoningRate(generatedChars({
+            reasoningChars: 4000,
+            toolCalls: [toolCall({ raw_args: 'x'.repeat(32000) })],
+        }), 8000)).toBe('1,125 tok/s');
+
+        // The same thought with no body to price is the thinking rate alone.
+        expect(formatReasoningRate(generatedChars({ reasoningChars: 4000 }), 8000)).toBe('125 tok/s');
     });
 });
