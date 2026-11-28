@@ -22,9 +22,12 @@
         onReasoningResolved?: (content: string) => void;
         /** How much of this reasoning the server counted and never sent, while it is still arriving. */
         reasoningPending?: { chars: number; startedAt: number };
+        /** `collapse_reasoning`: the reasoning text is meant to be read on demand, so no row opens by
+         * itself. */
+        collapseReasoning?: boolean;
     }
 
-    let { reasoningContent, hasReasoning = false, messageId, projectId, taskId, isStreaming = false, toolCallsLength = 0, content = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, reasoningPending }: Props = $props();
+    let { reasoningContent, hasReasoning = false, messageId, projectId, taskId, isStreaming = false, toolCallsLength = 0, content = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, reasoningPending, collapseReasoning = false }: Props = $props();
 
     // Resolved reasoning content — fetched on-demand when backend suppresses it
     let reasoningLoading = $state(false);
@@ -70,11 +73,12 @@
 
     let pendingRate = $derived(pending ? formatReasoningRate(reasoningPending!.chars, pendingElapsed) : '');
 
-    // Withheld text opens on a click, never on its own.
+    // Withheld text opens on a click, never on its own. The heuristic belongs to the uncollapsed wire, where
+    // the text was sent unasked: there it opens what reads at a glance.
     let reasoningExpanded = $derived(
         reasoningExpandedOverride !== undefined
             ? reasoningExpandedOverride
-            : !!effectiveReasoning && effectiveReasoning !== '[HIDDEN]' && ((effectiveReasoning.length <= 200 && !content) || (toolCallsLength > 0 && !content) || (isStreaming && !toolCallsLength))
+            : !collapseReasoning && !!effectiveReasoning && effectiveReasoning !== '[HIDDEN]' && ((effectiveReasoning.length <= 200 && !content) || (toolCallsLength > 0 && !content) || (isStreaming && !toolCallsLength))
     );
 
     async function handleReasoningToggle() {
