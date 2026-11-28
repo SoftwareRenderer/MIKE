@@ -220,6 +220,14 @@ over the wait, so the corner re-reads its own clock while it is up: a provider g
 slower average, not as the rate from before the pause. A wait under a second prices nothing and the corner
 says `Processing` alone, because the first count frame already carries what the flusher buffered before it.
 
+Its numerator is every token the call has generated, which `generatedChars`
+(`frontend/src/lib/utils/reasoning-rate.ts`) sums from the entry's own strings: the counted reasoning, the
+answer text and each tool call's argument text. The count stops moving the moment the model leaves its
+thinking phase and the frame that closes it waits for the row, so an `edit_file` call would otherwise stream
+its whole new file against a frozen numerator. What the model did not write earns nothing — a tool's own
+output and the `[HIDDEN]` a redacted read leaves where the reasoning was are not priced — and reading current
+strings rather than accumulating is what makes a replayed `tool_call` frame unable to inflate the total.
+
 `chars` is cumulative for one LLM call and resets with it — the boundary that resets `newStreamFlusher`
 (`backend/exec/loop.go`) — because the client accumulates per assistant entry and an entry is one call. It is
 a **state** frame, not a content frame: `bufferContentFrames` (`backend/stream/app_stream.go`) leaves it out,

@@ -23,7 +23,7 @@ function renderBlock(props: Record<string, unknown> = {}) {
             hasReasoning: false,
             isStreaming: false,
             content: '',
-            toolCallsLength: 0,
+            toolCalls: [],
             ...props,
         },
     });
@@ -92,6 +92,24 @@ describe('a collapsed turn waiting on its reasoning', () => {
 
         // 4000 counted characters is a thousand estimated tokens over the eight seconds waited.
         expect(block.pendingText()).toContain('125 tok/s');
+    });
+
+    // The model is generating at full speed and its reasoning count has stopped moving: an edit's whole new
+    // file arrives as the call's argument text, which the server never sends as reasoning.
+    it('keeps the figure at the writing rate while the call streams its arguments', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+        const block = renderBlock({
+            hasReasoning: true, isStreaming: true,
+            reasoningPending: { chars: 4000, startedAt: 0 },
+            toolCalls: [{ toolId: 'tc-1', toolName: 'edit_file', args: {}, raw_args: 'x'.repeat(44000), isPending: true }],
+        });
+
+        await vi.advanceTimersByTimeAsync(2000);
+        await tick();
+
+        // A thousand tokens of thought plus eleven thousand of file over the two seconds waited.
+        expect(block.pendingText()).toContain('6,000 tok/s');
     });
 
     it('offers nothing to open while there is nothing stored to open', () => {

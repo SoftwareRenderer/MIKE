@@ -68,7 +68,10 @@ function renderAssistant(entry: Record<string, unknown>) {
     return container;
 }
 
-afterEach(cleanup);
+afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+});
 
 describe('a collapsed call as the ordinary entry branch draws it', () => {
     it('says it is thinking, at this rate, instead of offering the reasoning it cannot show', async () => {
@@ -115,41 +118,50 @@ describe('a collapsed call as the ordinary entry branch draws it', () => {
 
 // The frames, not the block, decide whether a count still describes a run — and a stop is where they can
 // disagree, leaving the ring turning over a task nobody is running.
+function streamCallbacks(): StreamHandlerCallbacks {
+    return {
+        genId: (() => { let n = 0; return () => `id${++n}xxxxx`; })(),
+        scroll: vi.fn(),
+        markStreaming: vi.fn(),
+        markNotStreaming: vi.fn(),
+        onRefreshDiff: vi.fn(),
+        onThreadSwitch: vi.fn(),
+        loadHistory: vi.fn(),
+        updateActiveThread: vi.fn(),
+        updateThreadUrl: vi.fn(),
+        // The frames these drives stream arrive during a run.
+        runInFlight: () => true,
+    };
+}
+
+async function renderFrames(frames: StreamEvent[], atMs = 0) {
+    const stream = new StreamState();
+    const handleEvent = createStreamHandler(stream, streamCallbacks());
+    for (const frame of frames) handleEvent(frame, false);
+    if (atMs > 0) vi.advanceTimersByTime(atMs);
+    const { container } = render(ChatEntries, {
+        ...baseProps,
+        entries: stream.state.entries,
+        entryMetas: meta.map((m, i) => ({ ...m, isLastUserMessage: i === stream.state.entries.length - 1 })),
+        lastEntryIdx: Math.max(0, stream.state.entries.length - 1),
+        follow: createChatFollow(),
+    });
+    await flush();
+    return container;
+}
+
+const count = (chars: number): StreamEvent => ({ type: 'reasoning_progress', data: { chars } });
+const status = (state: string, activity?: string): StreamEvent => ({ type: 'status', data: { state, activity } });
+const announced = (toolId: string, toolName: string, rawArgs: string): StreamEvent => ({
+    type: 'tool_call',
+    data: { tool_id: toolId, tool_name: toolName, args: {}, raw_args: rawArgs },
+});
+const grew = (toolId: string, toolName: string, rawArgsDelta: string): StreamEvent => ({
+    type: 'tool_call',
+    data: { tool_id: toolId, tool_name: toolName, args: {}, raw_args_delta: rawArgsDelta },
+});
+
 describe('what the frames leave on screen once the run is stopped', () => {
-    function streamCallbacks(): StreamHandlerCallbacks {
-        return {
-            genId: (() => { let n = 0; return () => `id${++n}xxxxx`; })(),
-            scroll: vi.fn(),
-            markStreaming: vi.fn(),
-            markNotStreaming: vi.fn(),
-            onRefreshDiff: vi.fn(),
-            onThreadSwitch: vi.fn(),
-            loadHistory: vi.fn(),
-            updateActiveThread: vi.fn(),
-            updateThreadUrl: vi.fn(),
-            // The frames these drives stream arrive during a run.
-            runInFlight: () => true,
-        };
-    }
-
-    async function renderFrames(frames: StreamEvent[]) {
-        const stream = new StreamState();
-        const handleEvent = createStreamHandler(stream, streamCallbacks());
-        for (const frame of frames) handleEvent(frame, false);
-        const { container } = render(ChatEntries, {
-            ...baseProps,
-            entries: stream.state.entries,
-            entryMetas: meta.map((m, i) => ({ ...m, isLastUserMessage: i === stream.state.entries.length - 1 })),
-            lastEntryIdx: Math.max(0, stream.state.entries.length - 1),
-            follow: createChatFollow(),
-        });
-        await flush();
-        return container;
-    }
-
-    const count = (chars: number): StreamEvent => ({ type: 'reasoning_progress', data: { chars } });
-    const status = (state: string, activity?: string): StreamEvent => ({ type: 'status', data: { state, activity } });
-
     it('turns nothing after the stop that ended the run', async () => {
         const container = await renderFrames([count(400), count(900), status('paused', 'Task paused by user')]);
 
@@ -168,5 +180,33 @@ describe('what the frames leave on screen once the run is stopped', () => {
         const container = await renderFrames([status('paused'), count(1200)]);
 
         expect(container.querySelector('.reasoning-pending')).toBeNull();
+    });
+});
+
+// The card is where the model spends its time on an edit turn, and the server never sends its argument text
+// as reasoning: priced on the count alone, the figure fell toward zero over a big file.
+describe('what the frames price into the figure', () => {
+    it('prices the arguments a call is still writing', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+
+        const container = await renderFrames([
+            count(4000),
+            announced('tc-1', 'edit_file', 'x'.repeat(24000)),
+            grew('tc-1', 'edit_file', 'x'.repeat(20000)),
+        ], 2000);
+
+        // A thousand tokens of thought over the two seconds it took to say them, plus the eleven thousand of
+        // file the same call went on to write.
+        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('6,000 tok/s');
+    });
+
+    it('prices only the thought of a call that asked for nothing', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+
+        const container = await renderFrames([count(4000)], 2000);
+
+        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('500 tok/s');
     });
 });
