@@ -310,6 +310,10 @@
     // After page refresh, streamingTaskStore is empty but execution_state preserves running state.
     let isLoading = $derived(!stopping && (streamingTaskStore.has(taskId) || knownExecutionState === 'running'));
 
+    /** Text from this turn is still arriving on this screen. `isLoading` cannot answer that: a Stop clears it
+     * so the input comes back, while the cancelled call is still sending what it had buffered. */
+    let generatingContent = $derived(streamingTaskStore.has(taskId) || entries.some(e => e.isStreaming));
+
     // Last entry index for regenerate button gating
     let lastEntryIdx = $derived(entries.length - 1);
 
@@ -342,6 +346,7 @@
     let showResumeButton = $derived(offersResume({
         taskStatus,
         loading: isLoading,
+        generating: generatingContent,
         summarizing: isSummarizing,
         awaitingResponse,
         startingTurn,
@@ -1911,6 +1916,7 @@
             {taskStatus}
             taskExecutionState={knownExecutionState}
             {showResumeButton}
+            generating={generatingContent}
             {startingTurn}
             {showRestartButton}
             {isStarting}

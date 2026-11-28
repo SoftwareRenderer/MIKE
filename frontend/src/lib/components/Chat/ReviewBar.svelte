@@ -12,6 +12,7 @@
         taskStatus,
         taskExecutionState,
         showResumeButton,
+        generating,
         startingTurn = false,
         showRestartButton,
         isStarting,
@@ -36,6 +37,7 @@
         taskStatus: string;
         taskExecutionState: string;
         showResumeButton: boolean;
+        generating: boolean;
         /** The click that asked the last question is still working. */
         startingTurn?: boolean;
         showRestartButton: boolean;
@@ -63,7 +65,7 @@
     // Stopped mid-run: the task stays in the In Progress column, Resume continues the conversation from
     // where it left off, and Backlog sends it back with its branch and worktree intact. A fork stops the
     // run it branches from, so mid-handoff that stop is not a question waiting for a second start.
-    let isPaused = $derived(isTaskPaused(taskExecutionState) && !startingTurn);
+    let isPaused = $derived(isTaskPaused(taskExecutionState) && !startingTurn && !generating);
 </script>
 
 <!-- The four bars below share one stylesheet rule and are told apart by `data-bar`, which is what a reader
