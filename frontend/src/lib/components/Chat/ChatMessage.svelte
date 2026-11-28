@@ -55,9 +55,11 @@
         onReasoningToggle?: (expanded: boolean) => void;
         resolvedReasoningOverride?: string;
         onReasoningResolved?: (content: string) => void;
+        /** See `ReasoningBlock`'s prop of the same name. */
+        collapseReasoning?: boolean;
     }
 
-    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved }: Props = $props();
+    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false }: Props = $props();
 
     // Edit state
     let isEditing = $state(false);
@@ -267,6 +269,7 @@
                 {isStreaming}
                 toolCallsLength={toolCalls.length}
                 {content}
+                {collapseReasoning}
                 reasoningExpandedOverride={reasoningExpandedOverride}
                 onReasoningToggle={onReasoningToggle}
                 resolvedReasoningOverride={resolvedReasoningOverride}
@@ -308,6 +311,7 @@
         {isStreaming}
         toolCallsLength={toolCalls.length}
         {content}
+        {collapseReasoning}
         reasoningExpandedOverride={reasoningExpandedOverride}
         onReasoningToggle={onReasoningToggle}
         resolvedReasoningOverride={resolvedReasoningOverride}

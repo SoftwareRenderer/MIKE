@@ -142,6 +142,7 @@
             reasoningContent: entry.reasoningContent,
             hasReasoning: entry.hasReasoning,
             reasoningPending: entry.reasoningPending,
+            collapseReasoning: appStore.config?.collapse_reasoning === true,
         };
     }
 

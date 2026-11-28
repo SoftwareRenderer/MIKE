@@ -145,3 +145,68 @@ describe('a collapsed turn waiting on its reasoning', () => {
         expect(block.toggle()).toBeNull();
     });
 });
+
+// `collapse_reasoning` also decides when the words are worth their own space on screen: a row whose reasoning
+// the collapsed turn did send stays shut until the reader opens it. These are the shapes an uncollapsed run
+// opens by itself — `types.ShouldHideReasoning` names which rows those are.
+describe('a row the preference keeps shut', () => {
+    /** A row whose reasoning is its whole answer: no message text beside it. */
+    const wholeAnswer = {
+        hasReasoning: true,
+        reasoningContent: 'A short thought',
+        content: '',
+        toolCallsLength: 0,
+        isStreaming: false,
+        collapseReasoning: true,
+    };
+
+    it('keeps a whole-answer reasoning off the screen until it is asked for', () => {
+        const block = renderBlock(wholeAnswer);
+
+        expect(block.toggle()).toBeTruthy();
+        expect(block.text()).toBeNull();
+    });
+
+    it('keeps the thinking beside a tool call off the screen too', () => {
+        const block = renderBlock({ ...wholeAnswer, toolCallsLength: 1 });
+
+        expect(block.text()).toBeNull();
+    });
+
+    it('keeps the thinking of a call still streaming off the screen too', () => {
+        const block = renderBlock({ ...wholeAnswer, isStreaming: true });
+
+        expect(block.text()).toBeNull();
+    });
+
+    it('opens a short whole-answer reasoning by itself with the preference off', () => {
+        const block = renderBlock({ ...wholeAnswer, collapseReasoning: false });
+
+        expect(block.text()?.textContent).toBe('A short thought');
+    });
+
+    it('asks for the screen, and for nothing else, when the reader clicks', async () => {
+        const onReasoningToggle = vi.fn();
+        const block = renderBlock({
+            ...wholeAnswer,
+            messageId: 'row-1',
+            projectId: 'proj-1',
+            taskId: 'task-1',
+            onReasoningToggle,
+        });
+        vi.mocked(getTaskMessageFull).mockClear();
+
+        await fireEvent.click(block.toggle()!);
+
+        expect(onReasoningToggle).toHaveBeenCalledWith(true);
+        // This row's reasoning arrived as its answer, so the full read would fetch nothing new.
+        expect(getTaskMessageFull).not.toHaveBeenCalled();
+    });
+
+    it('draws the text it holds once the screen is given to it', async () => {
+        const utils = render(ReasoningBlock, { props: wholeAnswer });
+        await utils.rerender({ reasoningExpandedOverride: true });
+
+        expect(utils.container.querySelector('.reasoning-content')?.textContent).toBe('A short thought');
+    });
+});
