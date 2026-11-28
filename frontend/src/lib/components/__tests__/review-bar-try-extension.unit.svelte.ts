@@ -12,6 +12,7 @@ function renderBar(props: Record<string, unknown> = {}) {
             taskStatus: 'review',
             taskExecutionState: 'idle',
             showResumeButton: false,
+            generating: false,
             showRestartButton: false,
             isStarting: false,
             isCommitting: false,
