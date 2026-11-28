@@ -45,7 +45,7 @@
 
     // The pairing watch in PasskeysSection can land a row in SessionsSection's list, and the two are
     // siblings: the parent carries the re-read across.
-    let sessionsSection: { reload: () => void } | null = null;
+    let sessionsSection = $state<{ reload: () => void } | null>(null);
 
     let workerProvider = $state('');
     let workerModel = $state('');
