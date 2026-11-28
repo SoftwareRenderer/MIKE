@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/svelte';
+import { render, cleanup, fireEvent } from '@testing-library/svelte';
 
 // Which branch draws an entry is layout, not a verdict on what the row can show: the collapsed turn's
 // thinking notice arrives through the ordinary entry branch, and a branch that forgets the count leaves the
@@ -22,7 +22,9 @@ import ChatEntries from '$lib/components/Chat/ChatEntries.svelte';
 import { createChatFollow } from '$lib/composables/use-chat-follow.svelte';
 import { StreamState } from '$lib/services/stream-state.svelte';
 import { createStreamHandler, type StreamHandlerCallbacks } from '$lib/services/stream-handler';
-import type { StreamEvent } from '$lib/types';
+import { getTaskMessageFull } from '$lib/api';
+import { appStore } from '$lib/stores';
+import type { Config, StreamEvent } from '$lib/types';
 
 async function flush() {
     for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -168,5 +170,37 @@ describe('what the frames leave on screen once the run is stopped', () => {
         const container = await renderFrames([status('paused'), count(1200)]);
 
         expect(container.querySelector('.reasoning-pending')).toBeNull();
+    });
+});
+
+// The preference is the server's, and the block learns it only through what the entry branch hands over. A
+// collapsed turn still sends the reasoning of a row whose reasoning is that row's whole answer, so the screen
+// — not the wire — is what keeps it out of the reader's way until they ask.
+describe('a whole-answer reasoning under the collapse preference', () => {
+    afterEach(() => {
+        appStore.config = null;
+    });
+
+    it('opens by itself with the preference off', async () => {
+        const container = renderAssistant({ hasReasoning: true, reasoningContent: 'A short thought' });
+        await flush();
+
+        expect(container.querySelector('.reasoning-content')?.textContent).toBe('A short thought');
+    });
+
+    it('waits for the reader with the preference on, and needs no read to oblige them', async () => {
+        appStore.config = { collapse_reasoning: true } as Config;
+        const container = renderAssistant({ hasReasoning: true, reasoningContent: 'A short thought' });
+        await flush();
+
+        const toggle = container.querySelector('button.reasoning-toggle');
+        expect(toggle).toBeTruthy();
+        expect(container.querySelector('.reasoning-content')).toBeNull();
+
+        await fireEvent.click(toggle!);
+        await flush();
+
+        expect(container.querySelector('.reasoning-content')?.textContent).toBe('A short thought');
+        expect(getTaskMessageFull).not.toHaveBeenCalled();
     });
 });
