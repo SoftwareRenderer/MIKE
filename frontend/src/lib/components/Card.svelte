@@ -253,6 +253,26 @@
     let longPressTriggered = $state(false);
     const LONG_PRESS_DURATION = 400; // ms
 
+    /**
+     * How far a finger may travel before the press is a scroll rather than a tap. A touch keeps firing on the
+     * element it landed on whatever is scrolling, so travel is the only evidence this card gets.
+     */
+    const TOUCH_SCROLL_SLOP = 10; // px
+    let touchOrigin: { x: number; y: number } | null = null;
+    let touchScrolled = false;
+
+    function touchPoint(e: TouchEvent): { x: number; y: number } | null {
+        const touch = e.touches[0] ?? e.changedTouches[0];
+        return touch ? { x: touch.clientX, y: touch.clientY } : null;
+    }
+
+    function dropLongPress() {
+        if (longPressTimer) {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+        }
+    }
+
     function handleMouseDown(e: MouseEvent) {
         mouseDownPos = { x: e.clientX, y: e.clientY };
     }
@@ -338,14 +358,15 @@
     // Touch handlers for mobile long-press multi-select
     // First selection requires long-press; subsequent taps toggle without long-press
     function handleTouchStart(e: TouchEvent) {
+        // touchmove and touchend do not check the gates below, so every touch leaves an origin behind.
+        touchOrigin = touchPoint(e);
+        touchScrolled = false;
+        longPressTriggered = false;
         if (!multiSelect || !isMobileCtx.isMobile) return;
-        // Skip if touching a button or interactive element
         const target = e.target as HTMLElement;
         const inner = target.closest('button, input, a, select, .card-edit-panel');
         // The overlay link counts as card body, so long-press still works on it.
         if (inner && inner !== cardLinkEl) return;
-        longPressTriggered = false;
-        // Only require long-press when nothing is selected yet
         if (!multiSelect.hasSelection) {
             longPressTimer = setTimeout(() => {
                 longPressTriggered = true;
@@ -356,24 +377,28 @@
     }
 
     function handleTouchEnd(e: TouchEvent) {
-        if (longPressTimer) {
-            clearTimeout(longPressTimer);
-            longPressTimer = null;
-        }
-        // If tasks are already selected, tap toggles selection (no long-press needed)
-        if (multiSelect && multiSelect.hasSelection && !longPressTriggered) {
+        dropLongPress();
+        // A travelling finger was scrolling, not choosing.
+        if (multiSelect && multiSelect.hasSelection && !longPressTriggered && !touchScrolled) {
             e.preventDefault();
             e.stopPropagation();
             toggleWithDescendants(task.id);
         }
     }
 
-    function handleTouchMove() {
-        // Cancel long-press if finger moves (user is scrolling)
-        if (longPressTimer) {
-            clearTimeout(longPressTimer);
-            longPressTimer = null;
+    function handleTouchMove(e: TouchEvent) {
+        const point = touchPoint(e);
+        if (point && touchOrigin
+            && Math.hypot(point.x - touchOrigin.x, point.y - touchOrigin.y) > TOUCH_SCROLL_SLOP) {
+            touchScrolled = true;
         }
+        dropLongPress();
+    }
+
+    /** The browser took the gesture; nothing may select or fire after it. */
+    function handleTouchCancel() {
+        touchScrolled = true;
+        dropLongPress();
     }
 
     // Mobile subtask overflow menu ("..." button)
@@ -808,6 +833,7 @@
     ontouchstart={handleTouchStart}
     ontouchend={handleTouchEnd}
     ontouchmove={handleTouchMove}
+    ontouchcancel={handleTouchCancel}
     role="button"
     tabindex="0"
     aria-label={t('board.card.openTaskAria', { title: task.title || t('board.untitled'), status: statusWord(task.status) })}

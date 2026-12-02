@@ -90,6 +90,14 @@ one click twice, and it cancels navigation *except* when `isBrowserLinkClick()` 
 The card's multi-select toggle fires only for the bound modifier (`multi_select_click`, default platform
 Ctrl/Cmd+Click); unbound modifier clicks reach the browser instead.
 
+**Touch routing** (mobile, where the card is the only selector): a press that holds makes the first
+selection, and once anything is selected a press on the card body toggles that card. A press whose finger
+travels past `TOUCH_SCROLL_SLOP` is a scroll, and a scroll selects nothing. A touch keeps firing on the
+element it landed on whatever is scrolling, so the travel is the only evidence the card gets; the flag
+`handleTouchMove` sets is what `handleTouchEnd` reads. A `touchcancel` — the browser claiming the gesture —
+is a scroll too, and drops the pending long-press with it. A swipe between columns otherwise flips whatever
+card the finger happened to land on.
+
 **Known limitation:** on a **queued** (offline-pending) card the lifted content covers most of the
 overlay, so the link menu is only available over the card's padding.
 
@@ -185,6 +193,8 @@ lands writes the one it restored. The `..` row is refused by both entrances thro
 
 - `components/__tests__/link-rows.unit.svelte.ts` — hrefs, click/modifier routing, Space, cloning, and
   overlay attributes.
+- `components/__tests__/card-touch-toggle.unit.svelte.ts` — the press that travels selects nothing, the press
+  that stays toggles, and a cancelled gesture leaves no long-press armed.
 - `components/__tests__/explorer-buttons-are-links.unit.svelte.ts` — both Explorer buttons.
 - `components/__tests__/terminal-buttons-are-links.unit.svelte.ts` — the three terminal links and the link
   each explorer hands its header.
