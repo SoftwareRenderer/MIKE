@@ -40,7 +40,7 @@ near_now() { # label value
 }
 
 # --- fixture -------------------------------------------------------------------------
-# One repo, two commits: the tagged one in 2020, HEAD in 2024. A resolver that read HEAD instead of
+# One repo, two commits: the tagged one in 2020, HEAD in 2024. A resolver that read HEAD rather than
 # the tagged commit answers the later epoch, and every date below would still look plausible.
 repo="$work/repo"
 mkdir -p "$repo"
@@ -88,7 +88,7 @@ check "the refusal names the variable" 0 "$([[ "$output" == *SOURCE_DATE_EPOCH* 
 # The version a checkout with no matching tag packages under.
 near_now "an untagged version falls back to the clock" "$(ri 9.9.9)"
 
-# A tag that resolves to nothing (here a symref to a branch that isn't there) falls through to the clock:
+# A tag that resolves to nothing (here a symref to a branch that is not there) falls through to the clock:
 # it answers no date and stops no build. A `rev-parse` failure is already empty stdout plus a non-zero
 # status, which is exactly what the resolver's loop reads as "no tag".
 git -C "$repo" symbolic-ref refs/tags/v5.0.0 refs/heads/nope 2>/dev/null

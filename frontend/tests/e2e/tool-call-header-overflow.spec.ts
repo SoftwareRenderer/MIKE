@@ -4,14 +4,14 @@ import {
   ownProjectId, waitForChatForm, PENDING_TOOL_STATUS as PENDING,
 } from './helpers';
 
-// A pending tool call's header is one flex row: icon, tool name, arguments, status. Arguments longer than
-// `ARGS_MAX_LEN` (50) are wrapped in a `<button>`, and a flex item's automatic minimum size is its content,
-// so that button kept its 300px ellipsized width instead of giving way. The status — the last item, and the
-// longest of them once the elapsed counter starts — was drawn outside the card, which the chat scroller
-// clips with `overflow-x: hidden`. Measured before the fix at a 390px viewport: the status drawn 91px past
-// its card, and 293px past it for a tool name with no break opportunity (`mcp_…`); at every width the row
-// squeezed the status onto two or three lines first. A call with short arguments was never affected, which
-// is why the report read as "sometimes".
+// A pending tool call's header is one flex row: icon, tool name, arguments, status. Arguments longer
+// than `ARGS_MAX_LEN` (50) are wrapped in a `<button>`, and a flex item's automatic minimum size is its
+// content, so that button keeps its 300px ellipsized width instead of giving way. The status — the last
+// item, and the longest of them once the elapsed counter starts — is drawn outside the card, which the
+// chat scroller clips with `overflow-x: hidden`. Measured at a 390px viewport, a failing row draws the
+// status 91px past its card, and 293px past it for a tool name with no break opportunity (`mcp_…`); at
+// every width the row first squeezes the status onto two or three lines. A call with short arguments
+// never fails here, so the probe's arguments are the long ones.
 //
 // Overflow is layout and jsdom has no layout engine, so this is measured in a browser — the shape of
 // `explorer-header-overflow.spec.ts`, with two differences this card forces:
