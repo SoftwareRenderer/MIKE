@@ -1,11 +1,10 @@
 /**
  * The bundled manifests, read from the sibling registry checkout and run through the real engine.
  *
- * This is the check that the mechanism and the shipped data actually agree: a profile in a unit-test
- * fixture proves the engine can color *something*, and only the manifest an install really gets proves
- * it colors Go. The last case matters most — an extension installed before `capitalized_types` and
- * `call_as_function` existed carries neither key, and it must highlight anyway, because a fix nobody
- * reinstalled has not happened.
+ * This is the check that the mechanism and the shipped data agree: a profile in a unit-test
+ * fixture proves the engine can color *something*, and only the manifest an install gets proves
+ * it colors Go. The last case matters most — an installed profile can carry neither
+ * `capitalized_types` nor `call_as_function`, and it must highlight anyway.
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'fs';
@@ -108,7 +107,7 @@ describe('the bundled gopls manifest highlights Go', () => {
   });
 });
 
-// The languages whose profiles a user can get wrong by shipping nothing: one declared profile each,
+// The languages whose profiles an author can get wrong by shipping nothing: one declared profile each,
 // and a profile that declares nothing at all paints the file as plain text.
 describe('the bundled manifests color Python, TypeScript and JavaScript', () => {
   const pyright = lspManifest('pyright');

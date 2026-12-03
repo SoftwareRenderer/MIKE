@@ -101,8 +101,8 @@ hits=0
 declare -A used=()
 
 # -test is deliberately NOT passed: it counts test callers as reachability, which would hide the
-# very case this script filters on, and would also let a function used only by a deleted
-# production path slip through.
+# case this script filters on, and would also let a function used only by a deleted production path
+# slip through.
 while IFS= read -r line; do
 	[[ -z "$line" ]] && continue
 	hits=$((hits + 1))
@@ -172,7 +172,7 @@ fi
 # (U1000).
 #
 # Two gaps, and both make the pass report fewer methods rather than more. Whole-line comments are
-# dropped before the scan, because one naming a method hid a real hit; comments after code, and block
+# dropped before the scan, because a comment naming a method hides a real hit; comments after code, and block
 # comments, are not dropped. And a method named like a struct field counts as used.
 
 # Methods a dependency calls, so no file in this tree ever names one:

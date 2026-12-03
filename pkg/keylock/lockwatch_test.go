@@ -1,7 +1,7 @@
 package keylock
 
-// LockWatchedCtx: a notice while waiting, one final notice at the end, nothing when there was no wait —
-// and a waiter that is called off says that instead, having taken nothing.
+// These tests cover LockWatchedCtx: a notice while waiting, one final notice at the end with how it ended,
+// and silence when there was no wait.
 
 import (
 	"context"
@@ -31,6 +31,8 @@ func (n *noticeLog) snapshot() ([]time.Duration, []WaitOutcome) {
 	return append([]time.Duration(nil), n.calls...), append([]WaitOutcome(nil), n.seen...)
 }
 
+// TestLockWatchedReportsAWaitThatIsStillGoing: a wait that lasts is reported on the interval, and it ends
+// in exactly one acquisition notice, last.
 func TestLockWatchedReportsAWaitThatIsStillGoing(t *testing.T) {
 	var tbl Table
 	const key = "proj"
@@ -78,8 +80,8 @@ func TestLockWatchedReportsAWaitThatIsStillGoing(t *testing.T) {
 	}
 }
 
-// An uncontended lock is not a wait. A line for every acquisition is a line nobody reads — the same reason
-// the slow-wait report stays silent below its threshold.
+// TestLockWatchedStaysSilentWhenNothingWasHeld: an uncontended lock is not a wait, and a notice for every
+// acquisition is a notice nobody reads — the reason the slow-wait report has a threshold too.
 func TestLockWatchedStaysSilentWhenNothingWasHeld(t *testing.T) {
 	var tbl Table
 	var log noticeLog
@@ -94,8 +96,8 @@ func TestLockWatchedStaysSilentWhenNothingWasHeld(t *testing.T) {
 	}
 }
 
-// Two watched waiters on one key still each hear about their own wait, and the key is reusable afterwards:
-// a notice path that wedges the entry would make the project uncreatable for the life of the process.
+// TestLockWatchedTwoWaitersBothProceedAndTheKeySurvives: each watched waiter hears about its own wait, and
+// the key is reusable afterwards — a notice path that wedges the entry makes the project uncreatable.
 func TestLockWatchedTwoWaitersBothProceedAndTheKeySurvives(t *testing.T) {
 	var tbl Table
 	const key = "shared"
@@ -135,9 +137,9 @@ func TestLockWatchedTwoWaitersBothProceedAndTheKeySurvives(t *testing.T) {
 	again()
 }
 
-// The zero values must not crash: a nil notice means nobody wants to hear about the wait, and a
-// non-positive interval would panic inside NewTicker — including for the waiter that does have a
-// notifier to hear from.
+// TestLockWatchedSurvivesItsZeroValues: a nil notice means nobody wants to hear about the wait, and a
+// non-positive interval would panic inside NewTicker — including for the waiter that does have a notifier
+// to hear from.
 func TestLockWatchedSurvivesItsZeroValues(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -168,8 +170,8 @@ func TestLockWatchedSurvivesItsZeroValues(t *testing.T) {
 	}
 }
 
-// A called-off wait stops announcing itself, so the screen watching the task does not keep a spinner for a
-// wait nobody is making.
+// TestACalledOffWaitEndsItsOwnNotice: a called-off wait stops announcing itself, so the screen watching
+// the task does not keep a spinner for a wait nobody is making.
 func TestACalledOffWaitEndsItsOwnNotice(t *testing.T) {
 	var tbl Table
 	const key = "abandoned"
@@ -208,7 +210,8 @@ func TestACalledOffWaitEndsItsOwnNotice(t *testing.T) {
 	holder()
 }
 
-// A waiter that gave up leaves the entry it found: the next asker must not inherit a reference nobody holds.
+// TestACalledOffWaitTakesNothingAndHoldsNothing: a waiter that gave up leaves the entry it found, so the
+// next asker must not inherit a reference nobody holds.
 func TestACalledOffWaitTakesNothingAndHoldsNothing(t *testing.T) {
 	var tbl Table
 	const key = "abandoned-reusable"
@@ -246,8 +249,8 @@ func TestACalledOffWaitTakesNothingAndHoldsNothing(t *testing.T) {
 	}
 }
 
-// A wait nobody calls off is reported while it lasts and ends in the acquisition, and it queues behind the
-// same holder as a plain Lock.
+// TestAWaitWithNoDeadlineEndsInAcquisition: a wait nobody calls off is reported while it lasts and ends in
+// the acquisition, and it queues behind the same holder as a plain `Lock()`.
 func TestAWaitWithNoDeadlineEndsInAcquisition(t *testing.T) {
 	var tbl Table
 	const key = "patient"
@@ -287,6 +290,8 @@ func TestAWaitWithNoDeadlineEndsInAcquisition(t *testing.T) {
 	}
 }
 
+// waitForNotices waits until the log holds at least atLeast notices, and fails the test when it stays
+// quieter for 5s.
 func waitForNotices(t *testing.T, log *noticeLog, atLeast int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

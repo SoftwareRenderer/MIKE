@@ -28,16 +28,16 @@ import {
 } from './raw/tasks';
 import { t } from '$lib/i18n';
 
-// -- Task CRUD endpoints --
 
 // A write that got no answer is queued and replayed: that is `writeOrQueue` ($lib/api/queue.ts), and a function
 // below that calls it does not say so again.
 
 /**
- * Create a new task in a project, queued when offline. Deliberately not `writeOrQueue`, and the reason is the
- * id: a create fixes its id before it sets out, so the card drawn on the board and the action held in the queue
- * are the same task — a decision `CreateTaskModal` owns (docs/reconnection.md). That id is also the write's
- * identity on the wire, so a create whose answer was lost is not a second task when it is tried again.
+ * createTask makes a task in a project, queued when offline. It does not go through
+ * `writeOrQueue`, and the reason is the id: a create fixes its id before it sets out, so the card
+ * drawn on the board and the action held in the queue are the same task — a decision
+ * `CreateTaskModal` owns (docs/reconnection.md). That id is also the write's identity on the wire,
+ * so a create whose answer was lost is not a second task when it is tried again.
  */
 export async function createTask(projectId: string, task: Partial<Task>, clientToken = generateId()): Promise<Task> {
     if (getOfflineStatus()) {
@@ -46,7 +46,6 @@ export async function createTask(projectId: string, task: Partial<Task>, clientT
     return createTaskRaw(projectId, task, clientToken);
 }
 
-/** Fetch a single task by ID. */
 export async function getTask(projectId: string, taskId: string): Promise<Task> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}`);
     if (!res.ok) throw await apiError(res, t('api.taskNotFound'));
@@ -54,8 +53,8 @@ export async function getTask(projectId: string, taskId: string): Promise<Task> 
 }
 
 /**
- * The digest a window asks for when it comes back. Never read from the offline mirror: a stored digest would
- * turn "could not ask" into "nothing moved".
+ * getTaskSync asks for the digest a window reads when it comes back. It is never read from the
+ * offline mirror: a stored digest would turn "could not ask" into "nothing moved".
  */
 export async function getTaskSync(projectId: string, taskId: string): Promise<TaskSyncDigest> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/sync`);
@@ -63,7 +62,7 @@ export async function getTaskSync(projectId: string, taskId: string): Promise<Ta
     return res.json();
 }
 
-/** Update task metadata (title, model, settings). */
+/** updateTask writes the fields a `Partial<Task>` names — title, model, settings. */
 export async function updateTask(projectId: string, taskId: string, task: Partial<Task>): Promise<Task> {
     return writeOrQueue(
         { type: 'updateTask', params: { projectId, taskId, taskData: task } },
@@ -72,12 +71,12 @@ export async function updateTask(projectId: string, taskId: string, task: Partia
     );
 }
 
-/** Delete a task and its worktree. */
+/** deleteTask deletes a task and its worktree. */
 export async function deleteTask(projectId: string, taskId: string): Promise<void> {
     await writeOrQueue({ type: 'deleteTask', params: { projectId, taskId } }, () => deleteTaskRaw(projectId, taskId));
 }
 
-/** Move a task to a different column (status). */
+/** moveTask puts a task in another column. */
 export async function moveTask(projectId: string, taskId: string, status: string): Promise<Task> {
     // Every client-side move comes through here, so this is where a self-inflicted arrival is marked.
     if (status === REVIEW_STATUS) reviewNotifier.noteSelfMove(taskId);
@@ -89,7 +88,7 @@ export async function moveTask(projectId: string, taskId: string, status: string
     );
 }
 
-/** Commit changes and mark a task as done. */
+/** commitAndDone commits the task's changes and moves it to Done. */
 export async function commitAndDone(projectId: string, taskId: string, commitMessage?: string): Promise<Task> {
     return writeOrQueue(
         { type: 'commitAndDone', params: { projectId, taskId } },
@@ -98,7 +97,7 @@ export async function commitAndDone(projectId: string, taskId: string, commitMes
     );
 }
 
-/** One frame of the commit-message preview stream, with the fields that event carries. */
+/** CommitPreviewFrame is one frame of the commit-message preview stream, with the fields that event carries. */
 export type CommitPreviewFrame =
     | { event: 'metadata'; authorName: string; authorEmail: string; mergeTarget: string }
     | { event: 'token'; content: string }
@@ -107,14 +106,15 @@ export type CommitPreviewFrame =
     | { event: 'error'; error: string };
 
 /**
- * Stream the commit message this task's changes deserve, frame by frame, until the server sends its
- * `done` or `error` frame. `signal` is the only bound on the wait: generating the message is a model
- * call, and a slow one is still the answer the dialog waits for.
+ * streamCommitPreview streams the commit message this task's changes deserve, frame by frame,
+ * until the server sends its `done` or `error` frame. `signal` is the only bound on the wait:
+ * generating the message is a model call, and a slow one is still the answer the dialog waits for.
  *
- * The wire events and their payloads are `writeSSE`'s in `backend/exec/merge.go`, plus the `metadata`
- * frame `HandleCommitPreviewStream` sends first. An event this function does not know is skipped rather
- * than fatal, and so is a frame whose data is not a JSON object. This stays a plain `fetch` rather than
- * `apiFetch`: a preview that never arrived costs the dialog a log line, not the app's offline flag.
+ * The wire events and their payloads are `writeSSE`'s in `backend/exec/merge.go`, plus the
+ * `metadata` frame `HandleCommitPreviewStream` sends first. An event this function does not know
+ * is skipped rather than fatal, and so is a frame whose data is not a JSON object. This stays a
+ * plain `fetch` rather than `apiFetch`: a preview that never arrived costs the dialog a log line,
+ * not the app's offline flag.
  */
 export async function* streamCommitPreview(
     projectId: string,
@@ -163,7 +163,7 @@ export async function* streamCommitPreview(
     }
 }
 
-/** Dismiss this task's memory alert. */
+/** dismissMemoryAlert dismisses this task's memory alert with the numbers it showed. */
 export async function dismissMemoryAlert(projectId: string, taskId: string, ack: MemoryAlertAckPayload): Promise<Task> {
     return writeOrQueue(
         { type: 'dismissMemoryAlert', params: { projectId, taskId, ack } },
@@ -172,20 +172,19 @@ export async function dismissMemoryAlert(projectId: string, taskId: string, ack:
     );
 }
 
-/** Delete all done tasks in a project. */
+/** clearDoneTasks deletes every Done task in a project. */
 export async function clearDoneTasks(projectId: string): Promise<{ deleted: number }> {
     return writeOrQueue({ type: 'clearDoneTasks', params: { projectId } }, () => clearDoneTasksRaw(projectId), () => ({ deleted: 0 }));
 }
 
-// -- Task execution endpoints --
 
-/** Initialize a task: create its worktree and branch without starting LLM execution.
- * Enables the terminal and file explorer before the task is started. Idempotent. */
+/** initTask makes the task's worktree and branch without starting a turn, which opens the
+ *  terminal and the file explorer before a start. The call is idempotent. */
 export async function initTask(projectId: string, taskId: string): Promise<Task> {
     return initTaskRaw(projectId, taskId);
 }
 
-/** Start task execution. Creates a worktree and begins the LLM loop. */
+/** startTask creates the worktree and begins the task's first turn. */
 export async function startTask(projectId: string, taskId: string): Promise<Task> {
     return writeOrQueue(
         { type: 'startTask', params: { projectId, taskId } },
@@ -194,7 +193,7 @@ export async function startTask(projectId: string, taskId: string): Promise<Task
     );
 }
 
-/** Start a subtask (child task) execution. */
+/** startSubtask starts one child task. */
 export async function startSubtask(projectId: string, taskId: string): Promise<Task> {
     return writeOrQueue(
         { type: 'startSubtask', params: { projectId, taskId } },
@@ -203,7 +202,7 @@ export async function startSubtask(projectId: string, taskId: string): Promise<T
     );
 }
 
-/** Stop (pause) a running task. */
+/** stopTask pauses a running task. */
 export async function stopTask(projectId: string, taskId: string): Promise<Task> {
     return writeOrQueue(
         { type: 'stopTask', params: { projectId, taskId } },
@@ -212,7 +211,7 @@ export async function stopTask(projectId: string, taskId: string): Promise<Task>
     );
 }
 
-/** Resume a stopped task. */
+/** resumeTask resumes a paused task. */
 export async function resumeTask(projectId: string, taskId: string): Promise<Task> {
     return writeOrQueue(
         { type: 'resumeTask', params: { projectId, taskId } },
@@ -221,10 +220,10 @@ export async function resumeTask(projectId: string, taskId: string): Promise<Tas
     );
 }
 
-// -- Message endpoints --
 
-/** Send a user message, which starts a turn and returns its row.
- * The payload is what the queue persists and the wire carries, so a field cannot be queued without being sent. */
+/** sendTaskMessage sends a user message, which starts a turn and answers with its row. The
+ *  payload is what the queue persists and the wire carries, so a field cannot be queued without
+ *  being sent. */
 export async function sendTaskMessage(payload: SendTaskMessagePayload): Promise<SendResult> {
     return writeOrQueue(
         { type: 'sendTaskMessage', params: { ...payload } },
@@ -233,7 +232,7 @@ export async function sendTaskMessage(payload: SendTaskMessagePayload): Promise<
     );
 }
 
-/** One window of a task's conversation, plus how to ask for the older rows. */
+/** MessageWindow is one window of a task's conversation, plus how to ask for the older rows. */
 export interface MessageWindow {
     messages: TaskMessage[];
     hasMore: boolean;
@@ -245,7 +244,7 @@ export interface MessageWindow {
     unchanged?: boolean;
 }
 
-/** How far back one read of the conversation travels, and where it stops. */
+/** MessageWindowQuery says how far back one read of the conversation travels, and where it stops. */
 export interface MessageWindowQuery {
     before?: string;
     /** The strong ETag of the newest window, sent only while reading the newest window. */
@@ -255,12 +254,12 @@ export interface MessageWindowQuery {
     limit?: number;
 }
 
-/** The widest window the messages route answers, mirroring `store.MessageWindowMax` in
+/** MESSAGE_JUMP_LIMIT is the widest window the messages route answers, mirroring `store.MessageWindowMax` in
  * `backend/store/messages.go`: wider is a 400. */
 export const MESSAGE_JUMP_LIMIT = 25;
 
-/** Fetch the newest window of a task's conversation, or an older one by cursor.
- * Always tries the network first: a read is what releases the queue (`api/queue.ts`). */
+/** getTaskMessages reads the newest window of a task's conversation, or an older one by cursor.
+ *  It always tries the network first: a read is what releases the queue (`api/queue.ts`). */
 export async function getTaskMessages(
     projectId: string,
     taskId: string,
@@ -302,7 +301,7 @@ export async function getTaskMessages(
     }
 }
 
-/** The conversation's opening page: its oldest answers, oldest first. The other direction from a window, so
+/** getTaskMessageHead answers the conversation's opening page: its oldest answers, oldest first. The other direction from a window, so
  * it carries none of the window's contract — no `If-None-Match`, no `X-Messages-*`, no cache write and no
  * cached fallback: a page that is not the newest window is never mirrored, which is what keeps a transcript
  * with a hole in the middle out of IndexedDB. */
@@ -317,7 +316,7 @@ export async function getTaskMessageHead(
     return res.json();
 }
 
-/** Cache a fresh window together with the rows the cache already held directly above it, so an offline
+/** widenCache caches a fresh window together with the rows the cache already held directly above it, so an offline
  * reload opens on the larger of the two reads. */
 async function widenCache(projectId: string, taskId: string, window: MessageWindow): Promise<void> {
     const key = messagesCacheKey(projectId, taskId);
@@ -329,12 +328,12 @@ async function widenCache(projectId: string, taskId: string, window: MessageWind
             merged = { ...window, messages: mergeCachedRows(window.messages, held.messages) };
         }
     } catch {
-        // A cache this browser cannot read is no reason to lose the window it just read.
+        // A cache this browser cannot read is no reason to lose the window it read.
     }
     await setBoardCache(key, merged);
 }
 
-/** What this browser holds of a conversation, read out of its own cache with no network attempt and no
+/** readCachedWindow answers what this browser holds of a conversation, read out of its own cache with no network attempt and no
  * failure to catch: the open path asks for it beside its read, to draw while that read is still out. It
  * carries no revision — the baseline names what a read answered, and this answered nothing. */
 export async function readCachedWindow(projectId: string, taskId: string): Promise<MessageWindow | null> {
@@ -343,7 +342,7 @@ export async function readCachedWindow(projectId: string, taskId: string): Promi
     return markCached({ messages: held.messages, hasMore: held.hasMore, before: held.before });
 }
 
-/** One page of a task's prompts, oldest first, plus how to ask for the older ones. */
+/** TurnPage is one page of a task's prompts, oldest first, plus how to ask for the older ones. */
 export interface TurnPage {
     turns: ChatTurn[];
     hasMore: boolean;
@@ -352,7 +351,7 @@ export interface TurnPage {
 }
 
 /**
- * Fetch the newest prompts of a task's conversation, or older ones by cursor: a window counted in answers
+ * getTaskTurns fetches the newest prompts of a task's conversation, or older ones by cursor: a window counted in answers
  * does not hold the prompt that opened a long turn.
  *
  * Never cached - an old copy would name a message this browser has since deleted, and a caller that cannot
@@ -369,14 +368,14 @@ export async function getTaskTurns(projectId: string, taskId: string, before = '
     };
 }
 
-/** Fetch a single message with full content (uncompressed reasoning_content, tool_calls).
- * Falls back to cached copy on failure. */
+/** getTaskMessageFull reads one message with its withheld content — the reasoning text and the
+ *  tool calls — through `?full=1`, and falls back to the cached copy when the read fails. */
 export async function getTaskMessageFull(projectId: string, taskId: string, messageId: string): Promise<TaskMessage> {
     try {
         const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/messages/${messageId}?full=1`);
         if (!res.ok) throw await apiError(res, t('api.fetchMessage'));
         const data = await res.json();
-        // Cache fire-and-forget
+        // The read already holds its answer; a cache write that fails costs a later reload only.
         setBoardCache(messageFullCacheKey(projectId, taskId, messageId), data).catch(() => {});
         return data;
     } catch (e) {
@@ -386,7 +385,7 @@ export async function getTaskMessageFull(projectId: string, taskId: string, mess
     }
 }
 
-/** Delete a message and all messages after it. Set regenerate=true to trigger LLM regeneration. */
+/** deleteTaskMessagesAfter deletes one message and every row after it. `regenerate` starts the model again. */
 export async function deleteTaskMessagesAfter(projectId: string, taskId: string, messageId: string, regenerate = false): Promise<void> {
     await writeOrQueue(
         { type: 'deleteTaskMessagesAfter', params: { projectId, taskId, messageId, regenerate } },
@@ -394,7 +393,7 @@ export async function deleteTaskMessagesAfter(projectId: string, taskId: string,
     );
 }
 
-/** Delete a single message by ID (e.g., dismissing an error). Does not delete messages after it. */
+/** deleteTaskMessage deletes one message and leaves the rows after it in place. */
 export async function deleteTaskMessage(projectId: string, taskId: string, messageId: string): Promise<void> {
     await writeOrQueue(
         { type: 'deleteTaskMessage', params: { projectId, taskId, messageId } },
@@ -402,7 +401,7 @@ export async function deleteTaskMessage(projectId: string, taskId: string, messa
     );
 }
 
-/** What a deletion takes with it: a fork branch, and the files the deleted turns produced (the worktree is
+/** checkMessageDelete answers what a deletion takes with it: a fork branch, and the files the deleted turns produced (the worktree is
  * rewound to the state the remaining conversation describes). */
 export async function checkMessageDelete(projectId: string, taskId: string, messageId: string): Promise<{ will_delete_branch: boolean; branch_name: string; resets_files: boolean }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/messages/${messageId}`);
@@ -410,8 +409,8 @@ export async function checkMessageDelete(projectId: string, taskId: string, mess
     return res.json();
 }
 
-/** Edit a message. `attachments` is the tray the editor holds: given, it replaces the row's pictures —
- * an empty one clears them; omitted, the row keeps the ones it has. */
+/** updateTaskMessage edits one message. `attachments` is the tray the editor holds: given,
+ *  it replaces the row's pictures — an empty one clears them; omitted, the row keeps its own. */
 export async function updateTaskMessage(projectId: string, taskId: string, messageId: string, content: string, attachments?: Array<{ mimeType: string; data: string }>): Promise<void> {
     await writeOrQueue(
         { type: 'updateTaskMessage', params: { projectId, taskId, messageId, content, attachments } },
@@ -419,14 +418,14 @@ export async function updateTaskMessage(projectId: string, taskId: string, messa
     );
 }
 
-/** Manually trigger context summarization for a task. Pass an AbortSignal to allow cancellation. */
+/** summarizeTask asks the server to summarize this task's conversation now. `signal` cancels the wait. */
 export async function summarizeTask(projectId: string, taskId: string, signal?: AbortSignal): Promise<{ summary: string; old_count: number; new_count: number }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/summarize`, { method: 'POST', signal });
     if (!res.ok) throw await apiError(res, t('api.summarizeTask'));
     return res.json();
 }
 
-/** Trigger Pi agent context compaction via RPC. Only works for Pi tasks. */
+/** compactTask asks a Pi agent to compact its own context. Only a Pi task answers. */
 export async function compactTask(projectId: string, taskId: string): Promise<{ status: string; summary: string }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/compact`, { method: 'POST' });
     if (!res.ok) throw await apiError(res, t('api.compactTask'));
@@ -434,9 +433,10 @@ export async function compactTask(projectId: string, taskId: string): Promise<{ 
 }
 
 /**
- * Put this task first in the provider queue it is waiting for a running-task slot in. False means it is
- * not waiting there — it holds its slot already, or waits on a queue no click reorders. Not queued for
- * replay: a reorder of a queue this server keeps in memory is worth nothing after a restart.
+ * prioritizeTask puts this task first in the provider queue it waits in for a running-task slot.
+ * False means it is not waiting there — it holds its slot already, or waits on a queue no click
+ * reorders. The write is not queued for replay: a reorder of a queue this server keeps in memory
+ * is worth nothing after a restart.
  */
 export async function prioritizeTask(projectId: string, taskId: string): Promise<boolean> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/prioritize`, { method: 'POST' });

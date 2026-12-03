@@ -36,7 +36,7 @@ const chars = (doc: string, spec?: SyntaxSpec) => brackets(doc, spec).map(([ch])
 
 describe('bracket pair levels', () => {
   it('gives a pair its nesting depth, so an opener and its closer always match', () => {
-    // The shape from the bug report: ( at the top level, [ ] one inside it, and the block back out.
+    // One level deep at the top, one deeper inside it, and the block back out.
     expect(brackets('func f(a []int) {')).toEqual([
       ['(', 0],
       ['[', 1],

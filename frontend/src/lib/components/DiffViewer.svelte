@@ -19,8 +19,8 @@
     import { loadCollapsedDiffFiles, saveCollapsedDiffFiles } from '$lib/storage';
 import { slide } from 'svelte/transition';
     import '$lib/styles/diff-viewer.css';
-    // Token colors for the highlighted lines. Separate from the viewer's own layout because
-    // CommitDiffOverlay paints the same classes and must not drift from it.
+    // The colors of the highlighted rows, kept apart from the viewer's own layout because CommitDiffOverlay
+    // paints the same classes and must not drift from it.
     import '$lib/styles/token-colors.css';
 
 
@@ -61,15 +61,14 @@ import { slide } from 'svelte/transition';
     const busyId = 'diff-stage-busy';
     let hasContent = $derived(committedFiles.length > 0 || stagedFiles.length > 0 || unstagedFiles.length > 0 || stagedUntracked.length > 0 || unstagedUntracked.length > 0);
 
-    // Tracked files rank by change status first, untracked ones by path alone; both end at the
-    // same path rule ($lib/utils/sort-paths).
+    // A tracked file ranks by change status first and an untracked one by path alone; both end at the same
+    // path rule ($lib/utils/sort-paths).
     let sortedStagedFiles = $derived(sortFilesByPath(stagedFiles));
     let sortedUnstagedFiles = $derived(sortFilesByPath(unstagedFiles));
     let sortedStagedUntracked = $derived(sortPathsRootLast(stagedUntracked));
     let sortedCommittedFiles = $derived(sortFilesByPath(committedFiles));
     let sortedUnstagedUntracked = $derived(sortPathsRootLast(unstagedUntracked));
 
-    // Map of file path -> DOM element for scroll-to-file from sidebar
     let fileSections = new Map<string, HTMLElement>();
     function registerFileSection(el: HTMLElement, path: string) {
         fileSections.set(path, el);
@@ -80,17 +79,14 @@ import { slide } from 'svelte/transition';
         };
     }
 
-    // Scroll to selected file when selectedPath changes (from sidebar click)
     $effect(() => {
         const path = selectedPath;
         if (!path) return;
         const el = fileSections.get(path);
         if (!el) return;
-        // Expand the file if collapsed
         if (collapsedFiles.has(path)) {
             toggleFile(path);
         }
-        // Expand parent section files if collapsed
         const file = [...sortedStagedFiles, ...sortedUnstagedFiles, ...sortedStagedUntracked, ...sortedUnstagedUntracked].find(f => (f as any).path === path);
         if (file) {
             const isStaged = sortedStagedFiles.includes(file as any) || sortedStagedUntracked.includes(file as any);
@@ -99,7 +95,7 @@ import { slide } from 'svelte/transition';
                 toggleSection(sectionId);
             }
         }
-        // Use requestAnimationFrame + setTimeout to wait for slide transition
+        // A reload and the slide transition have to finish before the scroll is measured.
         requestAnimationFrame(() => {
             setTimeout(() => {
                 el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -107,15 +103,13 @@ import { slide } from 'svelte/transition';
         });
     });
 
-    // Track which collapsed blocks are expanded
     let expandedBlocks = $state<Record<string, boolean>>({});
 
-    // Track which file sections are expanded (file headers)
-    // Persisted to IndexedDB so collapsed state survives page refreshes.
-    // Single global key — stale paths are cleaned up by the $effect below.
+    // The expanded file sections (file headers) are persisted through storage.ts, so the collapsed state
+    // survives a refresh. One global key holds them, and the $effect below cleans up stale paths.
     let collapsedFiles = $state(new Set<string>());
 
-    /** Get all file paths belonging to a section. */
+    /** sectionPaths answers every file path in a section. */
     function getSectionPaths(id: string): string[] {
         if (id === 'committed') {
             const paths: string[] = [];
@@ -137,7 +131,7 @@ import { slide } from 'svelte/transition';
         return [];
     }
 
-    /** Check if all files in a section are collapsed. */
+    /** sectionAllCollapsed says whether every file in a section is collapsed. */
     function isSectionCollapsed(id: string): boolean {
         const paths = getSectionPaths(id);
         if (paths.length === 0) return false;
@@ -147,7 +141,7 @@ import { slide } from 'svelte/transition';
         return true;
     }
 
-    /** Collapse or expand all files in a section. */
+    /** setSectionCollapsed collapses or expands every file in a section. */
     function toggleSection(id: string) {
         const sectionPaths = getSectionPaths(id);
         if (sectionPaths.length === 0) return;
@@ -164,7 +158,6 @@ import { slide } from 'svelte/transition';
         saveCollapsedFiles(nextFiles).catch(() => {});
     }
 
-    // Derived counts for section headers
     let stagedCount = $derived(sortedStagedFiles.length + sortedStagedUntracked.length);
     let unstagedCount = $derived(sortedUnstagedFiles.length + sortedUnstagedUntracked.length);
     let stagedAdditions = $derived(sortedStagedFiles.reduce((s: number, f: DiffFile) => s + (f.origAdded ?? f.added ?? 0), 0) + sortedStagedUntracked.reduce((s: number, e: UntrackedEntry) => s + (e.file.origAdded ?? e.file.added ?? 0), 0));
@@ -215,10 +208,10 @@ import { slide } from 'svelte/transition';
         return !collapsedFiles.has(path);
     }
 
-    // Track hovered row index per file for gutter highlight sync
+    // The hovered row index per file, which keeps the gutter highlight in step.
     let hoveredRowKey = $state('');
 
-    // Reset hover state when diff data changes (e.g. expand, reload)
+    // A change in the diff data (an expand, a reload) resets the hover state.
     $effect(() => {
         const _stagedFiles = stagedFiles;
         const _unstagedFiles = unstagedFiles;
@@ -306,7 +299,6 @@ import { slide } from 'svelte/transition';
 
     /** Modified, then Added, then Deleted, then Renamed; the path rule decides within a status. */
     function sortFilesByPath(files: DiffFile[]): DiffFile[] {
-        // Status sort priority: Modified (M) = 0, Added (A) = 1, Deleted (D) = 2, Renamed (R) = 3
         const statusOrder = (f: DiffFile): number => {
             const { letter } = getStatusBadge(f);
             if (letter === 'M') return 0;
@@ -335,7 +327,7 @@ import { slide } from 'svelte/transition';
 
     /**
      * What one binary file's "View image" button asks for, or null when there is nothing to ask: no
-     * project named by the host, a format no browser paints, or a file this change removed.
+     * project named by the host, a format no browser paints, or a file the comparison removed.
      *
      * The host decides which commits each side is read from, because only it knows what the panel is
      * comparing. The defaults are what each section means when it says nothing.
@@ -766,7 +758,7 @@ import { slide } from 'svelte/transition';
     <div class="diff-scroll">
         <div class="diff-content-wrapper">
 
-        <!-- Loading banner (shown when refreshing, e.g. thread switch) -->
+        <!-- The banner shown while the diff refreshes, as after a thread switch -->
         {#if loading}
         <div class="diff-loading-banner">
             <Spinner decorative />
@@ -779,7 +771,6 @@ import { slide } from 'svelte/transition';
             <span id={busyId} class="sr-only">{busyLabel}</span>
         {/if}
 
-        <!-- Staged section -->
         {#if stagedCount > 0}
         <div class="diff-section">
             <button class="diff-section-header diff-section-staged" type="button" aria-expanded={!isSectionCollapsed('staged')} onclick={() => toggleSection('staged')} title={isSectionCollapsed('staged') ? t('diff.expandSection', { name: t('diff.staged') }) : t('diff.collapseSection', { name: t('diff.staged') })}>
@@ -803,7 +794,6 @@ import { slide } from 'svelte/transition';
                 {/if}
             </button>
             <div class="diff-section-body">
-                <!-- Staged tracked files -->
                 {#each sortedStagedFiles as file (file.path)}
                     {@render diffFileEntry(file, true)}
                 {/each}
@@ -811,7 +801,6 @@ import { slide } from 'svelte/transition';
         </div>
         {/if}
 
-        <!-- Unstaged section -->
         {#if unstagedCount > 0}
         <div class="diff-section">
             <button class="diff-section-header diff-section-unstaged" type="button" aria-expanded={!isSectionCollapsed('unstaged')} onclick={() => toggleSection('unstaged')} title={isSectionCollapsed('unstaged') ? t('diff.expandSection', { name: unstagedTitle }) : t('diff.collapseSection', { name: unstagedTitle })}>
@@ -835,12 +824,10 @@ import { slide } from 'svelte/transition';
                 {/if}
             </button>
             <div class="diff-section-body">
-                <!-- Unstaged tracked files -->
                 {#each sortedUnstagedFiles as file (file.path)}
                     {@render diffFileEntry(file, false)}
                 {/each}
 
-                <!-- Unstaged untracked files -->
                 {#each sortedUnstagedUntracked as entry (entry.path)}
                     {@render untrackedFileEntry(entry, false)}
                 {/each}
@@ -848,7 +835,6 @@ import { slide } from 'svelte/transition';
         </div>
         {/if}
 
-        <!-- Merged from Subtasks section -->
         {#if sortedCommittedFiles.length > 0}
         <div class="diff-section">
             <button class="diff-section-header diff-section-merged" type="button" aria-expanded={!isSectionCollapsed('committed')} onclick={() => toggleSection('committed')} title={isSectionCollapsed('committed') ? t('diff.expandSection', { name: mergedLabel }) : t('diff.collapseSection', { name: mergedLabel })}>

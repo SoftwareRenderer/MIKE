@@ -1,9 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openSettingsTab } from './helpers';
 
-// ============================================================
 // Extension update row layout
-// ============================================================
 //
 // What is here is what only a layout engine can answer: the Update button stays pinned to the right edge
 // of its row whatever the extension's name is, so the name truncates rather than pushing the button onto
@@ -14,8 +12,8 @@ import { openSettingsTab } from './helpers';
 // is staged as a prop in `ConfigModal/__tests__/extension-updates-changelog.unit.svelte.ts`, because a
 // route stub in this lane is a payload only the spec reading it ever produced.
 
-// Long enough that the name cannot fit beside the Update button at the default
-// 1280px viewport — the row used to wrap and drop the button to the LEFT edge.
+// Long enough that the name cannot fit beside the Update button at the default 1280px viewport: the
+// name truncates and the button keeps its row.
 const LONG_NAME = 'a-very-long-extension-name-for-layout-regressions-that-keeps-going-and-going-and-going-and-going';
 
 test.describe('Extension update row layout', () => {
@@ -37,7 +35,6 @@ test.describe('Extension update row layout', () => {
     await page.goto('/');
     await page.waitForSelector('.project-item', { timeout: 10000 });
 
-    // Open Settings → Extensions.
     await openSettingsTab(page, 'Extensions');
     await page.waitForSelector('.extensions-tab', { timeout: 5000 });
     await page.click('button:has-text("Check for Updates")');

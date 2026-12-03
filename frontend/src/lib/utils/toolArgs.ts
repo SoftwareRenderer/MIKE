@@ -1,21 +1,18 @@
-/** Shared tool args formatting for chat messages */
+/** toolArgs.ts formats a tool call's arguments for a chat message. */
 import { t } from '$lib/i18n';
 
-/** A renderable edit_file edit pair — both sides guaranteed to be strings. */
+/** EditDiffEntry is a renderable edit_file edit pair: both sides are strings. */
 export interface EditDiffEntry {
     oldText: string;
     newText: string;
 }
 
 /**
- * Coerce edit_file `edits` args into string pairs safe to render.
- *
- * Args arrive from the model (or an agent adapter), so they can be partial
- * (a side still streaming), truncated, or malformed (hallucinated key names,
- * non-object entries). The edit diff renders them straight from the live
- * stream and from persisted history, so it must never throw: an entry missing
- * one side renders as a pure insertion/deletion, and an entry with neither
- * side renderable is dropped.
+ * normalizeEdits coerces edit_file `edits` args into string pairs safe to render. Args arrive from the
+ * model or an agent adapter, so they can be partial (a side still streaming), truncated, or malformed
+ * (invented key names, non-object entries). The edit diff renders them straight from the live stream and
+ * from persisted history, so it must never throw: an entry missing one side renders as a pure insertion or
+ * deletion, and an entry with neither side renderable is dropped.
  */
 export function normalizeEdits(edits: unknown): EditDiffEntry[] {
     if (!Array.isArray(edits)) return [];
@@ -32,11 +29,11 @@ export function normalizeEdits(edits: unknown): EditDiffEntry[] {
 }
 
 /**
- * The file a tool names, as far as its arguments have arrived.
+ * streamedPath returns the file a tool names, as far as its arguments have arrived.
  *
  * `eventPath` leads: it is the path the server read out of the arguments as they streamed, so it is
- * known before the client has collected them. The arguments follow, whole first and then as a
- * partial JSON body — the `path` key is generated long before the object around it parses.
+ * known before the client has collected them. The arguments follow, whole first and then as a partial
+ * JSON body — the `path` key is generated long before the object around it parses.
  */
 export function streamedPath(
     args: Record<string, unknown> | null | undefined,
@@ -57,8 +54,8 @@ export function streamedPath(
 }
 
 /**
- * True once the streamed arguments are the whole object. While the model is still generating
- * them the JSON does not parse, which is how a card tells generation from execution.
+ * rawArgsComplete is true once the streamed arguments are the whole object. While the model is still
+ * generating them the JSON does not parse, which is how a card tells generation from execution.
  */
 export function rawArgsComplete(rawArgs?: string): boolean {
     if (!rawArgs) return false;
@@ -70,7 +67,7 @@ export function rawArgsComplete(rawArgs?: string): boolean {
     }
 }
 
-/** A path as the chat displays it: rooted at the project. */
+/** dotPath roots a path at the project, as the chat displays it. */
 function dotPath(p: string): string {
     return p && !p.startsWith('./') ? `./${p}` : p;
 }
@@ -80,14 +77,11 @@ export function formatToolArgs(toolName: string, args: Record<string, unknown> |
     switch (toolName) {
         case 'bash': {
             let cmd = args.command as string;
-            // During streaming, args may be empty but rawArgs has the JSON.
-            // Try full parse first, then regex fallback for partial JSON.
             if (!cmd && rawArgs) {
                 try {
                     const parsed = JSON.parse(rawArgs);
                     cmd = parsed.command as string;
                 } catch {
-                    // Partial JSON (e.g. "{\"command\":\"apt ge") — extract via regex
                     const m = rawArgs.match(/"command"\s*:\s*"((?:[^"\\]|\\.)*)/);
                     if (m) cmd = m[1].replace(/\\"/g, '"');
                 }
@@ -114,7 +108,7 @@ export function formatToolArgs(toolName: string, args: Record<string, unknown> |
                 try {
                     edits = (JSON.parse(rawArgs) as { edits?: unknown }).edits;
                 } catch {
-                    /* still streaming */
+                    // The body is still streaming.
                 }
             }
             if (!p) return '';
@@ -167,14 +161,13 @@ export function formatToolArgs(toolName: string, args: Record<string, unknown> |
     }
 }
 
-/** Tools that should not show their args inline (shown in result instead) */
+/** HIDE_ARGS_FOR_TOOLS names the tools whose args are not shown inline; their result carries the text. */
 export const HIDE_ARGS_FOR_TOOLS = new Set(['create_task', 'edit_task', 'view_tasks', 'request_review', 'ask_question']);
 
-/** Tools that can run in a sandbox */
 export const SANDBOXABLE_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'bash']);
 
-/** Max length for truncated args display */
+/** ARGS_MAX_LEN bounds the args text a card shows before it truncates. */
 export const ARGS_MAX_LEN = 50;
 
-/** Max lines for edit diff display */
+/** EDIT_DIFF_MAX_LINES bounds the lines an edit diff shows. */
 export const EDIT_DIFF_MAX_LINES = 20;

@@ -1,12 +1,9 @@
-// Package subproc is the mechanism behind every subprocess this server starts: inherit the
-// allowlisted part of the environment, and bound the output pipes alongside it.
+// Package subproc is the mechanism behind every subprocess this server starts: inherit the allowlisted
+// part of the environment, and bound the output pipes alongside it.
 //
-// Only the mechanism lives here. Each family keeps its own allowlist, as a readable set of names in
-// its own package — git.Env, sandboxruntime.PodmanEnv, agent.SafeAgentEnv — because "what does this
-// subprocess get" has to be answerable without leaving the package that decides it. What was
-// duplicated is the filtering loop, three copies of it, and what drifted is the pairing: cmd.Env and
-// cmd.WaitDelay are the two fields a subprocess must carry together, and one podman call site had
-// already set the environment while forgetting the delay.
+// Only the mechanism lives here. Each family keeps its own allowlist, as a readable set of names in its
+// own package — git.Env, sandboxruntime.PodmanEnv, agent.SafeAgentEnv — because "what does this subprocess
+// get" has to be answerable without leaving the package that decides it.
 package subproc
 
 import (
@@ -46,10 +43,9 @@ var proxyEnvNames = map[string]bool{
 	"no_proxy":    true,
 }
 
-// Allows returns the accept-test for one family's allowlist: a name in names, a proxy variable, or
-// a name under one of the bulk prefixes. The tables stay with the family, so "what does this
-// subprocess get" is answerable in the package that decides it; the matching lives here so a family
-// cannot grow a different rule by editing its own loop.
+// Allows returns the accept-test for one family's allowlist: a name in names, a proxy variable, or a name
+// under one of the bulk prefixes. The matching lives here so a family cannot grow a different rule by
+// editing its own loop.
 func Allows(names map[string]bool, prefixes []string) func(name string) bool {
 	return func(name string) bool {
 		if names[name] || IsProxyEnv(name) {
@@ -65,8 +61,6 @@ func Allows(names map[string]bool, prefixes []string) func(name string) bool {
 }
 
 // Inherit returns the part of this process's environment that keep accepts, in os.Environ's order.
-// The allowlist belongs to the family that needs it; what is shared is the walk of os.Environ, the
-// empty-value policy, and the matching in Allows above.
 func Inherit(keep func(name string) bool, empty EmptyPolicy) []string {
 	all := os.Environ()
 	env := make([]string, 0, len(all))
@@ -83,10 +77,10 @@ func Inherit(keep func(name string) bool, empty EmptyPolicy) []string {
 	return env
 }
 
-// Bind sets the two fields every subprocess in this server carries, from the constructors that build
-// one. Setting them together is the point: a cancelled context kills the child but does not close its
-// output pipes, so cmd.Wait still waits on them — and the process that never gets a WaitDelay is the
-// one that holds a request goroutine forever after its own death.
+// Bind sets the two fields every subprocess in this server carries, from the constructors that build one.
+// Setting them together is the point: a cancelled context kills the child but does not close its output
+// pipes, so cmd.Wait still waits on them — and the process that never gets a WaitDelay is the one that
+// holds a request goroutine forever after its own death.
 //
 // It returns the command so a constructor can end with it.
 func Bind(cmd *exec.Cmd, env []string, waitDelay time.Duration) *exec.Cmd {
@@ -111,8 +105,8 @@ func Watch(what string, after time.Duration, report func(format string, args ...
 // AnswerMax is how much of a subprocess's output a response or a message may carry.
 const AnswerMax = 300
 
-// Tail's bounds: an answer read as a block of text — a failed clone's output under a progress bar —
-// is bounded by lines and bytes rather than by AnswerMax.
+// The bounds of `Tail()`: an answer read as a block of text — a failed clone's output under a progress
+// bar — is bounded by lines and bytes rather than by AnswerMax.
 const (
 	AnswerTailLines = 20
 	AnswerTailMax   = 2048

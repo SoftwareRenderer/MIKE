@@ -1,6 +1,6 @@
-// Package agent defines the contract between MIKE and an agent adapter: the event stream and the
-// adapter interface a WASM module implements. It has no server dependencies on purpose, so an adapter
-// can be built and tested without importing the backend.
+// Package agent defines the contract between MIKE and an agent adapter: the event stream and the adapter
+// interface a WASM module implements. It imports no server package, so an adapter can be built and tested
+// without importing the backend.
 package agent
 
 import "context"
@@ -83,7 +83,7 @@ const (
 	EventTypePersist    = "persist"
 )
 
-// Command type constants (passed to EncodeCommand).
+// Command type constants name the high-level commands `EncodeCommand()` encodes.
 const (
 	CommandPrompt        = "prompt"
 	CommandCompact       = "compact"
@@ -133,11 +133,11 @@ type AgentAdapter interface {
 	// discover them.
 	ListModels(ctx context.Context) []AgentModel
 
-	// Close cleans up adapter state.
+	// Close releases the state the adapter holds.
 	Close()
 }
 
-// AdapterFactory creates a new AgentAdapter instance.
+// AdapterFactory creates a new AgentAdapter.
 type AdapterFactory func() AgentAdapter
 
 // CompactResult holds the result of a compaction request.
@@ -146,7 +146,7 @@ type CompactResult struct {
 	Err     error
 }
 
-// WASM function names the adapter module must export.
+// The WasmFn constants name the functions an adapter module must export.
 const (
 	WasmFnInit             = "Init"
 	WasmFnSubprocessConfig = "SubprocessConfig"

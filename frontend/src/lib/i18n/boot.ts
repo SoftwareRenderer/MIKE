@@ -13,18 +13,18 @@ import { i18n } from './runtime.svelte';
 /**
  * How long to wait for IndexedDB before mounting anyway.
  *
- * Opening a database is normally single-digit milliseconds, but it is not
+ * Opening a database normally takes single-digit milliseconds, but it is not
  * guaranteed to answer at all: another tab holding a version-change lock, or a
- * browser that refuses the store. A language flash is a cosmetic failure; a
- * blank screen because a boot step is awaiting storage is not, so the pre-paint
- * step gives up rather than block.
+ * browser that refuses the store. A language flash is a cosmetic failure; a blank
+ * screen because a boot step is awaiting storage is not, so the pre-paint step gives
+ * up rather than block.
  */
 const PREPAINT_DEADLINE_MS = 250;
 
 /**
  * Apply the cached catalog to the runtime. Returns whether a pack was applied —
- * `false` meaning "start in English", which is also the answer for every failure
- * here. Never throws: nothing on the boot path may depend on a cache.
+ * `false` means "start in English", which is also the answer for every failure here.
+ * It never throws: nothing on the boot path may depend on a cache.
  */
 export async function applyCachedCatalog(): Promise<boolean> {
     let cached;
@@ -39,8 +39,8 @@ export async function applyCachedCatalog(): Promise<boolean> {
     }
     if (!cached) return false;
 
-    // The entry is only a hint about the *last* answer. If it names the fallback
-    // locale it is not a pack at all (a stale write), so drop it here rather than
+    // The entry is only a hint about the *last* answer. One that names the fallback
+    // locale is not a pack at all (a stale write), so drop it here rather than
     // mount with a language that nothing backs.
     if (cached.locale === DEFAULT_LOCALE) {
         void clearCachedCatalog();
@@ -48,7 +48,7 @@ export async function applyCachedCatalog(): Promise<boolean> {
     }
 
     i18n.setCatalog(cached.locale, cached.messages);
-    // Re-arm the synchronous hint in case localStorage was cleared under us while
+    // Re-arm the synchronous hint in case localStorage was cleared while
     // IndexedDB survived — the two are written together and must stay together.
     setLocaleHint(cached.locale);
     return true;

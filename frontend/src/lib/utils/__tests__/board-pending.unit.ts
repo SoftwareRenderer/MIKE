@@ -5,10 +5,9 @@ import { resetToEnglish } from '$lib/i18n';
 import { addInProgress } from '../board-pending';
 
 /**
- * THE BOARD'S READING OF A PROJECT THAT DOES NOT EXIST YET.
- *
- * What breaks if this regresses is a task created against a project id the server has never seen,
- * and a bar that sits at zero because it read the selection instead of the row.
+ * The board's reading of a project that does not exist yet. A regression leaves a task created against a
+ * project id the server has never seen, and a bar that sits at zero because it read the selection instead
+ * of the row.
  */
 
 const ID = 'clone-pending-1';

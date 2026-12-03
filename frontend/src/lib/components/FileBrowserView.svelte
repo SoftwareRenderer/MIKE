@@ -66,7 +66,7 @@
         rootPath: string;
         /** Where the first listing opens, when that is not the root. */
         initialPath?: string;
-        /** A path the user types, or the trail of folders under the root. */
+        /** A path the person types, or the trail of folders under the root. */
         navMode?: 'path' | 'breadcrumb';
         /** A task worktree appears only once the task starts, so its listing asks again. */
         retryMissingDir?: boolean;
@@ -80,8 +80,8 @@
         onFsEvent?: (op: 'create' | 'delete', relPath: string) => void;
         /** This listing wrote something: a file, a folder, or an uploaded run. */
         onMutated?: () => void;
-        /** A file this listing just wrote, which the caller opens — the person is about to type into it.
-         *  A row they clicked is opened by `onFileSelected`. */
+        /** A file this listing wrote, which the caller opens — the person is about to type into it. A row
+         *  they clicked is opened by `onFileSelected`. */
         onFileCreated?: (path: string) => void;
         /** Paths that no longer exist, so the editor can close any tab open on them. */
         onDeleted?: (paths: string[]) => void;
@@ -162,7 +162,7 @@
             entries = listing.entries
                 .filter(e => e.name !== '..') // the listing prepends its own
                 .sort((a, b) => {
-                    // Directories first, then files, alphabetical within each group
+                    // Directories first, then files, alphabetical within each group.
                     if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
                     return a.name.localeCompare(b.name);
                 });
@@ -359,7 +359,6 @@
         }
     }
 
-    // Consume pending fs events from the parent.
     let lastFsEventKey = $state('');
     $effect(() => {
         if (pendingFsEvent) {
@@ -387,9 +386,9 @@
         },
     });
 
-    // The pointer-free half of the upload: a phone's file sheet or a keyboard, neither of which can
-    // start the file drag the zone waits for. Only the button and the input live here; the run is
-    // dropUpload's. Why the input cannot move into a child of this component: see file-drop.css.
+    // The pointer-free half of the upload: a phone's file sheet or a keyboard, neither of which can start
+    // the file drag the zone waits for. Only the button and the input live here; dropUpload owns the run.
+    // See file-drop.css for why the input cannot move into a child of this component.
     let uploadInput: HTMLInputElement | null = $state(null);
 
     // ── Selection, the context menu, and the clipboard ──
@@ -447,7 +446,6 @@
         openInNewWindow(entry);
     }
 
-    // suppress native right-click menu
     function openMenuAt(e: MouseEvent | KeyboardEvent, x: number, y: number, entry: FsEntry | null, index: number): void {
         if (renaming) return;
         if (selection.handleContextmenu(e)) return;

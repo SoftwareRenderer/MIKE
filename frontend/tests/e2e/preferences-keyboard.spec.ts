@@ -38,8 +38,8 @@ const HIDE_MODEL_BADGE_TOGGLE = 'button[aria-label="Hide model badge"]';
 const MODEL_BADGE = '.card .model-badge';
 
 /**
- * Self-consistent, saveable provider config (the Settings Save flow validates
- * that worker/utility references resolve). Does not touch keyboard_shortcuts.
+ * The Settings Save flow refuses a config whose worker and utility references do not resolve, so
+ * this seeds a self-consistent one. It writes no keyboard_shortcuts.
  */
 async function ensureSaveableConfig(page: Page) {
     const cfg = await apiGetConfig(page);
@@ -61,7 +61,12 @@ async function ensureSaveableConfig(page: Page) {
     await waitForConfig(page, c => c.worker_provider === String(id) && c.utility_provider === String(id));
 }
 
-/** Reset the create-task binding to its default via the API. */
+/**
+ * Clear every binding through the API. A save replaces the whole `keyboard_shortcuts` object
+ * (docs/adding-a-preference.md), so an empty one restores both the bindings and the hints toggle
+ * a test moved. The lane server holds one config for every spec, so a test that changed a binding
+ * restores it here before it ends.
+ */
 async function resetShortcuts(page: Page) {
     await apiPutConfig(page, { keyboard_shortcuts: {} });
 }
@@ -105,7 +110,6 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.reload();
         await page.waitForSelector(BOARD_BTN, { timeout: 10000 });
 
-        // Open Settings → Preferences and capture a new key
         await openSettingsTab(page, 'Preferences');
         await expect(page.locator(KEY_CHIP)).toHaveText('C');
 
@@ -114,13 +118,11 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.keyboard.press('Shift+K');
         await expect(page.locator(KEY_CHIP)).toHaveText('Shift+K');
 
-        // Save and verify the button hint updates
         await page.locator(SAVE_BTN).click();
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
         await expect(page.locator(BOARD_BTN).locator('.key-hint')).toHaveText('Shift+K');
         await expect(page.locator(BOARD_BTN)).toHaveAttribute('title', 'Create a new task (Shift+K)');
 
-        // The old key no longer triggers; the new one does
         await page.keyboard.press('c');
         await page.waitForTimeout(300);
         await expect(page.locator(CREATE_MODAL)).not.toBeVisible();
@@ -161,14 +163,12 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.locator(SAVE_BTN).click();
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
 
-        // No key hint or tooltip shortcut; pressing the key does nothing
         await expect(page.locator(BOARD_BTN).locator('.key-hint')).not.toBeAttached();
         await expect(page.locator(BOARD_BTN)).toHaveAttribute('title', 'Create a new task');
         await page.keyboard.press('c');
         await page.waitForTimeout(300);
         await expect(page.locator(CREATE_MODAL)).not.toBeVisible();
 
-        // Restore the default for other suites
         await resetShortcuts(page);
     });
 
@@ -177,7 +177,7 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.reload();
         await page.waitForSelector(BOARD_BTN, { timeout: 10000 });
 
-        // Linux test env: the submit row shows the Ctrl+Enter default
+        // The lane's Chromium runs on Linux, so the submit row shows the Ctrl+Enter default.
         await openSettingsTab(page, 'Preferences');
         await expect(page.locator(SUBMIT_CHIP)).toHaveText('Ctrl+Enter');
 
@@ -202,7 +202,6 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await expect(page.locator(CREATE_MODAL)).not.toBeVisible({ timeout: 5000 });
         await expect(page.locator('.card', { hasText: prompt }).first()).toBeVisible({ timeout: 10000 });
 
-        // Restore the default for other suites
         await resetShortcuts(page);
     });
 
@@ -210,21 +209,17 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await resetShortcuts(page);
         await page.reload();
         await page.waitForSelector(BOARD_BTN, { timeout: 10000 });
-        // Board button: keycap visible, tooltip shows the shortcut
         await expect(page.locator(BOARD_BTN).locator('.key-hint')).toHaveText('C');
         await expect(page.locator(BOARD_BTN)).toHaveAttribute('title', 'Create a new task (C)');
 
-        // Enable "Hide shortcut hints"
         await openSettingsTab(page, 'Preferences');
         await page.locator('button[aria-label="Hide shortcut hints"]').click();
         await page.locator(SAVE_BTN).click();
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
 
-        // Board: keycap gone, tooltip keeps the shortcut
         await expect(page.locator(BOARD_BTN).locator('.key-hint')).not.toBeAttached();
         await expect(page.locator(BOARD_BTN)).toHaveAttribute('title', 'Create a new task (C)');
 
-        // Dialog: keycap gone, tooltip keeps the shortcut
         await page.keyboard.press('c');
         await expect(page.locator(CREATE_MODAL)).toBeVisible({ timeout: 5000 });
         const createBtn = page.locator('.btn-primary', { hasText: 'Create Task' });
@@ -233,14 +228,12 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.keyboard.press('Escape');
         await expect(page.locator(CREATE_MODAL)).not.toBeVisible({ timeout: 5000 });
 
-        // Toggle off -> keycaps return
         await openSettingsTab(page, 'Preferences');
         await page.locator('button[aria-label="Hide shortcut hints"]').click();
         await page.locator(SAVE_BTN).click();
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
         await expect(page.locator(BOARD_BTN).locator('.key-hint')).toHaveText('C');
 
-        // Restore defaults for other suites (clears bindings + hide_hints)
         await resetShortcuts(page);
     });
 
@@ -256,11 +249,9 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.waitForTimeout(300);
         await expect(page.locator(CREATE_MODAL)).not.toBeVisible();
 
-        // Close settings via Cancel (no changes)
         await page.locator('button[title="Cancel and discard changes"]').click();
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
 
-        // Back on the board, "c" works again
         await page.keyboard.press('c');
         await expect(page.locator(CREATE_MODAL)).toBeVisible({ timeout: 5000 });
         await page.keyboard.press('Escape');
@@ -310,7 +301,6 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
         await waitForConfig(page, c => c.keyboard_shortcuts?.open_terminal === '');
 
-        // Disabled: the default combo does nothing
         await page.keyboard.press('Control+`');
         await page.waitForTimeout(300);
         await expect(page.locator('.terminal-panel')).not.toBeVisible();
@@ -324,15 +314,13 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.reload();
         await page.waitForSelector(BOARD_BTN, { timeout: 10000 });
 
-        // The Preferences row shows the default
         await openSettingsTab(page, 'Preferences');
         await expect(page.locator(FULLSCREEN_CHIP)).toHaveText('Ctrl+Up');
 
-        // Close settings via Cancel (no changes)
         await page.locator('button[title="Cancel and discard changes"]').click();
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
 
-        // The default combo toggles the terminal fullscreen (panel has focus)
+        // The terminal panel holds focus, which is when the fullscreen combo applies.
         await page.keyboard.press('Control+`');
         await expect(page.locator(TERMINAL_PANEL)).toBeVisible({ timeout: 10000 });
         await page.keyboard.press('Control+ArrowUp');
@@ -374,7 +362,6 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.locator(TERMINAL_CLOSE).click();
         await expect(page.locator(TERMINAL_PANEL)).not.toBeVisible({ timeout: 5000 });
 
-        // Reset restores the default
         await openSettingsTab(page, 'Preferences');
         await page.locator(FULLSCREEN_RESET).click();
         await expect(page.locator(FULLSCREEN_CHIP)).toHaveText('Ctrl+Up');
@@ -382,7 +369,6 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
         await waitForConfig(page, c => c.keyboard_shortcuts?.toggle_fullscreen === undefined);
 
-        // Reopen the terminal: Ctrl+Up works again
         await page.keyboard.press('Control+`');
         await expect(page.locator(TERMINAL_PANEL)).toBeVisible({ timeout: 10000 });
         await page.keyboard.press('Control+ArrowUp');
@@ -401,7 +387,6 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await page.reload();
         await page.waitForSelector(BOARD_BTN, { timeout: 10000 });
 
-        // A card to click on
         const projectId = await getProjectId(page);
         const taskId = await createTaskViaApi(page, projectId, `multi-rebind-${Date.now()}`);
         const card = page.locator(`.card[data-task-id="${taskId}"]`);
@@ -425,19 +410,17 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
         await waitForConfig(page, c => c.keyboard_shortcuts?.multi_select_click === 'shift+click');
 
-        // Shift+Click now selects cards…
         await card.locator('.card-title-text').click({ modifiers: ['Shift'] });
         await expect(card).toHaveClass(/multi-selected/, { timeout: 5000 });
         await page.keyboard.press('Escape');
 
-        // …and Ctrl+Click is the browser's again: it opens the card in a new tab.
+        // Ctrl+Click is the browser's again: the card opens in a new tab.
         const popupPromise = context.waitForEvent('page', { timeout: 10000 });
         await card.locator('.card-title-text').click({ modifiers: ['Control'] });
         const tab = await popupPromise;
         expect(tab.url()).toContain(`task=${taskId}`);
         await tab.close();
 
-        // Reset returns the binding (and Ctrl+Click) to the default
         await openSettingsTab(page, 'Preferences');
         await page.locator(`${MULTI_ROW} button[aria-label="Reset to default"]`).click();
         await expect(page.locator(MULTI_CHIP)).toHaveText(/Click$/);
@@ -445,7 +428,6 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         await expect(page.locator('.config-modal')).not.toBeVisible({ timeout: 5000 });
         await waitForConfig(page, c => c.keyboard_shortcuts?.multi_select_click === undefined);
 
-        // Restore the default for other suites
         await resetShortcuts(page);
     });
 
