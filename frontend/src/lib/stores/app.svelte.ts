@@ -17,7 +17,7 @@ function replaceTaskById(tasks: Task[], taskId: string, task: Task): Task[] | nu
     return tasks.filter((_, i) => i !== idx);
 }
 
-/** Replace a task in the board. No-op if board is null or task not found. */
+/** updateTaskInBoard replaces a task in the board list; it does nothing when the id is not in it. */
 export function updateTaskInBoard(appStore: AppStore, taskId: string, updated: Task): void {
     const board = appStore.board;
     if (!board) return;
@@ -26,23 +26,25 @@ export function updateTaskInBoard(appStore: AppStore, taskId: string, updated: T
     appStore.board = { ...board, tasks };
 }
 
-/** updateTaskAndSelection replaces a task in the board list, and in `selectedTask` when the detail view is open
- * on it. The detail reads its props from `selectedTask`, so the board list alone leaves it on the old row. */
+/** updateTaskAndSelection replaces a task in the board list, and in `selectedTask` when the detail view
+ * is open on it. The detail reads its props from `selectedTask`, so the board list alone leaves it on
+ * the old row. */
 export function updateTaskAndSelection(appStore: AppStore, updated: Task): void {
     updateTaskInBoard(appStore, updated.id, updated);
     if (appStore.selectedTask?.id === updated.id) appStore.selectedTask = updated;
 }
 
-/** Remove a task from the board. No-op if board is null or task not found. */
+/** removeTaskFromBoard drops a task row from the board on screen. */
 export function removeTaskFromBoard(appStore: AppStore, taskId: string): void {
     const board = appStore.board;
     if (!board) return;
     appStore.board = { ...board, tasks: board.tasks.filter(t => t.id !== taskId) };
 }
 
-/** Add a task to the board. No-op when no board is on screen: an optimistic card belongs to the
- * board this browser is looking at, and a card with no board under it would be a list nothing owns.
- * A card whose id the board already carries is rewritten in place rather than opened twice. */
+/** appendTaskToBoard adds a task to the board, and does nothing when no board is on screen: an
+ * optimistic card belongs to the board this browser is looking at, and a card with no board under it
+ * would be a list nothing owns. A card whose id the board already carries is rewritten in place rather
+ * than opened twice. */
 export function appendTaskToBoard(appStore: AppStore, task: Task): void {
     const board = appStore.board;
     if (!board) return;
@@ -51,9 +53,9 @@ export function appendTaskToBoard(appStore: AppStore, task: Task): void {
 }
 
 /**
- * Land the answers of one queue flush on the board: an optimistic id becomes the task the server
- * created, and a real id takes the newer state a later queued action produced. Tasks the flush did
- * not answer keep what this browser holds.
+ * applyResolvedTasksToBoard lands the answers of one queue flush on the board: an optimistic id becomes
+ * the task the server created, and a real id takes the newer state a later queued action produced.
+ * Tasks the flush did not answer keep what this browser holds.
  */
 export function applyResolvedTasksToBoard(appStore: AppStore, resolved: Map<string, Task>): void {
     const board = appStore.board;
@@ -91,11 +93,11 @@ export class AppStore {
     public selectedTask = $state<Task | null>(null);
     public config = $state<Config | null>(null);
 
-    // Active port mappings for project-level terminal
+    /** projectTerminalPorts are the port mappings the project-level terminal holds open. */
     public projectTerminalPorts = $state<Array<{ host_port: number; container_port: number }>>([]);
 
-    /** The task list on screen. Derived from the board, so the board a panel reads and the list the
-     * board draws are the same value; there is no second stored task list. */
+    /** tasks is the task list on screen, derived from the board, so the board a panel reads and the list
+     * the board draws are the same value; there is no second stored task list. */
     get tasks(): Task[] {
         return this.board?.tasks || [];
     }
@@ -110,14 +112,11 @@ export class AppStore {
         return megabytes && megabytes > 0 ? megabytes * 1024 * 1024 : DEFAULT_FILE_SIZE_LIMIT_BYTES;
     }
 
-    // Sidebar
     public sidebarCollapsed = $state(false);
 
-    // Edit task modal
     public showEditTask = $state(false);
     public editTaskData = $state<EditTaskData | null>(null);
 
-    // PWA
     public pwaInstallPrompt = $state<Event | null>(null);
     public pwaInstalled = $state(false);
 
@@ -127,25 +126,24 @@ export class AppStore {
     private configRefresh: Promise<void> | null = null;
 
     constructor() {
-        // Load sidebar state from IndexedDB
         loadAppSetting('kanban-sidebar-collapsed', false).then((v: unknown) => {
             this.sidebarCollapsed = v === true || v === 'true';
         }).catch(() => {});
     }
 
-    /** Persist sidebar state to IndexedDB. Call from a component $effect. */
+    /** persistSidebarCollapsed writes the sidebar state to IndexedDB; call it from a component $effect. */
     persistSidebarCollapsed(): void {
         saveAppSetting('kanban-sidebar-collapsed', this.sidebarCollapsed).catch(() => {});
     }
 
     /**
-     * Re-read the server config so providers the server derives per request — an agent
-     * extension IS a provider (`agent://<name>`) from the moment it is installed and
-     * enabled — reach every provider list in the UI without a page reload.
+     * refreshConfig re-reads the server config so providers the server derives per request — an agent
+     * extension IS a provider (`agent://<name>`) from the moment it is installed and enabled — reach
+     * every provider list in the UI without a page reload.
      *
-     * Best-effort: a failed fetch leaves the config in hand untouched (the reconnect
-     * refresh retries), and a copy served from the offline cache is never applied over a
-     * live one — that copy predates the very change this call exists to pick up.
+     * Best-effort: a failed fetch leaves the config in hand untouched (the reconnect refresh retries),
+     * and a copy served from the offline cache is never applied over a live one — that copy predates
+     * the change this call exists to read.
      *
      * Concurrent calls share one request: installing or toggling extensions broadcasts an
      * extension_change per operation, and each would otherwise fetch.
@@ -156,7 +154,7 @@ export class AppStore {
                 const c = await getConfig();
                 if (!isFromCache(c) || !this.config) this.config = c;
             } catch {
-                // Offline with nothing cached — keep showing the config we already have.
+                // Offline with nothing cached: the config already in hand keeps showing.
             } finally {
                 this.configRefresh = null;
             }

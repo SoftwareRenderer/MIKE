@@ -1,18 +1,15 @@
 // Barrel exports — the domain functions are reachable via `$lib/api`; domain modules live
-// in ./projects, ./tasks, ./git, etc.
+// in ./projects, ./tasks, ./git and their siblings.
 //
 // The fetch primitives under this barrel (`apiFetch`, `apiError`, `API_BASE`, `isAborted`) and the CSRF
 // token behind them are not re-exported, so a component cannot hand-roll a fetch or its header block.
 // `npm run check:fetch` is what keeps that promise: scripts/check-fetch.sh fails on a `fetch(` anywhere
 // else, with one named exemption.
 
-// -- Helpers --
 export { generateId, setCsrfToken } from './helpers';
 
-// -- Cache --
 export { isFromCache } from './cache';
 
-// -- Queue --
 export {
     getOfflineStatus,
     setOfflineStatus,
@@ -37,7 +34,6 @@ export {
 // The send result is declared with the send call itself, which the queue replays.
 export type { SendResult } from './raw/tasks';
 
-// -- Projects --
 export {
     getProject,
     getProjects,
@@ -57,7 +53,6 @@ export {
 export { buildSandboxImageStream, watchSandboxImageBuild, cancelSandboxImageBuild } from './raw/projects';
 export type { SandboxImageStatus } from './raw/projects';
 
-// -- Tasks --
 export {
     createTask,
     getTask,
@@ -78,7 +73,6 @@ export {
     compactTask,
 } from './tasks';
 
-// -- Messages --
 export {
     sendTaskMessage,
     getTaskMessages,
@@ -96,14 +90,12 @@ export {
 // A window is what a screen holds of a conversation, so the view that reads one names what it got.
 export type { MessageWindow } from './tasks';
 
-// -- Threads --
 export {
     getTaskThreads,
     switchTaskThread,
     forkTaskThread,
 } from './threads';
 
-// -- Config --
 export {
     getConfig,
     getCachedConfig,
@@ -112,7 +104,6 @@ export {
     fetchModels,
 } from './config';
 
-// -- Git --
 export {
     getTaskDiff,
     getTaskCommits,
@@ -139,17 +130,13 @@ export {
 } from './git';
 export type { TaskDiff, TaskDiffOptions, GitBatchResult, HeldBranch } from './git';
 
-// -- Stream --
 export { createAppStream } from './stream';
 export type { AppStream } from './stream';
 
-// -- Terminal --
 export { createTerminal, createProjectTerminal, isTerminalStale } from './terminal';
 
-// -- Pasted/dropped files written into the task's own environment --
 export { uploadTaskFile } from './task-upload';
 
-// -- Files: the tree inside a project, or the host directories a picker was declared over --
 export {
     listFsDirectory,
     imageFileURL,
@@ -170,7 +157,6 @@ export type { FsEntry, FsArchiveEntry, FsArchiveListing, FsStatRow, FsSearchResu
 export { deleteFsPaths, copyFsPaths, moveFsPaths, renameFsPath } from './fs-ops';
 export type { FsOpsResult } from './fs-ops';
 
-// -- Auth (the session check, the passkey ceremonies and the logout that gate the whole app) --
 export {
     checkSession,
     logout,
@@ -188,21 +174,18 @@ export {
 } from './auth';
 export type { SessionAnswer } from './auth';
 
-// -- Sessions (login sessions, Settings → About) --
 export {
     listSessions,
     revokeSession,
     revokeOtherSessions,
 } from './sessions';
 
-// -- API tokens (bearer credentials, Settings → About) --
 export {
     listAPITokens,
     createAPIToken,
     revokeAPIToken,
 } from './tokens';
 
-// -- Extensions --
 export {
     listExtensions,
     listLocalExtensions,
@@ -223,5 +206,4 @@ export {
 
 export type { ExtensionUrlProbe } from './extensions';
 
-// -- MCP --
 export { testMCPServer } from './mcp';

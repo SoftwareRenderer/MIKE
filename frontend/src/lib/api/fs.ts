@@ -1,7 +1,7 @@
 import { API_BASE, apiFetch, apiError } from './helpers';
 import { t } from '$lib/i18n';
 
-/** One row of a `GET /api/fs` listing. */
+/** FsEntry is one row of a `GET /api/fs` listing. */
 export interface FsEntry {
     name: string;
     isDir: boolean;
@@ -11,7 +11,7 @@ export interface FsEntry {
     ignored?: boolean;
 }
 
-/** What `GET /api/fs` answers for one directory. */
+/** FsListing is what `GET /api/fs` answers for one directory. */
 export interface FsListing {
     path: string;
     isGitRepo: boolean;
@@ -19,7 +19,7 @@ export interface FsListing {
 }
 
 /**
- * List one directory, inside a project or a task's worktree when `project`/`task` name the scope; a
+ * listFsDirectory lists one directory, inside a project or a task's worktree when `project`/`task` name the scope; a
  * refusal carries the server's own sentence, which some callers compare against.
  */
 export async function listFsDirectory(params: {
@@ -39,9 +39,8 @@ export async function listFsDirectory(params: {
 }
 
 /**
- * The URL `GET /api/fs/read?kind=image` answers with one picture's bytes. It is a URL rather than a fetch
- * because the caller puts it in an `<img>`: the browser then loads it itself and offers "Open image in new
- * tab". `path` is relative to the repository root; `ref` names a commit, omit it for the file on disk.
+ * imageFileURL builds the URL `GET /api/fs/read?kind=image` answers with one picture's bytes.
+ * It is a URL, not a fetch: the caller puts it in an `<img>` element and the browser loads it itself.
  */
 export function imageFileURL(params: { project: string; task?: string; path: string; ref?: string }): string {
     const query = fileScopeQuery(params);
@@ -49,7 +48,7 @@ export function imageFileURL(params: { project: string; task?: string; path: str
     return `${API_BASE}/fs/read?${query.toString()}`;
 }
 
-/** The `project`/`task` pair a scoped file request carries; with neither the host jail decides. */
+/** scopeQuery builds the `project`/`task` pair a scoped file request carries; with neither, the host jail decides. */
 function scopeQuery(scope: { project?: string; task?: string }): URLSearchParams {
     const query = new URLSearchParams();
     if (scope.project) query.set('project', scope.project);
@@ -57,7 +56,7 @@ function scopeQuery(scope: { project?: string; task?: string }): URLSearchParams
     return query;
 }
 
-/** One POST to one `/api/fs` route, answered by the server's own sentence when it refuses. */
+/** postFsJSON posts one body to one `/api/fs` route, and a refusal carries the server's own sentence. */
 async function postFsJSON(route: string, query: URLSearchParams, body: Record<string, unknown>, fallback: string): Promise<void> {
     const res = await apiFetch(`${route}?${query.toString()}`, {
         method: 'POST',
@@ -68,11 +67,10 @@ async function postFsJSON(route: string, query: URLSearchParams, body: Record<st
 }
 
 /**
- * The URL `GET /api/fs/download` answers with the named paths as files the browser saves: one file's
- * own bytes, a folder or a selection as one tar.gz, sent one `path` key each.
- *
- * A URL, not a fetch, so the browser streams bytes this app never holds — and its response names the
- * saved file, so callers must not set the `download` attribute.
+ * downloadURL builds the URL `GET /api/fs/download` answers with the named paths as files the
+ * browser saves: one file's own bytes, a folder or a selection as one tar.gz, sent one `path`
+ * key each. The browser streams bytes this app never holds, and the response names the saved
+ * file, so callers must not set the `download` attribute.
  */
 export function downloadURL(params: { project: string; task?: string; paths: string[] }): string {
     const query = new URLSearchParams({ project: params.project });
@@ -82,9 +80,8 @@ export function downloadURL(params: { project: string; task?: string; paths: str
 }
 
 /**
- * One path of `GET /api/fs/stat`, in the order the request named them. `path` repeats the spelling the
- * caller sent, never the host file it resolved to. A row the server measured nothing about leaves `bytes`
- * and `items` absent — which is not zero — and the rest empty.
+ * FsStatRow is one path of `GET /api/fs/stat`, in the order the request named them. `path`
+ * repeats the spelling the caller sent. A row nothing was measured about leaves `bytes` absent.
  */
 export interface FsStatRow {
     name: string;
@@ -106,8 +103,8 @@ export interface FsStatRow {
 }
 
 /**
- * What a listing leaves out for each named path. One `path` key each; a refusal arrives as the server's
- * own sentence.
+ * statFsPaths asks what a listing leaves out for each named path. One `path` key each; a refusal
+ * arrives as the server's own sentence.
  */
 export async function statFsPaths(params: { project: string; task?: string; paths: string[] }): Promise<FsStatRow[]> {
     const query = scopeQuery(params);
@@ -118,7 +115,7 @@ export async function statFsPaths(params: { project: string; task?: string; path
     return Array.isArray(answer?.entries) ? answer.entries : [];
 }
 
-/** One file's bytes, as `GET /api/fs/read` answers them. */
+/** FsFileRead is one file's content, as `GET /api/fs/read` answers it. */
 export interface FsFileRead {
     content: string;
     /** Diff-vs-HEAD markers keyed by working-tree line number (1-based). Absent for a `ref` read, an
@@ -127,9 +124,10 @@ export interface FsFileRead {
 }
 
 /**
- * A read the server refused, carrying its status, because two refusals are answers rather than faults:
- * 413 is "larger than an editor shows" and 404 is "gone", and only the caller knows which of its states
- * either is. Any other status arrives as the server's own sentence.
+ * FsReadRefused is a read the server refused, and it carries the status, because two refusals are
+ * answers rather than faults: 413 is "larger than an editor shows" and 404 is "gone", and only
+ * the caller knows which of its states either is. Any other status arrives as the server's own
+ * sentence.
  */
 export class FsReadRefused extends Error {
     constructor(readonly status: number, message: string) {
@@ -138,12 +136,12 @@ export class FsReadRefused extends Error {
 }
 
 /**
- * Read one file as text. `path` is relative to the repository root — the name git and the diff panels use
- * — and the tree it is read from comes from `task`, never from the path. What a caller keys its own
- * records by (an editor buffer, say) is the caller's business and stays out of this request.
+ * readFsFile reads one file as text. `path` is relative to the repository root — the name git
+ * and the diff panels use — and the tree it comes from is `task`'s, never the path's. What a
+ * caller keys its own records by (an editor buffer, say) stays in the browser.
  *
- * The size cap is the server's editor buffer, not the tunable file limit, and 413 comes back from the stat:
- * a 4 GB file costs one probe, and a caller that shows files must treat that refusal as a state.
+ * The size cap is the server's editor buffer, not the tunable file limit, and 413 comes back
+ * from the stat: a 4 GB file costs one probe.
  */
 export async function readFsFile(params: {
     path: string;
@@ -159,8 +157,8 @@ export async function readFsFile(params: {
 }
 
 /**
- * Which file one read means: the project, the task's tree, the path, and the commit when the working tree
- * is not what is being read. Every file-reading route spells the scope this way.
+ * fileScopeQuery spells which file one read means: the project, the task's tree, the path, and the
+ * commit when the working tree is not what is being read. Every file-reading route spells it so.
  */
 function fileScopeQuery(params: { path: string; project: string; task?: string; ref?: string }): URLSearchParams {
     const query = new URLSearchParams({ path: params.path, project: params.project });
@@ -169,12 +167,12 @@ function fileScopeQuery(params: { path: string; project: string; task?: string; 
     return query;
 }
 
-/** A file read that answered a status rather than content, as the error carrying the server's sentence. */
+/** readRefusal builds the error that carries a refused read's status and the server's sentence. */
 async function readRefusal(res: Response): Promise<FsReadRefused> {
     return new FsReadRefused(res.status, (await apiError(res, t('editor.readFailed'))).message);
 }
 
-/** One member of an archive, as the listing shows it. */
+/** FsArchiveEntry is one member of an archive, as the listing shows it. */
 export interface FsArchiveEntry {
     /** Its name inside the archive — also the name that reads it back. */
     name: string;
@@ -184,7 +182,7 @@ export interface FsArchiveEntry {
     isDir: boolean;
 }
 
-/** What `GET /api/fs/archive` answers for one archive. */
+/** FsArchiveListing is what `GET /api/fs/archive` answers for one archive. */
 export interface FsArchiveListing {
     /** The container the bytes turned out to be, not the clicked name. */
     format: string;
@@ -195,8 +193,9 @@ export interface FsArchiveListing {
 }
 
 /**
- * What one archive holds. Listing means walking the whole file, so the server may run out of its budget:
- * that answer is `truncated` rows, or an `FsReadRefused` status when it read nothing.
+ * readFsArchive asks what one archive holds. Listing means walking the whole file, so the server
+ * may run out of its budget: that answer is `truncated` rows, or an `FsReadRefused` status when it
+ * read nothing.
  */
 export async function readFsArchive(params: {
     path: string;
@@ -210,7 +209,7 @@ export async function readFsArchive(params: {
     return await res.json();
 }
 
-/** The text of one member, by the name the listing showed. 413 and 415 are states, not faults. */
+/** readFsArchiveEntry reads one member's text, by the name the listing showed. 413 and 415 are states, not faults. */
 export async function readFsArchiveEntry(params: {
     path: string;
     project: string;
@@ -226,10 +225,9 @@ export async function readFsArchiveEntry(params: {
 }
 
 /**
- * Write one file. `fallback` is the caller's own sentence for a refusal that carries none, so a save and
- * a file creation say what the user was doing rather than what the code was calling.
- *
- * `exclusive` marks the second of those: the server refuses the write when the name is already taken.
+ * writeFsFile writes one file. `fallback` is the caller's own sentence for a refusal that carries
+ * none, so a save and a file creation say what the person was doing rather than what the code
+ * was calling. `exclusive` marks the creation: the server refuses the write when the name is taken.
  */
 export async function writeFsFile(params: {
     project: string;
@@ -244,8 +242,8 @@ export async function writeFsFile(params: {
 }
 
 /**
- * Create one directory. With `project` it is jailed to that tree; with none this is the picker's
- * host-side flow, where the directories declared at startup are the jail.
+ * createFsDirectory makes one directory. With `project` it is jailed to that tree; with none this
+ * is the picker's host-side flow, where the directories declared at startup are the jail.
  */
 export async function createFsDirectory(params: {
     path: string;
@@ -255,19 +253,19 @@ export async function createFsDirectory(params: {
     await postFsJSON(`${API_BASE}/fs/mkdir`, scopeQuery(params), { path: params.path }, t('explorer.shared.errCreateFolder'));
 }
 
-/** Run `git init` in one directory, under the same two jails as `createFsDirectory`. */
+/** initGitRepository runs `git init` in one directory, under the same two jails as `createFsDirectory()`. */
 export async function initGitRepository(params: { path: string; project?: string }): Promise<void> {
     await postFsJSON(`${API_BASE}/fs/init-git`, scopeQuery(params), { path: params.path }, t('explorer.shared.errInitGit'));
 }
 
-/** One hit of `GET /api/fs/search`; `line` and `text` are set only for a content search. */
+/** FsSearchResult is one hit of `GET /api/fs/search`; `line` and `text` are set only for a content search. */
 export interface FsSearchResult {
     path: string;
     line?: number;
     text?: string;
 }
 
-/** What `GET /api/fs/search` answers: the tree it searched, and the hits inside it. */
+/** FsSearchAnswer is what `GET /api/fs/search` answers: the tree it searched, and the hits inside it. */
 export interface FsSearchAnswer {
     root: string;
     results: FsSearchResult[];
@@ -276,8 +274,9 @@ export interface FsSearchAnswer {
 }
 
 /**
- * Search filenames, or file contents with `content`. The tree searched is the project's checkout, or the
- * task's worktree when `task` names one, and the answer's `root` is that directory.
+ * searchFsPaths searches filenames, or file contents with `content`. The tree searched is the
+ * project's checkout, or the task's worktree when `task` names one, and the answer's `root` is
+ * that directory.
  */
 export async function searchFsPaths(params: {
     query: string;
@@ -303,8 +302,8 @@ export async function searchFsPaths(params: {
 }
 
 /**
- * The server's own home directory: the project picker opens on it, and Settings → Extensions suggests it
- * for a dependency directory.
+ * getHomeDirectory answers the server's own home directory: the project picker opens on it, and
+ * Settings → Extensions suggests it for a dependency directory.
  */
 export async function getHomeDirectory(): Promise<string> {
     const res = await apiFetch(`${API_BASE}/home`);
@@ -313,13 +312,14 @@ export async function getHomeDirectory(): Promise<string> {
     return typeof data?.home === 'string' ? data.home : '';
 }
 
-/** The directory a host browser opens on when the server's home cannot be read. */
+/** HOST_HOME_FALLBACK is the directory a host browser opens on when the server's home cannot be read. */
 const HOST_HOME_FALLBACK = '/home';
 
 /**
- * The directory a host browser opens on: the server's home, which is also the root the no-project
- * file endpoints are jailed to, so a picker that opened anywhere else would open on a refusal.
- * Never rejects — a browser that cannot ask the server still has to open somewhere.
+ * resolveHomeDirectory gives the directory a host browser opens on: the server's home, which is
+ * also the root the no-project file endpoints are jailed to, so a picker that opened anywhere else
+ * would open on a refusal. It never rejects — a browser that cannot ask the server still has to
+ * open somewhere.
  */
 export async function resolveHomeDirectory(): Promise<string> {
     try {

@@ -16,8 +16,8 @@ const TOTAL_LINES = 220;
 test.describe('Find in files — revealing a result', () => {
     test('every result click scrolls the open file to its line, including a repeat of one', async ({ page }) => {
         test.setTimeout(60000);
-        // The repo this worker's `isolatedProject()` claimed. A null here is the harness having
-        // claimed nothing, and the test says so instead of walking away green behind a board check.
+        // The repo this worker's isolated project claimed. A null here means the harness claimed nothing,
+        // and the test reports that instead of passing on a board check.
         const projectDir = ownProjectPath();
         if (!projectDir) throw new Error('this spec claims no project of its own — isolatedProject() did not run');
 
@@ -61,9 +61,8 @@ test.describe('Find in files — revealing a result', () => {
             await expect.poll(scrollTop, { timeout: 10000 }).toBeGreaterThan(0);
             const atFirst = await scrollTop();
 
-            // The second result is in the SAME file, whose tab is already open. This is
-            // the click that did nothing: switching to an open tab never recorded the
-            // line, so the editor had no new value to react to.
+            // The second result is in the same file, whose tab is already open. Switching to an open tab still
+            // records the line, so the editor has a new value to react to.
             await resultAt(LINE_SECOND).click();
             await expect.poll(scrollTop, { timeout: 10000 }).toBeGreaterThan(atFirst);
             const atSecond = await scrollTop();

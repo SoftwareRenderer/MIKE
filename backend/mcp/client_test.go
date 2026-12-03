@@ -18,16 +18,16 @@ import (
 	"mike/backend/types"
 )
 
-// The fake is the thing that makes every claim in this package testable without a socket on the
-// internet: the SDK's own server, pinned to the era MIKE speaks, answering over Streamable HTTP.
+// The fake makes every claim in this package testable without a socket on the internet: it is the
+// SDK's own server, pinned to the era MIKE speaks, answering over Streamable HTTP.
 
 type fakeOptions struct {
-	// JSON makes the server answer with application/json instead of an event stream, which is the
-	// other shape a conforming server may choose.
+	// JSON makes the server answer with application/json rather than with an event stream, which is
+	// the other shape a conforming server may choose.
 	JSON bool
-	// Tools is what the fake lists; a handler that fails is one of them.
+	// Stateless runs the fake's handler without keeping session state.
 	Stateless bool
-	// Slow delays tools/list past any sane deadline.
+	// Slow delays tools/list past the deadline the test sets.
 	Slow time.Duration
 	// BigText is the size of the answer the "big" tool returns.
 	BigText int
@@ -36,16 +36,16 @@ type fakeOptions struct {
 	// RequireToken refuses every request that does not carry it as a bearer token, which is how the
 	// Test action's stored-token path is reachable without a live server.
 	RequireToken string
-	// Elicit names a field the "elicit_me" tool asks the client for mid-call, which the pinned era
-	// refuses: the tool reports that refusal instead of waiting for a person.
+	// Elicit names a field the "elicit_me" tool asks the client for mid-call. The pinned era refuses
+	// that, so the tool reports the refusal rather than waiting for a person.
 	Elicit string
 }
 
 // fakeServer is a running MCP server plus the URL a registered server would hold.
 type fakeServer struct {
 	URL string
-	// requests counts the POSTs that reached the handler, which is how a test knows MIKE's egress client
-	// is the one dialling. It is atomic because the offer dials servers concurrently.
+	// requests counts the POSTs that reached the handler, which is how a test knows MIKE's egress
+	// client is the one dialling. It is atomic because the offer dials servers concurrently.
 	requests atomic.Int32
 }
 
@@ -135,7 +135,7 @@ func registered(url string, timeoutSeconds int) types.MCPServer {
 
 var testID = Identity{Name: "mike-test", Version: "0"}
 
-// connect opens and closes a session inside the test, so a failure reports the connect error.
+// dial opens a session and closes it when the test ends, so a failure reports the connect error.
 func dial(t *testing.T, server types.MCPServer) *session {
 	t.Helper()
 	sess, err := connect(context.Background(), server, testID)
@@ -155,7 +155,7 @@ func findTool(tools []Tool, name string) *Tool {
 	return nil
 }
 
-// kindOf reads the Failure out of an error, failing the test when it is not one of ours.
+// kindOf reads the Failure out of an error, and fails the test when the error is not an *Error.
 func kindOf(t *testing.T, err error) Failure {
 	t.Helper()
 	var failure *Error
@@ -173,10 +173,10 @@ func asError(err error, target **Error) bool {
 	return ok
 }
 
-// TestSessionListsAndCallsOverEitherResponseShape is the happy path over both shapes a conforming
-// Streamable-HTTP server may answer with: the listing arrives with the server's own label and schema
-// (the schema is what the provider is handed), and a call comes back as text. The era pin itself is
-// era_test.go's, and the offer's naming is registry_test.go's.
+// TestSessionListsAndCallsOverEitherResponseShape covers both shapes a conforming Streamable-HTTP
+// server may answer with: the listing arrives with the server's own label and schema (the schema is
+// what the provider is handed), and a call comes back as text. The era pin itself is era_test.go's, and
+// the offer's naming is registry_test.go's.
 func TestSessionListsAndCallsOverEitherResponseShape(t *testing.T) {
 	for _, name := range []string{"event-stream", "json"} {
 		t.Run(name, func(t *testing.T) {
@@ -205,7 +205,7 @@ func TestSessionListsAndCallsOverEitherResponseShape(t *testing.T) {
 			if echo.DisplayName != "Echo tool" {
 				t.Errorf("display name = %q, want the tool's own title", echo.DisplayName)
 			}
-			// The schema must survive as a map, because that is what the provider is handed.
+			// The schema survives as a map, because that is what the provider is handed.
 			if props, ok := echo.Parameters["properties"].(map[string]any); !ok {
 				t.Errorf("input schema = %v, want an object with properties", echo.Parameters)
 			} else if _, ok := props["text"]; !ok {
@@ -226,7 +226,7 @@ func TestSessionListsAndCallsOverEitherResponseShape(t *testing.T) {
 	}
 }
 
-// A tool that reports failure is the model's problem to read, not a transport fault: the kind says
+// A tool that reports its own failure is an answer the model reads, not a transport fault: the kind is
 // tool_error and the text carries what the server said.
 func TestCallToolReportedFailure(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true})
@@ -244,9 +244,9 @@ func TestCallToolReportedFailure(t *testing.T) {
 	}
 }
 
-// The era forbids a server eliciting a human while serving a tools/call, so the turn is never parked.
-// The asserted fragment is the SDK's rule, not MIKE's: if an upgrade makes this red, the handler question
-// (docs/mcp.md) reopens.
+// The era forbids a server requesting human input while it serves a tools/call, so a turn is never
+// parked. The asserted fragment is the SDK's rule, not MIKE's: if an SDK upgrade makes this red, the
+// handler question (docs/mcp.md) reopens.
 func TestCallElicitationCannotInterruptAToolCall(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true, Elicit: "target"})
 	sess := dial(t, registered(fake.URL, 5))
@@ -280,7 +280,7 @@ func TestCallAnswerIsCapped(t *testing.T) {
 	}
 }
 
-// A server that never answers costs the deadline it was given, and nothing longer.
+// A server that never answers is bounded by the deadline it was given, and by nothing longer.
 func TestSlowServerHitsItsOwnDeadline(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true, Slow: 3 * time.Second})
 	start := time.Now()
@@ -297,15 +297,15 @@ func TestSlowServerHitsItsOwnDeadline(t *testing.T) {
 	}
 }
 
-// Something on the address that is not an MCP server must be reported as that, not as unreachable:
-// the two have different fixes and a person cannot tell them apart from the outside.
+// Something on the address that is not an MCP server is reported as that, and not as unreachable: the
+// two have different fixes, and a person cannot tell them apart from the outside.
 func TestNotAnMCPServer(t *testing.T) {
 	pages := map[string]http.Handler{
 		"404 page":       http.NotFoundHandler(),
 		"html landing":   http.HandlerFunc(pageHandler("<html><body>docs</body></html>")),
 		"empty 200 page": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }),
-		// A body that is not json-rpc at all fails on the spot, which is why it is here and not with
-		// the server that answers correctly to nobody's request.
+		// A body that is not JSON-RPC at all fails immediately, which is why it sits here rather than
+		// with the handler that answers correctly to no request MIKE sent.
 		"body that is not json-rpc": http.HandlerFunc(jsonHandler(`{"error":"nope"}`)),
 	}
 	for name, h := range pages {
@@ -327,10 +327,10 @@ func TestNotAnMCPServer(t *testing.T) {
 	}
 }
 
-// TestTheWaitIsBoundedOnlyByAContext: a server answering with some other request's id leaves the client
-// waiting for a response that will never arrive, and only a context ends that wait — an http.Client
-// timeout stops a request, not a wait. The row's own timeout is one such context; with none, the caller
-// is the only bound, which is what a long-running remote tool needs.
+// TestTheWaitIsBoundedOnlyByAContext covers a server answering with some other request's id, which
+// leaves the client waiting for a response that will never arrive. Only a context ends that wait; an
+// http.Client timeout stops a request, not a wait. The row's own timeout is one such context. With
+// none, the caller is the only bound, which is what a long-running remote tool needs.
 func TestTheWaitIsBoundedOnlyByAContext(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(wrongIDHandler))
 	defer ts.Close()
@@ -402,8 +402,8 @@ func TestUnauthorizedIsRefused(t *testing.T) {
 	}
 }
 
-// Nothing listening on the port is the unreachable case, and it must be reached before the generic
-// one: "check the address" and "this is not an MCP endpoint" are different sentences.
+// Nothing listening on the port is the unreachable case, and it is reached before the generic one:
+// "check the address" and "this is not an MCP endpoint" are different sentences.
 func TestNothingListeningIsUnreachable(t *testing.T) {
 	closed := httptest.NewServer(http.NotFoundHandler())
 	url := closed.URL
@@ -433,7 +433,7 @@ func TestUnparseableAddressNeverDials(t *testing.T) {
 	}
 }
 
-// The tool list is bounded, because every offered definition rides on every provider request.
+// The tool list is bounded, because every offered definition is sent in every provider request.
 func TestToolListIsBounded(t *testing.T) {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "many", Version: "1"}, nil)
 	for i := range types.MaxToolsPerServer + 5 {

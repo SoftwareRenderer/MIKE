@@ -8,10 +8,10 @@ import (
 )
 
 const (
-	// DefaultSandboxSampleInterval is how often every live container is read.
-	// Budget is also measured at this interval, bounding unmeasured growth.
+	// DefaultSandboxSampleInterval is how often every live container is read. The memory budget is
+	// measured at the same interval, which bounds the growth it does not see.
 	DefaultSandboxSampleInterval = 500 * time.Millisecond
-	// DefaultSandboxStatsInterval is how often changed values are pushed to clients.
+	// DefaultSandboxStatsInterval is how often a changed value is pushed to clients.
 	DefaultSandboxStatsInterval = 2 * time.Second
 )
 
@@ -32,18 +32,16 @@ type SandboxStatsBroadcaster interface {
 	SendTaskEvent(projectID, taskID string, event types.StreamEvent)
 }
 
-// BudgetMeasure reports, in megabytes, what MIKE costs the memory budget:
-// mikeMB is sum of container limits and server process; heldMB is actual usage.
-// ok=false if host read fails, signaling budget to use its own ledger.
+// BudgetMeasure reports, in megabytes, what MIKE costs the memory budget. mikeMB is the sum of the
+// container limits and the server process; heldMB is actual usage. ok is false when the host read fails,
+// and the budget then uses its own ledger.
 type BudgetMeasure interface {
 	Measure() (mikeMB, heldMB, availableMB, totalMB int64, ok bool)
 }
 
-// SandboxStatsSampler samples every live sandbox container and pushes sandbox_stats task events
-// to subscribers when a sampled value changes.
-//
-// Samples containers regardless of task status to track idle memory.
-// Project terminal containers are not sampled.
+// SandboxStatsSampler samples every live sandbox container and pushes a sandbox_stats task event to
+// subscribers when a sampled value changes. It samples containers regardless of task status, so idle memory
+// stays visible, and it does not sample project terminal containers.
 type SandboxStatsSampler struct {
 	source         SandboxStatsSource
 	tasks          TaskStatusLookup
@@ -60,22 +58,21 @@ type SandboxStatsSampler struct {
 	stopCh   chan struct{}
 	wg       sync.WaitGroup
 
-	// Budget is measured and sunk per sample tick. Synchronized as
-	// SetBudget can be called during operation.
+	// The budget is measured on every sample tick. mu guards it because SetBudget can run while the
+	// sampler is started.
 	budget     BudgetMeasure
 	budgetSink func(mikeMB, heldMB, availableMB, totalMB int64)
 }
 
-// SetBudget wires the memory budget's inputs. Either argument may be nil, which leaves the budget
-// unmeasured.
+// SetBudget wires the memory budget's inputs. A nil argument leaves the budget unmeasured.
 func (s *SandboxStatsSampler) SetBudget(measure BudgetMeasure, sink func(mikeMB, heldMB, availableMB, totalMB int64)) {
 	s.mu.Lock()
 	s.budget, s.budgetSink = measure, sink
 	s.mu.Unlock()
 }
 
-// NewSandboxStatsSampler creates a sampler. Call Start to begin periodic sampling;
-// zero intervals allow manual driving in tests via SampleOnce and publish.
+// NewSandboxStatsSampler creates a sampler that reads nothing until Start. A zero interval disables that
+// ticker, so a test drives SampleOnce and publish by hand.
 func NewSandboxStatsSampler(source SandboxStatsSource, tasks TaskStatusLookup, broadcaster SandboxStatsBroadcaster, sampleInterval, sendInterval time.Duration) *SandboxStatsSampler {
 	return &SandboxStatsSampler{
 		source:         source,
@@ -91,7 +88,6 @@ func NewSandboxStatsSampler(source SandboxStatsSource, tasks TaskStatusLookup, b
 }
 
 // Start launches the sampling ticker and the slower broadcast ticker.
-// Zero intervals disable tickers for manual test driving.
 func (s *SandboxStatsSampler) Start() {
 	s.run(s.sampleInterval, s.SampleOnce)
 	s.run(s.sendInterval, s.publish)
@@ -117,15 +113,14 @@ func (s *SandboxStatsSampler) run(every time.Duration, fn func()) {
 	}()
 }
 
-// Stop terminates both tickers, waiting for their goroutines to exit.
-// Safe to call when Start was never invoked.
+// Stop stops both tickers and waits for their goroutines to exit. It is safe before Start.
 func (s *SandboxStatsSampler) Stop() {
 	s.stopOnce.Do(func() { close(s.stopCh) })
 	s.wg.Wait()
 }
 
-// SampleOnce reads every live container once and records what each holds.
-// Basis for client stats and memory budget.
+// SampleOnce reads every live container once and records what each holds. The client stats and the memory
+// budget both read these values.
 func (s *SandboxStatsSampler) SampleOnce() {
 	for _, taskID := range s.source.ActiveTaskIDs() {
 		task, err := s.tasks.GetTaskByID(taskID)
@@ -145,8 +140,7 @@ func (s *SandboxStatsSampler) SampleOnce() {
 	s.reportBudget()
 }
 
-// reportBudget passes this tick's numbers to the memory budget. A sampler with no budget wired does
-// nothing.
+// reportBudget passes this tick's numbers to the memory budget.
 func (s *SandboxStatsSampler) reportBudget() {
 	s.mu.Lock()
 	measure, sink := s.budget, s.budgetSink
@@ -186,8 +180,8 @@ func (s *SandboxStatsSampler) publish() {
 	}
 }
 
-// Latest returns the most recent sample for a task, or nil when the task has
-// never been sampled. The value persists while the task is idle.
+// Latest returns the most recent sample for a task, or nil when the task was never sampled. The value
+// persists while the task is idle.
 func (s *SandboxStatsSampler) Latest(taskID string) *types.SandboxMemoryStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -198,9 +192,8 @@ func (s *SandboxStatsSampler) Latest(taskID string) *types.SandboxMemoryStats {
 	return &stats
 }
 
-// LatestStatsProvider returns a function suitable for
-// AppStreamManager.SetSandboxStatsProvider so clients subscribing to a task
-// receive its most recent usage.
+// LatestStatsProvider returns the function AppStreamManager.SetSandboxStatsProvider takes, so a client
+// subscribing to a task receives its most recent usage.
 func (s *SandboxStatsSampler) LatestStatsProvider() func(projectID, taskID string) *types.SandboxMemoryStats {
 	return func(projectID, taskID string) *types.SandboxMemoryStats {
 		return s.Latest(taskID)

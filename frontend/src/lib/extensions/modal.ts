@@ -1,16 +1,16 @@
 /**
- * `ui.modal` — app-level modal for sandboxed UI extensions. An extension's own iframe is
+ * `ui.modal` — an app-level modal for sandboxed UI extensions. An extension's own iframe is
  * invisible once it stops overlaying the editor, so anything it must show after handing
  * control back is rendered by the host (plain DOM, because capability handlers run outside
- * any component). Stacked modals close inside-out; the promise resolves when the user
- * dismisses.
+ * any component). Stacked modals close inside-out; the promise resolves when the person
+ * dismisses the dialog.
  */
 
 import { t } from '$lib/i18n';
 import { Z } from '$lib/constants/z-layers';
 
 export interface ExtensionModalOptions {
-    /** Dialog heading. Omitted → no header title (message only). */
+    /** Dialog heading. With none, the dialog has no header title and shows the message only. */
     title?: string;
     /** Body text (required — enforced by the capability args schema). */
     message: string;
@@ -21,8 +21,8 @@ export interface ExtensionModalOptions {
 }
 
 /**
- * How many extension modals may be open at once. The dialog is blocking and
- * user-dismissed, so an unbounded `ui.modal` loop would lock the UI.
+ * How many extension modals may be open at once. The dialog blocks and a person dismisses it,
+ * so an unbounded `ui.modal` loop would lock the UI.
  *
  * @knipignore The budget test opens dialogs up to this cap and one past it.
  */
@@ -43,7 +43,8 @@ export function showExtensionModal(opts: ExtensionModalOptions): Promise<void> {
     const confirmLabel = String(opts.confirmLabel || t('host.ok'));
     const extensionName = String(opts.extensionName || '');
 
-    // The stacked-dialog tier, plus one per open dialog so a nested `ui.modal` paints over its parent.
+    // The stacked-dialog tier, plus one per open dialog, so a nested `ui.modal` paints over
+    // its parent.
     const z = Z.modalStacked + ++zCounter;
     const prevFocus = document.activeElement as HTMLElement | null;
 
@@ -123,7 +124,7 @@ export function showExtensionModal(opts: ExtensionModalOptions): Promise<void> {
         resolve();
     };
     const onKeydown = (e: KeyboardEvent) => {
-        // Escape acts on the topmost modal only (stacked modals close inside-out).
+        // Escape acts on the topmost modal only: stacked modals close inside-out.
         if (e.key === 'Escape' && openOverlays[openOverlays.length - 1] === overlay) {
             e.stopPropagation();
             close();

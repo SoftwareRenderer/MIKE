@@ -1,18 +1,18 @@
-/** A vertical span in viewport coordinates — a DOMRect, or any {top, bottom}. */
+/** VerticalSpan is a vertical span in viewport coordinates — a DOMRect, or any {top, bottom}. */
 export interface VerticalSpan {
     top: number;
     bottom: number;
 }
 
 /**
- * Fractional layout (browser zoom, scaled rows) can leave a box that is visually
- * flush with the container's edge reporting an edge a hair past it. Without slack
- * that reads as clipped and scrolls the card when nothing needs moving.
+ * VISIBILITY_SLACK covers fractional layout (browser zoom, scaled rows), where a box visually flush with
+ * the container's edge reports an edge slightly past it. Without slack that reads as clipped and scrolls
+ * the card when nothing needs moving.
  */
 const VISIBILITY_SLACK = 0.5;
 
 /**
- * Whether `target` sits entirely within `container`. Both must be in the same
+ * isFullyVisibleIn says whether `target` sits entirely within `container`. Both must be in the same
  * coordinate space — pass two `getBoundingClientRect()` results.
  */
 export function isFullyVisibleIn(container: VerticalSpan, target: VerticalSpan, slack = VISIBILITY_SLACK): boolean {
@@ -20,11 +20,11 @@ export function isFullyVisibleIn(container: VerticalSpan, target: VerticalSpan, 
 }
 
 /**
- * The nearest ancestor that scrolls vertically — what a `scrollIntoView()` on
- * `el` would actually move.
+ * verticalScrollParent is the nearest ancestor that scrolls vertically — what a `scrollIntoView()` on
+ * `el` would move.
  *
- * Returns null when nothing scrolls it or when heights can't be measured (no
- * layout, e.g. jsdom). Callers should read null as "unknown" and scroll anyway.
+ * It returns null when nothing scrolls the element or when heights cannot be measured (no layout, for
+ * example jsdom). A caller reads null as "unknown" and scrolls anyway.
  */
 export function verticalScrollParent(el: HTMLElement): HTMLElement | null {
     for (let node = el.parentElement; node; node = node.parentElement) {
