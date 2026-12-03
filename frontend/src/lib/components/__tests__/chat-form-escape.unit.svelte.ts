@@ -3,13 +3,11 @@ import { render, fireEvent, waitFor, cleanup } from '@testing-library/svelte';
 
 import ChatForm from '$lib/components/Chat/ChatForm.svelte';
 
-// ============================================================
 // CHAT FORM — ESCAPE SEMANTICS (Task View chat input)
-// ============================================================
 // Escape in the chat input never cancels generation: an in-flight turn is
 // stopped only via the ■ Stop button. Escape always blurs the input and
-// swallows the event (blur-first), so the Task View's window-level
-// "back to board" Escape fires on the NEXT press, not the blurred one.
+// stops the event (blur-first), so the Task View's window-level
+// "back to board" Escape arrives on the NEXT press, not the blurred one.
 // With the @ mention dropdown open, Escape closes the dropdown and keeps
 // focus in the input.
 
@@ -27,7 +25,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-    // Polyfill matchMedia for useIsMobile (desktop: never matches)
+    // useIsMobile reads this stub; the query never matches, so the screen is desktop.
     vi.stubGlobal('matchMedia', (query: string) => ({
         matches: false,
         media: query,

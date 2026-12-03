@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import { t } from '$lib/i18n';
 
-// Mock raw asset imports and the icon component (not available in jsdom)
 vi.mock('$lib/assets/icons/shield.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/shield-off.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/components/Icon.svelte', () => ({ default: () => '' }));
@@ -30,7 +29,6 @@ let mediaMatches = true;
 
 beforeEach(() => {
     mediaMatches = true;
-    // Polyfill matchMedia for useIsMobile
     vi.stubGlobal('matchMedia', (query: string) => ({
         matches: mediaMatches,
         media: query,
@@ -127,7 +125,6 @@ describe('TaskHeader path tooltip (mobile)', () => {
         await tap(label);
         const copyBtn = container.querySelector('.path-tooltip-copy') as HTMLButtonElement;
 
-        // Real tap sequence on the button.
         copyBtn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
         await fireEvent.click(copyBtn);
         expect(container.querySelector('.path-tooltip')).toBeTruthy();

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/svelte';
 
-// Mock all sub-components that ChatEntries depends on.
 vi.mock('$lib/components/Chat/ChatMessage.svelte', () => ({
     default: () => '<div class="mock-chat-message"></div>',
 }));

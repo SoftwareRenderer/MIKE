@@ -13,7 +13,6 @@ vi.mock('svelte', async (importOriginal) => {
     };
 });
 
-// Mock the git API — every function the panel touches.
 vi.mock('$lib/api/git', () => ({
     getGitStatus: vi.fn(),
     getProjectDiffFiles: vi.fn(),
@@ -96,7 +95,7 @@ afterEach(() => {
 
 describe('GitStatusPanel header actions', () => {
     it('loads staged and unstaged diffs through the server-parsed API', async () => {
-        // Guards the diff-grammar move. If the panel calls a function the module no longer exports, the call
+        // If the panel calls a function the module does not export, the call
         // throws inside Promise.all and .catch(() => []) turns it into an empty diff - so every other test here
         // would still pass on a broken panel. Asserting the call is what makes that visible.
         render(GitStatusPanel, { props: baseProps() });
@@ -134,7 +133,7 @@ describe('GitStatusPanel header actions', () => {
         expect(pull).not.toBeNull();
         expect(push).not.toBeNull();
 
-        // The in-panel Refresh button is gone — rely on the browser's reload.
+        // The panel has no Refresh button; the browser's reload is the way.
         expect(container.querySelector('button[aria-label="Refresh"]')).toBeNull();
     });
 
@@ -321,7 +320,7 @@ describe('GitStatusPanel pull/push commit counts', () => {
     });
 
     it('asks the remote only once the opening status read has landed', async () => {
-        // Without this order a slow status read repaints the number the fetch just corrected.
+        // Without this order a slow status read repaints the number the fetch corrected.
         let answerStatus: (value: unknown) => void = () => {};
         getGitStatus.mockImplementation(() => new Promise((resolve) => { answerStatus = resolve; }));
         let answerFetch: (value: { ok: boolean; ahead: number; behind: number }) => void = () => {};

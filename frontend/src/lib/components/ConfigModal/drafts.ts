@@ -94,7 +94,6 @@ export interface ProviderDraft {
     output_price: number;
     cache_read_price: number;
     cache_write_price: number;
-    // Power & electricity
     power_consumption_w: number;
     electricity_cost_per_kwh: number;
     fetchingModels: boolean;

@@ -245,7 +245,6 @@
                 </div>
             </div>
         {/if}
-        <!-- LSP Settings -->
         {#if ext.type === 'lsp'}
             <div class="config-fields">
                 <h4>{t('settings.extensions.lspFeatures')}</h4>
