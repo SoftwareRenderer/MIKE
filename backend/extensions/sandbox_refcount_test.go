@@ -108,8 +108,8 @@ func TestReleaseSessionCreditsOnlyRegisteredSessions(t *testing.T) {
 	cancelGrace(t, sm, extID)
 }
 
-// cancelGrace calls off a scheduled stop, so a test timer never reaches for a container that
-// was never created.
+// cancelGrace calls off a scheduled stop, so a test timer never reaches for a container that does
+// not exist.
 func cancelGrace(t *testing.T, sm *ExtensionSandboxManager, extID string) {
 	t.Helper()
 	sm.mu.Lock()

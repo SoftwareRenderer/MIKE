@@ -35,7 +35,7 @@ func TestShellQuoteSafety(t *testing.T) {
 			_ = exec.Command("rm", "-f", shellQuoteCanary).Run()
 			t.Cleanup(func() { _ = exec.Command("rm", "-f", shellQuoteCanary).Run() })
 
-			// `test -d` on the argument is harmless whether the path exists.
+			// `test -d` on the argument is harmless whether the path exists or not.
 			quoted := ShellQuote(payload)
 			quotingCommand(t, "test -d "+quoted+" || true")
 

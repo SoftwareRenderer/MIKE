@@ -88,12 +88,11 @@ func TestHasDotDotSegment(t *testing.T) {
 	}
 }
 
-// TestValidateCapabilityRule pins what the capability rule is now: the *shape* of the
-// value, never its name. A capability granted to a gVisor container is a guest privilege
-// (see GVisorIsolationForCaps), so SYS_ADMIN is accepted here and the runtime check at the
-// call site is what keeps that true. What stays refused is anything that would arrive at
-// `--cap-add` as something other than one name — that is argument injection, and no
-// runtime makes it safe.
+// TestValidateCapabilityRule pins what the capability rule is: the shape of the value, never its name. A
+// capability granted to a gVisor container is a guest privilege (see GVisorIsolationForCaps), so SYS_ADMIN
+// is accepted here and the runtime check at the call site is what keeps that true. What stays refused is
+// anything that would arrive at `--cap-add` as something other than one name — that is argument injection,
+// and no runtime makes it safe.
 func TestValidateCapabilityRule(t *testing.T) {
 	for _, ok := range []string{
 		"NET_RAW", "CHOWN", "SETFCAP", "cap_net_raw", "SYS_TIME", "fowner",
@@ -199,9 +198,9 @@ func TestGVisorCreateArgsIsTheIsolatedShape(t *testing.T) {
 	}
 }
 
-// TestAppendCapabilitiesRefusesAnUnisolatedGrant is the pairing moved out of the tests and into the
-// append path: without runsc, or without the full drop, no --cap-add may land, and the argument
-// list comes back exactly as it went in — a partial grant is a privilege set nobody asked for.
+// TestAppendCapabilitiesRefusesAnUnisolatedGrant holds the pairing inside the append path: without runsc,
+// or without the full drop, no --cap-add may land, and the argument list comes back exactly as it went in —
+// a partial grant is a privilege set nobody asked for.
 func TestAppendCapabilitiesRefusesAnUnisolatedGrant(t *testing.T) {
 	cases := map[string][]string{
 		"no runtime selected":    {"create", "--cap-drop", "ALL"},

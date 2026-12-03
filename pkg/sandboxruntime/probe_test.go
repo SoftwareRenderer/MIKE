@@ -136,7 +136,7 @@ func TestProbeSandboxStartsAndRemovesItsOwnContainer(t *testing.T) {
 	}
 }
 
-// A cancelled caller bounds the child, not just its output pipes (AGENTS.md → Known Gaps).
+// A cancelled caller bounds the child, not only its output pipes (AGENTS.md → Known Gaps).
 func TestProbeSandboxStopsWhenItsContextIsGone(t *testing.T) {
 	stubPodman(t, `""`, "0")
 	ctx, cancel := context.WithCancel(context.Background())

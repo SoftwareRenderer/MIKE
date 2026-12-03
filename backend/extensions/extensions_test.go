@@ -95,7 +95,7 @@ func TestExtension_InstallSourceChecks(t *testing.T) {
 }
 
 func TestLSPConfig_ToolCallsEnabled(t *testing.T) {
-	// Default (nil) should return true
+	// Default (nil) returns true.
 	cfg := &LSPConfig{Command: "gopls", Args: []string{"serve"}}
 	if !cfg.IsToolCallsEnabled() {
 		t.Error("IsToolCallsEnabled() = false, want true (nil defaults to true)")
@@ -312,7 +312,6 @@ func TestPiManifestTemplateResolution(t *testing.T) {
 		t.Fatal("manifest.Capabilities.Agent.Sandbox is nil")
 	}
 
-	// Verify template references are present in the raw manifest
 	if len(agent.Sandbox.Mounts) != 1 {
 		t.Fatalf("expected 1 mount, got %d", len(agent.Sandbox.Mounts))
 	}
@@ -329,7 +328,6 @@ func TestPiManifestTemplateResolution(t *testing.T) {
 		t.Errorf("expected template env key, got %+v", agent.Sandbox.Envs)
 	}
 
-	// Resolve templates and verify against config_schema defaults
 	sb := agent.ResolveSandboxTemplates(manifest.ConfigSchema)
 	if sb == nil {
 		t.Fatal("resolved sandbox is nil")
@@ -397,7 +395,7 @@ func TestManifest_SandboxConfigUnmarshal(t *testing.T) {
 }
 
 func TestSandboxConfigFromManifest(t *testing.T) {
-	// Nil manifest config -> defaults.
+	// Nil manifest config yields the defaults.
 	def := sandboxConfigFromManifest(nil)
 	if !def.NetworkIsolation {
 		t.Error("default NetworkIsolation should be true")
@@ -408,7 +406,7 @@ func TestSandboxConfigFromManifest(t *testing.T) {
 		t.Errorf("default MemoryLimit = %d, want %d", def.MemoryLimit, DefaultExtensionMemory)
 	}
 
-	// Manifest envs/mounts are carried over; defaults preserved.
+	// Manifest envs and mounts are carried over; the defaults stay.
 	sc := sandboxConfigFromManifest(&SandboxConfig{
 		MemoryLimit: 512,
 		Envs:        []types.SandboxEnv{{Key: "XDG_CACHE_HOME", Value: "/var/cache/gopls"}},

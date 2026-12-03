@@ -52,8 +52,8 @@ func (h *ExtensionHandler) SetDevSources(src DevSources) { h.devSources = src }
 
 // LoadDev points one development row at a version and makes it the running one: an empty taskID loads
 // the repository, a taskID of the row's project loads that task's worktree. A manifest that will not
-// validate, or that consentRefusal() rejects because nobody has acknowledged what it asks for, leaves the
-// running version in place; `ack` is the fingerprint the browser echoes back after the dialog.
+// validate, or that `consentRefusal()` rejects because nobody has acknowledged what it asks for, leaves
+// the running version in place; `ack` is the fingerprint the browser echoes back after the dialog.
 func (h *ExtensionHandler) LoadDev(id, taskID, ack string) (*Extension, error) {
 	ext, err := h.store.GetByID(id)
 	if err != nil {
@@ -165,8 +165,8 @@ func (h *ExtensionHandler) devSourceDir(root string, ext *Extension, taskID stri
 		return "", "", fmt.Errorf("%s has no worktree to load: %w", taskID, err)
 	}
 	if info, err := os.Stat(worktree); err != nil || !info.IsDir() {
-		// Never fall back to the repository: showing merged bytes to someone reading the task's would
-		// be worse than refusing.
+		// Never fall back to the repository: showing merged bytes to a person reading the task's would be
+		// worse than refusing.
 		return "", "", fmt.Errorf("%s has no worktree to load - load the repository version instead", taskID)
 	}
 	return worktree, slug, nil
@@ -331,7 +331,7 @@ func copyOneLoadedFile(src, dst, rel string, size int64) error {
 // install runs, so "it installed" and "it loaded" cannot mean different things. It returns the sandbox
 // configuration the manifest implies, which is what an install stores beside the row.
 func (h *ExtensionHandler) validateLoadedManifest(name string, manifest *ExtensionManifest, dir string) (SandboxConfig, error) {
-	// Manifest URLs are third-party text: no javascript: or data: reaches a browser.
+	// Manifest URLs are third-party text: no javascript: or data: URL reaches a browser.
 	sanitizeManifestURLs(manifest)
 
 	// A manifest may not grant itself mounts outside the app's own roots or capabilities that reach past
