@@ -58,7 +58,7 @@ test.describe.serial('Board arrow-key navigation', () => {
     await page.keyboard.press('ArrowUp');
     expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset?.taskId)).toBe(firstId);
 
-    // Wrap: Down from the last card -> first card
+    // Wrap: Down from the last card goes to the first card
     const last = cards.nth(await cards.count() - 1);
     await last.focus();
     await page.keyboard.press('ArrowDown');
@@ -67,11 +67,11 @@ test.describe.serial('Board arrow-key navigation', () => {
 
   test('Left/Right cycle the 5-column ring: projects + 4 board columns', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The ring skips EMPTY columns, and this worker's project carries tasks from
-    // whichever spec ran on it before — so start from a board this test owns.
+    // The ring skips empty columns, and this worker's project carries tasks from whichever spec ran on it
+    // before, so the test starts from a board of its own.
     await clearBoardExcept(page, projectId, ['backlog']);
-    // The empty column is IN PROGRESS, not review: moving a task to in_progress starts a turn,
-    // and the mock answer can carry it on into review, changing the ring mid-test.
+    // The empty column is In Progress, not Review: moving a task to in_progress starts a turn, and the
+    // mock answer can carry it on into Review, which changes the ring during the test.
     const reviewTask = await createTaskViaApi(page, projectId, `nav-review-${Date.now()}`);
     const doneTask = await createTaskViaApi(page, projectId, `nav-done-${Date.now()}`);
     await moveTask(page, projectId, reviewTask, 'review');
@@ -79,19 +79,16 @@ test.describe.serial('Board arrow-key navigation', () => {
     await page.reload();
     await page.waitForSelector('.board .column', { timeout: 10000 });
 
-    // Only one project at this point — the active project item
-    // the ring's project step focuses the ACTIVE project — address ours, not `.first()`
+    // The ring's project step focuses the active project, so the locator names this project's row
+    // rather than taking `.first()` of the list
     const projItem = page.locator(`nav.project-list a.project-item[href*="project=${projectId}"]`);
     const firstCol = page.locator('.board .column');
 
     await firstCol.nth(0).locator('.task-wrapper > .card').first().focus();
-    // backlog -> review (in_progress is empty -> skipped)
     await page.keyboard.press('ArrowRight');
     expect(await colIdx(page)).toEqual({ col: 2, idx: 0 });
-    // review -> done
     await page.keyboard.press('ArrowRight');
     expect(await colIdx(page)).toEqual({ col: 3, idx: 0 });
-    // done -> projects (active project item focused)
     await page.keyboard.press('ArrowRight');
     await expect(projItem).toBeFocused();
     // projects -> first backlog card (ring closes)

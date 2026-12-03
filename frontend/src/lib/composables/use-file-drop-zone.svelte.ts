@@ -1,8 +1,8 @@
 import { dragCarriesFiles } from '$lib/utils/file-drop';
 
 /**
- * The hover half of a file drop zone, counting enter/leave because a drag crosses the zone's
- * children and each child fires its own pair.
+ * useFileDropZone holds the hover half of a file drop zone, counting enter/leave because a drag
+ * crosses the zone's children and each child fires its own pair.
  */
 export function useFileDropZone(onDrop: (event: DragEvent) => void): {
     readonly isOver: boolean;

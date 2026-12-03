@@ -6,11 +6,11 @@ import type { Config } from '$lib/types';
 // The mock factory is hoisted above module imports, so everything it needs
 // must be defined inside the factory itself.
 
-/** scrollIntoView calls recorded by the jsdom stub (jsdom doesn't implement it). */
+/** The jsdom stub records scrollIntoView calls; jsdom does not implement it. */
 const scrolled: Array<{ el: Element; options: ScrollIntoViewOptions | boolean | undefined }> = [];
 
 beforeAll(() => {
-    // Polyfill matchMedia for useIsMobile (desktop: never matches).
+    // useIsMobile reads this stub; the query never matches, so the screen is desktop.
     vi.stubGlobal('matchMedia', (query: string) => ({
         matches: false,
         media: query,
@@ -22,7 +22,6 @@ beforeAll(() => {
         dispatchEvent: () => false,
     }));
 
-    // Record scrollIntoView calls instead of scrolling.
     Object.defineProperty(Element.prototype, 'scrollIntoView', {
         configurable: true,
         value: function (this: Element, options?: ScrollIntoViewOptions | boolean) {

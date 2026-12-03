@@ -128,7 +128,7 @@ func TestMaterializeDoneTaskDiff_CacheHitSkipsGit(t *testing.T) {
 		t.Fatal("expected non-empty diff in response body")
 	}
 
-	// Break git entirely — a cache hit must not need it.
+	// git is unavailable, so a cache hit cannot depend on it.
 	if err := os.Rename(filepath.Join(repoDir, ".git"), filepath.Join(repoDir, ".git.bak")); err != nil {
 		t.Fatalf("rename .git: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestMaterializeDoneTaskDiff_WorktreeDeletedFallback(t *testing.T) {
 	if stats["files_n"] != float64(1) {
 		t.Fatalf("expected files_n=1, got %v", stats["files_n"])
 	}
-	// And it persisted — verify via a git-less cache hit.
+	// The snapshot persisted: a cache hit answers with git unavailable.
 	if err := os.Rename(filepath.Join(repoDir, ".git"), filepath.Join(repoDir, ".git.bak")); err != nil {
 		t.Fatalf("rename .git: %v", err)
 	}

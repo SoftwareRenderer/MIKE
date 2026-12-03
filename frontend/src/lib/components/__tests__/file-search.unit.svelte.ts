@@ -126,7 +126,7 @@ describe('FileSearchPanel cancellation', () => {
         expect(calls[0].signal?.aborted).toBe(true);
         expect(shown(container)).toBe(0);
 
-        // A late answer from the abandoned walk must not repaint what the reader just cleared.
+        // A late answer from the abandoned walk must not repaint what the reader cleared.
         calls[0].done.resolve({ root: '/repo', results: [{ path: 'hit.ts', line: 1, text: 'x' }] });
         await settle();
         expect(container.textContent).not.toContain('hit.ts');

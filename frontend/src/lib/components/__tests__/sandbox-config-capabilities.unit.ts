@@ -39,7 +39,7 @@ describe('sandbox capability suggestions', () => {
     });
 });
 
-/** What a container is really given, so the set is pinned by hand rather than derived. */
+/** What a container is given, so the set is pinned by hand rather than derived. */
 describe('the Docker default capability set', () => {
     it("is Docker's default set in Docker's order", () => {
         expect([...DOCKER_DEFAULT_CAPABILITIES]).toEqual([

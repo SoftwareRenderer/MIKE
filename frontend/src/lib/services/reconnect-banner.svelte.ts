@@ -39,7 +39,7 @@ class ReconnectBanner {
     countdownSeconds = $state(0);
     /** "Data from X ago", re-rendered every second while disconnected. */
     staleTimeText = $state('');
-    /** Epoch ms of the last data that actually landed. A mirror landing keeps the mirror's own `cachedAt`,
+    /** Epoch ms of the last data that landed. A mirror landing keeps the mirror's own `cachedAt`,
      *  and a dropped socket moves nothing — the age is about the data, not about the connection. */
     lastSyncedAt = $state<number | null>(null);
     /** Whether the first load has finished: the first connect has nothing to catch up on. */
@@ -58,7 +58,7 @@ class ReconnectBanner {
         this.actions = actions;
     }
 
-    /** The reconnect callbacks one app stream is given — spread them into `createAppStream`. */
+    /** handlers are the reconnect callbacks one app stream is given — spread them into `createAppStream`. */
     readonly handlers = {
         onConnected: (connected: boolean) => this.onConnected(connected),
         onReconnectScheduled: (nextAttemptAt: number) => {
@@ -100,7 +100,6 @@ class ReconnectBanner {
             this.stopStaleTick();
             this.nextReconnectAt = 0;
             this.countdownSeconds = 0;
-            // The first connect has nothing to catch up on.
             if (this.initialLoadComplete) {
                 this.actions.refresh();
             }
@@ -112,7 +111,7 @@ class ReconnectBanner {
         }
     }
 
-    /** Skip the backoff and ask now. */
+    /** reconnectNow skips the backoff and asks now. */
     reconnectNow(): void {
         const stream = this.actions.stream();
         if (!stream) return;
@@ -134,7 +133,7 @@ class ReconnectBanner {
         this.stopShow();
     }
 
-    /** Forget everything. For tests, which boot the banner more than once per module instance. */
+    /** reset forgets everything, for the tests, which boot the banner more than once per module instance. */
     reset(): void {
         this.destroy();
         this.outageShown = false;

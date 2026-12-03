@@ -17,10 +17,9 @@ vi.mock('$lib/assets/icons/search.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/edit.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/check-circle.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/question.svg?raw', () => ({ default: '' }));
-// `marked`/`dompurify` used to be mocked here as identity functions; neither
-// component imports them any more (markdown goes through `$lib/utils/sanitize`), and
-// an identity `sanitize` mock is how a sink that stopped sanitizing stayed invisible.
-// What the sinks render is pinned in `chat-sink-sanitization.unit.svelte.ts`.
+// No `marked` or `dompurify` mock here: an identity `sanitize` mock is how a sink that stopped
+// sanitizing stayed invisible, and neither component imports those modules (markdown goes through
+// `$lib/utils/sanitize`). What the sinks render is pinned in `chat-sink-sanitization.unit.svelte.ts`.
 vi.mock('$lib/utils/diff-parser', () => ({ buildModifiedSegments: () => ({ oldSegments: [], newSegments: [] }) }));
 vi.mock('$lib/api', () => ({ getTaskMessageFull: vi.fn() }));
 

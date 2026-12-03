@@ -3,12 +3,10 @@ import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 
 /**
  * The whole write surface of the Sandbox Configuration screen: what one Save sends, in what
- * combination, and what refuses to send anything. These assertions are the payload contract the
- * screen had before it was split into per-section components, so they are written against the
- * values the screen produced, not the values its code looks like it should produce.
+ * combination, and what refuses to send anything. The assertions read the values the screen
+ * produced, not the values the code appears to produce.
  */
 
-// Mock raw asset imports and the icon component (not available in jsdom)
 vi.mock('$lib/assets/icons/shield.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/shield-off.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/home.svg?raw', () => ({ default: '' }));

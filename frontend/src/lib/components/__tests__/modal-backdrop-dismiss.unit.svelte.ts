@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The backdrop of a modal answers nothing. A click beside the dialog used to close it, which threw away
-// the edited commit message and aborted the preview stream still filling it, so the rule is pinned where
+// The backdrop of a modal answers nothing: a click beside the dialog would throw away the edited
+// commit message and abort the preview stream still filling it, so the rule is pinned where
 // it lives — `BaseModal`'s overlay — through the two shells dialogs draw, and again on the one dialog
 // that builds its own `<dialog>` element: the mobile message editor.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';

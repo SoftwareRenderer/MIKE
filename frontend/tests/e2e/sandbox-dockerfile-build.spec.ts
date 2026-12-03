@@ -91,8 +91,8 @@ test.describe.serial('Sandbox Dockerfile Build', () => {
     await expect(picker(page)).toBeVisible({ timeout: 5000 });
 
     const dockerfileEntry = picker(page).locator('.file-entry').filter({ hasText: 'Dockerfile' });
-    // The picker lists a real directory; under a full-suite run the server is answering
-    // several of these at once and 5s was regularly too tight.
+    // The picker lists a real directory; under a full-suite run the server answers several of these
+    // at once, so the wait is raised above the default.
     await expect(dockerfileEntry).toBeVisible({ timeout: 20000 });
     await dockerfileEntry.click();
 

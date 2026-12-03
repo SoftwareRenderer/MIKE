@@ -5,13 +5,14 @@ import { checkNow } from '$lib/services/app-update';
 // A document left open across an update imports chunk URLs the new build deleted
 // (`docs/frontend-updates.md`). The answer is to load the document the server has.
 
-/** What the engines say about a chunk they could not fetch. A plain "Failed to fetch" is not one of
- * them: that is a data request, and reloading is the wrong answer for it. */
+/** CHUNK_FAILURE is what the engines say about a chunk they could not fetch. A plain "Failed to fetch"
+ * is not one of them: that is a data request, and reloading is the wrong answer for it. */
 const CHUNK_FAILURE = /dynamically imported module|Unable to preload|Importing a module script failed/;
 
 /**
- * One reload per tab. It is `sessionStorage` and not `$lib/storage` because the write must land before
- * the reload it guards, and a reload that cannot record itself is a loop on every load.
+ * RELOAD_GUARD_KEY is spent once per tab. It is `sessionStorage` and not `$lib/storage` because the
+ * write must land before the reload it guards, and a reload that cannot record itself is a loop on
+ * every load.
  */
 const RELOAD_GUARD_KEY = 'kanban-chunk-reload';
 

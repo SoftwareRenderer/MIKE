@@ -1,9 +1,8 @@
 /**
- * Global keyboard shortcuts (Settings → Preferences). The create-task shortcut
- * fires only when ctx.isEnabled() is true and focus is not in an editable
- * element. The open-terminal shortcut fires from any focus (including editable
- * elements) while ctx.isTerminalEnabled() is true; while the terminal is open
- * the panel itself handles the same binding and closes (see TerminalPanel).
+ * The global keyboard shortcuts (Settings → Preferences). The create-task shortcut applies only when
+ * ctx.isEnabled() is true and focus is not in an editable element. The open-terminal shortcut applies
+ * from any focus (including editable elements) while ctx.isTerminalEnabled() is true; while the
+ * terminal is open the panel itself handles the same binding and closes (see TerminalPanel).
  */
 import { appStore } from '$lib/stores';
 import { effectiveCreateTaskKey, effectiveOpenTerminalKey, isEditableTarget, matchShortcut } from '$lib/utils/keyboard';
@@ -19,7 +18,7 @@ interface KeyboardShortcutsContext {
     onOpenTerminal: () => void;
 }
 
-/** Wire up the keyboard shortcuts. Call from a component's setup. */
+/** useKeyboardShortcuts wires the shortcuts; call it from a component's setup. */
 export function useKeyboardShortcuts(ctx: KeyboardShortcutsContext): void {
     $effect(() => {
         function handleKeydown(e: KeyboardEvent) {
@@ -31,7 +30,7 @@ export function useKeyboardShortcuts(ctx: KeyboardShortcutsContext): void {
                 return;
             }
             // Like the create-task submit binding, the open-terminal shortcut
-            // fires from any focus — including editable elements — so it works
+            // applies from any focus — including editable elements — so it works
             // right after opening a task, where the chat input has focus.
             const terminalKey = effectiveOpenTerminalKey(appStore.config);
             if (ctx.isTerminalEnabled() && terminalKey && matchShortcut(terminalKey, e)) {

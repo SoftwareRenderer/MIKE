@@ -69,7 +69,7 @@
 
     async function handleSave() {
         if (isLocked || saving) return;
-        // Warn if user typed something in add fields but hasn't added them
+        // A row typed but not added would be dropped by the save, so warn first
         if (draft.hasPendingRow) {
             draft.saveWarning = t('sandbox.saveWarning');
             return;
@@ -87,7 +87,6 @@
             return;
         }
 
-        // No changes made
         if (Object.keys(changes).length === 0) {
             saving = false;
             onClose();

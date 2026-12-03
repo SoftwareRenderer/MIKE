@@ -1,12 +1,11 @@
 import type { DiffStatsEntry } from '$lib/types';
 
 /**
- * Diff stats per task, pushed over the app stream and read by the card badge, the
- * task view's diff panel and its Review bar.
+ * DiffStatsStore holds the diff stats of each task, pushed over the app stream and read by the card
+ * badge, the task view's diff panel and its Review bar.
  *
- * Entries survive the panel closing: the server stops pushing for a task that goes
- * idle, so a card that stays on screen must keep the last stats it was sent. Only
- * task deletion removes an entry.
+ * Entries survive the panel closing: the server stops pushing for a task that goes idle, so a card that
+ * stays on screen must keep the last stats it was sent. Only task deletion removes an entry.
  *
  * @knipignore The tests build their own instance.
  */
@@ -32,8 +31,8 @@ export class DiffStatsStore {
         this.entries = next;
     }
 
-    /** Add the mirror's entries for tasks with nothing live yet. A frame the server
-     * pushed for this task is newer than anything IndexedDB held, so it wins. */
+    /** fillAbsent adds the mirror's entries for tasks with nothing live yet. A frame the server pushed
+     * for this task is newer than anything IndexedDB held, so it wins. */
     fillAbsent(stats: Record<string, DiffStatsEntry>): void {
         const missing = Object.keys(stats).filter(id => !(id in this.entries));
         if (missing.length === 0) return;

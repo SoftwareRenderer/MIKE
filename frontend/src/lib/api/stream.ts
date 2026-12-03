@@ -7,8 +7,8 @@ import { WAKE_FRAME_GAP_MS } from '$lib/utils/tab-return';
 import { isSuspensionGap } from '$lib/utils/page-suspension';
 
 /**
- * App stream - single WebSocket for all real-time events.
- * Subscribes to projects and tasks for real-time updates.
+ * The app stream is one WebSocket per tab. Every realtime frame the app acts on arrives through
+ * it, and nothing here opens a second one.
  */
 
 export interface AppStreamCallbacks {
@@ -46,23 +46,20 @@ export interface AppStream {
     unsubscribeTask: (projectId: string, taskId: string) => void;
 }
 
-/** Options for createAppStream. */
 interface AppStreamOptions {
     /**
-     * Provider of the client's cached done-task diff stats, called on every
-     * project (re)subscribe. Returns task_id -> task updated_at for done tasks
-     * whose stats the client already has. The server skips re-sending the
-     * task_diff_stats frame when the declared updated_at matches — the
-     * done-task diff is immutable, so identical updated_at means identical
-     * stats.
+     * getKnownStats gives the client's cached done-task diff stats, called on every project
+     * (re)subscribe. It returns task id -> updated_at for the done tasks whose stats the client
+     * already holds, and the server skips the task_diff_stats frame when the declared updated_at
+     * matches: the done-task diff is immutable, so an identical updated_at means identical stats.
      */
     getKnownStats?: (projectId: string) => Record<string, string> | Promise<Record<string, string>>;
 }
 
-/** One of the four frames that move a subscription. */
+/** SubscriptionFrameType names the four frames that move a subscription. */
 type SubscriptionFrameType = 'subscribe_project' | 'unsubscribe_project' | 'subscribe_task' | 'unsubscribe_task';
 
-/** A subscription frame the server has not been told about yet. */
+/** OwedSubscription is a subscription frame the server has not been told about yet. */
 interface OwedSubscription {
     type: SubscriptionFrameType;
     data: Record<string, any>;
@@ -77,13 +74,12 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
     let isClosed = false;
     const maxDelay = RECONNECT_MAX_DELAY_MS;
     let currentWs: WebSocket | null = null;
-    // Client-side heartbeat — tracks last activity to detect zombie connections
-    // (e.g. phone sleep: WebSocket appears OPEN but server closed its end)
+    // The heartbeat watches for a peer that went away without closing: after a phone sleeps, the
+    // socket reads OPEN while the server has closed its end.
     let lastActivityAt = Date.now();
     let lastHeartbeatAt = Date.now();
     /** The newest frame an unfocused window had to miss, or 0 for none. */
     let lastUnpaintedAt = 0;
-    // Track active subscriptions for re-subscription on reconnect
     const subscribedProjects = new Set<string>();
     /**
      * Every task key this view holds, mapped to whether this browser has no copy of the conversation —
@@ -93,20 +89,20 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
     const subscribedTasks = new Map<string, boolean>(); // "projectId:taskId"
     /**
      * What the server has not been told about these two sets: at most one frame per key, holding the
-     * newest intent recorded for it, in the order those intents were formed. Keys are the sets' own — a
+     * the newest intent recorded for it, in the order those intents were formed. Keys are the sets' own —
      * project id, or "projectId:taskId". Recording the intent is synchronous, so two calls in the same
      * tick coalesce; only a `subscribe_project`'s payload waits, and while it does its frame stays
      * unwritten.
      *
      * A projection rather than a message log, which is what bounds it: an entry can only name a key the
-     * app has opened, so an outage costs at most `subscribedProjects.size + subscribedTasks.size` frames
-     * however long it runs or how often the view changed during it. The two wire rules it exists to hold —
-     * the newest intent for a key is the only one sent, and an undelivered subscribe is dropped rather
-     * than cancelled — are in `docs/reconnection.md → One frame per key`.
+     * app has opened, so an outage costs at most `subscribedProjects.size + subscribedTasks.size`
+     * frames however long it runs or how often the view changed during it. The two wire rules it
+     * exists to hold are the ones a reader must not lose: the newest intent for a key is the only
+     * one sent, and an undelivered subscribe is dropped rather than cancelled.
      */
     const owed: Map<string, OwedSubscription> = new Map();
 
-    /** Write one key's owed frame if the socket can carry it, and stop owing it when it did. */
+    /** deliverOwed writes one key's owed frame if the socket can carry it, and stops owing it when it did. */
     function deliverOwed(key: string): boolean {
         const frame = owed.get(key);
         if (!frame || frame.waiting) return false;
@@ -116,14 +112,14 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
         return true;
     }
 
-    /** The server must be told it holds this key; if nothing is open, that becomes the key's debt. */
+    /** oweSubscribe tells the server it holds this key; if nothing is open, that becomes the key's debt. */
     function oweSubscribe(key: string, frame: OwedSubscription) {
         owed.set(key, frame);
         deliverOwed(key);
     }
 
     /**
-     * The server must be told the client has left this key. A subscribe still owed for it is dropped
+     * oweUnsubscribe tells the server the client has left this key. A subscribe still owed for it is dropped
      * instead: nothing was ever asked for, so there is nothing for the server to release.
      */
     function oweUnsubscribe(key: string, frame: OwedSubscription) {
@@ -136,10 +132,10 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
     }
 
     /**
-     * Subscribe (or re-subscribe) to a project, declaring any cached done-task stats. The frame waits for
-     * the async (IndexedDB-backed) provider so the skip-if-known handshake declares something on the
-     * reconnect path too, where the frame is formed by {@link flushSubscriptions} and not by a click; with
-     * no provider there is nothing to wait for and it goes out at once.
+     * requestProjectSubscribe subscribes to a project, declaring any cached done-task stats. The
+     * frame waits for the async, IndexedDB-backed provider so the skip-if-known handshake declares
+     * something on the reconnect path too, where `flushSubscriptions()` forms the frame rather than
+     * a click. With no provider there is nothing to wait for and it goes out at once.
      */
     function requestProjectSubscribe(projectId: string) {
         const frame: OwedSubscription = {
@@ -151,7 +147,7 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
         if (frame.waiting) void fillKnownStats(projectId, frame);
     }
 
-    /** Attach the cached stats to a project's held `subscribe_project` and write it if that freed it. */
+    /** fillKnownStats attaches the cached stats to a project's held `subscribe_project` and writes it if that freed it. */
     async function fillKnownStats(projectId: string, frame: OwedSubscription) {
         let knownStats: Record<string, string> | undefined;
         try {
@@ -177,7 +173,7 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
     }
 
     /**
-     * Say to a new connection everything it does not already know: what the sets changed while it was
+     * flushSubscriptions says to a new connection everything it does not already know: what the sets changed while it was
      * down, then one subscribe per key still held. A held key can only owe a subscribe, so a key the
      * first pass covered — including one still waiting on its stats — is never asked for twice.
      */
@@ -216,7 +212,7 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
     }
 
     /**
-     * Close a socket that has framed nothing for `maxSilentMs`. A peer that simply vanished fires no
+     * dropIfSilent closes a socket that has framed nothing for `maxSilentMs`. A peer that vanished fires no
      * `onclose`, so silence is the only thing that retires it — an attempt stuck in the handshake too.
      */
     function dropIfSilent(maxSilentMs: number): boolean {
@@ -228,7 +224,7 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
 
     let connectGen = 0; // incremented each connect() to stale out old onclose handlers
 
-    /** Wait out the retry ladder, then attempt. */
+    /** scheduleReconnect waits out the retry ladder, then attempts. */
     function scheduleReconnect(): void {
         const delay = Math.min(RECONNECT_BASE_DELAY_MS * Math.pow(2, reconnectAttempts), maxDelay);
         const dueAt = Date.now() + delay;
@@ -244,8 +240,8 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
     function connect() {
         if (isClosed) return;
         const gen = ++connectGen;
-        // Close any in-flight WebSocket to prevent overlapping connections
-        // (e.g. reconnect timer + user clicking "Connect" at the same time)
+        // An in-flight socket is closed first: a reconnect timer and a Connect click at the same
+        // moment must leave one socket, not two.
         if (currentWs) {
             currentWs.close();
         }
@@ -278,7 +274,6 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
             const msg = parseStreamFrame(e.data, 'stream') as AppStreamFrame | null;
             if (!msg) return; // an unreadable frame is dropped; the connection stays up
             if (!isKeepaliveFrame(msg) && !document.hasFocus()) lastUnpaintedAt = Date.now();
-            // Handle task_event (server-side multiplexed task events)
             if (msg.type === 'task_event' && callbacks.onTaskEvent) {
                 callbacks.onTaskEvent(msg.task_id, {
                     type: msg.event,
@@ -286,7 +281,6 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
                 });
                 return;
             }
-            // Handle board-level events
             if (msg.type === 'board_refresh' && callbacks.onRefresh) {
                 callbacks.onRefresh();
             }
@@ -336,7 +330,7 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
             lastActivityAt = Date.now();
             currentWs = null;
             if (isClosed) return;
-            // Signal offline on any disconnect (including initial connection failure)
+            // Any disconnect is an outage, a first connection that never opened included.
             callbacks.onConnected?.(false);
             scheduleReconnect();
         };
