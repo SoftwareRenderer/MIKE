@@ -36,8 +36,8 @@ func stashWorktree(t *testing.T, wm *WorktreeManager, repoDir, projID, taskID st
 	return wtPath
 }
 
-// TestInterleavedMergeStashesRestoreTheirOwnWork: merges on one project push to one shared stash
-// stack, so each must restore its own entry by hash.
+// TestInterleavedMergeStashesRestoreTheirOwnWork has merges on one project restore their own entry by hash,
+// because they all push to the repository's one stash stack.
 func TestInterleavedMergeStashesRestoreTheirOwnWork(t *testing.T) {
 	repoDir, projID, _, _, _, wm := setupStashTest(t)
 
@@ -48,7 +48,7 @@ func TestInterleavedMergeStashesRestoreTheirOwnWork(t *testing.T) {
 	writeFile(t, wtA, "alpha-work.txt", "written by task A\n")
 	writeFile(t, wtB, "bravo-work.txt", "written by task B\n")
 
-	// Both merge paths push before merging. Interleaved, exactly as they do under concurrency.
+	// Both merge paths push before merging, interleaved as they are under concurrency.
 	hashA, err := wm.PushStash(wtA, StashMessageForAutoMerge("alpha-one-quartz"))
 	if err != nil {
 		t.Fatalf("task A stash push: %v", err)
@@ -61,8 +61,8 @@ func TestInterleavedMergeStashesRestoreTheirOwnWork(t *testing.T) {
 		t.Fatalf("the two pushes must yield distinct identities, got %q and %q", hashA, hashB)
 	}
 
-	// A restores FIRST, while B's entry is the newest on the stack. This is the ordering that
-	// crossed work when the restore was a bare `git stash pop`.
+	// A restores FIRST while B's entry is the newest on the stack: the ordering that crossed work when the
+	// restore was a bare `git stash pop`.
 	restoredA, err := wm.PopStashByHash(wtA, hashA)
 	if err != nil {
 		t.Fatalf("task A restore: %v", err)
@@ -98,10 +98,9 @@ func TestInterleavedMergeStashesRestoreTheirOwnWork(t *testing.T) {
 	}
 }
 
-// TestStashHashLookupsNeverFallBackToTheTopEntry pins the removal of a fallback that dropped
-// stash@{0} when the requested hash was not found. If ours is gone, the top entry is somebody
-// else's — the precise hazard the hash-identity API exists to remove — so neither lookup touches it,
-// and a missing entry is answered as absent rather than as success or as an error.
+// TestStashHashLookupsNeverFallBackToTheTopEntry keeps a lookup that finds no hash from dropping stash@{0}. If
+// MIKE's entry is gone, the top entry is somebody else's — the hazard the hash-identity API exists to remove —
+// so neither lookup touches it, and a missing entry is answered as absent rather than as success or as an error.
 func TestStashHashLookupsNeverFallBackToTheTopEntry(t *testing.T) {
 	repoDir, _, _, _, _, wm := setupStashTest(t)
 	userHash := seedUserStash(t, wm, repoDir)
@@ -132,19 +131,19 @@ func TestStashHashLookupsNeverFallBackToTheTopEntry(t *testing.T) {
 	}
 }
 
-// TestDropStashForTaskSparesWhatIsOnTop: dropping a task's entry must not consume stash@{0}, which is
-// whichever entry is newest — often the user's own.
+// TestDropStashForTaskSparesWhatIsOnTop pins that dropping a task's entry does not consume stash@{0},
+// which is whichever entry is newest — often the user's own.
 func TestDropStashForTaskSparesWhatIsOnTop(t *testing.T) {
 	repoDir, _, _, _, _, wm := setupStashTest(t)
 
-	// Ours, pushed under the sync-merge label, then the user pushed something newer.
+	// MIKE's entry, pushed under the sync-merge label, then the user pushed something newer.
 	writeFile(t, repoDir, "pre-sync.txt", "edits that are already committed\n")
 	ours, err := wm.PushStash(repoDir, StashMessageForSyncMerge("task-1"))
 	if err != nil {
 		t.Fatalf("PushStash: %v", err)
 	}
-	// Pushed after ours so it sits on top — the case a bare `stash drop` gets wrong. Inlined rather
-	// than via seedUserStash, which asserts the stack holds exactly its own entry.
+	// Pushed after MIKE's so it sits on top — the case a bare `stash drop` gets wrong. Inlined rather
+	// than through seedUserStash, which asserts the stack holds exactly its own entry.
 	writeFile(t, repoDir, "user.txt", "the user's own work\n")
 	if err := wm.gitRun(repoDir, "stash", "push", "-u", "-m", "the user's own entry"); err != nil {
 		t.Fatalf("seed the user's stash entry: %v", err)
@@ -173,8 +172,8 @@ func TestDropStashForTaskSparesWhatIsOnTop(t *testing.T) {
 	}
 }
 
-// TestRestoreStashForTaskFindsItsOwnLabelAcrossTasks: the deferred restores never saw the push, so the
-// label is their only identity. Two tasks' entries on the stack, and each restore must take its own.
+// TestRestoreStashForTaskFindsItsOwnLabelAcrossTasks holds that the deferred restores never saw the push,
+// so the label is their only identity. Two tasks' entries on the stack, and each restore takes its own.
 func TestRestoreStashForTaskFindsItsOwnLabelAcrossTasks(t *testing.T) {
 	repoDir, projID, _, _, _, wm := setupStashTest(t)
 	wtA := stashWorktree(t, wm, repoDir, projID, "label-one-onyx")
@@ -219,7 +218,7 @@ func mustReadFile(t *testing.T, dir, name string) string {
 	return string(b)
 }
 
-// TestPopStashByHashKeepsTheStagedSplit: a plain apply returns a modification unstaged, and
+// TestPopStashByHashKeepsTheStagedSplit pins that a plain apply returns a modification unstaged, and
 // commit-and-done commits the index only.
 func TestPopStashByHashKeepsTheStagedSplit(t *testing.T) {
 	repoDir, projID, _, _, _, wm := setupStashTest(t)
@@ -256,8 +255,8 @@ func TestPopStashByHashKeepsTheStagedSplit(t *testing.T) {
 	}
 }
 
-// TestPopStashByHashRestoresEvenWhenTheIndexCannotBeRebuilt: git refuses --index when the tree
-// has its own claim on the file. The refusal must not cost the task its work.
+// TestPopStashByHashRestoresEvenWhenTheIndexCannotBeRebuilt pins that git's refusal of --index, when the
+// tree has its own claim on the file, does not cost the task its work.
 func TestPopStashByHashRestoresEvenWhenTheIndexCannotBeRebuilt(t *testing.T) {
 	repoDir, projID, _, _, _, wm := setupStashTest(t)
 	wt := stashWorktree(t, wm, repoDir, projID, "staged-clash-one")
@@ -281,7 +280,7 @@ func TestPopStashByHashRestoresEvenWhenTheIndexCannotBeRebuilt(t *testing.T) {
 		t.Fatal("two edits to one file cannot both be applied cleanly; the caller must hear about it")
 	}
 
-	// The retry puts the work back as a conflict; without it the edit is simply gone.
+	// The retry puts the work back as a conflict; without it the edit is gone.
 	if content := mustReadFile(t, wt, "base.txt"); !strings.Contains(content, "the task's own edit") {
 		t.Errorf("the refused --index apply swallowed the task's work; file=%q", content)
 	}
@@ -298,8 +297,8 @@ func TestPopStashByHashRestoresEvenWhenTheIndexCannotBeRebuilt(t *testing.T) {
 // the entry stays on the stack. That is a different fact from "the merge failed" — the branch already
 // reached its target — so it has to be classifiable without reading git's wording.
 
-// TestPopStashByHashNamesThePathsItCouldNotRestore: the merge reworded the sentence the parked work
-// reworded. The error names the file and the entry, and the entry is still there to restore by hand.
+// TestPopStashByHashNamesThePathsItCouldNotRestore covers a merge that reworded the same sentence the
+// parked work reworded. The error names the file and the entry, and the entry is still there to restore.
 func TestPopStashByHashNamesThePathsItCouldNotRestore(t *testing.T) {
 	repoDir, _, _, _, _, wm := setupStashTest(t)
 	writeFile(t, repoDir, "shared.txt", "the original sentence\n")
@@ -338,11 +337,12 @@ func TestPopStashByHashNamesThePathsItCouldNotRestore(t *testing.T) {
 	}
 }
 
-// TestPopStashByHashTypesARefusalApartFromAConflict: an apply git refused outright left the tree alone, so
-// there is nothing for a person to resolve. Only an unmerged index is a conflict — sniffing git's text
-// would call this one too — and each shape gets its own type, because the person is told to resolve files
-// in one case and to look in the stash in the other. A refusal keeps the saved state either way, because
-// dropping what could not be applied turns a recoverable restore into work that no longer exists anywhere.
+// TestPopStashByHashTypesARefusalApartFromAConflict pins that an apply git refused outright leaves the
+// tree alone, so there is nothing for a person to resolve. Only an unmerged index is a conflict —
+// sniffing git's text would call this one too — and each shape gets its own type, because the person is
+// told to resolve files in one case and to look in the stash in the other. A refusal keeps the saved state
+// either way, because dropping what could not be applied turns a recoverable restore into work that no
+// longer exists anywhere.
 func TestPopStashByHashTypesARefusalApartFromAConflict(t *testing.T) {
 	repoDir, _, _, _, _, wm := setupStashTest(t)
 

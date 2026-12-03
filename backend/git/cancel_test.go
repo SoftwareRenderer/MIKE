@@ -2,12 +2,12 @@ package git
 
 // A cancelled operation must stop. Two things can make that false, both measured here:
 //
-//   - os/exec kills only the DIRECT child. git's helper (upload-pack, a credential helper, the `sleep`
+//   - os/exec kills only the direct child. git's helper (upload-pack, a credential helper, the `sleep`
 //     used below) survives the kill and keeps the stderr pipe open, and cmd.Wait waits on that pipe.
 //   - cmd.WaitDelay bounds how long a killed-but-pipe-held process is waited for, so GitWaitDelay is
 //     what a cancelled clone can cost the caller.
 //
-// So the assertions are on WALL TIME, not on "an error came back".
+// The assertions therefore measure wall time, not the arrival of an error.
 
 import (
 	"context"
@@ -56,11 +56,11 @@ func hungCloneCommand(ctx context.Context, t *testing.T) *exec.Cmd {
 }
 
 // TestCancelledGitReturnsPromptly pins what the user feels: cancel the request and the subprocess dies
-// and the call returns, quickly (~0s measured here).
+// and the call returns, within the measured budget.
 //
-// Do not cite it as the cmd.WaitDelay guard. Measured: deleting `cmd.WaitDelay = GitWaitDelay` leaves
-// this test PASSING, because git closes the progress pipe when it dies. TestGitConstructorSetsWaitDelay
-// is the one that fails when the assignment goes.
+// This is not the cmd.WaitDelay guard: deleting `cmd.WaitDelay = GitWaitDelay` leaves this test passing,
+// because git closes the progress pipe when it dies. TestGitConstructorSetsWaitDelay is the one that
+// fails when the assignment goes.
 func TestCancelledGitReturnsPromptly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := hungCloneCommand(ctx, t)
@@ -68,7 +68,7 @@ func TestCancelledGitReturnsPromptly(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	time.Sleep(300 * time.Millisecond) // let the helper actually get as far as blocking
+	time.Sleep(300 * time.Millisecond) // the helper has reached the point where it blocks
 	cancel()
 
 	done := make(chan error, 1)
@@ -90,8 +90,7 @@ func TestCancelledGitReturnsPromptly(t *testing.T) {
 	}
 }
 
-// TestGitConstructorSetsWaitDelay pins the mechanism directly on both constructors, so the test above
-// cannot be passing because of something the test itself did.
+// TestGitConstructorSetsWaitDelay pins the mechanism directly on both constructors.
 func TestGitConstructorSetsWaitDelay(t *testing.T) {
 	if got := Command("").WaitDelay; got != GitWaitDelay {
 		t.Errorf("Command().WaitDelay = %v, want %v", got, GitWaitDelay)
@@ -102,7 +101,7 @@ func TestGitConstructorSetsWaitDelay(t *testing.T) {
 }
 
 // TestCloneContextHonoursAnAlreadyCancelledContext pins that CloneContext passes its context to the
-// process rather than building the command and dropping the context on the floor.
+// process, rather than building the command without one.
 func TestCloneContextHonoursAnAlreadyCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

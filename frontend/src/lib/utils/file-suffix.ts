@@ -1,6 +1,6 @@
 /**
- * The one parser for the suffix a file type is matched on — mirrors `extensions.FileSuffix` on the
- * Go side, including `dot <= 0`: `.gitignore` is a dotfile, not a `.gitignore` file.
+ * file-suffix.ts holds the one parser for the suffix a file type is matched on. It mirrors
+ * `extensions.FileSuffix` (Go) including `dot <= 0`: `.gitignore` is a dotfile, not a `.gitignore` file.
  */
 
 import { baseName } from './path';
@@ -8,7 +8,7 @@ import { baseName } from './path';
 /** The four extensions vim writes for a swap or undo file, as `git.ShouldIgnoreFile` lists them. */
 const VIM_SWAP_SUFFIXES = ['.swp', '.swo', '.ssn', '.uno'];
 
-/** Lowercase basename of a path. */
+/** fileBase returns the lowercase basename of a path. */
 export function fileBase(filePath: string): string {
   return baseName(filePath).toLowerCase();
 }

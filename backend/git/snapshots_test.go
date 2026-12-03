@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// gitIn runs git straight against repoDir, so assertions read what git recorded rather than what MIKE's
-// own helpers report.
+// gitIn runs git against repoDir directly, so assertions read what git recorded, not what MIKE's own
+// helpers report.
 func gitIn(t *testing.T, repoDir string, args ...string) string {
 	t.Helper()
 	out, err := exec.Command("git", append([]string{"-C", repoDir}, args...)...).CombinedOutput()
@@ -53,7 +53,7 @@ func TestPinSnapshotOutlivesStashClearAndGC(t *testing.T) {
 	if !refPinned(repoDir, ref) {
 		t.Fatal("ref should exist after pinning")
 	}
-	// The whole point: a pinned snapshot never enters the user's stash list.
+	// A pinned snapshot never enters the user's stash list.
 	if out := gitIn(t, repoDir, "stash", "list"); out != "" {
 		t.Fatalf("pinning must not create a stash entry, got: %q", out)
 	}
@@ -61,20 +61,17 @@ func TestPinSnapshotOutlivesStashClearAndGC(t *testing.T) {
 	gitIn(t, repoDir, "stash", "store", "-m", "mike-checkpoint-"+taskID, unpinned)
 	gitIn(t, repoDir, "stash", "drop", "stash@{0}")
 
-	// Normal git activity: reflogs expire, gc prunes.
 	gitIn(t, repoDir, "reflog", "expire", "--expire=now", "--all")
 	gitIn(t, repoDir, "gc", "--prune=now", "--quiet")
 
 	if gitInFails(repoDir, "cat-file", "-e", pinned+"^{commit}") {
 		t.Fatalf("a pinned snapshot was garbage-collected (%s)", pinned)
 	}
-	// The control must really be gone, or nothing about the hazard has been shown. Very fresh loose
-	// objects can survive a prune in some gits, which is not a reason to fail.
+	// A fresh loose object can survive a prune in some gits; that is not a failure.
 	if !gitInFails(repoDir, "cat-file", "-e", unpinned+"^{commit}") {
 		t.Skip("this git kept the unreachable object; the hazard is still real, just not reproducible here")
 	}
 
-	// Unpinning is what makes the snapshot collectable again.
 	if err := wm.UnpinSnapshot(repoDir, ref); err != nil {
 		t.Fatalf("unpin: %v", err)
 	}
@@ -170,7 +167,7 @@ func TestDeleteSnapshotRefsUnderTakesOnlyThatTask(t *testing.T) {
 	if !refPinned(repoDir, SnapshotRef(other, "asst-9")) {
 		t.Error("another task's snapshot must survive")
 	}
-	// The user's own branch is untouched by all of this.
+	// The user's own branch stays untouched.
 	if !refPinned(repoDir, "refs/heads/"+gitIn(t, repoDir, "rev-parse", "--abbrev-ref", "HEAD")) {
 		t.Error("the current branch ref must still exist")
 	}

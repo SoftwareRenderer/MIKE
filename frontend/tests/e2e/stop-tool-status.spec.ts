@@ -5,7 +5,7 @@ import {
   PENDING_TOOL_STATUS as PENDING,
 } from './helpers';
 
-// Each test file gets its own project: see isolatedProject() in helpers.ts.
+// This file starts a turn, so it owns its project: see helpers.ts.
 isolatedProject();
 
 // The slow-tool-probe fixture streams one bash call argument-slice by argument-slice (~4s), which

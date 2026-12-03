@@ -22,8 +22,8 @@ test.describe('Editor Tabs', () => {
 
   test('should open multiple files as separate tabs', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer lists the project directory, so that is where the fixture
-    // files have to be written — not a task worktree.
+    // The project explorer lists the project directory, so that is where the fixture files have to be
+    // written, not a task worktree.
     const projectDir = ownProjectPath();
     expect(projectDir, 'this worker has no own project path').toBeTruthy();
     expect(projectId, 'this worker has no own project id').toBeTruthy();
@@ -36,45 +36,36 @@ test.describe('Editor Tabs', () => {
     writeFileSync(join(projectDir, file2), 'Content of file 2\nDifferent content\n');
 
     try {
-      // Open explorer
       await selectProject(page, projectId);
       await page.waitForSelector('.top-bar', { timeout: 10000 });
       await page.locator('.explorer-btn').click();
       await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 10000 });
       await expect(page.locator('.file-browser-list')).toBeVisible({ timeout: 10000 });
 
-      // Pin the first file: a plain click opens a preview tab that the next click
-      // replaces, and this test is about SEPARATE tabs.
+      // The first file is pinned: a plain click opens a preview tab that the next click replaces, and this
+      // test is about separate tabs.
       await page.locator('.file-browser-item', { hasText: file1 }).click();
       await expect(page.locator('.editor-tab-name').filter({ hasText: file1 })).toBeVisible({ timeout: 10000 });
       await page.locator('.file-browser-item', { hasText: file1 }).dblclick();
       await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10000 });
 
-      // Verify first tab exists
       await expect(page.locator('.editor-tab')).toHaveCount(1);
       await expect(page.locator('.editor-tab-name')).toContainText(file1);
 
-      // Open second file
       await page.locator('.file-browser-item', { hasText: file2 }).click();
 
-      // Should now have 2 tabs
       await expect(page.locator('.editor-tab')).toHaveCount(2);
 
-      // Both tab names should be visible
       const tabNames = page.locator('.editor-tab-name');
       await expect(tabNames).toHaveCount(2);
 
-      // Second file should be active (last opened)
       const activeTab = page.locator('.editor-tab.active');
       await expect(activeTab.locator('.editor-tab-name')).toContainText(file2);
 
-      // Click first tab to switch
       await tabNames.filter({ hasText: file1 }).click();
 
-      // First file should now be active
       await expect(page.locator('.editor-tab.active .editor-tab-name')).toContainText(file1);
 
-      // Verify CodeMirror shows file 1 content (active tab's editor is visible)
       await expect(page.locator('.cm-editor').first()).toBeVisible();
     } finally {
       try {
@@ -86,8 +77,6 @@ test.describe('Editor Tabs', () => {
 
   test('should close a tab and switch to adjacent tab', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer lists the project directory, so that is where the fixture
-    // files have to be written — not a task worktree.
     const projectDir = ownProjectPath();
     expect(projectDir, 'this worker has no own project path').toBeTruthy();
     expect(projectId, 'this worker has no own project id').toBeTruthy();
@@ -102,14 +91,13 @@ test.describe('Editor Tabs', () => {
     writeFileSync(join(projectDir, file3), 'File 3 content\n');
 
     try {
-      // Open explorer
       await selectProject(page, projectId);
       await page.waitForSelector('.top-bar', { timeout: 10000 });
       await page.locator('.explorer-btn').click();
       await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 10000 });
       await expect(page.locator('.file-browser-list')).toBeVisible({ timeout: 10000 });
 
-      // Pin file1 and file2; file3 may stay a preview tab.
+      // file1 and file2 are pinned, so file3 may stay a preview tab.
       await page.locator('.file-browser-item', { hasText: file1 }).click();
       await expect(page.locator('.editor-tab-name').filter({ hasText: file1 })).toBeVisible({ timeout: 10000 });
       await page.locator('.file-browser-item', { hasText: file1 }).dblclick();
@@ -121,15 +109,12 @@ test.describe('Editor Tabs', () => {
 
       await expect(page.locator('.editor-tab')).toHaveCount(3);
 
-      // Close the middle tab (file2)
       const tabs = page.locator('.editor-tab');
       const middleTab = tabs.nth(1);
       await middleTab.locator('.btn-close-tab').click();
 
-      // Should now have 2 tabs
       await expect(page.locator('.editor-tab')).toHaveCount(2);
 
-      // file2 should no longer be in tabs
       const tabNames = page.locator('.editor-tab-name');
       const names = await tabNames.allTextContents();
       expect(names).not.toContain(file2);
@@ -146,8 +131,6 @@ test.describe('Editor Tabs', () => {
 
   test('should close last tab and show placeholder', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer lists the project directory, so that is where the fixture
-    // files have to be written — not a task worktree.
     const projectDir = ownProjectPath();
     expect(projectDir, 'this worker has no own project path').toBeTruthy();
     expect(projectId, 'this worker has no own project id').toBeTruthy();
@@ -157,22 +140,18 @@ test.describe('Editor Tabs', () => {
     writeFileSync(join(projectDir, file1), 'Solo file content\n');
 
     try {
-      // Open explorer
       await selectProject(page, projectId);
       await page.waitForSelector('.top-bar', { timeout: 10000 });
       await page.locator('.explorer-btn').click();
       await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 10000 });
       await expect(page.locator('.file-browser-list')).toBeVisible({ timeout: 10000 });
 
-      // Open the file
       await page.locator('.file-browser-item', { hasText: file1 }).click();
       await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10000 });
       await expect(page.locator('.editor-tab')).toHaveCount(1);
 
-      // Close the only tab
       await page.locator('.btn-close-tab').click();
 
-      // Should show placeholder (no tabs, no editor)
       await expect(page.locator('.editor-tab')).toHaveCount(0);
       await expect(page.locator('.file-editor-placeholder')).toBeVisible();
     } finally {
@@ -184,8 +163,6 @@ test.describe('Editor Tabs', () => {
 
   test('should re-open an already-open file and switch to its tab', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer lists the project directory, so that is where the fixture
-    // files have to be written — not a task worktree.
     const projectDir = ownProjectPath();
     expect(projectDir, 'this worker has no own project path').toBeTruthy();
     expect(projectId, 'this worker has no own project id').toBeTruthy();
@@ -198,31 +175,27 @@ test.describe('Editor Tabs', () => {
     writeFileSync(join(projectDir, file2), 'File 2\n');
 
     try {
-      // Open explorer
       await selectProject(page, projectId);
       await page.waitForSelector('.top-bar', { timeout: 10000 });
       await page.locator('.explorer-btn').click();
       await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 10000 });
       await expect(page.locator('.file-browser-list')).toBeVisible({ timeout: 10000 });
 
-      // Open file1 pinned, so file2 gets its own tab
+      // file1 is opened pinned, so file2 gets its own tab
       await page.locator('.file-browser-item', { hasText: file1 }).click();
       await expect(page.locator('.editor-tab-name').filter({ hasText: file1 })).toBeVisible({ timeout: 10000 });
       await page.locator('.file-browser-item', { hasText: file1 }).dblclick();
       await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10000 });
 
-      // Open file2
       await page.locator('.file-browser-item', { hasText: file2 }).click();
       await expect(page.locator('.editor-tab')).toHaveCount(2);
 
-      // Click file1 again in the file browser: it is already open, so this must
-      // switch to its tab rather than open a third one.
+      // file1 is clicked again in the file browser. It is already open, so this must switch to its tab
+      // rather than open a third one.
       await page.locator('.file-browser-item', { hasText: file1 }).click();
 
-      // Should still have 2 tabs (no duplicate)
       await expect(page.locator('.editor-tab')).toHaveCount(2);
 
-      // file1 should be active
       await expect(page.locator('.editor-tab.active .editor-tab-name')).toContainText(file1);
     } finally {
       try {
@@ -234,8 +207,6 @@ test.describe('Editor Tabs', () => {
 
   test('should open new files in preview mode (italicized) and replace preview tab', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer lists the project directory, so that is where the fixture
-    // files have to be written — not a task worktree.
     const projectDir = ownProjectPath();
     expect(projectDir, 'this worker has no own project path').toBeTruthy();
     expect(projectId, 'this worker has no own project id').toBeTruthy();
@@ -248,30 +219,23 @@ test.describe('Editor Tabs', () => {
     writeFileSync(join(projectDir, file2), 'Preview file 2\n');
 
     try {
-      // Open explorer
       await selectProject(page, projectId);
       await page.waitForSelector('.top-bar', { timeout: 10000 });
       await page.locator('.explorer-btn').click();
       await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 10000 });
       await expect(page.locator('.file-browser-list')).toBeVisible({ timeout: 10000 });
 
-      // Open file1 (single click = preview mode)
       await page.locator('.file-browser-item', { hasText: file1 }).click();
       await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10000 });
 
-      // Tab should be in preview mode (italicized)
       await expect(page.locator('.editor-tab-name.preview')).toContainText(file1);
 
-      // Open file2 (single click = replaces preview tab)
       await page.locator('.file-browser-item', { hasText: file2 }).click();
 
-      // Should still have only 1 tab (preview was replaced)
       await expect(page.locator('.editor-tab')).toHaveCount(1);
 
-      // Tab should show file2 in preview mode
       await expect(page.locator('.editor-tab-name.preview')).toContainText(file2);
 
-      // file1 tab should be gone
       const tabNames = await page.locator('.editor-tab-name').allTextContents();
       expect(tabNames).not.toContain(file1);
     } finally {
@@ -284,8 +248,6 @@ test.describe('Editor Tabs', () => {
 
   test('should promote preview tab to pinned on double-click', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer lists the project directory, so that is where the fixture
-    // files have to be written — not a task worktree.
     const projectDir = ownProjectPath();
     expect(projectDir, 'this worker has no own project path').toBeTruthy();
     expect(projectId, 'this worker has no own project id').toBeTruthy();
@@ -298,34 +260,27 @@ test.describe('Editor Tabs', () => {
     writeFileSync(join(projectDir, file2), 'Pin file 2\n');
 
     try {
-      // Open explorer
       await selectProject(page, projectId);
       await page.waitForSelector('.top-bar', { timeout: 10000 });
       await page.locator('.explorer-btn').click();
       await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 10000 });
       await expect(page.locator('.file-browser-list')).toBeVisible({ timeout: 10000 });
 
-      // Open file1 in preview mode (single click)
       await page.locator('.file-browser-item', { hasText: file1 }).click();
       await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10000 });
 
-      // Tab should be in preview mode
       await expect(page.locator('.editor-tab-name.preview')).toContainText(file1);
 
-      // Double-click the file in the file browser to pin it
       await page.locator('.file-browser-item', { hasText: file1 }).dblclick();
 
-      // Tab should no longer be in preview mode (promoted to pinned)
       await expect(page.locator('.editor-tab-name.preview')).not.toBeVisible({ timeout: 2000 });
       await expect(page.locator('.editor-tab-name')).toContainText(file1);
 
-      // Open file2 — should create a NEW tab (not replace the pinned one)
+      // file2 is opened, which must create a new tab rather than replace the pinned one
       await page.locator('.file-browser-item', { hasText: file2 }).click();
 
-      // Should now have 2 tabs
       await expect(page.locator('.editor-tab')).toHaveCount(2);
 
-      // Both files should be present
       const tabNames = await page.locator('.editor-tab-name').allTextContents();
       expect(tabNames).toContain(file1);
       expect(tabNames).toContain(file2);
@@ -339,8 +294,6 @@ test.describe('Editor Tabs', () => {
 
   test('closing a tab keeps its unsaved text, and asks nothing', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer lists the project directory, so that is where the fixture
-    // files have to be written — not a task worktree.
     const projectDir = ownProjectPath();
     expect(projectDir, 'this worker has no own project path').toBeTruthy();
     expect(projectId, 'this worker has no own project id').toBeTruthy();

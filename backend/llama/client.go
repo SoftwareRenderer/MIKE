@@ -22,16 +22,15 @@ import (
 	"mike/pkg/logging"
 )
 
-// LlamaError is a structured error returned by the llama.cpp-compatible server
-// when it responds with a non-200 status code. It carries the HTTP status code
-// and any Retry-After header so callers can implement rate-limit-aware backoff.
+// LlamaError is one non-200 answer from a llama.cpp-compatible server. It carries the status code and
+// any Retry-After header, so a caller can back off for the interval the provider asked for.
 type LlamaError struct {
 	StatusCode int
 	RetryAfter time.Duration // 0 when the server did not send a Retry-After header
 	Body       string
 }
 
-// Error implements the error interface, preserving the original text format.
+// Error renders the status, the body and any Retry-After as one line.
 func (e *LlamaError) Error() string {
 	return fmt.Sprintf("llama error %d: %s", e.StatusCode, e.Body)
 }
@@ -46,11 +45,11 @@ func (e *LlamaError) IsRequestRejected() bool {
 		e.StatusCode != http.StatusRequestTimeout && e.StatusCode != http.StatusTooManyRequests
 }
 
-// ErrStreamAborted indicates that the stream ended before receiving a terminal
-// frame (`data: [DONE]`) or a final finish reason.
+// ErrStreamAborted says the stream ended before its terminal frame (`data: [DONE]`) or a final finish
+// reason.
 var ErrStreamAborted = errors.New("llama stream ended before completion")
 
-// errorBody extracts the response body or returns the error if the read fails.
+// errorBody reads the response body, or the read failure when the body cannot be read.
 func errorBody(resp *http.Response) string {
 	body, err := httputil.ReadUpstream(resp.Body)
 	if err != nil {
@@ -84,19 +83,19 @@ func parseRetryAfter(v string) time.Duration {
 	return 0
 }
 
-// reasoningEffortTokens: thinking budget per level ("none"/"off"/"default" send none).
+// reasoningEffortTokens is the thinking budget per effort level. "none", "off" and "default" send none.
 var reasoningEffortTokens = map[string]int{
 	"low":    512,
 	"medium": 2048,
 	"high":   8192,
 }
 
-// applyReasoningParams sets request fields for an effort level
+// applyReasoningParams sets the request fields one effort level asks for.
 func applyReasoningParams(reqBody map[string]any, effort string) {
 	effort = strings.TrimSpace(effort)
 	switch effort {
 	case "", "default":
-		// Server decides.
+		// The provider decides.
 	case "none", "off":
 		reqBody["thinking_budget_tokens"] = 0
 		reqBody["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
@@ -109,8 +108,8 @@ func applyReasoningParams(reqBody map[string]any, effort string) {
 	}
 }
 
-// applySamplingParams adds model-specific sampler overrides to the request body.
-// Nil fields are omitted, allowing the provider to use its defaults.
+// applySamplingParams adds a model's sampler overrides to the request body. A nil field is omitted, so
+// the provider answers with its own default.
 func applySamplingParams(reqBody map[string]any, s *types.ModelSampling) {
 	if s == nil {
 		return
@@ -131,27 +130,25 @@ func putNumber[T float64 | int](reqBody map[string]any, key string, v *T) {
 	}
 }
 
-// Silence phases describe the state of an open stream before the first token
-// arrives (prompt processing) or between subsequent tokens.
+// Silence phases name where an open stream is silent: before the first token, during prompt processing,
+// or between tokens.
 const (
 	StreamPhaseFirstToken  = "first_token"
 	StreamPhaseMidResponse = "mid_response"
 )
 
-// Minimum durations of silence before reporting progress updates. These are
-// notice thresholds, not deadlines.
+// The shortest silence that earns a progress report. These are notice thresholds, not deadlines.
 const (
 	streamNoticeFirstToken  = 15 * time.Second // a cold prefill of 74k tokens measures ~10s
 	streamNoticeMidResponse = 30 * time.Second // longer than any gap between two tokens
 	streamWaitTick          = time.Second      // the clock's resolution; the caller throttles
 )
 
-// SilenceCallback is called repeatedly while a stream remains silent beyond
-// the notice threshold.
+// SilenceCallback runs repeatedly while a stream stays silent past the notice threshold.
 type SilenceCallback func(silent time.Duration, phase string)
 
-// ErrStreamSilent indicates that a stream remained silent for longer than the
-// configured ceiling. This is distinct from a connection failure.
+// ErrStreamSilent says a stream stayed silent past the configured ceiling. It is not a connection
+// failure.
 type ErrStreamSilent struct {
 	Silent time.Duration
 	Phase  string // StreamPhaseFirstToken or StreamPhaseMidResponse
@@ -180,23 +177,21 @@ type LlamaClient struct {
 	adapter         *llmadapter.Adapter
 }
 
-// SetSampling configures sampler overrides. If nil, the provider's defaults
-// are used.
+// SetSampling sets the sampler overrides. A nil value sends none, and the provider uses its defaults.
 func (c *LlamaClient) SetSampling(s *types.ModelSampling) {
 	c.sampling = s
 }
 
-// SetSilencePolicy configures silence reporting and timeouts. onWait is
-// called periodically during silence, and a non-zero ceiling terminates the request
-// with ErrStreamSilent if exceeded.
+// SetSilencePolicy sets silence reporting and its ceiling. onWait runs periodically during silence, and
+// a non-zero ceiling ends the request with ErrStreamSilent once it passes.
 func (c *LlamaClient) SetSilencePolicy(ceiling time.Duration, onWait SilenceCallback) {
 	c.ceiling = ceiling
 	c.onWait = onWait
 }
 
-// SetAdapter configures provider-dependent request adaptation (llm
-// extensions). Matching mappings are applied AFTER the standard request fields
-// are set, so they can rewrite or remove them. Nil = no adaptation.
+// SetAdapter sets the provider adaptation from an llm extension. A matching mapping runs after the
+// standard request fields are set, so it may rewrite or remove them. A nil adapter sends the request
+// unchanged.
 func (c *LlamaClient) SetAdapter(a *llmadapter.Adapter) {
 	c.adapter = a
 }
@@ -206,7 +201,7 @@ func (c *LlamaClient) SetAdapter(a *llmadapter.Adapter) {
 func (c *LlamaClient) postChat(ctx context.Context, reqBody map[string]any) (*http.Response, error) {
 	adapterHeaders := c.applyAdapter(reqBody)
 
-	// json must be deterministic to avoid invalidating inference provider's KV cache
+	// The JSON must be deterministic, or an inference provider's KV cache is invalidated
 	data, err := json.Marshal(reqBody, json.Deterministic(true))
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
@@ -229,8 +224,8 @@ func (c *LlamaClient) postChat(ctx context.Context, reqBody map[string]any) (*ht
 	return resp, nil
 }
 
-// applyAdapter applies the matched provider mapping to reqBody (in place) and
-// returns the resolved headers to add. Nil when no mapping matches.
+// applyAdapter applies the matched provider mapping to reqBody in place and returns the headers to add.
+// It answers nil when no mapping matches.
 func (c *LlamaClient) applyAdapter(reqBody map[string]any) map[string]string {
 	if c.adapter == nil {
 		return nil
@@ -243,7 +238,7 @@ func (c *LlamaClient) applyAdapter(reqBody map[string]any) map[string]string {
 	return headers
 }
 
-// NewLlamaClient creates a new LlamaClient.
+// NewLlamaClient builds a client for one provider base URL.
 func NewLlamaClient(baseURL, modelName, reasoningEffort, apiKey string) *LlamaClient {
 	if reasoningEffort == "" {
 		reasoningEffort = types.DefaultReasoningEffort
@@ -266,10 +261,10 @@ func (c *LlamaClient) setAuthHeader(req *http.Request) {
 
 const noResultRecorded = "No result was recorded for this tool call: the run ended before it finished."
 
-// toAPIMessage converts a ChatMessage to the format expected by the LLM API.
-// See requestMessages for the rule that spans messages (a tool call needs its answer).
+// toAPIMessage renders one ChatMessage in the form the provider's API takes. `requestMessages()` holds
+// the rule that spans messages: a tool call needs its answer.
 func toAPIMessage(m types.ChatMessage) map[string]any {
-	// An advisory is an environment note the model must see but the user never said
+	// An advisory is an environment note the model must see that no person typed
 	role := m.Role
 	if role == "advisory" {
 		role = "user"
@@ -294,8 +289,8 @@ func toAPIMessage(m types.ChatMessage) map[string]any {
 	return result
 }
 
-// apiContentParts constructs a multi-modal content array in the OpenAI format.
-// Parts that are neither text nor valid images are omitted.
+// apiContentParts builds the multi-modal content array in the OpenAI shape. A part that is neither text
+// nor a valid image is omitted.
 func apiContentParts(m types.ChatMessage) []any {
 	if len(m.ContentParts) == 0 {
 		return nil
@@ -318,8 +313,8 @@ func apiContentParts(m types.ChatMessage) []any {
 	return parts
 }
 
-// apiToolCalls constructs an assistant message's tool calls. Invalid JSON
-// arguments are replaced with an empty object `{}`.
+// apiToolCalls builds an assistant message's tool calls. Arguments that are not valid JSON become an
+// empty object `{}`.
 func apiToolCalls(m types.ChatMessage) []map[string]any {
 	var calls []map[string]any
 	for _, tc := range m.ToolCalls {
@@ -389,9 +384,9 @@ func hasUserMessage(messages []types.ChatMessage) bool {
 	return false
 }
 
-// ChatStream sends a chat completion request with streaming.
-// onUsage (may be nil) gets an in-flight usage snapshot whenever it changes;
-// see types.UsageCallback.
+// ChatStream sends one chat request and reads the answer as it arrives. cb sees each delta, onProgress
+// each prompt-processing frame, and onUsage, which may be nil, sees an in-flight usage snapshot whenever
+// it changes; see types.UsageCallback.
 func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessage, tools []types.ChatTool, cb types.StreamCallback, onProgress types.PromptProgressCallback, onUsage types.UsageCallback) (*types.ChatUsage, error) {
 	if c.baseURL == "" {
 		return nil, fmt.Errorf("llama server URL not configured")
@@ -517,14 +512,12 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 		if cr.Metrics != nil {
 			metrics = cr.Metrics
 		}
-		// Always process Timings (per-frame for llama.cpp) to get intermediate token counts.
-		// Timings.PredictedN gives cumulative completion tokens generated so far.
-		// This drives real-time stats events during streaming.
+		// Timings is the count llama.cpp reports on every frame: PredictedN is cumulative, so a frame
+		// mid-stream already carries the completion count the stats event needs.
 		if cr.Timings != nil {
 			if usage == nil {
 				usage = &types.ChatUsage{}
 			}
-			// Use Timings for per-frame token counts (updates every frame during streaming)
 			usage.PromptTokens = cr.Timings.PromptN + cr.Timings.CacheN
 			usage.CompletionTokens = cr.Timings.PredictedN
 			usage.PromptTokensDetails.CachedTokens = cr.Timings.CacheN
@@ -661,7 +654,6 @@ func (c *LlamaClient) ChatCompletion(ctx context.Context, messages []types.ChatM
 		content = strings.TrimSpace(*result.Choices[0].Message.Content)
 	}
 
-	// Extract usage data
 	var usage *types.ChatUsage
 	if result.Usage != nil {
 		usage = result.Usage
@@ -683,8 +675,7 @@ func (c *LlamaClient) ChatCompletion(ctx context.Context, messages []types.ChatM
 	}
 
 	if usage != nil {
-		// Provider metrics beat the wall-clock split below; == 0 keeps timings
-		// priority when a server sends both.
+		// Provider metrics beat the wall-clock split below.
 		if result.Metrics != nil {
 			if usage.PromptMs == 0 {
 				usage.PromptMs = int64(result.Metrics.TimeToFirstTokenMs)

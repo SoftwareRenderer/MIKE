@@ -12,7 +12,7 @@
     import { cloneBarPercent } from '$lib/utils/board-pending';
     import { useStandaloneDisplay } from '$lib/composables/use-standalone-display.svelte';
     import discardIcon from '$lib/assets/icons/discard.svg?raw';
-    // UI extension injection point — re-render when extensions change
+    // UI extension slot: reading the version re-renders the slot when extensions change
     $effect(() => {
         const _v = uiInjector.getPointVersion(INJECTION_POINTS.PROJECT_SIDEBAR);
         uiInjector.refreshSlot(INJECTION_POINTS.PROJECT_SIDEBAR, { component: 'Sidebar', projectId: currentProject?.id });
@@ -86,7 +86,7 @@
 
     const standaloneCtx = useStandaloneDisplay();
 
-    // Sort projects alphabetically (case-insensitive) for display — without mutating the source array
+    // Sort for display only, on a copy: the store's array keeps its own order
     const sortedProjects = $derived(
         [...projects].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
     );
@@ -129,9 +129,7 @@
 <aside id="sidebar" class="sidebar" class:collapsed={collapsed && !isMobile} class:mobile-open={isMobile && mobileMenuOpen} aria-label={t('app.sidebar.navAria')}>
     <div class="sidebar-header">
         <h2 class:collapsed={!isMobile && collapsed}>{t('app.sidebar.projects')}</h2>
-        <!-- Mobile close button (hidden on desktop via CSS) -->
         <button class="toggle-btn mobile-close-btn" onclick={() => mobileMenuOpen = false} aria-label={t('app.sidebar.closeMenuAria')} title={t('app.sidebar.closeMenuAria')}><Icon src={closeIcon} width={14} height={14} /></button>
-        <!-- Desktop collapse toggle (hidden on mobile via CSS) -->
         <button class="toggle-btn desktop-collapse-btn" class:collapsed={collapsed} onclick={onToggleSidebar} aria-expanded={collapsed ? 'false' : 'true'} aria-controls="sidebar" aria-label={collapsed ? t('app.sidebar.expandAria') : t('app.sidebar.collapseAria')} title={collapsed ? t('app.sidebar.expandAria') : t('app.sidebar.collapseAria')}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -169,7 +167,6 @@
                             {getProjectAbbr(p.name)}
                         </span>
                         {#if p.cloning && (isMobile || !collapsed)}
-                            <!-- Determinate clone progress (streamed from the server) -->
                             {@const shown = cloneBarPercent(p)}
                             <span class="clone-progress" class:failed={!!p.cloneFailure} class:indeterminate={shown === null} role="progressbar" aria-label={t('app.sidebar.cloneProgressAria')}
                                   aria-valuemin={shown !== null ? 0 : undefined} aria-valuemax={shown !== null ? 100 : undefined} aria-valuenow={shown ?? undefined}>
@@ -210,7 +207,6 @@
             <button class="add-project-btn" onclick={onAddProject}>{t('app.sidebar.addProject')}</button>
         {/if}
     </nav>
-    <!-- Mobile sidebar menu (hidden on desktop via CSS) -->
     <div class="sidebar-menu">
         {#if !(isMobile && standaloneCtx.standalone)}
         <!-- An installed window has no browser chrome left to hide. -->
@@ -304,15 +300,12 @@
         background: var(--color-surface-2);
         color: var(--color-text-primary);
     }
-    /* Mobile close button — hidden on desktop */
     .mobile-close-btn {
         display: none;
     }
-    /* Desktop collapse toggle — shown by default */
     .desktop-collapse-btn {
         display: flex;
     }
-    /* Sidebar menu — hidden on desktop, shown on mobile */
     .sidebar-menu {
         display: none;
     }
@@ -547,18 +540,15 @@
         .sidebar.mobile-open {
             transform: translateX(0);
         }
-        /* Mobile: no shrink, remove button always visible */
         .project-item-content {
             min-width: 0;
         }
-        /* Show mobile close button, hide desktop collapse toggle */
         .mobile-close-btn {
             display: flex;
         }
         .desktop-collapse-btn {
             display: none;
         }
-        /* Show sidebar menu on mobile */
         .sidebar-menu {
             display: flex;
             flex-direction: column;

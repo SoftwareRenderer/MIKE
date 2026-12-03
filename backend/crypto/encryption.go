@@ -1,8 +1,8 @@
-// Package crypto encrypts provider API keys and sensitive extension config with AES-256-GCM.
+// Package crypto encrypts provider API keys and sensitive extension configuration with AES-256-GCM.
 //
 // A stored value is base64(nonce ‖ ciphertext ‖ tag). Opening it is the only test of its format:
-// ErrNotRecord for a plain value, ErrNotAuthentic for a secret this build cannot read. The
-// additional data binds a record to its purpose and owner.
+// ErrNotRecord for a plain value, ErrNotAuthentic for a secret this build cannot read. The additional
+// data binds a record to its purpose and its owner.
 package crypto
 
 import (
@@ -89,9 +89,8 @@ func (b *Box) gcm() (cipher.AEAD, error) {
 	return aesGCM, nil
 }
 
-// Encrypt seals value as a secret of type purpose belonging to record. Examples:
-// ("provider", providerID) or ("extension-config", extensionID+key). A value moved
-// to another record or purpose does not open.
+// Encrypt seals value as a secret of purpose belonging to record, for example ("provider", providerID)
+// or ("extension-config", extensionID+key). A value moved to another record or purpose does not open.
 func (b *Box) Encrypt(purpose, record, value string) (string, error) {
 	if value == "" {
 		return "", nil
@@ -108,8 +107,8 @@ func (b *Box) Encrypt(purpose, record, value string) (string, error) {
 	return base64.StdEncoding.EncodeToString(combined), nil
 }
 
-// Decrypt opens a record produced by Encrypt for the same purpose and record. An empty value is an
-// empty secret, not a failure; anything else must be a record and must authenticate.
+// Decrypt opens a record `Encrypt()` sealed for the same purpose and record. An empty value is an empty
+// secret, not a failure; anything else must be a record and must authenticate.
 func (b *Box) Decrypt(purpose, record, sealed string) (string, error) {
 	if sealed == "" {
 		return "", nil
@@ -138,6 +137,5 @@ func aad(purpose, record string) []byte {
 	return []byte(purpose + fieldSep + record)
 }
 
-// Record joins parts into one record string with fieldSep, so two spellings of one
-// identity cannot join to the same value.
+// Record joins parts into the one string a record is named by, with fieldSep.
 func Record(parts ...string) string { return strings.Join(parts, fieldSep) }

@@ -3,7 +3,7 @@ import { MODE_DESCRIPTIONS, modeTip } from '$lib/constants/modes';
 
 /**
  * The descriptions render inside the operating-mode selector, and two of the three
- * read sites live in components this batch does not own — so both the copy and the
+ * read sites live in components this module does not own — so both the copy and the
  * `Record<string, string>` shape are the contract.
  */
 describe('MODE_DESCRIPTIONS', () => {

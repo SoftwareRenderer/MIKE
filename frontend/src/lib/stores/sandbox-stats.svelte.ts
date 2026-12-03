@@ -1,10 +1,9 @@
 import type { SandboxMemoryStats } from '$lib/types';
 
 /**
- * Most-recent sandbox memory stats per task, fed by `sandbox_stats` task
- * events over the app stream. Entries persist for the session: when a task
- * goes idle the server stops pushing, and the UI keeps showing the most
- * recent usage. Only task deletion removes an entry.
+ * SandboxStatsStore holds the most recent sandbox memory stats per task, written by `sandbox_stats`
+ * task events on the app stream. Entries persist for the session: when a task goes idle the server
+ * stops pushing, and the screen keeps the last usage it received. Only task deletion removes an entry.
  *
  * @knipignore The tests build their own instance.
  */

@@ -8,12 +8,9 @@ import (
 
 // TestMergeManifestSandboxAdditions is the reason the merge exists: an installed extension's
 // SandboxConfig is derived from the manifest at install, and the update path swaps in the new
-// manifest without re-reading its sandbox block. A gopls updated to a commit that moves GOCACHE out
-// of /root/.cache — the path a project's Sandbox Configuration mount can shadow read-only, which is
-// what made gopls report nothing at all about a file that does not parse — kept running with the
-// cache path stored when it was first installed. Everything merged here is also editable through
-// PUT /api/extensions/{id}, so a stored value outranks the manifest and is never duplicated: podman
-// would take the last -e and quietly let the manifest overrule the user.
+// manifest without re-reading its sandbox block, so a moved GOCACHE stays stale unless the merge
+// takes it. Everything merged here is also editable through PUT /api/extensions/{id}, so a stored
+// value outranks the manifest and is never duplicated: podman takes the last -e.
 func TestMergeManifestSandboxAdditions(t *testing.T) {
 	t.Run("a newer manifest's declarations land", func(t *testing.T) {
 		stored := SandboxConfig{NetworkIsolation: true, MemoryLimit: 512}
@@ -76,7 +73,7 @@ func TestMergeManifestSandboxAdditions(t *testing.T) {
 		}
 	})
 
-	// The update path can run against the same manifest repeatedly (a user pressing Update again),
+	// The update path can run against the same manifest repeatedly (a person pressing Update again),
 	// and non-LSP extensions declare no sandbox at all. Neither may grow the config or panic.
 	t.Run("merging is idempotent and nil-safe", func(t *testing.T) {
 		declared := &SandboxConfig{

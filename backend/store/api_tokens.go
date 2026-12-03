@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// API tokens are the bearer credentials a headless client presents in
+// apiTokenTable declares the bearer credentials a headless client presents in
 // `Authorization: Bearer`. A row keeps only hex(sha256(token)) — the same rule as a login
 // session — so a copied kanban.db cannot be replayed as a live credential, and the plaintext
 // exists only in the response that creates the row. Like the sessions table this one is created by
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 );
 `
 
-// initAPITokens creates the api_tokens table if it does not exist. The UNIQUE token_hash is the
+// initAPITokens creates the api_tokens table when it does not exist. The UNIQUE token_hash is the
 // lookup index; a second index on it would be a second copy of the same b-tree.
 func (s *Store) initAPITokens() ([]string, error) {
 	return s.applyDDL(apiTokenTable)
@@ -132,7 +132,7 @@ func scanAPITokenRow(r *sql.Rows) (APITokenInfo, error) {
 	return info, nil
 }
 
-// DeleteAPITokenByID revokes a single token. Returns false when no token has that id.
+// DeleteAPITokenByID revokes a single token, and reports false when no token has that id.
 func (s *Store) DeleteAPITokenByID(ctx context.Context, id string) (bool, error) {
 	if id == "" {
 		return false, nil

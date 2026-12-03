@@ -22,8 +22,7 @@ import (
 //
 // The sweep is this package's own, made explicitly. No manager started here sweeps: every
 // NewSandboxManager call gets the zero Boot, which declines the host sweep, and that is what keeps
-// parallel tests from deleting each other's containers. Under the old MIKE_SANDBOX_SKIP_STARTUP_CLEANUP
-// switch the same safety depended on this file remembering to set a variable.
+// parallel tests from deleting each other's containers.
 func TestMain(m *testing.M) {
 	cleanupStaleTestContainers()
 	cleanupFixtureImages()
@@ -91,7 +90,6 @@ func stageFixtureImage(t *testing.T, name, instruction string) string {
 // to answer the glob a sweep filters by.
 func fixtureImageRef(name string) string { return "localhost/mike-sandbox-fixture-" + name + ":1" }
 
-// findAgentBinary locates the sandbox-bridge binary for tests.
 // bootWithBridge is the boot a sandbox test runs under: the bridge override pointed at the committed
 // binary, and no claim on the host's container namespace (a unit test must never sweep the host it is
 // running on). The override is a Boot field rather than MIKE_AGENT_PATH, so it cannot change underneath
@@ -164,7 +162,6 @@ func TestCreateAndStop(t *testing.T) {
 	sm := NewSandboxManager(bootWithBridge(t))
 	sandboxcheck.Require(t, BaseImage)
 
-	// Create a temp directory to use as worktree
 	dir := taskWorktreeDir(t)
 	taskID := "test-sandbox-task"
 
@@ -178,7 +175,6 @@ func TestCreateAndStop(t *testing.T) {
 		_ = sm.Stop(taskID)
 	})
 
-	// Verify container exists
 	exists, err := sm.rt.ContainerExists(ContainerNamePrefix + "-" + taskID)
 	if err != nil {
 		t.Fatalf("check container: %v", err)
@@ -213,29 +209,25 @@ func TestExec(t *testing.T) {
 		_ = sm.Stop(taskID)
 	})
 
-	// Create a test file in the worktree
 	testFile := filepath.Join(dir, "hello.txt")
 	if err := os.WriteFile(testFile, []byte("hello from sandbox"), 0644); err != nil {
 		t.Fatalf("write test file: %v", err)
 	}
 
-	// Run a command inside the sandbox
 	output, err := sm.Exec(taskID, "cat hello.txt")
 	if err != nil {
 		t.Fatalf("exec: %v", err)
 	}
-	// cat does not add trailing newline
+	// The guest's cat may leave the trailing newline or drop it.
 	if output != "hello from sandbox" && output != "hello from sandbox\n" {
 		t.Fatalf("unexpected output: %q", output)
 	}
 
-	// Test that the sandbox can write files
 	_, err = sm.Exec(taskID, "echo 'modified' > hello.txt")
 	if err != nil {
 		t.Fatalf("exec write: %v", err)
 	}
 
-	// Verify the file was modified
 	data, err := os.ReadFile(testFile)
 	if err != nil {
 		t.Fatalf("read modified file: %v", err)
@@ -258,19 +250,17 @@ func TestExecWithInput(t *testing.T) {
 		t.Fatalf("create sandbox: %v", err)
 	}
 	t.Cleanup(func() {
-		// Clean up files from inside the container (they're owned by root)
+		// The files are owned by root inside the container, so the guest removes them.
 		_, _ = sm.Exec(taskID, "rm -rf test_input.txt sub")
 		_ = sm.Stop(taskID)
 	})
 
-	// Write a file via stdin (cat > file)
 	content := []byte("line1\nline2\nline3")
 	output, err := sm.ExecWithInput(taskID, "cat > test_input.txt", content)
 	if err != nil {
 		t.Fatalf("exec with input: %v (output: %s)", err, output)
 	}
 
-	// Verify the file was created with correct content
 	data, err := os.ReadFile(filepath.Join(dir, "test_input.txt"))
 	if err != nil {
 		t.Fatalf("read file: %v", err)
@@ -279,7 +269,6 @@ func TestExecWithInput(t *testing.T) {
 		t.Fatalf("unexpected content: %q (expected %q)", string(data), string(content))
 	}
 
-	// Test with content containing special shell characters
 	specialContent := []byte("hello 'world' && echo $PATH > /dev/null")
 	_, err = sm.ExecWithInput(taskID, "mkdir -p sub && cat > sub/special.txt", specialContent)
 	if err != nil {
@@ -327,7 +316,6 @@ func TestCleanupStaleContainers(t *testing.T) {
 		t.Fatalf("cannot start a container for the sweep to leave alone: %v", err)
 	}
 
-	// Verify both containers exist
 	for _, name := range []string{leftover, running} {
 		exists, _ := sm.rt.ContainerExists(name)
 		if !exists {
@@ -335,7 +323,6 @@ func TestCleanupStaleContainers(t *testing.T) {
 		}
 	}
 
-	// Run cleanup
 	sm.cleanupStaleContainers()
 
 	// The leftover is gone; the live one is not.
@@ -419,7 +406,6 @@ func volumeCount(t *testing.T, sm *SandboxManager) int {
 }
 
 func TestCreateWithoutGVisor(t *testing.T) {
-	// Simulate unavailable gVisor by creating a manager and forcing unavailable
 	sm := &SandboxManager{
 		active:    make(map[string]string),
 		rt:        sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{}),
@@ -562,12 +548,10 @@ func TestProjectImageName(t *testing.T) {
 	if name != "localhost/sandbox-my-project" {
 		t.Fatalf("unexpected image name: %q", name)
 	}
-	// Test with spaces
 	name2 := ProjectImageName("my project name")
 	if name2 != "localhost/sandbox-my-project-name" {
 		t.Fatalf("unexpected image name with spaces: %q", name2)
 	}
-	// Test with slashes
 	name3 := ProjectImageName("my/project")
 	if name3 != "localhost/sandbox-my-project" {
 		t.Fatalf("unexpected image name with slashes: %q", name3)
@@ -599,16 +583,13 @@ func TestBinaryAvailable(t *testing.T) {
 		_ = sm.Stop(taskID)
 	})
 
-	// Check for a binary name — verify the check doesn't panic and returns a boolean
 	available := sm.BinaryAvailable(taskID, "pi")
 	t.Logf("pi available in container: %v", available)
 
-	// Test with non-existent task
 	if sm.BinaryAvailable("nonexistent-task", "pi") {
 		t.Error("expected BinaryAvailable to return false for non-existent task")
 	}
 
-	// Test with empty binary name
 	if sm.BinaryAvailable(taskID, "") {
 		t.Error("expected BinaryAvailable to return false for empty binary name")
 	}
@@ -630,7 +611,6 @@ func TestStartProcess(t *testing.T) {
 		_ = sm.Stop(taskID)
 	})
 
-	// Start a simple process that reads from stdin and echoes to stdout
 	ph, err := sm.StartProcess(taskID, "cat", nil)
 	if err != nil {
 		t.Fatalf("start process: %v", err)
@@ -644,10 +624,9 @@ func TestStartProcess(t *testing.T) {
 		t.Fatalf("short write: wrote %d, expected %d", n, len(testInput))
 	}
 
-	// Close stdin to signal EOF
+	// Closing stdin is what ends the guest's `cat`.
 	ph.Stdin.Close()
 
-	// Read from stdout
 	output, err := io.ReadAll(ph.Stdout)
 	if err != nil {
 		t.Fatalf("read from stdout: %v", err)
@@ -658,7 +637,7 @@ func TestStartProcess(t *testing.T) {
 
 	ph.Stdout.Close()
 
-	// Wait for process to exit
+	// The Wait is what releases the pipes the caller owns.
 	_ = ph.Cmd.Wait()
 }
 
@@ -667,16 +646,14 @@ func TestStartProcess(t *testing.T) {
 func TestStartProcess_NonexistentTask(t *testing.T) {
 	sm := NewSandboxManager(bootWithBridge(t))
 
-	// Try to start a process in a non-existent container
 	_, err := sm.StartProcess("nonexistent-task", "echo", []string{"hello"})
 	if err == nil {
 		t.Fatal("expected error for non-existent task")
 	}
 }
 
-// TestMemoryLimitEnforced verifies the sandbox memory limit is a hard cap:
-// a process that allocates past the limit is OOM-killed by the kernel cgroup
-// OOM killer (exit 137) while the sandbox container itself survives.
+// TestMemoryLimitEnforced holds the sandbox memory limit to a hard cap: a process that allocates past the
+// limit is OOM-killed by the kernel cgroup OOM killer (exit 137) while the sandbox container survives.
 func TestMemoryLimitEnforced(t *testing.T) {
 
 	sm := NewSandboxManager(bootWithBridge(t))
@@ -719,9 +696,8 @@ func TestMemoryLimitEnforced(t *testing.T) {
 	}
 }
 
-// TestGetMemoryStats verifies live memory sampling from the container's
-// cgroup: a running container reports usage and the applied limit, and the
-// task reports not-running once untracked.
+// TestGetMemoryStats holds live memory sampling from the container's cgroup: a running container reports
+// usage and the applied limit, and an untracked task reports not-running.
 func TestGetMemoryStats(t *testing.T) {
 
 	sm := NewSandboxManager(bootWithBridge(t))
@@ -869,9 +845,9 @@ func TestExecEntryPointsCarryTheWholeSandboxConfig(t *testing.T) {
 }
 
 // TestEnsureProjectContainerRecreatesAContainerThatNoLongerMatches: the running project container
-// holds the configuration of the row as it was when it was created, so a container that no longer
-// matches is recreated rather than reused — whether it went away between calls or the checkout it
-// mounts moved out from under it.
+// holds the configuration of its row as it was at creation, so a container that does not match the
+// row is recreated rather than reused — whether the container stopped between calls or the project
+// moved to a new path.
 func TestEnsureProjectContainerRecreatesAContainerThatNoLongerMatches(t *testing.T) {
 	sandboxcheck.Require(t, BaseImage)
 
@@ -944,7 +920,6 @@ func TestCreate_CustomMountCreatesHostDir(t *testing.T) {
 	sandboxcheck.Require(t, BaseImage)
 
 	baseDir := taskWorktreeDir(t)
-	// Use a nested path that does NOT exist yet
 	hostPath := filepath.Join(baseDir, "a", "b", "c")
 	taskID := "test-mount-createdir-task"
 
@@ -952,7 +927,6 @@ func TestCreate_CustomMountCreatesHostDir(t *testing.T) {
 		{HostPath: hostPath, ContainerPath: "/mnt/custom", Mode: "rw"},
 	}
 
-	// Verify directory does not exist before Create
 	if _, err := os.Stat(hostPath); err == nil {
 		t.Fatal("host path should not exist before Create")
 	}
@@ -965,7 +939,6 @@ func TestCreate_CustomMountCreatesHostDir(t *testing.T) {
 		_ = sm.Stop(taskID)
 	})
 
-	// Verify the host directory was created
 	info, err := os.Stat(hostPath)
 	if err != nil {
 		t.Fatalf("host path was not created: %v", err)
@@ -980,11 +953,9 @@ func TestCreate_PlanModeReadonlyMount(t *testing.T) {
 	sm := NewSandboxManager(bootWithBridge(t))
 	sandboxcheck.Require(t, BaseImage)
 
-	// Create a temp directory to use as worktree
 	dir := taskWorktreeDir(t)
 	taskID := "test-plan-task"
 
-	// Create with plan mode (read-only mount)
 	_, err := sm.Create(taskID, dir, &types.Project{Name: "test-proj"}, SandboxOpts{WorktreeReadOnly: true})
 	if err != nil {
 		t.Fatalf("create sandbox with plan mode: %v", err)
@@ -993,7 +964,7 @@ func TestCreate_PlanModeReadonlyMount(t *testing.T) {
 		_ = sm.Stop(taskID)
 	})
 
-	// Verify the worktree is mounted read-only by trying to write a file
+	// A write from the guest is what proves the mount is read-only.
 	out, err := sm.Exec(taskID, "touch /home/sandbox/test-proj/test-file")
 	if err == nil {
 		t.Fatal("expected write to fail in plan mode (read-only mount)")
@@ -1003,7 +974,6 @@ func TestCreate_PlanModeReadonlyMount(t *testing.T) {
 		t.Errorf("expected read-only error, got: %v", err)
 	}
 
-	// Verify reading still works
 	testFile := filepath.Join(dir, "existing-file.txt")
 	if err := os.WriteFile(testFile, []byte("test content"), 0644); err != nil {
 		t.Fatalf("write test file: %v", err)
@@ -1017,11 +987,11 @@ func TestCreate_PlanModeReadonlyMount(t *testing.T) {
 	}
 }
 
-// The bind address reaches podman as given, since podman derives the forward target from
-// it. Every-interface is spelled with no address at all, and a loopback address maps a port
-// a gVisor guest cannot answer — both are the user's choice, not ours to rewrite. An explicit
-// 0.0.0.0 is the same publish as no address, and anything prefixed changes the forward target,
-// so the every-interface spellings are folded away before the spec is built.
+// The bind address reaches podman as given, since podman derives the forward target from it. The
+// every-interface case is spelled with no address at all, and a loopback address maps a port a gVisor guest
+// cannot answer — both are the person's choice, not the server's to rewrite. An explicit 0.0.0.0 is the same
+// publish as no address, and anything prefixed changes the forward target, so the every-interface spellings
+// are folded away before the spec is built.
 func TestForwardPortSpec(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -1118,8 +1088,8 @@ func TestCreate_PublishesOnConfiguredInterface(t *testing.T) {
 	}
 }
 
-// Lines as printed by `podman port` on this host, including the unbracketed IPv6 form that
-// the old colon-split silently dropped.
+// Lines as printed by `podman port` on this host, including the unbracketed IPv6 form, which is what a
+// last-colon split has to survive.
 func TestParsePortBinding(t *testing.T) {
 	tests := []struct {
 		name  string

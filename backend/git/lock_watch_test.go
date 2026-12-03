@@ -1,7 +1,7 @@
 package git
 
-// Same hazard as the executor's watched twin, on the stash table: two stashers on different tables trade
-// entries through a stack they both think they own.
+// The stash table carries the same watched-wait contract as the executor's twin: two stashers on
+// different tables trade entries through a stack they both think they own.
 
 import (
 	"context"

@@ -1,8 +1,7 @@
 /**
- * Pointer-vs-element geometry, shared by everything that has to agree on what
- * "the pointer is inside this tooltip" means. The margin is deliberately a
- * single value: when the hover card and the scroll handler disagree about it,
- * one of them dismisses a tooltip the user is still pointing at.
+ * hit-box.ts holds the pointer-vs-element geometry shared by everything that must agree on what "the
+ * pointer is inside this tooltip" means. The margin is one value on purpose: when the hover card and the
+ * scroll handler disagree about it, one of them dismisses a tooltip the user is still pointing at.
  */
 
 export interface Box {
@@ -19,7 +18,7 @@ export interface Box {
  */
 export const POINTER_MARGIN = 4;
 
-/** Point-in-box test with a margin, so a 1px edge does not dismiss a tooltip. */
+/** inBox tests a point against a box with a margin, so a 1px edge does not dismiss a tooltip. */
 export function inBox(box: Box, x: number, y: number, margin = POINTER_MARGIN): boolean {
     return x >= box.left - margin && x <= box.right + margin && y >= box.top - margin && y <= box.bottom + margin;
 }

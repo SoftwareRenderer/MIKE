@@ -3,9 +3,7 @@ import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'path';
 import { getProjectId, projectDirPath, selectProject, isolatedProject, gotoProject } from './helpers';
 
-// ============================================================
 // A file save the connection lost
-// ============================================================
 //
 // The retry against the real server is what needs a browser here; the wait's own policy is held by
 // `src/lib/components/__tests__/editor-save-failure.unit.svelte.ts`.

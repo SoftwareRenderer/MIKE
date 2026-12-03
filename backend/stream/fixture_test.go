@@ -1,9 +1,7 @@
 package stream
 
-// The fixture every watcher test starts from. Each one used to carry its own copy of "init a repo,
-// commit one file, open a database, point the config store at an empty worktrees directory, register
-// the project", and the copies drifted — one wrote the config row, another did not, so two tests
-// believed they ran on the same fixture when only one of them had a stored config at all.
+// The fixture every watcher test starts from: one initialized repository with one commit, one database, a
+// config store pointed at an empty worktrees directory, and one registered project.
 
 import (
 	"os"
@@ -50,9 +48,8 @@ func newWatcherFixture(t *testing.T, projectID, projectName string) *watcherFixt
 	s := teststore.StoreIn(t, dbPath)
 	cfgStore := teststore.ConfigStore(t, s, dbPath)
 	cfgStore.SetWorkspaceDirOverride(worktreesDir)
-	// Written rather than left absent: the worktree manager resolves a project's worktree path
-	// through the stored config, and a fixture that never stored one was relying on the same
-	// fallback a misconfigured server would take.
+	// The config row is stored: the worktree manager resolves a project's worktree path through the stored
+	// config.
 	cfg, err := cfgStore.GetConfig()
 	if err != nil {
 		t.Fatalf("get config: %v", err)

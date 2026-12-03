@@ -39,21 +39,20 @@ const submoduleModulesDir = "modules"
 const maxSubmoduleWalk = 128
 
 // submoduleFetchTimeout bounds the one fetch a stale pointer is answered with, generously: a store's first
-// fetch is a real clone. Only the cancelled context bounds the child — the WaitDelay `git.CommandContext`
+// fetch is a real clone. Only the cancelled context bounds the child; the WaitDelay git.CommandContext()
 // carries bounds its pipes.
 const submoduleFetchTimeout = 5 * time.Minute
 
 // submoduleFetchWait is how long a second fetcher of one checkout may queue behind the first. The fetch it
-// waits for is itself bounded, so a wait past that bound means the holder is wedged and "another fetch is
+// waits for is itself bounded, so a wait past that bound means the holder is wedged, and "another fetch is
 // running" is the honest answer rather than a longer wait. A var so a test can hold the lock and watch the
 // second arrival give up rather than queue for the real seven minutes.
 var submoduleFetchWait = submoduleFetchTimeout + 2*time.Minute
 
-// gitmodulesFile is the file a superproject records its submodules in.
 const gitmodulesFile = ".gitmodules"
 
-// maxSubmoduleURLLen bounds the address a `.gitmodules` entry may put in front of a person, on a log line and
-// on a command line.
+// maxSubmoduleURLLen bounds the address a `.gitmodules` entry may put in front of a person, on a log line and on
+// a command line.
 const maxSubmoduleURLLen = 2048
 
 // objectIDRe is a git object id: SHA-1, or SHA-256 in a repository created with `--object-format=sha256`.
@@ -67,17 +66,17 @@ type submodule struct {
 	name string
 	// sha is the commit the superproject records for it.
 	sha string
-	// store is the shared gitdir the person's own checkout populated, found by resolveStore.
+	// store is the shared gitdir the person's own checkout populated, found by resolveStore().
 	store string
 	// dir is the checkout whose `.gitmodules` names this link — the directory git's own verb must run in to
-	// reach it, for a nested submodule that is its parent's checkout rather than the project's.
+	// reach it, so for a nested submodule it is its parent's checkout rather than the project's.
 	dir string
 	// store_of_parent is the repository whose remote a relative `.gitmodules` entry resolves against.
 	parentStore string
 	// url is what git reads out of that file for this path, unredacted: redact it before showing it.
 	url string
-	// configURL is what the checkout's own `.git/config` records for this section. Git dials *that* one
-	// whenever it is set and falls back to `.gitmodules` only without it, so it is the address a fetch really
+	// configURL is what the checkout's own `.git/config` records for this section. Git dials that one
+	// whenever it is set and falls back to `.gitmodules` only without it, so it is the address a fetch
 	// contacts, and it is screened beside `url` — the two drift apart the moment the repository moves a
 	// submodule and nobody runs `git submodule sync`.
 	configURL string
@@ -109,9 +108,9 @@ func PopulateSubmodules(ctx context.Context, worktreePath, projectPath string, o
 	return out, nil
 }
 
-// SubmodulePaths lists the submodules a worktree's own commit names, in the order PopulateSubmodules walks,
-// and creates nothing. Every path that builds a container derives its git-pointer pins from here, so a
-// rebuild cannot forget a pin the first create remembered.
+// SubmodulePaths lists the submodules a worktree's own commit names, in the order PopulateSubmodules() walks,
+// and creates nothing. Every path that builds a container derives its git-pointer pins from here, so a rebuild
+// cannot forget a pin the first create remembered.
 func SubmodulePaths(worktreePath, projectPath string) ([]string, error) {
 	var out []string
 	err := walkSubmodules(worktreePath, projectPath, nil, func(s submodule) error {
@@ -139,9 +138,9 @@ type SubmoduleState struct {
 }
 
 // SubmoduleStates lists every gitlink a worktree's own commit names and how the person's checkout holds it,
-// creating nothing and fetching nothing. A store that is missing stops the walk from descending into it, so a
-// nested submodule below one is listed no further than its parent. The context bounds the DNS lookup the
-// address screen makes per row, which is the only reason a listing takes as long as a host takes to answer.
+// creating nothing and fetching nothing. A missing store stops the walk from descending into it, so a nested
+// submodule below one is listed no further than its parent. The context bounds the DNS lookup the address screen
+// makes per row, the only reason a listing takes as long as a host takes to answer.
 func SubmoduleStates(ctx context.Context, worktreePath, projectPath string, fetch SubmoduleFetch) ([]SubmoduleState, error) {
 	var out []SubmoduleState
 	err := walkSubmodules(worktreePath, projectPath, func(s submodule) error {
@@ -157,14 +156,14 @@ func SubmoduleStates(ctx context.Context, worktreePath, projectPath string, fetc
 	return out, nil
 }
 
-// CheckoutSubmoduleStates is SubmoduleStates over the person's own checkout rather than a task's worktree: the
-// set a fetch may be asked for.
+// CheckoutSubmoduleStates is SubmoduleStates() over the person's own checkout rather than a task's worktree:
+// the set a fetch may be asked for.
 func CheckoutSubmoduleStates(ctx context.Context, projectPath string, fetch SubmoduleFetch) ([]SubmoduleState, error) {
 	return SubmoduleStates(ctx, projectPath, projectPath, fetch)
 }
 
-// stateNote says why a row is unpopulated, and adds the refusal a fetch would meet so a person is not asked
-// to click something that cannot work. The checkout's own recorded address is screened too, and named when it
+// stateNote says why a row is unpopulated, and adds the refusal a fetch would meet, so a person is not asked to
+// click something that cannot work. The checkout's own recorded address is screened too, and named when it
 // differs: showing the person the `.gitmodules` address while git would dial another asks them to approve a
 // destination they are not looking at.
 func stateNote(ctx context.Context, s submodule, fetch SubmoduleFetch) string {
@@ -188,8 +187,8 @@ func joinNote(note, extra string) string {
 }
 
 // SubmodulesUninitialized stops a task on the submodules its commit names that the person never populated,
-// naming for each the address MIKE would contact. It is the task's answer, and the card's notice: the row
-// goes to Review so the person can answer it rather than retry it.
+// naming for each the address MIKE would contact. It is the task's answer and the card's notice: the row goes
+// to Review, so the person can answer it rather than retry it.
 type SubmodulesUninitialized struct {
 	// Project is the checkout the person populates, named because the fix happens there.
 	Project string
@@ -220,11 +219,11 @@ func (e *SubmodulesUninitialized) Error() string {
 // PopulateOpts is what the person decided about one project's submodules, handed down rather than read here.
 type PopulateOpts struct {
 	// AllowStoreFetch lets a stale pointer be answered with one fetch into the shared store, over that
-	// store's own remote. Its zero value declines, so a caller that forgot to decide cannot reach the
-	// network from a task.
+	// store's own remote. Its zero value declines, so a caller that forgot to decide cannot reach the network
+	// from a task.
 	AllowStoreFetch bool
 	// Fetch carries the operator's decision, because that fetch dials an address: the store's recorded
-	// origin. Zero value screens it with the production rule.
+	// origin. Its zero value screens it with the production rule.
 	Fetch SubmoduleFetch
 }
 
@@ -268,13 +267,13 @@ func walkSubmodules(worktreePath, projectPath string, onMissing func(submodule) 
 		}
 		modulesDir := filepath.Join(n.store, submoduleModulesDir)
 		// The parent's `.gitmodules` is asked for only when a link is missing, so the populated path — every
-		// task of every project that has its copies — never pays for the read.
+		// task of every project holding its copies — never pays for the read.
 		var table map[string]string
 		for _, link := range links {
 			if count++; count > maxSubmoduleWalk {
 				return fmt.Errorf("more than %d submodules in this repository", maxSubmoduleWalk)
 			}
-			// A project moved out from under a live task: no checkout to name, so only the derivation.
+			// A project moved out from under a live task: no checkout to name, so only the derivation is left.
 			var checkout string
 			if projectPath != "" {
 				checkout = filepath.Join(projectPath, filepath.FromSlash(link.path))
@@ -301,7 +300,7 @@ func walkSubmodules(worktreePath, projectPath string, onMissing func(submodule) 
 				if err := onMissing(link); err != nil {
 					return err
 				}
-				// Nothing to walk below a copy that is not there.
+				// Nothing below a copy that is not there is walkable.
 				continue
 			}
 			link.store = store
@@ -319,9 +318,9 @@ func walkSubmodules(worktreePath, projectPath string, onMissing func(submodule) 
 }
 
 // resolveStore names the shared gitdir under modulesDir that holds the person's copy of the submodule whose
-// working tree is checkout, or "" where they never populated one. git keys that directory by the
-// `.gitmodules` section rather than by the path, so the checkout's own answer is asked first and the
-// `<modulesDir>/<name>` derivation is the fallback for a store whose checkout is gone.
+// working tree is checkout, or "" where they never populated one. Git keys that directory by the `.gitmodules`
+// section rather than by the path, so the checkout's own answer is asked first, and the `<modulesDir>/<name>`
+// derivation is the fallback for a store whose checkout is gone.
 func resolveStore(modulesDir, checkout, name string) string {
 	if asked := storeOfCheckout(checkout); asked != "" {
 		// Only a store inside this checkout's own `modules` tree counts: that tree is what the container pins
@@ -338,7 +337,7 @@ func resolveStore(modulesDir, checkout, name string) string {
 
 // storeOfCheckout is the gitdir the checkout at dir uses, or "" where there is no checkout to ask. The git
 // pointer is looked for before git is, because rev-parse walks up: an unpopulated submodule, or an empty path,
-// would otherwise answer with somebody else's repository.
+// would answer with somebody else's repository.
 func storeOfCheckout(dir string) string {
 	if dir == "" || !HasGitDir(dir) {
 		return ""
@@ -350,7 +349,7 @@ func storeOfCheckout(dir string) string {
 	return asked
 }
 
-// worktreeOf is the working tree a store serves, or "" where its configuration names none — the form a bare
+// worktreeOf is the working tree a store serves, or "" where its configuration names none — the state a bare
 // repository is left in. The store's own `config` is read by name because git changes into the working tree
 // before it runs a single command, so a store whose copy is gone cannot be opened as a repository at all.
 func worktreeOf(store string) string {
@@ -378,8 +377,8 @@ func parentCheckout(projectPath, store, prefix string) string {
 	return worktreeOf(store)
 }
 
-// storeWorktreeHolds reports whether the store's registered working tree is present. A store that names none
-// is a bare repository, which is a state MIKE reads objects from rather than refuses.
+// storeWorktreeHolds reports whether the store's registered working tree is present. A store naming none is a
+// bare repository, which is a state MIKE reads objects from rather than refuses.
 func storeWorktreeHolds(store string) bool {
 	work := worktreeOf(store)
 	if work == "" {
@@ -398,8 +397,8 @@ func missingNote(store string) string {
 }
 
 // submoduleConfigURL is what the checkout's own `.git/config` records for one submodule section — the address
-// git dials whenever it is set. Read through git rather than by parsing, and asked of the checkout rather than
-// of `.gitmodules`, because the two are allowed to disagree and git keeps the checkout's answer.
+// git dials whenever it is set. It is read through git rather than by parsing, and asked of the checkout
+// rather than of `.gitmodules`, because the two may disagree and git keeps the checkout's answer.
 func submoduleConfigURL(checkout, name string) string {
 	if checkout == "" || name == "" {
 		return ""
@@ -411,15 +410,15 @@ func submoduleConfigURL(checkout, name string) string {
 	return strings.TrimSuffix(out, "\x00")
 }
 
-// divergingURL reports whether two readings of one submodule's address name different places. An empty side
-// is not a disagreement: it means nobody recorded that reading at all.
+// divergingURL reports whether two readings of one submodule's address name different places. An empty side is
+// not a disagreement: it means nobody recorded that reading at all.
 func divergingURL(gitmodulesURL, configURL string) bool {
 	return gitmodulesURL != "" && configURL != "" && gitmodulesURL != configURL
 }
 
 // submoduleTable reads a checkout's submodule entries through git's own config reader, keyed by the path each
-// one declares. Git keys a store by its section name rather than by its path, so the only honest way to ask
-// what URL is recorded for a path is git's own table, matched on its `.path` value.
+// one declares. Git keys a store by its section name rather than by its path, so git's own table, matched on
+// its `.path` value, is the only honest way to ask what URL is recorded for a path.
 func submoduleTable(checkout string) map[string]string {
 	if checkout == "" {
 		return nil
@@ -472,18 +471,18 @@ func splitSubmoduleKey(key string) (name, field string, ok bool) {
 }
 
 // AllowPrivateSubmoduleHostsEnv is the operator's variable widening the submodule address screen to private
-// networks; its name is spelled here as well as in startup because a refusal names it.
+// networks. Its name is spelled here as well as in startup, because a refusal names it.
 const AllowPrivateSubmoduleHostsEnv = "MIKE_ALLOW_PRIVATE_SUBMODULE_HOSTS"
 
-// submoduleDNSLookupTimeout bounds the lookup the address screen makes before git is handed a host. A host
-// that cannot be answered is refused rather than handed over unchecked, and git would have failed on it too.
+// submoduleDNSLookupTimeout bounds the lookup the address screen makes before git is handed a host. A host that
+// cannot be answered is refused rather than handed over unchecked, and git would have failed on it too.
 const submoduleDNSLookupTimeout = 5 * time.Second
 
-// screenSubmoduleURL refuses the addresses a repository-chosen text must not make the server dial. A
-// submodule's URL is the one remote MIKE contacts on a repository's say-so, and the fetch runs in the server
-// process, outside every sandbox — so the address is checked as written and again as every address it resolves
-// to, which is what stops a public name standing in for this machine's own services or the cloud's metadata
-// address. Widening reaches the private ranges a self-hosted server may live in, and never these.
+// screenSubmoduleURL refuses the addresses repository-chosen text must not make the server dial. A submodule's
+// URL is the one remote MIKE contacts on a repository's say-so, and the fetch runs in the server process,
+// outside every sandbox — so the address is checked as written and again as every address it resolves to,
+// which stops a public name standing in for this machine's own services or the cloud's metadata address.
+// Widening reaches the private ranges a self-hosted server may live in, and never these.
 func screenSubmoduleURL(ctx context.Context, parentStore, raw string, allowPrivateHosts bool) error {
 	if raw == "" {
 		return fmt.Errorf("no URL is recorded for this path in %s", gitmodulesFile)
@@ -521,8 +520,8 @@ func screenSubmoduleURL(ctx context.Context, parentStore, raw string, allowPriva
 }
 
 // submoduleAddress is the address git would dial for a `.gitmodules` entry, in the form MIKE can screen. A
-// relative entry is resolved against the remote of the repository that records it, the way git resolves it, and
-// a scheme-less scp-style entry is read as SSH. What is left is a path on this machine, and a submodule is
+// relative entry is resolved against the remote of the repository that records it, the way git resolves it,
+// and a scheme-less scp-style entry is read as SSH. What is left is a path on this machine, and a submodule is
 // never one of those.
 func submoduleAddress(parentStore, raw string) (*url.URL, error) {
 	text := strings.TrimSpace(raw)
@@ -540,8 +539,8 @@ func submoduleAddress(parentStore, raw string) (*url.URL, error) {
 			}
 			text = resolved
 		case strings.Contains(text, ":") && !strings.HasPrefix(text, "/"):
-			// scp-style `user@host:path`: the colon after the host is a separator, not a port, so it
-			// becomes the slash git would put there. A doubled colon is the remote-helper syntax.
+			// scp-style `user@host:path`: the colon after the host is a separator, not a port, so it becomes
+			// the slash git would put there. A doubled colon is the remote-helper syntax.
 			host, rest, _ := strings.Cut(text, ":")
 			if host == "" || strings.HasPrefix(rest, ":") {
 				return nil, fmt.Errorf("its URL is not an address git could dial")
@@ -585,7 +584,7 @@ func resolveRelativeRemote(base, rel string) (string, error) {
 	return address.String(), nil
 }
 
-// screenAddress is the address rule itself, run on the written form and on every form the name resolves to.
+// screenAddress is the address rule, run on the written form and on every form the name resolves to.
 func screenAddress(ip net.IP, host string, allowPrivateHosts bool) error {
 	switch {
 	case ip.IsLoopback(), ip.IsUnspecified(), ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsInterfaceLocalMulticast(), ip.IsMulticast():
@@ -628,7 +627,7 @@ func gitlinks(store, sha, prefix string) ([]submodule, error) {
 	return links, nil
 }
 
-// validateSubmodulePath rejects a gitlink path that names a directory outside the worktree or would take a
+// validateSubmodulePath rejects a gitlink path naming a directory outside the worktree or one that would take a
 // git pointer's place, which is where it becomes a filesystem path and a mount point.
 func validateSubmodulePath(p string) error {
 	if err := fsutil.ValidateRelPath(p); err != nil {
@@ -643,8 +642,8 @@ func validateSubmodulePath(p string) error {
 }
 
 // checkoutSubmodule gives dst the recorded commit as a linked worktree of the submodule's own shared
-// repository. A checkout already at that commit is left alone: touching it would pull a mount out from under
-// a container that may have it mounted.
+// repository. A checkout already at that commit is left alone: touching it would pull a mount out from under a
+// container that may have it mounted.
 func checkoutSubmodule(store, sha, dst string) error {
 	if current := checkedOutCommit(dst); current == sha {
 		return nil
@@ -673,13 +672,13 @@ func checkedOutCommit(dir string) string {
 	return strings.TrimSpace(out)
 }
 
-// ensureCommit makes the shared store hold a commit, fetching once into the store — never into a task — when
-// it does not and the project allows a task that fetch, so the next task on that pointer is local again.
+// ensureCommit makes the shared store hold a commit, fetching once into the store — never into a task — when it
+// does not and the project allows a task that fetch, so the next task on that pointer is local again.
 //
 // The store's own remote is what this dials, and it is bytes in a config file MIKE did not write: the person
 // populates these checkouts, and any earlier MIKE or any `git remote set-url` left an address there. It is
-// therefore screened like the others, and fetched over the submodule transport rather than the ordinary one,
-// so the same protocol allowlist and the same refusal of a redirect cover it.
+// therefore screened like the others, and fetched over the submodule transport rather than the ordinary one, so
+// the same protocol allowlist and the same refusal of a redirect cover it.
 func ensureCommit(ctx context.Context, s submodule, allowFetch bool, fetch SubmoduleFetch) error {
 	if !objectIDRe.MatchString(s.sha) {
 		return fmt.Errorf("submodule records %q, which is not a commit id", s.sha)
@@ -721,8 +720,8 @@ func remoteURL(store string) string {
 	return "origin (no URL configured)"
 }
 
-// remoteOf is the store's origin, or "" where there is no store to ask or none is configured. Asking git with
-// no directory would answer with whatever remote the server's own working directory holds.
+// remoteOf is the store's origin, or "" where there is no store to ask or none is configured. Asking git with no
+// directory answers with whatever remote the server's own working directory holds.
 func remoteOf(store string) string {
 	if store == "" {
 		return ""
@@ -734,8 +733,8 @@ func remoteOf(store string) string {
 	return strings.TrimSpace(out)
 }
 
-// checkoutState is what the person's own submodule checkout holds, which decides whether fetching into it
-// can cost them anything.
+// checkoutState is what the person's own submodule checkout holds, which decides whether fetching into it can
+// cost them anything.
 type checkoutState int
 
 const (
@@ -762,23 +761,23 @@ func (s checkoutState) String() string {
 }
 
 // SubmoduleFetch is what the operator and the person decided about reaching the network for a submodule. Its
-// zero value asks for nothing that was not already there, so a caller that never decided is refused rather
-// than left to default outward.
+// zero value asks for nothing that was not already there, so a caller that never decided is refused rather than
+// left to default outward.
 type SubmoduleFetch struct {
-	// AllowPrivateHosts widens the address screen to the operator's own networks. See screenSubmoduleURL:
+	// AllowPrivateHosts widens the address screen to the operator's own networks. See screenSubmoduleURL():
 	// the loopback, link-local and unspecified addresses stay refused with it set.
 	AllowPrivateHosts bool
-	// screen replaces the address rule, and widen appends environment to the transport fence. Both belong to
-	// a fixture whose upstream is a directory on this machine, which the address rule refuses and the fence
-	// will not dial; both are unexported so no call site can put a submodule fetch outside the screen. A
-	// zero value means the production rule runs.
+	// screen replaces the address rule, and widen appends environment to the transport fence. Both belong to a
+	// fixture whose upstream is a directory on this machine, which the address rule refuses and the fence will
+	// not dial; both are unexported so no call site can put a submodule fetch outside the screen. A zero value
+	// means the production rule runs.
 	screen func(url string) error
 	widen  []string
 }
 
 // screenFor is the address rule to run one entry's URL against, given the repository that records it: a
 // relative entry is resolved against that repository's remote before it is judged. The context bounds the
-// hostname lookup, which is the one duration about a listing nobody can predict.
+// hostname lookup, the one duration about a listing nobody can predict.
 func (f SubmoduleFetch) screenFor(ctx context.Context, parentStore string) func(string) error {
 	if f.screen != nil {
 		return f.screen
@@ -788,11 +787,11 @@ func (f SubmoduleFetch) screenFor(ctx context.Context, parentStore string) func(
 
 // screenAddresses screens every address git may dial for one submodule, and returns the first refusal.
 //
-// One URL is not enough because git does not use just one: it dials the checkout's own recorded address and
-// falls back to `.gitmodules` only where that is unset, so a repository that moved a submodule leaves the
-// checkout dialling the old address while the new one is what gets shown and screened. Every reading is
-// therefore judged, and a refusal of any of them stops the fetch. `required` is judged even when empty, which
-// is how "no address is recorded for this path" reaches the person.
+// One URL is not enough, because git does not use one: it dials the checkout's own recorded address and falls
+// back to `.gitmodules` only where that is unset, so a repository that moved a submodule leaves the checkout
+// dialling the old address while the new one is what gets shown and screened. Every reading is therefore
+// judged, and a refusal of any of them stops the fetch. `required` is judged even when empty, which is how "no
+// address is recorded for this path" reaches the person.
 func (f SubmoduleFetch) screenAddresses(ctx context.Context, parentStore, required string, extra ...string) error {
 	screen := f.screenFor(ctx, parentStore)
 	if err := screen(required); err != nil {
@@ -814,8 +813,8 @@ func (f SubmoduleFetch) screenAddresses(ctx context.Context, parentStore, requir
 //
 // Levels are asked for one at a time rather than with git's `--recursive`, because a nested `.gitmodules` is
 // text that arrives inside a clone: MIKE has read no line of it, so no screen has run on the addresses it
-// names. Re-listing between rounds makes every contacted address one MIKE enumerated and judged. `first` is
-// the round-0 listing where the caller already holds one; a row is asked for once, so a refused address or an
+// names. Re-listing between rounds makes every contacted address one MIKE enumerated and judged. `first` is the
+// round-0 listing where the caller already holds one; a row is asked for once, so a refused address or an
 // unreachable remote is reported once rather than on every round.
 func fetchRounds(ctx context.Context, projectPath string, fetch SubmoduleFetch, onStatus func(string), first []submodule) ([]string, error) {
 	release, err := lockSubmoduleFetch(projectPath)
@@ -866,9 +865,9 @@ func missingLinks(projectPath string) ([]submodule, error) {
 }
 
 // InitSubmodules fetches, into the person's own checkout, the working copy of every submodule that checkout's
-// commit names, nested ones included, and returns the paths it populated. It is the only fetch MIKE makes for
-// a submodule that has never been brought down, and it is always asked for by a person — at project import, or
-// by the button on a task's notice: the fetch spends the operator's own credentials (`credential.helper`, their ssh
+// commit names, nested ones included, and returns the paths it populated. It is the only fetch MIKE makes for a
+// submodule that has never been brought down, and a person always asks for it — at project import, or from the
+// button on a task's notice: the fetch spends the operator's own credentials (`credential.helper`, their ssh
 // agent) on a destination the repository's text chose, and leaves that destination as the store's `origin`,
 // which every later fetch then treats as the person's own remote.
 //
@@ -932,8 +931,8 @@ func initCheckouts(ctx context.Context, projectPath string, links []submodule, f
 		cmd.Env = submoduleEnv(fetch.widen)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			// A cancelled request is the caller's own navigation, not a repository that could not be
-			// fetched; the same distinction the clone path makes.
+			// A cancelled request is the caller's own navigation, not a repository that could not be fetched;
+			// the clone path makes the same distinction.
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return populated, ctxErr
 			}
@@ -950,13 +949,13 @@ func initCheckouts(ctx context.Context, projectPath string, links []submodule, f
 
 // submoduleInitArgs is the argv that fetches one submodule's working copy: git's own verb, for one validated
 // path the parent's commit records rather than for every section `.gitmodules` advertises, run in the checkout
-// that records it. Never `--recursive`: see fetchRounds.
+// that records it. Never `--recursive`: see fetchRounds().
 func submoduleInitArgs(s submodule) []string {
 	return []string{"submodule", "update", "--init", "--", s.name}
 }
 
 // submoduleReporter sends every outcome a person should see to whoever asked for the fetch, and to the log as
-// well: a fetch that quietly refused an address must be findable afterwards. Git quotes the address it reached
+// well: a fetch that quietly refused an address must stay findable afterwards. Git quotes the address it reached
 // back into its own words, so this is where a line is read for a credential before it leaves the package.
 func submoduleReporter(projectPath string, onStatus func(string)) func(string, ...any) {
 	return func(format string, args ...any) {
@@ -972,7 +971,7 @@ func submoduleReporter(projectPath string, onStatus func(string)) func(string, .
 // `submodule update --init` in one checkout write its `.git/config` and its `modules` tree together.
 type submoduleFetchLocks struct{ keylock.Table }
 
-// submoduleFetchLock is the one fetcher of a checkout. Every fetch arrives through lockSubmoduleFetch.
+// submoduleFetchLock is the one fetcher of a checkout. Every fetch arrives through lockSubmoduleFetch().
 var submoduleFetchLock submoduleFetchLocks
 
 // lockSubmoduleFetch takes the checkout's fetch lock or reports the fetch already running. The wait is bounded
@@ -986,7 +985,7 @@ func lockSubmoduleFetch(projectPath string) (func(), error) {
 	return release, nil
 }
 
-// contactedRemote is the address the fetched store names as its origin — what git really dialed, which the
+// contactedRemote is the address the fetched store names as its origin — the address git dialed, which the
 // report and the log carry redacted.
 func contactedRemote(s submodule, checkout string) string {
 	store := s.store
@@ -1030,9 +1029,9 @@ func PruneSubmoduleWorktrees(projectPath string) {
 	}
 }
 
-// submoduleStores collects every submodule gitdir under dir. The segments of a nested path are plain
-// directories on the way to the gitdir at the end of them, and a nested submodule hangs off its parent
-// store's own `modules`.
+// submoduleStores collects every submodule gitdir under dir. The segments of a nested path are plain directories
+// on the way to the gitdir at the end of them, and a nested submodule hangs off its parent store's own
+// `modules`.
 func submoduleStores(dir string, depth int) []string {
 	if depth >= maxSubmoduleWalk {
 		return nil
@@ -1060,14 +1059,14 @@ func submoduleStores(dir string, depth int) []string {
 	return stores
 }
 
-// gitDirInternals are the directories a git repository keeps inside its own gitdir, none of which holds a
+// gitDirInternals are the directories a git repository keeps inside its own gitdir; none of them holds a
 // submodule store — `worktrees` holds the registrations this sweep is about.
 var gitDirInternals = []string{
 	"branches", "hooks", "info", "logs", "objects", "refs", "rr-cache", "svn", "worktrees",
 }
 
-// isGitDir reports whether dir is a repository's gitdir rather than a linked worktree's admin directory:
-// both carry a HEAD, and only the admin directory carries a commondir pointing back at the repository.
+// isGitDir reports whether dir is a repository's gitdir rather than a linked worktree's admin directory: both
+// carry a HEAD, and only the admin directory carries a commondir pointing back at the repository.
 func isGitDir(dir string) bool {
 	if _, err := os.Lstat(filepath.Join(dir, "HEAD")); err != nil {
 		return false
@@ -1079,8 +1078,8 @@ func isGitDir(dir string) bool {
 	return err == nil
 }
 
-// commitAt resolves a ref to a commit id and returns it only in the form git itself would accept as one,
-// so a ref read back from a repository is never pasted on to another command line.
+// commitAt resolves a ref to a commit id and returns it only in the form git itself would accept as one, so a
+// ref read back from a repository never reaches another command line.
 func commitAt(dir, ref string) (string, error) {
 	out, err := Run(dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 	if err != nil {

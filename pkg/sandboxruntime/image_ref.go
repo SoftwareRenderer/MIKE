@@ -7,28 +7,28 @@ import (
 	"mike/pkg/logging"
 )
 
-// Podman must never be handed an unqualified ("short") image name: it picks a registry by
-// asking the user, and headless that fails -
+// Podman must never be handed an unqualified ("short") image name: it picks a registry by asking the user,
+// and headless that fails -
 //
 //	Error: short-name resolution enforced but cannot prompt without a TTY
 //
-// "It usually works" is not a rule either (busybox:latest resolves, library/busybox:1.36
-// does not), so Runtime.ResolveImageRef is the seam every image reference passes through.
+// "It usually works" is not a rule either (busybox:latest resolves, library/busybox:1.36 does not), so
+// Runtime.ResolveImageRef is the seam every image reference passes through.
 
 // DefaultImageRegistry is the registry a docker-style short ref belongs to.
 const DefaultImageRegistry = "docker.io"
 
-// DefaultImageNamespace holds the single-component names ("ubuntu:24.04") that docker-style refs
-// keep out of the registry path.
+// DefaultImageNamespace holds the single-component names ("ubuntu:24.04") that docker-style refs keep out
+// of the registry path.
 const DefaultImageNamespace = "library"
 
-// LocalImageRegistry is where podman stores images built on this host: `podman build -t foo` tags
-// the result `localhost/foo`. Everything MIKE builds is named under it.
+// LocalImageRegistry is where podman stores images built on this host: `podman build -t foo` tags the
+// result `localhost/foo`. Everything MIKE builds is named under it.
 const LocalImageRegistry = "localhost"
 
-// IsQualifiedImageRef reports whether image already names its registry. The rule is docker's own:
-// the first path component is a registry only when a "/" follows it and it holds a "." or a port,
-// or is "localhost". A lone component is a repository name, however host-like it looks.
+// IsQualifiedImageRef reports whether image already names its registry. The rule is docker's own: the
+// first path component is a registry only when a "/" follows it and it holds a "." or a port, or is
+// "localhost". A lone component is a repository name, however host-like it looks.
 //
 //	"docker.io/library/ubuntu:24.04" → true   "localhost/sandbox-mike" → true
 //	"registry:5000/img:1"            → true   "myuser/img"             → false
@@ -37,7 +37,7 @@ func IsQualifiedImageRef(image string) bool {
 	if image == "" {
 		return false
 	}
-	// Strip the tag/digest so a port-like tail cannot be mistaken for a registry.
+	// The tag and digest are dropped so a port-like tail cannot be mistaken for a registry.
 	name := image
 	if at := strings.Index(name, "@"); at >= 0 {
 		name = name[:at]
@@ -46,8 +46,8 @@ func IsQualifiedImageRef(image string) bool {
 	if slash := strings.Index(name, "/"); slash >= 0 {
 		first = name[:slash]
 	} else {
-		// No "/": a repository name. "sandbox-getmike.dev" looks like a host and is not one —
-		// that is the case that produced the reported error.
+		// No "/": a repository name. "sandbox-getmike.dev" looks like a host and is not one — that is the
+		// case that produced the reported error.
 		return false
 	}
 	if colon := strings.Index(first, ":"); colon >= 0 {
@@ -60,9 +60,9 @@ func IsQualifiedImageRef(image string) bool {
 }
 
 // QualifyDockerImageRef adds the registry docker would use: "ubuntu:24.04" becomes
-// "docker.io/library/ubuntu:24.04" and "myuser/img" becomes "docker.io/myuser/img". An already
-// qualified ref is returned unchanged, and "" stays "" — an empty ref means "use the caller's
-// default", which is not this function's business.
+// "docker.io/library/ubuntu:24.04" and "myuser/img" becomes "docker.io/myuser/img". An already qualified
+// ref is returned unchanged, and "" stays "" — an empty ref means "use the caller's default", which is not
+// this function's decision.
 func QualifyDockerImageRef(image string) string {
 	if image == "" || IsQualifiedImageRef(image) {
 		return image
@@ -91,9 +91,9 @@ func QualifyLocalImageRef(image string) string {
 	return LocalImageRegistry + "/" + image
 }
 
-// ValidateConfiguredImageRef checks an image reference someone typed (a project's sandbox_image,
-// an extension manifest's image): it must name its registry, so nothing downstream has to guess.
-// Empty is valid — it means "not configured, use the default base image".
+// ValidateConfiguredImageRef checks an image reference a person typed (a project's sandbox_image, an
+// extension manifest's image): it must name its registry, so nothing downstream has to guess. Empty is
+// valid — it means "not configured, use the default base image".
 func ValidateConfiguredImageRef(image string) error {
 	if image == "" {
 		return nil
@@ -114,14 +114,14 @@ func (r *Runtime) ResolveImageRef(image string) string {
 	return ResolveImageRefWith(image, r.imageExists)
 }
 
-// ResolveImageRefWith is ResolveImageRef with the local-storage probe supplied by the caller: a
-// qualified ref comes back unchanged with no probe call, a short one becomes "localhost/<name>" if
-// that image exists locally and docker.io's interpretation otherwise. The local probe is for values
-// stored before refs were qualified — "kanban-ext-gopls:1.0.0" is a local build, "myuser/img" is not.
+// ResolveImageRefWith is ResolveImageRef with the local-storage probe supplied by the caller. A qualified
+// ref comes back unchanged with no probe call; a short one becomes "localhost/<name>" if that image exists
+// locally, and docker.io's interpretation otherwise. The local probe is for values stored before refs were
+// qualified — "kanban-ext-gopls:1.0.0" is a local build, "myuser/img" is not.
 //
-// The probe is a parameter because whether an image is built on this host is state no unit test can
-// state truthfully, and a caller deciding for a stored record — an extension's image ref — is the
-// one that needs the question pinned.
+// The probe is a parameter because whether an image was built on this host is state no unit test can state
+// truthfully, and a caller deciding for a stored record — an extension's image ref — is the one that needs
+// the question pinned.
 func ResolveImageRefWith(image string, exists func(string) bool) string {
 	if image == "" || IsQualifiedImageRef(image) {
 		return image
@@ -132,11 +132,10 @@ func ResolveImageRefWith(image string, exists func(string) bool) string {
 	return QualifyDockerImageRef(image)
 }
 
-// ImageAvailabilityError turns podman's "could not get this image" output into something the user
-// can act on, or nil when the output is unrelated and the caller should report podman's own error.
-// Podman reports a missing local image as "image not known" and an unresolvable name as the TTY
-// error; neither says the image was simply never built. The short-name case should be unreachable
-// now that every ref is qualified — it stays as a tripwire.
+// ImageAvailabilityError turns podman's "could not get this image" output into something a person can act
+// on, or nil when the output is unrelated and the caller should report podman's own error. Podman reports a
+// missing local image as "image not known" and an unresolvable name as the TTY error; neither says the image
+// was never built. Every ref is qualified now, so the short-name case is a tripwire.
 func ImageAvailabilityError(image string, output []byte) error {
 	out := string(output)
 	switch {
@@ -154,8 +153,8 @@ func ImageAvailabilityError(image string, output []byte) error {
 	return nil
 }
 
-// ImageExists reports whether image is in local storage, resolving it first. One call so callers
-// don't re-implement the probe and drop the resolution or the flag-injection check on the floor.
+// ImageExists reports whether image is in local storage, resolving it first. It is one call so a caller
+// cannot skip the resolution or the flag-injection check.
 func (r *Runtime) ImageExists(image string) bool {
 	if ValidateImageRef(image) != nil {
 		return false
@@ -163,8 +162,8 @@ func (r *Runtime) ImageExists(image string) bool {
 	return r.imageExists(r.ResolveImageRef(image))
 }
 
-// imageExists is the probe behind ResolveImageRef. `podman image exists` never contacts a
-// registry, so it cannot prompt.
+// imageExists is the probe behind ResolveImageRef. `podman image exists` never contacts a registry, so it
+// cannot prompt.
 func (r *Runtime) imageExists(image string) bool {
 	out, err := r.PodmanExec("image", "exists", image)
 	if err != nil {

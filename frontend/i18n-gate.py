@@ -122,7 +122,7 @@ def main() -> int:
             if LOCALE_COMPARE_RE.search(line) or LOCALE_SWITCH_RE.search(line):
                 fail("4 per-locale branch", rel, n, line)
 
-    # Report per rule so a new failure names the rule it broke, not just the line.
+    # Report per rule so a new failure names the rule it broke, not only the line.
     for rule in ("1 locale tag", "2 non-Latin text", "3 invented name", "4 per-locale branch"):
         rows = [(k, v) for k, v in failures.items() if k[0] == rule]
         status = "ok  " if not rows else "FAIL"

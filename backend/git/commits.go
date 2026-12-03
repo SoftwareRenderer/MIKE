@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// TaskCommit represents a single commit in the task's history.
+// TaskCommit is one commit in a task's history.
 type TaskCommit struct {
 	Hash    string `json:"hash"`
 	Short   string `json:"short"`
@@ -13,18 +13,18 @@ type TaskCommit struct {
 	Date    string `json:"date"`
 }
 
-// TaskCommitsResult holds the base commit info and list of task-specific commits.
+// TaskCommitsResult holds the commit at the divergence point and the task's own commits.
 type TaskCommitsResult struct {
 	BaseCommit *TaskCommit  `json:"base_commit,omitzero"` // commit at the divergence point
 	Commits    []TaskCommit `json:"commits"`
 }
 
-// taskCommitFormat defines the git log format used for task commit lists. It uses
-// %x1f as a separator because commit subjects may contain pipes.
+// taskCommitFormat is the git log format for a task's commit list. It separates the fields with %x1f
+// because a commit subject may hold a pipe.
 const taskCommitFormat = "--format=%H%x1f%h%x1f%s%x1f%aI"
 
-// ParseTaskCommits turns that output into commits, newest first. A line missing any of
-// the four fields is dropped rather than half-parsed.
+// ParseTaskCommits turns that output into commits, newest first. A line missing any of the four fields is
+// dropped rather than half-parsed.
 func ParseTaskCommits(out string) []TaskCommit {
 	commits := []TaskCommit{}
 	for line := range strings.SplitSeq(out, "\n") {
@@ -46,17 +46,16 @@ func ParseTaskCommits(out string) []TaskCommit {
 	return commits
 }
 
-// TaskCommitsIn reads the commit log from the checkout in dir. It returns commits
-// in the range baseRef..headRef. If baseRef is provided, it also resolves the base commit.
-// --end-of-options is used to prevent refs starting with '-' from being read as flags.
+// TaskCommitsIn reads the commit log of the checkout in dir over the range baseRef..headRef, and resolves the
+// base commit when baseRef is given. --end-of-options keeps a ref starting with '-' from reading as a flag.
 func TaskCommitsIn(dir, baseRef, headRef string) (*TaskCommitsResult, error) {
 	if headRef == "" {
 		headRef = "HEAD"
 	}
 	result := &TaskCommitsResult{Commits: []TaskCommit{}}
 
-	// The divergence point is display metadata: an unresolvable baseRef still leaves a
-	// commit list worth showing.
+	// The divergence point is display metadata: an unresolvable baseRef still leaves a commit list worth
+	// showing.
 	if baseRef != "" {
 		if baseOut, err := Run(dir, "log", taskCommitFormat, "-1", "--end-of-options", baseRef); err == nil {
 			if base := ParseTaskCommits(baseOut); len(base) > 0 {

@@ -12,7 +12,7 @@ import (
 // operator, so a row is a device, not an account.
 //
 // `record` is the verifier's own credential record, serialized by the package that verifies the
-// signature. It is a blob on purpose. The verifier needs more of it than the credential id and the key —
+// signature. The verifier needs more of it than the credential id and the key —
 // the latched flag bits, the attestation type and format, and the raw attestation object it says to keep
 // for re-verification — and a column per field is a list that has to keep agreeing with another
 // package's struct. An assertion writes the record back because the flag bits and the signature counter
@@ -50,7 +50,7 @@ type NewPasskey struct {
 }
 
 // CreatePasskey registers a credential. Registering the same credential id twice fails on the primary
-// key, which is the point: one credential's counter and flag state must live in exactly one row.
+// key: one credential's counter and flag state must live in exactly one row.
 func (s *Store) CreatePasskey(ctx context.Context, p NewPasskey) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -162,7 +162,7 @@ func (s *Store) PasskeyCount(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// RenamePasskey sets a credential's label. Returns false when no row has that id.
+// RenamePasskey writes a credential's label, and reports false when no row has that id.
 func (s *Store) RenamePasskey(ctx context.Context, credentialID, name string) (bool, error) {
 	if credentialID == "" {
 		return false, nil
@@ -202,7 +202,7 @@ var ErrLastPasskey = errors.New("passkey is the only one registered")
 // the refusal cannot be decided from a number the next writer has already changed.
 //
 // It takes no context, like every Store.tx section: a revocation that a shutdown rolled back would leave
-// the device the person just revoked able to sign in again.
+// the device the person revoked able to sign in again.
 func (s *Store) DeletePasskey(credentialID string) (bool, error) {
 	if credentialID == "" {
 		return false, nil

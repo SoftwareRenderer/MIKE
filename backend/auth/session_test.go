@@ -135,7 +135,6 @@ func TestLogout(t *testing.T) {
 		t.Fatalf("logout: %v", err)
 	}
 
-	// Token should be invalid after logout
 	_, _, err = m.Validate(t.Context(), token)
 	if err != ErrInvalidToken {
 		t.Fatalf("expected ErrInvalidToken after logout, got: %v", err)
@@ -170,12 +169,10 @@ func TestMultipleSessions(t *testing.T) {
 		t.Errorf("token2 should be valid: %v", err)
 	}
 
-	// Logout token1 only
 	if err := m.Logout(t.Context(), token1); err != nil {
 		t.Fatalf("logout token1: %v", err)
 	}
 
-	// token1 invalid, token2 still valid
 	_, _, err = m.Validate(t.Context(), token1)
 	if err != ErrInvalidToken {
 		t.Errorf("token1 should be invalid after logout, got: %v", err)
@@ -212,9 +209,8 @@ func TestStartSessionRecordsIPAndUserAgent(t *testing.T) {
 	}
 }
 
-// TestValidateThrottlesLastSeen: activity is recorded, but at most once a
-// minute — the store serialises on a single connection, so a write per request
-// would be a write per page render.
+// TestValidateThrottlesLastSeen: activity is recorded, but at most once a minute — the store serialises
+// on a single connection, so a write per request would be a write per page render.
 func TestValidateThrottlesLastSeen(t *testing.T) {
 	m, db := testManagerWithStore(t)
 	id, token, _, err := m.StartSession(t.Context(), testIP, testUA)

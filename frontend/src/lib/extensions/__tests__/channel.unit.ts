@@ -70,7 +70,7 @@ function send(_channel: ExtensionHostChannel, contentWindow: any, msg: HostReque
     window.dispatchEvent(new MessageEvent('message', { data: msg, source: contentWindow as any, origin }));
 }
 
-// Helper: await microtasks so async handlers resolve and post responses.
+// Awaits microtasks so an async handler resolves and posts its response.
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('ExtensionHostChannel capability enforcement', () => {
@@ -279,9 +279,9 @@ describe('ExtensionHostChannel capability enforcement', () => {
     it('allows any JSON value for storage.set (schema type `any`)', async () => {
         const {  channel, contentWindow, messages , arm } = makeChannel([CAP_STORAGE_SET]);
         arm();
-        // A string value must NOT be rejected as "invalid args" — storage values
-        // may be any JSON. (The handler itself will fail on fetch in jsdom, but
-        // that is a different, non-schema error.)
+        // A string value is not rejected as "invalid args": a storage value may be
+        // any JSON. (The handler itself will fail on fetch in jsdom, but that is a
+        // different, non-schema error.)
         send(channel, contentWindow, { type: 'call', id: 'cs', cap: CAP_STORAGE_SET, args: { key: 'greeting', value: 'hello' } });
         await flush();
         const resp = messages[messages.length - 1];
@@ -523,7 +523,7 @@ describe('ExtensionHostChannel ui.modal', () => {
             args: { title: 'Preview stopped', message: 'The page navigated away.', confirmLabel: 'Close' },
         });
         await flush();
-        // App-level: rendered into document.body, NOT the injection anchor.
+        // App-level: rendered into document.body, not the injection anchor.
         const overlay = document.querySelector('[data-ext-modal]');
         expect(overlay).toBeTruthy();
         expect(anchor.querySelector('[data-ext-modal]')).toBeNull();
@@ -535,7 +535,7 @@ describe('ExtensionHostChannel ui.modal', () => {
         expect(overlay!.textContent).toContain('Shown by Test');
         const btn = overlay!.querySelector('button') as HTMLButtonElement;
         expect(btn.textContent).toBe('Close');
-        // No response yet — the call resolves when the user dismisses.
+        // No response yet — the call resolves when the person dismisses.
         expect(messages.some((m) => m.type === 'response' && m.id === 'm1')).toBe(false);
         dismissModal();
         await flush();
@@ -646,7 +646,7 @@ describe('ExtensionHostChannel handshake (document identity)', () => {
         const { channel, contentWindow, messages } = makeChannel([CAP_CONFIG_GET]);
         channel.notifyFrameLoad();
         send(channel, contentWindow, { type: 'exthello', token: TEST_TOKEN } as any);
-        // A repeat hello (e.g. a second exthello-request) must not re-send init.
+        // A repeat hello (a second exthello-request, for example) must not re-send init.
         send(channel, contentWindow, { type: 'exthello', token: TEST_TOKEN } as any);
         expect(messages.filter((m) => m.type === 'init')).toHaveLength(1);
         channel.destroy();
@@ -733,7 +733,7 @@ describe('ExtensionHostChannel capability budget', () => {
     });
 
     it('throttles capability calls past the per-channel budget', async () => {
-        // Capability handlers reach the network and the user's editor, so a
+        // Capability handlers reach the network and the person's editor, so a
         // runaway extension loop must not be able to spam them.
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const { channel, contentWindow, messages, arm } = makeChannel([CAP_CONFIG_GET]);

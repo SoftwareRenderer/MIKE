@@ -35,13 +35,11 @@
         onEditFile?: (path: string, line?: number) => void;
     } = $props();
 
-    // Parsed status entries for the sidebar file list
     interface StatusEntry {
         path: string;
         status: string; // M, A, D, ?, R, U, C
     }
 
-    // Untracked file entry for the DiffViewer (content loaded on-demand)
     interface UntrackedEntry {
         path: string;
         fileSize?: number;
@@ -55,7 +53,6 @@
     let stagedEntries = $state<StatusEntry[]>([]);
     let unstagedEntries = $state<StatusEntry[]>([]);
 
-    // Diff data for DiffViewer
     let stagedDiffFiles = $state<DiffFile[]>([]);
     let unstagedDiffFiles = $state<DiffFile[]>([]);
     let unstagedUntracked = $state<UntrackedEntry[]>([]);
@@ -63,13 +60,12 @@
     let loading = $state(true);
     let selectedPath = $state('');
     let headHash = $state('');
-    // Git author identity for commit dialog
+    // The git author identity the server reports for this project; the commit request sends it back.
     let authorName = $state('');
     let authorEmail = $state('');
 
-    // Commit comparison state
     const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf899d69f826635b6';
-    // Sentinel value for "Current" (working tree) in the From dropdown
+    // "Current" (the working tree) in the From dropdown.
     const CURRENT_TREE = '__current__';
     let commits = $state<GitCommit[]>([]);
     let fromCommit = $state('');
@@ -87,12 +83,10 @@
     let fromDropdownEl: HTMLDivElement | null = null;
     // svelte-ignore non_reactive_update — DOM refs via bind:this
     let toDropdownEl: HTMLDivElement | null = null;
-    // Combobox input state for "From" field (allows typing a hash)
     let fromInputValue = $state('');
     let fromInputFocused = $state(false);
     // svelte-ignore non_reactive_update — DOM ref via bind:this
     let fromInputEl: HTMLInputElement | null = null;
-    // Filtered commits list for the "From" combobox
     let filteredFromCommits = $derived.by(() => {
         const query = fromInputValue.trim().toLowerCase();
         if (!query) return commits;
@@ -105,12 +99,10 @@
             c.subject.toLowerCase().includes(query)
         );
     });
-    // Combobox input state for "To" field (allows typing a hash)
     let toInputValue = $state('');
     // svelte-ignore non_reactive_update — DOM ref via bind:this
     let toInputEl: HTMLInputElement | null = null;
     let toInputFocused = $state(false);
-    // Filtered commits list for the "To" combobox
     let filteredToCommits = $derived.by(() => {
         const query = toInputValue.trim().toLowerCase();
         if (!query) return commits;
@@ -139,7 +131,7 @@
         showToDropdown = false;
     }
 
-    // Keyboard navigation for dropdown listboxes (Arrow Up/Down, Enter, Escape)
+    // Arrow Up/Down, Enter and Escape move through the dropdown listboxes.
     let activeFromIndex = $state(-1);
     let activeToIndex = $state(-1);
 
@@ -147,11 +139,9 @@
         const items = fromDropdownEl?.querySelectorAll('.commit-dropdown-item') as NodeListOf<HTMLButtonElement> | undefined;
         if (e.key === 'Enter') {
             e.preventDefault();
-            // 1. If an item is highlighted, select it
             if (items && activeFromIndex >= 0 && activeFromIndex < items.length) {
                 items[activeFromIndex]?.click();
             } else {
-                // 2. Otherwise, use the raw input value directly
                 const trimmed = fromInputValue.trim();
                 if (trimmed) {
                     if (trimmed.toLowerCase() === 'current') {
@@ -197,11 +187,9 @@
         const items = toDropdownEl?.querySelectorAll('.commit-dropdown-item') as NodeListOf<HTMLButtonElement> | undefined;
         if (e.key === 'Enter') {
             e.preventDefault();
-            // 1. If an item is highlighted, select it
             if (items && activeToIndex >= 0 && activeToIndex < items.length) {
                 items[activeToIndex]?.click();
             } else {
-                // 2. Otherwise, use the raw input value directly
                 const trimmed = toInputValue.trim();
                 if (trimmed) {
                     const matched = commits.find(c => c.hash === trimmed || c.short === trimmed);
@@ -247,7 +235,6 @@
         }
     }
 
-    // Handle typed input in the "From" combobox
     function handleFromInput(e: Event) {
         const value = (e.target as HTMLInputElement).value;
         fromInputValue = value;
@@ -258,9 +245,9 @@
 
     function handleFromInputBlur() {
         fromInputFocused = false;
-        // Delay to allow click on dropdown item to fire first
+        // The delay lets a click on a dropdown item arrive first.
         setTimeout(() => {
-            // Keep dropdown open if focus moved to a dropdown item (arrow key navigation)
+            // The dropdown stays open when focus moved to one of its items (arrow-key navigation).
             if (fromDropdownEl && fromDropdownEl.contains(document.activeElement)) return;
             showFromDropdown = false;
             const trimmed = fromInputValue.trim();
@@ -270,7 +257,7 @@
                 fromCommit = CURRENT_TREE;
                 return;
             }
-            // If input value doesn't match any commit, keep it as a raw hash
+            // A value no commit matches stays as a raw hash.
             const matched = commits.find(c => c.hash === trimmed || c.short === trimmed);
             fromCommit = matched ? matched.hash : trimmed;
         }, 150);
@@ -282,7 +269,6 @@
         showToDropdown = false;
     }
 
-    // Handle typed input in the "To" combobox
     function handleToInput(e: Event) {
         const value = (e.target as HTMLInputElement).value;
         toInputValue = value;
@@ -293,12 +279,12 @@
 
     function handleToInputBlur() {
         toInputFocused = false;
-        // Delay to allow click on dropdown item to fire first
+        // The delay lets a click on a dropdown item arrive first.
         setTimeout(() => {
-            // Keep dropdown open if focus moved to a dropdown item (arrow key navigation)
+            // The dropdown stays open when focus moved to one of its items (arrow-key navigation).
             if (toDropdownEl && toDropdownEl.contains(document.activeElement)) return;
             showToDropdown = false;
-            // If input value doesn't match any commit, keep it as a raw hash
+            // A value no commit matches stays as a raw hash.
             const trimmed = toInputValue.trim();
             if (trimmed) {
                 const matched = commits.find(c => c.hash === trimmed || c.short === trimmed);
@@ -312,7 +298,6 @@
         showToDropdown = true;
         showFromDropdown = false;
     }
-    // Close dropdowns on outside click
     $effect(() => {
         function handleClick(e: MouseEvent) {
             if (fromDropdownEl && !fromDropdownEl.contains(e.target as Node) &&
@@ -330,7 +315,7 @@
         try {
             const resp = await getGitLogFull(projectId, { limit: 50 });
             commits = resp.commits;
-            // Set To = HEAD; From is set by updateCompareMode based on context
+            // To is HEAD; From is decided by updateCompareMode().
             if (commits.length > 0) {
                 toCommit = commits[0].hash;
             }
@@ -346,7 +331,6 @@
         compareLoading = true;
         compareError = '';
         compareDiff = [];
-        // Preload the diff viewer chunk
         diffViewer.load();
         try {
             compareDiff = await getCommitDiffFiles(projectId, fromCommit, toCommit);
@@ -358,7 +342,6 @@
         }
     }
 
-    // Fetch diff when from/to change
     $effect(() => {
         fromCommit;
         toCommit;
@@ -367,8 +350,8 @@
         }
     });
 
-    // Sync input values when commit hashes change (e.g. initial load)
-    // Only sync when the input is NOT focused so we don't fight user typing
+    // An input that is not focused follows its commit hash, so a reload can update it; a focused one is
+    // left alone, because typing a hash is the person's.
     $effect(() => {
         fromCommit;
         if (!fromInputFocused) {
@@ -388,7 +371,7 @@
         }
     });
 
-    // Resizable sidebar width — persisted to IndexedDB
+    // The sidebar width is persisted through storage.ts.
     const DEFAULT_SIDEBAR_WIDTH = 240;
     const MIN_SIDEBAR = 160;
     const MAX_SIDEBAR = 500;
@@ -415,7 +398,6 @@
         saveAppSetting('kanban:changes:sidebarWidth', sidebarWidth).catch(() => {});
     }
 
-    // Collapsed sections in sidebar
     let collapsedSections = $state(new Set<string>());
 
     let hasContent = $derived(
@@ -560,10 +542,8 @@
     async function loadData(silent = false): Promise<boolean> {
         // Silent reloads (triggered by stage/unstage) update the panel in place
         if (!silent) loading = true;
-        // Preload the diff viewer chunk while fetching data
         diffViewer.load();
         try {
-            // Fetch git status for sidebar
             const { status, head, authorName: author, authorEmail: email, ahead, behind } = await getGitStatus(projectId);
             headHash = head;
             authorName = author;
@@ -582,11 +562,9 @@
                 const arrowIdx = pathPart.indexOf(' -> ');
                 const filePath = arrowIdx >= 0 ? pathPart.substring(arrowIdx + 4) : pathPart;
 
-                // Index changes (staged)
                 if (indexChar !== ' ' && indexChar !== '?') {
                     staged.push({ path: filePath, status: indexChar });
                 }
-                // Working tree changes (unstaged)
                 if (workChar === '?') {
                     unstaged.push({ path: filePath, status: '?' });
                     untrackedPaths.push(filePath);
@@ -601,7 +579,6 @@
             stagedEntries = staged;
             unstagedEntries = unstaged;
 
-            // Fetch diffs for DiffViewer and metadata for untracked files
             const [stagedFiles, unstagedFiles, untrackedMeta] = await Promise.all([
                 getProjectDiffFiles(projectId, { cached: true }).catch(() => []),
                 getProjectDiffFiles(projectId).catch(() => []),
@@ -637,26 +614,24 @@
         }
     }
 
-    /** Set default From/To based on whether there are working tree changes.
-     * When there are changes, default to "Current" (working tree) vs latest commit.
-     * When clean, default to previous commit vs latest commit. */
+    /**
+     * updateCompareMode sets the default From/To from whether the working tree has changes: with changes,
+     * "Current" (the working tree) against the latest commit; clean, the previous commit against the
+     * latest.
+     */
     async function updateCompareMode(hasChanges: boolean) {
-        // Always ensure commits are loaded (for dropdown population)
         if (commits.length === 0) {
             await loadCommits();
         }
         if (hasChanges) {
-            // Default to "Current" (working tree) when there are changes
             fromCommit = CURRENT_TREE;
             fromInputValue = t('git.current');
         } else {
-            // Default to HEAD~1 → HEAD when clean
             if (fromCommit === CURRENT_TREE || !fromCommit) {
                 fromCommit = commits[0]?.parents?.[0] || (commits.length > 1 ? commits[1].hash : EMPTY_TREE);
                 fromInputValue = commits.find(c => c.hash === fromCommit)?.short || fromCommit.substring(0, 7);
             }
         }
-        // Sync To input
         toInputValue = commits.find(c => c.hash === toCommit)?.short || toCommit.substring(0, 7);
     }
 
@@ -692,7 +667,7 @@
         collapsedSections = next;
     }
 
-    /** Split path into { folder, name } — folder is the parent dirs, name is the basename. */
+    /** splitPath answers { folder, name }: folder is the parent directories, name is the basename. */
     function splitPath(path: string): { folder: string; name: string } {
         const idx = path.lastIndexOf('/');
         if (idx < 0) return { folder: '', name: path };
@@ -723,7 +698,7 @@
      */
     let gitWrite = $state<{ origin: WriteOrigin; kind: WriteKind; paths: string[]; section: ChangesSection | null } | null>(null);
     let writeBusy = $derived(!!gitWrite);
-    /** Words that say what the spinner is waiting for. */
+    /** writeBusyLabel gives the words the spinner waits for. */
     let writeBusyLabel = $derived.by(() => {
         if (!gitWrite) return '';
         return t(gitWrite.kind === 'stage' ? 'git.stageBusy' : gitWrite.kind === 'unstage' ? 'git.unstageBusy' : 'git.discardBusy');
@@ -734,8 +709,8 @@
     let writePaths = $derived(new Set<string>(gitWrite?.paths ?? []));
     let writeSection = $derived(gitWrite?.origin === 'section' ? gitWrite.section : null);
 
-    // Whether the running write is the one this row button, group-header action, or selection-bar button
-    // started, so only that control shows a spinner.
+    /** rowRings is true when the running write is the one this row button, group-header action or
+     * selection-bar button started, so only that control shows a spinner. */
     function rowRings(path: string, kind: 'stage' | 'discard'): boolean {
         if (!gitWrite || gitWrite.origin !== 'row' || !gitWrite.paths.includes(path)) return false;
         return (gitWrite.kind === 'discard') === (kind === 'discard');
@@ -827,7 +802,6 @@
         });
     }
 
-    // Pull/Push in-flight state (guards against re-entry and shows spinners)
     let pulling = $state(false);
     let pushing = $state(false);
 
@@ -882,7 +856,7 @@
         pushing = true;
         try {
             await pushProject(projectId);
-            // A push that was not rejected proves the branch is not behind and leaves nothing ahead.
+            // A push the remote did not reject proves the branch is not behind and leaves nothing ahead.
             remoteCountKnown = true;
             dialogStore.showToast(t('git.pushedToRemote'), 'success');
             const hasChanges = await loadData(true);
@@ -897,7 +871,7 @@
 
     /** Open the commit dialog, with HEAD staleness check first. */
     async function openCommitDialog() {
-        // Check if HEAD has changed since we last loaded data
+        // HEAD is checked first, because the panel's HEAD may be out of date.
         if (headHash) {
             try {
                 const { head: currentHead } = await getGitStatus(projectId);
@@ -936,7 +910,7 @@
 
     /** Handle line click from DiffViewer — open file in the shared file editor via the explorer. */
     function handleLineClick(filePath: string, lineNumber: number) {
-        // Build absolute path from project root + relative diff path
+        // The absolute path is the project root plus the relative diff path.
         const absPath = projectPath.endsWith('/') ? projectPath + filePath : projectPath + '/' + filePath;
         if (onEditFile) onEditFile(absPath, lineNumber);
     }
@@ -962,13 +936,11 @@
 </script>
 
 <div class="git-status-panel">
-    <!-- Header -->
     <div class="panel-header">
         <button class="close-btn" onclick={onClose} aria-label={t('git.closePanelAria')} title={t('explorer.shared.closeEscape')}>
             <Icon src={closeIcon} width={12} height={12} />
         </button>
         <span class="panel-title">{t('git.changes')}</span>
-        <!-- Commit comparison dropdowns -->
         <div class="commit-selectors" role="group" aria-label={t('git.compareAria')}>
             {#snippet commitList(commits: GitCommit[], selected: string, idBase: string, query: string, onPick: (commit: GitCommit) => void, onKeydown: (e: KeyboardEvent) => void, onFocusItem: (index: number) => void)}
                 {#each commits as commit, i}
@@ -1110,12 +1082,11 @@
             </div>
         </div>
 
-        <!-- Live region for diff updates (screen reader announcements) -->
+        <!-- The screen-reader live region for diff updates -->
         <div class="sr-only" aria-live="polite" aria-atomic="true">
             {#if compareLoading}{t('git.loadingCommitDiff')}{:else if compareError}{t('git.diffError')} {compareError}{:else if compareDiff.length > 0}{t('git.showingDiffWith')} {t('diff.shared.file', { count: compareDiff.length })}{/if}
         </div>
 
-        <!-- Pull / Push / Commit — pinned to the right edge of the header -->
         <div class="panel-actions">
             <!-- Each of the two sync buttons is dead because the other one is running, and a button's name
                  says only what it would do. The wait lives here so it is read, not hovered. -->
@@ -1167,7 +1138,6 @@
         <EmptyState class="pane-fill" title={t('diff.noChanges')} icon={fileTextIcon} />
     {:else}
         <div class="panel-body">
-            <!-- Left: Changes file list sidebar -->
             <div class="changes-sidebar" class:hidden={isMobile} style="width: {sidebarWidth}px">
                 <!-- Names the wait; each disabled control points here. -->
                 {#if writeBusy}
@@ -1331,7 +1301,6 @@
                 {/if}
             </div>
 
-            <!-- Resize handle: sidebar ↔ diff -->
             {#if !isMobile}
             <ResizeHandle
                 ariaLabel={t('git.resizeSidebarAria')}
@@ -1341,10 +1310,8 @@
             />
             {/if}
 
-            <!-- Right: Diff viewer -->
             <div class="changes-diff">
                 {#if fromCommit !== CURRENT_TREE}
-                    <!-- Commit comparison diff -->
                     {#if diffViewer.component}
                         {@const DiffViewer = diffViewer.component}
                         <DiffViewer
@@ -1399,7 +1366,6 @@
         background: var(--color-surface-1);
     }
 
-    /* Header */
     .panel-header {
         display: flex;
         align-items: center;
@@ -1440,14 +1406,12 @@
         outline-offset: -1px;
     }
 
-    /* Commit comparison selectors */
     .commit-selectors {
         display: flex;
         align-items: center;
         gap: 4px;
         flex-shrink: 0;
     }
-    /* Pull / Push / Commit — always pinned to the right end of the header row */
     .panel-actions {
         display: flex;
         align-items: center;
@@ -1462,7 +1426,6 @@
     .commit-selector {
         position: relative;
     }
-    /* Combobox */
     .commit-combobox {
         display: flex;
         align-items: center;
@@ -1587,7 +1550,6 @@
         min-width: 0;
     }
 
-    /* Compare error */
     .compare-error {
         padding: 8px 12px;
         color: var(--color-status-red);
@@ -1598,7 +1560,6 @@
         align-items: center;
         gap: 6px;
     }
-    /* Screen reader only (visually hidden) */
     .panel-icon-btn {
         display: flex;
         align-items: center;
@@ -1624,7 +1585,6 @@
         color: var(--color-text-secondary);
     }
 
-    /* Commit button in header */
     .panel-commit-btn {
         display: inline-flex;
         align-items: center;
@@ -1644,7 +1604,6 @@
         line-height: 1;
     }
 
-    /* Loading */
     .panel-loading {
         display: flex;
         flex-direction: column;
@@ -1657,7 +1616,6 @@
         flex: 1;
         min-height: 0;
     }
-    /* Body: two-column layout */
     .panel-body {
         display: flex;
         flex: 1;
@@ -1665,7 +1623,6 @@
         min-height: 0;
     }
 
-    /* Changes sidebar */
     .changes-sidebar {
         flex-shrink: 0;
         /* The selection bar is placed against this box. */
@@ -1683,7 +1640,6 @@
         padding: 4px 0;
     }
 
-    /* Sections */
     .changes-section {
         margin-bottom: 2px;
     }
@@ -1746,14 +1702,12 @@
         padding: 0 4px;
     }
 
-    /* File row: item + stage button */
     .changes-file-row {
         display: flex;
         align-items: center;
         gap: 2px;
     }
 
-    /* File items */
     .changes-file-item {
         display: flex;
         align-items: center;
@@ -1806,7 +1760,6 @@
         user-select: none;
     }
 
-    /* Stage/unstage button in sidebar */
     .changes-stage-btn,
     .changes-discard-btn {
         display: flex;
@@ -1841,7 +1794,6 @@
         color: var(--color-status-red);
     }
 
-    /* Diff viewer area */
     .changes-diff {
         flex: 1;
         min-width: 0;
@@ -1850,7 +1802,6 @@
         overflow: hidden;
     }
 
-    /* Mobile: hide sidebar, show only diff */
     .changes-sidebar.hidden {
         display: none;
     }
@@ -1865,7 +1816,6 @@
         .panel-body {
             flex-direction: column;
         }
-        /* Larger touch targets on mobile */
         .panel-icon-btn {
             width: 44px;
             height: 44px;

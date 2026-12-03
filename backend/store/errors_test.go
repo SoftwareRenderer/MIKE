@@ -8,7 +8,7 @@ import (
 )
 
 // The single-row readers carry two things in one error: the 404 classification and the
-// message the API has always returned. Both are pinned; each breaks easily from the other.
+// message the API answers with. Both are pinned; each breaks easily from the other.
 func TestSingleRowReadersClassifyMissingRows(t *testing.T) {
 	s := testStore(t)
 
@@ -62,7 +62,7 @@ func TestSingleRowReadersClassifyMissingRows(t *testing.T) {
 			if !errs.IsNotFound(err) {
 				t.Errorf("errs.IsNotFound(%v) = false, want true", err)
 			}
-			// And the wire-visible text, unchanged from before the taxonomy existed.
+			// The wire-visible text, unchanged by the taxonomy.
 			if err.Error() != tc.message {
 				t.Errorf("message = %q, want %q", err.Error(), tc.message)
 			}
@@ -70,11 +70,11 @@ func TestSingleRowReadersClassifyMissingRows(t *testing.T) {
 	}
 }
 
-// A database fault must never look like a missing row - that is the whole distinction.
+// A database fault never looks like a missing row; that is the distinction.
 func TestDatabaseFaultIsNotReportedAsNotFound(t *testing.T) {
 	s := testStore(t)
 
-	// Make every query fail: drop the table.
+	// The table is dropped, so every query fails.
 	if _, err := s.Exec(`DROP TABLE tasks`); err != nil {
 		t.Fatalf("drop table: %v", err)
 	}
