@@ -49,7 +49,7 @@ test.describe('A turn that ended while the screen was opening', () => {
     });
     await pollRow(page, projectId, taskId, (t) => t.execution_state === 'running', 90_000);
 
-    // Opened from the card, never by URL: a reload re-reads the board and the race starts over clean.
+    // Opened from the card, never by URL: a reload re-reads the board, so the race begins again.
     await page.locator('.card', { hasText: prompt }).first().click();
     await expect(page.locator('.task-detail-page')).toBeVisible();
 

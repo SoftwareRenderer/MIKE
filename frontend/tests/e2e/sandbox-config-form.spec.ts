@@ -13,7 +13,6 @@ import { clearBoardExcept, clearTasksAfterEach, csrfFetch, gotoProject, isolated
 // (`backend/sandbox/containerenv_test.go`, `hostenv_test.go`) — nothing here starts a task, and a task, a
 // terminal or a build is the only thing that starts a container.
 
-// Each test file gets its own project: see isolatedProject() in helpers.ts.
 isolatedProject();
 // The tasks this file's project holds are released between tests: a live task owns a container charged
 // against the executor's one memory budget, which every worker on this lane shares.
@@ -73,8 +72,6 @@ async function leaveProjectAsFound(page: Page): Promise<void> {
   }
 }
 
-// The add row needs 434px on one line and a portrait screen has less; below that the form stacks,
-// and this checks the stacked form.
 test.describe('Sandbox Configuration form on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
