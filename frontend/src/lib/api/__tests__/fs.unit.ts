@@ -9,7 +9,7 @@ import { setCsrfToken } from '../helpers';
  * to show its too-large, not-found or not-an-archive screen.
  *
  * Everything else the caller needs to keep saying is one of two things: the server's own sentence, or the
- * message of the action the user took (a save, a created file), which is why `writeFsFile` takes it.
+ * message of the action the person took (a save, a created file), which is why `writeFsFile` takes it.
  *
  * `fetch` is stubbed — no network.
  */

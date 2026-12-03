@@ -7,8 +7,8 @@
 # verifies it.
 #
 # The stamp hashes the bridge's inputs, not the binary: `go list -deps` covers a new import
-# with no file list to maintain, and a toolchain upgrade rewrites the artifact while
-# changing no source — a check that cries wolf there gets ignored.
+# with no file list to maintain, and a toolchain upgrade rewrites the artifact while changing
+# no source, so a stamp over the binary reports a false staleness that people learn to ignore.
 #
 # Usage:
 #   scripts/bridge-stamp.sh sources                # what the artifact is built from
@@ -35,7 +35,7 @@ bridge_sources() {
         echo "bridge-stamp: go list -deps $BRIDGE_MAIN failed" >&2
         return 1
     fi
-    # A template matching nothing prints nothing, and a stamp over just go.mod/go.sum would
+    # A template matching nothing prints nothing, and a stamp over only go.mod/go.sum would
     # agree with itself forever. The bridge's own package is always in the list.
     if [[ -z "$deps" ]] || ! grep -q 'pkg/bridge/agent' <<<"$deps"; then
         echo "bridge-stamp: no module sources resolved for $BRIDGE_MAIN" >&2

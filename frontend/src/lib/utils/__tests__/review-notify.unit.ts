@@ -175,7 +175,7 @@ describe('planReviewNotice', () => {
     });
 
     it('is one notification across projects, pointing at the fullest Review column', () => {
-        // Ingest received more of the arrivals, but Payments has the bigger pile to wade through.
+        // Ingest received more of the arrivals; Payments has more tasks waiting.
         const notice = plan(
             [group('ingest', 'i1', 'i2'), group('payments', 'p1')],
             { ingest: 2, payments: 9 },
