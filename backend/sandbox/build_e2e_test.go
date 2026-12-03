@@ -240,8 +240,8 @@ func TestBuildContextSelectsASubtreeOfThePinnedCommitForARealBuild(t *testing.T)
 	}
 }
 
-// The silent regression: a host-side commit would load fine and simply miss what the RUN steps wrote. The base
-// arrives over the archive mount, so this covers the no-pull path too.
+// A host-side commit would load fine and miss what the RUN steps wrote. The base arrives over the
+// archive mount, so this also covers the path with no pull.
 func TestLoadedImageCarriesWhatTheRunStepWrote(t *testing.T) {
 	requireHostImage(t, "docker.io/library/alpine:3.20")
 	sm, project, _ := buildE2E(t, map[string]string{
@@ -364,7 +364,7 @@ func TestLoadRetiresThePreviousImageOnlyAfterTheNewOneIsAccepted(t *testing.T) {
 			// What a real build would have pushed: the builder's tag, the labels, and the archive.
 			labelled := commitWithLabel(t, "docker.io/library/alpine:3.20", builtImage,
 				map[string]string{buildCacheKeyLabel: cacheKey})
-			// The image the project already holds: an older build in one case, the very same id in the other.
+			// The image the project already holds: an older build in one case, the same id in the other.
 			from := "docker.io/library/alpine:3.20"
 			if tc.sameID {
 				from = labelled

@@ -1,8 +1,8 @@
 /**
- * Extension identity: `<slugified-author>/<name>`. Manifests and the registry carry a display
- * author ("Microsoft"), the on-disk namespace is a slug ("microsoft"), so every comparison between
- * the installed, registry and local lists must use this key. Shared with the e2e helper so both
- * compute the same thing.
+ * extension-identity.ts holds the extension identity, `<slugified-author>/<name>`. Manifests and the
+ * registry carry a display author ("Microsoft") and the on-disk namespace is a slug ("microsoft"), so
+ * every comparison between the installed, registry and local lists uses this key. The e2e helper shares
+ * it, so both compute the same thing.
  */
 
 export function slugifyAuthor(author: string | undefined): string {

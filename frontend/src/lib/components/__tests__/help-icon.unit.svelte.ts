@@ -124,7 +124,7 @@ describe('HelpIcon — touch devices (press to show tooltip)', () => {
 
     it('stays open (repositioned) when the settings modal body scrolls', async () => {
         // The modal smooth-scrolls when a new provider card is revealed —
-        // that programmatic scroll can settle while the user just pressed the
+        // that programmatic scroll can settle while the person pressed the
         // icon, so scrolling must reposition the bubble, not dismiss it.
         stubTouch(true);
         renderIcon();

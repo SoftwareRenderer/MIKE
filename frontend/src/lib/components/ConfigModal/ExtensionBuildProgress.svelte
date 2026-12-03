@@ -23,7 +23,6 @@
 </div>
 
 <style>
-    /* In-card build progress (compact) */
     .ext-build {
         margin: 0 0 0.75rem;
     }

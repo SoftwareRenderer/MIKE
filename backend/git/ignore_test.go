@@ -169,8 +169,8 @@ func TestIsGitIgnoredAnswersFalseForAnythingButAPathInsideARepository(t *testing
 	}
 }
 
-// TestIgnoredPathsFromAListedSubdirectory: judged from `sub`, its own .gitignore answers for it and
-// the top-level rules still reach down.
+// TestIgnoredPathsFromAListedSubdirectory pins the subdirectory read: judged from `sub`, its own
+// .gitignore answers for it and the top-level rules still reach down.
 func TestIgnoredPathsFromAListedSubdirectory(t *testing.T) {
 	repo := ignoredPathsRepo(t)
 
@@ -186,7 +186,7 @@ func TestIgnoredPathsFromAListedSubdirectory(t *testing.T) {
 	}
 }
 
-// TestIgnoredPathsWithoutARepository: a plain folder answers unmarked, not dimmed or failed.
+// TestIgnoredPathsWithoutARepository pins that a plain folder answers unmarked, not dimmed or failed.
 func TestIgnoredPathsWithoutARepository(t *testing.T) {
 	plain := t.TempDir()
 	writeFile(t, plain, "notes.log", "x\n")

@@ -115,8 +115,9 @@ func TestHandleLSPRename_AppliesAllFiles(t *testing.T) {
 	}
 }
 
-// A language server that answers null has answered: the rename is over, nothing was written, and the
-// sentence says which of the two nulls it was. Neither is a turn failure.
+// TestHandleLSPRename_NullAnswerSettlesIt: a language server that answers null has answered: the
+// rename is over, nothing was written, and the sentence says which of the two nulls it was.
+// Neither is a turn failure.
 func TestHandleLSPRename_NullAnswerSettlesIt(t *testing.T) {
 	t.Parallel()
 	renamable := jsontext.Value(`{"jsonrpc":"2.0","id":1,"result":{"start":{"line":0,"character":0},"end":{"line":0,"character":3}}}`)

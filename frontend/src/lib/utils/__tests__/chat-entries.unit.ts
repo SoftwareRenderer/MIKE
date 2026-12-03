@@ -115,8 +115,8 @@ describe('the checkpoint band', () => {
     });
 
     it('names the newest saved turn before the message, never the one after it', () => {
-        // A band says "this was the state when the message arrived". Pointing it forward drew a checkpoint
-        // above the question that caused it, and drew that same band twice in a two-turn thread.
+        // A band says "this was the state when the message arrived": pointing it forward puts a
+        // checkpoint above the question that caused it, and draws that band twice in a two-turn thread.
         const entries = [user('u1'), assistant('a1'), user('u2'), assistant('a2')];
         const map = buildCheckpointStateMap(entries, sources({ hashes: [['a1', 'c1'], ['a2', 'c2']] }));
         expect(map.get(0)).toBeNull(); // the first message has no state before it
@@ -124,8 +124,8 @@ describe('the checkpoint band', () => {
     });
 
     it('draws no band for a turn that captured nothing', () => {
-        // No hash and nothing pending means there is no state to show: a bookmark over nothing is a lie
-        // about what the Changes panel can answer.
+        // No hash and nothing pending means there is no state to show: a bookmark over nothing promises
+        // an answer the Changes panel cannot give.
         const entries = [user('u1'), assistant('a1', [{ toolId: 't1' }]), user('u2')];
         expect(buildCheckpointStateMap(entries, sources()).get(2)).toBeNull();
     });
@@ -154,8 +154,8 @@ describe('the checkpoint band', () => {
     });
 
     it('gives a turn that saved nothing no band of its own', () => {
-        // The older turn keeps its band above the question that follows it, and a band is never offered at an
-        // assistant row — the newest turn's state has no row to sit on.
+        // The older turn keeps its band above the question that follows it, and a band is never offered
+        // at an assistant row — the newest turn's state has no row to sit on.
         const entries = [user('u1'), assistant('a1'), user('u2'), assistant('a2')];
         const map = buildCheckpointStateMap(entries, sources({ hashes: [['a1', 'c1']] }));
         expect(map.get(2)).toEqual({ isPending: false, commitHash: 'c1' });
@@ -289,14 +289,14 @@ describe('getCheckpointThreads', () => {
     });
 
     it('treats a same-second checkpoint as relevant despite precision mismatch', () => {
-        // checkpoint_message_time is second-precision (RFC3339) while entry created_at
-        // is nanosecond precision. A lexicographic compare would see "...36Z" > "...36.6Z"
-        // and wrongly exclude the fork thread, hiding the thread switcher. Compare as dates.
+        // checkpoint_message_time is second-precision (RFC3339) while entry created_at is nanosecond
+        // precision. A lexicographic compare sees "...36Z" > "...36.6Z" and excludes the fork thread,
+        // which hides the thread switcher, so the compare is by date.
         const e = { ...entry('user', 'make it count to 6'), createdAt: '2026-07-31T22:54:36.651306187Z' };
         const main = makeThread('main', undefined, undefined, false);
         const fork = makeThread('fork', '2026-07-31T22:54:36Z', 'main', true);
         expect(getCheckpointThreads(e, [main, fork], fork)).toBe(fork);
-        // And with 2+ relevant threads, requireOptions is satisfied (main + fork).
+        // Two relevant threads satisfy requireOptions (main + fork).
         expect(getCheckpointThreads(e, [main, fork], fork, true)).toBe(fork);
     });
 });
@@ -365,7 +365,7 @@ describe('buildEntriesFromMessages', () => {
         expect(entries[0].toolCalls![0].toolId).toBe('t1');
     });
 
-    // A reload reads the stored row: without the flag, a call the user stopped comes back as a red
+    // A reload reads the stored row: without the flag, a call a person stopped comes back as a red
     // Failed.
     it('restores the interrupted flag from the stored tool result', () => {
         const messages = [
@@ -405,7 +405,7 @@ describe('buildEntriesFromMessages', () => {
         ];
         const { entries } = buildEntriesFromMessages(messages);
         expect(entries[0].severity).toBe('info');
-        // default (warning) severity is left undefined
+        // The row leaves the default severity of warning undefined.
         expect(entries[1].severity).toBeUndefined();
     });
 
@@ -450,7 +450,7 @@ describe('buildEntriesFromMessages', () => {
         expect(entries[0].toolCalls![0].startedAt).toBeUndefined();
     });
 
-    // Legacy fork rows carry the role but no payload: they must render nothing, not a blank card.
+    // A forked row can carry the role without the payload: it must render nothing, not a blank card.
     it('drops a tool_call row that carries no invocation', () => {
         const messages = [
             { id: 'u1', role: 'user', content: 'count to 10', created_at: '2025-01-01T00:00:00Z' },
@@ -476,9 +476,9 @@ describe('buildEntriesFromMessages', () => {
 });
 
 describe('advisoryLabel', () => {
-    // The card title comes from the kind the executor recorded, never from severity:
-    // both producers post this change send severity "error", so titling by severity drew a
-    // merge conflict as "Workspace diagnostics".
+    // The card title comes from the kind the executor recorded, never from severity: both producers
+    // send severity "error", so a title read from severity calls a merge conflict
+    // "Workspace diagnostics".
     it('titles each known kind', () => {
         expect(advisoryLabel('diagnostics')).toBe('Workspace diagnostics');
         expect(advisoryLabel('merge_conflict')).toBe('Merge conflict');
@@ -502,7 +502,7 @@ describe('advisoryLabel', () => {
         expect(advisoryLabel(entries[0].kind)).toBe('Merge conflict');
         expect(advisoryLabel(entries[1].kind)).toBe('Environment note');
         expect(advisoryLabel(entries[2].kind)).toBe('Automated answer (parent context)');
-        // Never rendered as something the user said.
+        // Never drawn as something a person said.
         expect(entries.every(e => e.role === 'advisory')).toBe(true);
     });
 });
@@ -694,8 +694,8 @@ describe('takeEchoMatch', () => {
     });
 
     it('answers nothing when the id no longer resolves', () => {
-        // The transcript was rebuilt from rows while the request was in flight: appending the echo is the
-        // honest answer, renaming some other message is not.
+        // The transcript was rebuilt from rows while the request was in flight: the echo has no row
+        // to join, and renaming another message invents one.
         expect(takeEchoMatch(transcript, { entryId: 'gone-1', content: 'deploy it' })).toBeNull();
     });
 
@@ -733,7 +733,7 @@ describe('buildEntryMetas', () => {
 
     it('calls the oldest loaded row the first message only when nothing older is unloaded', () => {
         expect(metas()[0].isFirstUserMessage).toBe(true);
-        // The same window with older rows still to fetch: entry 0 is the oldest *loaded* row, and treating
+        // The same window with older rows still to fetch: entry 0 is the oldest loaded row, and treating
         // it as the thread's first hides its delete button and sends an edit down the wrong path.
         expect(metas({ hasEarlier: true })[0].isFirstUserMessage).toBe(false);
     });
@@ -772,8 +772,8 @@ describe('a send that failed for good', () => {
     });
 
     it('removes exactly one row when the send carried no text', () => {
-        // The filter this replaced matched on content, and an attachments-only send has none: it removed
-        // every textless user row it could find and left the notice beside a message still on screen.
+        // Matching on content would remove every textless user row, because an attachments-only send has
+        // none, and the notice would sit beside a message still on screen.
         const attachmentsOnly = [userRow('m1', '', { attachments: [{ mimeType: 'image/png', data: 'AAA' }] }), userRow('opt-9', '')];
         const after = removeFailedSend(attachmentsOnly, { entryId: 'opt-9', copy });
         expect(after.filter(e => e.role === 'user')).toHaveLength(1);

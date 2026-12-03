@@ -24,9 +24,8 @@ func sandboxFSProject(t *testing.T, s *Server, id, name, path string, sandboxEna
 	return p
 }
 
-// fsProject loads a project created by sandboxFSProject, the way the fs
-// handlers see it — validateFSPath takes the project the handler already
-// loaded, not the request.
+// fsProject loads a project created by sandboxFSProject, the way the fs handlers see it:
+// validateFSPath takes the project the handler already loaded, not the request.
 func fsProject(t *testing.T, s *Server, projectID string) *types.Project {
 	t.Helper()
 	if projectID == "" {
@@ -39,9 +38,8 @@ func fsProject(t *testing.T, s *Server, projectID string) *types.Project {
 	return p
 }
 
-// TestValidateFSPathSandboxMountScoping verifies that /home/sandbox/* client
-// paths are accepted only as the requesting project's own sandbox mount (and
-// only for sandbox-enabled projects), and rejected everywhere else — including
+// TestValidateFSPathSandboxMountScoping accepts a /home/sandbox/* client path only as the sandbox mount of
+// the requesting project, and only for a sandbox-enabled project. It rejects every other case, including
 // other mounts and host paths that merely live under /home/sandbox.
 func TestValidateFSPathSandboxMountScoping(t *testing.T) {
 	s := testServer(t)
@@ -56,11 +54,11 @@ func TestValidateFSPathSandboxMountScoping(t *testing.T) {
 		path      string
 		wantErr   bool
 	}{
-		// Sandbox-enabled project: own mount is allowed.
+		// A sandbox-enabled project: its own mount is allowed.
 		{name: "sandbox own mount file", projectID: "sbx", path: "/home/sandbox/sbxproj/file.txt", wantErr: false},
 		{name: "sandbox own mount root", projectID: "sbx", path: "/home/sandbox/sbxproj", wantErr: false},
 
-		// Sandbox-enabled project: any other /home/sandbox path is rejected.
+		// A sandbox-enabled project: any other /home/sandbox path is rejected.
 		{name: "sandbox other project mount", projectID: "sbx", path: "/home/sandbox/plainproj/file.txt", wantErr: true},
 		{name: "sandbox prefix-lookalike mount", projectID: "sbx", path: "/home/sandbox/sbxproj2/file.txt", wantErr: true},
 		{name: "sandbox host tree escape", projectID: "sbx", path: "/home/sandbox/MIKE/go.mod", wantErr: true},
@@ -74,10 +72,10 @@ func TestValidateFSPathSandboxMountScoping(t *testing.T) {
 		{name: "relative path not under workspace", projectID: "plain", path: ".worktrees/x", wantErr: true},
 		{name: "outside everything", projectID: "plain", path: "/etc/passwd", wantErr: true},
 
-		// Traversal via .. is cleaned away and then rejected.
+		// Traversal through .. is cleaned away and then rejected.
 		{name: "dotdot escape via sandbox prefix", projectID: "sbx", path: "/home/sandbox/../../etc/passwd", wantErr: true},
 
-		// No project: directory-picker flow has no constraint.
+		// With no project, the directory-picker flow has no constraint.
 		{name: "no project picker path", projectID: "", path: "/etc", wantErr: false},
 	}
 	for _, tt := range tests {
@@ -150,7 +148,7 @@ func TestFSForeignTaskIsRejected(t *testing.T) {
 		}
 	}
 
-	// mkdir is the one with a side effect: it must not run in the foreign task's tree.
+	// mkdir is the one with a side effect: it does not run in the foreign task's tree.
 	marker := filepath.Join(s.configStore.WorkspaceDir(), "other", foreign, "pwned")
 	req := testRequest(http.MethodPost, "/api/fs/mkdir?"+url.Values{"project": {a.ID}, "task": {foreign}}.Encode(),
 		map[string]string{"path": marker})
@@ -170,27 +168,27 @@ func TestFSForeignTaskIsRejected(t *testing.T) {
 	}
 }
 
-// TestValidateFSPathCraftedProjectName verifies a project name containing
-// path separators cannot widen the sandbox-mount allow-set.
+// TestValidateFSPathCraftedProjectName keeps a project name containing path separators from widening the
+// sandbox-mount allow-set.
 func TestValidateFSPathCraftedProjectName(t *testing.T) {
 	s := testServer(t)
 	dir := t.TempDir()
 	evil := sandboxFSProject(t, s, "evil", "a/../../b", filepath.Join(dir, "repo-evil"), true)
 
-	// MountPath cleans, so the mount is /home/b — neither the cleaned path it
-	// implies nor a lookalike under the mount root may be accepted.
+	// MountPath cleans, so the mount is /home/b. Neither the cleaned path it implies nor a lookalike under
+	// the mount root may be accepted.
 	if _, err := s.validateFSPath(evil, "", "/home/sandbox/b/x"); err == nil {
 		t.Error("crafted project name widened the allow-set: /home/sandbox/b/x was accepted")
 	}
 	if _, err := s.validateFSPath(evil, "", "/home/sandbox/a/../../b/x"); err == nil {
-		// Cleaned to /home/b/x — not under /home/sandbox, so it must fail
-		// the project-root/workspace checks.
+		// Cleaned to /home/b/x, which is not under /home/sandbox, so it fails the project-root and
+		// workspace checks.
 		t.Error("crafted project name widened the allow-set: dotdot mount path was accepted")
 	}
 }
 
-// TestFSMkdirProjectScoped verifies that project-scoped mkdir is validated
-// while the no-project directory-picker flow is not.
+// TestFSMkdirProjectScoped validates mkdir for a project-scoped request and not for the no-project
+// directory-picker flow.
 func TestFSMkdirProjectScoped(t *testing.T) {
 	s := testServer(t)
 	dir := t.TempDir()
@@ -214,25 +212,24 @@ func TestFSMkdirProjectScoped(t *testing.T) {
 		return rr.Code
 	}
 
-	// Inside the project (existing parent) → ok.
+	// A path inside the project whose parent exists is answered ok.
 	if code := doMkdir("plain", filepath.Join(repo, "sub", "newdir")); code != http.StatusOK {
 		t.Errorf("in-project mkdir: got %d, want 200", code)
 	}
-	// Outside the project → rejected (validation runs before the parent check).
+	// A path outside the project is rejected: validation runs before the parent check.
 	outside := filepath.Join(dir, "outside-mkdir")
 	if code := doMkdir("plain", outside); code != http.StatusBadRequest {
 		t.Errorf("outside-project mkdir: got %d, want 400", code)
 	}
-	// No project (picker flow) → still allowed anywhere.
+	// With no project, the picker flow is still allowed anywhere.
 	picker := filepath.Join(dir, "picker-mkdir")
 	if code := doMkdir("", picker); code != http.StatusOK {
 		t.Errorf("no-project picker mkdir: got %d, want 200", code)
 	}
 }
 
-// TestValidateFSPathContainerSpellingNamesTheHostFile: the container spelling is a name inside the
-// project's container, so what validateFSPath() hands back has to be the host file it stands for, jailed
-// like every other path.
+// TestValidateFSPathContainerSpellingNamesTheHostFile answers the host file a container spelling stands for,
+// jailed like every other path. The container spelling is a name inside the project's container.
 func TestValidateFSPathContainerSpellingNamesTheHostFile(t *testing.T) {
 	s := testServer(t)
 	dir := t.TempDir()
@@ -283,7 +280,7 @@ func TestValidateFSPathMountShapedHostPathStillResolvesLinks(t *testing.T) {
 	s := testServer(t)
 	name := "mikeshapelink"
 	// The collision is a host path equal to the container mount, so the test aims the mount at its own
-	// tree: the product's root sits under a directory this user does not own, and a test must not create
+	// tree: the product's root sits under a directory this user does not own, and a test does not create
 	// it there.
 	t.Cleanup(sandbox.SetMountRoot(filepath.Join(t.TempDir(), "mount")))
 	root := sandbox.MountPath(name)
@@ -311,16 +308,16 @@ func TestValidateFSPathMountShapedHostPathStillResolvesLinks(t *testing.T) {
 	if got, err := s.validateFSPath(proj, "", filepath.Join(root, "link", "secret.txt")); err == nil {
 		t.Errorf("read through a committed symlink was accepted as %q; its bytes are outside the project", got)
 	}
-	// The same path spelled the container way is the request the browser actually sends. It is the same
-	// string here — which is the collision — so a fix that answers only one spelling shows up here.
+	// The same path spelled the container way is the request the browser sends. It is the same
+	// string here — which is the collision — so a handler that answers one spelling only shows up here.
 	if got, err := s.validateFSPath(proj, "", filepath.Join(sandbox.MountPath(name), "link", "secret.txt")); err == nil {
 		t.Errorf("the container spelling read through a committed symlink and was accepted as %q", got)
 	}
 }
 
-// TestFSSandboxPathRoundTripsThroughSymlinkedProjectPath: a project registered through a symlink puts
-// the jail's resolved answer and the caller's root in different trees, and the container path built from
-// them still has to name the directory that was asked for.
+// TestFSSandboxPathRoundTripsThroughSymlinkedProjectPath keeps the container path naming the directory that was
+// asked for. A project registered through a symlink puts the jail's resolved answer and the caller's root in
+// different trees.
 func TestFSSandboxPathRoundTripsThroughSymlinkedProjectPath(t *testing.T) {
 	s := testServer(t)
 	realDir := t.TempDir()
@@ -367,9 +364,8 @@ func TestFSSandboxPathRoundTripsThroughSymlinkedProjectPath(t *testing.T) {
 	}
 }
 
-// TestFSRoutesOfASandboxedProjectActOnTheHostBytes: a sandboxed project's worktree is a host directory
-// the container bind-mounts, so the paste and the folder download read and write it with the server's own
-// privileges, from a tree the task controls.
+// TestFSRoutesOfASandboxedProjectActOnTheHostBytes reads and writes a sandboxed project's worktree with the
+// server's own privileges, from a tree the task controls: it is a host directory the container bind-mounts.
 func TestFSRoutesOfASandboxedProjectActOnTheHostBytes(t *testing.T) {
 	s := testServer(t)
 	sandboxcheck.RequireAvailable(t, s.sandboxMgr)
@@ -404,9 +400,9 @@ func TestFSRoutesOfASandboxedProjectActOnTheHostBytes(t *testing.T) {
 	}
 }
 
-// TestFSListingOfASandboxedProjectReadsHostBytesWithNoContainer: a sandboxed listing reads the host
-// directory the container bind-mounts and answers in the container spelling, and starts no container —
-// a paused task must stay paused when someone opens its files.
+// TestFSListingOfASandboxedProjectReadsHostBytesWithNoContainer reads the host directory the container
+// bind-mounts, answers in the container spelling, and starts no container: a paused task stays paused when
+// someone opens its files.
 func TestFSListingOfASandboxedProjectReadsHostBytesWithNoContainer(t *testing.T) {
 	s := testServer(t)
 	sandboxcheck.RequireAvailable(t, s.sandboxMgr)
@@ -495,8 +491,8 @@ func TestFSListingOfASandboxedProjectReadsHostBytesWithNoContainer(t *testing.T)
 	}
 }
 
-// TestFSMkdirOfASandboxedProjectMakesTheHostDirectory: a sandboxed mkdir writes the host directory the
-// container spelling names, and the jail still refuses one outside the tree.
+// TestFSMkdirOfASandboxedProjectMakesTheHostDirectory writes the host directory the container spelling names,
+// and the jail still refuses one outside the tree.
 func TestFSMkdirOfASandboxedProjectMakesTheHostDirectory(t *testing.T) {
 	s := testServer(t)
 	sandboxcheck.RequireAvailable(t, s.sandboxMgr)
@@ -530,8 +526,8 @@ func TestFSMkdirOfASandboxedProjectMakesTheHostDirectory(t *testing.T) {
 	}
 }
 
-// TestFSCrossProjectPasteUsesEachSidesOwnMount: each side is translated by the project of the scope it was
-// resolved against, so a source path wearing the destination's mount names no file.
+// TestFSCrossProjectPasteUsesEachSidesOwnMount translates each side by the project of the scope it was resolved
+// against, so a source path wearing the destination's mount names no file.
 func TestFSCrossProjectPasteUsesEachSidesOwnMount(t *testing.T) {
 	s := testServer(t)
 	sandboxcheck.RequireAvailable(t, s.sandboxMgr)

@@ -20,6 +20,8 @@ var toolDisplayNames = map[string]string{
 	types.ToolLSPRename:     "LSP Rename",
 }
 
+// GetToolDisplayName is the short label a tool call is shown under; a tool the map does not name keeps
+// its own name.
 func GetToolDisplayName(toolName string) string {
 	if name, ok := toolDisplayNames[toolName]; ok {
 		return name
@@ -27,7 +29,7 @@ func GetToolDisplayName(toolName string) string {
 	return toolName
 }
 
-// ─── JSON Schema structs (fields serialized in declaration order) ───
+// The JSON Schema structs below serialize their fields in declaration order.
 
 type paramSchema struct {
 	Type        string          `json:"type"`
@@ -90,9 +92,10 @@ type editTaskProps struct {
 	ParentTaskID paramSchema `json:"parent_task_id"`
 }
 
-// ─── Shared tool definitions (single source of truth) ───
+// --- Shared tool definitions ---
 
-// newTool wraps a tool's parameter struct. Struct field order determines the order the LLM sees parameters.
+// newTool builds one tool definition from its parameter struct. The order of that struct's fields is the
+// order the LLM sees the parameters in.
 func newTool[P any](name, displayName, description string, props P, required []string) types.ChatTool {
 	return types.ChatTool{
 		Type: "function",
@@ -190,7 +193,7 @@ var toolViewTasks = newTool(types.ToolViewTasks, "View Tasks",
 	"List all tasks with status 'backlog' in the current project. Returns an array of tasks with id, title, prompt, and parent_task_id fields.", map[string]any{},
 	[]string{})
 
-// ─── LSP tool definitions ───
+// --- LSP tool definitions ---
 
 type lspSymbolProps struct {
 	Path   paramSchema `json:"path"`
@@ -280,7 +283,7 @@ var toolEditTask = newTool(types.ToolEditTask, "Edit Task",
 	},
 	[]string{"task_id"})
 
-// ─── Mode-specific tool sets ───
+// --- Mode-specific tool sets ---
 
 // GetPlanModeToolDefinitions returns the restricted set of tools available in plan mode.
 func GetPlanModeToolDefinitions() []types.ChatTool {
@@ -310,6 +313,7 @@ func GetExploreModeToolDefinitions() []types.ChatTool {
 	}
 }
 
+// GetToolDefinitions is the tool set a turn is offered.
 func GetToolDefinitions() []types.ChatTool {
 	return []types.ChatTool{
 		toolReadFile,

@@ -26,8 +26,8 @@ func pinFixtureRepo(t *testing.T, s *Server, name string) (projID, repoPath, hea
 	return projID, tmpDir, strings.TrimSpace(testgit.GitOutput(t, tmpDir, "rev-parse", "HEAD"))
 }
 
-// refExists reports any ref, including ones MIKE does not own — a user branch has to survive cleanup, and
-// a snapshot-only helper could not say so.
+// refExists reports any ref, including ones MIKE does not own — a user branch survives cleanup, and a
+// snapshot-only helper cannot say so.
 func refExists(t *testing.T, repoPath, ref string) bool {
 	t.Helper()
 	cmd := exec.Command("git", "show-ref", "--verify", "--quiet", ref)
@@ -43,8 +43,8 @@ func TestDeleteTaskUnpinsOnlyItsSnapshots(t *testing.T) {
 	taskA := createTestTask(t, s, projID, "task a")
 	taskB := createTestTask(t, s, projID, "task b")
 
-	// Two kinds of pins on task A (a checkpoint and a thread handoff), one on task B, plus a ref of the
-	// user's own that must survive.
+	// Two kinds of pins on task A (a checkpoint and a thread handoff), one on task B, plus a ref of the user's
+	// own that survives.
 	pinned := []string{
 		git.SnapshotRef(taskA, "asst-1"),
 		git.SnapshotRef(taskA, git.ThreadSnapshotOwner("thread-a1")),

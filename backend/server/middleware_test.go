@@ -11,11 +11,10 @@ import (
 	"mike/pkg/logging"
 )
 
-// TestMiddlewareAuthenticationGating is the auth gate as one matrix: which paths and
-// methods are public, and what a caller with no cookie, a bogus cookie, or a real
-// session is told. Anything outside publicPaths must answer 401. The extension-asset and
-// preview-path tests below stay separate because they are public for a reason and are
-// judged on "not 401" rather than on an exact status.
+// TestMiddlewareAuthenticationGating is the auth gate as one matrix: which paths and methods are public,
+// and what a caller with no cookie, a bogus cookie, or a real session is told. Anything outside publicPaths
+// must answer 401. The extension-asset and preview-path tests below stay separate because they are public
+// for a reason and are judged on "not 401" rather than on an exact status.
 func TestMiddlewareAuthenticationGating(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -71,9 +70,9 @@ func TestMiddlewareAuthenticationGating(t *testing.T) {
 	}
 }
 
-// TestCleartextIsRedirectedToHTTPS: this server has no plain-HTTP answer. The hybrid listener still
-// accepts a cleartext connection so that the `http://host:3000` a person typed gets this redirect instead
-// of a TLS error, and a proxy that says it terminated TLS is answered rather than pointed at itself.
+// TestCleartextIsRedirectedToHTTPS gives this server no plain-HTTP answer. The hybrid listener still accepts a
+// cleartext connection so that the http://host:3000 a person typed gets this redirect instead of a TLS error,
+// and a proxy that says it terminated TLS is answered rather than pointed at itself.
 func TestCleartextIsRedirectedToHTTPS(t *testing.T) {
 	s := testServer(t)
 
@@ -102,9 +101,9 @@ func TestCleartextIsRedirectedToHTTPS(t *testing.T) {
 	}
 }
 
-// TestTheWorkersOwnFilesAnswerWithNoSession: a service worker fetches its own scripts with no session to
-// present, and it precaches `/index.html` by name and abandons its install on a non-200. The companion
-// script it imports and the document it caches are therefore answered before anyone signs in.
+// TestTheWorkersOwnFilesAnswerWithNoSession serves the scripts a service worker fetches with no session to
+// present. It precaches /index.html by name and abandons its install on a non-200, so the companion script it
+// imports and the document it caches are answered before anyone signs in.
 func TestTheWorkersOwnFilesAnswerWithNoSession(t *testing.T) {
 	s := testServer(t)
 
@@ -112,7 +111,7 @@ func TestTheWorkersOwnFilesAnswerWithNoSession(t *testing.T) {
 		req := secureRequest(httptest.NewRequest(http.MethodGet, path, nil))
 		req.Host = "localhost"
 		rr := httptest.NewRecorder()
-		// The chain Serve installs over the router, which is what serves the frontend — the bare mux
+		// The chain Serve() installs over the router, which is what serves the frontend — the bare mux
 		// answers nothing outside the API.
 		s.middlewareChain(s.router).ServeHTTP(rr, req)
 		if rr.Code != http.StatusOK {
@@ -174,9 +173,9 @@ func TestMiddlewareSessionIDInContext(t *testing.T) {
 	}
 }
 
-// TestMiddlewareCORSIsSameOriginOnly covers both halves of one rule: no Allow-Origin
-// with and without an Origin header. The app is served from its own origin, so
-// reflecting the caller would only widen what the SPA can be read by.
+// TestMiddlewareCORSIsSameOriginOnly covers both halves of one rule: no Allow-Origin, with and without an
+// Origin header. The app is served from its own origin, so reflecting the caller would only widen what the
+// SPA can be read by.
 func TestMiddlewareCORSIsSameOriginOnly(t *testing.T) {
 	for _, origin := range []string{"", "http://localhost:3000"} {
 		name := "same-origin request (no Origin header)"
@@ -282,9 +281,9 @@ func staticBody(v any) func(t *testing.T) any {
 	return func(*testing.T) any { return v }
 }
 
-// TestPanicRecovery_ReportsTheRouteAndLeaksNothing: a recovered panic answers MIKE's own 500, and
-// neither end of the record repeats what it caught. The client never sees the panic value; the log names
-// the route and never the request, because a preview path segment is a live bearer token.
+// TestPanicRecovery_ReportsTheRouteAndLeaksNothing answers a recovered panic with MIKE's own 500, and neither
+// end of the record repeats what it caught. The client never sees the panic value; the log names the route and
+// never the request, because a preview path segment is a live bearer token.
 func TestPanicRecovery_ReportsTheRouteAndLeaksNothing(t *testing.T) {
 	t.Run("the panic value does not reach the client", func(t *testing.T) {
 		panicValue := "SENSITIVE-INTERNAL-DETAIL"
@@ -356,8 +355,8 @@ func TestHostPinMiddleware(t *testing.T) {
 		{name: "IPv6 loopback bracketed", addr: ":0", host: "[::1]:3000", want: http.StatusOK},
 		{name: "IPv6 loopback bare", addr: ":0", host: "::1", want: http.StatusOK},
 		{name: "uppercase LOCALHOST", addr: ":0", host: "LOCALHOST:3000", want: http.StatusOK},
-		// A rebinding attack must present its own origin as Host — which is
-		// exactly the value that is not allowed.
+		// A rebinding attack has to present its own origin as Host, which is exactly the value that is
+		// not allowed.
 		{name: "attacker domain", addr: ":0", host: "evil.test:3000", want: http.StatusMisdirectedRequest},
 		{name: "attacker domain pointing at loopback", addr: ":0", host: "rebind.attacker.io", want: http.StatusMisdirectedRequest},
 		{name: "foreign LAN ip", addr: ":0", host: "10.1.2.3:3000", want: http.StatusMisdirectedRequest},
@@ -424,7 +423,7 @@ func TestHostPinMiddlewareAnswersFromTheResolvedList(t *testing.T) {
 		{host: "OTHER.LAN", want: http.StatusOK},
 		{host: "localhost:3000", want: http.StatusOK},
 		{host: "evil.test:3000", want: http.StatusMisdirectedRequest},
-		// Prefix/suffix tricks must not match an allowlist entry.
+		// Prefix/suffix tricks match no allowlist entry.
 		{host: "kanban.example.com.evil.test", want: http.StatusMisdirectedRequest},
 		{host: "xkanban.example.com", want: http.StatusMisdirectedRequest},
 		// Set in the environment and wired out of the list: the request-time read is gone.
@@ -444,9 +443,8 @@ func TestHostPinMiddlewareAnswersFromTheResolvedList(t *testing.T) {
 	}
 }
 
-// TestHostPinMiddlewareCoversUpgradesAndPublicPaths pins down the "mounted
-// early" requirement: the check runs before routing, so it also guards the
-// WebSocket upgrades and paths that are exempt from authentication.
+// TestHostPinMiddlewareCoversUpgradesAndPublicPaths holds the "mounted early" requirement: the check runs
+// before routing, so it also guards the WebSocket upgrades and the paths exempt from authentication.
 func TestHostPinMiddlewareCoversUpgradesAndPublicPaths(t *testing.T) {
 	s := testServer(t)
 
@@ -459,8 +457,8 @@ func TestHostPinMiddlewareCoversUpgradesAndPublicPaths(t *testing.T) {
 		t.Fatalf("public path with foreign Host: status = %d, want 421", rr.Code)
 	}
 
-	// WebSocket upgrade (stream / lsp / terminal) is likewise Host-checked —
-	// it must not reach the upgrade handler with a 401/400 from downstream.
+	// A WebSocket upgrade (stream, lsp, terminal) is likewise Host-checked: it does not reach the upgrade
+	// handler with a 401/400 from downstream.
 	req = httptest.NewRequest(http.MethodGet, "/api/stream", nil)
 	req.Host = "evil.test:3000"
 	req.Header.Set("Upgrade", "websocket")

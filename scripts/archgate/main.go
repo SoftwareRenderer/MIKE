@@ -20,7 +20,7 @@ package main
 //	go run ./scripts/archgate                 # all rules, compare against baselines
 //	go run ./scripts/archgate -rule env       # one rule
 //	go run ./scripts/archgate -update         # rewrite baselines from the current tree
-//	go run ./scripts/archgate -v              # list every baselined violation, not just the count
+//	go run ./scripts/archgate -v              # list every baselined violation, not only the count
 //
 // Exit codes: 0 clean, 1 findings, 2 inputs missing (a scanned directory is gone).
 

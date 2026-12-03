@@ -45,9 +45,9 @@ func readWindow(t *testing.T, s *Server, path string) ([]types.TaskMessage, http
 	return messages, rr.Header()
 }
 
-// The window is the newest N units of the conversation, oldest first, and its two headers say whether older
-// content exists and where to ask for it. A thread that fits the window is answered whole and promises
-// nothing older.
+// TestMessagesRouteAnswersTheNewestWindow answers the window as the newest N units of the conversation,
+// oldest first, and its two headers say whether older content exists and where to ask for it. A thread that
+// fits the window is answered whole and promises nothing older.
 func TestMessagesRouteAnswersTheNewestWindow(t *testing.T) {
 	const wholeThread = -1
 
@@ -180,10 +180,10 @@ func TestMessagesRouteRefusesABadWindowRequest(t *testing.T) {
 	}
 }
 
-// The two reads a returning tab repeats are asked on every return, so each must be answerable with no body
-// when it says nothing moved, and must not be kept. The handler owns the lifetime and CompressMiddleware
-// owns the digest, so neither route sets an ETag of its own, and a durable write moves the digest the
-// stored copy was revalidated against.
+// TestARepeatingReadIsAnsweredFromARevalidatableCopy answers the two reads a returning tab repeats with no
+// body when it says nothing moved, and keeps neither. The handler owns the lifetime and CompressMiddleware()
+// owns the digest, so neither route sets an ETag of its own, and a durable write moves the digest the stored
+// copy was revalidated against.
 func TestARepeatingReadIsAnsweredFromARevalidatableCopy(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -275,7 +275,8 @@ func getRevalidating(t *testing.T, s *Server, url, ifNoneMatch string) *httptest
 	return testResponseAuth(t, s, req)
 }
 
-// A floor bounds an older page, so the route refuses it without `before`.
+// TestMessagesRouteRefusesAFloorAloneOrUnissued refuses a floor without `before`, because a floor bounds an
+// older page.
 func TestMessagesRouteRefusesAFloorAloneOrUnissued(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)

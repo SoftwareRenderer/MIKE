@@ -15,10 +15,8 @@ import (
 	"testing"
 )
 
-/**
- * These tests read the archive back and check its framing, because that is what a folder's bytes have to
- * survive: the right entries, in the right names, unpackable.
- */
+// These tests read the archive back and check its framing, because that is what a folder's bytes have
+// to survive: the right entries, in the right names, unpackable.
 
 type tarEntry struct {
 	typeflag byte

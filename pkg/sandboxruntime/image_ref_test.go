@@ -181,7 +181,7 @@ func TestValidateConfiguredImageRef(t *testing.T) {
 		if !strings.Contains(err.Error(), "fully qualified") {
 			t.Errorf("ValidateConfiguredImageRef(%q) error = %q, want it to say what is required", image, err)
 		}
-		// The message must name a usable alternative, not just refuse.
+		// The message must name a usable alternative, not only refuse.
 		if !strings.Contains(err.Error(), QualifyDockerImageRef(image)) && !strings.Contains(err.Error(), "localhost/") {
 			t.Errorf("ValidateConfiguredImageRef(%q) error = %q, want an example ref", image, err)
 		}

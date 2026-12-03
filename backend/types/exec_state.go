@@ -3,8 +3,8 @@ package types
 // ExecutionState is where a task's run stands right now, independent of its board column.
 // The values cross SQLite, JSON and WebSocket frames, so they are the wire format and must not change.
 //
-// merge_conflict is deliberately absent: a conflict lives in Task.HasMergeConflict, so the state can keep
-// saying "running" while the user resolves it.
+// merge_conflict is absent by design: a conflict lives in Task.HasMergeConflict, so the state keeps
+// saying "running" while a person resolves it.
 type ExecutionState string
 
 const (
@@ -23,9 +23,9 @@ const (
 	ExecStateFailed ExecutionState = "failed"
 )
 
-// InFlight reports whether a run is live rather than waiting. store.inFlightStates is the same set in SQL
-// and taskIsInFlight (frontend) mirrors it; terminalTurnStates (backend/stream) counts "paused" and answers
-// a different question - which states leave nothing owed to a subscriber.
+// InFlight reports whether a run is live rather than waiting. store.inFlightStates is the same set
+// in SQL and taskIsInFlight (frontend) mirrors it; terminalTurnStates (backend/stream) counts
+// "paused" and answers a different question — which states leave nothing owed to a subscriber.
 func (s ExecutionState) InFlight() bool {
 	return s == ExecStateRunning || s == ExecStatePullingImage
 }

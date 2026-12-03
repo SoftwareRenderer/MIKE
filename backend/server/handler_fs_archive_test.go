@@ -23,7 +23,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// The members every fixture archive holds, and the row each must be listed as.
+// archiveFixtureMembers is the members every fixture archive holds, and the row each is listed as.
 var archiveFixtureMembers = []struct {
 	name string
 	body string
@@ -35,7 +35,7 @@ var archiveFixtureMembers = []struct {
 	{name: "blob.bin", body: "\x00\x01\x02\x03not text"},
 }
 
-// archiveStamp is 2023-11-14T22:13:20Z, the stamp every fixture member carries.
+// archiveFixtureStamp is 2023-11-14T22:13:20Z, the stamp every fixture member carries.
 var archiveFixtureStamp = time.Unix(1700000000, 0).UTC()
 
 const archiveFixtureStampText = "2023-11-14T22:13:20Z"
@@ -192,8 +192,9 @@ func TestFSArchiveListsAnArchiveOnDisk(t *testing.T) {
 	}
 }
 
-// The review panel asks for the archive a task committed, and a done task has no worktree left to name:
-// a committed object is read from the project checkout, which still holds it.
+// TestFSArchiveListsACommittedArchive answers the archive a task committed for the review panel. A done task
+// has no worktree left to name, so a committed object is read from the project checkout, which still holds
+// it.
 func TestFSArchiveListsACommittedArchive(t *testing.T) {
 	s := testServer(t)
 	cookie, _ := loginTestCSRF(t, s)
@@ -234,9 +235,9 @@ func TestFSArchiveListsACommittedArchive(t *testing.T) {
 	}
 }
 
-// The diff panel names an archive relative to the repository root and reaches the same bytes the explorer
-// names in full. Stepping out of the tree is refused like any other escape: the join happens before the
-// jail, not instead of it.
+// TestFSArchiveAcceptsARepositoryRelativePath reaches, from the name the diff panel gives relative to the
+// repository root, the same bytes the explorer names in full. Stepping out of the tree is refused like any
+// other escape: the join happens before the jail, not instead of it.
 func TestFSArchiveAcceptsARepositoryRelativePath(t *testing.T) {
 	s := testServer(t)
 	cookie, _ := loginTestCSRF(t, s)
@@ -292,8 +293,8 @@ func TestFSArchiveEntryReadsOneMember(t *testing.T) {
 	}
 }
 
-// An archive member is bounded by the same ceiling as a file the editor opens, and a member that is not
-// text is refused rather than shown as replacement characters.
+// TestFSArchiveEntryRefusesWhatTheEditorCannotShow bounds an archive member by the same ceiling as a file the
+// editor opens, and refuses a member that is not text rather than showing it as replacement characters.
 func TestFSArchiveEntryRefusesWhatTheEditorCannotShow(t *testing.T) {
 	s := testServer(t)
 	cookie, _ := loginTestCSRF(t, s)
@@ -332,9 +333,9 @@ func TestFSArchiveEntryRefusesWhatTheEditorCannotShow(t *testing.T) {
 	}
 }
 
-// The refusals are the route's own vocabulary: a name that is not an archive, a name that is a directory,
-// a name that is not a file at all, and a name that is not in this project — the same refusal whichever
-// of the two branches asked for it, the working tree or the committed object.
+// TestFSArchiveRefusals answers with the vocabulary of the route: a name that is not an archive, a name that
+// is a directory, a name that is not a file at all, and a name that is not in this project — the same refusal
+// whichever of the two branches asked for it, the working tree or the committed object.
 func TestFSArchiveRefusals(t *testing.T) {
 	s := testServer(t)
 	cookie, _ := loginTestCSRF(t, s)
@@ -396,8 +397,8 @@ func TestFSArchiveRefusals(t *testing.T) {
 	}
 }
 
-// The refusal vocabulary is one switch, so it is pinned as one table: every error the reader can answer
-// with has a status and a sentence a person can act on.
+// TestFailArchiveVocabulary pins the refusal vocabulary as one table, because it is one switch: every error
+// the reader can answer with has a status and a sentence a person can act on.
 func TestFailArchiveVocabulary(t *testing.T) {
 	for _, tc := range []struct {
 		err  error

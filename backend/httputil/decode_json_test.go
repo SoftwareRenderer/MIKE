@@ -7,11 +7,10 @@ import (
 	"testing"
 )
 
-// TestDecodeJSONBoundsTheBody pins the two different failures a handler's client sees:
-// a malformed body is a 400, an oversized one is a 413. Answering "invalid request
-// body" to a body that was simply too big tells the client to retry with the same
-// bytes forever; and without any bound at all, one authenticated request could make
-// the server allocate until it dies.
+// TestDecodeJSONBoundsTheBody pins the two different failures a handler's client sees: a
+// malformed body is a 400, an oversized one is a 413. Answering "invalid request body" to a
+// body that was too big tells the client to retry with the same bytes forever; and without
+// any bound, one authenticated request could make the server allocate until it dies.
 func TestDecodeJSONBoundsTheBody(t *testing.T) {
 	const limit = 1 << 10
 
@@ -38,8 +37,9 @@ func TestDecodeJSONBoundsTheBody(t *testing.T) {
 	}
 }
 
-// The message ceiling is sized by the file limit it carries attachments at, so this keeps the derivation
-// honest in both directions: the biggest thing the UI sends fits, and the number stays a bound.
+// The message ceiling is sized by the file limit it carries attachments at, so this keeps the
+// derivation honest in both directions: the biggest thing the UI sends fits, and the number stays a
+// bound.
 func TestMaxMessageBodyBytesCoversTheLargestRealPayload(t *testing.T) {
 	const (
 		maxImages   = 4                // frontend/src/lib/utils/attachments.ts MAX_IMAGES
@@ -63,8 +63,8 @@ func TestMaxMessageBodyBytesCoversTheLargestRealPayload(t *testing.T) {
 	}
 }
 
-// TestGeneralJSONBoundStaysTighterThanTheMessageBound keeps the widening to the routes that need it: the
-// general bound is the tighter of the pair at every limit the ladder can resolve.
+// TestGeneralJSONBoundStaysTighterThanTheMessageBound keeps the widening to the routes that need
+// it: the general bound is the tighter of the pair at every limit the ladder can resolve.
 func TestGeneralJSONBoundStaysTighterThanTheMessageBound(t *testing.T) {
 	if MaxRequestBodyBytes > 32<<20 {
 		t.Errorf("MaxRequestBodyBytes = %d: nothing without an attachment needs this much", MaxRequestBodyBytes)

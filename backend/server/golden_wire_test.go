@@ -7,10 +7,10 @@ package server
 // renders a blank panel.
 //
 // Volatile content is normalized rather than excluded: a temp-directory path, a wall-clock timestamp
-// and a commit object id are what change between runs, and all three are rewritten (see
-// normalizeWire). TestGoldenWire_IsStableAcrossRuns captures everything again under a *different*
-// temp directory, so an unnormalized path, timestamp or object id fails there. A golden that only
-// passes in the run that generated it is not an anchor.
+// and a commit object id are what change between runs, and all three are rewritten; see normalizeWire.
+// TestGoldenWire_IsStableAcrossRuns captures everything again under a different temp
+// directory, so an unnormalized path, timestamp or object id fails there. A golden that only passes in the
+// run that generated it is not an anchor.
 //
 // Regenerate deliberately: go test ./backend/server/ -run TestGoldenWire -update
 // and read the diff. A golden update that no change asked for is a wire change nobody approved.
@@ -57,11 +57,11 @@ var volatileKeys = map[string]bool{
 	"csrf_token": true, "token": true, "preview_url": true,
 }
 
-// api_key is deliberately NOT volatile. maskAPIKeys answers the fixed string "••••••••••" for any
+// api_key is not volatile. maskAPIKeys answers the fixed string "••••••••••" for any
 // stored key, so the masked value is deterministic and pinning it is the assertion that the endpoint
 // masks: collapsing it to a marker would print the same golden for a masked key and a leaked one.
 
-// goldenAPIKey is stored in the fixture config so the config golden pins the *masked* key shape. It
+// goldenAPIKey is stored in the fixture config so the config golden pins the masked key shape. It
 // is also checked against the raw body in checkGoldenConfig, so the assertion does not depend on the
 // mask staying pinned.
 
@@ -70,8 +70,8 @@ var volatileKeys = map[string]bool{
 // is part of the contract.
 func tmpPrefixes(s *Server, fixtureRepo string) []string {
 	prefixes := make([]string, 0, 2)
-	// The server's own workspace dir, read back from its configuration: the resolved --worktrees-dir
-	// decision is handed to NewServer, and no test writes it into this process's environment any more.
+	// The workspace dir of the server comes back from its configuration: the resolved --worktrees-dir
+	// decision is handed to NewServer(), and a test never writes it into this process's environment.
 	if cfg, err := s.configStore.GetConfig(); err == nil && cfg.WorkspaceDir != "" {
 		prefixes = append(prefixes, filepath.Dir(cfg.WorkspaceDir))
 	}
@@ -211,12 +211,12 @@ func setupGoldenFixture(t *testing.T) (tmpRoots []string, s *Server) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	// A WorktreeManager of our own: NewServer keeps its worktreeMgr as a local (it is injected into
-	// the handlers, not stored on Server), and the fixture only needs git-side effects on the repo.
+	// A WorktreeManager of the fixture: NewServer() keeps its worktreeMgr as a local (it is injected into the
+	// handlers, not stored on Server), and the fixture only needs git-side effects on the repo.
 	wm := git.NewWorktreeManager(s.store, s.configStore)
 
 	// StatusDone from the start, so the diff endpoint takes the done-task snapshot path: that is the
-	// branch whose stored body must stay the parsed body (?parsed=1), and the one GET that writes.
+	// branch whose stored body stays the parsed body (?parsed=1), and the one GET that writes.
 	done := &types.Task{
 		ID: goldenTaskID, ProjectID: goldenProjectID, Title: "Golden done task",
 		Prompt: "add a file", Status: types.StatusDone, Branch: "task/" + goldenTaskID,
@@ -252,7 +252,7 @@ func setupGoldenFixture(t *testing.T) (tmpRoots []string, s *Server) {
 	}
 
 	// Seed configuration so the config golden pins the shapes a bare config omits: a provider with a
-	// stored key (the response must carry the mask, never the key), the worker/utility pairs, the
+	// stored key (the response carries the mask, never the key), the worker/utility pairs, the
 	// *bool preferences at a non-default value, and a shortcut object. Left at defaults the endpoint
 	// answers a dozen fields and the golden anchors almost nothing.
 	yes, apiKey := true, goldenAPIKey

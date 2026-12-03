@@ -14,7 +14,8 @@ import (
 // DefaultMemSupervisorInterval is how often MemorySupervisor.TickOnce runs in production.
 const DefaultMemSupervisorInterval = 5 * time.Second
 
-// StopTask's transition overwrites this text; the supervisor writes it after stop returns.
+// memoryPauseOutput is the output the supervisor writes when it pauses a task for memory pressure.
+// StopTask's transition overwrites this text, so the supervisor writes it after stop returns.
 const memoryPauseOutput = "Paused for memory pressure — resumes automatically when memory frees"
 
 // defaultIdleSandboxGrace is how long a container may belong to a task that is not working before the
@@ -119,8 +120,7 @@ func (s *MemorySupervisor) Start() {
 	}()
 }
 
-// Stop terminates the supervisor goroutine and waits for it to exit.
-// Safe to call when Start was never invoked.
+// Stop terminates the supervisor goroutine, waits for it to exit, and is safe when Start never ran.
 func (s *MemorySupervisor) Stop() {
 	s.stopOnce.Do(func() { close(s.stopCh) })
 	if s.started.Load() {
@@ -209,7 +209,7 @@ func (s *MemorySupervisor) TickOnce() {
 	}
 	if startErr != nil {
 		logging.For(logging.Exec).With(logging.TaskID, candidate.ID).Warnf("memory supervisor: resume failed: %v", startErr)
-		// Restore flag so a start failure doesn't leave the task orphaned as user-paused.
+		// Restore flag so a start failure does not leave the task orphaned as user-paused.
 		_ = s.store.SetMemorySupervisorPaused(candidate.ID, true)
 		return
 	}

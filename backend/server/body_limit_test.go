@@ -12,10 +12,9 @@ import (
 	"mike/backend/httputil"
 )
 
-// TestMaxBodyMiddlewareBoundsEveryReader covers the handlers that decode straight from
-// r.Body instead of through httputil.DecodeJSON — git checkout, fs write/mkdir/
-// init-git, worktree reset — which would otherwise read a body of any size into
-// memory for anyone holding a session.
+// TestMaxBodyMiddlewareBoundsEveryReader covers the handlers that decode straight from r.Body instead of
+// through httputil.DecodeJSON() — git checkout, fs write/mkdir/init-git, worktree reset. Unbounded, each reads
+// a body of any size into memory for anyone holding a session.
 func TestMaxBodyMiddlewareBoundsEveryReader(t *testing.T) {
 	const limit = 1024
 	readAll := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,13 +37,13 @@ func TestMaxBodyMiddlewareBoundsEveryReader(t *testing.T) {
 	if rr := post(`{"small":true}`); rr.Code != http.StatusOK {
 		t.Errorf("a small body was refused: %d %s", rr.Code, rr.Body.String())
 	}
-	// Reading past the cap must fail the read, not hand over a truncated body: a
-	// handler decoding a cut-off document would act on half a request.
+	// Reading past the cap fails the read instead of handing over a truncated body: a handler decoding a
+	// cut-off document acts on half a request.
 	if rr := post(strings.Repeat("x", limit*8)); rr.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("oversized body: got %d, want %d (%s)", rr.Code, http.StatusRequestEntityTooLarge, rr.Body.String())
 	}
-	// A GET has no body to bound — and the WebSocket endpoints ARE GET upgrades, so
-	// bounding them would break the stream.
+	// A GET has no body to bound, and the WebSocket endpoints are GET upgrades, so bounding them breaks the
+	// stream.
 	getReq := httptest.NewRequest(http.MethodGet, "/api/anything", nil)
 	getRR := httptest.NewRecorder()
 	h.ServeHTTP(getRR, getReq)
@@ -58,9 +57,9 @@ func messageCeiling(s *Server) int64 {
 	return httputil.MessageBodyBytes(s.settings.FileSizeLimitBytes())
 }
 
-// TestBootedServerEnforcesTheConfiguredMessageCeiling is the wiring between the two halves: the middleware's
-// bound and the message decoders' come from one resolution of the file limit. Broken, a booted server falls
-// back to httputil's package floor and quietly refuses the largest message the product sends.
+// TestBootedServerEnforcesTheConfiguredMessageCeiling checks the wiring between the two halves: the
+// middleware's bound and the message decoders' come from one resolution of the file limit. Unwired, a booted
+// server falls back to httputil's package floor and quietly refuses the largest message the product sends.
 func TestBootedServerEnforcesTheConfiguredMessageCeiling(t *testing.T) {
 	s := testServer(t)
 	if got, want := httputil.MessageBodyLimit(), messageCeiling(s); got != want {
@@ -68,17 +67,17 @@ func TestBootedServerEnforcesTheConfiguredMessageCeiling(t *testing.T) {
 	}
 }
 
-// TestServerRefusesOversizedBody is the same rule through the middleware chain the server actually runs, at
-// the message bound, and on the GET that must not be bounded because the WebSocket upgrades are GETs. Both
-// bodies are ones the handler would act on, so only the bound can stop it: a garbage body would be refused
-// with the cap wired up or not.
+// TestServerRefusesOversizedBody applies the same rule through the middleware chain the server runs, at the
+// message bound, and on the GET that must stay unbounded because the WebSocket upgrades are GETs. Both bodies
+// are ones the handler acts on, so only the bound stops it: a garbage body would be refused with the cap
+// wired up or not.
 func TestServerRefusesOversizedBody(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
 
-	// A real mkdir, aimed at a directory the handler would create if it ever saw the document; its absence
-	// afterwards is the second half of the assertion. The declared length is what this half of the rule reads,
-	// so it is set past the cap over that body.
+	// A real mkdir, aimed at a directory the handler creates once it sees the document; its absence
+	// afterwards is the second half of the assertion. This half of the rule reads the declared length, so it
+	// is set past the cap over that body.
 	made := filepath.Join(t.TempDir(), "made")
 	body := `{"path":"` + made + `"}`
 	oversized := postRequest("/api/fs/mkdir", strings.NewReader(body), cookie, csrf)
@@ -92,9 +91,8 @@ func TestServerRefusesOversizedBody(t *testing.T) {
 		t.Errorf("the handler acted on an oversized body: %s exists", made)
 	}
 
-	// The other sender: no declared length at all (chunked), so nothing to refuse up
-	// front and the bound has to come from the reader. The body is still one the
-	// handler would otherwise act on.
+	// The other sender: no declared length at all (chunked), so nothing is refused up front and the bound
+	// comes from the reader. The body is still one the handler acts on.
 	chunked := postRequest("/api/fs/mkdir", io.MultiReader(
 		strings.NewReader(`{"path":"`+made+`","pad":"`),
 		&fillerReader{remaining: messageCeiling(s)},
@@ -108,8 +106,8 @@ func TestServerRefusesOversizedBody(t *testing.T) {
 		t.Errorf("the handler acted on an oversized chunked body: %s exists", made)
 	}
 
-	// A GET has no body to bound — and the WebSocket endpoints ARE GET upgrades, so bounding them
-	// would break the stream. This is the other half of why the middleware switches on the method.
+	// A GET has no body to bound, and the WebSocket endpoints are GET upgrades, so bounding them breaks the
+	// stream. This is the other half of why the middleware switches on the method.
 	get := secureRequest(httptest.NewRequest(http.MethodGet, "/api/fs", nil))
 	get.Host = "localhost"
 	get.Header.Set("Cookie", cookie)
@@ -124,8 +122,8 @@ func TestServerRefusesOversizedBody(t *testing.T) {
 // whatever the body's reader reports; a test staging the declared-length case overrides it.
 func postRequest(target string, body io.Reader, cookie, csrf string) *http.Request {
 	req := secureRequest(httptest.NewRequest(http.MethodPost, target, body))
-	// The chain is Host-pinned before anything else, and httptest's default Host is
-	// not one this server accepts.
+	// The chain pins the Host before anything else, and httptest's default Host is not one this server
+	// accepts.
 	req.Host = "localhost"
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cookie", cookie)
@@ -133,8 +131,8 @@ func postRequest(target string, body io.Reader, cookie, csrf string) *http.Reque
 	return req
 }
 
-// serveThroughChain runs a request through the middleware chain Serve installs — not against the bare
-// mux, which is a different composition and would let an unwired middleware pass.
+// serveThroughChain runs a request through the middleware chain Serve() installs, not against the bare mux:
+// that is a different composition and lets an unwired middleware pass.
 func serveThroughChain(t *testing.T, s *Server, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	rr := httptest.NewRecorder()
@@ -142,8 +140,8 @@ func serveThroughChain(t *testing.T, s *Server, req *http.Request) *httptest.Res
 	return rr
 }
 
-// fillerReader yields exactly remaining bytes and then EOF, so a test can ask for a
-// body of an exact size without materialising it.
+// fillerReader yields exactly remaining bytes and then EOF, so a test asks for a body of an exact size
+// without materialising it.
 type fillerReader struct{ remaining int64 }
 
 func (f *fillerReader) Read(p []byte) (int, error) {

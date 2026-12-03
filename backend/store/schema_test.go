@@ -28,7 +28,7 @@ var scannedColumns = []struct {
 	{"sessions", sessionColumns},
 }
 
-// TestFreshSchemaHasEveryScannedColumn is the net that replaces the probe chain: a column a scanner
+// TestFreshSchemaHasEveryScannedColumn holds that a column a scanner
 // reads must be declared by the DDL, and the DDL declares nothing no scanner reads. Column order is
 // compared too, because every one of these reads is positional.
 func TestFreshSchemaHasEveryScannedColumn(t *testing.T) {

@@ -24,7 +24,10 @@ const (
 )
 
 var (
+	// ErrInvalidToken refuses a token that is empty, unknown, or belongs to no live session.
 	ErrInvalidToken = errors.New("invalid session token")
+	// ErrExpiredToken refuses a token whose session outlived its window; the row is gone by the time
+	// this answers.
 	ErrExpiredToken = errors.New("session token expired")
 )
 
@@ -33,8 +36,8 @@ type SessionManager struct {
 	store *store.Store
 }
 
+// NewSessionManager returns a manager after removing the expired session rows an earlier run left.
 func NewSessionManager(ctx context.Context, s *store.Store) (*SessionManager, error) {
-	// Clean up expired sessions on startup
 	if n, err := s.DeleteExpiredSessions(ctx); err != nil {
 		return nil, fmt.Errorf("cleanup expired sessions: %w", err)
 	} else if n > 0 {
@@ -43,6 +46,8 @@ func NewSessionManager(ctx context.Context, s *store.Store) (*SessionManager, er
 	return &SessionManager{store: s}, nil
 }
 
+// StartSession opens a session and returns its id, the token the cookie carries, and the CSRF token. All
+// three come from one crypto/rand draw, and the store keeps a digest of the token, never the token.
 func (m *SessionManager) StartSession(ctx context.Context, ip, userAgent string) (id, token, csrfToken string, err error) {
 	draw := make([]byte, sessionTokenBytes+csrfTokenBytes+sessionIDBytes)
 	if _, err := rand.Read(draw); err != nil {
@@ -67,6 +72,8 @@ func (m *SessionManager) StartSession(ctx context.Context, ip, userAgent string)
 	return id, token, csrfToken, nil
 }
 
+// Validate resolves a presented token to its session id and CSRF token. A token whose session has expired
+// is deleted here, so a stale cookie is refused once and cannot be replayed.
 func (m *SessionManager) Validate(ctx context.Context, token string) (id, csrfToken string, err error) {
 	if token == "" {
 		return "", "", ErrInvalidToken
@@ -78,7 +85,6 @@ func (m *SessionManager) Validate(ctx context.Context, token string) (id, csrfTo
 	}
 
 	if time.Now().After(expiresAt) {
-		// Session expired — clean up
 		_ = m.store.DeleteSession(ctx, token)
 		return "", "", ErrExpiredToken
 	}
@@ -86,6 +92,7 @@ func (m *SessionManager) Validate(ctx context.Context, token string) (id, csrfTo
 	return id, csrfToken, nil
 }
 
+// Logout ends one session. Clearing the cookie that carried the token is the caller's.
 func (m *SessionManager) Logout(ctx context.Context, token string) error {
 	if token == "" {
 		return ErrInvalidToken

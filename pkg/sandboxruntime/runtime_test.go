@@ -393,9 +393,8 @@ func TestGVisorAvailable(t *testing.T) {
 	}
 }
 
-// TestCleanupStaleContainers_UnreachablePodmanIsBestEffort: the startup sweep
-// must swallow a broken podman (returns nothing, does not panic) rather than
-// block or crash server startup.
+// TestCleanupStaleContainers_UnreachablePodmanIsBestEffort: a podman that cannot answer ends the startup
+// sweep with nothing removed and no panic, rather than blocking or crashing server startup.
 func TestCleanupStaleContainers_UnreachablePodmanIsBestEffort(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // no podman on PATH
 

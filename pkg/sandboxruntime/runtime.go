@@ -22,18 +22,17 @@ import (
 	"mike/pkg/subproc"
 )
 
-// imageRefPattern matches valid OCI/Docker image references.
-// Requires the first character be alphanumeric (not a dash) and all
-// subsequent characters be alphanumeric or one of / . _ - : @.
+// imageRefPattern matches a valid OCI/Docker image reference. The first character must be alphanumeric,
+// not a dash, and every later character must be alphanumeric or one of / . _ - : @.
 var imageRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9/._:@-]*$`)
 
-// ValidateProjectName rejects project names that would break a container image name,
-// a mount path, or a shell command: empty, a leading dash (flag injection), a control
-// character, a ".." segment or a name that names no directory (both move the mount,
-// /home/sandbox/<name>), or anything outside letters, digits, spaces and -_./.
+// ValidateProjectName rejects a project name that would break a container image name, a mount path, or a
+// shell command: empty, a leading dash (flag injection), a control character, a ".." segment, a name that
+// names no directory (both move the mount, /home/sandbox/<name>), or anything outside letters, digits,
+// spaces and -_./.
 //
-// Names flow into ProjectImageName() and mount paths, so rejecting them here — the
-// earliest point — is worth doing even though downstream users validate too.
+// Names flow into ProjectImageName() and into mount paths, so this is the earliest point to reject them;
+// downstream callers validate again.
 func ValidateProjectName(name string) error {
 	if name == "" {
 		return fmt.Errorf("project name must not be empty")
@@ -53,18 +52,17 @@ func ValidateProjectName(name string) error {
 	if name[0] == '-' {
 		return fmt.Errorf("project name must not start with a dash")
 	}
-	// The name is interpolated into the container mount path
-	// (/home/sandbox/<name>), so a ".." segment would relocate the mount — and
-	// with it the read-write worktree bind — elsewhere in the container. Dots
-	// inside a segment ("my..project") stay fine; only whole segments count.
+	// The name is interpolated into the container mount path (/home/sandbox/<name>), so a ".." segment
+	// would relocate the mount — and with it the read-write worktree bind — elsewhere in the container.
+	// Dots inside a segment ("my..project") stay fine; only whole segments count.
 	for _, seg := range strings.Split(name, "/") {
 		if seg == ".." {
 			return fmt.Errorf("project name must not contain '..' path segments")
 		}
 	}
-	// MountPath is Join(mountRoot, name), so a name that cleans to nothing makes this project's
-	// mount the shared root instead of a directory below it. A "." segment inside a longer name is
-	// collapsed by Join and stays allowed.
+	// MountPath is Join(mountRoot, name), so a name that cleans to nothing makes this project's mount the
+	// shared root instead of a directory below it. A "." segment inside a longer name is collapsed by Join
+	// and stays allowed.
 	switch filepath.Clean(name) {
 	case ".", "/":
 		return fmt.Errorf("project name %q names no directory of its own", name)
@@ -85,23 +83,21 @@ func ValidateImageRef(image string) error {
 	return nil
 }
 
-// Boot is how the process started, as far as the container runtime is concerned. Both fields are
+// Boot answers how the process started, as far as the container runtime is concerned. Both fields are
 // decided once at startup (backend/startup) and passed down, because each one controls something a
-// per-call re-read gets wrong: whether this process may delete the host's leftover sandbox containers,
-// and where the bridge binary is found.
+// per-call re-read gets wrong: whether this process may delete the host's leftover sandbox containers, and
+// where the bridge binary is found.
 type Boot struct {
-	// SweepStaleContainersAtBoot claims the host's container namespace: it lets the boot sweep delete
-	// every stale kanban-* container family. That is a host-wide delete, so the zero value **declines**
-	// it. A test binary or an ad-hoc caller that swept would take a live server's language servers with
-	// it — the failure MIKE_SANDBOX_SKIP_STARTUP_CLEANUP existed to prevent, now prevented by default
-	// rather than by every suite remembering to set a variable.
+	// SweepStaleContainersAtBoot claims the host's container namespace: it lets the boot sweep delete every
+	// stale kanban-* container family. That is a host-wide delete, so the zero value declines it. A test
+	// binary or an ad-hoc caller that swept would take a live server's language servers with it.
 	SweepStaleContainersAtBoot bool
 	// AgentPath overrides where the sandbox-bridge binary is looked for. Empty searches beside the
 	// executable, which is where `make bridge` puts it.
 	AgentPath string
 }
 
-// Runtime provides low-level Podman and gVisor operations used by sandbox managers. It is built with a
+// Runtime holds the low-level podman and gVisor operations the sandbox managers use. It is built with a
 // Boot, so the decisions about the host are made once, where the process started.
 type Runtime struct {
 	boot Boot
@@ -118,17 +114,17 @@ func NewRuntimeWithBoot(boot Boot) *Runtime {
 func (r *Runtime) Boot() Boot { return r.boot }
 
 // PodmanWaitDelay bounds how long a podman subprocess may hold its output pipes after it exits or
-// its context is cancelled. cmd.Wait waits for the pipes, not just the process, so a container that
+// its context is cancelled. cmd.Wait waits for the pipes, not only the process, so a container that
 // stops answering hangs it forever - and a cancelled context does not help, because Wait keeps
 // waiting on the pipes after the kill. Ten seconds is well past any healthy drain and well inside
 // the 15 s shutdown budget.
 const PodmanWaitDelay = 10 * time.Second
 
-// PodmanExec runs a podman command and returns the combined output.
+// PodmanExec runs one podman command and returns its combined output.
 //
 // The watch is the only bound on the calls here: most of them have no caller worth cancelling (stop a
-// container, remove one, inspect one - they must finish whatever the browser did), so a context would
-// bound the wrong thing. What a wedged rootless podman needs is a line naming what is still running.
+// container, remove one, inspect one — they must finish whatever the browser asked for), so a context
+// would bound the wrong thing. What a wedged rootless podman needs is a line naming what is still running.
 func (r *Runtime) PodmanExec(args ...string) ([]byte, error) {
 	cmd := PodmanCommand(args...)
 	stop := subproc.Watch(podmanLabel(args), subproc.SlowWait, podmanSlowLog)
@@ -137,9 +133,8 @@ func (r *Runtime) PodmanExec(args ...string) ([]byte, error) {
 	return out, err
 }
 
-// PodmanExecContext is like PodmanExec but bounds execution to the context's
-// deadline. Use it for best-effort calls (e.g. startup cleanup) where a wedged
-// podman must not block the caller indefinitely.
+// PodmanExecContext is PodmanExec bounded to the context's deadline. It is for the best-effort calls,
+// such as the startup sweep, where a wedged podman must not block the caller indefinitely.
 func (r *Runtime) PodmanExecContext(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := PodmanCommandContext(ctx, args...)
 	stop := subproc.Watch(podmanLabel(args), subproc.SlowWait, podmanSlowLog)
@@ -149,17 +144,17 @@ func (r *Runtime) PodmanExecContext(ctx context.Context, args ...string) ([]byte
 }
 
 // podmanSlowLog is the logger a slow podman child reports through. Warn, not Error: the run is still
-// going, and nothing has failed yet — the point is that an operator reading "podman inspect has been
-// running for 30s" knows where to look before concluding the server is hung.
+// going and nothing has failed, so an operator reading "podman inspect has been running for 30s" knows
+// where to look before concluding the server is hung.
 func podmanSlowLog(format string, args ...any) {
 	logging.For(logging.Sandbox).Warnf(format, args...)
 }
 
 // podmanLabel names a podman operation for the log: the verb and the first operand, which is the
 // container or image an operator needs to see ("podman inspect kanban-sandbox-frost-amber"). Flags are
-// skipped, so `rm -f <name>` keeps its name; the cost is that a flag **value** can occupy the second
-// slot (`create --runtime runsc` labels as "podman create runsc"), which is accepted rather than
-// resolved by a table of which podman flags take values — a wrong table would hide the operand.
+// skipped, so `rm -f <name>` keeps its name. The cost is that a flag value can occupy the second slot
+// (`create --runtime runsc` labels as "podman create runsc"), which is accepted rather than resolved by a
+// table of which podman flags take values: a wrong table would hide the operand.
 func podmanLabel(args []string) string {
 	verbs := make([]string, 0, 2)
 	for _, a := range args {
@@ -233,12 +228,12 @@ func (r *Runtime) cleanOverlayMergedDir(name string) {
 // previous run. A wedged podman must never block server startup.
 const staleCleanupTimeout = 15 * time.Second
 
-// GVisorAvailable reports whether gVisor (runsc) and podman are both usable, and
-// logs what it found under logTag.
+// GVisorAvailable reports whether gVisor (runsc) and podman are both usable, and logs what it found
+// under logTag.
 //
-// This is the only gVisor availability probe: the task sandbox manager and the
-// extension sandbox manager both call here, so they cannot disagree about whether
-// the host can run a gVisor container at all, and both fail closed the same way.
+// It is the only gVisor availability probe: the task sandbox manager and the extension sandbox manager
+// both call here, so they cannot disagree about whether this host can run a gVisor container at all, and
+// both fail closed the same way.
 func GVisorAvailable(logTag string) bool {
 	if _, err := exec.LookPath("runsc"); err != nil {
 		logging.For(logging.Runtime).Infof("runsc not found in PATH (probe %s): %v", logTag, err)
@@ -304,7 +299,7 @@ func (r *Runtime) CleanupStaleContainers(logTag, nameFilter string) []string {
 	return removed
 }
 
-// ContainerExists checks if a container with the given name exists.
+// ContainerExists reports whether a container with this name exists.
 func (r *Runtime) ContainerExists(name string) (bool, error) {
 	_, err := r.PodmanExec("inspect", "-t", "container", name)
 	if err != nil {
@@ -313,7 +308,7 @@ func (r *Runtime) ContainerExists(name string) (bool, error) {
 	return true, nil
 }
 
-// IsRunning checks if a container is actually running in podman.
+// IsRunning reports whether the container is running in podman.
 func (r *Runtime) IsRunning(name string) (bool, error) {
 	out, err := r.PodmanExec("inspect", "-f", "{{.State.Running}}", name)
 	if err != nil {
@@ -322,11 +317,10 @@ func (r *Runtime) IsRunning(name string) (bool, error) {
 	return strings.TrimSpace(string(out)) == "true", nil
 }
 
-// GetContainerMountSource returns the host source path for the bind mount whose
-// destination (path inside the container) equals dest. It returns an empty string
-// if no matching mount is found, and an error only if the container cannot be
-// inspected. This is used to detect stale containers whose worktree bind mount no
-// longer matches the current project path.
+// GetContainerMountSource answers the host source path of the bind mount whose destination (the path
+// inside the container) equals dest. No matching mount answers the empty string, and only an unreadable
+// container is an error. It is how a stale container is detected: its worktree bind mount does not
+// match the project's current path.
 func (r *Runtime) GetContainerMountSource(name, dest string) (string, error) {
 	out, err := r.PodmanExec("inspect", "-f", "{{json .Mounts}}", name)
 	if err != nil {
@@ -376,7 +370,7 @@ func (r *Runtime) GetAgentBinaryPath() (string, error) {
 	return "", fmt.Errorf("sandbox-bridge binary not found")
 }
 
-// SanitizeID ensures the ID is a valid podman container name.
+// SanitizeID rewrites id into a valid podman container name, or refuses when nothing valid is left.
 func (r *Runtime) SanitizeID(id string) (string, error) {
 	var result strings.Builder
 	for _, r := range id {
@@ -400,10 +394,10 @@ func (r *Runtime) SanitizeID(id string) (string, error) {
 // cgroupRoot is the mount point of the cgroup v2 (unified) hierarchy.
 const cgroupRoot = "/sys/fs/cgroup"
 
-// parseUnifiedCgroupPath extracts the cgroup v2 (unified hierarchy) path from
-// /proc/<pid>/cgroup content. On cgroup v2 hosts the file contains a line of
-// the form "0::<path>" (e.g. "0::/user.slice/.../libpod-conmon-<id>.scope").
-// Returns an error when no unified line is present (pure cgroup v1 host).
+// parseUnifiedCgroupPath picks the cgroup v2 (unified hierarchy) path out of /proc/<pid>/cgroup content.
+// On a cgroup v2 host that file holds a line of the form "0::<path>" (for example
+// "0::/user.slice/.../libpod-conmon-<id>.scope"). A host with no unified line is pure cgroup v1 and is an
+// error.
 func parseUnifiedCgroupPath(contents string) (string, error) {
 	for _, line := range strings.Split(contents, "\n") {
 		line = strings.TrimSpace(line)
@@ -417,9 +411,8 @@ func parseUnifiedCgroupPath(contents string) (string, error) {
 	return "", fmt.Errorf("no cgroup v2 (unified) entry found")
 }
 
-// ContainerCgroupDir returns the host cgroup v2 directory of the container's
-// init process (e.g. /sys/fs/cgroup/user.slice/.../libpod-conmon-<id>.scope).
-// The container must be running.
+// ContainerCgroupDir answers the host cgroup v2 directory of the container's init process, for example
+// /sys/fs/cgroup/user.slice/.../libpod-conmon-<id>.scope. The container must be running.
 func (r *Runtime) ContainerCgroupDir(name string) (string, error) {
 	out, err := r.PodmanExec("inspect", "-f", "{{.State.Pid}}", name)
 	if err != nil {
@@ -451,9 +444,9 @@ type CgroupMemory struct {
 	OOMKills   uint64 // memory.events oom_kill counter
 }
 
-// HeldBytes is the memory the sandbox is holding. gVisor backs the guest's RAM with a file, so the
-// memory a task allocates is charged to the cgroup as shmem rather than anon. The host's page cache
-// is not held memory, because the kernel can reclaim it.
+// HeldBytes is the memory the sandbox holds. gVisor backs the guest's RAM with a file, so the memory a
+// task allocates is charged to the cgroup as shmem rather than anon. The host's page cache is not held
+// memory, because the kernel can reclaim it.
 func (m CgroupMemory) HeldBytes() int64 { return m.AnonBytes + m.ShmemBytes }
 
 // ReadCgroupMemory reads one container's memory controller files. A missing anon line is an error,
@@ -514,12 +507,13 @@ func cgroupStatValue(contents, key string) (int64, error) {
 	return 0, fmt.Errorf("memory.stat has no %s line", key)
 }
 
-// ApplyMemoryLimit enforces a hard memory limit on a running container by writing into its
-// cgroup, because runsc — which needs --runtime-flag ignore-cgroups under rootless — ignores the
-// OCI spec's linux.resources, so podman's --memory alone is never enforced. It writes
-// memory.max = limitMB MiB and, best-effort, memory.swap.max = 0: with swap available the host
-// reclaims the overshoot instead of OOM-killing, which would make the limit soft. On error the
-// caller decides whether to fail open or closed.
+// ApplyMemoryLimit enforces a hard memory limit on a running container by writing into its cgroup,
+// because runsc — which needs --runtime-flag ignore-cgroups under rootless — ignores the OCI spec's
+// linux.resources, so podman's --memory alone is never enforced.
+//
+// It writes memory.max = limitMB MiB and, best-effort, memory.swap.max = 0: with swap available the host
+// reclaims the overshoot instead of OOM-killing, which would make the limit soft. On error the caller
+// decides whether to fail open or closed.
 func (r *Runtime) ApplyMemoryLimit(name string, limitMB int) error {
 	dir, err := r.ContainerCgroupDir(name)
 	if err != nil {
@@ -546,18 +540,15 @@ func applyMemoryLimitAt(dir, name string, limitMB int) error {
 	}
 
 	if err := os.WriteFile(filepath.Join(dir, "memory.swap.max"), []byte("0"), 0); err != nil {
-		// Non-fatal: hosts without a swap controller still enforce memory.max
-		// as a hard cap (there is no swap to absorb the overshoot).
+		// A host with no swap controller still enforces memory.max as a hard cap: there is no swap to
+		// absorb the overshoot.
 		logging.For(logging.Runtime).Warnf("%s: could not set memory.swap.max=0 (swap not isolated): %v", name, err)
 	}
 	return nil
 }
 
-// ClearMemoryLimit removes any memory limit from a running container by
-// writing "max" into its cgroup.
-//
-// Returns an error if the limit cannot be cleared; the caller decides whether
-// to fail open (sandbox keeps its old limit) or fail closed.
+// ClearMemoryLimit removes any memory limit from a running container by writing "max" into its cgroup. A
+// caller that cannot clear it decides whether to keep the container's old limit or refuse the operation.
 func (r *Runtime) ClearMemoryLimit(name string) error {
 	dir, err := r.ContainerCgroupDir(name)
 	if err != nil {
@@ -566,8 +557,8 @@ func (r *Runtime) ClearMemoryLimit(name string) error {
 	return clearCgroupMemoryLimit(dir)
 }
 
-// clearCgroupMemoryLimit writes "max" into the cgroup's memory.max, memory.high and
-// memory.swap.max files, removing any memory limit.
+// clearCgroupMemoryLimit writes "max" into the cgroup's memory.max, memory.high and memory.swap.max
+// files, which removes any memory limit.
 func clearCgroupMemoryLimit(dir string) error {
 	if err := os.WriteFile(filepath.Join(dir, "memory.high"), []byte("max"), 0); err != nil {
 		logging.For(logging.Runtime).Warnf("could not clear memory.high in %s: %v", dir, err)

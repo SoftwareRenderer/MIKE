@@ -15,9 +15,9 @@ import (
 	"mike/pkg/sandboxruntime"
 )
 
-// Every build gets one scratch directory, the only host path a build may write, so cleanup is one RemoveAll. It
-// stays out of the data directory, where the database and TLS key live, because a Dockerfile decides how much disk
-// a build needs.
+// Every build gets one scratch directory, the only host path a build may write, so removing it is one
+// RemoveAll. It stays out of the data directory, where the database and TLS key live, because a Dockerfile
+// decides how much disk a build needs.
 
 // buildScratchRootName is the directory MIKE makes inside the worktrees root — a tree that is outside
 // every checkout and already understood as MIKE-owned scratch.
@@ -31,8 +31,8 @@ var buildScratchRoot string
 // buildScratchSeq keeps two builds of the same project from naming the same directory.
 var buildScratchSeq atomic.Uint64
 
-// SetScratchRoot says where MIKE's per-build scratch directories live. Until it is called the build path stays
-// disabled, which is how a test binary that never means to build keeps out of the filesystem.
+// SetScratchRoot says where MIKE's per-build scratch directories live. Until it is called the build path
+// stays disabled, which is how a test binary that never means to build keeps out of the filesystem.
 func SetScratchRoot(root string) { buildScratchRoot = strings.TrimSpace(root) }
 
 // buildScratch is one build's directory.
@@ -91,9 +91,9 @@ func newBuildScratch(projectID, projectName string) (*buildScratch, error) {
 	return scratch, nil
 }
 
-// BaseArchiveAt is where base image i is written, one per directory: a read-only mount takes a directory, and the
-// guest is given the exact name. The 0755 mode suits buildah, which is root in the guest though the bind keeps
-// host ownership.
+// BaseArchiveAt is where base image i is written, one per directory: a read-only mount takes a directory,
+// and the guest is given the exact name. The 0755 mode suits buildah, which is root in the guest though the
+// bind keeps host ownership.
 func (s *buildScratch) BaseArchiveAt(i int) string {
 	return filepath.Join(s.Dir, "base", fmt.Sprintf("base-%d.tar", i))
 }
@@ -125,8 +125,8 @@ func (s *buildScratch) Remove() {
 }
 
 // Watch samples the output directory's size, the one build artifact visible from the host: a container's own
-// writable layer is not (docs/adr/0002). Past the cap the stop channel closes and the caller's cancelled context
-// kills the container.
+// writable layer is not (docs/adr/0002). Past the cap the stop channel closes, and the caller's cancelled
+// context kills the container.
 func (s *buildScratch) Watch(maxBytes int64, onCancel func()) {
 	if s == nil || maxBytes <= 0 {
 		return
@@ -199,8 +199,8 @@ func buildOutputLimitBytes() int64 {
 	return mb << 20
 }
 
-// SweepScratch removes every entry left under the scratch root. Nothing is running at boot, so every entry was
-// left by a build that was killed, and a leftover build directory is the largest thing MIKE ever writes.
+// SweepScratch removes every entry left under the scratch root. Nothing is running at boot, so every entry
+// was left by a build that was killed, and a leftover build directory is the largest thing MIKE ever writes.
 func SweepScratch() {
 	if buildScratchRoot == "" {
 		return

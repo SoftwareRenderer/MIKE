@@ -19,7 +19,7 @@ import {
     type MeasuredEntry,
 } from '../chat-window';
 
-// The decisions that make a conversation growing at the top invisible.
+// The decisions that keep a conversation invisible while it grows at the top.
 
 const rows = (...ids: string[]) => ids.map(id => ({ id }));
 const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -239,7 +239,7 @@ describe('noticeForWindowRead', () => {
     });
 
     it('names the mirror when the read came from it', () => {
-        // A transcript drawn from this device is stale, not owed.
+        // The mirror holds what this browser received, so the transcript is stale, not owed.
         expect(noticeForWindowRead('cached', holding)).toBe('cached');
     });
 

@@ -17,9 +17,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// mockSummarizeFlagLLM serves /models discovery, a non-streaming
-// summarization call held open until released (so the test can act while the
-// flag is set), and streaming chat completions (text-only responses).
+// mockSummarizeFlagLLM serves /models discovery, a non-streaming summarization call held open until
+// released, and streaming chat completions with a text-only answer.
 // summarizeStarted signals that the summarization call arrived, which proves the handler
 // has already snapshotted the messages.
 func mockSummarizeFlagLLM(release chan struct{}, summarizeStarted chan struct{}) *httptest.Server {
@@ -34,7 +33,7 @@ func mockSummarizeFlagLLM(release chan struct{}, summarizeStarted chan struct{})
 		}
 		_ = json.UnmarshalRead(r.Body, &body)
 		if !body.Stream {
-			// Non-streaming context summarization: hold it open until released.
+			// The non-streaming context summarization stays open until released.
 			select {
 			case summarizeStarted <- struct{}{}:
 			default:
@@ -44,8 +43,8 @@ func mockSummarizeFlagLLM(release chan struct{}, summarizeStarted chan struct{})
 			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"summary text"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`))
 			return
 		}
-		// Streaming chat (the lazy-started executor): text-only response.
-		// A question so the loop detector treats it as a valid response.
+		// Streaming chat (the lazy-started executor) gets a text-only answer ending in a question, so the
+		// loop detector accepts the turn.
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher, _ := w.(http.Flusher)
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Does this look good?\"},\"finish_reason\":null}]}\n\n"))
@@ -57,13 +56,13 @@ func mockSummarizeFlagLLM(release chan struct{}, summarizeStarted chan struct{})
 	}))
 }
 
-// TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart: when a user message is sent while a DB-based
-// summarization is in flight, the message is blocked and the task is lazy-started afterwards. The flag
-// must be cleared BEFORE that lazy start: the fresh executor loads the task from the DB and would
-// re-assert a stale summarizing=true on its first persist, leaving the UI spinner spinning forever.
+// TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart: a user message sent while a DB-based
+// summarization is in flight is blocked and the task is lazy-started afterwards. The flag is cleared
+// before that lazy start: the fresh executor loads the task from the DB and would re-assert a stale
+// summarizing=true on its first persist, which leaves the UI spinner turning forever.
 func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
-	// Summarization renders prompts/summarize.tmpl from the CWD — chdir to
-	// the repo root so the template is found (mirrors summarize_idle_test.go).
+	// Summarization renders prompts/summarize.tmpl from the working directory, so the test runs from the
+	// repo root (the same setup summarize_idle_test.go uses).
 	_, thisFile, _, _ := runtime.Caller(0)
 	repoRoot := filepath.Join(filepath.Dir(thisFile), "..", "..")
 	oldwd, _ := os.Getwd()
@@ -107,7 +106,7 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 		t.Fatalf("create message: %v", err)
 	}
 
-	// Trigger the DB-path summarization (no active executor for this task).
+	// The DB path runs when no executor is active for this task.
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/projects/{projectID}/tasks/{taskID}/summarize", te.HandleSummarize)
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/tasks/"+taskID+"/summarize", nil)
@@ -117,27 +116,26 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 		t.Fatalf("summarize endpoint returned %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// Wait for the summarization LLM call to be in flight, then verify the
-	// flag is set (the precondition the ordering fix must preserve).
+	// The flag is set while the summarization call is in flight.
 	waitFor(t, 10*time.Second, "flag to be set while summarization is in flight", func() bool {
 		got, err := te.store.GetTaskByID(taskID)
 		return err == nil && got != nil && got.Summarizing
 	})
-	// The mock holds the summarization call open until release is closed, so it is still in
+	// The mock holds the summarization call open until release closes, so it is still in
 	// flight here and the handler has already read its message snapshot.
 	//
-	// The message below must land after that snapshot: the timestamp fix-up moves only rows
-	// newer than the snapshot's newest message, so one already in the snapshot can never be
+	// The message below lands after that snapshot: the timestamp fix-up moves only rows
+	// newer than the snapshot's newest message, so a row already in the snapshot can never be
 	// re-sorted and buildLLMContext compresses it away. Waiting on the request rather than
-	// on the flag (which is set before the read) is what makes that ordering deterministic.
+	// on the flag, which is set before the read, keeps that ordering deterministic.
 	select {
 	case <-summarizeStarted:
 	case <-time.After(10 * time.Second):
 		t.Fatal("summarization request never reached the LLM")
 	}
 
-	// Send a user message while the flag is set: HandleSend persists the
-	// message first, then ForwardUserMessage must block the lazy start.
+	// A user message sent while the flag is set: HandleSend persists the row
+	// first, then ForwardUserMessage blocks the lazy start.
 	if err := te.store.CreateTaskMessage(&types.TaskMessage{
 		ID: uuid.New().String(), TaskID: taskID, ThreadID: "thread-1",
 		Role: "user", Content: "Message sent during summarization", CreatedAt: time.Now().UTC(),
@@ -156,8 +154,7 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 		t.Fatal("message sent during summarization should be blocked")
 	}
 
-	// Let the summarization complete; the blocked message must lazy-start
-	// the task.
+	// The summarization completes, and the blocked message lazy-starts the task.
 	close(release)
 	// Wait on what the turn leaves behind, not on ExecutionState: "running" is
 	// overwritten as soon as the turn ends, and this mock answers fast enough that a
@@ -175,8 +172,8 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 		return false
 	})
 
-	// Once the executor is running it has already persisted its task copy at slot acquisition, so the
-	// DB flag must be false here and must not flip back from a stale in-memory copy.
+	// The running executor persisted its task copy at slot acquisition, so the DB flag is false here and
+	// does not flip back from a stale in-memory copy.
 	waitFor(t, 5*time.Second, "flag to be cleared after summarization completes", func() bool {
 		got, err := te.store.GetTaskByID(taskID)
 		return err == nil && got != nil && !got.Summarizing
@@ -189,7 +186,7 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	// The summary must have been persisted.
+	// The summary is stored.
 	msgs, err := te.store.GetTaskMessages(taskID, "thread-1")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)

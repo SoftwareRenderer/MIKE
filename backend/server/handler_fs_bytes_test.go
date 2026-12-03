@@ -53,8 +53,9 @@ func bytesGet(t *testing.T, s *Server, query url.Values) *httptest.ResponseRecor
 	return readKindGet(t, s, fsKindBytes, query)
 }
 
-// TestFSBytesServesADeclaredSuffixAsTheFilesOwnBytes: the extension frame parses these itself, so a
-// response that decoded them as text would arrive with the NUL and the high bytes replaced.
+// TestFSBytesServesADeclaredSuffixAsTheFilesOwnBytes answers a declared suffix with the bytes of the file.
+// The extension frame parses these itself, so a response that decoded them as text would arrive with the NUL
+// and the high bytes replaced.
 func TestFSBytesServesADeclaredSuffixAsTheFilesOwnBytes(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -81,8 +82,8 @@ func TestFSBytesServesADeclaredSuffixAsTheFilesOwnBytes(t *testing.T) {
 	}
 }
 
-// TestFSBytesMatchesTheSuffixWithoutCareForCase: the declared list is lowercased by validation and the
-// file's extension is lowercased here, so one declaration covers PART.ZBIN and part.zbin alike.
+// TestFSBytesMatchesTheSuffixWithoutCareForCase covers PART.ZBIN and part.zbin under one declaration:
+// validation lowercases the declared list and this route lowercases the extension of the file.
 func TestFSBytesMatchesTheSuffixWithoutCareForCase(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -93,7 +94,8 @@ func TestFSBytesMatchesTheSuffixWithoutCareForCase(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefusesAFileNoExtensionDeclared: only "some installed extension renders it" is a grant.
+// TestFSBytesRefusesAFileNoExtensionDeclared refuses a file no extension declared: only "some installed
+// extension renders it" is a grant.
 func TestFSBytesRefusesAFileNoExtensionDeclared(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "other")
@@ -111,8 +113,8 @@ func TestFSBytesRefusesAFileNoExtensionDeclared(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefusesADisabledExtensionsSuffix: the row's Enabled column is the switch, so an extension
-// the operator turned off must not keep reading files.
+// TestFSBytesRefusesADisabledExtensionsSuffix reads the Enabled column of the row as the switch, so an
+// extension the operator turned off does not keep reading files.
 func TestFSBytesRefusesADisabledExtensionsSuffix(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", false, "zbin")
@@ -123,7 +125,8 @@ func TestFSBytesRefusesADisabledExtensionsSuffix(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefusesANameWithNoSuffix: an empty suffix would match whatever the route is pointed at.
+// TestFSBytesRefusesANameWithNoSuffix refuses a name with no suffix: an empty suffix would match whatever the
+// route is pointed at.
 func TestFSBytesRefusesANameWithNoSuffix(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -134,8 +137,8 @@ func TestFSBytesRefusesANameWithNoSuffix(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefusesAFileInsideGit: the byte route serves any declared suffix, so the .git refusal that
-// the picture kind never needs (it only ever serves images) is load-bearing here.
+// TestFSBytesRefusesAFileInsideGit refuses a file inside .git. The byte route serves any declared suffix, so
+// the .git refusal that the picture kind never needs (it only ever serves images) is load-bearing here.
 func TestFSBytesRefusesAFileInsideGit(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -160,13 +163,13 @@ func TestFSBytesRefusesAFileInsideGit(t *testing.T) {
 	if bytes.Contains(rr.Body.Bytes(), bytesFixture) {
 		t.Error("the refusal carried the file's content")
 	}
-	// An undeclared name under .git is refused too — by whichever rule gets there first.
+	// An undeclared name under .git is refused too, by whichever rule gets there first.
 	if got := bytesGet(t, s, readQuery(id, ".git/config", "", "")).Code; got == http.StatusOK {
 		t.Error(".git/config was served")
 	}
 }
 
-// TestFSBytesRefusesAPathAboveTheProject: the jail is the one the write endpoints use.
+// TestFSBytesRefusesAPathAboveTheProject applies the jail the write endpoints use.
 func TestFSBytesRefusesAPathAboveTheProject(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -206,7 +209,7 @@ func TestFSBytesRefusesAPathAboveTheProject(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefusesATaskOfAnotherProject: ?project and ?task arrive uncorrelated.
+// TestFSBytesRefusesATaskOfAnotherProject correlates ?project and ?task, which arrive uncorrelated.
 func TestFSBytesRefusesATaskOfAnotherProject(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -221,8 +224,8 @@ func TestFSBytesRefusesATaskOfAnotherProject(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefusesAnOversizedFileBeforeReadingIt: the cap runs on the stat. The sparse file is 32MB of
-// hole, so what the request allocates is what tells the two orders apart.
+// TestFSBytesRefusesAnOversizedFileBeforeReadingIt runs the cap on the stat. The sparse file is 32MB of hole,
+// so what the request allocates tells the two orders apart.
 func TestFSBytesRefusesAnOversizedFileBeforeReadingIt(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -248,8 +251,7 @@ func TestFSBytesRefusesAnOversizedFileBeforeReadingIt(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefusesAnOversizedBlob: the committed half caps on `git cat-file -s` and again in the
-// read.
+// TestFSBytesRefusesAnOversizedBlob caps the committed half on `git cat-file -s` and again in the read.
 func TestFSBytesRefusesAnOversizedBlob(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -275,8 +277,9 @@ func TestFSBytesRefusesAnOversizedBlob(t *testing.T) {
 	}
 }
 
-// TestFSBytesNamesACommittedObjectAsItsValidator: an object id is the only spelling of a ref that can
-// never name different bytes. A worktree read gets no validator, because there the bytes can change.
+// TestFSBytesNamesACommittedObjectAsItsValidator names a committed object as the validator of a read: an
+// object id is the only spelling of a ref that can never name different bytes. A worktree read gets no
+// validator, because there the bytes can change.
 func TestFSBytesNamesACommittedObjectAsItsValidator(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -318,9 +321,9 @@ func TestFSBytesNamesACommittedObjectAsItsValidator(t *testing.T) {
 	}
 }
 
-// TestFSBytesCachesOnlyWhatAnObjectIDCanStandBehind: ?ref=HEAD with no ?task names a moving name rather
-// than an object, so a stored answer could never be asked about again — and a year of immutability would
-// keep a preview showing bytes the commit no longer holds.
+// TestFSBytesCachesOnlyWhatAnObjectIDCanStandBehind caches nothing a moving name can stand behind: ?ref=HEAD
+// with no ?task names a moving name rather than an object, so a stored answer could never be asked about
+// again, and a year of immutability would keep a preview showing bytes the commit does not hold.
 func TestFSBytesCachesOnlyWhatAnObjectIDCanStandBehind(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -353,9 +356,9 @@ func TestFSBytesCachesOnlyWhatAnObjectIDCanStandBehind(t *testing.T) {
 	}
 }
 
-// TestFSBytesAnswersARefThatNamedNoObject: a read that names no task keeps `HEAD` as written, so it names no
-// object — the board's own diff, whose panel carries no task. The answer is still the object's bytes at the
-// probe's length; what the missing id costs is the cache validator.
+// TestFSBytesAnswersARefThatNamedNoObject answers a read that names no task, which keeps `HEAD` as written
+// and so names no object — the diff of the board, whose panel carries no task. The answer is still the bytes
+// of the object at the probe's length; what the missing id costs is the cache validator.
 func TestFSBytesAnswersARefThatNamedNoObject(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -370,7 +373,7 @@ func TestFSBytesAnswersARefThatNamedNoObject(t *testing.T) {
 	testgit.Git(t, repo, "add", "--", "mesh.zbin")
 	testgit.Git(t, repo, "commit", "-m", "big")
 
-	// What the answer must be, streaming or not: the object's bytes, the probe's length, no validator.
+	// What the answer is, streaming or not: the object's bytes, the probe's length, no validator.
 	moving := bytesGet(t, s, readQuery(id, "mesh.zbin", "HEAD", ""))
 	if moving.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", moving.Code, moving.Body.String())
@@ -402,8 +405,9 @@ func TestFSBytesAnswersARefThatNamedNoObject(t *testing.T) {
 	}
 }
 
-// TestFSBytesIsNotBufferedOrRecompressed: CompressMiddleware buffers every GET body to hash an ETag,
-// which for raw bytes costs several times the file and makes the route's own cap not the bound.
+// TestFSBytesIsNotBufferedOrRecompressed keeps CompressMiddleware() from buffering this body. That middleware
+// buffers every GET body to hash an ETag, which for raw bytes costs several times the file and makes the cap
+// of the route not the bound.
 func TestFSBytesIsNotBufferedOrRecompressed(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -435,8 +439,8 @@ func TestFSBytesIsNotBufferedOrRecompressed(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefBranchRefusesAnOptionShapedRef: the ref reaches git, so a value that reads like a flag
-// is refused before it is passed.
+// TestFSBytesRefBranchRefusesAnOptionShapedRef refuses a value that reads like a flag before it is passed,
+// because the ref reaches git.
 func TestFSBytesRefBranchRefusesAnOptionShapedRef(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")
@@ -447,8 +451,8 @@ func TestFSBytesRefBranchRefusesAnOptionShapedRef(t *testing.T) {
 	}
 }
 
-// TestFSBytesRefBranchReadsATaskWhoseWorktreeIsGone: worktrees of a project share its object database,
-// so the old side of a diff is readable after commit-and-done deleted the tree.
+// TestFSBytesRefBranchReadsATaskWhoseWorktreeIsGone reads the old side of a diff after commit-and-done deleted
+// the tree, because the worktrees of a project share its object database.
 func TestFSBytesRefBranchReadsATaskWhoseWorktreeIsGone(t *testing.T) {
 	s := testServer(t)
 	declareSuffixes(t, s, "viewer", true, "zbin")

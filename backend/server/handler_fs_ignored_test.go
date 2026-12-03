@@ -9,8 +9,8 @@ import (
 	"mike/backend/types"
 )
 
-// TestFSListingMarksIgnoredRows: the dimming is git's answer and nobody else's — a committed file
-// matching a later rule, and a build directory no rule mentions, both stay unmarked.
+// TestFSListingMarksIgnoredRows dims rows by git's answer and nobody else's: a committed file matching a
+// later rule, and a build directory no rule mentions, both stay unmarked.
 func TestFSListingMarksIgnoredRows(t *testing.T) {
 	s := testServer(t)
 	repo := t.TempDir()
@@ -78,8 +78,8 @@ func TestFSListingMarksIgnoredRows(t *testing.T) {
 	} else if row.ignored {
 		t.Error("sub/visible.txt: marked though nothing excludes it")
 	}
-	// The parent row is judged by whatever lists it, never here: `..` is a fatal "outside the
-	// repository" to check-ignore, which would blank the whole batch.
+	// The parent row is judged by whatever lists it, never here: check-ignore answers "outside the
+	// repository" as a fatal error for .., which blanks the whole batch.
 	if row, ok := sub[".."]; !ok {
 		t.Error("a subdirectory listing offers no parent row")
 	} else if row.ignored {
@@ -87,7 +87,8 @@ func TestFSListingMarksIgnoredRows(t *testing.T) {
 	}
 }
 
-// TestFSListingOutsideARepositoryMarksNothing: with no repository there is no rule to dim by.
+// TestFSListingOutsideARepositoryMarksNothing marks nothing where no repository holds the folder, because no
+// rule exists to dim by.
 func TestFSListingOutsideARepositoryMarksNothing(t *testing.T) {
 	s := testServer(t)
 	dir := t.TempDir()

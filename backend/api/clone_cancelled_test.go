@@ -18,11 +18,11 @@ import (
 	"mike/pkg/logging"
 )
 
-// Phase 9's acceptance specs, written in Phase 3h. A clone is the one long operation that *is* the
-// browser's to stop — `CloneContext` runs on the request context, so closing the tab stops it, by design.
-// The UX claim that has to hold is therefore the other one: a stopped clone leaves nothing a later request
-// can mistake for a project. A half-written checkout with a row beside it is a project whose files are not
-// there, and one without a row is a directory no request can name; both look like success from the board.
+// A clone is the one long operation the browser stops: `CloneContext` runs on the request context, so
+// closing the tab stops it, by design. The claim that has to hold is therefore the other one: a stopped
+// clone leaves nothing a later request can mistake for a project. A half-written checkout with a row beside
+// it is a project whose files are not there, and one without a row is a directory no request can name;
+// both look like success from the board.
 
 func TestCloneCancelledByClientLeavesNoProjectAndNoCheckout(t *testing.T) {
 	h, _, st := testProjectHandlerWithStore(t)
@@ -116,7 +116,7 @@ func TestCloneCancelledByClientLeavesNoProjectAndNoCheckout(t *testing.T) {
 		}
 	}
 
-	// The user's own navigation is not a git failure. Putting it in the error log is how a cancelled clone
+	// The person's own navigation is not a git failure. Putting it in the error log is how a cancelled clone
 	// becomes the report nobody reads when a real clone failure arrives.
 	if log := buf.String(); strings.Contains(log, "git clone failed") {
 		t.Errorf("a cancelled clone was logged as a git failure:\n%s", log)

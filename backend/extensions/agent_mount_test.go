@@ -1,7 +1,7 @@
 package extensions
 
 // These tests cover the host folders an agent extension may see. The only way a host folder gets there is
-// the user approving it: a folder list written in the manifest is a suggestion and gives no permission.
+// a person approving it: a folder list written in the manifest is a suggestion and gives no permission.
 
 import (
 	"encoding/json/v2"
@@ -138,7 +138,7 @@ func TestValidateAgentMountGrant(t *testing.T) {
 
 	// checkGrantShape is the refusal underneath both tables, and it is shared with the
 	// dependency grant: a refusal about a folder to mount has to talk about mounting,
-	// never about a dependency folder, and a directory under a top level is the user's
+	// never about a dependency folder, and a directory under a top level is a person's
 	// own to name. (The top level itself is refused by the table above.)
 	homes := []string{"/home/dev"}
 	err := checkGrantShape("/home/dev/.ssh", homes, agentMountKind)

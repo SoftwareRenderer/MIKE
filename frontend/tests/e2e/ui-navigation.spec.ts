@@ -3,7 +3,7 @@ import {
   getProjectId, createTaskViaApi, navigateToTask, ensureTaskStarted, apiGetJson, isolatedProject, gotoProject,
   clearTasksAfterEach,
 } from './helpers';
-// Each test file gets its own project, because it starts a turn: see isolatedProject() in helpers.ts.
+// This file starts a turn, so it owns its project: see helpers.ts.
 isolatedProject();
 // Every test here creates a task, and a task that still exists holds its container against the
 // executor's admission gate: released per test, not at the end of the file.
@@ -19,7 +19,7 @@ clearTasksAfterEach();
 // `src/lib/api/__tests__/write-or-queue.unit.ts`, `queue-mirror-landing.unit.ts` and
 // `queue-refused.unit.ts`.
 
-// ─── Browser Navigation (serial — navigation state is shared) ───
+// Navigation state is shared across the file, so its tests run serially.
 
 test.describe.serial('Browser Navigation (Back/Forward)', () => {
   test.beforeEach(async ({ page }) => {
@@ -58,7 +58,6 @@ test.describe.serial('Browser Navigation (Back/Forward)', () => {
     await expect(page.locator('.top-bar')).not.toBeVisible();
 
     await page.goBack();
-    // Condition-based wait: URL no longer contains task=
     await expect(async () => {
       expect(page.url()).not.toContain('task=');
     }).toPass({ timeout: 5000 });
@@ -67,10 +66,8 @@ test.describe.serial('Browser Navigation (Back/Forward)', () => {
     await expect(page.locator('.board')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.column')).toHaveCount(4); // backlog, in_progress, review, done
     await expect(page.locator('.task-detail-page')).not.toBeVisible();
-    // The FULL project view comes back: the bar over the board and the control at its end.
     await expect(page.locator('.top-bar')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.top-bar [aria-label="Token usage stats"]')).toBeVisible({ timeout: 5000 });
-    // And the sidebar still holds the project the reader was in.
     const activeAfter = await page.locator('.project-item-wrapper.active .project-name').textContent();
     expect(activeAfter?.trim()).toBe(projectName);
   });
@@ -82,10 +79,8 @@ test.describe.serial('Browser Navigation (Back/Forward)', () => {
     await navigateToTask(page, taskId);
     await expect(page.locator('.task-detail-page')).toBeVisible({ timeout: 10000 });
 
-    // Click the in-app back button
     await page.click('.btn-back');
 
-    // Verify page CONTENTS: board is visible with columns
     await expect(page.locator('.board')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('.column')).toHaveCount(4);
     await expect(page.locator('.task-detail-page')).not.toBeVisible();
@@ -150,15 +145,13 @@ test.describe.serial('Browser Navigation (Back/Forward)', () => {
   });
 });
 
-// ─── Terminal ───
 
 test.describe.parallel('Terminal', () => {
   test('terminal panel opens when clicking terminal button in task header', async ({ page }) => {
-      // 1. Navigate to the board and let it load
       await gotoProject(page);
       await page.waitForSelector('.card', { timeout: 10000 });
 
-      // 2. Create a task and start it (needs a branch for terminal button to be enabled)
+      // The terminal button is enabled by the branch a started task has.
       const projectId = await getProjectId(page);
       const taskId = await createTaskViaApi(page, projectId, `terminal-test-${Date.now()}`);
       // A task that will not start is a product regression, not an environment prerequisite: the terminal
@@ -166,21 +159,16 @@ test.describe.parallel('Terminal', () => {
       expect(await ensureTaskStarted(page, projectId, taskId),
         'the task never reached In Progress, so it has no branch and no terminal button').toBe(true);
 
-      // 3. Navigate to the task detail page
       await navigateToTask(page, taskId, projectId);
 
-      // 4. Wait for the task detail page to load
       await expect(page.locator('.task-detail-page')).toBeVisible();
 
-      // 5. Find the terminal button in the task header (aria-label is stable;
-      //    the title now includes the keyboard shortcut)
+      // The aria-label is the stable name; the title also carries the keyboard shortcut.
       const terminalButton = page.locator('[aria-label="Open terminal"]');
       await expect(terminalButton).toBeVisible();
 
-      // 6. Verify terminal is not visible before clicking
       await expect(page.locator('.terminal-panel')).not.toBeVisible();
 
-      // 7. Click the terminal button
       await terminalButton.click();
 
       // 8. Verify the terminal panel appears (lazy-loaded chunk + showTerminal flag)

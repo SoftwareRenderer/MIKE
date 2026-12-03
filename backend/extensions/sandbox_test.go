@@ -106,7 +106,6 @@ func TestApplyMemoryLimit_RunningSandbox(t *testing.T) {
 		t.Fatalf("after Create(256): memory.max = %q, want %s", got, want)
 	}
 
-	// Raise the limit live.
 	if err := sm.ApplyMemoryLimit(extID, 512); err != nil {
 		t.Fatalf("ApplyMemoryLimit(512) = %v", err)
 	}
@@ -180,7 +179,7 @@ func TestGracePeriod_TimerSetOnLastSession(t *testing.T) {
 	client := testBridgeClient(t)
 	registerSession(t, sm, extID, client)
 
-	// The last hand-back should arm the delayed stop.
+	// The last hand-back arms the delayed stop.
 	if !sm.ReleaseSession(extID, client) {
 		t.Fatal("ReleaseSession refused the session it had registered")
 	}
@@ -222,7 +221,6 @@ func TestGracePeriod_CancelledOnReconnect(t *testing.T) {
 	case <-done:
 		t.Error("timer should have been cancelled, but it fired")
 	case <-time.After(200 * time.Millisecond):
-		// Good — timer did not fire
 	}
 }
 
@@ -426,7 +424,7 @@ func TestBuildExtensionCreateArgs_MountsProjectsReadOnly(t *testing.T) {
 		}
 	}
 
-	// mountedProjects should be sorted for deterministic comparison.
+	// mountedProjects is sorted for deterministic comparison.
 	if len(mounted) != 2 || mounted[0] != "/host/proj-a" || mounted[1] != "/host/proj-b" {
 		t.Errorf("mountedProjects = %v, want sorted [proj-a proj-b]", mounted)
 	}
@@ -472,7 +470,7 @@ func TestFindLocalDockerfile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dfDir, "Dockerfile"), []byte("FROM node:22-alpine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// A sibling extension with no Dockerfile should not interfere.
+	// A sibling extension with no Dockerfile does not interfere.
 	if err := os.MkdirAll(filepath.Join(extRoot, "some-author", "other-ext"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -549,12 +547,10 @@ func TestEnsureExtensionImage_LocalBuildIsNeverPulled(t *testing.T) {
 }
 
 func TestCustomMountSnapshot(t *testing.T) {
-	// Empty mounts -> nil.
 	if got := customMountSnapshot(nil); got != nil {
 		t.Errorf("customMountSnapshot(nil) = %v, want nil", got)
 	}
 
-	// Single mount.
 	mounts := []types.SandboxMount{
 		{HostPath: "/a", ContainerPath: "/b", Mode: "ro"},
 	}
@@ -578,7 +574,6 @@ func TestMountsCompatible_CustomMounts(t *testing.T) {
 	reg := NewRegistryClient()
 	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
 
-	// Simulate a state with no custom mounts.
 	sm.states["ext1"] = &extensionSandboxState{
 		containerName:   "test",
 		mountedProjects: []string{"/proj"},
@@ -999,9 +994,8 @@ func TestExtensionImageSource(t *testing.T) {
 	}
 }
 
-// A row with no image - the shape the removed default let through - is repaired at create: the ref it
-// should have had is derived, the image is built from the installed Dockerfile, and the record is
-// updated so the build happens once.
+// A row with no image is repaired at create: the ref it needs is derived, the image is built from
+// the installed Dockerfile, and the record is updated so the build happens once.
 func TestCreate_DerivesAndRecordsTheImageForARowWithNoImage(t *testing.T) {
 	extStore := testStore(t)
 	installed := &Extension{

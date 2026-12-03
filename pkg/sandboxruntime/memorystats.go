@@ -2,8 +2,8 @@ package sandboxruntime
 
 import "sync"
 
-// MemoryUsageMB is one container's memory usage in whole megabytes — the unit every
-// caller shows a human. The byte-to-MB conversion happens here and nowhere else.
+// MemoryUsageMB is one container's memory usage in whole megabytes — the unit every caller shows a human.
+// The byte-to-MB conversion happens here and nowhere else.
 type MemoryUsageMB struct {
 	Known    bool   // false when nothing could be read: no container, no cgroup, or it stopped mid-poll
 	Current  int64  // what the sandbox holds: its host heaps plus the guest's RAM, no page cache
@@ -26,8 +26,8 @@ func ChargeMB(usage MemoryUsageMB, capMB int64) (heldMB, chargeMB int64) {
 }
 
 // MemoryUsage is the part of the memory tracker a sandbox manager calls: one container's usage, and
-// dropping the cached path of one that is gone. Both managers take this shape, so the accounting rule
-// they share has one definition and can be tested without podman.
+// dropping the cached path of one that is gone. Both managers take this shape, so the accounting rule they
+// share has one definition and can be tested without podman.
 type MemoryUsage interface {
 	Usage(containerName string) MemoryUsageMB
 	Forget(containerName string)
@@ -47,9 +47,9 @@ func MemoryOrDefault(tracker MemoryUsage) MemoryUsage {
 	return tracker
 }
 
-// ContainerCharge is one live container and the memory limit it was created with, in MB, or 0 when
-// it is unlimited. A manager records the limit it created with rather than re-reading the
-// configuration, which can change while the container runs.
+// ContainerCharge is one live container and the memory limit it was created with, in MB, or 0 when it is
+// unlimited. A manager records the limit it created with rather than re-reading the configuration, which can
+// change while the container runs.
 type ContainerCharge struct {
 	Name  string
 	CapMB int64
@@ -66,11 +66,10 @@ func SumCharge(mem MemoryUsage, containers []ContainerCharge) (heldMB, chargeMB 
 	return heldMB, chargeMB
 }
 
-// MemoryTracker answers "how much memory is this container using" for the sandbox managers and the
-// memory budget. A resolved cgroup directory is cached, and a read that fails drops it, so a path
-// left behind by a stopped container is not read forever. The peak is a high-water mark MIKE keeps
-// itself, because the kernel's memory.peak counts page cache and cannot be reset. Safe for
-// concurrent use.
+// MemoryTracker answers "how much memory is this container using" for the sandbox managers and the memory
+// budget. A resolved cgroup directory is cached, and a read that fails drops it, so a path left behind by a
+// stopped container is not read forever. The peak is a high-water mark MIKE keeps itself, because the
+// kernel's memory.peak counts page cache and cannot be reset. Safe for concurrent use.
 type MemoryTracker struct {
 	// resolve finds a container's cgroup v2 directory; a field so the caching rules are
 	// testable without podman.
@@ -90,8 +89,8 @@ func NewMemoryTracker(r *Runtime) *MemoryTracker {
 	}
 }
 
-// Usage returns the container's memory usage. An empty containerName, a nil tracker, or
-// an unreadable cgroup all answer "no data" rather than an error.
+// Usage answers the container's memory usage. An empty containerName, a nil tracker, or an unreadable
+// cgroup all answer "no data" rather than an error.
 func (t *MemoryTracker) Usage(containerName string) MemoryUsageMB {
 	if t == nil || containerName == "" {
 		return MemoryUsageMB{}
@@ -106,8 +105,8 @@ func (t *MemoryTracker) Usage(containerName string) MemoryUsageMB {
 		if err != nil {
 			return MemoryUsageMB{}
 		}
-		// First resolver wins: caching a slower second resolve could pin a cgroup that
-		// already belonged to a replaced container.
+		// The first resolver wins: caching a slower second resolve could pin a cgroup that already belonged
+		// to a replaced container.
 		t.mu.Lock()
 		if existing := t.dirs[containerName]; existing != "" {
 			dir = existing
@@ -120,8 +119,8 @@ func (t *MemoryTracker) Usage(containerName string) MemoryUsageMB {
 
 	mem, err := ReadCgroupMemory(dir)
 	if err != nil {
-		// The container stopped or was removed: drop the path so the next call resolves
-		// again instead of reading a dead cgroup.
+		// The container stopped or was removed: drop the path so the next call resolves again instead of
+		// reading a dead cgroup.
 		t.Forget(containerName)
 		return MemoryUsageMB{}
 	}
@@ -135,8 +134,7 @@ func (t *MemoryTracker) Usage(containerName string) MemoryUsageMB {
 	}
 }
 
-// raisePeak records one sample. The high-water mark of a container is never lowered by a later
-// sample.
+// raisePeak records one sample. A container's high-water mark is never lowered by a later sample.
 func (t *MemoryTracker) raisePeak(containerName string, anonBytes int64) int64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -149,8 +147,8 @@ func (t *MemoryTracker) raisePeak(containerName string, anonBytes int64) int64 {
 	return t.peak[containerName]
 }
 
-// Forget drops a container's cached directory and high-water mark, so that a name reused by a new
-// container is resolved afresh. Safe on a nil tracker.
+// Forget drops a container's cached directory and high-water mark, so that a name reused by a new container
+// is resolved afresh. Safe on a nil tracker.
 func (t *MemoryTracker) Forget(containerName string) {
 	if t == nil {
 		return

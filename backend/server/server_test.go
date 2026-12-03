@@ -83,9 +83,9 @@ func testServerWithAssets(t *testing.T, assets fs.FS, mutate func(*startup.Confi
 		// Left false on purpose, and named rather than omitted: the boot sweep deletes every stale
 		// kanban-* container family, which is a host-wide delete and not a test server's to run.
 		SweepStaleContainersAtBoot: false,
-		// Login rate limiting stays ON but effectively unlimited: 0 (and any unparsable value) is
-		// no longer a way to disable it, and tests make many rapid login attempts that would hit the
-		// 5/minute default. A rate-limit test lowers it deliberately.
+		// Login rate limiting stays on but is effectively unlimited: 0 and any unparsable value do not
+		// disable it, and tests make many rapid login attempts that would hit the 5/minute default. A
+		// rate-limit test lowers it deliberately.
 		LoginRateLimit: 100000,
 	}
 	if mutate != nil {
@@ -188,8 +188,8 @@ func withAuthCSRF(req *http.Request, cookie, csrfToken string) *http.Request {
 	return req
 }
 
-// testResponseAuth logs in and runs a request against the server with auth.
-// Uses the full middleware chain (CORS + Session + CSRF + Compress).
+// testResponseAuth logs in and runs one request against the server with auth, through the full
+// middleware chain (CORS + Session + CSRF + Compress).
 func testResponseAuth(t *testing.T, s *Server, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -210,7 +210,7 @@ func mustJSON[T any](t *testing.T, body io.Reader) T {
 	return dest
 }
 
-// toAnySlice converts a nil or []any interface to []any safely.
+// toAnySlice converts a nil value or a []any into []any.
 func toAnySlice(v any) []any {
 	if v == nil {
 		return []any{}
@@ -218,8 +218,8 @@ func toAnySlice(v any) []any {
 	return v.([]any)
 }
 
-// createTestProject creates a project via the API and returns its ID.
-// The project path is initialized as a git repo.
+// createTestProject creates a project through the API and returns its ID. The project path is
+// initialized as a git repository.
 func createTestProject(t *testing.T, s *Server) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -499,7 +499,6 @@ func TestHandleFSReadGutterMarkers(t *testing.T) {
 	cookie, csrfToken := loginTestCSRF(t, s)
 
 	t.Run("modified file returns gutter markers", func(t *testing.T) {
-		// Change line 2, delete line 4, append a line.
 		modifiedContent := "line1\nline2-changed\nline3\nline5\nline6-new\n"
 		os.WriteFile(testFile, []byte(modifiedContent), 0644)
 
@@ -700,7 +699,7 @@ func TestHandleFSSearch(t *testing.T) {
 	})
 
 	t.Run("rejects path traversal via project param", func(t *testing.T) {
-		// Try to search a nonexistent project that would resolve outside allowed path
+		// A project name that walks out of the allowed roots is refused before any tree is named.
 		req := testRequest(http.MethodGet, "/api/fs/search?q=test&project=../../etc", nil)
 		withAuthCSRF(req, cookie, csrfToken)
 		rr := testResponse(t, s, req)
@@ -768,7 +767,6 @@ func TestHandleFSSearch(t *testing.T) {
 		}
 	})
 
-	// Content search.
 	os.WriteFile(filepath.Join(tmpDir, "greeting.txt"), []byte("Hello world\nGoodbye world\n"), 0o644)
 	os.WriteFile(filepath.Join(tmpDir, "src", "app.ts"), []byte("const x = 42;\nfunction hello() { return 'hi'; }\n"), 0o644)
 	os.WriteFile(filepath.Join(tmpDir, "src", "utils.ts"), []byte("// utility functions\nexport function format(s: string) { return s.trim(); }\n"), 0o644)
@@ -783,7 +781,7 @@ func TestHandleFSSearch(t *testing.T) {
 		}
 		result := mustJSON[map[string]any](t, rr.Body)
 		results := result["results"].([]any)
-		// Should find "Hello world" in greeting.txt and "function hello()" in app.ts
+		// "Hello world" matches greeting.txt, and "function hello()" matches app.ts.
 		found := false
 		for _, r := range results {
 			m := r.(map[string]any)
@@ -808,7 +806,7 @@ func TestHandleFSSearch(t *testing.T) {
 		}
 		result := mustJSON[map[string]any](t, rr.Body)
 		results := result["results"].([]any)
-		// Only "Hello world" in greeting.txt line 1 should match (not "hello()" in app.ts)
+		// Only "Hello world" in greeting.txt line 1 matches; "hello()" in app.ts does not, so the search is case-sensitive.
 		var foundGreeting, foundApp bool
 		for _, r := range results {
 			m := r.(map[string]any)
@@ -858,7 +856,7 @@ func TestHandleFSSearch(t *testing.T) {
 		}
 		result := mustJSON[map[string]any](t, rr.Body)
 		results := result["results"].([]any)
-		// "hi" should match in app.ts (as 'hi') but not in "utility" in utils.ts
+		// "hi" matches in app.ts as a word, but not inside "utility" in utils.ts.
 		found := false
 		for _, r := range results {
 			m := r.(map[string]any)
@@ -872,7 +870,7 @@ func TestHandleFSSearch(t *testing.T) {
 	})
 
 	t.Run("binary file skipped for content search but matched by filename", func(t *testing.T) {
-		// Content search for "hello" should NOT match inside binary.dat
+		// A content search for "hello" does not match inside binary.dat.
 		req := testRequest(http.MethodGet, "/api/fs/search?q=hello&content=1&project="+projectID, nil)
 		withAuthCSRF(req, cookie, csrfToken)
 		rr := testResponse(t, s, req)
@@ -887,7 +885,7 @@ func TestHandleFSSearch(t *testing.T) {
 				t.Fatalf("expected binary.dat to be skipped in content search, but found: %v", m)
 			}
 		}
-		// But filename search should still find it
+		// A filename search still finds it.
 		req2 := testRequest(http.MethodGet, "/api/fs/search?q=binary&project="+projectID, nil)
 		withAuthCSRF(req2, cookie, csrfToken)
 		rr2 := testResponse(t, s, req2)
@@ -1013,7 +1011,6 @@ func TestHandleStatus_IncludesAuthorInfo(t *testing.T) {
 	}
 	s.store.CreateProject(project)
 
-	// Initialize a git repo with specific author config
 	initGitRepo(t, tmpDir)
 
 	req := testRequest("GET", "/api/projects/test-status-author/git/status", nil)
@@ -1070,8 +1067,8 @@ func TestHandleStatus_ReportsTheStampedIdentity(t *testing.T) {
 	}
 }
 
-// TestDoneTaskDiffReturnsCommittedDiff verifies that the diff API for a done task
-// returns the committed diff (BaseCommit..BranchTip) instead of a working-tree diff.
+// TestDoneTaskDiffReturnsCommittedDiff answers the diff of a done task with the committed diff
+// (BaseCommit..BranchTip), not with a working-tree diff.
 func TestDoneTaskDiffReturnsCommittedDiff(t *testing.T) {
 	s := testServer(t)
 
@@ -1093,14 +1090,12 @@ func TestDoneTaskDiffReturnsCommittedDiff(t *testing.T) {
 	}
 	s.store.CreateProject(proj)
 
-	// Create a task branch with a commit
 	exec.Command("git", "-C", dir, "checkout", "-b", "task/test-done-diff").Run()
 	os.WriteFile(join(dir, "new-file.txt"), []byte("committed content\n"), 0644)
 	exec.Command("git", "-C", dir, "add", "new-file.txt").Run()
 	exec.Command("git", "-C", dir, "commit", "-m", "Add new file").Run()
 	branchTip := strings.TrimSpace(execOutput(t, "git", "-C", dir, "rev-parse", "HEAD"))
 
-	// Create a done task with base_commit and branch_tip
 	task := &types.Task{
 		ID:         "done-diff-task",
 		ProjectID:  proj.ID,
@@ -1114,7 +1109,6 @@ func TestDoneTaskDiffReturnsCommittedDiff(t *testing.T) {
 	}
 	s.store.CreateTask(task)
 
-	// For done tasks, the backend should automatically use BranchTip
 	cookie, csrfToken := loginTestCSRF(t, s)
 	req := testRequest(http.MethodGet, "/api/projects/diff-test-proj/tasks/done-diff-task/diff", nil)
 	withAuthCSRF(req, cookie, csrfToken)
@@ -1141,10 +1135,9 @@ func TestDoneTaskDiffReturnsCommittedDiff(t *testing.T) {
 	}
 }
 
-// TestDoneTaskDiffServedFromSnapshot verifies that the canonical done-task
-// diff is persisted as a snapshot on first fetch and replayed from the
-// snapshot on subsequent fetches — even when git is no longer usable
-// (e.g. the repo or worktree is gone).
+// TestDoneTaskDiffServedFromSnapshot stores the canonical done-task diff as a snapshot on the first fetch
+// and replays it from the snapshot on every later fetch, even when git is no longer usable, for example
+// when the repository or the worktree is gone.
 func TestDoneTaskDiffServedFromSnapshot(t *testing.T) {
 	s := testServer(t)
 
@@ -1207,7 +1200,7 @@ func TestDoneTaskDiffServedFromSnapshot(t *testing.T) {
 		t.Fatalf("unexpected snapshot refs: %+v", snap)
 	}
 
-	// Break git — the second fetch must be served from the snapshot.
+	// The second fetch comes from the snapshot, so git is taken away.
 	if err := os.Rename(join(dir, ".git"), join(dir, ".git.bak")); err != nil {
 		t.Fatalf("rename .git: %v", err)
 	}
@@ -1222,9 +1215,8 @@ func TestDoneTaskDiffServedFromSnapshot(t *testing.T) {
 	}
 }
 
-// TestDoneTaskDiffSnapshotBypassedForFullAndCustomRefs verifies that full
-// (untruncated) requests and custom ref comparisons still use the live git
-// path and never serve the truncated snapshot.
+// TestDoneTaskDiffSnapshotBypassedForFullAndCustomRefs sends a full (untruncated) request and a custom ref
+// comparison down the live git path, and never serves them the truncated snapshot.
 func TestDoneTaskDiffSnapshotBypassedForFullAndCustomRefs(t *testing.T) {
 	s := testServer(t)
 
@@ -1266,7 +1258,7 @@ func TestDoneTaskDiffSnapshotBypassedForFullAndCustomRefs(t *testing.T) {
 
 	cookie, csrfToken := loginTestCSRF(t, s)
 
-	// full=1 must go through the live path even for a done task.
+	// full=1 goes through the live path even for a done task.
 	req := testRequest(http.MethodGet, "/api/projects/diff-bypass-proj/tasks/done-bypass-task/diff?full=1&head="+branchTip, nil)
 	withAuthCSRF(req, cookie, csrfToken)
 	rr := testResponse(t, s, req)
@@ -1279,9 +1271,8 @@ func TestDoneTaskDiffSnapshotBypassedForFullAndCustomRefs(t *testing.T) {
 		t.Fatalf("full=1 response missing diff content: %v", resp)
 	}
 
-	// Materialize the snapshot (canonical fetch), then break git: the
-	// canonical request must still succeed from the snapshot while a custom
-	// ref comparison (live path) must fail — proving the bypass guards.
+	// A materialized snapshot is what the canonical request reads while the custom ref comparison goes
+	// down the live path, so breaking git separates the two.
 	req = testRequest(http.MethodGet, "/api/projects/diff-bypass-proj/tasks/done-bypass-task/diff?head="+branchTip, nil)
 	withAuthCSRF(req, cookie, csrfToken)
 	if rr = testResponse(t, s, req); rr.Code != http.StatusOK {
@@ -1310,10 +1301,10 @@ func TestDoneTaskDiffSnapshotBypassedForFullAndCustomRefs(t *testing.T) {
 	}
 }
 
-// TestSandboxDisableFollowsTheDangerZoneGrant: DANGER_ZONE=1 permits disabling sandboxing and never
-// gates execution, so the only thing standing between the update and an unsandboxed project is the
-// grant the process booted with. The grant is a resolved configuration value here, never this test
-// process's environment.
+// TestSandboxDisableFollowsTheDangerZoneGrant gates the disable on the grant the process booted with.
+// DANGER_ZONE=1 permits disabling sandboxing and never gates execution, so the grant is the only thing standing
+// between the update and an unsandboxed project. The grant is a resolved configuration value here, never this
+// test process's environment.
 func TestSandboxDisableFollowsTheDangerZoneGrant(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
@@ -1368,10 +1359,9 @@ func TestSandboxDisableFollowsTheDangerZoneGrant(t *testing.T) {
 	}
 }
 
-// TestSandboxCreateDisabledBlockedWithoutDangerZone verifies that creating a
-// project with sandbox disabled returns 403 when DANGER_ZONE is not set.
+// TestSandboxCreateDisabledBlockedWithoutDangerZone refuses a project created with sandboxing disabled
+// with 403 when DANGER_ZONE is not set.
 func TestSandboxCreateDisabledBlockedWithoutDangerZone(t *testing.T) {
-	// Creating a project with sandboxing disabled is refused without the grant.
 	s := testServerWith(t, func(c *startup.Config) { c.DangerZone = false })
 
 	dir := t.TempDir()
@@ -1395,7 +1385,7 @@ func TestSandboxCreateDisabledBlockedWithoutDangerZone(t *testing.T) {
 		t.Fatalf("expected error mentioning DANGER_ZONE, got: %s", errMsg)
 	}
 
-	// Creating with sandbox enabled should always work
+	// Enabling sandboxing needs no grant.
 	netIso := true
 	proj = map[string]any{
 		"name":                      "sandbox-test-proj-4",
@@ -1435,8 +1425,8 @@ func TestRedirectHTTPSMiddleware_IgnoresXForwardedProtoByDefault(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// Attacker spoofs X-Forwarded-Proto to claim HTTPS; with proxy trust off it
-	// must still be redirected to HTTPS, not passed through.
+	// A client-written X-Forwarded-Proto claims HTTPS. With proxy trust off the request is still
+	// redirected to HTTPS, not passed through.
 	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
 	req.Header.Set("X-Forwarded-Proto", "https")
 	rr := httptest.NewRecorder()

@@ -28,9 +28,9 @@ func peakFixture(t *testing.T) (*store.Store, *types.Task) {
 	return st, task
 }
 
-// The sink is fed by every container the server started, task or project-level, so one decision covers
-// both: the row it writes is the one the container's own id names, and it writes the pair together — the
-// card shows the most recent run's peak beside that run's OOM kills.
+// TestSandboxMemoryPeakSinkWritesOnlyTheRowItsContainerNames covers one decision for every container the server
+// started, task or project-level: the sink writes the row the id of that container names, and it writes the
+// pair together — the card shows the peak of the most recent run beside the OOM kills of that run.
 func TestSandboxMemoryPeakSinkWritesOnlyTheRowItsContainerNames(t *testing.T) {
 	cases := []struct {
 		name      string

@@ -1,15 +1,13 @@
 /**
- * The markup a language server returns, rendered through the client the app actually configures.
+ * The markup a language server returns, rendered through the client the app configures.
  *
  * `@codemirror/lsp-client` assigns its rendered documentation to `innerHTML` in two places the
- * core's sink gate cannot see because they live in a dependency: `renderDocInfo` (the completion
+ * core's sink gate cannot see, because they live in a dependency: `renderDocInfo` (the completion
  * info panel) and the signature-help docs element. The package offers exactly one control —
- * `sanitizeHTML` on the client config — and it is optional, which is the whole hazard: an omitted
- * config field is invisible, and the visible hover path has always sanitized through
- * `lsp-hover-actions`, so nothing looked wrong.
+ * `sanitizeHTML` on the client config — and that field is optional, so an omitted one is invisible.
  *
  * Written the way `sanitize.unit.ts` is: a payload list plus a control case per refusal, so a pass
- * here means it is this configuration refusing and not the renderer happening to escape.
+ * here means this configuration is refusing, and not the renderer happening to escape.
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { EditorState } from '@codemirror/state';
@@ -19,7 +17,7 @@ import { lspClientConfig } from '$lib/utils/lsp-client-config';
 
 const views: EditorView[] = [];
 
-/** The client `FileEditor` builds, from the production config factory. */
+/** pluginFor builds the client `FileEditor` builds, from the production config factory. */
 function pluginFor(filePath: string): LSPPlugin {
   const client = new LSPClient(
     lspClientConfig({
@@ -39,9 +37,10 @@ function pluginFor(filePath: string): LSPPlugin {
 }
 
 /**
- * One documentation item as a server sends it, through the call whose result the package puts in
- * `innerHTML`. MarkupContent with kind `markdown` is the shape that carries markup: a bare string
- * is plaintext and the renderer escapes it, which is why this test must send the object form.
+ * asRenderedDoc renders one documentation item as a server sends it, through the call whose result
+ * the package puts in `innerHTML`. MarkupContent with kind `markdown` is the shape that carries
+ * markup: a bare string is plaintext and the renderer escapes it, which is why this fixture sends
+ * the object form.
  */
 function asRenderedDoc(plugin: LSPPlugin, markdown: string): HTMLElement {
   const html = plugin.docToHTML({ kind: 'markdown', value: markdown });
@@ -74,8 +73,8 @@ describe('a language server cannot write markup into the page', () => {
   }
 
   it('still renders the signature it was asked to render', () => {
-    // The control: a refusal that also ate every legitimate document would be the
-    // green that hides a broken editor.
+    // The control case: a refusal that also ate every legitimate document would leave these tests
+    // green over a broken editor.
     const plugin = pluginFor('/repo/main.go');
     const elt = asRenderedDoc(
       plugin,
@@ -86,9 +85,9 @@ describe('a language server cannot write markup into the page', () => {
   });
 
   it('is the config that refuses, not the absence of a markdown path', () => {
-    // The bug, kept executable: the same payload through the same renderer with the hook omitted
-    // — how it shipped — must survive as markup. If this ever passes, the package sanitized
-    // internally and the config field is doing nothing worth a comment.
+    // The control case for the config field: the same payload through the same renderer with the
+    // hook omitted must survive as markup. If this ever passes, the package sanitized internally
+    // and the field refuses nothing.
     const client = new LSPClient({ extensions: [], rootUri: 'file:///repo' });
     const view = new EditorView({
       state: EditorState.create({ doc: 'package main\n', extensions: [client.plugin('file:///repo/main.go', 'go')] }),

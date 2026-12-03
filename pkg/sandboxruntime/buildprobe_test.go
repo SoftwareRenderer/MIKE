@@ -37,7 +37,7 @@ func TestBuildProbeStageAsksForTheProductPrefaceAndNothingElse(t *testing.T) {
 			}
 		}
 	}
-	// The image and its command are last, so no flag can swallow either.
+	// The image and its command are last, so no flag can take either of them as its value.
 	if args[len(args)-4] != "quay.io/buildah/stable:latest" {
 		t.Errorf("image is not where the command begins: %s", joined)
 	}

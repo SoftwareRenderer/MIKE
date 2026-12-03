@@ -7,16 +7,16 @@ import (
 	"mike/backend/sandbox"
 )
 
-// TestHostShellEnvIsGatedOnDangerZone pins both sides of the host terminal's
-// environment, because the two failure directions are different problems:
+// TestHostShellEnvIsGatedOnDangerZone pins both sides of the host terminal's environment, because the two
+// failure directions are different problems:
 //
-//   - without DANGER_ZONE, the shell must not carry the server's secrets
-//     (MIKE_ENCRYPTION_KEY decrypts every stored provider key) while still being a usable shell;
-//   - with the grant, the terminal is the operator's own shell and keeps the environment
-//     their own shell would have. Scrubbing that silently breaks the tooling they opted in for.
+//   - without DANGER_ZONE the shell must not carry the server's secrets (MIKE_ENCRYPTION_KEY decrypts
+//     every stored provider key) while still being a usable shell;
+//   - with the grant the terminal is the operator's own shell and keeps the environment their own shell
+//     would have. Scrubbing that silently breaks the tooling they opted in for.
 //
-// The grant is an argument (sandbox.DangerZone), not an environment variable: the test says which
-// process it is pretending to have booted.
+// The grant is an argument (sandbox.DangerZone), not an environment variable, so the test says which
+// process it pretends to have booted.
 func TestHostShellEnvIsGatedOnDangerZone(t *testing.T) {
 	t.Setenv("MIKE_ENCRYPTION_KEY", "encryption-key")
 	t.Setenv("MIKE_LISTEN", "0.0.0.0")
@@ -39,7 +39,7 @@ func TestHostShellEnvIsGatedOnDangerZone(t *testing.T) {
 		return got
 	}
 
-	// No opt-in: no server secrets, but a working shell.
+	// With no opt-in: no server secrets, but a working shell.
 	env := hostShellEnv(sandbox.DangerZone(false))
 	for _, secret := range []string{"MIKE_ENCRYPTION_KEY=", "MIKE_LISTEN="} {
 		if has(env, secret) {
@@ -51,12 +51,12 @@ func TestHostShellEnvIsGatedOnDangerZone(t *testing.T) {
 			t.Errorf("the scrubbed shell cannot work: %s was dropped", needed)
 		}
 	}
-	// extras win, because os/exec keeps the last occurrence of a key.
+	// The extra wins, because os/exec keeps the last occurrence of a key.
 	if got := last(env, "TERM="); got != "TERM=xterm-256color" {
 		t.Errorf("TERM = %q, want the terminal's own value last", got)
 	}
 
-	// Opt-in: the operator's environment, as documented.
+	// With the grant: the operator's environment.
 	env = hostShellEnv(sandbox.DangerZone(true))
 	if !has(env, "MIKE_ENCRYPTION_KEY=") {
 		t.Error("DANGER_ZONE=1 no longer gives the operator's own shell their environment")

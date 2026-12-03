@@ -33,7 +33,7 @@ describe('computeStickyHeader', () => {
     it('follows the newest user message as it crosses the viewport top', () => {
         expect(computeStickyHeader([A, B, C], 450).firstLine).toBe('Second message');
         expect(computeStickyHeader([A, B, C], 450).entryId).toBe('u-b');
-        // A message resting exactly on the line is the one AT the top, so the header
+        // A message resting exactly on the line is the one at the top, so the header
         // already holds the next one back instead of naming it again.
         expect(computeStickyHeader([A, B, C], 900).entryId).toBe('u-b');
         // Past it, it becomes the message the header offers to jump back to.
@@ -126,7 +126,7 @@ describe('computeStickyHeader', () => {
         });
 
         it('names the tapped message again once a later one is above the line', () => {
-            // C is the message above the line now, so the tap on B no longer applies.
+            // C is the message above the line, so the tap on B does not apply.
             expect(computeStickyHeader([A, B, C], landedAt(C.top) + 30, INSET, B.entryId).entryId).toBe('u-c');
         });
     });

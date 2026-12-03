@@ -25,14 +25,17 @@ type hostRoot struct {
 	resolved string
 }
 
-// HostRoot jails no-project file endpoints to the operator's home and declared directories. It uses os.Root to refuse paths with symlinks, falling back to Contained() for legitimate reads.
+// HostRoot jails the no-project file endpoints to the operator's home plus the declared directories. It
+// uses os.Root to refuse a path containing a symlink, and falls back to `Contained()` for the reads that
+// refusal would otherwise lose.
 type HostRoot struct {
 	roots []hostRoot
-	// widened stores the MIKE_ALLOW_ROOT_FS decision at construction to ensure consistency during a request.
+	// widened is the MIKE_ALLOW_ROOT_FS decision taken at construction, so one request reads one
+	// decision.
 	widened bool
 }
 
-// NewHostRoot builds the jail from the operator's home and declared directories, ensuring they are absolute.
+// NewHostRoot builds the jail from the operator's home and the declared directories, each made absolute.
 func NewHostRoot(allowRootFS bool, declaredDirs ...string) *HostRoot {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -190,7 +193,8 @@ func (h *HostRoot) Stat(p string) (fs.FileInfo, error) {
 	return fi, serr
 }
 
-// resolvedFallback resolves a path refused by os.Root and ensures it remains within the jail.
+// resolvedFallback takes a path os.Root refused, resolves it, and requires the answer to stay inside the
+// jail.
 func (h *HostRoot) resolvedFallback(p string, cause error) (string, error) {
 	resolved, err := h.resolveInside(p)
 	if err != nil {
@@ -254,7 +258,8 @@ func (h *HostRoot) resolveInside(p string) (string, error) {
 	return resolved, nil
 }
 
-// MkdirAll creates a directory chain under a root without following symlinks. It avoids (*os.Root).MkdirAll to ensure jail refusals are correctly classified as 403.
+// MkdirAll creates a directory chain under a root without following symlinks. It does not use
+// (*os.Root).MkdirAll, whose refusal this package cannot classify as 403.
 func (h *HostRoot) MkdirAll(p string, perm fs.FileMode) error {
 	if h.unrestricted() {
 		return os.MkdirAll(p, perm)

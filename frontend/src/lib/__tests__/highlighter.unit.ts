@@ -87,10 +87,10 @@ describe('diff highlighting from a declared profile', () => {
 });
 
 describe('a diff is not gated by the editor-features switch', () => {
-    // The reported bug, on the path that has no LSP client at all: a language whose grammar comes only
-    // from an extension (there is no core fallback for Go, Python or the JS family) opened as plain
-    // text the moment its extension's "Editor Features" box was unticked, because the same filter that
-    // decides whether a channel may open was also answering the grammar.
+    // On the path that has no LSP client at all: a language whose grammar comes only
+    // from an extension (there is no core fallback for Go, Python or the JS family) opens as plain
+    // text the moment its extension's "Editor Features" box is unticked, because the same filter that
+    // decides whether a channel may open also answers the grammar.
     it('still colors the file when editor features are off', async () => {
         extensionManager.state.extensions = [];
         addGoExt({ editorEnabled: false });

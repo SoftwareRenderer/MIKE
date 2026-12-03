@@ -9,18 +9,18 @@ import (
 	"mike/backend/testutil/testgit"
 )
 
-// TestTaskDiffFallbackDivergenceBaseline verifies that a task whose branch exists but has
-// no recorded base_ref/base_commit (e.g., a parent branch auto-created for subtask
-// merging) gets its diff and commits resolved against the commit where the branch
-// diverged from the main branch — so changes merged into the branch are visible.
+// TestTaskDiffFallbackDivergenceBaseline resolves a task's diff and commits against the commit where its
+// branch diverged from the main branch, for the task whose branch exists with no recorded base_ref or
+// base_commit — the parent branch created automatically for subtask merging. Changes merged into the branch
+// stay visible.
 func TestTaskDiffFallbackDivergenceBaseline(t *testing.T) {
 	s := testServer(t)
 	projID, _ := createTestProjectWithPath(t, s)
 
 	taskID := createTestTask(t, s, projID, "parent task")
 
-	// Simulate EnsureParentBranch: the branch + worktree are created from HEAD, but
-	// no base_ref/base_commit is recorded on the task.
+	// EnsureParentBranch() creates the branch and worktree from HEAD and records no base_ref or base_commit
+	// on the task.
 	wm := s.executor.WorktreeMgr()
 	branchName := "task/" + taskID
 	if _, _, err := wm.CreateWorktree(projID, taskID, branchName, ""); err != nil {
@@ -38,8 +38,8 @@ func TestTaskDiffFallbackDivergenceBaseline(t *testing.T) {
 		t.Fatalf("update task: %v", err)
 	}
 
-	// A subtask merged its changes into the parent branch (commit on the branch,
-	// clean working tree).
+	// A subtask merges its changes into the parent branch: the commit is on the branch and the working tree
+	// is clean.
 	wtPath, err := wm.WorktreePath(taskID)
 	if err != nil {
 		t.Fatalf("worktree path: %v", err)
@@ -50,7 +50,7 @@ func TestTaskDiffFallbackDivergenceBaseline(t *testing.T) {
 	testgit.Git(t, wtPath, "add", "subtask-feature.txt")
 	testgit.Git(t, wtPath, "commit", "-m", "Merge subtask changes")
 
-	// Move to review (HandleTaskCommits returns empty for backlog tasks).
+	// The task moves to review; HandleTaskCommits() answers nothing for a backlog task.
 	cookie, csrfToken := loginTestCSRF(t, s)
 	req := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/move", map[string]string{
 		"status": "review",
@@ -61,7 +61,7 @@ func TestTaskDiffFallbackDivergenceBaseline(t *testing.T) {
 		t.Fatalf("move to review: %d %s", rr.Code, rr.Body.String())
 	}
 
-	// /diff must list the merged file (committed rows, clean working tree).
+	// /diff lists the merged file as committed rows over a clean working tree.
 	req = testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/diff", nil)
 	withAuthCSRF(req, cookie, csrfToken)
 	rr = testResponse(t, s, req)
@@ -79,8 +79,8 @@ func TestTaskDiffFallbackDivergenceBaseline(t *testing.T) {
 		t.Errorf("expected 1 added line for subtask-feature.txt, got %v", entry["added"])
 	}
 
-	// /commits must list only the branch's commits (not the full history) and
-	// report the divergence commit as base_commit.
+	// /commits lists only the branch's commits, not the full history, and reports the divergence commit as
+	// base_commit.
 	req = testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/commits", nil)
 	withAuthCSRF(req, cookie, csrfToken)
 	rr = testResponse(t, s, req)
@@ -102,17 +102,16 @@ func TestTaskDiffFallbackDivergenceBaseline(t *testing.T) {
 	}
 }
 
-// TestTaskDiffUnusableBaselineFallsBack verifies that a recorded base_ref that
-// can't be used as a diff baseline — the task's own branch (structurally empty
-// diff) or a custom name that doesn't exist in the repo yet (e.g. typed into
-// Edit Task for a separate exploration branch) — falls back to the divergence
-// point, so merged changes stay visible.
+// TestTaskDiffUnusableBaselineFallsBack resolves the diff from the divergence point when the recorded
+// base_ref cannot serve as a baseline: the task's own branch, whose diff is empty by construction, or a name
+// with no ref in the repository yet, as a person types in Edit Task for a separate exploration branch.
+// Merged changes stay visible.
 func TestTaskDiffUnusableBaselineFallsBack(t *testing.T) {
 	tests := []struct {
 		name    string
 		baseRef string
 	}{
-		{"own-branch", "task/own-branch-base"}, // set equal to the task's own branch below
+		{"own-branch", "task/own-branch-base"}, // assigned as the task's own branch below
 		{"missing-ref", "explore/idea"},
 	}
 	for _, tc := range tests {
@@ -130,7 +129,7 @@ func TestTaskDiffUnusableBaselineFallsBack(t *testing.T) {
 				t.Fatalf("create worktree: %v", err)
 			}
 
-			// A subtask merged its changes into the branch (clean working tree).
+			// A subtask merges its changes into the branch, leaving a clean working tree.
 			wtPath, err := wm.WorktreePath(taskID)
 			if err != nil {
 				t.Fatalf("worktree path: %v", err)
@@ -146,7 +145,7 @@ func TestTaskDiffUnusableBaselineFallsBack(t *testing.T) {
 				t.Fatalf("get task: %v", err)
 			}
 			task.Branch = branchName
-			task.BaseRef = tc.baseRef // own branch, or a name with no ref in the repo
+			task.BaseRef = tc.baseRef // the task's own branch, or a name with no ref in the repository
 			if err := s.store.UpdateTask(task); err != nil {
 				t.Fatalf("update task: %v", err)
 			}

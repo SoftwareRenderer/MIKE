@@ -68,7 +68,7 @@ func newWorktreeLockFixture(t *testing.T, name string) worktreeLockFixture {
 	return worktreeLockFixture{s: s, projID: projID, taskID: taskID, worktreePath: wt, file: file, userMsgID: msgID}
 }
 
-// TestConversationRewindWaitsBehindTheWorktreeLock: deleting the conversation rewinds the files, and that
+// TestConversationRewindWaitsBehindTheWorktreeLock rewinds the files when the conversation is deleted, and that
 // rewind is `checkout -f HEAD` → `clean -fd` → `read-tree`. Run alongside a tool call it deletes work the tool
 // was still writing, and the Changes panel then reports whichever half of it the reader happened to catch.
 func TestConversationRewindWaitsBehindTheWorktreeLock(t *testing.T) {
@@ -114,9 +114,9 @@ func TestConversationRewindWaitsBehindTheWorktreeLock(t *testing.T) {
 	}
 }
 
-// TestConversationRewindAnnouncesTheWaitBehindTheWorktreeLock: a delete that lands behind a long tool call has
-// to say what it is waiting for, or it looks like a click that went nowhere. The announcement rides the task's
-// own stream; this pins the wiring, while backend/stream pins the two frames themselves.
+// TestConversationRewindAnnouncesTheWaitBehindTheWorktreeLock says what a delete behind a long tool call is
+// waiting for, or it looks like a click that went nowhere. The announcement rides the task's own stream; this
+// pins the wiring, while backend/stream pins the two frames themselves.
 func TestConversationRewindAnnouncesTheWaitBehindTheWorktreeLock(t *testing.T) {
 	fx := newWorktreeLockFixture(t, "announced wait")
 	cookie, csrf := loginTestCSRF(t, fx.s)
@@ -179,9 +179,9 @@ func TestConversationRewindAnnouncesTheWaitBehindTheWorktreeLock(t *testing.T) {
 	}
 }
 
-// TestThreadSwitchStopsTheRunOutsideTheWorktreeLock: the stop waits for the run to exit, and the run's own tool
-// call is what holds that lock. A stop inside the acquisition is a deadlock, so the stop has to have landed
-// while someone else still holds it.
+// TestThreadSwitchStopsTheRunOutsideTheWorktreeLock stops the run before it acquires the lock. The stop waits for
+// the run to exit, and the run's own tool call is what holds that lock, so a stop inside the acquisition is a
+// deadlock.
 func TestThreadSwitchStopsTheRunOutsideTheWorktreeLock(t *testing.T) {
 	fx := newWorktreeLockFixture(t, "stop outside the lock")
 	// UpdateTask will not write an in-flight state from a plain copy, so the state is written by the one call
@@ -312,8 +312,8 @@ func TestThreadSwitchRetriesOnceBeforeRefusing(t *testing.T) {
 	})
 }
 
-// A switch whose person navigated away stops queueing behind the tool call that holds the worktree, and
-// nothing was captured, so nothing has to be given back.
+// TestThreadSwitchCalledOffCapturesNothing stops a switch whose person navigated away from queueing behind the
+// tool call that holds the worktree. Nothing was captured, so nothing has to be given back.
 func TestThreadSwitchCalledOffCapturesNothing(t *testing.T) {
 	fx := newWorktreeLockFixture(t, "switch called off")
 	holder := fx.s.lockWorktree(fx.taskID)

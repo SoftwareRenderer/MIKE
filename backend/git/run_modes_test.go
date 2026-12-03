@@ -9,10 +9,8 @@ import (
 
 // The six exported GitRun* spellings are three places × two modes, and the modes are not interchangeable:
 // gitRun pins GIT_DIR=<dir>/.git, Run runs plain. That is the only difference between the silent
-// and the output spelling of the same place, so it is pinned here in both directions — equal where every
-// caller lives, and deliberately different where no caller may go. Merging the spellings on the theory that
-// they are one mechanism (as the Phase 0 review predicted) would silently move 16 write call sites from
-// one row of this table to the other.
+// and the output spelling of the same place, so this pins both directions — equal where every caller
+// lives, different where no caller may go.
 
 func TestGitRunModesResolveIdenticallyAtRepositoryRoots(t *testing.T) {
 	wm := &WorktreeManager{}
@@ -38,8 +36,8 @@ func TestGitRunModesResolveIdenticallyAtRepositoryRoots(t *testing.T) {
 		}
 	}
 
-	// And a write through pinned mode lands in the worktree's own index, which is the claim that actually
-	// matters: the alternative is a task's staged files appearing in the project checkout.
+	// A write through pinned mode lands in the worktree's own index. Otherwise a task's staged files
+	// appear in the project checkout.
 	if err := os.WriteFile(filepath.Join(worktree, "n.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -65,10 +63,9 @@ func mustRun(t *testing.T, wm *WorktreeManager, dir string) string {
 	return out
 }
 
-// The guard the pin is worth: plain mode follows the tree *up*, so a command aimed at a subdirectory acts
-// on the enclosing repository — from the wrong cwd, with pathspecs resolved against a directory the caller
-// did not name. Pinned mode refuses instead. Every current call site passes a repository root; this is what
-// keeps it that way.
+// Plain mode follows the tree *up*, so a command aimed at a subdirectory acts on the enclosing repository
+// — from the wrong cwd, with pathspecs resolved against a directory the caller did not name. Pinned mode
+// refuses instead, which keeps every call site passing a repository root.
 func TestGitRunPinnedModeRefusesASubdirectoryThatPlainModeWouldWalkUp(t *testing.T) {
 	wm := &WorktreeManager{}
 	repo := initRepo(t)

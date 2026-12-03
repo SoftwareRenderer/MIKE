@@ -9,7 +9,8 @@ import (
 	"mike/backend/types"
 )
 
-// mockExtensionStore implements a minimal ExtensionStore for testing.
+// mockExtensionStore is the extension table in memory: a test fills extensions and the registry reads
+// what it lists.
 type mockExtensionStore struct {
 	extensions []ext.Extension
 }
@@ -28,7 +29,7 @@ func (m *mockExtensionStore) List() ([]ext.Extension, error) {
 	return m.extensions, nil
 }
 
-// mockConfigStore implements ConfigStore for testing.
+// mockConfigStore answers the one config question the registry asks: the stored agent provider.
 type mockConfigStore struct {
 	agentProvider *types.Provider
 }
@@ -37,7 +38,8 @@ func (m *mockConfigStore) GetAgentProvider() *types.Provider {
 	return m.agentProvider
 }
 
-// TestRegistry_LookupByName tests name-based lookup.
+// TestRegistry_LookupByName keeps the lookup to the enabled rows: a disabled agent resolves to nothing,
+// so a selection saved while it was enabled cannot start it.
 func TestRegistry_LookupByName(t *testing.T) {
 	store := &mockExtensionStore{
 		extensions: []ext.Extension{
@@ -64,7 +66,8 @@ func TestRegistry_LookupByName(t *testing.T) {
 	}
 }
 
-// TestRegistry_ToProviders tests provider conversion.
+// TestRegistry_ToProviders covers the entry the config response shows for one enabled agent, and that a
+// disabled agent contributes no row at all.
 func TestRegistry_ToProviders(t *testing.T) {
 	store := &mockExtensionStore{
 		extensions: []ext.Extension{
@@ -107,13 +110,14 @@ func TestRegistry_ToProviders(t *testing.T) {
 	if p.Concurrency != 1 {
 		t.Errorf("Concurrency = %d, want 1", p.Concurrency)
 	}
-	// Models must be non-nil so the config API serializes [] (not null).
+	// A nil Models list would serialize as null, and the config response promises an array.
 	if p.Models == nil {
 		t.Errorf("Models = nil, want non-nil empty slice")
 	}
 }
 
-// TestRegistry_Reload tests that reload picks up changes.
+// TestRegistry_Reload covers a row changing under a live registry: Reload re-reads the table, so a
+// disabled agent stops resolving and an agent enabled since the last read starts to.
 func TestRegistry_Reload(t *testing.T) {
 	store := &mockExtensionStore{
 		extensions: []ext.Extension{
@@ -123,22 +127,18 @@ func TestRegistry_Reload(t *testing.T) {
 
 	registry := NewAgentRegistry(store, nil)
 
-	// Initially has pi
 	if registry.LookupByName("pi") == nil {
 		t.Fatal("expected pi to be found")
 	}
 
-	// Simulate disabling pi
 	store.extensions[0].Enabled = false
 
-	// Reload should pick up the change
 	registry.Reload()
 
 	if registry.LookupByName("pi") != nil {
 		t.Error("expected pi to be nil after reload (disabled)")
 	}
 
-	// Simulate enabling a new agent
 	store.extensions = append(store.extensions, ext.Extension{
 		Name:    "new-agent",
 		Type:    ext.ExtensionTypeAgent,
@@ -178,7 +178,7 @@ func TestRegistry_GetAgentSandboxNeedsGrant(t *testing.T) {
 		t.Errorf("GetAgentSandbox = %+v, want nil: the manifest's mount is a proposal, not a grant", sb)
 	}
 
-	// The same extension after the user approved the folder.
+	// The same extension after the person approved the folder.
 	granted := declares
 	granted.Config = map[string]any{
 		"sandbox_mount": []any{
@@ -265,7 +265,7 @@ func TestRegistry_GetAgentSandboxRefusesADangerousHostPath(t *testing.T) {
 	}
 }
 
-// TestRegistry_GetAgentSandboxProviderOverride: the provider's config folder replaces a folder the user has
+// TestRegistry_GetAgentSandboxProviderOverride: the provider's config folder replaces a folder the person
 // already approved, and cannot create an approval of its own.
 func TestRegistry_GetAgentSandboxProviderOverride(t *testing.T) {
 	grants := map[string]any{
@@ -402,8 +402,9 @@ func TestRegistry_GetAgentSandboxTemplates(t *testing.T) {
 	}
 }
 
-// TestRegistry_GetAgentSandboxTemplatesWithOverride tests that runtime config
-// overrides take precedence over resolved template values.
+// TestRegistry_GetAgentSandboxTemplatesWithOverride covers which value a mount field ends up with: the
+// person's saved config wins over the manifest's default, so the host folder mounted is the one the form
+// showed.
 func TestRegistry_GetAgentSandboxTemplatesWithOverride(t *testing.T) {
 	store := &mockExtensionStore{
 		extensions: []ext.Extension{
@@ -445,14 +446,12 @@ func TestRegistry_GetAgentSandboxTemplatesWithOverride(t *testing.T) {
 	if len(sb.Mounts) != 1 {
 		t.Fatalf("expected 1 mount, got %d", len(sb.Mounts))
 	}
-	// Runtime override should take precedence over resolved template
 	if sb.Mounts[0].HostPath != "/custom/path" {
 		t.Errorf("Mounts[0].HostPath = %q, want /custom/path (from runtime override)", sb.Mounts[0].HostPath)
 	}
 	if sb.Mounts[0].Mode != "ro" {
 		t.Errorf("Mounts[0].Mode = %q, want ro (from runtime override)", sb.Mounts[0].Mode)
 	}
-	// Container path comes from sandbox_mount array config
 	if sb.Mounts[0].ContainerPath != "/root/.pi/agent" {
 		t.Errorf("Mounts[0].ContainerPath = %q, want /root/.pi/agent (from config)", sb.Mounts[0].ContainerPath)
 	}

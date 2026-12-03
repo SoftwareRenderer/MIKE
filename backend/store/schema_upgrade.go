@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// This file brings a database written by an older release up to baseSchemaSQL, in place, before any read
-// runs. It adds columns and nothing else; docs/storage.md owns the rule and the reasoning behind it.
+// A database written by an older release is brought up to baseSchemaSQL here, in place, before any read
+// runs. Only columns are added; docs/storage.md owns the rule and the reasoning behind it.
 
 // columnSpec is one declared column: its name and the text written after it, which is what an
 // ALTER TABLE ADD COLUMN needs to declare the same column again.

@@ -37,9 +37,10 @@ func getVersion(t *testing.T, s *Server) (versionResponse, *httptest.ResponseRec
 	return got, rr
 }
 
-// The id the client compares against is the one the build wrote into the document it serves, and the
-// comparison is worth no more than its cacheability: a cached answer is a browser that never notices a
-// new build. The route is not public, so an anonymous caller gets the middleware's answer.
+// TestVersionAnswersTheBuildIdentityStampedIntoDist answers with the id the build wrote into the document it
+// serves, which is what the client compares against. The comparison is worth no more than its cacheability: a
+// cached answer is a browser that never notices a new build. The route is not public, so an anonymous caller
+// gets the middleware's answer.
 func TestVersionAnswersTheBuildIdentityStampedIntoDist(t *testing.T) {
 	assets := docAssets(`<head><meta name="app-build" content="0a1b2c3d4e5f"><title>Board</title></head>`)
 	s := versionAtStart(t, assets)
@@ -63,7 +64,8 @@ func TestVersionAnswersTheBuildIdentityStampedIntoDist(t *testing.T) {
 	}
 }
 
-// A missing, unstamped or oversized document answers empty assets with a 200.
+// TestVersionAnswersUnknownForEveryAssetTreeThatCannotBeNamed answers a missing, unstamped or oversized
+// document with empty assets and a 200.
 func TestVersionAnswersUnknownForEveryAssetTreeThatCannotBeNamed(t *testing.T) {
 	t.Run("no document in the tree", func(t *testing.T) {
 		got, rr := getVersion(t, versionAtStart(t, fstest.MapFS{}))

@@ -67,8 +67,8 @@ func TestMCPTestRouteRefusesAFormThatCannotBeDialled(t *testing.T) {
 	}
 }
 
-// A route registered with no verb would answer this handler to a GET and skip the CSRF middleware, so
-// the verb is the thing being asserted here: only the declared POST reaches it.
+// TestMCPTestRouteIsPostOnly asserts the verb: only the declared POST reaches this handler. A route
+// registered with no verb would answer this handler to a GET and skip the CSRF middleware.
 func TestMCPTestRouteIsPostOnly(t *testing.T) {
 	s := testServer(t)
 	rec := httptest.NewRecorder()
@@ -78,8 +78,8 @@ func TestMCPTestRouteIsPostOnly(t *testing.T) {
 	}
 }
 
-// A probe dials the address the browser typed, so under MIKE_RESTRICT_MCP it is the one way to reach an
-// address nobody registered. It refuses before dialling.
+// TestMCPTestRefusesWhileTheRegistryIsRestricted refuses before dialling. A probe dials the address the
+// browser typed, so under MIKE_RESTRICT_MCP it is the one way to reach an address nobody registered.
 func TestMCPTestRefusesWhileTheRegistryIsRestricted(t *testing.T) {
 	var dialed int
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,9 +102,9 @@ func TestMCPTestRefusesWhileTheRegistryIsRestricted(t *testing.T) {
 	}
 }
 
-// The lock freezes the registry; it does not hide it or stop it being offered, and the only config write
-// it refuses is one that changes the registry. The boot says which posture it took, in the log the
-// operator reads.
+// TestRestrictedRegistryIsListedAndWritableAroundTheFreeze keeps the lock freezing the registry without
+// hiding it or stopping it being offered, and the only config write it refuses is one that changes the
+// registry. The boot says which posture it took, in the log the operator reads.
 func TestRestrictedRegistryIsListedAndWritableAroundTheFreeze(t *testing.T) {
 	logs, restoreLogs := logging.TestSink()
 	t.Cleanup(restoreLogs)

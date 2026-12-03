@@ -8,9 +8,9 @@ import (
 	"mike/backend/types"
 )
 
-// taskUpdateRequest handles partial updates to a task. Every field is a pointer so that
-// absent keys are ignored, present keys are written (including "" and false), and JSON nulls
-// are treated as absent. Nothing is written until every field validates.
+// taskUpdateRequest is the body of a task partial update. Every field is a pointer, so an absent
+// key is ignored, a present key is written (including "" and false), and a JSON null counts as
+// absent. Nothing is written until every field validates.
 type taskUpdateRequest struct {
 	Title                     *string `json:"title"`
 	Prompt                    *string `json:"prompt"`
@@ -35,8 +35,8 @@ type taskUpdateRequest struct {
 	CurrentThreadID           *string `json:"current_thread_id"`
 }
 
-// autoMergeFieldNames are the fields ApplyTaskCreationDefaults may overwrite when a task's
-// parent changes - the caller must tell it which ones the client sent itself.
+// autoMergeFieldNames are the fields ApplyTaskCreationDefaults may overwrite when a task's parent
+// changes — the caller tells it which ones the client sent itself.
 var autoMergeFieldNames = []string{"auto_commit", "auto_merge", "subtasks_auto_merge"}
 
 // autoMergeFieldsSent reports which of autoMergeFieldNames the client sent, in the shape
@@ -60,12 +60,11 @@ func (u *taskUpdateRequest) autoMergeFieldsSent() map[string]struct{} {
 	return sent
 }
 
-// apply reports whether operating_mode changed, which is needed to remount a container
-// that is not running. Every validation runs before anything is written, so a rejected
-// body leaves the task exactly as it was found.
+// apply reports whether operating_mode changed, which a container that is not running needs for
+// its remount.
 func (u *taskUpdateRequest) apply(task *types.Task) (operatingModeChanged bool, err error) {
 	// Validate first: a bad status leaves a card on no column, a bad execution_state a card
-	// with no spinner, and a bad mode a task with write tools the user believes is read-only.
+	// with no spinner, and a bad mode a task with write tools the person believes is read-only.
 	var status types.Status
 	if u.Status != nil {
 		var valid bool
@@ -169,9 +168,9 @@ func (u *taskUpdateRequest) apply(task *types.Task) (operatingModeChanged bool, 
 // leaks internal errors into a response.
 func badField(msg string) error { return errors.New(msg) }
 
-// fieldsPresent identifies sent keys to distinguish between zero values and omitted fields.
-// It uses jsontext.Value so attachments are decoded rather than asserted, preventing
-// panics on unexpected types.
+// fieldsPresent records which keys the body sent, which is how a zero value is told from an
+// omitted one. It holds jsontext.Value, so a value is decoded rather than asserted: a
+// single-value assertion panics on an unexpected type.
 type fieldsPresent map[string]jsontext.Value
 
 func (f fieldsPresent) has(key string) bool {

@@ -2,14 +2,12 @@ import { ViewPlugin, ViewUpdate, EditorView } from '@codemirror/view';
 import { forceParsing, syntaxTreeAvailable, language } from '@codemirror/language';
 
 /**
- * Prevent "washed out" scrolling. CodeMirror only parses ~100KB ahead of the
- * viewport and defers the rest to idle-time slices throttled while input is
- * pending, so jumps into unparsed regions render without syntax highlighting
- * until the background parse catches up. This parses the whole document
- * (files up to `fullParseLimit`, the server's 1MB read cap) in bounded rAF
- * slices from creation and on viewport/doc changes; larger files get a
- * bounded viewport-only force-parse. Work is deferred out of the view update
- * via rAF because dispatching while an update is in progress throws.
+ * keepViewportParsed prevents "washed out" scrolling. CodeMirror parses only ~100KB ahead of the
+ * viewport and defers the rest to idle-time slices throttled while input is pending, so a jump into an
+ * unparsed region renders without syntax highlighting until the background parse catches up. This parses
+ * the whole document (files up to `fullParseLimit`, the server's 1MB read cap) in bounded rAF slices from
+ * creation and on viewport or document changes; a larger file gets a bounded viewport-only force-parse.
+ * The work waits for a rAF because dispatching while a view update is in progress throws.
  */
 export function keepViewportParsed(timeout = 16, fullParseLimit = 1_000_000) {
     return ViewPlugin.fromClass(
@@ -19,7 +17,7 @@ export function keepViewportParsed(timeout = 16, fullParseLimit = 1_000_000) {
             driveIterations = 0;
 
             constructor(view: EditorView) {
-                // Parse the whole file up front so jumps never land unparsed.
+                // The plugin parses the whole file up front, so a jump never lands unparsed.
                 this.maybeDriveFullParse(view);
             }
 
@@ -35,7 +33,7 @@ export function keepViewportParsed(timeout = 16, fullParseLimit = 1_000_000) {
                 }
             }
 
-            /** Drive a bounded background parse of the whole document. */
+            /** maybeDriveFullParse drives a bounded background parse of the whole document. */
             maybeDriveFullParse(view: EditorView) {
                 if (
                     this.driving ||
@@ -53,13 +51,14 @@ export function keepViewportParsed(timeout = 16, fullParseLimit = 1_000_000) {
                         this.driving = false;
                         return;
                     }
-                    // Safety cap so a stuck parser can't chain forever.
+                    // A parser that makes no progress must not chain forever, so this loop stops at
+                    // an iteration cap.
                     if (this.driveIterations++ > 100) {
                         this.driving = false;
                         return;
                     }
                     const done = forceParsing(view, view.state.doc.length, timeout);
-                    // done == whole doc parsed.
+                    // done means the parser finished the whole document.
                     if (!done) {
                         this.raf = requestAnimationFrame(drive);
                     } else {
@@ -69,7 +68,7 @@ export function keepViewportParsed(timeout = 16, fullParseLimit = 1_000_000) {
                 this.raf = requestAnimationFrame(drive);
             }
 
-            /** Force-parse just the visible viewport (large files). */
+            /** schedule force-parses the visible region of a file too large to parse whole. */
             schedule(view: EditorView, upto: number) {
                 if (this.raf != null || this.driving) return;
                 this.raf = requestAnimationFrame(() => {

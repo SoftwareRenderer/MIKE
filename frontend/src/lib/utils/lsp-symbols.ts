@@ -1,7 +1,7 @@
 import type { LSPClient } from '@codemirror/lsp-client';
 
 import { t } from '$lib/i18n';
-/** Symbol format used by the symbols panel and sticky scroll. */
+/** LSPSymbol is the symbol format the symbols panel and sticky scroll draw. */
 export interface LSPSymbol {
     name: string;
     kind: string;
@@ -12,7 +12,10 @@ export interface LSPSymbol {
     containerName?: string; // parent symbol name (SymbolInformation)
 }
 
-/** Map LSP SymbolKind to our internal kind strings. */
+/**
+ * KIND_MAP turns an LSP `SymbolKind` number into the kind string this file's
+ * callers match on.
+ */
 const KIND_MAP: Record<number, string> = {
     1: 'file',       // File
     2: 'module',     // Module
@@ -43,20 +46,19 @@ const KIND_MAP: Record<number, string> = {
 };
 
 /**
- * Convert a single LSP DocumentSymbol to our LSPSymbol format.
- * Handles both DocumentSymbol (nested, has selectionRange + children) and
- * SymbolInformation (flat, has location instead of range).
+ * convertSymbol reads one LSP DocumentSymbol or SymbolInformation. A
+ * DocumentSymbol nests its children and carries `selectionRange` and `range`; a
+ * SymbolInformation stays flat and carries `location`. Both line numbers come
+ * back 1-based, which is what the editor reads.
  */
 function convertSymbol(sym: any, depth: number = 0): LSPSymbol {
     const isDocumentSymbol = sym.selectionRange !== undefined;
 
     let line: number, endLine: number;
     if (isDocumentSymbol) {
-        // DocumentSymbol: has selectionRange and range
         line = sym.selectionRange.start.line + 1;
         endLine = sym.range.end.line + 1;
     } else {
-        // SymbolInformation: has location.range
         line = sym.location.range.start.line + 1;
         endLine = sym.location.range.end.line + 1;
     }
@@ -73,9 +75,7 @@ function convertSymbol(sym: any, depth: number = 0): LSPSymbol {
     };
 }
 
-/**
- * Flatten a nested symbol tree into a flat list.
- */
+/** flattenSymbols walks a nested symbol tree into a flat list. */
 export function flattenSymbols(symbols: LSPSymbol[]): LSPSymbol[] {
     const result: LSPSymbol[] = [];
     function walk(syms: LSPSymbol[]) {
@@ -91,22 +91,18 @@ export function flattenSymbols(symbols: LSPSymbol[]): LSPSymbol[] {
 }
 
 /**
- * Build a nested tree from flat symbols using range containment.
- * If symbol A's range fully contains symbol B's range, B is a child of A.
+ * buildTree nests flat symbols by range containment: when one symbol's range
+ * fully contains another's, the contained symbol is its child.
  */
 function buildTree(flat: LSPSymbol[]): LSPSymbol[] {
-    // Sort by start line ascending
     const sorted = [...flat].sort((a, b) => a.line - b.line);
     const root: LSPSymbol = { name: '__root__', kind: 'file', line: 0, endLine: Infinity, indent: -1, children: [] };
     const stack: LSPSymbol[] = [root];
 
     for (const sym of sorted) {
-        // Pop stack until we find a parent that contains this symbol
-        // (parent's endLine >= this symbol's line)
         while (stack.length > 1 && stack[stack.length - 1]!.endLine < sym.line) {
             stack.pop();
         }
-        // Create a copy with children array
         const node: LSPSymbol = { ...sym, children: [] };
         stack[stack.length - 1]!.children!.push(node);
         stack.push(node);
@@ -116,13 +112,13 @@ function buildTree(flat: LSPSymbol[]): LSPSymbol[] {
 }
 
 /**
- * Request document symbols from the LSP server.
- * Returns nested symbols (use flattenSymbols for flat list).
+ * requestLSPSymbols asks the language server for a file's document symbols and
+ * answers them nested; flattenSymbols() turns that answer into a flat list.
  *
- * @param lspClient - The connected LSP client
- * @param filePath - Absolute file path
- * @param timeoutMs - Request timeout (default 2000ms)
- * @returns Nested LSP symbols, or null if LSP unavailable/timeout
+ * @param filePath Absolute file path
+ * @param timeoutMs How long one request may run before the call gives up on it
+ * @returns The nested symbols, or null when no client is connected or the
+ * request does not answer in time
  */
 export async function requestLSPSymbols(
     lspClient: LSPClient | null,
@@ -134,7 +130,7 @@ export async function requestLSPSymbols(
     const uri = `file://${filePath}`;
 
     try {
-        // Push pending edits to the server before asking for symbols
+        // The server answers about this buffer, so unsaved edits go to it first.
         lspClient.sync?.();
         const result = await Promise.race([
             lspClient.request('textDocument/documentSymbol', {
@@ -147,20 +143,21 @@ export async function requestLSPSymbols(
 
         if (!result) return null;
 
-        // Kinds worth showing in the symbols panel
+        // The kinds the symbols panel has a row shape for.
         const visibleKinds = new Set(['function', 'method', 'class', 'struct', 'enum', 'interface', 'type', 'typeParameter', 'namespace', 'package', 'module', 'file', 'property', 'field', 'constructor', 'constant', 'event']);
-        // Skip symbols with keyword names (TS LSP returns these for computed properties)
+        // The TypeScript language server reports these keyword names for computed properties.
         const skipNames = new Set(['if', 'for', 'while', 'do', 'let', 'const', 'var', 'this', 'super', 'new', 'delete', 'typeof', 'void', 'instanceof', 'in', 'of', 'function', 'class', 'return', 'break', 'continue', 'switch', 'case', 'default', 'try', 'catch', 'finally', 'throw', 'async', 'await', 'yield', 'import', 'export', 'from', 'as', 'is', '<function>', '<class>', '<unknown>']);
 
-        // Handle both DocumentSymbol[] and SymbolInformation[] responses
+        // The language server answers with `DocumentSymbol[]` or `SymbolInformation[]`; an answer of
+        // another shape reads as no symbols.
         const symbols = Array.isArray(result) ? result : [];
         const converted = symbols.map(sym => convertSymbol(sym));
         const filtered = converted.filter(s => {
             if (!s.name || skipNames.has(s.name)) return false;
             if (!visibleKinds.has(s.kind)) return false;
             
-            // HEURISTIC: Filter out symbols that are too short and have 'property' or 'constant' kind
-            // This removes local loop variables (e.g., 'ch', 'i', 'x') which LSP misreports
+            // A name of two characters with kind property or constant is a local variable the
+            // language server misreports, such as `ch`, `i` or `x`.
             if (s.name.length <= 2 && (s.kind === 'property' || s.kind === 'constant')) {
                 return false;
             }
@@ -168,12 +165,11 @@ export async function requestLSPSymbols(
             return true;
         });
 
-        // If symbols are already nested (DocumentSymbol), return as-is
+        // A DocumentSymbol answer is already a tree, so it travels as it is.
         if (converted.some(s => s.children && s.children.length > 0)) {
             return converted;
         }
 
-        // Flat symbols (SymbolInformation) — build tree from range containment
         return buildTree(filtered);
     } catch {
         return null;

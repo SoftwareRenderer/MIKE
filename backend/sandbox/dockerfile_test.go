@@ -108,8 +108,8 @@ func TestBuildAcceptsInstructionsTheSandboxAlreadyLimits(t *testing.T) {
 	}
 }
 
-// The builder expands a `$NAME` in `FROM` from the `ARG` defaults the file itself declares, and MIKE hands over no
-// build args of its own — so resolving the same way is the only way to know what to fetch.
+// The builder expands a `$NAME` in `FROM` from the `ARG` defaults the file itself declares, and MIKE passes
+// no build arg of its own — so resolving the same way is the only way to know what to fetch.
 func TestBuildResolvesABaseNamedByABuildArg(t *testing.T) {
 	file, err := ParseBuildFile(strings.Join([]string{
 		"ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi:10.1",

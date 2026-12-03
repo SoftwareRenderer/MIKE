@@ -65,9 +65,10 @@ func window(from, to int) string {
 	return strings.Join(strings.Split(windowedLines(), "\n")[from-1:to], "\n")
 }
 
-// windowLines is one cut over the file the model asked for. An offset past the end is answered
-// rather than answered with nothing — a silent empty read sends the model to reread a file that is
-// already in front of it — and an oversized limit is clamped rather than refused.
+// TestReadFileWindowsTheFile: windowLines is one cut over the file the model asked for. An offset
+// past the end is answered rather than answered with nothing — a silent empty read sends the model
+// to reread a file that is already in front of it — and an oversized limit is clamped rather than
+// refused.
 func TestReadFileWindowsTheFile(t *testing.T) {
 	t.Parallel()
 	content := windowedLines()
@@ -122,9 +123,10 @@ func TestReadFileWindowsTheFile(t *testing.T) {
 	}
 }
 
-// The window is cut to the per-result cap only after the offset and limit have been applied, so the
-// model can reach any region of a huge file; the cut always says it happened, because a truncated
-// read that reads as the whole one sends the model off to conclude what isn't there.
+// TestReadFileCutsTheWindowNotTheFile: the window is cut to the per-result cap only after the
+// offset and limit have been applied, so the model can reach any region of a huge file; the cut
+// always says it happened, because a truncated read that looks complete sends the model off to
+// conclude what is not there.
 func TestReadFileCutsTheWindowNotTheFile(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

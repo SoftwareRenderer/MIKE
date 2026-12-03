@@ -1,8 +1,8 @@
 package extensions
 
-// Tests for the mount and assignment a granted directory contributes to a container. The two properties
-// that matter: what a create produces is exactly what the compatibility check later asks for (or a
-// grant never takes effect), and an unmountable grant is reported instead of silently dropped.
+// A granted directory contributes one mount and one assignment to a container. What a create
+// produces is exactly what the compatibility check later asks for, or the grant never takes effect,
+// and an unmountable grant is reported rather than dropped.
 
 import (
 	"os"
@@ -84,8 +84,8 @@ func TestBuildExtensionCreateArgs_UnmountableGrantIsReportedAndSkipped(t *testin
 	if specs := mountSpecs(args); len(specs) != 0 {
 		t.Errorf("an unmountable grant produced a mount: %v", specs)
 	}
-	// And crucially no assignment either: pointing GOMODCACHE at an empty container path would make
-	// the server look somewhere nothing is, instead of where its image put its own copy.
+	// No assignment either: pointing GOMODCACHE at an empty container path makes the server look
+	// somewhere nothing is, instead of where its image put its own copy.
 	if envs := envSpecs(args); hasElem(envs, "GOMODCACHE=/go/pkg/mod") {
 		t.Errorf("the assignment was applied without the mount: %v", envs)
 	}
@@ -106,9 +106,9 @@ func TestBuildExtensionCreateArgs_UnmountableGrantIsReportedAndSkipped(t *testin
 }
 
 func TestDependencyMountIsTheSameDerivationBothWays(t *testing.T) {
-	// The drift this guard exists for: the create appends a mount and an env to the snapshots a later
-	// MountsCompatible compares against. If the two ever disagree, a running sandbox is judged
-	// compatible with a grant it does not have — and the user's grant does nothing, silently, forever.
+	// The create appends a mount and an env to the snapshots a later MountsCompatible compares
+	// against. If the two disagree, a running sandbox reads as compatible with a grant it does not
+	// have, and the person's grant does nothing.
 	grant := t.TempDir()
 	policy := newMountPolicyWithReadOnly([]string{grant}, nil)
 	ext := grantedExtension(grant)

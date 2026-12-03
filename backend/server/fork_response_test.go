@@ -32,7 +32,7 @@ func providerThat(t *testing.T, answer string) (string, func()) {
 		_, _ = io.WriteString(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":"`+answer+`","finish_reason":"stop"}}],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}`)
 	}))
 	t.Cleanup(srv.Close)
-	// Teardown runs last-registered first: a waiting request has to be released before the listener closes.
+	// Teardown runs last-registered first, so a waiting request is released before the listener closes.
 	t.Cleanup(unblock)
 	return srv.URL, unblock
 }
@@ -68,8 +68,8 @@ func forkAndWait(t *testing.T, s *Server, projID, taskID, fromThread, fromMsg, n
 	}
 }
 
-// TestForkNamesTheThreadWithoutTheProvider: the tab is named from the question itself, so a provider that
-// has not answered cannot hold the click — or the worktree lock — open.
+// TestForkNamesTheThreadWithoutTheProvider names the new tab from the question itself, so a provider that has
+// not answered cannot hold the click — or the worktree lock — open.
 func TestForkNamesTheThreadWithoutTheProvider(t *testing.T) {
 	labelProvider, releaseLabel := providerThat(t, "an LLM label")
 
@@ -80,7 +80,7 @@ func TestForkNamesTheThreadWithoutTheProvider(t *testing.T) {
 	msg := postMessageIn(t, s, fx, "count to a hundred")
 	from := activeThreadID(t, s, fx.projID, fx.taskID)
 
-	// 40 runes of three-byte text: a byte-sized cut would end the name inside a character.
+	// 40 runes of three-byte text: a cut at a byte boundary ends the name inside a character.
 	edited := strings.Repeat("質", 40)
 	rr := forkAndWait(t, s, fx.projID, fx.taskID, from, msg, edited, 30*time.Second)
 	releaseLabel()
@@ -92,8 +92,8 @@ func TestForkNamesTheThreadWithoutTheProvider(t *testing.T) {
 	}
 }
 
-// TestForkLabelsItsCheckpointAfterAnswering: the checkpoint label is still generated — after the response,
-// over the frame that carries every other checkpoint label.
+// TestForkLabelsItsCheckpointAfterAnswering generates the checkpoint label after the response, over the frame
+// that carries every other checkpoint label.
 func TestForkLabelsItsCheckpointAfterAnswering(t *testing.T) {
 	labelProvider, releaseLabel := providerThat(t, "counting higher")
 

@@ -8,8 +8,9 @@ import (
 	"mike/backend/types"
 )
 
-// The card has to tell a call the user stopped from one that failed, which is more than success
-// says, so the frame carries the distinction and always carries it.
+// TestBuildToolResultEvent_Interrupted: the card has to tell a call the user stopped from one that
+// failed, which is more than success says, so the frame carries the distinction and always carries
+// it.
 func TestBuildToolResultEvent_Interrupted(t *testing.T) {
 	t.Parallel()
 	interrupted := buildToolResultEvent("call_i", "bash", interruptedToolResult, false, true, 12,
@@ -33,11 +34,12 @@ func TestBuildToolResultEvent_Interrupted(t *testing.T) {
 	}
 }
 
-// The frame a finished tool call broadcasts. bash and read_file are previewed and carry the counts
-// of what the preview left out; every other tool's answer is short by nature and is sent whole, with
-// no truncation keys at all — the card shows the cut UI from those keys, so a frame that carries them
-// for a write would offer a "show more" over nothing. The remaining keys are the card's identity and
-// labels, and they are carried whatever the tool was.
+// TestBuildToolResultEvent_Frame: the frame a finished tool call broadcasts. bash and read_file
+// are previewed and carry the counts of what the preview left out; every other tool's answer is
+// short by nature and is sent whole, with no truncation keys at all — the card shows the cut UI
+// from those keys, so a frame that carries them for a write would offer a "show more" over
+// nothing. The remaining keys are the card's identity and labels, and they are carried whatever
+// the tool was.
 func TestBuildToolResultEvent_Frame(t *testing.T) {
 	t.Parallel()
 	const marker = "... (truncated)"

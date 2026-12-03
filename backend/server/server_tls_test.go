@@ -9,8 +9,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// A pair that will not load must end Serve, not leave a server that binds the port and then fails
-// every handshake it is offered.
+// TestServeRefusesAnUnloadableCertificatePair ends Serve() when a pair will not load, rather than leaving a
+// server that binds the port and then fails every handshake it is offered.
 func TestServeRefusesAnUnloadableCertificatePair(t *testing.T) {
 	one, err := miketls.LoadWithCert(t.TempDir(), "", "")
 	if err != nil {

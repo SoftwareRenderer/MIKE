@@ -83,7 +83,8 @@ func readWorktreeFile(t *testing.T, worktreePath, name string) string {
 	return string(b)
 }
 
-// The work stays where it is and the user is told the switch did not happen — then a retry works.
+// TestThreadSwitchRefusesToDiscardWorkItCouldNotSave leaves the work where it is and tells the person the
+// switch did not happen. A retry then works.
 func TestThreadSwitchRefusesToDiscardWorkItCouldNotSave(t *testing.T) {
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "capture-switch")
@@ -174,8 +175,8 @@ func TestThreadForkRefusesToDiscardWorkItCouldNotSave(t *testing.T) {
 	}
 }
 
-// Stopping a running task is a real change, so a refusal has to report it and record it: a card still
-// showing "running" after the switch was refused is a lie about the board.
+// TestRefusedSwitchReportsTheTaskItStopped reports and records the stop of a running task, because stopping it
+// is a real change: a card still showing "running" after the switch was refused is a lie about the board.
 func TestRefusedSwitchReportsTheTaskItStopped(t *testing.T) {
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "capture-running")

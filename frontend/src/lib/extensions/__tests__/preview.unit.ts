@@ -84,8 +84,8 @@ describe('preview.serve', () => {
             taskId: 't1',
         });
 
-        // Extension-supplied project/path/task must be IGNORED — the host
-        // fills them from its own injection context.
+        // The extension's own project/path/task are ignored: the host fills them from its
+        // own injection context.
         send(channel, contentWindow, {
             type: 'call', id: 'm1', cap: CAP_PREVIEW_SERVE,
             args: { content: '<html></html>', project: 'EVIL', path: '/etc/passwd', task: 'EVIL' },
@@ -157,7 +157,7 @@ describe('preview.serve', () => {
     });
 
     it('rejects preview.serveNetwork when the extension did not declare it', async () => {
-        // Granted only the base postures — the permissive path must be
+        // Only the base postures are granted — the permissive path stays
         // unreachable even for a known extension.
         const { channel, contentWindow, messages } = makeChannel(
             [CAP_PREVIEW_SERVE, CAP_PREVIEW_SERVE_SCRIPTS], {},
@@ -293,8 +293,8 @@ describe('preview.release', () => {
     });
 
     it('a stale serve completion does not release the doc a newer serve installed', async () => {
-        // Two overlapping serves: the OLDER one completes LAST. Without
-        // generation ordering it would release the NEWER serve's doc.
+        // Two overlapping serves, and the older one completes last. Without generation
+        // ordering it would release the newer serve's document.
         const postResolvers: Array<(v: any) => void> = [];
         apiFetchMock.mockImplementation((_url: string, init?: any) => {
             if (init?.method === 'DELETE') {
@@ -321,8 +321,8 @@ describe('preview.release', () => {
         await flush();
         expect(deleteCalls()).toHaveLength(0);
 
-        // A third serve releases exactly the tracked doc (tokB), proving the
-        // stale completion did not clobber tracking with tokA.
+        // A third serve releases exactly the tracked document (tokB), so the stale
+        // completion did not overwrite tracking with tokA.
         apiFetchMock.mockImplementation(async (_url: string, init?: any) => {
             if (init?.method === 'DELETE') {
                 return { ok: true, status: 200, json: async () => ({ ok: true }) } as any;

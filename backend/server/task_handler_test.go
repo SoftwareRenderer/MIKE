@@ -21,8 +21,8 @@ import (
 	"mike/backend/types"
 )
 
-// The title a created task carries is the one the person typed or, when they typed none, the prompt's
-// first line — it is the only name the board has to show.
+// TestTaskCreateTitlesTheTask fixes the title a created task carries: the title the person typed, or the
+// first line of the prompt when they typed none. The board has no other name to show.
 func TestTaskCreateTitlesTheTask(t *testing.T) {
 	rows := []struct {
 		name string
@@ -61,10 +61,9 @@ func TestTaskCreateTitlesTheTask(t *testing.T) {
 	}
 }
 
-// TestTaskRequestErrors is the task API's rejection set: a body that is not JSON, a task
-// that does not exist, and a subtask pointing at a parent that does not exist. Each must be
-// refused with a status the SPA can branch on — in particular, a create that silently
-// accepts a dangling parent_task_id would produce a subtask no one can reach.
+// TestTaskRequestErrors covers the rejection set of the task API: a body that is not JSON, a task that
+// does not exist, and a subtask naming a parent that does not exist. Each answer carries a status the SPA
+// branches on. A create that accepted a dangling parent_task_id would leave a subtask no one can reach.
 func TestTaskRequestErrors(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -105,8 +104,8 @@ func TestTaskRequestErrors(t *testing.T) {
 	}
 }
 
-// A start lands the card in its column whichever door the click came through: the move endpoint
-// auto-starts, the start endpoint is the board's play button. Both leave the row in_progress.
+// TestStartedTaskLandsInProgress covers both ways a task starts: the move endpoint auto-starts, and the
+// start endpoint is the play button of the board. Both leave the row in_progress.
 func TestStartedTaskLandsInProgress(t *testing.T) {
 	rows := []struct {
 		name  string
@@ -135,7 +134,7 @@ func TestStartedTaskLandsInProgress(t *testing.T) {
 			projID := createTestProject(t, s)
 			taskID := createTestTaskWithLLM(t, s, projID, "start-me")
 
-			// A task is born in the backlog, or the start answered before it moved.
+			// Both starts begin from the backlog.
 			if got := getTaskStatus(t, s, projID, taskID); got != "backlog" {
 				t.Fatalf("expected backlog, got %s", got)
 			}
@@ -150,11 +149,12 @@ func TestStartedTaskLandsInProgress(t *testing.T) {
 	}
 }
 
-// Test: move to in_progress reverts to backlog when auto-start fails
+// TestTaskMoveAutoStartFailReverts returns the row to the backlog when the start a move to in_progress
+// asks for cannot run.
 func TestTaskMoveAutoStartFailReverts(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
-	// Task WITHOUT LLM config — auto-start will fail
+	// No LLM config, so the auto-start cannot run.
 	taskID := createTestTask(t, s, projID, "No LLM task")
 
 	req := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/move", map[string]any{
@@ -166,7 +166,6 @@ func TestTaskMoveAutoStartFailReverts(t *testing.T) {
 	}
 
 	result := mustJSON[map[string]any](t, rr.Body)
-	// Task reverts to backlog because auto-start failed (no LLM config)
 	if result["status"] != "backlog" {
 		t.Fatalf("expected status=backlog (reverted on auto-start failure), got %s", result["status"])
 	}
@@ -175,16 +174,14 @@ func TestTaskMoveAutoStartFailReverts(t *testing.T) {
 	}
 }
 
-// A parent that has started keeps accepting children: its column decides where the new card lands,
-// never whether it may exist. The refusal set (a parent that does not exist, a body that is not JSON)
-// is TestTaskRequestErrors.
+// TestTaskParentValidation keeps a parent in any column accepting children: the column decides where the
+// new card lands, not whether it may exist. TestTaskRequestErrors holds the refusals.
 func TestTaskParentValidation(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
 
 	parentID := createTestTask(t, s, projID, "Parent task")
 
-	// Create a child with a valid parent
 	if id := createTestSubtask(t, s, projID, parentID, "Child task"); id == "" {
 		t.Fatal("expected a child id")
 	}
@@ -200,7 +197,7 @@ func TestTaskParentValidation(t *testing.T) {
 	}
 }
 
-// Helper: create a task with LLM config so the executor can start
+// createTestTaskWithLLM creates a task carrying the LLM configuration a start needs.
 func createTestTaskWithLLM(t *testing.T, s *Server, projectID string, prompt string) string {
 	t.Helper()
 	task := map[string]any{
@@ -217,7 +214,7 @@ func createTestTaskWithLLM(t *testing.T, s *Server, projectID string, prompt str
 	return result["id"].(string)
 }
 
-// Helper: create a subtask via API
+// createTestSubtask creates a subtask of parentTaskID through the API.
 func createTestSubtask(t *testing.T, s *Server, projectID string, parentTaskID string, prompt string) string {
 	t.Helper()
 	task := map[string]any{
@@ -233,7 +230,7 @@ func createTestSubtask(t *testing.T, s *Server, projectID string, parentTaskID s
 	return result["id"].(string)
 }
 
-// Helper: create a subtask with LLM config so the executor can start
+// createTestSubtaskWithLLM creates a subtask carrying the LLM configuration a start needs.
 func createTestSubtaskWithLLM(t *testing.T, s *Server, projectID string, parentTaskID string, prompt string) string {
 	t.Helper()
 	task := map[string]any{
@@ -251,15 +248,15 @@ func createTestSubtaskWithLLM(t *testing.T, s *Server, projectID string, parentT
 	return result["id"].(string)
 }
 
-// The two readers below are one GET (getTask) plus the column the caller is asking about.
+// Both readers below read one task with getTask and return one field of it.
 
-// Helper: get a task by ID and return its status
+// getTaskStatus returns the status of one task.
 func getTaskStatus(t *testing.T, s *Server, projectID string, taskID string) string {
 	t.Helper()
 	return getTask(t, s, projectID, taskID)["status"].(string)
 }
 
-// Helper: get a task by ID and return its execution_state
+// getTaskExecutionState returns the execution_state of one task, or an empty string when it has none.
 func getTaskExecutionState(t *testing.T, s *Server, projectID string, taskID string) string {
 	t.Helper()
 	if ss, ok := getTask(t, s, projectID, taskID)["execution_state"].(string); ok {
@@ -268,7 +265,7 @@ func getTaskExecutionState(t *testing.T, s *Server, projectID string, taskID str
 	return ""
 }
 
-// Helper: move a task to a status via API
+// moveTask moves a task to a status through the move endpoint.
 func moveTask(t *testing.T, s *Server, projectID string, taskID string, status string) {
 	t.Helper()
 	req := testRequest("POST", "/api/projects/"+projectID+"/tasks/"+taskID+"/move", map[string]any{
@@ -280,7 +277,8 @@ func moveTask(t *testing.T, s *Server, projectID string, taskID string, status s
 	}
 }
 
-// Helper: update a task directly via PUT
+// updateTask writes fields through the task PUT endpoint, which applies neither the move rules nor a
+// start.
 func updateTask(t *testing.T, s *Server, projectID string, taskID string, updates map[string]any) {
 	t.Helper()
 	req := testRequest("PUT", "/api/projects/"+projectID+"/tasks/"+taskID, updates)
@@ -290,9 +288,9 @@ func updateTask(t *testing.T, s *Server, projectID string, taskID string, update
 	}
 }
 
-// What a subtask of a started parent may and may not do with its own column: forward moves are
-// always open, a move back to the backlog is refused while an ancestor is working, and the parent's
-// own move never drags a card that is waiting for a person.
+// TestSubtaskMovesUnderAStartedParent keeps the column rules for the child of a running parent: a
+// forward move is open, a move back to the backlog is refused while an ancestor works, and a move of the
+// parent does not drag a card that is waiting for a person.
 func TestSubtaskMovesUnderAStartedParent(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -302,8 +300,7 @@ func TestSubtaskMovesUnderAStartedParent(t *testing.T) {
 
 	moveTask(t, s, projID, subID, "review")
 
-	// The parent starts but the review subtask stays put (human gate); the parent waits
-	// started-but-pending.
+	// The parent starts and the review row does not move: it waits for a person.
 	moveTask(t, s, projID, parentID, "in_progress")
 	if got := getTaskStatus(t, s, projID, subID); got != "review" {
 		t.Fatalf("review subtask must stay in review, got %s", got)
@@ -312,7 +309,7 @@ func TestSubtaskMovesUnderAStartedParent(t *testing.T) {
 		t.Fatalf("the parent did not start: %s", got)
 	}
 
-	// Backlog is the one refusal: it would pull work out from under the ancestor that owns it.
+	// The backlog move is the one refusal: it takes work away from the ancestor that holds it.
 	rr := testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+subID+"/move",
 		map[string]any{"status": "backlog"}))
 	if rr.Code != http.StatusBadRequest {
@@ -322,7 +319,7 @@ func TestSubtaskMovesUnderAStartedParent(t *testing.T) {
 		t.Fatalf("expected review (blocked), got %s", got)
 	}
 
-	// Forward, both of them, with the ancestor still in progress.
+	// Both forward moves stay open while the ancestor runs.
 	moveTask(t, s, projID, subID, "done")
 	if got := getTaskStatus(t, s, projID, subID); got != "done" {
 		t.Fatalf("expected done, got %s", got)
@@ -334,8 +331,8 @@ func TestSubtaskMovesUnderAStartedParent(t *testing.T) {
 	}
 }
 
-// A move belongs to the row it names: neither the parent above it nor the siblings beside it follow,
-// in either direction and whatever column they hold.
+// TestMoveSubtaskMovesOnlyItself keeps a move local to the row it names: neither the parent above nor a
+// sibling follows, in either direction.
 func TestMoveSubtaskMovesOnlyItself(t *testing.T) {
 	t.Run("a first move leaves the backlog neighbours", func(t *testing.T) {
 		s := testServer(t)
@@ -361,11 +358,11 @@ func TestMoveSubtaskMovesOnlyItself(t *testing.T) {
 		s := testServer(t)
 		projID := createTestProject(t, s)
 		parentID := createTestTask(t, s, projID, "parent-sibling")
-		// subA needs LLM config so auto-start succeeds when moved back to in_progress
+		// subA carries LLM config so its move back to in_progress can start.
 		subA := createTestSubtaskWithLLM(t, s, projID, parentID, "sub-a")
 		subB := createTestSubtask(t, s, projID, parentID, "sub-b")
 
-		// Set all three to in_progress/idle via direct PUT (bypasses move endpoint's executor)
+		// All three reach in_progress through the PUT endpoint, so no start runs.
 		updateTask(t, s, projID, parentID, map[string]any{"status": "in_progress", "execution_state": "idle"})
 		updateTask(t, s, projID, subA, map[string]any{"status": "in_progress", "execution_state": "idle"})
 		updateTask(t, s, projID, subB, map[string]any{"status": "in_progress", "execution_state": "idle"})
@@ -384,18 +381,17 @@ func TestMoveSubtaskMovesOnlyItself(t *testing.T) {
 	})
 }
 
-// Test: deleting a parent with subtasks in different states cascades to all of them
+// TestTaskDeleteCascadesToSubtasksInDifferentStates deletes a whole subtree, whichever column each row
+// holds.
 func TestTaskDeleteCascadesToSubtasksInDifferentStates(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
 	parentID := createTestTask(t, s, projID, "parent-multi-state")
 
-	// Create 3 subtasks and move them to different columns
 	subBacklog := createTestSubtask(t, s, projID, parentID, "sub-backlog")
 	subReview := createTestSubtask(t, s, projID, parentID, "sub-review")
 	subDone := createTestSubtask(t, s, projID, parentID, "sub-done")
 
-	// Move subtasks to different states
 	moveTask(t, s, projID, subReview, "review")
 	moveTask(t, s, projID, subDone, "done")
 
@@ -409,14 +405,12 @@ func TestTaskDeleteCascadesToSubtasksInDifferentStates(t *testing.T) {
 		t.Fatal("subDone should be done")
 	}
 
-	// Delete the parent
 	req := testRequest("DELETE", "/api/projects/"+projID+"/tasks/"+parentID, nil)
 	rr := testResponseAuth(t, s, req)
 	if rr.Code != http.StatusNoContent {
 		t.Fatalf("delete parent: expected 204, got %d %s", rr.Code, rr.Body.String())
 	}
 
-	// Verify ALL tasks are gone (parent + all subtasks regardless of state)
 	for _, id := range []string{parentID, subBacklog, subReview, subDone} {
 		req = testRequest("GET", "/api/projects/"+projID+"/tasks/"+id, nil)
 		rr = testResponseAuth(t, s, req)
@@ -426,20 +420,19 @@ func TestTaskDeleteCascadesToSubtasksInDifferentStates(t *testing.T) {
 	}
 }
 
-// Test: clear done cascades to subtasks of done tasks
+// TestClearDoneCascadesToSubtasks deletes a cleared done row together with the descendants that moved
+// into the column with it.
 func TestClearDoneCascadesToSubtasks(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
 	parentID := createTestTask(t, s, projID, "parent-clear-done")
 	subID := createTestSubtask(t, s, projID, parentID, "sub-clear-done")
 
-	// Move subtask to review (different state from parent)
+	// The child starts in another column, so the cascade has to reach across columns.
 	moveTask(t, s, projID, subID, "review")
 
-	// Move parent to done — subtask follows (new behavior: all descendants move with parent)
 	moveTask(t, s, projID, parentID, "done")
 
-	// Verify both are in done
 	if getTaskStatus(t, s, projID, parentID) != "done" {
 		t.Fatal("parent should be done")
 	}
@@ -447,14 +440,12 @@ func TestClearDoneCascadesToSubtasks(t *testing.T) {
 		t.Fatalf("subtask should follow parent to done, got %s", getTaskStatus(t, s, projID, subID))
 	}
 
-	// Clear done tasks — both should be deleted
 	req := testRequest("DELETE", "/api/projects/"+projID+"/tasks/done", nil)
 	rr := testResponseAuth(t, s, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("clear done: expected 200, got %d %s", rr.Code, rr.Body.String())
 	}
 
-	// Verify both parent and subtask are gone
 	for _, id := range []string{parentID, subID} {
 		req = testRequest("GET", "/api/projects/"+projID+"/tasks/"+id, nil)
 		rr = testResponseAuth(t, s, req)
@@ -464,24 +455,21 @@ func TestClearDoneCascadesToSubtasks(t *testing.T) {
 	}
 }
 
-// Test: subtask consolidation — move subtask to same column as parent
+// TestSubtaskConsolidation moves a child between its own column and the column of its parent, and back.
 func TestSubtaskConsolidation(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
 	parentID := createTestTask(t, s, projID, "parent-consolidate")
 	subID := createTestSubtask(t, s, projID, parentID, "sub-consolidate")
 
-	// Move subtask to review
 	moveTask(t, s, projID, subID, "review")
 
-	// Move subtask back to backlog (same as parent)
 	moveTask(t, s, projID, subID, "backlog")
 	status := getTaskStatus(t, s, projID, subID)
 	if status != "backlog" {
 		t.Fatalf("expected backlog, got %s", status)
 	}
 
-	// Re-move to review, then to done
 	moveTask(t, s, projID, subID, "review")
 	moveTask(t, s, projID, subID, "done")
 	status = getTaskStatus(t, s, projID, subID)
@@ -490,8 +478,8 @@ func TestSubtaskConsolidation(t *testing.T) {
 	}
 }
 
-// Done is the column that carries an outcome: entering it completes the row, leaving it clears the
-// completion so the card can run again.
+// TestMoveToAndFromDoneSetsTheExecutionState ties the outcome to the column: entering done completes the
+// row, and leaving done clears the completion so the task can run again.
 func TestMoveToAndFromDoneSetsTheExecutionState(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -508,7 +496,8 @@ func TestMoveToAndFromDoneSetsTheExecutionState(t *testing.T) {
 	}
 }
 
-// Test: create subtask with LLM config
+// TestCreateSubtaskWithLLM answers a created child with both its parent and the model fields it was
+// given.
 func TestCreateSubtaskWithLLM(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -534,9 +523,9 @@ func TestCreateSubtaskWithLLM(t *testing.T) {
 	}
 }
 
-// Commit-and-done is the click that ends a run: the row leaves for Done and its execution state
-// records the outcome, whoever wrote the message. No worktree exists here, so this pins the column
-// and the state; the commit's contents are TestCommitAndDoneIncludesManualEditsAfterStaging.
+// TestCommitAndDoneMovesTheTaskToDone keeps the column and the execution state the click leaves behind,
+// whoever wrote the message. No worktree exists here; the contents of the commit are
+// TestCommitAndDoneIncludesManualEditsAfterStaging.
 func TestCommitAndDoneMovesTheTaskToDone(t *testing.T) {
 	rows := []struct {
 		name   string
@@ -572,15 +561,15 @@ func TestCommitAndDoneMovesTheTaskToDone(t *testing.T) {
 	}
 }
 
-// TestCommitPreviewStream is the commit-message preview's whole contract: one metadata frame naming
-// the author and merge target, then the generated message. The Commit dialog opens on the metadata
-// and fills the message as it streams, so a stream that never names them is an empty dialog.
+// TestCommitPreviewStream fixes the commit-message preview contract the Commit dialog reads: one
+// metadata frame naming the author and the merge target, then the generated message. A stream that names
+// neither leaves the dialog empty.
 func TestCommitPreviewStream(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
 	taskID := createTestTask(t, s, projID, "preview-test")
 
-	// Move task to review (required for commit operations)
+	// The commit routes need the row in review.
 	moveReq := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/move", map[string]any{"status": "review"})
 	if moveRR := testResponseAuth(t, s, moveReq); moveRR.Code != http.StatusOK {
 		t.Fatalf("move to review: %d %s", moveRR.Code, moveRR.Body.String())
@@ -614,9 +603,8 @@ func TestCommitPreviewStream(t *testing.T) {
 	if metadata == nil {
 		t.Fatal("no metadata event — the dialog opens on author_name, author_email and merge_target")
 	}
-	// The dialog reads all three keys before the first token. gitAuthorOf answers an
-	// identity here, so the author pair is non-empty; merge_target is empty until the task has a branch to
-	// merge into, so it is held to presence.
+	// gitAuthorOf answers an identity, so each author key is non-empty. merge_target stays empty until
+	// the task has a branch to merge into, so the check holds only its presence.
 	for _, key := range []string{"author_name", "author_email"} {
 		if v, ok := metadata[key].(string); !ok || v == "" {
 			t.Errorf("metadata[%s] is not a non-empty string: %v", key, metadata)
@@ -625,7 +613,6 @@ func TestCommitPreviewStream(t *testing.T) {
 	if _, ok := metadata["merge_target"].(string); !ok {
 		t.Errorf("metadata has no merge_target key: %v", metadata)
 	}
-	// The generated message should contain the task title
 	if !strings.Contains(message, "preview-test") {
 		t.Fatalf("commit message should contain task title, got: %q", message)
 	}
@@ -634,9 +621,9 @@ func TestCommitPreviewStream(t *testing.T) {
 // sseFrame is one SSE frame: the name after `event:` and the payload after `data:`.
 type sseFrame struct{ event, data string }
 
-// readNamedSSE splits an SSE body into frames keyed by event name. The clone stream's reader keys on
-// a `type` field inside the payload instead; this stream names the frame with `event:`, which is what
-// the client switches on.
+// readNamedSSE splits an SSE body into frames by event name. This stream names each frame with
+// `event:`, which is what the client switches on; the reader of the clone stream keys on a `type` field
+// inside the payload instead.
 func readNamedSSE(t *testing.T, body io.Reader) []sseFrame {
 	t.Helper()
 	var frames []sseFrame
@@ -662,13 +649,9 @@ func readNamedSSE(t *testing.T, body io.Reader) []sseFrame {
 	return frames
 }
 
-// TestCommitAndDoneIncludesManualEditsAfterStaging verifies commit-and-done
-// includes manual edits made after staging, while unstaged-only files stay
-// out of the commit (staged/unstaged contract preserved).
-// taskWorktreePath is where this server put a task's worktree. It asks the server's configuration
-// instead of reading MIKE_WORKTREES_DIR: the worktrees directory is a decision resolved at boot and
-// handed to NewServer, so a test that read it from the environment was reading a variable nothing
-// sets.
+// taskWorktreePath returns the directory this server gave a task for its worktree. The worktrees
+// directory is a decision resolved at boot and handed to NewServer(), so it comes from the configuration
+// of the server rather than from the environment.
 func taskWorktreePath(t *testing.T, s *Server, projID, taskID string) string {
 	t.Helper()
 	cfg, err := s.configStore.GetConfig()
@@ -678,10 +661,11 @@ func taskWorktreePath(t *testing.T, s *Server, projID, taskID string) string {
 	return filepath.Join(cfg.WorkspaceDir, projID, taskID)
 }
 
+// TestCommitAndDoneIncludesManualEditsAfterStaging keeps the staged and unstaged contract of the
+// commit: an edit made after staging is committed, and a file that stayed unstaged is not.
 func TestCommitAndDoneIncludesManualEditsAfterStaging(t *testing.T) {
 	s := testServer(t)
 
-	// Create a project with a real git repo
 	tmpDir := t.TempDir()
 	initGitRepo(t, tmpDir)
 
@@ -705,7 +689,6 @@ func TestCommitAndDoneIncludesManualEditsAfterStaging(t *testing.T) {
 	}
 	taskID := mustJSON[map[string]any](t, taskRR.Body)["id"].(string)
 
-	// Create a branch and worktree for the task
 	branchName := "task/" + taskID
 	testgit.Git(t, tmpDir, "branch", branchName)
 	wtPath := taskWorktreePath(t, s, projID, taskID)
@@ -718,29 +701,26 @@ func TestCommitAndDoneIncludesManualEditsAfterStaging(t *testing.T) {
 		t.Fatalf("update task: %v", err)
 	}
 
-	// Commit a base version of the file on the task branch
 	os.WriteFile(filepath.Join(wtPath, "feature.txt"), []byte("line1\n"), 0o644)
 	testgit.Git(t, wtPath, "add", "feature.txt")
 	testgit.Git(t, wtPath, "commit", "-m", "base version")
 
-	// "System staged" line2; user then adds line3 (unstaged) after staging.
+	// line2 is staged, then line3 is written on top of it and left unstaged.
 	os.WriteFile(filepath.Join(wtPath, "feature.txt"), []byte("line1\nline2\n"), 0o644)
 	testgit.Git(t, wtPath, "add", "feature.txt")
 	os.WriteFile(filepath.Join(wtPath, "feature.txt"), []byte("line1\nline2\nline3\n"), 0o644)
 
-	// Unstaged-only file — must stay out of the commit.
+	// scratch.txt is never staged, so the commit does not carry it.
 	os.WriteFile(filepath.Join(wtPath, "scratch.txt"), []byte("scratch\n"), 0o644)
 
-	// Verify the staged-then-edited state before commit.
+	// The answer of the commit means nothing unless the row is staged and then edited.
 	status := testgit.GitOutput(t, wtPath, "status", "--porcelain")
 	if !strings.Contains(status, "MM feature.txt") {
 		t.Fatalf("expected feature.txt in MM state, got:\n%s", status)
 	}
 
-	// Move task to review (required for commit)
 	moveTask(t, s, projID, taskID, "review")
 
-	// Commit-and-done
 	commitReq := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/commit", map[string]any{
 		"commit_message": "commit with manual edits",
 	})
@@ -753,23 +733,21 @@ func TestCommitAndDoneIncludesManualEditsAfterStaging(t *testing.T) {
 		t.Fatalf("expected status=done, got %s", result["status"])
 	}
 
-	// The task branch commit must include the manual edit (line3).
 	commitContent := testgit.GitOutput(t, tmpDir, "show", branchName+":feature.txt")
 	if !strings.Contains(commitContent, "line3") {
 		t.Fatalf("expected committed feature.txt to include manual edit line3, got:\n%s", commitContent)
 	}
 
-	// scratch.txt (only unstaged) must NOT be in the commit.
 	branchFiles := testgit.GitOutput(t, tmpDir, "ls-tree", "-r", "--name-only", branchName)
 	if strings.Contains(branchFiles, "scratch.txt") {
 		t.Fatalf("expected scratch.txt to NOT be committed, got:\n%s", branchFiles)
 	}
 }
 
-// Network isolation is the sandbox's own boundary, and an agent provider is the one kind that cannot
-// live behind it: the agent binary runs on the host and answers over the network. So the pair
-// (provider kind, isolation) decides whether a start is refused — and a refusal is a 409 naming the
-// thing the person has to change, not a server fault.
+// TestStartAnswersNetworkIsolationByProviderKind decides a start from the pair (provider kind, network
+// isolation). An agent provider is the one kind that cannot live behind isolation: the agent binary runs
+// on the host and answers over the network. A refusal is a 409 naming what the person has to change, not
+// a server fault.
 func TestStartAnswersNetworkIsolationByProviderKind(t *testing.T) {
 	rows := []struct {
 		name       string
@@ -827,8 +805,8 @@ func TestStartAnswersNetworkIsolationByProviderKind(t *testing.T) {
 			if tc.wantStatus != "" && status != tc.wantStatus {
 				t.Fatalf("task status = %s, want %s", status, tc.wantStatus)
 			}
-			// The agent binary may be missing from this host, which lands the task in review; what
-			// must never happen is the isolation check resetting it to the backlog.
+			// A missing agent binary lands the task in review. The isolation check never puts it
+			// back in the backlog.
 			if tc.denyStatus != "" && status == tc.denyStatus {
 				t.Fatalf("task was blocked by the network-isolation check, got status %s", status)
 			}
@@ -836,8 +814,9 @@ func TestStartAnswersNetworkIsolationByProviderKind(t *testing.T) {
 	}
 }
 
-// A parent's column is its subtree's column: every descendant follows, however deep, and whatever
-// column it was sitting in — and a descendant left in a finished column follows it back out.
+// TestMoveParentMovesEveryDescendant moves the whole subtree with the row the click named: every
+// descendant follows, at any depth and from whatever column it sat in, and a descendant in a finished
+// column follows back out.
 func TestMoveParentMovesEveryDescendant(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -847,8 +826,8 @@ func TestMoveParentMovesEveryDescendant(t *testing.T) {
 	grandchildA := createTestSubtask(t, s, projID, subA, "grandchild-a")
 	grandchildB := createTestSubtask(t, s, projID, subB, "grandchild-b")
 
-	// Two of them start somewhere else, so a cascade that only reaches the rows beside the
-	// parent, or only reaches a backlog row, cannot pass.
+	// Two rows start in other columns, so a cascade that reaches only the rows beside the parent, or
+	// only the backlog rows, cannot pass.
 	moveTask(t, s, projID, subB, "review")
 	moveTask(t, s, projID, grandchildB, "done")
 
@@ -872,7 +851,7 @@ func TestMoveParentMovesEveryDescendant(t *testing.T) {
 	}
 }
 
-// Helper: create a task with an agent provider URL
+// createTestTaskWithAgent creates a task whose llama_server_url names an agent provider.
 func createTestTaskWithAgent(t *testing.T, s *Server, projectID string, prompt string, serverURL string) string {
 	t.Helper()
 	task := map[string]any{
@@ -889,8 +868,7 @@ func createTestTaskWithAgent(t *testing.T, s *Server, projectID string, prompt s
 	return result["id"].(string)
 }
 
-// stashWork puts one labelled entry on the project's repo the way the executor does: a change, staged,
-// then stashed under MIKE's own label.
+// stashWork writes one change, stages it, and stashes it under MIKE's own label, as the executor does.
 func stashWork(t *testing.T, dir, label string) {
 	t.Helper()
 	os.WriteFile(filepath.Join(dir, "change.txt"), []byte(label+"\n"), 0o644)
@@ -926,8 +904,8 @@ func stashProject(t *testing.T) (*Server, string, string, string) {
 	return s, projID, mustJSON[map[string]any](t, taskRR.Body)["id"].(string), dir
 }
 
-// gitListStashes returns the list of stash subjects from a git repo.
-// Uses %gs (reflog subject) which shows the actual stash message.
+// gitListStashes returns the stash subjects of a git repo. The %gs format answers the stash message
+// itself.
 func gitListStashes(t *testing.T, dir string) []string {
 	t.Helper()
 	cmd := exec.Command("git", "-C", dir, "stash", "list", "--format=%gs")
@@ -944,10 +922,9 @@ func gitListStashes(t *testing.T, dir string) []string {
 	return subjects
 }
 
-// Deleting a task drops every stash entry labelled for it — the switch and fork labels, and the
-// checkpoint labels a repo written before snapshots were pinned refs still holds — and keeps every
-// other task's. The sweep is keyed by the task ID in the label, so it runs for a task that never got a
-// branch too, and a branch-scoped sweep that leaned on task.branch would leave these entries behind.
+// TestTaskDeleteDropsItsStashEntries deletes every stash entry labelled for the task and keeps every
+// other task's. The sweep reads the task ID out of the label, so it also runs for a task that never got a
+// branch; a sweep keyed on task.branch would leave these entries behind.
 func TestTaskDeleteDropsItsStashEntries(t *testing.T) {
 	t.Run("switch_and_fork_labels", func(t *testing.T) {
 		s, projID, taskID, dir := stashProject(t)
@@ -992,10 +969,9 @@ func TestTaskDeleteDropsItsStashEntries(t *testing.T) {
 			t.Fatalf("record the branch: %v", err)
 		}
 
-		// Labelled the way the executor labelled them before snapshots became pinned refs (see
-		// backend/git/snapshots.go). Spelled out rather than built by a helper on purpose: this data
-		// exists in real repos and the sweep must keep matching it no matter what the current code
-		// calls its labels.
+		// Written the way backend/git/snapshots.go labelled entries before snapshots became pinned
+		// refs. The label is spelled out instead of built by a helper: real repositories hold these
+		// entries, and the sweep must keep matching them whatever the current code calls its labels.
 		for _, body := range []string{"checkpoint1", "checkpoint2"} {
 			os.WriteFile(filepath.Join(dir, "change.txt"), []byte(body+"\n"), 0o644)
 			testgit.Git(t, dir, "add", "change.txt")
@@ -1036,7 +1012,7 @@ func TestTaskDeleteDropsItsStashEntries(t *testing.T) {
 	})
 }
 
-// Helper: get the full task as a map
+// getTask returns one task as the map the API answers with.
 func getTask(t *testing.T, s *Server, projectID string, taskID string) map[string]any {
 	t.Helper()
 	req := testRequest("GET", "/api/projects/"+projectID+"/tasks/"+taskID, nil)
@@ -1048,8 +1024,8 @@ func getTask(t *testing.T, s *Server, projectID string, taskID string) map[strin
 }
 
 // conflictTask builds a task whose branch and whose project both changed shared.txt, so the sync-merge
-// commit-and-done runs has to stop on a conflict. autoMerge is the setting the interruption must leave
-// alone; the task is parked in review, which is where the click is available.
+// that commit-and-done runs has to stop on a conflict. autoMerge is the setting the interruption leaves
+// alone. The row starts in review, the column that offers the click.
 func conflictTask(t *testing.T, name string, autoMerge bool) (*Server, string, string) {
 	t.Helper()
 	s := testServer(t)
@@ -1111,9 +1087,9 @@ func conflictTask(t *testing.T, name string, autoMerge bool) (*Server, string, s
 	return s, projID, taskID
 }
 
-// A merge conflict interrupts the click, it does not cancel it: the row comes back to in_progress
-// carrying the conflict flag, and the merge settings the person chose survive the interruption
-// unchanged, because the resolver that finishes the merge is the one that reads them.
+// TestCommitAndDoneLeavesAConflictToBeResolved stops on a conflict without cancelling the click: the row
+// returns to in_progress carrying the conflict flag, and the merge settings the person chose survive
+// unchanged, because the resolver that finishes the merge reads them.
 func TestCommitAndDoneLeavesAConflictToBeResolved(t *testing.T) {
 	rows := []struct {
 		name      string
@@ -1149,9 +1125,9 @@ func TestCommitAndDoneLeavesAConflictToBeResolved(t *testing.T) {
 	}
 }
 
-// The person reading the card has to learn why it started again: the conflict is written into the
-// conversation as a system row, naming both the conflict and the agent that is being asked to resolve
-// it. It is a system row, never dressed up as something the person said.
+// TestCommitAndDoneReportsTheConflictInTheConversation writes the conflict into the conversation as a
+// system row, naming the conflict and the agent asked to resolve it. A system row is never dressed as a
+// message the person wrote.
 func TestCommitAndDoneReportsTheConflictInTheConversation(t *testing.T) {
 	s, projID, taskID := conflictTask(t, "conflict-system-msg", false)
 
@@ -1180,7 +1156,7 @@ func TestCommitAndDoneReportsTheConflictInTheConversation(t *testing.T) {
 	}
 }
 
-// Helper: get a task's auto_merge value
+// getTaskAutoMerge reports whether one task has auto_merge.
 func getTaskAutoMerge(t *testing.T, s *Server, projectID string, taskID string) bool {
 	t.Helper()
 	if v, ok := getTask(t, s, projectID, taskID)["auto_merge"]; ok {
@@ -1189,10 +1165,10 @@ func getTaskAutoMerge(t *testing.T, s *Server, projectID string, taskID string) 
 	return false
 }
 
-// "Allow subtask to auto merge" is the parent's answer for its whole subtree: switching it on hands
-// every descendant a merge — and the commit a merge presupposes — and switching it off takes the merge
-// back down the same depth. A descendant two levels down that kept its own copy of the setting would
-// merge into a branch its ancestor no longer allows.
+// TestSubtasksAutoMergePropagatesToTheSubtree carries the answer of the parent down every level:
+// switching it on hands each descendant a merge and the commit a merge presupposes, and switching it off
+// takes both back. A descendant that kept its own copy would merge into a branch its ancestor no longer
+// allows.
 func TestSubtasksAutoMergePropagatesToTheSubtree(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -1202,7 +1178,7 @@ func TestSubtasksAutoMergePropagatesToTheSubtree(t *testing.T) {
 	grandchildA := createTestSubtask(t, s, projID, subA, "grandchild-a")
 	all := []string{subA, subB, grandchildA}
 
-	// Nothing asked for a merge, so nothing has one — including the commit that only a merge brings.
+	// Nothing asked for a merge, so nothing has one, including the commit that only a merge brings.
 	for _, id := range all {
 		row := getTask(t, s, projID, id)
 		if row["auto_merge"] == true || row["auto_commit"] == true {
@@ -1237,7 +1213,6 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 	sandboxcheck.Require(t, sandbox.BaseImage)
 	projID := createTestProject(t, s)
 
-	// Enable sandboxing on the project
 	cookie, csrfToken := loginTestCSRF(t, s)
 	reqEnable := testRequest(http.MethodPut, "/api/projects/"+projID, map[string]any{
 		"sandbox_enabled": true,
@@ -1248,19 +1223,17 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 		t.Fatalf("enable sandbox: %d %s", rrEnable.Code, rrEnable.Body.String())
 	}
 
-	// Use agent provider to ensure llama_server_url and model_name are set
 	taskID := createTestTaskWithAgent(t, s, projID, "Test mode remount", "http://localhost:9999/v1")
 
 	t.Run("remounts when not running", func(t *testing.T) {
-		// 1. Start task to create sandbox
 		reqStart := testRequest(http.MethodPost, "/api/projects/"+projID+"/tasks/"+taskID+"/start", nil)
 		rrStart := testResponseAuth(t, s, reqStart)
 		if rrStart.Code != http.StatusOK {
 			t.Fatalf("start task failed: %d %s", rrStart.Code, rrStart.Body.String())
 		}
 
-		// Wait for sandbox to be created (happens asynchronously in executeTask goroutine)
-		// Use longer timeout for parallel test runs (podman contention)
+		// The container appears asynchronously in the executor goroutine, and parallel runs contend on
+		// podman, so the wait is long.
 		for i := 0; i < 100; i++ {
 			if s.sandboxMgr.ContainerIsRunning(taskID) {
 				break
@@ -1271,15 +1244,15 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 			t.Fatal("expected sandbox to be created after start")
 		}
 
-		// 2. Stop task (execution state becomes idle, but sandbox remains)
+		// A stop leaves the container running and sets the row idle.
 		reqStop := testRequest(http.MethodPost, "/api/projects/"+projID+"/tasks/"+taskID+"/stop", nil)
 		rrStop := testResponseAuth(t, s, reqStop)
 		if rrStop.Code != http.StatusOK {
 			t.Fatalf("stop task failed: %d %s", rrStop.Code, rrStop.Body.String())
 		}
 
-		// Wait for the executor goroutine to exit and clean up task state
-		// (context cancellation → goroutine exit → defer cleanup → DB update)
+		// The row stops reporting running only after the executor goroutine exits and its deferred
+		// cleanup writes the database.
 		for i := 0; i < 100; i++ {
 			task, _ := s.store.GetTask(projID, taskID)
 			if task != nil && task.ExecutionState != types.ExecStateRunning {
@@ -1288,7 +1261,6 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 
-		// 3. Change operating mode
 		reqMode := testRequest(http.MethodPut, "/api/projects/"+projID+"/tasks/"+taskID, map[string]any{
 			"operating_mode": "plan",
 		})
@@ -1297,21 +1269,18 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 			t.Fatalf("update mode failed: %d %s", rrMode.Code, rrMode.Body.String())
 		}
 
-		// 4. Verify sandbox was stopped (remounted)
 		if s.sandboxMgr.ContainerIsRunning(taskID) {
 			t.Fatal("expected sandbox to be stopped after mode change")
 		}
 	})
 
 	t.Run("does not remount when running", func(t *testing.T) {
-		// 1. Start task
 		reqStart := testRequest(http.MethodPost, "/api/projects/"+projID+"/tasks/"+taskID+"/start", nil)
 		rrStart := testResponseAuth(t, s, reqStart)
 		if rrStart.Code != http.StatusOK {
 			t.Fatalf("start task failed: %d %s", rrStart.Code, rrStart.Body.String())
 		}
 
-		// Wait for sandbox to be created (longer timeout for parallel runs)
 		for i := 0; i < 100; i++ {
 			if s.sandboxMgr.ContainerIsRunning(taskID) {
 				break
@@ -1322,7 +1291,6 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 			t.Fatal("expected sandbox to be created after start")
 		}
 
-		// 2. Change operating mode while running
 		reqMode := testRequest(http.MethodPut, "/api/projects/"+projID+"/tasks/"+taskID, map[string]any{
 			"operating_mode": "act", // switch back to act
 		})
@@ -1331,7 +1299,8 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 			t.Fatalf("update mode failed: %d %s", rrMode.Code, rrMode.Body.String())
 		}
 
-		// 3. Wait for sandbox recreation (mode switch triggers stop + create in executor loop)
+		// A mode switch while the task runs stops the container and creates another one in the
+		// executor loop, so the wait is for the new container.
 		for i := 0; i < 100; i++ {
 			if s.sandboxMgr.ContainerIsRunning(taskID) {
 				break
@@ -1344,8 +1313,8 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 	})
 }
 
-// createTaskDirect creates a task directly in the store with explicit
-// auto-merge fields (bypassing API defaults) for PUT reparent tests.
+// createTaskDirect writes a task row straight to the store, so the API defaults do not overwrite the
+// auto-merge fields a case asks for.
 func createTaskDirect(t *testing.T, s *Server, projID, taskID string, autoCommit, autoMerge, subtasksAutoMerge bool, parentTaskID string) {
 	t.Helper()
 	now := time.Now().UTC()
@@ -1369,10 +1338,11 @@ func createTaskDirect(t *testing.T, s *Server, projID, taskID string, autoCommit
 	}
 }
 
-// How PUT decides a task's auto_merge when its parent changes has four answers, and the fifth is the
-// refusal: the parent's preference is inherited, an explicit value in the same request outranks it,
+// TestTaskUpdateParentDecidesAutoMerge covers the four answers PUT gives when the parent of a task
+// changes: the preference of the parent is inherited, an explicit value in the same request outranks it,
 // un-nesting falls back to the server default, and re-sending the parent the task already has changes
-// nothing. A task's own subtasks_auto_merge is never part of the deal.
+// nothing. The fifth case is the refusal: a parent that does not exist. A task's own subtasks_auto_merge
+// is never part of the deal.
 func TestTaskUpdateParentDecidesAutoMerge(t *testing.T) {
 	type spec struct {
 		id                    string
@@ -1397,7 +1367,7 @@ func TestTaskUpdateParentDecidesAutoMerge(t *testing.T) {
 			want: map[string]any{
 				"parent_task_id": "parent-put-1",
 				"auto_merge":     false,
-				// the task's own answer for its own children survives
+				// The answer of the task for its own children survives.
 				"subtasks_auto_merge": true,
 			},
 		},
@@ -1477,16 +1447,16 @@ func TestTaskUpdateParentDecidesAutoMerge(t *testing.T) {
 	}
 }
 
-// Which timestamp a click advances is what the board sorts on. moved_at belongs to the column and
-// moves only when the column does; updated_at belongs to the row and moves on any write to it. Both
-// are read back from the row, because the response echoing a value the store does not hold is the same
-// bug wearing a different hat.
+// TestMoveAndEditAdvanceTheirOwnTimestamp keeps the two timestamps the board sorts on apart: moved_at
+// belongs to the column and moves only when the column does, and updated_at belongs to the row and moves
+// on any write to it. Each check reads the stored row, because a response can echo a value the store does
+// not hold.
 func TestMoveAndEditAdvanceTheirOwnTimestamp(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
 	taskID := createTestTask(t, s, projID, "Move me later")
 
-	// Pin the timestamps in the past so a change inside the same second is still observable.
+	// The timestamps sit in the past, so a change inside the same second stays observable.
 	old := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second).Format(time.RFC3339)
 	if _, err := s.store.Exec(`UPDATE tasks SET created_at = ?, updated_at = ?, moved_at = ? WHERE id = ?`, old, old, old, taskID); err != nil {
 		t.Fatalf("seed timestamps: %v", err)
@@ -1525,7 +1495,6 @@ func TestMoveAndEditAdvanceTheirOwnTimestamp(t *testing.T) {
 		t.Fatal("a move that does not count as an update leaves the row sorted behind its own history")
 	}
 
-	// The stored row agrees with what the API returned.
 	stored := getTask(t, s, projID, taskID)
 	if stored["moved_at"] != moved["moved_at"] {
 		t.Fatalf("API echoed moved_at %v but stored %v", moved["moved_at"], stored["moved_at"])

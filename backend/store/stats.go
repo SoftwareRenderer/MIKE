@@ -14,15 +14,14 @@ func (s *Store) GetProjectStats(projectID string) (*types.ProjectStats, error) {
 
 	stats := &types.ProjectStats{}
 
-	// Get total task count for the project (tasks with LLM usage only, matching per-model task_count)
+	// The total task count covers tasks with LLM usage only, matching the per-model task_count.
 	err := s.db.QueryRow(`SELECT COUNT(DISTINCT task_id) FROM project_token_tasks WHERE project_id = ?`, projectID).Scan(&stats.TotalTasks)
 	if err != nil {
 		return nil, err
 	}
 
-	// Read cumulative stats from project_token_stats table.
-	// The conditional sums (with_timing) only include entries where timing data is available,
-	// so overall throughput isn't skewed by agent providers that report 0ms.
+	// The conditional sums (with_timing) include only entries with timing data: an agent provider
+	// reports 0ms, and its tokens would raise the throughput with no time behind them.
 	rows, err := s.db.Query(`
 		SELECT
 			model_name,
@@ -75,9 +74,6 @@ func (s *Store) GetProjectStats(projectID string) (*types.ProjectStats, error) {
 		return nil, err
 	}
 
-	// Compute overall throughput using only entries with timing data.
-	// Agent providers (e.g. Pi) report 0ms, so including their tokens would
-	// artificially inflate throughput since they contribute tokens without time.
 	if totalPromptMs > 0 {
 		stats.AvgPromptTps = float64(totalProcessedWithTiming) * 1000.0 / float64(totalPromptMs)
 	}
@@ -85,7 +81,7 @@ func (s *Store) GetProjectStats(projectID string) (*types.ProjectStats, error) {
 		stats.AvgGenerationTps = float64(totalGeneratedWithTiming) * 1000.0 / float64(totalGenMs)
 	}
 
-	// Compute task_count per model from cumulative task tracking table.
+	// task_count per model comes from the cumulative task tracking table.
 	taskRows, err := s.db.Query(`
 		SELECT model_name, provider_name, COUNT(task_id) as task_count
 		FROM project_token_tasks
@@ -116,14 +112,12 @@ func (s *Store) GetProjectStats(projectID string) (*types.ProjectStats, error) {
 	return stats, nil
 }
 
-// AccumulateProjectStats increments the cost for a specific model/provider in a project.
-// This is used by agent providers to record the session cost reported by the agent,
-// since agents report their own cost rather than having it computed from token counts.
+// AccumulateProjectStats adds to the cost one model/provider holds in a project. An agent reports its
+// own cost, so it arrives here rather than being computed from token counts.
 func (s *Store) AccumulateProjectStats(projectID, modelName, providerName string, cost float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Use INSERT ... ON CONFLICT so the row is created if it doesn't exist yet
-	// (e.g. agent task with no prior assistant message persistence).
+	// ON CONFLICT creates the row when no assistant message wrote one first.
 	_, _ = s.db.Exec(`
 		INSERT INTO project_token_stats (project_id, model_name, provider_name, cost)
 		VALUES (?, ?, ?, ?)
@@ -132,12 +126,10 @@ func (s *Store) AccumulateProjectStats(projectID, modelName, providerName string
 		projectID, modelName, providerName, cost)
 }
 
-// DeleteProjectStats zeros out the cumulative stats for a specific model/provider in a project.
-// If providerName is empty, it matches any provider for that model.
-// This does NOT delete messages from task_messages.
-// DeleteProjectStats zeroes a model's cumulative counters and drops the per-task rows behind them. One
-// transaction: counters zeroed with their task rows still present is a table that adds up to nothing, and
-// the two statements take the same predicate, so they either both apply or neither does.
+// DeleteProjectStats zeroes a model's cumulative counters and drops the per-task rows behind them; it
+// touches no task_messages row. An empty providerName matches every provider of that model. One
+// transaction: counters zeroed with their task rows still present is a table that adds up to nothing,
+// and the two statements take the same predicate, so they either both apply or neither does.
 func (s *Store) DeleteProjectStats(projectID, modelName, providerName string) error {
 	where := `project_id = ? AND model_name = ?`
 	args := []any{projectID, modelName}

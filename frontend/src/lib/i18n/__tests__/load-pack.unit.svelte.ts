@@ -4,10 +4,9 @@ import { resolveI18NPack, loadI18NFromExtensions } from '$lib/i18n/load-pack';
 import { i18n } from '$lib/i18n/runtime.svelte';
 import { DEFAULT_LOCALE, en } from '$lib/i18n/en';
 
-// The loader is the only new behavior in T6: resolve the enabled i18n extension,
-// fetch its catalog from the pack's own served directory, and hand it to the
-// runtime — or stay in English and say why. `/extensions/...` is mocked here; the
-// real served tree is covered by the manual gate.
+// The loader resolves the enabled i18n extension, fetches its catalog from the pack's
+// own served directory, and hands it to the runtime — or stays in English and says why.
+// `/extensions/...` is mocked here; the real served tree is covered by the manual gate.
 //
 // The IndexedDB-backed cache is mocked to a map so "the cache never outranks the
 // live extension list" is an assertion about the same key the app writes.
@@ -84,8 +83,8 @@ describe('loadI18NFromExtensions', () => {
         info = vi.spyOn(console, 'info').mockImplementation(() => {});
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         store.db.clear();
-        // Baseline: no pack enabled. This is also the reset path for the
-        // loader's module state between tests.
+        // Baseline: no pack enabled. This call also resets the loader's
+        // module state between tests.
         await loadI18NFromExtensions([]);
         vi.stubGlobal('fetch', vi.fn());
     });
@@ -180,7 +179,7 @@ describe('loadI18NFromExtensions', () => {
         await loadI18NFromExtensions([pack]);
         expect(i18n.locale).toBe('zh');
 
-        // Uninstalled: the row is gone from the list the server just sent.
+        // Uninstalled: the row is gone from the list the server sent.
         const res = await loadI18NFromExtensions([]);
         expect(res.locale).toBe(DEFAULT_LOCALE);
         expect(i18n.catalog).toBe(null);
@@ -192,9 +191,9 @@ describe('loadI18NFromExtensions', () => {
     it('clears a tag the pre-paint step adopted when no pack is enabled', async () => {
         // The document can arrive already tagged from the cached hint, with no
         // catalog applied yet. Reconciling against a list with no pack must take
-        // that tag back — not skip the reset because nothing had been "applied".
+        // that tag back, not skip the reset because nothing had been "applied".
         // The tag is one no other test in this file registers a catalog for, so
-        // `catalog` is genuinely empty here: that is the state the guard missed.
+        // `catalog` is empty here.
         i18n.setLocale('sv');
         const before = { tag: i18n.tag, catalog: i18n.catalog, lang: document.documentElement.lang };
 
@@ -223,12 +222,11 @@ describe('loadI18NFromExtensions', () => {
         expect(fetchMock.mock.calls[0][0]).toBe('/extensions/test-vendor/pack-zh/messages.json');
     });
 
-    // The same three packs, same priorities, same winner as TestActiveI18N in
-    // backend/extensions/i18n_test.go. That test and this one are the acceptance
-    // check that the browser and the server pick the same active pack from the
-    // same list: the UI can never render a language different from the one the
-    // prompt locale derivation (T14) will use, because both apply this rule and
-    // nothing stores the result.
+    // The same three packs, the same priorities and the same winner as TestActiveI18N in
+    // backend/extensions/i18n_test.go. That test and this one are the check that the
+    // browser and the server pick the same active pack from the same list: the UI can
+    // never render a language different from the one the prompt locale derivation uses,
+    // because both apply this rule and nothing stores the result.
     describe('two enabled packs', () => {
         const packZh = makePack({ name: 'pack-zh', locale: 'zh', priority: 1 });
         const packJa = makePack({ name: 'pack-ja', locale: 'ja', priority: 1 });
@@ -276,8 +274,8 @@ describe('loadI18NFromExtensions', () => {
             mockCatalogFetch('nope', false, 500);
             const res = await loadI18NFromExtensions([makePack({ name: 'pack-zh', locale: 'zh' })]);
 
-            // Still Chinese — a transient blip must not throw a working UI back
-            // to English — and the failure is still reported.
+            // The pack's language stays on screen — a transient blip must not drop a
+            // working UI into English — and the failure is still reported.
             expect(res).toMatchObject({ locale: 'zh', kept: true });
             expect(i18n.t('nav.board')).toBe('看板');
             expect(err).toHaveBeenCalled();

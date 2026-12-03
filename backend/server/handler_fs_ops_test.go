@@ -166,8 +166,8 @@ func TestFSDeleteStaysInsideTheProject(t *testing.T) {
 	}
 }
 
-// TestFSDeleteRefusesWorktreeGitPointer: a worktree's .git is a pointer file, and deleting it
-// breaks every worktree of the repository.
+// TestFSDeleteRefusesWorktreeGitPointer refuses the .git pointer file of a worktree, whose deletion breaks
+// every worktree of the repository.
 func TestFSDeleteRefusesWorktreeGitPointer(t *testing.T) {
 	s := testServer(t)
 	projID := "fs-ops-del-pointer"
@@ -190,8 +190,8 @@ func TestFSDeleteRefusesWorktreeGitPointer(t *testing.T) {
 	}
 }
 
-// TestFSCopyReportsWhereEachRowLanded: `to` is where the copy went and `renamed` is the server
-// admitting it chose a different name — a destination folder that already holds the name takes
+// TestFSCopyReportsWhereEachRowLanded answers where each copy went: `to` is where the copy went and `renamed`
+// is the server admitting it chose a different name. A destination folder that already holds the name takes
 // `name copy`, `name copy2`, … rather than overwriting or failing.
 func TestFSCopyReportsWhereEachRowLanded(t *testing.T) {
 	s := testServer(t)
@@ -257,9 +257,9 @@ func TestFSCopyRefusesAGitDestination(t *testing.T) {
 	}
 }
 
-// TestFSMoveStaysInsideTheProject: every path of the batch is resolved against the one tree the request
-// named before anything is removed or written, so a move never lands half-done — whichever row of the
-// request was the one that left the project.
+// TestFSMoveStaysInsideTheProject resolves every path of the batch against the one tree the request named
+// before anything is removed or written, so a move never lands half-done, whichever row of the request was
+// the one that left the project.
 func TestFSMoveStaysInsideTheProject(t *testing.T) {
 	s := testServer(t)
 	repo := fsOpsProject(t, s, "fs-ops-move-escape", map[string]string{"a.txt": "a", "one.txt": "1", "two.txt": "2"})
@@ -324,8 +324,8 @@ func TestFSMoveIntoItsOwnFolderChangesNothing(t *testing.T) {
 	}
 }
 
-// TestFSMoveBetweenCheckoutAndWorktree: a request naming a task may touch the project checkout and
-// that task's worktree, so moving a file between them is allowed.
+// TestFSMoveBetweenCheckoutAndWorktree allows moving a file between the project checkout and the worktree of
+// the task the request named, because a request naming a task may touch both.
 func TestFSMoveBetweenCheckoutAndWorktree(t *testing.T) {
 	s := testServer(t)
 	projID := "fs-ops-wt-move"
@@ -362,8 +362,8 @@ func fsOpsWriteFile(t *testing.T, path, content string) {
 	}
 }
 
-// TestFSMoveRefusesTheProjectCheckoutRoot: the checkout is inside the jail, so only the protection list
-// keeps it on disk — for a move as much as for a delete.
+// TestFSMoveRefusesTheProjectCheckoutRoot keeps the checkout on disk: it is inside the jail, so only the
+// protection list refuses it, for a move as much as for a delete.
 func TestFSMoveRefusesTheProjectCheckoutRoot(t *testing.T) {
 	s := testServer(t)
 	projID := "fs-ops-move-root"
@@ -396,8 +396,8 @@ func TestFSMoveRefusesTheProjectCheckoutRoot(t *testing.T) {
 	}
 }
 
-// TestFSDeleteAndMoveRefuseAFolderHoldingAnotherProject: one project may be cloned inside another's
-// folder, so containment cannot say whether MIKE owns what is in there; only the project list can.
+// TestFSDeleteAndMoveRefuseAFolderHoldingAnotherProject asks the project list, not containment: one project
+// may be cloned inside another's folder, so containment cannot say whether MIKE owns what is in there.
 func TestFSDeleteAndMoveRefuseAFolderHoldingAnotherProject(t *testing.T) {
 	s := testServer(t)
 	base := t.TempDir()
@@ -439,7 +439,7 @@ func TestFSDeleteAndMoveRefuseAFolderHoldingAnotherProject(t *testing.T) {
 	}
 }
 
-// TestFSMoveNeedsItsOwnTask: a task belonging to another project cannot point this request at its
+// TestFSMoveNeedsItsOwnTask refuses a task of another project, which cannot point this request at its
 // worktree.
 func TestFSMoveNeedsItsOwnTask(t *testing.T) {
 	s := testServer(t)
@@ -471,8 +471,8 @@ func fsOpsWorktree(t *testing.T, s *Server, projID, prompt string, files map[str
 	return taskID, worktree
 }
 
-// TestFSCopyFromAnotherProject: the paths are read from the tree `fromProject` names and written into the
-// request's own tree.
+// TestFSCopyFromAnotherProject reads the paths from the tree `fromProject` names and writes them into the
+// tree of the request.
 func TestFSCopyFromAnotherProject(t *testing.T) {
 	s := testServer(t)
 	src := fsOpsGitRepo(t, s, "fs-ops-cross-src", map[string]string{"a.txt": "a", "pkg/b.txt": "b"})
@@ -503,7 +503,7 @@ func TestFSCopyFromAnotherProject(t *testing.T) {
 	}
 }
 
-// TestFSCutFromAnotherProject: a cut across projects lands in the destination and leaves the source tree
+// TestFSCutFromAnotherProject lands a cut across projects in the destination and leaves the source tree
 // holding nothing of its own.
 func TestFSCutFromAnotherProject(t *testing.T) {
 	s := testServer(t)
@@ -526,8 +526,8 @@ func TestFSCutFromAnotherProject(t *testing.T) {
 	}
 }
 
-// TestFSCopyBetweenTaskWorktrees: a paste from one task's Explorer into another's, inside one project and
-// across two; each side is jailed to its own task's worktree.
+// TestFSCopyBetweenTaskWorktrees copies a paste from the Explorer of one task into another, inside one project
+// and across two: each side is jailed to the worktree of its own task.
 func TestFSCopyBetweenTaskWorktrees(t *testing.T) {
 	s := testServer(t)
 	fsOpsGitRepo(t, s, "fs-ops-wtsrc", map[string]string{"seed.txt": "seed"})
@@ -570,8 +570,8 @@ func TestFSCopyBetweenTaskWorktrees(t *testing.T) {
 	}
 }
 
-// TestFSCrossPasteCannotReachBeyondEitherJail: two jails, never merged — a source cannot come from the
-// destination's checkout, and a destination cannot be a folder in the source's.
+// TestFSCrossPasteCannotReachBeyondEitherJail keeps two jails and never merges them: a source cannot come from
+// the checkout of the destination, and a destination cannot be a folder in the source's.
 func TestFSCrossPasteCannotReachBeyondEitherJail(t *testing.T) {
 	s := testServer(t)
 	src := fsOpsGitRepo(t, s, "fs-ops-jail-src", map[string]string{"a.txt": "a"})
@@ -596,8 +596,8 @@ func TestFSCrossPasteCannotReachBeyondEitherJail(t *testing.T) {
 	}
 }
 
-// TestFSSourceTaskNeedsItsOwnProject: a task alone names a worktree but not the project whose jail reads
-// it, and a scope with no project has no jail.
+// TestFSSourceTaskNeedsItsOwnProject refuses a source task alone: it names a worktree but not the project
+// whose jail reads it, and a scope with no project has no jail.
 func TestFSSourceTaskNeedsItsOwnProject(t *testing.T) {
 	s := testServer(t)
 	src := fsOpsGitRepo(t, s, "fs-ops-src-needs", map[string]string{"a.txt": "a"})
@@ -616,7 +616,7 @@ func TestFSSourceTaskNeedsItsOwnProject(t *testing.T) {
 	}
 }
 
-// TestFSSourceTaskMustBelongToItsProject: the ownership check a single-tree request runs has to run on the
+// TestFSSourceTaskMustBelongToItsProject runs the ownership check that a single-tree request runs on the
 // source side too.
 func TestFSSourceTaskMustBelongToItsProject(t *testing.T) {
 	s := testServer(t)
@@ -634,7 +634,8 @@ func TestFSSourceTaskMustBelongToItsProject(t *testing.T) {
 	}
 }
 
-// TestFSDeleteCannotReadFromAnotherProject: only the paste reads and writes two trees.
+// TestFSDeleteCannotReadFromAnotherProject keeps the two-tree read for the paste: only the paste reads and
+// writes two trees.
 func TestFSDeleteCannotReadFromAnotherProject(t *testing.T) {
 	s := testServer(t)
 	src := fsOpsGitRepo(t, s, "fs-ops-del-src", map[string]string{"a.txt": "a"})

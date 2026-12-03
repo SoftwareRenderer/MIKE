@@ -3,13 +3,11 @@ import { writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'path';
 import { apiGetJson, csrfFetch, getProjectId, gotoProject, isolatedProject, ownProjectPath, requireSandbox } from './helpers';
 
-// ============================================================
 // The buffer a sandboxed project's editor left, read back after the board returns
-// ============================================================
 //
 // Closing the explorer lands on the board, and the board sweeps IndexedDB of records whose file no longer
 // belongs to a project. A sandboxed project's files are keyed by the container's mount rather than by the
-// host checkout, so a sweep that knows only the host spelling deletes the buffer the reader just typed.
+// host checkout, so a sweep that knows only the host spelling deletes the buffer the reader typed.
 
 isolatedProject();
 

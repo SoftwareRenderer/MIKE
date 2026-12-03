@@ -12,7 +12,7 @@ import { dayKey } from '$lib/utils/day-key';
 
 const SW_URL = '/sw.js';
 const VERSION_URL = '/api/version';
-/** Also the reload-loop guard: see `stampToday`. */
+/** LAST_CHECK_DAY_KEY is also the reload-loop guard: see `stampToday`. */
 const LAST_CHECK_DAY_KEY = 'app-update-last-check-day';
 
 /**
@@ -24,7 +24,7 @@ export type UpdateOutcome = 'applying' | 'current' | 'unknown';
 let worker: Workbox | null = null;
 let started = false;
 
-/** Never awaited by the caller: first paint must not wait on a round-trip about this paint's own age. */
+/** startAppUpdate is never awaited by the caller: first paint must not wait on a round-trip about this paint's own age. */
 export function startAppUpdate(): void {
     if (started) return;
     started = true;
@@ -42,8 +42,8 @@ function registerWorker(): void {
     if (!('serviceWorker' in navigator)) return;
     worker = new Workbox(SW_URL);
     worker.addEventListener('controlling', (event) => {
-        // Reload as soon as the new worker controls us: this document is the old build either way, and
-        // activating deletes the previous precache, so the lazy chunks it has not fetched yet start
+        // Reload as soon as the new worker controls the page: this document is the old build either way,
+        // and activating deletes the previous precache, so the lazy chunks it has not fetched yet start
         // 404ing. Keeping a stale document is not the safe option.
         if (event.isUpdate) window.location.reload();
     });
@@ -60,9 +60,10 @@ async function checkOnOpen(): Promise<void> {
 }
 
 /**
- * Only the automatic path asks. Everything else a reload costs is in IndexedDB first — chat draft,
- * editor drafts, offline queue — except the master password, which is never stored, so a reload after
- * a manager autofills one eats the only copy. Declining costs the update a day.
+ * isEditingText says whether the focused field holds text. Only the automatic path asks. Everything
+ * else a reload costs is in IndexedDB first — chat draft, editor drafts, offline queue — except the
+ * master password, which is never stored, so a reload after a manager autofills one loses the only
+ * copy. Declining costs the update a day.
  */
 function isEditingText(): boolean {
     const field: unknown = document.activeElement;
@@ -76,9 +77,9 @@ function isEditingText(): boolean {
 }
 
 /**
- * Writes the stamp before the check rather than after: a check that could reload without recording
- * itself is a reload loop against a server whose answer never changes, and a write that fails is a
- * reason not to reload at all.
+ * stampToday writes the stamp before the check rather than after: a check that could reload without
+ * recording itself is a reload loop against a server whose answer never changes, and a write that
+ * fails is a reason not to reload at all.
  */
 async function stampToday(): Promise<boolean> {
     const today = dayKey();

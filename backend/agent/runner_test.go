@@ -12,7 +12,8 @@ import (
 	"mike/pkg/agent"
 )
 
-// mockAdapter implements agent.AgentAdapter for testing.
+// mockAdapter is an agent.AgentAdapter whose every answer a test sets: the bytes it encodes, the events
+// it parses, and the subprocess configuration it reports.
 type mockAdapter struct {
 	mu               sync.Mutex
 	initConfig       []byte
@@ -72,7 +73,7 @@ func (m *mockAdapter) EncodeCommand(_ context.Context, cmd string, data []byte) 
 	if resp, ok := m.encodeResponses[cmd]; ok {
 		return resp
 	}
-	// Default: return data with newline
+	// With no response set for the command, the data goes out as its own JSON line.
 	if data != nil {
 		return append(data, '\n')
 	}
@@ -108,12 +109,10 @@ func (m *mockAdapter) ListModels(_ context.Context) []agent.AgentModel {
 	return nil
 }
 
-// TestMockAdapter_VerifiesInterface ensures mockAdapter implements agent.AgentAdapter.
 var _ agent.AgentAdapter = (*mockAdapter)(nil)
 
-// TestNewAgentRunner_Host verifies runner creation in host mode.
+// TestNewAgentRunner_Host runs a host-mode run, where the runner starts the binary itself.
 func TestNewAgentRunner_Host(t *testing.T) {
-	// Register a mock factory
 	adapter := newMockAdapter()
 	RegisterAdapterFactory("test-agent", func() agent.AgentAdapter { return adapter })
 
@@ -141,7 +140,6 @@ func TestNewAgentRunner_Host(t *testing.T) {
 		t.Errorf("expected positive PID, got %d", runner.PID())
 	}
 
-	// Verify config was passed to adapter
 	var cfg RunnerConfig
 	if err := json.Unmarshal(adapter.initConfig, &cfg); err != nil {
 		t.Fatalf("unmarshal init config: %v", err)
@@ -154,11 +152,10 @@ func TestNewAgentRunner_Host(t *testing.T) {
 	}
 }
 
-// TestAgentRunner_Prompt verifies that Prompt sends encoded command to stdin.
+// TestAgentRunner_Prompt sends the adapter's encoded bytes to the run's stdin.
 func TestAgentRunner_Prompt(t *testing.T) {
-	// Use a mock adapter that returns known bytes for prompt command
 	adapter := newMockAdapter()
-	// Set subprocess to a process that echoes stdin to stdout
+	// `cat` echoes what the runner writes, so the run has a subprocess that answers.
 	adapter.SetSubprocessConfig(agent.SubprocessConfig{
 		Binary: "cat",
 		Args:   []string{},
@@ -187,7 +184,7 @@ func TestAgentRunner_Prompt(t *testing.T) {
 	}
 }
 
-// TestAgentRunner_Close verifies graceful shutdown.
+// TestAgentRunner_Close ends a run: the adapter is closed and a second Close changes nothing.
 func TestAgentRunner_Close(t *testing.T) {
 	adapter := newMockAdapter()
 	RegisterAdapterFactory("test-close", func() agent.AgentAdapter { return adapter })
@@ -207,7 +204,6 @@ func TestAgentRunner_Close(t *testing.T) {
 
 	runner.Close()
 
-	// Verify adapter was closed
 	adapter.mu.Lock()
 	closed := adapter.closed
 	adapter.mu.Unlock()
@@ -215,11 +211,11 @@ func TestAgentRunner_Close(t *testing.T) {
 		t.Error("expected adapter to be closed")
 	}
 
-	// Verify double-close is safe
 	runner.Close()
 }
 
-// TestAgentRunner_ModelName verifies model name discovery.
+// TestAgentRunner_ModelName covers the name reported before the agent answers: ModelName says "Agent"
+// rather than an empty string, which the model picker would show as a blank model.
 func TestAgentRunner_ModelName(t *testing.T) {
 	adapter := newMockAdapter()
 	RegisterAdapterFactory("test-model", func() agent.AgentAdapter { return adapter })
@@ -238,13 +234,13 @@ func TestAgentRunner_ModelName(t *testing.T) {
 	}
 	defer runner.Close()
 
-	// Default model name should be "Agent"
 	if name := runner.ModelName(); name != "Agent" {
 		t.Errorf("ModelName = %q, want %q", name, "Agent")
 	}
 }
 
-// TestAgentRunner_QueryStats verifies stats query.
+// TestAgentRunner_QueryStats covers a wait that ends with no answer: the caller gets the zero stats the
+// runner holds, not a blocked call.
 func TestAgentRunner_QueryStats(t *testing.T) {
 	adapter := newMockAdapter()
 	RegisterAdapterFactory("test-stats", func() agent.AgentAdapter { return adapter })
@@ -263,18 +259,18 @@ func TestAgentRunner_QueryStats(t *testing.T) {
 	}
 	defer runner.Close()
 
-	// Query stats with short timeout (should return zero values when no response)
+	// The timeout expires before any answer can arrive.
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
 	stats := runner.QueryStats(ctx)
-	// Should return zero values (no adapter response)
 	if stats.ContextWindow != 0 {
 		t.Errorf("ContextWindow = %d, want 0", stats.ContextWindow)
 	}
 }
 
-// TestAdapterRegistry verifies factory registration and lookup.
+// TestAdapterRegistry covers a registered factory answering before the WASM loader: LoadAdapter asks the
+// registry first, so a test needs no module on disk.
 func TestAdapterRegistry(t *testing.T) {
 	called := false
 	RegisterAdapterFactory("registry-test", func() agent.AgentAdapter {
@@ -282,7 +278,6 @@ func TestAdapterRegistry(t *testing.T) {
 		return newMockAdapter()
 	})
 
-	// Load via registry
 	ext := &extensions.Extension{
 		Name: "registry-test",
 		Type: extensions.ExtensionTypeAgent,
@@ -302,8 +297,8 @@ func TestAdapterRegistry(t *testing.T) {
 	}
 }
 
-// TestAgentRunner_Compact verifies that compaction requests are routed and handled correctly,
-// including failure cases.
+// TestAgentRunner_Compact routes a compaction request and reads the answer: a summary on success, an
+// error when the agent reports failure.
 func TestAgentRunner_Compact(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -418,7 +413,7 @@ func TestAgentRunner_Compact(t *testing.T) {
 	}
 }
 
-// brokenAdapter implements agent.AgentAdapter returning nil/empty for everything.
+// brokenAdapter answers every adapter call with nothing.
 type brokenAdapter struct {
 	subprocessConfig agent.SubprocessConfig
 }
@@ -451,10 +446,9 @@ func (b *brokenAdapter) ListModels(_ context.Context) []agent.AgentModel {
 
 var _ agent.AgentAdapter = (*brokenAdapter)(nil)
 
-// TestNewAgentRunner_BrokenAdapter verifies that NewAgentRunner rejects
-// adapters where Init succeeds but agent.SubprocessConfig returns empty binary.
+// TestNewAgentRunner_BrokenAdapter refuses an adapter whose Init succeeds but whose SubprocessConfig
+// names no binary.
 func TestNewAgentRunner_BrokenAdapter(t *testing.T) {
-	// Register a factory that returns an adapter with empty subprocess config
 	RegisterAdapterFactory("test-broken", func() agent.AgentAdapter {
 		return &brokenAdapter{}
 	})
@@ -476,8 +470,7 @@ func TestNewAgentRunner_BrokenAdapter(t *testing.T) {
 	}
 }
 
-// TestAgentRunner_PromptNilEncode verifies Prompt returns error when
-// EncodeCommand returns nil (broken adapter scenario).
+// TestAgentRunner_PromptNilEncode reports an error when the adapter encodes nothing.
 func TestAgentRunner_PromptNilEncode(t *testing.T) {
 	adapter := &brokenAdapter{subprocessConfig: agent.SubprocessConfig{Binary: "cat"}}
 	RegisterAdapterFactory("test-nil-encode", func() agent.AgentAdapter { return adapter })
@@ -505,7 +498,8 @@ func TestAgentRunner_PromptNilEncode(t *testing.T) {
 	}
 }
 
-// TestAgentRunner_CloseNilEncode verifies Close handles nil EncodeCommand gracefully.
+// TestAgentRunner_CloseNilEncode covers Close on a runner whose adapter encodes nothing: ending the run
+// must not panic, because it is the cleanup a failed turn still runs.
 func TestAgentRunner_CloseNilEncode(t *testing.T) {
 	adapter := &brokenAdapter{subprocessConfig: agent.SubprocessConfig{Binary: "cat"}}
 	RegisterAdapterFactory("test-close-nil", func() agent.AgentAdapter { return adapter })
@@ -523,17 +517,15 @@ func TestAgentRunner_CloseNilEncode(t *testing.T) {
 		t.Fatalf("NewAgentRunner: %v", err)
 	}
 
-	// Close should not panic even with nil EncodeCommand
 	runner.Close()
 
-	// Double-close should also be safe
 	runner.Close()
 }
 
 // --- Channel teardown and late dispatch ---
 
-// newTeardownRunner builds a runner with just the channels wired up: these tests are
-// about channel teardown and late dispatch, not the subprocess.
+// newTeardownRunner builds a runner with only its channels set up: these tests cover channel teardown
+// and late dispatch, not the subprocess.
 func newTeardownRunner() *AgentRunner {
 	return &AgentRunner{
 		eventChan: make(chan agent.Event, 1),

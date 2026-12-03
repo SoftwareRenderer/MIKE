@@ -115,7 +115,7 @@ describe('the changes list selection', () => {
 
         expect(selectedPaths(container)).toEqual(['scratch.ts']);
 
-        // The range then extends inside that section, whose own anchor was just set.
+        // The range then extends inside that section, whose own anchor was set one step earlier.
         await fireEvent.click(rowEl(container, 'modified.ts')!, { shiftKey: true });
         expect(selectedPaths(container)).toEqual([...UNSTAGED]);
     });

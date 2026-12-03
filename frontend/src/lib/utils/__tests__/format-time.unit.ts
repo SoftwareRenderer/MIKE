@@ -52,7 +52,7 @@ describe('timeAgo', () => {
     });
 
     it('answers an empty string for a moment it cannot read, template or none', () => {
-        // Callers use "" as "fall back to whatever raw text I was given", and one of them writes
+        // A caller reads "" as "use the raw text it was given instead", and one of them writes
         // `timeAgo(x, { template }) || t(...)`: a dangling "Built " with no date behind it would be
         // non-falsy and win.
         for (const when of ['not-a-date', '', NaN]) {
@@ -194,13 +194,10 @@ describe('formatElapsed', () => {
 });
 
 
-// ---------------------------------------------------------------------------
-// The active locale, not the browser, drives every phrase above. `en` output is
-// pinned by the tests at the top of this file; these pin that CHANGING the locale
-// changes the output — which is what "follows the active locale" has to mean.
-// Test catalogs are installed through registerCatalog(), the same call an installed
-// language pack goes through.
-// ---------------------------------------------------------------------------
+// The active locale, not the browser, drives every phrase above. The `en` output is pinned by the
+// tests at the top of this file; these pin that changing the locale changes the output, which is what
+// "follows the active locale" has to mean. Test catalogs are installed through registerCatalog(), the
+// same call an installed language pack goes through.
 describe('active locale', () => {
     afterEach(() => setLocale(null));
 
@@ -234,7 +231,7 @@ describe('active locale', () => {
         setLocale('ja');
         expect(timeAgo(ago(30_000))).toBe('たった今');
         const yesterday = formatTimestamp(new Date(Date.now() - DAY).toISOString());
-        // 24-hour clock with no AM/PM: the TIME is localized too, not just the words.
+        // 24-hour clock with no AM/PM: the time is localized too, not only the words.
         expect(yesterday.display).toMatch(/^昨日 \d{1,2}:\d{2}$/);
         expect(yesterday.display).not.toMatch(/AM|PM/);
         expect(formatTimestamp(new Date(Date.now() - 3 * DAY).toISOString()).display).toMatch(/^先週.+ \d{1,2}:\d{2}$/);
@@ -256,8 +253,8 @@ describe('active locale', () => {
 });
 
 /**
- * The absolute moment a row shows in its tooltip while the label counts age. Four screens wrote this
- * line themselves; the fold is only safe because an unreadable stamp answers itself everywhere.
+ * formatDateTime is the absolute moment a row shows in its tooltip while the label counts age. The
+ * shared answer is safe because an unreadable stamp answers itself everywhere.
  */
 describe('formatDateTime / formatDate', () => {
     const moment = '2026-03-04T15:30:00';
@@ -273,7 +270,7 @@ describe('formatDateTime / formatDate', () => {
         expect(formatDateTime(moment)).toBe('3/4/2026, 3:30:00 PM');
         expect(formatDate(moment)).toBe('3/4/2026');
         setLocale('ja');
-        // Order, separators and the clock are ICU's, not the caller's: a literal would survive the switch.
+        // Order, separators and the clock are ICU's, not the caller's: a literal would survive a locale switch.
         expect(formatDate(moment)).toBe('2026/3/4');
         expect(formatDateTime(moment)).toBe('2026/3/4 15:30:00');
     });

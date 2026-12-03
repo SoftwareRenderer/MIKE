@@ -10,8 +10,7 @@ import (
 	"mike/backend/types"
 )
 
-// What is under test: the probe sends the extension's own request to the typed address, reports which
-// failure it was, and stores nothing.
+// The probe sends the extension's own request to the typed address and stores nothing.
 
 // addProbeExtension stores the reference search extension pointed at storedURL, and returns the handler.
 func addProbeExtension(t *testing.T, storedURL string, headers map[string]string) *ExtensionHandler {
@@ -87,7 +86,8 @@ func TestProbeDialsTheTypedAddress(t *testing.T) {
 	}
 }
 
-// Otherwise the person saves an address, tests it later, and gets a 401 they could have seen first.
+// TestProbeSendsTheUnsavedToken covers the token that is not stored yet: without it the person
+// saves an address, tests it later, and gets a 401 they could have seen first.
 func TestProbeSendsTheUnsavedToken(t *testing.T) {
 	var seen http.Request
 	upstream := searchUpstream(t, &seen, `{"results":[{"title":"A"}]}`, http.StatusOK, "application/json")

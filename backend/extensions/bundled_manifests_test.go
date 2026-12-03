@@ -17,7 +17,7 @@ func bundledManifests(t *testing.T) map[string]*ExtensionManifest {
 	t.Helper()
 
 	// This package sits three levels under the repo root (backend/extensions), so the sibling
-	// checkout of the extension registry is one more ".." than people first write.
+	// registry checkout needs one more ".." than the repo root path.
 	dir, err := filepath.Abs(filepath.Join("..", "..", "..", "MIKE-extensions", "lsp"))
 	if err != nil {
 		t.Fatalf("cannot resolve the MIKE-extensions path: %v", err)
@@ -62,7 +62,7 @@ func TestBundledLSPManifests_Validate(t *testing.T) {
 		if sb := lspSandboxFromManifest(m); sb != nil && sb.Dependency != nil {
 			withDependencyCache++
 			// A declaration that names a path the server does not read is worse than none: the
-			// user grants a host directory, it gets mounted, and the server still answers from
+			// person grants a host directory, it gets mounted, and the server still answers from
 			// the image. The env name is the least that can be checked mechanically here.
 			if sb.Dependency.Env == "" || sb.Dependency.ContainerPath == "" {
 				t.Errorf("%s: declares dependency_cache with an empty field (%+v)", name, sb.Dependency)
@@ -70,18 +70,16 @@ func TestBundledLSPManifests_Validate(t *testing.T) {
 		}
 	}
 
-	// The reason this file exists: at least one bundled server must be using the mechanism, or the
-	// schema is untested in anger and this test proves nothing.
+	// At least one bundled server uses the mechanism: with none, the schema has no real user and
+	// this case proves nothing.
 	if withDependencyCache == 0 {
 		t.Error("no bundled extension declares a dependency_cache — the mechanism has no real user")
 	}
 }
 
-// TestBundledLSPManifests_CanActuallyFail: a health check must be able to fail.
-//
-// This exists because of a measured mistake: the gopls check was `go list -e -deps ./...`, and `-e`
-// tolerates packages it cannot resolve — the check passed with an empty cache and with a full one, so
-// it could never report anything. A check that cannot fail is not a gate.
+// TestBundledLSPManifests_CanActuallyFail: a health check must be able to fail. A command whose own
+// flags tolerate the condition it reports (a `go list -e` that passes with an empty cache and with
+// a full one) can never report anything, so it is not a gate.
 func TestBundledLSPManifests_CanActuallyFail(t *testing.T) {
 	for name, m := range bundledManifests(t) {
 		sb := lspSandboxFromManifest(m)
@@ -117,14 +115,12 @@ func TestBundledLSPManifests_GateIsActionable(t *testing.T) {
 	}
 }
 
-// TestBundledLSPManifests_DeclareWhatTheGrammarEngineNeeds: `pairs` are what folding, bracket matching
-// and bracket pair colorization are all built from, and the two name fields are a language's naming
-// convention written down instead of assumed.
+// TestBundledLSPManifests_DeclareWhatTheGrammarEngineNeeds: `pairs` are what folding, bracket
+// matching and bracket pair colorization are built from, and the two name fields write down a
+// language's naming convention instead of assuming it.
 //
-// A profile missing them still highlights — that is what the engine's defaults are for, and why an
-// extension installed before these fields existed is not left behind. The point of asserting it here is
-// the other half: a bundled manifest is what every install gets, and a convention nobody wrote down is a
-// convention nobody can turn off.
+// A profile missing them still highlights, because the engine's defaults cover it. A bundled manifest
+// is what every install gets, and a convention nobody wrote down is a convention nobody can turn off.
 func TestBundledLSPManifests_DeclareWhatTheGrammarEngineNeeds(t *testing.T) {
 	declared := 0
 	for name, m := range bundledManifests(t) {

@@ -13,7 +13,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// threadBranchNamespace is the namespace for fork branches.
+// threadBranchNamespace is the namespace fork branches live under.
 const threadBranchNamespace = "thread/"
 
 func setOf(names []string) map[string]bool {
@@ -24,7 +24,7 @@ func setOf(names []string) map[string]bool {
 	return set
 }
 
-// liveBranchAndThreadRefs returns the branch and thread references that must be preserved during GC.
+// liveBranchAndThreadRefs returns the branch and thread references GC must preserve.
 func (wm *WorktreeManager) liveBranchAndThreadRefs() (branches, threads map[string]bool) {
 	activeBranches, err := wm.store.GetAllTaskBranches()
 	if err != nil {
@@ -61,7 +61,6 @@ func (wm *WorktreeManager) GarbageCollect(dryRun bool) (int, error) {
 		return 0, nil
 	}
 
-	// Layout: worktreesDir/projectID/taskID.
 	removed := 0
 	projectSet := make(map[string]bool, len(projects))
 	for _, p := range projects {
@@ -119,8 +118,8 @@ func (wm *WorktreeManager) GarbageCollect(dryRun bool) (int, error) {
 			logging.For(logging.Worktree).Infof("skipping project %s this round: a worktree operation holds the lock", p.Name)
 			continue
 		}
-		// Keep slug-named Main branches of active titled tasks: once a fork becomes the
-		// active branch, the slug branch leaves activeBranchSet and would be GC'd.
+		// A slug-named Main branch of an active titled task is kept: once a fork becomes the active branch,
+		// the slug branch leaves activeBranchSet and would otherwise be deleted.
 		slugPrefixes := taskSlugPrefixSet(wm.store, p.ID)
 		branches, err := wm.listBranchNames(p.Path, types.TaskBranchPrefix)
 		if err != nil {
@@ -154,8 +153,8 @@ func (wm *WorktreeManager) GarbageCollect(dryRun bool) (int, error) {
 		}
 	}
 
-	// Drop kanban-labeled stashes whose task ID is no longer in the active set. The match is by label;
-	// the drop uses the positional ref from this listing, which is why the loop runs in reverse.
+	// Drop the MIKE-labelled stashes whose task ID is no longer in the active set. The match is by label; the
+	// drop uses the positional ref from this listing under the stash lock, so the loop runs in reverse.
 	for _, p := range projects {
 		entries, err := wm.listStashEntries(p.Path)
 		if err != nil {
@@ -199,7 +198,7 @@ func (wm *WorktreeManager) GarbageCollect(dryRun bool) (int, error) {
 	return removed, nil
 }
 
-// PruneOrphanedBranches removes orphaned task/* and thread/* branches from a project.
+// PruneOrphanedBranches deletes orphaned task/* and thread/* branches from a project.
 func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 	project, err := wm.store.GetProject(projectID)
 	if err != nil {
@@ -258,7 +257,7 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 	return removed
 }
 
-// taskSlugPrefixSet returns slug prefixes for active titled tasks to prevent GC of slug-named Main branches.
+// taskSlugPrefixSet returns the slug prefixes of a project's active titled tasks, which GC must keep.
 func taskSlugPrefixSet(store *store.Store, projectID string) map[string]bool {
 	set := make(map[string]bool)
 	tasks, err := store.GetTasksByProject(projectID)
@@ -273,7 +272,7 @@ func taskSlugPrefixSet(store *store.Store, projectID string) map[string]bool {
 	return set
 }
 
-// ensureWorktreesExcluded excludes the worktrees directory from git status if it resides within the project.
+// ensureWorktreesExcluded keeps the worktrees directory out of git status when it sits inside the project.
 func (wm *WorktreeManager) ensureWorktreesExcluded(project *types.Project, worktreesDir string) {
 	cleanRoot := filepath.Clean(project.Path)
 	rel, err := filepath.Rel(cleanRoot, filepath.Clean(worktreesDir))
@@ -287,8 +286,8 @@ func (wm *WorktreeManager) ensureWorktreesExcluded(project *types.Project, workt
 	}
 }
 
-// EnsureExcluded appends a pattern to .git/info/exclude. This file is local to the clone
-// and shared across worktrees.
+// EnsureExcluded appends a pattern once to the repository's local .git/info/exclude. That file lives in the
+// common git dir, so a pattern written under a linked worktree's own gitdir is a silent no-op.
 func EnsureExcluded(projectRoot, pattern, header string) error {
 	excludePath, err := repoExcludeFile(projectRoot)
 	if err != nil {
@@ -320,7 +319,7 @@ func EnsureExcluded(projectRoot, pattern, header string) error {
 	return nil
 }
 
-// repoExcludeFile locates the repository's local exclude file in the common git directory.
+// repoExcludeFile locates the repository's local exclude file, which lives in the common git dir.
 func repoExcludeFile(projectRoot string) (string, error) {
 	common, err := CommonGitDir(projectRoot)
 	if err != nil {

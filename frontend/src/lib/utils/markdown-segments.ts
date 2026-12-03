@@ -2,7 +2,7 @@
  * The split a chat message body renders: prose runs and fenced code. It is `marked`'s own grammar, so the
  * prose between two fences returns as one run and a fence cannot move the paragraphs around it. Only a
  * top-level code token is split out: a fence inside a list item or blockquote sits inside the token that
- * contains it, and reaching it means re-parsing someone else's token.
+ * contains it, and reaching it means re-parsing a token another rule owns.
  */
 import { Marked, type Tokens } from 'marked';
 import { fenceTag, isRenderedFence } from './sanitize';

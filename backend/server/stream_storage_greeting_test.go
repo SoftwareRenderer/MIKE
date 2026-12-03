@@ -14,7 +14,8 @@ import (
 	"github.com/coder/websocket"
 )
 
-// The stream package's tests inject a fake reading; this one proves the real probe is wired.
+// TestTheStreamGreetsAConnectionWithTheFilesystemsReading uses the real probe: the tests of the stream package
+// inject a fake reading.
 func TestTheStreamGreetsAConnectionWithTheFilesystemsReading(t *testing.T) {
 	s := testServer(t)
 	cookie := loginTest(t, s)

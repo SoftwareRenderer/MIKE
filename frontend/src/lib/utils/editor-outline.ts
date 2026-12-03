@@ -4,11 +4,11 @@
  * Three file types, each here because its grammar has no definition nodes for a symbol
  * walk: a Go template is a token stream, a Markdown outline is its ATX headings, a Svelte
  * component's is the declarations in its <script> block. Everything else comes from the
- * language server, and a file no server owns gets an empty outline — the honest answer.
+ * language server, and a file no server owns gets an empty outline.
  *
- * A tree walk over `@codemirror/lang-*` node names used to sit here; those grammars are
- * out of the dependency set and every extension language is a StreamLanguage, so it
- * returned zero symbols for all of them (docs/languages.md).
+ * No tree walk over `@codemirror/lang-*` node names exists here: those grammars are out of the
+ * dependency set and every extension language is a StreamLanguage, so a walk answers zero symbols for
+ * all of them (docs/languages.md).
  */
 import { fileSuffix } from './file-suffix';
 
@@ -32,13 +32,12 @@ export interface OutlineSymbol {
 }
 
 /**
- * Extract symbols from Go template source using regex.
- * Finds: {{define "name"}}, {{block "name" .}}, $var := assignments.
+ * extractGoTemplateSymbols finds what a Go template declares: `{{define "name"}}`,
+ * `{{block "name" .}}` and `$var :=` assignments.
  */
 function extractGoTemplateSymbols(source: string, doc: OutlineDoc): OutlineSymbol[] {
     const symbols: OutlineSymbol[] = [];
 
-    // Match {{define "name"}} and {{block "name" ...}}
     const defineRegex = /\{\{-?\s*(define|block)\s+["']([^"']+)["']/g;
     let m;
     while ((m = defineRegex.exec(source)) !== null) {
@@ -46,7 +45,6 @@ function extractGoTemplateSymbols(source: string, doc: OutlineDoc): OutlineSymbo
         symbols.push({ name: m[2], kind: 'class', line, endLine: line, indent: 0 });
     }
 
-    // Match $var := ... (variable assignments inside actions)
     const varRegex = /\{\{-?\s*(?:with\s+)?(\$[a-zA-Z_][a-zA-Z0-9_]*)\s*:=/g;
     while ((m = varRegex.exec(source)) !== null) {
         const name = m[1].substring(1); // strip $
@@ -54,8 +52,8 @@ function extractGoTemplateSymbols(source: string, doc: OutlineDoc): OutlineSymbo
         symbols.push({ name, kind: 'variable', line, endLine: line, indent: 0 });
     }
 
-    // Match .Field references inside actions (e.g., {{ .TaskTitle }}, {{ .User.Name }})
-    // Skip common built-in methods/fields
+    // A name in this set is a built-in field or method of the template context, so it declares nothing
+    // in this file.
     const skipFields = new Set([
         'Page', 'Site', 'Root', 'Get', 'Set', 'Merge', 'String', 'Time', 'Date',
         'HTML', 'SafeHTML', 'SafeCSS', 'SafeJS', 'SafeURL', 'URL', 'Transform',
@@ -72,7 +70,7 @@ function extractGoTemplateSymbols(source: string, doc: OutlineDoc): OutlineSymbo
     let fm;
     while ((fm = fieldRegex.exec(source)) !== null) {
         const fieldName = fm[1];
-        // Check it's inside a {{ }} action (look back for {{)
+        // A field name counts only inside a `{{ }}` action.
         const beforeAction = source.lastIndexOf('{{', fm.index);
         const afterAction = source.indexOf('}}', fm.index);
         if (beforeAction === -1 || afterAction === -1 || beforeAction > afterAction) continue;
@@ -81,7 +79,6 @@ function extractGoTemplateSymbols(source: string, doc: OutlineDoc): OutlineSymbo
         symbols.push({ name: fieldName, kind: 'property', line, endLine: line, indent: 0 });
     }
 
-    // Deduplicate by name (keep first occurrence)
     const seen = new Set<string>();
     const unique: typeof symbols = [];
     for (const s of symbols) {
@@ -91,7 +88,6 @@ function extractGoTemplateSymbols(source: string, doc: OutlineDoc): OutlineSymbo
         }
     }
 
-    // Sort: by kind group, then alphabetically
     unique.sort((a, b) => {
         const kindOrder: Record<string, number> = { class: 0, variable: 1, property: 2 };
         const aOrder = kindOrder[a.kind] ?? 9;
@@ -104,8 +100,8 @@ function extractGoTemplateSymbols(source: string, doc: OutlineDoc): OutlineSymbo
 }
 
 /**
- * Strip inline markdown formatting from heading text.
- * Removes: **bold**, *italic*, __bold__, _italic_, `code`, [link](url), ![img](url).
+ * stripMarkdownFormatting removes the inline markup a heading may carry: `**bold**`, `*italic*`,
+ * `__bold__`, `_italic_`, `` `code` ``, `[link](url)` and `![img](url)`.
  */
 function stripMarkdownFormatting(text: string): string {
     return text
@@ -120,15 +116,15 @@ function stripMarkdownFormatting(text: string): string {
 }
 
 /**
- * Extract markdown headings (ATX format) from source text.
- * Returns headings up to depth 3 (h1, h2, h3) with inline formatting stripped.
+ * extractMarkdownHeadings reads the ATX headings of a markdown file. It answers headings up to depth 3
+ * (h1, h2, h3), with inline formatting stripped.
  */
 function extractMarkdownHeadings(source: string): OutlineSymbol[] {
     const symbols: OutlineSymbol[] = [];
     const lines = source.split('\n');
 
-    // Track fenced code blocks (``` or ~~~) so that lines like bash comments
-    // ("# comment") inside a code block are not mistaken for ATX headings.
+    // The extractor tracks a fenced block, so a bash comment ("# comment") inside one does not
+    // read as an ATX heading.
     let inCodeBlock = false;
     let fenceChar: string | null = null;
     let fenceLength = 0;
@@ -136,18 +132,15 @@ function extractMarkdownHeadings(source: string): OutlineSymbol[] {
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
 
-        // Fenced code block delimiter: ``` or ~~~ (3+ chars), optionally with an info string
         const fenceMatch = /^(`{3,}|~{3,})(.*)$/.exec(line);
         if (fenceMatch) {
             const char = fenceMatch[1][0];
             const len = fenceMatch[1].length;
             if (!inCodeBlock) {
-                // Opening fence
                 inCodeBlock = true;
                 fenceChar = char;
                 fenceLength = len;
             } else if (char === fenceChar && len >= fenceLength) {
-                // Closing fence (same char, at least as long)
                 inCodeBlock = false;
                 fenceChar = null;
                 fenceLength = 0;
@@ -155,7 +148,6 @@ function extractMarkdownHeadings(source: string): OutlineSymbol[] {
             continue;
         }
 
-        // Skip heading detection inside code blocks
         if (inCodeBlock) continue;
 
         const match = /^(#{1,3})\s+(.+?)\s*$/.exec(line);
@@ -179,14 +171,13 @@ function extractMarkdownHeadings(source: string): OutlineSymbol[] {
 }
 
 /**
- * Extract symbols from a Svelte file.
- * Finds: component props ($props()), exported functions, $state declarations, and classes.
- * Skips template-level noise (block directives, component references, internal variables).
+ * extractSvelteSymbols finds a Svelte component's declarations: component props (`$props()`), exported
+ * functions, `$state` declarations and classes. It leaves out template-level noise: block directives,
+ * component references and internal variables.
  */
 function extractSvelteSymbols(source: string): OutlineSymbol[] {
     const symbols: OutlineSymbol[] = [];
 
-    // Extract script-level symbols from <script>
     try {
         const scriptMatch = /<script[^>]*>([\s\S]*?)<\/script>/.exec(source);
         if (scriptMatch) {
@@ -250,10 +241,9 @@ function extractSvelteSymbols(source: string): OutlineSymbol[] {
             }
         }
     } catch {
-        // Ignore parsing errors in script section
+        // A script block that will not read costs only the symbols declared inside it.
     }
 
-    // Sort: by kind group, then alphabetically
     symbols.sort((a, b) => {
         const kindOrder: Record<string, number> = { property: 0, function: 1, class: 2, variable: 3, constant: 4 };
         const aOrder = kindOrder[a.kind] ?? 9;
@@ -262,7 +252,6 @@ function extractSvelteSymbols(source: string): OutlineSymbol[] {
         return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
     });
 
-    // Deduplicate by name + line
     const seen = new Set<string>();
     const unique: typeof symbols = [];
     for (const s of symbols) {
@@ -276,9 +265,7 @@ function extractSvelteSymbols(source: string): OutlineSymbol[] {
     return unique.slice(0, 200);
 }
 
-/**
- * The outline of an open file: what the panel shows when no language server answered.
- */
+/** getOutline is the outline of an open file: what the panel shows when no language server answered. */
 export function getOutline(path: string, doc: OutlineDoc): OutlineSymbol[] {
     switch (fileSuffix(path)) {
         case 'tmpl':
