@@ -112,8 +112,9 @@ func mcpName(tool string) string {
 	return types.MCPToolNamePrefix + types.Slugify("Search Corp", 24) + "_" + types.Slugify(tool, 48)
 }
 
-// A project that enabled nothing sees nothing and a project that enabled a server sees its tools, in
-// every operating mode — which is the choice contributed tools already make.
+// TestMCPOfferIsPerProjectAndPerMode: a project that enabled nothing sees nothing and a project
+// that enabled a server sees its tools, in every operating mode — which is the choice contributed
+// tools already make.
 func TestMCPOfferIsPerProjectAndPerMode(t *testing.T) {
 	f := newMCPFixture(t, true)
 	ctx := context.Background()
@@ -133,9 +134,10 @@ func TestMCPOfferIsPerProjectAndPerMode(t *testing.T) {
 	}
 }
 
-// A name the offer withheld is `Unknown tool` at dispatch, whichever half withheld it: a server the
-// row disabled, a server the project never opted into, or a server nobody registered at all. Dispatch
-// never dials on a hunch, so a name cannot reach an address through the prefix alone.
+// TestWithheldMCPToolIsUnknownAtDispatch: a name the offer withheld is `Unknown tool` at dispatch,
+// whichever half withheld it: a server the row disabled, a server the project never opted into, or
+// a server nobody registered at all. Dispatch never dials on a hunch, so a name cannot reach an
+// address through the prefix alone.
 func TestWithheldMCPToolIsUnknownAtDispatch(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -178,7 +180,8 @@ func TestWithheldMCPToolIsUnknownAtDispatch(t *testing.T) {
 	}
 }
 
-// The call runs end to end: dispatch resolves the name, the registry dials, the answer arrives.
+// TestMCPCallRunsThroughDispatch: the call runs end to end: dispatch resolves the name, the
+// registry dials, the answer arrives.
 func TestMCPCallRunsThroughDispatch(t *testing.T) {
 	f := newMCPFixture(t, true)
 	task := mcpTask(f.enabled, types.ModeAct)
@@ -193,8 +196,8 @@ func TestMCPCallRunsThroughDispatch(t *testing.T) {
 	}
 }
 
-// A tool that reports its own failure is an ordinary failed tool call: the server's sentence reaches
-// the model, because it is the answer.
+// TestMCPToolFailureReachesTheModel: a tool that reports its own failure is an ordinary failed
+// tool call: the server's sentence reaches the model, because it is the answer.
 func TestMCPToolFailureReachesTheModel(t *testing.T) {
 	f := newMCPFixture(t, true)
 	task := mcpTask(f.enabled, types.ModeAct)
@@ -209,8 +212,8 @@ func TestMCPToolFailureReachesTheModel(t *testing.T) {
 	}
 }
 
-// The card label comes from the executor-level resolver rather than the static core table, and it names
-// both the server and the tool.
+// TestMCPCardLabelNamesTheServerAndTool: the card label comes from the executor-level resolver
+// rather than the static core table, and it names both the server and the tool.
 func TestMCPCardLabelNamesTheServerAndTool(t *testing.T) {
 	f := newMCPFixture(t, true)
 	task := mcpTask(f.enabled, types.ModeAct)

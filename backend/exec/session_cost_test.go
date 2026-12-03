@@ -50,7 +50,8 @@ func mockSessionCostLLM(firstChat chan<- struct{}) *httptest.Server {
 	}))
 }
 
-// A restarted run accumulates on top of the stored SessionCost; it never resets it.
+// TestExecuteTask_PreservesSessionCostAcrossRun: a restarted run accumulates on top of the stored
+// SessionCost; it never resets it.
 func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 	t.Parallel()
 	te := newSessionCostTestExecutor(t)
@@ -124,8 +125,8 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 
 	go te.executeTask(setup)
 
-	// Wait until the executor issues a chat request (guarantees the loop/lc is
-	// initialized), then cancel so the run ends and the defer persists the cost.
+	// The executor issues a chat request, which means the loop and its loopContext are
+	// initialized; cancelling then ends the run, and the defer persists the cost.
 	select {
 	case <-firstChat:
 	case <-time.After(10 * time.Second):
@@ -147,8 +148,8 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 		t.Fatalf("expected session cost 0.5 to be carried over, got %f", got.SessionCost)
 	}
 
-	// The same task, started again (e.g. after a provider/model change restart),
-	// must still accumulate on top of the preserved cost.
+	// The same task started again, after a provider or model change, accumulates on top of the preserved
+	// cost.
 	task2, _ := s.GetTaskByID(taskID)
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	defer cancel2()

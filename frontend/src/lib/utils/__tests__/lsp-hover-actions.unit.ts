@@ -22,17 +22,16 @@ import type { DefinitionTarget } from '../lsp-definition';
 import type { LSPPlugin } from '@codemirror/lsp-client';
 
 /**
- * These transitions are the whole reason the hover card is not a plain
- * `hoverTooltip`: CodeMirror's hover plugin dismisses the moment the pointer
- * leaves the hovered character, which is the exact motion needed to press the
- * card's "Go to Definition" button. `reduceHover` is the decision the plugin
- * runs, so the click-stability contract is testable without a browser.
+ * These transitions are why the hover card is not a plain `hoverTooltip`: CodeMirror's hover plugin
+ * dismisses the moment the pointer leaves the hovered character, which is the motion a press on the
+ * card's "Go to Definition" button needs. `reduceHover` is the decision the plugin runs, so the
+ * click-stability contract is testable without a browser.
  */
 
 const TOKEN_A = { from: 10, to: 14 };
 const TOKEN_B = { from: 20, to: 26 };
 
-/** Apply a sequence of inputs, returning the final state and every effect fired. */
+/** run applies a sequence of inputs and returns the final state and every effect the decision emitted. */
 function run(inputs: HoverInput[], start: HoverMachineState = HOVER_IDLE) {
     let state = start;
     const effects: HoverEffect[] = [];
@@ -125,8 +124,8 @@ describe('reduceHover — dismissing', () => {
     });
 
     it('re-dwells when the pointer comes back to the identifier instead', () => {
-        // The grace is for the trip to the card, not the identifier: back on the symbol, the card has to
-        // be earned again.
+        // The grace covers the trip to the card, not the trip back to the identifier: on the symbol
+        // again the pointer has to rest for the whole dwell before the card opens.
         const { state, effects } = run(
             [
                 { type: 'pointermove', zone: 'outside', token: null },
@@ -170,8 +169,6 @@ describe('reduceHover — moving between identifiers', () => {
             [{ type: 'pointermove', zone: 'other-token', token: TOKEN_B }],
             openOnA(),
         );
-        // Close, then dwell. Re-targeting in place (the old contract) made the hover delay something a
-        // session paid once.
         expect(state.phase).toBe('arming');
         expect(state.token).toEqual(TOKEN_B);
         expect(effects).toContain('close');
@@ -198,7 +195,7 @@ describe('reduceHover — moving between identifiers', () => {
             ],
             openOnA(),
         );
-        // So a slow sweep across a dense line shows nothing until the pointer stops: one close, one arm
+        // A slow sweep across a dense line shows nothing until the pointer stops: one close, one arm
         // per identifier it rested on, one open.
         expect(effects.filter(e => e === 'close')).toHaveLength(1);
         expect(effects.filter(e => e === 'arm')).toHaveLength(2);
@@ -231,7 +228,7 @@ describe('reduceHover — moving between identifiers', () => {
             ],
             openOnA(),
         );
-        // Cancelled, not raced: a grace timer must not fire later and close a card that has not opened.
+        // A grace timer must not run later and close a card that has not opened.
         expect(effects).toContain('cancel-grace');
         expect(effects.filter(e => e === 'close')).toHaveLength(1);
     });
@@ -248,8 +245,8 @@ describe('reduceHover — moving between identifiers', () => {
     });
 
     it('carries the close-grace only on an open state', () => {
-        // Why `rearm` emits no `cancel-grace` when nothing is open: only an open state can have a grace
-        // timer running. Walked out of every reachable state rather than assumed.
+        // Only an open state can have a grace timer running, which is why `rearm()` emits no
+        // `cancel-grace` when nothing is open. The walk enumerates every reachable state.
         const zones: HoverZone[] = ['token', 'tooltip', 'other-token', 'outside'];
         const tokens = [null, TOKEN_A, TOKEN_B];
         const seen = new Set<string>();
@@ -313,8 +310,8 @@ describe('reduceHover — scrolling', () => {
 });
 
 describe('hoverDocsHTML', () => {
-    // Stands in for the language-server renderer: plaintext is escaped,
-    // markdown is passed through (marked in the real implementation).
+    // The stub stands in for the language-server renderer: it escapes plaintext and passes markdown
+    // through, which is what marked does in the real implementation.
     const plugin = {
         docToHTML: (value: unknown, kind?: string) => {
             const text = typeof value === 'string' ? value : String((value as { value?: string })?.value ?? '');
@@ -335,8 +332,8 @@ describe('hoverDocsHTML', () => {
     });
 
     it('sanitizes the markup a language server embedded in markdown', () => {
-        // The one proof that this path routes through the sanitizer; the refusal rules themselves,
-        // and DOMPurify's defaults beside them, are `sanitize.unit.ts`.
+        // The only proof that this path routes through the sanitizer. The refusal rules themselves,
+        // and DOMPurify's defaults beside them, are in `sanitize.unit.ts`.
         const html = hoverDocsHTML(plugin, {
             contents: { kind: 'markdown', value: 'docs <img src=x onerror=alert(1)><script>steal()</script>' },
         });
@@ -345,8 +342,8 @@ describe('hoverDocsHTML', () => {
     });
 
     it('drops the rules a server puts between sections, keeping the sections', () => {
-        // A real server emits these as markdown `---`, which its renderer turns
-        // into <hr> — the stub above does no markdown, so ask for the tag.
+        // A real server emits these as markdown `---`, which its renderer turns into <hr>. The stub
+        // above does no markdown, so the value asks for the tag.
         const html = hoverDocsHTML(plugin, {
             contents: { kind: 'markdown', value: 'func Documented() int<hr>Does something useful.' },
         });
@@ -387,8 +384,7 @@ describe('isJumpModifier', () => {
 
 describe('resolveHoverTimings', () => {
     it('waits half a second over the symbol before anything appears', () => {
-        // The complaint this pins down: a card that fires the moment the mouse
-        // crosses a symbol interrupts a read of the code.
+        // A card that appears the moment the mouse crosses a symbol interrupts a read of the code.
         expect(DEFAULT_HOVER_TIME).toBe(500);
         expect(resolveHoverTimings({})).toEqual({
             hoverTime: DEFAULT_HOVER_TIME,
@@ -408,15 +404,15 @@ describe('resolveHoverTimings', () => {
     });
 
     it('puts the ceiling under the library\'s own request timer', () => {
-        // The card's ceiling is the shorter timer, so it speaks before the library's request timer
-        // does.
+        // The card's ceiling is the shorter timer, so the card answers before the library's request
+        // timer does.
         expect(DEFAULT_HOVER_WAITING).toBeLessThan(DEFAULT_HOVER_CEILING);
         expect(DEFAULT_HOVER_CEILING).toBeLessThan(30000);
     });
 });
 
 describe('armWaitClocks — the card never stands on a bare placeholder', () => {
-    /** The card as the clocks see it: two sentences, no DOM. */
+    /** fakeCard is the card as the clocks see it: two sentences, no DOM. */
     function fakeCard() {
         const said: string[] = [];
         return {
@@ -564,9 +560,9 @@ describe('HoverCard — where the button lives', () => {
         const card = new HoverCard(() => {});
         const body = card.dom.querySelector('.cm-lsp-action-card-body') as HTMLElement;
         const row = card.dom.querySelector('.cm-lsp-action-row') as HTMLElement;
-        // The card caps itself and the body scrolls, so a row rendered *inside*
-        // the body would slide out of view with the documentation. As a sibling
-        // of a flex-shrink: 0 body it stays on the bottom edge.
+        // The card caps itself and the body scrolls, so a row rendered inside the body would slide
+        // out of view with the documentation. As a sibling of a flex-shrink: 0 body it stays on the
+        // bottom edge.
         expect(row.parentElement).toBe(card.dom);
         expect(body.contains(row)).toBe(false);
     });
@@ -593,7 +589,7 @@ describe('HoverCard — where the button lives', () => {
         expect(docs.hidden).toBe(false);
         expect(docs.innerHTML).toContain('docs');
         expect(card.dom.querySelector('.cm-lsp-action-status')!.hasAttribute('hidden')).toBe(true);
-        // Documentation grows inside the body, above the row — never next to it.
+        // Documentation grows inside the body, above the row, never next to it.
         expect(card.dom.lastElementChild!.className).toContain('cm-lsp-action-row');
     });
 });

@@ -1,7 +1,7 @@
 /**
  * What the address bar says, as app state. Both directions live here: `read()` adopts the address bar
  * (boot and popstate) and `write()` makes a navigation (the shell's only `history.pushState`/`replaceState`
- * call). `App.svelte` holds no param of its own any more; the reader left outside this module is
+ * call). `App.svelte` holds no param of its own; the only reader outside this module is
  * `Chat/TaskChat.svelte`'s lookup of the `thread` it owns.
  *
  * The field names are the URL's own: `?project=&task=&view=&file=&thread=`. Param order is canonical —
@@ -98,7 +98,7 @@ class UrlRouter {
 
     private fileRoots: FileRootsResolver | null = null;
 
-    /** Adopt the address bar. Returns what it says, so a caller can act on the params it names. */
+    /** read adopts the address bar and returns what it says, so a caller can act on the params it names. */
     read(): UrlState {
         const state = parseSearch(location.search);
         this.project = state.project;
@@ -109,8 +109,9 @@ class UrlRouter {
         return state;
     }
 
-    /** Adopt the address bar if something outside this module moved it — a card click, a thread switch,
-     *  `page.goto()`. Returns whether it moved; two reports are never closer than the throttle window. */
+    /** refresh adopts the address bar if something outside this module moved it — a card click, a thread
+     *  switch, `page.goto()`. It returns whether it moved; two reports are never closer than the throttle
+     *  window. */
     refresh(): boolean {
         const now = Date.now();
         if (now - this.lastChangeAt < SEARCH_THROTTLE_MS) return false;
@@ -121,8 +122,8 @@ class UrlRouter {
         return true;
     }
 
-    /** Call this after rendering a URL the module adopted outside `write()`, so the next `refresh()`
-     *  reports only what arrives after now. */
+    /** markSeen records a URL this module adopted outside `write()`, so the next `refresh()` reports only
+     *  what arrives after now. */
     markSeen(): void {
         this.seenSearch = location.search;
         this.lastChangeAt = Date.now();
@@ -246,20 +247,21 @@ class UrlRouter {
         return !wasOpen;
     }
 
-    /** Open the task itself — the view that names no `view` — from a screen that knows only its id. */
+    /** openTask opens the task itself — the view that names no `view` — from a screen that knows only its
+     *  id. */
     openTask(projectId: string, taskId: string): void {
         this.write({ project: projectId, task: taskId, view: '' }, true, true);
         this.applyView();
     }
 
-    /** Open the project explorer and mirror it in the URL. */
+    /** openProjectExplorer opens the project explorer and mirrors it in the URL. */
     openProjectExplorer(projectId: string): void {
         this.write({ project: projectId, view: PROJECT_EXPLORER_VIEW }, false, true);
         this.applyView();
     }
 
-    /** The URL has been naming the project explorer while the board was on screen. Show it now that
-     *  there is a branch to list; any other `view` is left alone. */
+    /** restoreProjectExplorer shows the explorer the URL has been naming while the board was on screen,
+     *  now that there is a branch to list; any other `view` is left alone. */
     restoreProjectExplorer(): void {
         if (this.view !== PROJECT_EXPLORER_VIEW && this.view !== PROJECT_REVIEW_VIEW) return;
         this.applyView();

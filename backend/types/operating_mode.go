@@ -2,7 +2,7 @@ package types
 
 // OperatingMode is the permission set a task's turn runs under. It decides which tool set the model
 // is offered and whether the worktree is mounted read-only; the prompt text is only advisory, so
-// these values are what actually contain a planning turn.
+// these values are what contain a planning turn.
 //
 // The values cross SQLite, JSON, WebSocket frames and the prompt builder: they are the wire format
 // and must not change.

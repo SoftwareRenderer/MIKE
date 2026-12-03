@@ -347,7 +347,7 @@ describe('opening a row in a new window', () => {
     }
 
     // A middle button is a `mousedown` whose default the listing cancels: the browser's own
-    // autoscroll has to go, and the click event never fires for button 1.
+    // autoscroll has to go, and the browser sends no click event for button 1.
     async function middlePress(el: Element): Promise<MouseEvent> {
         const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 1, buttons: 1 });
         await fireEvent(el, ev);

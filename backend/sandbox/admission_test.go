@@ -57,7 +57,7 @@ func TestBuildBooksTheLimitItsContainerGets(t *testing.T) {
 	}
 }
 
-// The build waits *before* staging or starting anything, so a build that never gets room leaves no trace
+// The build waits before staging or starting anything, so a build that never gets room leaves no trace
 // beyond its own refusal, and the stream says what it was waiting on while it waited.
 func TestBuildWaitsForTheBudgetBeforeItStartsAnything(t *testing.T) {
 	queued := make(chan struct{})

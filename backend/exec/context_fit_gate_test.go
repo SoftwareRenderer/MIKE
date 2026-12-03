@@ -97,7 +97,8 @@ func TestFitRequestWithoutAWindowJudgesNothing(t *testing.T) {
 	}
 }
 
-// The batch is the cause here, so summarizing would drop history to clear room for output nobody read.
+// TestFitRequestTrimsTheBatchAndKeepsTheConversation trims the batch, which is the cause here: summarizing
+// would drop history to clear room for output nobody read.
 func TestFitRequestTrimsTheBatchAndKeepsTheConversation(t *testing.T) {
 	t.Parallel()
 	te, setup, lc := gateSetup(t, 4000)
@@ -121,8 +122,9 @@ func TestFitRequestTrimsTheBatchAndKeepsTheConversation(t *testing.T) {
 	}
 }
 
-// A resumed run rebuilds its conversation from stored rows and has made no call yet, so the count stored on
-// the newest assistant row is the only real measure of what that conversation costs.
+// TestFitRequestPricesAResumedConversationFromTheStoredCount measures a resumed run, which rebuilds its
+// conversation from stored rows and has made no call yet: the count stored on the newest assistant row is
+// the only real measure of what that conversation costs.
 func TestFitRequestPricesAResumedConversationFromTheStoredCount(t *testing.T) {
 	t.Parallel()
 	te, setup, lc := gateSetup(t, 4000)
@@ -140,10 +142,10 @@ func TestFitRequestPricesAResumedConversationFromTheStoredCount(t *testing.T) {
 	}
 }
 
-// The shape of the failure this path exists to stop: 150,299 tokens of conversation already counted
-// against a 262,144 window, and one tool result the estimate cannot price by its words — a megabyte of
-// base64 answering a command for a build artifact, which the provider counts although a word count calls
-// it free.
+// TestFitRequestTrimsADenseResultThatOnlyItsBytesPrice stops the failure it exists for: 150,299 tokens of
+// conversation already counted against a 262,144 window, and one tool result the estimate cannot price by
+// its words — a megabyte of base64 answering a command for a build artifact, which the provider counts
+// although a word count calls it free.
 func TestFitRequestTrimsADenseResultThatOnlyItsBytesPrice(t *testing.T) {
 	t.Parallel()
 	const window = 262144
@@ -191,7 +193,8 @@ func TestFitRequestSummarizesWhenTheConversationIsTheCause(t *testing.T) {
 	}
 }
 
-// The provider counted this conversation larger than a word count can.
+// TestFitRequestTrimsWhatTheProviderPricedOverBudget trims the conversation the provider counted larger
+// than a word count can.
 func TestFitRequestTrimsWhatTheProviderPricedOverBudget(t *testing.T) {
 	t.Parallel()
 	te, setup, lc := gateSetup(t, 4000)
@@ -213,7 +216,8 @@ func TestFitRequestTrimsWhatTheProviderPricedOverBudget(t *testing.T) {
 	}
 }
 
-// A summarization replaced the conversation that the reported count describes.
+// TestFitRequestIgnoresAReportedCountOlderThanTheSummary drops a reported count for a conversation a
+// summarization has already replaced.
 func TestFitRequestIgnoresAReportedCountOlderThanTheSummary(t *testing.T) {
 	t.Parallel()
 	te, setup, lc := gateSetup(t, 1000)
@@ -234,9 +238,9 @@ func TestFitRequestIgnoresAReportedCountOlderThanTheSummary(t *testing.T) {
 	}
 }
 
-// summarizeNow holds the one rule that keeps the two triggers from costing two summaries: a conversation
-// that has not grown since a summarization is worth no second one, whichever trigger asked and however far
-// over the threshold its usage sits.
+// TestSummarizeNowAnswersOneConversationStateOnce holds the one rule that keeps the two triggers from
+// costing two summaries: a conversation that has not grown since a summarization is worth no second one,
+// whichever trigger asked and however far over the threshold its usage sits.
 func TestSummarizeNowAnswersOneConversationStateOnce(t *testing.T) {
 	chdirRepoRoot(t)
 
@@ -272,8 +276,8 @@ func TestSummarizeNowAnswersOneConversationStateOnce(t *testing.T) {
 	})
 }
 
-// This is the log line the operator sees, not the notice the model is sent. Not t.Parallel: TestSink
-// redirects the whole process's log.
+// TestGateReportsTheCutToTheLog reads the log line the operator sees, not the notice the model is sent.
+// It runs without t.Parallel: TestSink redirects the whole process's log.
 func TestGateReportsTheCutToTheLog(t *testing.T) {
 	buf, restore := logging.TestSink()
 	defer restore()

@@ -47,7 +47,6 @@ func TestAgentClient(t *testing.T) {
 		t.Errorf("read size = %d, want 5", size)
 	}
 
-	// Run a bash command
 	holder, err := client.Bash(context.Background(), "echo hello from sandbox", 5)
 	if err != nil {
 		t.Fatalf("bash: %v", err)
@@ -71,7 +70,6 @@ func TestAgentClient(t *testing.T) {
 		t.Errorf("bash output = %q, want %q", out, "hello from sandbox\n")
 	}
 
-	// GetClient is cached — second call returns same client
 	client2, err := sm.GetClient(taskID)
 	if err != nil {
 		t.Fatalf("get client again: %v", err)

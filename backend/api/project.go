@@ -27,7 +27,7 @@ import (
 	"mike/pkg/subproc"
 )
 
-// ProjectHandler handles project CRUD operations.
+// ProjectHandler answers the project routes.
 type ProjectHandler struct {
 	store       *store.Store
 	configStore *config.ConfigStore
@@ -36,9 +36,9 @@ type ProjectHandler struct {
 	sandboxMgr  projectSandboxOps
 	executor    *exec.TaskExecutor
 	tasks       taskTreeDeleter
-	// jail for file endpoints; nil policy fails closed.
+	// hostRoot is the jail for the file endpoints; a nil policy fails closed.
 	hostRoot *fsutil.HostRoot
-	// resolved DANGER_ZONE grant.
+	// dangerZone is the resolved DANGER_ZONE grant.
 	dangerZone sandbox.DangerZone
 	// submoduleFetch is the operator's half of what fetching a submodule may contact. The project's half
 	// decides whether a turn asks at all; a person's click always may.
@@ -108,7 +108,7 @@ func (h *ProjectHandler) HandleCounts(w http.ResponseWriter, r *http.Request) {
 	httputil.JSONResponse(w, http.StatusOK, counts)
 }
 
-// importSubmodules fetches the submodules of a repository MIKE has just taken in (git.InitSubmodules), and
+// importSubmodules fetches the submodules of a repository MIKE has taken in (git.InitSubmodules), and
 // never fails the import: a submodule whose upstream is unreachable is the log's and the task's to report, not
 // a reason a person cannot use MIKE with this project. onStatus, which may be nil, hears each outcome worth
 // reporting — including the one line that says none of them could be read, which is otherwise the log's alone.
@@ -159,7 +159,7 @@ func (h *ProjectHandler) HandleInitSubmodules(w http.ResponseWriter, r *http.Req
 	httputil.JSONResponse(w, http.StatusOK, init.Answer())
 }
 
-// HandleCreate creates a new project from a directory path.
+// HandleCreate creates a project from a directory path.
 func (h *ProjectHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	var req types.CreateProjectRequest
 	if !httputil.DecodeJSON(w, r, &req) {
@@ -172,8 +172,8 @@ func (h *ProjectHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 
 	req.Path = strings.TrimSpace(req.Path)
 
-	// If git_url is provided, clone the repo into <path>/<repo-name> first,
-	// then proceed with normal project creation from the cloned directory.
+	// A git_url clones into <path>/<repo-name> first, and the project is then created from that
+	// directory.
 	if req.GitURL != "" {
 		targetPath, err := h.prepareCloneTarget(req)
 		if err != nil {
@@ -213,7 +213,7 @@ func (h *ProjectHandler) SetDevCleanup(cleanup func(projectID string) string) {
 	h.devCleanup = cleanup
 }
 
-// checkHostPath checks if path is inside the host jail.
+// checkHostPath refuses a path outside the host jail.
 func (h *ProjectHandler) checkHostPath(path string) error {
 	if strings.TrimSpace(path) == "" || h.hostRoot.Unrestricted() {
 		return nil
@@ -224,7 +224,7 @@ func (h *ProjectHandler) checkHostPath(path string) error {
 	return nil
 }
 
-// prepareCloneTarget resolves clone target directory inside parent dir.
+// prepareCloneTarget resolves the clone's target directory inside its parent directory.
 func (h *ProjectHandler) prepareCloneTarget(req types.CreateProjectRequest) (string, error) {
 	if err := git.ValidateCloneURL(req.GitURL); err != nil {
 		return "", err
@@ -285,7 +285,7 @@ func (h *ProjectHandler) createProjectFromRequest(req types.CreateProjectRequest
 		name = filepath.Base(req.Path)
 	}
 
-	// Validate project name to prevent injection when used in image refs, mount paths, etc.
+	// A project name reaches image refs and mount paths, so it is judged as a name.
 	if err := sandboxruntime.ValidateProjectName(name); err != nil {
 		return nil, http.StatusBadRequest, err.Error()
 	}
@@ -334,11 +334,11 @@ func (h *ProjectHandler) createProjectFromRequest(req types.CreateProjectRequest
 	}
 
 	now := time.Now().UTC()
-	// Block creating a project with sandbox disabled unless DANGER_ZONE=1
+	// Sandboxing is disabled only under the DANGER_ZONE grant.
 	if !req.SandboxEnabled && !h.dangerZone.Allows() {
 		return nil, http.StatusForbidden, "cannot create project with sandbox disabled — set DANGER_ZONE=1 to allow"
 	}
-	// When sandbox is enabled, network isolation must be explicitly specified
+	// A sandboxed project must state its network isolation.
 	if req.SandboxEnabled && req.SandboxNetworkIsolation == nil {
 		return nil, http.StatusBadRequest, "sandbox_network_isolation is required when sandbox_enabled is true"
 	}
@@ -414,7 +414,7 @@ func (h *ProjectHandler) HandleClone(w http.ResponseWriter, r *http.Request) {
 		_ = os.RemoveAll(targetPath)
 		if errors.Is(err, context.Canceled) {
 			// The client went away; nobody is reading this stream, and calling a cancelled
-			// clone a "git clone failure" would put the user's own navigation in the error log.
+			// clone a "git clone failure" would put a person's own navigation in the error log.
 			logging.For(logging.Git).Infof("cancelled by client: %s", types.RedactURL(req.GitURL))
 			return
 		}
@@ -456,7 +456,6 @@ func (h *ProjectHandler) HandleStats(w http.ResponseWriter, r *http.Request) {
 			httputil.JSONError(w, http.StatusInternalServerError, "failed to get project stats")
 			return
 		}
-		// Compute costs using provider pricing from config
 		h.applyPricing(stats)
 		httputil.JSONResponse(w, http.StatusOK, stats)
 
@@ -667,7 +666,6 @@ func (h *ProjectHandler) HandleSandboxBuildCancel(w http.ResponseWriter, r *http
 	httputil.JSONResponse(w, http.StatusOK, buildCancelFrame{Cancelled: cancelled})
 }
 
-// HandleByID handles GET, PUT, DELETE for a single project.
 // HandleByID is one route answering three verbs. Each verb gets its own method below because the work
 // behind them does not overlap: a read, a partial update that must validate before it writes anything,
 // and a delete whose cleanup has to finish before the row goes.
@@ -699,7 +697,6 @@ func (h *ProjectHandler) handleGetProject(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	// Add active terminal ports from project-level terminal
 	if h.terminalMgr != nil {
 		p.ActiveTerminalPorts = h.terminalMgr.GetProjectPorts(p.ID)
 	}
@@ -713,7 +710,6 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 	if !httputil.DecodeJSON(w, r, &req) {
 		return
 	}
-	// Partial update: apply only provided fields
 	if req.Name != "" {
 		if err := sandboxruntime.ValidateProjectName(req.Name); err != nil {
 			httputil.JSONError(w, http.StatusBadRequest, err.Error())
@@ -724,8 +720,6 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
-	// Validate before writing any sandbox field, so a rejected value can't leave the project
-	// half-updated.
 	if req.SandboxImage != nil {
 		if err := sandboxruntime.ValidateConfiguredImageRef(*req.SandboxImage); err != nil {
 			httputil.JSONError(w, http.StatusBadRequest, err.Error())
@@ -798,9 +792,8 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 		req.SandboxMounts != nil || req.SandboxEnvs != nil ||
 		req.SandboxCapabilities != nil
 
-	// Block sandbox setting changes if any task that is actually "In Progress" is running.
-	// If no "In Progress" tasks are running, we can safely stop any other running executors
-	// (which are stale) and apply the settings.
+	// A sandbox change is refused while a task is genuinely In Progress. With none, an
+	// executor still marked running is stale: it is stopped and the settings are applied.
 	if hasSandboxChange && h.executor != nil {
 		if h.executor.HasRunningTasks(id) {
 			httputil.JSONError(w, http.StatusConflict, "cannot modify sandbox settings while tasks are running — stop all tasks first")
@@ -855,7 +848,6 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 	if hasSandboxChange {
 		h.stopProjectSandbox(id)
 	}
-	// Fetch latest state
 	p, ok := resolveProject(w, r, h.store)
 	if !ok {
 		return
@@ -863,7 +855,7 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 	httputil.JSONResponse(w, http.StatusOK, p)
 }
 
-// applySandboxFields writes sandbox fields to store.
+// applySandboxFields writes the validated sandbox fields to the row.
 func (h *ProjectHandler) applySandboxFields(id string, req types.UpdateProjectRequest, forwardPorts []types.PortForward) error {
 	if req.SandboxEnabled != nil {
 		if updateErr := h.store.UpdateProjectSandboxEnabled(id, *req.SandboxEnabled); updateErr != nil {
@@ -1006,7 +998,7 @@ func (h *ProjectHandler) handleDeleteProject(w http.ResponseWriter, id string, r
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// rootTaskIDs returns root tasks for deletion.
+// rootTaskIDs returns the rows that start a subtree.
 func rootTaskIDs(tasks []types.Task) []string {
 	var roots []string
 	for _, t := range tasks {
@@ -1065,7 +1057,7 @@ func (h *ProjectHandler) retireProjectImage(p *types.Project) {
 	}
 }
 
-// repoNameFromGitURL extracts repository name from git URL.
+// repoNameFromGitURL returns the repository name a git URL names.
 func repoNameFromGitURL(gitURL string) (string, error) {
 	s := strings.TrimSpace(gitURL)
 	if s == "" {
@@ -1085,7 +1077,7 @@ func repoNameFromGitURL(gitURL string) (string, error) {
 	return base, nil
 }
 
-// generateProjectID derives project ID from path.
+// generateProjectID derives a project ID from the project's path.
 func generateProjectID(path string, existingIDs []string) string {
 	base := filepath.Base(filepath.Clean(path))
 	// Slugging the whole path keeps colliding basenames distinguishable.

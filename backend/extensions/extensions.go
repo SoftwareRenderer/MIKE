@@ -15,19 +15,21 @@ import (
 	"strings"
 )
 
-// ExtensionType distinguishes between different kinds of extensions.
+// Extension types are the values of Extension.Type. A row carries one, and the lookup that reaches an
+// extension's capability reads that column, so a manifest pairing two executing capabilities is refused.
 const (
 	ExtensionTypeLSP   = "lsp"
 	ExtensionTypeUI    = "ui"
 	ExtensionTypeCSS   = "css"
 	ExtensionTypeAgent = "agent"
 	ExtensionTypeLLM   = "llm"
-	// ExtensionTypeI18N is a translation pack: a catalog file the frontend loads to render the UI in the
-	// pack's locale, plus optionally translated prompt templates. It executes nothing — static files
-	// served from its own directory — so it gets no sandbox, no mounts, no network, no permissions.
+	// ExtensionTypeI18N is a translation pack: a message catalog plus optional translated prompt
+	// templates, both static files served from its own directory. It executes nothing, so it gets no
+	// sandbox, no mounts, no network and no permissions.
 	ExtensionTypeI18N = "i18n"
-	// Its logic is data in the manifest, so the core holds no upstream knowledge. It runs in the server
-	// process rather than a container, so it pairs with `network` and needs no image.
+	// ExtensionTypeTool is a contributed tool. Its logic is data in the manifest, so the core holds no
+	// upstream knowledge. It runs in the server process rather than a container, so it pairs with
+	// `network` and needs no image.
 	ExtensionTypeTool = "tool"
 )
 
@@ -46,7 +48,7 @@ type KVEntry struct {
 	UpdatedAt string         `json:"updated_at"`
 }
 
-// Extension represents an installed extension in the system.
+// Extension is the stored record of one installed extension.
 type Extension struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
@@ -62,8 +64,8 @@ type Extension struct {
 	Enabled         bool              `json:"enabled"`
 	InstalledAt     string            `json:"installed_at"`
 	BuiltAt         string            `json:"built_at"`
-	// Git source info for commit-pinned (self-hosted) extensions.
-	// Empty for first-party/URL-based extensions.
+	// The git pin of a registry install. A local or development row records none: its files are the
+	// install, or come from a repository that outlives the row.
 	Repo   string `json:"repo,omitempty"`
 	Commit string `json:"commit,omitempty"`
 	Subdir string `json:"subdir,omitempty"`
@@ -88,7 +90,8 @@ func (e *Extension) SensitiveProperty(key string) bool {
 	return e.Manifest.ConfigSchema.IsSensitive(key)
 }
 
-// ExtensionManifest defines the metadata and capabilities of an extension.
+// ExtensionManifest is what an extension's own files declare about it: text from the registry or
+// from an authoring repository, never a grant from a person.
 type ExtensionManifest struct {
 	DisplayName  string        `json:"display_name"`
 	Description  string        `json:"description"`
@@ -116,7 +119,7 @@ type Capabilities struct {
 	Tools []ToolConfig `json:"tools,omitzero"`
 }
 
-// GetLSP returns the LSP capability, or nil if not present.
+// GetLSP returns the LSP capability, or nil when the manifest declares none.
 func (c *Capabilities) GetLSP() *LSPConfig {
 	if c == nil {
 		return nil
@@ -124,7 +127,7 @@ func (c *Capabilities) GetLSP() *LSPConfig {
 	return c.LSP
 }
 
-// GetAgent returns the Agent capability, or nil if not present.
+// GetAgent returns the agent capability, or nil when the manifest declares none.
 func (c *Capabilities) GetAgent() *AgentConfig {
 	if c == nil {
 		return nil
@@ -132,7 +135,7 @@ func (c *Capabilities) GetAgent() *AgentConfig {
 	return c.Agent
 }
 
-// GetNetwork returns the Network capability, or nil if not present.
+// GetNetwork returns the network capability, or nil when the manifest declares none.
 func (c *Capabilities) GetNetwork() *NetworkConfig {
 	if c == nil {
 		return nil
@@ -140,7 +143,7 @@ func (c *Capabilities) GetNetwork() *NetworkConfig {
 	return c.Network
 }
 
-// GetLLM returns the LLM capability, or nil if not present.
+// GetLLM returns the LLM capability, or nil when the manifest declares none.
 func (c *Capabilities) GetLLM() *LLMConfig {
 	if c == nil {
 		return nil
@@ -148,7 +151,7 @@ func (c *Capabilities) GetLLM() *LLMConfig {
 	return c.LLM
 }
 
-// GetI18N returns the translation-pack capability, or nil if not present.
+// GetI18N returns the translation-pack capability, or nil when the manifest declares none.
 func (c *Capabilities) GetI18N() *I18NConfig {
 	if c == nil {
 		return nil
@@ -156,7 +159,7 @@ func (c *Capabilities) GetI18N() *I18NConfig {
 	return c.I18N
 }
 
-// GetCSS returns the global-stylesheet capability, or nil if not present.
+// GetCSS returns the global-stylesheet capability, or nil when the manifest declares none.
 func (c *Capabilities) GetCSS() *CSSConfig {
 	if c == nil {
 		return nil
@@ -180,23 +183,21 @@ func (c *Capabilities) GetTools() []ToolConfig {
 	return c.Tools
 }
 
-// I18NConfig declares a translation pack: translated interface strings plus an optional overlay
-// of translated prompt templates, both inside the extension's own directory. That is the whole
-// security argument — a pack is read as data, so it gets no sandbox, no mounts, no network and
-// no permissions, and a manifest pairing i18n with any other capability is refused
-// (validateI18N). The active language is derived from which pack is enabled, so there is no
-// language field to keep in sync.
+// I18NConfig declares a translation pack: translated interface strings plus an optional overlay of
+// translated prompt templates, both inside the extension's own directory. A pack is read as data,
+// so it gets no sandbox, no mounts, no network and no permissions; a manifest pairing i18n with any
+// other capability is refused (`validateI18N()`). The active language is whichever pack is enabled,
+// so there is no language field to keep in sync.
 type I18NConfig struct {
-	// Locale is a bare BCP-47 language subtag — "zh", "fr", "ko". Not a full locale tag: a
-	// pack is one language, and the spelling of that one language is what the registry index
-	// and a browser's `navigator.language` have to agree on (validateLocale refuses "zh-CN"
-	// rather than guessing which of zh-CN and zh-TW a reader wants). Core holds no language
-	// names; this value is carried through verbatim.
+	// Locale is a bare BCP-47 language subtag — "zh", "fr", "ko" — not a full locale tag: one pack is
+	// one language, and that spelling is what the registry index and a browser's `navigator.language`
+	// agree on. `validateLocale()` refuses "zh-CN" rather than guess which of zh-CN and zh-TW a reader
+	// wants. Core holds no language names; this value travels verbatim.
 	Locale string `json:"locale"`
-	// MessagesURL is the message catalog, relative to the extension's own directory. Required:
-	// the catalog is the pack. A URL with a scheme is refused — a translation file is the one
-	// piece of the interface that reaches every screen, so it is not fetched from a host the
-	// user never chose. The frontend resolves it the same way a css pack's `css_url` is.
+	// MessagesURL is the message catalog, relative to the extension's own directory, and required: the
+	// catalog is the pack. A URL with a scheme is refused — a translation reaches every screen, so it
+	// is never fetched from a host the person never chose. The frontend resolves it as a css pack's
+	// `css_url` is.
 	MessagesURL string `json:"messages_url"`
 	// PromptsDir optionally names a directory of translated prompt templates inside the pack,
 	// same containment rules as the catalog. Checked at install, read by ActiveI18N's consumer
@@ -204,24 +205,22 @@ type I18NConfig struct {
 	PromptsDir string `json:"prompts_dir,omitempty"`
 }
 
-// LLMConfig defines the request-adaptation capability: the extension ships
-// provider mappings (in a separate file in the extension's directory,
-// MappingsFile, default "mappings.json") that translate MIKE's
-// OpenAI-compatible LLM requests to provider-specific formats.
+// LLMConfig declares the request-adaptation capability: the extension ships provider mappings in a
+// file of its own directory (MappingsFile, default "mappings.json") that translate MIKE's
+// OpenAI-compatible LLM requests into a provider's own format.
 type LLMConfig struct {
 	MappingsFile string `json:"mappings_file,omitempty"`
 }
 
-// NetworkConfig defines server-side network settings for external API access.
-// Extensions must declare this capability to use the proxy endpoint.
-// Headers can use {{property_name}} placeholders which are resolved from
+// NetworkConfig declares the server-side network capability. An extension must declare it to reach
+// the proxy endpoint. A header template may hold {{property_name}} placeholders, which resolve from
 // the extension's configuration at request time.
 type NetworkConfig struct {
 	AllowedDomains []string          `json:"allowed_domains,omitempty"` // whitelist of domains the proxy may contact
 	Headers        map[string]string `json:"headers,omitempty"`         // header templates (e.g. "Authorization": "token {{github_token}}")
 }
 
-// LSPConfig defines LSP-specific extension configuration.
+// LSPConfig declares the language server an extension runs and the file types that reach it.
 type LSPConfig struct {
 	Command string   `json:"command,omitempty"`
 	Args    []string `json:"args,omitempty"`
@@ -233,25 +232,23 @@ type LSPConfig struct {
 	Syntax             map[string]SyntaxSpec `json:"syntax,omitempty"`
 	Language           string                `json:"language,omitempty"`
 	InitParamsOverride map[string]any        `json:"initParamsOverride,omitempty"`
-	// EditorEnabled gates the editor's LSP features (diagnostics, completions,
-	// go-to-definition). Nil or true = enabled. The gate is applied client-side
-	// (extension-manager.getEditorLSPExtensions feeds the editor's LSP
-	// connection), so the server only stores and serves it — there is no
-	// server-side reader. Independent of ToolCallsEnabled, which the executor
-	// checks server-side for the agent's LSP tools.
+	// EditorEnabled gates the browser's LSP features (diagnostics, completions, go-to-definition,
+	// hover) and is not a highlighting gate. The server only stores and serves it:
+	// extension-manager.getEditorLSPExtensions feeds the editor's LSP connection, so there is no
+	// server-side reader. It is independent of ToolCallsEnabled.
 	EditorEnabled *bool `json:"editor_enabled,omitzero"`
-	// ToolCallsEnabled controls whether LSP tools (references, definition,
-	// rename, hover) are available to agent tool calls. Nil or true = enabled.
+	// ToolCallsEnabled gates the agent's LSP tools (references, definition, rename, hover).
+	// `toolCallsOffered()` holds the default for a manifest that leaves it out.
 	ToolCallsEnabled *bool `json:"tool_calls_enabled,omitzero"`
-	// ChatDiagnosticsEnabled controls the turn-boundary pass that hands the files a turn
-	// edited to their language server
+	// ChatDiagnosticsEnabled gates the turn-boundary pass that hands the files a turn edited to their
+	// language server. `IsChatDiagnosticsEnabled()` holds its default, which is off.
 	ChatDiagnosticsEnabled *bool `json:"chat_diagnostics_enabled,omitzero"`
-	// Sandbox declares default sandbox options (writable mounts, envs, memory).
+	// Sandbox declares the container's default mounts, envs and memory.
 	Sandbox *SandboxConfig `json:"sandbox,omitzero"`
 }
 
-// toolCallsOffered reports whether a manifest's tool_calls_enabled flag lets the tools run. The flag
-// is optional, and a manifest that leaves it out gets the default, which is to run them.
+// toolCallsOffered reports whether a tool_calls_enabled flag lets the agent's tools run. The flag
+// is optional, and the default for a manifest that leaves it out is to run them.
 func toolCallsOffered(flag *bool) bool {
 	return flag == nil || *flag
 }
@@ -332,7 +329,7 @@ func FileSuffix(name string) string {
 	return strings.ToLower(base[dot+1:])
 }
 
-// fileTypeFor resolves the declared file type for a path; MatchesFile and LanguageIDFor both use it.
+// fileTypeFor resolves the declared file type for a path.
 func (c *LSPConfig) fileTypeFor(name string) *LSPFileType {
 	if c == nil {
 		return nil
@@ -376,7 +373,8 @@ func baseName(name string) string {
 	return name
 }
 
-// UIConfig defines UI-specific extension configuration.
+// UIConfig declares where a UI extension mounts, what it asks the host to let it do, and which file
+// suffixes it renders.
 type UIConfig struct {
 	// InjectionPoints lists the UI injection points the extension targets
 	// (e.g. "createTask", "taskCard"). The entry page is always index.html
@@ -392,9 +390,7 @@ type UIConfig struct {
 	FileSuffixes []string `json:"file_suffixes,omitempty"`
 }
 
-// CSSConfig defines CSS extension configuration (global stylesheet only).
-// CSS extensions are a separate type from UI extensions — they have no
-// injection_points, only a css_url.
+// CSSConfig declares a global stylesheet: the whole of a css extension, which has no injection points.
 type CSSConfig struct {
 	CSSURL string `json:"css_url,omitempty"` // global stylesheet URL (relative to server root)
 }
@@ -420,9 +416,9 @@ func (t *ToolConfig) IsToolCallsEnabled() bool {
 	return t == nil || toolCallsOffered(t.ToolCallsEnabled)
 }
 
-// ToolRequest asks the upstream something. Its origin comes only from the configuration (see
-// validateURLTemplate), so a person can point an extension at their own instance and the manifest cannot
-// choose a different peer.
+// ToolRequest asks the upstream something. Its origin comes only from the configuration
+// (`validateURLTemplate()`), so a person can point an extension at their own instance and the
+// manifest cannot choose a different peer.
 type ToolRequest struct {
 	// GET (default) or POST; a POST sends the declared Query entries as a form body.
 	Method string `json:"method,omitempty"`
@@ -451,8 +447,8 @@ type ToolResponse struct {
 	MaxSnippetChars int `json:"max_snippet_chars,omitzero"`
 }
 
-// AgentConfig defines agent-specific extension configuration.
-// The agent adapter (WASM module) handles all protocol details.
+// AgentConfig declares the agent adapter: a WASM module in the extension's directory handles every
+// protocol detail.
 type AgentConfig struct {
 	WasmModule   string              `json:"wasm_module,omitempty"`  // path to WASM adapter module (relative to extension dir)
 	Description  string              `json:"description,omitempty"`  // short description shown in provider card (markdown)
@@ -461,8 +457,8 @@ type AgentConfig struct {
 	Sandbox      *types.AgentSandbox `json:"sandbox,omitzero"`       // default mounts and envs for sandbox containers
 }
 
-// ResolveSandboxTemplates resolves {{property_name}} templates in Sandbox using ConfigSchema defaults.
-// Returns a nil sandbox if Sandbox is nil.
+// ResolveSandboxTemplates returns a copy of Sandbox whose {{property_name}} templates are resolved
+// against ConfigSchema defaults.
 func (a *AgentConfig) ResolveSandboxTemplates(schema *ConfigSchema) *types.AgentSandbox {
 	if a == nil || a.Sandbox == nil {
 		return nil
@@ -488,16 +484,14 @@ func (a *AgentConfig) ResolveSandboxTemplates(schema *ConfigSchema) *types.Agent
 	return &sb
 }
 
-// resolveTemplate resolves {{property_name[]}} templates to the first element of a
-// ConfigSchema array property. Templates follow the pattern {property_key}_{field}[]
-// (e.g. {{sandbox_mount_host_path[]}} → sandbox_mount[0].host_path). Returns the
-// original value if no match is found.
+// resolveTemplate resolves a {{property_name[]}} template to the first element of a ConfigSchema
+// array property. The pattern is {property_key}_{field}[] — {{sandbox_mount_host_path[]}} is
+// sandbox_mount[0].host_path — and an unmatched value comes back unchanged.
 func (s *ConfigSchema) resolveTemplate(value string) string {
 	if len(value) < 5 || value[0] != '{' || value[1] != '{' || value[len(value)-1] != '}' || value[len(value)-2] != '}' {
 		return value
 	}
 	propName := value[2 : len(value)-2]
-	// Strip trailing [] to get the property reference
 	const arraySuffix = "[]"
 	if !strings.HasSuffix(propName, arraySuffix) {
 		return value
@@ -527,7 +521,8 @@ func (s *ConfigSchema) resolveTemplate(value string) string {
 	return value
 }
 
-// The {{...}} placeholders are replaced only in this copy: the saved record keeps them.
+// resolvedSandboxManifest returns a copy of the manifest with its {{...}} placeholders resolved.
+// The saved record keeps them.
 func resolvedSandboxManifest(m ExtensionManifest) ExtensionManifest {
 	agent := m.Capabilities.GetAgent()
 	if agent == nil || agent.Sandbox == nil {
@@ -547,9 +542,8 @@ type ConfigSchema struct {
 	Properties []SchemaProp `json:"properties,omitempty"`
 }
 
-// UnmarshalJSON implements custom JSON unmarshaling for ConfigSchema.
-// It accepts properties as either a JSON object (standard JSON Schema format
-// where keys are property names) or a JSON array (internal representation).
+// UnmarshalJSON accepts properties as either a JSON object — the standard JSON Schema shape, whose
+// keys are property names — or a JSON array, the internal representation.
 func (s *ConfigSchema) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		Properties jsontext.Value `json:"properties,omitempty"`
@@ -562,7 +556,6 @@ func (s *ConfigSchema) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	// Try to unmarshal as JSON object (standard JSON Schema format)
 	var propsMap map[string]SchemaProp
 	if err := json.Unmarshal(raw.Properties, &propsMap); err == nil {
 		s.Properties = make([]SchemaProp, 0, len(propsMap))
@@ -575,7 +568,6 @@ func (s *ConfigSchema) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	// Fall back to array format (internal representation)
 	return json.Unmarshal(raw.Properties, &s.Properties)
 }
 
@@ -630,7 +622,7 @@ type SchemaProp struct {
 	Sensitive   bool     `json:"sensitive,omitzero"` // if true, value is encrypted at rest
 }
 
-// ContainerConfig defines how the extension container is built/run.
+// ContainerConfig says which image an extension's container runs and how it starts.
 type ContainerConfig struct {
 	Image      string   `json:"image,omitempty"`      // OCI image reference (empty = build from Dockerfile)
 	Dockerfile string   `json:"dockerfile,omitempty"` // path within package
@@ -638,8 +630,8 @@ type ContainerConfig struct {
 	WorkingDir string   `json:"working_dir,omitempty"`
 }
 
-// SandboxConfig defines sandbox options for the extension container.
-// Same shape as project SandboxOpts.
+// SandboxConfig holds the sandbox options for an extension container. It is the same shape as the
+// project's SandboxOpts.
 type SandboxConfig struct {
 	NetworkIsolation bool                 `json:"network_isolation"`
 	MemoryLimit      int                  `json:"memory_limit"`
@@ -648,19 +640,18 @@ type SandboxConfig struct {
 	Envs             []types.SandboxEnv   `json:"envs,omitempty"`
 	Capabilities     []string             `json:"capabilities,omitempty"`
 
-	// Environment says how to tell whether this server can answer at all in this workspace
-	// (a missing dependency root, a cold cache). When it cannot, the suppressed diagnostic
-	// codes are the server guessing, and core does not forward them to the model.
+	// Environment declares how to tell whether this server can answer at all in this workspace (a
+	// missing dependency root, a cold cache), and which diagnostic codes then mean the server is
+	// guessing. Declared and validated only: no code runs the check and no verdict is read.
 	Environment *EnvironmentGate `json:"environment,omitzero"`
-	// ReloadFiles are workspace-relative paths whose change means the language
-	// server has to re-read the project (a go.mod, a lockfile). A server sees no
-	// file-watch events through a bind mount, so the turn's changed-file list is
-	// what tells us.
+	// ReloadFiles are workspace-relative paths whose change means the language server has to re-read
+	// the project (a go.mod, a lockfile). A server sees no file-watch events through a bind mount, so
+	// the turn's changed-file list is what tells the executor.
 	ReloadFiles []string `json:"reload_files,omitempty"`
 	// Dependency names where this server reads its resolved dependencies from, so the host can
 	// supply them without being told where to look. Manifest data.
 	Dependency *DependencyCache `json:"dependency_cache,omitzero"`
-	// DependencyHostPath is the host directory the user granted for that cache. It lives
+	// DependencyHostPath is the host directory a person granted for that cache. It lives
 	// beside the declaration, not inside it, so the two origins stay distinguishable in the stored
 	// record: a manifest declares a path in its own container, a human names a directory on this
 	// machine. A manifest carrying it is refused (manifest_validate.go), never merged.
@@ -683,7 +674,7 @@ type DependencyCache struct {
 	Env string `json:"env"`
 }
 
-// DependencyGrant is the host directory the user granted for this server's cache, or "" when
+// DependencyGrant is the host directory a person granted for this server's cache, or "" when
 // there is nothing to bind — a granted path with no declaration, or a declaration nobody
 // granted, binds nothing rather than half a configuration. Only a path comes back because the
 // mode is not the extension's to choose: this container is the only one that binds the grant,
@@ -716,13 +707,13 @@ func (c CommandRef) Argv() ([]string, bool) {
 // resolved. Codes are opaque strings: core compares them to the diagnostic's
 // `code` and knows nothing about what any of them mean.
 type EnvironmentGate struct {
-	// Check runs inside the extension's own sandbox, in the workspace it is
-	// answering for.
+	// Check is the declared command that answers whether the workspace resolves. It names a program
+	// and its arguments; nothing in core runs it.
 	Check CommandRef `json:"check"`
-	// SuppressCodes are diagnostic codes that only mean "I could not load the
-	// project" — dropped when Check says the environment is unusable.
+	// SuppressCodes are the diagnostic codes that only mean "I could not load the project", and are
+	// the ones a health verdict would withhold.
 	SuppressCodes []string `json:"suppress_codes,omitempty"`
-	// Note is one sentence shown to the user instead of the suppressed noise.
+	// Note is one sentence shown to a person instead of the suppressed noise.
 	Note string `json:"note,omitempty"`
 }
 
@@ -753,7 +744,7 @@ func sandboxConfigFromManifest(m *SandboxConfig) SandboxConfig {
 	sc.Envs = m.Envs
 	sc.ForwardPorts = m.ForwardPorts
 	sc.Capabilities = m.Capabilities
-	// The gate and the reload list are manifest data, not user config: they travel
+	// The gate and the reload list are manifest data, not a person's settings: they travel
 	// with the stored record so the runtime can act on them without re-reading the
 	// manifest.
 	sc.Environment = m.Environment
@@ -793,14 +784,14 @@ func (e *Extension) IsLSP() bool {
 	return e.Type == ExtensionTypeLSP
 }
 
-// IsLocalInstalled returns true if this extension was installed from a local Dockerfile.
+// IsLocalInstalled reports whether the row was installed from a folder on this machine rather than
+// from the registry.
 func (e *Extension) IsLocalInstalled() bool {
 	return e.InstallSource == "local"
 }
 
-// sanitizeURL validates that a URL uses an allowed scheme (http or https).
-// Returns an empty string if the URL is empty or uses a disallowed scheme.
-// This prevents javascript: and data: URL injection in href attributes.
+// sanitizeURL returns raw unchanged only for an http or https URL, and the empty string otherwise,
+// so a javascript: or data: URL never reaches an href attribute.
 func sanitizeURL(raw string) string {
 	if raw == "" {
 		return ""
@@ -884,7 +875,7 @@ func mergeManifestSandboxAdditions(stored SandboxConfig, declared *SandboxConfig
 			stored.Capabilities = append(stored.Capabilities, c)
 		}
 	}
-	// These three are the manifest's own declarations, not user-additive lists: a new manifest
+	// These three are the manifest's own declarations, not lists a person adds to: a new manifest
 	// replaces them. Merging them additively would keep acting on the previous commit's gate and
 	// reload list forever, and a manifest that deliberately dropped one would keep it.
 	stored.Environment = declared.Environment

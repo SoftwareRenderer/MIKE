@@ -5,9 +5,9 @@ import {
 } from '$lib/utils/path';
 
 /**
- * A tool call names the file it wrote relative to the task root, while the explorer's
- * editor opens files by the absolute path of its own root — so a jump from a tool card
- * is only correct once the two path spaces agree.
+ * A tool call names the file it wrote relative to the task root, while the explorer's editor opens
+ * files by the absolute path of its own root, so a jump from a tool card is correct only once the two
+ * path spaces agree.
  */
 describe('toExplorerPath', () => {
     const worktree = '/home/mike/worktrees/my-proj/frost-amber-quartz';

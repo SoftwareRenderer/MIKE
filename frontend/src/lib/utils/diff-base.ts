@@ -19,8 +19,8 @@ export function hasAnythingToShow(file: DiffFile): boolean {
 }
 
 /**
- * The ref a task's diff is computed against on its far side, '' when the diff is the working tree. A done task
- * shows what was committed, because its worktree no longer holds the change.
+ * The ref a task's diff is computed against on its far side, '' when the diff is the working tree. A
+ * done task shows what was committed, because its worktree does not hold the change.
  */
 export function diffHeadRef(task: Task): string {
     if (task.status !== 'done') return '';

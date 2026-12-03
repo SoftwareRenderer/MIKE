@@ -69,7 +69,7 @@ describe('ConfigModal — agent provider appearing while the dialog is open', ()
         await new Promise(r => setTimeout(r, 400)); // the reveal waits for the card to settle
         expect(container.querySelectorAll('.provider-card').length).toBe(2);
 
-        // The agent extension is installed: GET /api/config now reports agent://pi.
+        // The agent extension is installed: GET /api/config reports agent://pi.
         rerender({ config: makeConfig([llm, pi]) });
 
         await waitFor(() => expect(container.querySelector('.agent-icon')).toBeTruthy());

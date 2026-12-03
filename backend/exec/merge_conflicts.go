@@ -14,10 +14,10 @@ import (
 // This happens for hook errors, missing branches, or locks. Callers use errors.Is to show
 // the underlying git error.
 //
-// It contains text to ensure it's visible in logs even if not wrapped with %w.
+// The message text keeps the failure visible in a log where the error is not wrapped with %w.
 var ErrNotAMergeConflict = errors.New("not a merge conflict")
 
-// isMergeInProgress reports if a git merge is in progress in dir. It uses
+// isMergeInProgress reports whether a git merge is in progress in dir. It uses
 // git rev-parse --git-dir to resolve the git directory in both repos and worktrees.
 func isMergeInProgress(dir string) bool {
 	cmd := git.Command(dir, "rev-parse", "--git-dir")
@@ -85,7 +85,7 @@ func addUnique(files []string, seen map[string]struct{}, f string) []string {
 	return append(files, f)
 }
 
-// GetAllConflictsResolved reports if every conflicted file is resolved. It uses
+// GetAllConflictsResolved reports whether every conflicted file is resolved. It uses
 // git diff --check MERGE_HEAD to detect markers. All files must be clean for a merge commit.
 func GetAllConflictsResolved(dir string) bool {
 	conflictedFiles := GetConflictedFiles(dir)
@@ -93,13 +93,11 @@ func GetAllConflictsResolved(dir string) bool {
 		return true
 	}
 
-	// Check MERGE_HEAD exists (we should be in a merge state).
-	// If not, fall back to file-content scan.
+	// MERGE_HEAD says the merge is still open; without it the markers are found by scanning contents.
 	mergeHeadCmd := git.Command(dir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
 	if mergeHeadCmd.Run() == nil {
-		// Use git diff --check to detect conflict markers.
-		// Compares working tree against MERGE_HEAD; any markers in the
-		// diff are reported as warnings and cause a non-zero exit code.
+		// git diff --check compares the working tree against MERGE_HEAD: a marker in the diff is a
+		// warning, and a warning gives a non-zero exit code.
 		args := append([]string{"diff", "--check", "MERGE_HEAD", "--"}, conflictedFiles...)
 		cmd := git.Command(dir, args...)
 		return cmd.Run() == nil
@@ -115,7 +113,7 @@ func GetAllConflictsResolved(dir string) bool {
 	return true
 }
 
-// hasConflictMarkers checks if a file contains git merge conflict markers.
+// hasConflictMarkers reports whether a file contains git merge conflict markers.
 // Kept as a fallback when MERGE_HEAD is unavailable.
 func hasConflictMarkers(path string) bool {
 	data, err := os.ReadFile(path)

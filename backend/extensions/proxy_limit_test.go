@@ -14,7 +14,7 @@ import (
 // API on an extension's allowlist could make the server buffer a response of any size.
 func TestHandleProxyCapsResponse(t *testing.T) {
 	allowLoopbackProxy(t)
-	// A real body just past the cap: the handler buffers whatever it is handed.
+	// A real body past the cap: the handler buffers whatever it is handed.
 	const oversized = int(httputil.MaxUpstreamBodyBytes) + 4096
 	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

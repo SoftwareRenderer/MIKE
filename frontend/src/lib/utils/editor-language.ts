@@ -12,8 +12,8 @@ import { fileBase, fileSuffix } from './file-suffix';
 import { extensionManager } from '$lib/services/extension-manager.svelte';
 
 /**
- * Grammar name for every spec-built language. Deliberately not a valid language id, so a call site
- * that forgets the explicit id gets "no provider for 'mike-declared'" instead of wrong diagnostics.
+ * Grammar name for every spec-built language. The name is not a valid language id on purpose: a call
+ * site that forgets the explicit id gets "no provider for 'mike-declared'" rather than wrong diagnostics.
  */
 const DECLARED_GRAMMAR_NAME = 'mike-declared';
 
@@ -46,7 +46,7 @@ interface Declaration {
  * The first enabled extension whose declaration matches, with the file type within it.
  *
  * "First owner wins" is one rule and lives in one place: a file resolved by one loop and a fence tag
- * by another is two rules that can drift apart, which is what these two used to be.
+ * resolved by another is two rules that can drift apart.
  */
 function findDeclaration(matches: (lsp: LSPConfig, fileType: LSPFileType) => boolean): Declaration | null {
   for (const ext of extensionManager.getEnabledLSPExtensions()) {
@@ -91,7 +91,7 @@ export function resolveFile(filePath: string): ResolvedFile {
   };
 }
 
-/** One grammar built per declared spec, since specs are shared across the manifest's file types. */
+/** The cache holds one grammar per declared spec, because the manifest's file types share a spec. */
 const builtLanguages = new WeakMap<SyntaxSpec, LanguageSupport>();
 
 /** The grammar for a declared profile, built once per profile; null when it declares none. */
@@ -108,7 +108,7 @@ function grammarForSpec(spec: SyntaxSpec | null | undefined): LanguageSupport | 
  * The grammar for a file: its extension's declared profile, else the core fallback for languages
  * nothing covers, else plain text. A declared type with no profile opens as the fallback or plain text.
  * No LSP gate applies here — this reads the manifest, it does not talk to a server, so a file keeps
- * its colors when the user switches that extension's editor features off.
+ * its colors when a person switches that extension's editor features off.
  */
 export function getLanguageSupport(filePath: string): LanguageSupport | null {
   return grammarForSpec(resolveFile(filePath).spec) ?? fallbackLanguage(filePath);
@@ -135,8 +135,8 @@ function declaredForTag(tag: string): Declaration | null {
 /**
  * The grammar for a code fence in a language server's documentation (hover, completion, signature
  * help). `filePath` is the file the documentation is about, and it covers the two cases a tag cannot:
- * an unlabelled fence, and a language no installed extension declares. Both are highlighted as the
- * file they came from. An explicit `text` fence asks for prose and gets no grammar.
+ * an unlabelled fence, and a language no installed extension declares. The editor highlights both as
+ * the file they came from. An explicit `text` fence asks for prose and gets no grammar.
  */
 export function getGrammarForFence(tag: string, filePath: string): Language | null {
   const name = (tag || '').trim().toLowerCase();

@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// isPaused matches the new paused state: in the In Progress column, not running.
+// isPaused matches the paused state: in the In Progress column, not running.
 var isPaused = func(st types.Status, es types.ExecutionState) bool { return st == "in_progress" && es == "paused" }
 
 // --- applyStopTransition (pure helper) ---
@@ -137,10 +137,9 @@ func TestStopTaskWithoutALiveExecutor(t *testing.T) {
 
 // --- StopTask with a live executor ---
 
-// TestStopRunningTaskMidStream stops a task while its LLM stream is held open
-// (the common "click stop mid-stream" case) and verifies: paused state, no
-// "stopped" error entry persisted, executor exited, and the provider slot
-// freed for the next task.
+// TestStopRunningTaskMidStream stops a task while its LLM stream is held open (the common "click stop
+// mid-stream" case): the row is paused, no "stopped" error entry is persisted, the executor exits, and the
+// provider slot frees for the next task.
 func TestStopRunningTaskMidStream(t *testing.T) {
 	t.Parallel()
 	te := newSessionCostTestExecutor(t)
@@ -186,9 +185,8 @@ func TestStopRunningTaskMidStream(t *testing.T) {
 	te.StopTask("stop-live-2")
 }
 
-// startExecTaskExisting starts a fresh executor for an EXISTING task — the
-// resume path (what /resume → RetryTask → StartTask does), without the
-// worktree/HTTP plumbing that the lightweight test executor lacks.
+// startExecTaskExisting starts a fresh executor for an existing task — the resume path (what /resume →
+// RetryTask → StartTask does) — without the worktree and HTTP setup the lightweight test executor lacks.
 func startExecTaskExisting(t *testing.T, te *TaskExecutor, proj *types.Project, taskID, serverURL string) *taskExecSetup {
 	t.Helper()
 	task, err := te.store.GetTaskByID(taskID)
@@ -230,8 +228,8 @@ func startExecTaskExisting(t *testing.T, te *TaskExecutor, proj *types.Project, 
 	return setup
 }
 
-// TestStopDoesNotClobberMovedTask: a delayed executor exit must not clobber a concurrent column move —
-// a running task moved to Done stays done+completed after its executor is cancelled.
+// TestStopDoesNotClobberMovedTask keeps a concurrent column move: a running task moved to Done stays
+// done+completed after its delayed executor exit is cancelled.
 func TestStopDoesNotClobberMovedTask(t *testing.T) {
 	t.Parallel()
 	te := newSessionCostTestExecutor(t)
@@ -246,7 +244,7 @@ func TestStopDoesNotClobberMovedTask(t *testing.T) {
 	mock.waitForArrival(t, 1)
 	waitTaskState(t, s, "stop-clobber-1", isRunning)
 
-	// User moves the task to Done (HandleMove does this: status done +
+	// A person moves the task to Done (HandleMove does this: status done +
 	// execution_state completed, then stops the executor).
 	fresh, _ := s.GetTaskByID("stop-clobber-1")
 	fresh.Status = types.StatusDone
@@ -259,8 +257,8 @@ func TestStopDoesNotClobberMovedTask(t *testing.T) {
 		t.Fatalf("StopTask: %v", err)
 	}
 
-	// Wait for the executor to exit (its deferred cancel handling runs
-	// handleCancelledTask, which must NOT rewrite the row).
+	// The executor has exited: its deferred cancel handling ran handleCancelledTask, which
+	// does not rewrite the row.
 	waitTaskState(t, s, "stop-clobber-1", func(st types.Status, es types.ExecutionState) bool {
 		return st == "done" && es == "completed"
 	})
@@ -276,7 +274,7 @@ func TestStopDoesNotClobberMovedTask(t *testing.T) {
 
 // --- RecoverStaleTasks (startup recovery) ---
 
-// TestRecoverStaleTasks verifies startup recovery transitions every in-flight
+// TestRecoverStaleTasks: startup recovery transitions every in-flight
 // row: in_progress -> paused (resumable), other columns -> idle; rows that
 // are not in-flight are untouched.
 func TestRecoverStaleTasks(t *testing.T) {
@@ -306,9 +304,9 @@ func TestRecoverStaleTasks(t *testing.T) {
 
 // --- StartTask assistant-last early return ---
 
-// TestStartTaskAssistantLastSettleIdle verifies that starting a task whose last message is
-// already from the assistant settles into review/idle — no executor, no stale "running"
-// row, and no "Pending" card for a conversation that is waiting on the user.
+// TestStartTaskAssistantLastSettleIdle settles a task whose last message is already from the assistant
+// into review/idle — no executor, no stale "running" row, and no "Pending" card for a conversation that is
+// waiting on the user.
 func TestStartTaskAssistantLastSettleIdle(t *testing.T) {
 	t.Parallel()
 	te, _, projectID, _ := setupExecutorWithGit(t)
@@ -358,8 +356,8 @@ func TestStartTaskAssistantLastSettleIdle(t *testing.T) {
 
 // --- the stop must be the last write to the row ---
 
-// TestStopWithAssignedPortsLeavesTaskPaused: stopping a task that holds forwarded ports
-// leaves it paused with the ports cleared, and the stop stays the last write to the row.
+// TestStopWithAssignedPortsLeavesTaskPaused leaves a task that holds forwarded ports paused with the ports
+// cleared, and keeps the stop the last write to the row.
 func TestStopWithAssignedPortsLeavesTaskPaused(t *testing.T) {
 	t.Parallel()
 	te := newSessionCostTestExecutor(t)
@@ -413,7 +411,7 @@ func TestStopWithAssignedPortsLeavesTaskPaused(t *testing.T) {
 		t.Fatalf("assigned_ports must be cleared when the run ends: %+v", final.AssignedPorts)
 	}
 
-	// Give any late writer a chance to land, then re-check.
+	// A late writer has had time to land, so the re-check is meaningful.
 	time.Sleep(500 * time.Millisecond)
 	after, err := s.GetTaskByID("stop-ports-1")
 	if err != nil {
@@ -424,8 +422,8 @@ func TestStopWithAssignedPortsLeavesTaskPaused(t *testing.T) {
 	}
 }
 
-// TestStaleWriterCannotResurrectButRealClaimCan: after a stop a stale full-row
-// write must not restart the run, but the resumed run's own claim must work.
+// TestStaleWriterCannotResurrectButRealClaimCan refuses a stale full-row write after a stop, and lets the
+// resumed run's own claim through.
 func TestStaleWriterCannotResurrectButRealClaimCan(t *testing.T) {
 	t.Parallel()
 	te := newSessionCostTestExecutor(t)
@@ -460,7 +458,7 @@ func TestStaleWriterCannotResurrectButRealClaimCan(t *testing.T) {
 	if err := s.UpdateTask(stale); err != nil {
 		t.Fatalf("stale write: %v", err)
 	}
-	// The struct mirrors what was stored instead of keeping its stale value.
+	// The struct reads back what was stored.
 	if stale.ExecutionState != types.ExecStatePaused {
 		t.Fatalf("in-memory copy after guarded write: exec=%s, want paused", stale.ExecutionState)
 	}

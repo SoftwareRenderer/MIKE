@@ -41,7 +41,7 @@ type TaskWorktreeUsage struct {
 func (wm *WorktreeManager) MeasureProjectTaskSpace(projectID string) (TaskWorktreeUsage, bool) {
 	usage, err := wm.walkProjectTaskSpace(projectID)
 	if err != nil {
-		// The measurement is retried on every refresh, so the reason is said once.
+		// The measurement is retried on every refresh, so the reason is logged once.
 		wm.taskSpaceWarn.Do(func() {
 			logging.For(logging.Worktree).Warnf("measuring the task worktrees: the storage tooltip reports no task figure (%v)", err)
 		})

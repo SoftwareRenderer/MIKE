@@ -21,11 +21,10 @@ import (
 
 // --- Phrase Detector Tests ---
 
-// testPhrase is the standard test sentence used across phrase detector tests.
+// testPhrase is the sentence the phrase-detector tests repeat.
 const testPhrase = "The quick brown fox jumps over the lazy dog."
 
-// repeatPhrase sends the same phrase to the detector enough times to reach the repeat threshold.
-// Returns true if the detector fired.
+// repeatPhrase sends the same phrase to the detector often enough to reach the repeat threshold, and reports whether it detected the loop.
 func repeatPhrase(d *phraseDetector, phrase string) bool {
 	fired := false
 	for i := 0; i < maxPhraseRepeats; i++ {
@@ -41,7 +40,6 @@ func TestPhraseDetector_NoRepetition(t *testing.T) {
 	t.Parallel()
 	d := newPhraseDetector()
 
-	// Feed unique sentences
 	text := "The quick brown fox jumps over the lazy dog today. Then the cat sat on the mat and slept all day long."
 	if d.check(text) {
 		t.Error("should not detect repetition in unique text")
@@ -61,7 +59,7 @@ func TestPhraseDetector_ShortPhraseIgnored(t *testing.T) {
 	t.Parallel()
 	d := newPhraseDetector()
 
-	// Short phrase (< 8 words) should be ignored
+	// A phrase shorter than minPhraseWords is not tracked.
 	short := "Hello world."
 	d.check(short)
 	if d.check(short) {
@@ -74,7 +72,7 @@ func TestPhraseDetector_FiresOnce(t *testing.T) {
 	d := newPhraseDetector()
 
 	repeatPhrase(d, testPhrase) // fires
-	// After first fire, should still return false (already fired)
+	// A phrase is reported once; a later check reports nothing new.
 	if d.check(testPhrase) {
 		t.Error("should not fire again after already fired")
 	}
@@ -87,11 +85,10 @@ func TestPhraseDetector_Reset(t *testing.T) {
 	repeatPhrase(d, testPhrase) // fires
 
 	d.reset()
-	// After reset, same text should not fire (first occurrence)
+	// reset clears the count, so this check is a first occurrence again.
 	if d.check(testPhrase) {
 		t.Error("should not fire after reset with same text")
 	}
-	// Now it should fire after enough repeats
 	if !repeatPhrase(d, testPhrase) {
 		t.Error("should fire on repeat after reset")
 	}
@@ -101,15 +98,15 @@ func TestPhraseDetector_MultipleSentencesInOneChunk(t *testing.T) {
 	t.Parallel()
 	d := newPhraseDetector()
 
-	// Feed the phrase multiple times in one chunk to reach threshold
+	// Repeats inside one chunk count the same as repeats across chunks.
 	text := strings.Repeat(testPhrase+" ", maxPhraseRepeats-1) + testPhrase
 	if !d.check(text) {
 		t.Error("should detect repetition when repeated sentence appears later in same chunk")
 	}
 }
 
-// TestPhraseDetector_SentenceBoundary: a repeated sentence is only caught once the splitter cuts it out,
-// so every terminator the model actually writes is a shape the detector can fire on.
+// TestPhraseDetector_SentenceBoundary catches a repeated sentence only once the splitter cuts it out, so
+// every terminator a model writes is a shape the detector can compare.
 func TestPhraseDetector_SentenceBoundary(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -132,7 +129,7 @@ func TestPhraseDetector_CodeBlockNotTriggered(t *testing.T) {
 	t.Parallel()
 	d := newPhraseDetector()
 
-	// Code-like content without sentence boundaries
+	// Code-like text carries no sentence boundary, so the splitter cuts no segment to compare.
 	code := "func main() { fmt.Println(\"hello\") }"
 	d.check(code)
 	if d.check(code) {
@@ -144,10 +141,9 @@ func TestPhraseDetector_IncompleteSentenceAccumulates(t *testing.T) {
 	t.Parallel()
 	d := newPhraseDetector()
 
-	// Feed partial sentence, then complete it, then repeat enough times
+	// The two chunks complete one sentence, which the detector accumulates across them.
 	d.check("The quick brown fox jumps")
 	d.check(" over the lazy dog.")
-	// Repeat the full sentence to reach threshold
 	if !repeatPhrase(d, "The quick brown fox jumps over the lazy dog.") {
 		t.Error("should detect repetition when incomplete sentence is completed and then repeated")
 	}
@@ -155,6 +151,7 @@ func TestPhraseDetector_IncompleteSentenceAccumulates(t *testing.T) {
 
 // --- Loop Detector Integration Tests ---
 
+// makeToolCall builds a tool call with the given name and JSON arguments.
 func makeToolCall(name, argsJSON string) types.ChatToolCall {
 	return types.ChatToolCall{
 		Function: struct {
@@ -172,12 +169,12 @@ func TestLoopDetector_ToolLoop(t *testing.T) {
 	args1JSON, _ := json.Marshal(args1)
 	tc := []types.ChatToolCall{makeToolCall("read_file", string(args1JSON))}
 
-	// First read of the file: nothing to repeat yet.
+	// The first read of a target is not a repetition.
 	if loopType, _ := d.recordTurn(tc, "", "tool_calls"); loopType != LoopNone {
 		t.Errorf("first read should not trigger loop, got %v", loopType)
 	}
 
-	// Second read of the same target: the loop, and the args the hint is built from.
+	// The second read of the same target is the loop, and recordTurn returns the args the hint is built from.
 	loopType, returnedArgs := d.recordTurn(tc, "", "tool_calls")
 	if loopType != LoopTool {
 		t.Fatalf("second read of same file should trigger LoopTool, got %v", loopType)
@@ -203,10 +200,8 @@ func TestLoopDetector_LoopStreakResetsOnValidTurn(t *testing.T) {
 	t.Parallel()
 	d := newLoopDetector()
 
-	// Simulate loop streak
 	d.loopStreak = 2
 
-	// Valid turn resets streak
 	args := map[string]string{"path": "src/other.go"}
 	argsJSON, _ := json.Marshal(args)
 	tc := []types.ChatToolCall{makeToolCall("read_file", string(argsJSON))}
@@ -227,7 +222,6 @@ func TestLoopDetector_LoopStreakResetsOnValidTurn(t *testing.T) {
 	if loopType != LoopTool {
 		t.Fatal("expected LoopTool")
 	}
-	// handleLoopDetected increments
 	d.loopStreak++
 	if d.loopStreak != 1 {
 		t.Errorf("expected loopStreak=1 (fresh streak), got %d", d.loopStreak)
@@ -255,7 +249,7 @@ func TestHandleLoopDetected_IncrementsAndPreservesLoopStreak(t *testing.T) {
 	detector := newLoopDetector()
 	messages := []types.ChatMessage{{Role: "system", Content: "system prompt"}}
 
-	// First call — increments streak to 1, does NOT terminate, preserves streak
+	// A hint below maxLoopHints keeps the turn running and preserves the streak.
 	terminated := handleLoopDetected(e, task, proj.ID, task.ID, detector, LoopTool, "foo.go", &messages, false)
 	if terminated {
 		t.Fatal("first loop should not terminate")
@@ -264,7 +258,6 @@ func TestHandleLoopDetected_IncrementsAndPreservesLoopStreak(t *testing.T) {
 		t.Errorf("expected loopStreak=1, got %d", detector.loopStreak)
 	}
 
-	// Second call — increments streak to 2, does NOT terminate, preserves streak
 	terminated = handleLoopDetected(e, task, proj.ID, task.ID, detector, LoopTool, "foo.go", &messages, false)
 	if terminated {
 		t.Fatal("second loop should not terminate")
@@ -273,7 +266,7 @@ func TestHandleLoopDetected_IncrementsAndPreservesLoopStreak(t *testing.T) {
 		t.Errorf("expected loopStreak=2, got %d", detector.loopStreak)
 	}
 
-	// Third call — increments streak to 3, terminates (>= maxLoopHints)
+	// A streak of maxLoopHints hints ends the turn.
 	terminated = handleLoopDetected(e, task, proj.ID, task.ID, detector, LoopTool, "foo.go", &messages, false)
 	if !terminated {
 		t.Fatal("third loop should terminate (>= maxLoopHints)")
@@ -304,30 +297,28 @@ func TestHandleLoopDetected_IdeationModeSuppressesHints(t *testing.T) {
 	detector := newLoopDetector()
 	messages := []types.ChatMessage{{Role: "system", Content: "system prompt"}}
 
-	// With explore mode, handleLoopDetected should NOT inject hints or terminate
+	// Explore mode injects no hint and ends no turn.
 	for i := 0; i < 5; i++ {
 		terminated := handleLoopDetected(e, task, proj.ID, task.ID, detector, LoopTool, "foo.go", &messages, true)
 		if terminated {
 			t.Fatalf("explore mode should never terminate (iteration %d)", i+1)
 		}
 	}
-	// No hint messages should have been injected
 	if len(messages) != 1 {
 		t.Errorf("expected 1 message (system only), got %d", len(messages))
 	}
-	// Loop streak should be 0 (reset on each call in explore mode)
+	// Each explore-mode call resets the streak.
 	if detector.loopStreak != 0 {
 		t.Errorf("expected loopStreak=0 in explore mode, got %d", detector.loopStreak)
 	}
-	// Task should still be running
 	taskAfter, _ := e.store.GetTaskByID(task.ID)
 	if taskAfter.ExecutionState == types.ExecStateFailed {
 		t.Error("task should not be in failed state in explore mode")
 	}
 }
 
-// TestHandleLoopDetected_HintBroadcastCarriesMessageID verifies the hint
-// broadcast carries the persisted message ID (frontend dedupes on history reload).
+// TestHandleLoopDetected_HintBroadcastCarriesMessageID sends the hint broadcast with the ID of the
+// persisted message, which is how the browser dedupes the real-time entry against the history row.
 func TestHandleLoopDetected_HintBroadcastCarriesMessageID(t *testing.T) {
 	t.Parallel()
 	e := newTestExecutor(t)
@@ -387,8 +378,6 @@ func TestHandleLoopDetected_HintBroadcastCarriesMessageID(t *testing.T) {
 	}
 }
 
-// TestSendRetryHint_SystemRole: retry notification persists as a system message
-// and the hint broadcast carries role "system".
 // taskStreamFrame is one task_event frame as a subscriber receives it on the
 // wire (the flat envelope built by stream.TaskEventPayload).
 type taskStreamFrame struct {
@@ -518,6 +507,8 @@ func findTaskStreamEvent(frames []taskStreamFrame, event string) (taskStreamFram
 	return taskStreamFrame{}, false
 }
 
+// TestSendRetryHint_SystemRole persists the retry notification as a system message and gives its hint
+// broadcast the role "system".
 func TestSendRetryHint_SystemRole(t *testing.T) {
 	t.Parallel()
 	e := newTestExecutor(t)
@@ -593,8 +584,8 @@ func TestLoopDetector_ToolLoopDifferentTargets(t *testing.T) {
 	}
 }
 
-// TestLoopDetector_TextOnlyTurn: a text-only turn that ends in a statement is LoopStatement, and being a
-// loop it leaves the streak alone — only a turn that asks resets it.
+// TestLoopDetector_TextOnlyTurn reads a text-only turn that ends in a statement as LoopStatement, and, as
+// a loop, it leaves the streak alone: only a turn that asks resets it.
 func TestLoopDetector_TextOnlyTurn(t *testing.T) {
 	t.Parallel()
 	statements := []string{
@@ -624,8 +615,8 @@ func TestLoopDetector_TextOnlyTurn(t *testing.T) {
 }
 
 // TestLoopDetector_StatementOnlyWhenLLMDone holds the finish-reason gate that precedes the paragraph
-// rule: a response that did not end by choice is not penalised however it ends, and the paragraph is only
-// read once the model said it was done.
+// rule: a response that did not end by choice is not a loop however it ends, and the detector reads the
+// closing paragraph only after the model said it was done.
 func TestLoopDetector_StatementOnlyWhenLLMDone(t *testing.T) {
 	t.Parallel()
 	const (
@@ -660,9 +651,9 @@ func TestLoopDetector_QuestionDoesNotTriggerStatement(t *testing.T) {
 	t.Parallel()
 	d := newLoopDetector()
 
-	// Text whose final paragraph asks should NOT trigger LoopStatement. Every code point
+	// Text whose closing paragraph asks is not LoopStatement. Every code point
 	// isQuestionMark recognises is here: a turn that asks in another script waits for the
-	// reader just the same, and an ASCII-only list would pass with that table cut back to '?'.
+	// reader too, and an ASCII-only list passes with that table cut back to '?'.
 	questions := []string{
 		"Should I use React or Vue for this project?",
 		"What framework would you recommend? Let me know your preference.",
@@ -681,7 +672,6 @@ func TestLoopDetector_QuestionDoesNotTriggerStatement(t *testing.T) {
 			t.Errorf("expected LoopNone for %q, got %v", asks, loopType)
 		}
 	}
-	// loopStreak should be reset to 0
 	if d.loopStreak != 0 {
 		t.Errorf("expected loopStreak=0 after question, got %d", d.loopStreak)
 	}
@@ -730,19 +720,19 @@ func TestLoopDetector_ToolCallResetsPhraseTracker(t *testing.T) {
 	t.Parallel()
 	d := newLoopDetector()
 
-	// Feed phrase multiple times (not quite enough to fire)
+	// One repeat below maxPhraseRepeats detects no loop.
 	chunk := "Let me think about this problem carefully and analyze the full requirements. "
 	for i := 0; i < maxPhraseRepeats-1; i++ {
 		d.checkStreamingText(chunk)
 	}
 
-	// Tool call resets phrase tracker
+	// A tool call resets the phrase tracker.
 	args := map[string]string{"path": "src/main.go"}
 	argsJSON, _ := json.Marshal(args)
 	tc := []types.ChatToolCall{makeToolCall("read_file", string(argsJSON))}
 	d.recordTurn(tc, "", "tool_calls")
 
-	// Same phrase again — tracker was reset, so it won't fire
+	// The phrase repeats again, and the reset tracker reports no loop.
 	if d.checkStreamingText(chunk) == LoopPhrase {
 		t.Error("phrase should not fire after tool call reset")
 	}
@@ -752,7 +742,7 @@ func TestLoopDetector_RemoveHints(t *testing.T) {
 	t.Parallel()
 	d := newLoopDetector()
 
-	// Build a conversation with hints injected at indices 2 and 4
+	// The conversation carries hints injected at indices 2 and 4.
 	messages := []types.ChatMessage{
 		{Role: "user", Content: "Hello"},
 		{Role: "assistant", Content: "Hi there"},
@@ -764,10 +754,8 @@ func TestLoopDetector_RemoveHints(t *testing.T) {
 	d.recordHintIndex(2)
 	d.recordHintIndex(4)
 
-	// Remove hints
 	cleaned := d.removeHints(messages)
 
-	// Should have 4 messages (hints at indices 2 and 4 removed)
 	if len(cleaned) != 4 {
 		t.Fatalf("expected 4 messages, got %d", len(cleaned))
 	}
@@ -785,7 +773,6 @@ func TestLoopDetector_RemoveHints(t *testing.T) {
 				i, cleaned[i].Role, cleaned[i].Content, e.role, e.content)
 		}
 	}
-	// hintIndices should be cleared
 	if len(d.hintIndices) != 0 {
 		t.Errorf("expected hintIndices to be cleared, got %v", d.hintIndices)
 	}
@@ -798,7 +785,7 @@ func TestLoopDetector_RemoveHints_Noop(t *testing.T) {
 		{Role: "user", Content: "Hello"},
 		{Role: "assistant", Content: "Hi"},
 	}
-	// No hints recorded — should return unchanged
+	// With no recorded hint, removeHints returns the conversation unchanged.
 	cleaned := d.removeHints(messages)
 	if len(cleaned) != 2 {
 		t.Errorf("expected 2 messages, got %d", len(cleaned))
@@ -970,8 +957,8 @@ func TestSplitSentences(t *testing.T) {
 	}
 }
 
-// crashingBashCommand is the command that ended a real review turn: the task's tool call stored both
-// results, then the loop detector's read-only classification panicked and the turn unwound.
+// crashingBashCommand is a command whose read-only classification panicked, ending a turn whose tool call
+// had already stored both results.
 const crashingBashCommand = `cd /home/sandbox/MIKE && grep -rn --include="*.go" -E "Sprintf\(\"[^\"]*(\\|\\|\\||&&|; *\\$|\\becho\\b|\\bgrep\\b|\\brg\\b|\\bls\\b|\\bcat\\b)" backend/ pkg/ | grep -v _test | head -20; echo "=== search exec ==="; grep -rn "func (s \*Server) runSearch\|func.*search" backend/server/handler_fs.go | head -20`
 
 // readOnlyCommandCases pins the classifier's verdicts. A separator inside quotes is text, not a separator,
@@ -1455,12 +1442,10 @@ func TestBuildCommitConversation_MergesToolCallsIntoAssistant(t *testing.T) {
 
 	messages := BuildConversationFromTaskMessages(taskMsgs)
 
-	// Should have: user, assistant(with tool_call), tool(result), assistant(with tool_call), tool(result), assistant
 	if len(messages) != 6 {
 		t.Fatalf("expected 6 messages, got %d", len(messages))
 	}
 
-	// First assistant should have the read_file tool call merged
 	if messages[1].Role != "assistant" || len(messages[1].ToolCalls) != 1 {
 		t.Error("expected first assistant to have merged tool call")
 	}
@@ -1468,12 +1453,10 @@ func TestBuildCommitConversation_MergesToolCallsIntoAssistant(t *testing.T) {
 		t.Errorf("expected read_file, got %s", messages[1].ToolCalls[0].Function.Name)
 	}
 
-	// Tool result should be a separate "tool" message
 	if messages[2].Role != "tool" || messages[2].ToolCallID != "call_1" {
 		t.Errorf("expected tool result message with call_1, got role=%s toolCallID=%s", messages[2].Role, messages[2].ToolCallID)
 	}
 
-	// Second assistant should have the edit_file tool call merged
 	if messages[3].Role != "assistant" || len(messages[3].ToolCalls) != 1 {
 		t.Error("expected second assistant to have merged tool call")
 	}
@@ -1537,7 +1520,6 @@ func TestBuildCommitConversation_AdvisoryRowKeepsToolRows(t *testing.T) {
 
 func TestFormatConversationTurns_FullPipeline(t *testing.T) {
 	t.Parallel()
-	// Test the full pipeline: DB messages -> BuildConversationFromTaskMessages -> ExtractLastTurns -> FormatConversationTurns
 	taskMsgs := []types.TaskMessage{
 		{Role: "user", Content: "Fix the login bug"},
 		{Role: "assistant", Content: "Let me check the auth file"},
@@ -1550,7 +1532,6 @@ func TestFormatConversationTurns_FullPipeline(t *testing.T) {
 	turns := ExtractLastTurns(conversation, 3)
 	result := FormatConversationTurns(turns)
 
-	// Should contain descriptive tool-use lines
 	if !strings.Contains(result, "I used the read_file tool to") {
 		t.Errorf("expected read_file description, got:\n%s", result)
 	}
@@ -1560,7 +1541,6 @@ func TestFormatConversationTurns_FullPipeline(t *testing.T) {
 	if !strings.Contains(result, "I used the edit_file tool to") {
 		t.Errorf("expected edit_file description, got:\n%s", result)
 	}
-	// Should NOT contain old format
 	if strings.Contains(result, "[tool:") {
 		t.Error("should not contain old [tool: format")
 	}
@@ -1576,8 +1556,7 @@ func TestPhraseDetector_UTF8Streaming(t *testing.T) {
 	// Streaming chunks of multi-byte UTF-8 characters split across call boundaries.
 	d := newPhraseDetector()
 
-	// Feed chunks that contain UTF-8 characters
-	// Feed a UTF-8 phrase with 10+ words via streaming chunks
+	// A UTF-8 phrase of at least 10 words, streamed in chunks.
 	phrase := "Let me analyze the café's approach to this problème today."
 	chunks := []string{
 		"Let me analyze the caf",
@@ -1590,7 +1569,6 @@ func TestPhraseDetector_UTF8Streaming(t *testing.T) {
 		}
 	}
 
-	// Now repeat enough times to reach threshold
 	fired := false
 	for i := 1; i < maxPhraseRepeats; i++ {
 		if d.check(phrase) {
@@ -1605,11 +1583,9 @@ func TestPhraseDetector_UTF8Streaming(t *testing.T) {
 
 func TestPhraseDetector_PendingBufferBound(t *testing.T) {
 	t.Parallel()
-	// Feed a very long text without sentence boundaries.
-	// The pending buffer should be bounded to maxPendingSize.
+	// Text with no sentence boundary must leave pending bounded by maxPendingSize.
 	d := newPhraseDetector()
 
-	// Generate text longer than maxPendingSize (16KB) without sentence boundaries
 	longText := strings.Repeat("no sentence boundary here just words ", 1000)
 	if len(longText) < maxPendingSize {
 		t.Fatalf("the fixture text is %d bytes, under maxPendingSize %d, so the buffer was never over its bound",
@@ -1617,7 +1593,6 @@ func TestPhraseDetector_PendingBufferBound(t *testing.T) {
 	}
 
 	d.check(longText)
-	// Pending should be bounded
 	if len(d.pending) > maxPendingSize {
 		t.Errorf("pending buffer %d bytes exceeds maxPendingSize %d", len(d.pending), maxPendingSize)
 	}
@@ -1630,29 +1605,26 @@ func TestStopProjectTasks(t *testing.T) {
 	te := newTestExecutor(t)
 	now := time.Now().UTC()
 
-	// Create project with unique path
 	proj := &types.Project{ID: "proj-test", Name: "Test Project", Path: t.TempDir(), CreatedAt: now, UpdatedAt: now}
 	if err := te.store.CreateProject(proj); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
 
-	// Create tasks in the project
 	task1 := createTaskInProject(t, te.store, proj.ID, "task-1")
 	task2 := createTaskInProject(t, te.store, proj.ID, "task-2")
-	// Task in a different project
+	// The second project is the control: its task must survive.
 	otherProj := &types.Project{ID: "proj-other", Name: "Other Project", Path: t.TempDir(), CreatedAt: now, UpdatedAt: now}
 	if err := te.store.CreateProject(otherProj); err != nil {
 		t.Fatalf("create other project: %v", err)
 	}
 	_ = createTaskInProject(t, te.store, otherProj.ID, "task-other")
 
-	// Simulate running executors for task1 and task2
 	ctx1, cancel1 := context.WithCancel(context.Background())
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	te.taskMu.Lock()
 	te.tasks[task1.ID] = &executionState{ctx: ctx1, cancel: cancel1, userMsgChan: make(chan stream.UserMessage, 16)}
 	te.tasks[task2.ID] = &executionState{ctx: ctx2, cancel: cancel2, userMsgChan: make(chan stream.UserMessage, 16)}
-	// Also add a non-project task (orphan)
+	// An entry whose task belongs to no project is left alone.
 	te.tasks["orphan-task"] = &executionState{
 		ctx:         context.Background(),
 		cancel:      func() {},
@@ -1660,13 +1632,11 @@ func TestStopProjectTasks(t *testing.T) {
 	}
 	te.taskMu.Unlock()
 
-	// Call StopProjectTasks
 	stopped := te.StopProjectTasks(proj.ID)
 	if stopped != 2 {
 		t.Fatalf("expected 2 tasks stopped, got %d", stopped)
 	}
 
-	// Verify task1 and task2 executors were removed
 	te.taskMu.Lock()
 	_, hasTask1 := te.tasks[task1.ID]
 	_, hasTask2 := te.tasks[task2.ID]
@@ -1682,7 +1652,6 @@ func TestStopProjectTasks(t *testing.T) {
 		t.Error("expected orphan task executor to still exist (different project)")
 	}
 
-	// Verify task statuses were reset to idle
 	t1, _ := te.store.GetTaskByID(task1.ID)
 	if t1.ExecutionState != types.ExecStateIdle {
 		t.Errorf("expected task1 execution_state='idle', got %q", t1.ExecutionState)
@@ -1702,33 +1671,28 @@ func TestStopProjectTasks_DoesNotAffectNonRunningTasks(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	// Create a running task and a review task
 	runningTask := createTaskInProject(t, te.store, proj.ID, "running-task")
 	reviewTask := createTaskInProject(t, te.store, proj.ID, "review-task")
-	// Move review task to review status
 	reviewTask.Status = types.StatusReview
 	reviewTask.ExecutionState = types.ExecStateIdle
 	_ = te.store.UpdateTask(reviewTask)
 
-	// Only runningTask has an active executor
+	// Only runningTask holds an active executor.
 	ctx, cancel := context.WithCancel(context.Background())
 	te.taskMu.Lock()
 	te.tasks[runningTask.ID] = &executionState{ctx: ctx, cancel: cancel, userMsgChan: make(chan stream.UserMessage, 16)}
 	te.taskMu.Unlock()
 
-	// Call StopProjectTasks
 	stopped := te.StopProjectTasks(proj.ID)
 	if stopped != 1 {
 		t.Fatalf("expected 1 task stopped, got %d", stopped)
 	}
 
-	// Verify running task was stopped and reset to idle
 	runningTaskAfter, _ := te.store.GetTaskByID(runningTask.ID)
 	if runningTaskAfter.ExecutionState != types.ExecStateIdle {
 		t.Errorf("expected running task execution_state='idle', got %q", runningTaskAfter.ExecutionState)
 	}
 
-	// Verify review task was NOT modified
 	reviewTaskAfter, _ := te.store.GetTaskByID(reviewTask.ID)
 	if reviewTaskAfter.Status != types.StatusReview {
 		t.Errorf("expected review task status='review', got %q", reviewTaskAfter.Status)
@@ -1755,7 +1719,6 @@ func createTaskInProject(t *testing.T, s *store.Store, projectID, taskID string)
 	if err := s.CreateTask(task); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	// Create default thread
 	threadID := types.GenerateThreadID()
 	if err := s.CreateThread(&types.TaskThread{
 		ID:        threadID,
@@ -1780,7 +1743,6 @@ func TestModelConfig_SetAndGet(t *testing.T) {
 		modelName: "old-model",
 	}
 
-	// Verify initial values
 	url, model := mc.get()
 	if url != "http://old-server/v1" {
 		t.Errorf("expected initial URL 'http://old-server/v1', got %q", url)
@@ -1789,7 +1751,6 @@ func TestModelConfig_SetAndGet(t *testing.T) {
 		t.Errorf("expected initial model 'old-model', got %q", model)
 	}
 
-	// Update model config
 	mc.set("http://new-server/v1", "new-model")
 
 	url, model = mc.get()
@@ -1810,7 +1771,6 @@ func TestModelConfig_ConcurrentAccess(t *testing.T) {
 
 	done := make(chan bool, 2)
 
-	// Writer goroutine
 	go func() {
 		for i := 0; i < 100; i++ {
 			mc.set("http://server/v1", fmt.Sprintf("model-%d", i))
@@ -1818,7 +1778,6 @@ func TestModelConfig_ConcurrentAccess(t *testing.T) {
 		done <- true
 	}()
 
-	// Reader goroutine
 	go func() {
 		for i := 0; i < 100; i++ {
 			_, _ = mc.get()
@@ -1826,11 +1785,10 @@ func TestModelConfig_ConcurrentAccess(t *testing.T) {
 		done <- true
 	}()
 
-	// Wait for both goroutines
 	<-done
 	<-done
 
-	// If we got here without data race, the test passes
+	// The race detector is the assertion: a plain run reaches this line either way.
 	_, _ = mc.get()
 }
 
@@ -2154,8 +2112,8 @@ func TestBuildLLMContext(t *testing.T) {
 // --- shouldSummarize Tests ---
 
 // TestShouldSummarize covers the auto-summarization trigger. The boundary rows are the
-// point: the threshold is inclusive (>=), so exactly 90% must fire, and an unusable window
-// or threshold must never fire OR silently disable itself — an out-of-range threshold falls
+// point: the threshold is inclusive (>=), so exactly 90% triggers, and an unusable window
+// or threshold never triggers and never disables itself — an out-of-range threshold falls
 // back to the 90% default rather than being trusted.
 func TestShouldSummarize(t *testing.T) {
 	t.Parallel()
@@ -2200,7 +2158,7 @@ func TestContextTokensUsed_RealUsagePreferred(t *testing.T) {
 
 func TestContextTokensUsed_HeuristicFallback(t *testing.T) {
 	t.Parallel()
-	// No real usage available -> falls back to heuristic estimate of messages.
+	// With no reported usage, the estimate falls back to a count of the messages.
 	lc := &loopContext{
 		messages: []types.ChatMessage{
 			{Role: "system", Content: "system prompt"},
@@ -2227,8 +2185,8 @@ func mockSummarizeLLM() *httptest.Server {
 // compressed context back to the model is appended and stored only when the loop is about to ask again,
 // and a conversation under the threshold is left exactly as it was.
 func TestMaybeAutoSummarize(t *testing.T) {
-	// Summarization renders prompts/summarize.tmpl from the CWD — chdir to the
-	// repo root so the template is found (mirrors how the running server resolves it).
+	// Summarization renders prompts/summarize.tmpl from the working directory, so the test runs from the
+	// repo root.
 	chdirToRepoRoot(t)
 
 	for _, tc := range []struct {
@@ -2333,8 +2291,8 @@ func TestMaybeAutoSummarize(t *testing.T) {
 
 // --- Reasoning-Only Loop Detection Tests ---
 
-// TestLoopDetector_ResetClearsStreak verifies that detector.reset() clears loopStreak,
-// which is the mechanism used when a user action (e.g., message delete) changes context.
+// TestLoopDetector_ResetClearsStreak: detector.reset() clears loopStreak, the mechanism a user action such
+// as a message delete calls when it changes the context.
 func TestLoopDetector_ResetClearsStreak(t *testing.T) {
 	t.Parallel()
 	te := newTestExecutor(t)
@@ -2357,40 +2315,38 @@ func TestLoopDetector_ResetClearsStreak(t *testing.T) {
 	detector := newLoopDetector()
 	messages := []types.ChatMessage{{Role: "system", Content: "system prompt"}}
 
-	// Build up a streak of 2
+	// Two hints build a streak.
 	handleLoopDetected(te, task, proj.ID, task.ID, detector, LoopReasoningOnly, "", &messages, false)
 	handleLoopDetected(te, task, proj.ID, task.ID, detector, LoopReasoningOnly, "", &messages, false)
 	if detector.loopStreak != 2 {
 		t.Fatalf("expected loopStreak=2, got %d", detector.loopStreak)
 	}
 
-	// Simulate user action: reset detector (what ContextChanged path does)
+	// reset is what the ContextChanged path does after a user action.
 	detector.reset()
 	if detector.loopStreak != 0 {
 		t.Errorf("expected loopStreak=0 after reset, got %d", detector.loopStreak)
 	}
 
-	// After reset, first 2 of 3 should NOT terminate (fresh streak)
+	// A fresh streak needs maxLoopHints hints again before it ends the turn.
 	for i := 0; i < 2; i++ {
 		terminated := handleLoopDetected(te, task, proj.ID, task.ID, detector, LoopReasoningOnly, "", &messages, false)
 		if terminated {
 			t.Fatalf("hint %d should not terminate (fresh streak, %d/3)", i+1, i+2)
 		}
 	}
-	// Task should still be running (not failed from the old streak)
 	taskAfter, _ := te.store.GetTaskByID(task.ID)
 	if taskAfter.ExecutionState == types.ExecStateFailed {
 		t.Error("task should not be failed — reset cleared the old streak")
 	}
 }
 
-// TestNotifyContextChanged_SendsToChannel verifies that NotifyContextChanged
-// sends a UserMessage with ContextChanged=true to the executor channel.
+// TestNotifyContextChanged_SendsToChannel sends a UserMessage with ContextChanged=true to the executor
+// channel.
 func TestNotifyContextChanged_SendsToChannel(t *testing.T) {
 	t.Parallel()
 	te := newTestExecutor(t)
 
-	// Simulate an execution state with a userMsgChan
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	userMsgChan := make(chan stream.UserMessage, 16)
@@ -2404,10 +2360,8 @@ func TestNotifyContextChanged_SendsToChannel(t *testing.T) {
 	}
 	te.taskMu.Unlock()
 
-	// Call NotifyContextChanged
 	te.NotifyContextChanged("test-task")
 
-	// Verify the channel received the notification
 	select {
 	case um := <-userMsgChan:
 		if !um.ContextChanged {
@@ -2421,13 +2375,12 @@ func TestNotifyContextChanged_SendsToChannel(t *testing.T) {
 	}
 }
 
-// TestNotifyContextChanged_NoOpWhenNoTask verifies that NotifyContextChanged
-// is a no-op when no executor is running for the task.
+// TestNotifyContextChanged_NoOpWhenNoTask sends nothing when no executor runs for the task.
 func TestNotifyContextChanged_NoOpWhenNoTask(t *testing.T) {
 	t.Parallel()
 	te := newTestExecutor(t)
 
-	// Should not panic when no task is running
+	// No panic is the expectation when no task is running.
 	te.NotifyContextChanged("nonexistent-task")
 
 	te.taskMu.Lock()
@@ -2489,10 +2442,9 @@ func TestStreamFlusher_ToolCallBatching(t *testing.T) {
 		events = append(events, e)
 	}, newLoopDetector(), false)
 
-	// Simulate streaming tool call args: {"command":"ls -la"}
-	// First chunk: new tool call with partial args
+	// The first chunk carries a partial argument string.
 	flusher.appendToolCall("call_1", "bash", "Run Command", "", `{"command":"ls`, 14, 0, false)
-	// Second chunk: args grew
+	// The second chunk extends it.
 	flusher.appendToolCall("call_1", "bash", "Run Command", "", `{"command":"ls -la"}`, 20, 14, false)
 
 	flusher.flush()
@@ -2503,7 +2455,6 @@ func TestStreamFlusher_ToolCallBatching(t *testing.T) {
 		t.Fatalf("expected WSTypeToolCall, got %v", events[0].Type)
 	}
 	data := events[0].Data.(map[string]any)
-	// New tool call: sends full raw_args
 	if data["raw_args"] != `{"command":"ls -la"}` {
 		t.Errorf("expected full raw_args, got %v", data["raw_args"])
 	}
@@ -2519,7 +2470,7 @@ func TestStreamFlusher_ToolCallUpdateDelta(t *testing.T) {
 		events = append(events, e)
 	}, newLoopDetector(), false)
 
-	// Simulate existing tool call (prevLen > 0, so it's an update)
+	// prevLen > 0 says the client already holds part of the argument string.
 	flusher.appendToolCall("call_2", "bash", "Run Command", "", `{"command":"ls -la /home"}`, 26, 14, false)
 
 	flusher.flush()
@@ -2527,7 +2478,6 @@ func TestStreamFlusher_ToolCallUpdateDelta(t *testing.T) {
 		t.Fatalf("expected 1 event, got %d", len(events))
 	}
 	data := events[0].Data.(map[string]any)
-	// Update: sends delta from start position
 	if data["raw_args_delta"] != ` -la /home"}` {
 		t.Errorf("expected delta ' -la /home\"}', got %v", data["raw_args_delta"])
 	}
@@ -2537,8 +2487,8 @@ func TestStreamFlusher_ToolCallUpdateDelta(t *testing.T) {
 }
 
 // TestStreamFlusher_ToolCallDeltaBoundsFallBackToFullArgs covers the third branch of the flush:
-// delta bounds that would slice out of range. The client gets the whole argument string rather than
-// the turn dying on a slice panic.
+// delta bounds that would slice out of range. The client gets the whole argument string instead of a
+// slice panic ending the turn.
 func TestStreamFlusher_ToolCallDeltaBoundsFallBackToFullArgs(t *testing.T) {
 	t.Parallel()
 	const args = `{"command":"ls"}`
@@ -2580,7 +2530,6 @@ func TestStreamFlusher_MixedEvents(t *testing.T) {
 		events = append(events, e)
 	}, newLoopDetector(), false)
 
-	// Mix of token, reasoning, and tool_call
 	flusher.appendToken("Hello")
 	flusher.appendReasoning("thinking...")
 	flusher.appendToolCall("call_1", "bash", "Run Command", "", `{"command":"ls"}`, 16, 0, false)
@@ -2590,7 +2539,6 @@ func TestStreamFlusher_MixedEvents(t *testing.T) {
 		t.Fatalf("expected 3 events, got %d", len(events))
 	}
 
-	// Verify event types
 	eventTypes := make(map[types.WSMessageType]bool)
 	for _, e := range events {
 		eventTypes[e.Type] = true
@@ -2611,10 +2559,8 @@ func TestStreamFlusher_Reset(t *testing.T) {
 	flusher.appendReasoning("thinking")
 	flusher.appendToolCall("call_1", "bash", "Run Command", "", `{"command":"ls"}`, 16, 0, false)
 
-	// Reset should clear all buffers
 	flusher.reset()
 
-	// Flush should send nothing
 	flusher.flush()
 	if len(events) != 0 {
 		t.Fatalf("expected 0 events after reset+flush, got %d", len(events))
@@ -2628,7 +2574,6 @@ func TestStreamFlusher_MultipleToolCalls(t *testing.T) {
 		events = append(events, e)
 	}, newLoopDetector(), false)
 
-	// Two separate tool calls
 	flusher.appendToolCall("call_1", "bash", "Run Command", "", `{"command":"ls"}`, 16, 0, false)
 	flusher.appendToolCall("call_2", "read_file", "Read File", "./foo.txt", `{"path":"./foo.txt"}`, 19, 0, false)
 
@@ -2637,7 +2582,6 @@ func TestStreamFlusher_MultipleToolCalls(t *testing.T) {
 		t.Fatalf("expected 2 events, got %d", len(events))
 	}
 
-	// Verify both tool calls are present
 	toolIDs := make(map[string]bool)
 	for _, e := range events {
 		data := e.Data.(map[string]any)
@@ -2655,11 +2599,9 @@ func TestStreamFlusher_SecondFlush(t *testing.T) {
 		events = append(events, e)
 	}, newLoopDetector(), false)
 
-	// First batch
 	flusher.appendToken("Hello ")
 	flusher.flush()
 
-	// Second batch
 	flusher.appendToken("world")
 	flusher.flush()
 
@@ -2678,7 +2620,6 @@ func TestStreamFlusher_SecondFlush(t *testing.T) {
 
 func TestBuildMessagesFromDB_KeepsReasoningSeparate(t *testing.T) {
 	t.Parallel()
-	// Simulate DB messages with reasoning content
 	taskMsgs := []types.TaskMessage{
 		{Role: "user", Content: "Build a feature"},
 		{Role: "assistant", Content: "I'll implement it", ReasoningContent: "Let me think about the approach..."},
@@ -2689,7 +2630,7 @@ func TestBuildMessagesFromDB_KeepsReasoningSeparate(t *testing.T) {
 	task := &types.Task{OperatingMode: "act"}
 	messages := buildMessagesFromDB(task, taskMsgs, "/worktree", promptScope{projectName: "proj"})
 
-	// Skip system prompt (index 0)
+	// The system prompt at index 0 is not one of the built messages.
 	if len(messages) != 5 {
 		t.Fatalf("expected 5 messages (system + 4), got %d", len(messages))
 	}
@@ -2698,7 +2639,7 @@ func TestBuildMessagesFromDB_KeepsReasoningSeparate(t *testing.T) {
 		t.Errorf("user message wrong: role=%s, content=%s", messages[1].Role, messages[1].Content)
 	}
 
-	// Assistant with reasoning — ReasoningContent must be separate, NOT concatenated into Content
+	// ReasoningContent stays its own field and is never concatenated into Content.
 	if messages[2].Role != "assistant" {
 		t.Errorf("expected assistant, got %s", messages[2].Role)
 	}
@@ -2713,7 +2654,6 @@ func TestBuildMessagesFromDB_KeepsReasoningSeparate(t *testing.T) {
 		t.Errorf("assistant without reasoning wrong: Content=%q, ReasoningContent=%q", messages[3].Content, messages[3].ReasoningContent)
 	}
 
-	// Reasoning-only assistant (empty content)
 	if messages[4].Content != "" {
 		t.Errorf("reasoning-only: expected empty Content, got %q", messages[4].Content)
 	}
@@ -2733,7 +2673,6 @@ func TestBuildMessagesFromDB_ExcludesLoopHints(t *testing.T) {
 	task := &types.Task{OperatingMode: "act"}
 	messages := buildMessagesFromDB(task, taskMsgs, "/worktree", promptScope{projectName: "proj"})
 
-	// system + user + assistant = 3 (hint excluded)
 	if len(messages) != 3 {
 		t.Fatalf("expected 3 messages (loop hint excluded), got %d", len(messages))
 	}
@@ -2756,12 +2695,10 @@ func TestBuildMessagesFromDB_ToolCallWithReasoning(t *testing.T) {
 	task := &types.Task{OperatingMode: "act"}
 	messages := buildMessagesFromDB(task, taskMsgs, "/worktree", promptScope{projectName: "proj"})
 
-	// system + user + assistant + tool = 4
 	if len(messages) != 4 {
 		t.Fatalf("expected 4 messages, got %d", len(messages))
 	}
 
-	// Assistant message: reasoning should be separate, tool calls merged
 	if messages[2].ReasoningContent != "Need to check the file first" {
 		t.Errorf("expected ReasoningContent='Need to check the file first', got %q", messages[2].ReasoningContent)
 	}
@@ -2778,7 +2715,6 @@ func TestBuildMessagesFromDB_ToolCallWithReasoning(t *testing.T) {
 		t.Errorf("expected tool name 'read_file', got %q", messages[2].ToolCalls[0].Function.Name)
 	}
 
-	// Tool result message
 	if messages[3].Role != "tool" {
 		t.Errorf("expected tool role, got %s", messages[3].Role)
 	}
@@ -2792,8 +2728,6 @@ func TestBuildMessagesFromDB_ToolCallWithReasoning(t *testing.T) {
 
 func TestBuildMessagesFromDB_ReasoningOnlyWithToolCalls(t *testing.T) {
 	t.Parallel()
-	// Bug: assistant with only reasoning (no text content) + tool calls was
-	// invisible in chat history because ToolCalls were not merged from DB.
 	taskMsgs := []types.TaskMessage{
 		{Role: "user", Content: "Read config and fix it"},
 		{Role: "assistant", Content: "", ReasoningContent: "I need to read the config first to understand the issue"},
@@ -2805,7 +2739,6 @@ func TestBuildMessagesFromDB_ReasoningOnlyWithToolCalls(t *testing.T) {
 	task := &types.Task{OperatingMode: "act"}
 	messages := buildMessagesFromDB(task, taskMsgs, "/worktree", promptScope{projectName: "proj"})
 
-	// system + user + assistant(read_file) + tool + assistant(edit_file) + tool = 6
 	if len(messages) != 6 {
 		t.Fatalf("expected 6 messages, got %d", len(messages))
 		for i, m := range messages {
@@ -2813,7 +2746,6 @@ func TestBuildMessagesFromDB_ReasoningOnlyWithToolCalls(t *testing.T) {
 		}
 	}
 
-	// First reasoning-only assistant should have tool call merged
 	if len(messages[2].ToolCalls) != 1 {
 		t.Errorf("expected 1 tool call on first reasoning-only assistant, got %d", len(messages[2].ToolCalls))
 	}
@@ -2827,7 +2759,6 @@ func TestBuildMessagesFromDB_ReasoningOnlyWithToolCalls(t *testing.T) {
 		t.Errorf("unexpected reasoning: %q", messages[2].ReasoningContent)
 	}
 
-	// Second reasoning-only assistant should also have tool call merged
 	if len(messages[4].ToolCalls) != 1 {
 		t.Errorf("expected 1 tool call on second reasoning-only assistant, got %d", len(messages[4].ToolCalls))
 	}
@@ -2836,10 +2767,10 @@ func TestBuildMessagesFromDB_ReasoningOnlyWithToolCalls(t *testing.T) {
 	}
 }
 
+// TestFormatChatHistory_ReasoningOnlyWithToolCalls renders an assistant row with no text content as the
+// "I used the X tool to..." line its tool call carries.
 func TestFormatChatHistory_ReasoningOnlyWithToolCalls(t *testing.T) {
 	t.Parallel()
-	// Verify that reasoning-only assistant messages with tool calls appear
-	// in chat history as "I used the X tool to..." lines.
 	messages := []types.ChatMessage{
 		{Role: "system", Content: "system prompt"},
 		{Role: "user", Content: "Read a file"},
@@ -2853,15 +2784,12 @@ func TestFormatChatHistory_ReasoningOnlyWithToolCalls(t *testing.T) {
 
 	history := formatChatHistory(messages, false)
 
-	// Should contain the tool use line even though assistant had no text content
 	if !strings.Contains(history, "I used the read_file tool") {
 		t.Errorf("chat history missing tool use line. Got:\n%s", history)
 	}
-	// Should NOT be empty/missing the assistant turn
 	if !strings.Contains(history, "Assistant:") {
 		t.Errorf("chat history missing Assistant prefix. Got:\n%s", history)
 	}
-	// Should contain user message
 	if !strings.Contains(history, "User: Read a file") {
 		t.Errorf("chat history missing user message. Got:\n%s", history)
 	}
@@ -2941,7 +2869,7 @@ func assertBackoffWithin(t *testing.T, name string, got, min, max time.Duration)
 
 // TestBackoffFor covers the retry ladder. A Retry-After is honoured exactly, uncapped, on every attempt —
 // a provider that says ten hours means ten hours — and only for a 429: a server error keeps the short
-// exponential ladder however its body is worded, because nothing told us to wait.
+// exponential ladder however its body is worded, because no header asked for that wait.
 func TestBackoffFor(t *testing.T) {
 	t.Parallel()
 	const (

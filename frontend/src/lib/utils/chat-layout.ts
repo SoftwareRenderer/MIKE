@@ -1,7 +1,6 @@
 /**
- * Interleaved chat-message layout: decides where tool calls render relative to
- * the assistant's reasoning and content. Extracted from ChatMessage.svelte so it
- * can be unit-tested directly.
+ * The interleaved chat-message layout: where a tool call renders relative to the assistant's
+ * reasoning and content.
  */
 
 /** Minimal tool-call shape the layout computation needs. */
@@ -25,20 +24,20 @@ export interface InterleavedLayout<T extends LayoutToolCall = LayoutToolCall> {
 }
 
 /**
- * Turn-ending tools that carry user-facing content (a question or a review
- * summary). They are always displayed AFTER the assistant's content message,
- * never interleaved inside the reasoning region.
+ * TURN_ENDING_TOOLS names the tools that end a turn and carry user-facing content (a question or a
+ * review summary). They render after the assistant's content message, never inside the reasoning
+ * region.
  *
  * @knipignore Which tools end a turn is asserted by name; the layout reads the set.
  */
 export const TURN_ENDING_TOOLS: ReadonlySet<string> = new Set(['ask_question', 'request_review']);
 
 /**
- * Build the interleaved layout for an assistant message whose tool calls carry
- * contentIndex + reasoningIndex, captured when the event streamed in. A tool call whose
- * reasoningIndex falls inside the reasoning text renders there; the rest trail the content
- * bubble, and turn-ending tools (ask_question / request_review) always trail it so the card
- * sits below the message text. Returns null when there is nothing to interleave.
+ * computeInterleavedLayout builds the layout for an assistant message whose tool calls carry
+ * contentIndex and reasoningIndex, captured when the event streamed in. A tool call whose
+ * reasoningIndex falls inside the reasoning text renders there; the rest trail the content bubble,
+ * and turn-ending tools always trail it, so the card sits below the message text. It answers null
+ * when there is nothing to interleave.
  */
 export function computeInterleavedLayout<T extends LayoutToolCall>(
     tcs: T[] | undefined,
@@ -54,7 +53,6 @@ export function computeInterleavedLayout<T extends LayoutToolCall>(
     const positioned = tcs.filter(tc => tc.contentIndex !== undefined && tc.reasoningIndex !== undefined);
     const unpositioned = tcs.filter(tc => tc.contentIndex === undefined || tc.reasoningIndex === undefined);
 
-    // Turn-ending tools always trail the content, never interleave with reasoning.
     const turnEnding = positioned.filter(tc => TURN_ENDING_TOOLS.has(tc.toolName));
     const regular = positioned.filter(tc => !TURN_ENDING_TOOLS.has(tc.toolName));
 

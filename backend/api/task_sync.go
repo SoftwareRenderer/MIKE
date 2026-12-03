@@ -15,7 +15,7 @@ type taskSyncResponse struct {
 	// BranchTip is what a done task's diff is computed against.
 	BranchTip string    `json:"branch_tip,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// a thread switch replaces a screen's whole window.
+	// A thread switch replaces a screen's whole window.
 	Thread       string               `json:"thread,omitempty"`
 	Conversation taskSyncConversation `json:"conversation"`
 	Diff         taskSyncDiff         `json:"diff"`
@@ -24,14 +24,14 @@ type taskSyncResponse struct {
 type taskSyncConversation struct {
 	// Epoch names this server process, so a revision the client cannot match is a re-read.
 	Epoch string `json:"epoch"`
-	// Revision counts durable conversation writes. See stream.AppStreamManager.ConversationRevision.
+	// Revision counts durable conversation writes. See `AppStreamManager.ConversationRevision()`.
 	Revision uint64 `json:"revision"`
 	// Messages counts the rows, which a fork's copied thread moves and no durability seam sees.
 	Messages int `json:"messages"`
 }
 
-// taskSyncDiff: Known=false means this process never computed one, which is
-// an unknown and never a "clean".
+// taskSyncDiff's Known=false means this process never computed a diff, which is an unknown and
+// never a "clean".
 type taskSyncDiff struct {
 	Known  bool   `json:"known"`
 	Hash   string `json:"hash,omitempty"`

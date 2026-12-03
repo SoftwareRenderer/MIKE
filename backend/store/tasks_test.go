@@ -48,7 +48,6 @@ func TestTaskAutostartedPersistence(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	// Default is false (not auto-started)
 	task := newTask("task-default", "proj-autostart")
 	if err := s.CreateTask(task); err != nil {
 		t.Fatalf("create task: %v", err)
@@ -61,7 +60,6 @@ func TestTaskAutostartedPersistence(t *testing.T) {
 		t.Errorf("default Autostarted should be false")
 	}
 
-	// Explicitly set true and persist via UpdateTask
 	got.Autostarted = true
 	if err := s.UpdateTask(got); err != nil {
 		t.Fatalf("update task: %v", err)
@@ -74,7 +72,6 @@ func TestTaskAutostartedPersistence(t *testing.T) {
 		t.Errorf("Autostarted should be true after update")
 	}
 
-	// Create a task with Autostarted=true directly
 	autoTask := newTask("task-auto", "proj-autostart")
 	autoTask.Autostarted = true
 	if err := s.CreateTask(autoTask); err != nil {
@@ -114,7 +111,7 @@ func TestGetTasksByProject(t *testing.T) {
 	if len(tasks) != 3 {
 		t.Fatalf("expected 3 tasks, got %d", len(tasks))
 	}
-	// Should be ordered newest created first (rowid DESC keeps equal timestamps stable).
+	// The order is newest created first (rowid DESC keeps equal timestamps stable).
 	if tasks[0].ID != "task-3" || tasks[1].ID != "task-2" || tasks[2].ID != "task-1" {
 		t.Fatalf("unexpected order: %v, %v, %v", tasks[0].ID, tasks[1].ID, tasks[2].ID)
 	}
@@ -365,7 +362,6 @@ func TestTaskCreatedAtUpdatedAt(t *testing.T) {
 		t.Fatalf("created_at mismatch: %v vs %v", got.CreatedAt, createdAt)
 	}
 
-	// Update should change updated_at
 	time.Sleep(10 * time.Millisecond)
 	if err := s.UpdateTask(got); err != nil {
 		t.Fatalf("update task: %v", err)
@@ -387,7 +383,6 @@ func TestClearStaleTitleGenerating(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	// Create tasks with title_generating = true
 	for _, id := range []string{"task-1", "task-2"} {
 		task := newTask(id, "proj-1")
 		task.TitleGenerating = true
@@ -396,7 +391,6 @@ func TestClearStaleTitleGenerating(t *testing.T) {
 		}
 	}
 
-	// Create a task with title_generating = false
 	task := newTask("task-3", "proj-1")
 	task.TitleGenerating = false
 	if err := s.CreateTask(task); err != nil {
@@ -522,7 +516,7 @@ func TestSetTaskBranchIfEmpty_Concurrent(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// Concurrent calls — only one should succeed
+	// Only one concurrent call succeeds
 	const goroutines = 10
 	results := make(chan bool, goroutines)
 	for i := 0; i < goroutines; i++ {
@@ -542,7 +536,6 @@ func TestSetTaskBranchIfEmpty_Concurrent(t *testing.T) {
 		t.Fatalf("expected exactly 1 success from %d concurrent calls, got %d", goroutines, successCount)
 	}
 
-	// Branch should be set to one of the values
 	got, _ := s.GetTask("proj-1", "task-1")
 	if got.Branch == "" {
 		t.Fatal("expected branch to be set")
@@ -559,14 +552,12 @@ func TestTaskSessionCost(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	// Create task with session cost
 	task := newTask("task-1", "proj-1")
 	task.SessionCost = 0.42
 	if err := s.CreateTask(task); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// Verify session cost is persisted
 	got, err := s.GetTask("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
@@ -575,7 +566,6 @@ func TestTaskSessionCost(t *testing.T) {
 		t.Fatalf("expected session_cost 0.42, got %f", got.SessionCost)
 	}
 
-	// Update session cost
 	got.SessionCost = 1.23
 	if err := s.UpdateTask(got); err != nil {
 		t.Fatalf("update task: %v", err)
@@ -589,7 +579,6 @@ func TestTaskSessionCost(t *testing.T) {
 		t.Fatalf("expected session_cost 1.23, got %f", got2.SessionCost)
 	}
 
-	// Default session cost should be 0
 	task2 := newTask("task-2", "proj-1")
 	if err := s.CreateTask(task2); err != nil {
 		t.Fatalf("create task2: %v", err)
@@ -603,7 +592,7 @@ func TestTaskSessionCost(t *testing.T) {
 	}
 }
 
-// TestSetTaskSummarizing verifies the dedicated flag transition: the flag
+// TestSetTaskSummarizing pins the dedicated flag transition: the flag
 // round-trips and updated_at is bumped (used as the summary anchor).
 func TestSetTaskSummarizing(t *testing.T) {
 	s := testStore(t)
@@ -642,8 +631,8 @@ func TestSetTaskSummarizing(t *testing.T) {
 	}
 }
 
-// TestUpdateTask_DoesNotTouchSummarizingFlag: a full-row write from a task copy loaded while the flag
-// was set must not resurrect the flag after it was cleared.
+// TestUpdateTask_DoesNotTouchSummarizingFlag pins that a full-row write from a task copy loaded while the
+// flag was set does not resurrect the flag after it was cleared.
 func TestUpdateTask_DoesNotTouchSummarizingFlag(t *testing.T) {
 	s := testStore(t)
 	proj := newProject("proj-sum-stale", "test", "/tmp/test")
@@ -656,7 +645,7 @@ func TestUpdateTask_DoesNotTouchSummarizingFlag(t *testing.T) {
 	}
 
 	// In-progress summarization: flag set in the DB, and a concurrent writer
-	// (e.g. HandleSend / HandleByID / an executor persist) loads the row.
+	// (HandleSend, HandleByID or an executor persist) loads the row.
 	if err := s.SetTaskSummarizing("task-stale", true); err != nil {
 		t.Fatalf("set summarizing: %v", err)
 	}
@@ -668,7 +657,7 @@ func TestUpdateTask_DoesNotTouchSummarizingFlag(t *testing.T) {
 		t.Fatal("precondition: loaded copy should have Summarizing=true")
 	}
 
-	// Summarization completes: the flag is cleared via the dedicated update.
+	// Summarization completes: the flag is cleared through the dedicated update.
 	if err := s.SetTaskSummarizing("task-stale", false); err != nil {
 		t.Fatalf("clear summarizing: %v", err)
 	}
@@ -703,7 +692,7 @@ func TestUpdateTask_DoesNotTouchSummarizingFlag(t *testing.T) {
 	}
 }
 
-// TestCreateTaskSetsMovedAtFromCreated: a new task's position is its creation time.
+// TestCreateTaskSetsMovedAtFromCreated pins that a new task's position is its creation time.
 func TestCreateTaskSetsMovedAtFromCreated(t *testing.T) {
 	s := testStore(t)
 	proj := newProject("proj-1", "test", "/tmp/test")
@@ -728,7 +717,7 @@ func TestCreateTaskSetsMovedAtFromCreated(t *testing.T) {
 	}
 }
 
-// TestUpdateTaskSameStatusKeepsMovedAt: writes that leave the task in its column must not
+// TestUpdateTaskSameStatusKeepsMovedAt pins that writes which leave the task in its column do not
 // touch moved_at, even though updated_at keeps advancing.
 func TestUpdateTaskSameStatusKeepsMovedAt(t *testing.T) {
 	s := testStore(t)
@@ -773,7 +762,7 @@ func TestUpdateTaskSameStatusKeepsMovedAt(t *testing.T) {
 	}
 }
 
-// TestUpdateTaskColumnChangeBumpsMovedAt: a real move re-ranks the card.
+// TestUpdateTaskColumnChangeBumpsMovedAt pins that a real move re-ranks the card.
 func TestUpdateTaskColumnChangeBumpsMovedAt(t *testing.T) {
 	s := testStore(t)
 	proj := newProject("proj-1", "test", "/tmp/test")
@@ -836,9 +825,8 @@ func newTaskInState(t *testing.T, s *Store, id, projectID string, status types.S
 	}
 }
 
-// TestUpdateTaskGuardBlocksInFlightPromotion: a full-row write must not put a
-// stopped task back to "running", which is how a task ended up showing a run
-// with no executor behind it.
+// TestUpdateTaskGuardBlocksInFlightPromotion pins that a full-row write cannot put a
+// stopped task back to "running".
 func TestUpdateTaskGuardBlocksInFlightPromotion(t *testing.T) {
 	s := testStore(t)
 	if err := s.CreateProject(newProject("proj-guard", "guard", "/tmp/guard")); err != nil {
@@ -882,7 +870,7 @@ func TestUpdateTaskGuardBlocksInFlightPromotion(t *testing.T) {
 	}
 }
 
-// TestUpdateTaskGuardAllowsOtherExecutionStateWrites: the guard must not get in
+// TestUpdateTaskGuardAllowsOtherExecutionStateWrites pins that the guard does not get in
 // the way of a live run keeping the row in-flight, or of settling it.
 func TestUpdateTaskGuardAllowsOtherExecutionStateWrites(t *testing.T) {
 	s := testStore(t)
@@ -920,7 +908,7 @@ func TestUpdateTaskGuardAllowsOtherExecutionStateWrites(t *testing.T) {
 	}
 }
 
-// TestUpdateTaskClaimingExecutionPromotes: whoever owns a run can start or keep
+// TestUpdateTaskClaimingExecutionPromotes pins that whoever owns a run can start or keep
 // an in-flight state, including right after a stop.
 func TestUpdateTaskClaimingExecutionPromotes(t *testing.T) {
 	s := testStore(t)
@@ -951,8 +939,8 @@ func TestUpdateTaskClaimingExecutionPromotes(t *testing.T) {
 	}
 }
 
-// TestSetTaskAssignedPortsIsTargeted: ports are written while a run is live and
-// cleared when it ends, so the write must leave status and execution_state alone.
+// TestSetTaskAssignedPortsIsTargeted pins that ports are written while a run is live and
+// cleared when it ends, so the write leaves status and execution_state alone.
 func TestSetTaskAssignedPortsIsTargeted(t *testing.T) {
 	s := testStore(t)
 	if err := s.CreateProject(newProject("proj-ports", "ports", "/tmp/ports")); err != nil {
@@ -1053,7 +1041,7 @@ func TestSandboxMemoryPeakSurvivesFullRowUpdate(t *testing.T) {
 	if got.SandboxOOMKills != 2 {
 		t.Errorf("OOM kills = %d after a full-row UpdateTask, want 2 — UpdateTask must not own this column either", got.SandboxOOMKills)
 	}
-	// The caller broadcasts the struct it just wrote, so it must come back holding the peak the
+	// The caller broadcasts the struct it wrote, so it must come back holding the peak the
 	// sink recorded in the meantime.
 	if stale.SandboxMemoryPeakMB != 742 {
 		t.Errorf("the written-back copy carries peak %d, want 742", stale.SandboxMemoryPeakMB)
@@ -1168,7 +1156,7 @@ func TestDismissTaskMemoryAlertLandsOnTheRow(t *testing.T) {
 		t.Errorf("updated_at moved from %s to %s", before, got.UpdatedAt)
 	}
 
-	// A worse run re-armed the alert, so this replaces the numbers just stored.
+	// A worse run re-armed the alert, so this replaces the stored numbers.
 	if err := s.DismissTaskMemoryAlert("task-ack", 2048, 5, 1024); err != nil {
 		t.Fatalf("dismiss the re-armed alert: %v", err)
 	}
@@ -1273,8 +1261,8 @@ func TestSetMemoryPressurePausedOutputGuard(t *testing.T) {
 	}
 }
 
-// TestInFlightStatesSQLIsTheGoSet: the pool GetRunningSandboxedTasks hands the supervisor to pause must be
-// what types.ExecutionState.InFlight says. Both sides are derived here.
+// TestInFlightStatesSQLIsTheGoSet pins that the pool GetRunningSandboxedTasks hands the supervisor to
+// pause is what types.ExecutionState.InFlight says. Both sides are derived here.
 func TestInFlightStatesSQLIsTheGoSet(t *testing.T) {
 	for _, state := range []types.ExecutionState{
 		types.ExecStateIdle, types.ExecStateRunning, types.ExecStatePullingImage,

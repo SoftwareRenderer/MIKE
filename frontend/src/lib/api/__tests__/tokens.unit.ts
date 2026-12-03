@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Deterministic: fetch is stubbed, no network. The CSRF token is served by the
-// stubbed /api/auth/session endpoint, exactly like the sibling suites do.
+// Deterministic: fetch is stubbed, no network. The CSRF token comes from the stubbed
+// /api/auth/session endpoint, as the sibling suites do.
 
 let mockFetch: ReturnType<typeof vi.fn>;
 

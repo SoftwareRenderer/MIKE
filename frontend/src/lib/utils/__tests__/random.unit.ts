@@ -1,8 +1,6 @@
 /**
- * The identifiers the client mints for the server to store.
- *
- * A slip back to `crypto.randomUUID`, or to the clock plus `Math.random` as `generateId` used to
- * be, is visible only on an origin without `randomUUID` — which `withoutRandomUUID` fakes.
+ * The identifiers the client mints for the server to store. A fallback to the clock plus `Math.random`
+ * shows only on an origin without `randomUUID`, which `withoutRandomUUID` fakes.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { randomHex, randomUUIDv4 } from '../random';
@@ -11,8 +9,8 @@ import { generateId } from '$lib/api/helpers';
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /**
- * Run `run` with `crypto.randomUUID` unfindable, as it is on a non-secure origin. `delete` is a
- * no-op here because jsdom defines it on `Crypto.prototype`; an own property shadows that.
+ * `withoutRandomUUID` runs `run` with `crypto.randomUUID` unfindable, as it is on a non-secure origin.
+ * `delete` is a no-op here because jsdom defines it on `Crypto.prototype`; an own property shadows that.
  */
 function withoutRandomUUID<T>(run: () => T): T {
     const holder = crypto as unknown as Record<string, unknown>;
@@ -65,8 +63,8 @@ describe('generateId', () => {
     });
 
     it('asks the CSPRNG for every id, on an origin where randomUUID is absent', () => {
-        // The regression this holds shut: a slip back to the clock plus Math.random is invisible on a
-        // secure origin, where `randomUUID` answers first.
+        // The clock plus Math.random path never runs on a secure origin, where `randomUUID` answers
+        // first.
         const spy = vi.spyOn(Math, 'random');
         const ids = withoutRandomUUID(() => new Set(Array.from({ length: 100 }, () => generateId())));
         expect(ids.size).toBe(100);

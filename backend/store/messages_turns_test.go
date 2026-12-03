@@ -124,7 +124,7 @@ func TestGetUserTurnPageWalksPromptsWithoutRepeatingOne(t *testing.T) {
 }
 
 // A prompt longer than the label bound is quoted up to it: the response is bounded before the bytes are
-// read, and a pasted file cannot ride along just to name the turn it opened.
+// read, and a pasted file cannot ride along to name the turn it opened.
 func TestGetUserTurnPageBoundsTheQuotedLine(t *testing.T) {
 	s := testStore(t)
 	seedTurns(t, s, "task-1", "thread-1", 1, 1)

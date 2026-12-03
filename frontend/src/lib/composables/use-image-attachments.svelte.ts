@@ -120,7 +120,7 @@ export function useImageAttachments(options: ImageAttachmentsOptions) {
     function handlePicked(e: Event) {
         const input = e.target as HTMLInputElement;
         const files = Array.from(input.files ?? []);
-        // A value left behind means picking the same file twice fires change once.
+        // A value left behind means picking the same file twice sends change once.
         input.value = '';
         if (files.length === 0) return;
         void intake(sortTransferFiles(files));

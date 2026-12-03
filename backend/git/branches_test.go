@@ -1,7 +1,7 @@
 package git
 
 // branches.go owns the branch listing, the name-usability rule, the divergence point, the merged-into
-// answer and Main-branch recovery. The rule behind the refusals is the one written at usableBranchName:
+// answer and Main-branch recovery. The rule behind the refusals is the one written at usableBranchName():
 // a value git would read as more than one argument is never returned to a caller that hands it back.
 
 import (

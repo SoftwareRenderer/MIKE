@@ -148,7 +148,7 @@ describe('conflictBlocks', () => {
 });
 
 describe('minimalReplace', () => {
-  /** The change is only worth having if applying it really yields `after`. */
+  /** apply writes a change back into the text, which is what makes one checkable. */
   const apply = (before: string, { from, to, insert }: { from: number; to: number; insert: string }) =>
     before.slice(0, from) + insert + before.slice(to);
 
@@ -177,9 +177,9 @@ describe('minimalReplace', () => {
     it(`${name}: the change reproduces the file`, () => {
       const change = minimalReplace(before, after);
       expect(apply(before, change)).toBe(after);
-      // A change that rewrites the whole document reproduces it too, so where the answer is known
-      // the change is read against it: an edit card, a file save and the draft merge all pay for
-      // the bytes this span carries.
+      // A change that rewrites the whole document reproduces it too, so where the answer is known the
+      // change is read against it: an edit card, a file save and the draft merge each carry the bytes
+      // this span holds.
       if (exact) expect(change).toEqual(exact);
     });
   }

@@ -20,8 +20,6 @@ import (
 	"mike/backend/types"
 )
 
-// --- Test helpers for task handler validation tests ---
-
 // newTestTaskHandler creates a minimal TaskHandler backed by a temporary store.
 func newTestTaskHandler(t *testing.T) (*TaskHandler, *store.Store, string) {
 	t.Helper()
@@ -78,7 +76,6 @@ func doTaskRequest(t *testing.T, mux *http.ServeMux, method, path string, body a
 }
 
 // setupTaskValidationProject creates a project and task for PUT validation tests.
-// Uses hardcoded IDs "task-val-proj" and "task-val-task".
 func setupTaskValidationProject(t *testing.T, h *TaskHandler, s *store.Store) {
 	t.Helper()
 	projPath := t.TempDir()
@@ -148,8 +145,6 @@ func TestTaskHandler_POST_RefusesTheRetiredPlanMode(t *testing.T) {
 	}
 }
 
-// --- PUT handler git-ref validation ---
-//
 // TestTaskHandler_PUT_RefValidation is the whole validation matrix for the three
 // git-facing fields of PUT /api/projects/{projectID}/tasks/{taskID}. All three reach a
 // git command line, so each must be rejected before it becomes an argument: dash-prefixed
@@ -242,7 +237,6 @@ func TestTaskHandler_PUT_RefValidation(t *testing.T) {
 	}
 }
 
-// --- Combined validation: multiple fields at once ---
 // --- Every field of one body is validated before any of it is written ---
 
 // TestTaskHandler_PUT_EveryFieldIsValidatedBeforeAnyIsWritten covers the batch shape the panel sends:
@@ -297,7 +291,6 @@ func TestTaskHandler_PUT_EveryFieldIsValidatedBeforeAnyIsWritten(t *testing.T) {
 	}
 }
 
-// --- Existing tests (preserved below) ---
 // TestWorktreeExistsReflectsTheWorktreeDirectory: the board's list and one task's own answer both
 // report whether the task's worktree directory is on disk, from the same path, through two entry
 // points. Both are asserted in both directions: a row that claims a worktree the editor cannot open
@@ -346,7 +339,7 @@ func TestWorktreeExistsReflectsTheWorktreeDirectory(t *testing.T) {
 // Starting a parent task runs its subtasks autonomously (no human present to
 // answer ask_question). The selected subtask must therefore be marked
 // autostarted=true, so the auto-answer system answers its questions from parent
-// context instead of stopping to wait for a user.
+// context instead of stopping to wait for a person.
 
 // TestHandleCommitAndDone_ExcludesUnstagedFiles: untracked worktree files stay local.
 func TestHandleCommitAndDone_ExcludesUnstagedFiles(t *testing.T) {
@@ -376,7 +369,7 @@ func TestHandleCommitAndDone_ExcludesUnstagedFiles(t *testing.T) {
 		t.Fatalf("create worktree: %v", err)
 	}
 
-	// Staged change (should be committed) and untracked file (must not be).
+	// Staged change: committed. Untracked file: not committed.
 	if err := os.WriteFile(filepath.Join(wtPath, "staged.txt"), []byte("staged content\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -722,8 +715,8 @@ func TestClickRunsItsOwnTurnWhenNothingUnderItIsLeft(t *testing.T) {
 	}
 }
 
-// TestHandleStart_BlockedChildrenStayPending verifies that starting
-// a parent whose subtask is in Review does not start anything — the parent
+// TestHandleStart_BlockedChildrenStayPending: starting
+// a parent whose subtask is in Review starts nothing — the parent
 // stays started-but-pending until the child is moved to Done.
 func TestHandleStart_BlockedChildrenStayPending(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
@@ -814,7 +807,7 @@ func TestHandleMove_AwaitingUserLeafReturnsToReview(t *testing.T) {
 	if leaf.Status != types.StatusReview || leaf.ExecutionState != types.ExecStateIdle {
 		t.Errorf("task awaiting the user must return to review, not sit Pending in In Progress: status=%q state=%q", leaf.Status, leaf.ExecutionState)
 	}
-	// the column really changed, so the card lands on top of review
+	// the column changed, so the card lands on top of review
 	if leaf.MovedAt.IsZero() {
 		t.Errorf("moved_at did not advance — the row never changed column: moved_at=%v", leaf.MovedAt)
 	}
@@ -858,7 +851,7 @@ func TestHandleMove_AwaitingUserParentKeepsDoneChildren(t *testing.T) {
 	}
 }
 
-// TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace verifies that moving
+// TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace: moving
 // a parent to In Progress (a start) moves backlog descendants along but does
 // not drag them out of review (human gate) or done.
 func TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace(t *testing.T) {
@@ -1022,7 +1015,6 @@ func TestTitleGenerationDoesNotClobberTaskStatus(t *testing.T) {
 		t.Fatal("title call never reached the mock LLM")
 	}
 
-	// Start the task while the title call is in flight.
 	task, err := s.GetTask("title-clobber-proj", taskID)
 	if err != nil {
 		t.Fatal(err)
@@ -1035,7 +1027,6 @@ func TestTitleGenerationDoesNotClobberTaskStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Release the title call → the title update runs.
 	mock.Release()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -1434,7 +1425,7 @@ func TestHandleCommitAndDone_DoneWhenOnlyTheProjectOwnsTheConflict(t *testing.T)
 }
 
 // commitError reads the sentence the click answered with. "internal error" is what an unclassified failure
-// reads as, which is the regression these two tests exist to keep out.
+// reads as, which is what these two tests refuse to accept.
 func commitError(t *testing.T, rr *httptest.ResponseRecorder) string {
 	t.Helper()
 	var body map[string]string
@@ -1570,7 +1561,6 @@ func TestHandleCommitAndDoneNamesTheStrandedParkedWork(t *testing.T) {
 	}
 }
 
-// --- base_ref is a root task's own: nesting a task drops it ---
 // --- base_ref is a root task's own: nesting a task drops it ---
 
 // TestNestingATaskDropsItsBaseBranch: a subtask's baseline is its parent's branch, decided when it

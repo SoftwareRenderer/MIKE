@@ -39,7 +39,6 @@
     // Rows rendered beyond the viewport on each side.
     const ROW_BUFFER = 5;
 
-    // Scroll container ref
     // svelte-ignore non_reactive_update
     let scrollEl: HTMLElement | null = null;
 

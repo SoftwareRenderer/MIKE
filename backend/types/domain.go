@@ -1,7 +1,7 @@
 // Package types is the shared kernel: domain rows that double as API DTOs, request
-// payloads, the WebSocket vocabulary, and the rules every layer must agree on - Status and
-// ExecutionState, ref validation, branch slugging, crypto/rand task IDs.
-// Behavior belongs elsewhere; this is the vocabulary.
+// payloads, the WebSocket vocabulary, and the rules every layer must agree on — Status and
+// ExecutionState, ref validation, branch slugging, crypto/rand task IDs. Behaviour belongs
+// elsewhere; this is the vocabulary.
 package types
 
 import (
@@ -41,7 +41,8 @@ type Task struct {
 	// TitleLLM records that a model wrote the task title, rather than a person or the prompt's first
 	// line. Only a title a model wrote may name the task's branch.
 	TitleLLM bool `json:"-"`
-	// Autostarted records whether this execution was started autonomously
+	// Autostarted records that this run began without a click on this task; StartTask() resets it, and
+	// only such a run may be answered from the parent's context.
 	Autostarted bool      `json:"-"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -55,17 +56,17 @@ type Task struct {
 	SandboxOOMKills int64 `json:"sandbox_oom_kills,omitzero"`
 	// Nil when nobody dismissed the alert. Written only by Store.DismissTaskMemoryAlert.
 	MemoryAlertAck *MemoryAlertAck `json:"memory_alert_ack"`
-	// MemorySupervisorPaused is set when the memory supervisor pauses the task.
-	// Any user-initiated start or stop clears it, so the supervisor never resumes a task the user moved.
+	// MemorySupervisorPaused is set when the memory supervisor pauses the task. A start or stop a
+	// person asked for clears it, so the supervisor never resumes a task that person moved.
 	MemorySupervisorPaused bool `json:"memory_supervisor_paused,omitzero"`
 }
 
-// IsPlanMode returns true if the task is in plan mode.
+// IsPlanMode reports whether the task is in plan mode.
 func (t *Task) IsPlanMode() bool {
 	return t.OperatingMode == ModePlan
 }
 
-// IsExploreMode returns true if the task is in exploration mode.
+// IsExploreMode reports whether the task is in exploration mode.
 func (t *Task) IsExploreMode() bool {
 	return t.OperatingMode == ModeExplore
 }
@@ -111,14 +112,14 @@ type Config struct {
 	// UpdateCheckEnabled is the operator's answer to "may MIKE ask whether a newer release exists".
 	// Nil means never answered — off, and still owed the first-run question. docs/auto-update.md.
 	UpdateCheckEnabled *bool `json:"update_check_enabled,omitzero"`
-	// RunSiblingsParallel starts all of a parent's startable subtasks at once
-	// (instead of one at a time). Nil = off (sequential, the default).
+	// RunSiblingsParallel starts all of a parent's startable subtasks at once. Nil = off, which
+	// starts one at a time.
 	RunSiblingsParallel *bool `json:"run_siblings_parallel,omitzero"`
-	// SortOldestFirst puts the least recently moved card at the top of a board
-	// column. Nil = off (newest move on top, the default).
+	// SortOldestFirst puts the least recently moved card at the top of a board column. Nil = off,
+	// which keeps the newest move on top.
 	SortOldestFirst *bool `json:"sort_oldest_first,omitzero"`
-	// AutoMaximizeChatMobile maximizes the task chat while its input holds focus on
-	// the mobile layout. Nil = on (default).
+	// AutoMaximizeChatMobile maximizes the task chat while its input holds focus on the mobile
+	// layout. Nil = on (default).
 	AutoMaximizeChatMobile *bool `json:"auto_maximize_chat_mobile,omitzero"`
 	// CollapseReasoning keeps a turn's reasoning text off the wire while it streams; the chat shows its rate
 	// instead. Nil = off. docs/llm-streaming.md.
@@ -135,10 +136,10 @@ type Config struct {
 	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
 }
 
-// KeyboardShortcuts holds user-customizable keyboard shortcut bindings.
-// A nil binding means "use the default"; "" means disabled. Values are
-// normalized: modifiers in fixed order (control, meta, shift, alt) joined
-// with "+" then the key, which may be the pseudo-key "click" ("meta+click").
+// KeyboardShortcuts holds the shortcut bindings a person customizes. A nil binding means "use
+// the default"; "" means disabled. Values are normalized: modifiers in fixed order (control,
+// meta, shift, alt) joined with "+" then the key, which may be the pseudo-key "click"
+// ("meta+click").
 type KeyboardShortcuts struct {
 	// CreateTask opens the create-task dialog on the project board.
 	CreateTask *string `json:"create_task,omitzero"`
@@ -148,12 +149,12 @@ type KeyboardShortcuts struct {
 	OpenTerminal *string `json:"open_terminal,omitzero"`
 	// StartTask starts the task in the task view while the Start Task button is shown.
 	StartTask *string `json:"start_task,omitzero"`
-	// ToggleFullscreen maximizes or minimizes the focused area (chat, diff,
-	// file editor, terminal panel) in the task view / explorer views.
+	// ToggleFullscreen maximizes or minimizes the focused area (chat, diff, file editor, terminal
+	// panel) in the task view / explorer views.
 	ToggleFullscreen *string `json:"toggle_fullscreen,omitzero"`
-	// MultiSelectClick is the modifier+click combo that toggles task-card
-	// multi-select (e.g. "meta+click"). Other modifier clicks on a card are left
-	// to the browser, which opens the card's link in a new tab or window.
+	// MultiSelectClick is the modifier+click combo that toggles task-card multi-select (e.g.
+	// "meta+click"). Other modifier clicks on a card are left to the browser, which opens the
+	// card's link in a new tab or window.
 	MultiSelectClick *string `json:"multi_select_click,omitzero"`
 	// HideHints hides the keycap hints on shortcut buttons (tooltips stay).
 	HideHints *bool `json:"hide_hints,omitzero"`
@@ -184,7 +185,6 @@ type ModelSampling struct {
 	Seed              *int     `json:"seed,omitzero"`
 }
 
-// ModelConfig represents a model with its per-model settings.
 type ModelConfig struct {
 	Name              string         `json:"name"`
 	ReasoningEffort   string         `json:"reasoning_effort"`
@@ -230,13 +230,13 @@ type Provider struct {
 	ElectricityCostPerKwh float64       `json:"electricity_cost_per_kwh"`   // USD per kWh
 }
 
-// IsAgent returns true if this provider is any coding agent (not a standard LLM).
-// Agents are identified by having a non-LLM kind.
+// IsAgent reports whether this provider is a coding agent rather than a standard LLM: its kind
+// is not the LLM kind.
 func (p *Provider) IsAgent() bool {
 	return p.EffectiveKind() != ProviderKindLLM
 }
 
-// EffectiveKind returns the provider kind, defaulting to "llm" for backward compatibility.
+// EffectiveKind returns the provider kind; an empty Kind is the LLM kind.
 func (p *Provider) EffectiveKind() string {
 	if p.Kind == "" {
 		return ProviderKindLLM
@@ -244,7 +244,7 @@ func (p *Provider) EffectiveKind() string {
 	return p.Kind
 }
 
-// APIKeyValue returns the API key as a string (empty if nil).
+// APIKeyValue returns the API key as a string; nil is the empty string.
 func (p *Provider) APIKeyValue() string {
 	if p.APIKey == nil {
 		return ""

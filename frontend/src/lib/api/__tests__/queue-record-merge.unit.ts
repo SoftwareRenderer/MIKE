@@ -20,7 +20,7 @@ vi.mock('$lib/storage', async (importOriginal) => {
 
 const record = () => (persisted.queue ?? []).map((a: any) => a.params.taskId);
 
-/** A window that has just read the record — its own copy of the queue module. */
+/** A window that has read the record — its own copy of the queue module. */
 async function openWindow() {
     vi.resetModules();
     const mod = await import('$lib/api/queue');

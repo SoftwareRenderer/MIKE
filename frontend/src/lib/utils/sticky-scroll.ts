@@ -16,7 +16,8 @@ export interface SectionHeader {
 }
 
 /**
- * Detach the innermost bar a few lines early so it doesn't cover the next header.
+ * HEADER_DETACH_MARGIN detaches the innermost bar a few lines early, so it does not cover the next
+ * header.
  */
 const HEADER_DETACH_MARGIN = 3;
 
@@ -40,7 +41,7 @@ export function buildSectionHeaders(declarations: ScopeRange[]): SectionHeader[]
     const stack: SectionHeader[] = []; // ancestor path, innermost last
 
     for (const scope of combined) {
-        // Drop ancestors that no longer contain this scope.
+        // An ancestor that does not contain this scope has left the path.
         while (stack.length && stack[stack.length - 1].endLine < scope.endLine) {
             stack.pop();
         }
@@ -56,10 +57,10 @@ export function buildSectionHeaders(declarations: ScopeRange[]): SectionHeader[]
     return headers;
 }
 
-/** Effect to update section headers from the parent component. */
+/** updateHeadersEffect carries the section headers the parent component read. */
 export const updateHeadersEffect = StateEffect.define<SectionHeader[]>();
 
-/** StateField that reacts to updateHeadersEffect. */
+/** sectionHeadersField holds the headers the last updateHeadersEffect carried. */
 export const sectionHeadersField = StateField.define<SectionHeader[]>({
     create() { return []; },
     update(value, tr) {
@@ -81,7 +82,7 @@ export function getViewportTopLine(view: EditorView): number {
         if (scroller) {
             const rect = scroller.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0) {
-                // Probe the gutter first (x = +8), then the content's left
+                // The probe tries the gutter first (x = +8), then the content's left
                 // edge; a few pixel rows down to dodge exact boundaries.
                 for (const dx of [8, 0]) {
                     for (const dy of [2, 8, 16]) {
@@ -121,7 +122,7 @@ export function findStickyStack(
 
     const topLine = getViewportTopLine(view);
 
-    // Innermost scope containing the top line = the one with the greatest start
+    // The innermost scope containing the top line is the one with the greatest start
     // line that still spans the top line.
     let innermost: SectionHeader | null = null;
     for (const h of headers) {
@@ -131,7 +132,7 @@ export function findStickyStack(
     }
     if (!innermost) return [];
 
-    // Collect enclosing ancestors (contain the innermost's full range).
+    // Collect the enclosing ancestors, which contain the innermost's full range.
     const ancestors: SectionHeader[] = [];
     for (const h of headers) {
         if (h.line < innermost.line && h.endLine >= innermost.endLine) {
@@ -139,25 +140,25 @@ export function findStickyStack(
         }
     }
 
-    // The innermost bar detaches a few lines early so it doesn't cover the
-    // next header; enclosing scopes stay pinned while they remain active.
+    // The innermost bar detaches a few lines early so it does not cover the next
+    // header; enclosing scopes stay pinned while they remain active.
     const detachInnermost = topLine >= innermost.endLine - HEADER_DETACH_MARGIN;
     let stack = detachInnermost ? ancestors : [...ancestors, innermost];
 
-    // Keep the innermost MAX_STICKY_DEPTH bars (drop outermost if exceeded).
+    // findStickyStack keeps the innermost MAX_STICKY_DEPTH bars and drops the outermost first.
     if (stack.length > MAX_STICKY_DEPTH) {
         stack = stack.slice(stack.length - MAX_STICKY_DEPTH);
     }
     return stack;
 }
 
-/** Get gutter width in pixels. */
+/** getGutterWidth answers the gutter's width in pixels. */
 function getGutterWidth(editor: HTMLElement): number {
     const gutters = editor.querySelector('.cm-gutters') as HTMLElement | null;
     return gutters ? gutters.offsetWidth : 0;
 }
 
-/** Get scrollbar width in pixels. */
+/** getScrollbarWidth answers the scrollbar's width in pixels. */
 function getScrollbarWidth(editor: HTMLElement): number {
     const scroller = editor.querySelector('.cm-scroller') as HTMLElement | null;
     return scroller ? scroller.offsetWidth - scroller.clientWidth : 0;
@@ -200,25 +201,23 @@ function getHeaderLineHtml(view: EditorView, header: SectionHeader): string {
 }
 
 /**
- * Sticky scroll plugin: pins the stack of enclosing declaration headers
- * (e.g. class → function) to the top of the editor. Headers come in via
- * `updateHeadersEffect`; one `.cm-sticky-scroll-row` is rendered per scope,
- * outermost first.
+ * stickyScroll pins the stack of enclosing declaration headers (class → function, for example) to the
+ * top of the editor. The parent sends headers through `updateHeadersEffect`, and the plugin draws one
+ * `.cm-sticky-scroll-row` per scope, outermost first.
  *
- * Performance: scroll is batched per frame, `update()` ignores cursor-only
- * moves, re-renders are skipped while the pinned stack is unchanged, and
- * widths are cached (re-measured via ResizeObserver).
+ * Performance: one scroll update runs per frame, `update()` skips a cursor-only move, a re-render only
+ * happens when the pinned stack changed, and the plugin measures the widths on resize.
  */
 export function stickyScroll() {
     return ViewPlugin.fromClass(
         class StickyScroll {
             element: HTMLElement;
             currentStack: SectionHeader[] = [];
-            // Cache a signature of the rendered stack (line + text per row) to
-            // detect in-place edits (e.g. renames) and skip unchanged scrolls.
+            // renderedSignature is a signature of the rendered stack (line and text per row), which
+            // tells an in-place edit such as a rename from an unchanged scroll.
             renderedSignature = '';
 
-            // Cached geometry (re-measured via ResizeObserver, not per render).
+            // The plugin measures geometry on resize rather than per render.
             private gutterWidth = 0;
             private scrollbarWidth = 0;
 
@@ -233,14 +232,14 @@ export function stickyScroll() {
                 this.element.className = 'cm-sticky-scroll';
                 this.element.setAttribute('aria-hidden', 'true');
 
-                // view.dom is the editor root (positioned relatively by
-                // CodeMirror), so an absolute child at top:0 stays pinned.
+                // view.dom is the editor root, which CodeMirror positions relatively, so an absolute
+                // child at top:0 stays pinned.
                 if (view.dom.parentElement) {
                     this.insert(view);
                 }
             }
 
-            /** Attach the bar + listeners once the editor is in the DOM. */
+            /** insert attaches the bar and its listeners once the editor is in the DOM. */
             private insert(view: EditorView) {
                 if (this.element.parentElement) return;
                 view.dom.appendChild(this.element);
@@ -260,7 +259,7 @@ export function stickyScroll() {
                 this.updateSticky(view);
             }
 
-            /** Coalesce high-frequency scroll events into one update per frame. */
+            /** scheduleScrollUpdate coalesces high-frequency scroll events into one update per frame. */
             private scheduleScrollUpdate() {
                 if (this.frame !== null) return;
                 this.frame = requestAnimationFrame(() => {
@@ -271,7 +270,7 @@ export function stickyScroll() {
 
             private onResize(view: EditorView) {
                 this.measureWidths(view);
-                // Keep the overlay aligned even if only geometry changed.
+                // The overlay stays aligned when only the geometry changed.
                 if (this.currentStack.length > 0 && this.element.style.display !== 'none') {
                     this.position();
                 }
@@ -282,21 +281,21 @@ export function stickyScroll() {
                 this.scrollbarWidth = getScrollbarWidth(view.dom);
             }
 
-            /** Apply cached gutter/scrollbar offsets to the overlay. */
+            /** position applies the cached gutter and scrollbar offsets to the overlay. */
             private position() {
                 this.element.style.left = this.gutterWidth + 'px';
                 this.element.style.width = `calc(100% - ${this.gutterWidth}px - ${this.scrollbarWidth}px)`;
             }
 
             update(update: ViewUpdate) {
-                // If the view was created detached from the DOM, insert the bar
-                // on the first update. insert() recomputes, so we're done here.
+                // A view created detached from the DOM gets its bar on the first update. insert()
+                // recomputes, so the update ends there.
                 if (!this.element.parentElement && update.view.dom.parentElement) {
                     this.insert(update.view);
                     return;
                 }
 
-                // Only recompute on edits, scrolls, or new headers — skip cursor moves.
+                // Edits, scrolls and new headers recompute; a cursor move does not.
                 const headersChanged = update.transactions.some((tr) =>
                     tr.effects.some((e) => e.is(updateHeadersEffect)),
                 );
@@ -312,7 +311,7 @@ export function stickyScroll() {
                     return;
                 }
 
-                // Filter out headers outside the document to prevent RangeError in doc.line().
+                // A header outside the document would make doc.line() throw.
                 const lineCount = view.state.doc.lines;
                 const validHeaders = headers.filter((h) => h.line >= 1 && h.line <= lineCount);
                 if (validHeaders.length === 0) {
@@ -323,8 +322,8 @@ export function stickyScroll() {
                 const stack = findStickyStack(view, validHeaders);
 
                 if (stack.length > 0) {
-                    // Signature = each row's line + text; re-render only when the
-                    // pinned set or any header line's content actually changed.
+                    // The signature is each row's line and text, so a re-render happens when the pinned
+                    // set changes or a header line's content does.
                     const signature = stack
                         .map((h) => `${h.line}\u0000${view.state.doc.line(h.line).text}`)
                         .join('\u0001');
@@ -340,7 +339,7 @@ export function stickyScroll() {
                 }
             }
 
-            /** Render one bar per enclosing scope (outermost → innermost). */
+            /** renderStack draws one bar per enclosing scope, outermost first. */
             private renderStack(view: EditorView, stack: SectionHeader[]) {
                 this.element.innerHTML = '';
                 for (const header of stack) {

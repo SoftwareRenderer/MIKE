@@ -32,7 +32,7 @@ export function lspClientConfig({ extensions, rootUri, getFile, onMessage }: Lsp
         notificationHandlers: createLSPNotificationHandlers(onMessage),
         timeout: LSP_REQUEST_TIMEOUT_MS,
         // A code fence in a language server's markdown (the signature a hover card opens with) needs this
-        // hook: our grammars are all named `mike-declared`, so the renderer's "fence tag equals the
+        // hook: the app's grammars are all named `mike-declared`, so the renderer's "fence tag equals the
         // editor's language name" rule matches nothing and every signature would be monochrome.
         highlightLanguage: (tag: string) => getGrammarForFence(tag, getFile()),
         // @codemirror/lsp-client writes server docs to innerHTML in two files html-sinks.py cannot scan; this hook is the control.

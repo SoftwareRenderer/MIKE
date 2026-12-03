@@ -1,7 +1,6 @@
-// Package agent runs agent-type extensions as subprocesses.
-// A WASM adapter translates the agent's protocol; this package owns
-// the subprocess, its stdin/stdout bridge and the model listing.
-// Subprocesses get SafeAgentEnv to prevent leaking server secrets.
+// Package agent runs agent-type extensions as subprocesses. A WASM adapter translates the agent's
+// protocol; this package owns the subprocess, its stdin and stdout bridge, and the model listing. A
+// subprocess receives SafeAgentEnv, so no server secret reaches it.
 package agent
 
 import (
@@ -20,7 +19,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// AgentRunner manages an agent adapter and its subprocess; acts as I/O bridge.
+// AgentRunner holds one agent adapter and its subprocess and bridges the two.
 //
 // Data flow:
 //
@@ -33,30 +32,32 @@ type AgentRunner struct {
 	cmd     *exec.Cmd
 	mu      sync.Mutex
 	closed  bool
-	// guards eventChan against close-while-sending.
+	// sendMu guards eventChan against a close during a send.
 	sendMu         sync.RWMutex
 	channelsClosed bool
-	// makes channel teardown idempotent.
+	// closeOnce makes channel teardown idempotent.
 	closeOnce   sync.Once
 	eventChan   chan pkgagent.Event
 	statsChan   chan pkgagent.SessionStatsData
 	compactChan chan *pkgagent.CompactResult
-	// modelUpdated is closed (not sent to) so multiple waiters can observe it.
+	// modelUpdated carries one buffered signal, and senders never block on it.
 	modelUpdated chan struct{}
 	done         chan struct{}
 
-	// model name discovered via get_state
+	// modelName is the model in the agent's last get_state answer.
 	modelName string
-	// provider name discovered via persist entries; used for stats accumulation
+	// providerName is the provider in the agent's persist entries, which price the stats.
 	providerName string
-	// last known session stats from get_session_stats; used for persistence after agent exits
+	// lastStats is the agent's last get_session_stats answer, kept for persistence after the agent exits.
 	lastStats pkgagent.SessionStatsData
-	// accumulated cost from persist entries; fallback when get_session_stats doesn't report cost
+	// sessionCost is the cost summed from the agent's persist entries.
 	sessionCost float64
-	// session file path discovered via get_state; used for switch_session on restart
+	// sessionFile is the session path in the agent's last get_state answer.
 	sessionFile string
 }
 
+// RunnerConfig is one agent run's own settings. Three of its fields are interchangeable strings, so a
+// call site names each one.
 type RunnerConfig struct {
 	ExtensionName string                  `json:"extension_name"`
 	SessionName   string                  `json:"session_name"`
@@ -77,6 +78,7 @@ type RunnerDeps struct {
 	SandboxEnabled bool
 }
 
+// NewAgentRunner starts one agent run and returns its runner.
 func NewAgentRunner(ctx context.Context, deps RunnerDeps) (*AgentRunner, error) {
 	prepared, err := PrepareAgent(ctx, deps)
 	if err != nil {
@@ -85,7 +87,7 @@ func NewAgentRunner(ctx context.Context, deps RunnerDeps) (*AgentRunner, error) 
 	return prepared.Start(deps.SandboxMgr, deps.TaskID)
 }
 
-// Prepared initialized adapter not yet started; allows pre-flight binary check.
+// Prepared is an adapter that is loaded but not started, so a caller can check the binary first.
 type Prepared struct {
 	adapter      pkgagent.AgentAdapter
 	spCfg        pkgagent.SubprocessConfig
@@ -93,7 +95,8 @@ type Prepared struct {
 	sandbox      bool
 }
 
-// PrepareAgent initializes adapter and resolves subprocess config; refuses empty binary.
+// PrepareAgent loads the adapter, reads the subprocess configuration from it, and refuses an empty
+// binary.
 func PrepareAgent(ctx context.Context, deps RunnerDeps) (*Prepared, error) {
 	ext, worktreePath, sessionName, sandboxEnabled := deps.Ext, deps.WorktreePath, deps.SessionName, deps.SandboxEnabled
 	cfg := RunnerConfig{
@@ -104,7 +107,6 @@ func PrepareAgent(ctx context.Context, deps RunnerDeps) (*Prepared, error) {
 		Config:        ext.Config,
 		AgentManifest: ext.Manifest.Capabilities.GetAgent(),
 	}
-	// resolve config templates.
 	if cfg.AgentManifest != nil {
 		resolved := *cfg.AgentManifest
 		resolved.Sandbox = cfg.AgentManifest.ResolveSandboxTemplates(ext.Manifest.ConfigSchema)
@@ -138,10 +140,14 @@ func PrepareAgent(ctx context.Context, deps RunnerDeps) (*Prepared, error) {
 	}, nil
 }
 
+// Binary is the program the run would start.
 func (p *Prepared) Binary() string { return p.spCfg.Binary }
 
+// Close releases the adapter of a run that was never started.
 func (p *Prepared) Close() { p.adapter.Close() }
 
+// Start launches the subprocess, in a container when the project is sandboxed, and returns the running
+// runner.
 func (p *Prepared) Start(sandboxMgr *sandbox.SandboxManager, taskID string) (*AgentRunner, error) {
 	if p.sandbox && sandboxMgr == nil {
 		return nil, fmt.Errorf("agent %q is configured to run in a sandbox container, which needs a sandbox manager", p.spCfg.Binary)
@@ -156,7 +162,6 @@ func (p *Prepared) Start(sandboxMgr *sandbox.SandboxManager, taskID string) (*Ag
 		done:         make(chan struct{}),
 	}
 
-	// start subprocess.
 	if p.sandbox {
 		ph, err := sandboxMgr.StartProcess(taskID, p.spCfg.Binary, p.spCfg.Args)
 		if err != nil {
@@ -167,10 +172,8 @@ func (p *Prepared) Start(sandboxMgr *sandbox.SandboxManager, taskID string) (*Ag
 		r.stdin = ph.Stdin
 		r.stdout = ph.Stdout
 	} else {
-		// host mode: use SafeAgentEnv.
 		cmd := exec.Command(p.spCfg.Binary, p.spCfg.Args...)
 		cmd.Dir = p.worktreePath
-		// prevent leaking server secrets.
 		cmd.Env = SafeAgentEnv(p.spCfg.Env...)
 
 		stdin, err := cmd.StdinPipe()
@@ -198,8 +201,7 @@ func (p *Prepared) Start(sandboxMgr *sandbox.SandboxManager, taskID string) (*Ag
 		r.stdout = stdout
 	}
 
-	// start stdout reader.
-	// readCtx cancelled on runner close.
+	// readCtx ends when the runner closes, so the reader does not outlive the subprocess.
 	readCtx, readCancel := context.WithCancel(context.Background())
 	go func() {
 		<-r.done
@@ -211,6 +213,7 @@ func (p *Prepared) Start(sandboxMgr *sandbox.SandboxManager, taskID string) (*Ag
 	return r, nil
 }
 
+// Prompt sends one message to the agent, with an optional behaviour the adapter names.
 func (r *AgentRunner) Prompt(ctx context.Context, message string, behavior ...string) error {
 	data := map[string]any{"message": message}
 	if len(behavior) > 0 && behavior[0] != "" {
@@ -248,10 +251,12 @@ func (r *AgentRunner) send(ctx context.Context, command string) {
 	_, _ = r.stdin.Write(bytes)
 }
 
+// EventChan is the channel the runner publishes its agent events on.
 func (r *AgentRunner) EventChan() <-chan pkgagent.Event {
 	return r.eventChan
 }
 
+// Compact asks the agent to compact its context and waits for the result, ctx, or two minutes.
 func (r *AgentRunner) Compact(ctx context.Context) (*pkgagent.CompactResult, error) {
 	r.send(ctx, pkgagent.CommandCompact)
 	select {
@@ -264,6 +269,8 @@ func (r *AgentRunner) Compact(ctx context.Context) (*pkgagent.CompactResult, err
 	}
 }
 
+// QueryStats asks the agent for its session stats. A wait that ends without an answer returns the last
+// figure the runner saw.
 func (r *AgentRunner) QueryStats(ctx context.Context) pkgagent.SessionStatsData {
 	r.send(ctx, pkgagent.CommandStats)
 	select {
@@ -276,6 +283,7 @@ func (r *AgentRunner) QueryStats(ctx context.Context) pkgagent.SessionStatsData 
 	}
 }
 
+// QueryModel asks the agent for its state and returns the model name, or the last one seen.
 func (r *AgentRunner) QueryModel(ctx context.Context) string {
 	r.send(ctx, pkgagent.CommandGetState)
 	timeout := time.NewTimer(3 * time.Second)
@@ -291,6 +299,7 @@ func (r *AgentRunner) QueryModel(ctx context.Context) string {
 	return r.ModelName()
 }
 
+// SetModel tells the agent which model to use and waits for the state that confirms it.
 func (r *AgentRunner) SetModel(ctx context.Context, modelName string) {
 	r.mu.Lock()
 	if r.closed {
@@ -304,21 +313,19 @@ func (r *AgentRunner) SetModel(ctx context.Context, modelName string) {
 	}
 	r.mu.Unlock()
 
-	// Wait for the model to be updated (via response parsing → modelUpdated channel)
+	// The answer that names the model signals modelUpdated; a silent agent is answered by the timeout.
 	timeout := time.NewTimer(3 * time.Second)
 	defer timeout.Stop()
 
 	select {
 	case <-r.modelUpdated:
-		// Model updated successfully
 	case <-timeout.C:
 		logging.For(logging.Agent).Warnf("SetModel timed out waiting for response")
 	case <-ctx.Done():
-		// Context cancelled
 	}
 }
 
-// SwitchSession loads Pi session file.
+// SwitchSession tells the agent to load an existing session file.
 func (r *AgentRunner) SwitchSession(ctx context.Context, sessionPath string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -334,14 +341,14 @@ func (r *AgentRunner) SwitchSession(ctx context.Context, sessionPath string) boo
 	return err == nil
 }
 
-// SessionFile returns session file from get_state.
+// SessionFile is the session path in the agent's last get_state answer.
 func (r *AgentRunner) SessionFile() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.sessionFile
 }
 
-// ModelName returns model name from get_state.
+// ModelName is the model in the agent's last get_state answer, or "Agent" before one arrives.
 func (r *AgentRunner) ModelName() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -351,14 +358,14 @@ func (r *AgentRunner) ModelName() string {
 	return r.modelName
 }
 
-// ProviderName returns provider name from persist entries.
+// ProviderName is the provider in the agent's persist entries.
 func (r *AgentRunner) ProviderName() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.providerName
 }
 
-// LastStats returns last known session stats; prefer sessionCost.
+// LastStats is the agent's last session stats answer, with SessionCost replacing its cost.
 func (r *AgentRunner) LastStats() pkgagent.SessionStatsData {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -369,13 +376,14 @@ func (r *AgentRunner) LastStats() pkgagent.SessionStatsData {
 	return s
 }
 
-// SessionCost returns accumulated cost from persist entries.
+// SessionCost is the cost summed from the agent's persist entries.
 func (r *AgentRunner) SessionCost() float64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.sessionCost
 }
 
+// PID is the subprocess's process id, or -1 before one starts.
 func (r *AgentRunner) PID() int {
 	if r.cmd == nil || r.cmd.Process == nil {
 		return -1
@@ -383,6 +391,7 @@ func (r *AgentRunner) PID() int {
 	return r.cmd.Process.Pid
 }
 
+// Close ends the run: it aborts, waits for the process, and tears the channels down.
 func (r *AgentRunner) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -391,7 +400,6 @@ func (r *AgentRunner) Close() {
 	}
 	r.closed = true
 
-	// best-effort abort.
 	if r.stdin != nil {
 		abortCtx, abortCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		bytes := r.adapter.EncodeCommand(abortCtx, pkgagent.CommandAbort, nil)
@@ -402,7 +410,6 @@ func (r *AgentRunner) Close() {
 		r.stdin.Close()
 	}
 
-	// wait for exit or kill.
 	if r.cmd != nil && r.cmd.Process != nil {
 		done := make(chan error, 1)
 		go func() { done <- r.cmd.Wait() }()
@@ -425,7 +432,7 @@ func (r *AgentRunner) Close() {
 	r.closeChannels()
 }
 
-// closeChannels performs idempotent channel teardown.
+// closeChannels closes the runner's channels, once.
 func (r *AgentRunner) closeChannels() {
 	r.closeOnce.Do(func() {
 		r.sendMu.Lock()
@@ -437,7 +444,6 @@ func (r *AgentRunner) closeChannels() {
 }
 
 func (r *AgentRunner) readOutput(ctx context.Context) {
-	// close channels on exit.
 	defer r.closeChannels()
 
 	buf := make([]byte, 32*1024)
@@ -459,18 +465,17 @@ func (r *AgentRunner) readOutput(ctx context.Context) {
 }
 
 func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
-	// route stats.
 	if event.Type == pkgagent.EventTypeStats {
 		r.mu.Lock()
-		// merge session stats.
 		if event.Stats.ContextWindow > 0 {
 			r.lastStats = event.Stats
-			// Also accumulate the cost from get_session_stats
+			// A stats event that carries a context window reports the session total, so it replaces the
+			// running cost.
 			if event.Stats.Cost > 0 {
 				r.sessionCost = event.Stats.Cost
 			}
 		} else if event.Stats.Cost > 0 {
-			// Per-message cost from message_end — accumulate additively
+			// A message's own cost adds to the running total.
 			r.sessionCost += event.Stats.Cost
 		}
 		r.mu.Unlock()
@@ -482,7 +487,6 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 		return
 	}
 
-	// route compaction results.
 	if event.RawData != nil {
 		if cmd, ok := event.RawData["command"].(string); ok && cmd == "compact" {
 			result := &pkgagent.CompactResult{}
@@ -518,7 +522,6 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 		}
 	}
 
-	// route UI requests.
 	if event.Type == pkgagent.EventTypeStatus && event.RawData != nil {
 		if method, ok := event.RawData["ui_request_method"].(string); ok && method != "" {
 			if uiID, ok := event.RawData["ui_request_id"].(string); ok {
@@ -533,7 +536,6 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 			}
 		}
 
-		// update model name.
 		if modelName, ok := event.RawData["model_name"].(string); ok && modelName != "" {
 			r.mu.Lock()
 			r.modelName = modelName
@@ -543,7 +545,6 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 			default:
 			}
 		}
-		// update session file path.
 		if sessionFile, ok := event.RawData["session_file"].(string); ok && sessionFile != "" {
 			r.mu.Lock()
 			r.sessionFile = sessionFile
@@ -551,7 +552,6 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 		}
 	}
 
-	// capture provider name and cost.
 	if event.Type == pkgagent.EventTypePersist && len(event.PersistEntries) > 0 {
 		var turnCost float64
 		for _, entry := range event.PersistEntries {
@@ -567,7 +567,6 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 		}
 	}
 
-	// send to event channel.
 	r.sendMu.RLock()
 	if !r.channelsClosed {
 		select {

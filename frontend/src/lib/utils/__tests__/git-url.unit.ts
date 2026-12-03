@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { gitUrlCarriesCredentials } from '../git-url';
 
-// The queue is persisted to IndexedDB, so a URL queued while offline outlives the
-// tab. The rule has to catch the token a user pastes without also refusing every
-// private-repo URL — the ssh forms below are how those are normally cloned, and they
-// carry no secret.
+// storage.ts persists the queue, so a URL queued while offline outlives the
+// tab. The rule catches the token a person pastes without refusing every private-repo
+// URL: the ssh forms below are how those are normally cloned, and they carry no secret.
 
 describe('gitUrlCarriesCredentials', () => {
     it.each([

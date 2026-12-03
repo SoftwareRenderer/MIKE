@@ -14,12 +14,11 @@ export interface LineRange {
 }
 
 /**
- * Resolve the inclusive line range for a gutter click.
+ * resolveGutterClickRange answers the inclusive line range a gutter click selects.
  *
- * If the editor's text selection spans more than one line (`highlighted`,
- * the inclusive range of the touched lines) and the clicked line falls
- * inside it, the whole highlighted range is selected. Otherwise the clicked
- * line alone is selected.
+ * When the editor's text selection spans more than one line (`highlighted`, the inclusive range of the
+ * touched lines) and the clicked line falls inside it, the click selects the whole highlighted range;
+ * otherwise it selects the clicked line alone.
  */
 export function resolveGutterClickRange(
     clickedLine: number,

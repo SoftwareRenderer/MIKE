@@ -70,7 +70,7 @@ function fallbackName(filePath: string): string | undefined {
   return fallbackLanguage(filePath)?.language.name;
 }
 
-/** Tagged tokens a grammar produces, to assert a declared profile really ran. */
+/** tagged lists the tokens a grammar tags, which tells a declared profile from the fallback. */
 function tagged(filePath: string, source: string): Array<[string, string]> {
   const support = getLanguageSupport(filePath);
   if (!support) return [];
@@ -137,7 +137,7 @@ describe('resolveFile — the wire id and the label', () => {
     // The switch is sold as "diagnostics, completions, go-to-definition, and hover", and all of those
     // need a server. The grammar is declared data the manifest already shipped, so the file keeps its
     // colors and its wire id; only the channel is refused, which is isLSPAvailable's job (and its
-    // test). Answering `spec: null` here is the bug that read as "highlighting is broken for .ts".
+    // test).
     const resolved = resolveFile('a.ts');
     expect(resolved.spec).toStrictEqual(TS_PROFILE);
     // A grammar out of the declared profile, not the plain-text fallthrough: `interface` is a keyword
@@ -186,7 +186,7 @@ describe('getLanguageSupport — declared profile first, fallback second', () =>
   it('builds a grammar out of the declared profile', () => {
     addTypeScriptExt();
     const tokens = tagged('a.ts', "interface Box { x: number } // what\nconst s = '{';");
-    // The word from the original bug report is a keyword because the manifest said so.
+    // `interface` is a keyword because the manifest declared it, not because a core grammar knows it.
     expect(tokens.some(([text, name]) => text === 'interface' && name === 'keyword')).toBe(true);
     expect(tokens.some(([text]) => text === '// what')).toBe(true);
     expect(tokens.some(([text]) => text === "'{'")).toBe(true);
@@ -206,8 +206,8 @@ describe('getLanguageSupport — declared profile first, fallback second', () =>
   });
 
   it('uses the core fallback when nothing declares the file', () => {
-    // Compared against the fallback module itself, not against a name: the grammar's own casing is
-    // its business, and this test is about *which* grammar loads.
+    // Compared against the fallback module itself, not against a name: the grammar's own casing is its
+    // business, and what matters here is which grammar loads.
     for (const path of ['cfg.json', 'README.md', 'index.html', 'app.css', 'ci.yml', 'q.sql', 't.tmpl']) {
       expect(getLanguageSupport(path)?.language.name, path).toBe(fallbackName(path));
     }
@@ -230,8 +230,8 @@ describe('getLanguageSupport — declared profile first, fallback second', () =>
 
   it('gives a declared language a name that is deliberately not a language id', () => {
     addTypeScriptExt();
-    // The client falls back to Language.name when no id is passed — the bug this layer exists for,
-    // so a declared grammar answers with a name no server can mistake for a language.
+    // The client falls back to Language.name when no id arrives, so a declared grammar answers with a
+    // name no server can mistake for a language.
     expect(getLanguageSupport('a.ts')?.language.name).toBe('mike-declared');
     expect(resolveFile('a.ts').languageId).toBe('typescript');
   });

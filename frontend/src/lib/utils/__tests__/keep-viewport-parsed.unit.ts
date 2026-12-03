@@ -17,7 +17,7 @@ import { forceParsing, syntaxTreeAvailable } from '@codemirror/language';
 const forceParsingMock = vi.mocked(forceParsing);
 const syntaxTreeAvailableMock = vi.mocked(syntaxTreeAvailable);
 
-// Captured requestAnimationFrame callbacks (we control frame timing).
+// Captured requestAnimationFrame callbacks; the test decides when a frame runs.
 let rafCallbacks: FrameRequestCallback[];
 let cancelRaf: ReturnType<typeof vi.fn>;
 
@@ -33,14 +33,14 @@ function makeView(doc: string, withLang: boolean): any {
     };
 }
 
-/** Create the plugin instance exactly like EditorView would. */
+/** newPlugin builds the plugin instance the way EditorView builds one. */
 function createPlugin(view: any, timeout = 16, limit = 1_000_000) {
     const plugin = keepViewportParsed(timeout, limit);
     return { plugin, instance: (plugin as any).create(view) };
 }
 
 function runFrames(count = 100) {
-    // Run captured rAF callbacks in order, following chains until exhausted.
+    // Runs the captured requestAnimationFrame callbacks in order, following each chain to its end.
     for (let i = 0; i < count && rafCallbacks.length > 0; i++) {
         const cb = rafCallbacks.shift()!;
         cb(performance.now());

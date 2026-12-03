@@ -12,8 +12,8 @@ import (
 	"testing"
 )
 
-// writeHook installs an executable hook in a repo's .git/hooks and returns the marker path it
-// touches. The hook's body is the thing under test's behalf: if it ran, the marker exists.
+// writeHook installs an executable hook in a repository's .git/hooks and returns the marker path it touches.
+// If the hook runs, the marker exists.
 func writeHook(t *testing.T, repo, hook, body string) string {
 	t.Helper()
 	hooksDir := filepath.Join(repo, ".git", "hooks")
@@ -29,9 +29,8 @@ func writeHook(t *testing.T, repo, hook, body string) string {
 	return marker
 }
 
-// initRepo creates a throwaway repo with one commit, hermetically: the identity is passed with -c
-// so the test does not depend on the machine's git config (AGENTS.md: some tests here shell out to
-// a real git commit and need an identity; this one refuses to inherit one).
+// initRepo creates a throwaway repository with one commit. The identity is passed with -c, so the test does
+// not depend on the machine's git config.
 func initRepo(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
@@ -51,9 +50,8 @@ func initRepo(t *testing.T) string {
 	return repo
 }
 
-// TestPreCommitHookNeverRuns: a repository's own pre-commit hook runs arbitrary code as the server
-// user. The hook exits 1, so "the commit succeeded" is an independent assertion that the hook did not
-// run, not just a missing marker file.
+// TestPreCommitHookNeverRuns covers a repository's own pre-commit hook, which would run arbitrary code as the
+// server user. The hook exits 1, so "the commit succeeded" asserts on its own that the hook did not run.
 func TestPreCommitHookNeverRuns(t *testing.T) {
 	repo := initRepo(t)
 	marker := writeHook(t, repo, "pre-commit", "exit 1")
@@ -75,9 +73,8 @@ func TestPreCommitHookNeverRuns(t *testing.T) {
 	}
 }
 
-// TestExecutionFenceIsWhatStopsTheHook is the control case. Without it the test above passes just as
-// well if the fence ever silently stops being applied, or if git changes where it looks for hooks:
-// nothing would have proved the hook was capable of firing in this environment.
+// TestExecutionFenceIsWhatStopsTheHook is the control case: the hook must be capable of firing in this
+// environment, or the fenced test above proves nothing about the fence.
 func TestExecutionFenceIsWhatStopsTheHook(t *testing.T) {
 	repo := initRepo(t)
 	marker := writeHook(t, repo, "pre-commit", "exit 1")
@@ -85,8 +82,7 @@ func TestExecutionFenceIsWhatStopsTheHook(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatalf("modify file: %v", err)
 	}
-	// Deliberately an unfenced process: os.Environ(), no core.hooksPath. This is the shape the
-	// codebase had before backend/git/env.go existed.
+	// An unfenced process on purpose: os.Environ(), no core.hooksPath.
 	cmd := exec.Command(gitBinary, "-C", repo, "add", "a.txt")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git add: %v\n%s", err, out)
@@ -104,9 +100,8 @@ func TestExecutionFenceIsWhatStopsTheHook(t *testing.T) {
 	}
 }
 
-// setRepoConfig writes one value into the repository's own .git/config, which is the shape a repo
-// arrives with when it was copied, restored or unpacked rather than cloned (`git clone` writes a
-// fresh config and does not carry [core] over).
+// setRepoConfig writes one value into the repository's own .git/config — the shape a repository arrives with
+// when it was copied, restored or unpacked rather than cloned, since `git clone` writes a fresh config.
 func setRepoConfig(t *testing.T, repo, key, value string) {
 	t.Helper()
 	cmd := Command(repo, "config", "--local", key, value)
@@ -124,9 +119,9 @@ func fsmonitorMarker(t *testing.T, repo string) string {
 	return marker
 }
 
-// TestRepoFsmonitorNeverRuns covers the config-driven half of the fence. core.fsmonitor is not a
-// hook, so core.hooksPath never reached it: `git status` — which this server runs continuously in
-// every registered checkout — executes the command the repository named.
+// TestRepoFsmonitorNeverRuns covers the config-driven half of the fence. core.fsmonitor is not a hook, so
+// core.hooksPath does not reach it: `git status` — which this server runs continuously in every registered
+// checkout — executes the command the repository named.
 func TestRepoFsmonitorNeverRuns(t *testing.T) {
 	repo := initRepo(t)
 	marker := fsmonitorMarker(t, repo)
@@ -139,14 +134,13 @@ func TestRepoFsmonitorNeverRuns(t *testing.T) {
 	}
 }
 
-// TestUnfencedFsmonitorRuns is the control case: the config value must be capable of firing in this
-// environment, or the test above proves nothing about the fence.
+// TestUnfencedFsmonitorRuns is the control case: the config value must be able to fire in this environment, or
+// the test above proves nothing about the fence.
 func TestUnfencedFsmonitorRuns(t *testing.T) {
 	repo := initRepo(t)
 	marker := fsmonitorMarker(t, repo)
 
-	// Deliberately an unfenced process: os.Environ(), no GIT_CONFIG_* — the shape this repo had
-	// before backend/git/env.go existed.
+	// An unfenced process on purpose: os.Environ(), no GIT_CONFIG_*.
 	cmd := exec.Command(gitBinary, "-C", repo, "status", "--porcelain")
 	cmd.Env = os.Environ()
 	out, err := cmd.CombinedOutput()
@@ -159,9 +153,9 @@ func TestUnfencedFsmonitorRuns(t *testing.T) {
 	}
 }
 
-// TestPostCheckoutHookNeverRunsOnWorktreeAdd covers the case --no-verify structurally cannot:
-// `git worktree add` has no --no-verify flag, and it runs post-checkout. CreateWorktree is a hot
-// path, so this is the hook a repository would most reliably get executed.
+// TestPostCheckoutHookNeverRunsOnWorktreeAdd covers the case --no-verify structurally cannot: `git worktree
+// add` has no --no-verify flag, and it runs post-checkout. CreateWorktree is a hot path, so this is the hook a
+// repository would most reliably get executed.
 func TestPostCheckoutHookNeverRunsOnWorktreeAdd(t *testing.T) {
 	repo := initRepo(t)
 	marker := writeHook(t, repo, "post-checkout", "exit 0")
@@ -190,13 +184,11 @@ func TestPostCheckoutHookNeverRunsOnWorktreeAdd(t *testing.T) {
 	}
 }
 
-// One rule, three entry points: nothing the server was launched with reaches a git subprocess, and
-// every one of them was the leak once. Env() is the allowlist itself, CloneEnv() was
-// `append(os.Environ(), …)` for years — and a clone is the one git operation whose arguments come
-// straight from an HTTP request — and Command() is the only place this repo builds a git process, so
-// an empty cmd.Env there would hand os/exec the whole server environment. Each entry point is checked
-// against the same secret set and for the policy it exists to apply, so a future "simplification"
-// back to os.Environ() cannot keep the assertion by accident.
+// One rule, three entry points: nothing the server was launched with reaches a git subprocess. Env() is the
+// allowlist itself, CloneEnv() carries the transport fence — a clone is the one git operation whose arguments
+// come straight from an HTTP request — and Command() is the only place this repo builds a git process, so an
+// empty cmd.Env there would hand os/exec the whole server environment. Each entry point is checked against the
+// same secret set and for the policy it exists to apply.
 func TestNoServerEnvironmentReachesAGitSubprocess(t *testing.T) {
 	secrets := map[string]string{
 		"MIKE_ENCRYPTION_KEY":          "the-key-that-decrypts-every-provider",
@@ -271,11 +263,10 @@ func TestNoServerEnvironmentReachesAGitSubprocess(t *testing.T) {
 }
 
 // Env()'s allowlist has three failure shapes, all of them about which names the child sees: git's own
-// credentials going missing (pushing to a private remote is a supported workflow, and this is why
-// backend/agent/env.go once sanctioned os.Environ() for this package), an allowed name present but
-// empty (ssh-agent clients read `SSH_AUTH_SOCK=` as a configured-but-broken agent instead of falling
-// back), and a caller's extra outranking the policy (os/exec keeps the LAST occurrence, so policy
-// after extras is what makes the execution fence unforgeable from a call site).
+// credentials going missing (pushing to a private remote is a supported workflow), an allowed name present but
+// empty (ssh-agent clients read `SSH_AUTH_SOCK=` as a configured-but-broken agent rather than falling back),
+// and a caller's extra outranking the policy (os/exec keeps the last occurrence, so policy after extras is what
+// makes the execution fence unforgeable from a call site).
 func TestEnvCarriesWhatGitNeedsAndNothingElse(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -372,8 +363,6 @@ func TestExecutionFenceShape(t *testing.T) {
 		}
 	}
 
-	// The count is the one thing about this mechanism that fails silently, so it is derived here
-	// rather than repeated.
 	keys := 0
 	for _, entry := range fence {
 		if strings.HasPrefix(entry, "GIT_CONFIG_KEY_") {
@@ -420,8 +409,8 @@ func TestRepoEditorNeverRuns(t *testing.T) {
 	}
 }
 
-// TestUnfencedRepoEditorRuns is the control case: without GIT_EDITOR the repository's editor must
-// really run here, or the fenced assertion above proves nothing.
+// TestUnfencedRepoEditorRuns is the control case: without GIT_EDITOR the repository's editor must run here,
+// or the fenced assertion above proves nothing.
 func TestUnfencedRepoEditorRuns(t *testing.T) {
 	repo := initRepo(t)
 	marker := editorMarker(t, repo)
@@ -501,13 +490,12 @@ func moduleRoot(t *testing.T) string {
 	}
 }
 
-// notOurTree lists the paths, relative to the module root, that are not this repo's code:
-// extensions/ holds pulled artifacts from another module (the pi adapter, tested over in
-// ../MIKE-extensions/agent/pi), and .worktrees/ holds full checkouts of this same tree.
+// notOurTree lists the paths, relative to the module root, that are not this repo's code: extensions/ holds
+// pulled artifacts from another module (the pi adapter, tested over in ../MIKE-extensions/agent/pi), and
+// .worktrees/ holds full checkouts of this same tree.
 //
-// These are matched on the path RELATIVE TO THE ROOT, never on the base name. The first version
-// skipped any directory named "extensions", which also skipped backend/extensions/ — hiding three
-// git spawns in backend/extensions/registry.go behind the name of an unrelated top-level directory.
+// They are matched on the path relative to the root, never on the base name: a name match would also skip
+// backend/extensions/, hiding the git spawns in backend/extensions/registry.go.
 var notOurTree = []string{".worktrees", "node_modules", "extensions", "vendor", "dist"}
 
 func skipPath(rel string) bool {
@@ -521,16 +509,14 @@ func skipPath(rel string) bool {
 			return true
 		}
 	}
-	// Dot-directories (.git, and anything editor- or tool-created) are never our Go source.
+	// Dot-directories (.git, and anything editor- or tool-created) are never this repo's Go source.
 	return strings.HasPrefix(first, ".")
 }
 
-// TestNoGitSubprocessSpawnsOutsideGit is the structural gate. The environment allowlist and the
-// execution fence are only real if there is one place that starts git: every additional
-// exec.Command("git") is a spawn point that would have to remember both, and there were 71 of them
-// across 12 files before env.go existed. A source-walking test is the established shape for this in
-// this repo (frontend/i18n-gate.py, frontend/html-sinks.py) and, unlike a comment in AGENTS.md, it
-// fails the build.
+// TestNoGitSubprocessSpawnsOutsideGit is the structural gate. The environment allowlist and the execution fence
+// are only real if one place starts git: every additional exec.Command("git") is a spawn point that would have
+// to remember both. A source-walking test is the established shape for this in this repo
+// (frontend/i18n-gate.py, frontend/html-sinks.py) and, unlike a comment, it fails the build.
 func TestNoGitSubprocessSpawnsOutsideGit(t *testing.T) {
 	root := moduleRoot(t)
 	const spawnFile = "backend/git/env.go" // compared against filepath.ToSlash(rel)
@@ -551,10 +537,9 @@ func TestNoGitSubprocessSpawnsOutsideGit(t *testing.T) {
 			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return nil
 			}
-			// _test.go is exempt for a reason beyond churn: the invariant protects the server
-			// process, and a test needs to construct its own fixtures — including, in this very file,
-			// an intentionally UNFENCED git subprocess as the control case that proves the fence is
-			// what stops a hook. Fencing tests would make the control unwriteable.
+			// _test.go is exempt for a reason beyond churn: the invariant protects the server process, and a
+			// test must build its own fixtures — including, in this file, an intentionally unfenced git
+			// subprocess as the control case that proves the fence stops the hook.
 			f, err := os.Open(path)
 			if err != nil {
 				return err
@@ -587,20 +572,18 @@ func TestNoGitSubprocessSpawnsOutsideGit(t *testing.T) {
 	}
 }
 
-// gitSpawnRe matches a line that starts the git binary at ANY argument position - exec.Command,
-// exec.CommandContext, and the osexec-aliased forms. It matches the whole line rather than what follows
-// "exec.Command(" because the first version did exactly that and was blind to CommandContext(ctx, "git",
-// ...), the form this package now uses everywhere. A gate that goes blind when the pattern it guards
-// against becomes idiomatic is worse than no gate: it reports "clean". TestIsGitSpawn pins every form.
+// gitSpawnRe matches a line that starts the git binary at any argument position - exec.Command,
+// exec.CommandContext and the osexec-aliased forms. It matches the whole line rather than what follows
+// "exec.Command(", because a gate blind to CommandContext(ctx, "git", ...) reports "clean" while the spawn it
+// guards against becomes idiomatic. TestIsGitSpawn pins every form.
 var gitSpawnRe = regexp.MustCompile(`exec\.Command(Context)?\([^)]*"git"`)
 
 func isGitSpawn(line string) bool {
 	return gitSpawnRe.MatchString(line)
 }
 
-// TestIsGitSpawn is the test for the matcher, not for the code: every form the codebase uses or is
-// about to use must be detected, and one non-git spawn must NOT be, or the gate's silence means
-// nothing.
+// TestIsGitSpawn is the test for the matcher: every form the codebase uses or is about to use must be detected,
+// and one non-git spawn must not be, or the gate's silence means nothing.
 func TestIsGitSpawn(t *testing.T) {
 	mustCatch := []string{
 		`cmd := exec.Command("git", args...)`,

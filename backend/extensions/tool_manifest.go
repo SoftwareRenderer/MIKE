@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// A tool declaration is checked when the manifest is stored. The request origin must be a configured url property, not a hardcoded host.
+// A tool declaration is data, so validation happens when the manifest is stored, not at run time.
 
 const (
 	// Every definition is sent with every request to the provider.
@@ -26,7 +26,7 @@ const (
 	maxResponseFields     = 8
 	maxPathLen            = 128
 
-	// Capped to protect model context.
+	// The result caps bound what one answer can spend of the model's context.
 	defaultToolResults      = 10
 	MaxToolResults          = 25
 	defaultToolSnippetChars = 500
@@ -42,7 +42,7 @@ var (
 	placeholderPattern = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
 )
 
-// validateTools checks manifests during install, update, and PUT.
+// validateTools checks a tool declaration at install, update and PUT.
 func validateTools(caps *Capabilities, schema *ConfigSchema) error {
 	tools := caps.GetTools()
 	if len(tools) == 0 {
@@ -102,7 +102,7 @@ func (c *Capabilities) toolPeerNames() []string {
 	return peers
 }
 
-// Validate ensures request templates only name existing schema properties.
+// Validate checks that a request template names only properties the schema declares.
 func (t *ToolConfig) Validate(schema *ConfigSchema) error {
 	if t == nil {
 		return nil
@@ -113,7 +113,7 @@ func (t *ToolConfig) Validate(schema *ConfigSchema) error {
 	if types.IsCoreToolName(t.Name) {
 		return fmt.Errorf("name %q belongs to a core tool — a contributed tool with a core name shadows the one the model would expect to reach", t.Name)
 	}
-	// The mcp_ prefix is reserved for MCP servers.
+	// The mcp_ prefix belongs to tools from a registered MCP server.
 	if strings.HasPrefix(t.Name, types.MCPToolNamePrefix) {
 		return fmt.Errorf("name %q starts with %q, which is reserved for tools from a registered MCP server", t.Name, types.MCPToolNamePrefix)
 	}
@@ -226,7 +226,7 @@ func (r ToolResponse) validate() error {
 	return nil
 }
 
-// The manifest may only specify the path following the configured origin to prevent it from choosing its own host.
+// A declaration states only the path after the configured origin, so it cannot choose a host.
 func validateURLTemplate(raw string, schema *ConfigSchema, params map[string]bool) error {
 	const where = "request.url"
 	if raw == "" {
@@ -313,7 +313,7 @@ func originPlaceholder(raw string) string {
 	return strings.TrimPrefix(name, "config.")
 }
 
-// An unresolved placeholder would be sent upstream verbatim.
+// An unresolved placeholder would go upstream verbatim, so every one must name something declared.
 func validatePlaceholders(tmpl string, schema *ConfigSchema, params map[string]bool, where string) error {
 	if strings.Count(tmpl, "{{") != strings.Count(tmpl, "}}") {
 		return fmt.Errorf("%s %q has an unbalanced placeholder", where, tmpl)
@@ -346,7 +346,7 @@ func validatePlaceholders(tmpl string, schema *ConfigSchema, params map[string]b
 	return nil
 }
 
-// A blank default is no default.
+// splitDefault reads the "|default" off a placeholder body. A blank default is no default.
 func splitDefault(body string) (name string, hasDefault bool) {
 	name, def, found := strings.Cut(body, "|")
 	if !found || strings.TrimSpace(def) == "" {
@@ -355,7 +355,7 @@ func splitDefault(body string) (name string, hasDefault bool) {
 	return name, true
 }
 
-// Numeric segments address array elements.
+// validateDottedPath checks a declared answer path of dotted field names and array indices.
 func validateDottedPath(where, path string) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("%s is empty", where)
@@ -371,7 +371,7 @@ func validateDottedPath(where, path string) error {
 	return nil
 }
 
-// url properties may not have defaults to ensure the address is provided by the user.
+// A `url` property may declare no default: the address is a grant a person has to type.
 func (s *ConfigSchema) validateURLProperties() error {
 	if s == nil {
 		return nil
@@ -496,7 +496,7 @@ func ConfiguredURLOf(key string, config map[string]any) (string, error) {
 	return text, nil
 }
 
-// ParseTargetURL reads a user-provided address and ensures the port is explicit for consistent comparison.
+// ParseTargetURL reads an address a person typed and makes the port explicit for comparison.
 func ParseTargetURL(raw string) (host, origin string, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

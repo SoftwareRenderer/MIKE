@@ -17,9 +17,8 @@ function openAt(path: string, line: number, reveal = 1): OpenFileTab[] {
 
 describe('revealFileTab', () => {
     it('a second result in an already-open file lands its line on that tab', () => {
-        // The reported bug: "Find in files" opens the file on the first result,
-        // and the second result in the same file scrolled nowhere, because the
-        // already-open branch switched tabs without recording the line.
+        // "Find in files" opens the file on the first result, and the second result in the same file has
+        // to scroll there too, so the already-open branch records the line as well as switching to it.
         const first = revealFileTab([], 'main.go', 10, nonePinned);
         const second = revealFileTab(first, 'main.go', 42, nonePinned);
 

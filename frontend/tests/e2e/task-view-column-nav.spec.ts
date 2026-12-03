@@ -7,9 +7,6 @@ import {
 isolatedProject();
 
 
-// ============================================================
-// TASK VIEW COLUMN NAVIGATION (Board / Chat / Diff)
-// ============================================================
 // Left/Right cycle focus Board -> Chat -> Diff -> Board (cyclic); Up/Down
 // dispatches on the focused column (cards / page-scroll / file headers).
 // Chromium project (no config mutation).
@@ -249,8 +246,8 @@ test.describe.serial('Task view column navigation', () => {
         });
         // Direction, not distance: the step is the list's own (80px per ArrowUp/Down, 0.8x its
         // tracked clientHeight for PageUp/Down), and an injected maxHeight measures the app
-        // against a height it has not re-measured yet. Down goes down, Up comes back.
-        // Settle before zeroing too: if the list auto-scrolls while we measure, the reset loses
+        // against a height it has not re-measured yet. Down goes down, Up comes back. Settle
+        // before zeroing too: if the list auto-scrolls during the measurement, the reset loses
         // and scrollTop never reads 0 — which looks like "the chat will not scroll".
         const settledScrollTop = async () => {
             let prev = -1;
@@ -286,7 +283,7 @@ test.describe.serial('Task view column navigation', () => {
             .toBe(true);
 
         // Down in the chat INPUT must not scroll (native text editing).
-        // Captured only once the scroller is QUITE (see above): a position sampled mid-settle
+        // Captured only once the scroller is quiet (see above): a position sampled mid-settle
         // moves on its own, which reads exactly like the key having scrolled the list.
         await input.focus();
         const inputTop = await settledScrollTop();

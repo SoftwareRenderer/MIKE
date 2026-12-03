@@ -31,13 +31,11 @@ func envFlags(t *testing.T, args []string) []string {
 	return got
 }
 
-// TestContainerEnvArgs is the whole of "the container environment is only what was
-// configured": one row per configuration a project's Sandbox Configuration or an agent
-// extension's `sandbox_env` can arrive with, and the exact `-e` values the container is
-// created with. The hardcoded TERM/PATH this replaces overrode the image's own ENV, so an
-// invented variable is as much a failure as a lost one, and the agent extension's list is
-// ordered before the project's so podman's later-flag-wins rule makes the project's the one
-// that counts.
+// TestContainerEnvArgs is the whole of "the container environment is only what was configured": one row
+// per configuration a project's Sandbox Configuration or an agent extension's `sandbox_env` can arrive
+// with, and the exact `-e` values the container is created with. A hardcoded TERM or PATH would override the
+// image's own ENV, so an invented variable is as much a failure as a lost one. The agent extension's list is
+// ordered before the project's, so podman's later-flag-wins rule makes the project's the one that counts.
 func TestContainerEnvArgs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -150,8 +148,8 @@ func TestEnvArgsNeverEmitABareFlag(t *testing.T) {
 	}
 }
 
-// TestContainerEnvArgs_RejectsAMalformedKey: a configuration row that cannot become a clean
-// assignment is refused, and the container does not start. Silently dropping it would produce a
+// TestContainerEnvArgs_RejectsAMalformedKey: a configuration row that cannot become a valid
+// assignment is refused, and the container does not start. Dropping it silently would produce a
 // container missing a variable nobody told anyone about.
 func TestContainerEnvArgs_RejectsAMalformedKey(t *testing.T) {
 	for _, tc := range []struct {
@@ -177,8 +175,7 @@ func TestContainerEnvArgs_RejectsAMalformedKey(t *testing.T) {
 	}
 }
 
-// TestShellExecArgs: the terminal still gets TERM, on its own exec rather than
-// baked into the container.
+// TestShellExecArgs: the terminal still gets TERM, on its own exec rather than on the container.
 func TestShellExecArgs(t *testing.T) {
 	got := shellExecArgs("kanban-sandbox-t1", "/home/sandbox/proj", "bash")
 	want := []string{"exec", "-it", "-e", "TERM=xterm-256color", "-w", "/home/sandbox/proj", "kanban-sandbox-t1", "bash"}

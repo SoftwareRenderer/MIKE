@@ -8,9 +8,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// ResolveMainBranch returns the branch to use for a task's Main thread. If the canonical
-// branch is missing, it tries to recover a slug-named branch (task/<slug>-<random6>) before
-// falling back to the canonical branch.
+// ResolveMainBranch returns the branch a task's Main thread uses. When the canonical branch is missing it
+// recovers a slug-named branch (task/<slug>-<random6>) and otherwise names the canonical branch.
 func (wm *WorktreeManager) ResolveMainBranch(projectID, taskID, title, canonicalBranch string) string {
 	if canonicalBranch == "" {
 		canonicalBranch = types.TaskBranchPrefix + taskID
@@ -36,7 +35,7 @@ func (wm *WorktreeManager) ResolveMainBranch(projectID, taskID, title, canonical
 	if len(matches) == 0 {
 		return canonicalBranch
 	}
-	// Multiple slug matches (e.g. re-created tasks): pick the most recent commit.
+	// Several slug matches mean re-created tasks; the branch with the newest commit wins.
 	best := matches[0]
 	var bestTS int64 = -1
 	for _, b := range matches {
@@ -53,7 +52,7 @@ func (wm *WorktreeManager) ResolveMainBranch(projectID, taskID, title, canonical
 	return best
 }
 
-// ListProjectBranches lists branch names in a project that match the given prefix.
+// ListProjectBranches lists the branch names in one project that match the prefix.
 func (wm *WorktreeManager) ListProjectBranches(projectID, prefix string) ([]string, error) {
 	project, err := wm.store.GetProject(projectID)
 	if err != nil {
@@ -62,8 +61,8 @@ func (wm *WorktreeManager) ListProjectBranches(projectID, prefix string) ([]stri
 	return wm.listBranchNames(project.Path, prefix)
 }
 
-// listBranchNames lists branches matching the prefix. It uses for-each-ref to avoid the
-// decoration (e.g. "* ") produced by git branch --list.
+// listBranchNames lists the branches matching the prefix. It uses for-each-ref to avoid the decoration
+// ("* " and "+ ") git branch --list writes.
 func (wm *WorktreeManager) listBranchNames(dir, prefix string) ([]string, error) {
 	// A plain for-each-ref pattern matches only up to a slash boundary, so the glob is needed for a
 	// slug prefix to match anything.
@@ -84,8 +83,7 @@ func (wm *WorktreeManager) listBranchNames(dir, prefix string) ([]string, error)
 	return names, nil
 }
 
-// deleteBranch force-deletes a branch. It uses -D because the task row owning the
-// branch has already been deleted.
+// deleteBranch force-deletes a branch. It uses -D because the task row owning the branch is already deleted.
 func (wm *WorktreeManager) deleteBranch(dir, branch string) error {
 	out, err := Run(dir, "branch", "-D", branch)
 	if err == nil {
@@ -95,20 +93,20 @@ func (wm *WorktreeManager) deleteBranch(dir, branch string) error {
 	return fmt.Errorf("delete branch %s: %s", branch, strings.TrimSpace(out))
 }
 
-// branchExistsInProject reports whether a git branch exists in a project's repo.
+// branchExistsInProject reports whether the branch exists in a project's repository.
 func (wm *WorktreeManager) branchExistsInProject(projectID, branch string) bool {
 	_, err := wm.GitRunInProjectOutput(projectID, "rev-parse", "--verify", "--quiet", branch)
 	return err == nil
 }
 
-// branchExistsInRepo checks if a branch exists in the given git repo.
+// branchExistsInRepo reports whether the branch exists in the repository at repoPath.
 func (wm *WorktreeManager) branchExistsInRepo(repoPath, branchName string) bool {
 	_, err := Run(repoPath, "rev-parse", "--verify", branchName)
 	return err == nil
 }
 
-// usableBranchName reports whether a branch name is safe to pass as a git argument
-// (e.g. not starting with '-').
+// usableBranchName reports whether the name is safe to pass to git as an argument: not empty, not a
+// leading '-', and holding no control character or space.
 func usableBranchName(name string) bool {
 	if name == "" || name[0] == '-' {
 		return false
@@ -116,8 +114,7 @@ func usableBranchName(name string) bool {
 	return !strings.ContainsFunc(name, func(r rune) bool { return r <= ' ' || r == 0x7f })
 }
 
-// gitCurrentBranch returns the current branch name, or an error if it's missing
-// or not usable.
+// gitCurrentBranch returns the current branch name, or an error when it is missing or not usable.
 func (wm *WorktreeManager) gitCurrentBranch(dir string) (string, error) {
 	out, err := Run(dir, "rev-parse", "--abbrev-ref", "HEAD")
 	name := strings.TrimSpace(out)
@@ -140,7 +137,7 @@ func (wm *WorktreeManager) IsMergedInto(projectPath, taskBranch, targetBranch st
 	return cmd.Run() == nil
 }
 
-// DivergenceBase returns the commit at which taskBranch diverged from the project's main branch
+// DivergenceBase returns the commit at which taskBranch diverged from the project's main branch.
 func (wm *WorktreeManager) DivergenceBase(projectPath, mainBranch, taskBranch string) string {
 	if projectPath == "" || taskBranch == "" {
 		return ""
@@ -153,7 +150,7 @@ func (wm *WorktreeManager) DivergenceBase(projectPath, mainBranch, taskBranch st
 		}
 	}
 	if mainBranch == "HEAD" {
-		// Detached HEAD — no main branch to measure divergence from.
+		// Detached HEAD — no main branch exists to measure divergence from.
 		return ""
 	}
 	out, err := Run(projectPath, "merge-base", taskBranch, mainBranch)

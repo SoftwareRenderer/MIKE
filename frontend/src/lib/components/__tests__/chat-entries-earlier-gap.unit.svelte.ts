@@ -20,7 +20,7 @@ import ChatEntries from '$lib/components/Chat/ChatEntries.svelte';
 import { createChatFollow } from '$lib/composables/use-chat-follow.svelte';
 
 // The go-to-first control draws the conversation's opening page while the middle is still being read, and
-// that gap is said in the list — only ever while rows are actually missing.
+// that gap is said in the list — only ever while rows are missing.
 
 let realRO: unknown;
 beforeEach(() => {

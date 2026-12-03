@@ -83,8 +83,8 @@ func TestSafeAgentEnv_StripsServerSecrets(t *testing.T) {
 }
 
 func TestSafeAgentEnv_PreservesLoadBearingVars(t *testing.T) {
-	// PATH is what resolves the adapter's default bare binary name ("pi"); HOME is what
-	// the agent resolves its own config dir from. Both must survive verbatim.
+	// PATH resolves the adapter's default bare binary name ("pi"), and HOME is where the agent looks for
+	// its own config directory. Both must survive verbatim.
 	t.Setenv("PATH", "/usr/local/bin:/usr/bin")
 	t.Setenv("HOME", "/home/tester")
 	t.Setenv("LC_ALL", "C.UTF-8") // prefix match
@@ -108,8 +108,8 @@ func TestSafeAgentEnv_PreservesLoadBearingVars(t *testing.T) {
 }
 
 func TestSafeAgentEnv_OmitsUnsetVars(t *testing.T) {
-	// No "VAR=" noise for allowlisted variables the server doesn't have set — an empty
-	// and an unset variable are not the same thing to a shell or to Node.
+	// An allowlisted variable the server does not have set must not appear at all: to a shell, and
+	// to Node, an empty value and an unset value are not the same thing.
 	for _, key := range []string{"TMPDIR", "TMP", "TEMP", "TZ", "LANG", "SHELL", "HTTP_PROXY", "SSL_CERT_FILE"} {
 		unsetAllowlisted(t, key)
 	}
@@ -142,14 +142,13 @@ func TestSafeAgentEnv_ExtrasWin(t *testing.T) {
 	if v, _ := lastValueFor(env, "PI_CONFIG_DIR"); v != "/srv/pi" {
 		t.Errorf("adapter-supplied var lost: PI_CONFIG_DIR = %q", v)
 	}
-	// Non-overridden allowlisted vars are still there.
 	if v, _ := lastValueFor(env, "PATH"); v != "/host/bin" {
 		t.Errorf("PATH = %q, want /host/bin", v)
 	}
 }
 
-// TestSafeAgentEnv_NoEnvAtAllForUnknownNames checks that only the allowlist is emitted — a name that
-// merely *looks* allowlisted is not.
+// TestSafeAgentEnv_NoEnvAtAllForUnknownNames holds the boundary of the allowlist: a name that merely
+// looks allowlisted is not emitted.
 func TestSafeAgentEnv_NoEnvAtAllForUnknownNames(t *testing.T) {
 	for _, key := range []string{"PATHX", "HOME_DIR", "LCO", "LC", "TMPDIRS", "HTTPS_PROXY_FILE", "PATH_HOME"} {
 		t.Setenv(key, "noise")

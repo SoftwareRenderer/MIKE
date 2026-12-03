@@ -10,9 +10,8 @@ import (
 // resolvable HEAD, and the local identity written into config (some production paths read
 // `git config user.*` instead of taking -c flags).
 //
-// The branch name is deliberately NOT asserted: Init leaves it on the machine's
-// init.defaultBranch, and suites that later run `git worktree add -B main …` rely on main
-// NOT already being checked out.
+// The branch name is deliberately not asserted: Init leaves it on the machine's init.defaultBranch,
+// and a suite that later runs `git worktree add -B main …` relies on main not being checked out yet.
 func TestRepoIsCommitted(t *testing.T) {
 	dir := Repo(t)
 
@@ -31,10 +30,10 @@ func TestRepoIsCommitted(t *testing.T) {
 }
 
 // TestCommitWorksWithoutAGitIdentity is the reason this package passes -c user.* on every
-// command. With the user's and the system's config files hidden, a commit only succeeds
+// command. With the developer's and the system's config files hidden, a commit only succeeds
 // because the identity came from -c — on a machine (or CI runner) with no global git config,
-// the same command otherwise dies with "Committer identity unknown", which reads like a
-// product bug and is really a fixture bug.
+// the same command otherwise dies with "Committer identity unknown", which reads like a product bug
+// and is a fixture bug.
 func TestCommitWorksWithoutAGitIdentity(t *testing.T) {
 	dir := Repo(t)
 	WriteFile(t, dir, "second.txt", "content\n")

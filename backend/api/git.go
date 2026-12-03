@@ -25,15 +25,13 @@ import (
 	"mike/pkg/subproc"
 )
 
-// GitHandler handles git operations.
+// GitHandler answers the project git routes.
 type GitHandler struct {
-	store       *store.Store
-	worktreeMgr *git.WorktreeManager
-	diffCache   taskDiffCache
-	// per-task worktree locks.
+	store            *store.Store
+	worktreeMgr      *git.WorktreeManager
+	diffCache        taskDiffCache
 	getWorktreeMutex func(taskID string) func()
-	// per-project git locks.
-	getProjectMutex func(projectID string) func()
+	getProjectMutex  func(projectID string) func()
 
 	fallbackProjects  fallbackProjectLocks
 	fallbackWorktrees fallbackWorktreeLocks
@@ -64,7 +62,8 @@ func (h *GitHandler) lockWorktree(taskID string) func() {
 	return h.getWorktreeMutex(taskID)
 }
 
-// taskDiffCache caches task worktree diffs against HEAD.
+// taskDiffCache holds each task's worktree comparison against its baseline: one entry per task,
+// that comparison only.
 type taskDiffCache struct {
 	byTask sync.Map // taskID -> *git.TaskDiff
 }
@@ -98,7 +97,7 @@ func (h *GitHandler) UpdateDiffCache(taskID string, taskDiff *git.TaskDiff) {
 	h.diffCache.put(taskID, taskDiff)
 }
 
-// currentTaskDiff computes diff for Changes panel.
+// currentTaskDiff computes the diff the Changes panel shows.
 func (h *GitHandler) currentTaskDiff(task *types.Task, skipTruncate bool) (*git.TaskDiff, string, error) {
 	baseRef := h.worktreeMgr.TaskDiffBaseline(task)
 	taskDiff, err := h.worktreeMgr.GetTaskDiff(task.ID, baseRef, "", skipTruncate)
@@ -111,7 +110,7 @@ func (h *GitHandler) currentTaskDiff(task *types.Task, skipTruncate bool) (*git.
 	return taskDiff, baseRef, nil
 }
 
-// GetDiffManifest builds diff manifest for WebSocket broadcast.
+// GetDiffManifest builds the diff manifest a broadcast carries.
 func (h *GitHandler) GetDiffManifest(task *types.Task) (any, error) {
 	taskDiff, baseRef, err := h.currentTaskDiff(task, false)
 	if err != nil {
@@ -122,7 +121,7 @@ func (h *GitHandler) GetDiffManifest(task *types.Task) (any, error) {
 	return buildDiffManifest(taskDiff, stagedPaths, baseRef), nil
 }
 
-// fullLogFormat git log pretty-format for parsed commits.
+// fullLogFormat is the git log pretty-format the commit parser reads.
 const fullLogFormat = `--format=%H|%h|%s|%aN|%aI|%P%n---BODY---%n%b%n---END---`
 
 func (h *GitHandler) writeFullGitLog(w http.ResponseWriter, dir, branch, path string, limit, offset int) {
@@ -133,7 +132,7 @@ func (h *GitHandler) writeFullGitLog(w http.ResponseWriter, dir, branch, path st
 	if limit > 0 {
 		args = append(args, "-n", strconv.Itoa(limit+1))
 	}
-	// branch is a client value.
+	// branch comes from the request, so it follows --end-of-options.
 	args = append(args, fullLogFormat, "--end-of-options", branch)
 	if path != "" {
 		args = append(args, "--", path)
@@ -205,7 +204,7 @@ func (h *GitHandler) writeFullGitLog(w http.ResponseWriter, dir, branch, path st
 	})
 }
 
-// HandleLog returns project commit log.
+// HandleLog returns the project's commit log.
 func (h *GitHandler) HandleLog(w http.ResponseWriter, r *http.Request) {
 	project, ok := resolveProject(w, r, h.store)
 	if !ok {
@@ -327,7 +326,7 @@ func gitBranchRefs(dir string, args ...string) ([]branchRef, error) {
 	return refs, nil
 }
 
-// HandleBranches lists project branches with the worktree holding each one, if any.
+// HandleBranches lists the project's branches with the worktree holding each one, if any.
 func (h *GitHandler) HandleBranches(w http.ResponseWriter, r *http.Request) {
 	project, ok := resolveProject(w, r, h.store)
 	if !ok {
@@ -363,14 +362,13 @@ func (h *GitHandler) HandleDiff(w http.ResponseWriter, r *http.Request) {
 	if cached {
 		c = git.Command("", "-C", project.Path, "diff", "--cached")
 	} else if base != "" && head != "" {
-		// handle empty tree as root.
+		// An empty base compares against the root commit.
 		if base == git.EmptyTreeHash {
 			c = git.Command("", "-C", project.Path, "diff-tree", "--root", "--format=", "-p", head)
 		} else {
 			c = git.Command("", "-C", project.Path, "diff", base+".."+head)
 		}
 	} else {
-		// working tree vs index.
 		c = git.Command("", "-C", project.Path, "diff")
 	}
 
@@ -379,7 +377,8 @@ func (h *GitHandler) HandleDiff(w http.ResponseWriter, r *http.Request) {
 		httputil.Fault(w, "git diff", err)
 		return
 	}
-	// returns parsed diff grammar.
+	// git.ParseUnifiedDiff is the only diff grammar here: this route has no raw mode and reads no
+	// parsed flag.
 	files := git.ParseUnifiedDiff(string(out))
 	httputil.JSONResponse(w, http.StatusOK, files)
 }
@@ -395,7 +394,7 @@ func gitAuthorOf(project *types.Project) (string, string) {
 	})
 }
 
-// HandleStatus returns working tree status, HEAD, and author.
+// HandleStatus returns the working-tree status, HEAD and the author.
 func (h *GitHandler) HandleStatus(w http.ResponseWriter, r *http.Request) {
 	project, ok := resolveProject(w, r, h.store)
 	if !ok {
@@ -408,7 +407,6 @@ func (h *GitHandler) HandleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clean := len(strings.TrimSpace(string(out))) == 0
-	// HEAD hash for client comparison.
 	var headHash string
 	if headOut, err := git.Command("", "-C", project.Path, "rev-parse", "HEAD").CombinedOutput(); err == nil {
 		headHash = strings.TrimSpace(string(headOut))
@@ -441,7 +439,7 @@ func (h *GitHandler) HandleGitAuthor(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// remoteAheadBehind counts ahead/behind relative to origin.
+// remoteAheadBehind counts the commits ahead of and behind HEAD's upstream.
 func remoteAheadBehind(dir string) (ahead, behind int) {
 	c := git.Command("", "-C", dir, "rev-list", "--left-right", "--count", "HEAD...@{upstream}")
 	// stdout only, so a git warning on stderr cannot reach the parse.
@@ -473,7 +471,6 @@ func (h *GitHandler) HandleProjectDiffFile(w http.ResponseWriter, r *http.Reques
 		httputil.JSONError(w, http.StatusBadRequest, "path is required")
 		return
 	}
-	// jail the working-tree read.
 	worktreeFile, err := repoFilePath(project.Path, filePath)
 	if err != nil {
 		httputil.JSONError(w, http.StatusBadRequest, err.Error())
@@ -488,14 +485,14 @@ func (h *GitHandler) HandleProjectDiffFile(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// stat before reading.
+	// The size comes from the stat, not from the read.
 	var fileSize int64
 	before, statErr := os.Lstat(worktreeFile)
 	if statErr == nil {
 		fileSize = before.Size()
 	}
 
-	// apply size cap before reading.
+	// The cap is applied before the bytes are read.
 	var fileContent string
 	var lineCount int
 	var isBinary bool
@@ -556,10 +553,10 @@ func (h *GitHandler) HandleProjectDiffFile(w http.ResponseWriter, r *http.Reques
 	httputil.JSONResponse(w, http.StatusOK, resp)
 }
 
-// maxDiffFileBytes max working-tree file size for memory reads.
+// maxDiffFileBytes caps a working-tree file read into memory.
 const maxDiffFileBytes int64 = 1_000_000
 
-// repoFilePath jails repo-relative path and resolves symlinks.
+// repoFilePath jails a repository-relative path, lexically and by its symlink-resolved target.
 func repoFilePath(dir, rel string) (string, error) {
 	if rel == "" {
 		return "", fmt.Errorf("path is required")
@@ -570,7 +567,7 @@ func repoFilePath(dir, rel string) (string, error) {
 	return fsutil.Contained(filepath.Join(dir, rel), []string{filepath.Clean(dir)})
 }
 
-// HandleCheckout checks out branch in project checkout.
+// HandleCheckout switches the project's checkout to a branch.
 func (h *GitHandler) HandleCheckout(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	project, ok := resolveProject(w, r, h.store)
@@ -588,13 +585,13 @@ func (h *GitHandler) HandleCheckout(w http.ResponseWriter, r *http.Request) {
 	httputil.JSONResponse(w, http.StatusOK, map[string]string{"branch": branch})
 }
 
-// diffExitedWithChanges reports git diff exit 1 as success.
+// diffExitedWithChanges reads git diff's exit 1 as success: it means the trees differ.
 func diffExitedWithChanges(err error) bool {
 	exitErr, ok := err.(*exec.ExitError)
 	return ok && exitErr.ExitCode() == 1
 }
 
-// answerTaskGitFault handles task-scoped git faults.
+// answerTaskGitFault answers a task-scoped git fault, and reports whether it answered.
 func answerTaskGitFault(w http.ResponseWriter, err error, operation string) bool {
 	if err == nil {
 		return false
@@ -607,7 +604,7 @@ func answerTaskGitFault(w http.ResponseWriter, err error, operation string) bool
 	return true
 }
 
-// refParam reads and validates git ref from query.
+// refParam reads a git ref from the query and validates it.
 func refParam(w http.ResponseWriter, r *http.Request, queryKey, def string) (string, bool) {
 	ref := r.URL.Query().Get(queryKey)
 	if ref == "" {
@@ -622,7 +619,7 @@ func refParam(w http.ResponseWriter, r *http.Request, queryKey, def string) (str
 	return ref, true
 }
 
-// checkoutBranchFrom reads and validates branch from request body.
+// checkoutBranchFrom reads the branch from the request body and validates it.
 func checkoutBranchFrom(w http.ResponseWriter, r *http.Request) (string, bool) {
 	var req types.GitCheckoutRequest
 	if !httputil.DecodeJSON(w, r, &req) {
@@ -635,7 +632,7 @@ func checkoutBranchFrom(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return req.Branch, true
 }
 
-// runCheckout switches checkout to branch.
+// runCheckout switches a checkout to branch.
 func runCheckout(w http.ResponseWriter, dir, branch string) bool {
 	out, err := git.Command("", "-C", dir, "checkout", branch).CombinedOutput()
 	if err != nil {
@@ -646,7 +643,7 @@ func runCheckout(w http.ResponseWriter, dir, branch string) bool {
 	return true
 }
 
-// handleGitRemote runs project-level pull/push under lock.
+// handleGitRemote runs one project-level pull or push under the project's git lock.
 func (h *GitHandler) handleGitRemote(w http.ResponseWriter, r *http.Request, op string) {
 	projectID := r.PathValue("projectID")
 	project, ok := resolveProject(w, r, h.store)
@@ -654,9 +651,10 @@ func (h *GitHandler) handleGitRemote(w http.ResponseWriter, r *http.Request, op 
 		return
 	}
 	defer h.lockProject(projectID)()
-	// bound to request to avoid lock-holding timeouts.
+	// The command carries the request's context, so a client that leaves does not hold the lock
+	// past the request.
 	c := git.CommandContext(r.Context(), "", "-C", project.Path, op)
-	// do not override git.Command environment.
+	// No environment is set here; git.Command supplies it.
 	if out, err := c.CombinedOutput(); err != nil {
 		logging.For(logging.Managers).Errorf("git %s failed: %v: %s", op, err, out)
 		httputil.JSONError(w, http.StatusInternalServerError, "git "+op+" failed: "+subproc.Summarize(out, subproc.AnswerMax))
@@ -665,12 +663,12 @@ func (h *GitHandler) handleGitRemote(w http.ResponseWriter, r *http.Request, op 
 	httputil.JSONResponse(w, http.StatusOK, map[string]string{"status": op + "ed"})
 }
 
-// HandlePull pulls from remote.
+// HandlePull pulls the project's checkout from its remote.
 func (h *GitHandler) HandlePull(w http.ResponseWriter, r *http.Request) {
 	h.handleGitRemote(w, r, "pull")
 }
 
-// HandlePush pushes to remote.
+// HandlePush pushes the project's checkout to its remote.
 func (h *GitHandler) HandlePush(w http.ResponseWriter, r *http.Request) {
 	h.handleGitRemote(w, r, "push")
 }
@@ -719,7 +717,7 @@ func writeFetchAnswer(w http.ResponseWriter, ok bool, ahead, behind int) {
 	httputil.JSONResponse(w, http.StatusOK, map[string]any{"ok": ok, "ahead": ahead, "behind": behind})
 }
 
-// HandleTaskCommits returns task commits past divergence point; falls back to project repo if worktree is gone.
+// HandleTaskCommits returns the task's commits past its divergence point.
 func (h *GitHandler) HandleTaskCommits(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
@@ -746,7 +744,8 @@ func (h *GitHandler) HandleTaskCommits(w http.ResponseWriter, r *http.Request) {
 	httputil.JSONResponse(w, http.StatusOK, result)
 }
 
-// getTaskCommitsFromProject returns task commits from project repo if worktree is gone; uses same refs/parser as worktree.
+// getTaskCommitsFromProject answers the commit list of a task whose worktree is gone, with the same
+// refs and parser the worktree path uses.
 func (h *GitHandler) getTaskCommitsFromProject(projectID string, task *types.Task, baseRef string) (*git.TaskCommitsResult, error) {
 	project, err := h.store.GetProject(projectID)
 	if err != nil {
@@ -766,7 +765,7 @@ func (h *GitHandler) getTaskCommitsFromProject(projectID string, task *types.Tas
 	return result, nil
 }
 
-// HandleTaskDiff returns task diff and untracked files; falls back to project repo if worktree is gone.
+// HandleTaskDiff returns the task's diff and its untracked files.
 func (h *GitHandler) HandleTaskDiff(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
@@ -883,7 +882,7 @@ type diffManifest struct {
 	BaseRef   string                      `json:"base_ref,omitempty"`
 }
 
-// getStagedPaths returns paths staged in index against HEAD.
+// getStagedPaths returns the paths the index holds against HEAD.
 func getStagedPaths(wm *git.WorktreeManager, taskID string) map[string]struct{} {
 	if wm == nil {
 		return nil
@@ -907,7 +906,7 @@ func getStagedPaths(wm *git.WorktreeManager, taskID string) map[string]struct{} 
 	return paths
 }
 
-// buildDiffManifest creates a manifest from a TaskDiff with per-file hashes.
+// buildDiffManifest builds the per-file manifest from a TaskDiff, with one hash per file.
 func buildDiffManifest(d *git.TaskDiff, stagedPaths map[string]struct{}, baseRef string) diffManifest {
 	manifest := diffManifest{
 		Files:     make(map[string]diffManifestFile),
@@ -966,7 +965,7 @@ func buildDiffManifest(d *git.TaskDiff, stagedPaths map[string]struct{}, baseRef
 	return manifest
 }
 
-// trackedFileResponse returns a tracked file's diff response.
+// trackedFileResponse builds a tracked file's diff answer.
 func trackedFileResponse(f *git.TrackedDiffFile) map[string]any {
 	resp := map[string]any{
 		"rows":      f.Rows,
@@ -996,7 +995,7 @@ func trackedFileResponse(f *git.TrackedDiffFile) map[string]any {
 	return resp
 }
 
-// diffBaseline returns the commit to measure from: customBase or task's pinned base.
+// diffBaseline returns the commit to measure from: customBase, or the task's pinned base.
 func (h *GitHandler) diffBaseline(task *types.Task, customBase string) string {
 	if customBase != "" {
 		return customBase
@@ -1004,7 +1003,7 @@ func (h *GitHandler) diffBaseline(task *types.Task, customBase string) string {
 	return h.worktreeMgr.TaskDiffBaseline(task)
 }
 
-// taskDiffBetween computes diff between two trees, using task's baseline if base is empty; falls back to project repo.
+// taskDiffBetween compares two trees, taking the task's baseline when baseRef is empty.
 func (h *GitHandler) taskDiffBetween(task *types.Task, baseRef, headRef string, full bool) (*git.TaskDiff, string, error) {
 	base := h.diffBaseline(task, baseRef)
 	taskDiff, err := h.worktreeMgr.GetTaskDiff(task.ID, base, headRef, full)
@@ -1017,7 +1016,7 @@ func (h *GitHandler) taskDiffBetween(task *types.Task, baseRef, headRef string, 
 	return taskDiff, base, err
 }
 
-// writeRefFileDiff returns diff for one file between two refs.
+// writeRefFileDiff writes one file's diff between two refs.
 func (h *GitHandler) writeRefFileDiff(w http.ResponseWriter, task *types.Task, filePath, baseRef, headRef string, full bool) {
 	taskDiff, _, err := h.taskDiffBetween(task, baseRef, headRef, full)
 	if answerTaskGitFault(w, err, "git diff") {
@@ -1031,7 +1030,7 @@ func (h *GitHandler) writeRefFileDiff(w http.ResponseWriter, task *types.Task, f
 	httputil.JSONResponse(w, http.StatusOK, trackedFileResponse(f))
 }
 
-// HandleTaskDiffFile returns diff for one file, tracked or untracked.
+// HandleTaskDiffFile returns one file's diff, tracked or untracked.
 func (h *GitHandler) HandleTaskDiffFile(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("taskID")
 	// The cache holds only that task's working-tree diff (see taskDiffCache), so the pair in the path is
@@ -1268,7 +1267,6 @@ func answerStage(w http.ResponseWriter, dir string, paths []string, stage bool) 
 }
 
 // HandleStagePaths stages or unstages every named file in the task's worktree.
-// POST /api/projects/{projectID}/tasks/{taskID}/diff/stage
 // Body: {"paths": ["file.c", "other.c"], "stage": true}
 func (h *GitHandler) HandleStagePaths(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("taskID")
@@ -1293,7 +1291,6 @@ func (h *GitHandler) HandleStagePaths(w http.ResponseWriter, r *http.Request) {
 }
 
 // HandleProjectStagePaths stages or unstages every named file in the project repo.
-// POST /api/projects/{projectID}/git/stage
 // Body: {"paths": ["file.c", "other.c"], "stage": true}
 func (h *GitHandler) HandleProjectStagePaths(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
@@ -1419,7 +1416,6 @@ func gitStepError(step string, err error, out []byte) error {
 
 // HandleProjectDiscardPaths reverts every named file in the project repo to HEAD, removing the ones HEAD
 // does not hold.
-// POST /api/projects/{projectID}/git/discard
 // Body: {"paths": ["file.c", "other.c"]}
 func (h *GitHandler) HandleProjectDiscardPaths(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
@@ -1452,7 +1448,6 @@ func (h *GitHandler) HandleProjectDiscardPaths(w http.ResponseWriter, r *http.Re
 }
 
 // HandleProjectCommit commits staged changes in the project repo.
-// POST /api/projects/{projectID}/git/commit
 // Body: {"message": "commit message"}
 func (h *GitHandler) HandleProjectCommit(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
@@ -1497,7 +1492,6 @@ func (h *GitHandler) HandleTaskLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get worktree path
 	worktreePath, ok := resolveWorktree(w, r, h.worktreeMgr)
 	if !ok {
 		return

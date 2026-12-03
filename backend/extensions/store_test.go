@@ -149,7 +149,6 @@ func TestGetByAuthorName(t *testing.T) {
 
 func TestListExtensions(t *testing.T) {
 	es := testStore(t)
-	// Create extensions in reverse alphabetical order
 	for _, name := range []string{"zebra", "alpha", "beta"} {
 		ext := makeTestExt(name, name, ExtensionTypeLSP)
 		if err := es.Create(ext); err != nil {
@@ -164,7 +163,7 @@ func TestListExtensions(t *testing.T) {
 	if len(extensions) != 3 {
 		t.Fatalf("List count = %v, want 3", len(extensions))
 	}
-	// Should be ordered by name
+	// Ordered by name
 	if extensions[0].Name != "alpha" {
 		t.Errorf("First = %v, want alpha", extensions[0].Name)
 	}
@@ -175,7 +174,6 @@ func TestListExtensions(t *testing.T) {
 
 func TestGetByType(t *testing.T) {
 	es := testStore(t)
-	// Create LSP and UI extensions
 	for _, ext := range []*Extension{
 		makeTestExt("lsp-1", "gopls", ExtensionTypeLSP),
 		makeTestExt("lsp-2", "typescript", ExtensionTypeLSP),
@@ -210,7 +208,6 @@ func TestUpdateExtension(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	// Update version and config
 	ext.Version = "2.0.0"
 	ext.Config = map[string]any{"memoryLimit": 512}
 	ext.Manifest.DisplayName = "Updated Name"
@@ -291,7 +288,6 @@ func TestSetEnabled(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	// Disable
 	if err := es.SetEnabled("ext-1", false); err != nil {
 		t.Fatalf("SetEnabled(false): %v", err)
 	}
@@ -300,7 +296,6 @@ func TestSetEnabled(t *testing.T) {
 		t.Error("Enabled = true, want false")
 	}
 
-	// Re-enable
 	if err := es.SetEnabled("ext-1", true); err != nil {
 		t.Fatalf("SetEnabled(true): %v", err)
 	}
@@ -374,7 +369,6 @@ func TestExtensionWithFullConfig(t *testing.T) {
 		t.Fatalf("GetByID: %v", err)
 	}
 
-	// Verify LSP config
 	lsp := got.Manifest.Capabilities.GetLSP()
 	if lsp == nil {
 		t.Fatal("LSP config missing after round-trip")
@@ -392,7 +386,6 @@ func TestExtensionWithFullConfig(t *testing.T) {
 		t.Error("LSP.InitParamsOverride.staticcheck = false, want true")
 	}
 
-	// Verify container config
 	if got.ContainerConfig.Dockerfile != "Dockerfile" {
 		t.Errorf("ContainerConfig.Dockerfile = %v, want Dockerfile", got.ContainerConfig.Dockerfile)
 	}
@@ -400,7 +393,6 @@ func TestExtensionWithFullConfig(t *testing.T) {
 		t.Errorf("ContainerConfig.Entrypoint = %v, want 2 entries", got.ContainerConfig.Entrypoint)
 	}
 
-	// Verify sandbox config
 	if !got.SandboxConfig.NetworkIsolation {
 		t.Error("SandboxConfig.NetworkIsolation = false, want true")
 	}
@@ -408,7 +400,6 @@ func TestExtensionWithFullConfig(t *testing.T) {
 		t.Errorf("SandboxConfig.MemoryLimit = %v, want 512", got.SandboxConfig.MemoryLimit)
 	}
 
-	// Verify install source
 	if got.InstallSource != "registry" {
 		t.Errorf("InstallSource = %q, want registry", got.InstallSource)
 	}
@@ -419,7 +410,7 @@ func TestExtensionWithFullConfig(t *testing.T) {
 		t.Errorf("Type = %q, want %q", got.Type, ExtensionTypeLSP)
 	}
 
-	// Verify the UI half of the manifest came back as it was written, in order.
+	// The UI half of the manifest comes back as it was written, in order.
 	ui := got.Manifest.Capabilities.UI
 	if ui == nil {
 		t.Fatal("Capabilities.UI = nil, want non-nil")
@@ -431,8 +422,8 @@ func TestExtensionWithFullConfig(t *testing.T) {
 
 func TestConcurrentAccess(t *testing.T) {
 	es := testStore(t)
-	// Create multiple extensions concurrently. The WaitGroup is what makes the reads
-	// below meaningful: without it the test raced its own writers on a sleep.
+	// Create multiple extensions concurrently. The WaitGroup makes the reads below meaningful:
+	// without it the test races its own writers.
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
@@ -444,8 +435,8 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 	wg.Wait()
 
-	// Read concurrently. count is shared across goroutines, so it needs a counter and
-	// not a +=, which the race detector is right to flag.
+	// Read concurrently. count is shared across goroutines, so it uses an atomic counter rather
+	// than +=.
 	var count atomic.Int64
 	done := make(chan bool, 10)
 	for i := 0; i < 10; i++ {
@@ -458,7 +449,6 @@ func TestConcurrentAccess(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		<-done
 	}
-	// Should have at least 1 read (all should succeed)
 	if count.Load() == 0 {
 		t.Error("Concurrent reads returned 0 results")
 	}

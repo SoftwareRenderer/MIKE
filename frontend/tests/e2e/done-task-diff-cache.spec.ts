@@ -47,7 +47,6 @@ function watchProjectFrames(page: import('@playwright/test').Page, projectId: st
           o.subscribeData = msg.data;
         }
       } catch {
-        // non-JSON frame — ignore
       }
     });
 
@@ -61,7 +60,6 @@ function watchProjectFrames(page: import('@playwright/test').Page, projectId: st
           o.initialDataDone = true;
         }
       } catch {
-        // non-JSON frame — ignore
       }
     });
   });
@@ -178,7 +176,7 @@ test.describe.serial('Done-task diff stats caching', () => {
     expect(known[taskId]).toBe(task.updated_at);
     // At most one, not zero: a done task still has a branch, so the subscription arms a worktree
     // watcher (app_stream.go) whose first scan sends its own task_diff_stats in this window. The
-    // regression is still separable — if known_stats stopped suppressing the snapshot send, the
+    // failure is still separable — if known_stats stopped suppressing the snapshot send, the
     // payload would carry both frames.
     expect(initialStatFrames, 'server re-sent the snapshotted stats despite a matching known_stats entry').toBeLessThanOrEqual(1);
   });
@@ -201,8 +199,8 @@ test.describe.serial('Done-task diff stats caching', () => {
     // The premise of everything below: the pinned done diff holds the file. Asserting it HERE, on the
     // network path, is what tells an empty diff apart from a cache that never served anything.
     await expect(page.locator('.diff-file-path', { hasText: 'cache-probe.txt' })).toBeVisible({ timeout: 20000 });
-    // Wait for the response to actually persist in IndexedDB — an in-flight
-    // IDB write would be rolled back by the navigation below.
+    // The response persists in IndexedDB first: an in-flight IDB write would be rolled back by the
+    // navigation below.
     await waitForDoneDiffPersisted(page, projectId, taskId);
 
     // Full page load (board URL — a ?task= URL would restore the detail view

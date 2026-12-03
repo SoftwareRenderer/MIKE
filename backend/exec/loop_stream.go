@@ -33,9 +33,8 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 	concurrency := te.configStore.GetProviderConcurrency(gateURL)
 	maxRPS := te.configStore.GetProviderMaxRequestsPerSecond(gateURL)
 
-	// Queue status polling — runs while waiting for a gate slot, reporting
-	// the call's own position (its queue entry is handed to the poller via
-	// the onEnqueued callback as soon as it is enqueued).
+	// Queue status polling reports the call's own position while it waits for a gate slot; the queue
+	// entry is handed to the poller by the onEnqueued callback as soon as it is enqueued.
 	onEnqueued, queueDone := te.startGateQueuePoller(te.gate, gateURL, setup.projectID, setup.task.ID, setup.ctx)
 	if _, err := te.gate.Acquire(setup.ctx, gateURL, concurrency, maxRPS, onEnqueued); err != nil {
 		close(queueDone) // cleanup polling goroutine
@@ -44,7 +43,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 	}
 	close(queueDone)
 
-	// Per-call context — can be cancelled independently to abort the LLM stream.
+	// The call's own context, cancelled on its own to abort the LLM stream.
 	callCtx, callCancel := context.WithCancel(setup.ctx)
 
 	streamDone := make(chan struct{})
@@ -72,7 +71,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 	te.persistTaskClaiming(setup)
 	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 
-	// streamFlusher batches streaming events to reduce WebSocket write overhead.
+	// The stream flusher batches streaming events, which keeps the WebSocket write count down.
 	flusher := newStreamFlusher(setup.projectID, setup.task.ID,
 		te.appStreamMgr.SendTaskEvent, lc.detector, lc.collapsedReasoning)
 	flushDone := make(chan struct{})
@@ -109,7 +108,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		if choice.Delta.Content != nil && *choice.Delta.Content != "" {
 			lc.assistantContent.WriteString(*choice.Delta.Content)
 			flusher.appendToken(*choice.Delta.Content)
-			// Real-time phrase repetition detection (not throttled — detection runs per-token)
+			// Phrase repetition is detected in real time, not throttled: the check runs per token.
 			if loopType := lc.detector.checkStreamingText(*choice.Delta.Content); loopType == LoopPhrase {
 				logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("phrase repetition detected during streaming")
 				te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Repetitive response detected"))
@@ -149,9 +148,8 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 			}
 		}
 	}
-	// usageCb publishes live token stats. It reads the snapshot, never
-	// lc.usage: that field is only set once ChatStream returns, so mid-stream
-	// it holds nil (first turn) or the previous turn's numbers (later turns).
+	// usageCb publishes live token stats. It reads the snapshot, never lc.usage: that field is set only
+	// once ChatStream returns, so mid-stream it holds nil (first turn) or the previous turn's numbers.
 	usageCb := func(u *types.ChatUsage) {
 		if u == nil {
 			return
@@ -167,8 +165,8 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		}
 	}
 	progressCb := func(progress types.PromptProgressData) {
-		// Forward prompt processing progress to the frontend.
-		// Throttle to ~2 updates/sec to avoid flooding the WebSocket.
+		// Prompt processing progress goes to the client, throttled to about two updates per second so
+		// the socket is not flooded.
 		if time.Since(lastProgressSend) > 500*time.Millisecond {
 			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypePromptProgress, Data: map[string]any{
 				"total":     progress.Total,
@@ -186,8 +184,8 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 
 		lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
 
-		// Retry on transient errors, unless the call was cancelled by a user message or refused by
-		// the provider: a refusal is deterministic, so the loop would only repeat it.
+		// Retry on transient errors, unless a user message cancelled the call or the provider refused
+		// it: a refusal is deterministic, so the loop would only repeat it.
 		if streamErr != nil && callCtx.Err() == nil && !llmIsRequestRejected(streamErr) {
 			retryStarted := time.Now()
 			for i := range llmRetryAttempts {
@@ -205,9 +203,9 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 					te.sendRetryHint(setup.projectID, setup.task.ID, setup.task, streamErr)
 				}
 				logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf("LLM call retry %d/%d after: %v", i+1, llmRetryAttempts, streamErr)
-				// Flush any remaining buffered events before retry.
+				// Buffered events go out before the retry.
 				flusher.flush()
-				// Reset builders so retry doesn't concatenate partial content.
+				// The builders are emptied, so the retry does not concatenate onto partial content.
 				lc.assistantContent.Reset()
 				lc.reasoningContent.Reset()
 				lc.clearToolCalls()
@@ -221,7 +219,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 			}
 		}
 
-		// Emit accumulated session cost (LLM providers only; agents report their own).
+		// The accumulated session cost is emitted here; LLM providers only, agents report their own.
 		if streamErr == nil && lc.usage != nil {
 			curURL, _ := lc.mc.get()
 			if cost := te.configStore.EstimateCallCost(curURL, activeModel, lc.usage); cost > 0 {
@@ -236,7 +234,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 			}
 		}
 
-		// Flush any remaining buffered events before signalling completion.
+		// Buffered events go out before completion is signalled.
 		flusher.flush()
 		// An errored call's rows are never written, so its held reasoning is owed to no one.
 		if streamErr == nil {
@@ -245,7 +243,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		close(streamDone)
 	}()
 
-	// Wait for: stream complete, new user message, or setup.task stop.
+	// The wait ends on stream completion, a new user message, or the task being stopped.
 	select {
 	case <-setup.ctx.Done():
 		callCancel()
@@ -254,7 +252,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		te.handleCancelledTask(setup.task.ID, setup.projectID)
 		return streamStopped
 	case <-streamDone:
-		// Stream completed normally (or all retries exhausted)
+		// The stream finished, or every retry was used up.
 	case um := <-setup.userMsgChan:
 		if um.ContextChanged {
 			logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("conversation context changed during streaming, cancelling")
@@ -269,14 +267,14 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 			lc.messages, setup.task, _ = te.conversationFromDB(setup.task, setup.worktreePath, setup.promptScope())
 			return streamContinue
 		}
-		// New user message — cancel current LLM call.
+		// A new user message cancels the call in flight.
 		logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("user message received during streaming, cancelling (setup.regenerate=%v)", um.Regenerate)
 		lc.detector.reset() // user input breaks any loop pattern
 		lc.detector.clearHints()
 		callCancel()
 		releaseAfterStreamEnd()
 
-		// Drain all queued messages from channel (non-blocking).
+		// Every queued message is taken, without blocking.
 		var queuedMsgs []stream.UserMessage
 		queuedMsgs = append(queuedMsgs, um)
 		for range 16 {
@@ -295,8 +293,8 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		lc.clearToolCalls()
 		lc.finishReason = ""
 
-		// If any queued message is a setup.regenerate, truncate stale assistant messages.
-		// Otherwise, re-sync with DB to pick up any deleted messages.
+		// A queued regenerate truncates the stale assistant messages; anything else is rebuilt from the
+		// DB.
 		hadRegenerate := false
 		for _, qm := range queuedMsgs {
 			if qm.Regenerate {
@@ -306,12 +304,12 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 			}
 		}
 		if !hadRegenerate {
-			// Re-sync with DB to pick up user messages (already created by HandleSend)
-			// and any deleted messages. Do NOT append — conversationFromDB already includes them.
+			// Read the DB again for the user messages HandleSend already created, and for any deleted
+			// ones. Nothing is appended: conversationFromDB already includes them.
 			lc.messages, setup.task, _ = te.conversationFromDB(setup.task, setup.worktreePath, setup.promptScope())
 		}
 
-		// Apply model overrides from queued messages.
+		// A queued message may name a different model.
 		for _, qm := range queuedMsgs {
 			if qm.Regenerate {
 				lc.messages = append(lc.messages, userMessageToChatMessage(qm))
@@ -322,14 +320,14 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 				lc.providerName = switched.providerName
 			}
 		}
-		// If the queued messages moved the task to another provider, move
-		// the running-task slot with it (no-op when the URL is unchanged).
+		// The queued messages may have moved the task to another provider, so the running-task slot
+		// follows (a no-op when the URL is unchanged).
 		if curURL, _ := lc.mc.get(); curURL != "" && !te.syncTaskSlot(setup, curURL) {
 			te.handleCancelledTask(setup.task.ID, setup.projectID)
 			return streamStopped
 		}
 
-		// Notify frontend that response was cancelled.
+		// The client is told the response was cancelled.
 		te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("cancelled", "Response cancelled, processing new message"))
 
 		return streamContinue
@@ -345,7 +343,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		return streamStopped
 	}
 
-	// Release gate slot after LLM call (before tool execution).
+	// The gate slot goes back once the call is over, before tool execution.
 	te.gate.Release(gateURL)
 	return streamSettled
 }

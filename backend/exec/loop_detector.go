@@ -12,21 +12,18 @@ import (
 
 var pathRegex = regexp.MustCompile(`"path"\s*:\s*"([^"]+)"`)
 
-// extractPathFromArgs extracts the "path" value from (possibly partial) JSON args.
-// Tries regex, then parsed JSON, then double-encoded JSON.
+// extractPathFromArgs reads the "path" value out of JSON args that may still be arriving: from the raw text,
+// then from parsed JSON, then from a double-encoded string, which some agents send.
 func extractPathFromArgs(args string) string {
-	// Try regex on raw string (works when "path" key has appeared in stream)
 	matches := pathRegex.FindStringSubmatch(args)
 	if len(matches) > 1 {
 		return matches[1]
 	}
-	// Try parsed JSON (works when full JSON is available)
 	if parsed := parseToolArgs(args); parsed != nil {
 		if p, ok := parsed["path"].(string); ok && p != "" {
 			return p
 		}
 	}
-	// Try double-encoded JSON (some LLMs send escaped JSON)
 	var inner string
 	if err := json.Unmarshal([]byte(args), &inner); err == nil && inner != "" {
 		matches2 := pathRegex.FindStringSubmatch(inner)
@@ -42,8 +39,7 @@ func extractPathFromArgs(args string) string {
 	return ""
 }
 
-// countEditLines counts lines added and removed from edit_file tool args.
-// Returns (added, removed) line counts.
+// countEditLines counts the lines edit_file's args add and remove.
 func countEditLines(args string) (added, removed int) {
 	// Try parsed JSON first (works when full edits array is available)
 	parsed := parseToolArgs(args)
@@ -64,7 +60,7 @@ func countEditLines(args string) (added, removed int) {
 	return added, removed
 }
 
-// LoopType indicates the type of loop detected.
+// LoopType names the kind of loop detected.
 type LoopType int
 
 const (
@@ -90,7 +86,7 @@ type loopDetector struct {
 	hintIndices      []int           // indices in messages slice of injected loop hints
 }
 
-// newLoopDetector creates a new loopDetector.
+// newLoopDetector builds an empty detector.
 func newLoopDetector() *loopDetector {
 	return &loopDetector{
 		textWindow: make([]string, 0, 8),
@@ -99,8 +95,7 @@ func newLoopDetector() *loopDetector {
 	}
 }
 
-// reset clears all tracked state (called on user message or after hint injection).
-// Does NOT clear hintIndices.
+// reset clears every tracked value except hintIndices, which removeHints owns.
 func (d *loopDetector) reset() {
 	d.lastReadToolName = ""
 	d.lastReadArgs = ""
@@ -111,7 +106,7 @@ func (d *loopDetector) reset() {
 	d.phraseFired = false
 }
 
-// clearHints removes tracked hint indices (called on user message / context change).
+// clearHints drops the tracked hint indices, which a user message or a context change does.
 func (d *loopDetector) clearHints() {
 	d.hintIndices = d.hintIndices[:0]
 }
@@ -121,17 +116,15 @@ func (d *loopDetector) recordHintIndex(idx int) {
 	d.hintIndices = append(d.hintIndices, idx)
 }
 
-// removeHints removes tracked hint messages from the conversation and clears the tracker.
+// removeHints takes the tracked hint messages out of the conversation and clears the tracker.
 func (d *loopDetector) removeHints(messages []types.ChatMessage) []types.ChatMessage {
 	if len(d.hintIndices) == 0 {
 		return messages
 	}
-	// Build a set of indices to remove for O(1) lookup
 	remove := make(map[int]bool, len(d.hintIndices))
 	for _, i := range d.hintIndices {
 		remove[i] = true
 	}
-	// Filter out hint messages, preserving order
 	cleaned := make([]types.ChatMessage, 0, len(messages)-len(remove))
 	for i, m := range messages {
 		if !remove[i] {
@@ -142,13 +135,13 @@ func (d *loopDetector) removeHints(messages []types.ChatMessage) []types.ChatMes
 	return cleaned
 }
 
-// resetText clears only the text window (called after a tool call breaks text-only streak).
+// resetText clears only the text window, which a tool call ends.
 func (d *loopDetector) resetText() {
 	d.textWindow = d.textWindow[:0]
 }
 
-// asksInLastParagraph reports whether a question mark appears in the final paragraph.
-// Only the closing paragraph can be waiting for the user.
+// asksInLastParagraph reports whether the final paragraph holds a question mark, because only the closing
+// paragraph can be waiting for the person.
 func asksInLastParagraph(text string) bool {
 	lines := strings.Split(text, "\n")
 	inParagraph := false
@@ -180,8 +173,8 @@ func isQuestionMark(r rune) bool {
 	return false
 }
 
-// recordTurn records an LLM turn and returns the loop type if detected.
-// Returns (loopType, rawArgs) where rawArgs is the argument text of the repeated call.
+// recordTurn records an LLM turn and gives the loop type detected, with the argument text of the repeated
+// call.
 func (d *loopDetector) recordTurn(toolCalls []types.ChatToolCall, assistantText, finishReason string) (LoopType, string) {
 	hasToolCalls := len(toolCalls) > 0 && toolCalls[0].Function.Name != ""
 
@@ -197,7 +190,7 @@ func (d *loopDetector) recordTurn(toolCalls []types.ChatToolCall, assistantText,
 			}
 
 			if isReadOnlyCall(tc.Function.Name, tc.Function.Arguments) {
-				// Read-only call: check if it repeats the last read (same tool + same args)
+				// A read-only call repeats when the last read used the same tool and the same arguments.
 				if d.lastReadToolName != "" && tc.Function.Name == d.lastReadToolName && tc.Function.Arguments == d.lastReadArgs {
 					return LoopTool, tc.Function.Arguments
 				}
@@ -212,7 +205,7 @@ func (d *loopDetector) recordTurn(toolCalls []types.ChatToolCall, assistantText,
 	} else if strings.TrimSpace(assistantText) != "" {
 		// Text-only response: only trigger LoopStatement when the LLM is
 		// explicitly done (finish_reason="stop"). If the stream ended for
-		// another reason (e.g., tool_calls with no valid calls), don't penalize.
+		// another reason (e.g., tool_calls with no valid calls), do not penalize.
 		if finishReason != "stop" {
 			d.loopStreak = 0
 			return LoopNone, ""
@@ -230,8 +223,7 @@ func (d *loopDetector) recordTurn(toolCalls []types.ChatToolCall, assistantText,
 	return LoopNone, ""
 }
 
-// checkStreamingText feeds accumulated streaming text into detectors.
-// Returns LoopPhrase if repetition is detected.
+// checkStreamingText feeds streaming text into the detectors and gives LoopPhrase when repetition appears.
 func (d *loopDetector) checkStreamingText(text string) LoopType {
 	if d.phraseDet.check(text) {
 		d.phraseFired = true
@@ -244,7 +236,7 @@ func (d *loopDetector) checkStreamingText(text string) LoopType {
 	return LoopNone
 }
 
-// phraseDetected returns true if phrase repetition was detected during the current stream.
+// phraseDetected reports whether phrase repetition was detected during the current stream.
 func (d *loopDetector) phraseDetected() bool {
 	return d.phraseFired
 }
@@ -258,8 +250,7 @@ const (
 	redirToken = ">"
 )
 
-// shellTokens splits a shell command into words and separator tokens.
-// Handles quotes and escaped characters.
+// shellTokens splits a shell command into words and separator tokens, honouring quotes and escapes.
 func shellTokens(cmd string) []string {
 	rs := []rune(cmd)
 	var tokens []string
@@ -348,8 +339,8 @@ func isReadOnlyCall(toolName, rawArgs string) bool {
 	return true
 }
 
-// readOnlyCommands and stateChangingCommands are the two known vocabularies of verbs.
-// Verbs in neither count as read-only.
+// readOnlyCommands and stateChangingCommands are the two known vocabularies of verbs. A verb in neither
+// counts as read-only.
 var readOnlyCommands = []string{
 	"head", "tail", "cat", "wc", "ls", "stat", "file", "diff",
 	"grep", "find", "echo", "printf", "pwd", "whoami", "uname",
@@ -368,8 +359,8 @@ var stateChangingCommands = []string{
 	"git", "docker", "kubectl", "terraform", "ansible",
 }
 
-// isReadOnlyCommand reports whether every command on a shell line only reads.
-// Each segment (separated by |, &&, ;) is judged individually.
+// isReadOnlyCommand reports whether every command on a shell line only reads. Each segment, separated by |,
+// && or ;, is judged on its own.
 func isReadOnlyCommand(cmd string) bool {
 	tokens := shellTokens(cmd)
 	for start := 0; ; {
@@ -409,7 +400,7 @@ func readOnlySegment(segment []string) bool {
 	return !slices.Contains(stateChangingCommands, verb)
 }
 
-// buildHint generates a targeted system message based on loop type.
+// buildHint builds the hint message for a loop type.
 func buildHint(loopType LoopType, target string) string {
 	switch loopType {
 	case LoopTool:
