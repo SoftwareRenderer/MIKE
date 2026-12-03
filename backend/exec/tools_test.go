@@ -19,9 +19,10 @@ import (
 
 // --- tool families ---
 
-// The two families decide which tool calls a sandbox container runs, and they are decided by name
-// alone: the sandbox badge on a card, and the read-only streaming path, both read these tables, so a
-// name in the wrong family is a card that lies rather than a build failure.
+// TestToolSandboxFamilies: the two families decide which tool calls a sandbox container runs, and
+// they are decided by name alone: the sandbox badge on a card, and the read-only streaming path,
+// both read these tables, so a name in the wrong family is a card that lies rather than a build
+// failure.
 func TestToolSandboxFamilies(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -56,7 +57,6 @@ func TestToolSandboxFamilies(t *testing.T) {
 
 func TestExecuteTool_ReadFile_Sandboxed(t *testing.T) {
 	t.Parallel()
-	// Create a temp file to simulate sandbox read
 	dir := t.TempDir()
 	testFile := filepath.Join(dir, "hello.txt")
 	expectedContent := "hello from sandbox"
@@ -66,9 +66,8 @@ func TestExecuteTool_ReadFile_Sandboxed(t *testing.T) {
 
 	te := newBareTestExecutor(t)
 
-	// Simulate sandbox read callback
 	sandboxRead := func(_ context.Context, path string) ([]byte, error) {
-		// In real sandbox, path is relative to worktree
+		// A sandbox path is relative to the worktree.
 		return os.ReadFile(filepath.Join(dir, path))
 	}
 
@@ -87,7 +86,6 @@ func TestExecuteTool_WriteFile_Sandboxed(t *testing.T) {
 	te := newBareTestExecutor(t)
 	var writtenPath, writtenContent string
 
-	// Simulate sandbox write callback
 	sandboxWrite := func(_ context.Context, path, content string) error {
 		writtenPath = path
 		writtenContent = content
@@ -113,7 +111,6 @@ func TestExecuteTool_WriteFile_Sandboxed(t *testing.T) {
 		t.Errorf("expected content 'hello sandbox', got %q", writtenContent)
 	}
 
-	// Verify file was actually written
 	data, err := os.ReadFile(filepath.Join(dir, "test.txt"))
 	if err != nil {
 		t.Fatalf("read file: %v", err)
@@ -128,7 +125,7 @@ func TestExecuteTool_WriteFile_HostFallback(t *testing.T) {
 	dir := t.TempDir()
 	te := newBareTestExecutor(t)
 
-	// No sandboxWrite — should fall back to host
+	// With no sandboxWrite callback, the write goes to the host.
 	result, ok := te.executeTool(context.Background(), "write_file", map[string]any{
 		"path":    "host.txt",
 		"content": "hello host",
@@ -140,7 +137,6 @@ func TestExecuteTool_WriteFile_HostFallback(t *testing.T) {
 		t.Errorf("expected 'Wrote 10 bytes to host.txt', got %q", result)
 	}
 
-	// Verify file was written
 	data, err := os.ReadFile(filepath.Join(dir, "host.txt"))
 	if err != nil {
 		t.Fatalf("read file: %v", err)
@@ -208,8 +204,8 @@ func assertTreeEquals(t *testing.T, dir string, want []string) {
 	}
 }
 
-// The tools that answer the model directly, without touching a file or a container: their answer is
-// the conversation, so the sentence and the success flag are the whole contract.
+// TestExecuteTool_ConversationToolsAnswerTheModel answers from the conversation: these tools touch no file
+// and no container, so the sentence and the success flag are the whole contract.
 func TestExecuteTool_ConversationToolsAnswerTheModel(t *testing.T) {
 	t.Parallel()
 	te := newBareTestExecutor(t)
@@ -243,8 +239,9 @@ func TestExecuteTool_ConversationToolsAnswerTheModel(t *testing.T) {
 
 // --- edit_file Tests ---
 
-// applyEditReplacements answers from positions found in the original content, so every shape it
-// refuses is one the model can correct. The refusal is the whole answer: nothing is written.
+// TestExecuteTool_EditFile covers applyEditReplacements, which answers from positions found in the original
+// content, so every shape it refuses is one the model can correct. The refusal is the whole answer: nothing
+// is written.
 func TestExecuteTool_EditFile(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -345,10 +342,9 @@ func TestExecuteTool_EditFile(t *testing.T) {
 
 // --- edit_file sandbox delegation (MethodEdit) tests ---
 
-// sandboxEditRecorder is a test edit callback that records the edits/path it
-// receives and optionally fails the first call with a bridge error. When it
-// runs without error it applies the edits to the file on disk, mirroring the
-// sandbox agent's behavior.
+// sandboxEditRecorder is a test edit callback that records the edits/path it receives and optionally fails
+// the first call with a bridge error. When it runs without error it applies the edits to the file on disk,
+// mirroring the sandbox agent's behavior.
 type sandboxEditRecorder struct {
 	mu     sync.Mutex
 	path   string
@@ -414,7 +410,6 @@ func TestExecuteTool_EditFile_SandboxDelegation(t *testing.T) {
 		t.Fatalf("expected success, got failure: %s", result)
 	}
 
-	// The edits must be forwarded to the sandbox agent as protocol.Edit.
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	if rec.path != "test.txt" {
@@ -428,12 +423,10 @@ func TestExecuteTool_EditFile_SandboxDelegation(t *testing.T) {
 		t.Errorf("sandboxEdit got edits %+v", rec.calls)
 	}
 
-	// Success message reflects the number of edits.
 	if !strings.Contains(result, "Edited test.txt (2 edit(s) applied)") {
 		t.Errorf("unexpected result: %q", result)
 	}
 
-	// The file must reflect the applied edits.
 	data, err := os.ReadFile(testFile)
 	if err != nil {
 		t.Fatalf("read file: %v", err)
@@ -443,8 +436,8 @@ func TestExecuteTool_EditFile_SandboxDelegation(t *testing.T) {
 	}
 }
 
-// A callback's own sentence is the answer the model gets, so the container's reason for refusing
-// (or the host's) is never replaced by a generic failure.
+// TestExecuteTool_CallbackFailureIsTheAnswer hands the model the callback's own sentence, so the
+// container's reason for refusing (or the host's) is never replaced by a generic failure.
 func TestExecuteTool_CallbackFailureIsTheAnswer(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -503,8 +496,8 @@ func TestExecuteTool_CallbackFailureIsTheAnswer(t *testing.T) {
 	}
 }
 
-// BenchmarkExecuteTool_EditFile measures the cost of applying many edits to a large file. The apply
-// path is O(file size) regardless of edit count; a per-edit full-string rebuild would show up here as a
+// BenchmarkExecuteTool_EditFile measures the cost of applying many edits to a large file. The apply path
+// is O(file size) regardless of edit count; a per-edit full-string rebuild would show up here as a
 // dramatic per-op time increase.
 func BenchmarkExecuteTool_EditFile(b *testing.B) {
 	const nEdits = 2000
@@ -514,7 +507,7 @@ func BenchmarkExecuteTool_EditFile(b *testing.B) {
 		content.WriteString(fmt.Sprintf("MARKER_%04d\n", i))
 	}
 	fileContent := content.String()
-	// Fixed-width markers ensure no marker is a substring of another, so each
+	// Fixed-width markers keep every marker from being a substring of another, so each
 	// oldText is unique and the edit succeeds.
 	edits := make([]map[string]any, nEdits)
 	for j := 0; j < nEdits; j++ {
@@ -623,7 +616,6 @@ func TestExecuteTool_EditFile_Sandboxed(t *testing.T) {
 		t.Errorf("expected content 'modified content', got %q", writtenContent)
 	}
 
-	// Verify file was actually written
 	data, err := os.ReadFile(filepath.Join(dir, "test.txt"))
 	if err != nil {
 		t.Fatalf("read file: %v", err)
@@ -635,9 +627,9 @@ func TestExecuteTool_EditFile_Sandboxed(t *testing.T) {
 
 // --- bash Tests ---
 
-// A tool's output is what the model reads and the card shows, so the escape sequences a build or a
-// test runner prints are stripped on the way to both — on the failing path as well as the succeeding
-// one, which is the half that would otherwise keep them.
+// TestExecuteTool_BashStripsANSI removes the escape sequences a build or a test runner prints, on the way
+// to the model and to the card — on the failing path as well as the succeeding one, which is the half that
+// would otherwise keep them.
 func TestExecuteTool_BashStripsANSI(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -688,7 +680,7 @@ func TestExecuteTool_BashStripsANSI(t *testing.T) {
 // function is a single pure scanner and each shape is one more branch of it: SGR colors
 // (including 256-color and 24-bit), cursor movement, erase-line, OSC window titles with
 // both terminators, single-byte escapes, truncated sequences at end of string, and the
-// things that must SURVIVE — tabs, CRs, newlines and non-ASCII text. Progress bars and
+// things that must survive — tabs, CRs, newlines and non-ASCII text. Progress bars and
 // test-runner output are the real inputs, so both the noise and the payload come from there.
 func TestStripANSI(t *testing.T) {
 	t.Parallel()
@@ -762,12 +754,13 @@ type bridgeAttempts struct {
 	failed    int
 }
 
-// bridgeCases run the same retry over every callback a tool call can hold. Each installs a callback
-// that answers with a bridge error and a recoverBridge that swaps in a working one. The read, exec
-// and stream callbacks are re-read from live state, so those cases use a callback that fails every
-// time: a retry that reused the snapshot the dispatch took would call it again and never answer. The
-// write and the delegated edit are the opposite — the retry runs through the callback the call was
-// dispatched with — so those refuse once and then do the work.
+// TestExecuteTool_BridgeRecoveryRetriesEachToolCall: bridgeCases run the same retry over every
+// callback a tool call can hold. Each installs a callback that answers with a bridge error and a
+// recoverBridge that swaps in a working one. The read, exec and stream callbacks are re-read from
+// live state, so those cases use a callback that fails every time: a retry that reused the
+// snapshot the dispatch took would call it again and never answer. The write and the delegated
+// edit are the opposite — the retry runs through the callback the call was dispatched with — so
+// those refuse once and then do the work.
 func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 	t.Parallel()
 	type bridgeCase struct {
@@ -1101,8 +1094,9 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 	}
 }
 
-// A call whose callback died for a reason that is not the bridge must not be retried: the retry
-// would repeat a command that already ran, and the model would get the error either way.
+// TestExecuteTool_ReadFile_NoRecoveryOnNonBridgeError retries nothing when a callback fails for a reason
+// that is not the bridge: the retry would repeat a command that already ran, and the model would get the
+// error either way.
 func TestExecuteTool_ReadFile_NoRecoveryOnNonBridgeError(t *testing.T) {
 	t.Parallel()
 	te := newBareTestExecutor(t)
@@ -1168,7 +1162,7 @@ func TestExecuteTool_Bash_NoRecoveryOnNonBridgeError(t *testing.T) {
 
 func TestExecuteTool_RecoveryReturnsFalse(t *testing.T) {
 	t.Parallel()
-	// When recoverBridge reports that recovery failed, the error propagates.
+	// recoverBridge reports that recovery failed, so the error propagates.
 	te := newBareTestExecutor(t)
 
 	state := &executionState{

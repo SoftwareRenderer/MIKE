@@ -35,11 +35,12 @@ func (r *interruptRun) awaitResultRows(t *testing.T, n int) []types.TaskMessage 
 	}
 }
 
-// Stopping a task removes its execution state, and the turn in progress finds that out only when its
-// next provider call fails. The tool calls that turn already holds have to be answered as stopped,
-// since with that state gone there is nothing left to tell them where to read and write — and a stop
-// is not an interrupt: nothing here came from a user message, so no row may claim one, and the run
-// makes no further call to the provider.
+// TestStoppedTurnDoesNotDispatchItsRemainingToolCalls: stopping a task removes its execution
+// state, and the turn in progress finds that out only when its next provider call fails. The tool
+// calls that turn already holds have to be answered as stopped, since with that state gone there
+// is nothing left to tell them where to read and write — and a stop is not an interrupt: nothing
+// here came from a user message, so no row may claim one, and the run makes no further call to the
+// provider.
 func TestStoppedTurnDoesNotDispatchItsRemainingToolCalls(t *testing.T) {
 	t.Parallel()
 	run := newInterruptRun(t, &types.Task{Title: "Stop mid-batch", Prompt: "Work"},

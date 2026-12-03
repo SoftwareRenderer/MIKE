@@ -89,8 +89,8 @@ func taskRow(t *testing.T, te *TaskExecutor, projectID, taskID string) *types.Ta
 	return task
 }
 
-// stopExecutorIfStarted tears down an executor that the test expects may have started,
-// so its retry goroutines (no live LLM in unit tests) don't leak into other tests.
+// stopExecutorIfStarted tears down an executor the test expects may have started, so
+// its retry goroutines (no live LLM in unit tests) do not leak into other tests.
 func stopExecutorIfStarted(t *testing.T, te *TaskExecutor, taskID string) {
 	t.Helper()
 	te.taskMu.Lock()

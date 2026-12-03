@@ -7,8 +7,8 @@ import (
 	"mike/backend/types"
 )
 
-// The retry hint needs record's tolerance for an empty thread; the pause and merge notes want
-// recordOnThread.
+// TestSystemNoteRecordShapes: the retry hint needs record's tolerance for an empty thread; the
+// pause and merge notes want recordOnThread.
 func TestSystemNoteRecordShapes(t *testing.T) {
 	t.Parallel()
 	_, s := newTestExecutorWithStore(t)

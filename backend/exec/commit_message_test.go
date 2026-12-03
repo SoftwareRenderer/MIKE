@@ -17,8 +17,6 @@ type stubAgentLister struct{ providers []types.Provider }
 
 func (s stubAgentLister) ToProviders() []types.Provider { return s.providers }
 
-// --- utilityTarget Tests ---
-
 // TestUtilityTarget is where a utility call (the commit-message route in backend/api, an
 // automated answer here) gets its provider: the configured utility pair when one is named, the
 // task's own endpoint when nobody is, and the agent registry when the name belongs to an extension.
@@ -96,8 +94,6 @@ func TestUtilityTarget(t *testing.T) {
 // ResolveUtilityTarget is utilityTarget with the `ok` dropped, so the cases above are its behaviour.
 // Its callers are the commit-message route in backend/api and automatedAnswers here.
 
-// --- collectUniqueModels Tests ---
-
 // TestCollectUniqueModels names the models a thread ran with: one line each, in first-seen order,
 // and a row that reported no model contributes nothing.
 func TestCollectUniqueModels(t *testing.T) {
@@ -127,8 +123,6 @@ func TestCollectUniqueModels(t *testing.T) {
 		})
 	}
 }
-
-// --- buildAssistedBy Tests ---
 
 // TestBuildAssistedBy writes one trailer per contributing model. A namespaced model id is one
 // name: the prefix tells apart two models the provider would otherwise report identically.
@@ -164,8 +158,6 @@ func TestBuildAssistedBy(t *testing.T) {
 	}
 }
 
-// --- buildCommitMessageWithAssistedBy Tests ---
-
 // TestBuildCommitMessageWithAssistedBy keeps the generated body byte-for-byte and appends one
 // trailer per model; with no model to name the message is returned untouched.
 func TestBuildCommitMessageWithAssistedBy(t *testing.T) {
@@ -191,8 +183,6 @@ func TestBuildCommitMessageWithAssistedBy(t *testing.T) {
 		})
 	}
 }
-
-// --- The project's answer to the Assisted-by line ---
 
 // commitTrailerExecutor builds an executor whose utility model answers with the given label (or fails),
 // over a project with the given answer to the Assisted-by line.

@@ -117,8 +117,9 @@ func TestFlushAdvisories_PersistsAdvisoryRoleAndKeepsOrder(t *testing.T) {
 	}
 }
 
-// Storing a note moves the revision a returning tab compares against the read it applied. A flush that leaves
-// the count alone never tells the browser the note landed.
+// TestFlushAdvisoriesMovesTheConversationRevision: storing a note moves the revision a returning
+// tab compares against the read it applied. A flush that leaves the count alone never tells the
+// browser the note landed.
 func TestFlushAdvisoriesMovesTheConversationRevision(t *testing.T) {
 	t.Parallel()
 	s := testStore(t)
@@ -172,8 +173,8 @@ func TestPrepareMergeConflictTurn_DeliversBeforeTheNextCall(t *testing.T) {
 		// A half-built turn whose buffers the helper must drop along with its tool calls.
 		pendingToolCalls: []types.ChatToolCall{{ID: "stale"}},
 	}
-	// Prompt templates are read from prompts/ relative to the process CWD (the server runs
-	// from the repo root), so the render only works from that directory.
+	// Prompt templates resolve from prompts/ under the working directory, as they do in the running
+	// server, so the render only works from that directory.
 	chdirToRepoRoot(t)
 
 	te.prepareMergeConflictTurn(setup, lc, []string{"src/b.go"})
@@ -199,14 +200,15 @@ func TestPrepareMergeConflictTurn_DeliversBeforeTheNextCall(t *testing.T) {
 	if len(rows) != 1 || rows[0].Role != "advisory" || rows[0].Kind != advisoryMergeConflict {
 		t.Fatalf("persisted rows = %+v, want one advisory of kind %q", rows, advisoryMergeConflict)
 	}
-	// The full instructions are what gets persisted, so a run restarted mid-conflict
-	// rebuilds them instead of the terse marker row the old code wrote.
+	// The full instructions are what gets persisted, so a run restarted mid-conflict rebuilds them
+	// rather than a terse marker row.
 	if !strings.Contains(rows[0].Content, "src/b.go") {
 		t.Errorf("persisted advisory does not carry the instructions: %q", rows[0].Content)
 	}
 }
 
-// The resolver reads what the agent said at review, not the task's opening prompt.
+// TestPrepareMergeConflictTurn_CarriesWhatReviewWasTold: the resolver reads what the agent said at
+// review, not the task's opening prompt.
 func TestPrepareMergeConflictTurn_CarriesWhatReviewWasTold(t *testing.T) {
 	s := testStore(t)
 	te := newTestExecutorWith(t, Deps{Store: s})
@@ -486,8 +488,8 @@ func TestAdvisoriesWrittenAfterToolRowsSurviveTheRebuild(t *testing.T) {
 	}
 }
 
-// wedgedLSPManager blocks in GetOrCreate until its context ends, recording that context.
-// This is what a bridge that accepts `lsp_start` and never answers looks like from here.
+// wedgedLSPManager blocks in GetOrCreate until its context ends, recording that context. It models a
+// bridge that accepts `lsp_start` and never answers.
 type wedgedLSPManager struct {
 	lspManager
 	registry *lsp.ExtensionRegistry
@@ -496,8 +498,8 @@ type wedgedLSPManager struct {
 
 func (m *wedgedLSPManager) GetRegistry() *lsp.ExtensionRegistry { return m.registry }
 
-// This fake exists to be wedged in `lsp_start`, so the rest of the contract answers the benign thing:
-// no file needs re-reading, and there is no process to release.
+// FilesChanged reports that no file needs re-reading: the fake exists to be wedged in `lsp_start`, so the
+// rest of its contract answers the benign thing.
 func (m *wedgedLSPManager) FilesChanged(string, []string) bool { return false }
 
 func (m *wedgedLSPManager) Release(string, string) {}

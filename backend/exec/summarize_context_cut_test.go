@@ -54,9 +54,10 @@ func cutNoteIndex(t *testing.T, rows []types.TaskMessage) int {
 	return -1
 }
 
-// A compaction is one event. Nothing belongs between its marker and the note explaining the cut, not even
-// a message that arrived while the summary was being answered, so the note keeps the marker's instant
-// rather than the clock time it happens to be written at.
+// TestContextCutNoteIsReadBesideItsMarker: a compaction is one event. Nothing belongs between its
+// marker and the note explaining the cut, not even a message that arrived while the summary was
+// being answered, so the note keeps the marker's instant rather than the clock time it happens to
+// be written at.
 func TestContextCutNoteIsReadBesideItsMarker(t *testing.T) {
 	chdirRepoRoot(t)
 	te, setup, lc, _ := summarizeSetup(t)
@@ -83,8 +84,9 @@ func TestContextCutNoteIsReadBesideItsMarker(t *testing.T) {
 	}
 }
 
-// A compaction moves anything that arrived during it to after its marker. It must not move a row that
-// predates it, because the turn the cut interrupted keeps its place above the marker.
+// TestSummarizationRedatesNothingThatPredatesIt: a compaction moves anything that arrived during
+// it to after its marker. It must not move a row that predates it, because the turn the cut
+// interrupted keeps its place above the marker.
 func TestSummarizationRedatesNothingThatPredatesIt(t *testing.T) {
 	chdirRepoRoot(t)
 	te, setup, lc, _ := summarizeSetup(t, "SUMMARY-NO-REDATE")
@@ -125,8 +127,9 @@ func indexOfID(rows []types.TaskMessage, id string) int {
 	return -1
 }
 
-// The turns a summary forced by the context limit drops were work in progress, so the run keeps them: the
-// note is stored where a resumed run reads it back, after the summary that replaced them.
+// TestContextCutNoteIsStoredAfterTheSummaryItExplains: the turns a summary forced by the context
+// limit drops were work in progress, so the run keeps them: the note is stored where a resumed run
+// reads it back, after the summary that replaced them.
 func TestContextCutNoteIsStoredAfterTheSummaryItExplains(t *testing.T) {
 	chdirRepoRoot(t)
 	te, setup, lc, proj := summarizeSetup(t, "SUMMARY-AFTER-CUT")
@@ -166,8 +169,9 @@ func TestContextCutNoteIsStoredAfterTheSummaryItExplains(t *testing.T) {
 	}
 }
 
-// Pressing Summarize interrupts nothing: the same call without the cause records no note. This is the code
-// both manual paths reach — the running loop's channel and the DB read for an idle task.
+// TestManualSummarizationRecordsNoCutNote: pressing Summarize interrupts nothing: the same call
+// without the cause records no note. This is the code both manual paths reach — the running loop's
+// channel and the DB read for an idle task.
 func TestManualSummarizationRecordsNoCutNote(t *testing.T) {
 	chdirRepoRoot(t)
 	te, setup, lc, _ := summarizeSetup(t, "MANUAL-SUMMARY")

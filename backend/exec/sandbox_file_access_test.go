@@ -13,10 +13,11 @@ import (
 	"mike/backend/types"
 )
 
-// A tool call of a sandboxed task runs in its container, so a missing sandbox callback is a
-// visible refusal rather than a silent escape onto the host. One table, because every tool that
-// could reach the host shares the one guard and must answer the same way; the LSP tools carry the
-// same boundary and are pinned by TestLSPToolReadsThroughSandboxCallback below.
+// TestSandboxedTaskWithoutBridgeRefusesEveryHostTool: a tool call of a sandboxed task runs in its
+// container, so a missing sandbox callback is a visible refusal rather than a silent escape onto
+// the host. One table, because every tool that could reach the host shares the one guard and must
+// answer the same way; the LSP tools carry the same boundary and are pinned by
+// TestLSPToolReadsThroughSandboxCallback below.
 func TestSandboxedTaskWithoutBridgeRefusesEveryHostTool(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -96,10 +97,10 @@ func TestSandboxedTaskWithoutBridgeRefusesEveryHostTool(t *testing.T) {
 	}
 }
 
-// A project with sandboxing disabled is the operator's choice of the host, so its reads are not
-// jailed to the worktree: a relative path joins it, and ".." or an absolute path go where they
-// name. The boundary for such a task is the project's sandbox_enabled column — the table above
-// holds the other side.
+// TestUnsandboxedTaskReadsWhereThePathNames: a project with sandboxing disabled is the operator's
+// choice of the host, so its reads are not jailed to the worktree: a relative path joins it, and
+// ".." or an absolute path go where they name. The boundary for such a task is the project's
+// sandbox_enabled column — the table above holds the other side.
 func TestUnsandboxedTaskReadsWhereThePathNames(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -181,8 +182,9 @@ func goplsExtension() *extensions.Extension {
 	}
 }
 
-// The LSP tools read the file to find the symbol, so that read carries the same boundary as
-// read_file: a sandboxed task looks it up in the container, not at filepath.Join(worktree, "..").
+// TestLSPToolReadsThroughSandboxCallback: the LSP tools read the file to find the symbol, so that
+// read carries the same boundary as read_file: a sandboxed task looks it up in the container, not
+// at filepath.Join(worktree, "..").
 func TestLSPToolReadsThroughSandboxCallback(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -217,8 +219,8 @@ func TestLSPToolReadsThroughSandboxCallback(t *testing.T) {
 	}
 }
 
-// A task with sandboxing disabled keeps the host read, so the position the tool asks about is the
-// one in the worktree copy.
+// TestLSPToolReadsWorktreeFileWhenUnsandboxed: a task with sandboxing disabled keeps the host
+// read, so the position the tool asks about is the one in the worktree copy.
 func TestLSPToolReadsWorktreeFileWhenUnsandboxed(t *testing.T) {
 	t.Parallel()
 	worktree := t.TempDir()
