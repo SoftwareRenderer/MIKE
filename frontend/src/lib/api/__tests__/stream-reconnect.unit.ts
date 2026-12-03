@@ -1,12 +1,10 @@
 /**
  * The reconnect ladder and the signals that override it.
  *
- * The ladder is the pace for a server that is genuinely down, and every "the user is back" path —
- * the window returning, the browser coming online, the banner's button — used to fall into it at
- * whatever rung a night of failures had reached. That is why reopening the app showed a 30 second
- * countdown instead of a connection. These cases hold the two rules that replaced it: an attempt
- * asked for by evidence starts the ladder over, and a timer that could not run when it was due
- * says the wait has already been served by the wall clock.
+ * The ladder is the pace for a server that is genuinely down. An attempt the person asks for by
+ * evidence — the window returning, the browser coming online, the banner's button — starts the ladder
+ * over, and a timer that could not run when it was due says the wait is already served by the wall
+ * clock.
  *
  * A suspended page is simulated by moving the system clock and then letting the overdue timer go
  * (`advanceTimersToNextTimer`), which is what resuming does to a pending timer.

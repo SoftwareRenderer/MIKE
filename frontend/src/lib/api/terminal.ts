@@ -2,36 +2,29 @@ import { API_BASE, parseStreamFrame } from './helpers';
 import { STALE_THRESHOLD_MS } from '$lib/constants';
 import { t } from '$lib/i18n';
 
-// Track last activity per terminal WebSocket for stale connection detection
 const terminalActivity = new WeakMap<WebSocket, number>();
 
-// The newest socket per URL. Only that one speaks for the shell: a retired socket's `close`
+// currentSocket holds the newest socket per URL. Only that one speaks for the shell: a retired socket's `close`
 // arrives after its replacement exists, and reading it as the shell gone would kill that one.
 const currentSocket = new Map<string, WebSocket>();
 
-/** Retire `ws` as the socket speaking for `url`; false if a newer one already took its place. */
+/** retireSocket drops `ws` as the socket speaking for `url`. It returns false when a newer socket already took its place. */
 function retireSocket(url: string, ws: WebSocket): boolean {
     if (currentSocket.get(url) !== ws) return false;
     currentSocket.delete(url);
     return true;
 }
 
-/**
- * Terminal WebSocket connections.
- * Creates WebSocket connections for task terminals and project-level shells.
- */
-
 export function createTerminal(projectId: string, taskId: string, term: import('@xterm/xterm').Terminal, onClosed?: () => void, transformInput?: (data: string) => string): WebSocket {
     return createTerminalWS(`${window.location.origin}${API_BASE}/projects/${projectId}/tasks/${taskId}/terminal`, term, onClosed, transformInput);
 }
 
-// -- Project Terminal (shell in project root) --
 export function createProjectTerminal(projectId: string, term: import('@xterm/xterm').Terminal, onClosed?: () => void, transformInput?: (data: string) => string): WebSocket {
     return createTerminalWS(`${window.location.origin}${API_BASE}/projects/${projectId}/terminal`, term, onClosed, transformInput);
 }
 
-// Filter xterm.js init queries that the PTY echoes back as visible garbage.
-// These are terminal capability probes sent automatically on terminal creation.
+// isTerminalQuery drops the capability probes xterm.js sends on mount: the PTY echoes them back
+// as visible text.
 function isTerminalQuery(data: string): boolean {
     if (!data.startsWith('\x1b')) return false;
     const second = data[1];
@@ -48,8 +41,6 @@ function isTerminalQuery(data: string): boolean {
     return false;
 }
 
-// Shared WebSocket setup for terminal connections
-// Returns the WebSocket and sets ws.onClose handler to call onClosed callback.
 function createTerminalWS(url: string, term: import('@xterm/xterm').Terminal, onClosed?: () => void, transformInput?: (data: string) => string): WebSocket {
     // Show status immediately — backend will send its own messages when ready
     term.write(`\x1b[2m${t('terminal.connecting')}\x1b[0m`);
@@ -65,8 +56,6 @@ function createTerminalWS(url: string, term: import('@xterm/xterm').Terminal, on
         ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
     };
     term.onData((data) => {
-        // Filter out xterm.js init queries that the PTY echoes back as garbage text.
-        // These are terminal capability queries (DA1, OSC color/title, DCS) sent on mount.
         if (isTerminalQuery(data)) return;
         const transformed = transformInput ? transformInput(data) : data;
         if (ws.readyState === WebSocket.OPEN) {
@@ -93,8 +82,8 @@ function createTerminalWS(url: string, term: import('@xterm/xterm').Terminal, on
     return ws;
 }
 
-/** Check if a terminal WebSocket is stale (zombie) and should be closed.
- * Returns true if the connection appears open but hasn't received data in too long. */
+/** isTerminalStale says a socket looks open but received no data for STALE_THRESHOLD_MS, so it is a
+ *  zombie worth closing. */
 export function isTerminalStale(ws: WebSocket): boolean {
     if (ws.readyState !== WebSocket.OPEN) return false;
     const lastActivity = terminalActivity.get(ws);

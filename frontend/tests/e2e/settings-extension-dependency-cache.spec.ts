@@ -23,11 +23,10 @@ const FIXTURE_AUTHOR = 'testdev';
 const FIXTURE_NAME = 'dep-cache-lsp';
 
 /**
- * A directory that exists, for the grant to point at: the server refuses one that does not, and refuses a bare
- * top level of the machine, so this is a directory of the test's own under a temp folder.
+ * A directory that exists, for the grant to point at: the server refuses one that does not, and
+ * refuses a bare top level of the machine. The file makes it in a hook — a worker that only loads
+ * this file to collect its tests runs the module and runs no hook.
  */
-// The grant points at a directory that has to exist, so this file makes one under /tmp — in a hook, because a
-// worker that only loads this file to collect its tests runs the module and no hook.
 let cacheRoot = '';
 let cacheDir = '';
 
