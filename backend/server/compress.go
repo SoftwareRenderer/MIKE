@@ -13,21 +13,21 @@ import (
 	"github.com/andybalholm/brotli"
 )
 
-// minCompressSize is the minimum response size to bother with compression.
+// minCompressSize is the smallest response worth compressing.
 const minCompressSize = 1024
 
 // etagLen is the number of hex characters in the truncated SHA-256 ETag.
 const etagLen = 32
 
-// computeETag computes a strong ETag from the given body.
-// Returns a quoted SHA-256 hash truncated to etagLen hex characters.
+// computeETag returns a strong ETag: the body's SHA-256 hash, quoted and truncated to etagLen hex
+// characters.
 func computeETag(body []byte) string {
 	h := sha256.Sum256(body)
 	return `"` + hex.EncodeToString(h[:])[:etagLen] + `"`
 }
 
-// etagMatches checks if the given ETag matches the If-None-Match header value.
-// Handles comma-separated ETags and the wildcard "*".
+// etagMatches reports whether an ETag appears in an If-None-Match value, which holds a comma-separated
+// list of ETags or the wildcard "*".
 func etagMatches(etag, ifNoneMatch string) bool {
 	if ifNoneMatch == "" {
 		return false
@@ -57,16 +57,15 @@ type compressEncoder interface {
 }
 
 // brotli's own footprint is set by its window, not by the body: at any window above ~16 KiB the writer
-// asks for ~2 MB, and at the 4 MiB default for ~18 MB whether the response is 40 KB or 400 KB. So the
-// rule is that a response never gets a window longer than its own bytes — brotli cannot look back further
-// than it has been given, and measured on real minified JS, Go outside this repo, package JSON,
-// package-lock.json, a system log, base64 of real PNGs and man-page prose, narrowing a 900 KB body from
-// the 22-bit default to a 20-bit one changed the compressed size by 0.0% on all seven.
+// asks for ~2 MB, and at the 4 MiB default for ~18 MB, whether the response is 40 KB or 400 KB. So a
+// response never gets a window longer than its own bytes — brotli cannot look back further than it has
+// been given. Measured on real minified JS, Go outside this repo, package JSON, package-lock.json, a
+// system log, base64 of real PNGs and man-page prose, narrowing a 900 KB body from the 22-bit default to
+// a 20-bit one changed the compressed size by 0.0% on all seven.
 //
-// The ceiling is left at the library's own default rather than lowered further on purpose: above 1 MiB the
-// reach a wider window gives *is* used — prose at 4 MB came out 9.9% larger at 20 bits than at 22 — so
-// cutting it there would trade real bytes for memory the body is paying for. What is left above 1 MiB is
-// brotli's own cost, named in docs and left alone.
+// The ceiling stays at the library's own default: above 1 MiB the reach a wider window gives is used —
+// prose at 4 MB came out 9.9% larger at 20 bits than at 22 — so cutting it there would trade real bytes
+// for memory the body is paying for. What is left above 1 MiB is brotli's own cost, named in docs.
 const (
 	brotliMinWindowBits = 10
 	brotliMaxWindowBits = 22
@@ -82,7 +81,7 @@ func brotliWindowBits(n int64) int {
 }
 
 // encodingWriter makes the encoder for one response. sizeHint is how many bytes are about to go through
-// it, which is what bounds the window -- see brotliWindowBits.
+// it, which is what bounds the window; see `brotliWindowBits()`.
 func encodingWriter(encoding string, w io.Writer, sizeHint int64) (compressEncoder, bool) {
 	switch encoding {
 	case "br":
@@ -133,19 +132,17 @@ func selectEncoding(acceptEncoding string) string {
 	return best
 }
 
-// CompressMiddleware wraps an http.Handler to compress responses when the
-// client supports it (brotli > gzip). Only compresses bodies >= minCompressSize.
-// For GET requests, also computes strong ETags and handles If-None-Match → 304.
+// CompressMiddleware compresses a response to brotli or gzip when the client offers one, and only a body
+// of at least minCompressSize. A GET also gets a strong ETag and an If-None-Match answer of 304.
 func CompressMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Skip for WebSocket upgrades (they hijack the connection).
+		// A WebSocket upgrade hijacks the connection, so nothing may be buffered.
 		if strings.Contains(r.Header.Get("Upgrade"), "websocket") {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// For GET requests, always route through compressWriter so ETags are
-		// computed even when the client sends no Accept-Encoding.
+		// A GET goes through compressWriter even with no Accept-Encoding, so it still gets an ETag.
 		if r.Method == http.MethodGet {
 			encoding := selectEncoding(r.Header.Get("Accept-Encoding"))
 			cw := newCompressWriter(w, r, encoding)
@@ -154,7 +151,6 @@ func CompressMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// Non-GET: only buffer when compression is requested.
 		encoding := selectEncoding(r.Header.Get("Accept-Encoding"))
 		if encoding == "" {
 			w.Header().Set("Vary", "Accept-Encoding")
@@ -234,12 +230,11 @@ func (c *compressWriter) Write(p []byte) (int, error) {
 		return c.ResponseWriter.Write(p)
 	}
 
-	// For GET requests, always buffer the full body (needed for ETag computation).
+	// A GET buffers the whole body, because the ETag is hashed over all of it.
 	if c.method == http.MethodGet {
 		return c.body.Write(p)
 	}
 
-	// Non-GET: buffer until large enough, then commit for streaming compression.
 	n, err := c.body.Write(p)
 	if err != nil {
 		return n, err
@@ -302,7 +297,7 @@ func (c *compressWriter) commit() {
 }
 
 func (c *compressWriter) finish() {
-	// GET requests that haven't been committed (e.g. SSE streamed out) get ETag handling.
+	// A GET that never committed (an SSE stream, for example) still gets ETag handling.
 	if c.method == http.MethodGet && !c.committed {
 		c.finishGET()
 		return
@@ -319,12 +314,12 @@ func (c *compressWriter) finish() {
 	}
 }
 
-// finishGET handles ETag computation and If-None-Match for GET responses.
-// The complete uncompressed body is available in c.body.
+// finishGET computes the ETag of a GET response and answers If-None-Match. c.body holds the complete
+// uncompressed body.
 func (c *compressWriter) finishGET() {
 	body := c.body.Bytes()
 
-	// Skip ETag logic if handler already set one or returned 304.
+	// A handler that set its own ETag, or answered 304, keeps its answer.
 	if c.headers.Get("ETag") != "" || c.code == http.StatusNotModified {
 		c.writeBody(body)
 		return
@@ -332,7 +327,6 @@ func (c *compressWriter) finishGET() {
 
 	etag := computeETag(body)
 
-	// Check If-None-Match precondition.
 	ifNoneMatch := c.req.Header.Get("If-None-Match")
 	if etagMatches(etag, ifNoneMatch) {
 		c.ResponseWriter.Header().Set("ETag", etag)
@@ -344,7 +338,6 @@ func (c *compressWriter) finishGET() {
 		return
 	}
 
-	// Attach ETag and write full response.
 	c.headers.Set("ETag", etag)
 	c.writeBody(body)
 }
@@ -382,13 +375,13 @@ func (c *compressWriter) Flush() {
 	c.passThroughWriter.Flush()
 }
 
-// noWriterToFile wraps an http.File to prevent io.WriterTo (sendfile) optimization,
-// forcing data through Write() so the compress middleware can intercept it.
+// noWriterToFile hides io.WriterTo from an http.File, so no sendfile path can skip Write() — the one
+// place the compress middleware sees the bytes.
 type noWriterToFile struct {
 	http.File
 }
 
-// noWriterToFS wraps a filesystem to strip io.WriterTo from returned files.
+// noWriterToFS returns files that carry no io.WriterTo.
 type noWriterToFS struct {
 	http.FileSystem
 }

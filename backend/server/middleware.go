@@ -38,7 +38,6 @@ func (w passThroughWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, http.ErrNotSupported
 }
 
-// Re-export JSON helpers from httputil.
 var (
 	JSONResponse = httputil.JSONResponse
 	JSONError    = httputil.JSONError
@@ -52,7 +51,7 @@ var (
 	ResolveProjectID = httputil.ResolveProjectID
 )
 
-// Paths that don't require authentication.
+// publicPaths holds the path and method pairs that answer without a credential.
 var publicPaths = map[string]map[string]struct{}{
 	"/api/health": {http.MethodGet: {}},
 	// The four ceremony routes are public because the ceremony is what produces the session: no session
@@ -87,27 +86,24 @@ func isDocumentPath(path string) bool {
 	return path == "/" || path == "/index.html"
 }
 
-// isPublicPath returns true if the given path+method combination is publicly accessible.
-// Static assets (frontend) are always public.
+// isPublicPath reports whether a path and method answer without a credential.
 func isPublicPath(path, method string) bool {
-	// Frontend static assets are always public
 	if isDocumentPath(path) || path == hostClientPath || strings.HasPrefix(path, "/assets/") || strings.HasPrefix(path, "/favicon") {
 		return true
 	}
-	// Extension static assets (extension code, UI entrypoints) are always
-	// public: sandboxed UI extensions run in opaque-origin iframes, which are
-	// cross-site and cannot send SameSite=Lax session cookies to authenticate.
-	// The extension code itself executes inside the sandboxed iframe.
+	// Extension code and UI entrypoints: a sandboxed UI extension runs in an opaque-origin iframe, which
+	// is cross-site and cannot send a SameSite=Lax session cookie to authenticate. The extension code runs
+	// inside that sandboxed iframe.
 	if strings.HasPrefix(path, "/extensions/") {
 		return true
 	}
-	// Preview docs and assets: the token in the URL is the credential, because an opaque-origin frame
-	// cannot send a session cookie. The nav record is at /api/preview-nav/ and stays session-authed.
+	// A preview document and its assets: the token in the URL is the credential, because an opaque-origin
+	// frame cannot send a session cookie. The nav record sits at /api/preview-nav/ and stays session-authed.
 	if isPreviewPath(path) {
 		return method == http.MethodGet || method == http.MethodHead
 	}
-	// PWA assets (manifest, service worker, icons) are always public. A worker fetches its own scripts
-	// with no session to present, so its companion scripts are public beside it.
+	// PWA assets (manifest, service worker, icons): a worker fetches its own scripts with no session to
+	// present, so its companion scripts are public beside it.
 	if path == "/manifest.webmanifest" ||
 		path == "/sw.js" ||
 		path == "/sw-notifications.js" ||
@@ -133,21 +129,20 @@ func requestIsHTTPS(r *http.Request, trustProxy bool) bool {
 	return trustProxy && r.Header.Get("X-Forwarded-Proto") == "https"
 }
 
-// CORSMiddleware handles CORS, CSP, and other security headers.
+// CORSMiddleware sets the security headers, and answers a preflight without running a handler.
 func (s *Server) CORSMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Skip CORS headers for WebSocket upgrades.
+		// A WebSocket upgrade hijacks the socket, so no header on it is read.
 		if strings.Contains(r.Header.Get("Upgrade"), "websocket") {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Security Headers
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Permissions-Policy", permissionsPolicy)
 		// Only the paths an opaque-origin frame loads as a subresource are left unmarked —
-		// see isOpaqueOriginAsset. Everything else answers same-origin, so no other site can
+		// see `isOpaqueOriginAsset()`. Everything else answers same-origin, so no other site can
 		// embed this install's pages, its API responses or its bundle as a subresource of its own.
 		if !isOpaqueOriginAsset(r.URL.Path) {
 			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -183,7 +178,7 @@ func (s *Server) CORSMiddleware(next http.Handler) http.Handler {
 }
 
 // permissionsPolicy denies the browser features this app has no caller for, so that a future
-// markup bug cannot reach them either. Deliberately absent: clipboard (the terminal's paste reads
+// markup bug cannot reach them either. Left out on purpose: clipboard (the terminal's paste reads
 // it), fullscreen (a terminal may want it), and the display of the document itself. A sandboxed
 // opaque-origin frame is denied these by its origin anyway — this is the top-level document, which
 // renders model-authored markup and would otherwise be the granting principal.
@@ -202,11 +197,11 @@ func isOpaqueOriginAsset(path string) bool {
 	return isPreviewPath(path)
 }
 
-// effectiveAllowedHosts returns the extra accepted Host values (e.g.
-// "kanban.example.com,staging.lan") — the opt-out for reverse proxies, which forward a public
-// domain the server cannot infer from the address it listens on. It is the resolved value of the
-// --allowed-hosts / MIKE_ALLOWED_HOSTS ladder, so the flag-over-variable choice is made once at boot
-// and every request is measured against the same list.
+// effectiveAllowedHosts returns the extra accepted Host values, such as "kanban.example.com" or
+// "staging.lan". They are the opt-out for a reverse proxy, which forwards a public domain the server
+// cannot infer from the address it listens on. This is the resolved value of the --allowed-hosts /
+// MIKE_ALLOWED_HOSTS ladder, so the flag-over-variable choice is made once at boot and every request is
+// measured against the same list.
 func (s *Server) effectiveAllowedHosts() string {
 	return strings.Join(s.settings.AllowedHosts, ",")
 }
@@ -296,17 +291,16 @@ type sessionIDKeyType struct{}
 
 var sessionKey = sessionIDKeyType{}
 
-// SessionMiddleware validates the PHPSESSID cookie and injects auth state into context.
-// Public paths (health check, login, session check) bypass validation.
+// SessionMiddleware authenticates a request by its session cookie and puts the session id in the
+// context. A path `isPublicPath()` answers is exempt.
 func (s *Server) SessionMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Allow public paths without auth
 		if isPublicPath(r.URL.Path, r.Method) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// A request a bearer token authenticated is already answered: it carries no session cookie,
-		// and its route scope was checked where the token was.
+		// A request a bearer token authenticated is already answered: it carries no session cookie, and
+		// its route scope was checked where the token was.
 		if apiTokenID(r) != "" {
 			next.ServeHTTP(w, r)
 			return
@@ -324,7 +318,6 @@ func (s *Server) SessionMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// Inject session id into context for downstream handlers
 		ctx := context.WithValue(r.Context(), sessionKey, sessionID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -379,38 +372,34 @@ func requestRoute(r *http.Request) string {
 	return "unrouted /" + seg
 }
 
-// CSRFMiddleware validates the X-CSRF-Token header against the stored token.
-// GET, HEAD, and OPTIONS requests are exempt. Public paths are exempt.
+// CSRFMiddleware compares the X-CSRF-Token header with the token stored on the session. A safe method
+// and a public path are exempt.
 func (s *Server) CSRFMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Skip safe/idempotent methods
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Skip public paths
 		if isPublicPath(r.URL.Path, r.Method) {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Skip a request a bearer token authenticated. CSRF protection exists because a browser sends
-		// a session cookie on its own; a token reaches this server only if the caller put it in the
-		// header, which no other page can do.
+		// A request a bearer token authenticated is exempt. CSRF protection exists because a browser sends
+		// a session cookie on its own; a token reaches this server only if the caller put it in the header,
+		// which no other page can do.
 		if apiTokenID(r) != "" {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Extract CSRF token from header
 		csrfHeader := r.Header.Get("X-CSRF-Token")
 		if csrfHeader == "" {
 			JSONError(w, http.StatusForbidden, "missing CSRF token")
 			return
 		}
 
-		// Look up session to get stored CSRF token
 		cookie, err := r.Cookie(sessionCookieName)
 		if err != nil {
 			JSONError(w, http.StatusForbidden, "missing session")

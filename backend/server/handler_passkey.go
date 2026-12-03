@@ -33,8 +33,8 @@ const (
 	passkeyNameRefusal = "name must be 1 to 64 characters"
 )
 
-// A body that does not parse as a credential response is the person's browser having sent something the
-// ceremony cannot use, so it is refused as a failed ceremony rather than answered with the parser's words.
+// refusedBody answers a body that does not parse as a credential response: the browser sent something the
+// ceremony cannot use, so it is refused as a failed ceremony, not with the parser's words.
 func refusedBody(w http.ResponseWriter, operation string, err error) {
 	refuseCeremony(w, operation, fmt.Errorf("%w: %v", auth.ErrCeremonyRefused, err))
 }
@@ -97,10 +97,10 @@ func (p ceremonyRequestPayload) hasResponse() bool {
 	return len(p.Response) > 0 && string(p.Response) != "null"
 }
 
-// The pairing code is claimed here, not spent: the ticket carries the claim, and the code is spent by the
-// registration that lands. A browser that cannot run the ceremony — no prompt to show, no authenticator
-// behind it — has therefore bought nothing: it can pair again with the same code, or finish this ticket
-// without a credential (handlePasskeyRegisterFinish).
+// handlePasskeyRegisterBegin claims the pairing code without spending it: the ticket carries the claim,
+// and the registration that lands spends the code. A browser that cannot run the ceremony — no prompt to
+// show, no authenticator behind it — has therefore bought nothing: it can pair again with the same code,
+// or finish this ticket without a credential (see `handlePasskeyRegisterFinish()`).
 func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Code string `json:"code"`
@@ -129,7 +129,7 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 	JSONResponse(w, http.StatusOK, map[string]any{"ticket": ticket, "options": options})
 }
 
-// A finished registration is proof that this browser holds a new key and that the person verified
+// handlePasskeyRegisterFinish is the proof that this browser holds a new key and that the person verified
 // themselves to it, which is why the session is opened here — and it is where the pairing code is spent,
 // so a ceremony that never reached this call has cost the install nothing.
 //
@@ -170,7 +170,7 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 	s.openSession(w, r)
 }
 
-// It offers only this host's credentials, so a key that could not be accepted here is not what the person is prompted for.
+// handlePasskeyAssertBegin asks for only this host's credentials, so a key unusable here is not offered.
 func (s *Server) handlePasskeyAssertBegin(w http.ResponseWriter, r *http.Request) {
 	host, err := s.relyingHost(r)
 	if err != nil {
@@ -223,8 +223,8 @@ func (s *Server) openSession(w http.ResponseWriter, r *http.Request) {
 	JSONResponse(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// A signed-in device decides that another one may register; the code it gets back authorizes exactly that, and the name in the body says which device it
-// is being paired for.
+// handlePairingMint lets a signed-in device decide that another one may register. The code it gets back
+// authorizes exactly that, and the name in the body says which device is being paired for.
 func (s *Server) handlePairingMint(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSession(w, r); !ok {
 		return
@@ -273,7 +273,7 @@ func (s *Server) handlePairingMint(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Every code this server has minted and not spent stops working. The passkeys themselves are untouched — that is what revoking a device is for.
+// handlePairingRevoke stops every minted, unspent code; revoking a device is what deletes a passkey.
 func (s *Server) handlePairingRevoke(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSession(w, r); !ok {
 		return
@@ -312,7 +312,7 @@ func (s *Server) handlePasskeysList(w http.ResponseWriter, r *http.Request) {
 	JSONResponse(w, http.StatusOK, out)
 }
 
-// A partial update on pointer fields: absent means leave alone, present means write, and a wrong type is named rather than written.
+// handlePasskeyRename writes the label alone; a pointer field leaves an absent half of the body alone.
 func (s *Server) handlePasskeyRename(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSession(w, r); !ok {
 		return
@@ -346,8 +346,8 @@ func (s *Server) handlePasskeyRename(w http.ResponseWriter, r *http.Request) {
 	JSONResponse(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// The last remaining passkey cannot be revoked from here: a server nobody can sign in to is only repairable from the command line, so the GUI
-// cannot be the thing that does it (store.ErrLastPasskey).
+// handlePasskeyRevoke deletes one passkey, never the last: a server nobody can sign in to is repaired
+// from the command line, not from the browser (store.ErrLastPasskey).
 func (s *Server) handlePasskeyRevoke(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSession(w, r); !ok {
 		return
@@ -409,9 +409,9 @@ func deviceLabel(userAgent string) string {
 // guessedDeviceLabel reads a device's name off its User-Agent, and says whether it read one; the login
 // form needs the false answer, so its field starts blank rather than with a placeholder.
 //
-// The product tokens are theatre — a WebKit browser ends with `Safari/<engine version>` whatever it is —
-// so that token is believed only when nothing else said who the browser is, and Safari's own release comes
-// from its `Version/` token.
+// The product tokens are unreliable: a WebKit browser ends with `Safari/<engine version>` whatever it is,
+// so that token is believed only when nothing else named the browser, and Safari's own release comes from
+// its `Version/` token.
 func guessedDeviceLabel(userAgent string) (string, bool) {
 	platform := ""
 	if start, end := strings.Index(userAgent, "("), strings.Index(userAgent, ")"); start >= 0 && end > start+1 {

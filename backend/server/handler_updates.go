@@ -30,9 +30,9 @@ func (s *Server) updateSettings() updates.Settings {
 }
 
 // The update routes. Five of them, and the pair that changes anything is deliberately split: fetching and
-// verifying a release is one click, applying it is another. They are session + CSRF routes and stay out of
-// tokenScope: a bearer token is what a headless client carries, and no headless client needs to replace
-// this server's binary. docs/auto-update.md.
+// verifying a release is one click, applying it is another. Every one is session-authenticated and
+// CSRF-guarded, and the set stays out of tokenScope: a bearer token is what a headless client carries, and
+// no headless client needs to replace this server's binary. docs/auto-update.md.
 
 // handleUpdateStatus answers what is already known — the last check's result, whether checks are on, what
 // this install could do — and performs no egress, so the Settings dot costs a local read.
@@ -42,11 +42,11 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleUpdateCheck fetches the manifest now rather than answering from the cache. It answers with the
-// status either way: a failed check leaves the last good answer true, and the failure rides in the body as
-// `last_error`.
+// status either way: a failed check leaves the last good answer standing, and the failure rides in the body
+// as `last_error`.
 //
-// `?auto=1` is the daily pass speaking rather than a person, and the install's day gates it (CheckAutomatic).
-// The button sends no flag and always fetches.
+// `?auto=1` is the daily pass speaking rather than a person, and the install's day gates it
+// (CheckAutomatic). The button sends no flag and always fetches.
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	set := s.updateSettings()
 	check := s.updatesService.Check
@@ -81,9 +81,8 @@ func (s *Server) handleUpdatePrepare(w http.ResponseWriter, r *http.Request) {
 // handleUpdateApply is the click that changes anything: the release is swapped into place and the process
 // then ends the way a signal would, so the new files are what starts next.
 //
-// It refuses while a task turn is running. The swap replaces the binary every worktree's commits, merges
-// and container starts are being driven by, and an update that arrives in the middle of somebody's turn
-// is an update that arrives in the middle of their turn.
+// It refuses while a task turn is running. The swap replaces the binary that drives every worktree's
+// commits, merges and container starts, so a swap in the middle of a turn replaces the program mid-run.
 func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	if running, err := s.store.GetInFlightTasks(); err != nil {
 		httputil.Fault(w, "check for running tasks", err)
@@ -123,8 +122,8 @@ type applyAnswer struct {
 }
 
 // handleUpdateRestart applies an installed release by ending this process the way a signal would, so the
-// shutdown is the declared stage list rather than a second one invented here. It only wakes main's select,
-// so this response is written before anything stops.
+// shutdown is the declared stage list rather than a second one. It only wakes main's select, so this
+// response is written before anything stops.
 func (s *Server) handleUpdateRestart(w http.ResponseWriter, r *http.Request) {
 	if err := s.updatesService.Restart(); err != nil {
 		httputil.Fail(w, err, "restart to apply the update", "no release is staged")

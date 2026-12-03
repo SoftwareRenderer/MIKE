@@ -44,7 +44,7 @@ type fsReadResponse struct {
 const maxEditorBufferBytes int64 = 1_000_000
 
 // fsTooLargeMessage is the answer both size checks give. A test pins it to the caps it
-// describes, because a cap raised without its sentence tells the user a lie.
+// describes, because a cap raised without its sentence tells the person something false.
 const fsTooLargeMessage = "file too large (max 1MB)"
 
 // gitInContext answers how to run git for a file request: in the task's worktree when
@@ -115,9 +115,9 @@ func gitBlobSize(runGit func(args ...string) (string, error), spec string) (int6
 	return size, true
 }
 
-// computeGutterMarkers runs `git diff HEAD -- <path>` for one repository-relative path and marks the
-// lines of the current working-tree file that diff touched, indexed 1-based. nil when the file is untracked, the repo has no commits, or
-// git cannot answer.
+// computeGutterMarkers runs `git diff HEAD -- <path>` for one repository-relative path and marks the lines
+// of the current working-tree file that diff touched, indexed 1-based. It answers nil when the file is
+// untracked, the repository has no commits, or git cannot answer.
 func computeGutterMarkers(s *Server, worktreePath, relPath, taskID string) map[int][]string {
 	runGit, _, ok := s.gitInContext(taskID, worktreePath)
 	if !ok {
@@ -132,9 +132,9 @@ func computeGutterMarkers(s *Server, worktreePath, relPath, taskID string) map[i
 
 // gutterMarkers turns a patch into the editor's per-line marks: "added", "removed", "modified".
 //
-// It reads git.ParseUnifiedDiff rather than a grammar of its own, because that is the grammar the diff
-// panel's `?parsed=1` contract is written against — a second parser here would drift from it in exactly
-// the cases nobody re-tests (renames, binary notices, "\ No newline at end of file").
+// It reads `git.ParseUnifiedDiff()` rather than a grammar of its own, because that is the grammar the
+// diff panel's `?parsed=1` contract is written against — a second parser here would drift from it in
+// exactly the cases nobody re-tests (renames, binary notices, "\ No newline at end of file").
 //
 // A run of removed rows owns no working-tree line, so it is marked on the line it follows; a removal
 // immediately followed by an addition is a modification of the added line. A new-side row whose number
@@ -187,7 +187,7 @@ func (s *Server) handleFSWrite(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
-		// A create rather than a save: the name must be free. See refuseExistingTarget.
+		// A create rather than a save: the name must be free. See `refuseExistingTarget()`.
 		Exclusive bool `json:"exclusive"`
 	}
 	if !httputil.DecodeJSON(w, r, &req) {
@@ -294,8 +294,8 @@ func listingSkipsName(name string) bool {
 	return name == fsutil.GitDirName
 }
 
-// markIgnored fills in Ignored for the rows of a listing of dir, in one check-ignore process.
-// The `..` row stays unmarked: git calls it "outside the repository", a fatal that blanks the batch.
+// markIgnored fills in Ignored for the rows of a listing of dir, in one check-ignore process. The `..` row
+// stays unmarked: git calls it "outside the repository", a fatal that blanks the batch.
 func markIgnored(entries []fsEntry, dir string) {
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -457,7 +457,7 @@ func (s searchSlots) acquire(ctx context.Context) (release func(), err error) {
 //   - case, word, regex: "1" to match case-sensitively, whole words, or a regular expression
 //
 // Either half answers at most searchLimit results, with truncated=true when that ceiling is why it stopped.
-// A dot-prefixed file or directory is never searched; see searchSkipsName.
+// A dot-prefixed file or directory is never searched; see `searchSkipsName()`.
 func (s *Server) handleFSSearch(w http.ResponseWriter, r *http.Request) {
 
 	projectID := r.URL.Query().Get("project")
@@ -492,8 +492,8 @@ func (s *Server) handleFSSearch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// projectRoot is the project directory as a search root. validateFSPath decides whether this server may
-	// read that directory, the same check every file request makes of the path it was handed.
+	// projectRoot is the project directory as a search root. `validateFSPath()` decides whether this server
+	// may read that directory — the same check every file request makes of the path it was handed.
 	projectRoot := func() (string, error) {
 		return s.validateFSPath(project, "", project.Path)
 	}
@@ -709,7 +709,7 @@ func (c *contentReader) scanFile(path string, m *lineMatcher, onMatch func(lineN
 	buf := c.buffer(size)
 	n, _ := io.ReadFull(f, buf[:min(size, searchBinarySniffBytes)])
 	// A null byte in the first 8KB means the file is binary and skipped. The head is read on its own so a
-	// large binary is not paid for in full just to learn what it is.
+	// large binary is not paid for in full only to learn what it is.
 	if bytes.IndexByte(buf[:n], 0) < 0 {
 		if n < size {
 			more, _ := io.ReadFull(f, buf[n:size])
@@ -770,7 +770,7 @@ func truncateLine(line []byte) []byte {
 // errStopWalk is a sentinel error to stop filepath.WalkDir early.
 var errStopWalk = fmt.Errorf("stop walk: limit reached")
 
-// optionalProject looks up the project from the "project" query param.
+// optionalProject resolves the optional `project` query parameter, and answers nil when it is absent.
 func (s *Server) optionalProject(r *http.Request) (*types.Project, error) {
 	projectID := r.URL.Query().Get("project")
 	if projectID == "" {
@@ -783,7 +783,7 @@ func (s *Server) optionalProject(r *http.Request) (*types.Project, error) {
 	return project, nil
 }
 
-// requiredProject is optionalProject for the file endpoints that cannot work without one: the
+// requiredProject is `optionalProject()` for the file endpoints that cannot work without one: the
 // project is what the path is jailed to, so a request naming none has nothing to jail against.
 // ok is false after writing the response.
 func (s *Server) requiredProject(w http.ResponseWriter, r *http.Request) (*types.Project, bool) {
@@ -807,8 +807,8 @@ func (s *Server) fsWorktreeRoot(w http.ResponseWriter, r *http.Request, project 
 	return s.fsWorktreeRootForTask(w, project, r.URL.Query().Get("task"))
 }
 
-// fsWorktreeRootForTask is fsWorktreeRoot with the task as an argument: a paste across projects names two
-// trees and only one can be the request's own ?task=. The ownership check runs here for both.
+// fsWorktreeRootForTask is `fsWorktreeRoot()` with the task as an argument: a paste across projects names
+// two trees and only one can be the request's own ?task=. The ownership check runs here for both.
 func (s *Server) fsWorktreeRootForTask(w http.ResponseWriter, project *types.Project, taskID string) (root string, ok bool) {
 	if taskID == "" {
 		if project != nil {
@@ -832,10 +832,10 @@ func (s *Server) fsWorktreeRootForTask(w http.ResponseWriter, project *types.Pro
 	return wtPath, true
 }
 
-// requireTaskOwnership ties the two independent query parameters of an fs request
-// together: ?project and ?task arrive uncorrelated, so without this a request could
-// name one of its projects and another project's task, aiming every file operation —
-// and, for a sandboxed project, every command — at that task's worktree and container.
+// requireTaskOwnership ties the two independent query parameters of a file request together: ?project
+// and ?task arrive uncorrelated, so without this check a request could name one of its projects and
+// another project's task, and aim every file operation — and, for a sandboxed project, every command — at
+// that task's worktree and container.
 func (s *Server) requireTaskOwnership(project *types.Project, taskID string) error {
 	if taskID == "" {
 		return nil
@@ -928,13 +928,13 @@ func (s *Server) fsDeletionProtections(scopeRoots ...[]string) []string {
 	return protected
 }
 
-// validateFSPath returns the host form of path, jailed to projectFSRoots() with every symlink
-// resolved. Callers MUST open the returned path; a container operation converts it with
-// fsSandboxPath(), which takes the host form.
+// validateFSPath returns the host form of path, jailed to `projectFSRoots()` with every symlink resolved.
+// The caller opens the returned path; a container operation converts it with `fsSandboxPath()`, which
+// takes the host form.
 //
-// A refusal is logged with both paths and returned as fsutil.ErrOutside alone, because every
-// caller answers the browser with err.Error(): the host path a symlink committed into a
-// repository resolves to is the server's to read, not the requester's.
+// A refusal is logged with both paths and returned as fsutil.ErrOutside alone, because every caller
+// answers the browser with err.Error(): the host path a symlink committed into a repository resolves to
+// is the server's to read, not the requester's.
 func (s *Server) validateFSPath(project *types.Project, worktreeRoot, path string) (string, error) {
 	if project == nil {
 		return path, nil // no project constraint
@@ -970,15 +970,15 @@ func (s *Server) validateFSPath(project *types.Project, worktreeRoot, path strin
 	return resolved, nil
 }
 
-// refusePathJail logs and rejects a path that changed after the containment check,
-// preventing path-swap attacks.
+// refusePathJail answers a path that changed after the containment check: whoever owns the directory
+// moved other bytes under that name.
 func refusePathJail(w http.ResponseWriter, hostPath string) {
 	logging.For(logging.HTTP).Warnf("file refused, path changed after containment: %s", hostPath)
 	JSONError(w, http.StatusBadRequest, fsutil.ErrOutside.Error())
 }
 
-// openJailedFile is the second half of validateFSPath(): it opens the path that check returned through
-// fsutil.OpenVerified() and maps the refusal onto the response. The caller closes the file.
+// openJailedFile is the second half of `validateFSPath()`: it opens the path that check returned through
+// `fsutil.OpenVerified()` and maps the refusal onto the response. The caller closes the file.
 func openJailedFile(w http.ResponseWriter, hostPath string, before os.FileInfo) (*os.File, os.FileInfo, bool) {
 	f, info, err := fsutil.OpenVerified(hostPath, before)
 	if err != nil {
@@ -1027,17 +1027,16 @@ func fsBatchPaths(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 	return asked, true
 }
 
-// fsRequestScope answers the request-level questions every file request shares, read or write: which
-// tree it names (?task=
-// must belong to ?project=), and whether the host can run that tree's sandbox. The order matters,
-// because each check is a precondition of the next. project must not be nil, and ok is false after
-// the response is written.
+// fsRequestScope answers the request-level questions every file request shares, read or write: which tree
+// it names (?task= must belong to ?project=), and whether the host can run that tree's sandbox. The order
+// matters, because each check is a precondition of the next. project must not be nil, and ok is false
+// after the response is written.
 func (s *Server) fsRequestScope(w http.ResponseWriter, r *http.Request, project *types.Project) (fsScope, bool) {
 	return s.fsScopeForTask(w, project, r.URL.Query().Get("task"))
 }
 
-// fsScopeForTask is fsRequestScope for a tree named by an id rather than by the query — the second tree
-// of a cross-project paste. Every scope a request honours is built here, so no call site can skip the
+// fsScopeForTask is `fsRequestScope()` for a tree named by an id rather than by the query — the second
+// tree of a cross-project paste. Every scope a request honours is built here, so no call site can skip the
 // ownership and sandbox checks.
 func (s *Server) fsScopeForTask(w http.ResponseWriter, project *types.Project, taskID string) (fsScope, bool) {
 	worktreePath, ok := s.fsWorktreeRootForTask(w, project, taskID)
@@ -1050,8 +1049,8 @@ func (s *Server) fsScopeForTask(w http.ResponseWriter, project *types.Project, t
 	return fsScope{project: project, worktreePath: worktreePath, roots: projectFSRoots(project, worktreePath)}, true
 }
 
-// fsScopeTarget resolves one path of a scope to the host file it names, or an error when that file
-// is outside the scope's roots once symlinks are followed. Callers MUST open the returned path.
+// fsScopeTarget resolves one path of a scope to the host file it names, or an error when that file is
+// outside the scope's roots once symlinks are followed. The caller opens the returned path.
 func (s *Server) fsScopeTarget(scope fsScope, path string) (fsTarget, error) {
 	// Convert the container path first: only a host path can be checked.
 	if scope.project.SandboxEnabled {
@@ -1059,8 +1058,8 @@ func (s *Server) fsScopeTarget(scope fsScope, path string) (fsTarget, error) {
 			path = host
 		}
 	}
-	// Writing through a symlink planted in the project would land wherever it points, so use the
-	// path validateFSPath() resolved.
+	// Writing through a symlink planted in the project would land wherever it points, so the write uses
+	// the path `validateFSPath()` resolved.
 	resolved, err := s.validateFSPath(scope.project, scope.worktreePath, path)
 	if err != nil {
 		return fsTarget{}, err
@@ -1070,7 +1069,7 @@ func (s *Server) fsScopeTarget(scope fsScope, path string) (fsTarget, error) {
 
 // gitSegmentRefusal refuses a path inside .git, because a repository's own files are not what these
 // endpoints edit. Check the resolved path, since a symlink can point into .git without naming it, and
-// keep this out of fsScopeTarget so that reads can still open .git.
+// keep this out of `fsScopeTarget()` so that reads can still open .git.
 func gitSegmentRefusal(path string) error {
 	if fsutil.HasGitSegment(path) {
 		return fsutil.ErrGitPath
@@ -1121,10 +1120,10 @@ func (s *Server) refuseExistingTarget(w http.ResponseWriter, target fsTarget) bo
 	return true
 }
 
-// writeContainedFile writes content to a target that fsWriteTarget already contained,
-// creating its parent directories on the way. The target must come from fsWriteTarget:
-// the parent creation resolves ".." on the host and the task owns that directory, so the
-// walk is contained rather than a mkdir. ok is false after writing the response.
+// writeContainedFile writes content to a target that `fsWriteTarget()` already contained, creating its
+// parent directories on the way. The target must come from `fsWriteTarget()`: the parent creation resolves
+// ".." on the host and the task owns that directory, so the walk is contained rather than a mkdir. ok is
+// false after writing the response.
 func (s *Server) writeContainedFile(w http.ResponseWriter, target fsTarget, content []byte) bool {
 	jailed := fsutil.NewContainedRoots(target.roots...)
 	if err := jailed.MkdirAll(filepath.Dir(target.path), 0755); err != nil {
@@ -1145,9 +1144,9 @@ func (s *Server) writeContainedFile(w http.ResponseWriter, target fsTarget, cont
 	return true
 }
 
-// resolveGitIdentity returns the identity that a new repository's first commit would carry,
-// falling back to the operator's global git config. An empty result makes the caller refuse the
-// request, because the repository it is about to create could never be committed to.
+// resolveGitIdentity returns the identity a new repository's first commit would carry, falling back to the
+// operator's global git config. An empty result makes the caller refuse the request, because the
+// repository it is about to create could never be committed to.
 func resolveGitIdentity() (string, string) {
 	return git.ResolveAuthorIdentity(git.GlobalConfig)
 }
@@ -1160,8 +1159,8 @@ func (s *Server) hostStat(project *types.Project) func(string) (fs.FileInfo, err
 	return os.Stat
 }
 
-// hostRefused writes the 403 for a host jail refusal and returns true when the caller must return.
-// A jailed fsutil helper says the same thing for a project's own roots, so no project check gates it.
+// hostRefused writes the 403 for a host jail refusal and returns true when the caller must return. A
+// jailed fsutil helper says the same thing for a project's own roots, so no project check gates it.
 func (s *Server) hostRefused(w http.ResponseWriter, err error) bool {
 	if err != nil && fsutil.IsHostRootRefusal(err) {
 		JSONError(w, http.StatusForbidden, err.Error())
@@ -1252,8 +1251,8 @@ func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
 		Fault(w, "git add", err)
 		return
 	}
-	// The pair the check above insisted on goes on both places git reads an identity from, which is
-	// git.RunWithIdentity's job rather than this call site's.
+	// The pair the check above insisted on goes to both places git reads an identity from, which is
+	// `git.RunWithIdentity()`'s job rather than this call site's.
 	if _, err := git.RunWithIdentity("", git.Identity{Name: name, Email: email},
 		"-C", req.Path, "commit", "-m", "Initial commit"); err != nil {
 		Fault(w, "git commit", err)

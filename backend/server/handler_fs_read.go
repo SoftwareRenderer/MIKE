@@ -127,7 +127,7 @@ func (s *Server) handleFSRead(w http.ResponseWriter, r *http.Request) {
 // serveFSText answers the editor's buffer. The whole file is held before the status is chosen, because
 // two of the refusals are decided by the bytes: 413 when the read ran past the cap the stat promised, and
 // 415 when the bytes say they are not text. A status already sent cannot be retracted, so this half does
-// not stream — see serveFSBytes, where nothing the bytes can say changes the status.
+// not stream — see `serveFSBytes()`, where nothing the bytes can say changes the status.
 func (s *Server) serveFSText(w http.ResponseWriter, r *http.Request, scope fsScope, rel, ref string) {
 	var content []byte
 	var markers map[int][]string
@@ -300,8 +300,8 @@ type fsObject struct {
 // ref means, whether the client already holds it, and whether the object is over the caller's ceiling. The
 // size probe is asked of the same repository the read will be, and its answer both refuses an oversized
 // object and sizes the buffer the object is read into. An unresolvable ref is kept as written, so a name git
-// itself can still answer (a tag in the checkout, say) reads; it just earns no validator. ok is false after
-// the response is written.
+// itself can still answer (a tag in the checkout, say) reads and earns no validator. ok is false after the
+// response is written.
 func (s *Server) fsBeginCommitted(w http.ResponseWriter, r *http.Request, scope fsScope, ref, rel string, ceiling int64, tooLarge string) (fsObject, bool) {
 	// Only a request that named a task has its ref resolved. HEAD belongs to a worktree, so the task's
 	// tree is the one that answers — and a task's tree is pinned, which is what lets its object id stand
@@ -412,8 +412,8 @@ func (s *Server) requireExtensionReadSuffix(w http.ResponseWriter, rel string) b
 	}
 	installed, err := s.extStore.GetByType(extensions.ExtensionTypeUI)
 	if err != nil {
-		// Refuse rather than guess, and log the cause: a bare 503 explains nothing to an operator who just
-		// installed a viewer.
+		// Refuse rather than guess, and log the cause: a bare 503 explains nothing to an operator who
+		// installed a viewer a minute ago.
 		logging.For(logging.HTTP).Errorf("extension byte read refused, installed extensions unreadable: %v", err)
 		JSONError(w, http.StatusServiceUnavailable, "installed extensions could not be read")
 		return false

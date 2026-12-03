@@ -20,7 +20,7 @@ import (
 // item and the rest go ahead.
 //
 // These work on the host filesystem even for a sandboxed project, because that is where the bind mount's
-// bytes are. fsScopeTarget converts a container path by its own scope's project.
+// bytes are. `fsScopeTarget()` converts a container path by its own scope's project.
 
 // maxFSOpsBatch is the most paths one request may carry.
 const maxFSOpsBatch = 100

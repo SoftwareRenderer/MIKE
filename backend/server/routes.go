@@ -16,7 +16,6 @@ import (
 func (s *Server) setupRoutes() {
 	s.mux = http.NewServeMux()
 
-	// Health & auth
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/version", s.handleVersion)
 
@@ -29,8 +28,8 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/updates/apply", s.handleUpdateApply)
 	s.mux.HandleFunc("POST /api/updates/restart", s.handleUpdateRestart)
 	// Rate limit every ceremony route (5/min per IP by default; MIKE_LOGIN_RATE_LIMIT can raise or lower
-	// it, but no longer turn it off). A pairing code is the one secret here a person types, so it is the
-	// one a script brute-forces, and these posts are where it would be typed.
+	// it, but cannot turn it off). A pairing code is the one secret here a person types, so it is the one a
+	// script brute-forces, and these posts are where it would be typed.
 	s.mux.Handle("POST /api/auth/passkey/register/begin", RateLimitMiddleware(s.loginLimiter, s.settings.TrustProxy, http.HandlerFunc(s.handlePasskeyRegisterBegin)))
 	s.mux.Handle("POST /api/auth/passkey/register/finish", RateLimitMiddleware(s.loginLimiter, s.settings.TrustProxy, http.HandlerFunc(s.handlePasskeyRegisterFinish)))
 	s.mux.Handle("POST /api/auth/passkey/assert/begin", RateLimitMiddleware(s.loginLimiter, s.settings.TrustProxy, http.HandlerFunc(s.handlePasskeyAssertBegin)))
@@ -47,14 +46,14 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("PATCH /api/auth/passkeys/{id}", s.handlePasskeyRename)
 	s.mux.HandleFunc("DELETE /api/auth/passkeys/{id}", s.handlePasskeyRevoke)
 
-	// Session management (signed-in user only — no public path, so
-	// SessionMiddleware auths these and CSRFMiddleware guards the non-GET ones).
+	// Session management, for the signed-in person: no public path exists, so SessionMiddleware auths
+	// these and CSRFMiddleware guards the non-GET ones.
 	s.mux.HandleFunc("GET /api/sessions", s.handleSessionsList)
 	s.mux.HandleFunc("POST /api/sessions/revoke-others", s.handleSessionsRevokeOthers)
 	s.mux.HandleFunc("DELETE /api/sessions/{id}", s.handleSessionRevoke)
 
-	// API tokens for headless clients (same rule as the session routes: session-authed, CSRF on the
-	// writes, never public, and never on tokenScope — a token cannot mint or revoke a token).
+	// API tokens for headless clients: same rule as the session routes — session-authed, CSRF on the
+	// writes, never public, and never on tokenScope, so a token cannot mint or revoke a token.
 	s.mux.HandleFunc("GET /api/tokens", s.handleAPITokensList)
 	s.mux.HandleFunc("POST /api/tokens", s.handleAPITokenCreate)
 	s.mux.HandleFunc("DELETE /api/tokens/{id}", s.handleAPITokenRevoke)
@@ -71,15 +70,13 @@ func (s *Server) setupRoutes() {
 	// the one action that dials a server. Cookie + CSRF like the config routes, and out of tokenScope.
 	s.mux.HandleFunc("POST /api/mcp/test", s.handleMCPTest)
 
-	// WebSocket stream
 	s.mux.HandleFunc("GET /api/stream", s.appStreamMgr.HandleStream)
 
-	// LSP WebSocket
 	s.mux.HandleFunc("GET /api/lsp", s.lspHandler.HandleLSP)
-	// LSP sandbox memory stats (for the editor LSP status tooltip)
+	// The LSP sandbox's memory figures, for the editor's LSP status tooltip.
 	s.mux.HandleFunc("GET /api/lsp/memory", s.lspHandler.HandleSandboxMemory)
 
-	// HTML/SVG preview documents (served to sandboxed preview iframes)
+	// HTML and SVG preview documents, served to sandboxed preview iframes.
 	s.mux.HandleFunc("POST /api/preview", s.HandlePreviewServe)
 	s.mux.HandleFunc("GET /api/preview/{token}", s.HandlePreviewGet)
 	s.mux.HandleFunc("GET /api/preview/{token}/{path...}", s.HandlePreviewGet)
@@ -104,8 +101,8 @@ func (s *Server) setupRoutes() {
 		s.extHandler.HandleSetEnabled(w, r, r.PathValue("id"))
 	})
 	// The user's grant of a host directory to one extension's language server, for its resolved
-	// dependencies. Separate from PUT /api/extensions/{id} because an empty value must mean
-	// "revoke" and because applying it stops the sandbox.
+	// dependencies. Separate from PUT /api/extensions/{id} because an empty value must mean "revoke"
+	// and because applying it stops the sandbox.
 	s.mux.HandleFunc("PUT /api/extensions/{id}/dependency-cache", func(w http.ResponseWriter, r *http.Request) {
 		s.extHandler.HandleSetDependencyCache(w, r, r.PathValue("id"))
 	})
@@ -130,8 +127,8 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/extensions/{id}/proxy", func(w http.ResponseWriter, r *http.Request) {
 		s.extHandler.HandleProxy(w, r, r.PathValue("id"))
 	})
-	// Probes the address field of an extension's configuration before it is saved. Its own route because the
-	// permission is different: a typed address grants this one call, and the proxy route never gets it.
+	// Probes the address field of an extension's configuration before it is saved. Its own route because
+	// the permission is different: a typed address grants this one call, and the proxy route never gets it.
 	s.mux.HandleFunc("POST /api/extensions/{id}/test-url", func(w http.ResponseWriter, r *http.Request) {
 		s.extHandler.HandleTestURL(w, r, r.PathValue("id"))
 	})
@@ -147,7 +144,6 @@ func (s *Server) setupRoutes() {
 		s.extHandler.HandleStorage(w, r, r.PathValue("id"))
 	})
 
-	// Global utilities
 	s.mux.HandleFunc("GET /api/home", s.handleHome)
 	s.mux.HandleFunc("GET /api/fs/read", s.handleFSRead)
 	s.mux.HandleFunc("GET /api/fs/archive", s.handleFSArchive)
@@ -223,7 +219,6 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/projects/{projectID}/tasks/{taskID}/threads/fork", s.handleThreadFork)
 	s.mux.HandleFunc("POST /api/projects/{projectID}/tasks/{taskID}/threads/switch", s.handleThreadSwitch)
 
-	// Git operations
 	s.mux.HandleFunc("GET /api/projects/{projectID}/git/log", s.gitHandler.HandleLog)
 	s.mux.HandleFunc("GET /api/projects/{projectID}/git/branches", s.gitHandler.HandleBranches)
 	s.mux.HandleFunc("GET /api/projects/{projectID}/git/diff", s.gitHandler.HandleDiff)
@@ -238,16 +233,14 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/projects/{projectID}/git/pull", s.gitHandler.HandlePull)
 	s.mux.HandleFunc("POST /api/projects/{projectID}/git/push", s.gitHandler.HandlePush)
 
-	// Task-specific git operations
 	s.mux.HandleFunc("GET /api/projects/{projectID}/tasks/{taskID}/git/log", s.gitHandler.HandleTaskLog)
 
-	// Extensions static files — FILES ONLY. This prefix is public (see
-	// isPublicPath: sandboxed extension iframes have an opaque origin and cannot
-	// send session cookies), so it stays minimal. A raw http.FileServer would
-	// render a directory index for /extensions/ and /extensions/<author>/,
-	// handing the installed-extension tree to any unauthenticated client;
-	// noListingFS returns 404 for those instead, and noEscapeFS refuses what http.Dir follows
-	// and everything reached through a dot-prefixed directory.
+	// Extensions static files, and files only. This prefix is public (see `isPublicPath()`): a sandboxed
+	// extension iframe has an opaque origin and cannot send a session cookie, so what it serves stays
+	// minimal. A raw http.FileServer would render a directory index for /extensions/ and
+	// /extensions/<author>/ and hand the installed-extension tree to any unauthenticated client;
+	// noListingFS answers 404 for those, and noEscapeFS refuses what http.Dir follows and everything
+	// reached through a dot-prefixed directory.
 	s.mux.Handle("/extensions/", http.StripPrefix("/extensions/",
 		http.FileServer(noListingFS{noEscapeFS{dir: "extensions"}})))
 
@@ -274,13 +267,11 @@ func (b spaBehind) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b.api.ServeHTTP(w, r)
 }
 
-// noListingFS wraps an http.FileSystem so http.FileServer can never render a
-// directory index. A directory without an index.html (the extensions root, author
-// dirs, asset dirs) opens as fs.ErrNotExist, which FileServer answers as 404, so
-// the tree structure stays hidden. Directories that do hold an index.html open
-// normally, so the extension entry contract still works (the iframe loads
-// /extensions/<author>/<name>/). Traversal protection is untouched — it lives in
-// the wrapped FileSystem.
+// noListingFS keeps http.FileServer from rendering a directory index. A directory without an
+// index.html (the extensions root, author dirs, asset dirs) opens as fs.ErrNotExist, which FileServer
+// answers as 404, so the tree structure stays hidden. A directory that does hold an index.html opens
+// normally, so the extension entry contract still holds and the iframe loads
+// /extensions/<author>/<name>/. The wrapped FileSystem keeps the traversal protection.
 type noListingFS struct {
 	http.FileSystem
 }
@@ -306,16 +297,16 @@ func (n noListingFS) Open(name string) (http.File, error) {
 	return f, nil
 }
 
-// noEscapeFS refuses any path whose symlink-resolved form leaves the served root. http.Dir
-// follows symlinks and this prefix is served with no session (isPublicPath), so one planted
-// link would make its target world-readable.
+// noEscapeFS refuses any path whose symlink-resolved form leaves the served root. http.Dir follows
+// symlinks and this prefix is served with no session (`isPublicPath()`), so one planted link makes its
+// target world-readable.
 //
-// It also refuses every name with a dot-prefixed segment, in the request or in what that name
-// resolves to. A git repository lives under this root — an extension author's checkout is created
-// there — and `.git` holds the remote URL, which can hold a credential. A committed symlink is
-// ordinary repository content, so judging only the request would let one link hand out `.git`
-// without a dot in the URL. Nothing an extension ships is reached through a dot path: every asset
-// a manifest names is a plain relative file, so the rule costs nothing.
+// It also refuses every name with a dot-prefixed segment, in the request or in what that name resolves
+// to. A git repository lives under this root, because an extension author's checkout is created there,
+// and `.git` holds the remote URL, which can hold a credential. A committed symlink is ordinary
+// repository content, so judging only the request would let one link hand out `.git` without a dot in
+// the URL. Nothing an extension ships is reached through a dot path: every asset a manifest names is a
+// plain relative file.
 type noEscapeFS struct{ dir string }
 
 func (n noEscapeFS) Open(name string) (http.File, error) {
@@ -349,11 +340,11 @@ func (n noEscapeFS) Open(name string) (http.File, error) {
 	return f, nil
 }
 
-// relToRoot is where a resolved path sits beneath the served root, so the dot rule judges only the
-// part of the path this server owns — a deployment whose data lives under ~/.local or ~/.config still
-// serves its extensions. Contained answers in the same relative-or-absolute form it was handed, so
-// both sides are absolutized before they are compared, and the root is tried with and without its
-// symlinks resolved because a link in an ancestor is the one thing both forms can disagree about.
+// relToRoot is where a resolved path sits beneath the served root, so the dot rule judges only the part
+// of the path this server owns: a deployment whose data lives under ~/.local or ~/.config still serves
+// its extensions. Contained answers in the same relative-or-absolute form it was handed, so both sides
+// are absolutized before they are compared, and the root is tried with and without its symlinks resolved,
+// because a link in an ancestor is the one thing both forms can disagree about.
 func (n noEscapeFS) relToRoot(resolved string) (string, bool) {
 	abs, err := filepath.Abs(resolved)
 	if err != nil {

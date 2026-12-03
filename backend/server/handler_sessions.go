@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// Session management API — lets the signed-in user inspect and revoke their own
-// sessions. Every route here is session-authenticated and every non-GET one is
-// CSRF-guarded; no /api/sessions path is ever added to publicPaths.
+// Session management lets the signed-in person inspect and revoke their own sessions. Every route here
+// is session-authenticated and every non-GET one is CSRF-guarded: no /api/sessions path is ever added to
+// publicPaths.
 
 // sessionInfoResponse is one row of GET /api/sessions. It deliberately has no
 // field for a token, token hash or CSRF token, so a credential cannot leak by
@@ -49,8 +49,7 @@ func requireSession(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return current, true
 }
 
-// handleSessionsList handles GET /api/sessions.
-// Returns every live session, newest first, with `current` marking the caller's.
+// handleSessionsList lists every live session, newest first, with `current` marking the caller's.
 func (s *Server) handleSessionsList(w http.ResponseWriter, r *http.Request) {
 	current, ok := requireSession(w, r)
 	if !ok {
@@ -78,9 +77,8 @@ func (s *Server) handleSessionsList(w http.ResponseWriter, r *http.Request) {
 	JSONResponse(w, http.StatusOK, out)
 }
 
-// handleSessionRevoke handles DELETE /api/sessions/{id}. Revoking the caller's own
-// session is allowed — their next request 401s and the SPA falls back to the login
-// modal.
+// handleSessionRevoke deletes one session. The caller may revoke their own: the next request answers 401
+// and the SPA falls back to the login modal.
 func (s *Server) handleSessionRevoke(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSession(w, r); !ok {
 		return
@@ -104,8 +102,7 @@ func (s *Server) handleSessionRevoke(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleSessionsRevokeOthers handles POST /api/sessions/revoke-others: deletes
-// every session except the caller's and reports {"revoked": n}.
+// handleSessionsRevokeOthers deletes every session except the caller's and reports {"revoked": n}.
 func (s *Server) handleSessionsRevokeOthers(w http.ResponseWriter, r *http.Request) {
 	current, ok := requireSession(w, r)
 	if !ok {

@@ -11,10 +11,10 @@ import (
 	"mike/pkg/logging"
 )
 
-// API token management — the signed-in user issuing credentials for their own headless clients.
-// These routes are the reason no token can mint or revoke a token: they are reachable only with the
-// session cookie (and CSRF for the writes), and they are deliberately absent from tokenScope, so a
-// token answering here is answered 403 before the handler runs.
+// API token management: the signed-in person issues credentials for their own headless clients. These
+// routes are the reason no token can mint or revoke a token. They are reachable only with the session
+// cookie, CSRF-guarded on the writes, and deliberately absent from tokenScope, so a token answering here
+// is refused 403 before the handler runs.
 
 // apiTokenResponse is one row of GET /api/tokens. It has no field for the token or its hash, so a
 // listing cannot leak one; the secret appears exactly once, in the create response.
@@ -48,7 +48,7 @@ func newAPITokenResponse(t store.APITokenInfo) apiTokenResponse {
 	}
 }
 
-// handleAPITokensList handles GET /api/tokens — every token, newest first.
+// handleAPITokensList lists every token, newest first.
 func (s *Server) handleAPITokensList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSession(w, r); !ok {
 		return
@@ -66,7 +66,7 @@ func (s *Server) handleAPITokensList(w http.ResponseWriter, r *http.Request) {
 	JSONResponse(w, http.StatusOK, out)
 }
 
-// handleAPITokenCreate handles POST /api/tokens: {"label": "..."} and the new secret, once.
+// handleAPITokenCreate takes {"label": "..."} and answers the new secret once.
 func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSession(w, r); !ok {
 		return
@@ -91,8 +91,7 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 		Fault(w, "create api token", err)
 		return
 	}
-	// The label is the only part of a token that is safe to name in a log, and the id is what a
-	// later revocation is traced by.
+	// The id is what a later revocation is traced by; no part of the secret is logged.
 	logging.For(logging.Auth).With("token_id", info.ID).Infof("issued an API token")
 
 	JSONResponse(w, http.StatusCreated, createAPITokenResponse{
@@ -101,8 +100,8 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleAPITokenRevoke handles DELETE /api/tokens/{id}. The row is gone, so the next request that
-// presents that secret authenticates as nothing.
+// handleAPITokenRevoke deletes one token. The row is gone, so the next request that presents that secret
+// authenticates as nothing.
 func (s *Server) handleAPITokenRevoke(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireSession(w, r); !ok {
 		return

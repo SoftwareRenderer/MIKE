@@ -86,9 +86,9 @@ func blobHint(size int64, ok bool) int64 {
 }
 
 // gitBlobSpool reads an object into memory under the caller's ceiling: truncated is true when the blob ran
-// past it, and the process is stopped rather than drained — draining is the read the answer just refused.
-// sizeHint sizes the buffer; see blobHint. A caller that can answer with the bytes themselves streams
-// through gitBlobStream instead.
+// past it, and the process is stopped rather than drained — draining is the read the answer already
+// refused. sizeHint sizes the buffer; see `blobHint()`. A caller that can answer with the bytes
+// themselves streams through `gitBlobStream()` instead.
 func gitBlobSpool(ctx context.Context, dir, spec string, limit, sizeHint int64) ([]byte, bool, error) {
 	body, wait, err := gitBlobStream(ctx, dir, spec)
 	if err != nil {
@@ -139,8 +139,8 @@ func gitBlobStream(ctx context.Context, dir, spec string) (io.ReadCloser, func()
 	return pipe, wait, nil
 }
 
-// cappedBuffer captures only the first few kilobytes of output to prevent memory
-// exhaustion from failing subprocesses.
+// cappedBuffer keeps the first few kilobytes of a subprocess's output, so a failing command cannot fill
+// memory with its error text.
 type cappedBuffer struct {
 	buf bytes.Buffer
 }

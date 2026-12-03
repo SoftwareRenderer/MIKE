@@ -18,9 +18,9 @@ import (
 // archiveSuffix is what a folder or a selection is saved as.
 const archiveSuffix = ".tar.gz"
 
-// handleFSDownload streams one or more project paths as downloadable files. A single
-// regular file is served directly; others are bundled into a .tar.gz archive named after
-// the common parent folder. Query: project (required), task (optional), path (repeatable).
+// handleFSDownload streams one or more project paths as a downloadable file. A single regular file is
+// served directly; the rest are bundled into a .tar.gz archive named after their common parent folder.
+// Query: project (required), task (optional), path (repeatable).
 func (s *Server) handleFSDownload(w http.ResponseWriter, r *http.Request) {
 	asked, ok := fsBatchPaths(w, r)
 	if !ok {
@@ -59,13 +59,13 @@ func (s *Server) handleFSDownload(w http.ResponseWriter, r *http.Request) {
 	s.serveDownloadedArchive(w, r, root, paths, downloadName(paths, root))
 }
 
-// anyPresent returns true if at least one file in the selection exists, allowing for stale listings.
+// anyPresent reports whether any path in the selection still exists: a stale listing can hold none.
 func anyPresent(infos []os.FileInfo) bool {
 	return slices.ContainsFunc(infos, func(info os.FileInfo) bool { return info != nil })
 }
 
-// downloadTargets jails all paths and ensures they share the common parent of the first
-// path to ensure a valid archive structure.
+// downloadTargets jails every path and requires them all to sit under the first path's folder, which is
+// the folder that names the archive.
 func (s *Server) downloadTargets(w http.ResponseWriter, scope fsScope, asked []string) (paths []string, root string, ok bool) {
 	paths = make([]string, 0, len(asked))
 	for _, p := range asked {
@@ -90,7 +90,7 @@ func (s *Server) downloadTargets(w http.ResponseWriter, scope fsScope, asked []s
 	return paths, root, true
 }
 
-// downloadEntries stats each path, returning nil for non-existent files to handle stale selections.
+// downloadEntries stats each path and leaves a nil for one that is gone, which a stale listing can hold.
 func (s *Server) downloadEntries(w http.ResponseWriter, paths []string) ([]os.FileInfo, bool) {
 	infos := make([]os.FileInfo, len(paths))
 	for i, p := range paths {
@@ -149,10 +149,10 @@ func (s *Server) serveDownloadedArchive(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// attachmentDisposition creates the Content-Disposition header, encoding the filename to prevent header injection.
+// attachmentDisposition builds the Content-Disposition header for a name that may hold anything.
 func attachmentDisposition(name string) string {
 	full := sanitizeDownloadName(name)
-	// sanitizeDownloadName has already removed what a header cannot carry; only non-ASCII is left here.
+	// `sanitizeDownloadName()` has already removed what a header cannot carry; only non-ASCII is left here.
 	ascii := strings.Map(func(r rune) rune {
 		if r > 0x7e {
 			return '_'
@@ -166,7 +166,7 @@ func attachmentDisposition(name string) string {
 		mime.FormatMediaType("attachment", map[string]string{"filename": full})
 }
 
-// sanitizeDownloadName sanitizes a filename by replacing separators and control characters with underscores and trimming trailing dots or spaces.
+// sanitizeDownloadName reduces a name to one filesystem segment, so it can be a filename in a header.
 func sanitizeDownloadName(name string) string {
 	mapped := strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f || r == '\\' || r == '/' {

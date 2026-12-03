@@ -19,10 +19,10 @@ import (
 // truncating then would delete turns the client never saw.
 var errReplacedElsewhere = errs.Conflict("that message is no longer the last one in the conversation")
 
-// handleTaskSend answers POST …/tasks/{taskID}/send: truncate the thread the message lands in, then hand the
-// body to the executor's send handler. One request rather than delete-then-send, because a thread ending in the
-// text being sent is what the duplicate-send check refuses; the truncate sits here rather than in exec because
-// releasing those turns' snapshots and fork threads is worktree work this package owns.
+// handleTaskSend truncates the thread the message lands in, then hands the body to the executor's send
+// handler. One request rather than delete-then-send, because a thread ending in the text being sent is
+// what the duplicate-send check refuses. The truncate sits here rather than in exec because releasing
+// those turns' snapshots and fork threads is worktree work this package owns.
 func (s *Server) handleTaskSend(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")

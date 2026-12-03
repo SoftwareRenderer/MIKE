@@ -49,15 +49,15 @@ import (
 )
 
 type Server struct {
-	// base is the parent of every detached operation: work the user started that leaves server state
-	// behind and must not die because a browser tab closed. It is cancelled by the first shutdown stage
-	// and by nothing else — a request that goes away cancels its own context, never this one.
+	// base is the parent of every detached operation: work a person started that leaves server state
+	// behind and must not end because a browser tab closed. The first shutdown stage cancels it and
+	// nothing else does. A request that goes away cancels its own context, never this one.
 	base context.Context
-	// baseCancel is what the detached-work stage calls; kept beside the context so the pair is never split.
+	// baseCancel is the detached-work stage's step, beside the context so a caller takes both or neither.
 	baseCancel context.CancelFunc
 
 	// shutdown holds the step registered for each stage, in the order Shutdown walks them. A component
-	// registers where it is built (lifecycle.go), so a step that was never registered simply never runs.
+	// registers where it is built (lifecycle.go); a stage with no registered step runs nothing.
 	shutdown [stageCount]func()
 
 	store               *store.Store
@@ -110,12 +110,12 @@ type Server struct {
 	// Built once and shared with the project handler so the two cannot disagree.
 	hostRoot *fsutil.HostRoot
 
-	// Project-level git work started from a browser tab: stash, checkout, pull and push. Every task in the
-	// project shares .git/refs/stash, so concurrent pushes clobber each other's hashes, and a named type keeps
-	// a task ID from locking a project's table.
+	// gitProject holds the lock table for project-level git work from a browser tab: stash, checkout, pull
+	// and push. Every task shares the project's .git/refs/stash, so two of them at once overwrite each
+	// other's entry. A named type keeps a task ID out of a project's table: the two ID alphabets are the same.
 	//
-	// A task's own worktree gets no table here: that lock is the executor's, and this package reaches it only
-	// through (*Server).lockWorktree and (*Server).lockWorktreeWatched.
+	// A task's own worktree has no table here: that lock belongs to the executor, and this package reaches
+	// it only through (*Server).lockWorktree and (*Server).lockWorktreeWatched.
 	gitProject gitProjectLocks
 }
 
@@ -179,8 +179,8 @@ func readTotalMemMB() int64 {
 	return totalMB
 }
 
-// selfRSSMB lifts VmRSS out of a /proc/self/status body. The parse is separate from the read for the
-// same reason meminfoMB is: the numbers the budget decides with are testable without a procfs.
+// selfRSSMB lifts VmRSS out of a /proc/self/status body. The parse sits apart from the read for the
+// same reason `meminfoMB()` does: a test can settle the budget without a procfs.
 func selfRSSMB(contents string) (int64, bool) {
 	for _, line := range strings.Split(contents, "\n") {
 		rest, ok := strings.CutPrefix(line, "VmRSS:")
@@ -249,9 +249,9 @@ type memoryAccountant interface {
 	MemoryAccounting() (heldMB, chargeMB int64)
 }
 
-// Measure implements stream.BudgetMeasure: what MIKE costs the ceiling, what it actually holds, and the
-// two host figures the pause floor needs. What the rest of the host holds is in no sum the budget
-// decides with, so it is not computed here.
+// Measure implements stream.BudgetMeasure: what MIKE costs the ceiling, what it holds, and the two host
+// figures the pause floor needs. What the rest of the host holds is in no sum the budget decides with, so
+// it is not computed here.
 func (b *memoryBudget) Measure() (mikeMB, heldMB, availableMB, totalMB int64, ok bool) {
 	read := b.meminfo
 	if read == nil {
@@ -295,8 +295,8 @@ func sandboxMemoryPeakSink(st *store.Store) func(taskID string, peakMB int64, oo
 }
 
 // reg returns the registration for one shutdown stage: it attaches the step to s and hands back a
-// function reporting a registration failure. A step that silently went unregistered would surface months
-// later as a shutdown that never returns.
+// function reporting a registration failure. A step that went unregistered surfaces as a shutdown that
+// never returns.
 func (s *Server) reg(st stage, name string, run func()) func() error {
 	if st < 0 || st >= stageCount {
 		return func() error { return fmt.Errorf("server: shutdown stage %d is outside the declared sequence", int(st)) }
@@ -323,13 +323,13 @@ func (s *Server) reg(st stage, name string, run func()) func() error {
 // NewServer opens the database, wires every component, and registers a teardown step beside each
 // component that needs one.
 // authoring is the bundle a new custom extension is scaffolded from, embedded by the caller the way
-// the frontend is. Its zero value is a decline: a build that carries no bundle says so when someone
-// asks for an extension, rather than scaffolding an empty directory.
+// the frontend is. Its zero value declines: a build that carries no bundle says so when a person asks
+// for an extension, and does not scaffold an empty directory.
 func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, authoring fs.FS) (*Server, error) {
 	if assets == nil {
 		return nil, fmt.Errorf("create server: no frontend assets")
 	}
-	// A nil config is not "serve plainly": this server always serves TLS.
+	// A nil tlsCfg does not mean serve plainly: this server always serves TLS.
 	if tlsCfg == nil {
 		return nil, fmt.Errorf("create server: no TLS configuration")
 	}
@@ -356,7 +356,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	if err != nil {
 		return nil, fmt.Errorf("get config: %w", err)
 	}
-	// Say it once, here: otherwise a run simply has no key, with nothing pointing at Settings.
+	// Report it once here: otherwise a run has no API key and nothing points the operator at Settings.
 	for _, name := range cfgStore.ProvidersWithUnreadableKeys() {
 		logging.For(logging.Startup).Warnf("provider %q has a stored API key this version cannot read; re-enter it under Settings", name)
 	}
@@ -387,7 +387,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	// One answer for the whole process, so an advertised link can never point at a 404.
 	cfgStore.SetTLSCAAvailable(s.localCAvailable())
 	// Built before any step can reference it: a registration reads the method value now, so a component
-	// assigned later would register a nil step, which reg refuses.
+	// assigned later would register a nil step, which `reg()` refuses.
 	s.base, s.baseCancel = context.WithCancel(context.Background())
 	defer s.reg(stageLoginRateLimiter, "login rate limiter", s.loginLimiter.Stop)()
 	// Cancelled before any resource a detached operation might still be writing through is taken away.
@@ -598,8 +598,8 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		&memoryBudget{accountants: []memoryAccountant{s.sandboxMgr, s.extSandboxMgr, &selfProcessAccountant{}}},
 		s.executor.MemGate().SetMeasurements)
 	s.executor.RecoverStaleTasks()
-	// Wire the sandbox memory budget: MIKE_MEMORY_BUDGET_PCT of total physical memory; 0 total
-	// disables the gate.
+	// The gate capacity is MIKE_MEMORY_BUDGET_PCT of total physical memory; a total of 0 disables the
+	// gate.
 	if totalMB := readTotalMemMB(); totalMB > 0 {
 		memPct := settings.MemoryBudgetPct
 		capacityMB := totalMB * int64(memPct) / 100
@@ -612,7 +612,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		}
 		memSup := kanbanexec.NewMemorySupervisor(store, s.executor.MemGate(), s.sandboxMgr, s.executor,
 			kanbanexec.DefaultMemSupervisorInterval,
-			// The stored preference and the terminal hold; see kanbanexec.SandboxReclaim.
+			// The stored preference and the terminal hold; see `kanbanexec.SandboxReclaim()`.
 			kanbanexec.SandboxReclaim{
 				Enabled: cfgStore.GetReclaimIdleSandbox,
 				Holds:   s.terminalMgr.HasSession,
@@ -877,10 +877,10 @@ type hybridListener struct {
 	last  error // why the accept loop stopped, if a real failure caused it
 }
 
-// Accept hands net/http a connection whose protocol is already known. The first byte decides TLS vs
-// plain HTTP and net/http only inspects the type Accept returns, so that read cannot be deferred - but
-// it must not happen inside Accept, because net/http accepts one connection at a time: a peer that
-// connects and sends nothing would stall every handshake queued behind it and read as a dead server.
+// Accept hands net/http a connection whose protocol is already known. The first byte decides TLS or
+// plain HTTP, and net/http inspects only the type Accept returns, so that read cannot be deferred. It
+// must not happen inside Accept: net/http accepts one connection at a time, so a peer that connects and
+// sends nothing would stall every handshake queued behind it and read as a dead server.
 func (l *hybridListener) Accept() (net.Conn, error) {
 	select {
 	case conn := <-l.ready:
@@ -990,7 +990,7 @@ func (l *hybridListener) stopErr() error {
 // a scanner or a device retrying on a dead network drops one per attempt.
 const sniffLogInterval = time.Minute
 
-// maxSniffHosts bounds the rate-limit map. Past it, new hosts are simply suppressed.
+// maxSniffHosts bounds the rate-limit map. Past it, a new host is not logged.
 const maxSniffHosts = 256
 
 // sniffDropLogger rate-limits drop logging per remote host.
@@ -1056,7 +1056,7 @@ func AddMiddleware(h http.Handler, middleware ...Middleware) http.Handler {
 }
 
 // middlewareChain is the middleware Serve installs, in order. It is a method so a test
-// can drive the chain that actually runs — an entry missing here protects nothing.
+// can drive the chain that runs: an entry missing here protects nothing.
 func (s *Server) middlewareChain(h http.Handler) http.Handler {
 	return AddMiddleware(h,
 		// Outermost: every request — including the /api/stream, /api/lsp and
@@ -1080,9 +1080,9 @@ func (s *Server) middlewareChain(h http.Handler) http.Handler {
 	)
 }
 
-// localCAvailable answers "does this server have its own CA to hand out?" — the one question behind the
+// localCAvailable answers whether this server has its own CA to hand out — the one question behind the
 // download route and the login gate's pairing notice. The `/api/config` row is set from it once, when the
-// server is built, because a certificate the operator brought has no CA of ours to advertise.
+// server is built, because a certificate the operator brought has no CA this server can advertise.
 func (s *Server) localCAvailable() bool {
 	return s.tlsConfig.CAFile != ""
 }
@@ -1098,8 +1098,8 @@ func (s *Server) tlsConfigToStd() (*stdtls.Config, error) {
 }
 
 // RepairExtensionFiles restores installed extensions whose files are gone, each from the commit its own
-// record pins. A missing directory is not a disabled extension: it is an enabled one that does nothing,
-// invisibly, while the API still reports it installed.
+// record pins. A missing directory is not a disabled extension: it is an enabled one that runs nothing
+// while the API still reports it installed.
 func (s *Server) RepairExtensionFiles(ctx context.Context) {
 	if _, _, err := s.extHandler.RepairMissingFiles(ctx); err != nil {
 		logging.For(logging.Extensions).Warnf("repair: could not check installed extension files: %v", err)
@@ -1197,8 +1197,7 @@ func newHybridListener(l net.Listener, stdCfg *stdtls.Config, sniffTimeout time.
 	return h
 }
 
-// Shutdown runs every teardown step. Each is best-effort and none can be interrupted, so the
-// order below is the dependency order, not a preference.
+// The steps registered here are walked in order by (*Server).Shutdown in lifecycle.go.
 
 // devSources answers where a development extension's bytes live: the repository is a project's stored
 // path, and a task's uncommitted work is its worktree. Both come from rows this server wrote.
