@@ -46,10 +46,9 @@ test.describe.serial('Open-terminal keyboard shortcut', () => {
         await expect(page.locator(TERMINAL_PANEL)).not.toBeVisible();
         await pressOpenTerminal(page);
         await expectTerminalVisible(page);
-        // Close button tooltip shows the shortcut (the combo toggles the panel).
         await expect(page.locator(TERMINAL_CLOSE)).toHaveAttribute('title', 'Close terminal (Ctrl+`)');
 
-        // Toggle: the same combo closes the panel (even with xterm focused).
+        // The same combo closes the panel while xterm holds focus.
         await pressOpenTerminal(page);
         await expect(page.locator(TERMINAL_PANEL)).not.toBeVisible({ timeout: 5000 });
     });
