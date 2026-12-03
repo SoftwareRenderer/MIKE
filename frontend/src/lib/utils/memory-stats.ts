@@ -1,25 +1,26 @@
 import { t } from '$lib/i18n';
 import type { MemoryAlertAckPayload, Project, SandboxMemoryStats, Task } from '$lib/types';
 
-/** Fraction of the memory limit at which the sandbox is considered "close". */
+/** MEMORY_WARNING_RATIO is the fraction of the memory limit at which the sandbox is considered "close". */
 const MEMORY_WARNING_RATIO = 0.8;
 
-/** The limit a project predating the field runs with, which is what its settings show.
- *  Mirrors backend/types.DefaultSandboxMemoryLimitMB. */
+/** DEFAULT_MEMORY_LIMIT_MB is the limit a project predating the field runs with, which is what its settings
+ *  show. It mirrors backend/types.DefaultSandboxMemoryLimitMB. */
 export const DEFAULT_MEMORY_LIMIT_MB = 1024;
 
-/** The limit a task is measured against: its project's, 0 for unlimited, null when the project is unknown. */
+/** projectMemoryLimitMB is the limit a task runs against: its project's, 0 for unlimited, null when unknown. */
 export function projectMemoryLimitMB(project: Pick<Project, 'sandbox_memory_limit'> | null | undefined): number | null {
     if (!project) return null;
     return parseMemoryLimitMB(project.sandbox_memory_limit ?? DEFAULT_MEMORY_LIMIT_MB);
 }
 
-/** The words for "no limit enforced" — a function, since a module value freezes the language. */
+/** noMemoryLimitLabel gives the words for "no limit enforced" — a function, since a module value freezes language. */
 function noMemoryLimitLabel(): string {
     return t('memory.noLimit');
 }
 
-/** Canonical limit in MB; 0 means unlimited. Always sent, since the server reads an omitted field as no change. */
+/** parseMemoryLimitMB returns the canonical limit in MB, 0 for unlimited. It is always sent, since the server
+ *  reads an omitted field as no change. */
 export function parseMemoryLimitMB(raw: string | number | null | undefined): number {
     if (raw === null || raw === undefined || raw === '') return 0;
     const n = typeof raw === 'number' ? raw : Number(raw);
@@ -27,53 +28,52 @@ export function parseMemoryLimitMB(raw: string | number | null | undefined): num
     return Math.floor(n);
 }
 
-/** The value for a limit input: the MB number, or null (blank) when unlimited. */
+/** memoryLimitToInput returns the limit input's value: the MB number, or null (blank) when unlimited. */
 export function memoryLimitToInput(mb: number | null | undefined): number | null {
     const parsed = parseMemoryLimitMB(mb);
     return parsed > 0 ? parsed : null;
 }
 
-/** Read-only rendering of a memory limit: "1024 MB", or "No limit". */
 export function formatMemoryLimitMB(mb: number | null | undefined): string {
     const parsed = parseMemoryLimitMB(mb);
     return parsed > 0 ? `${parsed} MB` : noMemoryLimitLabel();
 }
 
-/** True when a running container is within MEMORY_WARNING_RATIO of its limit; false with no limit or no usage. */
+/** isNearMemoryLimit is true when the running container sits within MEMORY_WARNING_RATIO of its limit, else false. */
 export function isNearMemoryLimit(stats: SandboxMemoryStats | null | undefined): boolean {
     if (!stats || !stats.running) return false;
     if (stats.memory_limit_mb <= 0 || stats.memory_current_mb <= 0) return false;
     return stats.memory_current_mb / stats.memory_limit_mb >= MEMORY_WARNING_RATIO;
 }
 
-/** True once the peak reaches the limit. The peak is a lifetime high-water mark, so it stays true when idle. */
+/** isMemoryLimitReached is true once the peak reaches the limit — a lifetime high-water mark, so it stays true. */
 export function isMemoryLimitReached(stats: SandboxMemoryStats | null | undefined): boolean {
     if (!stats) return false;
     if (stats.memory_limit_mb <= 0 || stats.memory_peak_mb <= 0) return false;
     return stats.memory_peak_mb >= stats.memory_limit_mb;
 }
 
-/** True when the sandbox button shows its dot: near the limit, the peak reached it, or an OOM kill. */
+/** isSandboxMemoryWarning is true when the sandbox button shows its dot: near the limit, the peak reached, or OOM. */
 export function isSandboxMemoryWarning(stats: SandboxMemoryStats | null | undefined): boolean {
     if (!stats) return false;
     return isNearMemoryLimit(stats) || stats.oom_kills > 0 || isMemoryLimitReached(stats);
 }
 
-/** What the user has to act on: the container reached its limit, or the OOM killer took a process. */
+/** MemoryAlert is what the user has to act on: the container reached its limit, or the OOM killer took a process. */
 export interface MemoryAlert {
     peakMB: number;
     oomKills: number;
     limitMB: number;
 }
 
-/** The headroom an acknowledgement was taken with. */
+/** MemoryAlertAck is the headroom an acknowledgement was taken with. */
 interface MemoryAlertAck {
     peakMB: number;
     oomKills: number;
     limitMB: number;
 }
 
-/** A task row's memory record: its last run's numbers and the alert dismissed. */
+/** TaskMemoryRecord is a task row's memory record: its last run's numbers and the alert dismissed. */
 export type TaskMemoryRecord = Pick<Task, 'sandbox_memory_peak_mb' | 'sandbox_oom_kills' | 'memory_alert_ack'>;
 
 function memoryAlertAckOf(task: TaskMemoryRecord | null | undefined): MemoryAlertAck | null {
@@ -82,12 +82,12 @@ function memoryAlertAckOf(task: TaskMemoryRecord | null | undefined): MemoryAler
     return { peakMB: stored.peak_mb, oomKills: stored.oom_kills, limitMB: stored.limit_mb };
 }
 
-/** The numbers to send back when dismissing an alert, so the ack covers exactly what was shown. */
+/** memoryAlertPayloadOf returns the numbers to send back on dismissal, so the ack covers what was shown. */
 export function memoryAlertPayloadOf(alert: MemoryAlert): MemoryAlertAckPayload {
     return { peak_mb: alert.peakMB, oom_kills: alert.oomKills, limit_mb: alert.limitMB };
 }
 
-/** Peak and OOM count are cumulative, so the alert outlives the usage: only a person ends it. */
+/** memoryAlert is the alert a run leaves: peak and OOM count are cumulative, so only a person ends it. */
 function memoryAlert(stats: SandboxMemoryStats | null | undefined): MemoryAlert | null {
     if (!stats) return null;
     const oomKills = stats.oom_kills > 0 ? stats.oom_kills : 0;
@@ -99,19 +99,19 @@ function memoryAlert(stats: SandboxMemoryStats | null | undefined): MemoryAlert 
     };
 }
 
-/** Same limit and no worse counters. Those counters only rise, so numbers stand in for a timestamp. */
+/** memoryAlertAckCovers holds at the same limit with no higher counter: counters only rise, so they date an ack. */
 function memoryAlertAckCovers(ack: MemoryAlertAck | null | undefined, alert: MemoryAlert): boolean {
     if (!ack) return false;
     return ack.limitMB === alert.limitMB && ack.oomKills >= alert.oomKills && ack.peakMB >= alert.peakMB;
 }
 
-/** An unacknowledged or acknowledged alert on a task, with the state it was acknowledged in. */
+/** TaskMemoryAlert is an unacknowledged or acknowledged alert on a task, with the state it was acknowledged in. */
 export interface TaskMemoryAlert {
     alert: MemoryAlert;
     acked: boolean;
 }
 
-/** The last run's numbers, for when no `sandbox_stats` frame will arrive again; null when neither was recorded. */
+/** taskSandboxMemoryFallback builds the last run's numbers, for when no `sandbox_stats` frame will arrive again. */
 export function taskSandboxMemoryFallback(
     task: Pick<Task, 'sandbox_memory_peak_mb' | 'sandbox_oom_kills'> | null | undefined,
     limitMB: number,
@@ -128,7 +128,7 @@ export function taskSandboxMemoryFallback(
     };
 }
 
-/** The live container's stats when it has them, otherwise what its last run left on the row. */
+/** taskMemoryStats returns the live container's stats when it has them, else what its last run left on the row. */
 export function taskMemoryStats(
     task: Pick<Task, 'sandbox_memory_peak_mb' | 'sandbox_oom_kills'> | null | undefined,
     projectLimitMB: number | null,
@@ -139,7 +139,7 @@ export function taskMemoryStats(
     return taskSandboxMemoryFallback(task, projectLimitMB);
 }
 
-/** Every surface reads a task's alert through here, so they cannot disagree. */
+/** taskMemoryAlert is where every surface reads a task's alert, so they cannot disagree. */
 function taskMemoryAlert(
     task: TaskMemoryRecord | null | undefined,
     projectLimitMB: number | null,
@@ -150,7 +150,7 @@ function taskMemoryAlert(
     return { alert, acked: memoryAlertAckCovers(memoryAlertAckOf(task), alert) };
 }
 
-/** What a surface shows: null when there is none, and null once anyone has dismissed it. */
+/** visibleMemoryAlert returns what a surface shows: null when there is none, and null once anyone dismissed it. */
 export function visibleMemoryAlert(
     task: TaskMemoryRecord | null | undefined,
     projectLimitMB: number | null,
@@ -160,7 +160,7 @@ export function visibleMemoryAlert(
     return found && !found.acked ? found : null;
 }
 
-/** What the alert says, in the order it says it: the measurement, then what was lost. */
+/** memoryAlertSentences returns what the alert says, in the order it says it: the measurement, then what was lost. */
 export function memoryAlertSentences(alert: MemoryAlert): string[] {
     const lines: string[] = [];
     if (alert.peakMB > 0) {
@@ -174,13 +174,13 @@ export function memoryAlertSentences(alert: MemoryAlert): string[] {
     return lines;
 }
 
-/** The advice, or nothing when raising the ceiling could not have changed the outcome: the limit is
- * only what stopped the task once the peak reached it. */
+/** memoryAlertAction returns the advice, or nothing when raising the ceiling could not have changed the outcome:
+ * the limit is only what stopped the task once the peak reached it. */
 export function memoryAlertAction(alert: MemoryAlert): string | null {
     return alert.limitMB > 0 && alert.peakMB >= alert.limitMB ? t('memory.alert.action') : null;
 }
 
-/** One-line usage summary shared by the editor footer and the Sandbox panel; null renders as "—". */
+/** formatSandboxMemory returns the one-line usage summary the editor footer and the Sandbox panel share. */
 export function formatSandboxMemory(stats: SandboxMemoryStats | null | undefined): string {
     if (!stats) return '—';
     if (!stats.running) return t('memory.notRunning');

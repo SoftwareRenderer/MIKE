@@ -1,8 +1,8 @@
 import type { Config, NetworkedExtension, Project } from '$lib/types';
 import { enabledMCPServerNames } from './mcp-project';
 
-// A contributed tool runs in the server process, so Network Isolation on the task's container says nothing
-// about it. An empty list means there is nothing to report.
+// serverToolExtensions lists the extensions whose contributed tools reach the network. A contributed tool
+// runs in the server process, so Network Isolation on the task's container says nothing about it.
 export function serverToolExtensions(
     config: Pick<Config, 'server_network_extensions'> | null | undefined,
     sandboxEnabled: boolean,
@@ -12,7 +12,7 @@ export function serverToolExtensions(
     return config?.server_network_extensions ?? [];
 }
 
-// The extensions a notice names, by the label their card shows, with the tools each one contributes.
+// formatNetworkedExtensions writes the extensions a notice names, by the label their card shows, with each tool.
 export function formatNetworkedExtensions(extensions: NetworkedExtension[]): string {
     return extensions
         .map((ext) => {
@@ -23,8 +23,8 @@ export function formatNetworkedExtensions(extensions: NetworkedExtension[]): str
 }
 
 /**
- * The MCP servers this project enabled, by name. A second sentence beside the extensions' because the two
- * are turned on in different places. An empty list means there is nothing to report.
+ * serverToolMCPServers are the MCP servers this project enabled, by name. They form a second sentence beside the
+ * extensions' because the two are turned on in different places. An empty list means there is nothing to report.
  */
 export function serverToolMCPServers(
     config: Pick<Config, 'mcp_servers'> | null | undefined,
