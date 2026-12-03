@@ -24,7 +24,7 @@ func (p *Provider) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	// Normalize kind: empty → "llm", legacy "pi" → "agent".
+	// A Kind of "" is the LLM kind; a Kind of "pi" is the agent kind.
 	if p.Kind == "" {
 		p.Kind = ProviderKindLLM
 	} else if p.Kind == "pi" {
@@ -39,7 +39,6 @@ func (p *Provider) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	// Try new format: []ModelConfig
 	var newModels []ModelConfig
 	if err := json.Unmarshal(raw.Models, &newModels); err == nil && len(newModels) > 0 {
 		if newModels[0].Name != "" {
@@ -53,7 +52,6 @@ func (p *Provider) UnmarshalJSON(data []byte) error {
 		}
 	}
 
-	// Try old format: []string
 	var oldModels []string
 	if err := json.Unmarshal(raw.Models, &oldModels); err == nil {
 		p.Models = make([]ModelConfig, len(oldModels))

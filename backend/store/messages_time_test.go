@@ -8,11 +8,11 @@ import (
 )
 
 // A task message's created_at is compared as TEXT by the queries that list a chat and cut it at a
-// message, so the stored form has to sort the way the instants sort. These tests hold that rule for
+// message, so the stored form has to sort as the instants sort. These tests hold that rule for
 // the text this build writes.
 
-// nearbyTimestamps are pairs one second apart in instants whose RFC3339Nano text is the wrong way
-// round: the earlier one loses its trailing zeros and ends in 'Z' (0x5A), which sorts above every
+// nearbyTimestamps are pairs one second apart in instants whose RFC3339Nano text sorts in the wrong
+// order: the earlier one loses its trailing zeros and ends in 'Z' (0x5A), which sorts above every
 // digit, so it came back after the later one whose fraction is longer.
 var nearbyTimestamps = [][2]int{
 	{389212100, 389212160},

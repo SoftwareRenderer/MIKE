@@ -28,7 +28,7 @@ import LocaleProbe from './LocaleProbe.svelte';
 //
 // The last two describes are the reactive half: a `$derived` reader and a real
 // rendered template, both watched across a live catalog swap. That is the behaviour
-// a conversion batch cannot see and would silently break — enabling a pack must
+// a component change cannot see and would silently break — enabling a pack must
 // re-render every reader with no reload.
 //
 // Vitest gives each file its own module instance, so the catalogs registered here
@@ -165,15 +165,15 @@ describe('the app-wide runtime', () => {
         expect(t('app.cancel')).toBe('Abbrechen');
         expect(activeLocale()).toBe(TWO_FORMS);
         i18n.setCatalog(TWO_FORMS, null);
-        // No pack is not "English as a chosen locale": `undefined` is what every
-        // `Intl.*` call site had before i18n existed, i.e. follow the browser.
+        // No pack is not "English as a chosen locale": `undefined` is what an
+        // `Intl.*` call site gets when nothing chose a locale, so the browser decides.
         expect(activeLocale()).toBeUndefined();
     });
 
     it('warns for a key no catalog has even with no pack active', () => {
         // Silence here is the failure mode the ladder exists to prevent: an id in
         // neither `en` nor a pack is a bug (typed callers cannot produce one), and
-        // a fallback nobody hears is a fallback that never gets fixed.
+        // a fallback nobody hears is a fallback nobody repairs.
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         expect(i18n.t('some.key.nobody.converted')).toBe('some.key.nobody.converted');
         expect(warn).toHaveBeenCalledTimes(1);
@@ -219,9 +219,8 @@ describe('active locale', () => {
 
     it('renders a regional tag even though the server no longer installs one', () => {
         // A pack's declared locale is held to one bare subtag (`validateLocale` refuses
-        // "zh-CN"), but a catalog that arrived before that rule — or a tag a test hands
-        // the runtime — must still render. Refusing to parse a tag reads as "no pack",
-        // which is a reader silently losing their language.
+        // "zh-CN"), but the runtime still renders a regional tag. Refusing to parse a tag
+        // reads as "no pack", which is a reader silently losing their language.
         i18n.setCatalog('zh-Hans-CN', { 'time.justNow': '刚刚' });
         expect(t('time.justNow')).toBe('刚刚');
         expect(activeLocale()).toBe('zh-Hans-CN');
@@ -229,9 +228,10 @@ describe('active locale', () => {
     });
 
     it('separates "what Intl should use" from "what the strings are"', () => {
-        // resolvedLocale() is the taste (a browser default counts); documentLanguage()
-        // is the language of the rendered text, and stays `en` while no pack is on —
-        // otherwise :lang() typography would restyle an English UI in Japanese.
+        // resolvedLocale() includes the browser's own tag; documentLanguage() is the
+        // language of the rendered strings, and stays `en` while no pack is on —
+        // otherwise :lang() typography would restyle an English UI in the browser's
+        // own language.
         expect(documentLanguage()).toBe('en');
         expect(resolvedLocale().length).toBeGreaterThan(1);
         setLocale('ko');

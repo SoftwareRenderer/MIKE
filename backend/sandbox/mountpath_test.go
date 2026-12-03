@@ -99,10 +99,9 @@ func TestHostContainerRoundTrip(t *testing.T) {
 	}
 }
 
-// TestContainerToHostCraftedProjectName: a legacy crafted name cannot carry a
-// translation out of the worktree, because the mount is the same cleaned
-// MountPath the container was created with. A lookalike under the mount root
-// translates to nothing.
+// TestContainerToHostCraftedProjectName: a crafted name cannot carry a translation out of the worktree,
+// because the mount is the same cleaned MountPath the container was created with. A lookalike under the
+// mount root translates to nothing.
 func TestContainerToHostCraftedProjectName(t *testing.T) {
 	worktree := filepath.Join(string(filepath.Separator), "srv", "wt")
 	const name = "a/../../b" // MountPath → /home/b

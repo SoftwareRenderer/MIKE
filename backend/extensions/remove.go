@@ -1,10 +1,10 @@
 package extensions
 
-// An extension's directory under the extensions root is not a cache that can be left behind — it is
-// what the running system reads. UI code is served out of it, an agent adapter's WASM and binary are
-// loaded from it, and GET /api/extensions/local lists it as installable. A row that is gone with its
-// files still present is a deleted extension that keeps executing, and reappears as installable with
-// its old manifest. Updates never had this problem: CheckoutExtension removes the destination first.
+// An extension's directory under the extensions root is not a cache that can be left behind — it is what
+// the running system reads. UI code is served out of it, an agent adapter's WASM and binary are loaded
+// from it, and GET /api/extensions/local lists it as installable. A row that is gone with its files still
+// present is a deleted extension that keeps executing, and reappears as installable with its old
+// manifest. An update does not have this problem: `CheckoutExtension()` removes the destination first.
 
 import (
 	"errors"
@@ -18,22 +18,23 @@ import (
 	"mike/pkg/logging"
 )
 
+// removeExtensionFiles deletes the files the stored record names and reports what stayed behind.
 func (h *ExtensionHandler) removeExtensionFiles(ext *Extension) string {
 	if ext == nil {
 		return "the extension record is missing, so no files could be located"
 	}
 	if ext.IsDev() {
-		// A development row's files are a copy the server made when a person loaded a task's version.
-		// The repository itself is not this row's to delete - it belongs to the project, whose own
-		// deletion path removes it - so a row that is uninstalled keeps its author's work.
+		// A development row's files are a copy the server made when a person loaded a task's version. The
+		// repository itself is not this row's to delete — it belongs to the project, whose own deletion
+		// path removes it — so a row that is uninstalled keeps its author's work.
 		return h.removeDevStaging(ext)
 	}
 	return h.removeMaterializedDir(ext.ID, ext.Author, ext.Name)
 }
 
-// removeMaterializedDir derives the path through extensionDir from author and name - the only derivation every reader uses, and both names come
-// from a third-party manifest. Used by the delete endpoint (a row exists) and by a failed install (none
-// was written, and the files must not outlive the attempt).
+// removeMaterializedDir derives the path through extensionDir from author and name — the only derivation
+// every reader uses, and both names come from a third-party manifest. The delete endpoint (a row exists)
+// and a failed install (none was written, and the files must not outlive the attempt) both use it.
 func (h *ExtensionHandler) removeMaterializedDir(extID, author, name string) string {
 	if reason := unsafeDirName(name); reason != "" {
 		return fmt.Sprintf("refused to remove files for %s: %s", extID, reason)
@@ -80,9 +81,8 @@ func removeInstalledDir(extID, absRoot, dir string) string {
 
 // unsafeDirName reports why an extension name cannot be used as a directory name, or "" when it can.
 // Both the delete path and the startup repair derive a directory from a stored record and hand it to a
-// recursive filesystem operation, so both must refuse exactly the same names: author and name
-// originate in a manifest, which is third-party content, and a separator would walk out of the
-// extensions root.
+// recursive filesystem operation, so both must refuse exactly the same names: author and name originate
+// in a manifest, which is third-party content, and a separator would walk out of the extensions root.
 func unsafeDirName(name string) string {
 	if name == "" {
 		return "the record carried no name"

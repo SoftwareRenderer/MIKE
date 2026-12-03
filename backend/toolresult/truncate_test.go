@@ -6,14 +6,13 @@ import (
 	"testing"
 )
 
-// marker is what the client looks for to know the output was cut short.
+// marker is the string the client looks for to know the output was cut.
 const marker = "... (truncated)"
 
-// TestTruncate is the whole of toolresult.Truncate's contract in one place: it reports the
-// ORIGINAL line/byte counts back and rewrites the preview once either threshold
-// (more than 10 lines, more than 1024 bytes) is crossed. Each row is one point of
-// that function; the rows around 10 lines and around 1024 bytes exist in pairs so a
-// boundary shift in either direction shows up as exactly one failing row.
+// TestTruncate holds the whole contract of toolresult.Truncate: the returned line and byte counts
+// are the original ones, and the preview is rewritten once either threshold (more than 10 lines,
+// more than 1024 bytes) is crossed. The rows around each threshold come in pairs, so a boundary
+// shift in either direction fails exactly one row.
 func TestTruncate(t *testing.T) {
 	emoji := "\U0001F600"      // 😀 — 4 bytes per rune
 	japaneseLine := "日本語テスト\n" // 6 runes × 3 bytes + newline = 19 bytes
@@ -21,13 +20,13 @@ func TestTruncate(t *testing.T) {
 	cases := []struct {
 		name  string
 		input string
-		// wantLines/wantBytes are the ORIGINAL counts (not preview counts) and
-		// wantTrunc is whether either threshold was crossed.
+		// wantLines/wantBytes are the original counts, not the preview's, and
+		// wantTrunc says whether either threshold was crossed.
 		wantLines int
 		wantBytes int
 		wantTrunc bool
-		// check covers the assertions that are not about the marker: exact preview,
-		// preview length, newline count, rune-safety. Nil for the plain rows.
+		// check covers the assertions that are not about the marker: the exact preview,
+		// its length, its newline count, rune safety. Nil for the plain rows.
 		check func(t *testing.T, preview string)
 	}{
 		{
@@ -106,7 +105,7 @@ func TestTruncate(t *testing.T) {
 			wantTrunc: true,
 			check: func(t *testing.T, preview string) {
 				endSuffix(t, preview)
-				// Rune-slicing path: 1024 runes of content + the marker.
+				// Rune-slicing path: 1024 runes of content plus the marker.
 				if want := 1024 + len(marker); len(preview) != want {
 					t.Errorf("preview length = %d, want %d", len(preview), want)
 				}
@@ -120,7 +119,7 @@ func TestTruncate(t *testing.T) {
 			wantTrunc: true,
 			check: func(t *testing.T, preview string) {
 				endSuffix(t, preview)
-				// Fewer than 1024 runes, so nothing is cut — the marker is all that's added.
+				// Fewer than 1024 runes, so nothing is cut; the marker is all that is added.
 				body := strings.TrimSuffix(preview, marker)
 				if n := len([]rune(body)); n != 300 {
 					t.Errorf("preview runes = %d, want 300", n)
@@ -177,7 +176,7 @@ func TestTruncate(t *testing.T) {
 			}
 
 			if !tc.wantTrunc {
-				// Under both thresholds the output must come back byte-identical.
+				// Under both thresholds the output comes back byte-identical.
 				if preview != tc.input {
 					t.Errorf("preview must be untouched when not truncated, got %q", preview)
 				}
@@ -193,7 +192,7 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
-// exactPreview asserts the preview is exactly this string.
+// exactPreview fails when the preview is not exactly this string.
 func exactPreview(want string) func(t *testing.T, preview string) {
 	return func(t *testing.T, preview string) {
 		t.Helper()
@@ -203,7 +202,7 @@ func exactPreview(want string) func(t *testing.T, preview string) {
 	}
 }
 
-// endSuffix asserts the marker terminates the preview (not merely appears in it).
+// endSuffix fails when the marker does not terminate the preview.
 func endSuffix(t *testing.T, preview string) {
 	t.Helper()
 	if !strings.HasSuffix(preview, marker) {
@@ -211,7 +210,7 @@ func endSuffix(t *testing.T, preview string) {
 	}
 }
 
-// newlinesUnder bounds how much of the original survived in the preview.
+// newlinesUnder bounds how much of the original survives in the preview.
 func newlinesUnder(max int) func(t *testing.T, preview string) {
 	return func(t *testing.T, preview string) {
 		t.Helper()
@@ -221,7 +220,7 @@ func newlinesUnder(max int) func(t *testing.T, preview string) {
 	}
 }
 
-// noReplacementChars catches a byte-slice that split a multi-byte rune.
+// noReplacementChars fails when a byte slice has split a multi-byte rune.
 func noReplacementChars(t *testing.T, s string) {
 	t.Helper()
 	for i, r := range s {

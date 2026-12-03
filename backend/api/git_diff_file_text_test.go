@@ -38,7 +38,7 @@ func writeWorktreeBytes(t *testing.T, dir, rel string, content []byte) {
 }
 
 // decodeJSONBody fails the test rather than returning an error: a body that is not there is the whole
-// regression.
+// failure.
 func decodeJSONBody(t *testing.T, body []byte) map[string]any {
 	t.Helper()
 	if len(body) == 0 {

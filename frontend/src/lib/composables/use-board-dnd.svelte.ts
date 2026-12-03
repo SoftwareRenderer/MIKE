@@ -4,15 +4,16 @@ import { moveTask } from '$lib/api';
 import { ancestorInProgress, willConsolidateIntoParent } from '$lib/utils/task-utils';
 import { t } from '$lib/i18n';
 
-/** Reactive state for board section drag-and-drop. */
+/** SectionDragState is what a board section draws while a drag is over it. */
 export interface SectionDragState {
     isOver: boolean;
     isRejected: boolean;
 }
 
-/** Composable for board overview drag-and-drop.
- * Handles drag over/leave/drop on status sections with validation.
- * Accepts getter functions for reactive props so $derived/$effect see live values. */
+/**
+ * useBoardDnd handles drag over, leave and drop on a board's status sections, and validates each drop
+ * before the move. Props arrive as getters, so $derived and $effect see the live value.
+ */
 export function useBoardDnd(getAllTasks: () => Task[], getProjectId: () => string) {
     let sectionDragState = $state<Map<string, SectionDragState>>(new Map());
 
@@ -27,7 +28,7 @@ export function useBoardDnd(getAllTasks: () => Task[], getProjectId: () => strin
         e.preventDefault();
         if (!e.dataTransfer) return;
         const taskIds = e.dataTransfer.getData('text/plain').split(',');
-        // Reject if any task in the selection cannot be dropped
+        // One task that cannot land rejects the whole drag.
         let rejected = false;
         for (const taskId of taskIds) {
             if (taskId && !canDrop(taskId, sectionId)) {

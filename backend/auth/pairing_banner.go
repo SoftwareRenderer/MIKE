@@ -6,8 +6,8 @@ import (
 	"unicode/utf8"
 )
 
-// The boot printout uses text and rule characters rather than ASCII art to ensure
-// alignment regardless of the terminal's character aspect ratio.
+// The boot printout draws its frame with rule characters, so a row stays aligned whatever the terminal's
+// character aspect ratio.
 
 const (
 	bannerPad     = 3

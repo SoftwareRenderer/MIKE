@@ -10,7 +10,7 @@ import (
 //
 // A done task's canonical diff is BaseCommit..BranchTip — two pinned commit
 // SHAs — so the snapshot content can never change unless the task's refs
-// change (i.e. the task is re-run and redone, which updates both columns).
+// change, which a re-run does by updating both columns.
 // StatsJSON carries the task_diff_stats WebSocket frame fields (without
 // type/task_id/already_merged); DiffJSON is the exact JSON body of the
 // REST GET /tasks/{id}/diff response for the canonical done diff.

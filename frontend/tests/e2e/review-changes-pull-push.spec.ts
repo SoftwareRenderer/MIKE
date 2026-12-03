@@ -4,8 +4,8 @@ import { execSync } from 'node:child_process';
 import { join } from 'path';
 import { csrfFetch, gitIn, openChangesPanel, signedInPage } from './helpers';
 
-// Review Changes panel: the Commit button must always be visible (disabled
-// when nothing is staged), and Pull/Push must work against a real remote.
+// Review Changes panel: Pull and Push against a real remote, where the panel's own answers come
+// from git rather than from a payload.
 //
 // Isolation: this spec runs against a DEDICATED repo + project
 // (/tmp/kanban-test-repo-pullpush) with a local bare remote
@@ -25,7 +25,6 @@ test.describe.serial('Review Changes: commit button + pull/push', () => {
     let projectId = '';
 
     test.beforeAll(async ({ browser }) => {
-        // Fresh dedicated repo with an initial commit.
         rmSync(REPO, { recursive: true, force: true });
         rmSync(REMOTE, { recursive: true, force: true });
         rmSync(CLONE, { recursive: true, force: true });
@@ -80,8 +79,8 @@ test.describe.serial('Review Changes: commit button + pull/push', () => {
     // `git-status-panel.unit.svelte.ts` owns it ("always renders the Commit button, disabled when nothing is
     // staged", "renders Pull and Push buttons with tooltips"), including both title strings. That file's
     // "enables the Commit button when there are staged entries" owns the enabled half, which the spec below
-    // needs only as a premise. This lane keeps the git facts: a commit really reaching a bare remote, a real
-    // commit really arriving from it, and git's own refusal over a branch with no upstream.
+    // needs only as a premise. This lane keeps the git facts: a commit reaching a bare remote, a commit
+    // arriving from it, and git's own refusal over a branch with no upstream.
     // The one assertion with no vitest owner was this body's `.sr-only` line ("Showing diff with 1 file"),
     // the panel naming the comparison it holds — a payload reading to add to that unit file, not a spec.
 
@@ -98,7 +97,6 @@ test.describe.serial('Review Changes: commit button + pull/push', () => {
             expect(await page.locator('.changes-file-row', { hasText: file }).count()).toBeGreaterThan(0);
         }).toPass({ timeout: 20000 });
 
-        // Staged entries exist → Commit button is enabled.
         const commitBtn = page.locator('.panel-commit-btn');
         await expect(commitBtn).toBeEnabled();
         await expect(commitBtn).toHaveAttribute('title', 'Commit staged changes');
@@ -109,7 +107,7 @@ test.describe.serial('Review Changes: commit button + pull/push', () => {
         await pushButton(page).click();
         await expect(page.locator('.toast.success', { hasText: 'Pushed to remote' })).toBeVisible({ timeout: 15000 });
 
-        // The bare remote's HEAD must now match the local HEAD (a bare repo
+        // The bare remote's HEAD matches the local HEAD (a bare repo
         // has no index, so compare hashes instead of ls-files).
         const localHead = execSync(`git -C ${REPO} rev-parse HEAD`, { encoding: 'utf-8' }).trim();
         const remoteHead = execSync(`git -C ${REMOTE} rev-parse HEAD`, { encoding: 'utf-8' }).trim();
@@ -132,7 +130,6 @@ test.describe.serial('Review Changes: commit button + pull/push', () => {
         await pullButton(page).click();
         await expect(page.locator('.toast.success', { hasText: 'Pulled from remote' })).toBeVisible({ timeout: 15000 });
 
-        // The pulled commit must be in the local repo.
         expect(existsSync(join(REPO, file))).toBe(true);
     });
 
@@ -144,7 +141,6 @@ test.describe.serial('Review Changes: commit button + pull/push', () => {
         await expect(errorToast).toBeVisible({ timeout: 15000 });
         await expect(errorToast).toContainText(/upstream/i);
 
-        // The panel stays open and usable.
         await expect(page.locator('.panel-title:has-text("Changes")')).toBeVisible();
         await expect(page.locator('.panel-commit-btn')).toBeVisible();
     });
@@ -157,7 +153,7 @@ test.describe.serial('Review Changes: commit button + pull/push', () => {
         const rightGap = (header: Box, group: Box) =>
             header.x + header.width - (group.x + group.width);
 
-        // --- Desktop: one row, action group hugging the right edge ---
+        // Desktop: one row, the action group at the right edge.
         const header = await panel.locator('.panel-header').boundingBox();
         const actions = await panel.locator('.panel-actions').boundingBox();
         const selectors = await panel.locator('.commit-selectors').boundingBox();
@@ -167,7 +163,7 @@ test.describe.serial('Review Changes: commit button + pull/push', () => {
         expect(rightGap(header!, actions!)).toBeLessThanOrEqual(12);
         expect(overlaps(actions!, selectors!)).toBe(true);
 
-        // --- Mobile: actions stay on the "Changes" row, selectors drop below ---
+        // Mobile: the actions stay on the "Changes" row, the selectors move to a row below.
         await page.setViewportSize({ width: 420, height: 900 });
         await page.reload();
         await expect(panel.locator('.panel-title:has-text("Changes")')).toBeVisible({ timeout: 15000 });

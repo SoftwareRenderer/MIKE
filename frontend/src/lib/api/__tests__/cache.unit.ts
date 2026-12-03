@@ -16,7 +16,6 @@ describe('cache markers', () => {
         const marked = markCached(data);
         expect(marked).toBe(data); // same reference
         expect(isFromCache(marked)).toBe(true);
-        // Original data preserved
         expect(marked.projects).toEqual([]);
         expect(marked.config).toEqual({});
 

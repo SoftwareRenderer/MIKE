@@ -1,9 +1,8 @@
 import type { ChatEntry, LockWait, ToolCallInfo } from '$lib/types';
 import { findToolCall } from '$lib/utils/tool-call-lookup';
 
-/** All stream-processing state in one reactive object, read directly as `stream.state` in templates. */
+/** StreamState holds every piece of stream-processing state, read directly as `stream.state` in templates. */
 export class StreamState {
-    /** Reactive state — deeply tracked by Svelte 5. */
     state = $state({
         entries: [] as ChatEntry[],
         currentAssistantId: null as string | null,
@@ -47,7 +46,7 @@ export class StreamState {
         checkpointHashesVersion: 0,
     });
 
-    /** Create a new assistant entry or return existing. */
+    /** ensureAssistantEntry returns the entry the run streams into, opening one when none is open. */
     ensureAssistantEntry(genId: () => string): ChatEntry {
         if (this.state.currentAssistantId) {
             const entry = this.state.entries.find(e => e.id === this.state.currentAssistantId);
@@ -63,7 +62,7 @@ export class StreamState {
         return entry;
     }
 
-    /** Close the current streaming assistant entry. */
+    /** closeCurrentAssistant stops the entry streaming and records it as the one the stream last closed. */
     closeCurrentAssistant() {
         if (this.state.currentAssistantId) {
             const entry = this.state.entries.find(e => e.id === this.state.currentAssistantId);
@@ -75,7 +74,7 @@ export class StreamState {
         }
     }
 
-    /** Clear awaiting spinner and retry state. */
+    /** clearAwaiting drops the wait line, the prompt progress, the queue position and the retry notice. */
     clearAwaiting() {
         if (this.state.awaitingResponse) this.state.awaitingResponse = false;
         this.state.promptProgress = 0;
@@ -86,9 +85,9 @@ export class StreamState {
     }
 
     /**
-     * Re-point `activeToolCalls` at the tool calls currently in `entries`. Call this after anything that
-     * replaces the entry list: the new entries carry new ids, so refs captured while streaming would keep
-     * writing into a copy nobody renders.
+     * reconcileActiveToolCalls re-points `activeToolCalls` at the tool calls currently in `entries`. Call
+     * it after anything that replaces the entry list: the new entries carry new ids, so refs captured
+     * while streaming would keep writing into a copy nobody renders.
      */
     reconcileActiveToolCalls() {
         if (this.state.activeToolCalls.size === 0) return;
@@ -101,9 +100,9 @@ export class StreamState {
     }
 
     /**
-     * Drop the entries holding a tool call the server never answered. Correct only once the task is out of
-     * flight (`taskIsInFlight`): the turn that abandoned the call was cancelled before `finalizeTurn`, so a
-     * rebuild from the database shows neither its text nor its card.
+     * dropUnresolvedToolCalls drops the entries holding a tool call the server never answered. Correct
+     * only once the task is out of flight (`taskIsInFlight`): the turn that abandoned the call was
+     * cancelled before `finalizeTurn`, so a rebuild from the database shows neither its text nor its card.
      */
     dropUnresolvedToolCalls() {
         if (!this.state.entries.some(e => e.toolCalls?.some(tc => tc.isPending))) return;
@@ -112,10 +111,10 @@ export class StreamState {
     }
 
     /**
-     * The run ended, so nothing of it may stand as still arriving: the wait line, the retry notice and the
-     * count of a collapsed turn go, and so does text no row will ever hold (`abandonInterruptedTurn`, the
-     * rule the Stop button uses too — a stop looks the same whoever asked for it). Called by the `status`
-     * frame's ended states, the set `terminalTurnStates` (backend/stream/app_stream.go) counts.
+     * endOpenTurn ends what a finished run may still show as arriving: the wait line, the retry notice and
+     * the count of a collapsed turn go, and so does text no row will ever hold (`abandonInterruptedTurn`,
+     * the rule the Stop button uses too — a stop looks the same whoever asked for it). Called by the
+     * `status` frame's ended states, the set `terminalTurnStates` (backend/stream/app_stream.go) counts.
      */
     endOpenTurn() {
         this.clearAwaiting();
@@ -132,9 +131,9 @@ export class StreamState {
     }
 
     /**
-     * Drop the turn the provider abandoned: the entry still streaming, and the tool calls it
-     * announced but never ran. Filter on isStreaming before closing anything — closing first clears
-     * the flag that identifies the entry.
+     * dropAbandonedTurn drops the turn the provider abandoned: the entry still streaming, and the tool
+     * calls it announced but never ran. Filter on isStreaming before closing anything — closing first
+     * clears the flag that identifies the entry.
      */
     dropAbandonedTurn() {
         this.state.entries = this.state.entries.filter(e => !e.isStreaming);
@@ -145,10 +144,11 @@ export class StreamState {
     }
 
     /**
-     * A user message interrupted the turn in flight: the entries no row answers go, the rest stay so
-     * the frames answering an interrupted call still have a card to land on. A `messageId` means a row
-     * exists — `finalizeTurn` (backend/exec/loop.go) writes the assistant row and one `tool_call` row
-     * per call before running any of them, and names each row in a `tool_progress` frame.
+     * abandonInterruptedTurn answers a user message that interrupted the turn in flight: the entries no
+     * row answers go, the rest stay so the frames answering an interrupted call still have a card to land
+     * on. A `messageId` means a row exists — `finalizeTurn` (backend/exec/loop.go) writes the assistant
+     * row and one `tool_call` row per call before running any of them, and names each row in a
+     * `tool_progress` frame.
      *
      * Filter before closing: closing clears the `isStreaming` flag this filter reads.
      */
@@ -167,14 +167,17 @@ export class StreamState {
         this.state.lastClosedAssistantId = null;
         this.reconcileActiveToolCalls();
         if (discarded.length > 0) {
-            // An id still held after its card goes swallows the announcement that would redraw it.
+            // An id still held after its card goes blocks the announcement that would redraw it.
             const gone = new Set(discarded);
             this.state.processedToolIds = new Set([...this.state.processedToolIds].filter(id => !gone.has(id)));
         }
     }
 
-    /** `resetStreaming` plus the rows it does not own. Old rows hold the tool calls `mayBeBehind` reads, so
-     * leaving them keeps the tab-return gate open for a turn that no longer exists here. */
+    /**
+     * resetForThreadSwitch is resetStreaming plus the rows it does not own. Old rows hold the tool calls
+     * `mayBeBehind` reads, so leaving them keeps the tab-return gate open for a turn that no longer
+     * exists here.
+     */
     resetForThreadSwitch() {
         this.resetStreaming();
         this.forgetTurnBoundary();
@@ -182,29 +185,38 @@ export class StreamState {
         this.state.currentAssistantId = null;
     }
 
-    /** Ends the mute `endOpenTurn()` put on a finished run's frames: a thread switch and a full reset.
-     * `resetStreaming` deliberately does not call it, or the reconcile after a stop would let through the
-     * frames that stop is still waiting for. A frame saying a run began unmutes through `announceRun()`. */
+    /**
+     * forgetTurnBoundary ends the mute `endOpenTurn()` put on a finished run's frames: a thread switch and
+     * a full reset. `resetStreaming` deliberately does not call it, or the reconcile after a stop would
+     * let through the frames that stop is still waiting for. A frame saying a run began unmutes through
+     * `announceRun()`.
+     */
     forgetTurnBoundary() {
         this.state.turnEnded = false;
     }
 
-    /** `forgetTurnBoundary()` plus the claim that a run began. The unmute alone is not that claim: a thread
-     * switch unmutes without one, and a tool call announced from the replay buffer is not a running tool. */
+    /**
+     * announceRun is forgetTurnBoundary plus the claim that a run began. The unmute alone is not that
+     * claim: a thread switch unmutes without one, and a tool call announced from the replay buffer is not
+     * a running tool.
+     */
     announceRun() {
         this.forgetTurnBoundary();
         this.state.runAnnounced = true;
     }
 
-    /** Forgets the streaming ref unless an entry on screen is still streaming under it, so the next `token`
-     * cannot write into an entry a rebuild dropped. */
+    /**
+     * settleStreamingRef forgets the streaming ref unless an entry on screen is still streaming under it,
+     * so the next `token` cannot write into an entry a rebuild dropped.
+     */
     settleStreamingRef() {
         if (!this.state.currentAssistantId) return;
         if (this.state.entries.some(e => e.id === this.state.currentAssistantId && e.isStreaming)) return;
         this.state.currentAssistantId = null;
     }
 
-    /** Reset streaming state (thread switch). Leaves `turnEnded` alone — see `forgetTurnBoundary`. */
+    /** resetStreaming clears the streaming state for a thread switch; `turnEnded` is left alone — see
+     * forgetTurnBoundary(). */
     resetStreaming() {
         this.closeCurrentAssistant();
         this.state.lastClosedAssistantId = null;
@@ -217,13 +229,11 @@ export class StreamState {
         // sessionCost stays: it is the task's accumulated cost, restored from the stored task on load.
     }
 
-    /** Clear retry state. */
     clearRetry() {
         this.state.retryCount = 0;
         this.state.retryError = '';
     }
 
-    /** Full reset. */
     reset() {
         this.state.entries = [];
         this.resetStreaming();

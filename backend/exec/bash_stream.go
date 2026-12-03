@@ -24,7 +24,7 @@ const (
 	maxBashTimeoutSec     = 300
 )
 
-// normalizeBashTimeout clamps tool-supplied timeout to the supported range, defaulting when unset.
+// normalizeBashTimeout clamps a supplied timeout to the supported range and defaults it when unset.
 func normalizeBashTimeout(timeout int64) int64 {
 	switch {
 	case timeout <= 0:
@@ -70,10 +70,10 @@ func (w *streamLineWriter) WriteFrom(r io.Reader) {
 	_, _ = io.Copy(w, r)
 }
 
-// String returns captured output, including a marker if truncated.
+// String gives the captured output, with a marker when it was truncated.
 func (w *streamLineWriter) String() string { return w.captured.String() }
 
-// flush emits trailing partial lines.
+// flush writes the trailing partial line.
 func (w *streamLineWriter) flush() {
 	w.mu.Lock()
 	defer w.mu.Unlock()

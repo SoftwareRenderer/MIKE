@@ -132,7 +132,7 @@ func goFilesIncluding(root string, tests bool) ([]string, error) {
 	sort.Strings(out)
 	// A guard, not a statistic: every rule here scans this one list, so a walker that quietly finds
 	// nothing turns six rules green at once. The tree has hundreds of production Go files; anything
-	// under this number means the walk broke, and the run must say so instead of reporting clean.
+	// under this number means the walk broke, and the run must report that, not a clean result.
 	if len(out) < minGoFiles {
 		return nil, fmt.Errorf("found only %d production Go files under %s — refusing to report clean", len(out), roots[0])
 	}
@@ -145,7 +145,7 @@ func goFilesIncluding(root string, tests bool) ([]string, error) {
 var minGoFiles = 100
 
 // read returns a file's lines, or nil when it cannot be read (a scanned path that moved is not a
-// violation; the caller simply finds nothing there).
+// violation; the caller finds nothing there).
 func read(root, rel string) []string {
 	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 	if err != nil {

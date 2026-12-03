@@ -12,10 +12,9 @@ import (
 	"mike/backend/types"
 )
 
-// TestWorktreeWatcherRetriesWhileInFlight verifies that a pending diff is not
-// dropped when the throttle fires while a compute is already in flight. The
-// watcher must re-arm a retry timer instead of discarding the change, otherwise
-// the diff panel goes stale until the next fsnotify event or a page refresh.
+// TestWorktreeWatcherRetriesWhileInFlight: a pending diff whose compute is still running is not dropped. The
+// watcher re-arms a retry timer; a dropped pending diff leaves the diff panel stale until the next fsnotify
+// event.
 func TestWorktreeWatcherRetriesWhileInFlight(t *testing.T) {
 	projID := "test-project"
 	f := newWatcherFixture(t, projID, "test")
@@ -51,21 +50,19 @@ func TestWorktreeWatcherRetriesWhileInFlight(t *testing.T) {
 		t.Fatalf("watch task: %v", err)
 	}
 
-	// Simulate a diff compute already in flight for the task.
+	// A compute is already in flight for the task.
 	ww.mu.Lock()
 	ww.inFlight[taskID] = true
 	ww.mu.Unlock()
 
-	// Trigger a filesystem change -> handleEvent arms the 1s throttle timer.
+	// The filesystem change arms the 1s throttle timer.
 	worktreePath := filepath.Join(f.WorktreesDir, projID, taskID)
 	testgit.WriteFile(t, worktreePath, "new.txt", "hello\n")
 
-	// Wait long enough for the 1s throttle to fire (while still in flight).
+	// The throttle fires while the compute is still in flight.
 	time.Sleep(1400 * time.Millisecond)
 
-	// A retry timer must have been re-armed, proving the pending change was
-	// preserved rather than dropped. With the old code throttles[taskID] would
-	// be nil here (the pending change silently lost).
+	// A re-armed retry timer is the record that the pending change was kept.
 	ww.mu.Lock()
 	retryArmed := ww.throttles[taskID] != nil
 	ww.mu.Unlock()

@@ -5,7 +5,7 @@ import { dismissMemoryAlert } from '$lib/api';
 import { memoryAlertPayloadOf, visibleMemoryAlert } from '$lib/utils/memory-stats';
 import { t } from '$lib/i18n';
 
-/** The out-of-memory alert one task shows, and the one way it is dismissed. */
+/** useMemoryAlert holds the out-of-memory alert one task shows, and the one way it is dismissed. */
 export function useMemoryAlert(
     getTask: () => Task,
     getProjectLimitMB: () => number | null,

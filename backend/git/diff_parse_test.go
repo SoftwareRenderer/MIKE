@@ -26,7 +26,7 @@ func oneFile(t *testing.T, patch string) TrackedDiffFile {
 	return files[0]
 }
 
-// rowVariants renders the rows as a compact string so a failure names the shape, not just a count.
+// rowVariants renders the rows as a compact string, so a failure names the shape.
 func rowVariants(f TrackedDiffFile) string {
 	parts := make([]string, 0, len(f.Rows))
 	for _, r := range f.Rows {
@@ -232,9 +232,9 @@ index abc..abc 100644
 	})
 }
 
-// A badge the grammar gets wrong is a lie in the panel: a brand-new file shown as modified, or a
-// deletion shown as an edit. `new file mode` is the signal, and `--- /dev/null` is its stand-in when
-// git abbreviates the header.
+// A wrong badge misreports the file: a brand-new file shown as modified, or a deletion shown as an
+// edit. `new file mode` is the signal, and `--- /dev/null` is its stand-in when git abbreviates the
+// header.
 func TestParseUnifiedDiffBadges(t *testing.T) {
 	t.Run("new file mode", func(t *testing.T) {
 		f := oneFile(t, `diff --git a/newfile.ts b/newfile.ts
@@ -358,9 +358,8 @@ Binary files a/large.bin and b/large.bin differ`)
 }
 
 // git C-quotes a path containing a double quote, so the header arrives as
-// `diff --git "a/quo\"te.ts" "b/quo\"te.ts"`. An extractor that required a literal `a/` prefix
-// returned "" for it, and every such file collapsed into one entry keyed by the empty string — a
-// wrong path is bad enough, but a shared key silently merges two files' rows.
+// `diff --git "a/quo\"te.ts" "b/quo\"te.ts"`. The name is the key of the answer map, so an
+// extractor that mis-reads it merges two files' rows into one entry.
 func TestParseUnifiedDiffQuotedPathIsUnquoted(t *testing.T) {
 	patch := "diff --git \"a/quo\\\"te.ts\" \"b/quo\\\"te.ts\"\n" +
 		"index 20a747d..c0c119b 100644\n" +

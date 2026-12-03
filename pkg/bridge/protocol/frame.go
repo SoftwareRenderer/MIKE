@@ -1,8 +1,6 @@
-// Package protocol defines the wire format shared by the host client and the in-container
-// agent: a 9-byte header (message ID, type, length) plus a typed payload, with chunk frames
-// streaming a body before its final result.
-// Method IDs are permanent. 0x05-0x08 were the shell methods and are retired - terminals do
-// not go through the bridge - so a stale agent gets "unknown method", not a wrong handler.
+// Package protocol defines the wire format the host client and the in-container agent agree
+// on: a 9-byte header (message ID, type, length) plus a typed payload. Chunk frames stream a
+// body ahead of the result that closes it.
 package protocol
 
 import (
@@ -12,7 +10,7 @@ import (
 	"io"
 )
 
-// Message types.
+// Message types, carried in the Type byte of the header.
 const (
 	TypeRequest      uint8 = 0x01
 	TypeResult       uint8 = 0x02
@@ -21,7 +19,7 @@ const (
 	TypeNotification uint8 = 0x05
 )
 
-// MessageTypeName returns the human-readable name for a message type.
+// MessageTypeName returns the name of a message type.
 func MessageTypeName(t uint8) string {
 	return messageTypeString(t)
 }
@@ -43,32 +41,34 @@ func messageTypeString(t uint8) string {
 	}
 }
 
-// Frame is a single protocol message.
+// Frame is one protocol message.
 type Frame struct {
 	MsgID   uint32
 	Type    uint8
 	Payload []byte
 }
 
-// HeaderSize is the fixed frame header: MsgID (4) + Type (1) + Length (4) = 9 bytes.
+// HeaderSize is the fixed frame header: MsgID (4 bytes) + Type (1) + Length (4).
 const HeaderSize = 9
 
-// MaxFramePayload bounds one frame's payload: the length is a 4-byte field, so allocating from
-// it before reading hands the host whatever number a peer claims.
+// MaxFramePayload bounds the payload of one frame. The length field is 4 bytes wide, so
+// allocating from it before reading the bytes sizes the memory of the host by a number a peer
+// claims.
 const MaxFramePayload = 64 << 20
 
-// MaxReadBytes bounds the body of one chunked response. handleRead refuses the file in the guest
-// and the client stops collecting at the same number: a bound held only inside the container is
-// no bound, because an older bridge keeps streaming.
+// MaxReadBytes bounds the body of one chunked response. handleRead refuses the file in the
+// guest and the client stops collecting at the same number. A bound held only inside the
+// container is no bound: an older bridge keeps streaming past it.
 const MaxReadBytes = 16 << 20
 
+// The two size refusals: a frame too large to read, and a response too large to send.
 var (
 	ErrFrameTooLarge    = errors.New("frame payload exceeds the bridge limit")
 	ErrResponseTooLarge = errors.New("response exceeds the bridge limit")
 )
 
-// ReadFrame reads a single frame from r.
-// Returns io.ErrUnexpectedEOF if the connection is closed mid-frame.
+// ReadFrame reads one frame from r. It returns io.ErrUnexpectedEOF when the reader ends in the
+// middle of a frame.
 func ReadFrame(r io.Reader) (*Frame, error) {
 	header := make([]byte, HeaderSize)
 	if _, err := io.ReadFull(r, header); err != nil {
@@ -99,7 +99,7 @@ func ReadFrame(r io.Reader) (*Frame, error) {
 	return &Frame{MsgID: msgID, Type: typ, Payload: payload}, nil
 }
 
-// WriteFrame writes a single frame to w.
+// WriteFrame writes one frame to w.
 func WriteFrame(w io.Writer, f *Frame) error {
 	header := make([]byte, HeaderSize)
 	binary.BigEndian.PutUint32(header[0:4], f.MsgID)
@@ -117,23 +117,23 @@ func WriteFrame(w io.Writer, f *Frame) error {
 	return nil
 }
 
-// NewResult creates a Result frame for the given MsgID.
+// NewResult returns a Result frame for msgID.
 func NewResult(msgID uint32, payload []byte) *Frame {
 	return &Frame{MsgID: msgID, Type: TypeResult, Payload: payload}
 }
 
-// NewChunk creates a Chunk frame for the given MsgID.
+// NewChunk returns a Chunk frame for msgID.
 func NewChunk(msgID uint32, payload []byte) *Frame {
 	return &Frame{MsgID: msgID, Type: TypeChunk, Payload: payload}
 }
 
-// NewError creates an Error frame for the given MsgID with a string message.
+// NewError returns an Error frame for msgID carrying msg as its payload.
 func NewError(msgID uint32, msg string) *Frame {
 	return &Frame{MsgID: msgID, Type: TypeError, Payload: []byte(msg)}
 }
 
-// ErrorMsg returns the error message from an Error frame's payload.
-// Returns empty string if the frame is not an Error type.
+// ErrorMsg returns the payload of an Error frame as text. It returns the empty string for a
+// frame of any other type.
 func (f *Frame) ErrorMsg() string {
 	if f.Type != TypeError {
 		return ""

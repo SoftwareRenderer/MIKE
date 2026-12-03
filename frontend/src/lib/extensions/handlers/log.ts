@@ -1,9 +1,8 @@
 /**
- * `log.write` — a safe, namespaced logging capability.
+ * `log.write` — the only logging path an extension has.
  *
- * Extensions cannot call console directly in a useful, identifiable way from
- * the sandbox, and we want log lines tagged with the extension name. This
- * capability is the only logging path.
+ * A sandboxed frame cannot write a console line the operator can attribute to anyone, so a
+ * line the host writes carries the extension's name.
  */
 import type { CapabilityDef, HostContext } from '../types';
 

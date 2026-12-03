@@ -16,7 +16,7 @@ func Clip(s string, max int) string {
 }
 
 // ClipMark is Clip with a marker appended when something was dropped, so a reader of a truncated
-// preview is not told the text simply ended. The marker is inside the caller's budget in spirit and
+// preview is not told the text ended there. The marker is inside the caller's budget in spirit and
 // outside it in bytes: the text keeps max runes and the marker is the notice.
 func ClipMark(s string, max int, mark string) string {
 	clipped := Clip(s, max)

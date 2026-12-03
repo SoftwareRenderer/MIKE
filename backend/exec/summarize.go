@@ -42,7 +42,7 @@ type summarizeOrchestrator struct {
 	sendProceed func(projectID, taskID, threadID string) error
 	// injectAdvisory records and delivers a note the model must see and the person never sent.
 	injectAdvisory func(setup *taskExecSetup, lc *loopContext, a advisory)
-	// So a summary and a chat turn cannot disagree about which provider answers.
+	// Keeps one provider for a summary and for a chat turn, so they cannot disagree.
 	utilityTarget     func(task *types.Task) (serverURL, model string, ok bool)
 	chatCompletion    func(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, opts *ChatCompletionOpts) (*types.ChatUsage, string, error)
 	dbSummarizeCancel struct {
@@ -55,7 +55,7 @@ type summarizeOrchestrator struct {
 	}
 }
 
-// One wiring definition, so every executor's summarize collaborator is wired the same way.
+// newSummarizeOrchestrator wires every executor's summarize collaborator the same way.
 func (te *TaskExecutor) newSummarizeOrchestrator() *summarizeOrchestrator {
 	s := &summarizeOrchestrator{
 		store:        te.store,
@@ -207,10 +207,10 @@ func formatChatHistory(messages []types.ChatMessage, skipSummaryMsg bool) string
 			sb.WriteString("]\n")
 			continue
 		case "tool":
-			// already folded into the assistant line above
+			// A tool result is already folded into the assistant line above.
 			continue
 		case "advisory":
-			// LSP notes are noise for a summary
+			// An LSP note is noise for a summary.
 			continue
 		case "user":
 			sb.WriteString("User: ")
@@ -429,9 +429,9 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 	return messages, sumResult.summary, summaryAt
 }
 
-// maybeAutoSummarize summarizes when usage crosses the threshold. It runs right after an assistant
-// message is appended, so it fires on the crossing rather than when the task goes idle. With
-// injectProceed it appends a persisted "Proceed" user message for the next call.
+// maybeAutoSummarize summarizes when usage crosses the threshold. It runs right after an assistant message
+// is appended, so it acts on the crossing rather than when the task goes idle. With injectProceed it appends
+// a persisted "Proceed" user message for the next call.
 func (s *summarizeOrchestrator) maybeAutoSummarize(setup *taskExecSetup, lc *loopContext, activeModel string, injectProceed bool) {
 	if lc.contextWindow == nil {
 		return
@@ -489,7 +489,7 @@ func (s *summarizeOrchestrator) cancelSummarize(taskID string) {
 	}
 }
 
-// HandleSummarize triggers context summarization (live or from DB).
+// HandleSummarize triggers context summarization, live or from the DB.
 func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
@@ -504,7 +504,7 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// If already summarizing, cancel it (acts as the cancel endpoint).
+	// When a summarization is already running this cancels it, so the route doubles as the cancel endpoint.
 	if task.Summarizing {
 		logging.For(logging.Summarize).With(logging.TaskID, taskID).Infof("cancelling in-progress summarization")
 		s.cancelSummarize(taskID)
@@ -560,18 +560,18 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 					httputil.JSONError(w, http.StatusInternalServerError, "summarization timed out")
 					return
 				}
-				// not the timeout, so a newer request cancelled this one
+				// Not the timeout: a newer request cancelled this one.
 				http.Error(w, "summarization cancelled", http.StatusRequestTimeout)
 				return
 			}
 			s.blockedMessages.mu.Lock()
 			delete(s.blockedMessages.tasks, taskID)
 			s.blockedMessages.mu.Unlock()
-			// the result itself goes out over the websocket
+			// The result itself goes out over the websocket.
 			httputil.JSONResponse(w, http.StatusOK, map[string]any{"status": "summarizing"})
 			return
 		default:
-			// the loop is not taking work; fall through to the DB path
+			// The loop is not taking work, so this falls through to the DB path.
 			reqCancel()
 			state.activeSummarize.mu.Lock()
 			if state.activeSummarize.request == req {

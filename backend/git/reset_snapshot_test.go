@@ -15,8 +15,8 @@ func gitTrim(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(runGitOutput(t, dir, args...))
 }
 
-// A file restore must not rewrite history. The old path ended in `git reset --hard <snapshot>` whenever
-// the stash patch failed to apply — and a patch is exactly what git cannot render for a binary file.
+// A file restore must not rewrite history. `git reset --hard <snapshot>` would move the branch, and a
+// stash patch is exactly what git cannot render for a binary file.
 func TestResetWorktreeTo_BinarySnapshotKeepsBranchAndBytes(t *testing.T) {
 	repoDir, taskID, _, _, wm := setupTestRepo(t)
 	branch := "task/" + taskID
@@ -86,8 +86,8 @@ func TestResetWorktreeTo_BinarySnapshotKeepsBranchAndBytes(t *testing.T) {
 	}
 }
 
-// An unresolvable snapshot must be refused before anything is discarded: the old `reset --hard` fallback
-// failed on a bad hash after the worktree had already been cleaned.
+// An unresolvable snapshot is refused before anything is discarded: no fallback can restore work that is
+// already gone.
 func TestResetWorktreeTo_UnknownSnapshotRestoresNothing(t *testing.T) {
 	_, taskID, _, _, wm := setupTestRepo(t)
 	branch := "task/" + taskID

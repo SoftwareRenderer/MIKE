@@ -161,7 +161,6 @@
 </script>
 
 <div class="editor-tabs-container branch-editor">
-    <!-- Tab bar -->
     <div class="editor-tab-bar" role="tablist" aria-label={t('editor.tabsAria')}>
         {#each openFiles as file (file.path)}
             <div
@@ -204,7 +203,6 @@
             </div>
         {/each}
 
-        <!-- Actions -->
         {#if openFiles.length > 0}
             <div class="editor-tab-actions">
                 <EditorHistoryButtons history={activeHistory} isMobile={isMobile} />
@@ -232,7 +230,6 @@
         {/if}
     </div>
 
-    <!-- Editor panels -->
     <div class="editor-panels">
         {#if archiveViewer.component}
             {@const ArchiveViewer = archiveViewer.component}
@@ -292,7 +289,6 @@
         background: var(--color-surface-0);
         border-bottom: 1px solid var(--color-border);
         min-height: 36px;
-        /* Hide scrollbar */
         scrollbar-width: none;
         -ms-overflow-style: none;
     }
@@ -432,7 +428,6 @@
         min-height: 0;
     }
 
-    /* FileEditor inside panels: only active one visible */
     .editor-panels :global(> .file-editor) {
         position: absolute;
         inset: 0;

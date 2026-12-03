@@ -53,7 +53,7 @@ type toolRunner struct {
 // streams through env.output.
 type toolHandler func(ctx context.Context, args map[string]any, env *toolEnv) (string, bool)
 
-// One wiring definition, so every executor's dispatcher is wired the same way.
+// newToolRunner builds the dispatcher once, so every executor wires its tools the same way.
 func (te *TaskExecutor) newToolRunner() *toolRunner {
 	r := &toolRunner{
 		store:        te.store,
@@ -110,7 +110,7 @@ func failed(err error) (string, bool) {
 
 // maxToolResultBytes is what one tool result may cost the conversation: a command's output and a read's
 // windowed content are both held to it, and every cut says so, because a truncated result that reads as the
-// whole one sends the model off to conclude something that isn't there.
+// whole one sends the model off to conclude something that is not there.
 const (
 	maxToolResultBytes = 50 * 1024
 	commandCutNotice   = "\n\n... (output truncated at 50KB) ..."
@@ -252,7 +252,7 @@ func (r *toolRunner) runReadFile(ctx context.Context, args map[string]any, env *
 	if refuse != "" {
 		return refuse, false
 	}
-	// Truncate to keep a huge file out of the WebSocket frames: the LLM doesn't need all of it, and
+	// Truncate to keep a huge file out of the WebSocket frames: the LLM does not need all of it, and
 	// the notice tells it more exists.
 	if len(content) > maxToolResultBytes {
 		content = content[:maxToolResultBytes] + readCutNotice
@@ -397,7 +397,7 @@ func (r *toolRunner) runBash(ctx context.Context, args map[string]any, env *tool
 			return "", err
 		}
 		// Direct execution (no sandbox), streaming output line by line. The timeout is enforced
-		// there, so a command that never exits can't pin the tool.
+		// there, so a command that never exits cannot pin the tool.
 		var onLine func(text string)
 		if env.output != nil {
 			onLine = func(text string) { env.output(env.task.ID, text) }

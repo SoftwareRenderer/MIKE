@@ -23,30 +23,28 @@ import (
 	"mike/pkg/logging"
 )
 
-// AgentProviderLister provides agent provider entries discovered from extensions.
-// The agent.AgentRegistry satisfies this interface (ToProviders() []types.Provider).
-// Defined as an interface to avoid a circular import between config and agent packages.
+// AgentProviderLister lists the agent provider entries an extension contributes.
+// agent.AgentRegistry satisfies it; the interface keeps config from importing agent.
 type AgentProviderLister interface {
 	ToProviders() []types.Provider
 }
 
 // ServerToolLister is satisfied by extensions.ToolRegistry; the interface keeps config from importing it.
-// The list is served with the configuration and never stored: what is installed is not a preference.
+// The list travels with the configuration and is never stored: what is installed is not a preference.
 type ServerToolLister interface {
 	NetworkedExtensions() []types.NetworkedExtension
 }
 
-// DefaultWorkspaceDir is the default git worktrees directory when no
-// --worktrees-dir flag or MIKE_WORKTREES_DIR env var is provided.
+// DefaultWorkspaceDir is the worktrees directory used when neither the --worktrees-dir
+// flag nor MIKE_WORKTREES_DIR names one.
 const DefaultWorkspaceDir = "./.worktrees"
 
-// DefaultRegistryURL is the hosted extension registry index, used when MIKE_REGISTRY_URL names
-// another index (a local fixture, an offline mirror).
+// DefaultRegistryURL is the hosted extension registry index this store falls back to when
+// MIKE_REGISTRY_URL names none.
 const DefaultRegistryURL = "https://registry.getmike.dev/registry.json"
 
 // SetRegistryURL wires the resolved registry index (startup.Config.RegistryURL) into the store.
-// Wiring-time, before the server serves: the index is sourced exclusively from that variable and is
-// never persisted to the database, so a per-call environment read was the only other way to learn it.
+// It runs at wiring time, before the server serves, and the index is never stored in the database.
 func (cs *ConfigStore) SetRegistryURL(url string) {
 	if url == "" {
 		url = DefaultRegistryURL
@@ -76,28 +74,27 @@ var _ configDB = (*store.Store)(nil)
 
 // ConfigStore reads and writes the server configuration.
 type ConfigStore struct {
-	db                   configDB
-	dbPath               string
-	version              string
-	agentRegistry        AgentProviderLister // optional — set via SetAgentRegistry
-	serverTools          ServerToolLister    // optional — set via SetServerToolLister
-	workspaceDirOverride string              // set at startup via --worktrees-dir / MIKE_WORKTREES_DIR
-	llmAdapter           *llmadapter.Adapter // optional — set via SetLLMAdapter
-	tlsCAAvailable       bool                // set at startup via SetTLSCAAvailable
-	registryURL          string              // set at startup via SetRegistryURL; empty means DefaultRegistryURL
-	// The memory budget the gate was given, set at startup via SetMemoryBudget: the ceiling in MB, the
-	// installed RAM in MB it was computed from, and the configured percentage. Facts about the running
-	// process, never stored preferences.
+	db            configDB
+	dbPath        string
+	version       string
+	agentRegistry AgentProviderLister
+	serverTools   ServerToolLister
+	// workspaceDirOverride is the resolved worktrees directory. It is never persisted.
+	workspaceDirOverride string
+	llmAdapter           *llmadapter.Adapter
+	tlsCAAvailable       bool
+	registryURL          string // empty means DefaultRegistryURL
+	// The admission gate's numbers as the process started them, for the About tab to state.
+	// They are facts about the running process, never stored preferences.
 	memoryBudgetMB  int64
 	memoryTotalMB   int64
 	memoryBudgetPct int
-	fileSizeLimitMB int64 // set at startup via SetFileSizeLimitMB
+	fileSizeLimitMB int64
 
-	// box opens stored provider keys. Built once at startup: a derivation costs hundreds of
+	// box opens stored provider keys. It is built once at startup: a derivation costs hundreds of
 	// milliseconds, so no read path may pay one.
 	box *crypto.Box
-	// mcpLocked is the resolved MIKE_RESTRICT_MCP decision. It is passed to NewConfigStore
-	// to ensure the store is locked if the environment requires it.
+	// mcpLocked is the resolved MIKE_RESTRICT_MCP decision.
 	mcpLocked bool
 	// statResetLocked is the resolved MIKE_RESTRICT_STAT_RESET decision. One field feeds both the route
 	// that refuses the reset and the config view that hides it, so the two cannot disagree.
@@ -116,40 +113,38 @@ type configSnapshot struct {
 	mcpServers []types.MCPServer
 }
 
-// SetLLMAdapter helps map outgoing LLM API requests to the provider's expected format
+// SetLLMAdapter wires the adapter that maps an outgoing request to the format its provider expects.
 func (cs *ConfigStore) SetLLMAdapter(a *llmadapter.Adapter) {
 	cs.llmAdapter = a
 }
 
-// SetWorkspaceDirOverride sets the worktrees directory.
-// Must be called before GetConfig().
+// SetWorkspaceDirOverride sets the worktrees directory. Call it before `GetConfig()`.
 func (cs *ConfigStore) SetWorkspaceDirOverride(dir string) {
 	cs.workspaceDirOverride = dir
 }
 
-// SetTLSCAAvailable records that the server runs its default certificate, signed
-// by the local CA — which is what makes that CA downloadable. A fact about the
-// running process, never a stored preference.
+// SetTLSCAAvailable records that the server presents the certificate the local CA signed, which is
+// what makes that CA downloadable.
 func (cs *ConfigStore) SetTLSCAAvailable(available bool) {
 	cs.tlsCAAvailable = available
 }
 
-// SetMemoryBudget records the memory ceiling the gate was started with, so the About tab can state
-// what everything MIKE starts is allowed to occupy. A capacity of 0 means the gate is disabled.
+// SetMemoryBudget records the ceiling the admission gate started with, so the About tab can state what
+// every sandbox MIKE starts may occupy. A capacity of 0 means the gate is disabled.
 func (cs *ConfigStore) SetMemoryBudget(capacityMB, totalMB int64, pct int) {
 	cs.memoryBudgetMB = capacityMB
 	cs.memoryTotalMB = totalMB
 	cs.memoryBudgetPct = pct
 }
 
-// SetFileSizeLimitMB records the file size this server was started with, so the browser caps what it offers
-// a person at the size a refusal quotes: the byte it compares a File against is this << 20.
+// SetFileSizeLimitMB records the largest file this server moves. The browser multiplies it by 1<<20 and
+// caps what it offers a person at that size, so a pick and a refusal quote the same number.
 func (cs *ConfigStore) SetFileSizeLimitMB(megabytes int64) {
 	cs.fileSizeLimitMB = megabytes
 }
 
-// WorkspaceDir returns the worktrees directory, made absolute. GetConfig carries the same value; ask
-// here when only the directory is needed.
+// WorkspaceDir returns the worktrees directory, made absolute. `GetConfig()` carries the same value;
+// ask here when only the directory is needed.
 func (cs *ConfigStore) WorkspaceDir() string {
 	dir := cs.workspaceDirOverride
 	if dir == "" {
@@ -170,15 +165,12 @@ func (cs *ConfigStore) DatabaseDir() string {
 	return filepath.Dir(cs.dbPath)
 }
 
-// SetAgentRegistry wires the agent registry so dynamically-discovered agent
-// providers (e.g. agent://pi → 'Pi Coding Agent') are included in the
-// config API response without being persisted to the database.
+// SetAgentRegistry wires the registry whose agent providers appear in the config response.
 func (cs *ConfigStore) SetAgentRegistry(reg AgentProviderLister) {
 	cs.agentRegistry = reg
 }
 
-// agentProviders returns dynamically-discovered agent providers from the
-// agent registry. Returns nil if no registry is wired.
+// agentProviders returns the agent providers the wired registry discovers, or nil when none is wired.
 func (cs *ConfigStore) agentProviders() []types.Provider {
 	if cs.agentRegistry == nil {
 		return nil
@@ -191,11 +183,9 @@ func (cs *ConfigStore) SetServerToolLister(l ServerToolLister) {
 	cs.serverTools = l
 }
 
-// filterPersistedProviders removes agent:// providers from the list so they
-// are not persisted to the database. Agent providers are discovered dynamically
-// at runtime from enabled agent extensions and should not be stored alongside
-// user-configured LLM providers. Providers with a non-agent:// URL but a
-// non-llm kind remain user-persistable.
+// filterPersistedProviders drops the agent:// providers the registry discovers at runtime, so a save
+// stores only what a person configured. A provider with a non-agent:// URL and a non-llm kind stays
+// user-persistable.
 func filterPersistedProviders(providers []types.Provider) []types.Provider {
 	filtered := make([]types.Provider, 0, len(providers))
 	for _, p := range providers {
@@ -207,8 +197,7 @@ func filterPersistedProviders(providers []types.Provider) []types.Provider {
 	return filtered
 }
 
-// assignProviderIDs assigns stable integer IDs to LLM providers that don't have one yet.
-// IDs are assigned sequentially starting after the highest existing ID.
+// assignProviderIDs gives each provider without an ID a new integer, one above the highest ID present.
 func assignProviderIDs(providers []types.Provider) {
 	maxID := 0
 	for _, p := range providers {
@@ -225,8 +214,8 @@ func assignProviderIDs(providers []types.Provider) {
 	}
 }
 
-// NewConfigStore creates a new ConfigStore. box comes from crypto.New at startup, and the two locks are
-// the resolved MIKE_RESTRICT_MCP and MIKE_RESTRICT_STAT_RESET decisions.
+// NewConfigStore creates a ConfigStore. box comes from crypto.New at startup, and mcpLocked and
+// statResetLocked are the resolved MIKE_RESTRICT_MCP and MIKE_RESTRICT_STAT_RESET decisions.
 func NewConfigStore(s configDB, dbPath, version string, box *crypto.Box, mcpLocked, statResetLocked bool) *ConfigStore {
 	abs, _ := filepath.Abs(dbPath)
 	return &ConfigStore{db: s, dbPath: abs, version: version, box: box, mcpLocked: mcpLocked, statResetLocked: statResetLocked}
@@ -280,14 +269,11 @@ func (cs *ConfigStore) storedProviders() ([]types.Provider, error) {
 // APIKey is absent, because this sits on the request path. Whoever authenticates an outbound call asks for
 // that one key, by GetProviderAPIKey or ResolveAPIKey.
 func (cs *ConfigStore) GetConfig() (*types.Config, error) {
-	// Workspace dir is set at startup via CLI flag / env var — not persisted.
-	// WorkspaceDir() is that same computation without the config-row reads.
 	workspaceDir := cs.WorkspaceDir()
 	snap, err := cs.snapshot()
 	if err != nil {
 		return nil, err
 	}
-	// Agent providers are derived from enabled agent extensions
 	providers := filterPersistedProviders(copyProviders(snap.providers))
 	for i := range providers {
 		if providers[i].Kind != "agent" {
@@ -315,8 +301,8 @@ func (cs *ConfigStore) GetConfig() (*types.Config, error) {
 	return cfg, nil
 }
 
-// normalizeKeyboardShortcuts returns nil when no binding is set, so the field is omitted from API
-// responses. Empty() holds which fields decide that.
+// normalizeKeyboardShortcuts returns nil when no binding is set, so the field is omitted from an API
+// response. `Empty()` holds which fields decide that.
 func normalizeKeyboardShortcuts(ks *types.KeyboardShortcuts) *types.KeyboardShortcuts {
 	if ks.Empty() {
 		return nil
@@ -324,12 +310,10 @@ func normalizeKeyboardShortcuts(ks *types.KeyboardShortcuts) *types.KeyboardShor
 	return ks
 }
 
-// UpdateConfig persists the full server configuration and updates the in-memory override if set.
-// API keys are encrypted before DB storage.
+// UpdateConfig persists the full server configuration. API keys are encrypted before they reach the
+// database.
 func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
-	// Agent providers are registry-derived and must never be persisted.
 	c.Providers = filterPersistedProviders(c.Providers)
-	// Assign stable IDs to providers that don't have one yet (new providers).
 	assignProviderIDs(c.Providers)
 	// Refused before any row is written, so a rejected save leaves the config as it was.
 	if err := validateModelSampling(c.Providers); err != nil {
@@ -347,7 +331,6 @@ func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
 	if err := cs.refuseMCPChange(mcpServers); err != nil {
 		return err
 	}
-	// Enforce minimum concurrency of 1, non-negative rate limit, and encrypt API keys
 	for i := range c.Providers {
 		if c.Providers[i].Concurrency < 1 {
 			c.Providers[i].Concurrency = 1
@@ -377,7 +360,7 @@ func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
 			}
 			c.Providers[i].APIKey = &encrypted
 		}
-		// Display names are derived dynamically from the URL on the frontend
+		// The frontend derives a display name from the URL.
 		if !types.IsAgentURL(c.Providers[i].URL) && c.Providers[i].Kind != "agent" {
 			c.Providers[i].DisplayName = ""
 		}
@@ -414,7 +397,8 @@ func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
 	return nil
 }
 
-// configResponse wraps Config with additional metadata for API responses.
+// configResponse is the /api/config body. A field documented as a fact about the process reports this
+// build's resolved decision; a stored preference never sets it.
 type configResponse struct {
 	WorkspaceDir                  string                   `json:"workspace_dir"`
 	DatabasePath                  string                   `json:"database_path"`
@@ -443,14 +427,14 @@ type configResponse struct {
 	// project row, not here.
 	MCPServers []types.MCPServer `json:"mcp_servers,omitempty"`
 	// MCPRestricted is MIKE_RESTRICT_MCP: the registry is listed and offered but frozen, so Settings
-	// shows it read-only. It is a fact about the process, never a stored preference.
+	// shows it read-only.
 	MCPRestricted bool `json:"mcp_restricted"`
 	// StatsResetRestricted is MIKE_RESTRICT_STAT_RESET: Settings hides the reset because the server
-	// refuses it. A fact about the process, never a stored preference.
+	// refuses it.
 	StatsResetRestricted bool `json:"stats_reset_restricted"`
 	EncryptionEnabled    bool `json:"encryption_enabled"`
-	// TLSCAAvailable tells the UI to offer the CA download (GET /api/tls/ca). The
-	// CA's path is not published: the route already knows where it lives.
+	// TLSCAAvailable tells the UI to offer the CA download (GET /api/tls/ca). The CA's path is not
+	// published: the route already knows where it lives.
 	TLSCAAvailable bool `json:"tls_ca_available"`
 	// MemoryBudgetMB is the ceiling every sandbox MIKE started shares, MemoryTotalMB the installed RAM
 	// it was computed from and MemoryBudgetPct the configured percentage. A budget of 0 means the gate
@@ -459,10 +443,10 @@ type configResponse struct {
 	MemoryTotalMB   int64 `json:"memory_total_mb"`
 	MemoryBudgetPct int   `json:"memory_budget_pct"`
 	// FileSizeLimitMB is the ceiling one file moves under here, in megabytes: the figure a too-large
-	// refusal quotes and what the browser multiplies by 1<<20. A 0 means no decision was injected.
+	// refusal quotes. A 0 means no decision was injected.
 	FileSizeLimitMB int64 `json:"file_size_limit_mb"`
-	// The extensions whose contributed tools reach the network from this process. Read-only: a project's
-	// isolation bounds its container, and these calls never enter it.
+	// ServerNetworkExtensions are the extensions whose contributed tools reach the network from this
+	// process. Read-only: a project's isolation bounds its container, and these calls never enter it.
 	ServerNetworkExtensions []types.NetworkedExtension `json:"server_network_extensions,omitempty"`
 }
 
@@ -516,9 +500,8 @@ func (cs *ConfigStore) storedKeysByProviderID() (map[int]string, error) {
 	return out, nil
 }
 
-// buildConfigResponse constructs the API response from stored config, merging
-// dynamically-discovered agent providers (from enabled agent extensions) into
-// the providers list. API keys are masked before sending to the client.
+// buildConfigResponse builds the /api/config body from the config view, adding the agent providers the
+// registry discovers and masking every stored secret before the response leaves.
 func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 	providers := cfg.Providers
 	for _, ap := range cs.agentProviders() {
@@ -526,9 +509,7 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 			providers = append(providers, ap)
 		}
 	}
-	// Providers without a models list (legacy rows, agent providers from an
-	// older server) must serialize as "models": [] rather than null — the
-	// frontend assumes an array.
+	// The frontend assumes an array, so a nil models list must serialize as [].
 	for i := range providers {
 		if providers[i].Models == nil {
 			providers[i].Models = []types.ModelConfig{}
@@ -538,8 +519,8 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 	// shown empty.
 	stored, _ := cs.storedKeysByProviderID()
 	maskAPIKeys(providers, stored)
-	// The MCP registry is masked here as well as in GetConfig, because a PUT responds from the list it
-	// just received, which held plaintext headers on its way in.
+	// The MCP registry is masked here as well as in `GetConfig()`, because a PUT responds from the list
+	// the request sent, which held plaintext headers on its way in.
 	mcpServers := copyMCPServers(cfg.MCPServers)
 	storedServers, _ := cs.storedMCPServers()
 	maskMCPServerSecrets(mcpServers, storedServers)
@@ -619,21 +600,19 @@ func (cs *ConfigStore) HandleConfig(w http.ResponseWriter, r *http.Request) {
 		// of the table.
 		var incoming []types.Provider
 		if updates.field("providers", &incoming) {
-			// agent:// rows in the payload are dropped by UpdateConfig (agent providers
-			// are registry-derived); registry agents are merged in buildConfigResponse.
 			current.Providers = incoming
 		}
 		var incomingServers []types.MCPServer
 		if updates.field("mcp_servers", &incomingServers) {
-			// Whole-list replacement, like providers: a server this payload omits is a server that
-			// was deleted. A header carrying the masked placeholder is a token the form never saw.
+			// A header carrying the masked placeholder is a token the form never saw.
 			current.MCPServers = incomingServers
 		}
 		for _, p := range configPrefs {
 			p.merge(updates, current)
 		}
 		if threshold := current.DefaultAutoSummarizeThreshold; threshold != nil {
-			// The reader treats a value outside 1..100 as unset, so clamping keeps the UI showing what is stored.
+			// The reader treats a value outside 1..100 as unset, so clamping keeps the UI showing what
+			// is stored.
 			clamped := min(max(*threshold, 1), 100)
 			current.DefaultAutoSummarizeThreshold = &clamped
 		}
@@ -642,8 +621,8 @@ func (cs *ConfigStore) HandleConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := cs.UpdateConfig(current); err != nil {
-			// A frozen registry is a person asking for something the operator forbade, so it is a refusal
-			// that reads as one and not a fault.
+			// A frozen registry is a person asking for something the operator forbade, so the answer is
+			// a refusal, not a fault.
 			if errors.Is(err, ErrMCPLocked) {
 				httputil.JSONError(w, http.StatusForbidden, err.Error())
 				return
@@ -663,12 +642,12 @@ func (cs *ConfigStore) HandleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// DefaultAutoSummarizeThreshold is the auto-summarization threshold (percent of the context window)
+// DefaultAutoSummarizeThreshold is the auto-summarization threshold, as a percent of the context window.
 const DefaultAutoSummarizeThreshold = 90
 
-// AutoSummarizeThreshold returns the configured auto-summarization threshold as a
-// percent of the context window (1-100). Falls back to DefaultAutoSummarizeThreshold
-// when unset or invalid.
+// AutoSummarizeThreshold returns the configured auto-summarization threshold as a percent of the
+// context window (1-100). An unset row or a value outside that range answers
+// DefaultAutoSummarizeThreshold.
 func (cs *ConfigStore) AutoSummarizeThreshold() int {
 	v, ok := cs.storedInt(prefDefaultAutoSummarizeThreshold)
 	if !ok || v < 1 || v > 100 {
@@ -677,8 +656,8 @@ func (cs *ConfigStore) AutoSummarizeThreshold() int {
 	return v
 }
 
-// GetRunSiblingsParallel returns whether a parent's startable subtasks should run in
-// parallel (all at once) rather than one at a time, which is what an unset row answers.
+// GetRunSiblingsParallel returns whether a parent's startable subtasks run in parallel rather than one
+// at a time, which is what an unset row answers.
 func (cs *ConfigStore) GetRunSiblingsParallel() bool {
 	return cs.storedFlag(prefRunSiblingsParallel)
 }
@@ -701,7 +680,7 @@ func (cs *ConfigStore) GetLoopBreaker() bool {
 }
 
 // GetProviderAPIKey is the key stored for a provider URL, or "" when no provider matches or none is
-// set. One of the two places a stored key is opened.
+// set. It is one of the two places a stored key is opened.
 func (cs *ConfigStore) GetProviderAPIKey(serverURL string) string {
 	sealed, record := cs.sealedKeyFor(serverURL)
 	if sealed == "" || cs.box == nil {
@@ -709,8 +688,8 @@ func (cs *ConfigStore) GetProviderAPIKey(serverURL string) string {
 	}
 	plain, err := cs.box.Decrypt(providerKeyPurpose, record, sealed)
 	if err != nil {
-		// An unreadable key is no key: the run continues as if none were set, and Settings is where it
-		// gets typed again.
+		// An unreadable key is no key: the run continues as if none were set, and Settings is where a
+		// person types it again.
 		logging.For(logging.LLM).Warnf("provider API key for %s did not open: %s", serverURL, err)
 		return ""
 	}

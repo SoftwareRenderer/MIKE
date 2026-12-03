@@ -17,8 +17,6 @@ import (
 	"mike/backend/types"
 )
 
-// --- Test helpers (shared) ---
-
 // mustRun executes a command in dir, failing the test on error.
 func mustRun(t *testing.T, dir, cmd string, args ...string) {
 	t.Helper()
@@ -30,15 +28,13 @@ func mustRun(t *testing.T, dir, cmd string, args ...string) {
 }
 
 // initGitRepo creates a git repo at path with one committed file.
-// Used by tests that need git history (log, diff, etc.).
 func initGitRepo(t *testing.T, path string) {
 	t.Helper()
 	testgit.RepoAt(t, path)
 }
 
 // initGitRepoTemp creates a temp directory, initializes a bare git repo there
-// (no commits, no user config), and returns the repo path. Used by tests that
-// only need a git working tree for staging.
+// (no commits, no user config), and returns the repo path.
 func initGitRepoTemp(t *testing.T) string {
 	t.Helper()
 	return testgit.EmptyRepo(t)
@@ -170,8 +166,6 @@ func decodeBatchAnswer(t *testing.T, rec *httptest.ResponseRecorder) gitBatchAns
 // because the task routes resolve the ref inside a worktree that has to exist, and each carries the
 // spellings it must answer 200 for, which is what proves the 400s come from validation and not from a
 // broken route.
-
-// --- The ref-injection matrix, and the accepted side that proves it ---
 
 // acceptedRef is one ref spelling a route must answer 200 for, with what that answer must hold.
 // `query` is the route's whole query string, because each route names its refs differently.
@@ -455,8 +449,6 @@ func TestGitRefValidation(t *testing.T) {
 	}
 }
 
-// --- HandleDiff: one grammar, with and without the flag ---
-
 // TestHandleProjectDiffAnswersTheParsedGrammar is the wire contract for the single diff grammar on
 // GET /projects/{id}/git/diff. The panel renders parsed files and never re-parses patch text, so
 // this route answers git.ParseUnifiedDiff's shape unconditionally: `?parsed=1` is a contract every
@@ -535,9 +527,8 @@ func TestHandleProjectDiffAnswersTheParsedGrammar(t *testing.T) {
 // TestHandleTaskLog_FullSharesProjectResponse locks the ?full=1 shape that
 // HandleLog and HandleTaskLog now produce from one code path
 // (writeFullGitLog): every commit field, the body between the BODY markers,
-// hasMore paging and the current branch. The task endpoint had no full=1
-// coverage before, so this is what proves the shared implementation still
-// serves a worktree exactly like a project checkout.
+// hasMore paging and the current branch, so the shared implementation answers a
+// worktree exactly like a project checkout.
 func TestHandleTaskLog_FullSharesProjectResponse(t *testing.T) {
 	h, s, _, worktreesDir := newTestGitHandler(t)
 
@@ -614,16 +605,10 @@ func TestHandleTaskLog_FullSharesProjectResponse(t *testing.T) {
 	}
 }
 
-// --- Character validation tests ---
-// These tests verify that characters not in the allowed set (letters, digits,
-// -, _, ., /, +) are rejected with 400 Bad Request.
-
 var invalidBranchChars = []string{"~", "^", ":", "?", "*", "[", "\\", " ", "feat..branch"}
 
-// --- A path starting with '-' is a filename, not a switch ---
-
 // TestHandleProjectStagePaths_DashPrefixedPathIsAFileNotASwitch: every path rides behind `--`, so
-// git reads it as a name. Both directions are asserted — a dash-named file really reaches the
+// git reads it as a name. Both directions are asserted — a dash-named file reaches the
 // index, and a path spelled like a switch is refused as a missing file rather than obeyed as one.
 // The ignored file is the witness for the second half: only a force-add could have staged it.
 //
@@ -709,8 +694,6 @@ func TestHandleProjectStagePaths_DashPrefixedPathIsAFileNotASwitch(t *testing.T)
 	}
 }
 
-// --- HandleCheckout tests ---
-
 func TestHandleCheckout_DashPrefix(t *testing.T) {
 	h, s, _, _ := newTestGitHandler(t)
 
@@ -723,8 +706,6 @@ func TestHandleCheckout_DashPrefix(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/projects/{projectID}/git/checkout", h.HandleCheckout)
-
-	// Dash-prefixed branch → 400
 	body := strings.NewReader(`{"branch": "-foo"}`)
 	req := httptest.NewRequest("POST", "/api/projects/checkout-proj/git/checkout", body)
 	req.Header.Set("Content-Type", "application/json")
@@ -805,8 +786,6 @@ func TestHandleBranchesNamesTheWorktreeHoldingEachRef(t *testing.T) {
 		t.Errorf("a branch no task row owns must not name a task, got %q", taskOf["unclaimed"])
 	}
 }
-
-// --- HandlePull / HandlePush ---
 
 func addBareRemote(t *testing.T, projPath string) string {
 	t.Helper()
@@ -924,8 +903,6 @@ func TestHandlePullPush_NonGitRepoAnswersWithTheGitOutput(t *testing.T) {
 		})
 	}
 }
-
-// --- git/status ahead/behind ---
 
 // statusAheadBehind reads GET git/status over the route the server registers. The status code and the
 // body shape are checked here so a handler that stopped answering cannot pass on two zero values.
@@ -1053,7 +1030,7 @@ func TestHandleStatus_CountsAgainstTheUpstream(t *testing.T) {
 	}
 }
 
-// A remote that moved since the last fetch reads 0 until git/fetch runs.
+// TestHandleFetch_MovesTheBehindCountToWhatTheRemoteHolds: a remote that moved since the last fetch reads 0 until git/fetch runs.
 func TestHandleFetch_MovesTheBehindCountToWhatTheRemoteHolds(t *testing.T) {
 	h, s, _, _ := newTestGitHandler(t)
 	projPath := t.TempDir()

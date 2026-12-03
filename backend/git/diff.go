@@ -17,11 +17,11 @@ import (
 	"mike/pkg/logging"
 )
 
-// maxDiffSize is the largest file diffed in full; larger files are replaced by a size annotation.
+// maxDiffSize is the largest file diffed in full; a larger file is replaced by a size annotation.
 const maxDiffSize = 1 << 20
 
-// commitToCommitDiff runs git diff baseRef..headRef in dir (baseRef defaults to HEAD). shortStat
-// uses the unfiltered patch to include files stripped by the binary filter.
+// commitToCommitDiff runs `git diff baseRef..headRef` in dir, with baseRef defaulting to HEAD. shortStat
+// comes from the unfiltered patch, so a file the binary filter stripped is still counted.
 func (wm *WorktreeManager) commitToCommitDiff(dir, baseRef, headRef string) (diff string, shortStat string, annotations map[string]*fileAnnotation, err error) {
 	target := baseRef
 	if target == "" {
@@ -36,15 +36,15 @@ func (wm *WorktreeManager) commitToCommitDiff(dir, baseRef, headRef string) (dif
 	return diff, shortStat, annotations, nil
 }
 
-// GetTaskDiff returns the git diff for a task's worktree. If headRef is set, it
-// performs a commit-to-commit diff; otherwise, it diffs the worktree against baseRef (or HEAD).
+// GetTaskDiff returns the diff of a task's worktree. With headRef it compares two refs; without it,
+// the worktree against baseRef (or HEAD).
 func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTruncate ...bool) (*TaskDiff, error) {
 	worktreePath, err := wm.taskWorktree(taskID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Reject invalid baseRef values (e.g. git error messages like "fatal: ...")
+	// A baseRef read back from git can be git's own error text, which names no ref.
 	if strings.HasPrefix(baseRef, "fatal:") {
 		baseRef = ""
 	}
@@ -54,19 +54,17 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 	var annotations map[string]*fileAnnotation
 
 	if headRef != "" {
-		// Two-ref diff: compare baseRef..headRef (commit-to-commit)
 		diffOut, shortStat, annotations, err = wm.commitToCommitDiff(worktreePath, baseRef, headRef)
 		if err != nil {
 			return nil, err
 		}
-		// No untracked files for commit-to-commit diff
 	} else {
-		// Working tree vs HEAD: only uncommitted changes, since committed ones are handled
-		// separately below. Checkpoints use stash create+store, so changes stay visible here.
+		// Only the uncommitted half: committed work is overlaid below. A checkpoint is `stash create`
+		// pinned under a ref, so the working tree keeps the changes this comparison reads.
 		diffOut, err = Run(worktreePath, "diff", "HEAD")
 		if err != nil {
 			if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
-				// Changes exist, diffOut has the output — continue
+				// git diff exits 1 when changes exist; diffOut still holds the patch.
 			} else {
 				return nil, fmt.Errorf("git diff: %w", err)
 			}
@@ -74,7 +72,6 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 		shortStat = shortStatFromDiff(diffOut)
 		diffOut, annotations = wm.filterLargeBinaryDiffs(worktreePath, diffOut)
 
-		// Get untracked files from git status --porcelain (lines starting with "?? ")
 		statusOut, err := Run(worktreePath, "status", "--porcelain")
 		if err != nil {
 			return nil, fmt.Errorf("git status: %w", err)
@@ -86,10 +83,9 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 				if path == "" {
 					continue
 				}
-				// Expand directories into individual file paths
 				filePaths := walkUntrackedEntries(worktreePath, path)
 				for _, filePath := range filePaths {
-					// Skip files in ignored directories (safety net for tracked files)
+					// A tracked file under an ignored directory still reaches this loop.
 					if ShouldIgnorePath(filePath) {
 						continue
 					}
@@ -100,8 +96,7 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 						logging.For(logging.Git).Debugf("untracked %s: skipped: %v", filePath, err)
 						continue
 					}
-					// Skip content for large files or binary files.
-					// Binary detection: extension check first (O(1)), null-byte scan as fallback.
+					// Extension first, then the null-byte scan: the scan reads bytes.
 					isBin := isBinaryExtension(filePath) || isBinaryContent(file, fileSize)
 					if fileSize > maxDiffSize || isBin {
 						file.Close()
@@ -112,7 +107,6 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 						})
 						continue
 					}
-					// Read file content directly (untracked = new file, all lines are additions)
 					data, err := io.ReadAll(io.LimitReader(file, maxDiffSize))
 					file.Close()
 					if err != nil {
@@ -131,7 +125,6 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 	if doTruncate {
 		originalStats = countFileChanges(diffOut)
 		diffOut, truncatedFiles = truncateDiffLines(diffOut, defaultMaxChangeLines)
-		// Truncate untracked file lines (all additions for new files)
 		for i := range untracked {
 			if len(untracked[i].Lines) == 0 {
 				continue
@@ -144,10 +137,8 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 		}
 	}
 
-	// Compute staged hash so the diff hash changes on git add/reset.
-	// Always compare against HEAD (current commit), NOT baseRef.
-	// baseRef may be a different branch (e.g. "develop") and comparing
-	// index vs develop would show ALL branch divergence as "staged".
+	// The staged hash is taken against HEAD, never baseRef: baseRef may name another branch, and
+	// index-against-that-branch would report the whole branch divergence as staged.
 	var stagedHash string
 	var stagedPaths map[string]struct{}
 	if headRef == "" {
@@ -160,11 +151,10 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 		} else {
 			stagedHash = fmt.Sprintf("%x", sha256.Sum256([]byte(stagedOut)))
 		}
-		// Get set of staged file paths to mark Staged on tracked entries.
 		stagedNames, namesErr := Run(worktreePath, "diff", "--cached", "--name-only", "HEAD")
 		if namesErr != nil {
 			if exitErr, ok := namesErr.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
-				// Changes exist, output is valid
+				// Exit 1 again: changes exist and the names are valid.
 			} else {
 				stagedNames = ""
 			}
@@ -225,7 +215,6 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 		}
 	}
 
-	// Convert to sorted slice for deterministic WebSocket broadcast.
 	var stagedPathsList []string
 	if stagedPaths != nil {
 		stagedPathsList = make([]string, 0, len(stagedPaths))
@@ -248,11 +237,11 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 	}, nil
 }
 
-// parseUnifiedDiffToFiles parses a unified diff into per-file entries,
-// using annotations for binary or large files.
+// parseUnifiedDiffToFiles parses a unified diff into per-file entries, using annotations for binary or large
+// files.
 func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map[string]FileChangeStats, annotations map[string]*fileAnnotation) map[string]*TrackedDiffFile {
 	if diff == "" || !strings.Contains(diff, "\n") {
-		// Even with empty diff, annotations may have binary/large file entries
+		// An empty patch can still carry the binary and large-file annotations.
 		if len(annotations) > 0 {
 			return annotationsToFiles(annotations)
 		}
@@ -274,7 +263,6 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 	var inHunk bool
 
 	lines := strings.Split(diff, "\n")
-	// Remove trailing empty line
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
@@ -282,8 +270,8 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 	for _, line := range lines {
 		if strings.HasPrefix(line, "diff --git ") {
 			aPath, bPath := extractDiffPaths(line)
-			// If the file already exists (e.g. from a previous diff segment),
-			// merge the new hunks into the existing entry instead of overwriting.
+			// A merge diff names one file per parent, so a later segment adds hunks to the entry the
+			// first segment made rather than replacing it.
 			if existing, ok := files[bPath]; ok {
 				current = existing
 			} else {
@@ -310,9 +298,9 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 			}
 			continue
 		}
-		// A file that did not exist before has no old side to diff against. git normally also writes
-		// `new file mode`, but not always — the frontend parser read /dev/null as a signal of its own,
-		// and a brand-new file shown as modified is a badge lie rather than a cosmetic miss.
+		// A file that did not exist before has no old side to diff against. git usually also writes
+		// `new file mode`, but not always, and the frontend parser reads /dev/null as a signal of its own:
+		// a brand-new file shown as modified is a wrong badge, not a cosmetic miss.
 		if line == "--- /dev/null" {
 			if current != nil {
 				current.IsNew = true
@@ -325,17 +313,17 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 			}
 			continue
 		}
-		// git's own verdict that the file cannot be diffed as text. Without this the notice was dropped
-		// on the floor: a binary file in a commit-to-commit diff (which has no annotations — only the
-		// task-diff pipeline produces those) came back with no size, no flag and no rows, so the panel
-		// rendered an empty file that looks like a bug rather than a file git refuses to diff.
+		// git's own verdict that the file cannot be diffed as text. Without this branch the notice is
+		// dropped: a binary file in a commit-to-commit diff — which has no annotations, because only the
+		// task-diff pipeline produces those — came back with no size, no flag and no rows, so the panel
+		// showed an empty file that looks like a bug rather than a file git refuses to diff.
 		if strings.HasPrefix(line, "Binary files ") {
 			if current != nil {
 				current.IsBinary = true
-				// The row is emitted only when there is no annotation for this file. filterLargeBinaryDiffs
-				// keeps this line AND appends `# binary-file: N`, and the task panel renders such a file
-				// from FileSize/IsBinary — adding a row there would print the notice as prose under the
-				// size label. With no annotation, this line is the only explanation the file will get.
+				// The row is emitted only where no annotation covers this file. filterLargeBinaryDiffs
+				// keeps this line and appends `# binary-file: N`, and the task panel renders such a file
+				// from FileSize/IsBinary — a row there would print the notice as prose under the size
+				// label. With no annotation this line is the only explanation the file gets.
 				if annotations[current.Path] == nil {
 					current.Rows = append(current.Rows, DiffRow{LineNumber: nil, Variant: "context", Text: line})
 				}
@@ -353,7 +341,6 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 			}
 			continue
 		}
-		// Check for binary/large file annotation
 		if strings.HasPrefix(line, "# binary-file: ") || strings.HasPrefix(line, "# large-file: ") {
 			if current != nil {
 				isBinary := strings.HasPrefix(line, "# binary-file: ")
@@ -431,11 +418,9 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 		}
 	}
 
-	// Enrich with truncation metadata + annotation data
 	for path, f := range files {
 		if len(f.Rows) == 0 && f.FileSize == nil && !f.IsNew && !f.IsDeleted {
-			// Skip files with no diff content, but preserve new/deleted files
-			// (a new or deleted blank file has a diff header but no hunk rows).
+			// A new or deleted blank file has a header but no hunk rows, so it survives this cut.
 			delete(files, path)
 			continue
 		}
@@ -446,7 +431,6 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 				f.OrigRemoved = s.Removed
 			}
 		}
-		// Enrich with annotation metadata for renames
 		if f.FileSize != nil {
 			if ann := annotations[path]; ann != nil {
 				if o := renamedFrom(ann.origPath, path); o != "" {
@@ -459,8 +443,9 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 	return files
 }
 
-// truncateDiffLines truncates a unified diff so each file has at most maxChangeLines changes.
-// It drops lines from the end of hunks and updates @@ header counts. Returns the truncated diff and cut paths.
+// truncateDiffLines truncates a unified diff so each file holds at most maxChangeLines change lines. It
+// drops lines from the end of hunks and rewrites the @@ header counts. It returns the truncated diff and the
+// paths it cut.
 func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 	if !strings.Contains(diff, "\n") {
 		return diff, nil
@@ -471,7 +456,6 @@ func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 		lines = lines[:len(lines)-1]
 	}
 
-	// Split into per-file blocks
 	type fileBlock struct {
 		path  string
 		lines []string
@@ -500,7 +484,6 @@ func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 	var truncatedFiles []string
 
 	for _, block := range blocks {
-		// Count total change lines
 		totalChanges := 0
 		for _, line := range block.lines {
 			if len(line) > 0 && (line[0] == '+' || line[0] == '-') &&
@@ -519,8 +502,8 @@ func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 			continue
 		}
 
-		// Truncate: walk lines, keep first maxChangeLines changes.
-		// When limit is hit mid-hunk, update the @@ header counts and stop.
+		// The kept lines are the first maxChangeLines changes; when the limit is reached mid-hunk, the
+		// @@ header counts are rewritten to what is kept and the block ends.
 		keptChanges := 0
 		inHunk := false
 		var hunkResultIdx int
@@ -530,7 +513,6 @@ func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 
 		for _, line := range block.lines {
 			if strings.HasPrefix(line, "@@") {
-				// If we already hit the limit in a previous hunk, stop
 				if keptChanges >= maxChangeLines {
 					break
 				}
@@ -556,7 +538,6 @@ func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 				continue
 			}
 
-			// Track old/new line counts
 			if len(line) > 0 {
 				if line[0] == ' ' || line[0] == '-' {
 					hunkOldLines++
@@ -570,8 +551,8 @@ func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 			if isChange {
 				keptChanges++
 				if keptChanges > maxChangeLines {
-					// Remove overflow line from counts (it won't be appended),
-					// then break to continue with the next file block.
+					// The overflow line is not appended, so it leaves the counts too before the
+					// next file block is reached.
 					if line[0] == '-' {
 						hunkOldLines--
 					} else {
@@ -583,7 +564,6 @@ func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 			result = append(result, line)
 		}
 
-		// Update header for last hunk (counts may differ from original)
 		if inHunk {
 			result[hunkResultIdx] = fmt.Sprintf("@@ -%d,%d +%d,%d %s@@",
 				hunkOldStart, hunkOldLines, hunkNewStart, hunkNewLines, hunkContext)
@@ -593,8 +573,8 @@ func truncateDiffLines(diff string, maxChangeLines int) (string, []string) {
 	return strings.Join(result, "\n"), truncatedFiles
 }
 
-// filterLargeBinaryDiffs replaces hunks for binary or >1MB files with size annotations.
-// Uses git's binary marker and os.Stat for large files.
+// filterLargeBinaryDiffs replaces the hunks of a binary or oversize file with a size annotation, using git's
+// binary marker and os.Stat for the large-file test.
 func (wm *WorktreeManager) filterLargeBinaryDiffs(worktreePath, diffText string) (string, map[string]*fileAnnotation) {
 	if diffText == "" {
 		return diffText, nil
@@ -606,15 +586,13 @@ func (wm *WorktreeManager) filterLargeBinaryDiffs(worktreePath, diffText string)
 	for i < len(lines) {
 		line := lines[i]
 		if strings.HasPrefix(line, "diff --git ") {
-			// Extract a/ and b/ paths from "diff --git a/X b/Y"
 			aPath, bPath := extractDiffPaths(line)
 
-			// Scan header lines for "Binary files a/X and b/Y differ" marker
-			// and the index line for blob hashes (fallback size lookup).
+			// Scan the header for the "Binary files a/X and b/Y differ" marker and for the index line,
+			// whose blob hash is the fallback size lookup.
 			isBinary := false
 			var binarySize int64
 			var blobHash string
-			// Write the "diff --git" line and advance past it
 			result.WriteString(line + "\n")
 			i++
 			for i < len(lines) {
@@ -658,7 +636,7 @@ func (wm *WorktreeManager) filterLargeBinaryDiffs(worktreePath, diffText string)
 				continue
 			}
 
-			// Not binary — check if it's a large text file.
+			// Not binary: decide whether it is a large text file.
 			if size, ok := getFileSize(worktreePath, bPath, "", wm); ok && size > maxDiffSize {
 				result.WriteString(fmt.Sprintf("# large-file: %d\n", size))
 				for i < len(lines) && !strings.HasPrefix(lines[i], "diff --git ") {
@@ -833,10 +811,10 @@ func (wm *WorktreeManager) resolveDiffBaseline(taskID, baseRef, taskBranch, fork
 		return baseRef
 	}
 	if forkBranch == taskBranch {
-		// Task branch was switched to thread branch — diff against original baseline
+		// The task branch was switched to a thread branch, so the original baseline stands.
 		return baseRef
 	}
-	// Forked thread — find the divergence point via merge-base
+	// A forked thread: the divergence point comes from merge-base.
 	worktreePath, err := wm.WorktreePath(taskID)
 	if err != nil {
 		return baseRef

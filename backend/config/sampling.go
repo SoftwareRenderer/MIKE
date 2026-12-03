@@ -9,15 +9,15 @@ import (
 	"mike/backend/types"
 )
 
-// A model row's sampler overrides: a value nobody typed is stored as nil and never reaches the
-// request body, and a typed value is sent exactly as stored. So every field is a pointer, and the
-// only judgement here is whether a typed value is one a provider can accept.
+// A model row's sampler overrides: a value nobody typed is stored as nil and never reaches the request
+// body, and a typed value is sent exactly as stored. Every field is therefore a pointer, and the only
+// judgement here is whether a typed value is one a provider can accept.
 
 // ErrInvalidConfig is answered as a 400 because whoever typed the value is the one who can fix it.
 var ErrInvalidConfig = errors.New("invalid configuration")
 
-// samplerBound defines a field's range. loOpen makes the lower bound exclusive where 0 means
-// something else to the provider (e.g. top_p=0 admits no token).
+// samplerBound defines one field's range. loOpen makes the lower bound exclusive where 0 means
+// something else to the provider (for example top_p=0 admits no token).
 type samplerBound struct {
 	name   string
 	lo, hi float64
@@ -84,7 +84,7 @@ func validateModelSampling(providers []types.Provider) error {
 	return nil
 }
 
-// samplingRowLabel identifies a provider by name or URL if the name is missing.
+// samplingRowLabel identifies a provider by name, or by URL when the name is missing.
 func samplingRowLabel(p types.Provider, modelName string) string {
 	owner := strings.TrimSpace(p.Name)
 	if owner == "" {
@@ -97,7 +97,8 @@ func trimNum(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
-// GetModelSampling returns nil for unknown models, providers or configs; this means "send nothing".
+// GetModelSampling returns the sampler overrides stored for a model, or nil for an unknown model,
+// provider or config. A nil answer means the request body carries no override.
 func (cs *ConfigStore) GetModelSampling(modelName, providerURL string) *types.ModelSampling {
 	m, ok := cs.providerModel(modelName, providerURL)
 	if !ok {
