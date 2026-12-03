@@ -17,7 +17,7 @@ export interface ColorTarget {
     bottom: number;
 }
 
-/** How the editor reaches the card; `onClose()` may fire when the card was never open. */
+/** How the editor reaches the card; `onClose()` may run when the card was never open. */
 export interface ColorPickerHandlers {
     mode: ColorMode;
     onPick: (target: ColorTarget) => void;

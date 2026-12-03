@@ -26,7 +26,7 @@ export function draftMayPaint(box: string, believed: StoredDraft, wroteSinceRead
  * read's answer as the belief would undo the deletion that read raced. */
 export type StoredDraftAttachments = DraftAttachment[] | null;
 
-/** The tray's images plain of any `$state` proxy and of the caller's array. */
+/** The tray's images without any `$state` proxy and without the caller's array. */
 export function rememberedAttachments(tray: DraftAttachment[]): DraftAttachment[] {
     return tray.map(a => ({ mimeType: a.mimeType, data: a.data }));
 }

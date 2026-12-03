@@ -3,8 +3,8 @@ import { t } from '$lib/i18n';
 import { resolveFile } from './editor-language';
 
 /**
- * Notification handlers that forward LSP messages to a callback instead of the default CodeMirror
- * dialog (cm-lsp-message). Returning true from one stops propagation to that default.
+ * createLSPNotificationHandlers forwards LSP messages to a callback instead of the default
+ * CodeMirror dialog (cm-lsp-message). Returning true from one stops propagation to that default.
  */
 export function createLSPNotificationHandlers(
     onMessage: (message: string) => void,
@@ -25,9 +25,9 @@ function routingLanguage(filePath: string): string {
 }
 
 /**
- * Whether an LSP channel may open for this file: an enabled extension owns it *and* the user left that
- * extension's editor features on. The gate stops here — the same manifest also declares the file's
- * grammar, and those colors survive the switch (see `ResolvedFile.editorLSP`).
+ * isLSPAvailable answers whether an LSP channel may open for this file: an enabled extension owns it,
+ * and a person has left that extension's editor features on. The gate stops here — the same manifest
+ * also declares the file's grammar, and those colors survive the switch (see `ResolvedFile.editorLSP`).
  */
 export function isLSPAvailable(filePath: string): boolean {
   const resolved = resolveFile(filePath);
@@ -43,7 +43,7 @@ export interface LSPTransportOptions {
 }
 
 export interface VirtualTransport extends Transport {
-  /** Release this channel and its resources. Call when the editor is closed. */
+  /** release gives up this channel and its resources. The editor calls it when a tab closes. */
   release: () => void;
 }
 
@@ -59,12 +59,12 @@ interface Channel {
 }
 
 /**
- * Whether the "dropped a response" line has been said yet: the one report of a bookkeeping bug,
- * because a console full of it hides the next one.
+ * lostResponseReported records whether the "dropped a response" line has been said yet: a lost
+ * response is this path's own fault to report, and a console full of it hides the next one.
  */
 let lostResponseReported = false;
 
-/** The one drop on this path that is never silent. */
+/** reportLostResponse prints the one drop on this path that is never silent. */
 function reportLostResponse(id: unknown, channel: unknown): void {
   if (lostResponseReported) return;
   lostResponseReported = true;
@@ -87,7 +87,7 @@ export class SharedLSPConnection {
   private nextChannelId = 0;
   private connectPromise: Promise<WebSocket> | null = null;
 
-  /** The socket to write to, opening one if needed; concurrent callers share one connect. */
+  /** getCurrentWS answers the socket to write to, opening one if needed; concurrent callers share one connect. */
   private getCurrentWS(): Promise<WebSocket> {
     if (this.ws?.readyState === WebSocket.OPEN) {
       return Promise.resolve(this.ws);
@@ -163,7 +163,7 @@ export class SharedLSPConnection {
     return p;
   }
 
-  /** Re-subscribe every channel: the backend's knowledge of a subscription dies with the socket. */
+  /** flushPendingSubscriptions re-subscribes every channel: the backend's knowledge of a subscription dies with the socket. */
   private flushPendingSubscriptions(): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     for (const ch of this.channels.values()) {
@@ -183,7 +183,7 @@ export class SharedLSPConnection {
     ch.subscribed = true;
   }
 
-  /** Create a new channel and return its virtual transport. */
+  /** requestChannel creates a channel and returns the virtual transport for it. */
   requestChannel(options: LSPTransportOptions): VirtualTransport {
     const channelId = ++this.nextChannelId;
     const channel: Channel = {
@@ -250,7 +250,7 @@ export class SharedLSPConnection {
     return transport;
   }
 
-  /** Dispatch an incoming WS message to the appropriate channel(s). */
+  /** dispatchMessage routes an incoming socket message to the channel that asked. */
   private dispatchMessage(data: unknown): void {
     const text = typeof data === 'string' ? data : new TextDecoder().decode(data as ArrayBuffer);
 
@@ -300,8 +300,8 @@ export class SharedLSPConnection {
         target.handler(JSON.stringify(clean));
         return;
       }
-      // Nothing is listening for it. Thrown away quietly, this looks to the editor exactly like a
-      // language server that never answered, which is the failure this whole path exists to avoid.
+      // Nothing is listening for it. Thrown away in silence, this looks to the editor exactly like
+      // a language server that never answered, which is the failure this whole path exists to avoid.
       reportLostResponse(parsed.id, parsed._ch);
       return;
     }
@@ -309,7 +309,7 @@ export class SharedLSPConnection {
     for (const ch of this.channels.values()) ch.handler?.(text);
   }
 
-  /** Route a notification to channels in the same workspace. */
+  /** dispatchNotification routes a notification to the channels in the same workspace. */
   private dispatchNotification(parsed: any, text: string): void {
     const uri = parsed?.params?.textDocument?.uri;
     if (uri && typeof uri === 'string') {
@@ -337,7 +337,7 @@ export class SharedLSPConnection {
   }
 }
 
-/** Singleton: one shared manager per page. */
+/** LSPConnectionManager keeps one shared manager for the page. */
 class LSPConnectionManager {
   private static instance: LSPConnectionManager;
   static getInstance(): LSPConnectionManager {
@@ -355,10 +355,10 @@ class LSPConnectionManager {
 }
 
 /**
- * Request a virtual LSP transport from the shared connection manager. All editors share one
- * socket, and a language server is scoped to a workspace and a language, so each tab's messages
- * must be distinguishable — the LSPClient's own `virtual` option is not the answer because the
- * shared socket outlives any one extension.
+ * requestLSPChannel asks the shared connection manager for a virtual LSP transport. Every editor
+ * shares one socket, and the backend scopes a language server to a workspace and a language, so each
+ * tab's messages must be distinguishable. The LSPClient's own `virtual` option is not the answer,
+ * because the shared socket outlives any one extension.
  */
 export function requestLSPChannel(options: LSPTransportOptions): Promise<VirtualTransport> {
   return LSPConnectionManager.getInstance().requestChannel(options);

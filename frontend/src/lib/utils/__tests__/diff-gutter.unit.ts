@@ -23,8 +23,7 @@ describe('mergeMarkers', () => {
     });
 
     it('merges server markers with user additions', () => {
-        // Server says line 2 is modified (vs HEAD)
-        // User adds a line at the end
+        // The server marks line 2 modified against HEAD, and a person adds a line at the end.
         const baseline = 'line1\nline2\nline3\n';
         const current = 'line1\nline2\nline3\nline4-new\n';
         const serverMarkers = new Map([[2, ['modified']]]);
@@ -34,39 +33,37 @@ describe('mergeMarkers', () => {
     });
 
     it('shifts server markers when user inserts lines at top', () => {
-        // Server says line 2 is modified (vs HEAD)
-        // User inserts a line at the top, pushing line 2 to line 3
+        // The server marks line 2 modified against HEAD, and a person inserts a line at the top, so
+        // line 2 moves to line 3.
         const baseline = 'line1\nline2\nline3\n';
         const current = 'line0-new\nline1\nline2\nline3\n';
         const serverMarkers = new Map([[2, ['modified']]]);
         const result = mergeMarkers(serverMarkers, baseline, current);
-        // Line 2 (baseline) is now line 3 (current)
+        // The baseline's line 2 is the current file's line 3.
         expect(result.get(3)).toEqual(['modified']);
-        // Line 1 is the new line
+        // Line 1 is the inserted line.
         expect(result.get(1)).toEqual(['added']);
     });
 
     it('removes server markers for deleted baseline lines', () => {
-        // Server says line 2 is modified (vs HEAD)
-        // User deletes line 2
+        // The server marks line 2 modified against HEAD, and a person deletes line 2.
         const baseline = 'line1\nline2\nline3\n';
         const current = 'line1\nline3\n';
         const serverMarkers = new Map([[2, ['modified']]]);
         const result = mergeMarkers(serverMarkers, baseline, current);
-        // Line 2 was deleted — its marker should not appear in current doc
+        // The deleted line's marker must not appear in the current document.
         expect(result.has(2)).toBe(false);
-        // Line 2 (now line3 in current) should not have the server marker
+        // The line that moved to position 2 keeps no marker of its own from the server.
         expect(result.get(2)).toBeUndefined();
     });
 
     it('handles user modification on a line already marked by server', () => {
-        // Server says line 2 is modified (vs HEAD)
-        // User further modifies line 2
+        // The server marks line 2 modified against HEAD, and a person edits line 2 again.
         const baseline = 'line1\nline2-edited\nline3\n';
         const current = 'line1\nline2-edited-again\nline3\n';
         const serverMarkers = new Map([[2, ['modified']]]);
         const result = mergeMarkers(serverMarkers, baseline, current);
-        // Line 2 should be marked (server marker shifted + delta marker merged)
+        // Line 2 carries the shifted server marker and the delta marker together.
         const types = result.get(2);
         expect(types).toContain('modified');
     });
@@ -76,9 +73,8 @@ describe('mergeMarkers', () => {
         const current = 'completely\ndifferent\n';
         const serverMarkers = new Map([[1, ['added']], [2, ['modified']], [3, ['added']]]);
         const result = mergeMarkers(serverMarkers, baseline, current);
-        // All baseline lines were removed, all current lines are new
-        // Server markers for baseline lines are dropped (no mapping)
-        // Delta markers show all current lines as added/modified
+        // Every baseline line is gone and every current line is new, so no baseline line maps
+        // forward: the server markers drop and the delta markers cover the current lines.
         expect(result.has(1)).toBe(true);
         expect(result.has(2)).toBe(true);
     });
@@ -96,7 +92,7 @@ describe('computeDiffMarkers', () => {
         const original = 'line1\nline2\nline3\n';
         const current = 'line1\nline3\n';
         const markers = computeDiffMarkers(original, current);
-        // Removed marker appears on line before the gap (line 1)
+        // The removed marker sits on the line before the gap.
         const line1Markers = markers[1];
         expect(line1Markers?.some(m => m.type === 'removed')).toBe(true);
     });

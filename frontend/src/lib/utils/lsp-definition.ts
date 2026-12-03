@@ -3,9 +3,9 @@
  * workspace containment, LSP position conversion, definition-response
  * normalization and identifier range lookup.
  *
- * Deliberately free of DOM and EditorView dependencies so the rules that used
- * to be duplicated across the hover tooltip and the click handler live in one
- * unit-tested place. See `lsp-hover-actions.ts` for the CodeMirror side.
+ * The file holds no DOM or EditorView dependency, so the rules the hover card
+ * and the click path share live in one unit-tested place. See
+ * `lsp-hover-actions.ts` for the CodeMirror side.
  */
 
 import type { Text } from '@codemirror/state';
@@ -24,9 +24,9 @@ interface LspRange {
 }
 
 /**
- * A single resolved definition target — only what a jump actually uses:
+ * DefinitionTarget is one resolved definition, and holds only what a jump uses:
  * `path` is the decoded filesystem path (`''` for a non-`file:` URI, which the
- * caller then rejects), `line` is 1-based so it goes straight to the editor.
+ * caller then rejects), and `line` is 1-based so it goes straight to the editor.
  */
 export interface DefinitionTarget {
     path: string;
@@ -34,7 +34,7 @@ export interface DefinitionTarget {
     line: number;
 }
 
-/** An inclusive document range in CodeMirror document offsets. */
+/** CharRange is an inclusive document range in CodeMirror document offsets. */
 export interface CharRange {
     from: number;
     to: number;
@@ -47,8 +47,8 @@ export interface CharRange {
  */
 export function uriToPath(uri: string): string {
     if (!uri) return '';
-    // Scheme is case-insensitive per the URI spec (git's transport check is
-    // not — do not "unify" the two).
+    // The scheme is case-insensitive per the URI spec; git's transport check is
+    // not, so the two checks stay different.
     const match = /^file:\/\/([^/]*)/i.exec(uri);
     if (!match) return '';
     let rest = uri.slice(match[0].length);
@@ -57,27 +57,28 @@ export function uriToPath(uri: string): string {
     try {
         rest = decodeURIComponent(rest);
     } catch {
-        /* leave a malformed escape as-is rather than dropping the target */
+        // A malformed escape stays as written rather than dropping the target.
     }
     return rest;
 }
 
-/** Normalize a filesystem path for comparison: no trailing slash, no `.` segments. */
+/** normalizeRoot prepares a path for comparison by dropping its trailing slashes. */
 function normalizeRoot(root: string): string {
     return (root || '').replace(/\/+$/, '');
 }
 
 /**
- * True when `path` is `root` or lives under it. The segment-aware comparison is
- * `isUnderPath`'s; this only strips the trailing slash an LSP root can carry.
+ * isInsideWorkspace answers whether `path` is `root` or lives under it. The
+ * segment-aware comparison is `isUnderPath()`'s; this strips only the trailing
+ * slash an LSP root can carry.
  */
 export function isInsideWorkspace(path: string, root: string): boolean {
     return isUnderPath(path, normalizeRoot(root));
 }
 
 /**
- * Path of `path` relative to `root`, or null when it is outside the root.
- * This is the form both explorers open files by (project-relative).
+ * relativeToRoot answers `path` relative to `root`, or null when it is outside
+ * the root. Both explorers open files by this project-relative form.
  */
 export function relativeToRoot(path: string, root: string): string | null {
     const base = normalizeRoot(root);
@@ -85,23 +86,21 @@ export function relativeToRoot(path: string, root: string): string | null {
     return path === base ? '' : path.slice(base.length + 1);
 }
 
-/** Convert a document offset to an LSP position (0-based line/character). */
+/** toLspPosition converts a document offset to an LSP position, which is 0-based line and character. */
 export function toLspPosition(doc: Text, pos: number): LspPosition {
     const safe = Math.max(0, Math.min(pos, doc.length));
     const line = doc.lineAt(safe);
     return { line: line.number - 1, character: safe - line.from };
 }
 
-/** Identifier-ish character: letters (any script), digits, `_` and `$`. */
 const ID_CHAR = /[\p{L}\p{N}_$]/u;
 
 /**
- * Range of the identifier surrounding `pos`, or null when `pos` is not on one.
- *
- * Hovering the trailing edge of a word reports the offset *after* its last
- * character, so a position that is not on an identifier character is retried
- * one character back. The range is what keeps an interactive tooltip open
- * while the pointer travels across the word it belongs to.
+ * identifierRange answers the identifier surrounding `pos`, or null when `pos`
+ * is not on one. A pointer at the trailing edge of a word reports the offset
+ * after its last character, so the read tries one character back from a position
+ * that misses the identifier characters. The range keeps an interactive
+ * tooltip open while the pointer travels across the word it belongs to.
  */
 export function identifierRange(doc: Text, pos: number): CharRange | null {
     if (doc.length === 0) return null;
@@ -124,7 +123,7 @@ interface RawLocationLike {
     targetUri?: string;
     targetRange?: LspRange;
     targetSelectionRange?: LspRange;
-    // Defensive: some shims nest the target instead of flattening it.
+    // Some shims nest the target instead of flattening it.
     target?: { uri?: string; range?: LspRange };
 }
 
@@ -147,12 +146,10 @@ function toTarget(loc: RawLocationLike | null | undefined): DefinitionTarget | n
 }
 
 /**
- * First usable location out of a `textDocument/definition` response.
- *
- * The spec allows `Location`, `LocationLink[]`, `Location[]` and `null`, and
- * the two callers previously disagreed on how to unwrap them (the click path
- * read `loc.target.uri`, which is not the spec's `targetUri`), so a valid
- * definition could be found by hover and missed by the click.
+ * pickDefinitionTarget answers the first usable location out of a
+ * `textDocument/definition` response. The spec allows `Location`,
+ * `LocationLink[]`, `Location[]` and `null`, so this function unwraps every
+ * shape and no caller keeps its own reading.
  */
 export function pickDefinitionTarget(result: unknown): DefinitionTarget | null {
     const stack: unknown[] = Array.isArray(result) ? [...result] : [result];

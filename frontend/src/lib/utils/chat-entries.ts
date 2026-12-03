@@ -68,8 +68,8 @@ export function editSubmitAction(args: {
 }
 
 /** The entry a `user_message` echo renames to its row id: the optimistic id while it is still on screen, else
- * the newest identical user message that is not queue-derived. An id that no longer resolves answers `null`
- * rather than renaming an older message that happens to share the words. */
+ * the newest identical user message that is not queue-derived. An id that resolves to nothing answers
+ * `null` rather than renaming an older message that happens to share the words. */
 export function takeEchoMatch(
     entries: ChatEntry[],
     echo: { entryId?: string | null; content: string },
@@ -271,9 +271,9 @@ export function getCheckpointThreads(
     const entryTime = entry.createdAt;
     if (!entryTime) return null;
 
-    // Compare as Date values, not strings: checkpoint_message_time is stored at
-    // second precision (RFC3339) while entry.createdAt is nanosecond precision,
-    // so a lexicographic compare misjudges equal instants ("...36Z" > "...36.6Z").
+    // The compare reads Date values, not strings: the server stores checkpoint_message_time at second
+    // precision (RFC3339) and entry.createdAt holds nanosecond precision, so a lexicographic compare
+    // misjudges equal instants ("...36Z" > "...36.6Z").
     const threadRelevantAtEntry = (ct: string | undefined): boolean => {
         if (!ct) return true; // root thread (Main)
         if (ct.startsWith('0001-') || ct.startsWith('1970-')) return true; // zero/epoch
@@ -385,7 +385,7 @@ export function buildEntriesFromMessages(
             const tc = JSON.parse(m.tool_calls);
             const result = m.tool_result ? JSON.parse(m.tool_result) : null;
             const isPending = !result;
-            // Set startedAt for pending tool calls so the elapsed timer works on page return.
+            // A pending call needs startedAt for the elapsed timer when the page comes back.
             const startedAt = isPending && m.created_at ? new Date(m.created_at).getTime() : undefined;
             return {
                 ...base, id: m.id, role: 'assistant' as const, content: '', isStreaming: false, createdAt: m.created_at,
@@ -634,7 +634,7 @@ function stalePendingCallIds(rows: ChatEntry[]): Set<string> {
     return stale;
 }
 
-/** Every open call, which is what a task no longer running leaves behind. */
+/** Every open call: the calls a stopped task leaves behind. */
 function everyPendingCallId(rows: ChatEntry[], liveEntries: ChatEntry[]): Set<string> {
     const stale = new Set<string>();
     for (const e of [...rows, ...liveEntries]) {
@@ -653,8 +653,8 @@ function withoutPendingCalls(entry: ChatEntry, stale: Set<string>): ChatEntry | 
     return { ...entry, toolCalls: kept.length > 0 ? kept : undefined };
 }
 
-// Drop an error entry repeating the one right before it: old databases hold one copy of a failure per
-// page view.
+// An error entry repeating the one right before it is the same fault written twice: a database can
+// hold one copy of a failure per page view.
 function collapseRepeatErrors(entries: ChatEntry[]): ChatEntry[] {
     return entries.filter((e, i) => {
         if (e.role !== 'error') return true;
@@ -664,7 +664,7 @@ function collapseRepeatErrors(entries: ChatEntry[]): ChatEntry[] {
 }
 
 /** The state one turn left behind. A band is drawn for a turn only once its state was saved, or while it is
- * being saved: a bookmark over nothing to show is a lie about what the panel can answer. */
+ * being saved: a bookmark over nothing to show promises an answer the panel cannot give. */
 function checkpointStateFor(entry: ChatEntry, sources: CheckpointSources): CheckpointState | null {
     const commitHash = sources.checkpointCommitHashes.get(entry.id) || '';
     const isPending = sources.pendingCheckpoints.has(entry.id);
@@ -709,9 +709,9 @@ export function buildCheckpointStateMap(
 }
 
 /**
- * Title for an advisory note — something the model had to see that the user never sent. Keyed on the
- * `kind` the executor stores, not on severity, which only picks how the card is drawn; a kind that is
- * unknown or missing gets the generic note.
+ * advisoryLabel titles an advisory note — something the model had to see that a person never sent. It
+ * keys on the `kind` the executor stores, not on severity, which only picks how the panel draws the
+ * card; a kind that is unknown or missing gets the generic note.
  */
 export function advisoryLabel(kind?: string): string {
     switch (kind) {
@@ -724,9 +724,9 @@ export function advisoryLabel(kind?: string): string {
 }
 
 /**
- * Body of a system note whose wording the catalog owns: the server writes a `kind` plus English text, and
- * the kind picks the translated sentence. The kinds are the ones backend/exec/system_note.go lists and must
- * agree case for case; anything else shows the text stored on the row.
+ * systemNoteText is the body of a system note whose wording the catalog owns: the server writes a
+ * `kind` plus English text, and the kind picks the translated sentence. The kinds are the ones
+ * backend/exec/system_note.go lists and must agree case for case; anything else shows the row's text.
  */
 export function systemNoteText(kind: string | undefined, fallback: string): string {
     switch (kind) {

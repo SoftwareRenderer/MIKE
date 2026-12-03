@@ -1,8 +1,7 @@
 /**
  * The outline panel's fallback: the three file types that have no LSP-quality symbol source.
- *
- * These ran inside `highlighter.unit.ts` while the extractors lived there. A document is now a plain
- * `{ toString, lineAt }` (that is all an extractor reads), so the mock is the shape, not a fake view.
+ * A document is a plain `{ toString, lineAt }` — all an extractor reads — so the stand-in has
+ * that shape rather than being a fake view.
  */
 import { describe, it, expect } from 'vitest';
 import { getOutline } from '../editor-outline';
@@ -71,7 +70,7 @@ describe('the go-template outline', () => {
     it('finds define/block names on the line they are on', () => {
         const source = 'package main\n\n{{define "header"}}h1{{end}}\n\n{{block "footer" .}}f{{end}}\n';
         const symbols = getOutline('page.tmpl', doc(source));
-        // Grouped by kind, then alphabetical — the order the panel lists them in, not document order.
+        // The panel lists symbols grouped by kind, then alphabetical, not in document order.
         expect(symbols.filter((s) => s.kind === 'class').map((s) => `${s.name}:${s.line}`)).toEqual([
             'footer:5',
             'header:3',
@@ -80,8 +79,8 @@ describe('the go-template outline', () => {
 });
 
 describe('a file nothing extracts gets no outline', () => {
-    // The honest empty answer, and the reason the panel keeps asking LSP first: a declared grammar has
-    // no definition nodes, so a tree walk over it would report nothing anyway.
+    // The empty answer, and the reason the panel asks LSP first: a declared grammar has no
+    // definition nodes, so a tree walk over it reports nothing.
     for (const path of ['main.go', 'app.ts', 'lib.py', 'no-suffix']) {
         it(`says nothing about ${path}`, () => {
             expect(getOutline(path, doc('func main() {}\n'))).toEqual([]);

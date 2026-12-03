@@ -1,23 +1,23 @@
 import { diffLines } from 'diff';
 
-/** Per-line diff marker type. */
+/** DiffMarker is what the editor gutter paints on one line. */
 export type DiffMarker =
     | { type: 'context' }
     | { type: 'added' }
     | { type: 'removed'; text: string }
     | { type: 'modified'; removedText: string };
 
-/** Merge server-provided markers (diff vs HEAD) with working-tree delta markers (diff vs baseline).
+/**
+ * mergeMarkers puts the server's markers and the working-tree delta markers on one line map.
  *
- * The server markers reflect the diff between HEAD and the file on disk at load time.
- * The delta markers reflect changes the user made in the editor since loading.
- * This function shifts server markers to account for line insertions/deletions,
- * then merges them with the new delta markers.
+ * The server markers are the diff between HEAD and the file on disk at load time. The delta markers
+ * are what a person changed in the editor after that. mergeMarkers shifts the server markers onto the
+ * current document before it merges the two, because an insertion or a deletion moves them.
  *
- * @param serverMarkers - Pre-computed markers from server (diff vs HEAD), keyed by baseline line number (1-based)
- * @param baselineContent - File content as read from disk (before user edits)
- * @param currentContent - Current editor content (after user edits)
- * @return Map of current-document line number → marker types
+ * @param serverMarkers - Markers from the server (diff vs HEAD), keyed by baseline line number (1-based)
+ * @param baselineContent - File content as read from disk, before the person's edits
+ * @param currentContent - Editor content after those edits
+ * @return Map of current-document line number to marker types
  */
 export function mergeMarkers(
     serverMarkers: Map<number, string[]> | null,
@@ -25,12 +25,10 @@ export function mergeMarkers(
     currentContent: string,
 ): Map<number, string[]> {
     if (baselineContent === currentContent) {
-        // No user edits — server markers are already for the current document
+        // Without an edit the server markers already describe the current document.
         return serverMarkers ?? new Map();
     }
 
-    // Build a mapping from baseline line number → current line number
-    // by walking the diff and tracking cumulative offset.
     const baselineToCurrent = new Map<number, number>();
     const diffs = diffLines(baselineContent, currentContent);
     let baselinePos = 0; // 0-based index into baseline lines
@@ -51,7 +49,6 @@ export function mergeMarkers(
                 currentLine++;
             }
         } else {
-            // Context (unchanged) — maps baseline to current
             for (let i = 0; i < lines.length; i++) {
                 baselineToCurrent.set(baselinePos + 1, currentLine);
                 baselinePos++;
@@ -60,10 +57,9 @@ export function mergeMarkers(
         }
     }
 
-    // Also map lines that were added (they appear only in current, not in baseline)
-    // These get delta markers but no server markers — handled below.
+    // An added line exists only in the current document, so it can carry a delta marker and no server
+    // marker.
 
-    // Shift server markers using the mapping
     const shifted = new Map<number, string[]>();
     if (serverMarkers) {
         for (const [baselineLn, types] of serverMarkers) {
@@ -71,17 +67,14 @@ export function mergeMarkers(
             if (currentLn !== undefined) {
                 shifted.set(currentLn, types);
             }
-            // If not in mapping, the baseline line was removed — no marker in current doc
+            // The mapping omits a baseline line the change deleted, so nothing marks it.
         }
     }
 
-    // Compute delta markers (user edits vs baseline)
     const deltaMarkers = computeDiffMarkers(baselineContent, currentContent);
 
-    // Merge: combine shifted server markers + delta markers
     const merged = new Map<number, string[]>();
 
-    // Add shifted server markers
     for (const [ln, types] of shifted) {
         const existing = merged.get(ln);
         if (existing) {
@@ -91,7 +84,6 @@ export function mergeMarkers(
         }
     }
 
-    // Add delta markers (skip 'context')
     for (let i = 1; i < deltaMarkers.length; i++) {
         const markers = deltaMarkers[i];
         if (!markers) continue;
@@ -114,7 +106,7 @@ export function mergeMarkers(
     return merged;
 }
 
-/** Split a diff value into lines, removing trailing empty string from final newline. */
+/** splitLines splits a diff value's text and drops the empty entry a final newline leaves. */
 function splitLines(value: string): string[] {
     const lines = value.split('\n');
     if (value.endsWith('\n') && lines.length > 0 && lines[lines.length - 1] === '') {
@@ -140,8 +132,6 @@ export function computeDiffMarkers(
 ): DiffMarker[][] {
     const diffs = diffLines(originalContent, currentContent);
 
-    // Build markers indexed by current document line number (1-based).
-    // Each entry is an array of markers.
     const markers: DiffMarker[][] = [];
     let currentLine = 1;
 
@@ -150,7 +140,7 @@ export function computeDiffMarkers(
         return markers[line];
     }
 
-    // Track pending removed lines to detect "modified" (removed+added pair)
+    // A removal waits for the added block that may pair with it.
     let pendingRemovals: string[] = [];
 
     function flushRemovals(): void {
@@ -162,7 +152,6 @@ export function computeDiffMarkers(
         const lines = splitLines(part.value);
 
         if (part.removed && !part.added) {
-            // Removed lines — store for potential pairing with next added block
             for (const line of lines) {
                 pendingRemovals.push(line);
             }
@@ -170,24 +159,21 @@ export function computeDiffMarkers(
         }
 
         if (part.added && !part.removed) {
-            // Added lines
             let startIdx = 0;
             if (pendingRemovals.length > 0) {
-                // Pair removed+added as "modified" — one-to-one pairing
                 const paired = Math.min(pendingRemovals.length, lines.length);
                 for (let i = 0; i < paired; i++) {
                     getMarkers(currentLine).push({ type: 'modified', removedText: pendingRemovals[i] });
                     currentLine++;
                 }
-                // Excess removals (more removed than added) — mark the line BEFORE the gap
+                // computeDiffMarkers draws a removal with nothing left to pair with on the line before
+                // the gap.
                 if (pendingRemovals.length > paired && currentLine > 1) {
                     getMarkers(currentLine - 1).push({ type: 'removed', text: pendingRemovals[paired] });
                 }
-                // Mark where unpaired added lines start
                 startIdx = paired;
                 pendingRemovals = [];
             }
-            // Unpaired added lines
             for (let i = startIdx; i < lines.length; i++) {
                 getMarkers(currentLine).push({ type: 'added' });
                 currentLine++;
@@ -195,9 +181,8 @@ export function computeDiffMarkers(
             continue;
         }
 
-        // Context (unchanged) lines
+        // A deletion that meets context has no pair, so its marker sits on the line before the gap.
         if (pendingRemovals.length > 0 && lines.length > 0) {
-            // Mark the line BEFORE the gap (last line before the removal)
             getMarkers(currentLine - 1).push({ type: 'removed', text: pendingRemovals[0] });
         }
         flushRemovals();
@@ -207,8 +192,7 @@ export function computeDiffMarkers(
         }
     }
 
-    // Flush any remaining removals at end of document
-    // These are lines removed from the end — mark the last line
+    // A removal left over at the end of the document marks its last line.
     if (pendingRemovals.length > 0 && currentLine > 1) {
         getMarkers(currentLine - 1).push({ type: 'removed', text: pendingRemovals[0] });
     }

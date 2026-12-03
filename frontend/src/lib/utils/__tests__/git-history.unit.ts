@@ -25,7 +25,7 @@ const CTX = {
 describe('getHistoryDensity', () => {
     it('returns normal at and above the compact breakpoint', () => {
         expect(getHistoryDensity(1000)).toBe('normal');
-        // Default Explorer panel (250px − 1px border = 249px row) stays normal.
+        // The Explorer panel's default width is 250px; a 1px border leaves a 249px row.
         expect(getHistoryDensity(249)).toBe('normal');
         expect(getHistoryDensity(HISTORY_DENSITY_BREAKPOINTS.compact)).toBe('normal');
     });
@@ -41,7 +41,7 @@ describe('getHistoryDensity', () => {
     });
 
     it('returns tighest below the tighest breakpoint', () => {
-        // Minimum Explorer panel (180px − 1px border = 179px row) is tighest.
+        // The Explorer panel's minimum width is 180px; a 1px border leaves a 179px row.
         expect(getHistoryDensity(179)).toBe('tighest');
         expect(getHistoryDensity(100)).toBe('tighest');
     });
