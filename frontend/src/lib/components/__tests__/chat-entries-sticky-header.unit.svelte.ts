@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/svelte';
 
-// Mock all sub-components that ChatEntries depends on.
 vi.mock('$lib/components/Chat/ChatMessage.svelte', () => ({
     default: () => '<div class="mock-chat-message"></div>',
 }));
@@ -173,7 +172,7 @@ function mountGeometry(container: HTMLElement, follow: ChatFollow, geometry?: Ma
     const header = container.querySelector<HTMLElement>('.chat-sticky-header')!;
     stubRect(header, () => (laidOut ? { top: CONTAINER_TOP, bottom: CONTAINER_TOP + HEADER_HEIGHT } : { top: 0, bottom: 0 }));
 
-    /** Apply the geometry map to the user messages in the document now. */
+    /** Apply the geometry map to the user messages in the document. */
     function stubMessages() {
         el.querySelectorAll<HTMLElement>('.sticky-user-message').forEach((node) => {
             const idx = Number(node.dataset.entryIdx);
@@ -324,7 +323,7 @@ describe('ChatEntries — sticky user-message header', () => {
 
         await tapHeader(container, view);
         expect(view.at()).toBe(B_TOP - HEADER_HEIGHT);
-        // B is now the message at the top, so the header offers the step back.
+        // B is the message at the top, so the header offers the step back.
         expect(headerText(container)).toBe('Alpha request');
 
         await tapHeader(container, view);
@@ -483,7 +482,7 @@ describe('ChatEntries — sticky user-message header', () => {
         expect(onJumpToTurn).toHaveBeenCalledWith('u-open');
         expect(view.at()).toBe(500);
 
-        // The rows arrived: the prompt's row is on screen now, at a measured offset.
+        // The rows arrived: the prompt's row is on screen, at a measured offset.
         const withPrompt = [makeEntry('u-open', 'user', 'work through the tree\nfile by file'), ...midTurn];
         rerender({ entries: withPrompt, entryMetas: withPrompt.map(() => makeMeta()) });
         landed(true);
@@ -575,7 +574,7 @@ describe('ChatEntries — sticky user-message header', () => {
         rerender({ entries: olderTurn, entryMetas: olderTurn.map(() => makeMeta()) });
         await flush();
         // The reader is settled back onto their own row, so the page that landed above is what the
-        // header has to name now.
+        // header has to name.
         await view.relaidOut(new Map([[0, [0, 120]], [2, [400, 1000]]]));
         await view.nudge(-146);
         expect(headerText(container)).toBe('Zulu request');

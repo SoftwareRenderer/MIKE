@@ -10,7 +10,6 @@ beforeEach(() => {
 
 afterEach(() => restoreIndexedDB?.());
 
-// ─── Tests ───────────────────────────────────────────────────────────────────
 
 describe('offline content cache keys', () => {
     it('produces namespaced keys for messages, full messages, and diffs', async () => {

@@ -34,7 +34,7 @@ describe('findLineElement', () => {
     it('does NOT match .cm-lineWrapping (avoids false positives)', () => {
         const content = document.createElement('div');
         content.className = 'cm-content cm-lineWrapping';
-        // Simulate a gap node (common when header is above viewport).
+        // CodeMirror leaves a gap node over content it has not measured.
         const gap = document.createElement('div');
         gap.className = 'cm-gap';
         gap.style.height = '100px';
@@ -60,8 +60,8 @@ describe('findLineElement', () => {
 });
 
 describe('findStickyStack', () => {
-    // Fake view: the top visible line is resolved from the document position
-    // at the viewport top — so it is exact regardless of (wrapped) line heights.
+    // The fake view resolves the top visible line from the document position at the viewport top,
+    // so the answer is exact whatever the wrapped line heights are.
     function fakeView(topLineNumber: number) {
         return {
             state: { doc: { lineAt: () => ({ number: topLineNumber }) } },
@@ -79,23 +79,20 @@ describe('findStickyStack', () => {
     });
 
     it('keeps the header pinned while the viewport top is inside the body', () => {
-        // LSP-style full-body range: function declared on line 10, body ends
-        // on line 40.
+        // A full-body range: the declaration sits on line 10 and the body ends on line 40.
         const headers: SectionHeader[] = [{ line: 10, endLine: 40, depth: 0 }];
-        // The header line has scrolled off the top — the header must still
-        // pin while the top of the viewport is inside the body.
+        // The header line sits above the viewport top, and the header must still pin while the
+        // viewport top is inside the body.
         expect(findStickyStack(fakeView(12), headers).map((h) => h.line)).toEqual([10]);
         expect(findStickyStack(fakeView(30), headers).map((h) => h.line)).toEqual([10]);
-        // Past the body end → nothing pins.
+        // Below the body end, nothing pins.
         expect(findStickyStack(fakeView(41), headers)).toEqual([]);
     });
 
     it('a degenerate one-line range never pins (why sticky uses LSP full-body ranges only)', () => {
-        // endLine = the declaration's own line is the shape heuristic
-        // extractors (e.g. the old Lezer fallback) produced. The detach margin
-        // (3 lines before endLine) swallows a zero-height range entirely — the
-        // header would never show, not even while its own line is at the top.
-        // LSP ranges span the full body, which is what makes the bar work.
+        // The detach margin covers the 3 lines before endLine, so a range whose end is its own
+        // line never pins, not even while that line is the viewport top. A symbol source that
+        // reports a one-line range therefore shows no bar; only a full-body range does.
         const headers: SectionHeader[] = [{ line: 10, endLine: 10, depth: 0 }];
         expect(findStickyStack(fakeView(10), headers)).toEqual([]);
         expect(findStickyStack(fakeView(12), headers)).toEqual([]);
@@ -109,13 +106,13 @@ describe('findStickyStack', () => {
     it('returns [] for empty headers or positions beyond the last section', () => {
         const headers: SectionHeader[] = [{ line: 5, endLine: 10, depth: 0 }];
         expect(findStickyStack(fakeView(5), [])).toEqual([]);
-        // topLine beyond the last section's end → nothing pins.
+        // The top line passes the last section's end, so nothing pins.
         expect(findStickyStack(fakeView(11), headers)).toEqual([]);
     });
 
     it('detaches a flat section within the margin before the next header', () => {
         const sections: SectionHeader[] = [
-            { line: 10, endLine: 24, depth: 0 }, // detach margin 3 → sticks while topLine < 21
+            { line: 10, endLine: 24, depth: 0 }, // the 3-line detach margin keeps it pinned below line 21
             { line: 25, endLine: 40, depth: 0 },
         ];
         expect(findStickyStack(fakeView(20), sections).map((h) => h.line)).toEqual([10]); // within margin
@@ -129,8 +126,8 @@ describe('findStickyStack', () => {
             { line: 1, endLine: 20, depth: 0 }, // function foo
             { line: 2, endLine: 5, depth: 1 },  // nested declaration (ends line 5)
         ];
-        // topLine 4 is within the detach margin (endLine 5 − 3 = 2 → detach when >= 2),
-        // so the inner bar yields but the enclosing function remains.
+        // Line 4 is inside the inner section's detach margin (endLine 5 − 3 = 2), so the inner bar
+        // yields and the enclosing function stays.
         expect(findStickyStack(fakeView(4), headers).map((h) => h.line)).toEqual([1]);
     });
 
@@ -145,7 +142,7 @@ describe('findStickyStack', () => {
         ];
         const stack = findStickyStack(fakeView(20), headers);
         expect(stack.length).toBe(4);
-        expect(stack[0].line).toBe(3); // innermost 4 kept, outermost 1 & 2 dropped
+        expect(stack[0].line).toBe(3); // the four innermost sections stay; lines 1 and 2 drop
         expect(stack[3].line).toBe(6);
     });
 
@@ -157,7 +154,7 @@ describe('findStickyStack', () => {
         ];
         const stack = findStickyStack(fakeView(5), headers);
         expect(stack.map((h) => h.line)).toEqual([1, 2, 3]);
-        // When the inner loop ends, the stack reduces to the outer scopes.
+        // Past the inner loop's end, only the outer scopes remain.
         expect(findStickyStack(fakeView(15), headers).map((h) => h.line)).toEqual([1, 2]);
         expect(findStickyStack(fakeView(25), headers).map((h) => h.line)).toEqual([1]);
     });
@@ -183,11 +180,11 @@ describe('getViewportTopLine', () => {
     it('prefers real DOM geometry over the (stale) viewport estimate', () => {
         const view = {
             state: { doc: fakeDoc() },
-            viewport: { from: 0, to: 10 }, // stale estimate → would say line 1
+            viewport: { from: 0, to: 10 }, // a stale estimate would say line 1
             scrollDOM: {
                 getBoundingClientRect: () => ({ left: 100, top: 200, width: 500, height: 400 }),
             },
-            // geometry says the top edge maps to char 745 → line 75
+            // the top edge maps to character 745, which is line 75
             posAtCoords: (coords: { x: number; y: number }) => {
                 expect(coords.x).toBeGreaterThanOrEqual(100);
                 expect(coords.y).toBeGreaterThanOrEqual(200);
@@ -212,7 +209,7 @@ describe('getViewportTopLine', () => {
             state: { doc: fakeDoc() },
             viewport: { from: 42, to: 90 },
             scrollDOM: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) },
-            posAtCoords: () => 999, // must not be used
+            posAtCoords: () => 999, // must not run
         } as any;
         expect(getViewportTopLine(view)).toBe(5);
     });
@@ -261,7 +258,7 @@ describe('stickyScroll (real EditorView in jsdom)', () => {
     let parent: HTMLDivElement | undefined;
     let view: EditorView | undefined;
 
-    /** Mount a minimal editor with the sticky-scroll plugin (git-gutter pattern). */
+    /** Mount a minimal editor with the sticky-scroll plugin. */
     function mount() {
         parent = document.createElement('div');
         document.body.appendChild(parent);
@@ -274,8 +271,8 @@ describe('stickyScroll (real EditorView in jsdom)', () => {
         });
     }
 
-    // Let any async re-renders settle (the bar insertion itself is synchronous
-    // here — the parent is attached before the EditorView is constructed).
+    // Async re-renders settle on the next timer. The bar insertion itself is synchronous: the
+    // parent is in the document before EditorView is constructed.
     const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     const bar = () => view!.dom.querySelector('.cm-sticky-scroll') as HTMLElement | null;
@@ -312,8 +309,8 @@ describe('stickyScroll (real EditorView in jsdom)', () => {
         const b = bar()!;
         expect(b.textContent).toContain('function foo');
 
-        // Rename the function identifier on the header line — line number is
-        // unchanged, so the old (line-number-only) comparison missed this.
+        // The header line's text changes and its line number does not, so the render cache must
+        // key on the text as well.
         const line1 = view!.state.doc.line(1);
         const from = line1.from + line1.text.indexOf('foo');
         view!.dispatch({ changes: { from, to: from + 3, insert: 'baz' } });
@@ -332,7 +329,7 @@ describe('stickyScroll (real EditorView in jsdom)', () => {
         const b = bar()!;
         const before = b.innerHTML;
 
-        // Edit line 8 (inside the second function, not the header line).
+        // Line 8 sits inside the second function, not on the header line.
         const line8 = view!.state.doc.line(8);
         const at = line8.from + line8.text.indexOf('42');
         view!.dispatch({ changes: { from: at, to: at + 2, insert: '7' } });
@@ -344,7 +341,7 @@ describe('stickyScroll (real EditorView in jsdom)', () => {
     it('ignores headers whose line is outside the document (no RangeError)', async () => {
         mount();
         await flush();
-        // line 0 is not a document line (doc.line(0) throws RangeError); line 999 is past the end.
+        // doc.line(0) throws RangeError, and line 999 is past the end.
         setHeaders([{ line: 0, endLine: 10, depth: 0 }, { line: 999, endLine: 999, depth: 0 }]);
         await flush();
 

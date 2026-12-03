@@ -1,10 +1,9 @@
 package exec
 
-// Context-summarization tests for the LLM-facing contract: the summary reaches the
-// model through the SYSTEM PROMPT, never through the summarization marker
-// (buildLLMContext drops the marker along with every message the summary replaced).
-// A mid-run auto-summary must therefore refresh the live system prompt, and the
-// persisted row must produce the same context in a freshly started process.
+// Context-summarization tests for the LLM-facing contract: the summary reaches the model through the
+// system prompt, never through the summarization marker (buildLLMContext drops the marker along with every
+// message the summary replaced). A mid-run auto-summary therefore refreshes the live system prompt, and the
+// persisted row produces the same context in a freshly started process.
 
 import (
 	"context"
@@ -23,12 +22,12 @@ import (
 	"mike/backend/types"
 )
 
-// chdirRepoRoot makes prompts/summarize.tmpl and prompts/base.tmpl resolvable from
-// the CWD, mirroring how the running server resolves them.
+// chdirRepoRoot makes prompts/summarize.tmpl and prompts/base.tmpl resolvable from the working directory,
+// mirroring how the running server resolves them.
 //
 // This is the rule for every prompt test in the package — here, chdirToRepoRoot, setupAutoAnswerTasks
-// and startTextStopRun: the calling test must not call t.Parallel(). The CWD is process-wide and
-// template resolution reads it on every render (prompts.resolvePromptDir), so another test's restore
+// and startTextStopRun: the calling test does not call t.Parallel(). The working directory is process-wide
+// and template resolution reads it on every render (prompts.resolvePromptDir), so another test's restore
 // moves it mid-turn and the failure reads "open prompts/summarize.tmpl: no such file or directory".
 func chdirRepoRoot(t *testing.T) {
 	t.Helper()

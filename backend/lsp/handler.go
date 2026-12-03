@@ -93,8 +93,8 @@ type ClientSession struct {
 	stopped bool
 }
 
-// deliver queues a frame for the browser without blocking. If the bound is reached,
-// the socket is ended to prevent slow browsers from delaying traffic. ok is false
+// deliver queues a frame for the browser without blocking. When the bound is reached the socket is
+// ended, so a browser that cannot drain degrades to a reconnect instead of delaying traffic. ok is false
 // once a frame has been refused.
 func (s *ClientSession) deliver(frame []byte) bool {
 	s.mu.Lock()
@@ -114,8 +114,8 @@ func (s *ClientSession) deliver(frame []byte) bool {
 	return false
 }
 
-// stop ends the writer and the socket. Uses CloseNow because a peer that stopped
-// reading will not answer a close handshake.
+// stop ends the writer and the socket. It uses CloseNow because a peer that stopped reading will not
+// answer a close handshake.
 func (s *ClientSession) stop(status websocket.StatusCode, reason string) {
 	s.mu.Lock()
 	if !s.stopped {
@@ -150,7 +150,8 @@ func newClientSession(conn *websocket.Conn, clientID uint64, frameBound int) *Cl
 	}
 }
 
-// serve is the session's sole socket writer. Failed writes end the session.
+// serve is the session's sole writer of application frames; the connection's pinger is the other writer
+// to this socket. A failed write ends the session.
 func (s *ClientSession) serve() {
 	defer close(s.done)
 	for {
@@ -166,23 +167,22 @@ func (s *ClientSession) serve() {
 	}
 }
 
-// droppedReq is a forwarded request dropped due to bound overflow; carries data
-// needed for the failure response.
+// droppedReq is a forwarded request dropped by a bound overflow, carrying what the failure response
+// needs.
 type droppedReq struct {
 	backendID   string
 	clientReqID string
 	channelID   int64
 }
 
-// track tracks a request's return path and returns the oldest outstanding request
-// if the bound is exceeded. The caller answers what it returns.
+// track records a request's return path and returns the oldest outstanding request when the bound is
+// exceeded. The caller answers what it returns.
 func (s *ClientSession) track(backendID, clientReqID string, channelID int64, workspaceKey string, bound int) *droppedReq {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.incomingIDs[backendID] = clientReqID
 	s.channelIDs[backendID] = channelID
 	s.workspaceKeys[backendID] = workspaceKey
-	// A forwarded request marks the workspace as active for this session.
 	s.activeWorkspaces[workspaceKey] = struct{}{}
 	s.pendingElems[backendID] = s.pendingOrder.PushBack(backendID)
 	if len(s.incomingIDs) <= bound {
@@ -195,7 +195,7 @@ func (s *ClientSession) track(backendID, clientReqID string, channelID int64, wo
 	return s.dropLocked(oldest.Value.(string))
 }
 
-// forget removes a request's mappings upon answer or send failure.
+// forget removes a request's mappings once it is answered or its send fails.
 func (s *ClientSession) forget(backendID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -213,8 +213,7 @@ func (s *ClientSession) backendIDFor(clientReqID string) (string, bool) {
 	return "", false
 }
 
-// dropLocked removes request mappings and returns data for an answer.
-// Caller must hold s.mu.
+// dropLocked removes a request's mappings and returns the data an answer needs. The caller holds s.mu.
 func (s *ClientSession) dropLocked(backendID string) *droppedReq {
 	elem, ok := s.pendingElems[backendID]
 	if !ok {
@@ -240,28 +239,29 @@ type queuedInit struct {
 	channelID   int64
 }
 
-// workspaceState tracks per-workspace+language state in the handler.
+// workspaceState holds the state of one workspace and language pair in the handler.
 type workspaceState struct {
 	process *LSPProcess
 	cfg     *ServerConfig
-	// mu guards state fields; lock order is h.mu → mu → ClientSession.mu.
+	// mu guards the state fields; the lock order is h.mu → mu → ClientSession.mu.
 	mu sync.Mutex
-	// true if the first initialize has succeeded; later channels use initResponse.
+	// initialized is set once the first initialize has succeeded; later channels use initResponse.
 	initialized  bool
 	initResponse jsontext.Value
-	// true if an initialize is currently in flight.
+	// pendingInitialize is set while an initialize is in flight.
 	pendingInitialize bool
 	queuedInitialize  []*queuedInit
-	// true if the first "initialized" notification was sent.
+	// sentInitialized is set once the first "initialized" notification was sent.
 	sentInitialized bool
-	// queue for the server's stdin. Never closed to avoid panics from late enqueues.
+	// writes is the queue for the server's stdin. It is never closed: an enqueue onto a closed
+	// channel panics.
 	writes chan *writeJob
 	quit   chan struct{}
 	closed bool
 }
 
-// writeJob is a message waiting for the server's stdin; carries context for
-// answering failures. clientReqID is empty for notifications.
+// writeJob is a message waiting for the server's stdin, with the context needed to answer a failure.
+// clientReqID is empty for a notification.
 type writeJob struct {
 	ctx          context.Context
 	msg          jsontext.Value
@@ -322,7 +322,7 @@ func (ws *workspaceState) decideInitialize(session *ClientSession, clientReqID s
 	defer ws.mu.Unlock()
 	switch {
 	case ws.initialized:
-		// initialized is set with its response, so an initialized entry has one.
+		// initialized is set together with its response, so an initialized entry has one.
 		return initCached, remapResponseIDWithChannel(ws.initResponse, clientReqID, channelID)
 	case ws.pendingInitialize:
 		if len(ws.queuedInitialize) >= bound {
@@ -373,13 +373,13 @@ func (ws *workspaceState) abandonInitialize() []*queuedInit {
 	return queued
 }
 
-// serveWorkspaceWrites writes messages to the server's stdin. Notifications are
-// serialized to preserve order; requests are handled concurrently to avoid blocking the queue.
+// serveWorkspaceWrites writes messages to the server's stdin. A notification is written inline, so its
+// order is kept; a request runs in its own goroutine, so it cannot hold up the queue.
 func (h *LSPHandler) serveWorkspaceWrites(ws *workspaceState) {
 	defer h.wg.Done()
 	for {
 		// Checked first, without waiting: a dropped entry takes no more messages, so what is still
-		// queued gets answered instead.
+		// queued is answered instead.
 		select {
 		case <-ws.quit:
 			h.abandonQueued(ws)
@@ -400,8 +400,8 @@ func (h *LSPHandler) serveWorkspaceWrites(ws *workspaceState) {
 	}
 }
 
-// writeRequest is one request's round trip. A failure is answered: the browser
-// waiting on this id must be notified.
+// writeRequest is one request's round trip. A failure is answered: the browser waiting on this id must
+// be notified.
 func (h *LSPHandler) writeRequest(job *writeJob) {
 	err := h.manager.SendToServer(job.ctx, job.process, job.msg)
 	if err == nil {
@@ -437,7 +437,7 @@ func (h *LSPHandler) writeNotification(job *writeJob) {
 		job.workspaceKey, job.method, err)
 }
 
-// abandonQueued answers everything still queued when an entry was dropped.
+// abandonQueued answers everything still queued for an entry that was dropped.
 func (h *LSPHandler) abandonQueued(ws *workspaceState) {
 	for {
 		select {
@@ -475,15 +475,15 @@ type LSPHandler struct {
 	mu         sync.Mutex
 	clients    map[*websocket.Conn]*ClientSession
 	workspaces map[string]*workspaceState
-	// Bounds as fields so a test can shrink them instead of opening hundreds of sockets.
-	// No environment variable reaches them.
+	// Each bound is a field so a test can shrink it rather than open hundreds of sockets. No
+	// environment variable reaches them.
 	maxSessions       int
 	maxPendingReqs    int
 	maxQueuedInit     int
 	maxQueuedMessages int
 	maxQueuedFrames   int
-	// validateWorkspace, if set, restricts which workspace paths a client may subscribe to;
-	// nil (the default, used in tests) means no restriction.
+	// validateWorkspace restricts which workspace paths a client may subscribe to; nil means no
+	// restriction.
 	validateWorkspace func(workspace string) bool
 	nextID            atomic.Uint64
 	nextBackendID     atomic.Int64
@@ -491,6 +491,7 @@ type LSPHandler struct {
 	wg                sync.WaitGroup
 }
 
+// NewLSPHandler returns a handler with the default bounds and its server router running.
 func NewLSPHandler(reg lspRegistry, mgr lspManager) *LSPHandler {
 	h := &LSPHandler{
 		registry:          reg,
@@ -509,8 +510,8 @@ func NewLSPHandler(reg lspRegistry, mgr lspManager) *LSPHandler {
 	return h
 }
 
-// SetWorkspaceValidator sets the callback that decides which workspace paths a client may
-// subscribe to. Never set means any workspace is allowed (used by tests).
+// SetWorkspaceValidator sets the callback that decides which workspace paths a client may subscribe to.
+// When it is not set, any workspace is allowed.
 func (h *LSPHandler) SetWorkspaceValidator(fn func(workspace string) bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -540,8 +541,8 @@ func (h *LSPHandler) HandleSandboxMemory(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// validateWorkspace is set once at startup (write-once) — read without
-	// locking, mirroring handleSubscription.
+	// validateWorkspace is written once at startup, so it is read without the lock, as in
+	// handleSubscription.
 	if h.validateWorkspace != nil && !h.validateWorkspace(workspace) {
 		httputil.JSONError(w, http.StatusForbidden, "workspace not allowed")
 		return
@@ -598,8 +599,8 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		delete(h.clients, conn)
 
-		// Hand the server back when no session uses its entry. Sessions are counted, not subscribes:
-		// two channels of one editor are one holder.
+		// The server is handed back when no session uses its entry. Sessions are counted, not
+		// subscribes: two channels of one editor are one holder.
 		for _, wk := range wkKeys {
 			ws, ok := h.workspaces[wk]
 			if !ok {
@@ -623,8 +624,7 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 	logging.For(logging.LSP).Infof("client %d connected", clientID)
 	go session.serve()
 
-	// A failed ping cancels the read context: a peer that stopped talking never closes the
-	// connection.
+	// A failed ping cancels the read context: a peer that stopped talking never closes the connection.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	httputil.Keepalive(ctx, conn, nil, cancel)
@@ -639,8 +639,8 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// serverMessageRouter is the one goroutine that reads every language server's messages, which is
-// what lets extension_manager's send wait for room instead of dropping an answer.
+// serverMessageRouter is the one goroutine that reads every language server's messages, which is what
+// lets extension_manager's send wait for room instead of dropping an answer.
 func (h *LSPHandler) serverMessageRouter() {
 	defer h.wg.Done()
 
@@ -657,8 +657,8 @@ func (h *LSPHandler) serverMessageRouter() {
 	}
 }
 
-// handleClientMessage processes one WebSocket message: workspace/subscribe registers a
-// channel's workspace, a JSON-RPC message must carry the _workspace hint.
+// handleClientMessage processes one WebSocket message: workspace/subscribe registers a channel's
+// workspace, and a JSON-RPC message must carry the _workspace hint.
 func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSession, msg jsontext.Value) {
 	var sub struct {
 		Method string `json:"method"`
@@ -715,13 +715,12 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 	h.forwardRaw(ctx, session, stripped, rpc.Method, workspaceKey)
 }
 
-// cancelMethod is the JSON-RPC request-cancel notification. Its params name a request by the id
-// the browser used, not the one this handler sent.
+// cancelMethod is the JSON-RPC request-cancel notification. Its params name a request by the id the
+// browser used, not the one this handler sent.
 const cancelMethod = "$/cancelRequest"
 
-// forwardCancel forwards a cancel that still names work the server is doing, with the id the
-// server knows. The two sides number requests independently, so the browser's number is never
-// passed through.
+// forwardCancel forwards a cancel that still names work the server is doing, with the id the server
+// knows. The two sides number requests independently, so the browser's number is never passed through.
 func (h *LSPHandler) forwardCancel(ctx context.Context, session *ClientSession, msg jsontext.Value, workspaceKey string) {
 	rewritten, ok := rewriteCancelID(msg, session)
 	if !ok {
@@ -753,7 +752,7 @@ func rewriteCancelID(msg jsontext.Value, session *ClientSession) (jsontext.Value
 	if !ok {
 		return nil, false
 	}
-	// The id goes back as a bare number, the way it arrived.
+	// The id goes back as a bare number, as it arrived.
 	params["id"] = jsontext.Value(backendID)
 	out, err := json.Marshal(msgMap)
 	if err != nil {
@@ -792,8 +791,8 @@ func extractHints(msg jsontext.Value) (int64, string, string, string, jsontext.V
 	return channelID, workspace, lang, file, result
 }
 
-// allowWorkspace is the one answer to "may this client work in this directory?". Every path that
-// creates a workspace asks it; a nil validator means no constraint.
+// allowWorkspace is the one answer to "may this client work in this directory?". Every path that creates
+// a workspace asks it; a nil validator means no constraint.
 func (h *LSPHandler) allowWorkspace(session *ClientSession, workspace string) bool {
 	if h.validateWorkspace == nil || h.validateWorkspace(workspace) {
 		return true
@@ -802,8 +801,8 @@ func (h *LSPHandler) allowWorkspace(session *ClientSession, workspace string) bo
 	return false
 }
 
-// handleSubscription processes the workspace/subscribe message.
-// A single session can subscribe to multiple workspaces (one per channel).
+// handleSubscription processes a workspace/subscribe message. One session may subscribe to several
+// workspaces, one per channel.
 func (h *LSPHandler) handleSubscription(ctx context.Context, session *ClientSession, msg jsontext.Value) {
 	var sub struct {
 		ChannelID int64           `json:"_ch"`
@@ -840,7 +839,7 @@ func (h *LSPHandler) handleSubscription(ctx context.Context, session *ClientSess
 	workspaceKey := processKey(sub.Params.Workspace, cfg.Language)
 
 	if _, exists := h.lookupWorkspace(workspaceKey); !exists {
-		// Spawning happens outside h.mu — it can take seconds.
+		// Spawning happens outside h.mu: it can take seconds.
 		process, err := h.manager.GetOrCreate(ctx, sub.Params.Workspace, cfg.Language)
 		if err != nil {
 			logging.For(logging.LSP).Warnf("client %d: failed to spawn process: %v", session.clientID, err)
@@ -891,7 +890,7 @@ func (h *LSPHandler) handleInitialize(ctx context.Context, session *ClientSessio
 		h.sendLSPReady(session, channelID)
 		return
 	case initQueued:
-		// A first initialize is in flight — routeResponse replays its answer to this request
+		// A first initialize is in flight; routeResponse replays its answer to this request.
 		return
 	case initOverflow:
 		// The whole queue is failed, exactly as a send failure fails it; the next initialize is the one
@@ -911,8 +910,8 @@ func (h *LSPHandler) handleInitialize(ctx context.Context, session *ClientSessio
 	}
 }
 
-// lookupWorkspace returns the state registered for a workspace key. The lock is not held
-// on return, so "found" is not "held".
+// lookupWorkspace returns the state registered for a workspace key. The lock is not held on return, so
+// "found" is not "held".
 func (h *LSPHandler) lookupWorkspace(workspaceKey string) (*workspaceState, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -920,8 +919,8 @@ func (h *LSPHandler) lookupWorkspace(workspaceKey string) (*workspaceState, bool
 	return ws, ok
 }
 
-// registerWorkspace publishes a spawned server under its key and gives it its writer. won is
-// false when another spawn took the key first, leaving this caller's process to hand back.
+// registerWorkspace publishes a spawned server under its key and gives it its writer. won is false when
+// another spawn took the key first, leaving this caller's process to hand back.
 func (h *LSPHandler) registerWorkspace(workspaceKey string, process *LSPProcess, cfg *ServerConfig) (ws *workspaceState, won bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -940,8 +939,8 @@ func (h *LSPHandler) registerWorkspace(workspaceKey string, process *LSPProcess,
 	return ws, true
 }
 
-// dropWorkspace removes an entry and ends its writer. Every removal goes through here, so a
-// dropped entry's queue is answered rather than left.
+// dropWorkspace removes an entry and ends its writer. Every removal goes through here, so a dropped
+// entry's queue is answered rather than left.
 func (h *LSPHandler) dropWorkspace(workspaceKey string) *workspaceState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -959,8 +958,8 @@ func (h *LSPHandler) dropWorkspaceLocked(workspaceKey string) *workspaceState {
 	return ws
 }
 
-// lazyCreateWorkspace registers a workspace no workspace/subscribe brought. It spawns outside
-// h.mu and re-checks the key; ok is false once the client's request has been answered.
+// lazyCreateWorkspace registers a workspace that no workspace/subscribe brought. It spawns outside h.mu
+// and re-checks the key; ok is false once the client's request has been answered.
 func (h *LSPHandler) lazyCreateWorkspace(ctx context.Context, session *ClientSession, clientReqID string, channelID int64, workspacePath, workspaceKey, filePath string) bool {
 	logging.For(logging.LSP).Debugf("client %d: workspaceKey=%s not found, lazy init", session.clientID, workspaceKey)
 	cfg := h.registry.Lookup(filePath)
@@ -972,8 +971,8 @@ func (h *LSPHandler) lazyCreateWorkspace(ctx context.Context, session *ClientSes
 		h.answerError(session, clientReqID, channelID, "no language server for this file")
 		return false
 	}
-	// The workspace is already allowed: this is the call that bind-mounts it into the
-	// extension sandbox (see SetWorkspaceValidator).
+	// The workspace is already allowed: this is the call that bind-mounts it into the extension sandbox
+	// (see SetWorkspaceValidator).
 	process, err := h.manager.GetOrCreate(ctx, workspacePath, cfg.Language)
 	if err != nil {
 		logging.For(logging.LSP).Warnf("client %d: failed to spawn process for lazy init: %v", session.clientID, err)
@@ -991,8 +990,8 @@ func (h *LSPHandler) lazyCreateWorkspace(ctx context.Context, session *ClientSes
 	return true
 }
 
-// failInitialize unwinds a first initialize that never reached the server, so later initializes
-// do not queue behind a failed request.
+// failInitialize unwinds a first initialize that never reached the server, so later initializes do not
+// queue behind a failed request.
 func (h *LSPHandler) failInitialize(workspaceKey string, cause error) {
 	ws, ok := h.lookupWorkspace(workspaceKey)
 	if !ok {
@@ -1012,7 +1011,7 @@ func initFailureMessage(cause error) string {
 }
 
 // boundFloor is the floor every queue bound in this file carries. A limit below one would reject the
-// request that is arriving right now, so no bound is smaller than one.
+// request arriving right now, so no bound is smaller than one.
 func boundFloor(n int) int {
 	if n < 1 {
 		return 1
@@ -1026,18 +1025,18 @@ func (h *LSPHandler) pendingBound() int { return boundFloor(h.maxPendingReqs) }
 // queuedInitBound is the bound on initialize requests waiting behind the one in flight.
 func (h *LSPHandler) queuedInitBound() int { return boundFloor(h.maxQueuedInit) }
 
-// pendingOverflowMessage answers a request that crossed the session's bound. The bound is named
-// because the editor shows the sentence to a person.
+// pendingOverflowMessage answers a request that crossed the session's bound. The bound is named because
+// the editor shows the sentence to a person.
 func pendingOverflowMessage(bound int) string {
 	return fmt.Sprintf("too many requests waiting for the language server (%d); this one was dropped", bound)
 }
 
-// requestNotAnsweredMessage answers a forwarded request whose write or answer never happened. The
-// cause goes to the log; this is the sentence a person reads.
+// requestNotAnsweredMessage answers a forwarded request whose write or answer never happened. The cause
+// goes to the log; this is the sentence a person reads.
 const requestNotAnsweredMessage = "the language server did not answer this request"
 
-// serverGoneMessage answers a request whose language server stopped while it was in flight, and
-// names the action the person can take.
+// serverGoneMessage answers a request whose language server stopped while it was in flight, and names the
+// action the person can take.
 const serverGoneMessage = "the language server for this file stopped; reopen the file to start it again"
 
 // notReadingMessage answers a message refused by a full queue, which means the server stopped
@@ -1052,9 +1051,9 @@ func (h *LSPHandler) framesBound() int { return boundFloor(h.maxQueuedFrames) }
 // messageBound is how far one workspace may fall behind its server.
 func (h *LSPHandler) messageBound() int { return boundFloor(h.maxQueuedMessages) }
 
-// forwardRequest remaps the request ID and hands it to its workspace's writer; channelID routes
-// the answer back. ctx is the connection's. The error it returns means the request never reached
-// the writer, and the caller unwinds whatever waited on it.
+// forwardRequest remaps the request id and hands the message to its workspace's writer; channelID routes
+// the answer back. ctx is the connection's. The error it returns means the request never reached the
+// writer, and the caller unwinds whatever waited on it.
 func (h *LSPHandler) forwardRequest(ctx context.Context, session *ClientSession, msg jsontext.Value, method, clientReqID string, channelID int64, workspaceKey string) error {
 	backendID := h.nextBackendID.Add(1)
 	backendIDStr := strconv.FormatInt(backendID, 10)
@@ -1067,8 +1066,8 @@ func (h *LSPHandler) forwardRequest(ctx context.Context, session *ClientSession,
 		h.answerError(session, evicted.clientReqID, evicted.channelID, pendingOverflowMessage(bound))
 	}
 
-	// turnBack answers a request the writer never took, so its mapping holds no slot for an answer
-	// that will not be sent.
+	// turnBack answers a request the writer never took, so its mapping holds no slot for an answer that
+	// will not be sent.
 	turnBack := func(message string) error {
 		session.forget(backendIDStr)
 		h.answerError(session, clientReqID, channelID, message)
@@ -1129,14 +1128,14 @@ func (h *LSPHandler) answerError(session *ClientSession, clientReqID string, cha
 	if err != nil {
 		return
 	}
-	// WithoutCancel: a request that was cancelled still gets its answer.
+	// The answer is queued without a context, so a request that was cancelled still gets it.
 	if !session.deliver(payload) {
 		logging.For(logging.LSP).Debugf("client %d: the failure of request %s had nowhere to go", session.clientID, clientReqID)
 	}
 }
 
-// forwardRaw hands one message to the workspace's writer without ID remapping. A refused message
-// is logged rather than answered: it has no id.
+// forwardRaw hands one message to the workspace's writer without id remapping. A refused message is
+// logged rather than answered: it has no id.
 func (h *LSPHandler) forwardRaw(ctx context.Context, session *ClientSession, msg jsontext.Value, method, workspaceKey string) {
 	h.mu.Lock()
 	ws, ok := h.workspaces[workspaceKey]
@@ -1162,7 +1161,8 @@ func (h *LSPHandler) forwardRaw(ctx context.Context, session *ClientSession, msg
 		session.clientID, workspaceKey, method, h.messageBound())
 }
 
-// routeServerMessage routes a message from the language server to the appropriate client(s).
+// routeServerMessage sends a message from a language server to the client that needs it: an answer goes
+// by its id to one session, a notification to every session holding that workspace.
 func (h *LSPHandler) routeServerMessage(serverMsg jsontext.Value) {
 	var rpc JSONRPCMessage
 	if err := json.Unmarshal(serverMsg, &rpc); err != nil {
@@ -1180,7 +1180,7 @@ func (h *LSPHandler) routeServerMessage(serverMsg jsontext.Value) {
 		return
 	}
 
-	// A server request (id and method), e.g. window/workDoneProgress — unhandled, dropped.
+	// A server request (id and method), such as window/workDoneProgress, is unhandled and dropped.
 	if rpc.ID != nil && rpc.Method != "" {
 		return
 	}
@@ -1188,8 +1188,8 @@ func (h *LSPHandler) routeServerMessage(serverMsg jsontext.Value) {
 	// Neither id nor method: usually a truncated body read during teardown.
 }
 
-// routeNotification delivers a server notification to every session with active workspaces;
-// the client-side dispatcher scopes it to the channels sharing that workspace.
+// routeNotification delivers a server notification to every session with active workspaces; the
+// client-side dispatcher scopes it to the channels sharing that workspace.
 func (h *LSPHandler) routeNotification(serverMsg jsontext.Value) {
 	h.mu.Lock()
 	clients := make([]*ClientSession, 0, len(h.clients))
@@ -1207,8 +1207,8 @@ func (h *LSPHandler) routeNotification(serverMsg jsontext.Value) {
 	}
 }
 
-// routeResponse routes a server response back to the originating client with ID remapping.
-// In multiplex mode, includes a channel ID hint (_ch) for frontend routing.
+// routeResponse sends a server answer back to its client: the id is remapped to the browser's own, and _ch
+// names the virtual transport the browser routes it to.
 func (h *LSPHandler) routeResponse(serverMsg jsontext.Value, backendID string) {
 	h.mu.Lock()
 	var targetSession *ClientSession
@@ -1261,8 +1261,8 @@ func (h *LSPHandler) routeResponse(serverMsg jsontext.Value, backendID string) {
 	}
 }
 
-// mergeInitParams merges the config's InitParamsOverride into an initialize request and makes
-// sure workspaceFolders is set from rootUri (gopls v0.23+ requires it).
+// mergeInitParams merges the config's InitParamsOverride into an initialize request and makes sure
+// workspaceFolders is set from rootUri, which gopls v0.23+ requires.
 func mergeInitParams(msg jsontext.Value, cfg *ServerConfig) jsontext.Value {
 	var msgMap map[string]any
 	if err := json.Unmarshal(msg, &msgMap); err != nil {
@@ -1289,8 +1289,8 @@ func mergeInitParams(msg jsontext.Value, cfg *ServerConfig) jsontext.Value {
 		return msg // unexpected type, forward as-is
 	}
 
-	// gopls v0.23+ wants workspaceFolders set and advertised. "rootUri" is the wire spelling;
-	// only the Go local is rootURI.
+	// gopls v0.23+ wants workspaceFolders set and advertised. "rootUri" is the wire spelling; only the
+	// Go local is rootURI.
 	if rootURI, ok := params["rootUri"]; ok && rootURI != nil && rootURI != "" {
 		if _, hasFolders := params["workspaceFolders"]; !hasFolders {
 			params["workspaceFolders"] = []map[string]any{
@@ -1331,7 +1331,7 @@ func mergeInitParams(msg jsontext.Value, cfg *ServerConfig) jsontext.Value {
 	return result
 }
 
-// remapRequestID replaces the "id" field in a JSON-RPC request with a new backend ID.
+// remapRequestID replaces the "id" field of a JSON-RPC request with a new backend id.
 func remapRequestID(msg jsontext.Value, backendID int64) jsontext.Value {
 	var msgMap map[string]any
 	if err := json.Unmarshal(msg, &msgMap); err != nil {
@@ -1345,11 +1345,11 @@ func remapRequestID(msg jsontext.Value, backendID int64) jsontext.Value {
 	return result
 }
 
-// remapResponseIDWithChannel replaces the "id" field, and when channelID > 0 adds {"_ch": n}
-// so the frontend routes the response to the right virtual transport.
+// remapResponseIDWithChannel replaces the "id" field, and when channelID is above 0 it adds {"_ch": n} so
+// the browser routes the answer to the right virtual transport.
 //
-// clientID is the raw JSON of the id the client sent, so it goes back as a jsontext.Value: JSON-RPC
-// allows a number or a string, and a client that sent 5 must get 5, not "5".
+// clientID is the raw JSON of the id the client sent, so it goes back as a jsontext.Value: JSON-RPC allows
+// a number or a string, and a client that sent 5 must get 5, not "5".
 func remapResponseIDWithChannel(msg jsontext.Value, clientID string, channelID int64) jsontext.Value {
 	var msgMap map[string]any
 	if err := json.Unmarshal(msg, &msgMap); err != nil {
@@ -1366,8 +1366,8 @@ func remapResponseIDWithChannel(msg jsontext.Value, clientID string, channelID i
 	return result
 }
 
-// sessionsUsingLocked counts the connected sessions that still reference workspaceKey. Callers
-// hold h.mu and take each session's lock second.
+// sessionsUsingLocked counts the connected sessions that still reference workspaceKey. Callers hold h.mu
+// and take each session's lock second.
 func (h *LSPHandler) sessionsUsingLocked(workspaceKey string) int {
 	used := 0
 	for _, s := range h.clients {
@@ -1394,8 +1394,8 @@ func (h *LSPHandler) sendLSPReady(session *ClientSession, channelID int64) {
 	session.deliver(data)
 }
 
-// BroadcastLSPReset sends $server/lspReset to every session, which tells the frontend to clear
-// stale channels.
+// BroadcastLSPReset sends $server/lspReset to every session, which tells the browser to clear stale
+// channels.
 func (h *LSPHandler) BroadcastLSPReset() {
 	msg, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",

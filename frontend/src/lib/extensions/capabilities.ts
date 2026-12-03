@@ -75,12 +75,10 @@ export const SUPPORTED_CAPABILITIES: Record<string, CapabilityDef> = {
 };
 
 /**
- * Compute the set of capabilities to grant an extension.
- * Always returns a subset of the manifest's requested permissions that exist
- * in the catalog — least privilege. Unknown/unsupported names are dropped.
- *
- * Implied permissions need no manifest declaration (applied by the channel —
- * see `ExtensionHostChannel`)
+ * Compute the set of capabilities to grant an extension. The result is always a subset of the
+ * manifest's requested permissions that exist in the catalog — least privilege — and a name
+ * that is unknown or unsupported is dropped. An implied permission needs no manifest
+ * declaration; `ExtensionHostChannel` applies it.
  */
 export function computeGrants(requested: string[] | undefined): string[] {
     if (!requested || !Array.isArray(requested)) return [];

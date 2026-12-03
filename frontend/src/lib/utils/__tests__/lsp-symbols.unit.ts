@@ -2,14 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { requestLSPSymbols, flattenSymbols } from '$lib/utils/lsp-symbols';
 
 /**
- * The LSP documentSymbol response is the ONLY source for sticky-scroll
- * declaration scopes, so these tests pin the range mapping that makes the
- * sticky bar accurate:
+ * The LSP `documentSymbol` response is the only source for sticky-scroll declaration scopes, so
+ * these tests pin the range mapping that makes the sticky bar accurate:
  *   line    = selectionRange.start.line + 1  (where the header text is)
- *   endLine = range.end.line + 1             (end of the FULL body)
- * A full-body endLine is what keeps the header pinned while the viewport
- * top is inside the body (e.g. header on line 10, body to line 40, viewport
- * top at line 12 → header still shown).
+ *   endLine = range.end.line + 1             (end of the full body)
+ * A full-body endLine is what keeps the header pinned while the viewport top sits inside the body:
+ * header on line 10, body to line 40, viewport top at line 12, and the header still shows.
  */
 
 // LSP fixture for a document like:
@@ -46,7 +44,6 @@ describe('requestLSPSymbols — sync before request', () => {
         const client = fakeClient(makeDocumentSymbolFixture());
         await requestLSPSymbols(client, '/tmp/x.ts');
         expect(client.sync).toHaveBeenCalledTimes(1);
-        // sync must happen before the documentSymbol request
         expect(client.sync.mock.invocationCallOrder[0]).toBeLessThan(
             client.request.mock.invocationCallOrder[0],
         );
@@ -59,11 +56,9 @@ describe('requestLSPSymbols — DocumentSymbol (nested) mapping', () => {
         expect(symbols).not.toBeNull();
         expect(symbols).toHaveLength(1);
         const cls = symbols![0];
-        // line: header text position (selectionRange.start.line + 1)
         expect(cls.line).toBe(10);
-        // endLine: FULL body end (range.end.line + 1) — NOT the selectionRange
-        // end (which is also line 10). This is what pins the sticky header
-        // while scrolling through the class body.
+        // endLine is the full body end, not the selectionRange end, which is also line 10 here. That
+        // is what pins the sticky header while the reader scrolls through the class body.
         expect(cls.endLine).toBe(30);
         const method = cls.children![0];
         expect(method.line).toBe(12);
@@ -74,7 +69,6 @@ describe('requestLSPSymbols — DocumentSymbol (nested) mapping', () => {
         const symbols = await requestLSPSymbols(fakeClient(makeDocumentSymbolFixture()), '/tmp/x.ts');
         const flat = flattenSymbols(symbols!);
         expect(flat.map((s) => s.name)).toEqual(['Foo', 'bar']);
-        // bar is contained in Foo's range
         const foo = flat[0];
         const bar = flat[1];
         expect(bar.line).toBeGreaterThanOrEqual(foo.line);
@@ -105,8 +99,7 @@ describe('requestLSPSymbols — availability & failure', () => {
 });
 
 describe('requestLSPSymbols — SymbolInformation (flat) mapping', () => {
-    // Flat responses (location.range, no children) are re-nested by range
-    // containment.
+    // A flat response carries location.range and no children, and is re-nested by range containment.
     const flatFixture = [
         {
             name: 'Foo',

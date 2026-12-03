@@ -51,7 +51,7 @@ function configuration(): MermaidConfig {
         // Escaped label text: no click callbacks, no link URLs, no HTML in a `<foreignObject>`.
         securityLevel: 'strict',
         htmlLabels: false,
-        // A diagram that does not parse throws instead of drawing an error picture of its own.
+        // A diagram that does not parse throws; the library draws no error picture of its own.
         suppressErrorRendering: true,
         theme: 'dark',
         maxTextSize: MAX_SOURCE_LENGTH,
@@ -82,7 +82,7 @@ async function loadMermaid(): Promise<typeof import('mermaid').default> {
 function imageDataUrl(markup: string): string {
     const bytes = new TextEncoder().encode(markup);
     let binary = '';
-    // Chunked: handing every byte to one `fromCharCode` builds the string quadratically.
+    // The loop chunks the bytes: handing every byte to one `fromCharCode` builds the string quadratically.
     for (let i = 0; i < bytes.length; i += 8192) {
         binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
     }

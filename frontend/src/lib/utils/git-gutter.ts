@@ -8,7 +8,7 @@ import {
 import { mergeMarkers } from './diff-gutter';
 import { Z } from '$lib/constants/z-layers';
 
-/** Layout info for a document line, in content coordinates
+/** ScrollbarLineLayout is one document line's box, in content coordinates
  * (`block.top` is relative to the top of the document). */
 export interface ScrollbarLineLayout {
     top: number;
@@ -19,7 +19,7 @@ export interface ScrollbarLineLayout {
 /** Compute the (y, h) rect of a marker band on the scrollbar annotation canvas.
  *
  * Positions derive from `layout` (the line's measured block + document content height) so
- * wrapped lines and folded regions land where they really are; without a layout this falls
+ * wrapped lines and folded regions land at their real position; without a layout this falls
  * back to a plain line-count fraction.
  *
  * @param boundary - place the band at the line's bottom edge instead of its center, for
@@ -64,7 +64,7 @@ interface IndicatorDef {
     pattern: [number, number];
 }
 
-/** Gutter marker that renders colored indicator(s) + line number. */
+/** GitLineMarker is a gutter row carrying colored indicators and a line number. */
 class GitLineMarker extends GutterMarker {
     readonly lineNum: number;
     readonly indicators: IndicatorDef[];
@@ -80,12 +80,11 @@ class GitLineMarker extends GutterMarker {
     toDOM(): HTMLElement {
         const el = document.createElement('div');
         el.style.cssText = 'display:flex;align-items:center;gap:4px;height:100%';
-        // data-line lets gutter interactions (e.g. line-selection for task
-        // creation) resolve the exact document line without coordinate math.
+        // data-line lets a gutter interaction, such as line-selection for task
+        // creation, resolve the exact document line without coordinate math.
         el.dataset.line = String(this.lineNum);
         if (this.title) el.title = this.title;
 
-        // Overlay of indicators (positioned on top of each other)
         const overlay = document.createElement('span');
         overlay.style.cssText =
             'position:relative;display:inline-block;width:10px;height:100%;flex-shrink:0';
@@ -93,14 +92,12 @@ class GitLineMarker extends GutterMarker {
         for (const ind of this.indicators) {
             const indicator = document.createElement('span');
             if (ind.shape === 'triangle') {
-                // Triangle anchored to bottom-left of overlay
                 indicator.style.cssText =
                     'position:absolute;bottom:0;left:2px;' +
                     'width:6px;height:6px;' +
                     'background:' + ind.color + ';' +
                     'clip-path:polygon(0 0, 0 100%, 100% 100%)';
             } else {
-                // Stripe centered in overlay
                 const [colorPx, gapPx] = ind.pattern;
                 const total = colorPx + gapPx;
                 indicator.style.cssText =
@@ -140,7 +137,7 @@ class GitLineMarker extends GutterMarker {
     }
 }
 
-/** Plain line number marker (no colored stripe). */
+/** PlainLineMarker is a gutter row carrying a line number and no indicator. */
 class PlainLineMarker extends GutterMarker {
     readonly lineNum: number;
     readonly title: string;
@@ -174,12 +171,13 @@ class PlainLineMarker extends GutterMarker {
     }
 }
 
-/** Per-editor mutable state — updated directly by editors after save.
- * Avoids CodeMirror state transactions entirely (no stale view issues).
+/**
+ * GitGutterState is the per-editor mutable state, which the editor writes directly after a save. It
+ * holds no CodeMirror state transaction, so a marker map is never read from a stale view.
  *
- * @param initialMarkers - Pre-computed markers from server (diff vs HEAD), keyed by baseline line number
- * @param baselineContent - File content as read from disk (before user edits)
- * @param current - Last computed document content (for change detection)
+ * @param initialMarkers - Markers from the server (diff vs HEAD), keyed by baseline line number
+ * @param baselineContent - File content as read from disk, before the person's edits
+ * @param current - Last computed document content, which a recompute compares against
  * @param map - Merged markers keyed by current document line number
  */
 export interface GitGutterState {
@@ -190,8 +188,9 @@ export interface GitGutterState {
     mapVersion: number; // incremented whenever map is recomputed
 }
 
-/** CodeMirror extension for VS Code-style git gutter indicators: colored stripes left of
- * the line numbers (green added, blue modified).
+/**
+ * gitGutter builds the CodeMirror extension that draws the git gutter: colored stripes left of the
+ * line numbers (green added, blue modified).
  *
  * Usage:
  *   const { extension, state } = gitGutter({ title: 'Create a task from selected lines' });
@@ -214,11 +213,9 @@ export function gitGutter(options?: { title?: string | (() => string) }) {
             const ln = view.state.doc.lineAt(line.from).number;
             const current = view.state.doc.toString();
 
-            // Recompute when content changes
             if (current !== state.current) {
                 state.current = current;
                 const merged = mergeMarkers(state.initialMarkers, state.baselineContent, current);
-                // Convert to typed map
                 const map = new Map<number, ('added' | 'modified' | 'removed')[]>();
                 for (const [ln, types] of merged) {
                     map.set(ln, types as ('added' | 'modified' | 'removed')[]);
@@ -257,8 +254,7 @@ export function gitGutter(options?: { title?: string | (() => string) }) {
         },
     });
 
-    // Scrollbar annotation — canvas overlay showing colored marks for changed lines
-    // Tracks mapVersion to detect when gutter recomputes markers
+    // scrollbarAnnotation is a canvas overlay marking the changed lines along the scrollbar.
     const scrollbarAnnotation = ViewPlugin.fromClass(
         class {
             container: HTMLElement;
@@ -275,7 +271,8 @@ export function gitGutter(options?: { title?: string | (() => string) }) {
                 view.dom.appendChild(this.container);
                 this.position(view);
 
-                // Schedule an initial positioning and redraw after the first render pass.
+                // Geometry is real only after the first render pass, so the plugin positions and
+                // draws the overlay once more then.
                 requestAnimationFrame(() => {
                     this.position(view);
                     this.redraw(view);
@@ -297,7 +294,7 @@ export function gitGutter(options?: { title?: string | (() => string) }) {
                 const ctx = this.canvas.getContext('2d');
                 if (!ctx) return;
                 const scroller = view.scrollDOM;
-                // No vertical scrollbar — nothing to annotate. Hide the overlay so
+                // Without a vertical scrollbar there is nothing to annotate. The overlay hides so
                 // the colored bands never paint over the code area.
                 if (!hasVerticalScrollbar(scroller.scrollHeight, scroller.clientHeight)) {
                     this.container.style.display = 'none';
@@ -311,8 +308,8 @@ export function gitGutter(options?: { title?: string | (() => string) }) {
                 if (totalLines === 0) return;
                 ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
-                // When a horizontal scrollbar is present it occupies the bottom
-                // strip of the scroller — keep marks out of that region.
+                // A horizontal scrollbar takes the bottom strip of the scroller, so marks stay out
+                // of that region.
                 const usableHeight =
                     scroller.scrollWidth > scroller.clientWidth
                         ? Math.max(0, Math.min(this.canvas.height, scroller.clientHeight))
@@ -360,7 +357,7 @@ export function gitGutter(options?: { title?: string | (() => string) }) {
                 if (versionChanged) this.lastVersion = state.mapVersion;
                 
                 if (versionChanged || update.docChanged || update.viewportChanged || update.geometryChanged) {
-                    // Double rAF: wait for gutter lineMarker to run, then redraw
+                    // Two frames: the gutter's lineMarker runs in the first, the redraw in the second.
                     requestAnimationFrame(() => requestAnimationFrame(() => this.redraw(update.view)));
                 }
             }
@@ -380,7 +377,6 @@ export function gitGutter(options?: { title?: string | (() => string) }) {
         }
     );
 
-    // CSS for the scrollbar annotation container and scroller overflow
     const scrollbarTheme = EditorView.baseTheme({
         '.cm-scrollbarAnnotation': {
             position: 'absolute',

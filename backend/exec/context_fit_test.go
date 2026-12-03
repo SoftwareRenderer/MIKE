@@ -7,7 +7,7 @@ import (
 	"mike/backend/types"
 )
 
-// lastReportedPrompt walks back to the newest assistant row the provider answered.
+// TestLastReportedPrompt walks back to the newest assistant row the provider answered.
 func TestLastReportedPrompt(t *testing.T) {
 	t.Parallel()
 	rows := []types.TaskMessage{
@@ -25,7 +25,8 @@ func TestLastReportedPrompt(t *testing.T) {
 	}
 }
 
-// A tool_call is sent with its arguments, which is how a long command reaches the model.
+// TestEstimatePromptTokensCountsToolCallArguments prices a tool_call with its arguments, which is how a
+// long command reaches the model.
 func TestEstimatePromptTokensCountsToolCallArguments(t *testing.T) {
 	t.Parallel()
 	withCall := types.ChatMessage{Role: "assistant"}
@@ -40,7 +41,8 @@ func TestEstimatePromptTokensCountsToolCallArguments(t *testing.T) {
 	}
 }
 
-// A megabyte of base64 has a word per line at most, so only its bytes tell the gate what it costs.
+// TestEstimateTokensPricesDenseTextByItsBytes charges a megabyte of base64 by its bytes: it has a word per
+// line at most, so only the bytes tell the gate what it costs.
 func TestEstimateTokensPricesDenseTextByItsBytes(t *testing.T) {
 	t.Parallel()
 	blob := denseBlob(1<<20, 76)
@@ -53,8 +55,8 @@ func TestEstimateTokensPricesDenseTextByItsBytes(t *testing.T) {
 	}
 }
 
-// Both gates must cross at the same token count, or a run summarizes at one number and gets refused at
-// another.
+// TestPromptBudget holds that both gates cross at the same token count, or a run summarizes at one number
+// and gets refused at another.
 func TestPromptBudget(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -78,7 +80,7 @@ func TestPromptBudget(t *testing.T) {
 	}
 }
 
-// The summarize trigger fires at exactly promptBudget.
+// TestPromptBudgetIsWhereSummarizeFires triggers summarization at exactly promptBudget.
 func TestPromptBudgetIsWhereSummarizeFires(t *testing.T) {
 	t.Parallel()
 	for _, window := range []int{4096, 8192, 32768} {

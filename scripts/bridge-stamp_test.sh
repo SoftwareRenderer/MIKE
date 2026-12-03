@@ -40,7 +40,7 @@ else
     fail=1
 fi
 
-# --- the hashed set really is the bridge's sources -----------------------------------
+# --- the hashed set is the bridge's sources ------------------------------------------
 sources="$("$SCRIPT" sources)"
 for want_file in pkg/bridge/agent/main.go pkg/bridge/agent/bash.go pkg/bridge/agent/handler.go pkg/bridge/protocol/request.go; do
     if grep -q "$want_file" <<<"$sources"; then

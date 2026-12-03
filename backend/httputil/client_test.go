@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// TestClientRedirectPolicyIsWhatTheConstructorChose: one rule, two clients, stated by which one you
-// asked for. A client that follows a redirect has already reached a host nothing validated, so the
+// TestClientRedirectPolicyIsWhatTheConstructorChose: one rule, two clients, decided by the constructor
+// used. A client that follows a redirect has already reached a host nothing validated, so the
 // single-attempt client must report the 3xx itself; the client behind a URL the server chose follows it.
 func TestClientRedirectPolicyIsWhatTheConstructorChose(t *testing.T) {
 	for _, tc := range []struct {
@@ -82,8 +82,8 @@ func TestClientsShareOneTransport(t *testing.T) {
 	}
 }
 
-// The one place a non-public address becomes reachable, and only for the host a person typed: that exact
-// host on loopback, and nothing else is admitted even when named.
+// A non-public address becomes reachable in one place, and only for the host a person typed: that
+// exact host on loopback. Nothing else is admitted even when named.
 
 func TestGrantedEgressClientReachesLoopbackForTheGrantedHost(t *testing.T) {
 	reached := false
@@ -114,7 +114,7 @@ func TestGrantedEgressClientRefusesLoopbackForAnyOtherHost(t *testing.T) {
 		granted []string
 	}{
 		{"a different host", []string{"searx.test"}},
-		// The grant matches the dial hostname, so loopback reached under another name is not named.
+		// The grant matches the dial hostname, so loopback under another name is not named.
 		{"another name for this machine", []string{"localhost"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,7 +133,7 @@ func TestGrantedEgressClientRefusesLoopbackForAnyOtherHost(t *testing.T) {
 	}
 }
 
-// The exception is loopback only, not every host a person names.
+// TestGrantedEgressClientRefusesTheMetadataAddress: the exception is loopback only, not every host a person names.
 func TestGrantedEgressClientRefusesTheMetadataAddress(t *testing.T) {
 	client := NewExtensionEgressClientGranting(2*time.Second, []string{"169.254.169.254"})
 	_, err := client.Get("http://169.254.169.254/latest/meta-data/")
@@ -145,7 +145,7 @@ func TestGrantedEgressClientRefusesTheMetadataAddress(t *testing.T) {
 	}
 }
 
-// The widening is per call: with nothing granted, nothing changes.
+// TestGrantedEgressClientWithNoGrantsIsTheStrictClient: the widening is per call, so with nothing granted nothing changes.
 func TestGrantedEgressClientWithNoGrantsIsTheStrictClient(t *testing.T) {
 	if NewExtensionEgressClientGranting(time.Second, nil) == nil {
 		t.Fatal("no client")
@@ -158,10 +158,10 @@ func TestGrantedEgressClientWithNoGrantsIsTheStrictClient(t *testing.T) {
 	}
 }
 
-// TestNewStreamClientIsUnboundedAndOnItsOwnPool: the two properties that make it the streaming
-// client. No timeout, because a completion is finished by its last token and not by the clock; a
-// pool of its own, because its keepalive floor must not become every extension's and every update
-// check's keepalive policy.
+// TestNewStreamClientIsUnboundedAndOnItsOwnPool: the two properties that make it the
+// streaming client. No timeout, because a completion is finished by its last token and not
+// by the clock; a pool of its own, because its keepalive floor must not become every
+// extension's and every update check's keepalive policy.
 func TestNewStreamClientIsUnboundedAndOnItsOwnPool(t *testing.T) {
 	stream := NewStreamClient()
 	if stream.Timeout != 0 {

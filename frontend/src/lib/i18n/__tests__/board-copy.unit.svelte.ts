@@ -5,9 +5,9 @@ import { en, type MessageKey } from '$lib/i18n/en';
 /**
  * The board + task view's copy, asserted at the catalog boundary:
  *
- *  - every key the batch owns resolves to English rather than to its own key — a rename
- *    that drops a key prints the key on the board, and `t()`'s typed argument cannot
- *    catch a cast or a pack template;
+ *  - every key the board and the task view render resolves to English rather than to
+ *    its own key — a rename that drops a key prints the key on the board, and `t()`'s
+ *    typed argument cannot catch a cast or a pack template;
  *  - plurals ride `Intl.PluralRules` through `t(…, { count })`, so no component has to
  *    keep a `count === 1 ? 's' : ''` of its own.
  *
@@ -20,7 +20,7 @@ import { en, type MessageKey } from '$lib/i18n/en';
  * task-header-sandbox-dot, …) stay anchored on the English literals.
  */
 
-/** Every key this batch appended to the catalog of record. */
+/** Every board and task-view key resolved through the catalog of record. */
 function batchKeys(): MessageKey[] {
     return (Object.keys(en) as MessageKey[]).filter(k => k.startsWith('board.') || k.startsWith('task.'));
 }
@@ -29,8 +29,8 @@ describe('board + task view catalog', () => {
     beforeEach(() => resetToEnglish());
 
     it('owns a section of the catalog', () => {
-        // Guards against a half-migrated batch: keys are expected, and a rename that
-        // drops them must fail here rather than print keys on screen.
+        // A rename that drops one of these keys must fail here rather than print the
+        // key on screen.
         expect(batchKeys().length).toBeGreaterThan(60);
     });
 
@@ -43,10 +43,9 @@ describe('board + task view catalog', () => {
     });
 
     it('counts through Intl.PluralRules, including zero and fractions', () => {
-        // `${n} task${n > 1 ? 's' : ''}` and friends — now one plural table each, and the
-        // rules answer with the `other` form for 0 and for fractions, which is what English
-        // says and what every other language needs its own table for. A `count === 1` test
-        // would have made all three of those singular.
+        // Each of these is one plural table: the rules answer with the `other` form for
+        // 0 and for fractions, which is what English says and what every other language
+        // needs its own table for. A `count === 1` branch would make all three singular.
         expect(t('board.toast.started', { count: 1 })).toBe('1 task started');
         expect(t('board.toast.started', { count: 3 })).toBe('3 tasks started');
         expect(t('board.clearDone.deleted', { count: 0 })).toBe('0 done tasks deleted');

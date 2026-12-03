@@ -11,9 +11,9 @@ export function trustedExecutionState(row: string | null | undefined, readAgains
     return row && readAgainst === boardCopy ? row : boardCopy;
 }
 
-/** isTaskPaused reports whether the user stopped an in-flight run, which resumes from here. Ask it of the value
- * trustedExecutionState() answers with, never of `status`: a stopped task stays `in_progress` and moves only
- * `execution_state`. */
+/** isTaskPaused reports whether the user stopped an in-flight run, which resumes from here. Ask it of
+ * the value trustedExecutionState() answers with, never of `status`: a stopped task stays `in_progress`
+ * and moves only `execution_state`. */
 export function isTaskPaused(executionState: string): boolean {
     return executionState === 'paused';
 }

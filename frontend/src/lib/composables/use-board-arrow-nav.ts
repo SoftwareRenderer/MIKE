@@ -38,7 +38,7 @@ export function resolveArrowTarget(opts: {
         if (colIdx >= 0) cardIdx = columns[colIdx].cards.findIndex((c) => c.contains(activeElement));
     }
 
-    // Neutral anchor (focus outside the ring, e.g. on <body>): first card of
+    // Neutral anchor (focus outside the ring, on <body> for instance): first card of
     // the first non-empty board column (backlog first), never the projects list.
     function neutralAnchor(): HTMLElement | null {
         for (const col of columns) if (!col.isProjects && col.cards.length) return col.cards[0];
@@ -56,7 +56,7 @@ export function resolveArrowTarget(opts: {
 
     if (colIdx === -1) return neutralAnchor();
     const dir = key === 'ArrowRight' ? 1 : -1;
-    // steps 1..n-1: every other column exactly once, cyclic through projects
+    // Steps 1..n-1 visit every other column exactly once, cyclic through projects.
     for (let step = 1; step < columns.length; step++) {
         const ci = (((colIdx + dir * step) % columns.length) + columns.length) % columns.length;
         if (columns[ci].cards.length) return columns[ci].cards[0];
@@ -64,7 +64,6 @@ export function resolveArrowTarget(opts: {
     return null;
 }
 
-// keyboard nav
 export function resolveOverviewArrowTarget(opts: {
     cards: HTMLElement[];
     activeElement: Element | null;

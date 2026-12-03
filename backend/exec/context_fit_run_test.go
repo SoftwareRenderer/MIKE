@@ -113,8 +113,8 @@ func fittedReadRun(t *testing.T, taskID, file string, tokens, window, reportedPr
 	return second, te
 }
 
-// A run that reads past its window must be handed a trimmed result, not a provider that refuses the
-// request and fails the task.
+// TestRunTrimsAnOversizedReadBeforeTheProviderSeesIt hands the run a trimmed result rather than a provider
+// that refuses the request and fails the task.
 func TestRunTrimsAnOversizedReadBeforeTheProviderSeesIt(t *testing.T) {
 	chdirRepoRoot(t)
 	const taskID = "fit-run"
@@ -145,8 +145,8 @@ func TestRunTrimsAnOversizedReadBeforeTheProviderSeesIt(t *testing.T) {
 	}
 }
 
-// The provider counted the conversation larger than a word count can price it, and its number is the one
-// the next result must be trimmed against.
+// TestRunTrimsWhatTheReportedUsagePutOverBudget trims against the provider's own count, which prices the
+// conversation larger than a word count can and is the number the next result must fit under.
 func TestRunTrimsWhatTheReportedUsagePutOverBudget(t *testing.T) {
 	chdirRepoRoot(t)
 	const window = 16000

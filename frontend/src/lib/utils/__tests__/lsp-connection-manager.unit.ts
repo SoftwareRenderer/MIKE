@@ -4,14 +4,12 @@ import { extensionManager } from '$lib/services/extension-manager.svelte';
 import type { Extension } from '$lib/types';
 
 /**
- * Tests for the LSP connection manager's message routing.
- *
- * They drive the real SharedLSPConnection.dispatchMessage — it reads no socket, so no WebSocket
- * mocking is needed (jsdom's is unreliable anyway). Connection lifecycle is covered by the backend
- * handler tests.
+ * These tests drive the real routing in `SharedLSPConnection`, which reads no socket, so nothing
+ * mocks a WebSocket (jsdom's is unreliable anyway). The backend handler tests cover connection
+ * lifecycle.
  */
 
-/** Helper to add a mock LSP extension to the manager. */
+/** addMockLSPExt puts one mock LSP extension into the manager. */
 function addMockLSPExt(name: string, language: string, extensions: string[]) {
     const ext: Extension = {
         id: `${name}-1`,
@@ -28,7 +26,7 @@ function addMockLSPExt(name: string, language: string, extensions: string[]) {
                     command: name,
                     args: [],
                     // A declared file type per suffix, which is what the backend and the editor
-                    // both route on now.
+                    // both route on.
                     file_types: extensions.map((e) => ({ extension: e, language_id: language })),
                     language,
                 },
@@ -52,7 +50,6 @@ function addMockLSPExt(name: string, language: string, extensions: string[]) {
  */
 describe('isLSPAvailable', () => {
   beforeEach(() => {
-    // Reset extensions before each test
     extensionManager.state.extensions = [];
   });
 
@@ -91,9 +88,9 @@ interface Channel {
 }
 
 /**
- * The routing rules live in SharedLSPConnection.dispatchMessage, and the cast is only because the
- * members are labelled private: dispatch reads no socket, so a connection built here is enough to
- * drive it. A copy of the routing in this file would pin nothing — it did, until it was replaced.
+ * dispatchMessage drives the routing in `SharedLSPConnection.dispatchMessage`. The cast is only
+ * because those members are labelled private, and a connection built here is enough to reach them.
+ * A copy of the routing in this file would pin nothing.
  */
 function dispatchMessage(channels: Channel[], data: string): void {
   const mgr = new SharedLSPConnection();
@@ -116,7 +113,6 @@ describe('LSP connection manager — message routing', () => {
       channels.push({ id: i, workspace, handler: null });
       received.push([]);
     }
-    // Wire up handlers
     for (let i = 0; i < channels.length; i++) {
       const idx = i;
       channels[i].handler = (msg) => received[idx].push(msg);
@@ -130,7 +126,6 @@ describe('LSP connection manager — message routing', () => {
       channels.push({ id: i + 1, workspace: workspaces[i], handler: null });
       received.push([]);
     }
-    // Wire up handlers
     for (let i = 0; i < channels.length; i++) {
       const idx = i;
       channels[i].handler = (msg) => received[idx].push(msg);
@@ -193,8 +188,8 @@ describe('LSP connection manager — message routing', () => {
     );
 
     it('broadcasts global notifications to all channels regardless of workspace', () => {
-      // The branch is "no textDocument.uri", so any method without one takes this path — `$/progress`
-      // included, which the single-workspace describe pins by name.
+      // The branch is "no textDocument.uri", so any method without one takes this path —
+      // `$/progress` included, which the single-workspace describe pins by name.
       dispatchMessage(channels, JSON.stringify({
         jsonrpc: '2.0',
         method: 'window/logMessage',
@@ -265,7 +260,6 @@ describe('LSP connection manager — message routing', () => {
   describe('channel lifecycle', () => {
     it('handles removed channels', () => {
       setup(3);
-      // Simulate removing channel 2
       channels[1].handler = null;
 
       dispatchMessage(channels, JSON.stringify({
@@ -337,7 +331,6 @@ describe('LSP connection manager — message routing', () => {
         _ch: 1,
       }));
 
-      // Notification handlers should NOT receive this message
       expect(received[0]).toHaveLength(0);
       expect(received[1]).toHaveLength(0);
       expect(received[2]).toHaveLength(0);

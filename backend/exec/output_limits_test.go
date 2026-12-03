@@ -15,8 +15,9 @@ import (
 	"mike/pkg/logging"
 )
 
-// A sandboxed command writes whatever it likes and the bridge hands over the whole stream, while
-// the result is truncated to 50 KB for the model: keeping everything buys nothing.
+// TestCaptureOutputStopsAtTheCaptureLimit: a sandboxed command writes whatever it likes and the
+// bridge hands over the whole stream, while the result is truncated to 50 KB for the model:
+// keeping everything buys nothing.
 func TestCaptureOutputStopsAtTheCaptureLimit(t *testing.T) {
 	t.Parallel()
 	const produced = 4 * toolresult.MaxCaptureBytes
@@ -34,8 +35,9 @@ func TestCaptureOutputStopsAtTheCaptureLimit(t *testing.T) {
 	}
 }
 
-// The operator's half of the same cut: the marker goes to the model, the count goes to the log with
-// the task it belongs to. Not t.Parallel — TestSink redirects the process's log for its duration.
+// TestCaptureOutputReportsDroppedBytesToTheLog: the operator's half of the same cut: the marker
+// goes to the model, the count goes to the log with the task it belongs to. Not t.Parallel —
+// TestSink redirects the process's log for its duration.
 func TestCaptureOutputReportsDroppedBytesToTheLog(t *testing.T) {
 	buf, restore := logging.TestSink()
 	defer restore()
@@ -64,7 +66,8 @@ func TestCaptureOutputStaysSilentUnderTheLimit(t *testing.T) {
 	}
 }
 
-// The same rule GET /api/fs/read applies: stat first, refuse, do not read the host into memory.
+// TestReadFileCappedRefusesAFilePastTheLimit: the same rule as GET /api/fs/read — stat first, refuse,
+// and do not read the host file into memory.
 func TestReadFileCappedRefusesAFilePastTheLimit(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "huge.bin")
@@ -98,7 +101,8 @@ func TestReadFileCappedReadsAFileWithinTheLimit(t *testing.T) {
 	}
 }
 
-// The tool path, not only the helper: the executor refuses and still answers the next call.
+// TestReadFileToolRefusesAFilePastTheLimit: the tool path, not only the helper: the executor
+// refuses and still answers the next call.
 func TestReadFileToolRefusesAFilePastTheLimit(t *testing.T) {
 	t.Parallel()
 	worktree := t.TempDir()
@@ -125,8 +129,8 @@ func TestReadFileToolRefusesAFilePastTheLimit(t *testing.T) {
 	}
 }
 
-// A command that exits non-zero prints the same bytes a succeeding one does, and its output is a tool result
-// like any other.
+// TestBashOutputIsCappedWhicheverWayTheCommandEnds: a command that exits non-zero prints the same
+// bytes a succeeding one does, and its output is a tool result like any other.
 func TestBashOutputIsCappedWhicheverWayTheCommandEnds(t *testing.T) {
 	t.Parallel()
 	worktree := t.TempDir()
@@ -161,7 +165,8 @@ func TestBashOutputIsCappedWhicheverWayTheCommandEnds(t *testing.T) {
 	}
 }
 
-// This test is not parallel, because TestSink redirects the process log for its duration.
+// TestBashOutputCapReportsTheDroppedBytesToTheLog runs without t.Parallel, because TestSink redirects the
+// process log for its duration.
 func TestBashOutputCapReportsTheDroppedBytesToTheLog(t *testing.T) {
 	buf, restore := logging.TestSink()
 	defer restore()

@@ -29,7 +29,7 @@ export const HISTORY_DENSITY_BREAKPOINTS = {
     tighest: 180,
 } as const;
 
-/** Resolve the layout density for a commit-row width in px. */
+/** getHistoryDensity answers the layout density for a commit-row width in px. */
 export function getHistoryDensity(width: number): HistoryDensity {
     if (width >= HISTORY_DENSITY_BREAKPOINTS.compact) return 'normal';
     if (width >= HISTORY_DENSITY_BREAKPOINTS.tight) return 'compact';
@@ -42,16 +42,16 @@ interface CommitTooltipContext {
     primaryBranch: string | null;
     /** Whether the commit is the origin tip of the current branch. */
     isOriginTip: boolean;
-    /** Human-readable full date (e.g. "2024-05-04 14:30:00"), if parseable. */
+    /** The commit's full date in display form (for example "2024-05-04 14:30:00"), '' when it does not parse. */
     dateFormatted: string;
 }
 
 /**
- * Build the multi-line row tooltip for a commit.
+ * buildCommitTooltip builds the multi-line row tooltip for a commit.
  *
- * Returns `undefined` for `normal` density (per-field span titles are used
- * there). For narrower densities the tooltip carries every field the row may
- * hide — subject, author, full date, branch, origin marker, short hash.
+ * It answers `undefined` for `normal` density, where each span carries its own title. For narrower
+ * densities the tooltip carries every field the row may hide — subject, author, full date, branch,
+ * origin marker, short hash.
  */
 export function buildCommitTooltip(commit: GitCommit, density: HistoryDensity, ctx: CommitTooltipContext): string | undefined {
     if (density === 'normal') return undefined;

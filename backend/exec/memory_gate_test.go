@@ -120,7 +120,7 @@ func TestMemoryGateCancelCleansUp(t *testing.T) {
 
 func TestMemoryGateFIFONoJumping(t *testing.T) {
 	t.Parallel()
-	// B must not receive a grant while A is ahead of it in the queue,
+	// B does not receive a grant while A is ahead of it in the queue,
 	// even when B alone would fit after a release.
 	g := &MemoryGate{}
 	g.SetCapacity(1000)
@@ -184,8 +184,9 @@ func isGranted(t *testing.T, done <-chan struct{}) {
 	}
 }
 
-// The ceiling is MIKE's share of the machine: a host with nothing left admits a task while MIKE's own
-// charge fits, and a task waits only once MIKE has spent the ceiling.
+// TestMemoryGateAdmitsOnMIKEsOwnCharge: the ceiling is MIKE's share of the machine — a host with
+// nothing left admits a task while MIKE's own charge fits, and a task waits only once MIKE has
+// spent the ceiling.
 func TestMemoryGateAdmitsOnMIKEsOwnCharge(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
@@ -203,9 +204,9 @@ func TestMemoryGateAdmitsOnMIKEsOwnCharge(t *testing.T) {
 	isGranted(t, waiting)
 }
 
-// The two rules answer different questions and neither vetoes the other: a host with 2 % of its RAM
-// free still admits a task whose charge fits MIKE's ceiling. What that leads to is the supervisor
-// pausing someone (HostMemoryTight), not the gate refusing.
+// TestMemoryGateAdmitsWhileTheHostIsTight: the two rules answer different questions and neither
+// vetoes the other — a host with 2 % of its RAM free still admits a task whose charge fits MIKE's
+// ceiling. The supervisor pauses someone (HostMemoryTight); the gate does not refuse.
 func TestMemoryGateAdmitsWhileTheHostIsTight(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
@@ -217,8 +218,9 @@ func TestMemoryGateAdmitsWhileTheHostIsTight(t *testing.T) {
 	isGranted(t, granted(g, 200))
 }
 
-// A container is charged max(held, limit) by the managers, so an idle sandbox capped at 800 MB leaves
-// 200 MB of a 1000 MB ceiling — not the few megabytes it happens to hold.
+// TestMemoryGateChargeAlreadyCarriesTheCap: a container is charged max(held, limit) by the
+// managers, so an idle sandbox capped at 800 MB leaves 200 MB of a 1000 MB ceiling — not the few
+// megabytes it happens to hold.
 func TestMemoryGateChargeAlreadyCarriesTheCap(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
@@ -233,7 +235,8 @@ func TestMemoryGateChargeAlreadyCarriesTheCap(t *testing.T) {
 	isGranted(t, done)
 }
 
-// An uncapped task is admitted on measured room alone, and waits when there is none.
+// TestMemoryGateUncappedTaskWaitsOnlyWhenThereIsNoRoom: an uncapped task is admitted on measured
+// room alone, and waits when there is none.
 func TestMemoryGateUncappedTaskWaitsOnlyWhenThereIsNoRoom(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
@@ -250,8 +253,8 @@ func TestMemoryGateUncappedTaskWaitsOnlyWhenThereIsNoRoom(t *testing.T) {
 	isGranted(t, done)
 }
 
-// A host that cannot be read is not treated as an empty one: the budget falls back to its
-// reservations.
+// TestMemoryGateUnmeasuredFallsBackToLedger: a host that cannot be read is not treated as an empty
+// one — the budget falls back to its reservations.
 func TestMemoryGateUnmeasuredFallsBackToLedger(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
@@ -287,9 +290,10 @@ func TestMemoryGateHostMemoryTight(t *testing.T) {
 	}
 }
 
-// A non-sandboxed run books the reservation its sandbox would have taken, because its agent CLI runs on
-// the host and no cgroup will ever report it. The booking survives confirmMemReservation — there is no
-// container to hand it to — and comes back when the run ends.
+// TestMemSlotReservationCoversAHostRun: a non-sandboxed run books the reservation its sandbox
+// would have taken, because its agent CLI runs on the host and no cgroup will ever report it. The
+// booking survives confirmMemReservation — there is no container to hand it to — and comes back
+// when the run ends.
 func TestMemSlotReservationCoversAHostRun(t *testing.T) {
 	t.Parallel()
 	te, setup := memSlotFixture(t, false, 512)
@@ -315,8 +319,9 @@ func TestMemSlotReservationCoversAHostRun(t *testing.T) {
 	}
 }
 
-// A sandboxed run books the same number and hands it over at container creation: from then the budget
-// counts the container, so holding the reservation too would charge it twice.
+// TestMemSlotReservationIsSpentAtContainerCreation: a sandboxed run books the same number and hands
+// it over at container creation — from then the budget counts the container, so holding the
+// reservation too would charge it twice.
 func TestMemSlotReservationIsSpentAtContainerCreation(t *testing.T) {
 	t.Parallel()
 	te, setup := memSlotFixture(t, true, 512)
@@ -330,8 +335,9 @@ func TestMemSlotReservationIsSpentAtContainerCreation(t *testing.T) {
 	}
 }
 
-// An uncapped project reserves 0, so it is admitted on room alone rather than blocking on a number it
-// never chose. The booking is still returned, which is the same call a capped run makes.
+// TestMemSlotReservationOfAnUncappedProjectIsNothing: an uncapped project reserves 0, so it is
+// admitted on room alone rather than blocking on a number it never chose. The booking is still
+// returned, which is the same call a capped run makes.
 func TestMemSlotReservationOfAnUncappedProjectIsNothing(t *testing.T) {
 	t.Parallel()
 	te, setup := memSlotFixture(t, false, 0)
@@ -344,9 +350,9 @@ func TestMemSlotReservationOfAnUncappedProjectIsNothing(t *testing.T) {
 	}
 }
 
-// What the containers hold is reported beside what they cost, because the gap between the two is the
-// number an operator needs to read a paused task's log: a container capped at 800 MB and holding 40
-// occupies 800 MB of the ceiling.
+// TestMemoryGateBudgetReportsHeldBesideCharged: the budget reports what containers hold beside what they
+// charge, because the gap between the two is what an operator reads when a task is paused — a container
+// capped at 800 MB and holding 40 occupies 800 MB of the ceiling.
 func TestMemoryGateBudgetReportsHeldBesideCharged(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}

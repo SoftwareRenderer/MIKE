@@ -1,8 +1,8 @@
 package extensions
 
-// Tests for the prompt side of the active language: which pack's translated prompt
-// templates the server renders, and the containment rule that keeps a manifest from
-// naming a directory outside its own pack.
+// The prompt side of the active language: which pack's translated prompt templates the server
+// renders, and the containment rule that keeps a manifest from naming a directory outside its own
+// pack.
 
 import (
 	"os"
@@ -10,10 +10,9 @@ import (
 	"testing"
 )
 
-// packAt builds an enabled pack row and materializes <extensionsDir>/<author>/<name>/
-// on disk, with `promptsDir` as its declared template directory. It returns the row
-// and the host path the declaration is expected to resolve to (which for the refused
-// shapes is where the files actually are, outside the pack).
+// packAt builds an enabled pack row and materializes <extensionsDir>/<author>/<name>/ on disk with
+// `promptsDir` as its declared template directory. It returns the row and the host path the
+// declaration is expected to resolve to; for a refused shape that is where the files sit outside.
 func packAt(t *testing.T, extensionsDir, author, name, locale string, priority int, declared string, layout func(root string)) Extension {
 	t.Helper()
 	root := filepath.Join(extensionsDir, author, name)
@@ -197,8 +196,8 @@ func TestPromptDirInPackSymlinkedPackDir(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Fatalf("symlinks unavailable: %v", err)
 	}
-	// Both the link target and the pack root resolve inside… so containment holds
-	// against the *resolved* pack directory, which is the honest answer here.
+	// Both the link target and the pack root resolve inside, so containment holds against the
+	// resolved pack directory.
 	got, ok := PromptDirInPack(link, "prompts")
 	if !ok {
 		t.Fatal("a symlinked pack directory whose target holds the prompts dir should resolve")

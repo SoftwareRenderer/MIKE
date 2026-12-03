@@ -20,9 +20,8 @@ import (
 // plus the declared directories, or MIKE_ALLOW_ROOT_FS=1 — and a refused clone leaves nothing.
 
 // jailedProjectHandler builds a handler whose jail is a home directory the test owns, plus a
-// second directory outside every root. HOME is pinned here so neither a developer's shell nor the
-// suite's environment decides the outcome, and the jail is built jailed: the widening is a
-// constructor decision in production, so a test that wants the other side says so with widenHostRoot.
+// second directory outside every root. HOME is pinned so neither a developer's shell nor the suite's
+// environment decides the outcome; the jail is built jailed, and widenHostRoot gives the other side.
 func jailedProjectHandler(t *testing.T) (h *ProjectHandler, s *store.Store, home, outside string) {
 	t.Helper()
 	home = t.TempDir()

@@ -11,8 +11,8 @@ import (
 	pkgagent "mike/pkg/agent"
 )
 
-// Neither the extension nor its binary is named "pi": an agent whose binary has some other name is
-// the only case that tells the two names apart.
+// otherAgentBinary is a name neither the extension nor its binary carries: an agent whose binary has some
+// other name is the only case that tells the two names apart.
 const otherAgentBinary = "codelint-cli"
 
 // stubAdapter is the adapter an agent extension ships. The field that matters is the binary its
@@ -67,9 +67,9 @@ func registerAgentAdapter(t *testing.T, adapter *stubAdapter) (string, *stubAdap
 	return name, adapter
 }
 
-// The container is asked about the binary the adapter named, not about the extension's name — the two
-// differ for any adapter whose CLI is not called what the registry calls it — and the refusal names
-// both, because the operator is the one who has to install it.
+// TestPrepareAgentProbesAndRefusesTheAdaptersOwnBinary asks the container about the binary the adapter
+// named, not about the extension's name — the two differ for any adapter whose CLI is not called what the
+// registry calls it — and the refusal names both, because the operator is the one who has to install it.
 func TestPrepareAgentProbesAndRefusesTheAdaptersOwnBinary(t *testing.T) {
 	t.Parallel()
 	extName, _ := registerStubAgent(t)

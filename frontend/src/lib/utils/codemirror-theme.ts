@@ -28,16 +28,16 @@ export const darkTheme = EditorView.theme({
         color: '#8B949E',
         background: 'rgba(255,255,255,0.06)',
     },
-    // Gutter line selection (click/drag line numbers to create a task)
+    // Gutter line selection: clicking or dragging the line numbers creates a task.
     '.cm-lineSelGutter': {
         background: 'rgba(88,166,255,0.28)',
         color: '#C9D1D9',
     },
-    // Inner lines of a multi-line selection: a horizontally centered vertical
-    // connector replaces the (hidden) line number; on hover it yields to the
-    // chat bubble (FileEditor.svelte line-sel CSS). Scoped to the git gutter
-    // — gutterLineClass applies the class in EVERY gutter (e.g. the fold
-    // gutter would render a duplicate line).
+    // The inner lines of a multi-line selection: a horizontally centered vertical
+    // connector replaces the hidden line number; on hover it yields to the chat
+    // bubble (FileEditor.svelte line-sel CSS). Scoped to the git gutter because
+    // gutterLineClass applies the class in every gutter, and the fold gutter would
+    // render a duplicate line.
     '.cm-gutter.cm-gitGutter .cm-gutterElement.cm-lineSelGutterInner': { position: 'relative' },
     '.cm-gutter.cm-gitGutter .cm-gutterElement.cm-lineSelGutterInner::before': {
         content: '""',
@@ -190,16 +190,16 @@ export const lightTheme = EditorView.theme({
         color: '#6E7781',
         background: 'rgba(0,0,0,0.06)',
     },
-    // Gutter line selection (click/drag line numbers to create a task)
+    // Gutter line selection: clicking or dragging the line numbers creates a task.
     '.cm-lineSelGutter': {
         background: 'rgba(9,105,218,0.25)',
         color: '#24292F',
     },
-    // Inner lines of a multi-line selection: a horizontally centered vertical
-    // connector replaces the (hidden) line number; on hover it yields to the
-    // chat bubble (FileEditor.svelte line-sel CSS). Scoped to the git gutter
-    // — gutterLineClass applies the class in EVERY gutter (e.g. the fold
-    // gutter would render a duplicate line).
+    // The inner lines of a multi-line selection: a horizontally centered vertical
+    // connector replaces the hidden line number; on hover it yields to the chat
+    // bubble (FileEditor.svelte line-sel CSS). Scoped to the git gutter because
+    // gutterLineClass applies the class in every gutter, and the fold gutter would
+    // render a duplicate line.
     '.cm-gutter.cm-gitGutter .cm-gutterElement.cm-lineSelGutterInner': { position: 'relative' },
     '.cm-gutter.cm-gitGutter .cm-gutterElement.cm-lineSelGutterInner::before': {
         content: '""',

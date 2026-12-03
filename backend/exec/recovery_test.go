@@ -188,7 +188,6 @@ func TestRecoverBridgeForTask_Tier1ClientReconnect(t *testing.T) {
 	defer f.cleanup()
 	setup, state := recoveryTestSetup(t, "task-tier1")
 
-	// Initial sandbox (like setupSandbox): Create then GetClient.
 	if _, err := f.Create(setup.task.ID, setup.worktreePath, setup.project, sandbox.SandboxOpts{}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -222,7 +221,7 @@ func TestRecoverBridgeForTask_Tier1ClientReconnect(t *testing.T) {
 		t.Errorf("getCalls = %d, want 2", f.getCalls)
 	}
 
-	// Retried bash through the refreshed callbacks must now succeed.
+	// A retried bash through the refreshed callbacks succeeds.
 	out, err := runBashThroughState(t, state, "echo hi")
 	if err != nil {
 		t.Fatalf("bash after Tier 1 recovery: %v", err)
@@ -242,7 +241,6 @@ func TestRecoverBridgeForTask_Tier2RecreateRunningContainer(t *testing.T) {
 	defer f.cleanup()
 	setup, state := recoveryTestSetup(t, "task-tier2")
 
-	// Initial sandbox (like setupSandbox): Create then GetClient.
 	if _, err := f.Create(setup.task.ID, setup.worktreePath, setup.project, sandbox.SandboxOpts{}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -293,7 +291,6 @@ func TestRecoverBridgeForTask_CreatesSandboxFromScratchWhenStopped(t *testing.T)
 	defer f.cleanup()
 	setup, state := recoveryTestSetup(t, "task-stopped")
 
-	// Initial sandbox (like setupSandbox): Create then GetClient.
 	if _, err := f.Create(setup.task.ID, setup.worktreePath, setup.project, sandbox.SandboxOpts{}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -315,8 +312,8 @@ func TestRecoverBridgeForTask_CreatesSandboxFromScratchWhenStopped(t *testing.T)
 		t.Fatalf("expected 'client closed' error after stop, got: %v", err)
 	}
 
-	// Tier 1 cannot help (agent pipes are gone) and the container is not
-	// running — recovery must CREATE the sandbox from scratch.
+	// Tier 1 cannot help (the agent pipes are gone) and the container is not
+	// running — recovery must create the sandbox from scratch.
 	ok := newBareTestExecutor(t).recoverBridgeForTask(f, setup, state, "img", nil)
 	if !ok {
 		t.Fatal("recovery should create the sandbox from scratch instead of giving up")
@@ -328,7 +325,7 @@ func TestRecoverBridgeForTask_CreatesSandboxFromScratchWhenStopped(t *testing.T)
 		t.Errorf("attempts = %d, want 0 after success", state.bridgeRecoveryAttempts)
 	}
 
-	// Retried bash through the refreshed callbacks succeeds — task un-stuck.
+	// A retried bash through the refreshed callbacks succeeds.
 	out, err := runBashThroughState(t, state, "echo hi")
 	if err != nil {
 		t.Fatalf("bash after from-scratch recovery: %v", err)
@@ -384,9 +381,8 @@ func TestRecoverBridgeForTask_MaxAttemptsLatch(t *testing.T) {
 	}
 }
 
-// TestExecuteTool_SuccessResetsRecoveryLatch verifies that a successful tool
-// call clears the bridge-recovery failure latch, so a later transient sandbox
-// outage can still be recovered instead of being permanently stuck.
+// TestExecuteTool_SuccessResetsRecoveryLatch clears the bridge-recovery failure latch after a successful
+// tool call, so a later transient sandbox outage can still be recovered.
 func TestExecuteTool_SuccessResetsRecoveryLatch(t *testing.T) {
 	t.Parallel()
 	te := newBareTestExecutor(t)
@@ -403,7 +399,7 @@ func TestExecuteTool_SuccessResetsRecoveryLatch(t *testing.T) {
 		t.Errorf("attempts = %d, want 0 after successful tool call", state.bridgeRecoveryAttempts)
 	}
 
-	// A failed call must NOT reset the latch.
+	// A failed call does not reset the latch.
 	state.bridgeRecoveryAttempts = 2
 	failingState := &executionState{
 		recoverBridge: func() bool { return false },

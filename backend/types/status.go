@@ -1,8 +1,8 @@
 package types
 
-// Status is a task's board column. A typo ("baklog", "in-progress") is invisible to JSON,
-// SQLite, the WebSocket layer and the board until a card silently fails to appear, so it is
-// a defined type and the string values are the wire format - they must not change.
+// Status is a task's board column. A typo ("baklog", "in-progress") is invisible to JSON, SQLite,
+// the WebSocket layer and the board until a card silently fails to appear, so it is a defined type
+// and the string values are the wire format — they must not change.
 type Status string
 
 // The board's four columns, in board order, with their wire values.

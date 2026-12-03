@@ -39,7 +39,7 @@ func TestPUTTask_ABodyItCannotApplyIsRejectedWithoutPanicOrSilence(t *testing.T)
 		{"branch is a number", `{"branch":1}`, func(tk *types.Task) string { return tk.Branch }, "main"},
 		// Values of the right type but not a valid member are refused the same way: a status
 		// no column renders, an execution_state no transition reads, a mode no tool set
-		// dispatches on are all worse for the user than a rejected request.
+		// dispatches on are all worse for the person than a rejected request.
 		{"status unknown", `{"status":"parking_lot"}`, func(tk *types.Task) string { return string(tk.Status) }, string(types.StatusBacklog)},
 		{"execution_state unknown", `{"execution_state":"napping"}`, func(tk *types.Task) string { return string(tk.ExecutionState) }, ""},
 		{"operating_mode unknown", `{"operating_mode":"autocomplete"}`, func(tk *types.Task) string { return string(tk.OperatingMode) }, ""},
@@ -106,8 +106,8 @@ func TestPUTTask_OnlyATitleEditClearsTheModelsMark(t *testing.T) {
 	}
 }
 
-// TestPUTTask_PartialUpdateLeavesAbsentFieldsAlone pins the half of the contract that the
-// pointer-field rewrite must not disturb: a field the body does not mention keeps its value,
+// TestPUTTask_PartialUpdateLeavesAbsentFieldsAlone pins the half of the contract the pointer
+// fields exist for: a field the body does not mention keeps its value,
 // and a field the body mentions is written - including the values a naive "is it the zero
 // value" check would mistake for absence.
 func TestPUTTask_PartialUpdateLeavesAbsentFieldsAlone(t *testing.T) {
@@ -180,7 +180,7 @@ func TestPUTTask_PartialUpdateLeavesAbsentFieldsAlone(t *testing.T) {
 	}
 }
 
-// TestPUTTask_ModeChangeAndPrerequisiteRules covers the two derived behaviours the PUT handler
+// TestPUTTask_ModeChangeAndPrerequisiteRules holds the two derived behaviours the PUT handler
 // owns beyond copying fields: switching operating mode stops a sandbox that is not running so
 // the next start remounts with the new mode, and auto_merge implies auto_commit.
 func TestPUTTask_ModeChangeAndPrerequisiteRules(t *testing.T) {
@@ -222,8 +222,8 @@ func TestPUTTask_ModeChangeAndPrerequisiteRules(t *testing.T) {
 	}
 }
 
-// TestPOSTTask_FieldWrongTypeIsRejected covers the create path, including attachments and
-// operating_mode, the two fields read out of the raw body.
+// TestPOSTTask_FieldWrongTypeIsRejected refuses a wrong-typed field on the create path,
+// including attachments and operating_mode, the two fields read out of the raw body.
 func TestPOSTTask_FieldWrongTypeIsRejected(t *testing.T) {
 	h, s, _ := newTestTaskHandler(t)
 	setupTaskValidationProject(t, h, s)

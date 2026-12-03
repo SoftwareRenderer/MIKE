@@ -30,7 +30,7 @@ export interface PromiseDialogRequest {
  */
 interface DialogSlot<V> {
     get: () => V | null;
-    /** Empty the slot. Called on dismiss, and on nothing else. */
+    /** clear empties the slot; dismiss() calls it, and nothing else. */
     clear: () => void;
 }
 
@@ -44,7 +44,7 @@ export interface PromiseDialogOptions<V extends PromiseDialogRequest> {
 
 export interface PromiseDialog {
     readonly open: boolean;
-    /** Resolve the caller's promise and release the slot. */
+    /** dismiss resolves the caller's promise and releases the slot. */
     dismiss: (value: boolean) => void;
     confirm: () => void;
     cancel: () => void;

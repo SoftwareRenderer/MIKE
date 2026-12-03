@@ -13,11 +13,11 @@ func rng(s, e lspPosition) lspRange { return lspRange{Start: s, End: e} }
 
 // ─── applyTextEdits ──────────────────────────────────────────────────────────
 
-// applyTextEdits finds every position in the original content and writes the result in one pass, so
-// an edit delivered later must not be measured against a string an earlier edit already changed —
-// the offset-invalidation trap a language server's WorkspaceEdit lands in otherwise. A range that
-// cannot be honoured is refused as a whole call: a rename that applied half its edits would leave the
-// task holding a broken file.
+// TestApplyTextEdits: applyTextEdits finds every position in the original content and writes the
+// result in one pass, so an edit delivered later must not be measured against a string an earlier
+// edit already changed — the offset-invalidation trap a language server's WorkspaceEdit lands in
+// otherwise. A range that cannot be honoured is refused as a whole call: a rename that applied
+// half its edits would leave the task holding a broken file.
 func TestApplyTextEdits(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -113,10 +113,10 @@ func TestApplyTextEdits(t *testing.T) {
 
 // ─── parseWorkspaceEdit ──────────────────────────────────────────────────────
 
-// A language server may answer a rename with either shape of WorkspaceEdit, with nothing at all, or
-// with an error envelope. Each is read here and nowhere else, and an unsupported change kind is
-// refused by name rather than skipped — silently dropping a rename file is how a rename lands half
-// applied.
+// TestParseWorkspaceEdit: a language server may answer a rename with either shape of
+// WorkspaceEdit, with nothing at all, or with an error envelope. Each is read here and nowhere
+// else, and an unsupported change kind is refused by name rather than skipped — silently dropping
+// a rename file is how a rename lands half applied.
 func TestParseWorkspaceEdit(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -237,9 +237,9 @@ func TestParseWorkspaceEdit(t *testing.T) {
 
 // ─── workspaceEditTargets ────────────────────────────────────────────────────
 
-// A language server names its own files, so every URI of the answer is jailed to the workspace
-// before a byte is written: a sibling directory sharing the workspace's prefix is not inside it, and
-// a non-file scheme is not a path at all.
+// TestWorkspaceEditTargets: a language server names its own files, so every URI of the answer is
+// jailed to the workspace before a byte is written: a sibling directory sharing the workspace's
+// prefix is not inside it, and a non-file scheme is not a path at all.
 func TestWorkspaceEditTargets(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

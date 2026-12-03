@@ -40,7 +40,7 @@ export function conflictHighlight(): Extension[] {
 }
 
 export function countConflicts(text: string): number {
-    // A block cannot exist without its opening marker, so a buffer with none pays no line scan.
+    // A block cannot exist without its opening marker, so a buffer with none needs no line scan.
     return text.includes(CONFLICT_OURS) ? conflictBlocks(text).length : 0;
 }
 

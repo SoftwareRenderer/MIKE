@@ -9,7 +9,7 @@ import {
  * Four things a real browser is the only witness to: the offline screen is offered by a timer while a
  * request is still out there; taking it answers from IndexedDB with no request in front of it; the loading
  * screen stays up over that read, so the empty app shell never paints; and the mirror holds what the socket
- * last delivered, not just what the last fetch returned.
+ * last delivered, not only what the last fetch returned.
  *
  * The flags behind those screens have their own unit files — `session-boot.unit.svelte.ts` owns the offer's
  * timer, its slow-not-gone wording, its mirror read and the socket the boot closes, and `board-mirror.unit.ts`
@@ -19,7 +19,6 @@ import {
 
 // This worker's own project, which `isolatedProject()` seeds before the test: the file that ran on this
 // worker before this one leaves that project empty, and an empty board has no card for the waits below.
-// See isolatedProject() in helpers.ts.
 isolatedProject();
 
 const OFFLINE_SCREEN = '.offline-screen';
@@ -131,7 +130,6 @@ test.describe('The boot that answers from the mirror', () => {
       })
       .toBe('review');
 
-    // Offline, then reload onto the mirror.
     await page.route('**/api/**', route => route.abort('failed'));
     await page.reload();
     await expect(page.locator(OFFLINE_SCREEN)).toBeVisible({ timeout: 15000 });
@@ -160,8 +158,8 @@ test.describe('The boot that answers from the mirror', () => {
     await expect(offline).toContainText('Taking longer than usual');
     await expect(offline).not.toContainText('Server unreachable');
 
-    // The way this was hit: the user takes the mirror, and the session answer arrives while the
-    // cached board is being painted.
+    // The reader takes the mirror while the session answer is still out, and the cached board
+    // paints under that answer.
     await page.locator(OFFLINE_BUTTON).click();
 
     await expect(page.locator('.card').first()).toBeVisible({ timeout: 30000 });

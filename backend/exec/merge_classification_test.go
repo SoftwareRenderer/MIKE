@@ -38,8 +38,8 @@ func leaveCheckoutMidConflict(t *testing.T, dir string) {
 	}
 }
 
-// TestMergeBranchRefusesToParkAConflictedCheckout: the click's merge has to park the project's own work, and
-// a checkout that is already mid-conflict cannot be parked. That is the person's state to resolve, not a
+// TestMergeBranchRefusesToParkAConflictedCheckout: the click's merge parks the project's own work, and a
+// checkout that is already mid-conflict cannot be parked. That is the person's state to resolve, not a
 // server fault, and the answer names the file so they know which one to open.
 func TestMergeBranchRefusesToParkAConflictedCheckout(t *testing.T) {
 	te, repoDir, projectID, _ := setupCommitAndMergeTest(t)

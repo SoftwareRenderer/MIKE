@@ -6,12 +6,12 @@ import (
 	"strings"
 )
 
-// PushStash stashes the worktree changes under `message` and returns the hash of the entry it
-// created, found by diffing the stash list across the push: the stack is one per repository and
-// holds the user's own entries, so the entry on top is not necessarily ours.
-// The caller holds the project stash mutex (LockProjectStash) — WithStash, a thread switch, whoever
-// runs the sequence — never these methods: the lock is not reentrant (PopStashByHash calls
-// DropStashByHash), and the unit of correctness is the list-then-write, not one git call.
+// PushStash stashes the worktree changes under message and returns the hash of the entry it created, found by
+// diffing the stash list across the push: the stack is one per repository and holds the user's own entries, so
+// the entry on top is not necessarily MIKE's.
+// The caller holds the project stash mutex (LockProjectStash) — WithStash, a thread switch, whoever runs the
+// sequence — never these methods: the lock is not reentrant (PopStashByHash calls DropStashByHash), and the unit
+// of correctness is the list-then-write, not one git call.
 func (wm *WorktreeManager) PushStash(repoPath, message string) (string, error) {
 	before, err := wm.stashHashSet(repoPath)
 	if err != nil {
@@ -43,24 +43,23 @@ func (wm *WorktreeManager) PushStash(repoPath, message string) (string, error) {
 	case 0:
 		return "", ErrNothingToStash
 	case 1:
-		// git rewrapped the label; the one entry that appeared during our push is ours.
+		// git rewrapped the label; the one entry that appeared during this push is MIKE's.
 		return fresh[0].Hash, nil
 	default:
 		return "", fmt.Errorf("stash push: %d entries appeared and none carries %q", len(fresh), message)
 	}
 }
 
-// PopStashByHash restores the stash entry with this commit hash into dir's working tree and drops
-// it, returning whether the entry was found. `git stash pop` pops stash@{0} with no idea who pushed
-// it, so on a shared stack one merge restores another's work and keeps its own entry, with no error
-// on either side — hence identity by hash. A failed apply leaves the entry on the stack: dropping
-// what could not be applied turns a resolvable conflict into lost work. When the failure left unmerged
-// paths the error is a *RestoreConflictError naming them; a refusal that left the tree alone is a
-// *RestoreRefusedError carrying git's reason.
+// PopStashByHash restores the stash entry with this commit hash into dir's working tree and drops it, returning
+// whether the entry was found. `git stash pop` pops stash@{0} with no idea who pushed it, so on a shared stack
+// one merge restores another's work and keeps its own entry, with no error on either side — hence identity by
+// hash. A failed apply leaves the entry on the stack: dropping what could not be applied turns a resolvable
+// conflict into lost work. When the failure left unmerged paths the error is a *RestoreConflictError naming
+// them; a refusal that left the tree alone is a *RestoreRefusedError carrying git's reason.
 //
-// The restore keeps the pushed work's staged/unstaged split: a plain apply returns a modification
-// unstaged, and commit-and-done commits the index only.
-// The caller holds the project stash mutex — see PushStash.
+// The restore keeps the pushed work's staged/unstaged split: a plain apply returns a modification unstaged, and
+// commit-and-done commits the index only.
+// The caller holds the project stash mutex — see PushStash().
 func (wm *WorktreeManager) PopStashByHash(dir, hash string) (bool, error) {
 	if hash == "" {
 		return false, nil
@@ -84,7 +83,7 @@ func (wm *WorktreeManager) PopStashByHash(dir, hash string) (bool, error) {
 		out, err = wm.gitRunInGitDir(dir, "stash", "apply", hash)
 	}
 	if err != nil {
-		// Deliberately not dropped — see the doc comment. The unmerged index, not git's wording, is what
+		// The entry is not dropped — see the doc comment. The unmerged index, not git's wording, is what
 		// says the work reached the tree as well as staying on the stack.
 		if paths := wm.unmergedPaths(dir); len(paths) > 0 {
 			return true, &RestoreConflictError{Hash: hash, Paths: paths, GitMessage: gitMessage(out, err)}
@@ -144,8 +143,8 @@ func (wm *WorktreeManager) listStashEntries(repoPath string) ([]StashEntry, erro
 	return entries, nil
 }
 
-// dropMatchingStashes lists stashes in the project, filters by predicate, and drops by ref.
-// Drops in reverse order (highest index first) so refs don't shift mid-loop.
+// dropMatchingStashes lists the project's stashes, filters by predicate, and drops each match by ref, in
+// reverse order: dropping a high index first leaves the lower refs naming the same entries.
 func (wm *WorktreeManager) dropMatchingStashes(projectID string, filter func(subject string) bool) error {
 	project, err := wm.store.GetProject(projectID)
 	if err != nil {
@@ -155,7 +154,6 @@ func (wm *WorktreeManager) dropMatchingStashes(projectID string, filter func(sub
 	if err != nil {
 		return nil
 	}
-	// Reverse order: highest stash index first so refs don't shift.
 	for i := len(entries) - 1; i >= 0; i-- {
 		if filter(entries[i].Subject) {
 			_ = wm.gitRun(project.Path, "stash", "drop", entries[i].Ref)
@@ -164,9 +162,9 @@ func (wm *WorktreeManager) dropMatchingStashes(projectID string, filter func(sub
 	return nil
 }
 
-// DropStashByHash drops the stash entry with this commit hash. An entry not in the list is treated
-// as already gone and returns nil — never a fallback to stash@{0}, which when ours has vanished is
-// somebody else's state. The caller holds the project stash mutex — see PushStash.
+// DropStashByHash drops the stash entry with this commit hash. An entry not in the list is treated as already
+// gone and returns nil — never a fallback to stash@{0}, which, once MIKE's entry has vanished, is somebody
+// else's state. The caller holds the project stash mutex — see PushStash().
 func (wm *WorktreeManager) DropStashByHash(repoPath, hash string) error {
 	if hash == "" {
 		return nil
@@ -184,9 +182,9 @@ func (wm *WorktreeManager) DropStashByHash(repoPath, hash string) error {
 	return nil
 }
 
-// NewestStashHashForMessage returns the hash of the newest entry whose reflog subject carries
-// label, for restores that happen in code that never saw the push; labels embed the task ID. Weaker
-// than a hash — a caller still holding one should use PopStashByHash.
+// NewestStashHashForMessage returns the hash of the newest entry whose reflog subject carries label, for restores
+// that happen in code that never saw the push; a label embeds the task ID. It is weaker than a hash — a caller
+// still holding one uses PopStashByHash().
 func (wm *WorktreeManager) NewestStashHashForMessage(dir, label string) (string, bool, error) {
 	if label == "" {
 		return "", false, nil
@@ -203,16 +201,18 @@ func (wm *WorktreeManager) NewestStashHashForMessage(dir, label string) (string,
 	return "", false, nil
 }
 
+// StashMessageForSyncMerge returns the stash label for a sync merge.
 func StashMessageForSyncMerge(taskID string) string {
 	return stashMessageWithPrefix(stashLabelSyncMerge, taskID)
 }
 
+// StashMessageForAutoMerge returns the stash label for an automatic merge.
 func StashMessageForAutoMerge(taskID string) string {
 	return stashMessageWithPrefix(stashLabelAutoMerge, taskID)
 }
 
-// DropStashEntriesForBranch removes stash entries for the given branch.
-// Drops by commit hash — no index renumbering issues.
+// DropStashEntriesForBranch drops the stash entries naming this branch. It drops by commit hash, because a
+// position names a different entry as soon as anything pushes.
 func (wm *WorktreeManager) DropStashEntriesForBranch(projectID string, branchName string) error {
 	defer wm.LockProjectStash(projectID)()
 	branchMarker := " " + branchName + ":"

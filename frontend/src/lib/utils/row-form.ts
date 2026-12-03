@@ -1,4 +1,4 @@
-/** A `role="button"` row answers Enter and Space; Space would otherwise scroll the panel behind it. */
+/** onActivate lets a `role="button"` row answer Enter and Space; Space would otherwise scroll the panel behind it. */
 export function onActivate(run: () => void): (e: KeyboardEvent) => void {
     return (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -8,8 +8,8 @@ export function onActivate(run: () => void): (e: KeyboardEvent) => void {
     };
 }
 
-/** Each attribute stops one keyboard habit: the red squiggle, mobile capitalisation and word
- *  suggestions, desktop autofill, and a commit key labelled as something else. */
+/** LITERAL_TEXT_FIELD holds one attribute per keyboard habit: the red squiggle, mobile capitalisation
+ *  and word suggestions, desktop autofill, and a commit key labelled as something else. */
 export const LITERAL_TEXT_FIELD = {
     spellcheck: 'false',
     autocomplete: 'off',
@@ -19,8 +19,8 @@ export const LITERAL_TEXT_FIELD = {
 } as const;
 
 /**
- * The add row is also the editor of the row clicked from, and it sits under the list — so opening a
- * row brings it into view. Escape is absent on purpose: the modal's focus trap owns it and closes.
+ * editInPlace makes the add row the editor of the row clicked from, and it sits under the list — so
+ * opening a row brings it into view. Escape is absent on purpose: the modal's focus trap owns it and closes.
  */
 export function editInPlace(a: {
     /** Read when the edit starts, not captured at construction. */

@@ -17,8 +17,8 @@ import (
 	"mike/backend/types"
 )
 
-// TestEnsureParentBranch_Idempotent verifies that calling ensureParentBranch
-// multiple times is safe (parent already has a branch).
+// TestEnsureParentBranch_Idempotent creates the parent's branch once: a second call leaves it and its
+// name alone.
 func TestEnsureParentBranch_Idempotent(t *testing.T) {
 	t.Parallel()
 	te, _, projectID, _ := setupExecutorWithGit(t)
@@ -35,36 +35,30 @@ func TestEnsureParentBranch_Idempotent(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// First call — creates branch
 	err := te.EnsureParentBranch(projectID, parent)
 	if err != nil {
 		t.Fatalf("first ensureParentBranch failed: %v", err)
 	}
 	firstBranch := parent.Branch
 
-	// Reload parent from DB
 	parent, _ = te.store.GetTaskByID(parentID)
 
-	// Second call — should be no-op
 	err = te.EnsureParentBranch(projectID, parent)
 	if err != nil {
 		t.Fatalf("second ensureParentBranch failed: %v", err)
 	}
 
-	// Branch should be the same
 	if parent.Branch != firstBranch {
 		t.Errorf("branch changed on second call: was %q, now %q", firstBranch, parent.Branch)
 	}
 }
 
-// TestPrepareTaskExecution_SubtaskCreatesParentBranch verifies the full flow:
-// when prepareTaskExecution is called for a subtask whose parent hasn't started,
-// the parent's branch is created and the subtask's worktree branches from it.
+// TestPrepareTaskExecution_SubtaskCreatesParentBranch prepares a subtask whose parent never started: the
+// parent's branch is created, and the subtask's worktree branches from it.
 func TestPrepareTaskExecution_SubtaskCreatesParentBranch(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)
 
-	// Create parent task in backlog (never started)
 	parentID := "parent-full-flow"
 	parent := &types.Task{
 		ID:             parentID,
@@ -77,7 +71,6 @@ func TestPrepareTaskExecution_SubtaskCreatesParentBranch(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create subtask with parent_task_id
 	subtaskID := "subtask-full-flow"
 	subtask := &types.Task{
 		ID:             subtaskID,
@@ -91,7 +84,6 @@ func TestPrepareTaskExecution_SubtaskCreatesParentBranch(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	// Prepare execution for the subtask
 	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
@@ -103,26 +95,21 @@ func TestPrepareTaskExecution_SubtaskCreatesParentBranch(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	// Verify parent's branch was created
 	parentFromDB, _ := te.store.GetTaskByID(parentID)
 	if parentFromDB.Branch == "" {
 		t.Fatal("parent branch should be created when subtask is prepared")
 	}
 
-	// Verify parent branch exists in git
 	cmd := exec.Command("git", "-C", repoDir, "rev-parse", "--verify", parentFromDB.Branch)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("parent branch %q does not exist in git: %s", parentFromDB.Branch, string(out))
 	}
 
-	// Verify subtask's worktree was created from parent's branch
-	// The subtask's BaseRef should be the tip of the parent's branch
 	subtaskFromSetup := setup.task
 	if subtaskFromSetup.Branch == "" {
 		t.Fatal("subtask should have a branch")
 	}
 
-	// Verify the subtask branch is a descendant of the parent branch
 	cmd = exec.Command("git", "-C", repoDir, "merge-base", "--is-ancestor", parentFromDB.Branch, subtaskFromSetup.Branch)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("subtask branch %q should be a descendant of parent branch %q: %s",
@@ -130,13 +117,12 @@ func TestPrepareTaskExecution_SubtaskCreatesParentBranch(t *testing.T) {
 	}
 }
 
-// TestMergeBranch_SubtaskMergesIntoParentBranch verifies that MergeBranch
-// correctly merges a subtask's branch into the parent's branch (not origin).
+// TestMergeBranch_SubtaskMergesIntoParentBranch merges a subtask's branch into the parent's branch, not
+// into origin.
 func TestMergeBranch_SubtaskMergesIntoParentBranch(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)
 
-	// Create parent task with a branch
 	parentID := "parent-merge-test"
 	parent := &types.Task{
 		ID:             parentID,
@@ -150,10 +136,8 @@ func TestMergeBranch_SubtaskMergesIntoParentBranch(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create parent branch in git
 	testgit.Git(t, repoDir, "branch", parent.Branch)
 
-	// Create subtask
 	subtaskID := "subtask-merge-test"
 	subtask := &types.Task{
 		ID:             subtaskID,
@@ -168,32 +152,28 @@ func TestMergeBranch_SubtaskMergesIntoParentBranch(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	// Create subtask branch from parent branch
 	testgit.Git(t, repoDir, "branch", subtask.Branch, parent.Branch)
 
-	// Make a commit on the subtask branch
 	testgit.Git(t, repoDir, "checkout", subtask.Branch)
 	subtaskFile := filepath.Join(repoDir, "subtask_file.txt")
 	os.WriteFile(subtaskFile, []byte("subtask changes\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "subtask_file.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "subtask work")
 
-	// Get parent branch tip before merge
+	// The tip before the merge is what the merge below is compared against.
 	cmd := exec.Command("git", "-C", repoDir, "rev-parse", parent.Branch)
 	out, _ := cmd.Output()
 	parentTipBefore := strings.TrimSpace(string(out))
 
-	// Merge subtask into parent
 	err := te.MergeBranch(projectID, subtaskID, subtask)
 	if err != nil {
 		t.Fatalf("MergeBranch failed: %v", err)
 	}
 
-	// Verify the subtask's commit is now on the parent branch.
-	// Merge happens in the parent's worktree, so check there.
+	// The merge ran in the parent's worktree, so the file is read there.
 	parentWtPath, err := te.worktreeMgr.WorktreePath(parentID)
 	if err != nil || parentWtPath == "" {
-		// Fallback: check via git (works regardless of worktree)
+		// The git object read works whatever the worktree holds.
 		cmd = exec.Command("git", "-C", repoDir, "show", parent.Branch+":subtask_file.txt")
 		out, err := cmd.Output()
 		if err != nil {
@@ -207,7 +187,6 @@ func TestMergeBranch_SubtaskMergesIntoParentBranch(t *testing.T) {
 		}
 	}
 
-	// Verify parent branch tip changed (merge happened)
 	cmd = exec.Command("git", "-C", repoDir, "rev-parse", parent.Branch)
 	out, _ = cmd.Output()
 	parentTipAfter := strings.TrimSpace(string(out))
@@ -215,18 +194,16 @@ func TestMergeBranch_SubtaskMergesIntoParentBranch(t *testing.T) {
 		t.Error("parent branch tip should have changed after merge")
 	}
 
-	// Verify the commit is NOT on the origin branch (main)
+	// The commit must not reach the project's own main branch.
 	testgit.Git(t, repoDir, "checkout", "master")
 	if _, err := os.Stat(subtaskFile); err == nil {
 		t.Error("subtask file should NOT exist on master (origin) branch — merge should target parent, not origin")
 	}
 }
 
-// TestMergeBranch_CreatesMissingBaseBranch verifies that a root task with an
-// explicitly configured base branch that doesn't exist yet (a custom name
-// typed into Edit Task for a separate exploration branch) gets the branch
-// created from the project HEAD before the merge — so commit-and-done lands
-// the task's work on the new branch instead of failing at checkout.
+// TestMergeBranch_CreatesMissingBaseBranch creates a root task's configured base branch from the project
+// HEAD before the merge, so commit-and-done lands the task's work on the branch a person typed into Edit
+// Task that does not exist yet, instead of failing at checkout.
 func TestMergeBranch_CreatesMissingBaseBranch(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)
@@ -272,7 +249,6 @@ func TestMergeBranch_CreatesMissingBaseBranch(t *testing.T) {
 		t.Fatalf("MergeBranch failed: %v", err)
 	}
 
-	// The base branch now exists and contains the task's commit.
 	cmd = exec.Command("git", "-C", repoDir, "show", "explore/idea:idea_file.txt")
 	out, err = cmd.Output()
 	if err != nil {
@@ -282,14 +258,14 @@ func TestMergeBranch_CreatesMissingBaseBranch(t *testing.T) {
 		t.Errorf("unexpected content on explore/idea: %q", string(out))
 	}
 
-	// The base branch was created from the project HEAD (main), not from the
-	// task branch: main itself must NOT contain the task's file.
+	// The base branch came from the project HEAD (main), not from the task
+	// branch: main itself does not hold the task's file.
 	if out, err := exec.Command("git", "-C", repoDir, "show", mainBranch+":idea_file.txt").CombinedOutput(); err == nil {
 		t.Errorf("main branch should NOT contain the task file after merging into the custom base: %s", out)
 	}
 
-	// The project's main checkout must be back on the branch it was on before
-	// the merge (mergeInto restores it).
+	// The project's main checkout is back on the branch it held before the
+	// merge, which mergeInto() restores.
 	cmd = exec.Command("git", "-C", repoDir, "rev-parse", "--abbrev-ref", "HEAD")
 	out, err = cmd.Output()
 	if err != nil {
@@ -300,9 +276,8 @@ func TestMergeBranch_CreatesMissingBaseBranch(t *testing.T) {
 	}
 }
 
-// TestMergeInto_RestoresProjectCheckout verifies that a root-task merge
-// restores the project's main checkout to where the user was working —
-// branch and uncommitted changes — after merging into the target branch.
+// TestMergeInto_RestoresProjectCheckout returns the project's main checkout to where a person was working
+// — branch and uncommitted changes — after a root-task merge into the target branch.
 func TestMergeInto_RestoresProjectCheckout(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)
@@ -317,7 +292,7 @@ func TestMergeInto_RestoresProjectCheckout(t *testing.T) {
 		t.Fatalf("cannot determine main branch: %q", mainBranch)
 	}
 
-	// The user is working on their own branch with uncommitted changes.
+	// A person works on their own branch with uncommitted changes.
 	testgit.Git(t, repoDir, "checkout", "-b", "user-feature")
 	localFile := filepath.Join(repoDir, "local_edit.txt")
 	os.WriteFile(localFile, []byte("user's in-progress work\n"), 0o644)
@@ -351,7 +326,6 @@ func TestMergeInto_RestoresProjectCheckout(t *testing.T) {
 		t.Fatalf("MergeBranch failed: %v", err)
 	}
 
-	// The merge landed on the main branch...
 	cmd = exec.Command("git", "-C", repoDir, "show", mainBranch+":task_file.txt")
 	out, err = cmd.Output()
 	if err != nil {
@@ -361,7 +335,6 @@ func TestMergeInto_RestoresProjectCheckout(t *testing.T) {
 		t.Errorf("unexpected content on %s: %q", mainBranch, string(out))
 	}
 
-	// ...and the main checkout is back on the user's branch...
 	cmd = exec.Command("git", "-C", repoDir, "rev-parse", "--abbrev-ref", "HEAD")
 	out, err = cmd.Output()
 	if err != nil {
@@ -371,7 +344,6 @@ func TestMergeInto_RestoresProjectCheckout(t *testing.T) {
 		t.Errorf("main checkout should be restored to user-feature, got %q", got)
 	}
 
-	// ...with the user's uncommitted changes back in the working tree.
 	data, err := os.ReadFile(localFile)
 	if err != nil {
 		t.Fatalf("user's uncommitted file should be restored: %v", err)
@@ -380,17 +352,15 @@ func TestMergeInto_RestoresProjectCheckout(t *testing.T) {
 		t.Errorf("unexpected restored content: %q", string(data))
 	}
 
-	// The user's branch itself must not have received the merge.
+	// The person's own branch must not have received the merge.
 	if out, err := exec.Command("git", "-C", repoDir, "show", "user-feature:task_file.txt").CombinedOutput(); err == nil {
 		t.Errorf("user-feature should NOT contain the task file: %s", out)
 	}
 }
 
-// TestMergeBranch_ConcurrentProjectMerges verifies that simultaneous root-task
-// merges on the same project don't clobber each other's main-checkout state:
-// both succeed (including a shared custom base that only one of them may
-// create), each lands on the shared base, main stays clean, and the checkout
-// is restored.
+// TestMergeBranch_ConcurrentProjectMerges runs two root-task merges on one project at the same time: both
+// succeed (including a shared custom base that only one of them may create), each lands on the shared
+// base, main stays clean, and the checkout is restored.
 func TestMergeBranch_ConcurrentProjectMerges(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)
@@ -405,7 +375,7 @@ func TestMergeBranch_ConcurrentProjectMerges(t *testing.T) {
 		t.Fatalf("cannot determine main branch: %q", mainBranch)
 	}
 
-	// Two tasks that merge into the SAME not-yet-existing custom base — the
+	// Two tasks merge into the SAME not-yet-existing custom base — the
 	// create-branch race and the main-checkout race in one.
 	mkTask := func(taskID, file, content string) *types.Task {
 		taskBranch := "task/" + taskID
@@ -431,7 +401,6 @@ func TestMergeBranch_ConcurrentProjectMerges(t *testing.T) {
 	taskA := mkTask("conc-a", "file_a.txt", "A")
 	taskB := mkTask("conc-b", "file_b.txt", "B")
 
-	// Start both merges at the same instant.
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	start := make(chan struct{})
@@ -450,7 +419,6 @@ func TestMergeBranch_ConcurrentProjectMerges(t *testing.T) {
 		t.Fatalf("concurrent merges should both succeed: a=%v b=%v", errs[0], errs[1])
 	}
 
-	// Both files landed on the shared base...
 	for _, f := range []string{"file_a.txt", "file_b.txt"} {
 		out, err := exec.Command("git", "-C", repoDir, "show", "shared-base:"+f).Output()
 		if err != nil {
@@ -458,12 +426,10 @@ func TestMergeBranch_ConcurrentProjectMerges(t *testing.T) {
 		}
 	}
 
-	// ...main stayed clean...
 	if out, err := exec.Command("git", "-C", repoDir, "show", mainBranch+":file_a.txt").CombinedOutput(); err == nil {
 		t.Errorf("main must NOT contain file_a.txt: %s", out)
 	}
 
-	// ...and the main checkout was restored to where both merges started.
 	out, err = exec.Command("git", "-C", repoDir, "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if err != nil {
 		t.Fatalf("cannot determine checkout after merges: %v", err)
@@ -540,7 +506,7 @@ func TestMergeBranch_ConcurrentDifferentTargets(t *testing.T) {
 		t.Fatalf("concurrent merges should both succeed: x=%v y=%v", errs[0], errs[1])
 	}
 
-	// Each file must be on ITS OWN target — and only there.
+	// Each file must be on its own target, and only there.
 	checks := []struct {
 		ref  string
 		file string
@@ -563,13 +529,11 @@ func TestMergeBranch_ConcurrentDifferentTargets(t *testing.T) {
 		}
 	}
 
-	// The user's uncommitted changes must be back on the main branch.
 	data, err := os.ReadFile(localFile)
 	if err != nil || strings.TrimSpace(string(data)) != "user's in-progress work" {
 		t.Errorf("user's uncommitted changes should be restored (err=%v, data=%q)", err, localFile)
 	}
 
-	// And the checkout is back on the main branch.
 	out, err = exec.Command("git", "-C", repoDir, "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if err != nil {
 		t.Fatalf("cannot determine checkout after merges: %v", err)
@@ -579,14 +543,12 @@ func TestMergeBranch_ConcurrentDifferentTargets(t *testing.T) {
 	}
 }
 
-// TestMergeBranch_SubtaskNeverMergesIntoOrigin verifies that a subtask
-// NEVER merges into origin. If the parent has no branch, MergeBranch creates
-// it on demand and merges into the parent's branch.
+// TestMergeBranch_SubtaskNeverMergesIntoOrigin merges a subtask into the parent's branch and never into
+// origin: when the parent has no branch, MergeBranch() creates it on demand.
 func TestMergeBranch_SubtaskNeverMergesIntoOrigin(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID := setupExecutorWithGitForSubtask(t)
 
-	// Create parent task WITHOUT a branch
 	parentID := "parent-no-branch"
 	parent := &types.Task{
 		ID:             parentID,
@@ -600,7 +562,6 @@ func TestMergeBranch_SubtaskNeverMergesIntoOrigin(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create subtask with its own branch
 	subtaskID := "subtask-no-fallback"
 	subtask := &types.Task{
 		ID:             subtaskID,
@@ -615,36 +576,31 @@ func TestMergeBranch_SubtaskNeverMergesIntoOrigin(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	// Create subtask branch from master
 	testgit.Git(t, repoDir, "branch", subtask.Branch, "master")
 
-	// Make a commit on the subtask branch
 	testgit.Git(t, repoDir, "checkout", subtask.Branch)
 	subtaskFile := filepath.Join(repoDir, "no_fallback_file.txt")
 	os.WriteFile(subtaskFile, []byte("no fallback changes\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "no_fallback_file.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "no fallback work")
 
-	// Verify parent has no branch before merge
 	parentFromDB, _ := te.store.GetTaskByID(parentID)
 	if parentFromDB.Branch != "" {
 		t.Fatalf("parent should have no branch initially, got %q", parentFromDB.Branch)
 	}
 
-	// Merge — should create parent branch on demand, NOT fall back to origin
+	// The merge creates the parent branch on demand and does not fall back to origin.
 	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
 	err := te.MergeBranch(projectID, subtaskID, subtaskFromDB)
 	if err != nil {
 		t.Fatalf("MergeBranch failed: %v", err)
 	}
 
-	// Verify parent now has a branch (created on demand)
 	parentFromDB, _ = te.store.GetTaskByID(parentID)
 	if parentFromDB.Branch == "" {
 		t.Fatal("parent should have a branch after merge (created on demand)")
 	}
 
-	// Verify the commit is on the parent branch
 	cmd := exec.Command("git", "-C", repoDir, "show", parentFromDB.Branch+":no_fallback_file.txt")
 	out, err := cmd.Output()
 	if err != nil {
@@ -654,15 +610,14 @@ func TestMergeBranch_SubtaskNeverMergesIntoOrigin(t *testing.T) {
 		t.Errorf("unexpected content on parent branch: %q", string(out))
 	}
 
-	// Verify the commit is NOT on master (origin)
 	cmd = exec.Command("git", "-C", repoDir, "show", "master:no_fallback_file.txt")
 	if _, err := cmd.CombinedOutput(); err == nil {
 		t.Error("subtask file should NOT exist on master — subtask must NEVER merge into origin")
 	}
 }
 
-// setupExecutorWithGitForSubtask creates a TaskExecutor with a real git repo
-// and configures it for subtask testing (with config store defaults).
+// setupExecutorWithGitForSubtask creates a TaskExecutor with a real git repo and the store's default
+// config.
 func setupExecutorWithGitForSubtask(t *testing.T) (*TaskExecutor, string, string) {
 	t.Helper()
 	tmpDir := t.TempDir()
@@ -701,13 +656,11 @@ func setupExecutorWithGitForSubtask(t *testing.T) (*TaskExecutor, string, string
 	return te, repoDir, projectID
 }
 
-// TestSubtaskMergeFullFlow is an integration test that simulates the full
-// subtask → parent → origin merge chain.
+// TestSubtaskMergeFullFlow walks the subtask → parent → origin merge chain.
 func TestSubtaskMergeFullFlow(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID := setupExecutorWithGitForSubtask(t)
 
-	// Create parent in backlog
 	parentID := "parent-full"
 	parent := &types.Task{
 		ID:             parentID,
@@ -722,7 +675,6 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create subtask
 	subtaskID := "subtask-full"
 	subtask := &types.Task{
 		ID:             subtaskID,
@@ -738,7 +690,7 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	// Step 1: Prepare subtask — should create parent branch
+	// Preparing the subtask creates the parent's branch.
 	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
@@ -755,22 +707,19 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 		t.Fatal("parent branch should be created")
 	}
 
-	// Step 2: Simulate subtask making changes and committing
 	subtaskFile := filepath.Join(setup.worktreePath, "subtask_work.txt")
 	os.WriteFile(subtaskFile, []byte("subtask implementation\n"), 0o644)
 	testgit.Git(t, setup.worktreePath, "add", "-A")
 	testgit.Git(t, setup.worktreePath, "commit", "-m", "subtask work")
 
-	// Step 3: Merge subtask into parent branch
 	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
 	err = te.MergeBranch(projectID, subtaskID, subtaskFromDB)
 	if err != nil {
 		t.Fatalf("MergeBranch (subtask → parent) failed: %v", err)
 	}
 
-	// Verify subtask changes are on parent branch but NOT on master.
-	// Can't checkout parent branch in main repo — it's in the parent's worktree.
-	// Use git show to inspect the branch content.
+	// The parent branch lives in the parent's worktree, so the main repo cannot check it
+	// out; git show reads the branch content instead.
 	cmd := exec.Command("git", "-C", repoDir, "show", parentFromDB.Branch+":subtask_work.txt")
 	out, err := cmd.Output()
 	if err != nil {
@@ -780,13 +729,11 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 		t.Errorf("unexpected content on parent branch: %q", string(out))
 	}
 
-	// Verify NOT on master
 	cmd = exec.Command("git", "-C", repoDir, "show", "master:subtask_work.txt")
 	if _, err := cmd.CombinedOutput(); err == nil {
 		t.Error("subtask file should NOT be on master yet")
 	}
 
-	// Step 4: Prepare parent execution
 	parentSetup, err := te.prepareTaskExecution(projectID, parentID, "", "", true)
 	if err != nil {
 		t.Fatalf("prepareTaskExecution for parent failed: %v", err)
@@ -799,20 +746,18 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 		te.StopTask(parentID)
 	}()
 
-	// Step 5: Simulate parent making changes and committing
 	parentFile := filepath.Join(parentSetup.worktreePath, "parent_work.txt")
 	os.WriteFile(parentFile, []byte("parent implementation\n"), 0o644)
 	testgit.Git(t, parentSetup.worktreePath, "add", "-A")
 	testgit.Git(t, parentSetup.worktreePath, "commit", "-m", "parent work")
 
-	// Step 6: Merge parent into origin (master)
 	parentFromDB, _ = te.store.GetTaskByID(parentID)
 	err = te.MergeBranch(projectID, parentID, parentFromDB)
 	if err != nil {
 		t.Fatalf("MergeBranch (parent → origin) failed: %v", err)
 	}
 
-	// Verify BOTH subtask and parent changes are on master
+	// Both the subtask's and the parent's work reaches master.
 	testgit.Git(t, repoDir, "checkout", "master")
 	masterSubtaskFile := filepath.Join(repoDir, "subtask_work.txt")
 	masterParentFile := filepath.Join(repoDir, "parent_work.txt")
@@ -824,14 +769,12 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 	}
 }
 
-// TestMergeBranch_ConflictDetection verifies that when a merge conflict occurs
-// and LLM resolution is not available (no LLM config), the merge is aborted
-// gracefully and an error is returned.
+// TestMergeBranch_ConflictDetection aborts the merge and returns an error when a conflict occurs and no
+// LLM config makes resolution available.
 func TestMergeBranch_ConflictDetection(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
 
-	// Create parent in backlog (will get branch via ensureParentBranch)
 	parentID := "parent-conflict"
 	parent := &types.Task{
 		ID:             parentID,
@@ -845,7 +788,6 @@ func TestMergeBranch_ConflictDetection(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create subtask
 	subtaskID := "subtask-conflict"
 	subtask := &types.Task{
 		ID:             subtaskID,
@@ -860,7 +802,6 @@ func TestMergeBranch_ConflictDetection(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	// Prepare subtask — creates parent branch + subtask worktree
 	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
@@ -877,54 +818,48 @@ func TestMergeBranch_ConflictDetection(t *testing.T) {
 		t.Fatal("parent branch should exist")
 	}
 
-	// Create a conflicting file on the parent branch (via parent's worktree)
+	// The parent's branch holds one version of the shared file.
 	parentWorktreePath, _ := te.worktreeMgr.WorktreePath(parentID)
 	sharedFile := filepath.Join(parentWorktreePath, "shared.txt")
 	os.WriteFile(sharedFile, []byte("parent version of the file\n"), 0o644)
 	testgit.Git(t, parentWorktreePath, "add", "-A")
 	testgit.Git(t, parentWorktreePath, "commit", "-m", "parent edits shared file")
 
-	// Create the same file with different content on the subtask branch
+	// The subtask's branch holds a different version of the same file.
 	subtaskFile := filepath.Join(setup.worktreePath, "shared.txt")
 	os.WriteFile(subtaskFile, []byte("subtask version of the file\n"), 0o644)
 	testgit.Git(t, setup.worktreePath, "add", "-A")
 	testgit.Git(t, setup.worktreePath, "commit", "-m", "subtask edits shared file")
 
-	// Try to merge — the sync-merge (target→task) will conflict.
-	// With the new sync-merge feature, LLM resolution failure enters
-	// merge_conflict state for interactive resolution (not an error).
+	// The sync merge (target→task) conflicts, so resolution enters the merge_conflict
+	// state instead of returning an error.
 	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
 	err = te.MergeBranch(projectID, subtaskID, subtaskFromDB)
 
-	// Sync-merge enters merge_conflict state — MergeBranch returns nil
-	// (the task is now in merge_conflict state for interactive resolution).
-	// The final merge (task→target) is skipped.
+	// MergeBranch returns nil while the sync holds the task in merge_conflict, and the
+	// final merge (task→target) is skipped.
 	if err != nil {
 		t.Fatalf("mergeBranch should return nil when sync enters merge_conflict state: %v", err)
 	}
 
-	// Verify task is in merge_conflict state
 	subtaskFromDB, _ = te.store.GetTaskByID(subtaskID)
 	if !subtaskFromDB.HasMergeConflict {
 		t.Fatalf("expected has_merge_conflict=true, got false")
 	}
 
-	// Verify the parent branch was NOT modified (sync merge is in progress, not committed)
+	// The parent branch keeps its own content; the sync merge commits nothing.
 	content, _ := os.ReadFile(sharedFile)
 	if string(content) != "parent version of the file\n" {
 		t.Errorf("parent worktree should be unchanged, got: %q", string(content))
 	}
 }
 
-// TestAutoStartNextSibling_ParentInBacklog verifies that when the parent is in
-// backlog, AutoStartNextSibling does NOT auto-start sibling tasks. Only the first
-// subtask runs; siblings stay idle in In Progress until the user explicitly moves
-// the parent to In Progress.
+// TestAutoStartNextSibling_ParentInBacklog starts no sibling while the parent sits in backlog. Only the
+// first subtask runs; siblings stay idle in In Progress until a person moves the parent to In Progress.
 func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
 
-	// Create parent in backlog
 	parentID := "parent-sibling-test"
 	parent := &types.Task{
 		ID:              parentID,
@@ -938,7 +873,7 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create two subtasks — moved to in_progress by moveAllDescendantsToInProgress
+	// moveAllDescendantsToInProgress moves both subtasks to In Progress.
 	subtask1ID := "subtask1-sibling"
 	subtask2ID := "subtask2-sibling"
 	for i, id := range []string{subtask1ID, subtask2ID} {
@@ -957,7 +892,7 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		te.store.CreateTask(subtask)
 	}
 
-	// Prepare subtask1 (creates parent branch, parent stays in backlog)
+	// Preparing the subtask creates the parent's branch; the parent stays in backlog.
 	setup, err := te.prepareTaskExecution(projectID, subtask1ID, "", "", true)
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
@@ -969,7 +904,6 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	// Verify parent is still in backlog
 	parentFromDB, _ := te.store.GetTaskByID(parentID)
 	if parentFromDB.Status != types.StatusBacklog {
 		t.Errorf("parent should stay in backlog, got status %q", parentFromDB.Status)
@@ -978,23 +912,20 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		t.Fatal("parent should have a branch")
 	}
 
-	// Simulate subtask1 completing (move to review)
 	subtask1, _ := te.store.GetTaskByID(subtask1ID)
 	subtask1.Status = types.StatusReview
 	subtask1.ExecutionState = types.ExecStateIdle
 	te.store.UpdateTask(subtask1)
 
-	// Stop subtask1 executor
 	setup.cancel()
 	te.StopTask(subtask1ID)
 
-	// AutoStartNextSibling should NOT start subtask2 because parent is in backlog
+	// AutoStartNextSibling starts no sibling while the parent sits in backlog.
 	err = te.AutoStartNextSibling(projectID, subtask1ID, parentID)
 	if err != nil {
 		t.Fatalf("AutoStartNextSibling failed: %v", err)
 	}
 
-	// Verify subtask2 is NOT registered in the executor's in-memory task map
 	te.taskMu.Lock()
 	_, exists2 := te.tasks[subtask2ID]
 	te.taskMu.Unlock()
@@ -1002,7 +933,6 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		t.Error("subtask2 should NOT be registered in executor task map when parent is in backlog")
 	}
 
-	// Verify subtask2 is NOT running in DB
 	subtask2, _ := te.store.GetTaskByID(subtask2ID)
 	if subtask2.ExecutionState == types.ExecStateRunning {
 		t.Error("subtask2 should NOT be running — sibling should not auto-start when parent is in backlog")
@@ -1014,15 +944,14 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		t.Errorf("subtask2 should be idle, got execution_state %q", subtask2.ExecutionState)
 	}
 
-	// Verify parent is STILL in backlog
 	parentFromDB, _ = te.store.GetTaskByID(parentID)
 	if parentFromDB.Status != types.StatusBacklog {
 		t.Errorf("parent should still be in backlog, got %q", parentFromDB.Status)
 	}
 }
 
-// TestStartTaskUserInitiatedNotAutostarted verifies that a direct user-initiated
-// StartTask leaves the task's Autostarted flag false, even overwriting a prior true.
+// TestStartTaskUserInitiatedNotAutostarted leaves the Autostarted flag false for a start a person began,
+// overwriting a stored true.
 func TestStartTaskUserInitiatedNotAutostarted(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
@@ -1038,7 +967,7 @@ func TestStartTaskUserInitiatedNotAutostarted(t *testing.T) {
 		CurrentThreadID: "thread-user-start",
 		LlamaServerURL:  "http://localhost:8080",
 		ModelName:       "test-model",
-		// Seed with true to prove a user-initiated start overwrites it to false.
+		// A stored true must be overwritten to false.
 		Autostarted: true,
 	}
 	if err := te.store.CreateTask(task); err != nil {
@@ -1050,7 +979,6 @@ func TestStartTaskUserInitiatedNotAutostarted(t *testing.T) {
 	}
 	defer te.StopTask(taskID)
 
-	// Verify the flag is persisted as false for a user-initiated start.
 	got, err := te.store.GetTaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
@@ -1060,14 +988,12 @@ func TestStartTaskUserInitiatedNotAutostarted(t *testing.T) {
 	}
 }
 
-// TestStartSubtask_InheritsModelConfig verifies that when a subtask
-// doesn't have its own LLM config, it inherits from the parent. This ensures
-// subtasks created by plan-mode decomposition can start without explicit model settings.
+// TestStartSubtask_InheritsModelConfig gives a subtask with no LLM config the parent's config, so a
+// subtask that plan-mode decomposition created can start with no model settings of its own.
 func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
 
-	// Create parent with model config
 	parentID := "parent-model-inherit"
 	parent := &types.Task{
 		ID:              parentID,
@@ -1082,7 +1008,7 @@ func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create subtask WITHOUT model config (simulates plan-mode created subtask)
+	// The subtask carries no model config, as a plan-mode created subtask does.
 	subtaskID := "subtask-no-model"
 	subtask := &types.Task{
 		ID:              subtaskID,
@@ -1097,7 +1023,6 @@ func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	// Verify subtask has no model config
 	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
 	if subtaskFromDB.LlamaServerURL != "" {
 		t.Fatalf("subtask should have no LlamaServerURL initially, got %q", subtaskFromDB.LlamaServerURL)
@@ -1106,13 +1031,12 @@ func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 		t.Fatalf("subtask should have no ModelName initially, got %q", subtaskFromDB.ModelName)
 	}
 
-	// StartSubtask should inherit model config from parent
+	// StartSubtask takes the model config from the parent.
 	err := te.StartSubtask(projectID, subtaskID, false)
 	if err != nil {
 		t.Fatalf("StartSubtask failed: %v", err)
 	}
 
-	// Verify subtask now has inherited model config
 	subtaskFromDB, _ = te.store.GetTaskByID(subtaskID)
 	if subtaskFromDB.LlamaServerURL != "http://localhost:8080" {
 		t.Errorf("subtask should inherit LlamaServerURL from parent, got %q", subtaskFromDB.LlamaServerURL)
@@ -1121,7 +1045,6 @@ func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 		t.Errorf("subtask should inherit ModelName from parent, got %q", subtaskFromDB.ModelName)
 	}
 
-	// Verify subtask is registered in executor
 	te.taskMu.Lock()
 	_, exists := te.tasks[subtaskID]
 	te.taskMu.Unlock()
@@ -1132,14 +1055,12 @@ func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 	te.StopTask(subtaskID)
 }
 
-// TestAutoStartNextSibling_AllDoneParentStaysInBacklog verifies that when all
-// subtasks are done and the parent is in backlog, the parent is NOT auto-started.
-// The parent stays in backlog until the user explicitly starts or moves it.
+// TestAutoStartNextSibling_AllDoneParentStaysInBacklog leaves the parent in backlog when every subtask is
+// done: only a person starts it or moves it.
 func TestAutoStartNextSibling_AllDoneParentStaysInBacklog(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
 
-	// Create parent in backlog
 	parentID := "parent-stay-backlog"
 	parent := &types.Task{
 		ID:              parentID,
@@ -1153,7 +1074,6 @@ func TestAutoStartNextSibling_AllDoneParentStaysInBacklog(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create a single subtask
 	subtaskID := "subtask-last-one"
 	subtask := &types.Task{
 		ID:              subtaskID,
@@ -1169,7 +1089,6 @@ func TestAutoStartNextSibling_AllDoneParentStaysInBacklog(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	// Prepare subtask (creates parent branch)
 	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
@@ -1181,23 +1100,19 @@ func TestAutoStartNextSibling_AllDoneParentStaysInBacklog(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	// Simulate subtask completing (move to done — last and only subtask)
 	subtask, _ = te.store.GetTaskByID(subtaskID)
 	subtask.Status = types.StatusDone
 	subtask.ExecutionState = types.ExecStateCompleted
 	te.store.UpdateTask(subtask)
 
-	// Stop subtask executor
 	setup.cancel()
 	te.StopTask(subtaskID)
 
-	// AutoStartNextSibling with no incomplete siblings and all done
 	err = te.AutoStartNextSibling(projectID, subtaskID, parentID)
 	if err != nil {
 		t.Fatalf("AutoStartNextSibling failed: %v", err)
 	}
 
-	// Verify parent is STILL in backlog (NOT auto-started)
 	parentFromDB, _ := te.store.GetTaskByID(parentID)
 	if parentFromDB.Status != types.StatusBacklog {
 		t.Errorf("parent should stay in backlog after all children done, got status %q", parentFromDB.Status)
@@ -1207,10 +1122,9 @@ func TestAutoStartNextSibling_AllDoneParentStaysInBacklog(t *testing.T) {
 	}
 }
 
-// TestMergeBranch_ParentDiffStatsAfterSubtaskMerge verifies that after a subtask
-// merges into its parent's branch, the parent's diff stats reflect the merged
-// committed changes (drives the card's "Commit and move to done" button). The
-// parent was never started: it has a branch but no recorded base_ref/base_commit.
+// TestMergeBranch_ParentDiffStatsAfterSubtaskMerge shows the merged commits in the parent's diff stats once
+// a subtask has merged into the parent's branch, which is what drives the card's "Commit and move to done"
+// button. The parent was never started: it has a branch but no recorded base_ref/base_commit.
 func TestMergeBranch_ParentDiffStatsAfterSubtaskMerge(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID := setupExecutorWithGitForSubtask(t)
@@ -1257,18 +1171,15 @@ func TestMergeBranch_ParentDiffStatsAfterSubtaskMerge(t *testing.T) {
 		t.Fatal("parent should have a branch after EnsureParentBranch")
 	}
 
-	// No changes yet — no stats.
 	if ev := te.computeTaskDiffStats(projectID, parentID); ev != nil {
 		t.Fatalf("expected no diff stats before the merge, got %+v", ev)
 	}
 
-	// Merge the subtask into the parent branch.
 	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
 	if err := te.MergeBranch(projectID, subtaskID, subtaskFromDB); err != nil {
 		t.Fatalf("MergeBranch failed: %v", err)
 	}
 
-	// The parent's stats must now surface the merged commit.
 	ev := te.computeTaskDiffStats(projectID, parentID)
 	if ev == nil {
 		t.Fatal("expected diff stats for the parent after the subtask merge")
@@ -1372,16 +1283,13 @@ func TestMergeBranch_RootTaskLandsOnItsNamedBaseBranch(t *testing.T) {
 	}
 }
 
-// TestPrepareTaskExecution_BranchPersists verifies that prepareTaskExecution
-// persists the branch to the DB and that the handler's reload-before-update
-// pattern preserves it. The move handler reloads the task after StartTask
-// to pick up the branch set by prepareTaskExecution, avoiding the stale
-// object bug where UpdateTask would overwrite branch back to "".
+// TestPrepareTaskExecution_BranchPersists stores the branch in the DB and keeps it through the move
+// handler's reload-before-update pattern. The reload picks up the branch prepareTaskExecution set, because
+// UpdateTask writes the whole row and a stale object would write the branch back to "".
 func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
 
-	// Create parent in backlog
 	parentID := "parent-persist"
 	parent := &types.Task{
 		ID:             parentID,
@@ -1393,7 +1301,6 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Create subtask
 	subtaskID := "subtask-persist"
 	subtask := &types.Task{
 		ID:             subtaskID,
@@ -1407,21 +1314,17 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	// Simulate the move handler pattern:
-	// 1. Load task (branch="")
 	staleTask, _ := te.store.GetTaskByID(subtaskID)
 	if staleTask.Branch != "" {
 		t.Fatalf("subtask should have no branch initially, got %q", staleTask.Branch)
 	}
 
-	// 2. UpdateTask with stale data (status change, branch still "")
-	// This simulates the handler setting status="in_progress" before StartTask
+	// A status written from the stale row is what the handler stores before StartTask.
 	staleTask.Status = types.StatusInProgress
 	if err := te.store.UpdateTask(staleTask); err != nil {
 		t.Fatalf("UpdateTask failed: %v", err)
 	}
 
-	// 3. prepareTaskExecution (sets branch, calls UpdateTask)
 	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
@@ -1430,16 +1333,13 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	// 4. Verify branch is set in DB (not just in memory)
 	taskFromDB, _ := te.store.GetTaskByID(subtaskID)
 	if taskFromDB.Branch == "" {
 		t.Fatal("branch should be set in DB after prepareTaskExecution")
 	}
 	branch := taskFromDB.Branch
 
-	// 5. Simulate the fixed handler: reload task before UpdateTask.
-	// The handler reloads to pick up the branch set by prepareTaskExecution,
-	// avoiding the stale object bug where UpdateTask would overwrite branch.
+	// The handler reloads the row before UpdateTask, which is what keeps the branch.
 	reloaded, err := te.store.GetTaskByID(subtaskID)
 	if err != nil {
 		t.Fatalf("reload failed: %v", err)
@@ -1449,7 +1349,6 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 		t.Fatalf("UpdateTask failed: %v", err)
 	}
 
-	// 6. Verify branch is STILL set in DB after the reload-and-update pattern
 	taskFromDB, _ = te.store.GetTaskByID(subtaskID)
 	if taskFromDB.Branch == "" {
 		t.Fatal("branch should NOT be cleared by reload-and-update")
@@ -1459,9 +1358,8 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 	}
 }
 
-// TestEnsureParentBranch_RecoverMissingBranch verifies that when the parent's
-// branch is set in DB but missing in git (e.g., CreateWorktree failed on a
-// previous call), EnsureParentBranch recovers by creating the branch.
+// TestEnsureParentBranch_RecoverMissingBranch creates the branch again when the DB names one that git does
+// not hold, which is what a failed CreateWorktree leaves behind.
 func TestEnsureParentBranch_RecoverMissingBranch(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)
@@ -1478,22 +1376,20 @@ func TestEnsureParentBranch_RecoverMissingBranch(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Branch name is set but doesn't exist in git.
-	// EnsureParentBranch should recover by creating it.
+	// The DB names a branch that git does not hold.
 	err := te.EnsureParentBranch(projectID, parent)
 	if err != nil {
 		t.Fatalf("EnsureParentBranch should recover missing branch: %v", err)
 	}
 
-	// Verify the branch now exists in git.
 	cmd := exec.Command("git", "-C", repoDir, "rev-parse", "--verify", branchName)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("branch %q should exist after recovery: %s", branchName, string(out))
 	}
 }
 
-// TestEnsureParentBranch_FailsWhenRepoCorrupted verifies that when the git
-// repo is corrupted, EnsureParentBranch fails (can't create the branch).
+// TestEnsureParentBranch_FailsWhenRepoCorrupted reports an error when a corrupted git repo leaves
+// EnsureParentBranch() no way to create the branch.
 func TestEnsureParentBranch_FailsWhenRepoCorrupted(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)
@@ -1508,7 +1404,7 @@ func TestEnsureParentBranch_FailsWhenRepoCorrupted(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Corrupt the git repo so CreateWorktree will fail.
+	// Removing the git directory makes CreateWorktree fail.
 	os.RemoveAll(filepath.Join(repoDir, ".git"))
 
 	err := te.EnsureParentBranch(projectID, parent)
@@ -1517,30 +1413,26 @@ func TestEnsureParentBranch_FailsWhenRepoCorrupted(t *testing.T) {
 	}
 }
 
-// TestMergeBranch_RecoverMissingBranch verifies that when a task's branch
-// is missing in git (e.g., cleared and regenerated), MergeBranch finds the
-// old branch with the same slug and updates the task's branch reference.
+// TestMergeBranch_RecoverMissingBranch finds the old branch carrying the same slug when git no longer
+// holds the task's branch, and points the task's branch reference at it.
 func TestMergeBranch_RecoverMissingBranch(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)
 
-	// Create a task with a branch name that doesn't exist in git.
-	// Simulates the case where InitTask cleared the branch and a new
-	// random suffix was generated.
+	// The task's branch name is one git does not hold: InitTask cleared the branch and
+	// generated a new random suffix.
 	parentID := "parent-missing-branch"
 	oldBranch := "task/count-files-abc123" // exists in git
 	newBranch := "task/count-files-xyz789" // in DB but missing in git
 
-	// Create the old branch in git (with some work).
 	testgit.Git(t, repoDir, "branch", oldBranch, "HEAD")
-	// Add a commit to the old branch to simulate child merge work.
+	// A commit on the old branch is the work the merge must carry.
 	testgit.Git(t, repoDir, "checkout", oldBranch)
 	os.WriteFile(filepath.Join(repoDir, "child-work.txt"), []byte("child work\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "child-work.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "Child merge work")
 	testgit.Git(t, repoDir, "checkout", "master")
 
-	// Create task with the NEW (missing) branch name.
 	parent := &types.Task{
 		ID:        parentID,
 		ProjectID: projectID,
@@ -1552,24 +1444,20 @@ func TestMergeBranch_RecoverMissingBranch(t *testing.T) {
 	}
 	te.store.CreateTask(parent)
 
-	// Verify the new branch doesn't exist.
 	if te.merge.branchExists(projectID, newBranch) {
 		t.Fatal("new branch should not exist in git")
 	}
 
-	// Call MergeBranch — it should recover the old branch.
 	err := te.MergeBranch(projectID, parentID, parent)
 	if err != nil {
 		t.Fatalf("MergeBranch should succeed after recovery: %v", err)
 	}
 
-	// Verify the task's branch was updated in DB.
 	reloaded, _ := te.store.GetTaskByID(parentID)
 	if reloaded.Branch != oldBranch {
 		t.Fatalf("branch should be updated to old branch: expected %q, got %q", oldBranch, reloaded.Branch)
 	}
 
-	// Verify the merge happened (old branch merged into master).
 	cmd := exec.Command("git", "-C", repoDir, "log", "--oneline", "master")
 	out, _ := cmd.Output()
 	if !strings.Contains(string(out), "Child merge work") {
@@ -1599,10 +1487,9 @@ func containsTaskID(tasks []types.Task, id string) bool {
 	return slices.ContainsFunc(tasks, func(task types.Task) bool { return task.ID == id })
 }
 
-// TestFindDeepestStartableSubtasks_DeepestFirst verifies that only the
-// startable subtasks at the deepest level are returned: a shallower startable
-// sibling waits while a deeper branch still has pending work, and becomes a
-// candidate once its subtree is done.
+// TestFindDeepestStartableSubtasks_DeepestFirst returns only the startable subtasks at the deepest level: a
+// shallower startable sibling waits while a deeper branch still has pending work, and becomes a candidate
+// once its subtree is done.
 func TestFindDeepestStartableSubtasks_DeepestFirst(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
@@ -1647,9 +1534,8 @@ func TestFindDeepestStartableSubtasks_DeepestFirst(t *testing.T) {
 	}
 }
 
-// TestFindDeepestStartableSubtasks_SkipsReviewBlocked verifies that a task with
-// a child in Review is NOT startable (it must wait for the child to be moved
-// to Done), and that its other pending children are found instead.
+// TestFindDeepestStartableSubtasks_SkipsReviewBlocked treats a task with a child in Review as not
+// startable — it waits for the child to reach Done — and finds its other pending children instead.
 func TestFindDeepestStartableSubtasks_SkipsReviewBlocked(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
@@ -1672,7 +1558,7 @@ func TestFindDeepestStartableSubtasks_SkipsReviewBlocked(t *testing.T) {
 		t.Fatalf("deepest = %v, want none (C1 blocked on review child)", idsOf(deepest))
 	}
 
-	// A second child in a startable state IS found.
+	// A second child in a startable state is found.
 	if err := te.store.CreateTask(&types.Task{ID: r2ID, ProjectID: projectID, Title: "R2", Prompt: "r2", Status: types.StatusInProgress, ExecutionState: types.ExecStateIdle, ParentTaskID: c1ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -1817,7 +1703,6 @@ func TestAutoStartNextSibling_NeverRestartsALiveExecutor(t *testing.T) {
 		if reloaded.Autostarted {
 			t.Errorf("queued task %s was started again", fixture.deepID)
 		}
-		// The guard skips one candidate, not the whole list.
 		leaf, _ := te.store.GetTaskByID(fixture.leafID)
 		if !leaf.Autostarted {
 			t.Errorf("%s should still start alongside the skipped candidate", fixture.leafID)
@@ -1840,13 +1725,13 @@ func TestAutoStartNextSibling_NeverRestartsALiveExecutor(t *testing.T) {
 		te.store.CreateTask(b)
 		te.store.CreateTask(c)
 
-		// Simulate B and C having been started (queued) — they hold live executors.
+		// B and C are already queued: each holds a live executor.
 		te.taskMu.Lock()
 		te.tasks[b.ID] = &executionState{}
 		te.tasks[c.ID] = &executionState{}
 		te.taskMu.Unlock()
 
-		// A finished: continue the chain. B and C must NOT be restarted.
+		// A finished task continues the chain, and B and C are not restarted.
 		if err := te.AutoStartNextSibling(projectID, a.ID, parentID); err != nil {
 			t.Fatalf("AutoStartNextSibling: %v", err)
 		}
@@ -1952,8 +1837,8 @@ func TestSubtasksToStart(t *testing.T) {
 	}
 }
 
-// StartReadySubtasks is what a start route calls. Every ready branch starts, and the one already
-// queued for a slot does not.
+// TestStartReadySubtasks_StartsReadyBranchesAndLeavesQueuedAlone: StartReadySubtasks is what a
+// start route calls. Every ready branch starts, and the one already queued for a slot does not.
 func TestStartReadySubtasks_StartsReadyBranchesAndLeavesQueuedAlone(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
@@ -2099,10 +1984,9 @@ func TestAllChildrenDone(t *testing.T) {
 	}
 }
 
-// TestAutoStartNextSibling_ReviewBlocksChainThenUnblocks verifies the chain
-// with a review gate (G → P → C1 → R1, plus G → C2): R1's review blocks C1
-// but bubbles up to start C2; R1 → Done unblocks C1; C1 → Done starts P;
-// P and C2 done → G starts (the root runs last).
+// TestAutoStartNextSibling_ReviewBlocksChainThenUnblocks runs the chain with a review gate (G → P → C1 →
+// R1, plus G → C2): R1's review blocks C1 but bubbles up to start C2; R1 → Done unblocks C1; C1 → Done
+// starts P; P and C2 done → G starts (the root runs last).
 func TestAutoStartNextSibling_ReviewBlocksChainThenUnblocks(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)
@@ -2130,7 +2014,7 @@ func TestAutoStartNextSibling_ReviewBlocksChainThenUnblocks(t *testing.T) {
 	r1.ExecutionState = types.ExecStateIdle
 	te.store.UpdateTask(r1)
 
-	// 1) C1 and P must NOT start (blocked on R1 in review); G's other branch
+	// 1) C1 and P do not start (blocked on R1 in review); G's other branch
 	//    (C2) is started via bubble-up.
 	if err := te.AutoStartNextSibling(projectID, r1ID, c1ID); err != nil {
 		t.Fatalf("AutoStartNextSibling (review) failed: %v", err)
@@ -2204,8 +2088,8 @@ func idsOf(tasks []types.Task) []string {
 	return out
 }
 
-// TestResolveMergeTarget_ChildNeverAnswersItsOwnBaseRef: a base_ref left on a child must not be what
-// the board, the Review message or the commit-and-done line reports as its target.
+// TestResolveMergeTarget_ChildNeverAnswersItsOwnBaseRef reports a child's merge target to the board, the
+// Review message and the commit-and-done line, never the base_ref left on the child itself.
 func TestResolveMergeTarget_ChildNeverAnswersItsOwnBaseRef(t *testing.T) {
 	t.Parallel()
 	te, _, projectID := setupExecutorWithGitForSubtask(t)

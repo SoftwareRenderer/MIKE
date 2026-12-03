@@ -222,8 +222,8 @@ func shortCommit(commit string) string {
 	return commit
 }
 
-// projectBuildKey computes the cache key from the commit alone, so a cache hit is answered before any build
-// directory exists.
+// projectBuildKey answers the cache key of the project's current commit, so a cache hit is answered before
+// any build directory exists.
 func (sm *SandboxManager) projectBuildKey(ctx context.Context, project *types.Project) (string, error) {
 	dockerfileRel, err := dockerfileInRepo(project.Path, project.SandboxDockerfilePath)
 	if err != nil {
@@ -275,7 +275,7 @@ func (sm *SandboxManager) BuildProjectImage(ctx context.Context, project *types.
 			if err != nil || result != nil {
 				return result, err
 			}
-			// What finished was a pull, and a build was asked for: run it now that the key is free.
+			// What finished was a pull, and a build was asked for: run it once the key is free.
 			continue
 		}
 		op, claimed := sm.claimImageOp(image, report)
@@ -414,8 +414,8 @@ func buildFailureHint(lines []string) string {
 		"whose layers need one the set does not carry.", len(sandboxruntime.BuilderGrant))
 }
 
-// stageBaseImageArchives writes every image the Dockerfile named into the scratch directory, tagged in the guest
-// with each spelling the file used, because the build container downloads nothing.
+// stageBaseImageArchives writes every image the Dockerfile named into the scratch directory. The guest
+// tags each archive with every spelling the file used, because the build container downloads nothing.
 func (sm *SandboxManager) stageBaseImageArchives(ctx context.Context, plan *buildPlan, emit func(string)) error {
 	for i, raw := range plan.file.Bases {
 		// Docker's qualification only, never `ResolveImageRef`: that prefers the host's image store, and a host image
@@ -639,7 +639,7 @@ func (sm *SandboxManager) loadBuiltImage(plan *buildPlan, result *BuildResult, e
 		return fmt.Errorf("the build produced %q, which is not a usable image name: %w", loaded, err)
 	}
 
-	// The build record is read off the loaded image **before** the project's name is moved onto it, because that
+	// The build record is read off the loaded image before the project's name is moved onto it, because that
 	// name is a claim the project can boot from.
 	key, err := sm.imageLabel(loaded, buildCacheKeyLabel)
 	if err != nil || key == "" {
@@ -664,7 +664,7 @@ func (sm *SandboxManager) loadBuiltImage(plan *buildPlan, result *BuildResult, e
 	if _, err := sm.podmanExec("untag", loadedID, loaded); err != nil {
 		logging.For(logging.Sandbox).With(logging.BuildID, plan.scratch.ID).Warnf("intermediate name %s left on image %s: %v", loaded, loadedID, err)
 	}
-	// The replaced image is retired by id, and skipped when that id is the one that just landed.
+	// The replaced image is retired by id, and skipped when that id is the one that landed.
 	if retired := strings.TrimSpace(string(previous)); hasPrevious && retired != "" && !sameImageID(retired, loadedID) {
 		if _, err := sm.podmanExec("rmi", retired); err != nil {
 			logging.For(logging.Sandbox).With(logging.ProjectID, plan.project.ID).Warnf("previous project image %s could not be removed: %v", result.Image, err)

@@ -9,22 +9,19 @@ import { setBoardCache, getBoardCache } from '../storage';
 import { markCached } from './cache';
 import { t } from '$lib/i18n';
 
-// -- Configuration endpoints --
-
-/** The configuration as this browser last saw it, marked as cached data. `null` when nothing is mirrored. */
+/** getCachedConfig answers the configuration as this browser last saw it, marked as cached data. `null` when nothing is mirrored. */
 export async function getCachedConfig(): Promise<Config | null> {
     const cached = await getBoardCache<Config>('config');
     return cached ? markCached(cached) : null;
 }
 
-/** Fetch the current server configuration (LLM endpoint, model, workspace, providers). Falls back to cached copy on failure.
- * Always tries the network first: a read is what releases the queue (`api/queue.ts`). */
+/** getConfig reads the server configuration and falls back to the cached copy on failure. It always
+ *  tries the network first: a read is what releases the queue (queue.ts). */
 export async function getConfig(): Promise<Config> {
     try {
         const res = await apiFetch(`${API_BASE}/config`);
         if (!res.ok) throw await apiError(res, t('api.fetchConfig'));
         const data = await res.json();
-        // Cache fire-and-forget
         setBoardCache('config', data).catch(() => {});
         return data;
     } catch (e) {
@@ -34,7 +31,7 @@ export async function getConfig(): Promise<Config> {
     }
 }
 
-/** Whether this payload carries a provider key or an MCP header as plain text. */
+/** carriesPlaintextSecret reports whether this payload carries a provider key or an MCP header as plain text. */
 function carriesPlaintextSecret(config: Config): boolean {
     const providers = (config.providers ?? []).some(
         (p) => typeof p.api_key === 'string' && p.api_key.trim() !== '' && p.api_key !== MASKED_SECRET,
@@ -45,12 +42,12 @@ function carriesPlaintextSecret(config: Config): boolean {
     return providers || mcp;
 }
 
-/** Update server configuration. Sends partial updates — only changed fields are required. Queued when offline. */
+/** updateConfig sends a partial update — only the changed fields — and queues it when offline. */
 export async function updateConfig(config: Config): Promise<Config> {
     if (getOfflineStatus()) {
         // The queue is persisted, so a key queued here outlives the tab and the
         // session. Everything else about the save still queues; stripping the key
-        // from the queued body instead would quietly lose what the user typed.
+        // from the queued body instead would quietly lose what the person typed.
         if (carriesPlaintextSecret(config)) {
             throw new Error(t('api.updateConfigOfflineKey'));
         }
@@ -59,13 +56,13 @@ export async function updateConfig(config: Config): Promise<Config> {
     return updateConfigRaw(config);
 }
 
-/** Answer the release-check question outside the Settings form (the first-run prompt does). A partial
+/** setUpdateCheckConsent answers the release-check question outside the Settings form (the first-run prompt does). A partial
  *  body: PUT /api/config writes only the fields it names. */
 export async function setUpdateCheckConsent(enabled: boolean): Promise<void> {
     await updateConfig({ update_check_enabled: enabled } as Config);
 }
 
-/** Test connectivity to an LLM provider by sending a minimal chat completion request. */
+/** testConnection sends a minimal chat completion request to an LLM provider. */
 export async function testConnection(llamaServerUrl: string, modelName: string, apiKey?: string): Promise<{ success: boolean; message: string }> {
     const res = await apiFetch(`${API_BASE}/config/test-connection`, {
         method: 'POST',
@@ -76,7 +73,7 @@ export async function testConnection(llamaServerUrl: string, modelName: string, 
     return res.json();
 }
 
-/** Fetch available models from an LLM provider's /models endpoint. */
+/** fetchModels reads an LLM provider's /models endpoint. */
 export async function fetchModels(llamaServerUrl: string, apiKey?: string): Promise<{ models: Array<{ name: string; context_window?: number }>; error?: string }> {
     const res = await apiFetch(`${API_BASE}/config/fetch-models`, {
         method: 'POST',

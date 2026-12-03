@@ -162,7 +162,7 @@ async function waitForLandingWindow(page: Page, count: number): Promise<void> {
 /**
  * Wait for the frame the position stopped changing on because the app stopped writing to it. The window is
  * anchored at the moment this is called: "no app write in the last three frames" is already true the instant
- * you ask.
+ * it is asked.
  */
 async function waitUntilQuiet(page: Page): Promise<void> {
     const from = await page.evaluate(() => (window as any).__rec.frames.length as number);
@@ -213,7 +213,7 @@ function jitterIn(rec: ScrollRecord, frames: ScrollRecord['frames']): Jitter {
     const from = frames[0].t;
     const to = frames[frames.length - 1].t + 1;
     const app = rec.writes.filter(w => w.t >= from && w.t < to && w.by === 'app');
-    // A write that lands below where it started moves the reader away from the top they are heading for.
+    // A write that lands below where it started moves the reader away from the top they are travelling to.
     const downward = app.map(w => Math.max(0, w.to - w.from));
     const tops = frames.map(f => f.top);
     let reversingFrames = 0;
@@ -328,7 +328,7 @@ test.describe('Chat scroll on touch', () => {
     test('a coast upward is left alone: nothing pulls the reader back to the bottom', async ({ page }) => {
         test.setTimeout(120000);
         await openConversation(page);
-        // Nothing may land during this window: the question is the coast alone, not a page arriving.
+        // Nothing may land during this window: the question is the coast alone, not a page arriving with it.
         await page.route(url => url.searchParams.has('before'), () => { /* held for the whole test */ });
 
         await startCoast(page);

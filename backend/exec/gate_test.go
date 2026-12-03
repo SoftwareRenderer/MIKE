@@ -10,7 +10,6 @@ func TestAcquireRelease_SlotAvailable(t *testing.T) {
 	t.Parallel()
 	g := NewConcurrencyGate()
 
-	// First acquire should succeed immediately (no queue entry)
 	ctx := context.Background()
 	entry, err := g.Acquire(ctx, "http://provider-a", 2, 0, nil)
 	if err != nil {
@@ -20,7 +19,6 @@ func TestAcquireRelease_SlotAvailable(t *testing.T) {
 		t.Fatalf("immediate grant should return a nil queue entry, got %v", entry)
 	}
 
-	// Release should succeed (no-op if no waiters)
 	g.Release("http://provider-a")
 }
 
@@ -29,7 +27,6 @@ func TestAcquireRelease_ConcurrencyLimit(t *testing.T) {
 	g := NewConcurrencyGate()
 	ctx := context.Background()
 
-	// Acquire both slots
 	if _, err := g.Acquire(ctx, "http://p", 2, 0, nil); err != nil {
 		t.Fatalf("Acquire 1 failed: %v", err)
 	}
@@ -37,8 +34,8 @@ func TestAcquireRelease_ConcurrencyLimit(t *testing.T) {
 		t.Fatalf("Acquire 2 failed: %v", err)
 	}
 
-	// Third acquire should block; the onEnqueued callback exposes its queue
-	// entry WHILE it is blocked, so Position can report its own position.
+	// The third acquire blocks; the onEnqueued callback exposes its queue
+	// entry while it is blocked, so Position can report its own position.
 	done := make(chan struct{})
 	enqueued := make(chan *queueEntry, 1)
 	go func() {
@@ -49,7 +46,6 @@ func TestAcquireRelease_ConcurrencyLimit(t *testing.T) {
 		close(done)
 	}()
 
-	// Wait for the goroutine to be enqueued
 	var waiterEntry *queueEntry
 	select {
 	case waiterEntry = <-enqueued:
@@ -57,13 +53,12 @@ func TestAcquireRelease_ConcurrencyLimit(t *testing.T) {
 		t.Fatal("timed out waiting for the blocked Acquire to enqueue")
 	}
 
-	// Position should be 1 (one waiter)
 	pos := g.Position("http://p", waiterEntry)
 	if pos != 1 {
 		t.Fatalf("expected queue position 1, got %d", pos)
 	}
 
-	// Release one slot — blocked goroutine should unblock
+	// Releasing a slot unblocks the waiting goroutine.
 	g.Release("http://p")
 
 	select {
@@ -81,10 +76,10 @@ func TestAcquireRelease_PerProviderIsolation(t *testing.T) {
 	g := NewConcurrencyGate()
 	ctx := context.Background()
 
-	// Fill slot for provider A
+	// Provider A's only slot is held.
 	g.Acquire(ctx, "http://a", 1, 0, nil)
 
-	// Provider B should still have its slot available
+	// Provider B keeps its own slot.
 	if _, err := g.Acquire(ctx, "http://b", 1, 0, nil); err != nil {
 		t.Fatalf("Acquire for provider B failed: %v", err)
 	}
@@ -97,11 +92,10 @@ func TestAcquireRelease_ContextCancellation(t *testing.T) {
 	t.Parallel()
 	g := NewConcurrencyGate()
 
-	// Hold the only slot
+	// The only slot is held.
 	ctx := context.Background()
 	g.Acquire(ctx, "http://p", 1, 0, nil)
 
-	// Try to acquire with a cancellable context
 	cancelCtx, cancel := context.WithCancel(ctx)
 	errCh := make(chan error, 1)
 	go func() {
@@ -109,10 +103,9 @@ func TestAcquireRelease_ContextCancellation(t *testing.T) {
 		errCh <- err
 	}()
 
-	// Let it enqueue
+	// The waiter needs time to reach the queue.
 	time.Sleep(50 * time.Millisecond)
 
-	// Cancel — should unblock with error
 	cancel()
 
 	select {
@@ -127,7 +120,6 @@ func TestAcquireRelease_ContextCancellation(t *testing.T) {
 		t.Fatal("timed out waiting for cancelled Acquire")
 	}
 
-	// Queue should be cleaned up
 	pos := g.Position("http://p", nil)
 	if pos != 0 {
 		t.Fatalf("expected queue position 0 after cancellation cleanup, got %d", pos)
@@ -141,10 +133,9 @@ func TestAcquireRelease_CancelledEntrySkipped(t *testing.T) {
 	g := NewConcurrencyGate()
 	ctx := context.Background()
 
-	// Hold the only slot
+	// The only slot is held.
 	g.Acquire(ctx, "http://p", 1, 0, nil)
 
-	// Enqueue a waiter that will be cancelled
 	cancelCtx, cancel := context.WithCancel(ctx)
 	done1 := make(chan struct{})
 	go func() {
@@ -153,7 +144,7 @@ func TestAcquireRelease_CancelledEntrySkipped(t *testing.T) {
 	}()
 	time.Sleep(50 * time.Millisecond)
 
-	// Enqueue a second waiter (will be behind the cancelled one); the
+	// The second waiter queues behind the cancelled one; the
 	// onEnqueued callback exposes its entry while blocked.
 	done2 := make(chan struct{})
 	secondEnqueued := make(chan *queueEntry, 1)
@@ -171,17 +162,16 @@ func TestAcquireRelease_CancelledEntrySkipped(t *testing.T) {
 		t.Fatal("timed out waiting for second waiter to enqueue")
 	}
 
-	// Cancel the first waiter
 	cancel()
 	time.Sleep(50 * time.Millisecond)
 
-	// Second waiter should be at position 1 (cancelled entry is skipped)
+	// A cancelled entry is skipped, so the second waiter sits at position 1.
 	pos := g.Position("http://p", secondEntry)
 	if pos != 1 {
 		t.Fatalf("expected queue position 1 for second waiter, got %d", pos)
 	}
 
-	// Release the held slot — second waiter should be served (first is cancelled)
+	// Releasing the held slot serves the second waiter; the first is cancelled.
 	g.Release("http://p")
 
 	select {
@@ -222,7 +212,7 @@ func TestEstimateWait(t *testing.T) {
 		g := NewConcurrencyGate()
 		ctx := context.Background()
 
-		// Build some history: acquire, hold for 100ms, release (repeat 3x)
+		// Three requests each hold a slot for 100ms, to build history.
 		for range 3 {
 			g.Acquire(ctx, "http://p", 5, 0, nil)
 			time.Sleep(100 * time.Millisecond)
@@ -268,10 +258,10 @@ func TestAcquireRelease_MultipleWaitersPositions(t *testing.T) {
 	g := NewConcurrencyGate()
 	ctx := context.Background()
 
-	// Hold the only slot
+	// The only slot is held.
 	g.Acquire(ctx, "http://p", 1, 0, nil)
 
-	// Enqueue 3 waiters, each blocked on a shared barrier after acquiring.
+	// Three waiters queue, each blocked on a shared barrier after acquiring.
 	barrier := make(chan struct{})
 
 	for range 3 {
@@ -282,34 +272,31 @@ func TestAcquireRelease_MultipleWaitersPositions(t *testing.T) {
 		}()
 	}
 
-	// Let all goroutines enqueue
+	// The waiters need time to reach the queue.
 	time.Sleep(100 * time.Millisecond)
 
-	// Verify 3 entries in queue (Position with nil counts total)
+	// Position with a nil entry counts the whole queue.
 	pos := g.Position("http://p", nil)
 	if pos != 3 {
 		t.Fatalf("expected 3 queue entries, got %d", pos)
 	}
 
-	// Release the held slot — first waiter gets it and blocks on barrier
+	// The released slot goes to the first waiter, which blocks on the barrier.
 	g.Release("http://p")
 
-	// Wait for first waiter to be served
 	time.Sleep(50 * time.Millisecond)
 
-	// 2 should remain in queue (first got slot but is blocked on barrier)
+	// Two entries remain: the served waiter holds its slot and is out of the queue.
 	pos = g.Position("http://p", nil)
 	if pos != 2 {
 		t.Fatalf("expected 2 queue entries after first served, got %d", pos)
 	}
 
-	// Unblock all — they'll cascade: first releases → second served → releases → third served
+	// Releasing the barrier cascades: each waiter releases and the next is served.
 	close(barrier)
 
-	// Wait for all to complete
 	time.Sleep(200 * time.Millisecond)
 
-	// Queue should be empty
 	pos = g.Position("http://p", nil)
 	if pos != 0 {
 		t.Fatalf("expected 0 queue entries at end, got %d", pos)
@@ -321,13 +308,13 @@ func TestAcquireRelease_TrailingSlashNormalization(t *testing.T) {
 	g := NewConcurrencyGate()
 	ctx := context.Background()
 
-	// Fill the only slot using a URL WITHOUT a trailing slash...
+	// One URL spelling fills the only slot.
 	if _, err := g.Acquire(ctx, "http://p", 1, 0, nil); err != nil {
 		t.Fatalf("Acquire failed: %v", err)
 	}
 
-	// ...and a waiter using the URL WITH a trailing slash must queue on the
-	// SAME provider (not a fresh, empty gate key).
+	// The trailing-slash spelling must queue on the same provider, not on a fresh,
+	// empty gate key.
 	enqueued := make(chan *queueEntry, 1)
 	done := make(chan struct{})
 	go func() {
@@ -361,12 +348,12 @@ func TestMinConcurrency_One(t *testing.T) {
 	g := NewConcurrencyGate()
 	ctx := context.Background()
 
-	// concurrency=0 should be treated as 1
+	// concurrency=0 means one slot.
 	if _, err := g.Acquire(ctx, "http://p", 0, 0, nil); err != nil {
 		t.Fatalf("Acquire with concurrency=0 failed: %v", err)
 	}
 
-	// Second acquire should block (limit is 1)
+	// The second acquire blocks, because the limit is 1.
 	done := make(chan struct{}, 1)
 	go func() {
 		g.Acquire(ctx, "http://p", 0, 0, nil)
@@ -377,7 +364,7 @@ func TestMinConcurrency_One(t *testing.T) {
 	case <-done:
 		t.Fatal("second Acquire should have blocked")
 	case <-time.After(50 * time.Millisecond):
-		// Expected — it's blocked
+		// Expected: the acquire is blocked.
 	}
 
 	g.Release("http://p")
@@ -385,7 +372,7 @@ func TestMinConcurrency_One(t *testing.T) {
 	g.Release("http://p")
 }
 
-// TestAcquire_RateLimit_Spacing verifies that with maxRPS=4 (250ms interval),
+// TestAcquire_RateLimit_Spacing: with maxRPS=4 (250ms interval),
 // sequential acquires on a provider are spaced at least one interval apart even
 // when concurrency slots are plentiful.
 func TestAcquire_RateLimit_Spacing(t *testing.T) {
@@ -413,8 +400,8 @@ func TestAcquire_RateLimit_Spacing(t *testing.T) {
 	}
 }
 
-// TestAcquire_RateLimit_ZeroUnlimited verifies maxRPS=0 imposes no rate wait:
-// 10 sequential acquires complete well under any rate-limit interval.
+// TestAcquire_RateLimit_ZeroUnlimited: maxRPS=0 imposes no rate wait — 10 sequential acquires complete
+// well under any rate-limit interval.
 func TestAcquire_RateLimit_ZeroUnlimited(t *testing.T) {
 	t.Parallel()
 	g := NewConcurrencyGate()
@@ -432,7 +419,7 @@ func TestAcquire_RateLimit_ZeroUnlimited(t *testing.T) {
 	}
 }
 
-// TestAcquire_RateLimit_PerProviderIsolation verifies one provider's rate window
+// TestAcquire_RateLimit_PerProviderIsolation: one provider's rate window
 // does not delay acquires for a different provider.
 func TestAcquire_RateLimit_PerProviderIsolation(t *testing.T) {
 	t.Parallel()
@@ -456,14 +443,14 @@ func TestAcquire_RateLimit_PerProviderIsolation(t *testing.T) {
 	g.Release("http://b")
 }
 
-// TestAcquire_RateLimit_Cancellation verifies a rate-blocked Acquire returns the
+// TestAcquire_RateLimit_Cancellation: a rate-blocked Acquire returns the
 // context error promptly when cancelled, and the gate stays consistent afterwards.
 func TestAcquire_RateLimit_Cancellation(t *testing.T) {
 	t.Parallel()
 	g := NewConcurrencyGate()
 	ctx := context.Background()
 
-	// Fill the rate window: maxRPS=1, one request in flight → next start ~1s away
+	// The rate window is full: maxRPS=1 with one request in flight, so the next start is ~1s away.
 	if _, err := g.Acquire(ctx, "http://p", 5, 1, nil); err != nil {
 		t.Fatalf("acquire 1: %v", err)
 	}
@@ -475,7 +462,7 @@ func TestAcquire_RateLimit_Cancellation(t *testing.T) {
 		errCh <- err
 	}()
 
-	// Let it enter the rate wait
+	// The waiter needs time to reach the rate wait.
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 
@@ -488,7 +475,6 @@ func TestAcquire_RateLimit_Cancellation(t *testing.T) {
 		t.Fatal("timed out waiting for cancelled Acquire")
 	}
 
-	// Queue should be cleaned up
 	pos := g.Position("http://p", nil)
 	if pos != 0 {
 		t.Fatalf("expected queue position 0 after cancellation cleanup, got %d", pos)
@@ -503,9 +489,9 @@ func TestAcquire_RateLimit_Cancellation(t *testing.T) {
 	g.Release("http://p")
 }
 
-// TestAcquire_RateLimit_WithSlotWait verifies slot wait and rate wait compose:
-// with concurrency=1 and maxRPS=1, a second request that gains the slot at ~0.3s
-// still waits for the rate window (total from the first start >= ~1s).
+// TestAcquire_RateLimit_WithSlotWait: slot wait and rate wait compose — with concurrency=1 and maxRPS=1,
+// a second request that gains the slot at ~0.3s still waits for the rate window (total from the first start
+// >= ~1s).
 func TestAcquire_RateLimit_WithSlotWait(t *testing.T) {
 	t.Parallel()
 	g := NewConcurrencyGate()
@@ -545,8 +531,8 @@ func TestAcquire_RateLimit_WithSlotWait(t *testing.T) {
 	g.Release("http://p")
 }
 
-// TestAcquire_RateLimit_FIFO verifies FIFO ordering is preserved when waiters
-// are blocked by both slot and rate: the first-enqueued waiter is served first.
+// TestAcquire_RateLimit_FIFO: FIFO ordering holds when waiters are blocked by both slot and rate — the
+// first-enqueued waiter is served first.
 func TestAcquire_RateLimit_FIFO(t *testing.T) {
 	t.Parallel()
 	g := NewConcurrencyGate()
@@ -602,9 +588,8 @@ func TestAcquire_RateLimit_FIFO(t *testing.T) {
 	}
 }
 
-// TestAcquire_RateLimit_ReleaseServeSpacing verifies a waiter served by
-// Release advances the rate window when it starts, spacing the next waiter
-// by a full interval.
+// TestAcquire_RateLimit_ReleaseServeSpacing: a waiter served by Release advances the rate window when it
+// starts, spacing the next waiter by a full interval.
 func TestAcquire_RateLimit_ReleaseServeSpacing(t *testing.T) {
 	t.Parallel()
 	g := NewConcurrencyGate()
@@ -648,23 +633,6 @@ func TestAcquire_RateLimit_ReleaseServeSpacing(t *testing.T) {
 	g.Release("http://p") // C
 }
 
-// TestAcquireRelease_CancelledAfterServeReturnsSlot covers a waiter that is
-// cancelled AFTER Release handed it a slot but before its request started - the
-// "user stops a Pending task" case on a provider with a rate limit set.
-//
-// Choreography (concurrency=2, 1 request/second, no timing luck involved):
-//  1. A takes a slot, closing the 1s rate window.
-//  2. D joins the queue and is held inside onEnqueued, i.e. at the instant
-//     after joining the queue and before its wait loop runs.
-//  3. The window opens; A releases, so Release pre-counts D's slot and hands
-//     over the serve signal.
-//  4. E takes the freed allowance, closing the window again.
-//  5. D finally waits out the window and is cancelled while waiting.
-//
-// D never issues a request, so its slot must return to the pool: afterwards
-// only E's slot is held (A's went to D and was abandoned with it). A leaked
-// slot here permanently shrinks the provider - twice, and a concurrency-3
-// provider serves one request at a time until the server restarts.
 // activeSlotsFor reads how many slots the gate currently holds for a provider.
 // A value that stays above 0 while nothing is running means slots leaked, which
 // is what the assertions below are looking for; production never asks, so this
@@ -678,6 +646,22 @@ func activeSlotsFor(g *ConcurrencyGate, providerURL string) int {
 	return 0
 }
 
+// TestAcquireRelease_CancelledAfterServeReturnsSlot returns the slot of a waiter cancelled after Release
+// handed it a slot but before its request started — the "a person stops a Pending task" case on a provider
+// with a rate limit set.
+//
+// Choreography (concurrency=2, 1 request/second, no timing luck involved):
+//  1. A takes a slot, closing the 1s rate window.
+//  2. D joins the queue and is held inside onEnqueued, that is, at the instant
+//     after joining the queue and before its wait loop runs.
+//  3. The window opens; A releases, so Release pre-counts D's slot and hands
+//     over the serve signal.
+//  4. E takes the freed allowance, closing the window again.
+//  5. D finally waits out the window and is cancelled while waiting.
+//
+// D never issues a request, so its slot must return to the pool: afterwards only E's slot is held (A's went
+// to D and was abandoned with it). A leaked slot here permanently shrinks the provider — twice, and a
+// concurrency-3 provider serves one request at a time until the server restarts.
 func TestAcquireRelease_CancelledAfterServeReturnsSlot(t *testing.T) {
 	t.Parallel()
 	const url = "http://rate-limited:8080/v1"
@@ -702,7 +686,7 @@ func TestAcquireRelease_CancelledAfterServeReturnsSlot(t *testing.T) {
 	}()
 	<-started
 
-	// Let the rate window open, then hand A's slot to D.
+	// The rate window opens, then A's slot goes to D.
 	time.Sleep(1100 * time.Millisecond)
 	releaseDone := make(chan struct{})
 	go func() { g.Release(url); close(releaseDone) }()
@@ -742,8 +726,8 @@ func TestAcquireRelease_CancelledAfterServeReturnsSlot(t *testing.T) {
 // the provider loses capacity one cancellation at a time until the server restarts: after enough cancelled
 // waits a provider configured for 3 runs one request at a time. Which of the two ready select cases the
 // runtime picks is not controllable, so this is a race hammer rather than a deterministic repro (the
-// deterministic one is TestAcquireRelease_CancelledAfterServeReturnsSlot above); pre-fix the wedge happened
-// about once in every hundred cycles.
+// deterministic one is `TestAcquireRelease_CancelledAfterServeReturnsSlot()` above); the wedge showed up in
+// roughly one cycle in a hundred, which is what sets the cycle count.
 func TestConcurrencyGate_CancellationNeverWedgesOrShrinksCapacity(t *testing.T) {
 	t.Parallel()
 	const url = "http://churn:8080/v1"
@@ -966,8 +950,9 @@ func TestPromote_DoesNotJumpAnotherProviderWaiter(t *testing.T) {
 	}
 }
 
-// The bump belongs to one queue entry, not to whoever queued it: a waiter behind the promoted pair stays
-// behind both of them, which is what makes a second wait by the same caller an ordinary one.
+// TestPromote_LeavesLaterWaitersBehind: the bump belongs to one queue entry, not to whoever queued
+// it: a waiter behind the promoted pair stays behind both of them, which is what makes a second
+// wait by the same caller an ordinary one.
 func TestPromote_LeavesLaterWaitersBehind(t *testing.T) {
 	t.Parallel()
 	g := NewConcurrencyGate()

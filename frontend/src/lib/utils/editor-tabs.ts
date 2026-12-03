@@ -26,11 +26,10 @@ export interface PersistedFileTab {
 /**
  * Apply a request to show `path` at `line` (0 = open it without revealing anything).
  *
- * A tab that is already open keeps its place until the request names a line;
- * a new tab replaces the unpinned (preview) one when there is one, which is
- * what makes a browse-through of search results reuse a single tab. A request carrying `pin` is the
- * person's own tab — a file they made or double-clicked — so it joins the list instead of spending that
- * slot on somebody else's behalf.
+ * A tab that is already open keeps its place until the request names a line; a new tab replaces the
+ * unpinned (preview) one when there is one, which is what makes a browse-through of search results reuse a
+ * single tab. A request carrying `pin` names a tab a person made themselves — a file they created or
+ * double-clicked — so the list adds it beside the others rather than spending that slot.
  */
 export function revealFileTab(
     files: OpenFileTab[],
@@ -56,12 +55,12 @@ export function revealFileTab(
     return [...files, tab];
 }
 
-/** `reveal` is a request, not a position: persisting it would re-fire a click on restore. */
+/** `reveal` is a request, not a position: persisting it would replay a click on restore. */
 export function toPersistedTabs(files: OpenFileTab[]): PersistedFileTab[] {
     return files.map(f => ({ path: f.path, targetLine: f.targetLine }));
 }
 
-/** A restored tab reveals nothing until something asks it to. */
+/** fromPersistedTabs restores a tab that reveals nothing until something asks it to. */
 export function fromPersistedTabs(files: readonly PersistedFileTab[]): OpenFileTab[] {
     return files.map(f => ({ path: f.path, targetLine: f.targetLine || 0, reveal: 0 }));
 }

@@ -114,8 +114,8 @@ func ValidateSubmodulePath(sub string) error {
 }
 
 // VerifySubmoduleGitPointer requires a submodule's git pointer to name a gitdir under
-// <projectGitDir>/modules/, the tree only the person's own checkout and MIKE's shared store write. Like its
-// worktree twin it judges the cleaned path and ignores the admin directory's name.
+// <projectGitDir>/modules/, the tree only the person's own checkout and MIKE's shared store write. Like
+// the worktree pointer's check, it judges the cleaned path and ignores the admin directory's name.
 func VerifySubmoduleGitPointer(worktreePath, subPath, projectGitDir string) error {
 	if err := ValidateSubmodulePath(subPath); err != nil {
 		return err

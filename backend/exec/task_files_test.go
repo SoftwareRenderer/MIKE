@@ -16,7 +16,7 @@ import (
 )
 
 // uploadFixture seeds a real git repository, a project (sandboxed or not), a task and its worktree. The
-// repository has to be real: where an upload lands and what git makes of it is the behaviour under test.
+// repository is real because where an upload lands and what git makes of it is the behaviour under test.
 func uploadFixture(t *testing.T, sandboxed bool) (*TaskExecutor, string, string) {
 	t.Helper()
 
@@ -57,7 +57,7 @@ func uploadFixture(t *testing.T, sandboxed bool) (*TaskExecutor, string, string)
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
-	// The fixture builds no sandbox manager at all: the write is host-side, so no container is involved.
+	// The fixture builds no sandbox manager: the write is host-side, so no container is involved.
 	return newTestExecutorWith(t, Deps{Store: s, WorktreeMgr: wm}), repoDir, wtPath
 }
 
@@ -98,9 +98,10 @@ func TestWriteTaskFilePutsTheBytesWhereTheTasksActionsRun(t *testing.T) {
 	}
 }
 
-// The task's environment for a sandboxed project is the bind mount, not the host path: the message has to
-// name the path the tools open. The fixture builds no sandbox manager, so this also proves no container is
-// needed to write through — the bytes go to the host path that mount is backed by.
+// TestWriteTaskFileAnswersASandboxedTaskWithItsOwnMountPath: a sandboxed task's environment names
+// the bind mount, not the host path, because the answer names the path the tools open. The fixture
+// builds no sandbox manager, so the write also proves that no container is needed to write through —
+// the bytes go to the host path backing that mount.
 func TestWriteTaskFileAnswersASandboxedTaskWithItsOwnMountPath(t *testing.T) {
 	t.Parallel()
 	te, _, wtPath := uploadFixture(t, true)
@@ -147,9 +148,10 @@ func TestWriteTaskFileGivesTwoUploadsOfOneNameTheirOwnPaths(t *testing.T) {
 	}
 }
 
-// One write declares the exclusion, which is what keeps the upload out of the task's status. What git then
-// cannot do to an excluded directory — `add -A`, `stash -u`, `clean -fd`, a restore — is owned by
-// backend/git's exclude tests, which assert it against the pattern directly.
+// TestWriteTaskFileKeepsTheUploadOutOfGit: one write declares the exclusion, which is what keeps
+// the upload out of the task's status. What git then cannot do to an excluded directory — `add
+// -A`, `stash -u`, `clean -fd`, a restore — is owned by backend/git's exclude tests, which assert
+// it against the pattern directly.
 func TestWriteTaskFileKeepsTheUploadOutOfGit(t *testing.T) {
 	t.Parallel()
 	te, _, wtPath := uploadFixture(t, false)
@@ -198,8 +200,9 @@ func TestWriteTaskFileNamesAMissingTaskAsNotFound(t *testing.T) {
 	}
 }
 
-// A task without a worktree is refused rather than served by preparing one, which would create a branch and
-// rewrite the task row as a side effect of a paste.
+// TestWriteTaskFileRefusesATaskWithoutAWorktree: a task without a worktree is refused rather than
+// served by preparing one, which would create a branch and rewrite the task row as a side effect
+// of a paste.
 func TestWriteTaskFileRefusesATaskWithoutAWorktree(t *testing.T) {
 	t.Parallel()
 	te, _, wtPath := uploadFixture(t, true)
@@ -216,7 +219,8 @@ func TestWriteTaskFileRefusesATaskWithoutAWorktree(t *testing.T) {
 	}
 }
 
-// An executor built as a struct literal has no worktree manager; the answer is the same refusal, not a panic.
+// TestWriteTaskFileRefusesWhenThereIsNoWorktreeManager: an executor built as a struct literal has
+// no worktree manager; the answer is the same refusal, not a panic.
 func TestWriteTaskFileRefusesWhenThereIsNoWorktreeManager(t *testing.T) {
 	t.Parallel()
 	te, _, _ := uploadFixture(t, false)
@@ -227,8 +231,8 @@ func TestWriteTaskFileRefusesWhenThereIsNoWorktreeManager(t *testing.T) {
 	}
 }
 
-// A symlink planted where the uploads directory belongs must not be followed out of the worktree — the
-// task's own actions can create it.
+// TestWriteTaskFileDoesNotWriteThroughASymlinkedUploadsDir: the uploads directory can be a symlink
+// the task planted, and the write does not follow it out of the worktree.
 func TestWriteTaskFileDoesNotWriteThroughASymlinkedUploadsDir(t *testing.T) {
 	t.Parallel()
 	te, _, wtPath := uploadFixture(t, false)

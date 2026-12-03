@@ -1,10 +1,10 @@
 /**
- * Turning a drop event into a list of files with the paths they were dropped with.
+ * file-drop.ts turns a drop event into a list of files with the paths they were dropped with.
  *
- * `DataTransfer.files` flattens a folder drop to the folder's name, so the tree comes
- * from the (non-standard but universal) `webkitGetAsEntry` API and the paths are
- * rebuilt from the entry chain. Where that API is absent the flat file list is used:
- * a single-file drop still works, only the folder structure is lost.
+ * `DataTransfer.files` flattens a folder drop to the folder's name, so the tree comes from the
+ * `webkitGetAsEntry` API — non-standard, present in every browser this app targets — and the paths are
+ * rebuilt from the entry chain. Where that API is absent the flat file list is used: a single-file drop
+ * still works, and only the folder structure is lost.
  */
 
 /**
@@ -14,20 +14,20 @@
 export const DEFAULT_FILE_SIZE_LIMIT_BYTES = 20 * 1024 * 1024;
 
 /**
- * Ceiling on one drop. Not a quota but a stop-loss: `node_modules` is a drag of tens
- * of thousands of files, and a drop that size would fill the project with files nobody
- * meant to commit. Truncation is reported, never uploaded silently.
+ * MAX_DROP_FILES is the ceiling on one drop. `node_modules` is a drag of tens of thousands of
+ * files, and a drop that size would fill the project with files nobody meant to commit.
+ * Truncation is reported, never uploaded silently.
  */
 export const MAX_DROP_FILES = 1000;
 
-/** One file of a drop, named relative to the directory it was dropped into. */
+/** DroppedFile is one file of a drop, named relative to the directory it was dropped into. */
 export interface DroppedFile {
     file: File;
     /** '/'-separated path inside the target directory, e.g. `assets/img/logo.png`. */
     relPath: string;
 }
 
-/** What a single drop event turned into. */
+/** DroppedSelection is what a single drop event turned into. */
 export interface DroppedSelection {
     files: DroppedFile[];
     /** Files over the cap the selection was sorted under — reported, never sent. */
@@ -38,8 +38,8 @@ export interface DroppedSelection {
     truncated: boolean;
 }
 
-// The entry API is not in TypeScript's DOM lib (it is the pre-FileSystemHandle shape
-// only drops use), so the parts we call are declared here.
+// The entry API is not in TypeScript's DOM lib (it is the pre-FileSystemHandle shape only
+// drops use), so the parts this module calls are declared here.
 interface EntryFile {
     readonly isFile: true;
     readonly isDirectory: false;
@@ -64,17 +64,17 @@ interface GetAsEntryItem {
     webkitGetAsEntry?(): Entry | null;
 }
 
-/** The drop has room for no more files. */
+/** atCap is true when the drop has room for no more files. */
 function atCap(out: DroppedSelection): boolean {
     return out.files.length + out.tooBig.length >= MAX_DROP_FILES;
 }
 
-/** Sort one file into the run or the oversize list — the same rule for every source. */
+/** classify puts one file into the run or the oversize list — the same rule for every source. */
 function classify(out: DroppedSelection, file: File, relPath: string, maxBytes: number): void {
     (file.size > maxBytes ? out.tooBig : out.files).push({ file, relPath });
 }
 
-/** Whether a drag carries files at all — an in-app drag (cards, selected text) must not light up the drop zone. */
+/** dragCarriesFiles is true when a drag carries files. An in-app drag (cards, text) must not show the drop zone. */
 export function dragCarriesFiles(dataTransfer: DataTransfer | null | undefined): boolean {
     if (!dataTransfer) return false;
     return Array.from(dataTransfer.types).includes('Files');
@@ -90,10 +90,10 @@ function readEntryFile(entry: EntryFile): Promise<File | null> {
 }
 
 /**
- * One batch of a directory's children. `readEntries` hands out a bounded batch per call
- * (Chromium: 100) and an empty batch means the directory is spent — which is why the
- * reader is created once per directory: a fresh reader restarts at the first entry, so
- * re-creating it would re-read the same hundred forever.
+ * readBatch reads one batch of a directory's children. `readEntries` returns a bounded batch per call
+ * (Chromium: 100) and an empty batch means the directory is read to the end — which is why the reader is
+ * created once per directory: a fresh reader restarts at the first entry, so re-creating it would read
+ * the same hundred again forever.
  */
 function readBatch(reader: EntryReader): Promise<Entry[] | null> {
     return new Promise((resolve) => {
@@ -135,8 +135,8 @@ async function walk(entry: Entry, prefix: string, out: DroppedSelection, maxByte
 }
 
 /**
- * Collect everything a drop event carries, keeping the folder structure the user dragged. Never throws:
- * what cannot be read is reported in `unreadable`.
+ * collectDroppedFiles collects everything a drop event carries, keeping the folder structure the user
+ * dragged. It never throws: what cannot be read is reported in `unreadable`.
  */
 export async function collectDroppedFiles(
     dataTransfer: DataTransfer,
@@ -152,8 +152,8 @@ export async function collectDroppedFiles(
     }
 
     if (entries.length === 0) {
-        // No entry API: the flat list is all this browser described, and a bare name is
-        // a complete path for a single file.
+        // No entry API: the flat list is all this browser reports, and a bare name is a
+        // complete path for a single file.
         for (const file of Array.from(dataTransfer.files || [])) {
             if (atCap(out)) {
                 out.truncated = true;
@@ -172,8 +172,8 @@ export async function collectDroppedFiles(
 }
 
 /**
- * Files chosen through an `<input type="file">`, in the shape a drop produces. A picker
- * reports bare names, so these land flat — carrying a folder's tree is the drag's job.
+ * collectPickedFiles returns files chosen through an `<input type="file">`, in the shape a drop
+ * produces. A picker reports bare names, so these land flat — a folder's tree is the drag's.
  */
 export function collectPickedFiles(files: File[], maxBytes: number = DEFAULT_FILE_SIZE_LIMIT_BYTES): DroppedSelection {
     const out: DroppedSelection = { files: [], tooBig: [], unreadable: [], truncated: false };

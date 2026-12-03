@@ -8,7 +8,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// A schemaStep changes stored data in a way a column declaration cannot express. It runs at most once per
+// schemaStep changes stored data in a way a column declaration cannot express. It runs at most once per
 // file. The rule is in docs/storage.md.
 type schemaStep struct {
 	// Key names the step and the marker row it leaves behind. Keys are dated and registered oldest first.

@@ -313,7 +313,7 @@ func TestCommitFileReadsTheCommittedDockerfileNotTheLiveOne(t *testing.T) {
 func TestBuildContextCountsRefuseBeforeWritingAnything(t *testing.T) {
 	repo := testRepo(t, map[string]string{"Dockerfile": "FROM alpine\n", "a": "x"})
 	dst := filepath.Join(t.TempDir(), "staged")
-	// The counter is the gate, so it has to be the thing that trips: shrink nothing, just read it back.
+	// The counter is the gate, so it has to be the thing that trips: nothing is shrunk, it is read back.
 	entries, total, err := listTree(context.Background(), repo, mustHead(t, repo), ".")
 	if err != nil {
 		t.Fatal(err)

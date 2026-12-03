@@ -32,7 +32,7 @@ function makeCallbacks(): StreamHandlerCallbacks {
     };
 }
 
-/** Drive the real stream handler, so the tail is what the frames actually leave behind. */
+/** streamLive drives the real stream handler, so the tail is what the frames leave behind. */
 function liveEntries(events: Array<{ type: string; data: unknown }>, idPrefix = 'live-'): ChatEntry[] {
     const stream = new StreamState();
     let n = 0;

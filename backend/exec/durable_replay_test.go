@@ -25,7 +25,7 @@ func replayedEvents(t *testing.T, asm *stream.AppStreamManager, projectID, taskI
 	return names
 }
 
-// A task_event a subscriber was handed, read off the flat frame.
+// replayedEvent is a task_event a subscriber was handed, read off the flat frame.
 type replayedEvent struct {
 	name string
 	data map[string]any

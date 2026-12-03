@@ -66,12 +66,11 @@ func TestStageIndexedFilesLeavesAnUnmergedFileUnmerged(t *testing.T) {
 	}
 }
 
-// The refresh half: a file the system staged and the person then edited (MM) must land whole in the
-// index, and a file that is only the person's must be left alone.
+// A file the system staged and the person then edited (MM) must land whole in the index, and a file
+// that is only the person's must stay untouched.
 func TestStageIndexedFiles_RefreshesStagedFiles(t *testing.T) {
 	repoDir, taskID, _, _, wm := setupTestRepo(t)
 
-	// Create and commit two tracked files
 	writeFile(t, repoDir, "hello.txt", "line1\nline2\n")
 	writeFile(t, repoDir, "untouched.txt", "base\n")
 	runGit(t, repoDir, "add", "hello.txt", "untouched.txt")
@@ -87,10 +86,10 @@ func TestStageIndexedFiles_RefreshesStagedFiles(t *testing.T) {
 	runGit(t, worktreePath, "add", "hello.txt")
 	writeFile(t, worktreePath, "hello.txt", "line1\nline2\nline3\nline4\n")
 
-	// Unstaged-only change — must NOT be touched by the helper.
+	// An unstaged-only change must not be touched by the helper.
 	writeFile(t, worktreePath, "untouched.txt", "base\nedited\n")
 
-	// Sanity check: hello.txt is in MM state before the refresh.
+	// hello.txt is in MM state before the refresh.
 	status := runGitOutput(t, worktreePath, "status", "--porcelain")
 	if !strings.Contains(status, "MM hello.txt") {
 		t.Fatalf("expected hello.txt in MM state, got:\n%s", status)
@@ -107,13 +106,13 @@ func TestStageIndexedFiles_RefreshesStagedFiles(t *testing.T) {
 		t.Fatalf("expected no unstaged diff for hello.txt, got:\n%s", unstaged)
 	}
 
-	// untouched.txt still has only unstaged changes (contract preserved).
+	// untouched.txt still has only unstaged changes.
 	status = runGitOutput(t, worktreePath, "status", "--porcelain")
 	if !strings.Contains(status, " M untouched.txt") {
 		t.Fatalf("expected untouched.txt to remain unstaged-only, got:\n%s", status)
 	}
 
-	// A commit now captures the manual edit.
+	// A commit captures the manual edit.
 	runGit(t, worktreePath, "commit", "-m", "commit after manual edit")
 	content := runGitOutput(t, worktreePath, "show", "HEAD:hello.txt")
 	if !strings.Contains(content, "line4") {

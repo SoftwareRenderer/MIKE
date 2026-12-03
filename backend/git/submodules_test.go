@@ -43,8 +43,8 @@ func superRepo(t *testing.T, upstream string) string {
 	return namedSubRepo(t, upstream, "vendor/lib", "vendor/lib")
 }
 
-// taskWorktree is the shape CreateWorktree leaves: a linked worktree whose submodule path is an empty
-// directory.
+// taskWorktree is the shape CreateWorktree() leaves: a linked worktree whose submodule path is an empty
+// directory, which neither clone nor `git worktree add` populates.
 func taskWorktree(t *testing.T, project, name string) string {
 	t.Helper()
 	wt := filepath.Join(t.TempDir(), name)
@@ -75,7 +75,7 @@ func namedSubRepo(t *testing.T, upstream, section, subPath string) string {
 }
 
 // unpopulatedSubRepo is a namedSubRepo with the person's copy taken away again: the gitlink and the
-// `.gitmodules` entry recorded, and nothing fetched — the state a clone arrives in.
+// `.gitmodules` entry recorded and nothing fetched — the state a clone arrives in.
 func unpopulatedSubRepo(t *testing.T, upstream, section, subPath string) string {
 	t.Helper()
 	dir := namedSubRepo(t, upstream, section, subPath)
@@ -96,7 +96,8 @@ var submoduleLocalFetch = SubmoduleFetch{
 	widen:  []string{"GIT_ALLOW_PROTOCOL=http:https:git:ssh:file"},
 }
 
-// TestValidateSubmodulePath: a gitlink path becomes a filesystem path and a container mount point.
+// TestValidateSubmodulePath rejects a gitlink path that would become a path outside the worktree, or a mount
+// point standing where a git pointer lives.
 func TestValidateSubmodulePath(t *testing.T) {
 	for _, bad := range []string{"", "/abs", "../escape", "a/../b", "./now", "a//b", "a/./b", ".git",
 		"vendor/.git/lib", "a\x00b", `back\slash`, ".mike-tmp-claimed"} {
@@ -111,8 +112,8 @@ func TestValidateSubmodulePath(t *testing.T) {
 	}
 }
 
-// TestPopulateSubmodulesNeedsNoUpstream: the upstream is deleted first, so a clone or a fetch would fail
-// rather than pass quietly.
+// TestPopulateSubmodulesNeedsNoUpstream deletes the upstream first, so a clone or a fetch would fail
+// rather than allow the test to pass silently.
 func TestPopulateSubmodulesNeedsNoUpstream(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "lib v1\n")
@@ -137,7 +138,6 @@ func TestPopulateSubmodulesNeedsNoUpstream(t *testing.T) {
 	if err != nil || !strings.Contains(string(body), "lib v1") {
 		t.Errorf("the submodule working copy is missing or wrong: %q, %v", body, err)
 	}
-	// The pointer must name the project's own shared store, which is what the container's pin checks.
 	gitDir := strings.TrimSpace(runGitOutput(t, filepath.Join(wt, "vendor", "lib"), "rev-parse", "--absolute-git-dir"))
 	if store := filepath.Join(project, ".git", "modules", "vendor", "lib"); !strings.HasPrefix(gitDir, store) {
 		t.Errorf("the submodule's gitdir is %q, want it under the project's store %s", gitDir, store)
@@ -147,8 +147,8 @@ func TestPopulateSubmodulesNeedsNoUpstream(t *testing.T) {
 	}
 }
 
-// TestPopulateSubmodulesWalksNestedStores: a nested store at <gitDir>/modules/<outer>/modules/<inner> is
-// populated too, parents first.
+// TestPopulateSubmodulesWalksNestedStores populates a nested store at
+// <gitDir>/modules/<outer>/modules/<inner> too, parents first.
 func TestPopulateSubmodulesWalksNestedStores(t *testing.T) {
 	t.Parallel()
 	deep := upstreamRepo(t, "deep\n")
@@ -174,8 +174,8 @@ func TestPopulateSubmodulesWalksNestedStores(t *testing.T) {
 	}
 }
 
-// TestPopulateSubmodulesReportsAnUnpopulatedStore: an unpopulated store stops the task and names the
-// submodule, rather than fetching the `.gitmodules` URL or handing over an empty directory.
+// TestPopulateSubmodulesReportsAnUnpopulatedStore stops the task and names the submodule, rather than
+// fetching the `.gitmodules` URL or handing over an empty directory.
 func TestPopulateSubmodulesReportsAnUnpopulatedStore(t *testing.T) {
 	t.Parallel()
 	project := superRepo(t, upstreamRepo(t, "lib v1\n"))
@@ -195,9 +195,10 @@ func TestPopulateSubmodulesReportsAnUnpopulatedStore(t *testing.T) {
 	}
 }
 
-// TestPopulateSubmodulesFindsAStoreNamedByItsSection: deriving the store from the path reports a populated
-// submodule as missing, and the `submodule update --init` that refusal tells the person to run is then a no-op,
-// git already considering it populated — so the task fails on every retry.
+// TestPopulateSubmodulesFindsAStoreNamedByItsSection covers a store whose `.gitmodules` section is not its path.
+// Deriving the store from the path reports a populated submodule as missing, and the `submodule update --init`
+// that refusal tells the person to run is then a no-op, git already considering it populated — so the task fails
+// on every retry.
 func TestPopulateSubmodulesFindsAStoreNamedByItsSection(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "shared modules\n")
@@ -222,15 +223,15 @@ func TestPopulateSubmodulesFindsAStoreNamedByItsSection(t *testing.T) {
 	if err != nil || !strings.Contains(string(body), "shared modules") {
 		t.Errorf("the submodule working copy is missing or wrong: %q, %v", body, err)
 	}
-	// The pointer must name the store git actually created, which is what the container pins.
+	// The pointer must name the store git created, which is what the container pins.
 	gitDir := revParse(t, filepath.Join(wt, "build-aux", "flatpak", "shared-modules"), "--absolute-git-dir")
 	if !strings.HasPrefix(gitDir, store) {
 		t.Errorf("the submodule's gitdir is %q, want it under the store git named, %s", gitDir, store)
 	}
 }
 
-// TestPopulateSubmodulesFindsNestedStoresByTheirSections: the nested walk reads a parent's `modules` tree the
-// same way, so nested section names are no more derived from paths than top-level ones.
+// TestPopulateSubmodulesFindsNestedStoresByTheirSections reads a parent's `modules` tree the same way, so a
+// nested section name is no more derived from a path than a top-level one.
 func TestPopulateSubmodulesFindsNestedStoresByTheirSections(t *testing.T) {
 	t.Parallel()
 	inner := upstreamRepo(t, "deep\n")
@@ -255,8 +256,8 @@ func TestPopulateSubmodulesFindsNestedStoresByTheirSections(t *testing.T) {
 	}
 }
 
-// TestPopulateSubmodulesFindsTheStoresOfAProjectThatIsAWorktree: a checkout made by `git worktree add`
-// populates submodule stores under its own gitdir, not the shared one, so a project added as a worktree of
+// TestPopulateSubmodulesFindsTheStoresOfAProjectThatIsAWorktree covers a checkout made by `git worktree add`,
+// which populates submodule stores under its own gitdir, not the shared one: a project added as a worktree of
 // someone's clone has its copies where the common directory holds none.
 func TestPopulateSubmodulesFindsTheStoresOfAProjectThatIsAWorktree(t *testing.T) {
 	t.Parallel()
@@ -286,9 +287,9 @@ func TestPopulateSubmodulesFindsTheStoresOfAProjectThatIsAWorktree(t *testing.T)
 	}
 }
 
-// TestPopulateSubmodulesRefusesAStoreWithoutItsWorkingTree: the person kept the shared copy and deleted their
-// own checkout of the submodule, so the task is stopped with the sentence that fixes it rather than with git's
-// complaint about a directory it could not enter.
+// TestPopulateSubmodulesRefusesAStoreWithoutItsWorkingTree covers the person who kept the shared copy and
+// deleted their own checkout of the submodule: the task is stopped with the sentence that fixes it rather than
+// with git's complaint about a directory it could not enter.
 func TestPopulateSubmodulesRefusesAStoreWithoutItsWorkingTree(t *testing.T) {
 	t.Parallel()
 	project := superRepo(t, upstreamRepo(t, "lib v1\n"))
@@ -311,7 +312,7 @@ func TestPopulateSubmodulesRefusesAStoreWithoutItsWorkingTree(t *testing.T) {
 	}
 }
 
-// TestSubmodulePathsMatchesWhatWasPopulated: the pins a container derives must agree with what populate
+// TestSubmodulePathsMatchesWhatWasPopulated keeps the pins a container derives agreeing with what populate
 // handed out.
 func TestSubmodulePathsMatchesWhatWasPopulated(t *testing.T) {
 	t.Parallel()
@@ -330,7 +331,6 @@ func TestSubmodulePathsMatchesWhatWasPopulated(t *testing.T) {
 		t.Errorf("SubmodulePaths() = %v, want the paths PopulateSubmodules() returned (%v)", derived, populated)
 	}
 
-	// A worktree with no submodules is the ordinary case.
 	plain := t.TempDir()
 	runGit(t, plain, "init", "-q")
 	writeFile(t, plain, "a.txt", "a\n")
@@ -342,8 +342,8 @@ func TestSubmodulePathsMatchesWhatWasPopulated(t *testing.T) {
 	}
 }
 
-// TestPopulateSubmodulesIsIdempotent: a second call must not touch a checkout a running container may have
-// mounted.
+// TestPopulateSubmodulesIsIdempotent keeps a second call from touching a checkout a running container may
+// have mounted.
 func TestPopulateSubmodulesIsIdempotent(t *testing.T) {
 	t.Parallel()
 	project := superRepo(t, upstreamRepo(t, "lib v1\n"))
@@ -367,9 +367,9 @@ func TestPopulateSubmodulesIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesFetchesWhatThePersonNeverPopulated: a freshly imported checkout holds neither the store
-// nor the working copy, and the import fetch is what puts both there — under a section name the path does not
-// match, which is the shape the person's own `git submodule update` and MIKE's store lookup must agree on.
+// TestInitSubmodulesFetchesWhatThePersonNeverPopulated brings down the store and the working copy that a
+// freshly imported checkout holds neither of — under a section name the path does not match, which is the shape
+// the person's own `git submodule update` and MIKE's store lookup must agree on.
 func TestInitSubmodulesFetchesWhatThePersonNeverPopulated(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "shared modules\n")
@@ -386,7 +386,6 @@ func TestInitSubmodulesFetchesWhatThePersonNeverPopulated(t *testing.T) {
 	if err != nil || !strings.Contains(string(body), "shared modules") {
 		t.Errorf("the person's checkout never got the submodule: %q, %v", body, err)
 	}
-	// And the task's worktree is then built out of that copy with no network left to reach.
 	if err := os.RemoveAll(upstream); err != nil {
 		t.Fatal(err)
 	}
@@ -399,9 +398,9 @@ func TestInitSubmodulesFetchesWhatThePersonNeverPopulated(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesLeavesThePersonsCheckoutAlone: `git submodule update` checks the recorded commit out, so
-// running it over a submodule the person has committed into detaches their copy off their own work and drops
-// their files from the tree. Import fetches what is missing and touches nothing else.
+// TestInitSubmodulesLeavesThePersonsCheckoutAlone holds the import still: `git submodule update` checks the
+// recorded commit out, so running it over a submodule the person has committed into detaches their copy off
+// their own work and drops their files from the tree. Import fetches what is missing and touches nothing else.
 func TestInitSubmodulesLeavesThePersonsCheckoutAlone(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "lib v1\n")
@@ -429,8 +428,8 @@ func TestInitSubmodulesLeavesThePersonsCheckoutAlone(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesImportsDespiteAnUnreachableUpstream: a project whose submodule cannot be fetched is still
-// a project, and the report names which one and why. The task that needs it is what stops.
+// TestInitSubmodulesImportsDespiteAnUnreachableUpstream keeps a project whose submodule cannot be fetched a
+// project: the report names which one and why. The task that needs it is what stops.
 func TestInitSubmodulesImportsDespiteAnUnreachableUpstream(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "lib v1\n")
@@ -459,8 +458,8 @@ func TestInitSubmodulesImportsDespiteAnUnreachableUpstream(t *testing.T) {
 	}
 }
 
-// TestSubmoduleReporterRedactsTheAddressItQuotes: git writes the remote it failed to reach into its own
-// failure text, and these lines travel to the browser. The address a repository chose may carry a credential.
+// TestSubmoduleReporterRedactsTheAddressItQuotes covers git writing the remote it failed to reach into its own
+// failure text: these lines travel to the browser, and the address a repository chose may carry a credential.
 func TestSubmoduleReporterRedactsTheAddressItQuotes(t *testing.T) {
 	t.Parallel()
 	logged, restore := logging.TestSink()
@@ -480,9 +479,9 @@ func TestSubmoduleReporterRedactsTheAddressItQuotes(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesRefusesALocalSubmoduleURL: a `.gitmodules` entry naming a directory on this machine is a
-// read of anywhere the server user can reach, and MIKE's own allowlist refuses it whatever the operator's
-// configuration says. Not parallel: it sets the git configuration file.
+// TestInitSubmodulesRefusesALocalSubmoduleURL refuses a `.gitmodules` entry naming a directory on this
+// machine, which is a read of anywhere the server user can reach; MIKE's own allowlist refuses it whatever the
+// operator's configuration says. Not parallel: it sets the git configuration file.
 func TestInitSubmodulesRefusesALocalSubmoduleURL(t *testing.T) {
 	upstream := upstreamRepo(t, "lib v1\n")
 	project := unpopulatedSubRepo(t, upstream, "shared-modules", "build-aux/flatpak/shared-modules")
@@ -512,9 +511,9 @@ func TestInitSubmodulesRefusesALocalSubmoduleURL(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesScreensTheNestedURL: a nested `.gitmodules` arrives inside a clone, so no screen has read
-// it — which is why import asks for one level at a time instead of letting git recurse. A nested address MIKE
-// would refuse is refused, and its copy never comes down.
+// TestInitSubmodulesScreensTheNestedURL covers the nested `.gitmodules` that arrives inside a clone, which no
+// screen has read — the reason import asks for one level at a time rather than letting git recurse. A nested
+// address MIKE would refuse is refused, and its copy never comes down.
 func TestInitSubmodulesScreensTheNestedURL(t *testing.T) {
 	t.Parallel()
 	inner := upstreamRepo(t, "deep\n")
@@ -550,7 +549,7 @@ func TestInitSubmodulesScreensTheNestedURL(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesFetchesOnlyWhatTheCommitNames: `.gitmodules` is the repository's to advertise in, and a
+// TestInitSubmodulesFetchesOnlyWhatTheCommitNames keeps `.gitmodules` the repository's to advertise in: a
 // section no commit records a gitlink for is never fetched.
 func TestInitSubmodulesFetchesOnlyWhatTheCommitNames(t *testing.T) {
 	t.Parallel()
@@ -575,7 +574,7 @@ func TestInitSubmodulesFetchesOnlyWhatTheCommitNames(t *testing.T) {
 	}
 }
 
-// TestPruneSubmoduleWorktreesCleansTheRegistration: the submodule store remembers a task's directory until
+// TestPruneSubmoduleWorktreesCleansTheRegistration keeps a submodule store remembering a task's directory until
 // it is pruned, as the project's own registry does.
 func TestPruneSubmoduleWorktreesCleansTheRegistration(t *testing.T) {
 	t.Parallel()
@@ -607,8 +606,8 @@ func TestPruneSubmoduleWorktreesCleansTheRegistration(t *testing.T) {
 	}
 }
 
-// TestPopulateSubmodulesFetchesAStaleCommit: the pointer names a commit the store lacks, and the one fetch
-// that answers it lands in the store, over the store's own remote.
+// TestPopulateSubmodulesFetchesAStaleCommit answers a pointer naming a commit the store lacks with the one
+// fetch that answers it, landing in the store over the store's own remote.
 func TestPopulateSubmodulesFetchesAStaleCommit(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "lib v1\n")
@@ -622,15 +621,14 @@ func TestPopulateSubmodulesFetchesAStaleCommit(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(body)) != "lib v2" {
 		t.Errorf("the task got %q, want the commit the pointer names (lib v2), err=%v", body, err)
 	}
-	// And it is in the store, so the next task on this pointer is local again.
 	if Command(store, "cat-file", "-e", wanted+"^{commit}").Run() != nil {
 		t.Errorf("the fetch did not land in the shared store at %s, so every task would repeat it", store)
 	}
 }
 
-// TestInitSubmodulesRefusesWhatTheCheckoutRecordsBehindGitmodules: git dials the address the checkout's own
-// config records and falls back to `.gitmodules` only without it, so a fetch is judged on both. Screening one
-// and dialling the other would have the person approve one address while the server contacts another.
+// TestInitSubmodulesRefusesWhatTheCheckoutRecordsBehindGitmodules judges a fetch on both addresses: git dials
+// the one the checkout's own config records and falls back to `.gitmodules` only without it. Screening one and
+// dialling the other would have the person approve one address while the server contacts another.
 func TestInitSubmodulesRefusesWhatTheCheckoutRecordsBehindGitmodules(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "lib v1\n")
@@ -662,8 +660,8 @@ func TestInitSubmodulesRefusesWhatTheCheckoutRecordsBehindGitmodules(t *testing.
 	}
 }
 
-// TestSubmoduleStatesNamesADivergingCheckoutAddress: the person decides from the row, so a row whose address
-// is not the one git would dial says so instead of showing one address and contacting another.
+// TestSubmoduleStatesNamesADivergingCheckoutAddress keeps the person deciding from the row: a row whose address
+// is not the one git would dial says so, rather than showing one address and contacting another.
 func TestSubmoduleStatesNamesADivergingCheckoutAddress(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "lib v1\n")
@@ -686,9 +684,9 @@ func TestSubmoduleStatesNamesADivergingCheckoutAddress(t *testing.T) {
 	}
 }
 
-// TestPopulateSubmodulesRefusesAnUnscreenedStoreRemote: the address this fetch dials lives in the store's own
-// config — written by whoever populated the checkout, not by MIKE's screen — so it is screened like every
-// other address a submodule names, and refused the same way.
+// TestPopulateSubmodulesRefusesAnUnscreenedStoreRemote screens the address this fetch dials, which lives in the
+// store's own config — written by whoever populated the checkout, not by MIKE's screen — and refuses it the way
+// every other address a submodule names is refused.
 func TestPopulateSubmodulesRefusesAnUnscreenedStoreRemote(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "lib v1\n")
@@ -733,7 +731,7 @@ func stalePointerCheckout(t *testing.T, upstream string) (project, elsewhere, st
 	return project, elsewhere, store, wanted
 }
 
-// --- the state of a checkout, and fetching what appeared after the project was added ---
+// The state of a checkout, and fetching what appeared after the project was added.
 
 // stateOf finds one row of a listing by path, and fails the test where it is absent: a listing that lost a
 // submodule is exactly the silence a notice must not have.
@@ -748,8 +746,8 @@ func stateOf(t *testing.T, states []SubmoduleState, path string) SubmoduleState 
 	return SubmoduleState{}
 }
 
-// TestSubmoduleStatesNamesTheMissingCopyWithItsURL: the notice a person decides from is built from this
-// listing, so the path and the address must be there even when nothing can be read. The section is named
+// TestSubmoduleStatesNamesTheMissingCopyWithItsURL builds the notice a person decides from out of this listing,
+// so the path and the address must be there even when nothing can be read. The section is named
 // `shared-modules` and its path is not, which is the case a derived lookup loses.
 func TestSubmoduleStatesNamesTheMissingCopyWithItsURL(t *testing.T) {
 	t.Parallel()
@@ -773,8 +771,8 @@ func TestSubmoduleStatesNamesTheMissingCopyWithItsURL(t *testing.T) {
 	}
 }
 
-// TestSubmoduleStatesListsAPopulatedCopy: the happy path is listed as it is, and without an address — a
-// populated store costs no `.gitmodules` read, because nothing about it needs a decision.
+// TestSubmoduleStatesListsAPopulatedCopy lists the populated case as it is and without an address: a populated
+// store costs no `.gitmodules` read, because nothing about it needs a decision.
 func TestSubmoduleStatesListsAPopulatedCopy(t *testing.T) {
 	t.Parallel()
 	project := superRepo(t, upstreamRepo(t, "lib v1\n"))
@@ -793,8 +791,8 @@ func TestSubmoduleStatesListsAPopulatedCopy(t *testing.T) {
 	}
 }
 
-// TestSubmoduleStatesReadsANestedURLFromItsParentsFile: a nested submodule is recorded in its parent's
-// `.gitmodules`, not the project's, and the path the person is shown is the workspace-relative one.
+// TestSubmoduleStatesReadsANestedURLFromItsParentsFile reads a nested submodule's record from its parent's
+// `.gitmodules`, not the project's, and shows the workspace-relative path.
 func TestSubmoduleStatesReadsANestedURLFromItsParentsFile(t *testing.T) {
 	t.Parallel()
 	inner := upstreamRepo(t, "deep\n")
@@ -823,8 +821,8 @@ func TestSubmoduleStatesReadsANestedURLFromItsParentsFile(t *testing.T) {
 	}
 }
 
-// TestSubmoduleStatesReportsAGitlinkWithNoEntry: a gitlink whose `.gitmodules` entry is gone has no address to
-// fetch. The row says so, because a notice that showed an empty address would still be clickable.
+// TestSubmoduleStatesReportsAGitlinkWithNoEntry reports a gitlink whose `.gitmodules` entry is gone, which has
+// no address to fetch; the row says so, because a notice showing an empty address would still be clickable.
 func TestSubmoduleStatesReportsAGitlinkWithNoEntry(t *testing.T) {
 	t.Parallel()
 	upstream := upstreamRepo(t, "lib v1\n")
@@ -846,8 +844,8 @@ func TestSubmoduleStatesReportsAGitlinkWithNoEntry(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesBringsTheNestedCopyWithoutRecursing: the button's fetch never asks git to recurse, so a
-// level MIKE had not listed when it started would stay missing forever if the loop did not re-list. It does.
+// TestInitSubmodulesBringsTheNestedCopyWithoutRecursing keeps the button's fetch from ever asking git to
+// recurse: a level MIKE had not listed when it started would stay missing forever if the loop did not re-list.
 func TestInitSubmodulesBringsTheNestedCopyWithoutRecursing(t *testing.T) {
 	t.Parallel()
 	inner := upstreamRepo(t, "deep\n")
@@ -866,9 +864,9 @@ func TestInitSubmodulesBringsTheNestedCopyWithoutRecursing(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesNeverFetchesWhatOnlyTheTaskRecords: a task's worktree commit is one the model writes into,
-// so a gitlink that lives only there names an address nobody approved. The person's own commit is the only
-// thing that may ask for a fetch.
+// TestInitSubmodulesNeverFetchesWhatOnlyTheTaskRecords refuses a gitlink that lives only in a task's worktree
+// commit, which the model writes into: such an address nobody approved is never fetched, and the person's own
+// commit is the only thing that may ask for a fetch.
 func TestInitSubmodulesNeverFetchesWhatOnlyTheTaskRecords(t *testing.T) {
 	t.Parallel()
 	project := superRepo(t, upstreamRepo(t, "lib v1\n"))
@@ -896,8 +894,9 @@ func TestInitSubmodulesNeverFetchesWhatOnlyTheTaskRecords(t *testing.T) {
 	}
 }
 
-// TestInitSubmodulesReportsTheFetchAlreadyRunning: the import and the button both write one checkout's
-// `.git/config` and `modules` tree, so a second arrival says so instead of racing it.
+// TestInitSubmodulesReportsTheFetchAlreadyRunning turns a second arrival into a report rather than a race, so
+// neither the import nor the button's fetch can be interleaved while one holds the checkout's `.git/config` and
+// `modules` tree.
 func TestInitSubmodulesReportsTheFetchAlreadyRunning(t *testing.T) {
 	// Not parallel: the wait it shortens is one the whole package shares.
 	project := superRepo(t, upstreamRepo(t, "lib v1\n"))
@@ -916,7 +915,7 @@ func TestInitSubmodulesReportsTheFetchAlreadyRunning(t *testing.T) {
 	}
 }
 
-// TestScreenAddress: the addresses a repository-chosen URL must never make the server dial, and the one
+// TestScreenAddress covers the addresses repository-chosen text must never make the server dial, and the one
 // widening that reaches the private ranges a self-hosted server may live in.
 func TestScreenAddress(t *testing.T) {
 	t.Parallel()
@@ -949,9 +948,9 @@ func TestScreenAddress(t *testing.T) {
 	}
 }
 
-// TestSubmoduleAddressIsWhatGitWouldDial: the URL MIKE screens is the one git would dial, which means a
-// relative entry resolved against the remote above it and an scp-style entry read as SSH. A path on this
-// machine is refused either way, with the fence or without it.
+// TestSubmoduleAddressIsWhatGitWouldDial keeps the URL MIKE screens the one git would dial: a relative entry
+// resolved against the remote above it, and an scp-style entry read as SSH. A path on this machine is refused
+// either way, with the fence or without it.
 func TestSubmoduleAddressIsWhatGitWouldDial(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()
