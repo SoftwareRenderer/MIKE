@@ -70,13 +70,13 @@ function measureCard(page: Page, taskId: string, expectSelected: boolean, expect
         const first = actions.children[0].getBoundingClientRect();
         const clipRight = box.right - (parseFloat(getComputedStyle(title).paddingRight) || 0);
         const problems: string[] = [];
-        // A button is faded out by its container, so a hit test on the button itself passes for a row
-        // nobody can see: the paint fact is the container's opacity.
+        // A button is faded out by its container, so a hit test on the button itself passes for a row nobody
+        // can see: the paint fact belongs to the container's opacity.
         if (painted) {
             const cs = getComputedStyle(actions);
             if (cs.opacity !== '1') problems.push(`its action row renders at opacity ${cs.opacity}`);
         }
-        // Otherwise the spec may silently measure a card that was never at risk.
+        // Without this the spec may measure a card that was never at risk.
         if (selected && !card.classList.contains('selected')) problems.push('the card under test is not the open one');
         // An untruncated title says nothing about where the clip is.
         if (title.scrollWidth <= title.clientWidth) problems.push(`title was not truncated (${title.scrollWidth} <= ${title.clientWidth})`);
@@ -84,8 +84,8 @@ function measureCard(page: Page, taskId: string, expectSelected: boolean, expect
             problems.push(`title reserves to ${Math.round(clipRight)}, reaching the first action at ${Math.round(first.left)}`);
         }
         for (const badge of Array.from(actions.querySelectorAll('.action-idle'))) {
-            // scrollWidth cannot show this overflow: text-overflow truncates the inline box, so a
-            // clipped label reports exactly the slot width. Measure what the label wants.
+            // scrollWidth cannot show this overflow: text-overflow truncates the inline box, so a clipped
+            // label reports exactly the slot width. What is measured is what the label wants.
             const ghost = badge.cloneNode(true) as HTMLElement;
             ghost.style.cssText = 'position:absolute;left:-9999px;width:auto;overflow:visible;white-space:nowrap;display:block';
             document.body.appendChild(ghost);
@@ -111,8 +111,8 @@ function measureCard(page: Page, taskId: string, expectSelected: boolean, expect
 test.describe('touch viewport (buttons always shown)', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-    // Everything in this block is the `hover: none` branch. Without the media query matching, the
-    // desktop rules would be measured and every assertion below would agree with the wrong device.
+    // This block is the `hover: none` branch. Without the media query matching, the desktop rules would be
+    // measured and every assertion below would agree with the wrong device.
     test.beforeEach(async ({ page }) => {
         expect(await page.evaluate(() => window.matchMedia('(hover: none)').matches),
             'this viewport is not a hover-none device').toBe(true);
@@ -142,8 +142,8 @@ test.describe('touch viewport (buttons always shown)', () => {
         const rows = page.locator('.column-context .subtask-wrapper .card');
         await expect(rows).toHaveCount(2);
 
-        // Flat means the depth costs nothing: the grandchild's row starts where the child's does, and
-        // it is listed first because the child waits for it.
+        // Flat means the depth costs nothing: the grandchild's row starts where the child's row does, and it
+        // is listed first because the child waits for it.
         const ids = await rows.evaluateAll(els => els.map(el => el.getAttribute('data-task-id')));
         expect(ids).toEqual([grandId, childId]);
         const deep = page.locator(`.column-context .card[data-task-id="${grandId}"] .card-title-text`);
@@ -177,7 +177,7 @@ test.describe('touch viewport (buttons always shown)', () => {
                 let considered = 0;
                 for (const button of Array.from(c.querySelectorAll('.action-icon'))) {
                     const r = button.getBoundingClientRect();
-                    // Under the sticky header or off-screen, no one could tap it anyway.
+                    // Under the sticky header or off-screen, a person could not tap it anyway.
                     if (r.top < headerBottom || r.bottom > window.innerHeight) continue;
                     considered++;
                     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -190,7 +190,7 @@ test.describe('touch viewport (buttons always shown)', () => {
             checked += result.considered;
             expect(result.problems, `card #${i} buttons are not tappable`).toEqual([]);
         }
-        // Otherwise the scroll filter above could skip every button and the loop would pass.
+        // Without this the scroll filter above could skip every button and the loop would still pass.
         expect(checked).toBeGreaterThan(2);
     });
 });
@@ -215,8 +215,8 @@ test.describe('desktop viewport (buttons appear on hover)', () => {
             const props = cs.transitionProperty.split(',').map(p => p.trim());
             const seconds = (d: string) => (parseFloat(d) || 0) * (d.trim().endsWith('ms') ? 0.001 : 1);
             const durations = cs.transitionDuration.split(',').map(seconds);
-            // `transition-property: all` with a zero duration is what "no transition" looks
-            // like in computed style, so the duration is the fact and the name is not.
+            // `transition-property: all` with a zero duration is what "no transition" looks like in
+            // computed style, so the duration is the fact and the name is not.
             return props.some((p, i) =>
                 (p === 'padding-right' || p === 'padding' || p === 'all')
                 && (durations[i] ?? durations[0] ?? 0) > 0);
@@ -257,13 +257,13 @@ test.describe('desktop viewport (buttons appear on hover)', () => {
         for (const [tag, id] of [['plain', plainId], ['long badge', badgeId]] as const) {
             const row = page.locator(`.column-context .card[data-task-id="${id}"]`);
             await row.scrollIntoViewIfNeeded();
-            // Both rows carry badges: the status word always, the second one a long `provider · model` too.
+            // Both rows carry badges: the status word always, and a long `provider · model` as the second.
             await expect(row.locator('.badges-row.is-inline')).toHaveCount(1);
 
             const hidden = await clip(row);
             expect(hidden.linePad, `${tag}: an undrawn button row still costs the title line its width`).toBe('0px');
-            // A title claims space as surplus only (`flex: 1` over a zero basis), so an unsquashable badge
-            // is the shape that leaves it with nothing.
+            // A title claims space as surplus only (`flex: 1` over a zero basis), so an unsquashable badge is
+            // the shape that leaves it with nothing.
             expect(hidden.titleWidth, `${tag}: the row title was given no width at all`).toBeGreaterThan(0);
             expect(Math.max(0, hidden.badgeOverflow), `${tag}: the row badges hang past the row`).toBeLessThanOrEqual(1);
 

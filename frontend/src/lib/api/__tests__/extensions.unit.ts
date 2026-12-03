@@ -1,18 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock fetch globally
 let mockFetch: ReturnType<typeof vi.fn>;
 beforeEach(() => {
     mockFetch = vi.fn();
     (globalThis as any).fetch = mockFetch;
 });
 
-// Helper to find API calls (excluding CSRF session)
 function apiCalls(calls: any[][]): any[][] {
     return calls.filter((c) => typeof c[0] === 'string' && !c[0].includes('/api/auth/session'));
 }
 
-// Helper to mock a successful API response
 function mockSuccess(data: any, status = 200) {
     mockFetch.mockImplementation(async (url: any) => {
         if (typeof url === 'string' && url.includes('/api/auth/session')) {

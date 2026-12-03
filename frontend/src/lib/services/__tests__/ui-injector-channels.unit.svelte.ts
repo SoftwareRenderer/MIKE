@@ -116,7 +116,7 @@ describe('one channel per instance', () => {
         injector.renderSlot(FILE_EDITOR, context('a.md'), anchor1);
         injector.renderSlot(FILE_EDITOR, context('b.md'), anchor2);
 
-        // Simulate the extension list changing → version bump → FileEditor
+        // The extension list changes → the version bumps → FileEditor's
         // $effects re-run renderSlot for each of their anchors. (registerFrom
         // extensions destroys existing channels; the $effect re-creates them.)
         injector.registerFromExtensions([makeUIExtension('md-preview', 'md-preview', 'fileEditor')]);

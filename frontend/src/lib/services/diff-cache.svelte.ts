@@ -5,7 +5,7 @@ import { isVimSwapFile } from '$lib/utils/file-suffix';
 import type { DiffFileResponse } from '$lib/types/diff';
 import { isAborted } from '$lib/api/helpers';
 
-/** Metadata for untracked files. */
+/** UntrackedMeta holds what the manifest said about one untracked file. */
 export interface UntrackedMeta {
     fileSize?: number;
     isBinary?: boolean;
@@ -14,7 +14,7 @@ export interface UntrackedMeta {
     loading?: boolean;
 }
 
-/** API callbacks the `DiffCache` constructor takes, typed with the endpoint's own response types. */
+/** DiffCacheApis are the endpoint calls the cache makes, typed with the endpoint's own response types. */
 interface DiffCacheApis {
     getTaskDiff: (projectId: string, taskId: string, options?: TaskDiffOptions) => Promise<TaskDiff>;
     getDiffFile: (projectId: string, taskId: string, path: string, options?: { signal?: AbortSignal; full?: boolean }) => Promise<DiffFileResponse>;
@@ -23,16 +23,10 @@ interface DiffCacheApis {
 }
 
 /**
- * Reactive class that encapsulates all diff cache logic.
- * Uses Svelte 5 $state() for deep reactivity — no version bumper needed.
- *
- * Usage:
- *   const cache = new DiffCache(apis, () => projectId, () => taskId);
- *   // Read directly from cache.state in templates:
- *   {#each Object.values(cache.state.files) as file}
+ * DiffCache holds the diff panel's rows, the content hash each was fetched at, and the load
+ * generation, so a stats frame re-fetches only the files whose hash moved.
  */
 export class DiffCache {
-    /** Reactive state — deeply tracked by Svelte 5. */
     state = $state({
         files: {} as Record<string, DiffFile>,
         untracked: {} as Record<string, UntrackedMeta>,
@@ -42,21 +36,24 @@ export class DiffCache {
         pending: [] as string[],
     });
 
-    /** Per-file hash tracker for incremental updates. */
+    /** fileHashes records the content hash each cached file had at its last fetch, which is what a
+     * stats frame is compared against. */
     fileHashes: Record<string, string> = {};
 
-    /** Generation counter — incremented on each full loadDiff(). */
+    /** loadGen counts full loadDiff() calls. A fetch that finds the generation moved writes nothing.
+     */
     loadGen = 0;
 
-    /** Per-file AbortControllers to cancel stale in-flight fetches. */
+    /** abortControllers holds one controller per path, so a fetch cancels the fetch it replaces. */
     abortControllers: Record<string, AbortController> = {};
 
-    /** Tracker for WebSocket diff stats effect. */
+    /** tracker remembers the last stats frame the panel processed, so a repeated frame changes nothing. */
     tracker = { hash: null as string | null, stagedPathsKey: '', untrackedN: 0 };
 
-    /** True while the panel shows a ref comparison — a done task's pinned `BaseCommit..BranchTip` diff. The
-     * working-tree stats the board stream pushes describe a different comparison, and `/diff/file` answers
-     * that one for these paths, so they cannot reconcile this view. See processStats. */
+    /** refDiff is true while the panel shows a ref comparison — a done task's pinned
+     * `BaseCommit..BranchTip` diff. The working-tree stats the board stream pushes describe a different
+     * comparison, and `/diff/file` answers that one for these paths, so they cannot reconcile this
+     * view. See processStats(). */
     private refDiff = false;
 
     private _apis: DiffCacheApis;
@@ -69,17 +66,14 @@ export class DiffCache {
         this._getTaskId = getTaskId;
     }
 
-    /** Update a single file in the cache (e.g. expand truncated). */
     setFile(path: string, file: DiffFile) {
         this.state.files = { ...this.state.files, [path]: file };
     }
 
-    // Merge a partial update into the cached entry for a path
     patchFile(path: string, patch: Partial<DiffFile>) {
         this.setFile(path, { ...(this.state.files[path] || { path }), ...patch });
     }
 
-    // Fetch the full (un-truncated) diff for one cached file
     async expandFile(path: string): Promise<boolean> {
         const existing = this.state.files[path];
         if (!existing) return false;
@@ -98,15 +92,14 @@ export class DiffCache {
         return true;
     }
 
-    /** Update metadata for an untracked file. */
     setUntrackedMeta(path: string, meta: UntrackedMeta) {
         this.state.untracked = { ...this.state.untracked, [path]: meta };
     }
 
     /**
-     * Answer an fs_event about one path: a delete naming a row this panel holds means the manifest on
-     * screen is one file behind, so re-read it. Any other event, or one about a path with no row here,
-     * is not this panel's business.
+     * reconcileDeletion answers one fs_event: a delete naming a row this panel holds means the manifest
+     * on screen is one file behind, so it is re-read. Any other event, or one about a path with no row
+     * here, is not this panel's business.
      *
      * A deleted file can arrive with no `task_diff_stats` behind it: a create and its delete inside one
      * worktree-watcher throttle compute as no change against the watcher's last compute, and a watcher
@@ -122,12 +115,13 @@ export class DiffCache {
         await this.refreshManifest(options);
     }
 
-    /** Serialize staged_paths for deterministic change detection. */
+    /** stagedPathsKey serializes a staged_paths list into one comparable string. */
     static stagedPathsKey(paths: string[] | null | undefined): string {
         return paths ? [...paths].sort().join('\n') : '';
     }
 
-    /** Update staged flags on every cached file to match the given staged_paths list. */
+    /** applyStagedPaths writes the staged flag of every cached file, including the paths the list
+     * omits. */
     applyStagedPaths(paths: string[] | null | undefined) {
         if (Object.keys(this.state.files).length === 0) return;
         const stagedSet = paths ? new Set(paths) : new Set();
@@ -138,7 +132,8 @@ export class DiffCache {
         this.state.files = updated;
     }
 
-    /** The committed half of a fetched file, absent when the response carries none.
+    /**
+     * committedHalf returns the committed half of a fetched file, absent when the response carries none.
      *
      * "No committed half" and "a committed half with no rows" are different answers, and only the second
      * is an empty array: the committed section prefers `committedRows` to `rows`, and `[]` satisfies that
@@ -149,8 +144,8 @@ export class DiffCache {
     }
 
     /**
-     * The flags a `/diff/file` answer carries. The server leaves a false one out, so an answer that names
-     * neither half is the comparison this call is about.
+     * sidesOf reads the flags a `/diff/file` answer carries. The server leaves a false one out, so an
+     * answer that names neither half is the comparison this call is about.
      */
     private sidesOf(data: DiffFileResponse, half: 'working' | 'committed'): Pick<DiffFile, 'hasWorking' | 'hasCommitted'> {
         if (data.hasWorking === undefined && data.hasCommitted === undefined) {
@@ -159,12 +154,13 @@ export class DiffCache {
         return { hasWorking: !!data.hasWorking, hasCommitted: !!data.hasCommitted };
     }
 
-    /** Process a diff stats update from WebSocket. Called by component's $effect. */
+    /** processStats reconciles the cache against one `diff_stats` frame from the app stream. */
     processStats(stat: DiffStatsEntry | undefined, diffLoading: boolean) {
-        // A ref comparison is immutable, so the only thing a working-tree stat could reconcile here is the
-        // wrong diff: the hash tracker holds path stand-ins for these files, every path would read as
-        // changed, and each `/diff/file` answer is the worktree against the baseline rather than the pair
-        // on screen. CardDetail reloads when the base moves, which is the only change this view follows.
+        // A ref comparison is immutable, so the only thing a working-tree stat could reconcile here is
+        // the wrong diff: the hash tracker holds path stand-ins for these files, every path would read
+        // as changed, and each `/diff/file` answer is the worktree against the baseline rather than the
+        // pair on screen. CardDetail reloads when the base moves, which is the only change this view
+        // follows.
         if (this.refDiff) return;
         const currentHash = stat?.hash || null;
         const stagedPaths = stat?.staged_paths;
@@ -174,7 +170,6 @@ export class DiffCache {
         const untrackedN = stat?.untracked_n ?? 0;
         const untrackedChanged = untrackedN !== this.tracker.untrackedN;
 
-        // Skip processing while loadDiff() is in progress.
         if (diffLoading) return;
 
         if (hashChanged) {
@@ -183,7 +178,6 @@ export class DiffCache {
             const fileHashes = stat?.file_hashes;
             const removedFiles = stat?.removed_files || [];
 
-            // Remove deleted files from cache.
             if (removedFiles.length > 0) {
                 const newFiles = { ...this.state.files };
                 const newUntracked = { ...this.state.untracked };
@@ -198,7 +192,6 @@ export class DiffCache {
                 this.fileHashes = newHashes;
             }
 
-            // Empty diff — clear cache
             if (!currentHash) {
                 this.state.files = {};
                 this.state.untracked = {};
@@ -207,24 +200,22 @@ export class DiffCache {
                 return;
             }
 
-            // Update staged status
             this.applyStagedPaths(stagedPaths);
             this.tracker.stagedPathsKey = stagedKey;
 
-            // Update file hashes before any fetch so stale deltas don't re-fetch.
+            // Hashes move before any fetch, so a delta that arrives later reads the same values and
+            // does not fetch again.
             const oldHashes = { ...this.fileHashes };
             this.fileHashes = { ...this.fileHashes, ...fileHashes };
 
             if (!fileHashes || Object.keys(fileHashes).length === 0) {
-                // No per-file hashes were supplied (e.g. a staging-only change or a
-                // missed delta). Reconcile the full manifest so the panel never goes
-                // stale when the backend broadcasts a hash change without file hashes.
+                // A frame with no per-file hashes (a staging-only change, or a missed delta) says a
+                // manifest moved without saying which. Only a manifest read can tell, and a panel that
+                // skipped it stays stale.
                 this.fetchFullManifest(oldHashes);
                 return;
             }
 
-            // If untracked file count changed, fetch full manifest to discover new/removed untracked files.
-            // Otherwise, do a cheaper delta fetch for tracked files only.
             if (untrackedChanged) {
                 this.fetchFullManifest(oldHashes);
             } else if (!diffLoading) {
@@ -237,8 +228,11 @@ export class DiffCache {
         }
     }
 
-    /** Reconcile with the server's current manifest, keeping the open file, the checkpoint overlay and the
-     * from/to comparison. A full `loadDiff` closes those, and a failed refresh leaves the panel as it was. */
+    /**
+     * refreshManifest reconciles with the server's current manifest, keeping the open file, the
+     * checkpoint overlay and the from/to comparison. A full loadDiff() closes those, and a failed
+     * refresh leaves the panel as it was.
+     */
     async refreshManifest(options?: { headRef?: string; baseRef?: string }): Promise<void> {
         if (this.state.loading) return; // a full load is already under way and answers the same question
         this.refDiff = !!(options?.headRef || options?.baseRef);
@@ -259,11 +253,11 @@ export class DiffCache {
         }
     }
 
-    /** Update cache from a full diff manifest response or a raw diff string.
-     * When data.diff is present (e.g., commit-to-commit diff for done tasks),
-     * the diff rows are already parsed by the caller and passed via data.files.
-     * When data.files is a manifest (normal working-tree diff), individual files
-     * are fetched on-demand. */
+    /**
+     * updateDiff fills the cache from a manifest response or from a raw diff string. When data.diff is
+     * present — a commit-to-commit diff — the rows are already parsed and arrive in `data.files`; when
+     * data.files is a manifest, the rows of each file are fetched on demand.
+     */
     updateDiff(data: TaskDiff) {
         if (data.base_ref !== undefined) {
             this.state.baseRef = data.base_ref;
@@ -325,8 +319,10 @@ export class DiffCache {
         this.fileHashes = newHashes;
     }
 
-    /** Update cache from a parsed diff (used for done-task branch-tip diffs).
-     * Files already have their rows populated. */
+    /**
+     * updateDiffFromFiles fills the cache from rows the caller already parsed, which is how a done task's
+     * branch-tip diff arrives.
+     */
     updateDiffFromFiles(files: DiffFile[]) {
         const newCache: Record<string, DiffFile> = {};
         for (const file of files) {
@@ -336,7 +332,8 @@ export class DiffCache {
         this.state.files = newCache;
         this.state.untracked = {};
         this.tracker.untrackedN = 0;
-        // Generate simple hashes from path for dedup
+        // The path is its own hash: a ref comparison never changes, so every later hash comparison
+        // against these files reads unchanged.
         const newHashes: Record<string, string> = {};
         for (const file of Object.values(newCache)) {
             newHashes[file.path] = file.path;
@@ -344,39 +341,32 @@ export class DiffCache {
         this.fileHashes = newHashes;
     }
 
-    /** Reload the full diff. Aborts in-flight delta fetches and resets state.
-     * Optional options are passed through to the API (e.g., headRef for done-task diffs). */
+    /** loadDiff re-reads the whole diff, aborting the fetches in flight and dropping the cached rows. */
     async loadDiff(onResetState: () => void, options?: { headRef?: string; baseRef?: string }) {
-        // Abort any in-flight delta fetches
         for (const controller of Object.values(this.abortControllers)) {
             controller.abort();
         }
         this.abortControllers = {};
-        // Clear caches
         this.state.files = {};
         this.state.untracked = {};
         this.fileHashes = {};
         this.refDiff = !!(options?.headRef || options?.baseRef);
-        // Bump generation
         this.loadGen++;
-        // Reset tracker
         this.tracker.hash = null;
         this.tracker.stagedPathsKey = '';
         this.tracker.untrackedN = 0;
-        // Call external callback to reset overlay/comparison state
         onResetState();
         this.state.loading = true;
 
         try {
             const result = await this._apis.getTaskDiff(this._getProjectId(), this._getTaskId(), { ...options, parsed: true });
-            // With headRef set the response is a commit-to-commit diff. The server already parsed it to compute
-            // hashes and truncation, so the structure rides along instead of a second parse in the browser;
-            // toDiffFiles adds the word-level row enrichment.
+            // With headRef set the answer is a commit-to-commit diff. The server already parsed it to
+            // compute hashes and truncation, so that structure rides along rather than being parsed a
+            // second time in the browser; toDiffFiles adds the word-level row enrichment.
             if (result.diff) {
                 const files = toDiffFiles(result.parsed_files ?? []);
                 this.updateDiffFromFiles(files);
             } else {
-                // Manifest format — fetch individual files on-demand
                 const oldHashes = { ...this.fileHashes };
                 this.updateDiff(result);
                 if (result.files) {
@@ -392,7 +382,6 @@ export class DiffCache {
         }
     }
 
-    /** Fetch individual files from the manifest. */
     private async fetchChangedFiles(
         manifest: Record<string, { hash: string; type: string; added?: number; removed?: number; line_count?: number; file_size?: number; is_binary?: boolean; isNew?: boolean; isDeleted?: boolean; staged?: boolean; truncated?: boolean; origAdded?: number; origRemoved?: number; hasWorking?: boolean; hasCommitted?: boolean }>,
         oldHashes?: Record<string, string>,
@@ -407,7 +396,8 @@ export class DiffCache {
             const stagedMatch = cachedEntry?.staged === (entry.staged ?? false);
             if (oldHashes && oldHashes[path] === entry.hash && cachedEntry?.rows && cachedEntry.rows.length > 0 && stagedMatch) continue;
 
-            // Untracked → tracked with same content
+            // A file that turns tracked keeps its cached rows when every row is an addition and the
+            // count matches what git reports.
             if (entry.type === 'tracked' && this.state.untracked[path] && cachedEntry?.rows && cachedEntry.rows.length > 0) {
                 const cachedRows = cachedEntry.rows;
                 if (cachedRows.length === (entry.added ?? 0) && cachedRows.every((r: DiffRow) => r.variant === 'added')) {
@@ -426,7 +416,7 @@ export class DiffCache {
                         updatedDiff[path] = { path, rows: data.lines.map((line, i) => ({ lineNumber: i + 1, variant: 'added' as const, text: line })), added: data.lines.length, removed: 0, truncated: !!data.truncated, origAdded: data.origAdded, isNewFile: data.isNew ?? entry.isNew, staged: entry.staged ?? false };
                         updatedUntracked[path] = true;
                     } else if (data.committedRows?.length) {
-                        // Committed-only file (no working-tree changes)
+                        // A file with only committed rows has no working-tree change.
                         updatedDiff[path] = { path, rows: [], committedRows: this._apis.enrichRows(data.committedRows), added: entry.added ?? 0, removed: entry.removed ?? 0, truncated: false, origAdded: data.origAdded, origRemoved: data.origRemoved, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, staged: false, ...this.sidesOf(data, 'committed') };
                     } else if (data.isBinary || data.fileSize) {
                         updatedDiff[path] = { path, rows: [], added: entry.added ?? 0, removed: entry.removed ?? 0, fileSize: data.fileSize ?? entry.file_size, isBinary: data.isBinary ?? entry.is_binary, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, truncated: false, staged: entry.staged, ...this.sidesOf(data, 'working') };
@@ -439,7 +429,6 @@ export class DiffCache {
         }
 
         await Promise.all(fetches);
-        // Spread reassignment to trigger Svelte reactivity.
         const mergedFiles = { ...this.state.files, ...updatedDiff };
         this.state.files = mergedFiles;
         const mergedUntracked = { ...this.state.untracked };
@@ -450,7 +439,7 @@ export class DiffCache {
         this.state.untracked = mergedUntracked;
     }
 
-    /** Fetch changed files directly (no manifest). Used for delta updates. */
+    /** fetchDeltaFiles fetches the paths whose hash moved, with no manifest read. */
     async fetchDeltaFiles(changedHashes: Record<string, string>, oldHashes?: Record<string, string>, stagedSet?: Set<string>) {
         const gen = this.loadGen;
         const updatedDiff: Record<string, DiffFile> = {};
@@ -461,7 +450,6 @@ export class DiffCache {
         for (const path of Object.keys(changedHashes)) {
             if (oldHashes && oldHashes[path] === changedHashes[path] && this.state.files[path]?.rows && this.state.files[path].rows.length > 0) continue;
 
-            // Untracked → tracked transition
             if (this.state.untracked[path] && this.state.files[path]?.rows && this.state.files[path].rows.length > 0) {
                 const cachedRows = this.state.files[path].rows;
                 if (cachedRows.every((r: DiffRow) => r.variant === 'added')) {
@@ -490,7 +478,6 @@ export class DiffCache {
                         updatedDiff[path] = { path, rows: data.lines.map((line: string, i: number) => ({ lineNumber: i + 1, variant: 'added' as const, text: line })), added: data.lines.length, removed: 0, truncated: !!data.truncated, origAdded: data.origAdded, isNewFile: data.isNew, staged: isStaged };
                         updatedUntracked[path] = { ...(this.state.untracked[path] || {}), loading: false };
                     } else if (data.committedRows?.length) {
-                        // Committed-only file (no working-tree changes)
                         const cr = this._apis.enrichRows(data.committedRows);
                         updatedDiff[path] = { path, rows: [], committedRows: cr, added: cr.filter((r: DiffRow) => r.variant === 'added').length, removed: cr.filter((r: DiffRow) => r.variant === 'removed').length, truncated: false, isNewFile: data.isNew, isDeleted: data.isDeleted, staged: false, ...this.sidesOf(data, 'committed') };
                     } else if (data.isBinary || data.fileSize) {
@@ -509,7 +496,6 @@ export class DiffCache {
         await Promise.all(fetches);
         if (gen !== this.loadGen) return;
 
-        // Merge with spread reassignment to trigger Svelte reactivity.
         const currentStaged = new Map(Object.entries(this.state.files).map(([p, f]) => [p, f.staged]));
         const mergedFiles = { ...this.state.files };
         for (const [path, file] of Object.entries(updatedDiff)) {
@@ -529,7 +515,8 @@ export class DiffCache {
         this.state.untracked = mergedUntracked;
     }
 
-    /** Fetch full diff manifest to sync untracked files. Used when untracked count changes. */
+    /** fetchFullManifest re-reads the whole manifest, which is how a new or removed untracked file is
+     * discovered. */
     private async fetchFullManifest(oldHashes: Record<string, string>) {
         const gen = this.loadGen;
         try {
@@ -541,15 +528,14 @@ export class DiffCache {
                 this.fileHashes = {};
                 return;
             }
-            // Merge manifest with delta semantics: skip unchanged tracked files,
-            // but always process untracked files (they may be new).
+            // The manifest is merged with delta semantics: a tracked file whose hash did not move keeps
+            // its rows, and an untracked file is always processed because it may be new.
             const updatedDiff: Record<string, DiffFile> = {};
             const updatedUntracked: Record<string, UntrackedMeta> = {};
             const manifestPaths = new Set(Object.keys(result.files));
             const fetches: Promise<void>[] = [];
 
             for (const [path, entry] of Object.entries(result.files)) {
-                // Skip unchanged tracked files that are already cached
                 if (entry.type === 'tracked' && oldHashes[path] === entry.hash) {
                     const cached = this.state.files[path];
                     if (cached?.rows && cached.rows.length > 0 && cached.staged === (entry.staged ?? false)) {
@@ -569,7 +555,6 @@ export class DiffCache {
                             updatedDiff[path] = { path, rows: data.lines.map((line: string, i: number) => ({ lineNumber: i + 1, variant: 'added' as const, text: line })), added: data.lines.length, removed: 0, truncated: !!data.truncated, origAdded: entry.origAdded, isNewFile: data.isNew ?? entry.isNew, staged: isStaged };
                             updatedUntracked[path] = { fileSize: entry.file_size, isBinary: entry.is_binary, truncated: !!entry.truncated, origAdded: entry.origAdded ?? entry.line_count, loading: false };
                         } else if (data.committedRows?.length) {
-                            // Committed-only file (no working-tree changes)
                             updatedDiff[path] = { path, rows: [], committedRows: this._apis.enrichRows(data.committedRows), added: entry.added ?? 0, removed: entry.removed ?? 0, truncated: false, origAdded: entry.origAdded, origRemoved: entry.origRemoved, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, staged: false, ...this.sidesOf(data, 'committed') };
                         } else if (data.isBinary || data.fileSize) {
                             updatedDiff[path] = { path, rows: [], added: entry.added ?? 0, removed: entry.removed ?? 0, fileSize: data.fileSize ?? entry.file_size, isBinary: data.isBinary ?? entry.is_binary, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, truncated: false, staged: isStaged, ...this.sidesOf(data, 'working') };
@@ -586,7 +571,6 @@ export class DiffCache {
             await Promise.all(fetches);
             if (gen !== this.loadGen) return;
 
-            // Remove files no longer in manifest
             const mergedFiles = { ...this.state.files };
             for (const path of Object.keys(mergedFiles)) {
                 if (!manifestPaths.has(path) && !this.state.untracked[path]) {
@@ -598,9 +582,8 @@ export class DiffCache {
             }
             this.state.files = mergedFiles;
 
-            // Update untracked: drop entries gone or transitioned to tracked
-            // (e.g. staged), then add new ones — otherwise a staged untracked
-            // file stays in the Unstaged section after a diff_stats broadcast.
+            // An untracked record goes when its file is gone or has turned tracked, so a staged
+            // untracked file does not stay in the Unstaged section after a diff_stats broadcast.
             const mergedUntracked = { ...this.state.untracked };
             for (const path of Object.keys(mergedUntracked)) {
                 const entry = result.files[path];
@@ -613,7 +596,6 @@ export class DiffCache {
             }
             this.state.untracked = mergedUntracked;
 
-            // Update file hashes
             const newHashes = { ...this.fileHashes };
             for (const [path, entry] of Object.entries(result.files)) {
                 if (entry.type === 'tracked') {
@@ -627,9 +609,9 @@ export class DiffCache {
     }
 
     /**
-     * Stage or unstage every path given in one request, and report what git answered. A path moves section
-     * only when the answer says it did, so `state.pending` is what the caller shows meanwhile; an untracked
-     * path has no cached entry, so it arrives with the diff reload that follows.
+     * stagePaths stages or unstages every path given in one request, and reports what git answered. A
+     * path moves section only when the answer says it did, so `state.pending` is what the caller shows
+     * meanwhile; an untracked path has no cached entry, so it arrives with the diff reload that follows.
      */
     async stagePaths(paths: string[], stage: boolean): Promise<GitBatchResult | null> {
         const wanted = paths.filter(path => !this.state.pending.includes(path));
@@ -648,17 +630,17 @@ export class DiffCache {
         }
     }
 
-    /** Stage every tracked file the index does not hold yet. */
+    /** stageAll stages every tracked file the index does not hold yet. */
     stageAll(): Promise<GitBatchResult | null> {
         return this.stagePaths(Object.keys(this.state.files).filter(path => !this.state.files[path].staged), true);
     }
 
-    /** Unstage every tracked file the index holds. */
+    /** unstageAll unstages every tracked file the index holds. */
     unstageAll(): Promise<GitBatchResult | null> {
         return this.stagePaths(Object.keys(this.state.files).filter(path => this.state.files[path].staged), false);
     }
 
-    /** Full reset — called when task changes. */
+    /** reset drops every cached file and the tracker; the panel calls it when the task changes. */
     reset() {
         this.tracker.hash = null;
         this.tracker.stagedPathsKey = '';

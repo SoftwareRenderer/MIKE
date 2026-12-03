@@ -4,14 +4,14 @@ import { csrfFetch, cardInColumn, editTaskTitle, getProjectId, goOnline, gotoPro
 /**
  * The app holds one task list, and it is `appStore.board`'s own list (`appStore.tasks` reads it, never a
  * copy of it), so the cards on the board and any panel reading the same task answer from one value.
- * These two drive the writes that used to have two homes — a board move, and a card edit taken by the
- * persisted queue — and assert the board still draws what the task row carries afterwards.
+ * These two drive the writes that reach the board by different paths — a board move, and a card
+ * edit taken by the persisted queue — and assert the board still draws what the task row carries afterwards.
  * `docs/reconnection.md`.
  */
 
 isolatedProject();
 // One project per worker, and the two tests work on its two seed tasks: serial, so neither can pick a
-// card the other has just moved out of the column.
+// card the other moved out of the column.
 test.describe.configure({ mode: 'serial' });
 
 const column = (page: Page, title: string) => page.getByRole('list', { name: `${title} column` });
@@ -36,7 +36,6 @@ async function taskIdsIn(page: Page, columnTitle: string): Promise<string[]> {
   return ids.filter((id): id is string => !!id);
 }
 
-/** The edit dialog's answer for one card: the title field names the dialog, its footer names the action. */
 async function openBoard(page: Page): Promise<string> {
   await gotoProject(page);
   await expect(board(page).locator('.card').first()).toBeVisible({ timeout: 15000 });

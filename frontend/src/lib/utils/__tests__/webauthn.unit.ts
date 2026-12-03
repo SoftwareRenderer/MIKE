@@ -1,11 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 
 /**
- * The WebAuthn codecs — the only part of a ceremony that is testable without an authenticator, and the
- * part that fails silently. A challenge handed over as text instead of bytes is a prompt the browser
- * refuses; a credential id decoded one byte short is a sign-in that verifies nothing; and a `Uint8Array`
- * left over a shared pool is a BufferSource whose length the browser reads from the pool rather than from
- * the view, which is a wrong ceremony that looks like a correct one.
+ * The WebAuthn codecs: the part of a ceremony testable without an authenticator, and the part that fails
+ * silently. A challenge handed over as text is a prompt the browser refuses; a credential id decoded one
+ * byte short is a sign-in that verifies nothing; a `Uint8Array` left over a shared pool is a BufferSource
+ * whose length the browser reads from the pool rather than from the view.
  */
 import {
     base64UrlToBytes,
@@ -60,9 +59,8 @@ describe('creationOptions', () => {
     });
 
     it('keeps the server\'s ceremony policy as it was sent', () => {
-        // The requirement to verify the person, and to store the key on the device, are the server's
-        // decision. Copying them through is the whole contract; restating them here would be a second
-        // place to change.
+        // Verifying the person and storing the key on the device are the server's decision; copying them
+        // through is the contract.
         const options = creationOptions(json);
         expect(options.authenticatorSelection?.userVerification).toBe('required');
         expect(options.authenticatorSelection?.residentKey).toBe('required');

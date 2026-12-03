@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-// Mock hasHoverTooltips so we can drive whether a tooltip is "active" without a
-// real DOM/EditorView. closeHoverTooltips is a plain StateEffect we can inspect.
+// The hasHoverTooltips mock says whether a tooltip is active, with no real DOM or EditorView;
+// closeHoverTooltips is a plain StateEffect that a test can inspect.
 vi.mock('@codemirror/view', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@codemirror/view')>();
     return {
