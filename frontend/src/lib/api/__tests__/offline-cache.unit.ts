@@ -10,8 +10,6 @@ beforeEach(() => {
 
 afterEach(() => restoreIndexedDB?.());
 
-// ─── Fixtures ────────────────────────────────────────────────────────────────
-
 const messages = [
     { id: 'm1', task_id: 't1', thread_id: '', role: 'user', content: 'hello', created_at: '2026-01-01T00:00:00Z' },
     { id: 'm2', task_id: 't1', thread_id: '', role: 'assistant', content: 'hi there', created_at: '2026-01-01T00:00:01Z' },
