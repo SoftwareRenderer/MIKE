@@ -20,8 +20,8 @@ const WORKER = process.env.TEST_PARALLEL_INDEX || '0';
 const TEST_NON_GIT = `/tmp/kanban-test-nongit-${WORKER}`;
 const TEST_NEW_FOLDER_PARENT = `/tmp/kanban-test-mkdir-parent-${WORKER}`;
 
-// The project-picker test makes a directory named for the clock, so each run leaves a NEW one behind
-// rather than reusing a fixed name. /tmp is tmpfs on this machine, so a leftover is RAM until reboot.
+// The project-picker test makes a directory named for the clock, so each run leaves a new one behind rather
+// than reusing a fixed name. /tmp is tmpfs on this machine, so a leftover is RAM until reboot.
 const createdDirs: string[] = [];
 
 test.afterAll(() => {
@@ -34,16 +34,15 @@ test.afterAll(() => {
 test.describe('File Browser Actions', () => {
   test.describe.configure({ mode: 'serial' });
 
-  /** Wait for the project created from `path` to show up in the sidebar.
-   *  Identity-based on purpose: the chromium project runs 4 workers against one
-   *  server, so a global `.project-item` count moves under this test whenever
-   *  another spec adds or removes a project. */
+  /** waitForProject waits for the project created from `path` to show up in the sidebar. It asks by
+   *  identity on purpose: the chromium project runs 4 workers against one server, so a global
+   *  `.project-item` count moves under this test whenever another spec adds or removes a project. */
   async function expectProjectVisible(page: Page, path: string): Promise<void> {
     const name = path.split('/').pop() as string;
     await expect(page.locator('.project-item', { hasText: name }).first()).toBeVisible({ timeout: 10000 });
   }
 
-  /** DELETE the project recorded for `path`, if any (idempotent pre-clean). */
+  /** deleteProject deletes the project recorded for `path`, if any, so the pre-clean is idempotent. */
   async function removeProjectByPath(page: Page, path: string): Promise<void> {
     const list = await page.evaluate(async () => await (await fetch('/api/projects')).json());
     if (!Array.isArray(list)) return;
@@ -66,36 +65,29 @@ test.describe('File Browser Actions', () => {
   });
 
   test('should initialize git in a non-git directory and select it as project', async ({ page }) => {
-    // This describe re-creates the directory from scratch, so drop any project an
-    // earlier run left pointing at the same path (it would collide with the
-    // create below instead of exercising it).
+    // This describe re-creates the directory from scratch, so a project an earlier run left pointing at the
+    // same path is deleted first: it would collide with the create below instead of exercising it.
     await removeProjectByPath(page, TEST_NON_GIT);
 
-    // Open the file browser (uses BaseModal with role="dialog")
     await page.click('.add-project-btn');
     await expect(page.locator('[role="dialog"]:has-text("Add Project")')).toBeVisible({ timeout: 5000 });
 
-    // Navigate to the non-git directory
     const pathInput = page.locator('.path-input');
     await pathInput.fill(TEST_NON_GIT);
     await pathInput.press('Enter');
 
-    // Wait for current path to update (confirms navigation completed)
     await expect(async () => {
       const pathText = await page.locator('.current-path').textContent();
       expect(pathText).toContain('kanban-test-nongit');
     }).toPass({ timeout: 5000 });
 
-    // Git indicator should not be visible (only shown for git repos)
     await expect(page.locator('.git-indicator')).not.toBeVisible();
 
-    // Footer button should say "Initialize Git"
     await expect(page.locator('.btn-primary')).toContainText('Initialize Git');
 
-    // Click "Initialize Git"
     await page.click('.btn-primary');
 
-    // Wait for init to complete by polling the API (via page.evaluate for auth)
+    // The init is waited for through the API, from inside the page for its auth
     await expect(async () => {
       const data = await page.evaluate(async (path) => {
         const res = await fetch(`/api/fs?path=${encodeURIComponent(path)}`);
@@ -104,13 +96,11 @@ test.describe('File Browser Actions', () => {
       expect(data.isGitRepo).toBe(true);
     }).toPass({ timeout: 15000 });
 
-    // Browser should close automatically after init (auto-select)
     await expect(page.locator('[role="dialog"]:has-text("Add Project")')).not.toBeVisible({ timeout: 5000 });
 
-    // The new project is listed
     await expectProjectVisible(page, TEST_NON_GIT);
 
-    // Board should be visible (project was selected)
+    // The board is visible, which means the project was selected
     await expect(page.locator('.board')).toBeVisible({ timeout: 5000 });
   });
 
@@ -123,11 +113,9 @@ test.describe('File Browser Actions', () => {
     await pathInput.press('Enter');
     await expect(page.locator('.git-indicator')).toBeVisible({ timeout: 5000 });
 
-    // Open new folder dialog
     await page.click('.icon-btn-sm[title="New folder"]');
     await expect(page.locator('.folder-name-input')).toBeVisible({ timeout: 5000 });
 
-    // Create a folder
     const folderName = `dup-folder-${Date.now()}`;
     await page.fill('.folder-name-input', folderName);
     await page.locator('.folder-name-input').press('Enter');
@@ -137,13 +125,11 @@ test.describe('File Browser Actions', () => {
     await pathInput.press('Enter');
     await expect(page.locator('.file-list')).toBeVisible({ timeout: 5000 });
 
-    // Try to create the same folder again
     await page.click('.icon-btn-sm[title="New folder"]');
     await expect(page.locator('.folder-name-input')).toBeVisible({ timeout: 5000 });
     await page.fill('.folder-name-input', folderName);
     await page.locator('.folder-name-input').press('Enter');
 
-    // Should show an error
     await expect(page.locator('.error')).toBeVisible({ timeout: 5000 });
     const errorText = await page.locator('.error').textContent();
     expect(errorText).toContain('already exists');
@@ -151,18 +137,16 @@ test.describe('File Browser Actions', () => {
 
   test('should create project with sandbox disabled when checkbox is unchecked', async ({ page }) => {
 
-    // Open the file browser (uses BaseModal with role="dialog")
     await page.click('.add-project-btn');
     await expect(page.locator('[role="dialog"]:has-text("Add Project")')).toBeVisible({ timeout: 5000 });
 
-    // Uncheck "Use Sandbox"
-    // `.sandbox-toggle` is the shared style of BOTH footer toggles (Use Sandbox, Show hidden
-    // files), so the bare class is a strict-mode violation whenever the browse tab is open.
+    // "Use Sandbox" is unchecked. `.sandbox-toggle` is the shared style of both footer toggles (Use
+    // Sandbox, Show hidden files), so the bare class is a strict-mode violation whenever the browse tab is
+    // open.
     const sandboxCheckbox = page.locator('.use-sandbox-toggle input[type="checkbox"]');
     await sandboxCheckbox.click();
     await expect(sandboxCheckbox).not.toBeChecked();
 
-    // Navigate to a unique directory
     const uniqueDir = `/tmp/kanban-test-sandbox-off-${Date.now()}`;
     createdDirs.push(uniqueDir);
     try { rmSync(uniqueDir, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -174,19 +158,15 @@ test.describe('File Browser Actions', () => {
     await pathInput.fill(uniqueDir);
     await pathInput.press('Enter');
 
-    // Wait for git indicator
     await expect(page.locator('.git-indicator')).toBeVisible({ timeout: 5000 });
 
-    // Click Select (uses .btn-primary class)
     await page.click('.btn-primary:has-text("Select")');
 
-    // Browser should close
     await expect(page.locator('[role="dialog"]:has-text("Add Project")')).not.toBeVisible({ timeout: 5000 });
 
-    // The new project is listed
     await expectProjectVisible(page, uniqueDir);
 
-    // Verify via API that the last project has sandbox_enabled: false
+    // The API says the last project has sandbox_enabled: false
     await expect(async () => {
       const projects = await page.evaluate(async () => {
         const res = await fetch('/api/projects');
@@ -198,7 +178,8 @@ test.describe('File Browser Actions', () => {
   });
 });
 
-// --- Helper: type @ and trigger input event manually (Playwright type() doesn't always fire Svelte oninput) ---
+// --- Helper: type @ and trigger the input event by hand (Playwright's type() does not always reach
+//     Svelte's oninput) ---
 async function typeAtSign(page: test['project']['use'], textarea: any) {
   await textarea.click();
   await page.evaluate(el => {
@@ -216,7 +197,7 @@ test.describe('File @ Mention', () => {
     await gotoProject(page);
     await page.waitForSelector('.card');
 
-    // Mock the fetch to return file results for the @ mention search
+    // The file search is answered by a stubbed request, so the listing is the fixture's
     await page.route('/api/fs/search*', async (route) => {
       await route.fulfill({
         status: 200,
@@ -235,10 +216,10 @@ test.describe('File @ Mention', () => {
     });
   });
 
-  // The row's own activation is what this pair keeps: Enter selecting the ACTIVE row has no vitest owner
-  // (`file-mention.unit.svelte.ts` holds the ArrowDown/ArrowUp cycling, the wrap, and that `select` replaces
-  // the trigger with @path). The listing itself comes from a stub — the paths below are the fixture's, not
-  // the server's answer, which is why nothing here asserts on the search's payload.
+  // The row's own activation is what this pair keeps: Enter selecting the active row has no vitest owner
+  // (`file-mention.unit.svelte.ts` holds the ArrowDown and ArrowUp cycling, the wrap, and that `select`
+  // replaces the trigger with @path). The listing itself comes from a stub, so the paths below are the
+  // fixture's, not the server's answer, and nothing here asserts on the search's payload.
   test('the arrows choose a row and Enter takes it into the textarea', async ({ page }) => {
     await page.locator('.add-task-btn').click();
     await expect(page.locator('#task-description')).toBeVisible();
@@ -248,7 +229,6 @@ test.describe('File @ Mention', () => {
     await expect(page.locator('.mention-dropdown')).toBeVisible({ timeout: 5000 });
 
     const items = page.locator('.mention-item');
-    // The list opens on its first row, and the arrows walk it.
     await expect(items.first()).toHaveClass(/active/);
     await textarea.press('ArrowDown');
     await expect(items.nth(1)).toHaveClass(/active/);
@@ -256,7 +236,7 @@ test.describe('File @ Mention', () => {
     await expect(items.first()).toHaveClass(/active/);
     await textarea.press('ArrowDown');
 
-    // Enter belongs to the dropdown: it takes the highlighted row and closes.
+    // Enter belongs to the dropdown: it takes the highlighted row and closes the list.
     await textarea.press('Enter');
     await expect(page.locator('.mention-dropdown')).not.toBeVisible();
     expect(await textarea.inputValue()).toBe('@src/app.ts');
@@ -270,16 +250,13 @@ test.describe('File @ Mention', () => {
     await typeAtSign(page, textarea);
     await expect(page.locator('.mention-dropdown')).toBeVisible({ timeout: 5000 });
 
-    // Click the first result
     await page.locator('.mention-item').first().click();
 
-    // Dropdown should disappear
     await expect(page.locator('.mention-dropdown')).not.toBeVisible();
 
-    // Modal should STILL be open (not closed by the click)
+    // The modal is still open: the click did not close it
     await expect(page.locator('#task-description')).toBeVisible();
 
-    // Textarea should contain @path of first item
     const value = await textarea.inputValue();
     expect(value).toBe('@README.md');
   });
@@ -295,34 +272,34 @@ test.describe('Edit Diff Expand Persistence', () => {
   });
 
   test('should persist edit diff expanded state across virtual list remount', async ({ page }) => {
-    // An executor turn plus a remount.
+    // An executor turn plus a remount, so the default budget is tight.
     test.setTimeout(120_000);
     const projectId = await getProjectId(page);
-    // Keyword-free prompt: "edit-diff-test" matches the mock's `\bedit\b` route, and the
-    // initial turn then replays this fixture with the same tool-call id — the remount test's
-    // "our card" would be the initial turn's, not the one it sent.
+    // A keyword-free prompt: "edit-diff-test" matches the mock's `\bedit\b` route, and the initial turn
+    // then replays this fixture with the same tool-call id. The remount test's own card would then be the
+    // initial turn's, not the one it sent.
     const taskId = await createTaskViaApi(page, projectId, `seed-turn-${Date.now()}`);
     await navigateToTask(page, taskId, projectId);
     await expect(page.locator('.task-detail-page')).toBeVisible({ timeout: 10000 });
 
-    // waitForChatForm clicks "Start task" on a new task; the task then answers its own prompt, and
-    // that turn must finish first — otherwise the first tool card is the initial turn's, not ours.
+    // waitForChatForm clicks "Start task" on a new task, and the task then answers its own prompt. That
+    // turn must finish first, or the first tool card belongs to the initial turn and not to this test.
     await waitForChatForm(page);
     await waitForSendButton(page);
 
     const chatTextarea = page.locator('textarea[placeholder*="message"]');
     await expect(chatTextarea).toBeVisible({ timeout: 10000 });
-    // Seed the file the fixture edits — the e2e repo holds only a README, so an unseeded
-    // edit_file fails on a missing file and no edit-diff card is rendered.
+    // The file the fixture edits is seeded first: the e2e repo holds only a README, so an unseeded
+    // edit_file fails on a missing file and renders no edit-diff card.
     await waitForWorktree(projectId, taskId);
     writeFileInWorktree(projectId, taskId, 'src/lib/utils/format.ts', 'func one\nfunc two\n');
     const cardsBefore = await page.locator('.tool-call-card').count();
-    // Pinned, not keyword-routed: the plan-first skill is in every system prompt, so a prompt
-    // that merely mentions "edit" is not guaranteed to reach the edit_file fixture at all.
+    // Pinned rather than keyword-routed: the plan-first skill is in every system prompt, so a prompt that
+    // merely mentions "edit" is not guaranteed to reach the edit_file fixture at all.
     await chatTextarea.fill(`test edit file diff ${Date.now()} llm-fixture:tool_call_edit_file`);
     await chatTextarea.press('Enter');
 
-    // OUR card — the one that appears after the send.
+    // The card of this test is the one that appears after the send.
     await expect
         .poll(() => page.locator('.tool-call-card').count(), { timeout: 30000, message: 'a tool-call card appears for the sent message' })
         .toBeGreaterThan(cardsBefore);
@@ -335,8 +312,8 @@ test.describe('Edit Diff Expand Persistence', () => {
     const diffContent = card.locator('.edit-diff');
     const arrow = card.locator('.edit-diff-arrow');
 
-    // The fixture's diff is two added lines and ToolCall auto-expands a small diff, so EXPANDED
-    // is the starting state and the first click collapses it.
+    // The fixture's diff is two added lines and ToolCall expands a small diff, so expanded is the
+    // starting state and the first click collapses it.
     await expect(diffContent).toBeVisible({ timeout: 10000 });
     await expect(arrow).toHaveText('▴');
 
@@ -347,9 +324,9 @@ test.describe('Edit Diff Expand Persistence', () => {
     await diffToggle.click();
     await expect(diffContent).toBeVisible({ timeout: 5000 });
 
-    // The remount the test is named for: leaving the task and coming back rebuilds the
-    // virtualised message list from scratch. Toggling a diff must not be state that only
-    // survives as long as the row does, or scrolling a long chat collapses diffs on the user.
+    // The remount the test is named for: leaving the task and coming back rebuilds the virtualised message
+    // list from scratch. Toggling a diff must not be state that survives only as long as the row does, or
+    // scrolling a long chat collapses diffs on the person reading it.
     await gotoProject(page);
     await page.waitForSelector('.project-item', { timeout: 10000 });
     await navigateToTask(page, taskId, projectId);
@@ -375,49 +352,45 @@ test.describe('Explorer', () => {
 
   test('should create a folder in the current directory and navigate into it', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer and Review-Changes read the PROJECT directory, not a task
-    // worktree — see projectDirPath() in helpers.ts.
+    // The project explorer and Review-Changes read the project directory, not a task worktree; see
+    // projectDirPath() in helpers.ts.
     const projectDir = await projectDirPath(page, projectId);
 
     const uniqueId = Date.now();
     const folderName = `new-folder-${uniqueId}`;
 
-    // Select the project under test. `.project-item` + `.first()` is the first row of
-    // the sidebar, which once per-worker projects exist is some other test's project —
-    // the folder then gets created somewhere else and this test reads its own dir.
+    // The project under test is selected. `.project-item` with `.first()` is the first row of the sidebar,
+    // which, once per-worker projects exist, is another test's project: the folder is then created
+    // somewhere else and this test reads its own directory.
     await selectProject(page, projectId);
     await page.waitForSelector('.top-bar', { timeout: 10000 });
 
-    // Open the explorer view by clicking the project title button
     await page.locator('.explorer-btn').click();
     await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 10000 });
 
-    // Wait for the file browser to load
     await expect(page.locator('.file-browser-list')).toBeVisible({ timeout: 10000 });
 
-    // Get the current path before creating the folder
     const pathInput = page.locator('.file-browser-path-input');
     const currentPath = await pathInput.inputValue();
 
-    // The folder button is identified by its accessible name. The old selector was
-    // `.new-file-btn` nth(1) — that is the NEW FILE button (the bar is Find / New file /
-    // New folder), and the name it typed went into `.new-file-input`, so no folder was
-    // ever created and the assertions below were unreachable.
+    // The folder button is named by its accessible name. `.new-file-btn` at index 1 is the New file
+    // button (the bar is Find, New file, New folder), and a name typed there goes into `.new-file-input`,
+    // so no folder is created at all.
     await page.locator('.new-file-btn[aria-label="Create new folder"]').click();
-    // The project explorer is BranchFileBrowser: BOTH its new-file and new-folder rows
-    // use class `.new-file-input`, so the accessible name is what disambiguates them.
+    // The project explorer is BranchFileBrowser: both its new-file and new-folder rows use the class
+    // `.new-file-input`, so the accessible name is what tells them apart.
     const folderInput = page.locator('.new-file-input[aria-label="New folder name"]');
     await expect(folderInput).toBeVisible({ timeout: 5000 });
     await folderInput.fill(folderName);
     await folderInput.press('Enter');
 
-    // Creating a folder navigates into it (FileBrowser's handleCreateFolder -> loadDir).
+    // Creating a folder navigates into it (FileBrowser's handleCreateFolder calls loadDir).
     await expect(async () => {
       expect(await pathInput.inputValue()).toContain(folderName);
     }).toPass({ timeout: 5000 });
 
-    // The folder really exists, in the PROJECT directory the explorer was showing
-    // (not in the path it navigated to afterwards).
+    // The folder exists in the project directory the explorer was showing, not in the path it navigated to
+    // afterwards.
     const folderPath = join(projectDir, folderName);
     expect(statSync(folderPath).isDirectory()).toBe(true);
 
