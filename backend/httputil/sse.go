@@ -1,11 +1,7 @@
 package httputil
 
-// Server-Sent Events (SSE) provides a standardized framing for event streams.
-// This implementation centralizes header setup and framing to ensure consistency
-// across all streams.
-//
-// The payload format is determined by the caller. Use JSON or EventJSON for
-// structured data, and Data for plain text.
+// Server-Sent Events (SSE) frame the event streams this server answers with. The caller
+// chooses the payload: JSON or EventJSON for structured data, Data for plain text.
 
 import (
 	"encoding/json/v2"
@@ -19,9 +15,9 @@ type SSE struct {
 	flusher http.Flusher
 }
 
-// NewSSE initializes the response as an event stream. It returns ok=false if the
-// ResponseWriter cannot flush. X-Accel-Buffering is disabled to prevent proxies
-// from buffering the stream.
+// NewSSE initializes the response as an event stream, and returns ok=false when the
+// ResponseWriter cannot flush. X-Accel-Buffering is off, because a proxy that buffers the
+// stream withholds every frame until it ends.
 func NewSSE(w http.ResponseWriter) (s *SSE, ok bool) {
 	flusher, canFlush := w.(http.Flusher)
 	if !canFlush {
@@ -35,8 +31,8 @@ func NewSSE(w http.ResponseWriter) (s *SSE, ok bool) {
 	return &SSE{w: w, flusher: flusher}, true
 }
 
-// Data writes a single frame with the given payload. A write error typically
-// indicates the client has disconnected.
+// Data writes a single frame with the given payload. A write error usually means the
+// client has disconnected.
 func (s *SSE) Data(payload string) error {
 	_, err := fmt.Fprintf(s.w, "data: %s\n\n", payload)
 	if err != nil {
@@ -46,16 +42,15 @@ func (s *SSE) Data(payload string) error {
 	return nil
 }
 
-// JSON writes a frame containing the JSON-encoded value v. If v cannot
-// be marshaled, the frame is omitted.
+// JSON writes a frame containing the JSON-encoded value v. A value that will not encode
+// leaves the frame unwritten.
 func (s *SSE) JSON(v any) {
 	if data, err := json.Marshal(v); err == nil {
 		_ = s.Data(string(data))
 	}
 }
 
-// Event writes a named frame. A write error typically indicates the
-// client has disconnected.
+// Event writes a named frame. A write error means the client has disconnected.
 func (s *SSE) Event(name, payload string) error {
 	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", name, payload); err != nil {
 		return err
@@ -64,8 +59,8 @@ func (s *SSE) Event(name, payload string) error {
 	return nil
 }
 
-// EventJSON writes a named frame containing the JSON-encoded value v.
-// If v cannot be marshaled, the frame is omitted.
+// EventJSON writes a named frame containing the JSON-encoded value v, and omits it when v
+// will not encode.
 func (s *SSE) EventJSON(name string, v any) {
 	if data, err := json.Marshal(v); err == nil {
 		_ = s.Event(name, string(data))

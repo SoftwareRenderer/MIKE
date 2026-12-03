@@ -12,7 +12,7 @@ import (
 // default reached for at one call site shows up here as a changed byte rather than as a surprise in
 // the browser. docs/api-contract.md → The JSON era this server speaks.
 
-// wireShape holds the shapes MIKE actually sends: a list that may not have been loaded, a map that may
+// wireShape holds the shapes MIKE sends: a list that may not have been loaded, a map that may
 // not have been filled, a value forwarded without being understood, and a row's instant.
 type wireShape struct {
 	Items  []string          `json:"items"`

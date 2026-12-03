@@ -45,9 +45,9 @@ func TestJSONResponseNeverAnswersWithAStatusTheBodyCannotMatch(t *testing.T) {
 	}
 }
 
-// Buffering must not cost a good response its Content-Length, the only thing that names a body a HEAD
-// request never sends. The status and the {"error": …} envelope of an encodable value are `Fail`'s cases in
-// `httputil_test.go`.
+// Buffering must not cost a good response its Content-Length, the only thing that names a
+// body a HEAD request never sends. The status and the {"error": …} envelope of an encodable
+// value are `Fail()`'s cases in `httputil_test.go`.
 func TestJSONResponseKeepsTheShapeOfWhatItCanEncode(t *testing.T) {
 	rec := httptest.NewRecorder()
 	JSONResponse(rec, http.StatusCreated, map[string]string{"content": "caf\u00E9"})

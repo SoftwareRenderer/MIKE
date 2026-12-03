@@ -1,6 +1,6 @@
 package types
 
-// WSMessageType is the type of a WebSocket message.
+// WSMessageType is the `type` field of every WebSocket frame.
 type WSMessageType string
 
 const (
