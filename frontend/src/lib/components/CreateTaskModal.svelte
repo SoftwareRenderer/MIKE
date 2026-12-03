@@ -1,9 +1,9 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    // Anchor element where sandboxed UI extensions mount their iframes.
+    // The anchor element where a sandboxed UI extension mounts its iframe.
     let extAnchor: HTMLElement | null = $state(null);
-    // UI extension injection point — re-render when extensions change.
-    // The returned cleanup tears down the extension channels on unmount.
+    // The injection point re-renders when an extension changes. The returned cleanup tears down the
+    // extension channels on unmount.
     $effect(() => {
         const _v = uiInjector.getPointVersion(INJECTION_POINTS.CREATE_TASK);
         uiInjector.refreshSlot(INJECTION_POINTS.CREATE_TASK, { component: 'CreateTaskModal' }, extAnchor);
@@ -32,11 +32,11 @@
 
     let { projectId, onClose, onTaskCreated, parentId, currentBranch, initialPrompt = '', lineTask = false, onOpenTask = null }: { projectId: string | undefined; onClose: () => void; onTaskCreated?: () => void; parentId?: string; currentBranch?: string; initialPrompt?: string; lineTask?: boolean; onOpenTask?: ((task: Task) => void) | null } = $props();
 
-    // One-time initialization from the prop (e.g. gutter line-selection prefill)
+    // Set once from the prop, as a gutter line-selection prefill arrives that way.
     const initialPromptValue = () => initialPrompt;
     let prompt = $state(initialPromptValue());
-    // Captures the INITIAL prefill via closure (see above) — the $effect
-    // compares the live prop against it to detect a NEW line selection.
+    // The initial prefill is captured in a closure above; the $effect compares the live prop against it to
+    // detect a new line selection.
     let lastInitialPrompt = $state(initialPromptValue());
     $effect(() => {
         if (initialPrompt && initialPrompt !== lastInitialPrompt) {
@@ -46,7 +46,7 @@
         }
     });
     let autoCommit = $state(false);
-    // Line-task variant: start the task immediately after creating it.
+    // The line-task variant starts the task straight after creating it.
     let autoStart = $state(true);
 
     let operatingMode = $state('act'); // "act", "plan", or "explore"
@@ -56,19 +56,18 @@
     let subtasksAutoMerge = $state(true);
     let loading = $state(false);
     let parentTitle = $state('');
-    // Fetched with the parent's title; decides the column of a new subtask until the
-    // server's answer replaces it (see utils/subtask-status).
+    // Fetched with the parent's title; it decides the column of a new subtask until the server's answer
+    // replaces it (see utils/subtask-status).
     let parentStatus = $state<string | undefined>(undefined);
     let attachments = $state<Array<{ mimeType: string; data: string }>>([]);
     let fileInput: HTMLInputElement | null = $state(null);
 
-    // Branch selection
     let branchDraft = $state('');
     let branches = $state<string[]>([]);
 
     let promptTextarea: HTMLTextAreaElement | null = $state(null);
 
-    // @ file mention — shared state machine (see use-file-mention.svelte.ts)
+    // The @ file mention uses the shared state machine (see use-file-mention.svelte.ts).
     const mention = useFileMention({
         getProjectId: () => projectId,
         getValue: () => prompt,
@@ -101,7 +100,6 @@
         attachments = attachments.filter((_, i) => i !== index);
     }
 
-    // Model selection state
     let providers: Provider[] = $state([]);
     let selectedModel = $state('');
     let selectedUrl = $state('');
@@ -114,16 +112,16 @@
         return provider ? isAgentProvider(provider) : false;
     });
 
-    // Shared guard for the Create button and the submit shortcut (Settings → Preferences).
+    // The guard the Create button and the submit shortcut (Settings → Preferences) share.
     const canSubmit = $derived(!loading && prompt.trim() !== '' && (!hasProviders || !!selectedModel));
-    // Shortcut label for the Create button (tooltip + keycap); empty when disabled.
+    // The shortcut label the Create button shows in its tooltip and keycap; empty when disabled.
     const submitHintLabel = $derived.by(() => {
         const key = effectiveCreateTaskSubmitKey(appStore.config);
         return key ? formatShortcut(key) : '';
     });
     const hintsHidden = $derived(shortcutHintsHidden(appStore.config));
 
-    // The submit shortcut fires from anywhere in the dialog (description included).
+    // The submit shortcut works from anywhere in the dialog, the description included.
     $effect(() => {
         const handleKeydown = (e: KeyboardEvent) => {
             if (e.repeat || !canSubmit || dialogStore.confirmationSlot.pending) return;
@@ -136,7 +134,6 @@
         return () => window.removeEventListener('keydown', handleKeydown);
     });
 
-    // Config is now reactive via appStore
     let cfg: Config | null = $state(null);
     $effect(() => { cfg = appStore.config; });
     let targetBranch = $derived(currentBranch || appStore.selectedProject?.origin_branch || 'main');
@@ -144,20 +141,20 @@
     $effect(() => {
         if (cfg?.providers) {
             providers = cfg.providers;
-            // Pre-select the configured Worker provider/model (only if not already selected)
+            // The configured Worker provider and model are pre-selected when nothing is selected yet.
             if (providers.length > 0 && !selectedModel) {
                 const worker = resolveWorker(cfg);
                 if (worker.provider && worker.modelName) {
                     selectedUrl = worker.url;
                     selectedModel = worker.modelName;
                 } else if ((providers[0].models?.length ?? 0) > 0) {
-                    // Fallback: first available model of the first provider
+                    // With nothing configured, the first model of the first provider answers.
                     selectedUrl = providers[0].url;
                     selectedModel = getModelName(providers[0].models[0]);
                 }
             }
         }
-        // Set defaults from config on first load only
+        // The config supplies the defaults on the first load only.
         if (cfg && !configLoaded) {
             configLoaded = true;
             autoCommit = cfg.default_auto_commit ?? false;
@@ -167,13 +164,13 @@
     });
 
     onMount(async () => {
-        // Queue after BaseModal's focus-trap microtask (queued from its onMount, which
-        // runs before ours) so the textarea wins initial focus over the close button.
+        // Queued after BaseModal's focus-trap microtask (queued from its onMount, which runs before this
+        // one), so the textarea wins initial focus over the close button.
         queueMicrotask(() => {
             promptTextarea?.focus();
             if (prompt) promptTextarea?.setSelectionRange(0, 0);
         });
-        // Fetch parent task title and defaults if creating a subtask
+        // A subtask's parent title and defaults are fetched here.
         if (parentId && projectId) {
             try {
                 const parentTask = await getTask(projectId, parentId);
@@ -192,7 +189,7 @@
             try {
                 branches = await getLocalBranches(projectId);
             } catch {
-                // Ignore errors
+                // A branch list that did not answer leaves the choice to the person.
             }
         }
     });
@@ -207,12 +204,12 @@
         }
     }
 
-    /** Replace the optimistic board card with the real server task. */
+    /** replaceOptimisticTask swaps the optimistic board card for the real server task. */
     function replaceOptimisticTask(id: string, realTask: Task) {
         updateTaskInBoard(appStore, id, realTask);
     }
 
-    /** Auto-start (line-task variant) — fire-and-forget with a failure toast. */
+    /** startLineTask starts the line-task variant without waiting for it, and reports a failure by toast. */
     function startTaskIfEnabled(taskProjectId: string, taskId: string) {
         if (!lineTask || !autoStart) return;
         startTask(taskProjectId, taskId).catch(() => {
@@ -241,14 +238,14 @@
         if (selectedUrl) taskData.llama_server_url = selectedUrl;
         if (selectedReasoningEffort) taskData.reasoning_effort = selectedReasoningEffort;
         if (parentId) taskData.parent_task_id = parentId;
-        // Send the column we will draw the card in, so the offline queue and its replay
+        // Send the column the card is drawn in, so the offline queue and its replay
         // agree with it. The server re-derives it from the parent either way.
         taskData.status = subtaskStatusFor(parentStatus);
 
         const isOfflineNow = getOfflineStatus();
-        // Always show optimistic card immediately — close modal right away
+        // The card is drawn at once, so the modal closes at once.
         const id = generateId();
-        // Include optimistic ID in taskData so getQueuedTaskIds() can find it
+        // The optimistic id travels in taskData so getQueuedTaskIds() can find it.
         const taskDataWithId = { ...taskData, id, title: (taskData.prompt as string)?.slice(0, 80) || '' };
         // Same column as the reply will use, plus the badge that goes with it.
         const optimisticTask = { ...taskDataWithId, execution_state: subtaskExecutionStateFor(parentStatus), created_at: new Date().toISOString(), queued: true } as any;
@@ -294,7 +291,7 @@
         };
 
         if (lineTaskFlow) {
-            // The line-task variant needs the real ID to open the floating task
+            // The line-task variant needs the real id to open the floating task.
             try {
                 const realTask = await createTask(projectId, taskData, id);
                 replaceOptimisticTask(id, realTask);
@@ -306,9 +303,9 @@
             return;
         }
 
-        // Fire-and-forget: try to create the task on the server in the background.
-        // If online, replace the optimistic task with the real one.
-        // If offline, createTask() returns the queued result (no-op since already queued above).
+        // The create runs in the background without waiting. Online, the optimistic task is replaced by the
+        // real one; offline, createTask() answers with the queued result, which is a no-op because the queue
+        // already holds it.
         createTask(projectId, taskData, id).then((realTask) => {
             replaceOptimisticTask(id, realTask);
             startTaskIfEnabled(projectId, realTask.id);
@@ -316,9 +313,8 @@
     }
 
     /**
-     * Gate run before the modal closes (Esc, X, Cancel). Warns that changes
-     * will be lost when the description isn't blank. Resolves true when the
-     * modal may close.
+     * confirmClose runs before the modal closes (Esc, X, Cancel). It warns that changes are lost when the
+     * description is not blank, and answers true when the modal may close.
      */
     async function requestClose(): Promise<boolean> {
         if (prompt.trim()) {

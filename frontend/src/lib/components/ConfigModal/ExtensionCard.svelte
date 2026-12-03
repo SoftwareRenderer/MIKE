@@ -154,7 +154,7 @@
             <ToggleSwitch class="card-toggle" checked={ext.enabled} onChange={() => ontoggle(ext)} />
         </div>
     </div>
-    <!-- Shows the approved folders. Changing them happens in the Edit dialog. -->
+    <!-- Changing the approved folders happens in the Edit dialog. -->
     {#if declaredMounts.length > 0}
         <!-- An agent has no container of its own, so clearing an approval here interrupts nothing. -->
         <div class="ext-agent-row">

@@ -413,11 +413,10 @@ func scanCancellableWrites(root string) ([]Finding, int, error) {
 	return out, len(routes), nil
 }
 
-// getBranch narrows a handler body to the code a GET request actually runs.
+// getBranch narrows a handler body to the code a GET request runs.
 //
 // Without it, a handler registered for GET+POST+DELETE reports the writes in its POST branch as GET
-// writes — 22 false accusations on the first run after the routes gained method prefixes, which is
-// the kind of noise that gets a rule ignored. Three shapes:
+// writes — 22 false accusations, the kind of noise that gets a rule ignored. Three shapes:
 //
 //   - `switch r.Method { case http.MethodGet: … }` → that case, up to the next case/default/brace
 //   - `if r.Method == http.MethodGet { … }`        → that block, by brace matching
@@ -482,8 +481,7 @@ func afterMethodGuard(body, verb string) (string, bool) {
 }
 
 // findingFile names the file a finding belongs to. A closure lives in routes.go, and a Server method
-// lives in one of many files, so `first file of the type` would blame whichever happens to sort first
-// — auth_handler.go answered for extensions routes until it was fixed.
+// lives in one of many files, so `first file of the type` would blame whichever happens to sort first.
 func findingFile(r route, types map[string]string, byType map[string][]string) string {
 	if r.inline || r.opaque {
 		return routesFile

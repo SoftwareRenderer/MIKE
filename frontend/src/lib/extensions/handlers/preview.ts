@@ -1,17 +1,17 @@
 /**
  * `preview.serve` / `preview.serveScripts` / `preview.serveNetwork` →
  * { token, url } for a nested sandboxed preview iframe.
- * `preview.release(token)` frees the doc early (the server's TTL is the
- * backstop). `preview.navState(token)` returns the last page load under the
- * token; the extension uses it to decide whether an unexpected frame load
- * navigated within the tree.
- * A new serve from the same editor implicitly releases its previous doc.
+ * `preview.release(token)` frees the document early (the server's TTL is the backstop).
+ * `preview.navState(token)` returns the last page load under the token; the extension uses it
+ * to decide whether an unexpected frame load navigated within the tree.
+ * A new serve from the same editor releases its previous document.
  *
  *  - preview.serve:        static loads only — script-src 'none', a bare sandbox
  *  - preview.serveScripts: strict zero-egress CSP, paired with allow-scripts
  *  - preview.serveNetwork: permissive CSP (scripts + network)
- * The capability the extension dispatched is the posture the server serves, and an extension reaches
- * `network` only through a manifest grant. The policies live in backend/server/handler_preview.go.
+ * The capability the extension dispatched is the posture the server serves, and an extension
+ * reaches `network` only through a manifest grant. The policies live in
+ * backend/server/handler_preview.go.
  */
 import type { CapabilityDef, HostContext } from '../types';
 import { apiFetch } from '$lib/api/helpers';
@@ -22,10 +22,9 @@ export const CAP_PREVIEW_SERVE_NETWORK = 'preview.serveNetwork';
 export const CAP_PREVIEW_RELEASE = 'preview.release';
 export const CAP_PREVIEW_NAV_STATE = 'preview.navState';
 
-// Per editor (anchor element): last installed doc token + generation.
-// A serve only applies if it's still the newest requested — otherwise it
-// would release the doc a newer serve installed. WeakMap: entries die with
-// the editor.
+// Per editor (anchor element): the last installed document token and its generation. A serve
+// applies only while it is still the newest one requested, otherwise it would release the
+// document a newer serve installed. A WeakMap lets an entry die with the editor.
 interface AnchorTracking {
     token?: string;
     gen: number;
@@ -37,8 +36,8 @@ interface ServeResult {
     url: string;
 }
 
-// seq only grows, so the extension can tell a fresh load from a stale record. `ok` is the server's
-// `seq > 0`, and stays in the shape because an installed extension reads it.
+// seq only grows, so the extension can tell a fresh load from a stale record. `ok` is the
+// server's `seq > 0`, and stays in the shape because an installed extension reads it.
 interface NavState {
     seq: number;
     path: string;
@@ -46,15 +45,15 @@ interface NavState {
     isDoc: boolean;
 }
 
-// The posture names the host posts; previewPosture*Name in backend/server/handler_preview.go holds the
-// matching names and the policies they select.
+// The posture names the host posts; previewPosture*Name in backend/server/handler_preview.go
+// holds the matching names and the policies they select.
 const POSTURE_NO_SCRIPT = 'no-script';
 const POSTURE_SCRIPTS = 'scripts';
 const POSTURE_NETWORK = 'network';
 
 async function serve(ctx: HostContext, args: { content: string }, posture: string): Promise<ServeResult> {
-    // Bump before the async POST; only the newest generation applies on
-    // completion (a stale serve must not release a newer serve's doc).
+    // Bumped before the async POST; only the newest generation applies on completion, so a
+    // stale serve cannot release a newer serve's document.
     let gen = 0;
     if (ctx.anchor) {
         const t = trackingByAnchor.get(ctx.anchor);
@@ -81,8 +80,8 @@ async function serve(ctx: HostContext, args: { content: string }, posture: strin
     if (ctx.anchor) {
         const cur = trackingByAnchor.get(ctx.anchor);
         if (cur && cur.gen === gen) {
-            // Implicit release of this editor's previous doc (preview.release
-            // covers close).
+            // The implicit release of this editor's previous document; `preview.release`
+            // covers the close.
             const prev = cur.token;
             if (prev && prev !== result.token) {
                 apiFetch(`/api/preview/${prev}`, { method: 'DELETE' }).catch(() => {});
@@ -93,9 +92,8 @@ async function serve(ctx: HostContext, args: { content: string }, posture: strin
     return result;
 }
 
-// Asked after a frame load the extension didn't start (the frame's URL is
-// unreadable — opaque origin). Throws if the doc is gone; the extension
-// treats that as an escape.
+// Asked after a frame load the extension did not start (the frame's URL is unreadable —
+// opaque origin). Throws if the document is gone; the extension treats that as an escape.
 async function navState(_ctx: HostContext, args: { token: string }): Promise<NavState> {
     const token = String(args.token || '');
     if (!token) {
@@ -145,7 +143,7 @@ export const previewCapabilities: Record<string, CapabilityDef> = {
         argsSchema: { token: 'string' },
         handler: release,
     },
-    // Watchdog nav state (session-authed endpoint — the extension iframe is
+    // The watchdog's nav state (a session-authed endpoint — the extension iframe is
     // opaque-origin and asks through the host).
     [CAP_PREVIEW_NAV_STATE]: {
         kind: 'call',

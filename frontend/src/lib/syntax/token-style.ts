@@ -1,9 +1,8 @@
 /**
- * Every token the syntax layer can emit, painted in one place. Four renderers colour a
- * token — the editor's dark and light HighlightStyle and two diff views, which render
- * HTML strings styled by the `.hl-*` classes in app.css. Five hand-written lists used to
- * describe them and drifted (an `atom` tag with no parent matched nothing, so constants
- * came out in the default colour everywhere).
+ * Every token the syntax layer can emit, painted in one place. Four renderers colour a token
+ * — the editor's dark and light HighlightStyle and two diff views, which render markup strings
+ * styled by the `.hl-*` classes in app.css. A token missing from the table inherits another
+ * tag's color or paints nothing, and the four halves then disagree.
  *
  * One row per token; the editor reads the colours and `styles/token-colors.css` reads the
  * classes. Adding a token means adding both — the unit test fails either half alone.
@@ -76,10 +75,8 @@ export function buildHighlightStyle(mode: 'dark' | 'light'): HighlightStyle {
 }
 
 /**
- * The diff views' highlighter: the same table, class names instead of colors.
- *
- * Named for what it is rather than for one palette — the color is whatever `--cm-*` says, so a diff
- * in the light theme is the same classes in different colors.
+ * The diff views' highlighter: the same table, class names instead of colors. The color is
+ * whatever `--cm-*` says, so a diff in the light theme is the same classes in other colors.
  */
 export const diffHighlighter = tagHighlighter(
   TOKEN_STYLES.map((style) => ({ tag: style.tag, class: style.diffClass })),

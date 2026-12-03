@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Which diff rows are a jump-to-line control, driven through the real component. A row that answers
 // the mouse must answer the keyboard too, in the tracked and the untracked rendering alike, and its
-// hover must light the gutter slot it actually sits in.
+// hover must light the gutter slot it sits in.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import DiffViewer from '$lib/components/DiffViewer.svelte';

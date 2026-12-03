@@ -76,8 +76,8 @@
     let showModelSelector = $derived(providers.length > 0 || isAgent);
     let contextDisplay = $derived({ used: contextUsed, limit: contextLimit });
 
-    // The placeholder default is copy, so it cannot live in the prop default (a default is
-    // evaluated with the props, not with the locale): an empty prop means "use the catalog".
+    // The placeholder default is copy, so it cannot live in the prop default (a default is evaluated with the
+    // props, not with the locale): an empty prop means "use the catalog".
     const effectivePlaceholder = $derived(placeholder || t('chat.form.placeholder'));
 
     let textareaEl: HTMLTextAreaElement | undefined;
@@ -86,14 +86,14 @@
 
     const { isMobile } = useIsMobile();
 
-    // @ file mention — shared state machine (see use-file-mention.svelte.ts)
+    // The @ file mention state machine lives in use-file-mention.svelte.
     const mention = useFileMention({
         getProjectId: () => projectId,
         getTaskId: () => taskId,
         getValue: () => value,
         setValue: (v) => { value = v; },
         getTextarea: () => textareaEl,
-        // Position dropdown over the input area (chat-form-inner = textarea's parent)
+        // The dropdown sits over the input area, so its source is the parent of the textarea.
         getPositionSource: () => textareaEl?.parentElement,
     });
 
@@ -123,8 +123,8 @@
     }
 
     function handleInputFocus() {
-        // On mobile, scroll the textarea into view when the keyboard appears.
-        // This is a fallback for browsers with limited visualViewport support (e.g., Firefox Android).
+        // The textarea is scrolled into view when the keyboard appears, for a browser with little
+        // visualViewport support, such as Firefox on Android.
         if (textareaEl) {
             textareaEl.scrollIntoView({ block: 'end', behavior: 'instant' });
         }
@@ -141,7 +141,8 @@
     /**
      * Escape never cancels a running turn - only the Stop button does - so it means the same thing whether or
      * not the model is streaming. With the mention dropdown open it closes that; otherwise it blurs the input
-     * and swallows the event, so the window-level "back to board" Escape needs a second press.
+     * and stops the event reaching the window, so the window-level "back to board" Escape needs a second
+     * press.
      */
     function handleKeydown(e: KeyboardEvent) {
         if (mention.handleKeydown(e)) return;
@@ -181,7 +182,7 @@
         value = '';
         attachments = [];
         resetHeight();
-        // Clear draft synchronously before onSubmit (component may unmount after)
+        // The draft clears before onSubmit, because the component may unmount right after the submit.
         onClearDraft?.();
         onSubmit?.(msg, imageAttachments.length > 0 ? imageAttachments : undefined);
 
@@ -197,7 +198,6 @@
         autoResize();
     });
 
-    // Notify parent when value changes — persists draft text to IndexedDB
     $effect(() => {
         const _val = value;
         onInput?.(_val);
@@ -206,7 +206,6 @@
     </script>
 
 <form class="chat-form" bind:this={formEl} onsubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
-    <!-- Model selector bar -->
     {#if showModelSelector}
         <div class="model-bar">
             <ModelSelector
@@ -222,7 +221,6 @@
             {/if}
         </div>
     {/if}
-    <!-- Image attachments preview -->
     {#if attachments.length > 0}
         <div class="attachment-preview">
             {#each attachments as att, i}
@@ -281,7 +279,6 @@
     </div>
 </form>
 
-<!-- @ file mention dropdown (rendered as portal overlay) -->
 <FileMentionDropdown {...mention.dropdownProps} />
 
 <style>

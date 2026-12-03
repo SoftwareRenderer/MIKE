@@ -136,7 +136,7 @@ describe('ChatEntries — what the transcript says about itself', () => {
     it('wears no fault vocabulary while a read is still out', () => {
         const { container } = render(ChatEntries, props({ historyNotice: 'pending', ...heldRows() }));
         expect(noticeLine(container)).toBeNull();
-        // The fact is still said, just as a wait: the spinner carries the loading string as its name.
+        // The fact is still said, as a wait: the spinner carries the loading string as its name.
         const pending = container.querySelector('.chat-pending');
         expect(pending?.getAttribute('role')).toBe('status');
         expect(pending?.getAttribute('aria-label')).toContain('Loading conversation');

@@ -1,9 +1,7 @@
 import { handleChunkFailure } from '$lib/services/chunk-failure';
 
-/**
- * A component imported on first use instead of at module load. `loading` must end clear even when the
- * import fails, or one failed fetch becomes a panel that can never open.
- */
+/** useLazyComponent imports a component on first use instead of at module load. `loading` must end
+ * clear even when the import fails, or one failed fetch becomes a panel that can never open. */
 export function useLazyComponent<T>(loadChunk: () => Promise<{ default: T }>): {
     readonly component: T | null;
     readonly loading: boolean;

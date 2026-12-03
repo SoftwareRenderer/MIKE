@@ -28,8 +28,8 @@ import (
 	"github.com/creack/pty"
 )
 
-// newTestConn creates a real websocket.Conn for testing.
-// Returns a distinct connection each call — suitable as a map key.
+// newTestConn makes a real websocket.Conn for a test. Each call returns a distinct connection, so one
+// works as a map key.
 func newTestConn(t *testing.T) *websocket.Conn {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,8 +68,8 @@ type mockSandbox struct {
 	imageErr      error
 	ensureCalls   int
 	startShellErr error
-	// lastOpts is what the most recent StartShell was asked to create its container with — the only
-	// way to see whether the configuration assembled for a shell is the configuration it gets.
+	// lastOpts is what the most recent StartShell was asked to create its container with, the only way
+	// to see whether the configuration assembled for a shell is the configuration it gets.
 	lastOpts sandbox.SandboxOpts
 }
 
@@ -115,7 +115,7 @@ func (m *mockSandbox) StartShell(taskID, worktreePath string, project *types.Pro
 	if m.startShellErr != nil {
 		return nil, nil, m.startShellErr
 	}
-	// A real PTY, so the readLoop is actually running.
+	// A real PTY, so the read loop runs against it.
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/sh"
@@ -138,8 +138,8 @@ func (m *mockSandbox) Stop(taskID string) error {
 	m.stopMu.Lock()
 	m.stopped[taskID] = true
 	m.stopMu.Unlock()
-	// Don't touch the PTY/process here — the test or readLoop handles that.
-	// This mock only tracks whether Stop was called.
+	// The PTY and the process are left alone: the test or the read loop handles them. This mock only
+	// tracks whether Stop was called.
 	return nil
 }
 
@@ -160,8 +160,7 @@ func newTestStore(t *testing.T) *store.Store {
 	return s
 }
 
-// newTestConfigStore creates a temporary config store for testing.
-// Returns both the store and config store so tests can set config values.
+// newTestConfigStore makes a temporary store and config store, so a test can set config values.
 func newTestConfigStore(t *testing.T) (*store.Store, *config.ConfigStore) {
 	t.Helper()
 	dir := t.TempDir()
@@ -172,12 +171,13 @@ func newTestConfigStore(t *testing.T) (*store.Store, *config.ConfigStore) {
 	return s, cs
 }
 
-// A sandbox terminal must not open on a missing image: the user would get an empty shell whose
-// every command fails, so the failure is reported instead.
-// dangerZoneForTest is the grant a terminal test runs under: the host-terminal environment is the operator's own,
-// which is what the suite exercises. The refusal branch is pinned in host_shell_env_test.go.
+// dangerZoneForTest is the grant a terminal test runs under: the host terminal's environment is the
+// operator's own, which is what the suite exercises. The refusal branch is pinned in
+// host_shell_env_test.go.
 var dangerZoneForTest = sandbox.DangerZone(true)
 
+// A sandbox terminal must not open on a missing image: the reader would get an empty shell whose every
+// command fails, so the failure is reported instead.
 func TestTerminalReportsImageFailure(t *testing.T) {
 	dir := t.TempDir()
 	s, cs := newTestConfigStore(t)
@@ -250,7 +250,7 @@ func TestProjectTerminalStopsContainerOnExit(t *testing.T) {
 		t.Fatal("session should exist after creation")
 	}
 
-	// Simulate shell exit by closing the PTY
+	// Closing the PTY stands in for the shell exiting.
 	sess.mu.Lock()
 	if sess.shell != nil {
 		sess.shell.Ptmx.Close()
@@ -263,7 +263,7 @@ func TestProjectTerminalStopsContainerOnExit(t *testing.T) {
 	}
 	sess.mu.Unlock()
 
-	// Wait for BOTH session removal AND the Stop() call: they happen in sequence inside
+	// Both the session removal and the Stop() call are waited for: they happen in sequence inside
 	// onExit, and reading only one of them races the other.
 	done := make(chan struct{})
 	go func() {
@@ -285,10 +285,10 @@ func TestProjectTerminalStopsContainerOnExit(t *testing.T) {
 	}
 }
 
-// TestMultiClientResizeSmallestConnectedClientWins: every client of one shell shares the one PTY, so
-// the size it takes is the smallest among the connections reading it — anything else clips a client
-// that asked for less and cannot scroll. As the smallest leaves, the shell hands over to the next
-// smallest, and with no reader left it returns to the size the session was opened at.
+// TestMultiClientResizeSmallestConnectedClientWins: every client of one shell shares the one PTY, so the
+// size it takes is the smallest among the connections reading it. Anything else clips a client that asked
+// for less and cannot scroll. As the smallest client leaves, the shell hands over to the next smallest,
+// and with no reader left it returns to the size the session was opened at.
 func TestMultiClientResizeSmallestConnectedClientWins(t *testing.T) {
 	t.Run("two clients", func(t *testing.T) {
 		sess := resizeSession(t, "resize-task")
@@ -390,7 +390,6 @@ func TestTaskTerminalDoesNotStopContainerOnExit(t *testing.T) {
 	mock := newMockSandbox(t)
 	tm := NewTerminalManager(s, cs, mock, nil, dangerZoneForTest)
 
-	// Create a project with sandbox enabled
 	projID := "test-proj-no-stop"
 	proj := &types.Project{
 		ID:             projID,
@@ -409,7 +408,7 @@ func TestTaskTerminalDoesNotStopContainerOnExit(t *testing.T) {
 		t.Fatalf("getOrCreate: %v", err)
 	}
 
-	// Simulate shell exit by closing the PTY
+	// Closing the PTY stands in for the shell exiting.
 	sess.mu.Lock()
 	if sess.shell != nil {
 		sess.shell.Ptmx.Close()
@@ -454,7 +453,7 @@ func TestHandleTerminal_RejectsUnknownOrTraversalTask(t *testing.T) {
 	mock := newMockSandbox(t)
 	tm := NewTerminalManager(s, cs, mock, nil, dangerZoneForTest)
 
-	// A non-existent task (including path-traversal strings) must return 404 before any shell or
+	// A non-existent task, path-traversal strings included, is answered with 404 before any shell or
 	// websocket is created, so a traversal taskID cannot open a shell with a cwd outside the workspace.
 	for _, taskID := range []string{"../../../../etc", "no-such-task", "../other"} {
 		req := httptest.NewRequest(http.MethodGet, "/api/projects/p1/tasks/"+taskID+"/terminal", nil)
@@ -473,7 +472,7 @@ func TestHandleTerminal_RejectsTaskFromAnotherProject(t *testing.T) {
 	mock := newMockSandbox(t)
 	tm := NewTerminalManager(s, cs, mock, nil, dangerZoneForTest)
 
-	// A task that exists but belongs to a different project must be rejected.
+	// A task that exists but belongs to a different project is rejected.
 	projID := "project-a"
 	if err := s.CreateProject(&types.Project{ID: projID, Name: "A", Path: t.TempDir(), SandboxEnabled: true}); err != nil {
 		t.Fatalf("create project: %v", err)
@@ -501,10 +500,9 @@ func TestHandleTerminal_RejectsTaskFromAnotherProject(t *testing.T) {
 	}
 }
 
-// wsUpgradeStatus performs a raw WebSocket upgrade handshake against urlStr and
-// returns the HTTP status the server answered with (101 = accepted). The Origin
-// header is set verbatim when non-empty, so the test observes exactly what the
-// library's same-host Origin verification does.
+// wsUpgradeStatus performs a raw WebSocket upgrade handshake against urlStr and returns the HTTP status
+// the server answered with; 101 means accepted. The Origin header is set verbatim when non-empty, so the
+// test observes exactly what the library's same-host Origin verification does.
 func wsUpgradeStatus(t *testing.T, urlStr, origin string) int {
 	t.Helper()
 
@@ -544,9 +542,9 @@ func wsUpgradeStatus(t *testing.T, urlStr, origin string) int {
 	return resp.StatusCode
 }
 
-// TestHandleTerminal_OriginVerification: the endpoint that hands out a shell verifies the
-// WebSocket Origin, so a cross-site page cannot ride the session cookie into a shell. Cookies are
-// not involved here — this isolates the Origin check itself.
+// TestHandleTerminal_OriginVerification: the endpoint that hands out a shell verifies the WebSocket
+// Origin, so a cross-site page cannot use the session cookie to reach a shell. No cookie is involved
+// here: this pins the Origin check on its own.
 func TestHandleTerminal_OriginVerification(t *testing.T) {
 	s, cs := newTestConfigStore(t)
 	mock := newMockSandbox(t)
@@ -564,7 +562,7 @@ func TestHandleTerminal_OriginVerification(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	// The terminal's cwd must exist for the (mock) shell to start.
+	// The terminal's cwd must exist for the mock shell to start.
 	cfg, err := cs.GetConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -626,8 +624,8 @@ func TestTerminalShellOptsCarryTheProjectConfiguration(t *testing.T) {
 	}
 }
 
-// TestTerminalManagerClose: after Close both the session registry and the child processes are gone —
-// shutdown must not leave host shells running.
+// TestTerminalManagerClose: after Close both the session registry and the child processes are gone, so
+// shutdown does not leave host shells running.
 func TestTerminalManagerClose(t *testing.T) {
 	dir := t.TempDir()
 	s, cs := newTestConfigStore(t)
@@ -662,8 +660,8 @@ func TestTerminalManagerClose(t *testing.T) {
 			t.Errorf("session %s is still registered after Close", taskID)
 		}
 	}
-	// A killed-but-unwaited process is still a live process to anything that looks, and readLoop is
-	// what reaps it — so poll for a moment rather than asserting immediately.
+	// A killed-but-unwaited process is still a live process to anything that looks, and readLoop is what
+	// reaps it, so this polls for a moment instead of asserting immediately.
 	deadline := time.Now().Add(3 * time.Second)
 	for _, pid := range pids {
 		for {
@@ -682,12 +680,12 @@ func TestTerminalManagerClose(t *testing.T) {
 		}
 	}
 
-	// Shutdown may call Close twice (SIGTERM, then deferred cleanup).
+	// Shutdown calls Close twice: the signal path and then the deferred cleanup.
 	tm.Close()
 }
 
-// TestAttachRefusesAClosingSession: getOrCreate can hand out a session that is already
-// closing, and registering with it panicked on the connection map the exit path had dropped.
+// TestAttachRefusesAClosingSession: getOrCreate can hand out a session that is already closing. A client
+// registered with it would hear nothing, and its connection map is the one the exit path drops.
 func TestAttachRefusesAClosingSession(t *testing.T) {
 	dir := t.TempDir()
 	s, cs := newTestConfigStore(t)

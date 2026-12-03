@@ -2,10 +2,10 @@ import { EditorView, ViewPlugin, hasHoverTooltips, closeHoverTooltips } from '@c
 import { inBox } from './hit-box';
 
 /**
- * Close any open hover tooltip when the editor scrolls, except when the pointer is inside
- * the tooltip: a trackpad nudge that begins while the pointer rests on the box is the user
- * reading it. Applies to the diagnostics hover (a `hoverTooltip`); the go-to-definition card
- * dismisses itself — see `lsp-hover-actions.ts`.
+ * closeHoverOnScroll closes an open hover tooltip when the editor scrolls, except when the pointer is
+ * inside the tooltip: a trackpad nudge that begins while the pointer rests on the box is the user reading
+ * it. It applies to the diagnostics hover (a `hoverTooltip`); the go-to-definition card dismisses itself —
+ * see `lsp-hover-actions.ts`.
  */
 export function closeHoverOnScroll() {
     return ViewPlugin.fromClass(

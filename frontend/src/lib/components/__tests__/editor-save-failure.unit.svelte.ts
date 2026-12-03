@@ -93,7 +93,7 @@ function open(path: string): { container: HTMLElement; save: () => Promise<void>
 const document_ = (container: HTMLElement) => container.querySelector('.cm-content');
 const errorPane = (container: HTMLElement) => container.querySelector('.editor-error');
 
-/** Fake clocks, so a wait one test arms cannot fire inside the next. */
+/** Fake clocks, so a wait one test arms cannot run inside the next. */
 async function advance(ms: number) {
     await act(async () => {
         await vi.advanceTimersByTimeAsync(ms);
@@ -165,7 +165,7 @@ describe('a save that got no answer', () => {
         expect(writesTo(path)).toHaveLength(1);
 
         await advance(SAVE_RETRY_BASE_DELAY_MS * 20);
-        // Gaps double from the base, then hold at the ceiling; a 0 here would mean one rung fired twice.
+        // Gaps double from the base, then hold at the ceiling; a 0 here would mean one rung ran twice.
         const gaps = attemptedAt.slice(1).map((t, i) => t - attemptedAt[i]);
         expect(gaps.slice(0, 4)).toEqual([
             SAVE_RETRY_BASE_DELAY_MS,

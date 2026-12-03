@@ -2,11 +2,11 @@ import { loadAppSetting, saveAppSetting, deleteAppSetting } from '$lib/storage';
 import { parseCatalog, type Catalog } from './catalog';
 
 /**
- * The last catalog the server's extension list actually produced, so the next boot can
- * render in the right language before the round-trip finishes. A cache of the last resolved
- * answer, never a setting: written only after a catalog was fetched and validated, and
- * deleted whenever the live list resolves to English — which is what stops an uninstalled
- * pack leaving the app in a language with no pack behind it.
+ * The last catalog the server's extension list produced, so the next boot can
+ * render in the right language before the round-trip finishes. It is a cache of the last
+ * resolved answer, never a setting: it is written only after a catalog was fetched and
+ * validated, and deleted whenever the live list resolves to English — which is what stops
+ * an uninstalled pack leaving the app in a language with no pack behind it.
  */
 
 /** Key in the `app-settings` store. */
@@ -17,12 +17,11 @@ const CACHE_KEY = 'i18n-catalog';
  * `frontend/index.html`.
  *
  * This is the one deliberate exception to "all client-side storage goes through
- * `$lib/storage`": IndexedDB is asynchronous, and the whole point of the
- * pre-paint step is to have `<html lang>` correct before the first frame. The
- * `kanban-theme-css` key already does exactly this for a theme stylesheet
- * (localStorage for the synchronous URL, IndexedDB for everything else), and
- * what is stored here is the same size of thing — one short tag, no text. The
- * catalog itself is IndexedDB-only.
+ * `$lib/storage`": IndexedDB is asynchronous, and the pre-paint step exists to have
+ * `<html lang>` correct before the first frame. The `kanban-theme-css` key already does
+ * this for a theme stylesheet (localStorage for the synchronous URL, IndexedDB for
+ * everything else), and this entry is the same kind of value — one short tag, no text.
+ * The catalog itself is IndexedDB-only.
  *
  * @knipignore The tests read the hint back out of `localStorage` by this name.
  */
@@ -31,8 +30,8 @@ export const LOCALE_HINT_KEY = 'kanban-i18n-locale';
 /** What a cache entry has to say about itself, so a stale entry is detectable. */
 export interface CachedCatalog {
     /**
-     * The directory the pack's catalog was fetched from — `extBaseURL`, i.e. its
-     * `served_url`. No client can name it from a manifest author, so the answer is
+     * The directory the pack's catalog was fetched from — `extBaseURL`, that is its
+     * `served_url`. A client cannot name it from a manifest author, so the answer is
      * recorded rather than re-derived on read.
      */
     source: string;
@@ -47,7 +46,7 @@ export async function readCachedCatalog(): Promise<CachedCatalog | null> {
         entry = await loadAppSetting<CachedCatalog | null>(CACHE_KEY, null);
     } catch (e) {
         // IndexedDB unavailable (private mode, quota, first-run race). English is
-        // the answer, and it is not worth an error banner over a flash.
+        // the answer, and a flash is not worth an error banner.
         console.warn('[i18n] catalog cache unreadable; starting in English:', e);
         return null;
     }
@@ -69,7 +68,7 @@ export async function readCachedCatalog(): Promise<CachedCatalog | null> {
     return { source, locale, messages: parsed.catalog };
 }
 
-/** Store a catalog that was actually applied. */
+/** Store a catalog the app put on screen. */
 export async function writeCachedCatalog(entry: CachedCatalog): Promise<void> {
     try {
         await saveAppSetting(CACHE_KEY, entry);
@@ -98,6 +97,6 @@ export function setLocaleHint(locale: string | null): void {
         else window.localStorage.removeItem(LOCALE_HINT_KEY);
     } catch {
         // Storage disabled: the pre-paint step is skipped and the server's answer
-        // still arrives a moment later. Nothing else depends on this.
+        // still arrives a moment later. Nothing else depends on it.
     }
 }

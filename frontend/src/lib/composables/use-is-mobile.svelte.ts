@@ -1,10 +1,4 @@
-/**
- * Shared mobile detection composable.
- * Returns `{ isMobile: boolean }` via $state. Updates on resize.
- *
- * Usage:
- *   const { isMobile } = useIsMobile();
- */
+/** useIsMobile says whether the window is at or below `breakpoint` CSS px. */
 export function useIsMobile(breakpoint = 768): { isMobile: boolean } {
     let isMobile = $state(false);
 

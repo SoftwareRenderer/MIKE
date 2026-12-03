@@ -91,7 +91,8 @@
         onMsgDelete: (entry: ChatEntry) => void;
         onMsgFork: (msgId: string, origContent: string, newContent: string, atts?: Array<{ mimeType: string; data: string }>) => Promise<void>;
         onMsgSend: (msgId: string, origContent: string, newContent: string, atts?: Array<{ mimeType: string; data: string }>) => Promise<void>;
-        /** Rewrites the summarized context. Offered on one entry only — see `editableSummaryId`. */
+        /** onSummaryEdit rewrites the summarized context. It is offered on one entry only — see
+         * editableSummaryId. */
         onSummaryEdit?: (msgId: string, newContent: string) => Promise<void>;
         onRegenerate: (entryId: string) => Promise<void>;
         onNavigateTask: (targetTaskId: string) => void;
@@ -100,7 +101,7 @@
         isChatFullscreen?: boolean;
         /** The checkpoint the Changes panel is showing, so its band reads as the open one. */
         openCheckpointHash?: string;
-        /** Shared follow-the-bottom tracker (created by TaskChat). */
+        /** The follow-the-bottom tracker, created by TaskChat. */
         follow: ChatFollow;
         historyLoading?: boolean;
         /** Older rows exist beyond the window on screen; scrolling to the top edge asks for them. */
@@ -146,7 +147,7 @@
         };
     }
 
-    // Which of the waits this line can speak about is the queue a click reorders; the rule is the helper's.
+    // canPrioritize() owns the rule: only the queue a click reorders is a wait this line can speak about.
     const prioritizable = $derived(canPrioritize({ queuePosition, lockWait, taskStatus, taskExecutionState }));
 
     // Only one summary is worth editing: a rolling summarization appends a row and the model reads the
@@ -162,20 +163,19 @@
         return null;
     });
 
-    // The callback's one promise is what the prop asks for; the optional prop is why the fallback exists.
+    // A missing prop still answers with one resolved promise, as the callback contract requires.
     function editSummary(msgId: string, newContent: string): Promise<void> {
         return onSummaryEdit?.(msgId, newContent) ?? Promise.resolve();
     }
 
-    // The real (non-virtualized) message container, and the wrapper whose height
-    // is the conversation height. Reactive so the tracker is re-attached whenever
-    // the mounted elements change.
+    // chatScrollEl is the real message container, chatContentEl the wrapper whose height is the conversation
+    // height. The tracker re-attaches whenever the mounted elements change.
     let chatScrollEl: HTMLElement | null = $state(null);
     let chatContentEl: HTMLElement | null = $state(null);
 
     const fullscreenTitle = $derived(fullscreenToggleTitle(appStore.config));
 
-    // Hand both to the shared follow tracker — it watches them for layout changes.
+    // The follow tracker watches both nodes for layout changes.
     $effect(() => {
         follow.attach(chatScrollEl, chatContentEl);
     });
@@ -196,8 +196,8 @@
         buildLogAtBottom = { ...buildLogAtBottom, [entryId]: isAtBottom(el, { threshold: BUILD_LOG_BOTTOM_PX }) };
     }
 
-    // Auto-scroll build boxes to the bottom as new lines arrive, but only when
-    // the user is already at the bottom of that box (don't fight manual scroll).
+    // A build box follows new lines only while the reader is already at the bottom of that box; a manual
+    // scroll is not fought.
     $effect(() => {
         const _els = buildLogEls;
         const _atBottom = buildLogAtBottom;
@@ -209,9 +209,9 @@
         }
     });
 
-    // Reasoning expand/collapse overrides — survives item unmount/remount during scroll.
+    // Which reasoning blocks the reader opened; survives the unmount and remount a scroll causes.
     let reasoningExpandedOverrides = $state<Record<string, boolean>>({});
-    // Cached full reasoning content — survives item unmount/remount during scroll.
+    // The full reasoning text once fetched, kept for the same reason.
     let resolvedReasoningOverrides = $state<Record<string, string>>({});
 
     function handleEditDiffToggle(toolId: string, currentExpanded: boolean) {
@@ -226,7 +226,6 @@
         resolvedReasoningOverrides = { ...resolvedReasoningOverrides, [messageId]: content };
     }
 
-    // Compute the sticky chat header
     let computedStickyMessage = $state('');
     let computedShowHeader = $state(false);
     let stickyNeedsRows = $state(false);
@@ -241,9 +240,8 @@
     let stickyHeaderEl: HTMLElement | null = $state(null);
     let tapped: { entryId: string; intent: number } | null = null;
 
-    /**
-     * The prompts the header can name: the rendered ones, plus the older ones from the prompt read that no
-     * rendered row holds.
+    /** stickyTurns returns the prompts the header can name: the rendered ones, plus the older ones from the
+     * prompt read that no rendered row holds.
      */
     function stickyTurns(el: HTMLElement, containerTop: number, scrollTop: number): StickyTurn[] {
         const rendered: StickyTurn[] = [];
@@ -251,7 +249,7 @@
             const entryIdx = Number(node.dataset.entryIdx);
             if (!Number.isInteger(entryIdx)) continue;
             const rect = node.getBoundingClientRect();
-            // Convert viewport-space rects to content space.
+            // Viewport space becomes content space by subtracting the container top and adding scrollTop.
             rendered.push({
                 entryId: node.dataset.entryId ?? '',
                 entryIdx,
@@ -268,7 +266,7 @@
         return [...earlier, ...rendered];
     }
 
-    // the overlay's bottom edge
+    /** stickyLineOffset returns the bottom edge of the overlay, measured into the scroller. */
     function stickyLineOffset(): number | null {
         const scroller = chatScrollEl;
         const header = stickyHeaderEl;
@@ -306,12 +304,12 @@
         computedShowHeader = sticky.show;
     }
 
-    /** Land the message the header names on the sticky line, under the overlay. */
+    /** handleStickyClickInternal lands the message the header names on the sticky line, under the overlay. */
     async function handleStickyClickInternal() {
         const scroller = chatScrollEl;
         if (!scroller || stickyEntryId === '' || stickyBusy) return;
-        // Declare the takeover before anything moves, or the follow tracker's pin loop and the settle
-        // loop of a page that lands write scrollTop against us.
+        // The takeover is declared before anything moves, otherwise the pin loop of the follow tracker and the
+        // settle loop of a landing page both write scrollTop against this jump.
         follow.stopFollowing();
         tapped = { entryId: stickyEntryId, intent: follow.intent };
         if (stickyNeedsRows) {
@@ -332,17 +330,17 @@
         const line = stickyLineOffset();
         if (line === null) return;
         scrollToLine(scroller, target, line);
-        // A tap that moves nothing fires no scroll event, so update the header here too.
+        // A tap that moves nothing produces no scroll event, so the header is updated here too.
         computeStickyFromScroll();
     }
 
-    /** The conversation's oldest row on screen: its first prompt, or the first entry when no prompt is drawn. */
+    /** firstRow returns the oldest row on screen: its first prompt, or the first entry with no prompt. */
     function firstRow(scroller: HTMLElement): HTMLElement | null {
         return scroller.querySelector<HTMLElement>('.sticky-user-message')
             ?? scroller.querySelector<HTMLElement>('.chat-entry');
     }
 
-    /** Fetch every older window, then land the first message on the sticky line. */
+    /** handleJumpFirstInternal fetches every older window, then lands the first message on the sticky line. */
     async function handleJumpFirstInternal() {
         const scroller = chatScrollEl;
         if (!scroller || stickyBusy) return;
@@ -363,7 +361,7 @@
         computeStickyFromScroll();
     }
 
-    /** One scroll listener for both jobs: shared follow state + sticky header. */
+    /** handleCombinedScroll runs both jobs from one scroll listener: follow state and sticky header. */
     function handleCombinedScroll() {
         follow.handleScroll();
         computeStickyFromScroll();
@@ -372,8 +370,8 @@
         }
     }
 
-    // Recompute the sticky header when entries change, and keep the viewport
-    // pinned while the user is following (pin() is a no-op once they scroll up).
+    // Recompute the sticky header when entries change, and keep the viewport pinned while the reader is being
+    // followed (pin() is a no-op once they scroll up).
     $effect(() => {
         entries.length;
         // A prompt read lands labels the rows on screen cannot carry, and nothing else wakes this.
@@ -405,7 +403,7 @@
         };
     });
 
-    /** Force a pin: the button is explicit intent, even if state says otherwise. */
+    /** handleJumpLatest pins to the bottom: the button is explicit intent, even when state says otherwise. */
     function handleJumpLatest() {
         follow.pin(true);
     }
@@ -475,7 +473,7 @@
             {#each entries as entry, entryIdx (entry.id)}
                 {@const meta = entryMetas[entryIdx] as EntryMeta}
                 {#if gapAboveEntryId && entry.id === gapAboveEntryId}
-                    <!-- Said, not padded: a spacer guessing at the height of unread rows would move the reader. -->
+                    <!-- The gap is said in words: a spacer guessing at the height of unread rows would move the reader. -->
                     <p class="history-notice" role="status">{t('chat.entries.loadingEarlierRows')}</p>
                 {/if}
                 <div class="chat-entry" data-entry-id={entry.id}>
@@ -673,12 +671,12 @@
         padding: 8px 12px;
         min-height: 0;
     }
-    /* Wrapper around the entry list: the follow tracker observes its height to
+    /* The follow tracker observes the height of this wrapper to
        catch growth that fires no scroll event. */
     .chat-content {
         display: block;
     }
-    /* Inset focus ring — the global ring's 2px offset is clipped. */
+    /* The inset ring, because the 2px offset of the global ring is clipped here. */
     .chat-messages:focus-visible {
         outline-offset: -2px;
     }
@@ -796,7 +794,6 @@
         background: color-mix(in srgb, var(--color-warning) 18%, transparent);
     }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
-    /* Error entry styles */
     .error-entry {
         padding: 6px 0;
     }
@@ -1011,7 +1008,7 @@
     }
     @keyframes chat-pending-in { from { opacity: 0; } to { opacity: 1; } }
 
-    /* Sandbox build/pull progress box — mirrors the Sandbox config modal's build log */
+    /* Same shape as the build log in the Sandbox config modal. */
     .build-box {
         padding: 8px 0;
         max-width: 100%;

@@ -311,7 +311,7 @@ func TestBuildProjectImageJoinsTheBuildAlreadyRunning(t *testing.T) {
 
 // TestMakeProjectImageAnnouncesThePhaseItWorksOn: the phase marker, a status carrying no line, is what a task
 // card's state and a terminal's first line are built from, so the worker emits it and a late joiner hears it.
-// gVisor is not available to this manager, so the work is refused just after announcing.
+// gVisor is not available to this manager, so the work is refused immediately after announcing.
 func TestMakeProjectImageAnnouncesThePhaseItWorksOn(t *testing.T) {
 	sm := &SandboxManager{rt: sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{}), imageOps: make(map[string]*imageOp)}
 	project := &types.Project{Name: "getmike.dev", SandboxDockerfilePath: dockerfileIn(t)}
