@@ -77,7 +77,7 @@ func TestCompare_FlagsNewViolation(t *testing.T) {
 }
 
 func TestCompare_FlagsStaleBaselineEntry(t *testing.T) {
-	// The violation was fixed but the baseline was not regenerated: a gate that only looked for
+	// The violation is repaired but the baseline is not regenerated: a gate that only looked for
 	// additions would print "clean" and quietly keep room for the violation to come back.
 	baseline := map[string]bool{"a.go|imports \"net/http\"": true}
 	cmp := Compare([]Finding{}, baseline)
@@ -271,7 +271,7 @@ func TestMethodBody_FindsAMethodDeclaredInAnotherFile(t *testing.T) {
 	// *Server's methods live in twenty files while the struct lives in one. Resolving a receiver to
 	// its declaration file — the obvious implementation — finds nothing for almost every handler, and
 	// the rules that read handler bodies then report a clean tree. This is the bug the plural
-	// goFilesByType exists to prevent, so it is pinned, not just fixed.
+	// goFilesByType exists to prevent, so a test pins it against regression.
 	root := writeFixture(t, map[string]string{
 		"backend/server/routes.go": `package server
 
@@ -322,7 +322,7 @@ func (s *Server) routes() {
 // ---------------------------------------------------------------------------
 // apiroutes: the HTTP twin of wsevents. A route nobody calls and an event nobody listens to are the same
 // debt, so both directions are held: a route no caller spells out is reported, and every URL idiom the
-// callers really use resolves to the route it reaches. An idiom this rule cannot read accuses a live
+// callers use resolves to the route it reaches. An idiom this rule cannot read accuses a live
 // route, and the wrong answer to that is an exemption which then hides the next dead one.
 // ---------------------------------------------------------------------------
 
@@ -761,11 +761,11 @@ func c() map[string]any { return map[string]any{"type": "progress"} }
 	}
 }
 
-// A rule whose population is "literals found" reports a fixed tree as a broken matcher, so the population
+// A rule whose population is "literals found" reports a clean tree as a broken matcher, so the population
 // is frames built. With no frame in the scanned package at all, the only honest answer is that the matcher
 // stopped matching.
-// An event emitted from outside a frame home is the escape hatch this rule used to have: the name never
-// reached the vocabulary, so the parity rule silently stopped comparing it.
+// An event emitted from outside a frame home is an escape hatch: the name never
+// reaches the vocabulary, so the parity rule silently stops comparing it.
 func TestRuleWSFrame_FlagsAnEventNamedOutsideAFrameHome(t *testing.T) {
 	withSmallMinGoFiles(t)
 	vocab := "package types\n\nconst (\n\tWSTypeStatus WSMessageType = \"status\"\n"
@@ -855,7 +855,7 @@ func TestSelectRules_UnknownNameIsAnError(t *testing.T) {
 	}
 }
 
-// -v is how a baselined violation gets fixed, so it has to say where it is. A listing of keys alone
+// -v is how a baselined violation is repaired, so it has to say where it is. A listing of keys alone
 // sends the reader to grep, and a violation they cannot locate is a violation that stays baselined.
 func TestRun_VerboseListsBaselinedViolationsWithTheirLocation(t *testing.T) {
 	withSmallMinGoFiles(t)
@@ -945,11 +945,9 @@ func TestMeasuredNumbersAgreeWithTheReview(t *testing.T) {
 		t.Fatal("no route findings at all")
 	}
 
-	// Phase 0 measured 7: six in backend/ (git's three, exec's, server's two) plus
-	// pkg/bridge/agent's, which a grep over backend/ could not see. Phase 2b folded the six into
-	// pkg/keylock, so the rule should now find exactly the bridge's — a different process, stdio-only
-	// lifetime, and migrating it would re-sign a committed binary for no behavioural gain, which is why
-	// it stays a baselined exception rather than a silent absence. A new hand-rolled table lands here.
+	// The rule finds exactly pkg/bridge/agent's hand-rolled table — a different process with a
+	// stdio-only lifetime, and migrating it would re-sign a committed binary for no behavioural gain.
+	// That is why it stays a baselined exception rather than a silent absence. A new table lands here.
 	tables, _, err := scanLockTables(root)
 	if err != nil {
 		t.Fatalf("locks: %v", err)
@@ -1279,7 +1277,7 @@ func TestEnvAssign_RefusesToReportCleanWhenItSeesNothing(t *testing.T) {
 }
 
 // The 500 rule must find the echo in both shapes it appears in, and must not flag the two shapes that are
-// deliberate: a fixed "internal error", and a 4xx whose sentence was written for the caller.
+// deliberate: a literal "internal error", and a 4xx whose sentence is written for the caller.
 func TestRuleStatus500(t *testing.T) {
 	withSmallMinGoFiles(t)
 	dirty := writeFixture(t, map[string]string{
@@ -1308,7 +1306,7 @@ func TestRuleStatus500(t *testing.T) {
 	}
 }
 
-// A rule that stopped matching prints the same "0 violations" as a codebase that fixed everything, so the
+// A rule that stopped matching prints the same "0 violations" as a clean codebase, so the
 // population is asserted separately from the count.
 func TestRuleStatus500_ReportsItsPopulation(t *testing.T) {
 	withSmallMinGoFiles(t)
@@ -1522,7 +1520,7 @@ func mustBaseline(t *testing.T, path string) map[string]bool {
 //
 // These three are the rules that keep a split split, so each is pinned from both sides: the shape the
 // protocol forbids must be found wherever it is written, and the shapes the protocol prescribes must
-// read as clean — a rule that cries wolf on the prescribed shape is the rule someone deletes.
+// read as clean — a rule that reports the prescribed shape as a violation is the rule someone deletes.
 // ---------------------------------------------------------------------------
 
 // executorFixture is the one construction the protocol allows: the constructor's own literal.
@@ -1844,7 +1842,7 @@ func TestRuleFuncLen_RefusesATreeWithNoFunctions(t *testing.T) {
 // AST walk, must agree about which functions are over the ceiling. The agreement is measured across
 // the whole tree at a lowered ceiling, because what is being checked is that the two mechanisms
 // measure the same thing. Held to the shipped ceiling, the claim would quietly stop being a check the
-// moment the tree stopped carrying a function that long — which is what a fixed baseline does.
+// moment the tree stopped carrying a function that long — which is what a cleared baseline does.
 func TestFuncLen_RealTreeAgreesWithAnIndependentCount(t *testing.T) {
 	root := repoRoot(t)
 	const measure = 100

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nothing outside the API layer puts a request on the wire. `apiFetch` (src/lib/api/helpers.ts) is the one
 # place that decides what a failed fetch means, so a second caller answers the same outage in its own words:
-# a bare `TypeError`, no offline flag raised, and the write the user just typed is simply lost instead of
+# a bare `TypeError`, no offline flag raised, and the write the user typed is lost rather than
 # queued. The rule and its two outcomes: docs/reconnection.md → How a request ends.
 #
 # Two things are not violations:
