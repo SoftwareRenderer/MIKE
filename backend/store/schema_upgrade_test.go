@@ -12,7 +12,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// These tests check the DDL reading against reality: the parser is compared with the schema a fresh
+// The DDL reading is checked against reality: the parser is compared with the schema a fresh
 // database gets, and every statement is accounted for by one of the two passes.
 
 // TestParsedSchemaIsTheSchemaADatabaseHas compares what parseTables reads out of the DDL with what a fresh
@@ -98,8 +98,8 @@ func TestEveryStatementIsRunByAPass(t *testing.T) {
 	}
 }
 
-// TestSplitStatementsIgnoresSemisInsideCommentsAndStrings: the DDL carries both, and a cut inside either
-// one splits a statement in two.
+// TestSplitStatementsIgnoresSemisInsideCommentsAndStrings pins that the DDL carries both, and a cut
+// inside either one splits a statement in two.
 func TestSplitStatementsIgnoresSemisInsideCommentsAndStrings(t *testing.T) {
 	ddl := `
 -- a comment with a semi; in it
@@ -208,8 +208,8 @@ const foundingTasksDDL = `CREATE TABLE tasks (
 	updated_at  TEXT NOT NULL
 )`
 
-// TestSchemaUpgradesAnOlderTableInPlace: a file from an older release keeps its rows, gains the columns
-// this release reads, and serves them on the same boot.
+// TestSchemaUpgradesAnOlderTableInPlace pins that a file from an older release keeps its rows, gains the
+// columns this release reads, and serves them on the same boot.
 func TestSchemaUpgradesAnOlderTableInPlace(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "older.db")
 	db := openRaw(t, path)
@@ -277,8 +277,8 @@ func TestSchemaUpgradesAnOlderTableInPlace(t *testing.T) {
 	}
 }
 
-// TestSchemaRefusesAFileItCannotBringUp: a file this release cannot complete stops the boot and names the
-// column, instead of answering every read with "no such column".
+// TestSchemaRefusesAFileItCannotBringUp pins that a file this release cannot complete stops the boot and
+// names the column, instead of answering every read with "no such column".
 func TestSchemaRefusesAFileItCannotBringUp(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "refusing.db")
 	db := openRaw(t, path)
@@ -307,8 +307,8 @@ func TestSchemaRefusesAFileItCannotBringUp(t *testing.T) {
 	}
 }
 
-// TestSchemaRefusesWhatIsNotATable: a name the DDL declares for a table can be held by another kind of
-// object, which an ALTER cannot answer to. The boot says what it found instead of failing every read.
+// TestSchemaRefusesWhatIsNotATable pins that a name the DDL declares for a table can be held by another
+// kind of object, which an ALTER cannot answer to. The boot says what it found instead of failing every read.
 func TestSchemaRefusesWhatIsNotATable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "view.db")
 	db := openRaw(t, path)
@@ -357,7 +357,7 @@ func TestAV011DatabaseBootsAndIsStamped(t *testing.T) {
 		VALUES ('v011-proj', 'v011', '/tmp/v011', '2026-10-20T00:00:00Z', '2026-10-20T00:00:00Z')`); err != nil {
 		t.Fatalf("seed the v0.1.1 project: %v", err)
 	}
-	// The row is seeded the way the v0.1.1 write path seeded it. Those three columns were nullable then, are
+	// The row is seeded as the v0.1.1 write path seeded it. Those three columns were nullable then, are
 	// read as strings now, and a released writer stored an empty string in each.
 	if _, err := db.Exec(`INSERT INTO tasks (id, project_id, title, prompt, session_id, branch, output,
 	                                      created_at, updated_at)

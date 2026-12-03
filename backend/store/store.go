@@ -36,7 +36,7 @@ type Store struct {
 	configGen atomic.Uint64
 }
 
-// NewStore creates a new Store instance, initializing the schema if needed.
+// NewStore opens the database and creates the schema when it is missing.
 func NewStore(dbPath string) (*Store, error) {
 	// The database holds session credentials and encrypted provider secrets, so
 	// neither the directory nor the file may be world-readable. MkdirAll applies the
@@ -50,7 +50,7 @@ func NewStore(dbPath string) (*Store, error) {
 	if err := os.Chmod(dbDir, 0o700); err != nil {
 		return nil, fmt.Errorf("chmod data dir: %w", err)
 	}
-	// Create the file before handing the path to the driver.
+	// The file is created before the path reaches the driver.
 	f, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("create db file: %w", err)
@@ -65,21 +65,21 @@ func NewStore(dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
-	// Use a single connection so PRAGMA settings (foreign_keys, journal_mode) apply to all operations.
-	// The store already serializes access via s.mu, so pooling provides no benefit.
+	// One connection, so PRAGMA settings (foreign_keys, journal_mode) apply to all operations.
+	// s.mu already serializes access, so pooling adds nothing.
 	db.SetMaxOpenConns(1)
-	// WAL mode is what lets a reader keep going while a writer holds the lock.
+	// WAL mode lets a reader keep going while a writer holds the lock.
 	if err := pragma(db, "PRAGMA journal_mode = WAL", "set journal mode"); err != nil {
 		return nil, err
 	}
 	// The WAL sidecars (-wal/-shm) are written by the driver under the umask and can
 	// hold the same rows as the main file until checkpointed.
 	restrictSidecarModes(dbPath)
-	// Set busy timeout to handle concurrent access (e.g., during parallel test runs)
+	// The busy timeout waits out a lock another process holds, as parallel test runs cause.
 	if err := pragma(db, "PRAGMA busy_timeout = 10000", "set busy timeout"); err != nil {
 		return nil, err
 	}
-	// Enable foreign key enforcement (disabled by default in SQLite)
+	// Foreign keys are off by default in SQLite.
 	if err := pragma(db, "PRAGMA foreign_keys = ON", "enable foreign keys"); err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ type RawSQL interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// RawSQL returns the store as raw SQL access. It stays behind the store's lock on purpose:
+// RawSQL returns the store as raw SQL access. It stays behind the store's lock:
 // several accessors hold that lock across statements in place of a transaction, and handing
 // out *sql.DB directly would let raw callers interleave with them.
 func (s *Store) RawSQL() RawSQL { return s }
@@ -240,7 +240,7 @@ func I2B(i int) bool {
 	return i != 0
 }
 
-// ptrStr returns a pointer to a string, or nil if empty.
+// ptrStr returns a pointer to a string, or nil when the string is empty.
 func ptrStr(s string) *string {
 	if s == "" {
 		return nil
@@ -248,9 +248,9 @@ func ptrStr(s string) *string {
 	return &s
 }
 
-// ptrTime formats a time pointer as RFC3339 UTC string, or nil if zero. UTC because the stored text is
-// compared as text: task_threads.checkpoint_message_time is matched against a message's created_at
-// rendered by the caller, and that one is UTC too (see messageTimeLayout).
+// ptrTime formats a time pointer as an RFC3339 UTC string, or nil when it is zero. UTC because the
+// stored text is compared as text: task_threads.checkpoint_message_time is matched against a message's
+// created_at rendered by the caller, and that one is UTC too (see messageTimeLayout).
 func ptrTime(t *time.Time) *string {
 	if t == nil || t.IsZero() {
 		return nil
@@ -369,8 +369,8 @@ func (s *Store) txContext(ctx context.Context, fn func(tx *sql.Tx) error) error 
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	if err := fn(tx); err != nil {
-		// The rollback is not allowed to replace the failure that caused it: an operator reading
-		// "rollback: ...", wants to know what broke, not that the cleanup also had opinions.
+		// The rollback must not replace the failure that caused it: an operator reading
+		// "rollback: ..." wants to know what broke, not that the cleanup also failed.
 		if rbErr := tx.Rollback(); rbErr != nil {
 			logging.For(logging.Store).Errorf("rollback after %v failed: %v", err, rbErr)
 		}

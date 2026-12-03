@@ -125,7 +125,7 @@ func (s *Store) reclaimFreePages(floorPages, burstPages int) (int64, error) {
 	if _, err := s.db.Exec(fmt.Sprintf("PRAGMA incremental_vacuum(%d)", burstPages)); err != nil {
 		return 0, fmt.Errorf("incremental vacuum: %w", err)
 	}
-	// And applied again, so the shorter file reaches the disk.
+	// Applied again, so the shorter file reaches the disk.
 	if err := applyWAL(s.db); err != nil {
 		return 0, err
 	}
@@ -172,7 +172,7 @@ func freelistCount(db *sql.DB) (int64, error) {
 }
 
 // pageCount reports how many pages the file is, or 0 when the file will not say. Only the conversion's log
-// line reads it, and a zero there simply drops the line.
+// line reads it, and a zero there drops the line.
 func pageCount(db *sql.DB) int64 {
 	var pages int64
 	if err := db.QueryRow("PRAGMA page_count").Scan(&pages); err != nil {
