@@ -44,7 +44,6 @@
 </script>
 
 <div class="sticky-header">
-    <!-- View Tabs -->
     <div class="view-tabs">
         <div class="view-tabs-left">
             <button
@@ -72,7 +71,6 @@
         </div>
     </div>
 
-    <!-- Search -->
     <div class="search-row">
         <input
             type="search"
@@ -116,7 +114,6 @@
         background: var(--color-surface-1);
     }
 
-    /* View tabs */
     .view-tabs {
         display: flex;
         align-items: center;
@@ -159,7 +156,6 @@
         color: var(--color-accent);
     }
 
-    /* Search */
     .search-row {
         display: flex;
         gap: 0.5rem;
@@ -181,7 +177,6 @@
         border-color: var(--color-accent);
     }
 
-    /* Category quick-search badges under the search input */
     .category-row {
         display: flex;
         align-items: center;

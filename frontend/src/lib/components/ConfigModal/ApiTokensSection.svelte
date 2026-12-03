@@ -21,7 +21,7 @@
     let creating = $state(false);
     /** id of the token whose Revoke button is in flight (disables the row). */
     let revokingId = $state('');
-    /** The secret this screen just issued, and the confirmation that it was copied. */
+    /** The secret this screen issued, and the confirmation that it was copied. */
     let issued = $state<{ id: string; token: string } | null>(null);
     let copied = $state(false);
 

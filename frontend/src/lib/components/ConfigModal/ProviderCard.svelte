@@ -48,7 +48,6 @@
 </script>
 
 <div class="provider-card" data-index={index} class:dragging={isDragging}>
-    <!-- Card header: always visible -->
     <div class="provider-card-header" onclick={handleToggle} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleToggle(); } }} role="button" aria-expanded={provider.expanded} aria-label={t('settings.provider.toggleAria', { name: provider.name || provider.url ? getProviderDisplayName(provider, providers) : t('settings.provider.newProvider') })} tabindex="0">
         <div class="reorder-buttons">
             <button type="button" class="btn-drag-handle" onpointerdown={onDragStart} title={t('settings.provider.dragHint')} aria-label={t('settings.provider.dragAria')}>
@@ -79,7 +78,7 @@
         </div>
         <div class="provider-actions">
             {#if provider.kind !== 'agent'}
-                <!-- Agent providers are derived from enabled agent extensions and can't be
+                <!-- An agent provider comes from an enabled agent extension, so it cannot be
                      removed here — disabling/uninstalling the extension removes the provider. -->
                 <button type="button" class="btn-remove-provider" onclick={handleRemove} title={t('settings.provider.removeHint')} aria-label={t('settings.provider.removeHint')}>
                     <Icon src={discardIcon} width={16} height={16} />
@@ -93,13 +92,11 @@
         </div>
     </div>
 
-    <!-- Expanded details -->
     {#if provider.expanded}
         <div class="provider-details" transition:slide={{ duration: 200 }}>
             {#if provider.kind === 'agent'}
                 <AgentSection agentName={provider.name} />
             {:else}
-                <!-- LLM Provider Fields -->
                 <div class="url-and-key-row">
                     <div class="url-field">
                         <label class="url-label" for={`provider-url-${index}`}>{t('settings.provider.url')}</label>

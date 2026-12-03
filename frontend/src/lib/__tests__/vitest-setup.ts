@@ -3,11 +3,11 @@ import { afterEach, vi } from 'vitest';
 import { fileClipboard } from '$lib/services/file-clipboard.svelte';
 
 // Patch svelte's lifecycle functions before any test file runs.
-// In jsdom, Svelte's SSR runtime doesn't have onMount/onDestroy.
-// We patch them on the svelte module so that components using them don't crash.
+// The jsdom build uses Svelte's SSR runtime, which has no onMount/onDestroy, so the patch puts
+// them on the svelte module and a component using them still mounts.
 
-// The svelte module exports are read-only (getters), so we need to use
-// Object.defineProperty to override them.
+// The svelte module exports are read-only (getters), so Object.defineProperty is the only way
+// to override them.
 const svelteModule = await import('svelte');
 
 Object.defineProperty(svelteModule, 'onMount', {
