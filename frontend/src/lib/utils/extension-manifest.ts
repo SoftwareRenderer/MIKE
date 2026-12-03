@@ -1,20 +1,20 @@
 /**
- * What a manifest declares, in the words Settings → Extensions shows: the type badge, the
- * capability badges and their explanations, the UI injection points, the locale tag a translation
- * pack names, and the built-at line.
+ * extension-manifest.ts states what a manifest declares, in the words Settings → Extensions shows: the
+ * type badge, the capability badges and their explanations, the UI injection points, the locale tag a
+ * translation pack names, and the built-at line.
  *
- * Every dictionary here is a function, so the wording comes from the active translation pack and
- * not from whichever one loaded first. Capability names are never interpreted: the badge list is
- * what the manifest declared, and an unrecognised type still renders — a manifest the host does not
- * know is most likely a newer one.
+ * Every dictionary here is a function, so the wording comes from the active translation pack and not from
+ * whichever one loaded first. Capability names are never interpreted: the badge list is what the manifest
+ * declared, and an unrecognised type still renders — a manifest the host does not know is most likely a
+ * newer one.
  */
 import { t } from '$lib/i18n';
 import { timeAgo } from './format-time';
 
 /**
- * Badge text for an extension type. An unrecognized type still renders UI because that is what a
- * manifest the host does not know most likely is — but a translation pack must not wear that label,
- * or the row the user came to Settings to toggle is indistinguishable from an iframe extension.
+ * typeBadge is the badge text for an extension type. An unrecognized type still renders UI, because that
+ * is what a manifest the host does not know most likely is — but a translation pack must not wear that
+ * label, or the row the user came to Settings to toggle is indistinguishable from an iframe extension.
  */
 export function typeBadge(type: string): string {
     switch (type) {
@@ -44,16 +44,16 @@ export function capabilityKeys(ext: { manifest?: { capabilities?: Record<string,
     return keys;
 }
 
-/**
- * Capability keys for a registry entry. Prefers the entry's declared capabilities (which may include
- * e.g. network alongside ui), falling back to the capability implied by its type.
- */
-/** The two fields a Browse entry carries that decide which badges it shows. */
+/** RegistryShape is the two fields a Browse entry carries that decide which badges it shows. */
 export interface RegistryShape {
     type?: string;
     capabilities?: Record<string, any> | null;
 }
 
+/**
+ * registryCapabilityKeys are the capability keys of a registry entry. The entry's declared capabilities
+ * win, because they may name `network` beside `ui`; otherwise the capability its type implies.
+ */
 export function registryCapabilityKeys(entry: RegistryShape): string[] {
     if (entry.capabilities && Object.keys(entry.capabilities).length > 0) {
         return Object.keys(entry.capabilities).filter((k) => !!capabilityDescriptions()[k]);
@@ -64,9 +64,9 @@ export function registryCapabilityKeys(entry: RegistryShape): string[] {
 }
 
 /**
- * A capabilities object for a registry entry: the declared capability config when present, so the
- * detail dialog can show the same details as the Installed view, otherwise empty objects per
- * capability.
+ * registryCapabilities is the capabilities object of a registry entry: the declared capability config when
+ * present, so the detail dialog shows the same details as the Installed view, otherwise one empty object
+ * per capability.
  */
 export function registryCapabilities(entry: RegistryShape): Record<string, any> {
     if (entry.capabilities && Object.keys(entry.capabilities).length > 0) {
@@ -77,7 +77,7 @@ export function registryCapabilities(entry: RegistryShape): Record<string, any> 
     return caps;
 }
 
-/** The label and explanation the badges and the capability dialog show for one capability. */
+/** capabilityDescriptions is the label and explanation a badge or the capability dialog shows for one capability. */
 export function capabilityDescriptions(): Record<string, { label: string; description: string }> {
     return {
         network: {
@@ -115,7 +115,7 @@ export function capabilityDescriptions(): Record<string, { label: string; descri
     };
 }
 
-/** Labels for the UI injection points a `ui` capability declares. */
+/** injectionPointLabels are the labels for the UI injection points a `ui` capability declares. */
 export function injectionPointLabels(): Record<string, string> {
     return {
         'taskCard': t('settings.extensions.point.taskCard'),
@@ -129,8 +129,8 @@ export function injectionPointLabels(): Record<string, string> {
 }
 
 /**
- * The locale an `i18n` pack declares. It is manifest data, so it is read through an
- * untyped accessor rather than the capability struct: the pack names its own language.
+ * packLocale is the locale an `i18n` pack declares. It is manifest data, so it is read through an untyped
+ * accessor rather than the capability struct: the pack names its own language.
  */
 export function packLocale(capabilities: unknown): string {
     const code = (capabilities as { i18n?: { locale?: unknown } } | undefined)?.i18n?.locale;

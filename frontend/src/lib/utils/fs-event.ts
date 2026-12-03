@@ -1,7 +1,7 @@
 /**
- * What a watcher's `fs_event` says about a path.
+ * FsEvent is what a watcher's `fs_event` says about a path.
  *
- * `WorktreeWatcher` names the path relative to one task's worktree (`src/main.go`),
+ * `WorktreeWatcher` names the path relative to one task's worktree (`src/main.go`), and
  * `ProjectWatcher` relative to the project directory
  * (`worktrees/<projectId>/<taskId>/src/main.go`).
  */
@@ -11,8 +11,8 @@ export interface FsEvent {
 }
 
 /**
- * The event path as one task's worktree sees it, or `null` when it belongs to another task of the
- * same project. A path with neither prefix is already task-relative.
+ * taskRelativeFsPath returns the event path as one task's worktree sees it, or `null` when it belongs to
+ * another task of the same project. A path with neither prefix is already task-relative.
  */
 export function taskRelativeFsPath(
     event: FsEvent,
@@ -28,12 +28,11 @@ export function taskRelativeFsPath(
 }
 
 /**
- * Whether an event could concern `filePath`, which the explorers address as
+ * fsEventConcernsFile says whether an event could concern `filePath`, which the explorers address as
  * `<root>/<path relative to that root>`.
  *
- * A host path and its sandbox mount are not tellable apart here, so without a matching root the
- * tails are compared: a wrong `false` would strand a buffer that says something the disk no longer
- * does.
+ * A host path and its sandbox mount are not told apart here, so without a matching root the tails are
+ * compared: a wrong `false` would strand a buffer that says something the disk no longer does.
  */
 export function fsEventConcernsFile(
     event: FsEvent,

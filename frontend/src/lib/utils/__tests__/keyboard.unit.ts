@@ -171,8 +171,7 @@ describe('matchShortcut', () => {
 /**
  * Every binding is stored under one key of `keyboard_shortcuts` and read back by one accessor, and every
  * accessor owes the same three answers: nothing stored is the default, something stored is that binding,
- * and the empty string is a person's decision to disable it. A row here is one binding — an accessor that
- * gets any of the three wrong is a shortcut that silently stops working, or one nobody can switch off.
+ * and the empty string is a person's decision to disable it. A row here is one binding.
  */
 const BINDINGS: Array<{
     name: string;

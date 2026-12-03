@@ -1,14 +1,14 @@
 /**
- * The deep links the link-like rows, buttons and file rows carry. They must match what `updateUrl`
- * writes in `App.svelte` (project, task, view, file) and what `applyUrlView` reads back.
+ * app-link.ts builds the deep links the link-like rows, buttons and file rows carry. They must match what
+ * `updateUrl` writes in `App.svelte` (project, task, view, file) and what `applyUrlView` reads back.
  */
 
 import { sandboxMountFromPath, sandboxMountPath } from './path';
 
-/** The screen that shows the terminal alone, with no board, top bar or sidebar behind it. */
+/** TERMINAL_VIEW is the screen that shows the terminal alone, with no board, top bar or sidebar behind it. */
 export const TERMINAL_VIEW = 'terminal';
 
-/** The two explorer screens `applyUrlView` reads back; which one depends on whether a task is named. */
+/** The two explorer screens `applyUrlView` reads back; which one it names depends on a task being named. */
 const EXPLORER_VIEW = 'explorer';
 const TASK_EXPLORER_VIEW = 'task-explorer';
 
@@ -23,19 +23,19 @@ export function projectTerminalHref(projectId: string): string {
     return link(projectId, null);
 }
 
-/** The `task` param is what makes this the task's shell rather than the project's. */
+/** taskTerminalHref: the `task` param is what makes this the task's shell rather than the project's. */
 export function taskTerminalHref(projectId: string, taskId: string): string {
     return link(projectId, taskId);
 }
 
-/** The task view itself: `project` plus `task`, and no `view` param at all. */
+/** taskViewHref is the task view itself: `project` plus `task`, and no `view` param at all. */
 export function taskViewHref(projectId: string, taskId: string): string {
     return location.pathname + '?project=' + encodeURIComponent(projectId) + '&task=' + encodeURIComponent(taskId);
 }
 
 /**
- * A project's board — the link a sidebar row carries, and the one a notification about several tasks
- * opens, since no single task is what it speaks for.
+ * projectBoardHref is a project's board — the link a sidebar row carries, and the one a notification about
+ * several tasks opens, since no single task is what it speaks for.
  */
 export function projectBoardHref(projectId: string): string {
     return location.pathname + '?project=' + encodeURIComponent(projectId);
@@ -46,16 +46,16 @@ export function asksForTerminal(search: string): boolean {
 }
 
 /**
- * A path as the `file` param writes it: `/` stays literal, as `updateUrl` writes it, and every other
- * character is encoded so a segment holding `&` or `#` cannot add a param of its own. A directory
- * keeps its trailing `/`, which is what tells the reader to list it rather than open it.
+ * fileParam writes a path as the `file` param holds it: `/` stays literal, as `updateUrl` writes it, and
+ * every other character is encoded so a segment holding `&` or `#` cannot add a param of its own. A
+ * directory keeps its trailing `/`, which is what tells the reader to list it rather than open it.
  */
 function fileParam(path: string, isDir: boolean): string {
     const encoded = path.split('/').map(encodeURIComponent).join('/');
     return isDir && !encoded.endsWith('/') ? encoded + '/' : encoded;
 }
 
-/** An explorer opened on one path — the link a file row hands a new window. */
+/** explorerPathHref is an explorer opened on one path — the link a file row hands a new window. */
 export function explorerPathHref(projectId: string, taskId: string, path: string, isDir: boolean): string {
     const params = 'project=' + encodeURIComponent(projectId)
         + (taskId ? '&task=' + encodeURIComponent(taskId) + '&view=' + TASK_EXPLORER_VIEW : '&view=' + EXPLORER_VIEW)
@@ -63,13 +63,13 @@ export function explorerPathHref(projectId: string, taskId: string, path: string
     return location.pathname + '?' + params;
 }
 
-/** What a `file` param names: a folder when it ends in `/`, the path without that slash otherwise. */
+/** parseExplorerFile reads what a `file` param names: a folder when it ends in `/`, the path without it otherwise. */
 export function parseExplorerFile(file: string): { path: string; isDir: boolean } {
     const isDir = file.endsWith('/');
     return { path: isDir ? file.slice(0, -1) : file, isDir };
 }
 
-/** Where a `file` param has to live: it is honoured only when it is inside the explorer that opens. */
+/** ExplorerPathRoots says where a `file` param has to live: it is honoured only inside the explorer that opens. */
 export interface ExplorerPathRoots {
     projectPath: string;
     projectName: string;
@@ -81,9 +81,9 @@ export interface ExplorerPathRoots {
 }
 
 /**
- * Every root a `file` param may sit under: the project checkout, the named task's worktree, and the
- * mount each of those appears under inside a container — the project's, named after its directory, and
- * the task's, named after the project. The two explorers admit the same set through
+ * explorerPathRoots lists every root a `file` param may sit under: the project checkout, the named task's
+ * worktree, and the mount each of those appears under inside a container — the project's, named after its
+ * directory, and the task's, named after the project. The two explorers admit the same set through
  * `ExplorerCore.isPathSafe`, which clamps again where the path is opened.
  */
 export function explorerPathRoots(roots: ExplorerPathRoots): string[] {
