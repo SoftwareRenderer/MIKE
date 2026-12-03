@@ -1,6 +1,6 @@
 package term
 
-// A task's terminal sees the host folders the user approved for the agent that task runs. A project-level
+// A task's terminal sees the host folders the person approved for the agent that task runs. A project-level
 // terminal gets none: installing an agent extension is not a decision to mount something into every project.
 
 import (
@@ -56,7 +56,7 @@ func TestAgentGrantForShell(t *testing.T) {
 	if got := tm.agentGrantForShell(projID, "proj:"+projID); got != nil {
 		t.Errorf("project terminal grant = %+v, want nil", got)
 	}
-	// A task running on a plain (non-agent) provider gets none either.
+	// A task running on a plain provider that is not an agent gets none either.
 	if got := tm.agentGrantForShell(projID, "llm-task"); got != nil {
 		t.Errorf("plain-provider task grant = %+v, want nil", got)
 	}

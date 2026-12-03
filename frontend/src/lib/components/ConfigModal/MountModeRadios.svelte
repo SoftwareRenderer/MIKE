@@ -24,7 +24,7 @@
 </div>
 
 <style>
-    /* Radio group (matches SandboxConfigModal) */
+    /* The same radio group shape as in SandboxConfigModal. */
     .radio-group {
         display: flex;
         gap: 0;

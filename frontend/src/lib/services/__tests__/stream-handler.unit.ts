@@ -69,7 +69,7 @@ describe('a message that interrupts a running tool call', () => {
         return { stream, handleEvent };
     }
 
-    /** The frames of a turn whose call is now running. */
+    /** runningCall streams the frames of a turn whose call is running. */
     function runningCall(handleEvent: ReturnType<typeof createStreamHandler>) {
         handleEvent({ type: 'token', data: { text: 'Building it now. ' } }, false);
         handleEvent({ type: 'tool_call', data: { tool_id: 'tc-1', tool_name: 'bash', args: { command: 'make build' } } }, false);
@@ -194,7 +194,7 @@ describe('tool_result truncation metadata', () => {
         }, false);
 
         const tc = stream.state.entries[0].toolCalls![0];
-        // Should KEEP the full streamed content, NOT the truncated preview
+        // The full streamed content wins over the truncated preview.
         expect(tc.result).toBe(fullStreamed);
         expect(tc.resultTruncated).toBe(true);
         expect(tc.originalLines).toBe(150);
@@ -262,8 +262,8 @@ describe('tool_result truncation metadata', () => {
     });
 
     it('streamed=true but tc.result is empty: falls back to preview', () => {
-        // Client missed the tool_output stream — streamed flag is true but
-        // nothing was accumulated. Should use the preview.
+        // The browser missed the tool_output stream: the streamed flag is true and nothing was
+        // accumulated, so the preview answers.
         const { stream, handleEvent } = setup();
         handleEvent({ type: 'token', data: { text: '' } }, false);
         handleEvent({ type: 'tool_call', data: { tool_id: 'tc-miss', tool_name: 'bash', args: {} } }, false);
@@ -292,8 +292,8 @@ describe('tool_result truncation metadata', () => {
     });
 
     it('regression: DB-loaded pending tool call stores metadata', () => {
-        // Simulates page refresh: entry loaded from DB with isPending=true,
-        // but activeToolCalls is empty.
+        // The state after a page refresh: the entry came out of the database with isPending=true,
+        // and activeToolCalls is empty.
         const { stream, handleEvent } = setup();
         stream.state.entries = [{
             id: 'db-assistant', role: 'assistant', content: '', isStreaming: false,
@@ -760,7 +760,7 @@ describe('createStreamHandler', () => {
         const { stream, handleEvent } = setup();
         handleEvent({ type: 'token', data: { text: '' } }, false);
         handleEvent({ type: 'tool_call', data: { tool_id: 'tc1', tool_name: 'read_file', args: {} } }, false);
-        // Duplicate tool_call with same ID should be skipped
+        // A second `tool_call` naming an id already open is skipped.
         handleEvent({ type: 'tool_call', data: { tool_id: 'tc1', tool_name: 'read_file', args: {} } }, false);
         expect(stream.state.entries[0].toolCalls).toHaveLength(1);
     });
@@ -770,7 +770,7 @@ describe('createStreamHandler', () => {
         handleEvent({ type: 'token', data: { text: '' } }, false);
         handleEvent({ type: 'tool_call', data: { tool_id: 'tc1', tool_name: 'read_file', args: {} } }, false);
         handleEvent({ type: 'status', data: { state: 'running' } }, false);
-        // Entry with only pending tool calls should be removed
+        // `status:running` drops the entry that held only pending tool calls.
         expect(stream.state.entries.filter(e => e.toolCalls?.some(tc => tc.isPending))).toHaveLength(0);
     });
 
@@ -831,7 +831,7 @@ describe('createStreamHandler', () => {
         const { stream, handleEvent } = setup();
         handleEvent({ type: 'queue', data: { position: 3, estimated_wait_seconds: 30 } }, false);
         expect(stream.state.queuePosition).toBe(3);
-        // Gate slot granted — tokens start flowing, the task is no longer queued.
+        // The gate grants its slot: tokens start flowing and the task has left the queue.
         handleEvent({ type: 'token', data: { text: 'Hello' } }, false);
         expect(stream.state.queuePosition).toBe(0);
         expect(stream.state.queueEstimatedWait).toBe(0);
@@ -877,7 +877,7 @@ describe('createStreamHandler', () => {
         const { stream, handleEvent } = setup();
         handleEvent({ type: 'token', data: { text: '' } }, false);
         handleEvent({ type: 'tool_call', data: { tool_id: 'tc1', tool_name: 'read_file', args: {} } }, false);
-        // Verify the toolCall reference is stored in activeToolCalls
+        // The live call is held in activeToolCalls under its id.
         const ref = stream.state.activeToolCalls.get('tc1');
         expect(ref).toBeDefined();
         expect(ref!.toolCall.toolId).toBe('tc1');
@@ -919,15 +919,15 @@ describe('createStreamHandler', () => {
     it('tool_result ignores stale tool_id not in activeToolCalls', () => {
         const { stream, handleEvent } = setup();
         handleEvent({ type: 'token', data: { text: '' } }, false);
-        // Send result for a tool call that was never registered
+        // A result for a tool call nothing ever registered.
         handleEvent({ type: 'tool_result', data: { tool_id: 'ghost', success: true, output: 'nope', duration: 0 } }, false);
-        // No entries should have been modified
+        // No entry gains tool calls.
         expect(stream.state.entries[0].toolCalls).toBeUndefined();
     });
 
     it('tool_result resolves DB-loaded pending tool call not in activeToolCalls', () => {
-        // Simulates page refresh: entry loaded from DB with isPending=true,
-        // but activeToolCalls is empty (fresh StreamState).
+        // The state after a page refresh: the entry came out of the database with isPending=true,
+        // and a fresh StreamState holds no live call.
         const { stream, handleEvent } = setup();
         stream.state.entries = [{
             id: 'db-assistant', role: 'assistant', content: '', isStreaming: false,
@@ -938,11 +938,10 @@ describe('createStreamHandler', () => {
                 isPending: true, startedAt: Date.now() - 5000,
             }],
         }];
-        // activeToolCalls is empty — simulates post-refresh state
         stream.state.activeToolCalls = new Map();
-        // tool_result arrives from WebSocket
+        // The answer then arrives on the socket.
         handleEvent({ type: 'tool_result', data: { tool_id: 'db-tc1', success: true, output: 'done', duration: 5000 } }, false);
-        // Fallback search should find and resolve the pending tool call
+        // The fallback search finds the pending tool call in the entry and resolves it.
         const tc = stream.state.entries[0].toolCalls![0];
         expect(tc.isPending).toBe(false);
         expect(tc.result).toBe('done');
@@ -1017,7 +1016,7 @@ describe('createStreamHandler', () => {
             // First token creates the entry
             handleEvent({ type: 'token', data: { text: 'Hello' } }, false);
             const entriesRef = stream.state.entries;
-            // Subsequent tokens should NOT replace the array
+            // Later tokens append to that same array.
             handleEvent({ type: 'token', data: { text: ' world' } }, false);
             expect(stream.state.entries).toBe(entriesRef);
             expect(stream.state.entries[0].content).toBe('Hello world');
@@ -1261,7 +1260,7 @@ describe('advisory events', () => {
         // The row's own timestamp, not the moment the frame was handled.
         expect(entry.createdAt).toBe('2026-01-01T00:00:00Z');
         expect(entry.isStreaming).toBe(false);
-        // The whole point: nothing here may look like something the user said.
+        // Nothing here may look like a message the person wrote.
         expect(stream.state.entries.some(e => e.role === 'user')).toBe(false);
     });
 

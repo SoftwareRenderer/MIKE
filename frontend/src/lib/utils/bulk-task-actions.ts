@@ -1,15 +1,15 @@
 /**
- * The four bulk task actions the multi-select bar offers, shared by the board and the task view.
- * Each screen injects what only it knows: the tasks it can see, its project id, its column labels,
- * its api calls, and how a moved task lands.
+ * bulk-task-actions.ts builds the four bulk task actions the multi-select bar offers, shared by the board
+ * and the task view. Each screen injects what only it knows: the tasks it can see, its project id, its
+ * column labels, its api calls, and how a moved task lands.
  */
 import { t } from '$lib/i18n';
 import { filterTopLevelTaskIds } from './task-utils';
 import type { Task } from '$lib/types';
 
 /**
- * The writes a bulk action performs, one function per endpoint. Nothing in this directory imports the api
- * layer, so the screen that knows the endpoints hands them in — and its tests substitute them.
+ * BulkTaskApis is the writes a bulk action performs, one function per endpoint. Nothing in this directory
+ * imports the api layer, so the screen that knows the endpoints hands them in — and its tests substitute them.
  */
 interface BulkTaskApis {
     deleteTask: (projectId: string, taskId: string) => Promise<unknown>;
@@ -18,13 +18,13 @@ interface BulkTaskApis {
     updateTask: (projectId: string, taskId: string, update: Partial<Task>) => Promise<Task>;
 }
 
-/** The board writes a bulk action makes: land one task row as answered, drop one that is gone. */
+/** BulkTaskBoard is the board writes a bulk action makes: land one task row as answered, drop one that is gone. */
 interface BulkTaskBoard {
     update: (task: Task) => void;
     remove: (taskId: string) => void;
 }
 
-/** The confirmation the bar's destructive action waits on, and the toast each batch reports through. */
+/** BulkTaskDialog is the confirmation the bar's destructive action waits on, and the toast a batch reports in. */
 interface BulkTaskDialog {
     showConfirm: (options: {
         title: string;
@@ -52,7 +52,7 @@ export interface BulkTaskActionDeps {
     onRefreshBoard?: () => void;
 }
 
-/** The callbacks `useMultiSelectActions` forwards the floating bar's events to. */
+/** BulkTaskActions is the callbacks `useMultiSelectActions` forwards the floating bar's events to. */
 export interface BulkTaskActions {
     onDelete: (taskIds: string[], titles: string[]) => Promise<void>;
     onStart: (taskIds: string[]) => Promise<void>;
@@ -66,8 +66,8 @@ export interface BulkTaskActions {
 }
 
 /**
- * Build the four bulk actions. One failure reports itself and the batch continues; the success toast
- * counts what landed, and is silent when nothing did.
+ * createBulkTaskActions builds the four bulk actions. One failure reports itself and the batch continues;
+ * the success toast counts what landed, and is silent when nothing did.
  */
 export function createBulkTaskActions(deps: BulkTaskActionDeps): BulkTaskActions {
     const { tasks, projectId, statusLabel, api, board, dialog, moveTask } = deps;
@@ -81,7 +81,7 @@ export function createBulkTaskActions(deps: BulkTaskActionDeps): BulkTaskActions
             cancelText: t('app.cancel'),
         });
         if (!confirmed) return;
-        // Only send DELETE for top-level tasks — the server recursively deletes descendants
+        // Only a top-level task is sent: the server deletes its descendants with it.
         for (const id of filterTopLevelTaskIds(taskIds, tasks())) {
             try {
                 await api.deleteTask(projectId(), id);

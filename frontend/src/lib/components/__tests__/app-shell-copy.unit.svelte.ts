@@ -6,10 +6,10 @@ import { DialogStore } from '$lib/stores/dialogs.svelte';
 import { t, resetToEnglish } from '$lib/i18n';
 
 /**
- * The app shell's copy, pinned at the two places it can actually break: what the
+ * The app shell's copy, pinned at the two places it can break: what the
  * browser renders, and what the catalog resolves. The e2e suite is the real gate for
  * most of these (`login.spec.ts` asserts `h2` is exactly "Sign in"), but it is not the
- * loop anyone runs per change — and every one of these strings is now a catalog
+ * loop anyone runs per change — and every one of these strings is a catalog
  * lookup, so an edit to `en.ts` lands here first.
  */
 describe('app shell copy', () => {

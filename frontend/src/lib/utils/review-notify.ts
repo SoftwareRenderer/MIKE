@@ -1,6 +1,6 @@
 /**
- * The rule for "a task entered Review", with no DOM in it. The signal is the `project_counts` frame,
- * which reaches every client with every project's counts. See docs/notifications.md.
+ * review-notify.ts holds the rule for "a task entered Review", with no DOM in it. The signal is the
+ * `project_counts` frame, which reaches every client with every project's counts. See docs/notifications.md.
  */
 import type { Task } from '$lib/types';
 import { sortByLastMoved } from './sort-tasks';
@@ -9,7 +9,7 @@ export const REVIEW_STATUS = 'review';
 
 const REVIEW_VIEW_THRESHOLD = 0.5;
 
-/** What this client last knew about a project's Review column. `ids: null` = the count alone. */
+/** ReviewBaseline is what this client last knew about a project's Review column. `ids: null` = the count alone. */
 export interface ReviewBaseline {
     count: number;
     ids: string[] | null;
@@ -24,8 +24,8 @@ export function tasksInReview(tasks: Task[]): Task[] {
 }
 
 /**
- * Which Review cards are new since `baseline`, which the caller takes only after the Review count went
- * up. That is what makes `moved_at` a usable tiebreak: the store restamps it on a column move.
+ * reviewArrivals are the Review cards new since `baseline`, which the caller takes only after the Review
+ * count went up. That is what makes `moved_at` a usable tiebreak: the store restamps it on a column move.
  */
 export function reviewArrivals(baseline: ReviewBaseline, current: Task[]): Task[] {
     if (baseline.ids) {
@@ -51,7 +51,7 @@ export function visibleFraction(viewport: Span, column: Span): number {
     return inside <= 0 ? 0 : Math.min(1, inside / width);
 }
 
-/** A majority of the column inside the board's scroll viewport, which on a wide board is simply on screen. */
+/** columnInViewport is true when most of the column sits inside the board's scroll viewport. */
 export function columnInViewport(viewport: Span, column: Span, threshold = REVIEW_VIEW_THRESHOLD): boolean {
     return visibleFraction(viewport, column) >= threshold;
 }
@@ -64,7 +64,7 @@ export interface AttentionState {
 }
 
 /**
- * A hidden or unfocused tab is looking at nothing, whatever is painted in it.
+ * isLookingAtReview is false for a hidden or unfocused tab, which is looking at nothing whatever is painted in it.
  *
  * @knipignore Each condition is refused on its own; `planReviewNotice` answers for all three at once.
  */
@@ -77,13 +77,13 @@ export function notableArrivals(arrivals: Task[], openTaskId: string | null, sel
     return arrivals.filter(t => t.id !== openTaskId && !selfMoved.has(t.id));
 }
 
-/** One project's share of a burst: the cards that landed in its Review column since it was last read. */
+/** ArrivalGroup is one project's share of a burst: the cards landing in its Review column since it was last read. */
 export interface ArrivalGroup {
     projectId: string;
     tasks: Task[];
 }
 
-/** What one notification speaks for — a task that arrived, or a board several arrivals share. */
+/** ReviewNotice is what one notification speaks for — a task that arrived, or a board several arrivals share. */
 export interface ReviewNotice {
     projectId: string;
     count: number;
@@ -92,9 +92,9 @@ export interface ReviewNotice {
 }
 
 /**
- * One notification for a burst of arrivals: what is in front of the user is not news, one arrival opens
- * its own task, and several open one board — the one with the most waiting, which is where the click is
- * worth taking them.
+ * planReviewNotice returns one notification for a burst of arrivals: what is in front of the user is not
+ * news, one arrival opens its own task, and several open one board — the one with the most waiting, which
+ * is where the click is worth taking them.
  */
 export function planReviewNotice(
     groups: ArrivalGroup[],
@@ -111,7 +111,7 @@ export function planReviewNotice(
     return { projectId: fullest.projectId, count, task: null };
 }
 
-/** A project nothing arrived in still holds its Review column against whatever the last frame said. */
+/** waiting counts what a project holds in Review: the last frame's count, or the arrivals when nothing said one. */
 function waiting(group: ArrivalGroup, reviewCounts: Record<string, number>): number {
     return reviewCounts[group.projectId] ?? group.tasks.length;
 }
@@ -123,7 +123,7 @@ function outranks(group: ArrivalGroup, best: ArrivalGroup, reviewCounts: Record<
     return group.projectId < best.projectId;
 }
 
-/** A notification this client put up, and what it was standing for. */
+/** ShownNotice is a notification this client put up, and what it was standing for. */
 export interface ShownNotice {
     tag: string;
     projectId: string;
@@ -132,9 +132,9 @@ export interface ShownNotice {
 }
 
 /**
- * Which notifications the user has now seen: the column being in front of them retires every notice of
- * that project, batch included; an open task retires only the notice that names it, because the batch
- * also stands for the tasks still unread in it.
+ * dismissedTags returns which notifications the user has now seen: the column being in front of them
+ * retires every notice of that project, batch included; an open task retires only the notice that names
+ * it, because the batch also stands for the tasks still unread in it.
  */
 export function dismissedTags(shown: ShownNotice[], openTaskId: string | null, reviewProject: string | null): string[] {
     if (!openTaskId && !reviewProject) return [];

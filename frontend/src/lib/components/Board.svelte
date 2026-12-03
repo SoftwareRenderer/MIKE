@@ -16,7 +16,7 @@
     import { useSubtaskHierarchy } from '$lib/composables/use-subtask-hierarchy.svelte';
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
     import { t, type MessageKey } from '$lib/i18n';
-    // UI extension injection point — re-render when extensions change
+    // The injection point re-renders when an extension changes.
     $effect(() => {
         const _v = uiInjector.getPointVersion(INJECTION_POINTS.PROJECT_BOARD);
         uiInjector.refreshSlot(INJECTION_POINTS.PROJECT_BOARD, { component: 'Board', projectId });
@@ -36,10 +36,9 @@
         { id: 'done', labelKey: 'board.column.done', color: 'var(--color-column-done)' },
     ];
 
-    /** Visible label for a status id (ids themselves are data — see {@link columns}). */
+    /** labelOf answers the visible label of a status id; the ids themselves are data (see {@link columns}). */
     const statusLabel = createStatusLabel(columns);
 
-    // Multi-select actions (wires up floating bar events)
     let multiSelectActions = useMultiSelectActions(createBulkTaskActions({
         tasks: () => tasks,
         projectId: () => projectId,
@@ -64,10 +63,9 @@
         multiSelectActions.setup();
     });
 
-    // Subtask hierarchy management (expanded state, consolidation, auto-expand)
     let hierarchy = useSubtaskHierarchy(() => tasks, () => undefined);
 
-    // Garbage-collect stale IndexedDB entries for deleted tasks (Board-specific)
+    // The stale records a deleted task leaves in IndexedDB are collected here, and nowhere else.
     let gcInitialized = $state(false);
     $effect(() => {
         if (gcInitialized) return;
@@ -86,12 +84,12 @@
 
     function handleSelectTask(t: Task) {
         onSelectTask?.(t);
-        // Push state first so the URL is updated before the subscription fires
+        // The URL is written first, so the subscription sees it before the stores change.
         const url = new URL(location.href);
         url.searchParams.set('task', t.id);
         const newUrl = location.pathname + (url.search || '');
         history.pushState(null, '', newUrl);
-        // Then set stores (subscription will see updated URL and skip updateUrl)
+        // Then the stores are set: the subscription sees the updated URL and skips updateUrl.
         appStore.selectedTask = t;
         uiStore.showCardDetail = true;
     }
@@ -99,7 +97,7 @@
     /** Card direction from Settings → Preferences: true = least recently moved on top. */
     const sortOldestFirst = $derived(appStore.config?.sort_oldest_first === true);
 
-    /** Pre-computed column tasks (memoized per column status). */
+    /** columnTasks holds each column's tasks, memoized per column status. */
     const columnTasks = $derived.by(() => {
         const cols: Record<string, Task[]> = { backlog: [], in_progress: [], review: [], done: [] };
         for (const t of tasks) {
@@ -107,26 +105,26 @@
             if (!cols[t.status]) cols[t.status] = [];
             cols[t.status].push(t);
         }
-        // Newest move first (top) unless the preference asks for oldest first; stable,
-        // so unrelated edits never re-rank a card
+        // The newest move is on top unless the preference asks for oldest first; the sort is stable, so
+        // unrelated edits never re-rank a card
         for (const status of Object.keys(cols)) {
             cols[status] = sortByLastMoved(cols[status], sortOldestFirst);
         }
         return cols;
     });
 
-    /** Get tasks for a column (memoized via columnTasks). */
+    /** getColumnTasks answers the tasks of a column, memoized through columnTasks. */
     function getTasksForColumn(status: string): Task[] {
         return columnTasks[status] || [];
     }
 
-    /** Send one move and land the result on the board. False when the server refused it. */
+    /** moveTask sends one move and lands the result on the board. It answers false when the server refused. */
     async function applyMove(task: Task, targetStatus: string): Promise<boolean> {
         try {
             const updated = await moveTask(projectId, task.id, targetStatus);
             const willConsolidate = willConsolidateIntoParent(task, tasks, targetStatus);
             if (!willConsolidate) {
-                // When offline, updated is a partial optimistic result — merge with existing task
+                // Offline, `updated` is a partial optimistic result, so it is merged with the existing task
                 updateTaskInBoard(appStore, task.id, mergeQueuedUpdate(task, updated));
             }
             return true;
@@ -176,25 +174,25 @@
         }
     }
 
-    // Live region for screen reader announcements
+    // The screen-reader live region for board announcements.
     let liveAnnouncement = $state('');
     function announce(message: string) {
-        // Reset then set to ensure announcement is re-triggered
+        // The text is reset before it is set, so the same announcement is read again.
         liveAnnouncement = '';
         queueMicrotask(() => { liveAnnouncement = message; });
     }
 
-    // Scroll to a specific column on mobile (e.g. after task delete or close)
+    // Scrolls to a column on mobile, as after a task delete or a close.
     let boardEl: HTMLDivElement | null = null;
 
-    /** Column element for a status id, e.g. 'review' -> the Review column. */
+    /** getColumnEl answers the column element of a status id, e.g. 'review' gives the Review column. */
     function getColumnEl(status: string): HTMLElement | null {
         if (!boardEl || !columns.some(c => c.id === status)) return null;
         const el = boardEl.querySelector(`.column[data-column-id="${status}"]`);
         return el instanceof HTMLElement ? el : null;
     }
 
-    /** Whether the Review column of this board is the part of it the user is looking at. */
+    /** Whether the Review column of this board is the part of it the person is looking at. */
     function measureReviewColumn() {
         const review = getColumnEl('review');
         if (!boardEl || !review) {
@@ -237,13 +235,11 @@
     let lastScrolledTarget = $state<string | null>(null);
     $effect(() => {
         const target = scrollToColumn;
-        // Reset hasScrolled when target changes (new close event)
         if (target !== lastScrolledTarget) {
             hasScrolled = false;
             lastScrolledTarget = target ?? null;
         }
         if (!target || !boardEl || hasScrolled) return;
-        // Skip scroll if target column is empty (e.g. last task in column was deleted)
         if (getTasksForColumn(target).length === 0) return;
         hasScrolled = true;
         (async () => {
@@ -255,7 +251,7 @@
         })();
     });
 
-    // Jump to the landing column after switching project (mobile). Used once per project,
+    // The board jumps to the landing column after a project switch on mobile. It is used once per project,
     // and skipped when the board is not on screen (a task detail is open).
     let lastFocusedProject: string | null = null;
     $effect(() => {

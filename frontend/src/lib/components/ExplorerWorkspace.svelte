@@ -73,7 +73,6 @@
     </div>
 {/if}
 
-<!-- Multi-column layout -->
 <div class="explorer-body">
     {#if changesOpen}
     <div class="explorer-changes-column">
@@ -88,7 +87,6 @@
         />
     </div>
     {:else}
-        <!-- Column 1: File browser + Git graph (or Find panel) -->
         <div class="explorer-left-column" class:hidden={isMobile && core.activeTab !== 'files'} style="width: {layout.leftWidth}px">
             {#if core.showFind}
                 <FileSearchPanel
@@ -99,12 +97,10 @@
                 />
             {:else}
                 <div class="explorer-split-container">
-                    <!-- Top: File browser -->
                     <div class="explorer-file-browser" class:mobile={isMobile} style:height={isMobile ? undefined : layout.splitRatio * 100 + '%'} bind:this={core.fileBrowserEl}>
                         {@render browser()}
                     </div>
 
-                    <!-- Drag handle (file browser / git graph split) -->
                     {#if !isMobile}
                     <ResizeHandle
                         axis="horizontal"
@@ -115,7 +111,6 @@
                     />
                     {/if}
 
-                    <!-- Bottom: Git graph -->
                     <div class="explorer-git-graph" class:mobile={isMobile} style:height={isMobile ? undefined : (1 - layout.splitRatio) * 100 + '%'}>
                         <BranchGitGraph
                             currentBranch={branch}
@@ -132,7 +127,6 @@
             {/if}
         </div>
 
-        <!-- Resize handle: left column -->
         {#if !isMobile}
         <ResizeHandle
             ariaLabel={t('explorer.shared.resizeLeftAria')}
@@ -142,7 +136,6 @@
         />
         {/if}
 
-        <!-- Column 2: Commit diff or file editor -->
         <div class="explorer-center-column" class:hidden={isMobile && core.activeTab !== 'editor'}>
             {#if core.diffCommit}
                 {#if commitDiff.component}
@@ -203,7 +196,6 @@
             {/if}
         </div>
 
-        <!-- Resize handle: right column (only when symbols exist and no diff is open) -->
         {#if !isMobile && core.symbols.length > 0 && !core.diffCommit}
         <ResizeHandle
             ariaLabel={t('explorer.shared.resizeRightAria')}
@@ -213,7 +205,6 @@
         />
         {/if}
 
-        <!-- Column 3: Symbol outline (hidden when no symbols or diff is open, always visible on mobile via tab) -->
         <div class="explorer-right-column" class:hidden={(core.symbols.length === 0 && !isMobile) || (isMobile && core.activeTab !== 'symbols') || !!core.diffCommit} style="width: {layout.rightWidth}px">
             <BranchSymbols
                 symbols={core.symbols}

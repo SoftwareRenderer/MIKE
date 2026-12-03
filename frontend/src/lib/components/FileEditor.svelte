@@ -31,7 +31,7 @@
         const _v = uiInjector.getPointVersion(INJECTION_POINTS.FILE_EDITOR);
         const anchorEl = extAnchorEl;
         if (!anchorEl) return;
-        // taskId lets host capabilities (e.g. preview.serve) resolve the task worktree.
+        // taskId lets a host capability such as preview.serve resolve the task worktree.
         uiInjector.renderSlot(INJECTION_POINTS.FILE_EDITOR, { component: 'FileEditor', filePath, projectId, taskId }, anchorEl);
         return () => uiInjector.teardownSlot(INJECTION_POINTS.FILE_EDITOR, anchorEl);
     });
@@ -79,10 +79,8 @@
         onHasChanges = () => {},
         onHistoryChange = () => {},
         onClose,
-        // Presentation mode: 'explorer' (tab bar chrome, external) or 'diff'
-        // (task-view diff-panel editor with its own header + confirm overlay).
+        // mode is 'explorer' (the tab bar's chrome) or 'diff' (the task view's diff-panel editor, with its own header and confirm overlay).
         mode = 'explorer',
-        // Diff-mode props
         baseRef,
         workspaceDir,
         displayPath: displayPathProp,
@@ -203,7 +201,7 @@
     let gutterMarkers = $state<Map<number, string[]> | null>(null); // pre-computed markers from server
     let savedContent = $state('');          // disk content for unsaved-changes tracking
 
-    // Tracked incrementally to avoid O(n) string compare/split on every edit
+    // hasChanges is tracked incrementally: comparing the whole document on every edit costs O(n).
     let hasChanges = $state(false);
     /** Unresolved merge blocks in the buffer. Read from the text, which is the record: a person who
      *  deletes the markers has resolved it. */
@@ -213,15 +211,13 @@
     let cursorLine = $state(1);
     let cursorCol = $state(1);
 
-    // Undo/redo history persistence
-    // historyBase: the base document content (first snapshot)
-    // historyDeltas: ordered list of (from, to, insert) deltas applied sequentially
+    // The undo stack saveEditorHistory persists: historyBase is the first snapshot, historyDeltas the
+    // ordered (from, to, insert) edits applied over it.
     let historyBase = $state('');
     let historyDeltas = $state<{ from: number; to: number; insert: string }[]>([]);
     let canUndo = $state(false);
     let canRedo = $state(false);
 
-    // LSP state
     let lspClient: LSPClient | null = null;
     let lspTransport: VirtualTransport | null = null;
     let lspReady = $state(false);
@@ -238,24 +234,20 @@
     let lspAvailable = $state(false);
     let wordWrap = $state(false);
 
-    // Load saved word wrap preference
     loadAppSetting('editor-word-wrap', false).then((saved) => {
         wordWrap = saved;
     });
     let lspWorkspace = $state(''); // workspace path the LSP client is connected to
 
-    // Diff-mode state: header display path + unsaved-changes confirm dialog.
     let displayPath = $state('');
     let showConfirm = $state(false);
 
-    // Notify parent when unsaved changes state changes
     $effect(() => {
         onHasChanges(filePath, hasChanges);
     });
 
-    // Reconcile THIS editor's own file against disk when an fs_event concerns it. An event naming
-    // another file earns a delayed reconcile: the watcher reports one path per 500 ms window and
-    // drops the rest, so it is not evidence that this file is unchanged.
+    // An fs_event naming another file still gets a delayed reconcile: the watcher reports one path per
+    // 500 ms window and drops the rest, so that event is not evidence that this file is unchanged.
     const UNRELATED_EVENT_RECONCILE_MS = 2000;
     let lastHandledEvent: FsEvent | null = null;
     let unrelatedEventTimer: ReturnType<typeof setTimeout> | null = null;
@@ -292,13 +284,13 @@
     async function checkExternalChange() {
         const readPath = filePath;
         // The request names the file the way the repository does; the identity this component keys its
-        // drafts and its "did the file switch under me" check by stays the path the explorer handed over.
+        // drafts and its file-switch check by stays the path the explorer handed over.
         const relPath = treeRelative;
         try {
             const disk = await readFsFile({ path: relPath, project: projectId, task: taskId });
             // A file switch during that read: this buffer belongs to whoever is open now.
             if (filePath !== readPath) return;
-            // A reload blanks `content` for the length of its read, and merging against that would file
+            // A reload blanks `content` for the length of its read, and merging against that would store
             // what is left of the buffer as a draft.
             if (loading) return;
             const theirs: string = disk.content ?? '';
@@ -307,7 +299,7 @@
             applyDiskContent(result.content, theirs, readPath, parseGutterMarkers(disk.gutter_markers));
             if (result.kind === 'conflict') reportConflict(readPath);
         } catch {
-            // Transient read failure — keep the buffer untouched.
+            // A transient read failure leaves the buffer untouched.
         }
     }
 
@@ -365,7 +357,7 @@
     }
 
     /** The draft record is the buffer plus the bytes it sits on; equal bytes leave no record. Every draft
-     *  write comes through here, including the wait that fires after a reconcile cleared the record. */
+     *  write comes through here, including the wait that runs after a reconcile cleared the record. */
     function recordDraft(path: string, text: string, base: string) {
         const write = text === base ? clearEditorDraft(path) : setEditorDraft(path, text, base);
         write.catch(() => {});
@@ -380,14 +372,13 @@
     let searchContainerEl: HTMLDivElement | null = null;
     // svelte-ignore non_reactive_update — DOM ref via bind:this
     let view: EditorView | null = null;
-    // Reactive flag to signal when the editor view is created (for LSP effect dependency)
+    // editorReady says the editor view exists; the LSP effect below depends on it.
     let editorReady = $state(false);
     /** The color token the pointer chose, and where it is; the card opens on it and nothing else. */
     let colorCard = $state<ColorTarget | null>(null);
-    // Retry state for LSP symbol extraction. Headers are only re-extracted on
-    // load / save / external change, so a single failed request (e.g. gopls
-    // still warming up after a cold sandbox start) must retry with backoff —
-    // otherwise the sticky bar stays empty until the next file event.
+    // LSP symbol extraction retries with backoff: headers are re-extracted only on load, save and
+    // external change, so one failed request — gopls still warming up after a cold sandbox start —
+    // would otherwise leave the sticky bar empty until the next file event.
     let lspRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let lspRetryCount = 0;
     function scheduleLspRetry() {
@@ -420,7 +411,7 @@
         const lspSymbols = await requestLSPSymbols(lspClient, lspFilePath);
         if (lspSymbols !== null) resetLspRetry();
         // Outline panel: LSP symbols, falling back to Lezer tree analysis
-        // when LSP is unavailable for this file or a request just failed —
+        // when LSP is unavailable for this file or a request failed —
         // the panel must still refresh after edits, and a fresh heuristic
         // beats stale LSP data.
         let symbols = lspSymbols;
@@ -455,7 +446,7 @@
             .filter((s) => s.kind === 'function' || s.kind === 'class' || s.kind === 'method' || s.kind === 'struct' || s.kind === 'enum' || s.kind === 'interface')
             .map((s) => ({ line: s.line, endLine: s.endLine }));
         const headers: SectionHeader[] = buildSectionHeaders(declarations);
-        // Only dispatch when the headers actually change — avoids churn on cursor moves.
+        // Dispatch only when the headers change; a cursor move must not rewrite the field.
         const prev = (view.state.field(sectionHeadersField, false) || []);
         if (
             prev.length !== headers.length ||
@@ -467,8 +458,7 @@
 
     function openSearchPanel() {
         if (searchApp) {
-            // Panel already open (e.g. user pressed Ctrl+F from the code editor) —
-            // refocus the find input instead of no-oping.
+            // The panel is already open, as after Ctrl+F in the code editor: the ask refocuses the find input.
             searchFocusFind?.();
             return;
         }
@@ -493,7 +483,7 @@
         });
     }
 
-    // Custom keymap to replace default search with our panel + save shortcut
+    // Keymap that replaces the default search key with the app's panel and adds the save shortcut
     const searchKeymapOverride = keymap.of([
         {
             key: 'Ctrl-f',
@@ -523,7 +513,7 @@
         } as any,
     ]);
 
-    // ---- Scroll tracking (persistence for the explorer) ----
+    // Scroll tracking: the explorer persists the offset
     let scrollTrackView: EditorView | null = null;
     let scrollReportTimer: ReturnType<typeof setTimeout> | null = null;
     function handleScrollTopEvent() {
@@ -568,7 +558,7 @@
     /**
      * A throttled persistence write: the wait, and the write it runs. Each holds the file and buffer the edit
      * belonged to, because the diff editor hands one instance from file to file — a write that read `filePath`
-     * when it fired would store this buffer under the arriving file.
+     * when it ran would store this buffer under the arriving file.
      */
     interface ArmedWrite { timer: ReturnType<typeof setTimeout> | null; write: (() => void) | null }
     const armedDraft: ArmedWrite = { timer: null, write: null };
@@ -601,7 +591,7 @@
             clearTimeout(scrollReportTimer);
             scrollReportTimer = null;
         }
-        // Deliver, do not drop: the document is changing hands and the wait belongs to the file it was armed for.
+        // The document is changing hands, and the wait belongs to the file it was armed for.
         deliverWrite(armedDraft);
         deliverWrite(armedHistory);
         colorCard = null;
@@ -643,12 +633,12 @@
                 : '';
         const gitGutterExt = gitGutter({ title: gutterTitle });
         gitGutterState = gitGutterExt.state;
-        // Explorer mode uses server-precomputed gutter markers; diff mode computes
-        // the gutter vs the baseline ref (initialMarkers stays null).
+        // The explorer takes the server's gutter markers; the diff panel computes the gutter against
+        // the baseline ref, so initialMarkers stays null.
         gitGutterExt.state.initialMarkers = mode === 'diff' ? null : gutterMarkers;
         gitGutterExt.state.baselineContent = baselineContent;
         const extensions = [
-            // Explicit setup (replaces basicSetup, excludes searchKeymap)
+            // The setup is written out so searchKeymap stays out of it.
             stickyScroll(),
             keepViewportParsed(),
             closeHoverOnScroll(),
@@ -710,20 +700,18 @@
             isLightTheme() ? lightTheme : darkTheme,
             isLightTheme() ? lightSyntax : darkSyntax,
             // Markdown spacing inside LSP tooltips (hover card, completion info,
-            // signature help) — the browser's page-sized block margins are far
-            // too much whitespace in a 12px card.
+            // signature help) — the browser's page-sized block margins are too much
+            // whitespace in a 12px card.
             lspDocsTheme,
-            // working across an LSP reconnect. The footer already names the server a waiting card
-            // should name.
+            // The footer already names the server a waiting card should name.
             lspDefinitionActions({ canJump: canJumpTo, onJump: openDefinition, serverLabel: () => lspServerName }),
             EditorView.updateListener.of((update) => {
                 if (update.docChanged) {
-                    // Sync content first, then compute hasChanges vs disk
+                    // Content is synced first: hasChanges is computed against it.
                     content = update.state.doc.toString();
                     hasChanges = content !== savedContent;
                     lineCount = update.state.doc.lines;
                     charCount = update.state.doc.length;
-                    // Notify file-editor extensions
                     if (!isExtensionContentSet(update.transactions.map(tr => tr.annotation(Transaction.userEvent)))) {
                         uiInjector.forwardEvent(INJECTION_POINTS.FILE_EDITOR, 'editor.contentChange', { content }, extAnchorEl);
                     }
@@ -732,8 +720,7 @@
                     const editedPath = filePath;
                     const editedDoc = update.state.doc.toString();
                     const editedBase = savedContent;
-                    // Capture delta for undo/redo history persistence.
-                    // Only capture user edits (not programmatic changes during restore).
+                    // Only a user edit is captured; a programmatic change during the restore replays later.
                     if (!(view as any).__restoring) {
                         const deltas: { from: number; to: number; insert: string }[] = [];
                         update.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
@@ -743,16 +730,14 @@
                             historyDeltas = [...historyDeltas, ...deltas];
                             const base = historyBase;
                             const pending = historyDeltas;
-                            // Persist history (throttled)
                             armWrite(armedHistory, 500, () => saveEditorHistory(editedPath, base, pending).catch(() => {}));
                         }
                     }
-                    // Persist unsaved draft (throttled)
                     armWrite(armedDraft, 200, () => recordDraft(editedPath, editedDoc, editedBase));
                 }
                 if (update.selectionSet) {
-                    // Update cursor position (status bar only — symbol
-                    // extraction runs on load, save, and external changes)
+                    // The cursor position feeds the status bar only: symbol extraction runs on load,
+                    // save and external change.
                     const pos = update.state.selection.main.head;
                     const line = update.state.doc.lineAt(pos);
                     cursorLine = line.number;
@@ -771,13 +756,11 @@
 
         const state = EditorState.create({ doc: initialDoc, extensions });
         view = new EditorView({ state, parent: editorEl });
-        // Signal that the editor is ready (triggers LSP initialization)
         editorReady = true;
-        // Expose view on DOM for e2e testing
+        // The e2e specs read the view off __view on the DOM node.
         (view.dom as any).__view = view;
 
-        // Replay persisted deltas to reach current document state.
-        // Each delta is applied as a change dispatch, building up the undo stack.
+        // Each persisted delta is dispatched, so the undo stack is built as well as the text.
         if (historyDeltas.length > 0) {
             (view as any).__restoring = true;
             for (const delta of historyDeltas) {
@@ -787,12 +770,10 @@
                 });
             }
             (view as any).__restoring = false;
-            // Sync content after replay
             content = view.state.doc.toString();
             hasChanges = content !== savedContent;
         }
 
-        // Track focus/blur via DOM events on the editor's dom element
         if (view.dom) {
             view.dom.addEventListener('focus', () => {
                 onFocused(true);
@@ -802,13 +783,10 @@
             }, true);
         }
 
-        // Track scroll position for persistence
         scrollTrackView = view;
         view.scrollDOM.addEventListener('scroll', handleScrollTopEvent, { passive: true });
 
-        // Extract symbols after a short delay
         setTimeout(extractSymbols, 500);
-        // Jump to target line if set
         if (targetLine >= 1) {
             requestAnimationFrame(() => jumpToLine(targetLine));
         }
@@ -851,7 +829,6 @@
         binaryPreviewOpen = false;
         cancelSaveRetry();
 
-        // Destroy old editor and LSP client
         lspClient?.disconnect();
         lspTransport?.release();
         lspTransport = null;
@@ -872,7 +849,6 @@
         cursorCol = 1;
         historyBase = '';
         historyDeltas = [];
-        // The file is about to change
         if (view) dispatchLineSel(view, null);
 
         // The wire carries the repository-relative name; `filePath` stays this editor's identity, which
@@ -883,7 +859,6 @@
             const fileContent = data.content || '';
 
             if (mode === 'diff') {
-                // Diff mode: header display path + baseline vs baseRef for the gutter.
                 displayPath = displayPathProp || baseName(filePath) || filePath;
                 content = fileContent;
                 baselineContent = '';
@@ -892,9 +867,8 @@
                 lineCount = content ? content.split('\n').length : 0;
                 charCount = content.length;
 
-                // Fetch baseline for the git gutter so markers match the diff.
-                // Uses the diff panel's baseRef; on failure (new file) baseline
-                // stays empty — all lines shown as added.
+                // The gutter's baseline comes from the diff panel's baseRef; on failure (a new file) it
+                // stays empty, so every line reads as added.
                 const refToUse = baseRef || 'HEAD';
                 try {
                     const head = await readFsFile({ path: relPath, project: projectId, task: taskId, ref: refToUse });
@@ -922,7 +896,7 @@
                     if (adopted.conflicted) reportConflict(filePath);
                 }
 
-                // Load persisted undo/redo history (auto-evicted if older than 72h)
+                // storage.ts evicts a stored chain older than 72h.
                 const savedHistory = await loadEditorHistory(filePath);
                 const kept = savedHistory
                     && Array.isArray(savedHistory.deltas)
@@ -948,7 +922,7 @@
             loadedPath = requestPath;
         }
 
-        // Create editor after DOM has updated (loading=false renders the editor div)
+        // The editor is created after the DOM updated: loading=false renders the editor div.
         if (!error && !noBuffer) {
             await new Promise(resolve => requestAnimationFrame(resolve));
             if (editorEl && !view) {
@@ -1016,8 +990,8 @@
     }
 
     /**
-     * Whether this editor has something to write. `fileNotFound` refuses, though
-     * the keydown handler below tries to allow it — left as it behaves today.
+     * saveIsNeeded says whether this editor has something to write. `fileNotFound` refuses, though the
+     * keydown handler below asks for that case.
      */
     function saveIsNeeded(): boolean {
         return hasChanges && !noBuffer;
@@ -1109,7 +1083,7 @@
             if (!saveController.busy) announceSaveSettled(false);
             return;
         }
-        // This attempt sends the current buffer, so the armed wait is no longer needed.
+        // This attempt sends the current buffer, so the armed wait is dropped.
         clearSaveRetryTimer();
         saving = true;
         let ok = false;
@@ -1169,7 +1143,7 @@
         if (next) jumpToLine(next);
     }
 
-    /** Position cursor on a specific line and scroll it into view. */
+    /** Position the cursor on a line and scroll it into view. */
     function jumpToLine(line: number) {
         if (!view || line < 1) return;
         const editorView = view;
@@ -1178,7 +1152,7 @@
         const lineObj = editorView.state.doc.line(lineNum);
         editorView.dispatch({ selection: { anchor: lineObj.from, head: lineObj.from } });
         editorView.focus();
-        // Scroll into view — place line ~30% from top for context above
+        // The line sits about 30% from the top, so the context above stays visible.
         requestAnimationFrame(() => {
             const scroller = editorEl?.querySelector('.cm-scroller');
             if (!scroller) return;
@@ -1189,17 +1163,16 @@
         });
     }
 
-    // Handle jump-to-line events from symbol outline
+    // A jump from the symbol outline.
     function handleJumpToLine(e: Event) {
         const line = (e as CustomEvent).detail.line;
         jumpToLine(line);
         uiInjector.forwardEvent(INJECTION_POINTS.FILE_EDITOR, 'editor.jumpToLine', { line }, extAnchorEl);
     }
 
-    // Handle save requests: from the tab bar (window-level, unscoped — only
-    // this editor if it is the active one) or from a UI extension mounted in
-    // THIS instance (`detail.scope` carries the owning `.file-editor` root, so
-    // an extension can only save the file it is attached to).
+    // Save requests come from the tab bar (window-level, unscoped — only this editor, if it is the
+    // active one) or from a UI extension mounted in this instance. The extension's `detail.scope`
+    // carries the owning `.file-editor` root, so an extension can save only the file it is attached to.
     function handleSaveRequest(e: Event) {
         const scope = (e as CustomEvent).detail?.scope as HTMLElement | undefined;
         if (scope) {
@@ -1211,7 +1184,6 @@
         }
     }
 
-    // Handle word wrap toggle from footer
     function handleWrapToggle(enabled: boolean) {
         wordWrap = enabled;
         if (view) {
@@ -1219,11 +1191,10 @@
                 effects: wrapCompartment.reconfigure(enabled ? EditorView.lineWrapping : []),
             });
         }
-        // Persist preference
         saveAppSetting('editor-word-wrap', enabled).catch(() => {});
     }
 
-    // ---- Gutter line selection (explorer mode → create task) ----
+    // Gutter line selection: a selection in explorer mode becomes a Create Task prefilled with the lines.
     interface GutterLineSel { start: number; end: number; }
     const lineSelEffect = StateEffect.define<GutterLineSel | null>();
     const lineSelField = StateField.define<GutterLineSel | null>({
@@ -1235,8 +1206,8 @@
             return value;
         },
     });
-    // hover preview: while the mouse is over a gutter line inside a
-    // multi-line editor text selection, that range is previewed in the gutter
+    // The hover preview: while the pointer rests on a gutter line inside a multi-line editor text
+    // selection, that range is previewed in the gutter.
     const hoverSelEffect = StateEffect.define<GutterLineSel | null>();
     const hoverSelField = StateField.define<GutterLineSel | null>({
         create: () => null,
@@ -1280,8 +1251,8 @@
             const n = parseInt(marker.dataset.line, 10);
             if (!isNaN(n) && n >= 1 && n <= target.state.doc.lines) return n;
         }
-        // Fallback (gutter padding / empty area): map the event's Y into the
-        // content column so line wrapping and scroll offset are handled.
+        // The fallback for gutter padding and empty area: map the event's Y into the content column,
+        // so line wrapping and the scroll offset are handled.
         const content = target.contentDOM.getBoundingClientRect();
         if (content.width <= 0) return null;
         const pos = target.posAtCoords({ x: content.left + 1, y: event.clientY }, false);
@@ -1300,8 +1271,8 @@
         });
     }
 
-    /** Build the line-selection extensions (field, highlights, mouse handlers).
-     *  Only active in explorer mode with an onLinesSelected callback. */
+    /** lineSelectionExtensions builds the line-selection extensions (field, highlights, mouse
+     * handlers), active only in explorer mode with an onLinesSelected callback. */
     function lineSelectionExtensions(): Extension[] {
         const lineSelDecorations = ViewPlugin.fromClass(
             class {
@@ -1321,13 +1292,13 @@
             lineSelField,
             hoverSelField,
             gutterLineClass.compute([lineSelField, hoverSelField], (state) => {
-                // The hover preview takes precedence over the confirmed selection
+                // The hover preview outranks the confirmed selection.
                 const sel = state.field(hoverSelField, false) ?? state.field(lineSelField, false);
                 if (!sel) return RangeSet.empty;
                 const doc = state.doc;
                 const start = Math.max(1, Math.min(sel.start, doc.lines));
                 const end = Math.max(start, Math.min(sel.end, doc.lines));
-                // gutterLineClass only collects markers at each line's start position
+                // gutterLineClass collects markers only at each line's start position.
                 const ranges: Range<GutterMarker>[] = [];
                 for (let ln = start; ln <= end; ln++) {
                     ranges.push(lineSelGutterMarker.range(doc.line(ln).from));
@@ -1336,8 +1307,8 @@
                 return RangeSet.of(ranges);
             }),
             lineSelDecorations,
-            // Native listeners on view.dom — CM6's EditorView.domEventHandlers only
-            // attaches to contentDOM, which gutter mousedowns never bubble through.
+            // The listeners sit on view.dom: EditorView.domEventHandlers attaches to contentDOM only,
+            // and a gutter mousedown never bubbles through it.
             ViewPlugin.fromClass(
                 class {
                     v: EditorView;
@@ -1354,9 +1325,8 @@
                         this.v.dom.removeEventListener('mouseover', this.onMouseOver);
                         this.v.dom.removeEventListener('mouseout', this.onMouseOut);
                     }
-                    /** The preview snapshots the text selection at hover time —
-                     *  invalidate it when the selection, doc, or viewport
-                     *  changes under a stationary cursor. */
+                    /** The preview snapshots the text selection at hover time, so a selection, document
+                     * or viewport change under a stationary cursor invalidates it. */
                     update(u: ViewUpdate) {
                         if (
                             (u.docChanged || u.selectionSet || u.viewportChanged) &&
@@ -1365,10 +1335,8 @@
                             this.v.dispatch({ effects: hoverSelEffect.of(null) });
                         }
                     }
-                    /** Hover preview: a gutter line inside the editor's
-                     *  multi-line text selection previews the whole range
-                     *  (the same range a click would select); anything else
-                     *  clears the preview. */
+                    /** A gutter line inside the editor's multi-line text selection previews the whole
+                     * range, which is the range a click would select. Anything else clears the preview. */
                     onMouseOver = (event: MouseEvent) => {
                         const el = event.target instanceof Element ? event.target : null;
                         if (!el?.closest('.cm-gitGutter')) return;
@@ -1394,9 +1362,8 @@
                         if (el?.closest('.cm-gitGutter')) {
                             const line = gutterLineAt(this.v, event);
                             if (line == null) return;
-                            // A click inside the editor's multi-line text
-                            // selection selects the whole highlighted range;
-                            // anything else selects just the clicked line.
+                            // A click inside the editor's multi-line text selection selects the whole
+                            // highlighted range; anything else selects the clicked line.
                             const range = resolveGutterClickRange(line, highlightedLineRange(this.v));
                             dispatchLineSel(this.v, range);
                             emitLineSelection(this.v, range);
@@ -1404,7 +1371,7 @@
                             this.v.focus();
                             return;
                         }
-                        // Clicking in the editor text clears an active selection.
+                        // A click in the editor text clears an active selection.
                         if (this.v.state.field(lineSelField, false)) dispatchLineSel(this.v, null);
                     };
                     onKeydown = (event: KeyboardEvent) => {
@@ -1432,7 +1399,7 @@
         return Decoration.set(marks);
     }
 
-    // ---- Diff-mode chrome: header back button, unsaved-changes confirm, keyboard ----
+    // Diff-mode chrome: the header's back button, the unsaved-changes confirm, and the keyboard.
     function handleClose() {
         onClose(true);
     }
@@ -1481,13 +1448,12 @@
         return () => { gone = true; };
     });
 
-    // Jump to targetLine when editor is ready (from diff view click)
+    // The jump from the diff view to a line, taken when the editor is ready.
     $effect(() => {
         const line = targetLine;
-        // Explorer tabs reveal per **request**: `reveal` counts them, so clicking the
-        // same search result again scrolls again — a line number on its own cannot
-        // say it was asked for twice. The diff editor has no request channel and
-        // keeps revealing whenever its line changes.
+        // Explorer tabs reveal per request: `reveal` counts them, so clicking the same search result
+        // again scrolls again — a line number cannot say it was asked for twice. The diff editor has no
+        // request channel and keeps revealing whenever its line changes.
         const request = reveal;
         if (line >= 1 && (request === undefined || request > 0) && view && !loading && !noBuffer && !error && filePath) {
             requestAnimationFrame(() => jumpToLine(line));
@@ -1503,7 +1469,8 @@
     });
 
     // The caret the listing asked for. The effect waits on `editorReady` rather than on `view`, which is
-    // not reactive and arrives with it. Spent once, so a tab becoming active again is not a second ask.
+    // not reactive and arrives with it. One ask is spent once, so a tab becoming active again is not a
+    // second ask.
     let focusSpent = 0;
     $effect(() => {
         if (!focusRequest || focusRequest === focusSpent || !editorReady || !active || !view) return;
@@ -1511,8 +1478,8 @@
         view.focus();
     });
 
-    // Create editor after content is loaded and DOM is ready.
-    // Tracks baselineContent so it waits for loadFile() to complete.
+    // The editor is created once the content is loaded: the effect tracks baselineContent, so it waits
+    // for loadFile() to complete.
     $effect(() => {
         const _ = baselineContent; // force dependency on load completion
         if (!loading && !noBuffer && !view && editorEl && !editorCreating) {
@@ -1524,9 +1491,10 @@
         }
     });
 
-    // LSP file path. Explorer mode: sandbox container paths (/home/sandbox/<name>/...) are normalized to
-    // host project paths — the LSP sandbox mounts projects at /mnt/<name>, not /home/sandbox/<name>, so
-    // without this gopls sees URIs that don't match its workspace root and reports "No packages found".
+    // LSP file path. In explorer mode the sandbox container path (/home/sandbox/<name>/...) is
+    // normalized to the host project path: the LSP sandbox mounts projects at /mnt/<name>, not
+    // /home/sandbox/<name>, so without this gopls receives URIs that do not match its workspace root and
+    // reports "No packages found".
     let lspFilePath = $derived.by(() => {
         if (mode === 'diff') {
             if (treeHostRoot && displayPath) return `${treeHostRoot}/${displayPath}`;
@@ -1545,12 +1513,11 @@
      * The LSP features this editor uses, listed instead of taking
      * `languageServerExtensions()`. Two reasons:
      *
-     *   • that bundle installs its own hover tooltip, and two hover sources on
-     *     one editor race to open, resize and close the same tooltip box under
-     *     the pointer — the card would shift out from under the click.
-     *     `lspDefinitionActions()` is now the only hover.
-     *   • its `jumpToDefinitionKeymap` binds F12, which belongs to the browser's
-     *     devtools; go-to-definition here is Ctrl/Cmd+Click.
+     *   • that bundle installs its own hover tooltip, and two hover sources on one editor race to open,
+     *     resize and close the same tooltip box under the pointer — the card would shift out from under
+     *     the click. `lspDefinitionActions()` is the only hover.
+     *   • its `jumpToDefinitionKeymap` binds F12, which belongs to the browser's devtools; go-to-definition
+     *     here is Ctrl/Cmd+Click.
      */
     const lspExtensions = [
         serverCompletion(),
@@ -1587,7 +1554,7 @@
         },
     });
 
-    // The one config for both clients an editor builds (initial connect and reconnect).
+    // One config serves both clients an editor builds: the initial connect and the reconnect.
     const lspClientConfigFor = (workspaceRoot: string) =>
         lspClientConfig({
             extensions: lspExtensions,
@@ -1599,23 +1566,20 @@
             },
         });
 
-    // Initialize LSP after the file and editor are ready
-    // Track extension manager state so this effect re-runs when extensions are loaded
+    // The effect re-runs when an extension is loaded, which is when a language server can appear.
     $effect(() => {
-        // Read extension state to track it as a dependency
         const _extCount = extensionManager.state.extensions.length;
-        // These are captured so the async work below uses this run's values.
+        // Captured so the async work below uses this run's values.
         const wsRoot = treeHostRoot;
-        // Check availability here, outside the async work, so the effect re-runs when extensions load.
+        // Asked here, outside the async work, so the effect re-runs when extensions load.
         const availableForFile = isLSPAvailable(filePath);
 
         if (!editorReady || !view || !projectId || !wsRoot) return;
-        // Re-initialize if workspace changed (e.g., project switch with same file path)
+        // A workspace switch needs a new client, even for the same file path.
         if (lspClient && lspWorkspace === wsRoot) return;
         if (lspConnecting) return;
 
         async function initLSP() {
-            // Check if LSP extension is available for this file
             lspAvailable = availableForFile;
             if (!lspAvailable) return; // fall back to built-in autocompletion
 
@@ -1623,12 +1587,12 @@
             lspReady = false;
             fileUri = `file://${lspFilePath}`;
             try {
-                // Promise resolved when backend sends $server/lspReady notification
+                // Resolved when the backend sends the $server/lspReady notification.
                 let resolveReady: () => void;
                 const readyPromise = new Promise<void>(resolve => { resolveReady = resolve; });
 
-                // Request a virtual transport from the shared connection manager.
-                // All editors in the same workspace share one WebSocket.
+                // The shared connection manager hands out the transport: all editors in one workspace
+                // share one WebSocket.
                 const virtTransport = await requestLSPChannel(lspChannelOptions(wsRoot!, lspFilePath, () => resolveReady()));
                 lspTransport = virtTransport;
 
@@ -1636,8 +1600,8 @@
 
                 await lspClient.connect(virtTransport).initializing;
 
-                // Wait for backend $server/lspReady notification (keeps spinner spinning).
-                // Fallback: if backend doesn't send it within 5s, assume ready (old backend compat).
+                // The wait is bounded at 5s so a backend that never sends the notification still lets
+                // the editor proceed.
                 await Promise.race([
                     readyPromise,
                     new Promise<void>(resolve => setTimeout(resolve, 5000)),
@@ -1646,37 +1610,33 @@
                     lspReady = true; // fallback for old backend
                 }
                 lspWorkspace = wsRoot!; // track which workspace we're connected to
-                // Stale-document guard: the sandboxed LSP server persists
-                // across sessions. A previous client may have left this URI
-                // open with different content (its didClose was lost when its
-                // transport dropped), and gopls ignores a didOpen for a URI it
-                // still considers open. Close it first so the plugin's
-                // didOpen re-opens the document with the current buffer.
+                // The sandboxed LSP server outlives this client. A previous client may have left this
+                // URI open with other content (its didClose was lost when its transport dropped), and
+                // gopls ignores a didOpen for a URI it still considers open. Closing it first makes the
+                // plugin's didOpen re-open the document with the current buffer.
                 try {
                     lspClient.notification('textDocument/didClose', { textDocument: { uri: fileUri } });
                 } catch {
                     /* server may not have the document */
                 }
-                // Display name only — the protocol id is passed explicitly below. A manifest that
-                // declares no label for the file type falls back to its suffix, upper-cased; a file
-                // with no suffix has nothing to show, which is the honest answer (and the reason this
-                // uses fileSuffix rather than splitting on '.': a dotfile's last segment is its name).
+                // Display name only; the protocol id is passed explicitly below. A manifest that
+                // declares no label for the file type falls back to its suffix, upper-cased. A file with
+                // no suffix has nothing to show, which is the honest answer — the reason this uses
+                // fileSuffix rather than splitting on '.': a dotfile's last segment is its name.
                 lspLanguage = resolveFile(filePath).label || fileSuffix(filePath).toUpperCase();
-                // Fallback: some LSP servers (e.g., typescript-language-server) don't
-                // include serverInfo in the initialize response. Use language name.
+                // Some LSP servers, typescript-language-server among them, leave serverInfo out of the
+                // initialize response, so the language name answers instead.
                 if (!lspServerName) {
                     lspServerName = lspLanguage;
                 }
 
-                // Swap compartment: replace autocompletion() with LSP plugin
                 if (view && lspClient) {
                     view.dispatch({
                         effects: lspCompartment.reconfigure(lspClient.plugin(fileUri, resolveFile(filePath).languageId)),
                     });
                 }
-                // LSP just became available — refresh outline symbols and
-                // sticky-scroll headers now, instead of waiting for the next
-                // selection change or edit to trigger extraction.
+                // LSP became available, so the outline and the sticky-scroll headers are extracted now
+                // rather than at the next selection change or edit.
                 extractSymbols();
             } catch (e) {
                 lspError = String(e);
@@ -1689,8 +1649,8 @@
         initLSP();
     });
 
-    // Attempt LSP reconnection when the client is disconnected and the editor is visible.
-    // With shared connections, reconnection creates a new virtual transport from the manager.
+    // Reconnection, taken when the client is disconnected and the editor is visible. With shared
+    // connections, reconnection asks the manager for a new virtual transport.
     $effect(() => {
         const client = lspClient;
         const wsRoot = treeHostRoot;
@@ -1703,11 +1663,11 @@
             lspConnecting = true;
             lspReady = false;
             try {
-                // Promise resolved when backend sends $server/lspReady notification
+                // Resolved when the backend sends the $server/lspReady notification.
                 let resolveReady: () => void;
                 const readyPromise = new Promise<void>(resolve => { resolveReady = resolve; });
 
-                // Release old transport and get a new one from the shared manager
+                // The old transport goes back to the manager and a new one is asked for.
                 lspTransport?.release();
                 lspTransport = null;
                 client?.disconnect();
@@ -1720,7 +1680,7 @@
 
                 await newClient.connect(virtTransport).initializing;
 
-                // Wait for backend $server/lspReady notification
+                // The wait for the backend's $server/lspReady notification.
                 await Promise.race([
                     readyPromise,
                     new Promise<void>(resolve => setTimeout(resolve, 5000)),
@@ -1737,7 +1697,6 @@
                     /* server may not have the document */
                 }
 
-                // Re-attach plugin
                 if (editorView && newClient) {
                     editorView.dispatch({
                         effects: lspCompartment.reconfigure(newClient.plugin(fileUri, resolveFile(filePath).languageId)),
@@ -1787,7 +1746,6 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions — role="application" makes this an interactive landmark for the diff-mode keyboard handler -->
 <div class="file-editor" bind:this={rootEl} role="application" tabindex="-1" class:has-file={!!filePath} class:active={mode === 'diff' ? true : active} class:diff={mode === 'diff'} class:line-sel={mode === 'explorer' && !!onLinesSelected} onkeydown={mode === 'diff' ? handleKeyDown : undefined}>
     {#if mode === 'diff'}
-        <!-- Diff-mode header -->
         <div class="editor-header">
             <div class="header-left">
                 <button class="btn-back" class:unsaved={hasChanges} onclick={requestClose} aria-label={t('editor.closeEditorAria')} title={t('editor.closeEditorAria')}>
@@ -1831,7 +1789,6 @@
         </div>
     {/if}
     {#if filePath}
-        <!-- Editor content area -->
         <div class="editor-content">
             {#if loading}
                 <div class="editor-placeholder">{t('editor.loadingFile')}</div>
@@ -1892,7 +1849,7 @@
             {/if}
         </div>
 
-        <!-- Footer with line/char count -->
+        <!-- The footer with the line and character count -->
         {#if !loading && !error && !noBuffer}
             <EditorFooter
                 {cursorLine}
@@ -1990,7 +1947,6 @@
         display: flex;
     }
 
-    /* Gutter line selection is enabled — the line numbers are a control */
     .line-sel :global(.cm-gutter.cm-gitGutter) {
         cursor: pointer;
     }
@@ -2097,7 +2053,6 @@
         pointer-events: auto;
     }
 
-    /* ---- Diff-mode (task-view diff-panel editor) chrome ---- */
     .file-editor.diff {
         display: flex;
         position: relative;
@@ -2150,7 +2105,6 @@
         background: var(--color-surface-3);
         color: var(--color-text-primary);
     }
-    /* Unsaved indicator — yellow circle, X appears on hover */
     .file-editor.diff .btn-back .unsaved-circle {
         display: none;
     }

@@ -231,7 +231,7 @@ describe('the file list selection', () => {
         await tap(c);
         expect(selectedTitles(container)).toEqual([`${ROOT}/a.txt`, `${ROOT}/c.txt`]);
 
-        // Nothing held leaves the mode, so the next tap is just a tap.
+        // Nothing held leaves the mode, so the next tap is an ordinary tap.
         await tap(a);
         await tap(c);
         expect(selectedTitles(container)).toEqual([]);

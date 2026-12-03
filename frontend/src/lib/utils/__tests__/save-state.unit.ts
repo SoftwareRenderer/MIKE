@@ -143,7 +143,7 @@ describe('SaveRequestGuard', () => {
         g.request('/a.go');
         g.expire();
         expect(g.busy).toBe(false);
-        // And the next click works, rather than staying wedged.
+        // The next click is accepted.
         expect(g.request('/a.go')).toBe(true);
     });
 

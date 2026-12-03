@@ -18,20 +18,16 @@ import (
 
 // --- Live WebSocket frame-shape helpers ---
 //
-// Wire-format assertions belong here, on frames the production manager put on the
-// wire. A test that marshals its own literal map and unmarshals it again only proves
-// encoding/json works, so it stays green no matter what the server starts sending.
+// A wire-format assertion reads a frame the production manager put on the wire. A literal the test marshals
+// itself proves only encoding/json.
 
 // --- Live WebSocket subscription helpers ---
 //
-// These drive the real protocol (HandleStream on a throwaway server) so the
-// production code registers the client, applies the subscription and performs
-// the delivery — the test never reaches into AppStreamManager's maps.
+// These drive the real protocol through HandleStream, so production code registers the client, applies the
+// subscription and delivers the frames. A test does not read AppStreamManager's maps.
 
-// frameStream pumps every frame a client receives into a channel. Reading with
-// a per-call context deadline is NOT an option here: coder/websocket closes the
-// connection when a read's context expires, which would silently disconnect the
-// client between assertions.
+// frameStream pumps every frame a client receives into a channel. Each read runs on the connection context:
+// coder/websocket closes the connection when a read's context expires.
 type frameStream struct {
 	conn   *websocket.Conn
 	ctx    context.Context
@@ -65,8 +61,8 @@ func dialFrameStream(t *testing.T, wsURL string) *frameStream {
 	if err != nil {
 		t.Fatalf("dial stream: %v", err)
 	}
-	// A test that fills a socket does it with frames larger than the library's 32 KiB default,
-	// which the reader would answer by closing the connection it is meant to be watching.
+	// The reader's message limit is raised: a test that fills a socket writes frames larger than the
+	// library's 32 KiB default, and the reader answers those by closing the connection it is watching.
 	conn.SetReadLimit(-1)
 	t.Cleanup(func() { conn.CloseNow() })
 
@@ -144,9 +140,8 @@ func (fs *frameStream) awaitFrame(t *testing.T, window time.Duration, pred func(
 	}
 }
 
-// quietWindow fails if any frame matching pred arrives within window — the
-// negative half of a delivery assertion. Callers must have proven the client is
-// live beforehand, or "nothing arrived" proves nothing.
+// quietWindow fails when a frame matching pred arrives within window, the negative half of a delivery
+// assertion. Callers first prove the client is live, otherwise "nothing arrived" proves nothing.
 func (fs *frameStream) quietWindow(t *testing.T, window time.Duration, pred func(map[string]any) bool, what string) {
 	t.Helper()
 	if got := fs.collect(window, pred, 1); got != 0 {
@@ -201,14 +196,14 @@ func (fs *frameStream) tally(window time.Duration, preds ...func(map[string]any)
 	}
 }
 
-// flushSubscriptions makes the server acknowledge everything this client has sent so far:
-// HandleStream's read loop is sequential, so a probe subscription whose replay we observe
-// proves every earlier frame from this connection (an unsubscribe, say) has already been
-// applied. Without it a negative assertion would race the server's read loop.
+// flushSubscriptions makes the server acknowledge everything this client has sent so far. HandleStream's
+// read loop is sequential, so a probe subscription whose replay arrives proves every earlier frame from this
+// connection (an unsubscribe, say) was already applied. Without it a negative assertion races the server's
+// read loop.
 //
-// Every probe takes a task key of its own, warmed here, because a connection replays nothing
-// for a subscription it already holds, and a key shared with another connection's probe would
-// deliver that connection's warm frame as a live event.
+// Every probe takes a task key of its own, warmed here, because a connection replays nothing for a
+// subscription it already holds, and a key shared with another connection's probe would deliver that
+// connection's warm frame as a live event.
 func (fs *frameStream) flushSubscriptions(t *testing.T, asm *AppStreamManager, projectID string) {
 	t.Helper()
 	taskID := fmt.Sprintf("flush-probe-%d", flushProbeSeq.Add(1))
@@ -251,9 +246,8 @@ func decodeFrame(t *testing.T, frame []byte) map[string]any {
 	return msg
 }
 
-// requireField fails unless field holds a JSON object. The client reads msg.data and
-// msg.task as objects, which is exactly what a double-encoded payload (a JSON string
-// in place of the object) breaks — the original bug these frames are tested against.
+// requireField fails unless field holds a JSON object. The client reads msg.data and msg.task as objects, so
+// a double-encoded payload, a JSON string in place of the object, breaks it.
 func requireField(t *testing.T, frame map[string]any, field string) map[string]any {
 	t.Helper()
 	obj, ok := frame[field].(map[string]any)
@@ -263,26 +257,23 @@ func requireField(t *testing.T, frame map[string]any, field string) map[string]a
 	return obj
 }
 
-// TestBroadcastFramesAreFlat asserts the shape of the frames the manager actually
-// writes to a subscribed client. Every frame carries its type at the top level and its
-// payload as a JSON object (or flat sibling fields) — never an envelope whose data was
-// marshalled a second time, which is what made the browser's msg.task / msg.task_id
-// lookups come back undefined.
+// TestBroadcastFramesAreFlat asserts the shape of the frames the manager writes to a subscribed client. Every
+// frame carries its type at the top level and its payload as a JSON object or as flat sibling fields, never an
+// envelope whose data was marshalled a second time.
 func TestBroadcastFramesAreFlat(t *testing.T) {
 	_, s, _, wm, _ := setupDoneSnapshotTest(t)
 	asm := NewAppStreamManager(s, wm)
 	t.Cleanup(asm.Close)
 
-	// These are setupDoneSnapshotTest's own IDs: the initial-data burst (used below as
-	// the subscription sync point) resolves a real branch, so the project has to exist.
+	// These are setupDoneSnapshotTest's own IDs: the initial-data burst, used below as the subscription
+	// sync point, resolves a real branch, so the project has to exist.
 	const projectID, taskID = "proj-1", "task-1"
 
 	c := dialStream(t, asm)
 	c.sendSubscription(t, "subscribe_project", projectID, "")
-	// subscribe_project ends with an initial-data burst whose last frame is
-	// project_branch; reading up to it proves the server applied this subscription
-	// (frames arrive in order per connection), so every broadcast below is delivered
-	// to a subscriber that already exists — and cannot race the server's read loop.
+	// subscribe_project ends with an initial-data burst whose last frame is project_branch. Reading up to
+	// it proves the server applied this subscription, because frames arrive in order per connection, so
+	// every broadcast below reaches a subscriber that already exists.
 	c.await(t, 5*time.Second, isType("project_branch"), 1, "project subscriber initial data")
 
 	t.Run("board_refresh", func(t *testing.T) {
@@ -333,9 +324,9 @@ func TestBroadcastFramesAreFlat(t *testing.T) {
 	})
 }
 
-// TestTaskEventDelivery verifies task event delivery is gated by the task
-// subscription: project-only and other-task subscribers never see it, a task subscriber stops
-// seeing it when the one unsubscribe it sent arrives, and sees it again when it re-subscribes.
+// TestTaskEventDelivery: delivery is gated by the task subscription. A project-only or other-task
+// subscriber never sees the event; a task subscriber stops seeing it when the one unsubscribe it sent
+// arrives, and sees it again when it re-subscribes.
 func TestTaskEventDelivery(t *testing.T) {
 	_, s, _, wm, _ := setupDoneSnapshotTest(t)
 	asm := NewAppStreamManager(s, wm)
@@ -458,10 +449,9 @@ func TestSandboxStatsFrameIsFlatWithTheStatsUnderData(t *testing.T) {
 	})
 }
 
-// TestTaskBufferClearedOnTaskDeleted verifies that deleting a task drops its
-// replay buffer, so a late subscriber can never be replayed the deleted
-// task's frames (deletion bypasses the terminal status/complete events that
-// normally clear the buffer).
+// TestTaskBufferClearedOnTaskDeleted: deleting a task drops its replay buffer, so a late subscriber is never
+// replayed the deleted task's frames. Deletion bypasses the terminal status and complete events that normally
+// clear the buffer.
 func TestTaskBufferClearedOnTaskDeleted(t *testing.T) {
 	asm := NewAppStreamManager(nil, nil)
 

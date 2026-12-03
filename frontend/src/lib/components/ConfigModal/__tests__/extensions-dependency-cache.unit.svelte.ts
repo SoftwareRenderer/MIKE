@@ -361,7 +361,7 @@ describe('Settings → Extensions: the dialog that names the directory', () => {
     });
 
     it('sends no grant request when the field still shows the stored path', async () => {
-        // Save is one button for the whole dialog; the grant goes only when it actually changed, so
+        // Save is one button for the whole dialog; the grant goes only when it changed, so
         // saving a memory limit cannot cost anyone a cold language server.
         const h = newHarness();
         h.granted[GO_ID] = '/data/shared/gomodcache';

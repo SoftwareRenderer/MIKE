@@ -54,7 +54,7 @@ else
     fail=1
 fi
 
-# SOURCE_DATE_EPOCH feeds `published`, so a reproducible build announces a fixed instant.
+# SOURCE_DATE_EPOCH feeds `published`, so a reproducible build announces the same instant each time.
 SOURCE_DATE_EPOCH=1760000000 python3 "$GEN" --dist "$work/two" --version 1.4.2 >/dev/null 2>&1
 check "SOURCE_DATE_EPOCH names the published instant" 0 $?
 grep -q '"published": "2025-10-09T08:53:20Z"' "$work/two/version.json"
@@ -70,7 +70,7 @@ check "a plain-http asset root is refused" 1 $?
 python3 "$GEN" --dist "$work/two" --version 1.4.2 --base-url https://x/ --published not-a-date >/dev/null 2>&1
 check "a published value that is not a UTC instant is refused" 1 $?
 
-# A dropped arch must be an error, not a manifest that simply omits it.
+# A dropped arch must be an error, not a manifest that omits it.
 mkdist "$work/one" 1.4.2 mike-server-1.4.2-linux-amd64.tar.gz
 python3 "$GEN" --dist "$work/one" --version 1.4.2 >"$work/out" 2>&1
 check "one archive is enough, and says so" 0 $?

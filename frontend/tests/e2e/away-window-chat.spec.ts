@@ -58,7 +58,7 @@ async function missTheTurnWhileAway(page: Page, taskId: string): Promise<void> {
 }
 
 /**
- * Drops every `tool_result` task event before the app sees it: the socket stays up, the frames simply
+ * Drops every `tool_result` task event before the app sees it: the socket stays up, the frames never
  * never arrive, so the card is left unanswered and the row is the only evidence the call was answered.
  */
 async function swallowToolResults(page: Page): Promise<void> {

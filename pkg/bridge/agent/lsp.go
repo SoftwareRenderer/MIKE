@@ -18,8 +18,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// lspSession is one language server process started on this connection, spoken to over
-// stdin/stdout with Content-Length framing (the standard LSP transport).
+// lspSession is one language server process started for this connection. The bridge speaks to it
+// over its stdin and stdout with Content-Length framing, the standard LSP transport.
 type lspSession struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
@@ -28,23 +28,23 @@ type lspSession struct {
 	closed    bool
 	pending   map[string]chan []byte // JSON-RPC id string -> response channel
 	pendingMu sync.Mutex
-	// outputCh receives LSP server notifications (e.g., publishDiagnostics)
-	// so they can be forwarded to the host asynchronously.
+	// outputCh carries the notifications the language server sends, such as publishDiagnostics, so
+	// they can reach the host without waiting for a request.
 	outputCh chan jsontext.Value
 }
 
-// isClosed returns true if the session has been closed.
+// isClosed reports whether the session has been closed.
 func (s *lspSession) isClosed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closed
 }
 
-// newLSPSession starts one language server process, spoken to over stdin/stdout with Content-Length
-// framing, using the container's own environment: the image's plus whatever `-e` the container was
-// created with. There is deliberately no per-session environment:
-// the host decided what the server reads its dependencies from at container creation, and the
-// extension's own environment check runs in the same container.
+// newLSPSession starts one language server process. The bridge speaks to it over its stdin and
+// stdout with Content-Length framing. The process inherits the environment of the container: the
+// environment of the image plus every `-e` the container was created with. A session has no
+// environment of its own, because the host decided at container creation where the server reads its
+// dependencies from, and because the environment check of the extension runs in the same container.
 func newLSPSession(command string, args []string) (*lspSession, error) {
 	cmd := exec.Command(command, args...)
 
@@ -69,7 +69,7 @@ func newLSPSession(command string, args []string) (*lspSession, error) {
 		outputCh: make(chan jsontext.Value, 64),
 	}
 
-	// Stream stderr to log
+	// The bridge logs the stderr of the language server; it never reaches the host.
 	go func() {
 		scanner := bufio.NewScanner(stderr)
 		for scanner.Scan() {
@@ -81,35 +81,32 @@ func newLSPSession(command string, args []string) (*lspSession, error) {
 		return nil, fmt.Errorf("start lsp %s: %w", command, err)
 	}
 
-	// Start the read loop on stdout
 	go sess.readLoop()
 
 	return sess, nil
 }
 
-// readLoop reads JSON-RPC responses from the LSP server's stdout.
-// Uses Content-Length framing (standard LSP protocol).
+// readLoop reads the JSON-RPC responses of the language server from its stdout, framed by
+// Content-Length.
 func (s *lspSession) readLoop() {
 	defer func() {
 		s.mu.Lock()
 		s.closed = true
 		s.mu.Unlock()
-		// Close all pending channels
 		s.pendingMu.Lock()
 		for id, ch := range s.pending {
 			close(ch)
 			delete(s.pending, id)
 		}
-		// Closing outputCh ends the goroutine that forwards this session's notifications to the
-		// host. Without it that goroutine blocks on the channel for the life of the bridge — one
-		// leaked goroutine and one unread buffer per language server ever started.
+		// Closing outputCh ends the goroutine that forwards the notifications of this session to the
+		// host. Without it that goroutine waits on the channel for the life of the bridge: one leaked
+		// goroutine and one unread buffer per language server ever started.
 		close(s.outputCh)
 		s.pendingMu.Unlock()
 	}()
 
 	reader := bufio.NewReader(s.stdout)
 	for {
-		// Read Content-Length header
 		contentLen := 0
 		for {
 			line, err := reader.ReadString('\n')
@@ -128,25 +125,25 @@ func (s *lspSession) readLoop() {
 			continue
 		}
 
-		// Read the JSON-RPC message
 		msg := make([]byte, contentLen)
 		if _, err := io.ReadFull(reader, msg); err != nil {
 			return
 		}
 
-		// Extract JSON-RPC id to match with pending request
+		// The id matches a response to the request waiting for it.
 		var envelope struct {
 			ID *jsontext.Value `json:"id"`
 		}
 		if err := json.Unmarshal(msg, &envelope); err != nil {
-			// Notification or malformed — no pending match
+			// A notification, or malformed: no request waits for it.
 			continue
 		}
 		if envelope.ID == nil {
-			// Notification (e.g., publishDiagnostics) — forward to host
+			// A notification, such as publishDiagnostics: it goes to the host.
 			select {
 			case s.outputCh <- msg:
 			default:
+				// The buffer is full: readLoop drops the notification and keeps reading.
 				logging.For(logging.Bridge).Infof("lsp: notification output channel full")
 			}
 			continue
@@ -164,19 +161,20 @@ func (s *lspSession) readLoop() {
 			select {
 			case ch <- msg:
 			default:
-				// Channel full or goroutine already moved on
+				// send() stopped waiting for this request, so nobody reads the response.
 			}
 		}
 	}
 }
 
-// sendJSONRPC writes a JSON-RPC message with Content-Length framing.
+// sendJSONRPC writes one JSON-RPC message with Content-Length framing. The caller holds s.mu:
+// two concurrent writes would interleave into one unreadable stream.
 func sendJSONRPC(w io.Writer, raw jsontext.Value) error {
 	_, err := fmt.Fprintf(w, "Content-Length: %d\r\n\r\n%s", len(raw), raw)
 	return err
 }
 
-// send sends a JSON-RPC message to the LSP server and waits for the response.
+// send writes one JSON-RPC message to the language server and waits for the matching response.
 func (s *lspSession) send(ctx context.Context, raw jsontext.Value) ([]byte, error) {
 	s.mu.Lock()
 	if s.closed {
@@ -185,13 +183,12 @@ func (s *lspSession) send(ctx context.Context, raw jsontext.Value) ([]byte, erro
 	}
 	s.mu.Unlock()
 
-	// Extract JSON-RPC id for correlation
+	// The id correlates the response with this request.
 	var envelope struct {
 		ID *jsontext.Value `json:"id"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil || envelope.ID == nil {
-		// Notification — just send, no response expected.
-		// Lock around sendJSONRPC to prevent concurrent writes from interleaving.
+		// A notification expects no response.
 		s.mu.Lock()
 		_ = sendJSONRPC(s.stdin, raw)
 		s.mu.Unlock()
@@ -199,14 +196,11 @@ func (s *lspSession) send(ctx context.Context, raw jsontext.Value) ([]byte, erro
 	}
 	idKey := string(*envelope.ID)
 
-	// Register pending response channel
 	ch := make(chan []byte, 1)
 	s.pendingMu.Lock()
 	s.pending[idKey] = ch
 	s.pendingMu.Unlock()
 
-	// Send request with Content-Length framing.
-	// Lock around sendJSONRPC to prevent concurrent writes from interleaving.
 	s.mu.Lock()
 	err := sendJSONRPC(s.stdin, raw)
 	s.mu.Unlock()
@@ -218,7 +212,8 @@ func (s *lspSession) send(ctx context.Context, raw jsontext.Value) ([]byte, erro
 		return nil, fmt.Errorf("lsp send: %w", err)
 	}
 
-	// Wait for response with context timeout
+	// The context of the caller bounds the wait: a server that never answers cannot block this
+	// goroutine forever.
 	select {
 	case resp := <-ch:
 		return resp, nil
@@ -231,7 +226,7 @@ func (s *lspSession) send(ctx context.Context, raw jsontext.Value) ([]byte, erro
 	}
 }
 
-// close terminates the LSP server process.
+// close stops the language server process of this session.
 func (s *lspSession) close() {
 	s.mu.Lock()
 	if s.closed {
@@ -253,15 +248,15 @@ func (s *lspSession) close() {
 	}
 }
 
-// lspState tracks the LSP server for a connection.
+// lspState is the language server of one connection, with the command line it was started from.
 type lspState struct {
 	session *lspSession
 	command string   // LSP server command this session was started with
 	args    []string // LSP server args this session was started with
 }
 
-// handleLSP starts this connection's language server (a request carrying a non-empty Command)
-// and otherwise forwards raw JSON-RPC to it.
+// handleLSP starts the language server of this connection when the request carries a Command, and
+// otherwise forwards the raw JSON-RPC of the request to it.
 func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
 	defer h.recoverPanic(out, req.MsgID)
 	var p protocol.LSPParams
@@ -275,9 +270,9 @@ func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
 	h.mu.Unlock()
 
 	if p.Command != "" {
-		// The session belongs to this connection: the same server again is idempotent, a
-		// different one is refused. Replacing a server out from under the holder that handshaked
-		// with it leaves that holder talking to a process that never saw `initialize`.
+		// One session belongs to one connection: the same server again is idempotent, a different one
+		// is refused. Replacing the server under the holder that ran the handshake with it leaves that
+		// holder talking to a process that never saw `initialize`.
 		if lsp != nil && lsp.session != nil && !lsp.session.isClosed() {
 			if lsp.command == p.Command && slices.Equal(lsp.args, p.Args) {
 				_ = h.writeFrame(out, protocol.NewResult(req.MsgID, jsontext.Value(`{"status":"started"}`)))
@@ -298,8 +293,8 @@ func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
 		h.lsp = &lspState{session: sess, command: p.Command, args: p.Args}
 		h.mu.Unlock()
 
-		// Forward notifications (e.g. publishDiagnostics) to the host through h.writeFrame, like
-		// every other writer: a raw WriteFrame here can land in the middle of a bash output frame.
+		// Notifications such as publishDiagnostics reach the host through h.writeFrame(), like every
+		// other writer: a raw protocol.WriteFrame() here can land inside a bash output frame.
 		go func() {
 			for notif := range sess.outputCh {
 				_ = h.writeFrame(out, &protocol.Frame{
@@ -310,20 +305,18 @@ func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
 			}
 		}()
 
-		// Send init response
 		result := protocol.NewResult(req.MsgID, jsontext.Value(`{"status":"started"}`))
 		_ = h.writeFrame(out, result)
 		return
 	}
 
 	if lsp == nil || lsp.session == nil || lsp.session.isClosed() {
-		// Refuse, do not restart: a server restarted here never saw `initialize`, so it answers a
-		// document with a warning about itself. Starting one is the host's decision.
+		// Refuse rather than restart: a server started here never saw `initialize`, so it answers a
+		// document with a warning about itself. Starting one is the decision of the host.
 		_ = h.writeFrame(out, protocol.NewError(req.MsgID, "lsp server not started"))
 		return
 	}
 
-	// Forward raw JSON-RPC to LSP server
 	if len(p.Raw) == 0 {
 		logging.For(logging.Bridge).Infof("lsp: raw JSON-RPC message required for MsgID=%d", req.MsgID)
 		_ = h.writeFrame(out, protocol.NewError(req.MsgID, "raw JSON-RPC message required"))
@@ -343,11 +336,11 @@ func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
 	_ = h.writeFrame(out, result)
 }
 
-// handleLSPNotify handles LSP notification frames (no response expected).
-// Forwards raw JSON-RPC notifications to the LSP server.
+// handleLSPNotify forwards one LSP notification frame to the language server. No response is
+// expected.
 func (h *handler) handleLSPNotify(frame *protocol.Frame) {
 	defer h.recoverPanic(nil, 0)
-	// Extract JSON params from frame payload: [method:1][reserved:1][jsonLen:4][json:params]
+	// The payload layout is [method:1][reserved:1][jsonLen:4][json:params].
 	if len(frame.Payload) < 6 {
 		logging.For(logging.Bridge).Infof("lsp: notification payload too short")
 		return
@@ -379,7 +372,6 @@ func (h *handler) handleLSPNotify(frame *protocol.Frame) {
 		return
 	}
 
-	// Forward raw JSON-RPC notification to LSP server (fire-and-forget)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, _ = lsp.session.send(ctx, p.Raw) // send() handles notifications correctly

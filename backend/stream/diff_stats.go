@@ -47,9 +47,9 @@ func computeDiffStats(diffResult *git.TaskDiff) *diffStats {
 	}
 }
 
-// BuildDiffStatsEvent assembles the shared task_diff_stats keys from one computed diff. A producer
-// adds only what it alone holds: a watcher's removed_files delta, and already_merged, which needs the
-// target branch.
+// BuildDiffStatsEvent assembles the task_diff_stats keys every producer shares from one computed diff. A
+// producer adds only what it alone holds: a watcher's removed_files delta, and already_merged, which needs
+// the target branch.
 func BuildDiffStatsEvent(projectID, taskID string, diffResult *git.TaskDiff) DiffStatsEvent {
 	stats := computeDiffStats(diffResult)
 	return DiffStatsEvent{
@@ -84,8 +84,8 @@ func diffStatsKeys(ev DiffStatsEvent) map[string]any {
 	}
 }
 
-// CheckAlreadyMerged returns the target branch for merge verification. If empty, the
-// check is skipped. The caller verifies using worktreeMgr.IsMergedInto().
+// CheckAlreadyMerged returns the target branch whose merge state the caller verifies with
+// worktreeMgr.IsMergedInto(). An empty result means no check runs.
 func CheckAlreadyMerged(task types.Task) (targetBranch string, shouldCheck bool) {
 	targetBranch = task.BaseRef
 	if strings.HasPrefix(targetBranch, "fatal:") {

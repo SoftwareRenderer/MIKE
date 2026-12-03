@@ -7,9 +7,9 @@ import { csrfFetch, selectProject, signedInPage } from './helpers';
 
 // The binary preview across all three boundaries: a file the server refuses as text gains a Preview
 // button, and clicking it hands an extension frame the file's real bytes. The middle boundary is where
-// the bug lives — the host's `post()` round-trips its reply through `JSON.stringify` to strip Svelte
-// `$state` proxies, and a `Blob` run through that arrives as `{}` — so the byte reply rides its own
-// frame (`{ type: 'bytes', id, byteLength, blob }`) and structured clone carries it.
+// the failure lives: the host's `post()` round-trips its reply through `JSON.stringify` to strip Svelte
+// `$state` proxies, and a `Blob` run through that arrives as `{}`. The byte reply therefore rides its own
+// frame (`{ type: 'bytes', id, byteLength, blob }`), and structured clone carries it.
 //
 // What no unit test reaches: no frame exists while a previewable file is merely open, the click mounts
 // one, and the frame reads the file's exact length and leading bytes. The route's refusals (undeclared
@@ -22,18 +22,18 @@ import { csrfFetch, selectProject, signedInPage } from './helpers';
 
 const TS = Date.now();
 const AUTHOR = 'binprev-fixture';
-// Lowercase + hyphens only: the name goes into a URL path verbatim and frames are matched on it.
+// Lowercase letters and hyphens only: the name goes into a URL path verbatim, and frames are matched on it.
 const EXT_NAME = `bytes-test-${TS}`;
 const REPO = '/tmp/kanban-test-repo-binprev';
 const PROJECT_NAME = 'kanban-test-repo-binprev';
 
-/** The suffix the fixture declares, and the file that carries it. Never a real format name. */
+/** The suffix the fixture declares, and the file that carries it. Neither is a real format name. */
 const SUFFIX = 'kbin';
 const DECLARED_FILE = `model.${SUFFIX}`;
-/** Binary, but no installed extension claims it — the state that must look exactly as it did before. */
+/** Binary, but no installed extension claims it: the state that must look as it did before. */
 const UNDECLARED_FILE = 'notes.zzz';
 
-/** Leading bytes of the fixture file: a NUL in there is what makes the read refuse it as text. */
+/** The fixture file's leading bytes; the NUL among them is what makes the read refuse it as text. */
 const MARKER = [0x4d, 0x4b, 0x53, 0x48, 0x00, 0xff, 0x7f, 0x10];
 const SIZE = 4096;
 const PAYLOAD = (() => {
@@ -97,11 +97,11 @@ window.extHost.ready().then(function () {
 }
 
 // ── helpers ──────────────────────────────────────────────────────────
-/** `browser.newContext()` does not reliably inherit the project's baseURL. */
+/** Spelled out because `browser.newContext()` does not reliably inherit the project's baseURL. */
 const BASE_URL = 'https://localhost:3001';
 const STORAGE_STATE = '/tmp/kanban-test-storage-state.json.isolated';
 
-/** install-local the fixture (the response is a stream, so the fetch resolves when it ends). */
+/** installFixture installs the fixture with install-local; its stream response resolves when it ends. */
 async function installFixture(page: Page): Promise<void> {
     const res = await page.evaluate(async ({ author, name }) => {
         const session = await (await fetch('/api/auth/session')).json();
@@ -128,7 +128,7 @@ async function getFixtureExtId(page: Page): Promise<string> {
     }, EXT_NAME);
 }
 
-/** Open this spec's project and file in the editor, waiting for the binary notice. */
+/** openFixtureFile opens this spec's project and file in the editor and waits for the binary notice. */
 async function openFixtureFile(page: Page, file: string): Promise<void> {
     await page.goto('/');
     await page.waitForSelector('.project-item', { timeout: 15000 });
@@ -142,16 +142,16 @@ async function openFixtureFile(page: Page, file: string): Promise<void> {
         .toContainText('Binary file', { timeout: 15000 });
 }
 
-/** The `?extch=` token of the frame the host mounted, or '' when no frame is mounted. */
+/** mountToken answers with the `?extch=` token of the mounted frame, or '' when none is mounted. */
 async function mountToken(page: Page): Promise<string> {
     const frames = page.locator('iframe[src*="extch="]');
-    // count() answers now; getAttribute would auto-wait for a frame this assertion says must not exist.
+    // count() answers now; getAttribute would wait for a frame this assertion says must not exist.
     if ((await frames.count()) === 0) return '';
     const src = await frames.first().getAttribute('src');
     return src ? src.slice(src.lastIndexOf('extch=') + 6) : '';
 }
 
-/** The frame the host mounted, once its document has reported something. */
+/** mountedFrame returns the frame the host mounted, once its document has reported something. */
 async function mountedFrame(page: Page, token: string): Promise<Frame> {
     for (let i = 0; i < 150; i++) {
         const f = page.frames().find(fr => fr.url().includes(`extch=${token}`));
@@ -207,7 +207,7 @@ test.describe.serial('Binary preview (a file the core knows nothing about)', () 
             await context.close();
         }
         rmSync(EXT_DIR_PATH, { recursive: true, force: true });
-        // The author dir exists only for this fixture — drop it when empty.
+        // The author directory exists only for this fixture, so it goes when empty.
         try { rmdirSync(join(EXTENSIONS_DIR, AUTHOR)); } catch { /* not empty / gone */ }
         rmSync(REPO, { recursive: true, force: true });
     });
@@ -228,8 +228,8 @@ test.describe.serial('Binary preview (a file the core knows nothing about)', () 
         await openFixtureFile(page, DECLARED_FILE);
         await page.locator('.editor-content .editor-preview-binary').click();
 
-        // The dialog is never a unique locator — the Explorer panel is a dialog too and lists the same
-        // name — so it is named by its modal class as well as by the file it is previewing.
+        // A dialog is never a unique locator: the Explorer panel is a dialog too and lists the same name, so
+        // this one is named by its modal class as well as by the file it previews.
         const dialog = page.locator('div.modal[role="dialog"]', { hasText: DECLARED_FILE });
         await expect(dialog).toBeVisible({ timeout: 15000 });
         await expect(page.locator('iframe[src*="extch="]')).toHaveCount(1, { timeout: 15000 });
@@ -246,7 +246,7 @@ test.describe.serial('Binary preview (a file the core knows nothing about)', () 
         expect(log).not.toContain('ERR');
         expect(log).toContain('KIND [object Blob]');
         expect(log).toContain(`META byteLength=${SIZE}`);
-        // The file's own length and its own leading bytes: base64 would be longer and ASCII.
+        // The file's own length and its own leading bytes: base64 would arrive longer and as ASCII.
         expect(log).toContain(`BYTES n=${SIZE} head=${EXPECTED_HEAD}`);
     });
 });
