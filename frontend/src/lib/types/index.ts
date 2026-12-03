@@ -1,10 +1,10 @@
-// TypeScript interfaces matching backend Go types
+// One type per JSON shape the Go server answers. A field name is the wire's spelling.
 
 import { t, type MessageKey } from '$lib/i18n';
 
-/** Raw tool name → the catalog key naming it (the fallback for old persisted messages).
- *  Keys, not translated strings: a `t()` evaluated here would freeze whatever locale the
- *  module happened to load in, and a language switch must re-render a tool badge. */
+/** TOOL_DISPLAY_KEYS maps a raw tool name to the catalog key naming it, for a row stored without a
+ *  display name. Catalog keys are held, never translated strings: a `t()` result written here would
+ *  freeze the locale the module loaded in, and a language switch must re-render a tool badge. */
 const TOOL_DISPLAY_KEYS: Record<string, MessageKey> = {
     read_file: 'tool.read',
     write_file: 'tool.write',
@@ -14,7 +14,6 @@ const TOOL_DISPLAY_KEYS: Record<string, MessageKey> = {
     request_review: 'tool.done',
 };
 
-/** Returns the display name for a tool, falling back to the raw name. */
 export function getToolDisplayName(displayName: string | undefined, toolName: string): string {
     if (displayName) return displayName;
     const key = TOOL_DISPLAY_KEYS[toolName];
@@ -45,9 +44,8 @@ export interface AssignedPort {
     host_ip?: string;
 }
 
-// Live memory usage of a task's sandbox container, pushed as the
-// `sandbox_stats` task event. Values are whole MB; 0 means unknown and
-// limit_mb 0 means no enforced limit.
+/** SandboxMemoryStats is the `sandbox_stats` task event: one container's live memory. Every figure is
+ *  whole megabytes, 0 means unknown, and a limit_mb of 0 means no enforced limit. */
 export interface SandboxMemoryStats {
     running: boolean;
     memory_current_mb: number;
@@ -56,7 +54,7 @@ export interface SandboxMemoryStats {
     oom_kills: number;
 }
 
-/** What a stopped clone leaves to read: the sentence, and git's own lines. */
+/** CloneFailureInfo is what a stopped clone leaves to read: the sentence, and git's own lines. */
 export interface CloneFailureInfo {
     message: string;
     detail: string;
@@ -66,9 +64,9 @@ export interface Project {
     id: string;
     name: string;
     path: string;
-    // Client-only fields for the "clone from git" placeholder row (never persisted): `cloning` marks
-    // the entry the server has never seen, `cloneProgress` carries the streamed 0-100 percentage,
-    // `cloneLog` the lines the server said in order, and `cloneFailure` what the add stopped with.
+    // The "clone from git" placeholder row's own fields. The server never sends or stores them:
+    // `cloning` marks the entry no row exists for, `cloneProgress` is the streamed percentage 0-100,
+    // `cloneLog` holds the lines the server said in order, and `cloneFailure` the outcome it stopped at.
     cloning?: boolean;
     cloneProgress?: number;
     cloneLog?: string[];
@@ -101,8 +99,8 @@ export interface Project {
     updated_at: string;
 }
 
-/** What `PUT /api/projects/{id}` takes — a partial update, so an absent field is left alone —
- * mirroring `UpdateProjectRequest` in `backend/types/request.go`. */
+/** ProjectUpdates is what `PUT /api/projects/{id}` takes: a partial update, so an absent field is left
+ *  alone. It mirrors `UpdateProjectRequest` in `backend/types/request.go`. */
 export interface ProjectUpdates {
     name?: string;
     sandbox_enabled?: boolean;
@@ -122,7 +120,7 @@ export interface ProjectUpdates {
     mcp_server_ids?: string[];
 }
 
-/** A dismissed memory alert and the numbers it showed, as the task row carries them. */
+/** MemoryAlertAckPayload is a dismissed memory alert and the numbers it showed, as the task row carries them. */
 export interface MemoryAlertAckPayload {
     peak_mb: number;
     oom_kills: number;
@@ -184,12 +182,12 @@ export interface Thread {
 }
 
 /**
- * One tool call as the client holds it.
+ * ToolCallInfo is one tool call as the client holds it.
  *
- * The fields are the `tool_call` / `tool_result` frames' payload (`backend/types/ws.go`) under the names the
- * client uses; `contentIndex` and `reasoningIndex` are not on the wire - the stream handler stamps them with
- * the offsets the call arrived at, which is what lets `chat-layout` interleave the card inside the reasoning
- * text.
+ * The fields are the `tool_call` and `tool_result` frames' payload (`backend/types/ws.go`) under the names
+ * the client uses. `contentIndex` and `reasoningIndex` are not on the wire: the stream handler stamps them
+ * with the offsets the call arrived at, which is what lets `chat-layout` interleave the card inside the
+ * reasoning text.
  */
 export interface ToolCallInfo {
     toolId: string;
@@ -266,7 +264,7 @@ export interface ChatEntry {
     };
     createdAt?: string;
     queued?: boolean;
-    /** The queue action this outgoing entry came from, so a re-derive does not draw it twice. */
+    /** The queue action this outgoing entry came from, so re-deriving the queue does not draw it twice. */
     actionId?: string;
     /** This browser wrote the entry, so dismissing it needs no request: the server has no such row. */
     local?: boolean;
@@ -292,31 +290,30 @@ export interface Config {
     default_max_failed_turns?: number;
     default_auto_summarize_threshold?: number; // percent of context window, 1-100
     hide_model_badge?: boolean; // hide the model badge on task cards
-    // Keep a turn's reasoning off the wire while it streams; the chat shows its rate instead. Default off.
+    // A turn's reasoning stays off the wire while it streams; the chat shows its rate instead. Default off.
     collapse_reasoning?: boolean;
-    // May MIKE ask the release manifest whether a newer version exists? Absent means never asked - off, and
-    // still owed the first-run question, which MIKE_DISABLE_UPDATES outranks.
+    // Whether the server may ask the release manifest for a newer version. Absent means never asked — off,
+    // and still owed the first-run question. MIKE_DISABLE_UPDATES outranks it.
     update_check_enabled?: boolean;
     run_siblings_parallel?: boolean; // start all of a parent's subtasks at once (default off)
     sort_oldest_first?: boolean; // put the least recently moved card on top of a column (default off)
     auto_maximize_chat_mobile?: boolean; // maximize the chat while its input has focus (default on)
     reclaim_idle_sandbox?: boolean; // release a waiting task's container to the memory budget (default off)
-    // Recover from a run that hit its consecutive-failed-turn limit: cut the failed call and the turns
-    // after it, then send "Proceed". Default off.
+    // Recovery from a run that reached its consecutive-failed-turn limit: the failed call and the turns
+    // after it are cut, then "Proceed" is sent. Default off.
     loop_breaker?: boolean;
     encryption_enabled?: boolean;
     tls_ca_available?: boolean; // server runs its own cert signed by its local CA → GET /api/tls/ca offers it
-    // Everything MIKE started may share this ceiling, in MB; memory_total_mb is the installed RAM it
-    // was computed from and memory_budget_pct the configured percentage. Absent (or 0) when the gate is
-    // off, which is the case a config written by such a server leaves behind.
+    // The ceiling everything MIKE started shares, in megabytes. memory_total_mb is the installed RAM it
+    // was computed from and memory_budget_pct the configured percentage. Absent or 0 when the gate is off.
     memory_budget_mb?: number;
     memory_total_mb?: number;
     memory_budget_pct?: number;
     // The server's per-file ceiling in megabytes; absent means the browser's own default.
     file_size_limit_mb?: number;
     keyboard_shortcuts?: KeyboardShortcuts;
-/** The extensions whose contributed tools reach the network from the server process. Read-only: a PUT
-     *  naming this key writes nothing. */
+    /** The extensions whose contributed tools reach the network from the server process. Read-only: a
+     *  PUT naming this key writes nothing. */
     server_network_extensions?: NetworkedExtension[];
     /** The registered MCP servers, every header value masked. A project's own selection is on its row. */
     mcp_servers?: MCPServer[];
@@ -327,11 +324,9 @@ export interface Config {
     stats_reset_restricted?: boolean;
 }
 
-/**
- * Keyboard shortcut bindings (server-side). Normalized form: modifiers in
- * fixed order (control, meta, shift, alt) joined with "+" then the key.
- * undefined = default, "" = disabled, non-empty = custom.
- */
+/** KeyboardShortcuts is the server-side binding map. One binding is modifiers in fixed order
+ *  (control, meta, shift, alt) joined with "+", then the key. Absent means the default, "" means
+ *  disabled, and any other text is the person's own binding. */
 export interface KeyboardShortcuts {
     create_task?: string;
     create_task_submit?: string;
@@ -346,14 +341,12 @@ export interface KeyboardShortcuts {
      * Unbound modifier clicks reach the browser, so they open the card's link.
      */
     multi_select_click?: string;
-    /** Hide the keycap hints on shortcut buttons (tooltips stay). */
+    /** The keycap hints on shortcut buttons stay hidden (tooltips stay). */
     hide_hints?: boolean;
 }
 
-/**
- * Sampler overrides a model row carries. A blank field is absent here and on the wire, so the
- * provider keeps its own value; a 0 is a value somebody typed, and is sent.
- */
+/** ProviderSampling is a model row's sampler overrides. A blank field is absent here and on the wire, so
+ *  the provider keeps its own value; a 0 is a value somebody typed, and is sent. */
 export interface ProviderSampling {
     temperature?: number;
     top_p?: number;
@@ -377,12 +370,11 @@ export interface ProviderModel {
     sampling?: ProviderSampling;
 }
 
-/**
- * The reasoning effort levels offered as suggestions; any other value is passed to the server as given.
+/** reasoningEffortOptions lists the effort levels offered as suggestions; any other value reaches the
+ *  server as given.
  *
- * A function, not a const array: its labels come from the locale, so a module-scope `t()` answer would
- * outlive every language switch.
- */
+ *  A function, not a const array: its labels come from the locale, so a module-scope `t()` answer would
+ *  outlive every language switch. */
 export function reasoningEffortOptions(): Array<{ value: string; label: string }> {
     return [
         { value: 'default', label: t('effort.default') },
@@ -413,16 +405,17 @@ export interface Provider {
     electricity_cost_per_kwh?: number;   // USD per kWh
 }
 
-/** URL prefix for agent providers (e.g., 'agent://pi'). */
+/** AGENT_URL_PREFIX is the URL prefix an agent provider is reached through, e.g. 'agent://pi'. */
 export const AGENT_URL_PREFIX = 'agent://';
 
-/** Check if a provider is an agent (non-LLM kind). Accepts any provider-shaped object. */
+/** isAgentProvider reports whether the provider is an agent rather than an LLM. Any provider-shaped
+ *  object answers the question. */
 export function isAgentProvider(p: { kind?: string; url: string }): boolean {
     return p.kind === 'agent' || p.url.startsWith(AGENT_URL_PREFIX);
 }
 
 /**
- * One prompt of a conversation, as the turn read answers it: enough to name the prompt and to find its row
+ * ChatTurn is one prompt of a conversation, as the turn read answers it: enough to name the prompt and to find its row
  * again. `text` is the head of the prompt, bounded by the server; its first line is what a header shows.
  */
 export interface ChatTurn {
@@ -474,7 +467,7 @@ export interface GitLogResponse {
     has_more?: boolean; // true if more commits available beyond this batch
 }
 
-/** A commit from a task's worktree history. */
+/** TaskCommit is a commit from a task's worktree history. */
 export interface TaskCommit {
     hash: string;
     short: string;
@@ -482,10 +475,9 @@ export interface TaskCommit {
     date: string;
 }
 
-/**
- * The digest `GET …/tasks/{id}/sync` answers: whether each part of the task view has moved, so a screen that
- * stopped being read asks instead of guessing. `docs/reconnection.md → The tab that comes back`.
- */
+/** TaskSyncDigest is the digest `GET …/tasks/{id}/sync` answers: whether each part of the task view has
+ *  moved, so a screen that stopped being read asks instead of guessing.
+ *  `docs/reconnection.md → View Reconciliation (The Tab that Comes Back)`. */
 export interface TaskSyncDigest {
     status: string;
     execution_state: string;
@@ -506,16 +498,15 @@ export interface ProjectCounts {
     review: number;
 }
 
-/** The server's own filesystem, as the `storage_usage` frame pushes it. Bytes, not a rounded unit. */
+/** StorageUsage is the server's own filesystem, as the `storage_usage` frame pushes it. Bytes, not a rounded unit. */
 export interface StorageUsage {
     total_bytes: number;
     avail_bytes: number;
 }
 
-/** What one project's task worktrees hold, from the `storage_usage` frame naming that project. The
- *  server sends one only after its walk has priced every checkout, so a browser holds no figure for a
- *  project it was never sent, and the figure lags the filesystem reading by the server's measurement
- *  budget. */
+/** TaskSpaceFigure is what one project's task worktrees hold, from the `storage_usage` frame naming that
+ *  project. The server sends one only after its walk priced every checkout, so a browser holds no figure
+ *  for a project it was never sent, and the figure lags the filesystem reading. */
 export interface TaskSpaceFigure {
     tasks_bytes: number;
     tasks_count: number;
@@ -548,15 +539,15 @@ export interface ProjectStats {
     total_cost: number; // USD (API + electricity)
 }
 
-// A wait a click is watching, named by its domain. Rendered by QueueIndicator. `phase` arrives only
-// from the provider wait, which reads differently before the first token and after it.
+// LockWait is a wait a click is watching, named by its domain. `phase` arrives only from the provider
+// wait, which reads differently before the first token and after it.
 export interface LockWait {
     domain: 'worktree' | 'stash' | string;
     seconds: number;
     phase?: string;
 }
 
-// Stream events
+// StreamEventType names the events a task's conversation stream carries.
 export type StreamEventType =
     | 'token'
     | 'reasoning'
@@ -612,8 +603,8 @@ export type TaskEventData = { task_id: string; type: string; data: any };
 
 export type ExtensionType = 'lsp' | 'ui' | 'css' | 'agent' | 'llm' | 'i18n' | 'tool';
 
-/** An enabled extension whose contributed tools reach the network from the server process. Served with
- *  the configuration and never stored. */
+/** NetworkedExtension is an enabled extension whose contributed tools reach the network from the server
+ *  process. The configuration carries it; it is never stored. */
 export interface NetworkedExtension {
     name: string;
     display_name: string;
@@ -622,8 +613,8 @@ export interface NetworkedExtension {
 
 // ─── MCP types (backend/types/mcp.go) ───
 
-/** One registered Streamable-HTTP MCP server. `value` is the masked placeholder when it comes from the
- *  server, an actual token only while the form holds one the person just typed. */
+/** MCPServer is one registered Streamable-HTTP MCP server. `value` is the masked placeholder when it comes
+ *  from the server, and a real token only while the form holds one the person typed. */
 export interface MCPServer {
     /** Survives a rename: a project's enable list holds these. Absent on a server never saved. */
     id?: string;
@@ -665,7 +656,7 @@ export interface ExtensionCapabilities {
     tools?: ContributedTool[];
 }
 
-/** One tool an extension's manifest declares: the name the model calls and the label on its card. */
+/** ContributedTool is one tool an extension's manifest declares: the name the model calls and the label on its card. */
 export interface ContributedTool {
     name: string;
     display_name?: string;
@@ -676,19 +667,19 @@ export interface LLMExtensionConfig {
     mappings_file?: string; // provider mappings file in the extension dir (default "mappings.json")
 }
 
-// A data-only translation pack: a message catalog and an optional prompt-template overlay,
-// both inside the extension's own directory (no sandbox, mounts, network or permissions).
-// A bare BCP-47 language subtag — "de", not "de-DE"; the active language is derived from
-// which pack is enabled, so there is no separate language setting to agree with, and core
-// holds no language names — the tag is carried through verbatim.
+/** I18NExtensionConfig is a data-only translation pack: a message catalog and an optional prompt-template overlay, both inside
+ *  the extension's own directory (no sandbox, mounts, network or permissions). `locale` is a bare BCP-47
+ *  language subtag — "de", not "de-DE". The active language is derived from which pack is enabled, so no
+ *  separate language setting has to agree with it, and the core holds no language names: the tag is
+ *  carried through verbatim. */
 export interface I18NExtensionConfig {
     locale: string;
     // Catalog file, relative to the directory the record is served from
     // (`served_url`). Resolved with resolveAssetURL, which rejects an external URL
     // — and the backend refuses to store one, so the two ends of that fence agree.
     messages_url: string;
-    // Locale-substituted prompt templates in the same directory (server-side prompt locale,
-    // T14); every *.tmpl there is parse-checked at install.
+    // Locale-substituted prompt templates in the same directory. Every *.tmpl there is parse-checked
+    // at install.
     prompts_dir?: string;
 }
 
@@ -703,7 +694,7 @@ export interface AgentExtensionConfig {
     description?: string;    // short description shown in provider card
     setup_info?: string;     // setup instructions shown in provider card
     config_schema?: ConfigSchema;
-    /** Only a folder the user approves reaches a container; this is what the manifest asks for. */
+    /** Only a folder a person approves reaches a container; this is what the manifest asks for. */
     sandbox?: { mount?: SandboxMount[]; env?: SandboxEnv[] };
 }
 
@@ -719,7 +710,7 @@ export interface LSPConfig {
     chat_diagnostics_enabled?: boolean;  // After an edit, hand the file to its language server and report what it answers back to the agent. Absent means off — unlike the two above.
 }
 
-/** One file type an LSP extension owns. Mirrors extensions.LSPFileType. */
+/** LSPFileType is one file type an LSP extension owns, mirroring extensions.LSPFileType. */
 export interface LSPFileType {
     /** Bare lowercase suffix, no leading dot: "tsx". */
     extension: string;
@@ -731,27 +722,23 @@ export interface LSPFileType {
     syntax?: string;
 }
 
-/** An open/close delimiter: a block comment, a bracket pair, or a region marker. */
+/** DelimiterPair is an open/close delimiter: a block comment, a bracket pair, or a region marker. */
 export interface DelimiterPair {
     open: string;
     close: string;
 }
 
-/**
- * One string form. `quote` is one character or that character repeated — Python's triple double
- * quote is a string form, while a two-character *sequence* like `<!--` is a delimiter and belongs
- * in `block_comment` or `pairs`.
- */
+/** StringDelimiter is one string form. `quote` is one character or that character repeated — Python's triple double quote is
+ *  a string form, while a two-character sequence like `<!--` is a delimiter and belongs in `block_comment`
+ *  or `pairs`. */
 export interface StringDelimiter {
     quote: string;
     escapes?: boolean;
     multiline?: boolean;
 }
 
-/**
- * A grammar declared as data. The core owns the machinery — a stream tokenizer, a bracket fold
- * provider, an indent service — and everything language-shaped comes from here.
- */
+/** SyntaxSpec is a grammar declared as data. The core owns the machinery — a stream tokenizer, a bracket
+ *  fold provider, an indent service — and everything language-shaped comes from here. */
 export interface SyntaxSpec {
     line_comment?: string;
     /** Additional line-comment markers (PHP has `//` and `#`); `line_comment` is what Ctrl-/ uses. */
@@ -768,12 +755,12 @@ export interface SyntaxSpec {
     /** Optional region markers ("#region" / "#endregion"), matched inside comment tokens. */
     region?: DelimiterPair;
     /**
-     * Color a name whose first letter is upper-case as a type name (Go's exported `ChatMessage`, a
-     * JS class). Default true — declare false where the convention does not hold.
+     * A name whose first letter is upper-case is coloured as a type name (Go's exported `ChatMessage`, a
+     * JS class). Default true; declare false where the convention does not hold.
      */
     capitalized_types?: boolean;
     /**
-     * Color a name applied to arguments (`name(`) as a function name. Default true; the declared
+     * A name applied to arguments (`name(`) is coloured as a function name. Default true; the declared
      * word lists still win, so a keyword before a bracket stays a keyword.
      */
     call_as_function?: boolean;
@@ -827,14 +814,14 @@ export interface ExtensionSandboxConfig {
     environment?: { check: { command: string; args?: string[]; timeout_seconds?: number }; suppress_codes?: string[]; note?: string };
     /** Workspace files whose change makes the language server re-read the project. */
     reload_files?: string[];
-    /** Where this server reads resolved dependencies from inside its own container, and the variable it reads
-     *  that location from. A manifest names where it looks; the host directory that fills it is a person's
-     *  choice under Settings → Extensions, and the reads always happen in the container. */
+    /** Where this server reads resolved dependencies from inside its own container, and the variable it
+     *  reads that location from. A manifest names where it looks; the host directory that fills it is a
+     *  person's choice under Settings → Extensions. */
     dependency_cache?: { container_path: string; env: string };
     /**
-     * The host directory the user granted to fill that cache, or empty when none is granted.
-     * Reported by the server and set only through its own endpoint — a manifest cannot supply it,
-     * which is the whole reason the two fields are separate.
+     * The host directory the person granted to fill that cache, or empty when none is granted. The server
+     * reports it and only its own endpoint sets it — a manifest cannot supply it, which is why the two
+     * fields are separate.
      */
     dependency_host_path?: string;
 }
@@ -855,11 +842,9 @@ export interface Extension {
     /** Absolute filesystem path of the extension (only for local installs). */
     local_path?: string;
     /**
-     * Where the server serves this extension's files from, as `servedURLFromDir`
-     * derives it from the installed record. Every asset URL is built from this,
-     * never guessed from the manifest's author: the author string is not what the
-     * install laid down on disk, and a row loading a staging copy sits nowhere
-     * near `<author>/<name>`.
+     * Where the server serves this extension's files from, as `servedURLFromDir` derives it from the
+     * installed record. Every asset URL is built from it. The manifest's author string is not what the
+     * install laid down on disk, and a row loading a staging copy sits nowhere near `<author>/<name>`.
      */
     served_url?: string;
     running: boolean;
@@ -899,10 +884,10 @@ export interface RegistryEntry {
 }
 
 /**
- * A development load refused because the version reaches for something the person has not approved for
- * it (docs/extension-authoring.md → Loading). `entry` and `agent_mounts` are the properties the install
- * dialog renders, read off the manifest this load would have applied rather than off the browser's copy
- * of the row, and `fingerprint` is what the retry echoes back.
+ * ExtensionConsentRequest is a development load refused because the version reaches for something the
+ * person has not approved for it (docs/extension-authoring.md → Loading). `entry` and `agent_mounts` are
+ * the properties the install dialog renders, read off the manifest this load would have applied rather
+ * than off the browser's copy of the row, and `fingerprint` is what the retry echoes back.
  */
 export interface ExtensionConsentRequest {
     consent_required: true;
@@ -914,12 +899,12 @@ export interface ExtensionConsentRequest {
     reasons: string[];
 }
 
-/** One press of Try Extension: the version ran, or it is held until the person answers. */
+/** ReloadExtensionResult is the answer to one press of Try Extension: the version ran, or it is held until the person answers. */
 export type ReloadExtensionResult =
     | { status: 'loaded'; extension: Extension }
     | { status: 'consent'; consent: ExtensionConsentRequest };
 
-/** A single changelog entry from an extension's published CHANGELOG.jsonl. */
+/** ExtensionChangelogEntry is one entry of an extension's published CHANGELOG.jsonl. */
 export interface ExtensionChangelogEntry {
     hash: string;
     version: string;
@@ -942,32 +927,33 @@ export interface ExtensionUpdate {
 }
 
 /**
- * One active login session (GET /api/sessions). There is deliberately no token,
- * token-hash or CSRF field, so this shape cannot leak a credential.
+ * SessionInfo is one active login session (GET /api/sessions). No token, token-hash or CSRF field exists
+ * in this shape, so a listing cannot carry a credential.
  */
 export interface SessionInfo {
     id: string;
-    /** RFC3339 UTC login time. "" on rows predating the column. */
+    /** RFC3339 UTC login time; "" when the server stored no login time. */
     created_at: string;
-    /** RFC3339 UTC last authenticated request. "" when never used since login. */
+    /** RFC3339 UTC last authenticated request; "" when never used since login. */
     last_seen: string;
     /** RFC3339 UTC expiry. */
     expires_at: string;
-    /** Client IP recorded at login. "" on rows predating the column. */
+    /** Client IP recorded at login; "" when the server stored none. */
     ip: string;
-    /** User-Agent recorded at login. "" on rows predating the column. */
+    /** User-Agent recorded at login; "" when the server stored none. */
     user_agent: string;
-    /** True for the session making the request — "this device". */
+    /** The session making the request — "this device". */
     current: boolean;
 }
 
 /**
- * One registered passkey (GET /api/auth/passkeys). A row is a device, not an account: one install has one
- * operator. There is no credential field — the key and the bytes that verify it never leave the server.
+ * PasskeyInfo is one registered passkey (GET /api/auth/passkeys). A row is a device, not an account: one
+ * install has one operator. No credential field exists — the key and the bytes that verify it never leave
+ * the server.
  */
 export interface PasskeyInfo {
-    /** The credential id, in the base64url form a path parameter can carry. It identifies the row back to
-     *  the server and means nothing to anyone else. */
+    /** The credential id, in the base64url form a path parameter can carry. It names the row back to the
+     *  server and means nothing to anyone else. */
     id: string;
     /** The label the device was paired with, or what the browser said it was. */
     name: string;
@@ -978,11 +964,12 @@ export interface PasskeyInfo {
 }
 
 /**
- * A pairing code minted from Settings (POST /api/auth/pairing). It authorizes one passkey registration on
- * one browser and expires; it is not a credential and never signs anyone in.
+ * PairingCode is a pairing code minted from Settings (POST /api/auth/pairing). It authorizes one passkey
+ * registration on one browser and expires. It authenticates nothing: it is not a credential and never
+ * signs anyone in.
  */
 export interface PairingCode {
-    /** The code as it should be shown: eight characters in two groups. */
+    /** The code as the screen shows it: eight characters in two groups. */
     code: string;
     /** The link a second device opens, with the code in the **fragment** so it reaches no access log. */
     url: string;
@@ -993,12 +980,12 @@ export interface PairingCode {
 }
 
 /**
- * One API token (GET /api/tokens). There is no token field: the plaintext is handed out once, by
- * the request that created it, so a listing cannot leak a credential.
+ * APITokenInfo is one API token (GET /api/tokens). No token field exists: the plaintext is handed out
+ * once, by the request that created it, so a listing cannot carry a credential.
  */
 export interface APITokenInfo {
     id: string;
-    /** The name the user gave it — the only thing that identifies the row afterwards. */
+    /** The name the person gave it — the only thing that names the row afterwards. */
     label: string;
     /** RFC3339 UTC issue time. */
     created_at: string;
@@ -1006,20 +993,22 @@ export interface APITokenInfo {
     last_used_at: string;
 }
 
-/** A created token: the row plus its secret, which is shown once and never stored in this browser. */
+/** CreatedAPIToken is a created token: the row plus its secret, which is shown once and never stored in
+ *  this browser. */
 export interface CreatedAPIToken extends APITokenInfo {
     token: string;
 }
 
-/** What this install could do about a new release. `managed` is the answer the client acts on; it reads
- *  `can_stage` only to decide whether to fetch a newer release on its own. */
+/** UpdateInstall is what this install could do about a new release. `managed` is the answer the client
+ *  acts on; it reads `can_stage` only to decide whether to fetch a newer release on its own. */
 export interface UpdateInstall {
     kind: 'packaged' | 'container' | 'source' | 'unknown';
     dir?: string;
     can_stage: boolean;
 }
 
-/** The whole update answer, which every update route returns — a failed route still answers it. */
+/** UpdateStatus is the whole update answer, which every update route returns — a failed route still
+ *  answers it. */
 export interface UpdateStatus {
     /** This binary's version; a development or image build reports a name no release has. */
     current_version: string;
@@ -1056,7 +1045,8 @@ export interface UpdateStatus {
     working?: string;
 }
 
-/** POST /api/updates/prepare: the release now downloaded and verified, installing it is still a click. */
+/** UpdatePreparedResult is POST /api/updates/prepare: the release now downloaded and verified. Installing
+ *  it is still a click. */
 export interface UpdatePreparedResult {
     version: string;
     bytes: number;
@@ -1066,7 +1056,8 @@ export interface UpdatePreparedResult {
     notes?: string[];
 }
 
-/** POST /api/updates/apply: the release now in place. `restarting` false means finish it by hand. */
+/** UpdateApplyResult is POST /api/updates/apply: the release now in place. A `restarting` of false means
+ *  finish it by hand. */
 export interface UpdateApplyResult {
     version: string;
     bytes: number;
@@ -1078,7 +1069,8 @@ export interface UpdateApplyResult {
     restart_note?: string;
 }
 
-/** POST /api/updates/restart. A process with no restart path refuses instead of answering this. */
+/** UpdateRestartResult is POST /api/updates/restart. A process with no restart path refuses instead of
+ *  answering this. */
 export interface UpdateRestartResult {
     restarting: boolean;
     applies?: string;

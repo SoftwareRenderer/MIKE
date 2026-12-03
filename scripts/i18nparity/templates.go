@@ -10,7 +10,7 @@ package main
 //
 // Note on what parse does NOT catch: `{{template "plan-mode" .}}` naming a define that does not
 // exist parses fine and only fails at execution, because name resolution is deferred. So the
-// invoked names are collected and checked against the names the set actually declares.
+// invoked names are collected and checked against the names the set declares.
 
 import (
 	"fmt"

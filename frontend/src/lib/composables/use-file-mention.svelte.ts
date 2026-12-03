@@ -1,11 +1,10 @@
 /**
- * Shared @-file-mention state machine for the three chat-style inputs
- * (ChatForm, EditForm, CreateTaskModal).
+ * The shared @-file-mention state machine of the three chat-style inputs (ChatForm, EditForm,
+ * CreateTaskModal).
  *
- * Owns: trigger detection on input, debounced `/api/fs/search`, dropdown
- * position/active-row state, insertion into the bound textarea, and the
- * ArrowUp/ArrowDown/Enter/Escape navigation block the three forms used to
- * each carry a private copy of.
+ * It owns trigger detection on input, the debounced `/api/fs/search`, the dropdown position and
+ * active-row state, and insertion into the bound textarea, so the three forms share one
+ * ArrowUp/ArrowDown/Enter/Escape block.
  */
 import { detectMentionAtCursor, insertMention, getInputRect, type MentionTrigger } from '$lib/utils/file-mention';
 import { searchFsPaths } from '$lib/api';
@@ -13,7 +12,7 @@ import { searchFsPaths } from '$lib/api';
 const MENTION_DEBOUNCE_MS = 150;
 
 export interface FileMentionOptions {
-    /** Search is skipped entirely while the project is unknown (e.g. during create). */
+    /** Search is skipped entirely while the project is unknown, for instance during create. */
     getProjectId: () => string | undefined;
     /** Optional task scope for the search (worktree-scoped mentions). */
     getTaskId?: () => string | undefined;
@@ -56,7 +55,8 @@ class FileMention {
         };
     }
 
-    /** Call from the textarea's `oninput`. Detects a trigger and searches. */
+    /** handleInput detects a trigger from the textarea's `oninput` and searches; call it from that
+     * handler. */
     handleInput() {
         const textarea = this.opts.getTextarea();
         if (!textarea) return;
@@ -69,7 +69,6 @@ class FileMention {
             const container = this.opts.getPositionSource?.() ?? textarea;
             this.position = getInputRect(container);
 
-            // Debounced search
             if (this.timer) clearTimeout(this.timer);
             this.timer = setTimeout(() => {
                 this.search(trigger.query);
@@ -79,7 +78,8 @@ class FileMention {
         }
     }
 
-    /** ArrowUp/ArrowDown/Enter/Escape while the dropdown is open. Returns true if consumed. */
+    /** handleKeydown consumes ArrowUp/ArrowDown/Enter/Escape while the dropdown is open, and says whether
+     * it did. */
     handleKeydown(e: KeyboardEvent): boolean {
         if (!this.trigger || this.results.length === 0) return false;
         if (e.key === 'ArrowDown') {
@@ -108,14 +108,14 @@ class FileMention {
         return false;
     }
 
-    /** Pick a path from the dropdown (mouse click or Enter). */
+    /** select inserts a path picked from the dropdown, by mouse click or by Enter. */
     select(path: string) {
         const textarea = this.opts.getTextarea();
         if (!this.trigger || !textarea) return;
         const { value: newValue, cursorPos } = insertMention(this.opts.getValue(), this.trigger.atIndex, this.trigger.query, path);
         this.opts.setValue(newValue);
         this.close();
-        // Restore cursor after reactive update
+        // The caret goes back after the reactive update has painted the new value.
         requestAnimationFrame(() => {
             const el = this.opts.getTextarea();
             if (el) {
@@ -125,7 +125,7 @@ class FileMention {
         });
     }
 
-    /** Dropdown's own close affordance: close and return focus to the input. */
+    /** handleClose is the dropdown's own close control: it closes and returns focus to the input. */
     handleClose() {
         this.close();
         this.opts.getTextarea()?.focus();

@@ -242,7 +242,7 @@ def _line_of(body: str, index: int) -> int:
 
 
 def _braced(body: str, brace_at: int) -> tuple[str, int]:
-    """The `{…}` expression starting at `brace_at`, and the index just past it.
+    """The `{…}` expression starting at `brace_at`, and the index past it.
 
     An unbalanced brace returns ("", brace_at): the caller cannot read the expression and
     must declare the site.
@@ -260,7 +260,7 @@ def _braced(body: str, brace_at: int) -> tuple[str, int]:
 
 
 def _sink_statement(body: str, at: int) -> str:
-    """The statement a sink match belongs to — what rule 2 reads instead of one line.
+    """The statement a sink match belongs to — what rule 2 reads, not one line.
 
     A template may spread a `{@html …}` expression over lines; a JS assignment ends at the
     newline.
@@ -279,7 +279,7 @@ def _source_line(body: str, index: int) -> str:
 
 
 def check_method(rel: str, method: str, body: str, src: Path) -> str | None:
-    """Why this file's declared method is not actually in force, or None."""
+    """Why this file's declared method is not in force, or None."""
     if method == "literal":
         return None
     if method == "sanitizer":
