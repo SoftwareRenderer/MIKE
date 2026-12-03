@@ -1,7 +1,6 @@
-// Package llmadapter adapts MIKE's OpenAI-compatible LLM request format to
-// provider-specific formats. Mappings are declarative data (typically shipped
-// by `llm`-type extensions in a mappings file) and selected by provider base
-// URL prefix.
+// Package llmadapter adapts MIKE's OpenAI-compatible LLM request to the format a provider expects. A
+// mapping is data, usually shipped by an `llm`-type extension in a mappings file, and is selected by the
+// provider base URL's prefix.
 package llmadapter
 
 import (
@@ -12,7 +11,7 @@ import (
 	"sync"
 )
 
-// Template variables available in header values and set-rule values.
+// The template variables a header value or a set-rule value may name.
 const (
 	varReasoningEffort = "reasoning_effort"
 	varModel           = "model"
@@ -20,12 +19,12 @@ const (
 
 // Mapping describes how to adapt MIKE's request for one provider.
 type Mapping struct {
-	// Provider base-URL prefix. Matches if base equals prefix or is followed by '/'
-	// (e.g. 'https://openrouter' does not match 'https://openrouter.ai').
+	// Match is a provider base-URL prefix. A base matches when it equals the prefix or continues it with
+	// a '/': 'https://openrouter' does not match 'https://openrouter.ai'.
 	Match string `json:"match"`
 	// Template-resolved headers. Headers with unresolved {{placeholders}} are skipped.
 	Headers map[string]string `json:"headers,omitempty"`
-	// Body transforms the request body in place.
+	// Body rewrites the request body in place.
 	Body BodyRules `json:"body"`
 }
 
@@ -33,7 +32,7 @@ type Mapping struct {
 // remove, remove_if, set.
 type BodyRules struct {
 	Remove []string `json:"remove,omitempty"`
-	// Deletes key only when referenced key is absent (e.g. drop tool_choice when no tools are sent).
+	// RemoveIf deletes a key when the key it names is absent: it drops tool_choice when no tools are sent.
 	RemoveIf map[string]string  `json:"remove_if,omitempty"`
 	Set      map[string]SetRule `json:"set,omitempty"`
 }
@@ -84,14 +83,17 @@ type SetRule struct {
 	When []string `json:"when,omitempty"`
 }
 
+// Adapter holds the mapping set and answers which mapping one provider URL matches. The set is replaced
+// as a whole, so a read never sees half of an update.
 type Adapter struct {
 	mu       sync.RWMutex
 	mappings []Mapping
 }
 
+// NewAdapter returns an adapter that matches nothing until a mapping set is installed.
 func NewAdapter() *Adapter { return &Adapter{} }
 
-// SetMappings replaces the active mapping set. First match wins.
+// SetMappings replaces the active mapping set. The first match wins.
 func (a *Adapter) SetMappings(mappings []Mapping) {
 	a.mu.Lock()
 	a.mappings = mappings
@@ -112,7 +114,7 @@ func (a *Adapter) Adapt(baseURL, model, effort string, body map[string]any) (hea
 	for k, tpl := range m.Headers {
 		v := resolveTemplate(tpl, vars)
 		if v == "" || strings.Contains(v, "{{") {
-			// Empty or unresolved — skip rather than send a blank/garbage header.
+			// An empty or unresolved value is skipped rather than sent as a header.
 			continue
 		}
 		headers[k] = v
@@ -142,6 +144,7 @@ func matchPrefix(base, prefix string) bool {
 	return strings.HasPrefix(base, prefix+"/")
 }
 
+// MappingsFromJSON reads the mapping set an extension ships as JSON.
 func MappingsFromJSON(data []byte) ([]Mapping, error) {
 	var ms []Mapping
 	if err := json.Unmarshal(data, &ms); err != nil {

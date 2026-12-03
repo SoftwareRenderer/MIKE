@@ -42,7 +42,7 @@ func readAgentsFile(worktreePath string) string {
 	return string(data)
 }
 
-// BuildSystemPrompt creates the system prompt for task execution.
+// BuildSystemPrompt renders the system prompt a task turn is given.
 func BuildSystemPrompt(worktreePath, cwd, summary string, skillRoots []prompts.SkillRoot, operatingMode types.OperatingMode) string {
 	var tools []types.ChatTool
 	switch operatingMode {

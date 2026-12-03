@@ -3,7 +3,7 @@
 // in one place (httputil.Fail). This keeps HTTP logic out of producers
 // and prevents handlers from comparing error strings.
 //
-// Only classifications a caller actually acts on belong here.
+// Only a classification a caller acts on belongs here.
 package errs
 
 import (
@@ -14,8 +14,8 @@ import (
 // ErrNotFound marks "the thing named by this request does not exist". It is the
 // outcome a caller can act on: answer 404, do not retry, do not report a fault.
 //
-// Producers wrap it with the entity name so the message stays human without
-// losing the classification, e.g. store.ErrTaskNotFound is
+// Producers wrap it with the entity name so the message stays human without losing the classification.
+// store.ErrTaskNotFound is
 //
 //	fmt.Errorf("task %w", errs.ErrNotFound)   // message: "task not found"
 var ErrNotFound = errors.New("not found")
@@ -28,7 +28,7 @@ func IsNotFound(err error) bool {
 
 // ErrConflict is the outcome "the thing exists and is in a state that forbids this action". It is a
 // caller's own doing, not a server fault: the API answers 409 with the producer's sentence, and a
-// handler must not be left to infer it from `err != nil` — which answers 500 for something the user
+// handler must not be left to infer it from `err != nil`, which answers 500 for something the person
 // caused and can act on.
 var ErrConflict = errors.New("conflict")
 
@@ -37,7 +37,7 @@ func IsConflict(err error) bool {
 	return errors.Is(err, ErrConflict)
 }
 
-// Conflict states a conflict in the words a caller should see ("task already running"). The result
+// Conflict states a conflict in the words a person reads ("task already running"). The result
 // classifies as ErrConflict at any wrap depth while keeping that sentence as its message, which is what
 // lets a producer's sentinel be both a classification and the browser's text:
 //
@@ -62,8 +62,8 @@ func IsCanceled(err error) bool {
 // and it is the one class whose browser text MIKE writes itself: the cause carries git's stderr, a
 // driver message and absolute host paths, which belong in the log.
 //
-// Producers reach for this instead of writing a status code, which is what leaves a handler free to
-// answer through httputil.Fail without guessing whether the failure was the caller's fault.
+// A producer uses this rather than writing a status code, which is what leaves a handler free to answer
+// through httputil.Fail without guessing whether the failure was the caller's fault.
 var ErrOperation = errors.New("operation failed")
 
 // IsOperation reports whether err declares a server fault.
