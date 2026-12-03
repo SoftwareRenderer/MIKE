@@ -6,9 +6,7 @@ isolatedProject();
 
 test.describe.configure({ mode: 'serial' });
 
-// ============================================================
-// CHAT INPUT — THE CARET SURVIVES A SEND (Task View, desktop)
-// ============================================================
+// The caret survives a send (Task View, desktop)
 // Reading the answer and typing the next message are one continuous gesture: the caret stays in the input the
 // user typed into — the same element, not a fresh copy of it. Two things take it: a click hands focus to
 // ➤ Send, which the announced turn then replaces with ■ Stop, and a task that only looked stalled trades the

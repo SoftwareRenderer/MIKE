@@ -1,7 +1,7 @@
 import type { CommitQueueEntry } from '$lib/types';
 
 /**
- * The server's commit queue, one slot per project: project id → the task occupying
+ * CommitQueueStore holds the server's commit queue, one slot per project: project id → the task occupying
  * it. The frame that fills it names no project, so `App.svelte` decides which board
  * owns the task before writing; `TaskChat` clears its own project's slot when its
  * commit-and-done call returns.

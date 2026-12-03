@@ -1,11 +1,10 @@
 /**
  * Handlers for the `createTask` area capabilities.
  *
- * These are the ONLY way a sandboxed extension can affect the createTask
- * modal. Each handler performs a single, narrowly-scoped operation on the
- * parent's real DOM. Note: values inserted into the textarea use `.value`
- * (plain text), never `innerHTML`, so a granted extension cannot smuggle
- * HTML/script through this surface.
+ * These are the ONLY way a sandboxed extension can affect the createTask modal. Each handler
+ * performs one narrowly-scoped operation on the parent's real DOM. A value inserted into the
+ * textarea goes through `.value` (plain text) and never through an HTML sink, so a granted
+ * extension cannot smuggle markup or script through this surface.
  */
 import type { CapabilityDef, HostContext } from '../types';
 
@@ -29,23 +28,20 @@ function insertDescriptionText(ctx: HostContext, args: { text: string }): void {
     const end = ta.selectionEnd ?? ta.value.length;
     const before = ta.value.substring(0, start);
     const after = ta.value.substring(end);
-    // Plain text assignment only — never innerHTML.
     ta.value = before + args.text + after;
-    // Move cursor to end of inserted text.
     const pos = start + args.text.length;
     try { ta.setSelectionRange(pos, pos); } catch {}
-    // Dispatch input so the framework picks up the change.
+    // The app listens for `input`, so assigning the value is not enough.
     ta.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 /**
  * Forward paste events (clipboard text only) to subscribed extensions.
  *
- * `preventDefault()` stops the browser from inserting the raw pasted text.
- * This lets a subscribed extension fully own the insertion so it can replace
- * the pasted text with transformed content (e.g. a GitHub URL becomes the
- * issue body). The extension must re-insert the original text for pastes it
- * does not handle, otherwise the paste would be dropped.
+ * `preventDefault()` stops the browser from inserting the raw pasted text, which lets a
+ * subscribed extension own the insertion and replace the pasted text with transformed
+ * content (a GitHub URL becoming the issue body, for example). The extension must re-insert
+ * the original text for pastes it does not handle, otherwise the paste is dropped.
  */
 function onPasteGrant(ctx: HostContext): () => void {
     const ta = descriptionTextarea(ctx);

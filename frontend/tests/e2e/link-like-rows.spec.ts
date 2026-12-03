@@ -2,9 +2,7 @@ import { test, expect, type BrowserContext, type Locator, type Page } from '@pla
 import { getProjectId, createTaskViaApi, waitForTaskState, csrfFetch } from './helpers';
 
 
-// ============================================================
-// LINK-LIKE ROWS — sidebar projects, task cards, Explorer buttons, Terminal buttons
-// ============================================================
+// Sidebar projects, task cards, Explorer buttons and Terminal buttons are anchors.
 // All are anchors, so the browser's own link actions work on them. A plain click still opens the thing
 // in place, using the same ?project= / ?task= / ?view= params the app writes itself. The terminal links
 // are the exception to "a tab shows what a click shows": their screen is the terminal alone.
@@ -203,7 +201,6 @@ test.describe.serial('Task cards are links', () => {
       return cls !== null && !cls!.includes('card-open-link');
     }, { timeout: 5000 }).toBe(true);
 
-    // …and the drop really moved the task.
     await waitForTaskState(page, projectId, taskId, t => t.status === 'review', 20000);
   });
 });

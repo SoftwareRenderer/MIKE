@@ -1,25 +1,25 @@
-/** Inline word-level diff segment for highlighting changes within a line. */
+/** InlineDiffSegment is one word-level span inside a changed row. */
 export interface InlineDiffSegment {
     key: string;
     text: string;
     tone: 'added' | 'removed' | 'context';
 }
 
-/** A single line in a parsed diff. */
+/** DiffRow is one row of a parsed diff. */
 export interface DiffRow {
-    /** Unique key for rendering (optional, index-based fallback). */
+    /** The key the caller renders the row by; absent means the caller keys it by position. */
     key?: string;
-    /** Line number in the new file (or old file for removed lines), or null for headers. */
+    /** Which file the row's gutter number counts from: a removed row numbers from the old file and
+     *  every other row from the new one. null on a header row. */
     lineNumber: number | null;
-    /** Type of this line. */
     variant: 'context' | 'added' | 'removed';
-    /** The text content (without the +/-/prefix). Omitted when segments present. */
+    /** The row's text without its leading +/- marker. Absent when `segments` carries the row. */
     text?: string;
-    /** Word-level inline diff segments (set for paired removed/added rows). */
+    /** Word-level spans, set on a paired removed and added row. */
     segments?: InlineDiffSegment[];
 }
 
-/** A diff row as returned by the API (variant/tone are strings, not strict literals). */
+/** ApiDiffRow is a diff row as the API answers it: variant and tone are strings, not strict literals. */
 export interface ApiDiffRow {
     key?: string;
     lineNumber: number | null;
@@ -28,19 +28,17 @@ export interface ApiDiffRow {
     segments?: Array<{ key: string; text: string; tone: string }>;
 }
 
-/**
- * Which half of the diff panel a file came from: the working sections compare HEAD against the files on
- * disk, the committed section compares two commits.
- */
+/** DiffImageSection says which half of the diff panel a file came from: the working sections compare HEAD
+ *  against the files on disk, and the committed section compares two commits. */
 export type DiffImageSection = 'working' | 'committed';
 
-/** The commits one section reads a file from. `new` omitted means the file as it stands on disk. */
+/** DiffImageRefs names the commits one section reads a file from. `new` omitted means the file as it stands on disk. */
 interface DiffImageRefs {
     old?: string;
     new?: string;
 }
 
-/** Which project owns a binary file, and what each section of the panel compares. */
+/** DiffImageSource names the project that owns a binary file, and what each section of the panel compares. */
 export interface DiffImageSource {
     project: string;
     task?: string;
@@ -48,7 +46,8 @@ export interface DiffImageSource {
     committed?: DiffImageRefs;
 }
 
-/** One "View image" click, in the shape ImageDiffModal and GET /api/fs/read?kind=image want it. */
+/** DiffImageRequest is one "View image" click, in the shape ImageDiffModal and GET /api/fs/read?kind=image
+ *  take. */
 export interface DiffImageRequest {
     path: string;
     displayPath: string;
@@ -58,8 +57,9 @@ export interface DiffImageRequest {
 }
 
 /**
- * One "Preview" click on a binary file an installed extension renders, in the shape
- * BinaryPreviewModal and GET /api/fs/read?kind=bytes want. `baseRef` is empty when the change only created the file.
+ * DiffBinaryPreviewRequest is one "Preview" click on a binary file an installed extension renders, in the
+ * shape BinaryPreviewModal and GET /api/fs/read?kind=bytes take. `baseRef` is empty when the change only
+ * created the file.
  */
 export interface DiffBinaryPreviewRequest {
     path: string;
@@ -67,7 +67,7 @@ export interface DiffBinaryPreviewRequest {
     baseRef: string;
 }
 
-/** One "List contents" click, in the shape ArchiveModal and GET /api/fs/archive want it. */
+/** DiffArchiveRequest is one "List contents" click, in the shape ArchiveModal and GET /api/fs/archive take. */
 export interface DiffArchiveRequest {
     path: string;
     /** What the row is called where it was clicked, rename included. */
@@ -77,10 +77,10 @@ export interface DiffArchiveRequest {
 }
 
 /**
- * The manifest body `/tasks/{id}/diff` answers with, and the body the `diff_changed` frame carries —
- * one shape over two transports (`api.diffManifest` and `Server.broadcastTaskDiff` in Go). Every field is
- * optional because the route answers differently per query: the per-file manifest here, or the patch text
- * in `TaskDiff`'s own fields, and a cached body may hold only one of the two.
+ * DiffManifest is the manifest body `/tasks/{id}/diff` answers with, and the body the `diff_changed`
+ * frame carries — one shape over two transports (`api.diffManifest` and `Server.broadcastTaskDiff` in
+ * Go). Every field is optional because the route answers differently per query: the per-file manifest
+ * here, or the patch text in `TaskDiff`'s own fields, and a cached body may hold only one of the two.
  */
 export interface DiffManifest {
     /** Per-file metadata keyed by path. Never the patch text: rows come from `/diff/file`. */
@@ -91,13 +91,9 @@ export interface DiffManifest {
 }
 
 /**
- * One entry of that manifest — `api.diffManifestFile` in Go. The names are its JSON tags, and the pair of
- * them is the whole contract: the manifest says which files changed and how big the change is, never the
- * patch text, which arrives per file from `/diff/file`.
- *
- * Declared once because three browser copies of it disagreed: `staged` and `is_binary` were visible to the
- * diff cache and invisible to the API layer, so a field the server sent was a field the type said could not
- * arrive.
+ * DiffManifestEntry is one entry of that manifest — `api.diffManifestFile` in Go. The names are its JSON
+ * tags, and the pair of them is the whole contract: the manifest says which files changed and how big the
+ * change is, never the patch text, which arrives per file from `/diff/file`.
  */
 interface DiffManifestEntry {
     hash: string;
@@ -112,23 +108,23 @@ interface DiffManifestEntry {
     line_count?: number;
     file_size?: number;
     is_binary?: boolean;
-    /** True for a file the change created or removed. */
+    /** A file the change created or removed. */
     isNew?: boolean;
     isDeleted?: boolean;
-    /** True while the path is staged in the index. */
+    /** The path is staged in the index. */
     staged?: boolean;
     hasWorking?: boolean;
     hasCommitted?: boolean;
 }
 
 /**
- * One file, read back from `/diff/file` — the rows the panel renders plus the stats that decide how to
- * label them. `committedRows` is the committed half of the same file, present when the panel shows
- * working and committed changes side by side.
+ * DiffFileResponse is one file read back from `/diff/file`: the rows the panel renders plus the stats that
+ * decide how to label them. `committedRows` is the committed half of the same file, present when the panel
+ * shows working and committed changes side by side.
  *
- * The names follow `git.TrackedDiffFile`, which spells them `fileSize`/`isBinary` — unlike the manifest
- * entry above, which is a different Go struct and spells them `file_size`/`is_binary`. Both are pinned
- * to their struct: renaming either one silently drops the value.
+ * The names follow `git.TrackedDiffFile`, which spells them `fileSize` and `isBinary` — unlike the
+ * manifest entry above, which is a different Go struct and spells them `file_size` and `is_binary`. Both
+ * are pinned to their struct: renaming either one silently drops the value.
  */
 export interface DiffFileResponse {
     type?: string;
@@ -147,38 +143,35 @@ export interface DiffFileResponse {
     hasCommitted?: boolean;
 }
 
-/** A parsed file group from a unified diff. */
+/** DiffFile is one file group of a unified diff, parsed once by `$lib/utils/diff-parser.ts`. */
 export interface DiffFile {
-    /** File path (e.g., "src/lib/utils.ts"). */
+    /** The file path the diff names. */
     path: string;
-    /** Original path for renames (e.g., "old-name.png" when path is "new-name.png"). */
+    /** The path before a rename. */
     origPath?: string;
-    /** Diff rows for this file. Empty for binary/large files. */
+    /** The file's rows. Empty for a binary or oversized file. */
     rows: DiffRow[];
-    /** Diff rows committed to branch since baseRef. */
+    /** The rows committed to the branch since baseRef. */
     committedRows?: DiffRow[];
-    /** Count of added lines. */
     added: number;
-    /** Count of removed lines. */
     removed: number;
-    /** File size in bytes, set when file is binary or too large to diff. */
+    /** Bytes, set when the file is binary or too large to diff. */
     fileSize?: number;
-    /** True if git detected this as a binary file. */
     isBinary?: boolean;
-    /** True if this file was truncated (has more changes not shown). */
+    /** Git reported more changes than these rows hold. */
     truncated?: boolean;
-    /** Original added count before truncation (for display in header). */
+    /** The added count before truncation, which the header shows. */
     origAdded?: number;
-    /** Original removed count before truncation (for display in header). */
+    /** The removed count before truncation, which the header shows. */
     origRemoved?: number;
-    /** True if this file is staged in the git index. */
+    /** The path is staged in the git index. */
     staged?: boolean;
-    /** True if this file was deleted (git diff shows +++ /dev/null). */
+    /** The comparison removed the file: its patch side is /dev/null. */
     isDeleted?: boolean;
-    /** True if this file is newly added (git diff shows --- /dev/null). */
+    /** The comparison created the file: its patch side is /dev/null. */
     isNewFile?: boolean;
-    /** True when the working tree changes this file. */
+    /** The working tree changes this file. */
     hasWorking?: boolean;
-    /** True when the branch changed this file since the base. */
+    /** The branch changed this file since the base. */
     hasCommitted?: boolean;
 }

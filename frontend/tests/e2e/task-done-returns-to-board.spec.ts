@@ -12,9 +12,6 @@ import {
   writeFileInWorktree,
 } from './helpers';
 
-// ============================================================
-// A DONE CLICK IN THE TASK VIEW RETURNS TO THE BOARD
-// ============================================================
 // The review bar's three Done buttons all end with the task view closing over the board, where
 // the card now sits: "→ Done" (a plain move), "Move to Done" (the same move on the primary
 // button, with nothing staged) and "Commit and move to Done" (commit, merge, move).

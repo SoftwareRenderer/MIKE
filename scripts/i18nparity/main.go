@@ -84,7 +84,7 @@ type PromptStats struct {
 // Run performs every check and reports findings into f. inputsMissing is true when an input does
 // not exist, which is a different answer from "the pack is wrong": there is nothing to compare.
 func Run(o Options, f *Findings) (inputsMissing bool, cs CatalogStats, ps PromptStats) {
-	// Only the inputs this invocation actually reads are required: --skip-messages still wants to
+	// Only the inputs this invocation reads are required: --skip-messages still wants to
 	// check a manifest and an overlay when no English catalogue exists yet.
 	var required []string
 	if !o.SkipMessages {
@@ -341,7 +341,7 @@ func CompareCatalogs(en, pack *Catalog, locale string, f *Findings, maxList int)
 				}
 			}
 			if folded {
-				// One string now answers every count English splits between forms, so it owes the
+				// One string answers every count English splits between forms, so it owes the
 				// tokens of all of them. No form-by-form comparison can say that: the folded form has
 				// no text of its own to check, and `other` alone can never equal both of English's
 				// forms when they ask for different things. Repetition is not owed across a fold —
@@ -550,8 +550,8 @@ func ComparePromptSets(en, pack *TmplSet, f *Findings, maxList int) PromptStats 
 	return PromptStats{ENFiles: len(en.Files), PackFiles: len(pack.Files), ENDefines: len(enDefs), PackDefines: len(packDefs)}
 }
 
-// CheckRegistry confirms the pack is published through the generated registry instead of being
-// hand-inserted into it, which is the rule scripts/gen-registry.py exists to enforce.
+// CheckRegistry confirms the pack is published through the generated registry and not hand-inserted
+// into it, which is the rule scripts/gen-registry.py exists to enforce.
 func CheckRegistry(path, extType, name, version, pack string, f *Findings) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
