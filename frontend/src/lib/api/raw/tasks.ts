@@ -3,8 +3,6 @@ import type { MemoryAlertAckPayload, Task } from '../../types';
 import { API_BASE, apiFetch, apiError } from '../helpers';
 import { t } from '$lib/i18n';
 
-// -- Task CRUD endpoints --
-
 export async function createTaskRaw(projectId: string, task: Partial<Task>, clientToken?: string): Promise<Task> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks`, {
         method: 'POST',
@@ -40,7 +38,7 @@ export async function moveTaskRaw(projectId: string, taskId: string, status: str
     return res.json();
 }
 
-/** Record the dismissal of a task's out-of-memory alert on its row, where every device reads it. */
+/** dismissMemoryAlertRaw records the dismissal of a task's out-of-memory alert on its row, where every device reads it. */
 export async function dismissMemoryAlertRaw(projectId: string, taskId: string, ack: MemoryAlertAckPayload): Promise<Task> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/memory-alert-ack`, {
         method: 'POST',
@@ -68,8 +66,6 @@ export async function clearDoneTasksRaw(projectId: string): Promise<{ deleted: n
     if (!res.ok) throw await apiError(res, t('api.clearDoneTasks'));
     return res.json();
 }
-
-// -- Task execution endpoints --
 
 export async function initTaskRaw(projectId: string, taskId: string): Promise<Task> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/init`, { method: 'POST' });
@@ -102,7 +98,7 @@ export async function resumeTaskRaw(projectId: string, taskId: string): Promise<
 }
 
 /**
- * What one queued or live `sendTaskMessage` carries.
+ * SendTaskMessagePayload is what one queued or live `sendTaskMessage` carries.
  *
  * The key names are the persisted IndexedDB payload, not a call signature: an action written by an older
  * build is replayed against this code, so a rename or a nesting change strands that send in the queue.
@@ -125,7 +121,7 @@ export interface SendTaskMessagePayload {
     clientToken?: string;
 }
 
-/** What a live or replayed send answers with. A queued send names the queue action holding it. */
+/** SendResult is what a live or replayed send answers with. A queued send names the queue action holding it. */
 export interface SendResult {
     id: string;
     role: string;
@@ -135,7 +131,7 @@ export interface SendResult {
     actionId?: string;
 }
 
-/** Send a user message via HTTP POST. Triggers executor and returns the created message. */
+/** sendTaskMessageRaw posts a user message. The server starts the executor and answers with the created message. */
 export async function sendTaskMessageRaw(payload: SendTaskMessagePayload): Promise<SendResult> {
     const { projectId, taskId, content, modelName, serverUrl, attachments, reasoningEffort, regenerate, replaceMessageId, clientToken } = payload;
     const body: Record<string, any> = { content };
@@ -166,7 +162,7 @@ export async function deleteTaskMessagesAfterRaw(projectId: string, taskId: stri
     if (!res.ok) throw await apiError(res, t('api.deleteMessages'));
 }
 
-/** Delete a single message by ID (e.g., dismissing an error). Does not delete messages after it. */
+/** deleteTaskMessageRaw deletes one message by id, for example a dismissed error. It leaves the messages after it. */
 export async function deleteTaskMessageRaw(projectId: string, taskId: string, messageId: string): Promise<void> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/messages`, {
         method: 'DELETE',

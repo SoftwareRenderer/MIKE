@@ -8,8 +8,8 @@ import { taskEventStore } from '$lib/stores/task-events.svelte';
  *
  * Nothing is handed over until `arm()` runs. A frame published before the chat has read its history
  * is not this screen's to act on — handled early it lands ahead of the rows it belongs between.
- * Arming hands over the frame published last, which is the frame a subscriber used to be handed the
- * instant it subscribed.
+ * Arming hands over the frame published last, which is the frame a subscriber is handed the instant
+ * it subscribes.
  *
  * Each frame reaches the handler once, and the handler runs untracked: it writes the transcript this
  * effect would otherwise read through it, and a frame that re-delivers itself restarts the turn.
