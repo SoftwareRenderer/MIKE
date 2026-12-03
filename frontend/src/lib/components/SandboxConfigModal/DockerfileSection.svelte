@@ -119,7 +119,6 @@
         gap: 8px;
     }
 
-    /* Build/rebuild button, right-aligned */
     .build-actions {
         display: flex;
         align-items: center;
