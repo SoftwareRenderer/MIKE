@@ -17,18 +17,17 @@ export type { InjectionPoint, InjectionContext };
 /** @knipignore The pre-paint test finds the inline script in `index.html` by this key. */
 export const THEME_CSS_KEY = 'kanban-theme-css';
 const THEME_LINK_ID = 'kanban-theme-stylesheet';
-// The static prefix every extension asset is served under.
+// EXTENSIONS_PREFIX is the static prefix every extension asset is served under.
 const EXTENSIONS_PREFIX = '/extensions/';
 
-// extBaseURL returns the served base URL for an installed extension directory.
+// extBaseURL returns the served base URL of an installed extension directory.
 //
-// The server's `served_url` wins when present: it is derived from the installed record, the
-// same path the server reads, deletes and repairs the extension through. The author/name
-// derivation below is a fallback guess, right only when the install landed under
-// <slug(manifest.author)>/<name> — the same slug `extension-identity` keys the installed and registry
-// lists by, so the guessed directory cannot disagree with the identity of the extension it holds.
-// `ext.name` is percent-encoded so a name cannot reshape the same-origin path; the Go static handler
-// decodes it again.
+// The server's `served_url` wins when present: it is derived from the installed record, the same
+// path the server reads, deletes and repairs the extension through. The author/name derivation is a
+// fallback guess, right only when the install landed under <slug(manifest.author)>/<name> — the same
+// slug `extension-identity` keys the installed and registry lists by, so the guessed directory cannot
+// disagree with the identity of the extension it holds. `ext.name` is percent-encoded so a name cannot
+// reshape the same-origin path; the Go static handler decodes it again.
 export function extBaseURL(ext: Extension): string {
     return (
         servedBaseURL(ext.served_url) ??
@@ -37,15 +36,15 @@ export function extBaseURL(ext: Extension): string {
 }
 
 /**
- * The served directory the server reported, or null to fall back to the guess.
+ * servedBaseURL returns the served directory the server reported, or null to fall back to the guess.
  *
- * Validated, not trusted: the value comes off the wire. A segment that could move
- * the URL elsewhere — a dot, a separator, a query or fragment marker, a control
- * character — is refused, so a reported base can neither leave the served tree nor
- * smuggle an origin into a URL the app later hands to `fetch`.
+ * Validated, not trusted: the value comes off the wire. A segment that could move the URL elsewhere —
+ * a dot, a separator, a query or fragment marker, a control character — is refused, so a reported
+ * base can neither leave the served tree nor smuggle an origin into a URL the app later hands to
+ * `fetch`.
  *
- * Depth is not judged. `servedURLFromDir` (`backend/extensions/handler.go`) owns
- * the layout, and a Try Extension's loaded copy sits four segments deep.
+ * Depth is not judged. `servedURLFromDir` (`backend/extensions/handler.go`) owns the layout, and a Try
+ * Extension's loaded copy sits four segments deep.
  */
 function servedBaseURL(served: unknown): string | null {
     if (typeof served !== 'string' || !served.startsWith(EXTENSIONS_PREFIX)) return null;
@@ -66,19 +65,19 @@ function servedBaseURL(served: unknown): string | null {
 }
 
 /**
- * The extension's entry document — the URL its iframe is mounted at.
+ * extEntryURL returns the extension's entry document — the URL its iframe is mounted at.
  *
- * The served directory, never `<dir>/index.html`: Go's `FileServer` answers the file form with a
- * 301 to `./`, so asking for the file puts a round trip in front of the document on every mount,
- * and the per-mount `?extch=` token means that redirect is never a cache hit. The directory is not
- * a wider ask — `noListingFS` opens it only when it holds an `index.html` (`backend/server/routes.go`).
+ * The served directory, never `<dir>/index.html`: Go's `FileServer` answers the file form with a 301
+ * to `./`, so asking for the file puts a round trip in front of the document on every mount, and the
+ * per-mount `?extch=` token means that redirect is never a cache hit. The directory is not a wider
+ * ask — `noListingFS` opens it only when it holds an `index.html` (`backend/server/routes.go`).
  * Reaches the frame as `registrations[].moduleUrl`.
  */
 function extEntryURL(ext: Extension): string {
     return `${extBaseURL(ext)}/`;
 }
 
-/** Resolve `.` and `..` in an absolute path, or return '' when it climbs above the root. */
+/** normalizePath resolves `.` and `..` in an absolute path, or returns '' when it climbs above the root. */
 function normalizePath(path: string): string {
     const segments: string[] = [];
     for (const segment of path.split('/')) {
@@ -94,13 +93,12 @@ function normalizePath(path: string): string {
 }
 
 /**
- * True when `path` names a file inside the installed-extension tree.
+ * isInsideExtensionTree is true when `path` names a file inside the installed-extension tree.
  *
- * Checked twice over, on the string and on its percent-decoded form: the Go
- * static handler decodes once before it routes, so `%2e%2e` and `%2F` are the
- * same segments to it as to the browser's URL parser. A query, a fragment, a
- * backslash or a control character is a refusal as well — an extension's asset
- * is a file it shipped, not a request.
+ * Checked twice over, on the string and on its percent-decoded form: the Go static handler decodes
+ * once before it routes, so `%2e%2e` and `%2F` are the same segments to it as to the browser's URL
+ * parser. A query, a fragment, a backslash or a control character is a refusal as well — an
+ * extension's asset is a file it shipped, not a request.
  */
 function isInsideExtensionTree(path: string): boolean {
     if (!path.startsWith(EXTENSIONS_PREFIX) || /[\\?#\u0000-\u001f\u007f]/.test(path)) return false;
@@ -119,9 +117,10 @@ function isInsideExtensionTree(path: string): boolean {
     return true;
 }
 
-// Resolves a manifest asset path against the served directory the server derives from the installed
-// record. A base guessed in the browser from the manifest's author field 404s the catalog or sheet of
-// any extension not laid down at <author-slug>/<name> - a flat local install is served at /extensions/<name>.
+// resolveAssetURL resolves a manifest asset path against the served directory the server derives from
+// the installed record. A base guessed in the browser from the manifest's author field answers nothing
+// for the catalog or sheet of an extension not laid down at <author-slug>/<name> — a flat local install
+// is served at /extensions/<name>.
 export function resolveAssetURL(ext: Extension, asset: string): string {
     if (!asset) return asset;
     if (/^[a-z][a-z0-9+.-]*:/i.test(asset) || asset.startsWith('//')) return ''; // external — reject
@@ -133,10 +132,9 @@ export function resolveAssetURL(ext: Extension, asset: string): string {
 }
 
 /**
- * Whether a stored theme URL may be pre-painted as a stylesheet: a same-origin
- * path inside the extension tree, the shape resolveAssetURL produces. The inline
- * script in index.html repeats this test by hand (it runs before any module can
- * be imported) — change both.
+ * isPrepaintableThemeURL says whether a stored theme URL may be pre-painted as a stylesheet: a
+ * same-origin path inside the extension tree, the shape resolveAssetURL produces. The inline script in
+ * index.html repeats this test by hand (it runs before any module can be imported) — change both.
  *
  * @knipignore The pre-paint test runs this predicate over the same URL table as the shipped script.
  */
@@ -152,32 +150,32 @@ export interface InjectionRegistration {
     order: number;
     config: any;
     granted: string[];
-    /** The suffixes this extension declared it renders; empty means it never asked to be a file viewer. */
+    /** fileSuffixes are the suffixes this extension declared it renders; empty means it never asked to
+     * be a file viewer. */
     fileSuffixes: string[];
 }
 
 /** @knipignore The injector tests build one instance per case so no test inherits another's registrations or theme link. */
 export class UIInjector {
     registrations = $state<InjectionRegistration[]>([]);
-    // Channels are scoped per anchor element. A point (e.g. `fileEditor`) can
-    // be mounted in many instances at once (one open file each), and each
-    // instance's anchor gets its own independent channel.
+    // Channels are scoped per anchor element. One point, `fileEditor` for instance, mounts in many
+    // instances at once (one open file each), and each instance's anchor gets its own channel.
     // Key: anchor element -> ( `${extensionId}::${point}` -> channel ).
     private channels = new Map<HTMLElement, Map<string, ExtensionHostChannel>>();
     private version = $state(0);
     private activeCSSUrl = $state<string | null>(null);
-    /** The installed set this registration was built from. */
+    /** extensionsFingerprint is the installed set these registrations were built from. */
     private extensionsFingerprint = '';
     private hasBaseline = false;
 
     registerFromExtensions(extensions: Extension[]) {
         this.destroyAll();
 
-        // An updated or deleted extension leaves its previous bytes in the service
-        // worker's cache, and that cache is the offline fallback for the frame the
-        // host arms. Drop it when the installed set moved since this browser last
-        // looked — not on the first list of a session, where there is nothing to
-        // compare against and deleting would cost the offline fallback for free.
+        // An updated or deleted extension leaves its previous bytes in the service worker's cache, and
+        // that cache is the offline fallback for the frame the host arms. It is dropped when the
+        // installed set moved since this browser last looked — not on the first list of a session,
+        // where there is nothing to compare against and a delete would cost the offline fallback for
+        // nothing.
         const fingerprint = extensionSetFingerprint(extensions);
         if (this.hasBaseline && fingerprint !== this.extensionsFingerprint) {
             void dropExtensionAssetCache();
@@ -191,13 +189,12 @@ export class UIInjector {
         for (const ext of extensions) {
             if (!ext.enabled) continue;
 
-            // CSS-type extensions: inject global stylesheet
             if (ext.type === 'css' && ext.manifest.capabilities?.css?.css_url) {
                 if (!cssUrl) {
                     cssUrl = resolveAssetURL(ext, ext.manifest.capabilities.css.css_url);
                     if (!cssUrl) {
-                        // Reported, not swallowed: a pack whose stylesheet cannot be resolved
-                        // otherwise just never paints, which reads as a broken theme.
+                        // The failure is reported: a pack whose stylesheet cannot be resolved otherwise
+                        // never paints, which reads as a broken theme.
                         console.error(
                             `[ui-injector] ${ext.name}: css_url ${JSON.stringify(ext.manifest.capabilities.css.css_url)} is not a file in the extension's own directory; no theme stylesheet loaded.`,
                         );
@@ -206,15 +203,15 @@ export class UIInjector {
                 continue;
             }
 
-            // UI-type extensions: register injection points. The entry is the extension's own
-            // directory (see extEntryURL); the iframe URL carries the channel token as a query.
+            // The entry is the extension's own directory (see extEntryURL()); the iframe URL carries the
+            // channel token as a query.
             if (ext.type !== 'ui' || !ext.manifest.capabilities?.ui) continue;
             const ui = ext.manifest.capabilities.ui;
             if (!ui.injection_points) continue;
             const moduleUrl = extEntryURL(ext);
 
-            // Least privilege: grant only the manifest's requested capabilities
-            // that exist in the catalog.
+            // Least privilege: only the manifest's requested capabilities that exist in the catalog are
+            // granted.
             const granted = computeGrants(ui.permissions);
 
             for (let i = 0; i < ui.injection_points.length; i++) {
@@ -231,10 +228,8 @@ export class UIInjector {
             }
         }
 
-        // Apply or remove global theme stylesheet
         this.setThemeCSS(cssUrl);
 
-        // Bump version so $effect watchers re-run
         this.version = this.version + 1;
     }
 
@@ -256,16 +251,15 @@ export class UIInjector {
         link.rel = 'stylesheet';
         link.href = url;
         link.id = THEME_LINK_ID;
-        // The theme variables only resolve after the stylesheet loads. Extensions
-        // pull them via theme.get() on init, which can race the sheet load, so
-        // push them once it's applied to settle mounted extensions on the final
-        // palette. (No immediate broadcast here: registerFromExtensions/clearCache
-        // destroy all channels before calling setThemeCSS, so none exist yet.)
+        // The theme variables resolve only after the stylesheet loads. Extensions read them with
+        // theme.get() on init, which can race the sheet load, so they are pushed once the sheet is
+        // applied. No immediate broadcast: registerFromExtensions() and clearCache() destroy every
+        // channel before calling setThemeCSS, so none exist yet.
         link.addEventListener('load', () => this.broadcastTheme());
         document.head.appendChild(link);
 
-        // Cache it for the pre-paint step, and clear the hint when we would not
-        // load it ourselves: index.html trusts whatever is in there.
+        // The key feeds the pre-paint step, and is cleared when the injector would not load the sheet
+        // itself: index.html trusts whatever is in there.
         try {
             if (isPrepaintableThemeURL(url)) localStorage.setItem(THEME_CSS_KEY, url);
             else localStorage.removeItem(THEME_CSS_KEY);
@@ -275,10 +269,9 @@ export class UIInjector {
     }
 
     /**
-     * Push the current host theme variables to every mounted extension channel
-     * so extension-rendered UI (e.g. the WYSIWYG markdown preview) follows the
-     * active theme without the sandboxed iframe needing to inherit the host
-     * stylesheet.
+     * broadcastTheme pushes the current host theme variables to every mounted extension channel, so
+     * extension-rendered UI — the WYSIWYG markdown preview, for instance — follows the active theme
+     * without the sandboxed iframe inheriting the host stylesheet.
      */
     private broadcastTheme(): void {
         const variables = readThemeVars();
@@ -290,9 +283,9 @@ export class UIInjector {
     }
 
     /**
-     * The registrations to mount at `point`, in load order. Building a frame is what arms its channel
-     * and grants, so when the mount names a file an extension that declared suffixes is mounted only
-     * for one it said it renders (`registrationClaims`).
+     * getRegistrations returns the registrations to mount at `point`, in load order. Building a frame is
+     * what arms its channel and grants, so when the mount names a file, an extension that declared
+     * suffixes is mounted only for one it said it renders (`registrationClaims`).
      */
     getRegistrations(point: InjectionPoint, context?: InjectionContext): InjectionRegistration[] {
         const suffix = fileSuffixOf(context);
@@ -324,14 +317,13 @@ export class UIInjector {
 
             try {
                 const iframe = document.createElement('iframe');
-                // Per-mount channel token, delivered through the document URL so
-                // only the document we mount can know it. The bridge echoes it
-                // back before the host sends `init` or honours any capability
-                // call (see types.ts HostHello).
+                // Per-mount channel token, delivered through the document URL so only the document
+                // being mounted can know it. The bridge echoes it back before the host sends `init` or
+                // honours any capability call (see HostHello in types.ts).
                 const channelToken = mintChannelToken();
                 iframe.setAttribute('sandbox', 'allow-scripts');
                 iframe.setAttribute('src', `${reg.moduleUrl}?extch=${channelToken}`);
-                // Invisible by default — extension surfaces itself via ui.* API.
+                // Invisible by default — the extension surface makes itself visible through the ui.* API.
                 iframe.style.cssText = 'width:100%;height:0;border:none;display:block;';
                 anchor.appendChild(iframe);
 
@@ -347,8 +339,8 @@ export class UIInjector {
                     channelToken,
                 });
                 anchorChannels.set(key, channel);
-                // Every load: request the handshake (and disarm + warn on a
-                // reload). Started after sandbox loads so nothing is missed.
+                // Every load asks for the handshake, and disarms and warns on a reload. The listener is
+                // added after the sandbox attributes so nothing is missed.
                 iframe.addEventListener('load', () => channel.notifyFrameLoad());
             } catch (e: any) {
                 console.error(`[ui-injector] Failed to activate ${reg.extensionName} at ${point}:`, e);
@@ -362,10 +354,9 @@ export class UIInjector {
     }
 
     /**
-     * Forward an app event to the channel mounted at `anchor` for `point`.
-     * Scoped to that specific instance (e.g. a content change from one editor
-     * must only reach that editor's own extension, never a sibling file's
-     * preview).
+     * forwardEvent sends an app event to the channel mounted at `anchor` for `point`, and to no other
+     * instance: a content change from one editor reaches that editor's own extension, never a sibling
+     * file's preview.
      */
     forwardEvent(point: InjectionPoint, cap: string, data: any, anchor: HTMLElement | null): void {
         const ac = anchor ? this.channels.get(anchor) : undefined;
@@ -376,10 +367,9 @@ export class UIInjector {
     }
 
     /**
-     * Tear down channels mounted at `point`. When `anchor` is supplied, only
-     * the channels at that specific instance are destroyed (used when a single
-     * editor closes or its file changes); otherwise all instances at the point
-     * are torn down.
+     * teardownSlot tears down the channels mounted at `point`. With `anchor` it destroys only that
+     * instance's channels, which is what a single editor closing or changing file needs; without it,
+     * every instance at the point goes.
      */
     teardownSlot(point: InjectionPoint, anchor?: HTMLElement | null): void {
         const teardownOne = (ac: Map<string, ExtensionHostChannel>) => {
@@ -394,13 +384,12 @@ export class UIInjector {
             const ac = this.channels.get(anchor);
             if (ac) {
                 teardownOne(ac);
-                // Drop the anchor entry once it has no channels left, so the
-                // (dead) anchor element is no longer pinned in the map and can
-                // be garbage-collected.
+                // The anchor entry goes once it holds no channels, so the map stops holding an
+                // unmounted anchor element and the browser can collect it.
                 if (ac.size === 0) this.channels.delete(anchor);
             }
         } else {
-            // Iterate over a snapshot — we delete empty inner maps below.
+            // A snapshot is iterated because empty inner maps are deleted during the pass.
             for (const [el, ac] of [...this.channels]) {
                 teardownOne(ac);
                 if (ac.size === 0) this.channels.delete(el);

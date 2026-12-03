@@ -9,8 +9,8 @@ isolatedProject();
 
 // What a reader does to a message they typed: copy it, and delete it with everything after it. One
 // conversation carries all three decisions, because each one is about a row the send before it produced.
-// Ids, never counts: `/messages` answers a bounded window (see `messageRows` in helpers.ts), so a count read
-// at two moments cannot show growth, and this test is about a row being there, absent, or there twice.
+// Ids, never counts: the messages route answers a bounded window (see messageRows in helpers.ts), so a
+// count read at two moments cannot show growth. A row is there, absent, or there twice.
 
 /** The delete confirmation, told apart from every other dialog on a task view by what it says. */
 function deleteDialog(page: import('@playwright/test').Page) {
@@ -42,8 +42,8 @@ test.describe.serial('Chat Message Actions', () => {
     const msg1 = `first message ${Date.now()}`;
     await sendTurn(page, projectId, taskId, msg1);
     const afterFirst = await assistants();
-    // A turn can append several assistant entries (the mock LLM answers in more than
-    // one message), so this test works with ids, never with "one turn == one row".
+    // A turn can append several assistant entries (the mock LLM answers in more than one message), so this
+    // test works with ids, never with the idea that one turn is one row.
     expect(afterFirst.length, 'the first turn wrote no assistant row').toBeGreaterThanOrEqual(1);
     const firstText = (await page.locator('.chat-message.assistant').first().textContent())?.trim();
     expect(firstText).not.toBe('');
@@ -62,7 +62,7 @@ test.describe.serial('Chat Message Actions', () => {
     await expect(copyBtn).toBeVisible();
     await copyBtn.click();
     await expect(copyBtn).toHaveClass(/copied/);
-    // Wait for the "copied" class to be removed (visual feedback clears after ~2s)
+    // The "copied" class is removed after about 2s, which is the visual feedback clearing
     await expect(copyBtn).not.toHaveClass(/copied/, { timeout: 5000 });
 
     // ── Only a message that is not the conversation's first offers deletion. The task's own prompt is

@@ -1,9 +1,9 @@
 import type { TaskSyncDigest } from '$lib/types';
 
 /**
- * What a view of a task holds, in the shape the sync route answers. A view may only report what it *applied*:
- * a match then means this screen and the server agree, which a response-body ETag cannot say.
- * `docs/reconnection.md → The tab that comes back`.
+ * task-sync.ts states what a view of a task holds, in the shape the sync route answers. A view may only
+ * report what it *applied*: a match then means this screen and the server agree, which a response-body
+ * ETag cannot say. `docs/reconnection.md → The tab that comes back`.
  */
 
 /** The conversation this screen painted. The empty value matches nothing, so a screen holding it asks. */
@@ -59,9 +59,9 @@ export function heldFromDigest(digest: TaskSyncDigest): HeldConversation {
 }
 
 /**
- * Which parts of the task view fell behind, for the parts this view holds. An unknown diff is no difference,
- * and a cursor this client cannot match reads as behind — the direction that costs a re-read rather than
- * leaving a stale screen.
+ * resyncPlan says which parts of the task view fell behind, for the parts this view holds. An unknown diff
+ * is no difference, and a cursor this client cannot match reads as behind — the direction that costs a
+ * re-read rather than leaving a stale screen.
  */
 export function resyncPlan(held: HeldView, digest: TaskSyncDigest): SyncVerdict {
     return {

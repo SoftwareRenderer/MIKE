@@ -200,8 +200,8 @@ test.describe('A call whose announcement never reaches the screen', () => {
       'the rows never drew the call').toBeVisible({ timeout: 3000 });
     await expect(page.locator(PENDING).first()).toBeVisible();
 
-    // Past the replay: a running frame reaching a screen that already read the rows used to delete the
-    // entry it read, and nothing re-added it — the call ran to its end with no card at all.
+    // Past the replay: a running frame reaching a screen that already read the rows keeps the entry it
+    // read, so the call keeps its card until its end.
     await page.waitForTimeout(5000);
     expect(await page.evaluate(() => (window as any).__lostAnnouncements),
       'no tool_call frame was lost, so this run never tested the rows as the only evidence')

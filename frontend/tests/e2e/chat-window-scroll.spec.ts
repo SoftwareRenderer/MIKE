@@ -37,7 +37,7 @@ function entryTop(page: Page, id: string): Promise<number | null> {
 
 /** The ids rendered, oldest first — a repeat is one row held by two pages. */
 function renderedIds(page: Page): Promise<string[]> {
-  // `.chat-entry` is the row; a user row nests a `.sticky-user-message` carrying the SAME
+  // `.chat-entry` is the row; a user row nests a `.sticky-user-message` carrying the same
   // data-entry-id, which is the pinned label, not a second copy of the row.
   return page.evaluate(() =>
     Array.from(document.querySelectorAll<HTMLElement>('.chat-messages .chat-entry[data-entry-id]')).map(n => n.dataset.entryId as string));

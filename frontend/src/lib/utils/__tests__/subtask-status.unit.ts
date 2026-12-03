@@ -2,10 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { subtaskStatusFor, subtaskExecutionStateFor, createStatusLabel } from '$lib/utils/subtask-status';
 import { t, type MessageKey } from '$lib/i18n';
 
-// These mirror types.SubtaskStatusFor (Go), which decides the real thing. The frontend
-// copy exists so the optimistic card lands in the column the server will put it in —
-// a wrong answer here is a card that appears in Backlog and jumps to In Progress when
-// the create lands, or a Pending card where the server created a backlog one.
+// These mirror types.SubtaskStatusFor (Go), which decides the real thing. The frontend copy exists so
+// the optimistic card lands in the column the server will put it in: a wrong answer is a card that
+// appears in Backlog and jumps to In Progress when the create lands.
 describe('subtaskStatusFor — where a new subtask lands', () => {
     it('places a subtask of a started task beside its parent', () => {
         expect(subtaskStatusFor('in_progress')).toBe('in_progress');

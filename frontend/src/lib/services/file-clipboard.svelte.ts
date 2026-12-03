@@ -38,7 +38,8 @@ class FileClipboard {
         this.entry = null;
     }
 
-    /** Whether the rows came from `scope`: cut rows are greyed only in the tree they were taken from. */
+    /** belongsTo says whether the rows came from `scope`: cut rows are greyed only in the tree they were
+     * taken from. */
     belongsTo(scope: FsOpsScope): boolean {
         const entry = this.entry;
         if (!entry) return false;
