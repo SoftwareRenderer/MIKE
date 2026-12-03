@@ -25,7 +25,7 @@ class ExplorerRecords {
      *  nothing of IndexedDB again. */
     private seen = new Map<string, Map<string, string>>();
 
-    /** Judge the board this browser is looking at, and forget what its tasks no longer need. */
+    /** observeBoard judges the board this browser is looking at, and forgets what its tasks no longer need. */
     observeBoard(projectId: string, tasks: readonly Task[]): void {
         const statuses = new Map(tasks.map(t => [t.id, t.status]));
         const previous = this.seen.get(projectId);
@@ -46,7 +46,7 @@ class ExplorerRecords {
         void pruneTaskExplorerRecords(projectId, new Set(statuses.keys()), options);
     }
 
-    /** Forget every flag. For tests, which boot the module more than once per instance. */
+    /** reset forgets every ledger, for the tests, which boot the module more than once per instance. */
     reset(): void {
         this.seen.clear();
     }

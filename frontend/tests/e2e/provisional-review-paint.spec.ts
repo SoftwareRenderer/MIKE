@@ -236,7 +236,7 @@ test.describe('A Review result read out of the browser while the server is still
     await page.waitForSelector('.project-item', { timeout: 20_000 });
     await page.goto(`/?project=${projectId}&task=${taskId}`);
 
-    // Nothing local is painted, so the screen waits the way it did before: a loading screen, no rows.
+    // Nothing local is painted, so the screen waits as it does with no cache: a loading screen, no rows.
     await page.waitForTimeout(1500);
     const rows = await entryIds(page);
     const pending = await page.locator(PENDING).count();

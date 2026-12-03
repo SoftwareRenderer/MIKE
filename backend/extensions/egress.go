@@ -48,7 +48,7 @@ var (
 
 const defaultEgressTimeout = 30 * time.Second
 
-// Egress verifies if an extension may reach the requested host.
+// Egress makes one request for an extension to a host its allowlist and a `url` grant both admit.
 func Egress(ctx context.Context, ext *Extension, req EgressRequest) (*EgressResult, error) {
 	if ext == nil {
 		return nil, fmt.Errorf("%w: no extension", ErrEgressUnusable)
@@ -87,7 +87,7 @@ func Egress(ctx context.Context, ext *Extension, req EgressRequest) (*EgressResu
 	if source == "" {
 		source = "proxy"
 	}
-	// The address goes to the log without any credential it carries: an extension may put one in it.
+	// The address goes to the log with any credential it carries removed: an extension may put one in it.
 	loggedURL := types.RedactURL(u.String())
 	logging.For(logging.Extensions).Infof("extension=%s source=%s method=%s url=%s status=pending", ext.Name, source, method, loggedURL)
 
@@ -112,8 +112,8 @@ func Egress(ctx context.Context, ext *Extension, req EgressRequest) (*EgressResu
 	return answer, nil
 }
 
-// failureClass reads an answer's status and content type to ensure
-// tool calls and probes report the same failure class.
+// failureClass reads an answer's status and content type, so a tool call and a probe name the same
+// failure for the same answer.
 func failureClass(result *EgressResult) string {
 	switch {
 	case result == nil:
@@ -128,14 +128,14 @@ func failureClass(result *EgressResult) string {
 	return ""
 }
 
-// One sentence per class, naming what a person can change.
+// failureHints holds one sentence per class, naming what a person can change.
 var failureHints = map[string]string{
 	"not_json":     " — and it answered in HTML, not JSON, so this instance does not serve the format the extension asks for",
 	"rate_limited": " — the instance refused for sending too many requests; its rate limiter is the usual cause",
 	"refused":      " — the instance refused the request; check whether it expects an auth token",
 }
 
-// FailureHint is the prose form of failureClass, appended to a status code.
+// FailureHint is the prose form of `failureClass()`, appended to a status code.
 func FailureHint(result *EgressResult) string {
 	return failureHints[failureClass(result)]
 }

@@ -1,10 +1,8 @@
-// Package crypto encrypts provider API keys and sensitive extension config
-// with AES-256-GCM.
+// Package crypto encrypts provider API keys and sensitive extension configuration with AES-256-GCM.
 //
-// Stored values are base64(nonce ‖ ciphertext ‖ tag). Opening a value is
-// the only test of its format: ErrNotRecord for plain values, ErrNotAuthentic
-// for secrets this build cannot read. Additional data binds a record
-// to its purpose and owner.
+// A stored value is base64(nonce ‖ ciphertext ‖ tag). Opening it is the only test of its format:
+// ErrNotRecord for a plain value, ErrNotAuthentic for a secret this build cannot read. The additional
+// data binds a record to its purpose and its owner.
 package crypto
 
 import (
@@ -22,31 +20,32 @@ import (
 )
 
 const (
-	// SaltSize is the length of the per-installation KDF salt, generated once and stored in the
-	// database so the derivation is repeatable across restarts.
+	// SaltSize is the length of the per-installation KDF salt. The salt is generated
+	// once and stored in the database, so the derivation repeats across restarts.
 	SaltSize = 16
 
-	// The KDF's cost, paid once per process. It is memory-hard because the input is a passphrase an
-	// operator may well have typed short.
+	// The KDF cost is paid once per process. It is memory-hard because the input is a
+	// passphrase an operator may have typed short.
 	argonTime    = 3
 	argonMemory  = 64 * 1024 // KiB, so 64 MiB
 	argonThreads = 4
 	keyLen       = 32
 
-	// fieldSep separates the additional-data fields, so two spellings of the same string cannot name
-	// the same record.
+	// fieldSep separates the additional-data fields, so two spellings of one string
+	// cannot name the same record.
 	fieldSep = "\x00"
 )
 
 var (
-	// ErrNotRecord reports a stored value that cannot be one of this package's records at all — plain
-	// text, or a row this build does not read.
+	// ErrNotRecord reports a stored value that cannot be one of this package's records
+	// at all: plain text, or too short to hold a nonce and a tag.
 	ErrNotRecord = errors.New("crypto: stored value is not an encrypted record")
-	// ErrNotAuthentic reports a value shaped like a record that did not authenticate: the passphrase
-	// changed, the bytes were tampered with, or the value moved from another record.
+	// ErrNotAuthentic reports a value shaped like a record that did not authenticate: the
+	// passphrase changed, the bytes were tampered with, or the value moved from another record.
 	ErrNotAuthentic = errors.New("crypto: stored value does not authenticate")
 
-	// derivations is how the one-derivation-per-process test counts without timing anything.
+	// derivations counts the data keys this process has derived, so the one-derivation test
+	// needs no timing.
 	derivations atomic.Int64
 )
 
@@ -90,9 +89,8 @@ func (b *Box) gcm() (cipher.AEAD, error) {
 	return aesGCM, nil
 }
 
-// Encrypt seals value as a secret of type purpose belonging to record.
-// Examples: ("provider", providerID) or ("extension-config", extensionID+key).
-// A value moved to another record or purpose will not open.
+// Encrypt seals value as a secret of purpose belonging to record, for example ("provider", providerID)
+// or ("extension-config", extensionID+key). A value moved to another record or purpose does not open.
 func (b *Box) Encrypt(purpose, record, value string) (string, error) {
 	if value == "" {
 		return "", nil
@@ -109,8 +107,8 @@ func (b *Box) Encrypt(purpose, record, value string) (string, error) {
 	return base64.StdEncoding.EncodeToString(combined), nil
 }
 
-// Decrypt opens a record produced by Encrypt for the same purpose and record. An empty value is an
-// empty secret, not a failure; anything else must be a record and must authenticate.
+// Decrypt opens a record `Encrypt()` sealed for the same purpose and record. An empty value is an empty
+// secret, not a failure; anything else must be a record and must authenticate.
 func (b *Box) Decrypt(purpose, record, sealed string) (string, error) {
 	if sealed == "" {
 		return "", nil
@@ -123,7 +121,7 @@ func (b *Box) Decrypt(purpose, record, sealed string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// nonce and tag are required; anything shorter is not a record.
+	// A record carries a nonce and a tag; anything shorter is not a record.
 	if len(data) < aesGCM.NonceSize()+aesGCM.Overhead() {
 		return "", ErrNotRecord
 	}
@@ -139,5 +137,5 @@ func aad(purpose, record string) []byte {
 	return []byte(purpose + fieldSep + record)
 }
 
-// Record joins parts into a single record string. The separator is kept here to prevent collisions.
+// Record joins parts into the one string a record is named by, with fieldSep.
 func Record(parts ...string) string { return strings.Join(parts, fieldSep) }

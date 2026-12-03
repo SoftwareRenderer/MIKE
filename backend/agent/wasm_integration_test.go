@@ -66,7 +66,7 @@ func loadPiWasm(t *testing.T) agent.AgentAdapter {
 		},
 	}
 	// A module nobody built is a missing prerequisite: skip, and say how to build it. A module that is
-	// on disk but will not load is a broken build, which must fail.
+	// on disk and does not load is a broken build, which must fail.
 	adapter, err := loadWasmAdapter(ext)
 	if err != nil {
 		t.Fatalf("loadWasmAdapter with a module on disk: %v", err)
@@ -113,9 +113,9 @@ func TestWasmPiAdapter_EveryExportedCallRoundTripsThroughTheHost(t *testing.T) {
 		t.Error("EncodeCommand returned no bytes")
 	}
 
-	// ParseOutput: bytes in, events out — the answer arrives through the store_result callback, so an
-	// event here is the only proof that callback still fires, and its text coming back whole is the proof
-	// that the bytes were read out of guest memory as they went in.
+	// ParseOutput takes bytes in and returns events. The answer arrives through the store_result callback,
+	// so an event here is the only proof that the callback was called, and its text coming back whole is the
+	// proof that the bytes were read out of guest memory as they went in.
 	const delta = "hello from the host round trip"
 	events := adapter.ParseOutput(ctx, []byte(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"`+delta+`"}}
 `))
@@ -134,10 +134,9 @@ func TestWasmPiAdapter_EveryExportedCallRoundTripsThroughTheHost(t *testing.T) {
 	}
 }
 
-// TestWasmPiAdapter_ConcurrentAccess verifies that the wasmAdapter mutex
-// prevents concurrent calls from corrupting the WASM module state.
-// This simulates the race between readOutput's ParseOutput and Prompt's
-// EncodeCommand that caused unsafe.Slice: len out of range crashes.
+// TestWasmPiAdapter_ConcurrentAccess runs calls against the module at the same time, which is what the
+// wasmAdapter mutex guards. It reproduces the race between readOutput's ParseOutput and Prompt's
+// EncodeCommand that crashed on unsafe.Slice: len out of range.
 func TestWasmPiAdapter_ConcurrentAccess(t *testing.T) {
 	adapter := loadPiWasm(t)
 
@@ -147,8 +146,6 @@ func TestWasmPiAdapter_ConcurrentAccess(t *testing.T) {
 	var wg sync.WaitGroup
 	errors := make(chan error, 20)
 
-	// Simulate concurrent ParseOutput (from readOutput goroutine) and
-	// EncodeCommand (from Prompt goroutine) calls
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 		go func(i int) {
@@ -178,7 +175,6 @@ func TestWasmPiAdapter_ConcurrentAccess(t *testing.T) {
 		}(i)
 	}
 
-	// Also interleave HandleUIRequest and SubprocessConfig calls
 	for i := 0; i < 5; i++ {
 		wg.Add(1)
 		go func(i int) {

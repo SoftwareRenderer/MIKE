@@ -34,7 +34,7 @@ func TestBuildExtensionCreateArgs_ProjectMountOutsidePolicyIsSkipped(t *testing.
 }
 
 func TestBuildExtensionCreateArgs_ProjectMountInsidePolicyIsMounted(t *testing.T) {
-	// The control case: a workspace that really is under a root still gets its mount, so the
+	// The control case: a workspace that is under a root still gets its mount, so the
 	// check above is a refusal and not every mount being skipped.
 	allowed := t.TempDir()
 	worktree := filepath.Join(allowed, "worktrees", "task-1")

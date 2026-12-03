@@ -11,12 +11,12 @@
     let streaming = $state(false);
     let message = $state('');
     let editedMessage = $state('');
-    // Caller-provided button labels stay raw: only the absence of one is copy, and resolving
-    // it in a derived is what lets a locale switch re-label an already-open dialog.
+    // A label the caller gave stays raw: only the absence of one is copy, and resolving it in a derived is
+    // what lets a locale switch re-label an already-open dialog.
     let confirmOverride = $state<string | null>(null);
     let cancelOverride = $state<string | null>(null);
-    // The commit click asks for commit + merge + Done and a merge conflict only interrupts it
-    // (docs/commit-and-done.md) — this label must keep saying "and move to Done", never "cancel".
+    // The commit click asks for commit, merge and Done, and a merge conflict only interrupts it
+    // (docs/commit-and-done.md), so this label must keep saying "and move to Done", never "cancel".
     let confirmText = $derived(confirmOverride ?? t('chat.review.commitAndDone'));
     let cancelText = $derived(cancelOverride ?? t('app.cancel'));
     let authorName = $state('');
@@ -26,7 +26,7 @@
     let resolveFn: ((value: string | null) => void) | null = $state(null);
     let textareaRef: HTMLTextAreaElement | null = $state(null);
     let abortController: AbortController | null = null;
-    // Ref to survive effect re-runs; guards against duplicate stream requests.
+    // The ref survives effect re-runs and guards against a duplicate stream request.
     const streamState = { count: 0 };
 
     function dismiss(value: string | null) {
@@ -62,7 +62,7 @@
 
     function handleMessageChange() {
         editedMessage = message;
-        // Cancel streaming commit generation when the user starts typing
+        // Typing cancels the running generation.
         if (streaming && abortController) {
             abortController.abort();
             abortController = null;
@@ -70,8 +70,8 @@
         }
     }
 
-    // Paint the preview stream. Framing, the request and the frame payloads are the API layer's;
-    // this only decides what each event does to the dialog.
+    // startPreview draws the stream. Framing, the request and the frame payloads are the API layer's; this
+    // only decides what each event does to the dialog.
     async function startPreview(projectId: string, taskId: string) {
         abortController = new AbortController();
         streaming = true;
@@ -91,7 +91,6 @@
                     case 'token': {
                         message += frame.content;
                         editedMessage = message;
-                        // Auto-scroll textarea
                         setTimeout(() => {
                             if (textareaRef) {
                                 textareaRef.scrollTop = textareaRef.scrollHeight;
@@ -118,7 +117,7 @@
             }
         } catch (e) {
             if (isAborted(e)) {
-                // User cancelled, don't show error
+                // The person cancelled, so no error is shown.
                 return;
             }
             console.error('Commit preview stream failed:', e);
@@ -131,7 +130,7 @@
     $effect(() => {
         const value = dialogStore.commitDialogSlot.pending;
         if (value) {
-            // Only initialize on first run; re-runs would wipe streamed tokens.
+            // Initialization happens on the first run only; a re-run would wipe the streamed tokens.
             if (streamState.count === 0) {
                 message = value.message || '';
                 editedMessage = value.message || '';
@@ -157,7 +156,7 @@
                 }
             }
 
-            // Abort only on dialog close, not on effect re-runs.
+            // The abort belongs to the dialog closing, not to an effect re-run.
             return () => {
                 if (dialogStore.commitDialogSlot.pending === null && abortController) {
                     abortController.abort();
@@ -181,7 +180,6 @@
     let placeholderText = $derived(streaming ? t('chat.commit.generating') : t('chat.commit.placeholder'));
 
     $effect(() => {
-        // When streaming finishes and message is populated, focus the textarea.
         if (open && !streaming && message) {
             setTimeout(() => {
                 textareaRef?.focus();
@@ -243,7 +241,6 @@
 {/if}
 
 <style>
-    /* Screen-reader only utility */
 
     :global(.overlay.commit-dialog-overlay) {
         animation: fade-in var(--dur-base) ease-out;

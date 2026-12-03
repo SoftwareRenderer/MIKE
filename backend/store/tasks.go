@@ -233,7 +233,7 @@ const inFlightStates = "('running','pulling_image')"
 
 // UpdateTask updates all fields of the task. Ownership guard: it must not move a row into an
 // in-flight execution_state — callers hand in a long-lived copy, so a stale one (a shutting
-// down executor) would restart a run StopTask had just ended. UpdateTaskClaimingExecution is
+// down executor) would restart a run StopTask had ended. UpdateTaskClaimingExecution is
 // the version that may start a run.
 //
 // moved_at advances only when the column changes: SQLite evaluates SET expressions against the
@@ -269,7 +269,7 @@ func (s *Store) updateTask(t *types.Task, claim bool) error {
 		t.LlamaServerURL, t.ModelName, ptrStr(t.ReasoningEffort), t.MaxConsecutiveFailedTurns, B2I(t.AutoCommit), B2I(t.AutoMerge), B2I(t.SubtasksAutoMerge), t.OperatingMode, ptrStr(t.ParentTaskID), B2I(t.Autostarted), B2I(t.TitleGenerating), B2I(t.TitleLLM), ptrStr(t.CurrentThreadID), assignedPortsJSON, t.SessionCost, now.Format(time.RFC3339), t.ID)
 
 	var movedAt string
-	// The row answers with the state it actually holds; typing the scan target keeps
+	// The row answers with the state it holds; typing the scan target keeps
 	// the assignment below from accepting anything the database happened to contain.
 	var storedExec types.ExecutionState
 	// Both writers can run while this copy lives: the sandbox sink and the dismiss route.
@@ -280,8 +280,8 @@ func (s *Store) updateTask(t *types.Task, claim bool) error {
 		args...,
 	).Scan(&movedAt, &storedExec, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &memAlerted, &ackPeak, &ackKills, &ackLimit)
 	if err != nil {
-		// No row matched (task deleted concurrently): same outcome as the 0-rows-affected
-		// case the previous Exec-based update returned without error for.
+		// No row matched (task deleted concurrently): the same outcome as 0 rows affected,
+		// which is not an error.
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -389,7 +389,7 @@ func (s *Store) ClearTitleGenerating(projectID, taskID string) error {
 	return s.updateTaskColumn(taskID, projectID, "title_generating", 0)
 }
 
-// SetTaskBranchIfEmpty sets branch only if empty. Returns true on success.
+// SetTaskBranchIfEmpty writes branch only when it is empty, and reports whether it wrote.
 func (s *Store) SetTaskBranchIfEmpty(taskID, projectID, branch string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -409,8 +409,8 @@ func (s *Store) ClearTaskBranch(taskID, projectID string) error {
 	return s.updateTaskColumn(taskID, projectID, "branch", "")
 }
 
-// SetTaskBranch unconditionally sets the branch of a task. Used by
-// recoverMissingBranch to update a stale branch reference.
+// SetTaskBranch writes the branch of a task whatever it holds. recoverMissingBranch() uses it to
+// replace a stale branch reference.
 func (s *Store) SetTaskBranch(taskID, projectID, branch string) error {
 	return s.updateTaskColumn(taskID, projectID, "branch", branch)
 }
@@ -497,7 +497,7 @@ func (s *Store) ClearStaleSummarizing() error {
 	return s.clearStaleFlag("summarizing")
 }
 
-// SetTaskSummarizing updates ONLY the summarizing flag (and updated_at) in a
+// SetTaskSummarizing updates only the summarizing flag (and updated_at) in a
 // single targeted statement. The flag is transition-owned — never written by
 // the full-row UpdateTask — so concurrent full-row writes from stale task
 // copies cannot resurrect a flag that was already cleared (which would leave

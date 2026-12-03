@@ -1,14 +1,13 @@
 package types
 
-// ApplyTaskCreationDefaults sets auto_commit, auto_merge, and subtasks_auto_merge
-// on a new task using config defaults and parent inheritance.
+// ApplyTaskCreationDefaults sets auto_commit, auto_merge and subtasks_auto_merge on a new task
+// from the config defaults and, when a parent is given, from that parent. The order is config
+// defaults, then parent inheritance, then the prerequisite guard: a task that auto-merges also
+// auto-commits.
 //
-// Order: config defaults → parent inheritance (if parent provided) → prerequisite guard.
-//
-// If skipFields is non-nil, fields present in it are not overwritten (allows the
-// caller to preserve explicit client-provided values). Pass nil to always apply.
+// A field named in skipFields is not overwritten, which is how a caller keeps the value the client
+// sent. A nil skipFields applies every default.
 func ApplyTaskCreationDefaults(task *Task, cfg *Config, parent *Task, skipFields map[string]struct{}) {
-	// Apply config defaults
 	if cfg != nil {
 		if cfg.DefaultAutoCommit != nil {
 			if skipFields == nil || !hasSkipField(skipFields, "auto_commit") {
@@ -27,7 +26,6 @@ func ApplyTaskCreationDefaults(task *Task, cfg *Config, parent *Task, skipFields
 		}
 	}
 
-	// For child tasks, inherit auto_commit/auto_merge from parent
 	if parent != nil {
 		if skipFields == nil || !hasSkipField(skipFields, "auto_commit") {
 			task.AutoCommit = parent.AutoCommit
@@ -37,7 +35,6 @@ func ApplyTaskCreationDefaults(task *Task, cfg *Config, parent *Task, skipFields
 		}
 	}
 
-	// Auto-commit is a prerequisite for auto-merge — ensure consistency
 	if task.AutoMerge {
 		task.AutoCommit = true
 	}
@@ -56,10 +53,10 @@ func ClearSubtaskBaseBranch(task *Task) {
 
 // SubtaskStatusFor is the status a new subtask gets from its parent's status.
 //
-// A started parent gets an in_progress child (callers pair it with ExecStateIdle, the
-// "Pending" badge) so it sits under its parent instead of in Backlog - the column
-// MoveTask refuses to move it into. Any other parent gets a backlog child. This only
-// places the card; it never starts a run.
+// A started parent gets an in_progress child (callers pair it with ExecStateIdle, the "Pending"
+// badge), so the card sits under its parent and not in Backlog — the column MoveTask refuses to
+// move it into. Any other parent gets a backlog child. This only places the card; it never starts
+// a run.
 func SubtaskStatusFor(parent Status) Status {
 	if parent == StatusInProgress {
 		return StatusInProgress

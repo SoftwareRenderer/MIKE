@@ -54,8 +54,8 @@ func (s *Store) CreateProject(p *types.Project) error {
 }
 
 // projectColumns lists the projects table columns in the exact order scanProject
-// reads them. Keep the two in step — a SELECT built from anything else will scan
-// silently wrong values, not fail.
+// reads them. The two must stay in step: a SELECT built from anything else scans
+// wrong values without failing.
 const projectColumns = `id, name, path, origin_branch, sandbox_enabled, sandbox_network_isolation, sandbox_image, sandbox_dockerfile_path, sandbox_build_context, sandbox_memory_limit, sandbox_forward_ports, sandbox_mounts, sandbox_envs, sandbox_capabilities, commit_assisted_by, mcp_server_ids, git_author_name, git_author_email, cloned, created_at, updated_at`
 
 // scanProject reads one project row from either a *sql.Row or an *sql.Rows cursor

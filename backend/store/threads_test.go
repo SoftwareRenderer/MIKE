@@ -86,7 +86,6 @@ func TestGetThreadsByTask(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("expected 3 threads, got %d", len(got))
 	}
-	// Should be ordered by created_at
 	if got[0].ID != "th-1" || got[1].ID != "th-2" || got[2].ID != "th-3" {
 		t.Fatalf("unexpected order: %v, %v, %v", got[0].ID, got[1].ID, got[2].ID)
 	}
@@ -103,7 +102,7 @@ func TestSetActiveThread(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// Create 3 threads, first one active
+	// Three threads, the first one active
 	th1 := newThread("th-1", "task-1", "Main")
 	th1.IsActive = true
 	th2 := newThread("th-2", "task-1", "Fork #1")
@@ -115,7 +114,6 @@ func TestSetActiveThread(t *testing.T) {
 		}
 	}
 
-	// Activate th-2
 	if err := s.SetActiveThread("th-2"); err != nil {
 		t.Fatalf("set active thread: %v", err)
 	}
@@ -241,8 +239,8 @@ func TestGetThreadsByCheckpointMessageTime(t *testing.T) {
 	}
 }
 
-// TestCopyMessagesToThread_EntryBoundary: an assistant row and the tool calls it issued are one entry,
-// and a fork contains whole entries — never half of one, never a row from the next.
+// TestCopyMessagesToThread_EntryBoundary pins that an assistant row and the tool calls it issued are one
+// entry, and a fork contains whole entries — never half of one, never a row from the next.
 func TestCopyMessagesToThread_EntryBoundary(t *testing.T) {
 	s := testStore(t)
 	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
@@ -320,8 +318,8 @@ func TestCopyMessagesToThread_EntryBoundary(t *testing.T) {
 	}
 }
 
-// TestCopyMessagesToThread_PayloadFidelity: every column that gives a row its meaning travels, and the
-// copied tool_call row points at the copied assistant row, not the parent's.
+// TestCopyMessagesToThread_PayloadFidelity pins that every column that gives a row its meaning travels,
+// and the copied tool_call row points at the copied assistant row, not the parent's.
 func TestCopyMessagesToThread_PayloadFidelity(t *testing.T) {
 	s := testStore(t)
 	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
@@ -418,7 +416,7 @@ func TestCopyMessagesToThread_PayloadFidelity(t *testing.T) {
 		t.Error("is_loop_hint lost — the fork would feed a parent's loop hint to the model as real input")
 	}
 
-	// The copy reports the snapshots it inherited, keyed by the FORK's row ids, so the caller can pin
+	// The copy reports the snapshots it inherited, keyed by the fork's own row ids, so the caller can pin
 	// them for the fork instead of leaving them alive only through the parent thread's refs.
 	if len(inherited) != 1 || inherited[0].CommitHash != "deadbeef" || inherited[0].MessageID != a1.ID {
 		t.Errorf("inherited checkpoints = %+v, want one {%s deadbeef}", inherited, a1.ID)
@@ -434,9 +432,9 @@ func roleSeq(msgs []types.TaskMessage) string {
 	return strings.Join(roles, ",")
 }
 
-// TestCopyMessagesToThread_CutRowNotInSourceThread: the cutoff fallback reads through the handle the copy
-// was given — the store has one connection, so a second handle there waits for the transaction running it.
-// The timeout only catches a hang; a copy that works takes milliseconds.
+// TestCopyMessagesToThread_CutRowNotInSourceThread pins that the cutoff fallback reads through the handle
+// the copy was given — the store has one connection, so a second handle there waits for the transaction
+// running it. The timeout only catches a hang; a copy that works takes milliseconds.
 func TestCopyMessagesToThread_CutRowNotInSourceThread(t *testing.T) {
 	const watchdog = 30 * time.Second
 	s := testStore(t)

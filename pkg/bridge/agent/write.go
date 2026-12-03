@@ -10,7 +10,7 @@ import (
 	"mike/pkg/bridge/protocol"
 )
 
-// handleWrite writes content to a file atomically (temp file + rename).
+// handleWrite writes the content of the request to a file. It creates the parent directory first.
 func handleWrite(h *handler, out io.Writer, req *protocol.Request) error {
 	p, err := toolParams(req, "write", func(p *protocol.WriteParams) string { return p.Path })
 	if err != nil {

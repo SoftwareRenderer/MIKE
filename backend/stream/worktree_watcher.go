@@ -18,7 +18,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// DiffStatsEvent holds data for a diff stats broadcast to clients.
+// DiffStatsEvent carries the values of one task_diff_stats broadcast.
 type DiffStatsEvent struct {
 	ProjectID           string
 	TaskID              string
@@ -62,8 +62,8 @@ type WorktreeWatcher struct {
 	diffCache   sync.Map
 	broadcast   diffBroadcastFn
 	updateCache diffCacheUpdateFn
-	// busy reports whether someone is rewriting a task's worktree right now. It is written under mu while
-	// computes run, so rewriting reads it under mu too; nil means nobody said how to ask.
+	// busy reports whether a task's worktree is being rewritten. mu guards it, because a compute reads it
+	// while running, and a nil predicate reports nobody.
 	busy        func(taskID string) bool
 	worktreeMgr *git.WorktreeManager
 
@@ -75,13 +75,13 @@ type WorktreeWatcher struct {
 	workerWg sync.WaitGroup
 	inFlight map[string]bool // taskID in pool or being processed
 
-	// FS event broadcasting (mirrors ProjectWatcher for task worktrees)
+	// The fs event queue mirrors ProjectWatcher for task worktrees.
 	fsBroadcast  fsBroadcastFn
 	fsDebounces  map[string]*time.Timer
 	fsEventQueue map[string]string // taskID -> "op:path" (debounced, coalesced)
 }
 
-// NewWorktreeWatcher creates a new WorktreeWatcher with a bounded worker pool.
+// NewWorktreeWatcher creates a watcher and starts its bounded worker pool.
 func NewWorktreeWatcher(worktreeMgr *git.WorktreeManager, broadcast diffBroadcastFn, updateCache diffCacheUpdateFn, fsBroadcast fsBroadcastFn) (*WorktreeWatcher, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -114,8 +114,8 @@ func NewWorktreeWatcher(worktreeMgr *git.WorktreeManager, broadcast diffBroadcas
 	return ww, nil
 }
 
-// Watch starts monitoring a task's worktree directory for file changes.
-// Watch ignores diff baseline; it can change (e.g. fork or target move) while live.
+// Watch starts monitoring a task's worktree directory for file changes. It ignores the diff baseline, which
+// can change while the watch is live: a fork, or a move of the target branch.
 func (ww *WorktreeWatcher) Watch(taskID, projectID string) error {
 	path, err := ww.worktreeMgr.WorktreePath(taskID)
 	if err != nil {
@@ -125,7 +125,6 @@ func (ww *WorktreeWatcher) Watch(taskID, projectID string) error {
 	ww.mu.Lock()
 	defer ww.mu.Unlock()
 
-	// Remove existing watcher if re-watching
 	if info, exists := ww.worktrees[taskID]; exists {
 		_ = ww.watcher.Remove(info.path)
 		delete(ww.pathCache, info.path+string(filepath.Separator))
@@ -150,7 +149,7 @@ func (ww *WorktreeWatcher) Watch(taskID, projectID string) error {
 		return err
 	}
 
-	// Watch git index dir to detect stage/unstage operations.
+	// The git index dir is watched so a stage or unstage is seen.
 	wtInfo := ww.worktrees[taskID]
 	indexDir := resolveGitIndexDir(path)
 	if indexDir != "" {
@@ -197,10 +196,8 @@ func (ww *WorktreeWatcher) Unwatch(taskID string) {
 	logging.For(logging.Watcher).With(logging.TaskID, taskID).Infof("stopped watching")
 }
 
-// Close stops the watcher and its worker pool.
-//
-// Must release mutex before workerWg.Wait() to avoid deadlock with
-// computeAndBroadcast's deferred cleanup.
+// Close stops the watcher and its worker pool. It releases mu before waiting for the workers, which finish
+// a compute that takes mu.
 func (ww *WorktreeWatcher) Close() {
 	ww.mu.Lock()
 	for _, timer := range ww.throttles {
@@ -226,8 +223,8 @@ func (ww *WorktreeWatcher) Close() {
 	logging.For(logging.Watcher).Info("closed")
 }
 
-// isClosed reports whether Close has begun. Coded such that timers firing
-// after Close() still synchronize on ww.mu before accessing released maps.
+// isClosed reports whether Close has begun. A caller holds mu when it asks, so a timer that fires after
+// Close still serializes against the maps Close releases.
 func (ww *WorktreeWatcher) isClosed() bool {
 	select {
 	case <-ww.doneCh:
@@ -237,8 +234,8 @@ func (ww *WorktreeWatcher) isClosed() bool {
 	}
 }
 
-// scheduleDiff queues a diff compute for the task. Re-arms if a compute
-// is in flight to avoid stale panels.
+// scheduleDiff queues a diff compute for the task. When a compute is already in flight it re-arms, so the
+// panel ends on the latest state instead of the one being computed.
 func (ww *WorktreeWatcher) scheduleDiff(taskID, projectID string) {
 	ww.mu.Lock()
 	if ww.isClosed() {
@@ -265,7 +262,7 @@ func (ww *WorktreeWatcher) scheduleDiff(taskID, projectID string) {
 	}
 }
 
-// StartEventLoop runs the fsnotify event loop. Call in a goroutine.
+// StartEventLoop runs the fsnotify event loop. Call it in a goroutine.
 func (ww *WorktreeWatcher) StartEventLoop() {
 	runWatcherEventLoop(ww.watcher, "watcher", ww.handleEvent)
 }
@@ -283,8 +280,8 @@ func (ww *WorktreeWatcher) handleEvent(event fsnotify.Event) {
 	} else if tid, ok := ww.pathCache[event.Name+string(filepath.Separator)]; ok {
 		taskID = tid
 	} else {
-		// Git index dir (outside worktree): events fire on the dir or files
-		// within it (e.g. <gitdir>/index), so prefix-match the gitdir.
+		// A git index dir sits outside the worktree, and its events name the dir or a file inside it
+		// (<gitdir>/index), so the dir is matched by prefix.
 		for dir, tid := range ww.indexDirToTask {
 			if event.Name == dir || strings.HasPrefix(event.Name, dir+string(filepath.Separator)) {
 				taskID = tid
@@ -292,7 +289,7 @@ func (ww *WorktreeWatcher) handleEvent(event fsnotify.Event) {
 			}
 		}
 		if taskID == "" {
-			// Fall back to a cached ancestor directory of the event.
+			// The event can name a file below a directory the cache holds.
 			taskID = lookupWatchedOwner(ww.pathCache, event.Name)
 		}
 	}
@@ -308,14 +305,14 @@ func (ww *WorktreeWatcher) handleEvent(event fsnotify.Event) {
 		return
 	}
 
-	// For git index events, only react to index file changes (stage/unstage).
+	// Inside the git index dir only the index and its temporary answer.
 	if info.gitIndexDir != "" && (event.Name == info.gitIndexDir || strings.HasPrefix(event.Name, info.gitIndexDir+string(filepath.Separator))) {
 		base := filepath.Base(event.Name)
 		parent := filepath.Dir(event.Name)
 		if base == "index" {
-			// proceed
+			// The index file is the stage and unstage signal.
 		} else if parent == info.gitIndexDir && !isGitMetadataFile(base) {
-			// temp file in index dir — proceed
+			// A temporary beside the index is git rewriting it.
 		} else {
 			ww.mu.Unlock()
 			return
@@ -333,7 +330,7 @@ func (ww *WorktreeWatcher) handleEvent(event fsnotify.Event) {
 		return
 	}
 
-	// Watch new directories created inside the worktree.
+	// A directory created inside the worktree needs its own watch.
 	if event.Op&(fsnotify.Create|fsnotify.Write) != 0 && fsutil.RelInsideRoot(relPath) {
 		if absPath, err := filepath.Abs(event.Name); err == nil {
 			if dirInfo, err := filepath.EvalSymlinks(absPath); err == nil {
@@ -348,7 +345,7 @@ func (ww *WorktreeWatcher) handleEvent(event fsnotify.Event) {
 		}
 	}
 
-	// Broadcast fs events (debounced, like ProjectWatcher)
+	// The fs event broadcast is debounced per task.
 	var fsOp string
 	if event.Op&(fsnotify.Create|fsnotify.Write) != 0 {
 		if _, err := os.Stat(event.Name); err == nil {
@@ -388,13 +385,12 @@ func (ww *WorktreeWatcher) handleEvent(event fsnotify.Event) {
 		ww.fsDebounces[taskID] = timer
 	}
 
-	// Throttle: at most one diff compute every 1s per task.
 	ww.armCompute(taskID, info.projectID)
 	ww.mu.Unlock()
 }
 
-// rewriting asks the predicate whether this task's worktree is being rewritten right now. With no predicate it
-// says no: a watcher that declined every question would publish nothing.
+// rewriting reports whether this task's worktree is being rewritten. A watcher with no predicate reports
+// nobody.
 func (ww *WorktreeWatcher) rewriting(taskID string) bool {
 	ww.mu.Lock()
 	probe := ww.busy
@@ -405,8 +401,8 @@ func (ww *WorktreeWatcher) rewriting(taskID string) bool {
 // computeThrottle is the per-task gap between diff computes.
 const computeThrottle = time.Second
 
-// armCompute records that a compute is owed for this task, unless one already is. Called with mu held; the
-// timer is what asks again, since an fsnotify event is spent once.
+// armCompute records that a compute is owed for this task, unless one already is. Callers hold mu. The
+// timer asks again, because an fsnotify event is spent once.
 func (ww *WorktreeWatcher) armCompute(taskID, projectID string) {
 	if _, exists := ww.throttles[taskID]; exists {
 		return
@@ -475,7 +471,8 @@ func (ww *WorktreeWatcher) computeAndBroadcast(taskID, projectID string) {
 		return
 	}
 
-	// The read was not under the lock, so a rewrite that began mid-compute cannot be told from a complete one.
+	// The read was not under the lock, so a rewrite that began during it cannot be told from a complete
+	// compute.
 	if ww.rewriting(taskID) {
 		ww.deferCompute(taskID, projectID)
 		return
@@ -500,8 +497,8 @@ func (ww *WorktreeWatcher) computeAndBroadcast(taskID, projectID string) {
 		ww.updateCache(taskID, diffResult)
 	}
 
-	// The merge check runs against the target branch name (BaseRef), not the fixed BaseCommit SHA, so
-	// it reflects the current state of the target branch.
+	// The merge check reads the target branch name (BaseRef), not the fixed BaseCommit SHA, so it follows
+	// the current state of the target branch.
 	var alreadyMerged bool
 	if task != nil {
 		ww.mu.Lock()
@@ -532,9 +529,8 @@ func (ww *WorktreeWatcher) computeAndBroadcast(taskID, projectID string) {
 	}
 }
 
-// DiffDigest reports the diff the last broadcast described: the hash
-// `task_diff_stats` carries and how many paths are staged. ok=false means
-// no diff has been computed yet.
+// DiffDigest reports the diff the last broadcast described: the hash task_diff_stats carries and how many
+// paths are staged. ok is false when no diff has been computed.
 func (ww *WorktreeWatcher) DiffDigest(taskID string) (hash string, staged int, ok bool) {
 	raw, found := ww.diffCache.Load(taskID)
 	if !found {
@@ -547,8 +543,8 @@ func (ww *WorktreeWatcher) DiffDigest(taskID string) (hash string, staged int, o
 	return DiffHash(d), len(d.StagedPaths), true
 }
 
-// computeDiffDelta compares new file hashes with cached previous state.
-// Internal files are excluded.
+// computeDiffDelta returns the per-file hashes that changed and the paths that disappeared since the cached
+// diff for the task, and stores newDiff as that cache entry. Internal files are excluded.
 func computeDiffDelta(taskID string, newHashes map[string]string, newDiff *git.TaskDiff, cache *sync.Map) (changedHashes map[string]string, removedFiles []string) {
 	prevRaw, hasPrev := cache.Load(taskID)
 	prevHashes := map[string]string{}
@@ -586,7 +582,7 @@ func computeDiffDelta(taskID string, newHashes map[string]string, newDiff *git.T
 	return
 }
 
-// loadIgnoredDirs merges hardcoded dirs with .gitignore-discovered dirs.
+// loadIgnoredDirs merges the hardcoded directory names with the ones git reports as ignored.
 func loadIgnoredDirs(repoRoot string) map[string]struct{} {
 	result := make(map[string]struct{})
 	for name := range git.IgnoredDirs() {
@@ -637,8 +633,8 @@ func loadIgnoredDirs(repoRoot string) map[string]struct{} {
 	return result
 }
 
-// resolveGitIndexDir finds the git index dir from a worktree's .git file.
-// Returns empty string for regular repos.
+// resolveGitIndexDir returns the git index dir a worktree's .git file points at, and "" for a regular
+// repository.
 func resolveGitIndexDir(worktreePath string) string {
 	gitFile := filepath.Join(worktreePath, ".git")
 	info, err := os.Stat(gitFile)

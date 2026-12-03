@@ -99,7 +99,6 @@ async function sendChatMessage(page: Page, message: string): Promise<void> {
 test.describe.serial('Provider Task Concurrency', () => {
   let projectId: string;
 
-  // page is per-test — use per-test hooks (single test here).
   test.beforeEach(async ({ page }) => {
     await setMockConcurrency(page, 1);
     await page.goto('/');

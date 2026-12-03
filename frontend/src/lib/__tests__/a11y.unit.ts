@@ -13,7 +13,7 @@ describe('createFocusTrap', () => {
         `;
         document.body.appendChild(container);
         // A window-level Escape listener (like CardDetail's handler that closes
-        // the Task View) must NOT fire when a modal trap handles Escape.
+        // the Task View) must NOT run when a modal trap handles Escape.
         windowEscSpy = vi.fn<(e: KeyboardEvent) => void>();
         window.addEventListener('keydown', windowEscSpy);
     });
@@ -29,9 +29,8 @@ describe('createFocusTrap', () => {
         const trap = createFocusTrap(container, onClose);
         // Dispatch on the container — bubbles up through document to window.
         container.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        // The trap closed the modal...
         expect(onClose).toHaveBeenCalledTimes(1);
-        // ...but the window listener (e.g. the Task View close handler) never ran.
+        // The trap closed the modal, and the window listener (the Task View close handler) never ran.
         expect(windowEscSpy).not.toHaveBeenCalled();
         trap.destroy();
     });
@@ -78,17 +77,17 @@ describe('createFocusTrap', () => {
         const first = document.getElementById('first') as HTMLButtonElement;
         const second = document.getElementById('second') as HTMLButtonElement;
         // jsdom reports offsetParent as null, but the trap treats null as
-        // "hidden" — give the buttons a fake offsetParent so they're focusable.
+        // "hidden" — the buttons get a fake offsetParent so they are focusable.
         Object.defineProperty(first, 'offsetParent', { value: {} });
         Object.defineProperty(second, 'offsetParent', { value: {} });
         first.focus();
 
-        // Tab on last element wraps to first
+        // Tab on the last element wraps to the first.
         second.focus();
         second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
         expect(document.activeElement).toBe(first);
 
-        // Shift+Tab on first element wraps to last
+        // Shift+Tab on the first element wraps to the last.
         first.focus();
         first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }));
         expect(document.activeElement).toBe(second);

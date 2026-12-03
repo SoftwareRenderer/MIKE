@@ -109,8 +109,8 @@ func TestModelConfigWireNames(t *testing.T) {
 	})
 }
 
-// TestProviderUnmarshalNormalizesReasoningEffort: empty effort and legacy string
-// model lists normalize to "default".
+// TestProviderUnmarshalNormalizesReasoningEffort: an empty effort and a plain model-name string
+// list both normalize to "default".
 func TestProviderUnmarshalNormalizesReasoningEffort(t *testing.T) {
 	var p Provider
 	data := `{"name":"p","url":"http://x/v1","concurrency":1,"models":[{"name":"a"},{"name":"b","reasoning_effort":""},{"name":"c","reasoning_effort":"default"}]}`
@@ -123,7 +123,7 @@ func TestProviderUnmarshalNormalizesReasoningEffort(t *testing.T) {
 		}
 	}
 
-	// Legacy format: plain model-name strings normalize to the default level.
+	// A plain model-name string list normalizes to the default level.
 	var legacy Provider
 	legacyData := `{"name":"p","url":"http://x/v1","concurrency":1,"models":["m1","m2"]}`
 	if err := json.Unmarshal([]byte(legacyData), &legacy); err != nil {

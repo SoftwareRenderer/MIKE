@@ -3,17 +3,17 @@
 //	logging.For(logging.Merge).With(logging.TaskID, task.ID).Infof("merged into %s", branch)
 //	time=... level=INFO component=merge task_id=frost-amber-quartz msg="merged into main"
 //
-// Subsystem and ids are fields, never message text, so one subsystem has one name and "everything
-// about this task" is a grep on task_id=. Output is a text handler on stderr.
+// The subsystem and the ids are fields, never message text, so one subsystem has one name and
+// one grep on task_id= finds everything about a task. Output is a text handler on stderr.
 //
-// Levels, in order of how much they should be noticed:
+// Levels, from the most to the least urgent:
 //
 //	Error - the fault reaches the user: an error event, an HTTP error response, a failed start.
 //	Warn  - something went wrong and the run continued: a retry, a fallback in use.
 //	Info  - a state change worth keeping: a task started, a sandbox was created, a merge landed.
 //	Debug - chatter nobody acts on, but that explains a surprise: per-request plumbing.
 //
-// MIKE_LOG_LEVEL or --log-level picks the threshold; default info.
+// MIKE_LOG_LEVEL or --log-level picks the threshold; the default is info.
 package logging
 
 import (
@@ -26,32 +26,17 @@ import (
 	"sync"
 )
 
-// Attribute keys. Using the constants means a filter survives a rename.
+// Attribute keys. A filter written against a constant survives a rename.
 const (
 	TaskID    = "task_id"
 	ProjectID = "project_id"
-	// BuildID names one image build, and is the only way a leftover container or scratch directory can be
-	// traced back to the run that left it.
+	// BuildID names one image build. It is the only way back from a leftover container or scratch
+	// directory to the run that left it.
 	BuildID = "build_id"
 )
 
-// Components is the whole vocabulary of subsystem names. Copy one; do not invent one. The merges
-// below are deliberate -- old tags each one replaced:
-//
-//	merge      <- merge, sync-merge, commit-and-done, move, move-descendants,
-//	             ensure-parent-branch, propagate-subtasks-auto-merge, merge-msg, auto-commit
-//	worktree   <- gc, prune, worktree, stage, checkpoint, snapshots, diff-snapshot
-//	startup    <- auto-start, lazy-start, start, start-parent, start-subtask, init, connect
-//	tools      <- tool, ask_question, create_task, edit_task, view_tasks, request_review
-//	generate   <- title-gen, commit-message, checkpoint-label, commit-preview-stream
-//	recovery   <- recover, panic, PANIC, agent-panic   (bridge-recovery -> bridge)
-//	thread     <- thread, thread-fork, thread-switch, thread-name
-//	watcher    <- watcher, branch-watcher, project-watcher
-//	lsp        <- lsp, lsp-diag, lsp-env
-//	sandbox    <- sandbox, sandbox-config, ext-sandbox   (sandboxruntime -> runtime)
-//	agent      <- agent, wasm-adapter, agent-registry
-//
-// Name the subsystem a reader would grep for, and prefer an entry that already exists.
+// Components is the whole vocabulary of subsystem names. Copy one; do not invent one. Name the
+// subsystem a reader would grep for, and prefer an entry that already exists.
 const (
 	Agent      = "agent"
 	Auth       = "auth"
@@ -65,7 +50,7 @@ const (
 	LLM        = "llm"
 	LSP        = "lsp"
 	// MCP is the client side of a registered Model Context Protocol server: connecting, listing its
-	// tools, calling one, and the registry row that holds its address and headers.
+	// tools, calling one, and the registry row holding its address and headers.
 	MCP       = "mcp"
 	Main      = "main"
 	Managers  = "managers"
@@ -93,18 +78,19 @@ var (
 	mu       sync.RWMutex
 	levelVar slog.LevelVar
 	base     = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: &levelVar}))
-	// sink is where base writes. Banner needs the writer behind the handler, and it is swapped with it.
+	// sink is where base writes. Banner needs the writer behind the handler, so the two are swapped
+	// together.
 	sink  io.Writer = os.Stderr
 	cache           = map[string]*Logger{}
 )
 
-// Logger is bound to one component and a set of attributes. The f-methods format eagerly, as
-// log.Printf did, so a converted call site says the same thing at the same time.
+// Logger carries one component and a set of attributes. The f-methods are printf wrappers, so
+// go vet checks every call site.
 type Logger struct {
 	inner *slog.Logger
 }
 
-// For returns the logger for a component. Repeated calls share one logger.
+// For returns the logger of a component. Repeated calls share one logger.
 func For(component string) *Logger {
 	mu.RLock()
 	l, ok := cache[component]
@@ -122,7 +108,7 @@ func For(component string) *Logger {
 	return l
 }
 
-// With returns a logger carrying one more attribute. It takes a single pair so a key cannot be
+// With returns a logger carrying one more attribute. It takes a single pair, so a key cannot be
 // left without its value: For(Merge).With(TaskID, task.ID).
 func (l *Logger) With(key string, value any) *Logger {
 	if key == "" {
@@ -135,7 +121,6 @@ func (l *Logger) With(key string, value any) *Logger {
 // detail goes in the message, and detail worth filtering becomes a component.
 
 func (l *Logger) logf(level slog.Level, format string, args ...any) {
-	// Skip the Sprintf when the level is off.
 	if !l.inner.Enabled(context.Background(), level) {
 		return
 	}
@@ -157,13 +142,13 @@ func (l *Logger) Errorf(format string, args ...any) { l.logf(slog.LevelError, fo
 // Info logs a message with no formatting.
 func (l *Logger) Info(msg string) { l.inner.Info(msg) }
 
-// Warn takes a message with no format and no args, for a string that is already the sentence — a
-// resolved-configuration warning, say. The f-suffixed form is what go vet checks; this one exists so
-// a caller does not write Warnf("%s", x) to get the same line.
+// Warn takes a message that is already the sentence, with no format and no arguments. The
+// f-suffixed forms are what go vet checks; this one exists so a caller does not write
+// Warnf("%s", x) to get the same line.
 func (l *Logger) Warn(msg string) { l.inner.Warn(msg) }
 
-// ParseLevel reports an error for a name that is not a level, so startup can refuse instead of
-// quietly changing how much of the log the operator sees.
+// ParseLevel returns an error for a name that is not a level, so startup can refuse the variable
+// rather than change how much of the log the operator sees.
 func ParseLevel(name string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "debug":
@@ -179,14 +164,14 @@ func ParseLevel(name string) (slog.Level, error) {
 }
 
 // SetLevel sets verbosity from a name; an unknown name means Info. Startup uses ParseLevel and
-// refuses instead of guessing.
+// refuses a name it does not know.
 func SetLevel(name string) {
 	lvl, _ := ParseLevel(name)
 	levelVar.Set(lvl)
 }
 
-// setOutput redirects the log and returns what to restore it to. It is process-wide and unexported:
-// only TestSink may re-point the shared log.
+// setOutput redirects the log and returns the function that restores it. It is process-wide and
+// unexported: only TestSink may re-point the shared log.
 func setOutput(w io.Writer) (restore func()) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -206,8 +191,9 @@ func setOutput(w io.Writer) (restore func()) {
 	}
 }
 
-// Banner writes text straight to the log's sink with no record prefix on any line, for output whose shape
-// matters. It shares the sink with the handler, so a test capturing with TestSink captures the banner too.
+// Banner writes text to the sink of the log with no record prefix on any line, for output whose
+// shape matters. It shares the sink with the handler, so a test capturing with TestSink captures the
+// banner too.
 func Banner(text string) {
 	if text == "" {
 		return
@@ -220,20 +206,21 @@ func Banner(text string) {
 	_, _ = io.WriteString(sink, text)
 }
 
-// TestSink captures the log for the duration of a test. It replaces log.SetOutput(&buf), which no
-// longer sees these lines.
+// TestSink captures the log for the duration of a test. log.SetOutput does not reach these lines:
+// the handler holds its own writer.
 func TestSink() (buf *SafeBuffer, restore func()) {
 	b := &SafeBuffer{}
 	return b, setOutput(b)
 }
 
-// SafeBuffer is written concurrently: the exec loop, websocket goroutines and shutdown steps overlap
-// at shutdown.
+// SafeBuffer is written concurrently: the exec loop, the websocket goroutines and the shutdown
+// steps overlap at shutdown.
 type SafeBuffer struct {
 	mu  sync.Mutex
 	buf strings.Builder
 }
 
+// Write appends p to the captured output.
 func (b *SafeBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

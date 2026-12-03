@@ -129,7 +129,7 @@ describe('the commit a history row diffs against', () => {
 // A deleted file's tab would keep showing bytes that are gone, and its draft and undo
 // history are saved under that path.
 
-// Open a file and pin it, so the next open doesn't replace it as the preview tab.
+// Open a file and pin it, so the next open does not replace it as the preview tab.
 const open = (path: string) => {
     const c = core();
     c.handleFileSelected(path, undefined, true);

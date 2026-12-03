@@ -1,9 +1,9 @@
 package extensions
 
-// The failure these guard is a row that says "installed" with no files behind it: the extension stays
-// enabled in the UI, its served document 404s, and it silently does nothing. The app restores those
-// files at startup from the commit each row pins — so what matters is which rows are trusted with a
-// recursive write, where that write may land, and that the bytes restored are the pinned ones.
+// The failure these cases guard is a row that says "installed" with no files behind it: the extension
+// stays enabled in the UI, its served document 404s, and it does nothing. The app restores those
+// files at startup from the commit each row pins, so what matters is which rows are trusted with a
+// recursive write, where that write lands, and that the bytes restored are the pinned ones.
 
 import (
 	"context"
@@ -27,8 +27,8 @@ func handlerFixture(t *testing.T) (*ExtensionHandler, *ExtensionStore, string) {
 	return NewExtensionHandler(extStore, NewExtensionSandboxManager(reg, extStore, sandboxruntime.Boot{}), reg, cfg), extStore, dir
 }
 
-// createRow stores an installed extension. The author is kept in the shape install stores it: the
-// already-slugified directory name.
+// createRow stores an installed extension and keeps the author in the shape install stores it: the
+// slugified directory name.
 func createRow(t *testing.T, store *ExtensionStore, id, author, name, source, repo, commit, subdir string) *Extension {
 	t.Helper()
 	ext := &Extension{
@@ -91,7 +91,7 @@ func TestClassifyMissingInstalls(t *testing.T) {
 	// A manifest that does not parse is as unusable as none.
 	writeManifest(t, root, "acme", "corrupt", "{not json")
 	createRow(t, store, "acme-corrupt-4", "acme", "corrupt", "registry", "https://example.invalid/r", strings.Repeat("d", 64), "ui/corrupt")
-	// A local install's files WERE the install: reported, never cloned.
+	// A local install's files are the install: reported, never cloned.
 	createRow(t, store, "local-plain-5", "local", "plain", "local", "", "", "")
 	// A git source that could not be fetched is reported with its reason, not attempted.
 	createRow(t, store, "acme-badcommit-6", "acme", "badcommit", "registry", "https://example.invalid/r", "main", "ui/badcommit")
@@ -232,7 +232,7 @@ func TestRepairMissingFiles_SkipsInFlightExtension(t *testing.T) {
 	if len(repaired) != 0 {
 		t.Errorf("repaired %v while an operation on that name is running", repaired)
 	}
-	// A skip is not a failure: the operation holding the guard may be installing those very files.
+	// A skip is not a failure: the operation holding the guard may be installing those files.
 	if len(refused) != 0 {
 		t.Errorf("refused = %v, want a skip to be neither a repair nor a failure", refused)
 	}

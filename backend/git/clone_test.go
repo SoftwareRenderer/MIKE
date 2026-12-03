@@ -11,9 +11,8 @@ import (
 	"testing"
 )
 
-// makeCloneSource creates a temporary non-bare git repo with `commits`
-// commits of a growing file (enough objects for git to emit
-// "Receiving objects" progress lines).
+// makeCloneSource creates a temporary non-bare git repository with `commits` commits of a growing file, enough
+// objects for git to emit "Receiving objects" progress lines.
 func makeCloneSource(t *testing.T, path string, commits int) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o755); err != nil {
@@ -23,8 +22,6 @@ func makeCloneSource(t *testing.T, path string, commits int) {
 	runGit(t, path, "config", "user.email", "test@test.com")
 	runGit(t, path, "config", "user.name", "Test")
 	for i := 0; i < commits; i++ {
-		// ~1KB per commit with unique content so the pack is large enough
-		// for git to emit "Receiving objects" progress lines.
 		line := fmt.Sprintf("line %d %s", i, strings.Repeat("x", 1020))
 		writeFile(t, path, "data.txt", line)
 		runGit(t, path, "add", "data.txt")
@@ -32,13 +29,11 @@ func makeCloneSource(t *testing.T, path string, commits int) {
 	}
 }
 
-// TestCloneArgs verifies the argv used for every clone: the transport lockdown
-// (-c protocol.ext.allow=never) must come BEFORE the `clone` subcommand, so the
-// process that parses the client-supplied URL is the one that carries it.
+// TestCloneArgs pins the argv used for every clone: the transport lockdown (-c protocol.ext.allow=never) must
+// come before the `clone` subcommand, so the process that parses the caller's URL is the one that carries it.
 func TestCloneArgs(t *testing.T) {
 	args := CloneArgs("https://example.com/x/y.git", "/tmp/dst")
 
-	// Locate the subcommand and the config override.
 	cloneIdx, cfgIdx := -1, -1
 	for i, a := range args {
 		if a == "clone" && cloneIdx == -1 {
@@ -60,7 +55,6 @@ func TestCloneArgs(t *testing.T) {
 	if cfgIdx+1 >= len(args) || args[cfgIdx+1] != "protocol.ext.allow=never" {
 		t.Errorf("expected `-c protocol.ext.allow=never`, got %v", args)
 	}
-	// Source and destination are the two trailing arguments, in order.
 	if args[len(args)-2] != "https://example.com/x/y.git" || args[len(args)-1] != "/tmp/dst" {
 		t.Errorf("src/dst not passed last in order: %v", args)
 	}
@@ -149,9 +143,8 @@ func TestCloneAnswersWatchedAndUnwatchedCallers(t *testing.T) {
 	}
 }
 
-// TestCloneEnv verifies the clone environment: no interactive credential prompt,
-// plus an explicit transport allowlist so helper transports (ext:, fd:, …) are
-// refused even on a host whose git config enables them.
+// TestCloneEnv pins the clone environment: no interactive credential prompt, plus an explicit transport
+// allowlist so helper transports (ext:, fd:, …) are refused even on a host whose git config enables them.
 func TestCloneEnv(t *testing.T) {
 	env := CloneEnv()
 
@@ -173,8 +166,8 @@ func TestCloneEnv(t *testing.T) {
 	}
 }
 
-// TestSubmoduleEnvRefusesRedirects: a submodule's URL is repository-chosen text, so the address the URL
-// screen refused is reachable through a redirect from an address it passed. git follows the initial
+// TestSubmoduleEnvRefusesRedirects holds that a submodule's URL is repository-chosen text, so the address
+// the URL screen refused is reachable through a redirect from an address it passed. git follows the initial
 // request's redirect unless told not to, and a `-c` on the `git submodule` command line never reaches the
 // clone git spawns for the child — only the environment does.
 func TestSubmoduleEnvRefusesRedirects(t *testing.T) {
@@ -203,19 +196,18 @@ func TestSubmoduleEnvRefusesRedirects(t *testing.T) {
 	}
 }
 
-// TestClone_HostileEnvironment proves the restriction does not depend on the
-// host's git config: even when the environment opens GIT_ALLOW_PROTOCOL to the
-// `ext` helper and an earlier `-c protocol.ext.allow=always` is present, the
-// flags CloneArgs/CloneEnv add win and `ext::` never executes.
+// TestClone_HostileEnvironment shows the restriction does not depend on the host's git config: even when the
+// environment opens GIT_ALLOW_PROTOCOL to the `ext` helper and an earlier `-c protocol.ext.allow=always` is
+// present, the flags CloneArgs and CloneEnv add win and `ext::` never executes.
 func TestClone_HostileEnvironment(t *testing.T) {
 	tmp := t.TempDir()
 	canary := filepath.Join(tmp, "pwned")
 
-	// Later -c wins in git, so our `protocol.ext.allow=never` (from CloneArgs)
-	// overrides the hostile one placed ahead of it.
+	// A later -c wins in git, so MIKE's `protocol.ext.allow=never` (from CloneArgs) overrides the hostile one
+	// placed ahead of it.
 	args := append([]string{"-c", "protocol.ext.allow=always"}, CloneArgs("ext::sh -c 'touch "+canary+"'", filepath.Join(tmp, "dst"))...)
 	cmd := exec.Command("git", args...)
-	// Go keeps the LAST duplicate of an env var, so this opens the allowlist...
+	// Go keeps the last duplicate of an env var, so this opens the allowlist...
 	cmd.Env = append(CloneEnv(), "GIT_ALLOW_PROTOCOL=ext:http:https:git:ssh:file")
 	out, err := cmd.CombinedOutput()
 
@@ -240,8 +232,8 @@ func TestClone_Error(t *testing.T) {
 	}
 }
 
-// TestValidateCloneURL is the shared gate every clone of a caller-supplied source
-// passes through — project creation and an extension checkout alike.
+// TestValidateCloneURL is the shared gate every clone of a caller-supplied source passes through — project
+// creation and an extension checkout alike.
 func TestValidateCloneURL(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -303,9 +295,8 @@ func TestValidateCloneURL(t *testing.T) {
 	}
 }
 
-// TestValidateCloneURL_AllowlistMatchesCloneEnv keeps the two halves of the
-// clone restriction in sync: every scheme the validator accepts must also be one
-// git is told to allow, and no helper transport may appear in either.
+// TestValidateCloneURL_AllowlistMatchesCloneEnv keeps the two halves of the clone restriction in sync: every
+// scheme the validator accepts is also one git is told to allow, and no helper transport appears in either.
 func TestValidateCloneURL_AllowlistMatchesCloneEnv(t *testing.T) {
 	for _, scheme := range CloneAllowedProtocols {
 		if err := ValidateCloneURL(scheme + "://example.com/repo.git"); err != nil {

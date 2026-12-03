@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// The browser must be told where an extension's files actually live, and it is
-// told from the same derivation the server reads, deletes and repairs through.
-// The case that started it: an unpublished pack placed flat at
-// <extensions>/<name>, which no client can infer from a manifest's author string.
+// The browser is told where an extension's files live from the same derivation the server reads,
+// deletes and repairs through: a pack placed flat at <extensions>/<name> is not inferable from a
+// manifest's author string.
 //
 // These go through `toResponse` rather than a helper, because the contract is the
 // API field a browser reads, and `toResponse` is the only thing that builds it.

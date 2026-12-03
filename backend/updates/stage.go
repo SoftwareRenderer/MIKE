@@ -119,8 +119,8 @@ type swapFile struct {
 	mode os.FileMode
 }
 
-// swapPlan decides which file of the release lands where. The destinations are the paths *this* server
-// uses — its own executable, the bridge path it resolves — not the names the archive happens to carry.
+// swapPlan decides which file of the release lands where. The destinations are the paths this server
+// uses — its own executable and the bridge path it resolves — not the names the archive happens to carry.
 func (s *Service) swapPlan(release string) ([]swapFile, []string, []string, error) {
 	var notes []string
 
@@ -356,8 +356,8 @@ func unpack(src io.Reader, dest, version, goos, goarch string) (string, error) {
 	if top == "" {
 		return "", errors.New("the archive holds nothing")
 	}
-	// The directory name is the release's own identity: it is what makes "we downloaded 1.4.2" mean
-	// these bytes came from a 1.4.2 archive.
+	// The directory name is the release's own identity: it is what makes "these bytes are release 1.4.2"
+	// mean something checkable rather than a label the archive chose.
 	want := fmt.Sprintf("mike-server-%s-%s-%s", version, goos, goarch)
 	if top != want {
 		return "", fmt.Errorf("the archive unpacks to %q, expected the release directory %q", top, want)

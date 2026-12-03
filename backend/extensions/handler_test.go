@@ -25,7 +25,7 @@ func testHandler(t *testing.T) *ExtensionHandler {
 }
 
 // testHandlerWithStore is testHandler with the store handed back, for the tests
-// that need to break it (a handler answers 500 only when the store really fails).
+// that need to break it (a handler answers 500 when the store fails).
 func testHandlerWithStore(t *testing.T) (*ExtensionHandler, *ExtensionStore) {
 	t.Helper()
 	extStore := testStore(t)
@@ -115,7 +115,6 @@ func TestHandleList(t *testing.T) {
 
 func TestHandleList_SortedByPriority(t *testing.T) {
 	h := testHandler(t)
-	// Create extensions with different priorities (insert in random order)
 	extA := makeTestExt("ext-a", "ext-a", ExtensionTypeUI)
 	extA.Manifest.Priority = 10
 	extA.Type = ExtensionTypeUI
@@ -151,7 +150,6 @@ func TestHandleList_SortedByPriority(t *testing.T) {
 	if len(result) != 3 {
 		t.Fatalf("result count = %d, want 3", len(result))
 	}
-	// Should be sorted by priority ASC: 0, 5, 10
 	if result[0].Name != "ext-b" {
 		t.Errorf("First = %q (priority %d), want ext-b (priority 0)", result[0].Name, result[0].Manifest.Priority)
 	}
@@ -165,7 +163,6 @@ func TestHandleList_SortedByPriority(t *testing.T) {
 
 func TestHandleList_SamePriority_SortedByName(t *testing.T) {
 	h := testHandler(t)
-	// Create extensions with same priority
 	for _, name := range []string{"zebra", "alpha", "beta"} {
 		ext := makeTestExt(name, name, ExtensionTypeUI)
 		ext.Manifest.Priority = 0
@@ -187,7 +184,6 @@ func TestHandleList_SamePriority_SortedByName(t *testing.T) {
 	if len(result) != 3 {
 		t.Fatalf("result count = %d, want 3", len(result))
 	}
-	// Same priority → sorted by name
 	if result[0].Name != "alpha" {
 		t.Errorf("First = %q, want alpha", result[0].Name)
 	}
@@ -283,7 +279,6 @@ func TestHandleUpdate_ConfigMemoryLimitSync(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	// Verify SandboxConfig.MemoryLimit was synced from config
 	got, err := h.store.GetByID("test-ext")
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
@@ -291,7 +286,6 @@ func TestHandleUpdate_ConfigMemoryLimitSync(t *testing.T) {
 	if got.SandboxConfig.MemoryLimit != 512 {
 		t.Errorf("SandboxConfig.MemoryLimit = %d, want 512", got.SandboxConfig.MemoryLimit)
 	}
-	// Config should also contain the value
 	if ml, ok := got.Config["memory_limit"]; !ok || ml != float64(512) {
 		t.Errorf("Config[\"memory_limit\"] = %v, want 512", ml)
 	}
@@ -424,7 +418,6 @@ func TestHandleUpdate_LSPConfig(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	// Verify LSP config was updated in DB
 	updated, err := h.store.GetByID("test-ext")
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
@@ -544,7 +537,7 @@ func TestHandleUpdate_LSPConfig_BoolFlags_PartialUpdate(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	// Update only editor_enabled (tool_calls_enabled should stay false)
+	// Update only editor_enabled (tool_calls_enabled stays false)
 	body := map[string]any{
 		"manifest": map[string]any{
 			"capabilities": map[string]any{
@@ -573,15 +566,12 @@ func TestHandleUpdate_LSPConfig_BoolFlags_PartialUpdate(t *testing.T) {
 	if lspCfg == nil {
 		t.Fatal("LSP config is nil after update")
 	}
-	// editor_enabled should be true
 	if lspCfg.EditorEnabled == nil || !*lspCfg.EditorEnabled {
 		t.Error("EditorEnabled should be true after update")
 	}
-	// tool_calls_enabled should still be false (not in request)
 	if lspCfg.ToolCallsEnabled == nil || *lspCfg.ToolCallsEnabled {
 		t.Error("ToolCallsEnabled should still be false (not in request)")
 	}
-	// chat_diagnostics_enabled should still be false (not in request)
 	if lspCfg.ChatDiagnosticsEnabled == nil || *lspCfg.ChatDiagnosticsEnabled {
 		t.Error("ChatDiagnosticsEnabled should still be false (not in request)")
 	}
@@ -655,7 +645,6 @@ func TestHandleSetEnabled(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	// Verify disabled
 	got, _ := h.store.GetByID("test-ext")
 	if got.Enabled {
 		t.Error("Enabled = true, want false")
@@ -701,7 +690,7 @@ func TestHandleLocalExtensions(t *testing.T) {
 		"version": "1.0.0",
 		"capabilities": {"ui": {"injection_points": ["task-card"]}}
 	}`)
-	// A malformed manifest should be skipped, not fail the scan.
+	// A malformed manifest is skipped; the scan continues.
 	writeManifest("bad/broken/manifest.json", `{not valid json`)
 
 	h := testHandler(t)
@@ -784,7 +773,6 @@ func TestHandleLocalExtensions_EmptyDir(t *testing.T) {
 }
 
 func TestHandleRegistryIndex_WithMock(t *testing.T) {
-	// Create mock registry server
 	index := RegistryIndex{
 		{
 			Name:        "gopls",
@@ -824,7 +812,6 @@ func TestHandleRegistryIndex_WithMock(t *testing.T) {
 }
 
 func TestHandleInstall_NotFound(t *testing.T) {
-	// Create mock registry server with empty index
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte("[]"))
@@ -850,7 +837,6 @@ func TestHandleInstall_NotFound(t *testing.T) {
 }
 
 func TestHandleInstall_Success(t *testing.T) {
-	// Create mock registry server
 	index := RegistryIndex{
 		{
 			Name:        "gopls",
@@ -980,7 +966,6 @@ func TestHandleInstallLocal(t *testing.T) {
 		t.Errorf("Type = %q, want lsp", last.Result.Type)
 	}
 
-	// The extension record should be persisted with the local install source.
 	stored, err := h.store.GetByID(last.Result.ID)
 	if err != nil {
 		t.Fatalf("GetByID(%s): %v", last.Result.ID, err)
@@ -1205,7 +1190,6 @@ func TestHandleInstall_GitPinned_FailsOnBadCommit(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(extDir, "softwarerenderer", "evil")); err == nil {
 		t.Error("extension dir created despite unverified commit")
 	}
-	// No extension record should exist.
 	exts, _ := h.store.List()
 	if len(exts) != 0 {
 		t.Errorf("expected no installed extensions, got %d", len(exts))
@@ -1533,7 +1517,7 @@ func TestHandleCheckUpdates_DomainsAdded(t *testing.T) {
 }
 
 func TestHandleInstall_FallbackCopiesLicenseURL(t *testing.T) {
-	// Registry entry with no git source (no repo/commit) — fallback path should copy LicenseURL
+	// Registry entry with no git source (no repo/commit) — fallback path copies LicenseURL
 	index := RegistryIndex{
 		{
 			Name:        "gopls",
@@ -1701,7 +1685,7 @@ func TestHandleUpdateImage_StreamsProgress(t *testing.T) {
 	if last.Result == nil || last.Result.Name != "github-issue-importer" {
 		t.Fatal("expected result on done event")
 	}
-	// The guard is released by the worker's deferred call, which runs just after the last
+	// The guard is released by the worker's deferred call, which runs after the last
 	// SSE event - so poll briefly rather than asserting on a race.
 	deadline := time.Now().Add(2 * time.Second)
 	for guardHolds(h.inFlightOps, "github-issue-importer") && time.Now().Before(deadline) {
@@ -2053,7 +2037,7 @@ func TestHandleProxy_DoesNotFollowRedirects(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.HandleProxy(w, req, "proxy-ext")
 
-	// The proxy should return the redirect response itself, not follow it.
+	// The proxy returns the redirect response itself and does not follow it.
 	if w.Code != http.StatusFound {
 		t.Fatalf("status = %d, want %d (redirect must not be followed)", w.Code, http.StatusFound)
 	}

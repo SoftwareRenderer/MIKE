@@ -10,8 +10,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// runWatcherEventLoop dispatches fsnotify events to handleEvent until the
-// watcher is closed. prefix identifies the watcher in log messages.
+// runWatcherEventLoop dispatches fsnotify events to handleEvent until the watcher is closed. prefix names
+// the watcher in log messages.
 func runWatcherEventLoop(w *fsnotify.Watcher, prefix string, handleEvent func(fsnotify.Event)) {
 	logging.For(logging.Stream).Infof("event loop started (%s)", prefix)
 	for {
@@ -30,9 +30,8 @@ func runWatcherEventLoop(w *fsnotify.Watcher, prefix string, handleEvent func(fs
 	}
 }
 
-// addRecursiveWatcher adds dir and every subdirectory to the fsnotify watcher,
-// recording each path in pathCache for lookup. skipDir identifies directories
-// to skip, including their subtrees.
+// addRecursiveWatcher adds dir and every subdirectory to the watcher and records each path in pathCache.
+// A directory skipDir names is skipped together with its subtree.
 func addRecursiveWatcher(w *fsnotify.Watcher, pathCache map[string]string, dir, value string, skipDir func(name string) bool) error {
 	if err := w.Add(dir); err != nil {
 		return err
@@ -55,8 +54,8 @@ func addRecursiveWatcher(w *fsnotify.Watcher, pathCache map[string]string, dir, 
 	})
 }
 
-// dropWatchedTree removes a directory and every key recorded below it, undoing
-// addRecursiveWatcher. Callers must hold the lock guarding pathCache.
+// dropWatchedTree removes dir and every key recorded below it, undoing addRecursiveWatcher. Callers hold
+// the lock guarding pathCache.
 func dropWatchedTree(pathCache map[string]string, dir string) {
 	prefix := dir + string(filepath.Separator)
 	for p := range pathCache {
@@ -66,11 +65,9 @@ func dropWatchedTree(pathCache map[string]string, dir string) {
 	}
 }
 
-// lookupWatchedOwner resolves the owner of path recorded by addRecursiveWatcher,
-// or "" if none. Checks the path and its ancestors until an owner is found.
-// Consults both bare and separator-terminated forms.
-//
-// Callers must hold the lock guarding pathCache; this reads the map as-is.
+// lookupWatchedOwner returns the owner addRecursiveWatcher recorded for path or for one of its ancestors,
+// or "" for none. It reads both the bare and the separator-terminated form of each directory. Callers hold
+// the lock guarding pathCache.
 func lookupWatchedOwner(pathCache map[string]string, path string) string {
 	dir := path
 	for {

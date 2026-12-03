@@ -98,7 +98,7 @@ test.describe('Explorer branch switcher', { tag: '@explorer-branch' }, () => {
     });
 });
 
-/** isolatedProject() claimed this worker's repo, and these tests edit it. */
+/** The isolated project claimed this worker's repo, and these tests edit it. */
 function repoPath(): string {
     const path = ownProjectPath();
     if (!path) throw new Error('this spec claims no project of its own');

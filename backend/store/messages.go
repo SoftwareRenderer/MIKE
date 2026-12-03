@@ -460,7 +460,6 @@ func (s *Store) CreateTaskMessage(m *types.TaskMessage) error {
 	if err != nil {
 		return err
 	}
-	// Accumulate token stats for assistant/title messages into the cumulative table.
 	if m.Role == "assistant" || m.Role == "title" {
 		_, _ = s.db.Exec(`
 			INSERT INTO project_token_stats (project_id, model_name, provider_name, prompt_tokens, cache_tokens, predicted_tokens, prompt_ms, predicted_ms)
@@ -474,7 +473,7 @@ func (s *Store) CreateTaskMessage(m *types.TaskMessage) error {
 				prompt_ms = project_token_stats.prompt_ms + excluded.prompt_ms,
 				predicted_ms = project_token_stats.predicted_ms + excluded.predicted_ms
 		`, m.ModelName, m.ProviderName, m.PromptTokens, m.CacheTokens, m.PredictedTokens, m.PromptMs, m.PredictedMs, m.TaskID)
-		// Track this task in the cumulative task counter (idempotent per task).
+		// The insert is idempotent per task.
 		_, _ = s.db.Exec(`
 			INSERT INTO project_token_tasks (project_id, model_name, provider_name, task_id)
 			SELECT t.project_id, ?, ?, ?
@@ -485,7 +484,7 @@ func (s *Store) CreateTaskMessage(m *types.TaskMessage) error {
 	return nil
 }
 
-// Named so the plan test explains the text these reads run.
+// Named so a plan test reads the SQL text these paths run.
 const (
 	taskThreadMessagesSQL = `SELECT ` + taskMessageCols + ` FROM task_messages WHERE task_id = ? AND thread_id = ? ` + messageOrder
 	threadMessagesSQL     = `SELECT ` + taskMessageCols + ` FROM task_messages WHERE thread_id = ? ` + messageOrder
@@ -499,17 +498,15 @@ func (s *Store) GetTaskMessages(taskID, threadID string) ([]types.TaskMessage, e
 	var rows *sql.Rows
 	var err error
 	if threadID != "" {
-		// A thread belongs to exactly one task, so thread_id alone is sufficient to
-		// identify its messages. When taskID is empty (e.g. getLastCommitHashInThread),
-		// omit the task_id filter so the lookup isn't restricted to task_id = ''. When
-		// taskID is provided, keep both filters for callers that expect them.
+		// A thread belongs to exactly one task, so thread_id alone identifies its messages. A filled
+		// taskID keeps both filters for callers that expect them.
 		if taskID != "" {
 			rows, err = s.db.Query(taskThreadMessagesSQL, taskID, threadID)
 		} else {
 			rows, err = s.db.Query(threadMessagesSQL, threadID)
 		}
 	} else {
-		// For backward compatibility: get messages with no thread_id (legacy) or all messages
+		// The task-only read also answers the legacy rows that carry no thread_id.
 		rows, err = s.db.Query(taskMessagesAllSQL, taskID)
 	}
 	if err != nil {
@@ -634,7 +631,6 @@ func (s *Store) DeleteTaskMessagesAfter(taskID, messageID, threadID string) ([]s
 // next, with a failure between them, the caller would be handed ids for rows that are still there (or left
 // holding ids for rows that are not), and the snapshot a surviving row names is a snapshot git can prune.
 func (s *Store) deleteTaskMessagesAfterLocked(db execer, taskID, messageID, threadID string) ([]string, error) {
-	// Get the created_at of the message to delete
 	var createdAt string
 	if err := db.QueryRow(`SELECT created_at FROM task_messages WHERE id = ?`, messageID).Scan(&createdAt); err != nil {
 		return nil, err
@@ -785,19 +781,17 @@ func (s *Store) UpdateTaskMessageToolResult(messageID, toolResult string) error 
 	return err
 }
 
-// GetLastCommitHashBeforeMessage walks backward from the given message to find
-// the last message (in any role) with a non-empty git_commit_hash.
-// Returns empty string if no commit hash is found.
+// GetLastCommitHashBeforeMessage walks backward from the given message to the last message
+// (in any role) with a non-empty git_commit_hash. The answer is the empty string when none is
+// found.
 func (s *Store) GetLastCommitHashBeforeMessage(messageID, threadID string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	// Get the created_at of the target message
 	var cutoffTime string
 	err := s.db.QueryRow(`SELECT created_at FROM task_messages WHERE id = ?`, messageID).Scan(&cutoffTime)
 	if err != nil {
 		return "", err
 	}
-	// Find the last message with a commit hash at or before the cutoff
 	var hash string
 	query := `SELECT git_commit_hash FROM task_messages WHERE task_id = (SELECT task_id FROM task_messages WHERE id = ?) AND thread_id = ? AND created_at < ? AND git_commit_hash IS NOT NULL AND git_commit_hash != '' ORDER BY created_at DESC LIMIT 1`
 	err = s.db.QueryRow(query, messageID, threadID, cutoffTime).Scan(&hash)

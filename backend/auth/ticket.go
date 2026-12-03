@@ -26,9 +26,9 @@ import (
 // The payload is the library's own msgpack encoding of SessionData, which is the codec it generates for
 // persisting exactly that value; the JSON form is for the wire and drops what only the verifier needs.
 
-// TicketTTL is how long a begun ceremony stays openable. It limits the window for
-// replaying a stolen response and is longer than the ceremony's own timeout so that
-// the library's answer is the one the user sees.
+// TicketTTL is how long a begun ceremony stays openable. It limits the window for replaying a stolen
+// response, and it is longer than the ceremony's own timeout so the library's answer is the one the
+// person sees.
 const TicketTTL = 2 * time.Minute
 
 // The two purposes a ticket is sealed for. They are not interchangeable, so an unfinished registration
@@ -80,8 +80,8 @@ func (t *Tickets) Seal(purpose string, session *webauthn.SessionData, extra stri
 	return body + "." + t.mac(purpose, body), nil
 }
 
-// Open returns the ceremony state a previous Begin call issued for this purpose on this install, and the
-// extra state sealed beside it.
+// Open returns the ceremony state a Begin call sealed for this purpose on this install, and the extra
+// state sealed beside it.
 //
 // The expiry check is here rather than left to the library: a ticket is held by a browser that can hold
 // it for as long as it likes, and the seal says who issued it, not when it stopped being current.
