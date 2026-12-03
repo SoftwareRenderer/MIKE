@@ -1,7 +1,7 @@
 package stream
 
-// Count frames sent to one connection. Counts bytes as written to the socket,
-// representing actual bandwidth used rather than estimates.
+// Traffic counts the frames sent to one connection. It counts the bytes as written to the socket, which
+// is the bandwidth used, not an estimate.
 
 import (
 	"fmt"
@@ -12,17 +12,15 @@ import (
 	"mike/backend/types"
 )
 
-// outboundFrame is one frame to be written to a socket and its bucket name.
-// The name is taken from the map the sender built, never from the encoded bytes:
-// a tool payload can contain the text `"type":"`.
+// outboundFrame is one frame to be written to a socket, with its bucket name. The name comes from the map
+// the sender built, never from the encoded bytes: a tool payload can contain the text `"type":"`.
 type outboundFrame struct {
 	data   []byte
 	bucket string
 }
 
-// frameBucket determines the bucket name for a frame. A task_event envelope
-// carries every per-turn event, so those count by the event inside them;
-// every other frame counts by its own type.
+// frameBucket decides the bucket name of a frame. A task_event envelope carries every per-turn event, so
+// those count by the event inside them; every other frame counts by its own type.
 func frameBucket(frame map[string]any) string {
 	name, _ := frame["type"].(string)
 	if name == string(types.WSTypeTaskEvent) {
@@ -80,7 +78,7 @@ func (l *trafficLedger) bucketFrames(bucket string) int {
 	return l.frames[bucket]
 }
 
-// report returns a summary of the ledger sorted by bytes descending.
+// report returns a summary of the ledger, sorted by bytes descending.
 func (l *trafficLedger) report() string {
 	buckets := make([]string, 0, len(l.bytes))
 	l.mu.Lock()
@@ -105,7 +103,7 @@ func (l *trafficLedger) report() string {
 	return fmt.Sprintf("%d frames/%s written [%s]", totalFrames, formatBytes(totalBytes), strings.Join(parts, " "))
 }
 
-// formatBytes formats a byte count for readability.
+// formatBytes renders a byte count as a short string.
 func formatBytes(n int) string {
 	const unit = 1024
 	if n < unit {

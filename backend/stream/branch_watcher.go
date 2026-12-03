@@ -11,7 +11,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// branchProject tracks state for a watched project.
+// branchProject holds the branch a watched project was last reported on.
 type branchProject struct {
 	path       string
 	lastBranch string
@@ -48,9 +48,8 @@ func (bw *BranchWatcher) Watch(projectID, path string) error {
 
 	headPath := headPathOf(path)
 
-	// A re-watch replaces the watch, so the previous directory leaves by the name it was added
-	// under — the .git directory. Removing HEAD would name a path never registered: it
-	// answers nothing and leaves the old directory watched after the row moved.
+	// A re-watch removes the previous directory by the name it was added under, which is the .git
+	// directory, not HEAD.
 	if existing, exists := bw.projects[projectID]; exists {
 		_ = bw.watcher.Remove(gitDirOf(existing.path))
 	}
@@ -65,7 +64,7 @@ func (bw *BranchWatcher) Watch(projectID, path string) error {
 		lastBranch: branch,
 	}
 
-	// Watch .git dir (not HEAD directly) — git replaces HEAD via temp+rename.
+	// git replaces HEAD by temp and rename, so the watch is registered on the .git directory.
 	gitDir := gitDirOf(path)
 	if err := bw.watcher.Add(gitDir); err != nil {
 		delete(bw.projects, projectID)
@@ -86,7 +85,6 @@ func (bw *BranchWatcher) Unwatch(projectID string) {
 		return
 	}
 
-	// The .git directory is what was added; HEAD is only where its events point.
 	_ = bw.watcher.Remove(gitDirOf(info.path))
 	delete(bw.projects, projectID)
 
@@ -102,7 +100,7 @@ func (bw *BranchWatcher) Close() {
 	logging.For(logging.Watcher).Info("closed")
 }
 
-// StartEventLoop runs the fsnotify event loop. Call in a goroutine.
+// StartEventLoop runs the fsnotify event loop. Call it in a goroutine.
 func (bw *BranchWatcher) StartEventLoop() {
 	runWatcherEventLoop(bw.watcher, "branch-watcher", bw.handleEvent)
 }
@@ -144,7 +142,7 @@ func (bw *BranchWatcher) handleEvent(event fsnotify.Event) {
 }
 
 // gitDirOf is the directory a project's branch watch is registered on. fsnotify reports the file that
-// changed inside a watched directory, so the watch is the directory's while every event names HEAD.
+// changed inside a watched directory, so the watch is the directory's and every event names HEAD.
 func gitDirOf(projectPath string) string {
 	return filepath.Join(projectPath, ".git")
 }
@@ -154,8 +152,8 @@ func headPathOf(projectPath string) string {
 	return filepath.Join(gitDirOf(projectPath), "HEAD")
 }
 
-// readBranchFile extracts the branch name from a .git/HEAD file.
-// Returns short SHA for detached HEAD, or empty string on error.
+// readBranchFile returns the branch a .git/HEAD file names: the short SHA for a detached HEAD, or "" for
+// an unreadable or unrecognized file.
 func readBranchFile(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {

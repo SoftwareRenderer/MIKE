@@ -18,12 +18,11 @@ import (
 	"mike/backend/types"
 )
 
-// mockRegistry is a test double for lspRegistry. It resolves .go files to a
-// gopls ServerConfig (mirroring the default registry behavior the handler
-// tests depend on) and returns nil for everything else.
+// mockRegistry is the test double for lspRegistry. It resolves a .go file to a gopls ServerConfig,
+// mirroring the default registry the handler tests depend on, and answers nothing else.
 type mockRegistry struct{}
 
-// newTestRegistry returns an lspRegistry test double.
+// newTestRegistry returns the lspRegistry test double.
 func newTestRegistry() lspRegistry {
 	return mockRegistry{}
 }
@@ -39,13 +38,13 @@ func (mockRegistry) Lookup(fileOrPath string) *ServerConfig {
 	return nil
 }
 
-// mockProcessManager is a test double for ProcessManager that captures sent messages
-// and can inject server responses.
+// mockProcessManager is the test double for the handler's lspManager: it captures the messages it was
+// sent and can inject server answers.
 type mockProcessManager struct {
 	mu        sync.Mutex
 	processes map[string]*mockProcess // key: "workspace\tlanguage"
 	nextID    int
-	// sentMessages captures messages sent to the server (in order)
+	// sentMessages are the messages sent to the server, in order.
 	sentMessages []jsontext.Value
 	// sendErr, when set, is what every send to the server answers with.
 	sendErr   error
@@ -145,7 +144,7 @@ func (m *mockProcessManager) ProcessCount() int {
 	return len(m.processes)
 }
 
-// testClient wraps a WebSocket connection for test convenience.
+// testClient wraps a WebSocket connection for a test.
 type testClient struct {
 	conn      *websocket.Conn
 	channelID int64
@@ -153,7 +152,7 @@ type testClient struct {
 	language  string
 }
 
-// send sends a JSON message to the server (raw, no hints added).
+// send sends a raw JSON message to the server, with no hints added.
 func (c *testClient) send(t *testing.T, v any) {
 	t.Helper()
 	data, err := json.Marshal(v)
@@ -180,7 +179,7 @@ func (c *testClient) sendLSP(t *testing.T, v any) {
 	c.send(t, msgMap)
 }
 
-// receive reads a JSON message from the server.
+// receive reads one JSON message from the server.
 func (c *testClient) receive(t *testing.T) jsontext.Value {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -192,7 +191,7 @@ func (c *testClient) receive(t *testing.T) jsontext.Value {
 	return data
 }
 
-// receiveJSON reads and unmarshals a JSON-RPC message.
+// receiveJSON reads one message and unmarshals it as JSON-RPC.
 func (c *testClient) receiveJSON(t *testing.T) JSONRPCMessage {
 	t.Helper()
 	data := c.receive(t)
@@ -203,7 +202,7 @@ func (c *testClient) receiveJSON(t *testing.T) JSONRPCMessage {
 	return msg
 }
 
-// startTestServer creates a test HTTP server and returns the base URL.
+// startTestServer starts a test HTTP server and returns its base URL.
 func startTestServer(t *testing.T, handler *LSPHandler) string {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -226,8 +225,8 @@ func connectClient(t *testing.T, url string) *testClient {
 	return &testClient{conn: conn}
 }
 
-// subscribeClient connects and subscribes to a workspace with a channel ID.
-// Drains the $server/lspReady notification sent by the handler.
+// subscribeClient connects and subscribes to a workspace with a channel ID, and drains the
+// $server/lspReady notification the handler sends.
 func subscribeClient(t *testing.T, url string, channelID int64, workspace, file, language string) *testClient {
 	t.Helper()
 	client := &testClient{
@@ -255,20 +254,20 @@ func subscribeClient(t *testing.T, url string, channelID int64, workspace, file,
 	})
 	time.Sleep(50 * time.Millisecond)
 
-	// Drain the $server/lspReady notification sent by handleSubscription
+	// The $server/lspReady notification handleSubscription sent.
 	client.receiveJSON(t)
 
 	return client
 }
 
-// subscribeClientDefault is a convenience wrapper with channelID=1 and language="go".
+// subscribeClientDefault subscribes with channelID=1 and language="go".
 func subscribeClientDefault(t *testing.T, url, workspace, file string) *testClient {
 	return subscribeClient(t, url, 1, workspace, file, "go")
 }
 
-// TestRequestIsAnsweredWhenItsServerIsGone: the browser gets an answer even when its language
-// server is gone, instead of waiting on a request nobody will answer. Logging the failure and
-// dropping the request also left the id mappings that route answers behind.
+// TestRequestIsAnsweredWhenItsServerIsGone: the browser is answered even when its language server is
+// gone, instead of waiting on a request nobody will answer. A request dropped without an answer also
+// leaves the id mappings behind, and those route every later answer.
 func TestRequestIsAnsweredWhenItsServerIsGone(t *testing.T) {
 	mgr := newMockProcessManager()
 	// The real manager wraps the sentinel; the double has to, or it tests a shape nothing sends.
@@ -457,8 +456,8 @@ func TestInitializeIsForwardedOnceAndReplayedToEveryClient(t *testing.T) {
 	}
 }
 
-// writeInit writes an initialize request and returns the failure instead of reporting it, so the
-// caller can send it from a goroutine the test goroutine only joins later.
+// writeInit writes an initialize request and returns the failure instead of reporting it, so the caller
+// can send it from a goroutine the test goroutine joins later.
 func writeInit(c *testClient, id int, workspace, file string) error {
 	data, err := json.Marshal(map[string]any{
 		"jsonrpc":    "2.0",
@@ -478,8 +477,8 @@ func writeInit(c *testClient, id int, workspace, file string) error {
 	return c.conn.Write(ctx, websocket.MessageText, data)
 }
 
-// awaitSentMethodID waits for a request with the method to reach the language server and returns
-// its remapped id, which is what the fake server has to answer for the response to route.
+// awaitSentMethodID waits for a request with the method to reach the language server and returns its
+// remapped id, which is what a fake server must answer for the response to route.
 func awaitSentMethodID(t *testing.T, mgr *mockProcessManager, method string) any {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -500,8 +499,8 @@ func awaitSentMethodID(t *testing.T, mgr *mockProcessManager, method string) any
 	}
 }
 
-// receiveResponseFor reads until the client gets a response — $/lspReady may arrive on either side
-// of it — and fails when the response is not the client's own id and channel, or carries no result.
+// receiveResponseFor reads until the client gets a response, because $/lspReady may arrive on either side
+// of it, and fails when the response is not the client's own id and channel, or carries no result.
 func receiveResponseFor(t *testing.T, c *testClient, wantID string, wantCh int64) JSONRPCMessage {
 	t.Helper()
 	for i := 0; i < 4; i++ {
@@ -547,9 +546,8 @@ func countSentMethods(sent []jsontext.Value, method string) int {
 	return count
 }
 
-// subscribeRaceChannel connects and subscribes without the pause subscribeClient takes: the drain
-// read already waits for $/lspReady, and this test repeats the handoff often enough to need cheap
-// rounds.
+// subscribeRaceChannel connects and subscribes without the pause subscribeClient takes: the drain read
+// already waits for $/lspReady, and this test repeats the handoff often enough to need cheap rounds.
 func subscribeRaceChannel(t *testing.T, url string, channelID int64, workspace, file, language string) *testClient {
 	t.Helper()
 	c := connectClient(t, url)

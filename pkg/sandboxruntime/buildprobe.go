@@ -37,8 +37,8 @@ const (
 	buildProbeContainerPrefix = "mike-build-probe"
 
 	// StaleBuildProbeFilter is podman's name filter for the containers an interrupted build probe left
-	// behind. That family is deliberately outside the boot sweep's families — a probe must not be able
-	// to delete a live sandbox — so the probe command sweeps its own family, and nothing else does.
+	// behind. That family sits outside the boot sweep's families — a probe must not be able to delete a live
+	// sandbox — so the probe command sweeps its own family, and nothing else does.
 	StaleBuildProbeFilter = buildProbeContainerPrefix + "-"
 
 	// buildProbeContainerCommand holds the container up so the context can be staged into it and the
@@ -497,5 +497,4 @@ func (r *Runtime) probeBuildStage(ctx context.Context, image string, st BuildPro
 	return res
 }
 
-// stageBuildProbeContext is gone on purpose: see buildProbeStageCommands for why the context is
-// written by the guest rather than copied from the host.
+// The probe's build context is written by the guest's own shell; buildProbeStageCommands holds why.

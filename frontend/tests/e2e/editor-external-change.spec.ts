@@ -3,13 +3,10 @@ import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'path';
 import { getProjectId, projectDirPath, selectProject, isolatedProject, gotoProject } from './helpers';
 
-// ============================================================
 // Editor reconciliation of externally-changed files
-// ============================================================
 //
 // Each test file gets its own project: see isolatedProject() in helpers.ts.
 isolatedProject();
-
 
 test.describe('Editor External Change Reconciliation', () => {
   test.describe.configure({ mode: 'serial' });
@@ -42,7 +39,8 @@ test.describe('Editor External Change Reconciliation', () => {
 
   test('reloads an open file when it is changed externally with no unsaved edits', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The project explorer reads the PROJECT directory, not a task worktree — see projectDirPath().
+    // The project explorer reads the project directory, not a task worktree. See projectDirPath in
+    // helpers.ts.
     const projectDir = await projectDirPath(page, projectId);
 
     const uniqueId = Date.now();

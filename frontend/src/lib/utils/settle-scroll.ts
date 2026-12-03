@@ -1,13 +1,12 @@
 /**
- * Scroll an element to a line inside a scroller whose entries skip their layout
- * while off-screen.
+ * settle-scroll.ts scrolls an element to a line inside a scroller whose entries skip their layout while
+ * off-screen.
  *
- * One write is not enough: entries between here and the target may never have
- * rendered, so their heights are `contain-intrinsic-size` placeholders and the
- * offset measured from here is an estimate — the jump lands elsewhere once they
- * realize their real size. A smooth scroll cannot recover either; it keeps writing
- * positions derived from the stale numbers. So: write, measure, write again for a
- * few frames. `use-chat-follow` solves the same problem for the bottom of the chat.
+ * One write is not enough: the entries between here and the target may never have rendered, so their
+ * heights are `contain-intrinsic-size` placeholders and the offset measured from here is an estimate —
+ * the jump lands elsewhere once those entries take their real size. A smooth scroll cannot recover
+ * either; it keeps writing positions derived from the stale numbers. So: write, measure, write again for
+ * a few frames. `use-chat-follow` solves the same problem for the bottom of the chat.
  */
 
 /** Frames to keep correcting — enough for the entries around the target to render. */
@@ -21,13 +20,11 @@ function offsetFromTop(scroller: HTMLElement, target: HTMLElement): number {
 }
 
 /**
- * Scroll `target` until its top edge sits `line` pixels below the top of `scroller`.
- * Instant, and only `scroller` is written — `scrollIntoView` would move ancestor
- * scrollers too.
+ * scrollToLine scrolls `target` until its top edge sits `line` pixels below the top of `scroller`. The
+ * scroll is instant, and only `scroller` is written — `scrollIntoView` would move ancestor scrollers too.
  *
- * Landing on the line matters beyond looks: a message left above it reads as
- * "scrolled past" and keeps the sticky header naming it, so the next tap lands it
- * again instead of going back a turn.
+ * Landing on the line matters beyond looks: a message left above it reads as "scrolled past" and keeps
+ * the sticky header naming it, so the next tap lands it again instead of going back a turn.
  */
 export function scrollToLine(scroller: HTMLElement, target: HTMLElement, line: number): void {
     let framesLeft = SETTLE_FRAMES;

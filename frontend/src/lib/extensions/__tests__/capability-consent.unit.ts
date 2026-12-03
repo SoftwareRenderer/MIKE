@@ -71,7 +71,7 @@ describe('capability consent catalog', () => {
 
     it('flags every capability that crosses the frame\'s wall in either direction', () => {
         // Names the boundary in both directions: what crosses it is flagged, and what
-        // stops doing so should stop being flagged. `preview.serve` is strict CSP with no egress.
+        // stops crossing it leaves the list. `preview.serve` is strict CSP with no egress.
         expect([...DANGEROUS_PERMISSIONS].sort()).toEqual([
             'network.proxy',
             'preview.serveNetwork',

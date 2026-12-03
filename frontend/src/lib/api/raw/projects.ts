@@ -30,8 +30,8 @@ export async function updateProjectRaw(id: string, updates: ProjectUpdates): Pro
     return res.json();
 }
 
-/** The build stream's last frame: `sandbox.BuildResult` marshalled. Every other frame of that stream is a plain
- *  line for the log, and `status` is what tells the result from a line that happens to start with `{`. */
+/** SandboxBuildResult is the build stream's last frame: `sandbox.BuildResult` marshalled. Every other
+ *  frame of that stream is a plain line for the log, and `status` is what tells the result from a line that happens to start with `{`. */
 export interface SandboxBuildResult {
     status: string;
     image: string;
@@ -45,8 +45,8 @@ export interface SandboxBuildResult {
 }
 
 /**
- *  Stream build progress via SSE, one line per frame. A plain fetch rather than
- *  `apiFetch` for the reason `streamCommitPreview` (`api/tasks.ts`) states. */
+ *  buildSandboxImageStream reads build progress over SSE, one line per frame. It uses plain fetch
+ *  rather than `apiFetch` for the reason `streamCommitPreview` (`api/tasks.ts`) states. */
 export async function buildSandboxImageStream(
     id: string,
     onLine: (line: string) => void,
@@ -90,8 +90,8 @@ export async function buildSandboxImageStream(
     return result;
 }
 
-/** One frame of the watch stream, which is the server's `types.SandboxImageStatus`: what the preparation is
- *  doing, the image it is for, and the line it printed. The last frame says how it ended. */
+/** SandboxImageStatus is one frame of the watch stream, which is the server's `types.SandboxImageStatus`:
+ *  what the preparation is doing, the image it is for, and the line it printed. The last frame says how it ended. */
 export interface SandboxImageStatus {
     phase: string;
     image?: string;
@@ -100,8 +100,8 @@ export interface SandboxImageStatus {
 }
 
 /**
- * Watch the build or pull this project's image is running, and read every status it announces from now on.
- * The result is false when nothing is preparing the image.
+ * watchSandboxImageBuild reads the build or pull this project's image is running, and every status it
+ * announces from now on. The result is false when nothing is preparing the image.
  *
  * This is plain streaming rather than a queued write, for the reason `buildSandboxImageStream` states. The
  * signal stops the reading and nothing else.
@@ -126,10 +126,9 @@ export async function watchSandboxImageBuild(
 }
 
 /**
- * Stop the build or pull this project's image is running, and report whether the click stopped anything.
- *
- * This is not `writeOrQueue`: a cancel replayed when the connection comes back would stop whatever build is
- * running by then, which is not the one the person pressed the button about.
+ * cancelSandboxImageBuild stops the build or pull this project's image is running, and reports whether the
+ * click stopped anything. This is not `writeOrQueue`: a cancel replayed when the connection comes back
+ * would stop whatever build is running by then, which is not the one the person pressed the button about.
  */
 export async function cancelSandboxImageBuild(id: string): Promise<boolean> {
     const res = await apiFetch(`${API_BASE}/projects/${id}/sandbox/build/cancel`, { method: 'POST' });
@@ -139,8 +138,8 @@ export async function cancelSandboxImageBuild(id: string): Promise<boolean> {
 }
 
 /**
- * What a deletion may give up besides the rows. The server checks `confirm_name` against its own row, so
- * this records a decision rather than carrying a check the browser is trusted with.
+ * ProjectDeletion is what a deletion may give up besides the rows. The server checks `confirm_name`
+ * against its own row, so this records a decision rather than carrying a check the browser is trusted with.
  */
 export interface ProjectDeletion {
     delete_data: boolean;

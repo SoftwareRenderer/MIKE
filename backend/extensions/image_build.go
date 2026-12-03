@@ -12,29 +12,28 @@ import (
 	"mike/pkg/sandboxruntime"
 )
 
-// An extension image is built in a temp directory this package creates, never in the server's
-// working directory. Two reasons:
+// An extension image is built in a temp directory this package creates, never in the server's working
+// directory. Two reasons:
 //
-//   - The Dockerfiles copy the bridge out of the context (COPY sandbox/sandbox-bridge ...), so the
-//     context must contain that path. Building from the working directory supplied it by luck; the
-//     app image's .dockerignore excluded that exact path (correctly, for that build) and every
-//     language-server image failed to build.
-//   - The Dockerfile comes from a registry. With the repo root as context, COPY data/kanban.db or
-//     COPY .git would succeed, stopped only by .dockerignore lines written for a different build.
+//   - The Dockerfiles copy the bridge out of the context (COPY sandbox/sandbox-bridge ...), so the context
+//     must contain that path. Building from the working directory supplies it only by luck: the app image's
+//     .dockerignore excludes that exact path, which fails every language-server image build.
+//   - The Dockerfile comes from a registry. With the repo root as context, COPY data/kanban.db or COPY .git
+//     would succeed, stopped only by .dockerignore lines written for a different build.
 const (
-	// extensionBuildContextBridge is the in-context path extension Dockerfiles COPY — a
-	// contract with published extensions, not a layout choice.
+	// extensionBuildContextBridge is the in-context path extension Dockerfiles COPY — a contract with
+	// published extensions, not a layout choice.
 	extensionBuildContextBridge = "sandbox/sandbox-bridge"
 	// extensionBuildContextDirPrefix identifies temp directories holding the build context.
 	extensionBuildContextDirPrefix = "kanban-ext-build-"
-	// extensionCheckoutDirPrefix names the temp checkout an install clones into; it is removed by the
-	// install that made it, which is the step a killed process skips.
+	// extensionCheckoutDirPrefix names the temp checkout an install clones into; the install that made
+	// it removes it, which is the step a killed process skips.
 	extensionCheckoutDirPrefix = "kanban-ext-checkout-"
 )
 
-// SweepInterruptedTemp removes the temporary directories an interrupted install or update left behind: the deferred
-// call that normally removes them cannot run when the process is killed, and at boot every match of MIKE's own
-// prefixes is an orphan.
+// SweepInterruptedTemp removes the temporary directories an interrupted install or update left
+// behind: the deferred call that normally removes them cannot run when the process is killed, and
+// at boot every match of MIKE's own prefixes is an orphan.
 func SweepInterruptedTemp() {
 	tmp := os.TempDir()
 	entries, err := os.ReadDir(tmp)
@@ -66,10 +65,9 @@ func buildExtensionImageArgs(imageRef, contextDir string) []string {
 
 // BuildExtensionImage builds an extension's image from Dockerfile text and tags it imageRef.
 //
-// No context is taken, on purpose: install and update run detached from the request
-// so they finish after the client disconnects (see streamOperation). The bound that
-// matters is here - the process carries PodmanWaitDelay, so a wedged build cannot
-// hold its output pipes past shutdown.
+// No context is taken, on purpose: install and update run detached from the request so they finish
+// after the client disconnects (see streamOperation). The bound that matters is here — the process
+// carries PodmanWaitDelay, so a wedged build cannot hold its output pipes past shutdown.
 func (rc *RegistryClient) BuildExtensionImage(dockerfileContent, imageRef string) error {
 	if err := sandboxruntime.ValidateImageRef(imageRef); err != nil {
 		return err
@@ -107,11 +105,11 @@ func (rc *RegistryClient) BuildExtensionImage(dockerfileContent, imageRef string
 	return nil
 }
 
-// extensionBridgeBinary finds the bridge to stage. A built image is never newer than
-// the server that ran the build because this binary is copied into the image.
+// extensionBridgeBinary finds the bridge to stage. A built image is never newer than the server
+// that ran the build, because this binary is copied into the image.
 //
-// Resolved up front because otherwise a missing bridge fails inside buildah as a
-// glob error naming a temp directory nobody is looking at.
+// Resolved up front because otherwise a missing bridge fails inside buildah as a glob error naming
+// a temp directory nobody is looking at.
 func (rc *RegistryClient) extensionBridgeBinary() (string, error) {
 	p, err := rc.rt.GetAgentBinaryPath()
 	if err != nil {
@@ -131,10 +129,9 @@ func (rc *RegistryClient) extensionBridgeBinary() (string, error) {
 	return abs, nil
 }
 
-// stageExtensionBuildContext writes the Dockerfile and the bridge to the context.
-// It writes no .dockerignore - there is nothing here to protect, and an ignore
-// rule meant for one build deciding another's inputs is what broke every
-// language server.
+// stageExtensionBuildContext writes the Dockerfile and the bridge to the context. It writes no
+// .dockerignore: there is nothing here to protect, and an ignore rule meant for one build deciding
+// another's inputs is what broke every language server.
 func stageExtensionBuildContext(contextDir, dockerfileContent, bridgePath string) error {
 	if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfileContent), 0o644); err != nil {
 		return fmt.Errorf("write Dockerfile: %w", err)

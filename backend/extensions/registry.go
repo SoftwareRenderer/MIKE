@@ -24,10 +24,11 @@ import (
 	"mike/pkg/logging"
 )
 
+// RegistryClient fetches the registry index and files, and runs the checkout and the build.
 type RegistryClient struct {
 	httpClient *http.Client
-	// rt qualifies image refs before they reach podman and owns the local-storage probe, so this
-	// client doesn't re-implement either (see pkg/sandboxruntime/image_ref.go).
+	// rt qualifies an image ref before it reaches podman and owns the local-storage probe, so this
+	// client does not re-implement either (see pkg/sandboxruntime/image_ref.go).
 	rt *sandboxruntime.Runtime
 }
 
@@ -38,34 +39,32 @@ func NewRegistryClient() *RegistryClient {
 }
 
 // NewRegistryClientWithBoot creates a client whose builds stage the bridge from boot.AgentPath when it
-// names one. An image build has to COPY sandbox/sandbox-bridge into its context and the binary is not
-// in the working directory, so the wired path has to reach here; the server wires it from startup.Config.
+// names one. An image build has to COPY sandbox/sandbox-bridge into its context and the binary is not in
+// the working directory, so the wired path has to reach here; the server wires it from startup.Config.
 func NewRegistryClientWithBoot(boot sandboxruntime.Boot) *RegistryClient {
 	return &RegistryClient{
 		rt: sandboxruntime.NewRuntimeWithBoot(boot),
-		// A registry URL can come from MIKE_REGISTRY_URL, and a manifest's asset URLs are relative
-		// to whatever it resolved against: no redirect is followed, so nothing reaches a host the
-		// operator did not name.
+		// A registry URL can come from MIKE_REGISTRY_URL, and a manifest's asset URLs are relative to
+		// whatever it resolved against: no redirect is followed, so nothing reaches a host the operator
+		// did not name.
 		httpClient: httputil.NewSingleAttemptClient(30 * time.Second),
 	}
 }
 
+// ResolveURL reads a registry-relative target against the base the registry came from.
 func ResolveURL(base, target string) string {
-	// If target already has a scheme, return as-is
 	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "file://") {
 		return target
 	}
 
-	// For file:// base URLs, resolve as file paths
+	// A file:// base resolves as a path, not as a URL path segment.
 	if strings.HasPrefix(base, "file://") {
 		basePath := strings.TrimPrefix(base, "file://")
-		// Remove the filename to get the directory
 		baseDir := filepath.Dir(basePath)
 		resolved := filepath.Join(baseDir, target)
 		return "file://" + resolved
 	}
 
-	// For http(s):// base URLs, resolve using URL parsing
 	baseURL, err := url.Parse(base)
 	if err != nil {
 		return target // Fallback to target as-is
@@ -78,10 +77,10 @@ func ResolveURL(base, target string) string {
 	return resolved.String()
 }
 
+// fetchContent opens a registry resource over http(s) or the local filesystem.
 func (rc *RegistryClient) fetchContent(url string) (io.ReadCloser, error) {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		path := strings.TrimPrefix(url, "file://")
-		// Resolve relative to working directory
 		if !filepath.IsAbs(path) {
 			abs, err := filepath.Abs(path)
 			if err != nil {
@@ -107,6 +106,7 @@ func (rc *RegistryClient) fetchContent(url string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
+// FetchIndex reads the whole body before parsing, so a truncated answer is never a short list.
 func (rc *RegistryClient) FetchIndex(url string) (RegistryIndex, error) {
 	body, err := rc.fetchContent(url)
 	if err != nil {
@@ -114,7 +114,6 @@ func (rc *RegistryClient) FetchIndex(url string) (RegistryIndex, error) {
 	}
 	defer body.Close()
 
-	// Read before parsing: decoding off the body reads as much as the sender streams.
 	data, err := httputil.ReadUpstream(body)
 	if err != nil {
 		return nil, fmt.Errorf("read registry index: %w", err)
@@ -126,6 +125,8 @@ func (rc *RegistryClient) FetchIndex(url string) (RegistryIndex, error) {
 	return index, nil
 }
 
+// FetchChangelog reads the changelog published beside an extension: the file at
+// <registry-base>/<author-slug>/<name>, which an extension may ship as CHANGELOG.jsonl.
 func (rc *RegistryClient) FetchChangelog(baseURL, author, name string) (string, error) {
 	body, err := rc.fetchContent(ResolveURL(baseURL, authorDir(author)+"/"+name))
 	if err != nil {
@@ -140,6 +141,7 @@ func (rc *RegistryClient) FetchChangelog(baseURL, author, name string) (string, 
 	return string(data), nil
 }
 
+// FetchDockerfile reads a Dockerfile the registry names by URL.
 func (rc *RegistryClient) FetchDockerfile(url string) (string, error) {
 	body, err := rc.fetchContent(url)
 	if err != nil {
@@ -156,13 +158,13 @@ func (rc *RegistryClient) FetchDockerfile(url string) (string, error) {
 
 // ExtensionImageRef is the image name an extension's own Dockerfile is built under. It is qualified
 // with the local registry because that is where podman stores a local build, and a short name would
-// put every later pull/exists/create through short-name resolution (see image_ref.go).
+// put every later pull, exists check and create through short-name resolution (see image_ref.go).
 func ExtensionImageRef(name, version string) string {
 	return sandboxruntime.QualifyLocalImageRef(fmt.Sprintf("kanban-ext-%s:%s", name, version))
 }
 
-// ValidateImage is the rule for an image reference someone else chose (a registry entry's image, a
-// project's configured sandbox image): it must name its registry.
+// ValidateImage is the rule for an image reference someone else chose — a registry entry's image, a
+// project's configured sandbox image: it must name its registry.
 func (rc *RegistryClient) ValidateImage(imageRef string) error {
 	return sandboxruntime.ValidateConfiguredImageRef(imageRef)
 }
@@ -179,18 +181,19 @@ func warnSlowPodman(format string, args ...any) {
 	logging.For(logging.Extensions).Warnf(format, args...)
 }
 
+// PullImage fetches a declared image; the ref is qualified, so no short name is resolved.
 func (rc *RegistryClient) PullImage(imageRef string) error {
 	if err := sandboxruntime.ValidateImageRef(imageRef); err != nil {
 		return err
 	}
 	imageRef = rc.rt.ResolveImageRef(imageRef)
-	// PodmanCommand, not exec.Command: this is the site that had no WaitDelay at all, so a pull that
-	// wedged on a registry that accepts the connection but never answers held cmd.Wait open
-	// indefinitely — and it inherited the server's whole environment.
+	// PodmanCommand, not exec.Command: it brings the environment allowlist and a WaitDelay. A pull
+	// that wedges on a registry which accepts the connection but never answers then cannot hold
+	// cmd.Wait open indefinitely, and podman never inherits the server's environment.
 	cmd := sandboxruntime.PodmanCommand("pull", imageRef)
-	// A pull is expected to take minutes on a slow registry, so its report threshold is well past that;
-	// the line means "this is still the same pull", which is the difference between a slow install and a
-	// hung one when the progress stream has gone quiet.
+	// A pull is expected to take minutes on a slow registry, so its report threshold is well past
+	// that; the line means "this is still the same pull", which is the difference between a slow
+	// install and a hung one when the progress stream has gone quiet.
 	stop := subproc.Watch("podman pull "+imageRef, pullSlowReport, warnSlowPodman)
 	output, err := cmd.CombinedOutput()
 	stop()
@@ -200,18 +203,19 @@ func (rc *RegistryClient) PullImage(imageRef string) error {
 	return nil
 }
 
+// ImageExists reports whether this host already has the image.
 func (rc *RegistryClient) ImageExists(imageRef string) bool {
 	return rc.rt.ImageExists(imageRef)
 }
 
-// semverRegex matches semantic version strings (major.minor.patch).
+// semverRegex matches the major.minor.patch form an extension version is expected to use.
 var semverRegex = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)$`)
 
+// CompareVersion orders two versions numerically, or by text when either is not semver.
 func CompareVersion(a, b string) int {
 	matchA := semverRegex.FindStringSubmatch(a)
 	matchB := semverRegex.FindStringSubmatch(b)
 
-	// If both are valid semver, compare numerically
 	if matchA != nil && matchB != nil {
 		for i := 1; i <= 3; i++ {
 			var va, vb int
@@ -227,7 +231,6 @@ func CompareVersion(a, b string) int {
 		return 0
 	}
 
-	// Fall back to lexicographic comparison
 	if a < b {
 		return -1
 	}
@@ -237,6 +240,8 @@ func CompareVersion(a, b string) int {
 	return 0
 }
 
+// UpdateAvailable reports whether the registry offers a version newer than the installed one. A
+// git-pinned row is compared by commit instead, in HandleCheckUpdates.
 func UpdateAvailable(installed, remote string) bool {
 	return CompareVersion(installed, remote) < 0
 }
@@ -301,11 +306,10 @@ func egressHostSet(network *NetworkConfig) map[string]struct{} {
 // anything, which is not a pinned revision.
 var commitHashRe = regexp.MustCompile(`^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
 
-// validateGitSource validates a repo URL and pinned commit for the commit-verified install
-// path. The repo is registry content and the clone runs on the host, so it must pass the same
-// gate as a user-supplied clone (git.ValidateCloneURL) — see extCloneArgs for what a helper
-// transport would do. The commit must be a full hex hash, so only an exact, content-addressed
-// revision is installed.
+// validateGitSource validates a repo URL and pinned commit for the commit-verified install path. The
+// repo is registry content and the clone runs on the host, so it must pass the same gate as a
+// person-supplied clone (git.ValidateCloneURL) — see `extCloneArgs()` for what a helper transport would
+// do. The commit must be a full hex hash, so only an exact, content-addressed revision is installed.
 func validateGitSource(repo, commit string) error {
 	if err := git.ValidateCloneURL(repo); err != nil {
 		return fmt.Errorf("repo %q: %w", types.RedactURL(repo), err)
@@ -316,9 +320,9 @@ func validateGitSource(repo, commit string) error {
 	return nil
 }
 
-// extCloneArgs builds the clone argv for an extension checkout: the transport
-// fence first (it must reach the process that parses the URL), then this flow's
-// flags. repo must already have passed validateGitSource.
+// extCloneArgs builds the clone argv for an extension checkout: the transport fence first, because
+// it must reach the process that parses the URL, then this flow's flags. repo must already have
+// passed validateGitSource.
 func extCloneArgs(repo, dst string) []string {
 	return append(git.CloneProtocolArgs(), "clone", "-q", "--no-checkout", repo, dst)
 }
@@ -334,20 +338,19 @@ func validateSubdir(subdir string) error {
 	return nil
 }
 
-// CheckoutExtension checks out exactly the pinned commit of a git repository and materializes
-// its extension subdirectory into destDir. The checkout is verified cryptographically: after a
-// shallow fetch at the pinned SHA, `git rev-parse HEAD` must equal that commit, and only then is
-// content copied — so installed files are the vetted commit's bytes. Any mismatch or fetch
-// failure returns an error and writes nothing.
+// CheckoutExtension checks out exactly the pinned commit of a git repository and materializes its
+// extension subdirectory into destDir. The checkout is verified cryptographically: after a shallow
+// fetch at the pinned SHA, `git rev-parse HEAD` must equal that commit, and only then is content
+// copied — so installed files are the vetted commit's bytes. Any mismatch or fetch failure returns
+// an error and writes nothing.
 func (rc *RegistryClient) CheckoutExtension(repo, commit, subdir, destDir string) error {
 	return rc.CheckoutExtensionContext(context.Background(), repo, commit, subdir, destDir)
 }
 
-// CheckoutExtensionContext is CheckoutExtension under a deadline. The verification is identical; only
-// the three git subprocesses gain a context, so a fetch that hangs (an unreachable host, a server that
-// accepts the connection and says nothing) cannot outlive the caller's deadline. The startup repair
-// runs it under one precisely because nothing there may hang: an install the user asked for can wait,
-// a boot cannot.
+// CheckoutExtensionContext is CheckoutExtension under a deadline. The verification is identical; only the
+// three git subprocesses gain a context, so a fetch that hangs (an unreachable host, a server that accepts
+// the connection and says nothing) cannot outlive the caller's deadline. The startup repair runs it under
+// one precisely because nothing there may hang: an install the person asked for can wait, a boot cannot.
 func (rc *RegistryClient) CheckoutExtensionContext(ctx context.Context, repo, commit, subdir, destDir string) error {
 	if err := validateGitSource(repo, commit); err != nil {
 		return err
@@ -365,15 +368,14 @@ func (rc *RegistryClient) CheckoutExtensionContext(ctx context.Context, repo, co
 	}
 	defer os.RemoveAll(tmp)
 
-	// A full clone (no checkout) auto-detects the repository's object format
-	// (SHA-1 or SHA-256) and fetches every ref, so any commit reachable from a
-	// branch or tag is present. The pinned commit must therefore be on a
-	// permanent ref.
+	// A full clone (no checkout) auto-detects the repository's object format (SHA-1 or SHA-256) and
+	// fetches every ref, so any commit reachable from a branch or tag is present. The pinned commit
+	// must therefore be on a permanent ref.
 	srcDir := filepath.Join(tmp, "src")
 	cloneCmd := git.CommandContext(ctx, "", extCloneArgs(repo, srcDir)...)
-	// The fence in the argv is half of it: GIT_ALLOW_PROTOCOL is enforced by git
-	// itself whatever the host's git config says, and GIT_TERMINAL_PROMPT=0 stops
-	// a credential prompt hanging the install request. See git.CloneEnv.
+	// The fence in the argv is half of it: GIT_ALLOW_PROTOCOL is enforced by git itself whatever the
+	// host's git config says, and GIT_TERMINAL_PROMPT=0 stops a credential prompt hanging the install
+	// request. See git.CloneEnv.
 	cloneCmd.Env = git.CloneEnv()
 	if out, err := cloneCmd.CombinedOutput(); err != nil {
 		logging.For(logging.Extensions).Warnf("clone %s failed: %v: %s", types.RedactURL(repo), err, out)
@@ -385,7 +387,6 @@ func (rc *RegistryClient) CheckoutExtensionContext(ctx context.Context, repo, co
 		return fmt.Errorf("checkout pinned commit %s: %w (output: %s)", commit, err, strings.TrimSpace(string(out)))
 	}
 
-	// Verify the checked-out commit is exactly the pinned one before copying.
 	out, err := git.CommandContext(ctx, "", "-C", srcDir, "rev-parse", "HEAD").Output()
 	if err != nil {
 		return fmt.Errorf("verify checkout: %w", err)
@@ -400,10 +401,9 @@ func (rc *RegistryClient) CheckoutExtensionContext(ctx context.Context, repo, co
 		src = filepath.Join(srcDir, subdir)
 	}
 
-	// Clear any existing install before copying the freshly verified checkout.
-	// This runs only after verification succeeded, so a failed/malicious checkout
-	// never touches the destination. Removing first also drops stale files that
-	// were deleted in the newly vetted revision.
+	// Clear any existing install before copying the freshly verified checkout. This runs only after
+	// verification succeeded, so a failed or malicious checkout never touches the destination.
+	// Removing first also drops stale files that the newly vetted revision deleted.
 	if err := os.RemoveAll(destDir); err != nil {
 		return fmt.Errorf("clear existing install %s: %w", destDir, err)
 	}
@@ -413,8 +413,8 @@ func (rc *RegistryClient) CheckoutExtensionContext(ctx context.Context, repo, co
 	return nil
 }
 
-// copyDir recursively copies the contents of src into dst.
-// Symbolic links are skipped (not followed, not recreated) to avoid escaping the extension directory.
+// copyDir recursively copies the contents of src into dst. A symbolic link is skipped: neither
+// followed nor recreated, so a link cannot escape the extension directory.
 func copyDir(src, dst string) error {
 	info, err := os.Stat(src)
 	if err != nil {
@@ -431,9 +431,8 @@ func copyDir(src, dst string) error {
 		return err
 	}
 	for _, e := range entries {
-		// Skip the git metadata directory. It exists when src is the root of a
-		// checked-out repo (e.g. a blank subdir), and installing it would drag
-		// the full object store and history into the extension directory.
+		// The git metadata directory exists when src is the root of a checked-out repo (an empty subdir),
+		// and installing it would drag the full object store and history into the extension directory.
 		if e.Name() == ".git" {
 			continue
 		}
@@ -445,7 +444,7 @@ func copyDir(src, dst string) error {
 				return err
 			}
 		case e.Type()&os.ModeSymlink != 0:
-			// Skip symlinks — never follow or recreate them.
+			// A symlink is never followed or recreated.
 		default:
 			data, err := os.ReadFile(s)
 			if err != nil {

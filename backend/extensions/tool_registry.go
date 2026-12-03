@@ -5,14 +5,13 @@ import (
 	"mike/pkg/logging"
 )
 
-// ToolRegistry queries the store directly to reflect changes in extension enablement or configuration.
-//
-// Tools are offered only when they are usable to avoid handing the model tools that will fail.
+// ToolRegistry answers from the stored rows, so enabling an extension or editing its address changes
+// the answer with no cache to invalidate. A tool is offered only when a call could succeed.
 type ToolRegistry struct {
 	store *ExtensionStore
 }
 
-// ContributedTool associates an offered tool with its extension for configuration.
+// ContributedTool is an offered tool beside the extension and the declaration it came from.
 type ContributedTool struct {
 	Spec      types.ToolSpec
 	Extension *Extension
@@ -55,7 +54,8 @@ func (r *ToolRegistry) Spec(name string) (types.ToolSpec, bool) {
 	return types.ToolSpec{}, false
 }
 
-// NetworkedExtensions run in the server process and are not affected by project network isolation.
+// NetworkedExtensions are the extensions whose contributed tools reach the network. They run in the
+// server process, so a project's network isolation says nothing about them.
 func (r *ToolRegistry) NetworkedExtensions() []types.NetworkedExtension {
 	offered := r.Contributed()
 	if len(offered) == 0 {
@@ -141,13 +141,13 @@ func (r *ToolRegistry) toolExtensions() ([]Extension, error) {
 	return r.store.GetByType(ExtensionTypeTool)
 }
 
-// unconfiguredReason checks if the tool's required origin is configured.
+// unconfiguredReason reports why this tool's required origin is not configured, or "" when it is.
 func unconfiguredReason(ext *Extension, tool *ToolConfig) string {
 	_, problem := tool.configuredOrigin(ext.Config)
 	return problem
 }
 
-// toolSpecFor uses the manifest's description to inform the model.
+// toolSpecFor builds the definition the provider is given, from the manifest's own words.
 func toolSpecFor(ext *Extension, tool *ToolConfig) types.ToolSpec {
 	display := tool.DisplayName
 	if display == "" {

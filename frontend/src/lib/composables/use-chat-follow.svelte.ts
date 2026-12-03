@@ -9,12 +9,14 @@ const PIN_STABLE_FRAMES = 2;
 
 /** How far a press travels inside the scroller before it is a drag rather than a click. */
 const DRAG_THRESHOLD = 6;
-/** Fractional layout (zoom, scaled rows) leaves a position a hair off the one that was written. */
+/** MOVE_SLACK is the distance a written position may miss by: fractional layout (zoom, scaled rows)
+ * leaves the position short of the one that was written. */
 const MOVE_SLACK = 2;
 
 /**
- * Distance from the current scroll position to the very bottom, in px. Pass `totalHeight` only
- * where the element's own `scrollHeight` is smaller than its content, as a virtual list's is.
+ * distanceFromBottom returns the distance from the current scroll position to the bottom of the
+ * content, in px. Pass `totalHeight` only where the element's own `scrollHeight` is smaller than its
+ * content, as a virtual list's is.
  *
  * @knipignore The follow tests measure where the viewport ended; `isAtBottom` answers yes-or-no.
  */
@@ -34,14 +36,14 @@ export function isAtBottom(el: HTMLElement, { threshold = SCROLL_BOTTOM_THRESHOL
     return distanceFromBottom(el, totalHeight) < threshold;
 }
 
-/** Public surface of the chat follow tracker. */
+/** ChatFollow is the public surface of the chat follow tracker. */
 export interface ChatFollow {
     /** The scroll container; null until ChatEntries mounts it. */
     readonly el: HTMLElement | null;
     /** True while the viewport is within SCROLL_BOTTOM_THRESHOLD of the bottom. */
     readonly atBottom: boolean;
     /**
-     * True while new content should keep the viewport pinned. A move up that widens the gap under the
+     * True while new content keeps the viewport pinned. A move up that widens the gap under the
      * reader ends it; arriving at the bottom moving downward, or a forced pin, restarts it.
      */
     readonly following: boolean;
@@ -62,8 +64,8 @@ export interface ChatFollow {
 }
 
 /**
- * Owns the chat's "follow the latest content" behaviour, so TaskChat and ChatEntries share one idea of
- * "at the bottom" and one writer of scrollTop.
+ * createChatFollow owns the chat's "follow the latest content" behaviour, so TaskChat and ChatEntries
+ * share one idea of "at the bottom" and one writer of scrollTop.
  *
  * Following ends when the viewport moves up *and* the gap under the reader widens. That pair is what only
  * a request for what is above produces: content arriving below the fold widens the gap without moving
@@ -105,7 +107,8 @@ export function createChatFollow(): ChatFollow {
         return touchDrag || !!press?.dragging;
     }
 
-    /** With nothing above the viewport, a gesture upward asks for nothing. */
+    /** hasAbove says whether anything sits above the viewport; with nothing there, a gesture upward asks
+     * for nothing. */
     function hasAbove(): boolean {
         return !!el && el.scrollTop > 0;
     }

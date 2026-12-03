@@ -27,13 +27,13 @@
     // task's own worktree otherwise.
     let rootPath = $derived(sandboxEnabled ? mountPath : taskPath);
 
-    // Events reach us from two watchers with two roots: WorktreeWatcher speaks the task worktree,
+    // Two watchers with two roots emit events: WorktreeWatcher speaks the task worktree,
     // ProjectWatcher the project root. A sibling task's change is not this listing's business.
     function mapFsEvent(event: FsEvent): string | null {
         return taskRelativeFsPath(event, projectId, taskId);
     }
 
-    // A task explorer tab is never pinned, so a double-click is just a click.
+    // A task explorer tab is never pinned, so a double-click behaves as a click.
     function openFile(path: string) {
         onFileSelected(path);
     }

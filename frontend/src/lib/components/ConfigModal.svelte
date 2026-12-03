@@ -51,7 +51,7 @@
     let workerModel = $state('');
     let utilityProvider = $state('');
     let utilityModel = $state('');
-    // Agent model lists fetched for the Primary Providers rows (empty for LLM providers).
+    // The agent model lists fetched for the Primary Providers rows; empty for LLM providers.
     let workerAgentModels = $state<Array<{ name: string }>>([]);
     let workerAgentModelsLoading = $state(false);
     let utilityAgentModels = $state<Array<{ name: string }>>([]);
@@ -65,8 +65,8 @@
     let runSiblingsParallel = $state(false);
     let reclaimIdleSandbox = $state(false);
     let loopBreaker = $state(false);
-    // Keyboard shortcut bindings (undefined = default, "" = disabled).
-    // The Save payload always sends BOTH bindings (absent = reset to default).
+    // Keyboard shortcut bindings (undefined = default, "" = disabled). The Save payload always sends both
+    // bindings, because an absent one resets to the default.
     let keyboardCreateTask = $state<string | undefined>(undefined);
     let keyboardCreateTaskSubmit = $state<string | undefined>(undefined);
     let keyboardOpenTerminal = $state<string | undefined>(undefined);
@@ -75,8 +75,8 @@
     let keyboardMultiSelectClick = $state<string | undefined>(undefined);
     let keyboardHideHints = $state(false);
     let hideModelBadge = $state(false);
-    // null is "nobody has answered yet", which is not the same state as false: the first-run question
-    // is owed until this holds an answer, so an unrelated Save must not write a false of its own.
+    // null means "nobody has answered yet", which is not false: the first-run question is owed until this
+    // holds an answer, so an unrelated Save must not write a false of its own.
     let updateCheckEnabled = $state<boolean | null>(null);
     let sortOldestFirst = $state(false);
     let autoMaximizeChat = $state(true);
@@ -85,8 +85,10 @@
     let notifyOnReview = $state(false);
     // The open project's answer to the "Assisted-by" commit trailer; absent means off.
     let commitAssistedBy = $state(false);
-    // The open project's own commit identity, seeded from its row. The half nobody typed is the
-    // server's identity answering, so it is written only when it moved.
+    // The open project's own commit identity, seeded from its row. The half nobody typed is the server's
+    // identity answering, so it is written only when it moved.
+    // The open project's own commit identity, seeded from its row. A blank half is the server's
+    // identity answering, so only a half that moved is written.
     let gitAuthorName = $state('');
     let gitAuthorEmail = $state('');
     // Bumped when a Save writes an identity half, so the fields preview the row as saved.
@@ -96,8 +98,8 @@
     let mcpServers = $state<MCPServerDraft[]>([]);
     let projectMCPOpts = $state<string[]>([]);
     let _mcpUidCounter = 0;
-    // MIKE_RESTRICT_MCP: the registry is shown read-only and leaves the save payload entirely, because
-    // the server refuses any write that would change it. A project's own enable list is untouched.
+    // MIKE_RESTRICT_MCP: the registry is shown read-only and leaves the save payload entirely, because the
+    // server refuses any write that would change it. A project's own enable list is untouched.
     const mcpLocked = $derived(config?.mcp_restricted === true);
     let loading = $state(false);
     let error = $state('');
@@ -108,24 +110,23 @@
     if (requestedTab === 'project-defaults' && !appStore.selectedProject) requestedTab = 'providers';
     let activeTab = $state<string>(requestedTab);
 
-    // Track unsaved changes
     let hasChanges = $state(false);
     function markDirty() {
         hasChanges = true;
     }
 
-    // Currency symbol for the pricing inputs, in the ACTIVE locale ("$", "US$", "$US").
-    // A $derived, not a once-at-init IIFE: the locale can change while this modal is
-    // open, and a snapshot would keep showing the symbol of the language the user left.
+    // The currency symbol of the pricing inputs, in the active language ("$", "US$", "$US"). It is a
+    // $derived, not a value taken once at init: the locale can change while this modal is open, and a
+    // snapshot would keep showing the symbol of the language the person left.
     const currencySymbol = $derived(usdSymbol());
 
-    // -- Provider management --
-    /** A row the server derives from an installed agent extension, not one the user typed. */
+    /** isAgentDraft marks a row the server derives from an installed agent extension, not one the person
+     * typed. */
     function isAgentDraft(p: ProviderDraft): boolean {
         return p.kind === 'agent';
     }
 
-    /** Find a provider draft by its reference string. */
+    /** findProviderByRef answers the provider draft a reference string names. */
     function findProviderByRef(ref: string) {
         if (!ref) return null;
         return providers.find(p => providerRef(p) === ref) || null;
@@ -135,7 +136,6 @@
     let _providerUidCounter = 0;
 
     function buildProviderDraft(p: Provider): ProviderDraft {
-        // Detect agent providers (kind field or agent:// URL prefix)
         const isAgent = isAgentProvider(p);
         const draft: ProviderDraft = {
             uid: isAgent ? (p.name || p.url) : String(p.id ?? `new-${Date.now()}-${Math.random()}`),
@@ -160,7 +160,8 @@
             testResult: null,
             agent_config_dir: isAgent ? (p.agent_config_dir || '') : undefined,
             models: isAgent ? [] : (p.models || []).map(m => {
-                // Handle both old format (string) and new format ({name, reasoning_effort, ...})
+                // A model is stored either as a bare name or as an object with the name, reasoning_effort
+                // and the rest.
                 if (typeof m === 'string') {
                     return { name: m, readonly: false, reasoning_effort: 'default' as const, context_window: null, input_price: null, output_price: null, cache_read_price: null, cache_write_price: null, power_consumption_w: null, sampling: emptySampling() };
                 }
@@ -185,8 +186,8 @@
         return (cfg?.providers || []).map(buildProviderDraft);
     }
 
-    /** What the agent rows are: the enabled agent extensions, as the server derives them.
-     *  Nothing the user can edit by hand, which is what makes them safe to reconcile. */
+    /** agentRowSignature says what the agent rows are: the enabled agent extensions, as the server derives
+     *  them. Nothing the person can edit by hand, which is what makes them safe to reconcile. */
     function agentRowSignature(cfg: Config | null): string {
         return (cfg?.providers || [])
             .filter(isAgentProvider)
@@ -195,22 +196,23 @@
     }
 
     /**
-     * Swap the agent rows for the ones the server currently reports, leaving every LLM draft
-     * — and the user's ordering of them — untouched. Agents land at the end because that is
-     * where the server puts them: persisted providers first, derived ones after.
+     * Swap the agent rows for the ones the server currently reports, leaving every LLM draft — and the
+     * person's ordering of them — untouched. Agents land at the end because that is where the server puts
+     * them: persisted providers first, derived ones after.
      */
     function reconcileAgentRows(cfg: Config | null): void {
         const gone = providers.filter(isAgentDraft).map(p => p.name);
         providers = [...providers.filter(p => !isAgentDraft(p)), ...(cfg?.providers || []).filter(isAgentProvider).map(buildProviderDraft)];
-        // Only a pair that pointed at one of the agent rows that just disappeared is cleared.
-        // An LLM provider can legitimately be referenced by its legacy name — which the server
-        // still resolves but this list does not contain — so "not in the list" alone is no
-        // evidence to throw away the user's choice.
+        // Only a pair that pointed at one of the agent rows that disappeared is cleared. An LLM provider
+        // can legitimately be referenced by its legacy name — which the server still resolves but this
+        // list does not contain — so "not in the list" alone is no evidence to throw away the person's
+        // choice.
         if (workerProvider && gone.includes(workerProvider) && !findProviderByRef(workerProvider)) { workerProvider = ''; workerModel = ''; }
         if (utilityProvider && gone.includes(utilityProvider) && !findProviderByRef(utilityProvider)) { utilityProvider = ''; utilityModel = ''; }
     }
 
-    // Sync the form once per dialog open: re-syncing mid-edit discards what the user typed, including a new API key.
+    // The form is synced once per dialog open: re-syncing mid-edit discards what the person typed,
+    // including a new API key.
     let formSynced = false;
     let agentRows = '';
     $effect(() => {
@@ -266,7 +268,7 @@
         p.testResult = null;
         try {
             if (p.kind === 'agent') {
-                // Agent providers don't have a testable connection (binary is checked at runtime)
+                // An agent provider has no testable connection: its binary is checked at runtime.
                 p.testResult = { success: true, message: t('settings.agentConnectionTest') };
             } else {
                 if (!p.url.trim()) { p.testingConnection = false; return; }
@@ -289,17 +291,14 @@
         }
     }
 
-    // Matches the `transition:slide={{ duration: 200 }}` in ProviderCard.svelte —
-    // wait for the slide-in to settle so the scroll target has its final height.
+    // The wait matches the `transition:slide={{ duration: 200 }}` in ProviderCard.svelte, so the slide-in
+    // settles and the scroll target has its final height.
     const PROVIDER_CARD_SLIDE_SETTLE_MS = 250;
 
-    /**
-     * After a new provider card is appended, scroll the card's input area into the modal's visible area
-     */
+    /** revealNewProvider scrolls a new provider card's input area into the modal's visible area. */
     async function revealNewProvider(index: number) {
         await tick();
         await new Promise(r => setTimeout(r, PROVIDER_CARD_SLIDE_SETTLE_MS));
-        // Target the URL input
         const urlInput = document.getElementById(`provider-url-${index}`);
         if (!urlInput) return;
         urlInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -345,11 +344,10 @@
         providers.splice(toIdx, 0, item);
     }
 
-    // -- Drag-and-drop reordering --
     let dragIndex = $state(-1);
     let dragDropIndex = $state(-1);
     let dragPreview: HTMLElement | null = null;
-    /** Find the provider card index under the given pointer coordinates. */
+    /** getCardIndexAt answers the index of the provider card under a pointer position. */
     function getCardIndexAt(x: number, y: number): number {
         const el = document.elementFromPoint(x, y);
         if (!el) return -1;
@@ -376,18 +374,16 @@
 
         function onPointerMove(ev: PointerEvent) {
             ev.preventDefault();
-            // Update preview position
             if (dragPreview) {
                 dragPreview.style.left = `${ev.clientX - 12}px`;
                 dragPreview.style.top = `${ev.clientY - 12}px`;
             }
-            // Find drop target
             const targetIdx = getCardIndexAt(ev.clientX, ev.clientY);
             if (targetIdx >= 0 && targetIdx !== dragIndex && targetIdx !== dragDropIndex) {
-                // Adjust index if dragging downwards and target is the old position
+                // Dragging downwards onto the position the card left shifts the index.
                 let adjustedIdx = targetIdx;
                 if (dragIndex < targetIdx && targetIdx !== startIdx) {
-                    // target is below drag source — no adjustment needed
+                    // The target is below the drag source: no adjustment.
                 }
                 dragDropIndex = adjustedIdx;
                 swapProviders(dragIndex, adjustedIdx);
@@ -400,7 +396,6 @@
             document.removeEventListener('pointermove', onPointerMove as any);
             document.removeEventListener('pointerup', onPointerUp as any);
 
-            // Remove drag preview
             if (dragPreview) {
                 dragPreview.remove();
                 dragPreview = null;
@@ -424,7 +419,7 @@
             if (result.error) {
                 p.fetchError = result.error;
             } else {
-                // Preserve user-entered pricing/power across re-fetch; refresh context.
+                // Pricing and power the person typed survive a re-fetch; the context is refreshed.
                 const existing = new Map(p.models.map(m => [m.name, m]));
                 p.models = result.models.map(m => {
                     const prior = existing.get(m.name);
@@ -450,8 +445,8 @@
         }
     }
 
-    // Fetch the agent's available models for a Primary Providers row when an agent
-    // is selected, mirroring the ModelSelector behavior used when creating a task.
+    // fetchPrimaryAgentModels asks the selected agent for the models it offers, mirroring what
+    // ModelSelector does when a task is created.
     async function fetchPrimaryAgentModels(kind: 'worker' | 'utility', url: string) {
         if (!url) {
             if (kind === 'worker') workerAgentModels = [];
@@ -467,8 +462,8 @@
                 models.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
                 if (kind === 'worker') workerAgentModels = models;
                 else utilityAgentModels = models;
-                // Auto-select the first available model when nothing is selected yet,
-                // mirroring ModelSelector behavior when creating a task.
+                // With nothing selected the first available model is taken, as ModelSelector does when a
+                // task is created.
                 if (kind === 'worker' && models.length > 0 && (!workerModel || workerModel === workerProvider)) {
                     workerModel = models[0].name;
                 }
@@ -490,7 +485,6 @@
         }
     }
 
-    // Fetch agent models for the Primary Providers rows when the selected provider is an agent.
     $effect(() => {
         const workerProv = findProviderByRef(workerProvider);
         if (workerProv && isAgentProvider(workerProv)) fetchPrimaryAgentModels('worker', workerProv.url);
@@ -512,7 +506,8 @@
         p.models.splice(modelIdx, 1);
     }
 
-    /** Validate that both Worker and Utility pairs are selected and reference a valid provider/model. */
+    /** validatePrimaryProviders checks that both the Worker and the Utility pair are selected and name a
+     *  valid provider and model. */
     function validatePrimaryProviders(): string {
         const workerProv = findProviderByRef(workerProvider);
         const utilityProv = findProviderByRef(utilityProvider);
@@ -534,8 +529,8 @@
         return '';
     }
 
-    // Writing `false` because the row was never touched would take the first-run question off the
-    // table for good; "declined" is a thing a person said.
+    // Writing `false` because the row was never touched would take the first-run question off the table for
+    // good; "declined" is a thing a person said.
     function updateCheckPayload(payload: Config): Config {
         return updateCheckEnabled === null ? payload : { ...payload, update_check_enabled: updateCheckEnabled };
     }
@@ -546,8 +541,8 @@
         const row = appStore.selectedProject;
         if (!row) return;
         const assistedBy = commitAssistedBy !== (row.commit_assisted_by === true);
-        // The typed value is compared trimmed, which is the value the server stores: a Save must not
-        // call a field unchanged because a space was typed and then read back as changed.
+        // The typed value is compared trimmed, which is the value the server stores: a Save must not call
+        // a field unchanged because a space was typed and then read back as changed.
         const authorName = gitAuthorName.trim();
         const authorEmail = gitAuthorEmail.trim();
         const nameChanged = authorName !== (row.git_author_name ?? '');
@@ -572,7 +567,8 @@
         if (nameChanged || emailChanged) identityRevision++;
     }
 
-    /** Order-insensitive equality: two saves of one selection must read as unchanged. */
+    /** sameIds compares two id lists without regard to order: two saves of one selection read as
+     * unchanged. */
     function sameIds(left: string[], right: string[]): boolean {
         if (left.length !== right.length) return false;
         const seen = new Set(right);
@@ -591,10 +587,8 @@
         markDirty();
     }
 
-    /**
-     * The Test action sends the card's current values, so an address typed and never saved is the address
-     * that gets dialled. A header still holding the placeholder is resolved server-side.
-     */
+    /** testMCPServerDraft sends the card's current values, so an address typed and never saved is the
+     *  address that gets dialled. A header still holding the placeholder is resolved server-side. */
     async function testMCPServerDraft(uid: string) {
         const draft = mcpServers.find((s) => s.uid === uid);
         if (!draft || draft.testing) return;
@@ -643,11 +637,9 @@
         return row.id ? String(row.id) : '';
     }
 
-    /**
-     * Adopts the IDs the save just created, so the form refers to providers the way the server does. A
-     * draft left without an ID would be given a fresh one by the next save, and a fresh ID orphans the
-     * API key sealed against the old one.
-     */
+    /** adoptSavedIDs takes the ids the save just created, so the form names providers the way the server
+     *  does. A draft left without an id would be given a fresh one by the next save, and a fresh id
+     *  orphans the API key sealed against the old one. */
     function adoptSavedIDs(saved: Provider[]): void {
         for (const d of providers) {
             if (isAgentDraft(d) || d.id) continue;
@@ -670,12 +662,12 @@
         loading = true;
         error = '';
         try {
-            // Agent providers are registry-derived (installed+enabled agent
-            // extensions) and are never persisted — exclude them from the payload.
+            // An agent provider comes from the registry (an enabled agent extension) and is never
+            // persisted, so it stays out of the payload.
             const filteredProviders = providers.filter(p => p.kind !== 'agent' && p.url.trim());
             const savedProviders: Provider[] = filteredProviders.map((p) => {
                     const trimmedKey = p.api_key?.trim() || '';
-                    // Masked keys are all bullets — don't send them. Only send real values.
+                    // A masked key is all bullets, and is not sent; only a real value is.
                     const isMasked = trimmedKey && trimmedKey.replace(/•/g, '').length === 0;
                     const base: Provider = {
                         id: p.id || undefined,
@@ -685,14 +677,14 @@
                         models: p.models.filter(m => m.name.trim()).map(m => ({
                             name: m.name.trim(),
                             reasoning_effort: (m.reasoning_effort || '').trim() || 'default',
-                            // undefined = omitted (inherit provider default)
+                            // undefined omits the field, so the provider default is inherited.
                             context_window: m.context_window ?? undefined,
                             input_price: m.input_price ?? undefined,
                             output_price: m.output_price ?? undefined,
                             cache_read_price: m.cache_read_price ?? undefined,
                             cache_write_price: m.cache_write_price ?? undefined,
                             power_consumption_w: m.power_consumption_w ?? undefined,
-                            // undefined = omitted: an untouched row sends no sampler override at all
+                            // undefined omits the field: an untouched row sends no sampler override at all.
                             sampling: samplingPayload(m.sampling),
                         })),
                         concurrency: Math.max(1, p.concurrency || 1),
@@ -709,8 +701,8 @@
                     if (!isMasked && p.kind !== 'agent') {
                         base.api_key = trimmedKey;
                     }
-                    // Only agent providers carry a (manifest-derived) display name — LLM display
-                    // names are derived dynamically from the URL and are never persisted.
+                    // Only an agent provider carries a display name (from its manifest). An LLM display
+                    // name is derived from the URL and is never persisted.
                     if (p.kind === 'agent') {
                         base.display_name = p.display_name?.trim() || '';
                     }
@@ -733,7 +725,7 @@
                 auto_maximize_chat_mobile: autoMaximizeChat,
                 collapse_reasoning: collapseReasoning,
                 keyboard_shortcuts: { create_task: keyboardCreateTask, create_task_submit: keyboardCreateTaskSubmit, open_terminal: keyboardOpenTerminal, start_task: keyboardStartTask, toggle_fullscreen: keyboardToggleFullscreen, multi_select_click: keyboardMultiSelectClick, hide_hints: keyboardHideHints },
-                // The whole registry every save: a server missing from this body is a deleted one. Under
+                // The whole registry on every save: a server missing from this body is a deleted one. Under
                 // the operator's lock nothing is sent, so nothing is claimed.
                 ...(mcpLocked ? {} : { mcp_servers: mcpServersPayload(mcpServers) }),
             } as Config);
@@ -769,7 +761,7 @@
             uiStore.persistNotifyOnReview();
             uiStore.autoMaximizeCodeViewer = autoMaximizeCodeViewer;
             uiStore.persistAutoMaximizeCodeViewer();
-            // The switch may have just answered the question the dot is waiting on.
+            // The switch may have answered the question the dot is waiting on.
             void updateCheck.refresh();
             if (!error) onSaved();
         } catch (e) {
@@ -806,28 +798,25 @@
         }
     }
 
-    // Fullscreen toggle
     let modalFullscreen = $state(false);
     const isMobileCtx = useIsMobile();
     function toggleModalFullscreen() {
         modalFullscreen = !modalFullscreen;
     }
 
-    // PWA install handler
     async function handlePwaInstall() {
         const promptEvent = appStore.pwaInstallPrompt;
         if (!promptEvent) return;
-        // Fire the install prompt
         (promptEvent as any).prompt?.();
-        // Wait for the user to accept or dismiss
+        // The wait is for the person to accept or dismiss.
         const { outcome } = await (promptEvent as any).userChoice || { outcome: 'dismissed' };
         if (outcome === 'dismissed') {
-            // User dismissed — clear the prompt so the button goes away
+            // A dismissal clears the prompt, so the button goes away.
             appStore.pwaInstallPrompt = null;
         }
     }
 
-    // Automatic updates are silent; a check this button started has to answer.
+    // An automatic update is silent; a check this button started has to answer.
     let updateOutcome = $state<UpdateOutcome | null>(null);
     let checkingUpdates = $state(false);
     const updateOutcomeText = $derived(
@@ -878,10 +867,8 @@
 {/snippet}
 
 <BaseModal title={t('settings.title')} width={modalFullscreen ? '100vw' : '720px'} footer={footer} onClose={handleClose} modalClass={modalFullscreen ? 'config-modal fullscreen-modal' : 'config-modal'} bodyStyle={activeTab === 'extensions' ? 'padding-top: 0;' : undefined} header={customHeader}>
-    <!-- Tab Content -->
     <div class="tab-content">
 
-        <!-- Providers Tab -->
         {#if activeTab === 'providers'}
             <div class="settings-section">
                 <div class="section-header">
@@ -994,7 +981,6 @@
             </div>
         {/if}
 
-        <!-- Task Defaults Tab -->
         {#if activeTab === 'task-defaults'}
             <TaskDefaults
                 bind:defaultOperatingMode
@@ -1010,7 +996,6 @@
             />
         {/if}
 
-        <!-- Project Defaults Tab -->
         {#if activeTab === 'project-defaults' && appStore.selectedProject}
             <ProjectDefaults
                 bind:commitAssistedBy
@@ -1025,17 +1010,14 @@
             />
         {/if}
 
-        <!-- Preferences Tab -->
         {#if activeTab === 'preferences'}
             <PreferencesTab bind:createTaskKey={keyboardCreateTask} bind:createTaskSubmitKey={keyboardCreateTaskSubmit} bind:openTerminalKey={keyboardOpenTerminal} bind:startTaskKey={keyboardStartTask} bind:toggleFullscreenKey={keyboardToggleFullscreen} bind:multiSelectClickKey={keyboardMultiSelectClick} bind:hideHints={keyboardHideHints} bind:hideModelBadge={hideModelBadge} bind:sortOldestFirst={sortOldestFirst} bind:autoMaximizeChat={autoMaximizeChat} bind:autoMaximizeCodeViewer={autoMaximizeCodeViewer} bind:collapseReasoning={collapseReasoning} bind:notifyOnReview={notifyOnReview} onDirty={markDirty} />
         {/if}
 
-        <!-- Extensions Tab -->
         {#if activeTab === 'extensions'}
             <ExtensionsTab {onOpenCreatedExtension} />
         {/if}
 
-        <!-- MCP Tab -->
         {#if activeTab === 'mcp'}
             <MCPTab
                 servers={mcpServers}
@@ -1047,7 +1029,6 @@
             />
         {/if}
 
-        <!-- About Tab -->
         {#if activeTab === 'about'}
             <div class="settings-section">
                 <div class="about-header">
@@ -1168,7 +1149,6 @@
 <style>
     @import '$lib/styles/settings-section.css';
 
-    /* Fixed modal size */
     :global(.config-modal) {
         height: 600px;
         max-height: 600px;
@@ -1249,7 +1229,6 @@
         border-radius: var(--radius-sm);
     }
 
-    /* Tab content container */
     .tab-content {
         display: flex;
         flex-direction: column;
@@ -1257,13 +1236,12 @@
         padding-bottom: 8px;
     }
 
-    /* The panel box comes from settings-section.css; only the header row is here. */
+    /* Only the header row is here; the panel box comes from settings-section.css. */
     .section-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
     }
-    /* Field labels */
     .field-label {
         display: flex;
         flex-direction: column;
@@ -1294,9 +1272,7 @@
         color: var(--color-text-primary);
     }
 
-    /* Toggle row layout */
 
-    /* Primary Providers list container */
     .primary-providers-list {
         display: flex;
         flex-direction: column;
@@ -1337,7 +1313,6 @@
         cursor: not-allowed;
     }
 
-    /* Providers list container */
     .providers-list {
         display: flex;
         flex-direction: column;
@@ -1444,7 +1419,6 @@
         color: var(--color-text-secondary);
     }
 
-    /* About MIKE section */
     .about-header {
         display: flex;
         align-items: flex-start;
@@ -1480,12 +1454,11 @@
         margin-left: 4px;
     }
 
-    /* Hide BaseModal's close button — we render our own in the header snippet */
+    /* BaseModal's close button is hidden: this modal draws its own in the header snippet. */
     :global(.config-modal > .modal-header > .close-btn) {
         display: none;
     }
 
-    /* Header actions (fullscreen toggle + close) */
     .header-actions {
         display: flex;
         align-items: center;
@@ -1512,7 +1485,6 @@
         color: var(--color-text-primary);
     }
 
-    /* Fullscreen modal */
     :global(.config-modal.fullscreen-modal) {
         width: 100vw !important;
         max-width: none;

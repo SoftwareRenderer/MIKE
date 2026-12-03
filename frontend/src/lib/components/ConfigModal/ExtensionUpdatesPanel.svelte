@@ -94,7 +94,6 @@
 
 <style>
 
-    /* Updates section */
     .updates-section {
         background: rgb(from var(--color-accent-light) r g b / 0.08);
         border: 1px solid rgb(from var(--color-accent-light) r g b / 0.2);

@@ -1,18 +1,14 @@
 /**
  * The client's half of the server's one-subscription-per-key rule.
  *
- * The server holds one subscription per key per connection, so one `unsubscribe_*` is enough to
- * leave it, and the work a subscription starts — a project's initial-data pass, a task's buffer
- * replay — belongs to the key rather than to the frame that arrived. The client used to queue a log
- * of every message written while the socket was down and *then* re-subscribe every key it held, so a
- * project opened during an outage was subscribed twice and unsubscribed once: the second hold stayed,
- * and with it the project's branch and filesystem watchers. The log also grew with every navigation
- * and was replayed whole, so a reconnect re-read what the user had long left.
+ * The server holds one subscription per key per connection, so one `unsubscribe_*` is enough to leave
+ * it, and the work a subscription starts — a project's initial-data pass, a task's buffer replay —
+ * belongs to the key rather than to the frame that arrived.
  *
- * What replaced the log is a projection of the subscription sets — at most one frame per key, holding
- * the newest intent. These cases hold the consequences of that: one frame per key, an outage over
- * thousands of navigations that costs one frame per key still held, and a key the app entered and left
- * again while down costing nothing at all.
+ * The client therefore keeps a projection of its subscription sets: at most one frame per key, holding
+ * the newest intent. These cases hold the consequences — one frame per key, an outage over thousands
+ * of navigations that still costs one frame per key held, and a key the app entered and left again
+ * while down costing nothing at all.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createAppStream, type AppStream } from '../stream';
@@ -133,8 +129,7 @@ describe('the frames a reconnect owes', () => {
         await settle();
 
         const socket = dropAndFail();
-        // Board ↔ card ↔ board a few thousand times. A message log queued a frame per call and
-        // replayed every one of them on the reconnect.
+        // Board ↔ card ↔ board a few thousand times: a key entered and left while the socket is down keeps no frame.
         for (let i = 0; i < 3000; i++) {
             stream!.subscribeTask('p1', `task-${i % 5}`);
             stream!.unsubscribeTask('p1', `task-${i % 5}`);

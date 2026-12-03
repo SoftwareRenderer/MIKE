@@ -36,7 +36,6 @@
         return truncated;
     }
 
-    // Sorted commits: newest first
     let sortedCommits = $derived(
         [...commits].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
     );
@@ -64,8 +63,8 @@
     });
 
     // Options for the To dropdown: Working tree at top, then commits newest→oldest.
-    // For done tasks, 'working' still matches but the backend returns the committed
-    // diff (BaseCommit..BranchTip). Label shows the commit hash or branch name.
+    // For a Done task 'working' still matches, and the backend answers with the committed
+    // diff (BaseCommit..BranchTip). The label shows the commit hash or branch name.
     let toOptions = $derived.by(() => {
         let toLabel = t('task.diff.workingTree');
         if (isDone) {

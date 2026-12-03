@@ -14,9 +14,9 @@ import (
 	"mike/pkg/bridge/protocol"
 )
 
-// captureBridge stands in for sandbox-bridge: it answers every request with a fixed reply and keeps
-// the parameters of the initialize request, so what the language server is actually told — and what
-// the handshake does with the answer — can be inspected.
+// captureBridge stands in for sandbox-bridge: it answers every request with a fixed reply and keeps the
+// parameters of the initialize request, so what the language server is told, and what the handshake does
+// with the answer, can be inspected.
 type captureBridge struct {
 	mu         sync.Mutex
 	initialize map[string]any
@@ -91,7 +91,7 @@ func capturingClient(t *testing.T, captured *captureBridge, reply string) *bridg
 // An allowlist rather than a banned-key check, because any parameter can be a promise the sandbox
 // cannot keep: a host `processId` made typescript-language-server decide its client had died.
 func TestInitializeParamsAreOnlyWhatWeIntendToSend(t *testing.T) {
-	// The declared floor. Anything else in the request came from somewhere nobody decided on.
+	// The declared floor. Anything else in the request comes from somewhere nobody decided on.
 	allowed := map[string]bool{"rootUri": true, "capabilities": true, "workspaceFolders": true}
 
 	cases := []struct {

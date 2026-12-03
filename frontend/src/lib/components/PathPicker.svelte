@@ -109,7 +109,6 @@
 {/snippet}
 
 <BaseModal {title} width="560px" zIndex={Z.modalStacked} modalClass="path-browser" maxHeight="80vh" bodyStyle="padding-top: 0" footer={footer} onClose={onClose}>
-    <!-- Path bar -->
     <div class="path-bar">
         <div class="path-bar-row">
             <button type="button" class="home-btn" onclick={() => { void goHome(); }} aria-label={t('explorer.shared.goHome')} title={t('explorer.shared.goHome')}>

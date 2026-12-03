@@ -1,9 +1,9 @@
-// Package sandbox owns the containers a task runs in: podman with the gVisor runsc
-// runtime, the container environment, loopback-bound port forwarding, interactive shells,
-// and the sandbox-bridge client.
-// There is no listener and no port for the bridge - a connection is one podman exec whose
-// lifetime is its consumer's. A sandbox is only created when gVisor is verified, with no
-// fallback to the host.
+// Package sandbox owns the containers a task runs in: podman with the gVisor runsc runtime, the
+// container environment, host-bound port forwarding, interactive shells, and the sandbox-bridge
+// client.
+//
+// The bridge has no listener and no port: one connection is one podman exec, and its lifetime is
+// its consumer's. A sandbox is created only where gVisor is verified, with no fallback to the host.
 package sandbox
 
 import (
@@ -36,22 +36,22 @@ import (
 const (
 	// ContainerNamePrefix is the prefix for sandbox container names.
 	ContainerNamePrefix = "kanban-sandbox"
-	// ProjectImagePrefix is the prefix for per-project built images.
+	// ProjectImagePrefix is the prefix of the name a project's own build is tagged with.
 	ProjectImagePrefix = "sandbox"
-	// BaseImage is the default container image.
+	// BaseImage is the image a project with no image of its own runs on.
 	BaseImage = "docker.io/library/ubuntu:latest"
 	// SkillsMount is where the prompts/skills/ directory is bind-mounted read-only.
 	SkillsMount = "/mnt/skills"
-	// A project's .agents/skills/. Its directory is not mounted otherwise, so this bind is what
-	// makes the prompt's skill paths readable in the container.
+	// ProjectSkillsMount is where one project's .agents/skills/ directory is bind-mounted read-only.
+	// Nothing else mounts that directory, so the paths the prompt names are unreadable in the container
+	// without this bind.
 	ProjectSkillsMount = "/mnt/project-skills"
-	// defaultMountRoot is where a project's worktree is bind-mounted inside its
-	// container. Ask with MountRootPath(); nothing else reads this one, because the bind that creates
-	// the mount and the fs API's containment check that judges a request against it must be given one
-	// answer.
+	// defaultMountRoot is where a project's worktree is bind-mounted inside its container. Ask with
+	// MountRootPath(); nothing else reads this one, because the bind that creates the mount and the fs
+	// API's containment check that judges a request against it must be given one answer.
 	defaultMountRoot = "/home/sandbox"
-	// livenessTTL is how long to cache the result of a container liveness check.
-	// Avoids expensive podman inspect calls on every FS operation.
+	// livenessTTL is how long a confirmed container liveness answer is reused. One entry spares every
+	// FS operation a podman inspect.
 	livenessTTL = 5 * time.Minute
 )
 
@@ -80,9 +80,9 @@ func MountRootPath() string {
 }
 
 // SetMountRoot aims the mount at root for this process and answers the function that puts it back.
-// Test-only, and the only thing that can be: a test that needs a checkout sitting at the very path its
-// own container mounts at — the collision docs/confinement.md names — cannot stage one under a directory
-// a test user does not own. Production takes no such value from anywhere.
+// Only a test sets it: a test that needs a checkout at the path its own container mounts at — the
+// collision docs/confinement.md names — cannot stage one under a directory a test user does not own.
+// Production reads no such value from anywhere.
 func SetMountRoot(root string) func() {
 	previous := mountRoot
 	mountRoot = strings.TrimSpace(root)
@@ -182,8 +182,8 @@ func ProjectOpts(project *types.Project) SandboxOpts {
 	}
 }
 
-// shellTERM is what an attached terminal reports. It belongs to the terminal
-// session, not to the sandbox, so it is set on the shell's own exec.
+// shellTERM is what an attached terminal reports to the program it runs. It belongs to the terminal
+// session, not to the sandbox, so the shell's own exec carries it.
 const shellTERM = "xterm-256color"
 
 // containerEnvArgs returns the -e flags for a sandbox container: the variables configured for it and
@@ -284,7 +284,7 @@ type SandboxManager struct {
 	available  bool
 }
 
-// NewSandboxManager creates a new SandboxManager and checks gVisor availability.
+// NewSandboxManager builds a manager and asks the shared probe whether this host runs gVisor.
 func NewSandboxManager(boot sandboxruntime.Boot) *SandboxManager {
 	rt := sandboxruntime.NewRuntimeWithBoot(boot)
 	sm := &SandboxManager{
@@ -326,26 +326,25 @@ func (sm *SandboxManager) cleanupStaleContainers() {
 	sm.rt.CleanupStaleContainers("build", sandboxruntime.StaleBuildFilter)
 }
 
-// IsAvailable returns true if gVisor (runsc) is installed and podman can use it.
+// IsAvailable reports whether this host can run a gVisor container, as the one shared probe answered
+// when this manager was built.
 func (sm *SandboxManager) IsAvailable() bool {
 	return sm.available
 }
 
-// checkAvailable verifies that runsc and podman are usable. The same probe backs
-// the extension sandbox manager — see sandboxruntime.GVisorAvailable.
+// checkAvailable asks the one gVisor probe. The extension sandbox manager calls the same probe, so
+// the two cannot disagree about this host — see sandboxruntime.GVisorAvailable.
 func (sm *SandboxManager) checkAvailable() bool {
 	return sandboxruntime.GVisorAvailable("sandbox")
 }
 
-// podmanExec runs a podman command.
-// When using gVisor (runsc) with rootless podman, --runtime-flag ignore-cgroups=true
-// must be passed to both create and start commands.
+// podmanExec runs one podman command and returns its combined output.
 func (sm *SandboxManager) podmanExec(args ...string) ([]byte, error) {
 	return sm.rt.PodmanExec(args...)
 }
 
-// GetClient returns the agent client for a task.
-// The client communicates directly with the container agent via podman exec pipes.
+// GetClient answers the bridge client for a task, built over the agent's pipes when no live client
+// is cached. The client speaks to the bridge over those pipes and opens no socket.
 func (sm *SandboxManager) GetClient(taskID string) (*bridge.Client, error) {
 	sm.mu.Lock()
 	if c, ok := sm.clients[taskID]; ok {
@@ -370,10 +369,11 @@ func (sm *SandboxManager) GetClient(taskID string) (*bridge.Client, error) {
 	return client, nil
 }
 
-// forwardPortSpec renders the podman `-p` value publishing hostPort on hostIP as a
-// container port. Empty hostIP binds every interface, which podman spells as no address.
-// The bind address also sets where pasta sends the connection, and a gVisor container owns
-// only the namespace's public address: a loopback bind maps a port nothing answers.
+// forwardPortSpec renders the podman `-p` value publishing hostPort on hostIP as a container port.
+// An empty hostIP binds every interface, which podman spells as no address.
+//
+// The bind address also sets where pasta sends the connection, and a gVisor container owns only the
+// namespace's public address: a loopback bind maps a port nothing answers.
 func forwardPortSpec(hostIP string, hostPort, containerPort int) string {
 	if hostIP == "" {
 		return fmt.Sprintf("%d:%d", hostPort, containerPort)
@@ -491,8 +491,8 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 
 	projectName, projectPath := project.Name, project.Path
 
-	// Validate image ref before any resource allocation to prevent argument
-	// injection (e.g. leading dash being interpreted as a podman flag).
+	// The image ref is checked before any resource is allocated: a leading dash would otherwise reach
+	// podman as a flag.
 	image := opts.BaseImage
 	if image == "" {
 		image = BaseImage
@@ -500,15 +500,15 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	if err := sandboxruntime.ValidateImageRef(image); err != nil {
 		return nil, fmt.Errorf("invalid sandbox image: %w", err)
 	}
-	// Generated names are qualified already; this covers a value stored before that rule existed.
-	// See pkg/sandboxruntime/image_ref.go for why podman must never see a short name.
+	// A generated name is qualified already; this covers a value stored while short names were
+	// accepted. See pkg/sandboxruntime/image_ref.go for why podman must never see a short name.
 	image = sm.rt.ResolveImageRef(image)
 
-	// Capabilities and mounts reach podman as written, so they are checked here as well
-	// as by the API that stores them: a project row can predate the rule. These are the
-	// rules in pkg/sandboxruntime, the same ones an extension sandbox is refused under.
+	// Capabilities and mounts reach podman as written, so they are checked here as well as by the API
+	// that stores them: a project row can predate the rule. These are the rules in
+	// pkg/sandboxruntime, the same ones an extension sandbox is refused under.
 	//
-	// Before the availability check: an unsafe configuration is a configuration error,
+	// They are checked before the availability check: an unsafe configuration is a configuration error,
 	// and reporting "runsc is missing" instead would hide it.
 	if err := sandboxruntime.ValidateCapabilities(opts.Capabilities); err != nil {
 		return nil, fmt.Errorf("sandbox capability for project %s: %w", projectName, err)
@@ -518,8 +518,8 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 			return nil, fmt.Errorf("sandbox mount %d for project %s: %w", i, projectName, err)
 		}
 	}
-	// These are folders the user approved for the extension, not folders this project chose, so they get
-	// the same shape check as the project's own mounts.
+	// An agent extension's folders are ones a person approved for that extension, not ones this project
+	// chose, so each gets the same shape check as the project's own mounts.
 	if opts.AgentSandbox != nil {
 		for i, m := range opts.AgentSandbox.Mounts {
 			if m.HostPath == "" || m.ContainerPath == "" {
@@ -535,7 +535,7 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 		return nil, fmt.Errorf("gVisor not available (runsc not installed)")
 	}
 
-	// Sanitize ID: podman container names must match [a-zA-Z0-9][a-zA-Z0-9_.-]*
+	// A podman container name must match [a-zA-Z0-9][a-zA-Z0-9_.-]*
 	safeID, err := sm.rt.SanitizeID(taskID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid task ID for sandbox container: %w", err)
@@ -547,7 +547,6 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 		return nil, fmt.Errorf("check container: %w", err)
 	}
 	if exists {
-		// Clean up stale container from a previous server run
 		logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof("removing stale container %s", containerName)
 		if rmErr := sm.rt.RemoveContainer(containerName); rmErr != nil {
 			return nil, fmt.Errorf("remove stale container %s: %w", containerName, rmErr)
@@ -560,13 +559,11 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	}
 	mountPath := MountPath(projectName)
 
-	// Resolve agent binary path (required)
 	agentPath, err := sm.rt.GetAgentBinaryPath()
 	if err != nil {
 		return nil, fmt.Errorf("sandbox-bridge binary not found: %w", err)
 	}
 
-	// Create container with gVisor runtime
 	createArgs := createContainerArgs(containerName, mountPath)
 	// AppendCapabilities is the only path to a --cap-add; it refuses the whole grant if this
 	// command line stopped isolating as the grant assumes.
@@ -594,7 +591,9 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	if opts.NetworkIsolation {
 		createArgs = append(createArgs, "--network", "none")
 	}
-	// Port forwarding: auto-assign an ephemeral host port for each container port.
+	// A container port gets an ephemeral host port, chosen by binding one on the address the project
+	// named. That bind reports a missing interface here, against the port the project asked for; podman
+	// would report it later as a create failure.
 	var assignedPorts []types.AssignedPort
 	for _, pf := range opts.ForwardPorts {
 		if pf.ContainerPort < 1 || pf.ContainerPort > 65535 {
@@ -606,8 +605,6 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof("skipping port %d: %v", pf.ContainerPort, err)
 			continue
 		}
-		// Binding the probe to hostIP reports a missing interface here, against the port we
-		// were asked for, instead of later as a podman failure.
 		ln, err := net.Listen("tcp", net.JoinHostPort(hostIP, "0"))
 		if err != nil {
 			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("failed to assign host port on %q for container port %d: %v", hostIP, pf.ContainerPort, err)
@@ -623,8 +620,8 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	if opts.MemoryLimit > 0 {
 		createArgs = append(createArgs, "--memory", fmt.Sprintf("%dM", opts.MemoryLimit))
 	}
-	// Mount .git/ read-only at the same absolute path.
-	// This lets git inside the container resolve refs, objects, worktree metadata, etc.
+	// The project's .git directory is mounted read-only at its own absolute path, so git inside the
+	// container resolves refs, objects and worktree metadata from the worktree's pointer.
 	if projectPath != "" {
 		gitDir := filepath.Join(projectPath, ".git")
 		if _, err := os.Stat(gitDir); err == nil {
@@ -635,9 +632,8 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 		}
 	}
 
-	// Folders the manifest suggests are not used unless the user approved them. A missing folder is created
-	// here so that a read-write approval works inside the container. Environment variables are added by
-	// containerEnvArgs below.
+	// A folder a manifest suggests is mounted only when a person approved it. A missing folder is
+	// created here, which is what makes a read-write approval writable inside the container.
 	if opts.AgentSandbox != nil {
 		for _, m := range opts.AgentSandbox.Mounts {
 			createArgs = append(createArgs,
@@ -645,28 +641,26 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 		}
 	}
 
-	// Skills directory mount (read-only, for skill packages)
 	createArgs = append(createArgs, readOnlyBindArg(taskID, "skills", opts.SkillsDir, SkillsMount)...)
 	createArgs = append(createArgs, readOnlyBindArg(taskID, "project skills", opts.ProjectSkillsDir, ProjectSkillsMount)...)
 
-	// Custom mounts (user-configured per-project)
 	for _, m := range opts.SandboxMounts {
 		createArgs = append(createArgs,
 			bindMountArg(taskID, "custom", m.HostPath, m.ContainerPath, mountMode(m.Mode, "rw"))...)
 	}
 
-	// Environment: exactly what was configured for this sandbox, and nothing else. Built here, at
-	// the point of use, which is still before the container exists — `podman run` below is the
-	// create, and everything above it is read-only — so a malformed configuration row refuses the
-	// create rather than starting a container with a partial environment. A dependency cache granted
-	// to an LSP extension is deliberately not among it: see SandboxOpts.
+	// Environment: exactly what was configured for this sandbox, and nothing else. It is built here, at
+	// the point of use, which is still before the container exists — `podman run` below is the create,
+	// and everything above it is read-only — so a malformed configuration row refuses the create rather
+	// than starting a container with a partial environment. A dependency cache granted to an LSP
+	// extension is deliberately not among it: see SandboxOpts.
 	envArgs, err := containerEnvArgs(taskID, opts)
 	if err != nil {
 		return nil, fmt.Errorf("task %s: sandbox environment rejected: %w", taskID, err)
 	}
 	createArgs = append(createArgs, envArgs...)
 
-	// Container entrypoint: just sleep (agent is started via podman exec)
+	// The container's only work is to stay up; the bridge is started by `podman exec` below.
 	createArgs = append(createArgs, image,
 		"/bin/sh", "-c",
 		"chmod +x /sandbox-bridge && sleep infinity",
@@ -674,41 +668,37 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 
 	out, err := sm.podmanExec(createArgs...)
 	if err != nil {
-		// "image not known" is the interesting case and podman buries it; say what to do instead.
+		// "image not known" is the case a person can act on, and podman prints it among other output.
 		if imgErr := sandboxruntime.ImageAvailabilityError(image, out); imgErr != nil {
 			return nil, fmt.Errorf("create container: %w", imgErr)
 		}
 		return nil, fmt.Errorf("create container: %w (%s)", err, out)
 	}
 
-	// Copy agent binary into container (before start)
 	cpOut, cpErr := sm.podmanExec("cp", agentPath, containerName+":"+"/sandbox-bridge")
 	if cpErr != nil {
 		_, _ = sm.podmanExec("rm", "-f", containerName)
 		return nil, fmt.Errorf("copy agent to container: %w (%s)", cpErr, cpOut)
 	}
 
-	// Start the container (needed for exec sessions). ignore-cgroups is a podman
-	// global option, so it precedes the subcommand; the create path spells it
-	// --runtime-flag=ignore-cgroups, which is equivalent.
+	// ignore-cgroups is a podman global option, so it precedes the subcommand; the create path spells
+	// it --runtime-flag=ignore-cgroups, which is equivalent.
 	startOut, err := sm.podmanExec("--runtime-flag", "ignore-cgroups=true", "start", containerName)
 	if err != nil {
 		_, _ = sm.podmanExec("rm", "-f", containerName)
 		return nil, fmt.Errorf("start container: %w (%s)", err, startOut)
 	}
 
-	// Enforce the memory limit in the container's cgroup. runsc (with the
-	// required ignore-cgroups flag) never applies the OCI spec's
-	// linux.resources, so podman's --memory alone is not enforced. Fail open:
-	// if the limit cannot be applied (e.g. non-cgroup-v2 host), log loudly and
-	// continue — the sandbox still works, just without a cap.
+	// The memory limit is enforced by writing the container's cgroup. runsc — which needs the required
+	// ignore-cgroups flag under rootless — never applies the OCI spec's linux.resources, so podman's
+	// --memory alone is not enforced. A failed write is not fatal: the sandbox still runs, without a
+	// cap.
 	if opts.MemoryLimit > 0 {
 		if err := sm.rt.ApplyMemoryLimit(containerName, opts.MemoryLimit); err != nil {
 			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("WARNING: memory limit %dMB not enforced (cgroup write failed): %v", opts.MemoryLimit, err)
 		}
 	}
 
-	// Start agent in container via podman exec (stdin/stdout protocol)
 	// ignore-cgroups must precede `exec` — it is a podman global option.
 	// The bridge needs the bound most: its child (an LSP server) inherits the pipes carrying the
 	// connection, so a dead bridge with a live server is a Wait that never returns.
@@ -750,22 +740,20 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	return assignedPorts, nil
 }
 
-// Exec runs a command inside the task's sandbox container.
-// Returns the combined stdout/stderr output.
-//
+// Exec runs one command inside the task's sandbox container and returns the combined stdout/stderr.
 // It takes no environment: a container's environment is configured on the container
 // (containerEnvArgs), and podman accepts no `-e` after the container name (execCommandArgs).
 func (sm *SandboxManager) Exec(taskID, command string) (string, error) {
 	return sm.execInternal(taskID, command, nil)
 }
 
-// ExecWithInput runs a command inside the task's sandbox container with stdin input.
-// Returns the combined stdout/stderr output.
+// ExecWithInput runs one command inside the task's sandbox container with stdin input, and returns
+// the combined stdout/stderr.
 func (sm *SandboxManager) ExecWithInput(taskID, command string, stdin []byte) (string, error) {
 	return sm.execInternal(taskID, command, stdin)
 }
 
-// execInternal is Exec and ExecWithInput's shared body; a non-nil stdin is piped to the command.
+// execInternal is the body Exec and ExecWithInput share. A non-nil stdin is piped to the command.
 func (sm *SandboxManager) execInternal(taskID, command string, stdin []byte) (string, error) {
 	sm.mu.Lock()
 	containerName, ok := sm.active[taskID]
@@ -807,18 +795,17 @@ type ShellProcess struct {
 	Ptmx *os.File
 }
 
-// StartShell starts an interactive shell, creating the sandbox container
-// if it doesn't already exist. Used for project-level terminals where there's no
-// task lifecycle to manage the container. The caller is responsible for calling
-// Close() on the ShellProcess and Stop() on the container when done.
-// Returns (*ShellProcess, assignedPorts, error).
+// StartShell starts an interactive shell, creating the sandbox container when none exists. It is for
+// the project-level terminal, which has no task lifecycle to manage the container. The caller owns
+// Close() on the ShellProcess and Stop() on the container. It returns the shell, the ports it
+// published, and an error.
 func (sm *SandboxManager) StartShell(taskID, worktreePath string, project *types.Project, opts SandboxOpts) (*ShellProcess, []types.AssignedPort, error) {
 	return sm.startShell(taskID, worktreePath, project, opts)
 }
 
-// ExecProject runs a command inside the project's sandbox container,
-// creating it on demand if it doesn't exist. Returns the combined stdout/stderr.
-// This is for project-level filesystem operations (read, write, search, etc.).
+// ExecProject runs one command inside the project's sandbox container, creating that container when
+// none exists. It is for the project-level filesystem operations, and returns the combined
+// stdout/stderr.
 func (sm *SandboxManager) ExecProject(project *types.Project, command string, opts SandboxOpts) (string, error) {
 	taskID := ProjectKey(project.ID)
 	if err := sm.ensureProjectContainer(taskID, project, opts); err != nil {
@@ -827,9 +814,9 @@ func (sm *SandboxManager) ExecProject(project *types.Project, command string, op
 	return sm.Exec(taskID, command)
 }
 
-// ensureProjectContainer ensures the project-level sandbox container exists and is running.
-// Creates it if missing, or recreates it if stopped/crashed.
-// Uses ContainerIsRunning which has a TTL cache to avoid repeated podman inspect calls.
+// ensureProjectContainer makes the project-level sandbox container exist and running: it creates one
+// when none exists and recreates one that stopped or crashed. ContainerIsRunning carries the TTL cache
+// that keeps this off podman inspect on every call.
 func (sm *SandboxManager) ensureProjectContainer(taskID string, project *types.Project, opts SandboxOpts) error {
 	if !sm.ContainerIsRunning(taskID) {
 		_ = sm.Stop(taskID) // clean up stale entry if any
@@ -839,11 +826,9 @@ func (sm *SandboxManager) ensureProjectContainer(taskID string, project *types.P
 		return nil
 	}
 
-	// A running container may be stale: its worktree bind mount may point at an
-	// old directory (e.g. the project was moved and its path updated). Reuse the
-	// container only when the mounted host path still matches the current project
-	// path; otherwise stop and recreate it so the terminal and the agent see the
-	// project where it now lives.
+	// A running container can be stale: its worktree bind mount can point at a directory the project
+	// left behind when it moved. The container is reused only while the mounted host path still matches
+	// the project's path, so the terminal and the agent see the project at its current path.
 	absWorktree, err := filepath.Abs(project.Path)
 	if err != nil {
 		return fmt.Errorf("resolve project path: %w", err)
@@ -854,8 +839,8 @@ func (sm *SandboxManager) ensureProjectContainer(taskID string, project *types.P
 	sm.mu.Unlock()
 	source, err := sm.rt.GetContainerMountSource(containerName, mountPath)
 	if err != nil {
-		// If we can't inspect the container, assume it's stale and recreate it
-		// rather than risk serving a stale mount.
+		// An unreadable mount source is read as a stale one: the container is recreated rather than
+		// served with a mount nobody can verify.
 		logging.For(logging.Sandbox).With(logging.ProjectID, project.ID).Infof("cannot inspect mount source (recreating): %v", err)
 		source = ""
 	}
@@ -869,8 +854,8 @@ func (sm *SandboxManager) ensureProjectContainer(taskID string, project *types.P
 	return nil
 }
 
-// ExecProjectWithInput runs a command inside the project's sandbox container
-// with stdin input, creating the container on demand if needed.
+// ExecProjectWithInput runs one command inside the project's sandbox container with stdin input,
+// creating that container when none exists.
 func (sm *SandboxManager) ExecProjectWithInput(project *types.Project, command string, stdin []byte, opts SandboxOpts) (string, error) {
 	taskID := ProjectKey(project.ID)
 	if err := sm.ensureProjectContainer(taskID, project, opts); err != nil {
@@ -879,9 +864,9 @@ func (sm *SandboxManager) ExecProjectWithInput(project *types.Project, command s
 	return sm.ExecWithInput(taskID, command, stdin)
 }
 
-// ExecTask runs a command inside a task's sandbox container,
-// creating it on demand if it doesn't exist. Returns the combined stdout/stderr.
-// This is for task-level filesystem operations (read, write, etc.) in the diff view editor.
+// ExecTask runs one command inside a task's sandbox container, creating that container when none
+// exists. It is for the task-level filesystem operations of the diff view editor, and returns the
+// combined stdout/stderr.
 func (sm *SandboxManager) ExecTask(taskID, worktreePath string, project *types.Project, command string, opts SandboxOpts) (string, error) {
 	sm.mu.Lock()
 	_, exists := sm.active[taskID]
@@ -905,7 +890,6 @@ func (sm *SandboxManager) startShell(taskID, worktreePath string, project *types
 		if worktreePath == "" {
 			return nil, nil, fmt.Errorf("no sandbox container for %s", taskID)
 		}
-		// Create container on demand
 		var err error
 		assignedPorts, err = sm.Create(taskID, worktreePath, project, opts)
 		if err != nil {
@@ -916,7 +900,6 @@ func (sm *SandboxManager) startShell(taskID, worktreePath string, project *types
 		mountPath = sm.mountPaths[taskID]
 		sm.mu.Unlock()
 	} else if !sm.ContainerIsRunning(taskID) {
-		// Container exists in map but is not running — recreate it
 		logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof("container %s not running, recreating", containerName)
 		_ = sm.Stop(taskID)
 		var err error
@@ -930,16 +913,14 @@ func (sm *SandboxManager) startShell(taskID, worktreePath string, project *types
 		sm.mu.Unlock()
 	}
 
-	// Prefer bash if available in the image, fall back to sh
 	shell := "sh"
 	if _, err := sm.podmanExec("exec", containerName, "test", "-e", "/bin/bash"); err == nil {
 		shell = "bash"
 	}
 
-	// Start podman exec with PTY: -i keeps STDIN open, -t allocates the pseudo-TTY.
-	// cmd.Env comes from podmanCommand → sandboxruntime.PodmanEnv, so the CLI gets only the
-	// rootless-podman essentials and none of the server's secrets. The shell gets the container's
-	// own environment: podman exec inherits it unless an -e says otherwise.
+	// cmd.Env comes from podmanCommand → sandboxruntime.PodmanEnv, so the CLI receives only the
+	// rootless-podman essentials and none of the server's secrets. The shell gets the container's own
+	// environment: podman exec inherits it unless an -e says otherwise.
 	cmd := podmanCommand(shellExecArgs(containerName, mountPath, shell)...)
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 40, Cols: 120})
 	if err != nil {
@@ -969,11 +950,11 @@ func (sp *ShellProcess) Close() error {
 	return nil
 }
 
-// StartProcess starts a non-interactive process inside the task's sandbox container.
-// Unlike StartShell, this does not allocate a PTY — it uses plain stdin/stdout pipes.
-// This is suitable for JSONL-based protocols like coding agent RPC mode.
-// Stdin and Stdout are os/exec pipes, so the returned command's Wait is what closes them:
-// the caller owns the process until it Waits, and reading Stdout to EOF does not release it.
+// StartProcess starts a non-interactive process inside the task's sandbox container. Unlike
+// StartShell it allocates no PTY, only plain stdin/stdout pipes, which is what a JSONL protocol such
+// as a coding agent's RPC mode needs.
+// Stdin and Stdout are os/exec pipes, so the returned command's Wait is what closes them: the caller
+// owns the process until it Waits, and reading Stdout to EOF does not release it.
 func (sm *SandboxManager) StartProcess(taskID, command string, args []string) (*ProcessHandle, error) {
 	sm.mu.Lock()
 	containerName, ok := sm.active[taskID]
@@ -984,7 +965,7 @@ func (sm *SandboxManager) StartProcess(taskID, command string, args []string) (*
 		return nil, fmt.Errorf("no sandbox container for task %s", taskID)
 	}
 
-	// Build exec arguments: -i keeps STDIN open, no -t (no PTY)
+	// No -t: this process has no PTY, and the protocol needs the raw pipes.
 	execArgs := []string{
 		"exec", "-i",
 		"-w", mountPath,
@@ -1005,7 +986,6 @@ func (sm *SandboxManager) StartProcess(taskID, command string, args []string) (*
 		stdin.Close()
 		return nil, fmt.Errorf("create stdout pipe: %w", err)
 	}
-	// Merge stderr into logs (goes to parent's stderr)
 	cmd.Stderr = nil
 
 	if err := cmd.Start(); err != nil {
@@ -1024,8 +1004,7 @@ func (sm *SandboxManager) StartProcess(taskID, command string, args []string) (*
 	return ph, nil
 }
 
-// BinaryAvailable checks if the given binary is available inside the task's sandbox container.
-// Returns true if `which <binaryName>` succeeds inside the container.
+// BinaryAvailable reports whether `which <binaryName>` succeeds inside the task's sandbox container.
 func (sm *SandboxManager) BinaryAvailable(taskID, binaryName string) bool {
 	if binaryName == "" {
 		return false
@@ -1060,7 +1039,7 @@ func (sm *SandboxManager) recordFinalPeak(taskID, containerName string) {
 
 // retainContainer keeps a task mapped to its container when `podman rm -f` fails. Stop drops the
 // mapping first, so without this a later Stop finds nothing to remove, and the startup sweep skips
-// running containers: the container survives until the server shuts down cleanly. The mapping is
+// running containers: the container survives until the server shuts down. The mapping is
 // restored only while the task still names this container.
 func (sm *SandboxManager) retainContainer(taskID, containerName string) {
 	sm.mu.Lock()
@@ -1132,11 +1111,10 @@ func (sm *SandboxManager) Stop(taskID string) error {
 		sm.recordFinalPeak(taskID, containerName)
 	}
 
-	// Close agent client
+	// The bridge client is closed first: it holds the pipes the bridge reads.
 	if client != nil {
 		_ = client.Close()
 	}
-	// Kill agent process (podman exec session)
 	if ac != nil && ac.cmd.Process != nil {
 		_ = ac.stdin.Close()
 		_ = ac.stdout.Close()
@@ -1148,7 +1126,6 @@ func (sm *SandboxManager) Stop(taskID string) error {
 		return nil // already stopped
 	}
 
-	// Remove container (force stop if running)
 	err := sm.rt.RemoveContainer(containerName)
 	if err != nil {
 		logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("warning: failed to remove container: %v", err)
@@ -1160,15 +1137,12 @@ func (sm *SandboxManager) Stop(taskID string) error {
 	return nil
 }
 
-// ContainerIsRunning returns true if the container is tracked in the active map
-// AND is actually running in podman (verified via podman inspect).
-// Results are cached for livenessTTL (5 min) to avoid expensive podman inspect
-// calls on every FS operation. Returns false if the container is not tracked
-// or is stopped/crashed.
+// ContainerIsRunning reports whether the container is tracked in the active map and running in
+// podman. A confirmed answer is cached for livenessTTL; an untracked or stopped container is false.
 func (sm *SandboxManager) ContainerIsRunning(taskID string) bool {
 	sm.mu.Lock()
 	containerName, ok := sm.active[taskID]
-	// Check TTL cache: if we confirmed running recently, skip podman inspect.
+	// A confirmation inside the TTL answers without asking podman.
 	if ok {
 		lastCheck := sm.livenessCache[taskID]
 		if time.Since(lastCheck) < livenessTTL {
@@ -1224,8 +1198,8 @@ func parsePortBinding(line string) (types.AssignedPort, bool) {
 	return types.AssignedPort{HostPort: hostPort, ContainerPort: containerPort, HostIP: host}, true
 }
 
-// GetContainerPorts queries podman for the live port mappings of a container.
-// Returns an empty slice if the container is not tracked or has no port mappings.
+// GetContainerPorts asks podman for the live port mappings of a container. An untracked container or
+// one with no mapping answers with an empty slice.
 func (sm *SandboxManager) GetContainerPorts(taskID string) ([]types.AssignedPort, error) {
 	sm.mu.Lock()
 	containerName, ok := sm.active[taskID]
@@ -1259,8 +1233,8 @@ func (sm *SandboxManager) GetContainerPorts(taskID string) ([]types.AssignedPort
 	return ports, nil
 }
 
-// ActiveTaskIDs returns the IDs of all containers tracked in the current
-// server session (task-level IDs plus project-level "proj:..." keys).
+// ActiveTaskIDs returns the IDs of every container this server session tracks: task IDs plus the
+// project-level "proj:..." keys.
 func (sm *SandboxManager) ActiveTaskIDs() []string {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -1271,8 +1245,8 @@ func (sm *SandboxManager) ActiveTaskIDs() []string {
 	return ids
 }
 
-// GetMemoryStats returns the live memory usage of the task's sandbox container
-// by reading the container's cgroup v2 memory controller
+// GetMemoryStats answers the live memory usage of the task's sandbox container, read from the
+// container's cgroup v2 memory controller.
 func (sm *SandboxManager) GetMemoryStats(taskID string) *types.SandboxMemoryStats {
 	sm.mu.Lock()
 	name, tracked := sm.active[taskID]
@@ -1301,7 +1275,8 @@ func (sm *SandboxManager) PullImageWithProgress(ctx context.Context, image strin
 	if image == "" {
 		image = BaseImage
 	}
-	// A short name cannot be pulled either: podman prompts for the registry and has no TTY.
+	// A short name cannot be pulled either: podman asks which registry it means and has no TTY to ask
+	// on.
 	if err := sandboxruntime.ValidateImageRef(image); err != nil {
 		return err
 	}
@@ -1316,7 +1291,7 @@ func (sm *SandboxManager) PullImageWithProgress(ctx context.Context, image strin
 }
 
 // podmanCommand is how this package starts podman. It delegates to sandboxruntime.PodmanCommand so the
-// environment allowlist and WaitDelay are set in one place: cmd.Wait waits for the output pipes, not just
+// environment allowlist and WaitDelay are set in one place: cmd.Wait waits for the output pipes, not only
 // the process, and a wedged container holds them open.
 func podmanCommand(args ...string) *exec.Cmd {
 	return sandboxruntime.PodmanCommand(args...)
@@ -1344,7 +1319,7 @@ func (sm *SandboxManager) streamPodman(cmd *exec.Cmd, op, image, logTag string, 
 		return fmt.Errorf("start %s: %w", op, err)
 	}
 
-	// Stream output line by line
+	// stdout and stderr share one pipe so the two arrive in the order podman wrote them.
 	go func() {
 		scanner := bufio.NewScanner(pr)
 		for scanner.Scan() {
@@ -1397,16 +1372,13 @@ func (sm *SandboxManager) RemoveProjectImage(projectName string) error {
 	return nil
 }
 
-// StopProjectContainers stops all sandbox containers associated with a project.
-// This includes task-level containers (identified by taskIDs) and the project-level
-// container (identified by ProjectKey). Used when sandbox settings change
-// so containers are recreated with the new settings on next use.
+// StopProjectContainers stops every container a project owns: its task containers and the container
+// held under ProjectKey. A sandbox settings change calls it, so the next use recreates each container
+// with the new settings.
 func (sm *SandboxManager) StopProjectContainers(projectID string, taskIDs []string) {
-	// Stop task-level containers
 	for _, taskID := range taskIDs {
 		_ = sm.Stop(taskID)
 	}
-	// Stop project-level container
 	_ = sm.Stop(ProjectKey(projectID))
 }
 

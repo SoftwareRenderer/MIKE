@@ -23,7 +23,7 @@ const (
 	CopyMaxDepth         = 32
 )
 
-// UniqueNameMaxTries is how many names UniqueName() tries before giving up.
+// UniqueNameMaxTries is how many names `UniqueName()` attempts before it gives up.
 const UniqueNameMaxTries = 200
 
 // GitDirName is the name that takes a path out of the file operations.
@@ -44,8 +44,8 @@ var (
 	ErrCopyIntoItself = errors.New("cannot copy or move a directory into itself")
 )
 
-// HasGitSegment reports whether path is or runs through .git in any spelling, its last name included —
-// a worktree's .git is a pointer file. One rule serves the file jail and a preview's assets.
+// HasGitSegment reports whether path is or runs through .git in any spelling, its last name included: a
+// worktree's .git is a pointer file. One rule serves the file jail and a preview's assets.
 func HasGitSegment(path string) bool {
 	for _, seg := range strings.Split(filepath.ToSlash(filepath.Clean(path)), "/") {
 		if strings.EqualFold(seg, GitDirName) {
@@ -55,8 +55,8 @@ func HasGitSegment(path string) bool {
 	return false
 }
 
-// guardCopyTarget rejects a move or copy whose destination is inside its source, which would
-// recurse until the disk is full. Equal paths are a paste in place, which the caller decides about.
+// guardCopyTarget rejects a move or copy whose destination is inside its source, which would recurse
+// until the disk is full. Equal paths are a paste in place, which is the caller's decision.
 func guardCopyTarget(src, dst string) error {
 	srcClean, dstClean := filepath.Clean(src), filepath.Clean(dst)
 	if srcClean == dstClean {
@@ -274,7 +274,7 @@ func MovePath(src, dst string, protected []string) error {
 }
 
 // MoveAcrossTrees moves src to dst by copying, never renaming: between two trees on one filesystem
-// os.Rename succeeds, and pays neither CopyTree's limits nor its verified reads.
+// os.Rename succeeds, and applies neither CopyTree's limits nor its verified reads.
 func MoveAcrossTrees(src, dst string, protected []string) error {
 	return movePath(src, dst, protected, false)
 }
@@ -306,8 +306,8 @@ func movePath(src, dst string, protected []string, allowRename bool) error {
 }
 
 // ContextReader bounds a read by a context: each Read refuses once ctx is done, so a copy that would
-// otherwise wait forever on a stalled source returns when its caller stops caring. The check is per
-// Read because a copy has no other opportunity to notice.
+// otherwise wait forever on a stalled source returns when its caller stops caring. The check is per Read
+// because a copy has no other chance to notice.
 func ContextReader(ctx context.Context, r io.Reader) io.Reader {
 	return &ctxReader{ctx: ctx, r: r}
 }

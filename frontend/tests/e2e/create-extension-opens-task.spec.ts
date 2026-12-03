@@ -5,9 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { apiGetJson, csrfFetch, openSettingsTab, signedInPage } from './helpers';
 import { DOCKER_DEFAULT_CAPABILITIES } from '../../src/lib/components/SandboxConfigModal/capabilities';
 
-// ============================================================
 // Create extension — the sandbox recommendation, and where the create lands
-// ============================================================
 //
 // The one flow that makes a repository, a project and a started task out of a dialog. Two things only a
 // browser proves: the recommendation stops a valid form before a byte is written, and the create lands on

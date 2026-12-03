@@ -388,7 +388,7 @@ func TestAFullOutboundQueueEndsItsSessionAlone(t *testing.T) {
 		t.Fatalf("delivery waited %v on a browser that is not reading", elapsed)
 	}
 
-	// The socket really ended, so the client resyncs instead of believing it is current.
+	// The socket ended, so the client resyncs instead of believing it is current.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if _, _, err := peerConn.Read(ctx); err == nil {
