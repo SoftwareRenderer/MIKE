@@ -13,7 +13,7 @@
 #      token is `rgb(from var(--token) r g b / a)`.
 #   3. a colour keyword — `color: white` where `--color-btn-text` is the palette's name for it.
 #   4. `var(--token)` glued to a hex alpha pair (`var(--color-accent)22`). It parses only while the token is
-#      textually hex, so a theme answering `rgb(…)` or `oklch(…)` drops the tint instead of retinting it.
+#      textually hex, so a theme answering `rgb(…)` or `oklch(…)` drops the tint rather than retinting it.
 #
 # Not violations: `src/app.css` (the palette itself); colour that is DATA handed to JS, which cannot carry a
 # `var()` reference — the syntax palette and the `src/lib/constants/` colour modules, which are `*.ts` and so

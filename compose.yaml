@@ -45,7 +45,7 @@ services:
     # builds and language servers.
     shm_size: 256m
     # Scratch out of the storage layer. os.TempDir() is also an allowed extension-sandbox
-    # mount root, so this is a mount source, not just /tmp.
+    # mount root, so this is a mount source, not only /tmp.
     tmpfs:
       - /tmp
 
@@ -79,13 +79,13 @@ services:
       # requests are HTTP 421.
       MIKE_ALLOWED_HOSTS: '${MIKE_ALLOWED_HOSTS:-localhost}'
       MIKE_TRUST_PROXY: ${MIKE_TRUST_PROXY:-}
-      # These two choose the certificate this server presents, instead of the leaf its local CA signs.
+      # These two choose the certificate this server presents, rather than the leaf its local CA signs.
       # Set both or neither, and mount the files read-only into this container.
       MIKE_TLS_CERT: '${MIKE_TLS_CERT:-}'
       MIKE_TLS_KEY: '${MIKE_TLS_KEY:-}'
       MIKE_REGISTRY_URL: ${MIKE_REGISTRY_URL:-}
       MIKE_LOGIN_RATE_LIMIT: ${MIKE_LOGIN_RATE_LIMIT:-}
-      # Pull the default sandbox base image at boot instead of on the first task.
+      # Pull the default sandbox base image at boot rather than on the first task.
       MIKE_PREPULL_IMAGE: ${MIKE_PREPULL_IMAGE:-}
 
       # Who commits are authored as. Naming the author half alone is enough: the server stamps it onto
@@ -110,7 +110,7 @@ services:
       # The ONE bind mount, at the path HOME names: the projects you add have to exist as paths
       # this container can read, and each project's .git is bind-mounted into its sandboxes at the
       # same path. Default is a dedicated ./projects directory next to this file. Point it
-      # somewhere else only at the tree you actually intend this server to be able to edit and
+      # somewhere else only at the tree you intend this server to be able to edit and
       # commit to — an agent with a shell in a sandbox can reach everything under here.
       - ${MIKE_WORKSPACE_DIR:-./projects}:/projects
 
