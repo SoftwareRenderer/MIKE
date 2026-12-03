@@ -57,19 +57,18 @@ func ResolveProjectImage(project *types.Project) ProjectImage {
 	return ProjectImage{Image: BaseImage, Source: ImageSourceDefault}
 }
 
-// imageKey is the key of the in-flight table for one project image. It is the image reference the host
-// actually uses, because a reference stored on a project may still be a short name. Every caller that starts,
-// joins, watches or stops a preparation works out the key this way, or two of them end up naming different
-// builds.
+// imageKey is the in-flight table's key for one project image. It is the reference the host uses, because
+// a reference stored on a project may still be a short name. Every caller that starts, joins, watches or
+// stops a preparation works the key out this way, or two of them name different builds.
 func (sm *SandboxManager) imageKey(pi ProjectImage) string {
 	return sm.rt.ResolveImageRef(pi.Image)
 }
 
 // imageOp is one in-flight image build or pull. Everyone watching it hears its progress and takes its answer.
 type imageOp struct {
-	// done is closed when the preparation answers. err and result are written before that close and read only
-	// after it. It is a channel rather than a WaitGroup because a waiter may stop listening without taking the
-	// answer, and the answer still has to be there for the others.
+	// done is closed when the preparation answers. err and result are written before that close and read
+	// only after it. It is a channel rather than a WaitGroup because a waiter may stop listening without
+	// taking the answer, and the answer still has to be there for the others.
 	done chan struct{}
 	err  error
 
@@ -81,13 +80,13 @@ type imageOp struct {
 	waiters   []func(types.SandboxImageStatus)
 	// announced is the phase this preparation said it was doing, replayed to whoever joins later.
 	announced *types.SandboxImageStatus
-	// cancel stops the work this key stands for. The build is a subprocess and only a cancelled context ends
-	// one, so this is the only way out of it. It is nil between claiming the key and starting the work, which
-	// is the only moment in which a cancel has nothing to stop.
+	// cancel stops the work this key stands for. The build is a subprocess and only a cancelled context
+	// ends one, so this is the only way out of it. It is nil between claiming the key and starting the
+	// work, which is the only moment in which a cancel has nothing to stop.
 	cancel context.CancelFunc
-	// stopped says a person asked for this preparation to end. Its error cannot say that, because a cancelled
-	// context leaves podman's exit status behind rather than a context error, and without this flag the failure
-	// of a build somebody stopped reads as a fault.
+	// stopped says a person asked for this preparation to end. Its error cannot say that, because a
+	// cancelled context leaves podman's exit status behind rather than a context error, and without this
+	// flag the failure of a build somebody stopped reads as a fault.
 	stopped atomic.Bool
 }
 
@@ -111,8 +110,8 @@ func (op *imageOp) stopWork() bool {
 	return true
 }
 
-// announce says what this preparation is doing and remembers it, so a caller that joins later still learns
-// what it is waiting on. The builder's next line can be a minute away.
+// announce says what this preparation is doing and remembers it, so a caller that joins later still
+// learns what it waits on. The builder's next line can be a minute away.
 func (op *imageOp) announce(status types.SandboxImageStatus) {
 	op.waitersMu.Lock()
 	op.announced = &status
@@ -120,8 +119,8 @@ func (op *imageOp) announce(status types.SandboxImageStatus) {
 	op.progress(status)
 }
 
-// watch adds one caller's progress listener, then hands it the phase already announced, so a caller that
-// joins a running build learns what it is waiting on and not only what comes next.
+// watch adds one caller's progress listener and then hands it the phase already announced, so a caller
+// that joins a running build learns what it waits on and not only what comes next.
 func (op *imageOp) watch(report func(types.SandboxImageStatus)) {
 	if report == nil {
 		return
@@ -135,8 +134,8 @@ func (op *imageOp) watch(report func(types.SandboxImageStatus)) {
 	}
 }
 
-// progress hands one event to everyone watching, including the caller doing the work, from the emitting
-// goroutine: a listener that writes a socket is writing it there.
+// progress hands one event to everyone watching, including the caller doing the work, from the
+// emitting goroutine: a listener that writes a socket writes it there.
 func (op *imageOp) progress(status types.SandboxImageStatus) {
 	op.waitersMu.Lock()
 	listeners := make([]func(types.SandboxImageStatus), len(op.waiters))
@@ -153,9 +152,9 @@ func (op *imageOp) await() (*BuildResult, error) {
 	return op.result, op.err
 }
 
-// answered waits for the preparation to end and reports how it ended. It returns false when ctx ends first;
-// leaving early says nothing about the preparation, which goes on running for everyone else. What the
-// preparation produced is `await`'s question.
+// answered waits for the preparation to end and reports how it ended. It returns false when ctx ends
+// first; leaving early says nothing about the preparation, which goes on running for everyone else.
+// What the preparation produced is `await`'s question.
 func (op *imageOp) answered(ctx context.Context) (error, bool) {
 	select {
 	case <-op.done:
@@ -165,11 +164,11 @@ func (op *imageOp) answered(ctx context.Context) (error, bool) {
 	}
 }
 
-// imageWatch is one viewer's queue. It holds the statuses a preparation sends, so that how fast the viewer
+// imageWatch is one viewer's queue. It holds the statuses a preparation sends, so how fast the viewer
 // reads never decides how fast the build runs.
 //
-// A full queue drops instead of blocking. The producer is the goroutine printing the build's own lines, so a
-// viewer that stopped reading must not be able to stall a build.
+// A full queue drops instead of blocking. The producer is the goroutine printing the build's own lines,
+// so a viewer that stopped reading must not be able to stall a build.
 type imageWatch struct {
 	statuses chan types.SandboxImageStatus
 	// The preparation keeps sending to every listener it was handed, even after the viewer has gone, so the
@@ -191,9 +190,9 @@ func (w *imageWatch) push(status types.SandboxImageStatus) {
 	}
 }
 
-// finish ends the watcher's queue, once. The preparation answering and the viewer leaving both arrive here,
-// and either one means no more reading. The lock covers the flag and the close and nothing else, so a build
-// that is still sending never waits on a viewer.
+// finish ends the watcher's queue, once. The preparation answering and the viewer leaving both arrive
+// here, and either one means no more reading. The lock covers the flag and the close and nothing else, so
+// a build that is still sending never waits on a viewer.
 func (w *imageWatch) finish() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -203,9 +202,9 @@ func (w *imageWatch) finish() {
 	}
 }
 
-// joinImageOp finds the preparation of image already running and starts sending this caller its progress; it
-// reports false when nothing is in flight. imageOpsMu is never held across the wait, because the finisher
-// takes it to retire the key.
+// joinImageOp finds the preparation of image already running and starts sending this caller its progress;
+// it reports false when nothing is in flight. imageOpsMu is never held across the wait, because the
+// finisher takes it to retire the key.
 func (sm *SandboxManager) joinImageOp(image string, report func(types.SandboxImageStatus)) (*imageOp, bool) {
 	sm.imageOpsMu.Lock()
 	op := sm.imageOps[image]
@@ -246,8 +245,8 @@ func (sm *SandboxManager) finishImageOp(image string, op *imageOp, result *Build
 	close(op.done)
 }
 
-// runImageOp runs the work the claimed key stands for and publishes its answer, on the panic path too. A key
-// left claimed would block every later caller for the life of the process.
+// runImageOp runs the work the claimed key stands for and publishes its answer, on the panic path too.
+// A key left claimed would block every later caller for the life of the process.
 func (sm *SandboxManager) runImageOp(image string, op *imageOp, run func() (*BuildResult, error)) (result *BuildResult, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -260,15 +259,16 @@ func (sm *SandboxManager) runImageOp(image string, op *imageOp, run func() (*Bui
 	return result, err
 }
 
-// EnsureImageForProject makes sure the project's sandbox image exists, by build or by pull, reporting progress
-// through onProgress (nil is fine). It takes no context: closing a dialog must not cancel a build.
+// EnsureImageForProject brings the project's sandbox image into existence, by build or by pull, and
+// reports progress through onProgress (nil is fine). It takes no context: closing a dialog must not
+// cancel a build.
 //
 // A preparation already running for that image is waited for and its progress reported, so a task or a
 // terminal started mid-build reads that build rather than racing past it.
 func (sm *SandboxManager) EnsureImageForProject(project *types.Project, onProgress func(status types.SandboxImageStatus)) (string, error) {
 	pi := ResolveProjectImage(project)
 
-	// An unreadable Dockerfile is a configuration mistake; say so before waiting behind a build.
+	// An unreadable Dockerfile is a configuration mistake, and it is named before any wait behind a build.
 	if pi.NeedsBuild() {
 		if _, err := os.Stat(pi.Dockerfile); err != nil {
 			return pi.Image, fmt.Errorf("project Dockerfile %s is not readable: %w", pi.Dockerfile, err)
@@ -295,8 +295,8 @@ func (sm *SandboxManager) EnsureImageForProject(project *types.Project, onProgre
 		return image, nil
 	}
 
-	// Waiting is decided before asking the host whether the image exists, because a build in flight leaves the
-	// bytes it is replacing in place. Nothing is cached, so a later caller tries again.
+	// The wait is decided before asking the host whether the image exists, because a build in flight leaves
+	// the bytes it is replacing in place. Nothing is cached, so a later caller tries again.
 	for {
 		if op, joined := sm.joinImageOp(image, report); joined {
 			_, err := op.await()
@@ -321,8 +321,8 @@ func (sm *SandboxManager) EnsureImageForProject(project *types.Project, onProgre
 // Dockerfile, or pull the image the project configured. Only the holder of the key calls it, so it uses the
 // builder that does not consult the table — one that did would wait on itself.
 func (sm *SandboxManager) makeProjectImage(op *imageOp, image string, pi ProjectImage, project *types.Project, phase string) (*BuildResult, error) {
-	// The caller that won the race has done the work for all of them. The phase is announced after that check,
-	// so a preparation needing no work never claims it is doing some.
+	// The caller that won the race has done the work for all of them. The phase is announced after that
+	// check, so a preparation needing no work never claims it is doing some.
 	if sm.ImageReady(image) {
 		// A project image built here carries its cache key, so a matching image is reused without staging
 		// anything; one that is older, or built from other input, is rebuilt.
@@ -336,8 +336,8 @@ func (sm *SandboxManager) makeProjectImage(op *imageOp, image string, pi Project
 	}
 	op.announce(types.SandboxImageStatus{Phase: phase})
 	report := func(line string) { op.progress(types.SandboxImageStatus{Phase: phase, Line: line}) }
-	// The preparation is bounded by its own time limit and by the Cancel button, and not by the request that
-	// needed the image. A task turn or an opening terminal waits behind the build but does not own it.
+	// The preparation is bounded by its own time limit and by the Cancel button, and not by the request
+	// that needed the image. A task turn or an opening terminal waits behind the build but does not own it.
 	ctx, cancel := context.WithTimeout(context.Background(), buildCeiling)
 	defer cancel()
 	op.setCancel(cancel)
@@ -354,17 +354,17 @@ func (sm *SandboxManager) makeProjectImage(op *imageOp, image string, pi Project
 	return nil, nil
 }
 
-// watchQueueLines is how far behind one viewer may fall before its own lines start being dropped. A viewer
-// this far behind has stopped reading, and the build must not wait for one.
+// watchQueueLines is how far behind one viewer may fall before its own lines start being dropped. A
+// viewer this far behind has stopped reading, and the build must not wait for one.
 const watchQueueLines = 256
 
 // WatchImagePreparation attaches one viewer to the build or pull of this project's image that is already
 // running. It never starts work, and the second result is false when nothing is running.
 //
-// The channel carries the phase the preparation announced before this caller arrived, every line after that,
-// and finally how it ended. What it printed before the call is not replayed. The channel closes when the
-// preparation answers or when ctx ends. A ctx ending says nothing about the preparation, which goes on running
-// for everyone else.
+// The channel carries the phase the preparation announced before this caller arrived, every line after
+// that, and finally how it ended. What it printed before the call is not replayed. The channel closes when
+// the preparation answers or when ctx ends. A ctx ending says nothing about the preparation, which goes on
+// running for everyone else.
 func (sm *SandboxManager) WatchImagePreparation(ctx context.Context, project *types.Project) (<-chan types.SandboxImageStatus, bool) {
 	if project == nil {
 		return nil, false
@@ -395,10 +395,10 @@ func (sm *SandboxManager) WatchImagePreparation(ctx context.Context, project *ty
 	return watch.statuses, true
 }
 
-// CancelImagePreparation stops the build or pull of this project's image that is in flight, which kills its
-// container. The caller that started it takes the failure the way it takes any other failed preparation, and
-// nothing starts the build again without being asked. That caller may be this dialog, a task waiting for its
-// image, or a terminal being opened.
+// CancelImagePreparation stops the build or pull of this project's image that is in flight, which kills
+// its container. The caller that started it takes the failure the way it takes any other failed
+// preparation, and nothing starts the build again without being asked. That caller may be this dialog, a
+// task waiting for its image, or a terminal being opened.
 //
 // It returns false when nothing is running. A Cancel pressed a moment after the build ended asked for
 // something that is already true.

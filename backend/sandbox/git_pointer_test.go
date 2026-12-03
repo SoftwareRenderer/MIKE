@@ -59,8 +59,8 @@ func TestGitPointerMountArgsSkipsProjectContainer(t *testing.T) {
 }
 
 // TestGitPointerMountArgsRefusesARepointedPointer: a pointer naming a gitdir inside the worktree is
-// how a guest moves the host's git onto configuration it wrote, and that configuration is a program
-// git will run.
+// how a guest moves the host's git onto configuration it wrote, and that configuration names a
+// program git runs.
 func TestGitPointerMountArgsRefusesARepointedPointer(t *testing.T) {
 	project, worktree := t.TempDir(), t.TempDir()
 	writeGitDir(t, project, "t1")
