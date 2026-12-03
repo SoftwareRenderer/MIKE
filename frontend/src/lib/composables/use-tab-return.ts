@@ -2,8 +2,8 @@ import { needsReturnReconcile, type ReturnSource } from '$lib/utils/tab-return';
 import { watchSuspension } from '$lib/utils/page-suspension';
 
 /**
- * One listener set for "this window has come back", so every view that can go stale while the user is
- * elsewhere answers the same signal the same way.
+ * One listener set for "this window has come back", so every view that can go stale while the person
+ * is elsewhere answers the same signal the same way.
  */
 interface TabReturnOptions {
     /** True while this screen could be showing something the server has moved past. */
@@ -45,7 +45,7 @@ export function createTabReturn(opts: TabReturnOptions): TabReturn {
         if (!document.hidden) fire('visible');
     };
     // Some engines deliver an element's focus to a window listener; only the window's own event means
-    // the user came back to this window.
+    // the person came back to this window.
     const onFocus = (e: Event) => {
         if (e.target === window) fire('focus');
     };
@@ -56,7 +56,7 @@ export function createTabReturn(opts: TabReturnOptions): TabReturn {
     window.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onFocus);
     window.addEventListener('pageshow', onPageShow);
-    // Chrome fires `resume` at `document`, where it stops. No other engine fires it, which is what
+    // Chrome sends `resume` at `document`, where it stops. No other engine sends it, which is what
     // `watchSuspension` is for.
     const onResume = () => fire('resume');
     document.addEventListener('resume', onResume);

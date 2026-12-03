@@ -4,16 +4,15 @@ import { t } from '$lib/i18n';
 /**
  * One dropped file, written into a project's directory tree by `POST /api/fs/upload`.
  *
- * XMLHttpRequest rather than fetch because the drop zone promises two things fetch
- * cannot deliver: byte-level *upload* progress (fetch has no upload stream to report
- * on) and an abort that stops the transfer, not only the response.
+ * XMLHttpRequest rather than fetch: the drop zone needs upload progress, which fetch has no stream
+ * to report, and an abort that stops the transfer rather than only the response.
  */
 
 type UploadStatus = 'ok' | 'conflict' | 'cancelled' | 'error';
 
 export interface UploadResult {
     status: UploadStatus;
-    /** Server message for an `error` — the 409's message is deliberately not surfaced, the UI asks its own question. */
+    /** Server message for an `error`. A 409's text is not surfaced; the UI asks its own question. */
     message?: string;
 }
 
@@ -26,7 +25,7 @@ export interface FsUploadRequest {
     /** Path inside that directory — `logo.png` for one file, `assets/img/logo.png` for a folder drop. */
     relPath: string;
     file: File;
-    /** Set only after the user confirmed replacing an existing file. */
+    /** True only after the person confirmed replacing an existing file. */
     overwrite?: boolean;
     /** Bytes transferred so far; the caller totals the run itself. */
     onProgress?: (loaded: number) => void;
@@ -45,8 +44,8 @@ function errorMessage(body: string, fallback: string): string {
 export async function uploadFsFile(req: FsUploadRequest): Promise<UploadResult> {
     if (req.signal?.aborted) return { status: 'cancelled' };
     const csrfToken = await ensureCsrfToken();
-    // ensureCsrfToken reaches the network on a cold session; a cancel during it must
-    // not be followed by an upload nobody asked for.
+    // ensureCsrfToken reaches the network on a cold session, so a cancel during it
+    // must not be followed by an upload.
     if (req.signal?.aborted) return { status: 'cancelled' };
 
     return new Promise<UploadResult>((resolve) => {

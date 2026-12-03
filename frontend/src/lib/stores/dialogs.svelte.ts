@@ -27,7 +27,7 @@ interface SlotRequest<Answer> {
  * @knipignore modal-state's test empties every slot it finds by `instanceof`.
  */
 export class PromiseSlot<Request, Answer> {
-    /** The pending request, or null. Only `open` and `clear` write it. */
+    /** pending is the request awaiting an answer, or null. Only open() and clear() write it. */
     public pending = $state<(Request & SlotRequest<Answer>) | null>(null);
 
     /** This dialog's own no — what a caller gets when its request never reached a button. */
@@ -37,7 +37,7 @@ export class PromiseSlot<Request, Answer> {
         this.declined = declined;
     }
 
-    /** Put `request` up as the pending request, and be the promise the dialog settles. */
+    /** open puts `request` up as the pending request, and is the promise the dialog settles. */
     public open(request: Request): Promise<Answer> {
         this.pending?._resolve?.(this.declined);
         return new Promise<Answer>((resolve) => {
@@ -45,7 +45,7 @@ export class PromiseSlot<Request, Answer> {
         });
     }
 
-    /** Empty the slot. This is the write a dialog is given, and the only one. */
+    /** clear empties the slot; it is the only write a dialog is given. */
     public clear(): void {
         this.pending = null;
     }
@@ -63,7 +63,7 @@ interface ConfirmationRequest {
 
 /** The request on screen: a confirmation, or a notice once `showNotice` has given it one button. */
 interface PendingConfirmation extends ConfirmationRequest {
-    /** Set by showNotice: the dialog gets a single button. */
+    /** okText is set by showNotice(): the dialog gets a single button. */
     okText?: string;
 }
 
@@ -98,8 +98,8 @@ interface CommitDialogRequest {
 }
 
 /**
- * A stat value may be a snapshot number or a live getter; getters let the
- * dialog's visualization track reactive sources (e.g. stream state) in real time.
+ * A stat value is either a snapshot number or a getter. A getter lets the dialog's chart follow a
+ * reactive source such as the stream state while the dialog is open.
  */
 interface CompressContextRequest {
     used?: number | (() => number);
@@ -117,13 +117,13 @@ export class DialogStore {
     public readonly commitDialogSlot = new PromiseSlot<CommitDialogRequest, string | null>(null);
     public readonly compressContextDialogSlot = new PromiseSlot<CompressContextRequest, boolean>(false);
 
-    /** Pending dismissal — one toast at a time, so one timer at a time. */
+    /** toastTimer is the pending dismissal — one toast at a time, so one timer at a time. */
     private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-    /** Show a toast message that auto-dismisses after `duration` ms. */
+    /** showToast puts a message up for `duration` ms. */
     public showToast(message: string, type: 'error' | 'success' = 'error', duration = TOAST_DURATION_MS) {
-        // Without this, a toast shown while an older one is still counting down inherits
-        // the older timer and disappears on the previous toast's schedule.
+        // Without this, a toast shown while an older one is still counting down inherits the older
+        // timer and disappears on the previous toast's schedule.
         if (this.toastTimer) clearTimeout(this.toastTimer);
         this.toast = { message, type };
         this.toastTimer = setTimeout(() => {
@@ -132,9 +132,7 @@ export class DialogStore {
         }, duration);
     }
 
-    /**
-     * Show a confirmation dialog and return a Promise that resolves to true (confirmed) or false (cancelled).
-     */
+    /** showConfirm puts up a confirmation and answers true when confirmed, false when cancelled. */
     public showConfirm(options: ConfirmationRequest): Promise<boolean> {
         return this.confirmationSlot.open({
             ...options,
@@ -144,7 +142,7 @@ export class DialogStore {
         });
     }
 
-    /** Show a message with one button. It replaces any open confirmation, so two never stack. */
+    /** showNotice puts up a message with one button. It replaces any open confirmation, so two never stack. */
     public showNotice(options: {
         title: string;
         message: string;
@@ -160,16 +158,15 @@ export class DialogStore {
     }
 
     /**
-     * Ask whether a project leaves the board, and for a folder this server cloned whether the folder
-     * leaves the disk with it. The destructive answer needs the folder's name typed.
+     * showDeleteProject asks whether a project leaves the board, and for a folder this server cloned
+     * whether the folder leaves the disk with it. The destructive answer needs the folder's name typed.
      */
     public showDeleteProject(options: DeleteProjectRequest): Promise<ProjectDeletionChoice | null> {
         return this.deleteProjectSlot.open({ ...options });
     }
 
-    /**
-     * Show a commit confirmation dialog and return a Promise that resolves with the edited message or null (cancelled).
-     */
+    /** showCommitDialog puts up the commit confirmation and answers with the edited message, or null when
+     * cancelled. */
     public showCommitDialog(options: CommitDialogRequest): Promise<string | null> {
         return this.commitDialogSlot.open({
             ...options,
@@ -179,10 +176,9 @@ export class DialogStore {
     }
 
     /**
-     * Show the Compress Context dialog (includes a context donut + stats) and
-     * return a Promise that resolves to true (confirmed) or false (cancelled).
-     * Pass getters for `used`/`limit`/`sessionCost` to keep the visualization
-     * and stats updating in real time while the dialog is open.
+     * showCompressContextDialog puts up the Compress Context dialog and answers true when confirmed, false
+     * when cancelled. A getter for `used`, `limit` or `sessionCost` keeps those numbers moving while the
+     * dialog is open.
      */
     public showCompressContextDialog(options: CompressContextRequest): Promise<boolean> {
         return this.compressContextDialogSlot.open({

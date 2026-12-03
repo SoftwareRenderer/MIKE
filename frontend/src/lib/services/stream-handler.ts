@@ -7,15 +7,15 @@ import { errorFromEvent, isRepeatError, type ErrorEventData } from '$lib/utils/c
 import { estimatedTokens } from '$lib/utils/reasoning-rate';
 import { t } from '$lib/i18n';
 
-/** Update context usage from accumulated token counts. */
+/** updateContextUsed sets the used-context figure from the last prompt count plus the tokens streamed since. */
 function updateContextUsed(s: typeof StreamState.prototype.state) {
     s.contextState = { ...s.contextState, used: s.lastPromptTokens + s.streamTokenCount };
 }
 
 /**
- * Re-point the `activeToolCalls` ref at a resolved live tool call. Skipped when the
- * owning entry is unchanged, so the common case doesn't churn the map components
- * derive from.
+ * pointToolCallRef re-points the `activeToolCalls` ref at a resolved live tool call. It returns
+ * when the ref already names that entry, so the map components derive from is replaced only when
+ * its content moves.
  */
 function pointToolCallRef(s: typeof StreamState.prototype.state, toolId: string, live: LiveToolCall) {
     const ref = s.activeToolCalls.get(toolId);
@@ -25,8 +25,9 @@ function pointToolCallRef(s: typeof StreamState.prototype.state, toolId: string,
     s.activeToolCalls = next;
 }
 
-/** The frames name the assistant row, which the streaming entry does not carry yet, so a mid-turn capture is
- * keyed under that entry. Renaming the entry to its row has to take the hash with it. */
+/** moveCheckpointKey re-keys a captured commit hash from a streaming entry's id to the id of the row it
+ * streamed. A frame names the assistant row before the entry carries it, so a mid-turn capture is keyed
+ * under the entry. */
 function moveCheckpointKey(s: typeof StreamState.prototype.state, from: string, to: string | null) {
     const hash = s.checkpointCommitHashes.get(from);
     if (hash === undefined) return;
@@ -39,10 +40,10 @@ function moveCheckpointKey(s: typeof StreamState.prototype.state, from: string, 
 }
 
 /**
- * Give a streaming entry the id of the row it streamed. `complete` names the run's last row; the count
- * frame that closes a collapsed call names that call's, which is what makes every earlier call of a
- * multi-call run openable. A duplicate the read already drew is redundant, so it goes with its checkpoint
- * key.
+ * adoptRowId gives a streaming entry the id of the row it streamed. `complete` names the run's last
+ * row; the count frame that closes a collapsed call names that call's, which is what makes every
+ * earlier call of a multi-call run openable. A duplicate the read already drew is redundant, so it
+ * goes, and its checkpoint key goes with it.
  */
 function adoptRowId(s: typeof StreamState.prototype.state, entry: ChatEntry, rowId: string) {
     const from = entry.id;
@@ -60,25 +61,27 @@ function adoptRowId(s: typeof StreamState.prototype.state, entry: ChatEntry, row
     }
 }
 
-/** The entry a frame naming this run's assistant row belongs to: the streaming one, or the one closed a
- * moment ago. */
+/** unnamedStreamingEntry returns the entry a frame naming this run's assistant row belongs to: the
+ * streaming one, or the one closed a moment ago. */
 function unnamedStreamingEntry(s: typeof StreamState.prototype.state): ChatEntry | undefined {
     const id = [s.currentAssistantId, s.lastClosedAssistantId].find(Boolean);
     return id ? s.entries.find(e => e.id === id) : undefined;
 }
 
-/** Whether a frame carrying a run's output may be drawn at all — `StreamState.turnEnded` owns that rule. */
+/** rejectsRunFrame says whether a frame carrying a run's output may be drawn at all; `StreamState.turnEnded`
+ * owns that rule. */
 function rejectsRunFrame(s: typeof StreamState.prototype.state, suppressEvents: boolean): boolean {
     return suppressEvents || s.turnEnded;
 }
 
-/** The `status` states that end a run: the client's mirror of `terminalTurnStates`
- * (backend/stream/app_stream.go). `cancelled` is absent — a run replaced by a message keeps its own
- * entries for the frames that answer them. */
+/** endedRunStates holds the `status` states that end a run: the client's copy of `terminalTurnStates`
+ * (backend/stream/app_stream.go), which the two must keep agreeing. `cancelled` is absent — a run
+ * replaced by a message keeps its own entries for the frames that answer them. */
 const endedRunStates = ['stopped', 'failed', 'idle', 'completed', 'paused'];
 
 /**
- * External callbacks the component must provide.
+ * StreamHandlerCallbacks are the answers the component supplies: the handler never reads a task row,
+ * a thread list or the screen's scroll position for itself.
  *
  * @knipignore The stream tests build the whole callbacks object.
  */
@@ -92,33 +95,29 @@ export interface StreamHandlerCallbacks {
     loadHistory: (scrollAfter: boolean) => void;
     updateActiveThread: (threadId: string) => void;
     updateThreadUrl: (threadId: string) => void;
-    /** Whether a run is live for this task, as the screen reads it. The handler never answers that for itself:
-     * the answer is the task's own row, or a turn this screen is streaming. */
+    /** runInFlight says whether a run is live for this task, as the screen reads it: the answer is the
+     * task's own row, or a turn this screen is streaming. */
     runInFlight: () => boolean;
-    /** Reports a failure the client has not shown yet — never called for a replayed frame. */
+    /** onNewError reports a failure the client has not shown yet — never called for a replayed frame. */
     onNewError?: () => void;
-    /** Reports that this screen threw away content no later read can redraw, so its transcript is behind. */
+    /** onDiverged reports that this screen threw away content no later read can redraw, so its transcript
+     * is behind. */
     onDiverged?: () => void;
 }
 
 /**
- * Factory function that creates a stream event handler.
- * Plain TypeScript — no Svelte runes, unit-testable.
- *
- * Usage:
- *   const stream = new StreamState();
- *   const handleEvent = createStreamHandler(stream, { genId, scroll, ... });
- *   // In WebSocket onmessage: handleEvent(event);
+ * createStreamHandler returns the handler that draws one task's stream frames. The file holds no
+ * Svelte runes, so vitest imports it directly.
  */
 export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallbacks) {
     const { genId, scroll, markStreaming, markNotStreaming, onRefreshDiff, onThreadSwitch, loadHistory, updateActiveThread, updateThreadUrl, runInFlight, onNewError, onDiverged } = cb;
     const s = stream.state;
 
-    // rAF batching for scroll — coalesces rapid calls during token bursts
+    // One pending scroll per frame, whatever number of token frames arrive in between.
     let scrollRaf: number | null = null;
     function scheduleScroll() {
-        // rAF is paused in a hidden tab, so a latch set there fires one stale scroll on return; the
-        // follow tracker re-pins then.
+        // requestAnimationFrame does not run in a hidden tab, so a latch set there produces one stale
+        // scroll on return; the follow tracker re-pins then.
         if (scrollRaf || document.hidden) return;
         scrollRaf = requestAnimationFrame(() => {
             scrollRaf = null;
@@ -128,18 +127,18 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
 
     function ensureAssistantEntry(): ChatEntry {
         const entry = stream.ensureAssistantEntry(genId);
-        // Read it back through the array's proxy: the first frame of a call is handed the raw object, and
-        // a write there changes an entry nobody renders.
+        // Read back through the array's proxy: a new entry is handed out raw, and a write to the raw
+        // object changes an entry no component renders.
         return s.entries.find((e) => e.id === entry.id) ?? entry;
     }
 
-    // Max lines kept in a build/pull progress box — bounds memory for long builds.
+    // MAX_BUILD_LOG_LINES caps the lines a build/pull progress box keeps, which bounds what a long
+    // build can hold in memory.
     const MAX_BUILD_LOG_LINES = 200;
 
     /**
-     * Returns the active (in-progress) build/pull progress box entry, creating one
-     * if needed. A completed box (done === true) is never reused — a later build
-     * opens a fresh box.
+     * ensureBuildLogEntry returns the in-progress build/pull progress box, creating one when none is
+     * open. A completed box (done === true) is never reused — a later build opens a fresh box.
      */
     function ensureBuildLogEntry(title: string): ChatEntry {
         const active = [...s.entries].reverse().find(e => e.buildLog && !e.buildLog.done);
@@ -150,10 +149,9 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
             buildLog: { title, lines: [] },
         };
         s.entries = [...s.entries, entry];
-        // Re-read through the reactive proxy so in-place mutations (lines push,
-        // done flag) notify subscribers — the raw `entry` object is not proxied.
-        // Scroll the chat to reveal the newly-appeared box (line-by-line growth
-        // is handled inside the box itself, so we don't fight the user's scroll).
+        // The last element is re-read through the reactive proxy: the raw object is not proxied, so a
+        // later in-place write to it (a line pushed, the done flag) would notify no subscriber. The box
+        // grows line by line on its own, so only its appearance scrolls the chat.
         scheduleScroll();
         return s.entries[s.entries.length - 1]!;
     }
@@ -224,9 +222,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 const data = event.data as { tool_id: string; tool_name: string; tool_display_name?: string; args: Record<string, unknown>; raw_args?: string; raw_args_delta?: string; sandbox?: boolean; path?: string; lines_added?: number; lines_removed?: number };
                 if (!data.tool_id || data.tool_id === '') break;
 
-                // A replay after a history reload, or an auto-answer re-broadcast, can
-                // target a tool call that no longer lives in the current assistant entry
-                // — update it in place instead of duplicating it.
+                // A replay after a history reload, or an auto-answer re-broadcast, can name a tool call
+                // that is not in the current assistant entry; it is updated in place, not duplicated.
                 const existing = resolveLiveToolCall(s.entries, s.activeToolCalls, data.tool_id);
                 if (existing) {
                     if (!existing.tc.isPending && existing.tc.result !== undefined) break;
@@ -234,16 +231,16 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     existing.tc.toolName = data.tool_name;
                     existing.tc.displayName = data.tool_display_name;
                     existing.tc.args = data.args || {};
-                    // As with the path below: a frame carrying neither the argument body nor a piece of it
-                    // says nothing about it. A re-broadcast of a stored tool_call row is that frame.
+                    // A frame carrying neither the argument body nor a piece of it says nothing about it;
+                    // a re-broadcast of a stored tool_call row is that frame.
                     if (data.raw_args_delta) {
                         existing.tc.raw_args = (existing.tc.raw_args || '') + data.raw_args_delta;
                     } else if (data.raw_args) {
                         existing.tc.raw_args = data.raw_args;
                     }
                     existing.tc.sandbox = data.sandbox;
-                    // A frame that names no file says nothing about which file this is — the one
-                    // already known came from the arguments as they streamed.
+                    // A frame that names no file says nothing about which file this is — the known one
+                    // came from the arguments as they streamed.
                     if (data.path) existing.tc.path = data.path;
                     if (data.lines_added !== undefined) existing.tc.linesAdded = data.lines_added;
                     if (data.lines_removed !== undefined) existing.tc.linesRemoved = data.lines_removed;
@@ -286,13 +283,10 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
             }
             case 'tool_result': {
                 const data = event.data as { tool_id: string; success: boolean; interrupted?: boolean; output: string; duration: number; args?: Record<string, unknown>; raw_args?: string; sandbox?: boolean; path?: string; result_truncated?: boolean; original_lines?: number; original_bytes?: number; streamed?: boolean; message_id?: string };
-                // Resolve the live tool call: the ref's entryId may have been invalidated
-                // by a history reload, and then the result would be dropped with the card
-                // left "Running" forever.
                 const found = resolveLiveToolCall(s.entries, s.activeToolCalls, data.tool_id);
                 const ref = s.activeToolCalls.get(data.tool_id);
-                // The ref may point at a detached copy that already received streamed
-                // output — keep it rather than the short preview.
+                // Streaming can write output into a copy that a later history reload detached from
+                // `entries`; those bytes are longer than the frame's preview, so they win.
                 if (found && ref && ref.toolCall.result && !found.tc.result) {
                     found.tc.result = ref.toolCall.result;
                 }
@@ -301,7 +295,6 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 s.activeToolCalls = newActive;
                 const tc: ToolCallInfo | undefined = found?.tc;
                 if (tc) {
-                    // Keep full streamed content over the preview when present.
                     if (!(data.streamed && tc.result)) {
                         tc.result = data.output;
                     }
@@ -318,8 +311,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     if (data.original_bytes !== undefined) tc.originalBytes = data.original_bytes;
                     if (data.message_id) tc.messageId = data.message_id;
                 }
-                // An answer with no card to land on means the announcement was lost with it, and
-                // only a rebuild from the database can put the card back.
+                // An answer with no card to land on means the announcement went with it, and only a
+                // rebuild from the stored rows can put the card back.
                 const owed = !found;
                 if (s.unresolvedToolIds.has(data.tool_id) !== owed) {
                     const nextOwed = new Set(s.unresolvedToolIds);
@@ -336,8 +329,6 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
             }
             case 'tool_progress': {
                 const data = event.data as { tool_id?: string; bytes_written?: number; lines_added?: number; lines_removed?: number; path?: string; message_id?: string };
-                // Progress lands on the live tool call — a ref captured before a history
-                // reload points at a detached copy and would swallow it.
                 const applyProgress = (toolId: string, fallback: ToolCallInfo | undefined): ToolCallInfo | undefined => {
                     const tc = resolveLiveToolCall(s.entries, s.activeToolCalls, toolId)?.tc ?? fallback;
                     if (!tc) return undefined;
@@ -351,15 +342,12 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     const tc = applyProgress(data.tool_id, s.activeToolCalls.get(data.tool_id)?.toolCall);
                     if (tc && data.message_id) tc.messageId = data.message_id;
                 } else {
-                    // Broadcast: update all active tool calls
                     for (const [toolId, ref] of s.activeToolCalls) applyProgress(toolId, ref.toolCall);
                 }
                 break;
             }
             case 'tool_output': {
                 const data = event.data as { tool_id: string; text: string };
-                // Stream into the live tool call: after a history reload the ref from
-                // creation time is a detached copy, and the visible card froze.
                 const found = resolveLiveToolCall(s.entries, s.activeToolCalls, data.tool_id);
                 if (found) {
                     found.tc.result = (found.tc.result || '') + data.text;
@@ -370,11 +358,11 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
             }
             case 'user_message': {
                 const data = event.data as { id?: string; role: string; content: string; thread_id?: string; severity?: string; attachments?: Array<{ mimeType: string; data: string }> };
-                // Echo handling is done in component (lastSentMessage check)
+                // Echo handling lives in the component's lastSentMessage check.
                 if (data.id && s.entries.some(e => e.id === data.id)) break;
                 stream.closeCurrentAssistant();
-                // A new prompt starts the conversation afresh: no earlier turn's entry may be the one this
-                // run's `complete` names.
+                // A new prompt starts the conversation afresh: no earlier turn's entry may be the one
+                // this run's `complete` names.
                 s.lastClosedAssistantId = null;
                 s.entries = [...s.entries, { id: data.id || genId(), role: data.role, severity: data.severity, content: data.content, threadId: data.thread_id, isStreaming: false, createdAt: new Date().toISOString() }];
                 break;
@@ -400,23 +388,23 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 if (lastAssistant && data.predicted_tokens !== undefined) {
                     lastAssistant.stats = { model_name: data.model_name, prompt_tokens: data.prompt_tokens, predicted_tokens: data.predicted_tokens, prompt_ms: data.prompt_ms, predicted_ms: data.predicted_ms, duration: data.duration };
                 }
-                // Non-forced scroll: pin to the bottom only if the user is already
-                // there — a user who scrolled up to read keeps their position.
+                // The scroll is not forced: it pins to the bottom only while the reader is already
+                // there, so a reader who scrolled up keeps their position.
                 scroll();
                 break;
             }
             case 'error': {
                 const data = event.data as ErrorEventData;
-                // The server stores the error before sending it and names that row in the
-                // event, so a frame that was already drawn must not be drawn a second time.
+                // The server stores the error before sending it and names that row in the frame, so a
+                // frame already drawn must not be drawn a second time.
                 if (isRepeatError(s.entries, data)) break;
                 onNewError?.();
                 stream.clearAwaiting();
                 markNotStreaming();
                 stream.closeCurrentAssistant();
                 const { code, message } = errorFromEvent(data);
-                // Sandbox setup failures (e.g. Dockerfile build) leave the progress box
-                // open — mark it done so the spinner stops and the error card stands out.
+                // A sandbox setup failure (a Dockerfile build, for example) leaves the progress box
+                // open; marking it done stops the spinner and leaves the error card standing out.
                 if (code === 'setup_failed') {
                     const buildEntry = s.entries.find(e => e.buildLog && !e.buildLog.done);
                     if (buildEntry && buildEntry.buildLog) buildEntry.buildLog.done = true;
@@ -428,8 +416,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
             case 'status': {
                 const data = event.data as { state: string; activity?: string };
                 if (data.state === 'pulling_image') {
-                    // `activity` is the server's own status line: the 'Pulling ' prefix it is
-                    // stripped with is a protocol string, not copy, and stays English.
+                    // `activity` is the server's own status line: the 'Pulling ' prefix stripped from it
+                    // is a protocol string, not copy, and stays English.
                     const imgName = data.activity?.replace('Pulling ', '') || t('chat.stream.sandboxImage');
                     ensureBuildLogEntry(t('chat.stream.pullingImage', { name: imgName }));
                 } else if (data.state === 'building_image') {
@@ -439,7 +427,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 } else if (data.state === 'running') {
                     stream.announceRun();
                     const wasInFlight = s.currentAssistantId !== null || s.activeToolCalls.size > 0;
-                    // The sandbox container started — any build/pull box is complete.
+                    // The container has started, so any build/pull box is finished.
                     const buildEntry = s.entries.find(e => e.buildLog && !e.buildLog.done);
                     if (buildEntry && buildEntry.buildLog) buildEntry.buildLog.done = true;
                     if (s.currentAssistantId) {
@@ -449,7 +437,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     s.activeToolCalls = new Map();
                     s.lastClosedAssistantId = null;
                     // An entry that is only an unanswered call belongs to the run this frame ends, so it
-                    // goes — and its ids leave `processedToolIds` with it, or that set swallows the call's
+                    // goes — and its ids leave `processedToolIds` with it, or that set drops the call's
                     // next announcement. `docs/reconnection.md`.
                     const discarded: string[] = [];
                     const kept = s.entries.filter(e => {
@@ -462,13 +450,13 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     if (discarded.length > 0) {
                         const gone = new Set(discarded);
                         s.processedToolIds = new Set([...s.processedToolIds].filter(id => !gone.has(id)));
-                        // A card this screen threw may never be answered by a row, so nothing else redraws it.
+                        // A card this screen threw away may never be answered by a row, so nothing
+                        // else redraws it.
                         onDiverged?.();
                     }
                     s.queuePosition = 0;
                     s.queueEstimatedWait = 0;
                     markStreaming();
-                    // Executor (re)started
                     if (!wasInFlight) {
                         s.awaitingResponse = true;
                     }
@@ -498,7 +486,6 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
             case 'hint': {
                 const data = event.data as { id?: string; role: string; content: string; kind?: string; severity?: string; error?: string; created_at: string };
                 if (data.content) {
-                    // Dedupe replayed hint events (reconnect buffer replay).
                     if (data.id && s.entries.some(e => e.id === data.id)) break;
                     if (data.kind === 'retry') {
                         // The dead call is retried with the same messages, so what it streamed has no
@@ -512,8 +499,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     } else {
                         stream.closeCurrentAssistant();
                     }
-                    // Use the backend message id so loadHistory() dedupes against the DB entry.
-                    // Without `severity` and `kind` a live note is drawn differently from the reloaded row.
+                    // The backend row id is kept so loadHistory() dedupes against the stored row. Without
+                    // `severity` and `kind` a live note is drawn differently from the reloaded row.
                     s.entries = [...s.entries, { id: data.id || genId(), role: data.role, content: data.content, kind: data.kind, severity: data.severity, isStreaming: false, createdAt: data.created_at || new Date().toISOString() }];
                 }
                 break;
@@ -525,7 +512,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 if (data.predicted_tokens !== s.streamTokenCount) {
                     s.streamTokenCount = data.predicted_tokens;
                 }
-                // Pi mode: use direct context usage from get_session_stats
+                // An agent adapter reports the context figure directly, which outranks the client's
+                // running estimate.
                 if (data.context_used !== undefined) {
                     s.contextState = { ...s.contextState, used: data.context_used };
                     if (data.context_limit !== undefined) {
@@ -565,8 +553,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'lock_wait': {
-                // Repeated while the wait lasts, and once at the end. Either ending — the lock taken, or the
-                // caller called off — clears the line; a lost one costs a repeat, not a spinner.
+                // Repeated while the wait lasts, and once at the end. Either ending — the lock taken, or
+                // the caller calling it off — clears the line; a lost one costs a repeat, not a spinner.
                 const data = event.data as { domain?: string; waited_seconds?: number; acquired?: boolean; withdrawn?: boolean; phase?: string };
                 s.lockWait = data.acquired || data.withdrawn
                     ? null
@@ -579,10 +567,9 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'advisory': {
-                // An environment note (LSP diagnostics, merge-conflict instructions): the
-                // model had to see it, the user never said it. Rendered as a note, never as
-                // a user bubble. `kind` is what the card is titled with; `severity` only
-                // decides whether it is drawn in the warning color.
+                // An environment note (LSP diagnostics, merge-conflict instructions): the model had to
+                // see it and the person never typed it. It is drawn as a note, never as a user bubble.
+                // `kind` titles the card; `severity` only decides the warning color.
                 const data = event.data as { id?: string; kind?: string; severity?: string; text?: string; created_at?: string };
                 if (data.id && s.entries.some(e => e.id === data.id)) break;
                 stream.closeCurrentAssistant();
@@ -595,10 +582,10 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     isStreaming: false,
                     createdAt: data.created_at || new Date().toISOString(),
                 };
-                // Insert before a queued message, because the server writes that row after the note's
+                // Inserted before a queued message, because the server writes that row after the note's
                 // row and the queued send must stay last. A summarization lands by the same rule. A cut
-                // note is the exception: the stored read gives it the divider's own instant, so it
-                // belongs directly after that divider even when something arrived between the frames.
+                // note is the exception: the stored read gives it the divider's own instant, so it belongs
+                // directly after that divider even when something arrived between the frames.
                 const dividerIdx = data.kind === 'context_cut' ? s.entries.findLastIndex(e => e.role === 'summarization') : -1;
                 const firstQueuedIdx = s.entries.findIndex(e => e.queued);
                 const insertAt = dividerIdx >= 0 ? dividerIdx + 1 : firstQueuedIdx >= 0 ? firstQueuedIdx : s.entries.length;
@@ -607,8 +594,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
             }
             case 'summarization': {
                 const data = event.data as { id?: string; summary: string; created_at?: string; prompt_tokens?: number; predicted_tokens?: number; prompt_ms?: number; predicted_ms?: number; model_name?: string; context_used?: number };
-                // The same id twice is an edit of the summary, not a second one: the row keeps its
-                // place in the conversation and only its text moves.
+                // The same id twice is an edit of the summary, not a second one: the row keeps its place
+                // in the conversation and only its text moves.
                 if (data.id && s.entries.some(e => e.id === data.id)) {
                     s.entries = s.entries.map(e => (e.id === data.id ? { ...e, content: data.summary || e.content } : e));
                     break;
@@ -618,15 +605,15 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     isStreaming: false, createdAt: data.created_at || new Date().toISOString(),
                     stats: data.model_name ? { model_name: data.model_name, prompt_tokens: data.prompt_tokens ?? 0, predicted_tokens: data.predicted_tokens ?? 0, prompt_ms: data.prompt_ms ?? 0, predicted_ms: data.predicted_ms ?? 0, duration: (data.prompt_ms ?? 0) + (data.predicted_ms ?? 0) } : undefined,
                 };
-                // Insert before any queued entries (messages sent during summarization).
+                // A send made during the summarization is queued; the divider goes above it.
                 const firstQueuedIdx = s.entries.findIndex(e => e.queued);
                 if (firstQueuedIdx >= 0) {
                     s.entries = [...s.entries.slice(0, firstQueuedIdx), summaryEntry, ...s.entries.slice(firstQueuedIdx)];
                 } else {
                     s.entries = [...s.entries, summaryEntry];
                 }
-                // Every later `used` is rebuilt from `lastPromptTokens`, not from `contextState`,
-                // so a compressed window has to move that number too.
+                // Every later `used` is rebuilt from `lastPromptTokens`, not from `contextState`, so a
+                // compressed window has to move that number too.
                 if (typeof data.context_used === 'number' && data.context_used > 0) {
                     s.lastPromptTokens = data.context_used;
                     s.contextState = { ...s.contextState, used: data.context_used };
@@ -635,8 +622,9 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
             }
             case 'merge_resolution': {
                 const data = event.data as { id: string; conflicted_files?: string[]; summary?: string; content: string; created_at: string; label?: string; is_error?: boolean };
-                // The history read a merge triggers can answer after this frame, so the row may already be
-                // drawn. A second entry with the row's id is a duplicate `each` key, not a second resolution.
+                // The history read a merge triggers can answer after this frame, so the row may already
+                // be drawn. A second entry with the row's id is a duplicate `each` key, not a second
+                // resolution.
                 if (data.id && s.entries.some(e => e.id === data.id)) break;
                 const content = data.content || t('chat.merge.merged');
                 // `includes('conflict')` reads the server's row text, so it stays English.

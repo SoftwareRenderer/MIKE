@@ -6,7 +6,8 @@ const MAX_LEFT = 500;
 const MIN_RIGHT = 120;
 const MAX_RIGHT = 400;
 
-/** Column widths and the file-browser / git-graph split, measured against the rendered panels. */
+/** ExplorerLayout holds the column widths and the file-browser / git-graph split, measured against
+ * the rendered panels. */
 export class ExplorerLayout {
     leftWidth = $state(DEFAULTS.leftWidth);
     rightWidth = $state(DEFAULTS.rightWidth);

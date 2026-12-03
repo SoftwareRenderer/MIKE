@@ -33,7 +33,7 @@ function makeScroller(scrollHeight = 2000, clientHeight = 500) {
             state.top = Math.max(0, Math.min(v, Math.max(0, state.scrollHeight - state.clientHeight)));
         },
     });
-    // Keep the tracker's user-input listeners so a test can dispatch a real gesture.
+    // Keep the listeners that answer a reader's input, so a test can dispatch a real gesture.
     const listeners = new Map<string, EventListener[]>();
     el.addEventListener = (t: string, cb: EventListener) => { listeners.set(t, [...(listeners.get(t) ?? []), cb]); };
     el.removeEventListener = (t: string) => { listeners.set(t, []); };
@@ -203,7 +203,7 @@ describe('createChatFollow — never fights the user', () => {
         // Growth is still pending, so a pin frame is queued…
         state.scrollHeight = 2600;
         flushFrames(1);
-        // …and the user scrolls to the top in the same window (scroll events are
+        // …and the person scrolls to the top in the same window (scroll events are
         // dispatched before rAF callbacks).
         fire('wheel', { deltaY: -120 } as never);
         el.scrollTop = 0;
@@ -321,7 +321,7 @@ describe('createChatFollow — a takeover during an in-flight pin', () => {
         follow.handleScroll();
         expect(follow.following).toBe(false);
 
-        // A send jumps to what was just sent, and the answer that streams after it is followed too.
+        // A send jumps to the row it sent, and the answer that streams after it is followed too.
         expect(follow.pin(true)).toBe(true);
         expect(distanceFromBottom(el)).toBe(0);
         expect(follow.following).toBe(true);
