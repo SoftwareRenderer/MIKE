@@ -106,8 +106,8 @@ const catalog = {
         other: '{count} items could not be read',
     },
     'explorer.shared.dropTruncated': 'Only the first {max} files of this drop were uploaded',
-    // Transport-level failures: the server's own refusal is shown as it wrote it,
-    // these are what the browser knows when nothing answered.
+    // Transport-level failures: the server's refusal is shown as it wrote it; these are
+    // what the browser knows when nothing answered.
     'explorer.shared.dropErrHttp': 'upload failed ({status})',
     'explorer.shared.dropErrNetwork': 'upload failed after {loaded} of {total} bytes',
     'explorer.shared.dropError': 'Upload failed: {error}',
@@ -335,7 +335,7 @@ const catalog = {
     'settings.saveHint': 'Save settings',
     'settings.aboutTitle': 'MIKE: Integrated Kanban Environment',
     // Settings → About: the one place the update check speaks. Automatic updates are silent
-    // (services/app-update.ts); a check the user started has to answer.
+    // (services/app-update.ts); a check the person started has to answer.
     'settings.checkUpdates': 'Check for updates',
     'settings.checkUpdatesHint': 'Ask this server whether the browser is still running the current frontend build',
     'settings.checking': 'Checking…',
@@ -555,7 +555,7 @@ const catalog = {
     'settings.sampling.seedHint': 'A whole number of 0 or more, for reproducible sampling. Empty = not sent.',
 
     // ── ConfigModal/SessionsSection.svelte ──
-    // Destructive copy is one key per decision the user makes; the row's own revoke name
+    // Destructive copy is one key per decision the person makes; the row's own revoke name
     // carries its id so a screen reader (and the spec) can tell the rows apart.
     'settings.sessions.title': 'Sessions',
     'settings.sessions.reloadTitle': 'Reload the session list',
@@ -600,7 +600,7 @@ const catalog = {
     'settings.sessions.revokeAllFailed': 'Failed to revoke other sessions',
 
     // ── ConfigModal/ApiTokensSection.svelte ──
-    // The scope sentence is the one place a user learns what a leaked token would cost
+    // The scope sentence is the one place a person learns what a leaked token would cost
     // them, so it names the routes. The row's revoke name carries its own id.
     'settings.tokens.title': 'API tokens',
     'settings.tokens.help': 'Credentials for scripts and other headless clients, sent as "Authorization: Bearer <token>". A token can list projects, create, read, update and delete tasks, and start or stop a task.',
@@ -901,7 +901,7 @@ const catalog = {
     'settings.extensions.depPendingMount': 'Mounts this directory',
 
     // The agent's config folder. The path inside the container comes from the manifest; the folder on this
-    // machine is the user's answer.
+    // machine is the person's answer.
     'settings.extensions.agentFiles': 'Agent files',
     'settings.extensions.agentMountLabel': 'Configuration folder',
     'settings.extensions.agentMountDesc.before': 'The agent keeps its session files and its stored login in',
@@ -1106,8 +1106,8 @@ const catalog = {
     'app.login.signInHelp': 'MIKE signs this browser in with a passkey - the fingerprint, face or security key already set up on it.',
     'app.login.haveCode': 'I have a pairing code',
     'app.login.pairTitle': 'Pair this device',
-    // The three places a code comes from, as items of one list: this dialog is narrow, and the sentence
-    // they used to be one of took five lines to say three things.
+    // The three sources of a pairing code, as items of one list: this dialog is narrow, and
+    // one sentence naming all three takes five lines to say three things.
     'app.login.codeHelp': 'The pairing code is provided by either:',
     'app.login.codeSourceAdmin': 'Your system administrator',
     'app.login.codeSourceBoot': 'The command line, when you started MIKE for the first time',
@@ -1671,7 +1671,7 @@ const catalog = {
     'chat.reasoning.hide': 'Hide reasoning',
     'chat.reasoning.show': 'Show reasoning',
     'chat.reasoning.loading': 'Loading reasoning...',
-    // The collapsed preference's stand-in for the text that is being written but not sent. The rate beside
+    // The collapsed preference's stand-in for text written but not sent. The rate beside
     // it is `X tok/s`, the unit the chat's stats line already prints, so only the number is localized.
     'chat.reasoning.processing': 'Processing',
     'chat.reasoning.rate': '{rate} tok/s',
@@ -1882,7 +1882,7 @@ const catalog = {
     // The backlog's icon-only add control; the task view's section headers use the same words.
     'board.column.newTaskAria': 'Create a new task',
     'board.column.addTaskTitle': 'Create a new task ({shortcut})',
-    // The backlog's add slot belongs to the project being added until the server has a row for it:
+    // The backlog's add slot belongs to the new project until the server has a row for it:
     // a bar, the line the server last said, and — when it stopped — what git said.
     'board.pending.adding': 'Adding project…',
     'board.pending.progressAria': 'Project add progress',
@@ -2032,8 +2032,8 @@ const catalog = {
 
     // ── Relative time ──
     // format-time prefers Intl.RelativeTimeFormat and falls back to these keys, so they read as
-    // abbreviations. A pack can override them for a locale whose narrow style reads badly (French
-    // narrow gives "-5 min").
+    // abbreviations. A pack can override them for a locale whose narrow style reads badly — a
+    // leading minus and an abbreviated unit, for example.
     'time.justNow': 'just now',
     'time.minuteAgo': '{n}m ago',
     'time.hourAgo': '{n}h ago',
@@ -2212,7 +2212,7 @@ const catalog = {
     'editor.loadingEditor': 'Loading editor...',
     'editor.fileNotFound': 'File not found',
     'editor.fileTooLarge': 'File too large to edit (max 1MB)',
-    // The read refused the bytes as text; a paintable image is shown instead of this.
+    // The read refused the bytes as text; the editor shows a paintable image in place of this.
     'editor.binaryFile': 'Binary file — not shown in the editor',
     'editor.binaryWithSize': 'Binary file — {size}',
     'preview.noViewer': 'No installed extension renders this file type.',
@@ -2356,7 +2356,7 @@ const catalog = {
  */
 export const en: Record<string, MessageValue> = catalog;
 
-/** Every key the core knows about. A typo in `t('settins.save')` is a type error. */
+/** Every key the core knows about. A typo in a `t()` call is a type error, not text on screen. */
 export type MessageKey = keyof typeof catalog;
 
 /**
