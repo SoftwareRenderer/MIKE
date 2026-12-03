@@ -84,7 +84,7 @@ func TestForkRebuildsTheParentsConversation(t *testing.T) {
 	if !reflect.DeepEqual(want, got) {
 		t.Fatalf("fork rebuilds a different conversation than the parent\n parent: %s\n   fork: %s", renderConv(want), renderConv(got))
 	}
-	// Assert the parent rebuild really carries them, so a matching fork cannot be both sides empty.
+	// The parent rebuild carries them, so a matching fork cannot be both sides empty.
 	var calls, results int
 	for _, m := range got {
 		calls += len(m.ToolCalls)

@@ -9,7 +9,7 @@ import (
 	"mike/backend/types"
 )
 
-// Declared as registry text rather than Go structs: that is the only form an extension can ship.
+// searxngManifest is registry text rather than Go structs: that is the only form an extension can ship.
 const searxngManifest = `{
   "display_name": "SearXNG Search",
   "description": "Web search through your own SearXNG instance",
@@ -91,7 +91,8 @@ func definitionNames(defs []types.ChatTool) map[string]bool {
 	return names
 }
 
-// A search tool that worked only in act mode would disappear as soon as a task switched to plan.
+// TestContributedToolOfferedInEveryMode: a search tool that worked only in act mode would
+// disappear as soon as a task switched to plan.
 func TestContributedToolOfferedInEveryMode(t *testing.T) {
 	t.Parallel()
 	te := newTestExecutorWith(t, Deps{ExtensionTools: toolRegistryWith(t, searchToolExtension("https://searx.example"))})
@@ -125,7 +126,8 @@ func TestContributedToolOfferedInEveryMode(t *testing.T) {
 	t.Fatal("web_search was not in the offered definitions")
 }
 
-// With no registry, or one that offers nothing, the tools offered are exactly the core set.
+// TestNoContributedToolsWithoutAnExtension: with no registry, or one that offers nothing, the
+// tools offered are exactly the core set.
 func TestNoContributedToolsWithoutAnExtension(t *testing.T) {
 	t.Parallel()
 	core := definitionNames(newBareTestExecutor(t).toolDefinitionsFor(context.Background(), &types.Task{ID: "t"}))

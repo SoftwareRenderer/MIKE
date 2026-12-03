@@ -18,7 +18,7 @@ type projectSeeder interface {
 	CreateProject(p *types.Project) error
 }
 
-// createProject creates a project in the store for testing.
+// createProject creates a project row in the store.
 func createProject(t *testing.T, s projectSeeder, id, name string) *types.Project {
 	t.Helper()
 	now := time.Now().UTC()
@@ -35,10 +35,9 @@ func createProject(t *testing.T, s projectSeeder, id, name string) *types.Projec
 	return p
 }
 
-// createParentTask creates a parent task in the store for testing.
+// createParentTask creates a parent task row in the store.
 func createParentTask(t *testing.T, s *store.Store, id, projectID string, status types.Status) *types.Task {
 	t.Helper()
-	// Ensure project exists
 	createProject(t, s, projectID, projectID)
 	now := time.Now().UTC()
 	task := &types.Task{
@@ -75,7 +74,6 @@ func TestHandleCreateTask_Basic(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Should return JSON with task_id
 	var resp map[string]string
 	if err := json.Unmarshal([]byte(result), &resp); err != nil {
 		t.Fatalf("expected JSON response, got: %s", result)
@@ -87,7 +85,6 @@ func TestHandleCreateTask_Basic(t *testing.T) {
 		t.Errorf("expected title 'Child Task', got %q", resp["title"])
 	}
 
-	// Verify task was created in store
 	childID := resp["task_id"]
 	child, err := te.store.GetTaskByID(childID)
 	if err != nil {
@@ -127,14 +124,12 @@ func TestHandleCreateTask_InheritsSettings(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Get the child task
 	children, _ := te.store.GetChildren("parent-task-2")
 	if len(children) != 1 {
 		t.Fatalf("expected 1 child, got %d", len(children))
 	}
 	child := children[0]
 
-	// Verify inherited settings
 	if child.LlamaServerURL != parent.LlamaServerURL {
 		t.Errorf("expected inherited llama_server_url %q, got %q", parent.LlamaServerURL, child.LlamaServerURL)
 	}
@@ -261,7 +256,6 @@ func TestHandleCreateTask_TitleWithSpecialChars(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Should return valid JSON even with special characters
 	var resp map[string]string
 	if err := json.Unmarshal([]byte(result), &resp); err != nil {
 		t.Fatalf("expected valid JSON with special chars, got: %s (error: %v)", result, err)
@@ -271,10 +265,9 @@ func TestHandleCreateTask_TitleWithSpecialChars(t *testing.T) {
 	}
 }
 
-// seedCreateTaskHistory persists a create_task tool_call message (and its
-// result) for a task, simulating a create_task that ran in an earlier
-// execution. The referenced child task is created in the store so the plan
-// summary count can find it.
+// seedCreateTaskHistory persists a create_task tool_call message (and its result) for a task, as an earlier
+// execution would have left it. The referenced child task is created in the store so the plan summary count
+// can find it.
 func seedCreateTaskHistory(t *testing.T, s *store.Store, planTaskID, threadID, callID, childID, title string, success bool) {
 	t.Helper()
 	now := time.Now().UTC()
@@ -330,7 +323,7 @@ func TestPlanCreatedTaskIDs_MergesHistoryAndState(t *testing.T) {
 	}
 	seedCreateTaskHistory(t, te.store, plan.ID, "thread-h4", "call-h4a", "child-a", "Child A", true)
 	seedCreateTaskHistory(t, te.store, plan.ID, "thread-h4", "call-h4b", "child-b", "Child B", true)
-	// Non-create_task tool call in history — must be ignored.
+	// A non-create_task tool call in history is ignored.
 	nonCreate, _ := json.Marshal(map[string]any{
 		"tool_id": "call-h4c", "tool_name": "write_file", "tool_display_name": "Write",
 		"args": map[string]any{"path": "x.go"}, "raw_args": `{"path":"x.go"}`, "sandbox": false,
@@ -350,14 +343,13 @@ func TestPlanCreatedTaskIDs_MergesHistoryAndState(t *testing.T) {
 	}
 }
 
-// TestExecuteTool_CreateTask_ErrorFeedback verifies that create_task errors
-// are included in the result string returned to the LLM (not silently dropped).
+// TestExecuteTool_CreateTask_ErrorFeedback returns a create_task error to the LLM in the result string.
 func TestExecuteTool_CreateTask_ErrorFeedback(t *testing.T) {
 	t.Parallel()
 	te := newTestExecutor(t)
 	parent := createParentTask(t, te.store, "parent-feedback", "proj-fb", "backlog")
 
-	// Missing title — error message must be in result string
+	// Each refusal states its cause in the result string the model reads.
 	result, ok := te.executeTool(context.Background(), "create_task", map[string]any{
 		"prompt": "Test prompt",
 	}, "", parent, &executionState{}, nil)
@@ -368,7 +360,6 @@ func TestExecuteTool_CreateTask_ErrorFeedback(t *testing.T) {
 		t.Errorf("expected error message in result, got: %q", result)
 	}
 
-	// Missing prompt — error message must be in result string
 	result, ok = te.executeTool(context.Background(), "create_task", map[string]any{
 		"title": "Task",
 	}, "", parent, &executionState{}, nil)
@@ -379,7 +370,6 @@ func TestExecuteTool_CreateTask_ErrorFeedback(t *testing.T) {
 		t.Errorf("expected error message in result, got: %q", result)
 	}
 
-	// Parent not found — error message must be in result string
 	result, ok = te.executeTool(context.Background(), "create_task", map[string]any{
 		"title":          "Child Task",
 		"prompt":         "Test prompt",
@@ -461,7 +451,7 @@ func createdTask(t *testing.T, s *store.Store, result string) *types.Task {
 	return task
 }
 
-// planGateState returns the execution state a plan-mode review is judged against.
+// planGateSeed is the execution state a plan-mode review is judged against.
 type planGateSeed struct {
 	// createInRun calls create_task during this execution, recording it in the state.
 	createInRun bool

@@ -21,8 +21,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// A wake that was already buffered, or whose message was consumed at the top of the loop, must not
-// stop a call that has a right to finish: only a channel that grew since the watch began counts.
+// TestToolCallContextIgnoresAStaleHint: a wake already buffered, or one whose message the loop
+// consumed at its top, does not stop a running tool call — only a channel that grew since the watch
+// began counts.
 func TestToolCallContextIgnoresAStaleHint(t *testing.T) {
 	t.Parallel()
 	setup := &taskExecSetup{ctx: context.Background(), userMsgChan: make(chan stream.UserMessage, 16), msgWake: make(chan struct{}, 1)}
@@ -150,7 +151,7 @@ func jsonQuoted(s string) string {
 	return string(b)
 }
 
-// textScript ends a turn with a question, so the loop detector does not end the run for an
+// textScript answers a turn with plain text, so the loop detector does not end the run for an
 // unrelated reason (see mockToolThenTextLLM).
 func textScript(text string) string {
 	return fmt.Sprintf(`data: {"choices":[{"delta":{"content":%q},"finish_reason":null}]}`+"\n\n"+
@@ -315,8 +316,9 @@ func storedResult(t *testing.T, row types.TaskMessage) map[string]any {
 	return got
 }
 
-// A user message must not queue behind a command that runs for minutes: it kills the call that is
-// running and the calls that have not started, and the provider is told both.
+// TestUserMessageInterruptsRunningToolCall: a user message does not queue behind a command that
+// runs for minutes — it kills the call that is running and the calls that have not started, and the
+// provider sees both.
 func TestUserMessageInterruptsRunningToolCall(t *testing.T) {
 	t.Parallel()
 	run := newInterruptRun(t, &types.Task{Title: "Interrupt", Prompt: "Work"},
@@ -360,8 +362,7 @@ func TestUserMessageInterruptsRunningToolCall(t *testing.T) {
 		t.Error("second.txt exists: the call after the interrupt ran anyway")
 	}
 
-	// And the killed call let go of the worktree: the next turn must not queue behind a command
-	// that is no longer running.
+	// The killed call lets go of the worktree: the next turn does not queue behind a command that stopped.
 	lockFreed := make(chan struct{})
 	go func() { run.te.LockWorktree(run.taskID)(); close(lockFreed) }()
 	select {
@@ -370,7 +371,7 @@ func TestUserMessageInterruptsRunningToolCall(t *testing.T) {
 		t.Error("the worktree lock is still held after the interrupt")
 	}
 
-	// The provider was told the calls were interrupted and given the message that did it.
+	// The provider sees that the calls were interrupted, plus the message that interrupted them.
 	second := run.llm.body(2)
 	if !strings.Contains(second, interruptedToolResult) {
 		t.Error("the second call's context does not carry the interrupted results")
@@ -380,7 +381,8 @@ func TestUserMessageInterruptsRunningToolCall(t *testing.T) {
 	}
 }
 
-// The row exists before the call runs, so the frame naming it cannot wait for the answer.
+// TestRunningToolCallNamesItsRowWhileItRuns: the row exists before the call runs, so the frame
+// naming it cannot wait for the answer.
 func TestRunningToolCallNamesItsRowWhileItRuns(t *testing.T) {
 	t.Parallel()
 	const marker = "started.txt"
@@ -450,8 +452,8 @@ func frameEvents(frames []taskStreamFrame) string {
 	return strings.Join(events, ",")
 }
 
-// An interrupted turn settles nothing: a request_review in it does not commit, merge or mark Done,
-// because the work it was reporting on was stopped on the way.
+// TestInterruptedTurnDoesNotCommitOrFinish: an interrupted turn settles nothing — a request_review
+// in it does not commit, merge or mark Done, because the work it reported on stopped partway.
 func TestInterruptedTurnDoesNotCommitOrFinish(t *testing.T) {
 	t.Parallel()
 	run := newInterruptRun(t, &types.Task{Title: "Interrupt review", Prompt: "Work", AutoCommit: true, AutoMerge: true},
@@ -480,8 +482,8 @@ func TestInterruptedTurnDoesNotCommitOrFinish(t *testing.T) {
 	}
 }
 
-// The user's own keystroke is not a model failure: turns cut short by a message never reach the
-// consecutive-failure count that would otherwise end the run.
+// TestInterruptIsNotATurnFailure: the user's keystroke is not a model failure — a turn cut short by
+// a message does not reach the consecutive-failure count that ends the run.
 func TestInterruptIsNotATurnFailure(t *testing.T) {
 	t.Parallel()
 	const maxTurns = 2
@@ -501,7 +503,7 @@ func TestInterruptIsNotATurnFailure(t *testing.T) {
 		run.send(t, fmt.Sprintf("Change of plan %d", i))
 	}
 
-	// A counted failure would have ended the run at maxTurns identical turns with a stored error.
+	// A counted failure ends the run at maxTurns identical turns and stores an error row.
 	msgs, err := run.te.store.GetTaskMessages(run.taskID, "thread-1")
 	if err != nil {
 		t.Fatal(err)

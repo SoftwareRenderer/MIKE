@@ -87,7 +87,8 @@ func rowsOf(t *testing.T, te *TaskExecutor, taskID, role, content string) []type
 	return found
 }
 
-// A run that repeats one failing call is cut at the first of them, asked to proceed, and gets to answer.
+// TestLoopBreakerCutsTheFailedSeriesAndContinues: a run that repeats one failing call is cut at
+// the first of them, asked to proceed, and gets to answer.
 func TestLoopBreakerCutsTheFailedSeriesAndContinues(t *testing.T) {
 	t.Parallel()
 	const maxTurns = 3
@@ -136,7 +137,8 @@ func TestLoopBreakerCutsTheFailedSeriesAndContinues(t *testing.T) {
 	}
 }
 
-// A turn that said something keeps its row; only its call and what followed it are cut.
+// TestLoopBreakerKeepsTheTurnThatSpoke: a turn that said something keeps its row; only its call
+// and what followed it are cut.
 func TestLoopBreakerKeepsTheTurnThatSpoke(t *testing.T) {
 	t.Parallel()
 	spoken := toolCallsScriptWith("Let me check the build.", failingBash)
@@ -167,7 +169,8 @@ func TestLoopBreakerKeepsTheTurnThatSpoke(t *testing.T) {
 	}
 }
 
-// With the preference off the limit ends the run and stores the failure.
+// TestLoopBreakerOffStillEndsTheRun: with the preference off the limit ends the run and stores the
+// failure.
 func TestLoopBreakerOffStillEndsTheRun(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, initialSHA := setupExecutorWithGit(t)
@@ -199,7 +202,8 @@ func TestLoopBreakerOffStillEndsTheRun(t *testing.T) {
 	}
 }
 
-// rewindPoint reads the stored rows the way the breaker does; the run tests above show the two agree.
+// TestRewindPointNamesTheFirstFailedCall: rewindPoint reads the stored rows the way the breaker
+// does; the run tests above show the two agree.
 func TestRewindPointNamesTheFirstFailedCall(t *testing.T) {
 	t.Parallel()
 	s := testStore(t)
@@ -252,7 +256,8 @@ func TestRewindPointNamesTheFirstFailedCall(t *testing.T) {
 	}
 }
 
-// When the cut cannot be made, the failure is reported as it always was.
+// TestLoopBreakerDeclinesWhenNothingCanBeCut: when the cut cannot be made, the failure is reported
+// as it always was.
 func TestLoopBreakerDeclinesWhenNothingCanBeCut(t *testing.T) {
 	t.Parallel()
 	const maxTurns = 2
