@@ -1,17 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { getProjectId, createTaskViaApi, navigateToTask, csrfFetch, isolatedProject, gotoProject } from './helpers';
 
-// Each test file gets its own project: see isolatedProject() in helpers.ts.
+// This file creates tasks, so it owns its project: see helpers.ts.
 isolatedProject();
 
 
-// ============================================================
-// TASK LIFECYCLE — Parallel Tests (independent)
-// ============================================================
 
 test.describe.configure({ mode: 'parallel' });
 
-// --- Create New Task ---
 
 test.describe('Create New Task', () => {
   test.beforeEach(async ({ page }) => {
@@ -36,7 +32,6 @@ test.describe('Create New Task', () => {
   });
 });
 
-// --- Delete Task with Confirmation ---
 
 test.describe('Delete Task with Confirmation', () => {
   test.beforeEach(async ({ page }) => {
@@ -75,7 +70,6 @@ test.describe('Delete Task with Confirmation', () => {
   });
 });
 
-// --- Start Task Button ---
 
 test.describe('Start Task Button', () => {
   test.beforeEach(async ({ page }) => {
@@ -95,7 +89,6 @@ test.describe('Start Task Button', () => {
   });
 });
 
-// --- Task Detail Layout ---
 
 test.describe('Task Detail Layout', () => {
   test.beforeEach(async ({ page }) => {
@@ -117,11 +110,8 @@ test.describe('Task Detail Layout', () => {
   });
 });
 
-// ============================================================
-// TASK LIFECYCLE — Serial Tests (shared mutable state)
-// ============================================================
 
-// --- Subtask Progress Tracking (serial: tests share parentId/subtaskIds) ---
+// These tests share parentId and subtaskIds, so they run serially.
 
 async function createSubtaskViaApi(
   page: test.fixtures['page'],

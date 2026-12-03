@@ -261,7 +261,7 @@ describe('reviewNotifier with the board on screen', () => {
         const projectId = freshProject();
         reviewNotifier.observeBoard(projectId, [reviewOf('one')]);
         reviewNotifier.observeBoard('other-project', []);
-        // The counts rise for the project that is no longer on screen, so it is fetched.
+        // The counts rise for the project that is no longer on screen, so the notifier fetches it.
         getBoard.mockResolvedValue({ tasks: [reviewOf('one'), reviewOf('two', '2026-09-16T09:00:00Z')] });
         reviewNotifier.observeCounts(counts(projectId, 1));
         reviewNotifier.observeCounts(counts(projectId, 2));

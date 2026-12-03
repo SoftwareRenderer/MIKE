@@ -329,7 +329,7 @@ async function openTask(page: Page, projectId: string, taskId: string, timeout =
 /** What the two candidate fixes could hand back, measured under the condition being reported: the chain
  * asked in parallel (what unchaining `onMount` does), and this task's cached window read from IndexedDB
  * (what a provisional paint starts from). A paint from the cache waits on no read at all, so its ceiling
- * is the whole post-mount wait minus its own cost, not just the window read's. */
+ * is the whole post-mount wait minus its own cost, not only the window read's. */
 async function annotateLevers(page: Page, projectId: string, taskId: string, h: Harvest, label: string,
   measureChain = true) {
   const chain = measureChain
@@ -347,7 +347,7 @@ async function annotateLevers(page: Page, projectId: string, taskId: string, h: 
   return { chain, cached };
 }
 
-/** What the reader is actually left holding when a read does not answer. */
+/** What the reader is left holding when a read does not answer. */
 async function screenState(page: Page) {
   return page.evaluate(() => ({
     entries: document.querySelectorAll('.chat-messages .chat-entry[data-entry-id]').length,
