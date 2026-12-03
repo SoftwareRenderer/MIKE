@@ -47,7 +47,6 @@
         fullscreen = !fullscreen;
     }
     let modAlt = $state(false);
-    // Active port mappings for the badge
     let activePorts = $state<import('$lib/types').AssignedPort[]>([]);
 
 
@@ -65,21 +64,21 @@
         ArrowRight: '\x1b[C',
     };
 
-    /** Send raw key data directly over the WebSocket (bypasses xterm focus requirement). */
+    /** sendRaw sends key data straight over the WebSocket, which skips xterm's focus requirement. */
     function sendKeyData(data: string) {
         if (ws?.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'input', data }));
         }
     }
 
-    /** Handle a shortcut key press. Sends escape sequence via WebSocket. */
+    /** handleShortcutKey sends the key's escape sequence over the WebSocket. */
     function handleKey(key: string) {
         const ctrl = modCtrl;
         const alt = modAlt;
         modCtrl = false;
         modAlt = false;
 
-        // Ctrl + single char → raw control character
+        // Ctrl plus one character becomes the raw control character.
         if (ctrl && key.length === 1) {
             const code = key.toUpperCase().charCodeAt(0) - 64;
             if (code >= 0 && code <= 31) {
@@ -89,7 +88,7 @@
         }
 
         const seq = KEY_SEQ[key] ?? key;
-        // Alt prefix: \x1b before the sequence
+        // The Alt prefix is \x1b before the sequence.
         sendKeyData((alt ? '\x1b' : '') + seq);
     }
 
@@ -98,7 +97,7 @@
         else modAlt = !modAlt;
     }
 
-    /** Transform a character with active modifiers (for virtual keyboard input). */
+    /** applyModifiers transforms a character for the virtual keyboard's active modifiers. */
     function transformInput(data: string): string {
         if (modCtrl && data.length === 1) {
             const code = data.toUpperCase().charCodeAt(0) - 64;
@@ -114,7 +113,7 @@
         return data;
     }
 
-    // Block focus changes inside the keyboard panel (keeps virtual keyboard open).
+    // Focus changes are blocked inside the keyboard panel, which keeps the virtual keyboard open.
     $effect(() => {
         if (!kbContainer) return;
         const handler = (e: PointerEvent) => e.preventDefault();
@@ -130,10 +129,9 @@
 
     const fullscreenTitle = $derived(fullscreenToggleTitle(appStore.config));
 
-    // Open/close terminal shortcut: while the panel is open, pressing the
-    // binding closes it (the global handler in App.svelte opens it). Capture
-    // phase so it wins over xterm's own keydown, which would send Ctrl+` as
-    // a space to the shell.
+    // The open/close shortcut: while the panel is open, the binding closes it (the global handler in
+    // App.svelte opens it). The capture phase is what wins over xterm's own keydown, which would send
+    // Ctrl+` as a space to the shell.
     $effect(() => {
         if (standalone) return;
         const handleKeydown = (e: KeyboardEvent) => {
@@ -148,9 +146,9 @@
         return () => document.removeEventListener('keydown', handleKeydown, true);
     });
 
-    // Toggle-fullscreen shortcut (default Ctrl+Up): fires only while focus is
-    // inside the panel; capture phase so it wins over xterm's own keydown.
-    // Focus elsewhere (e.g. chat above the panel) is handled by that area.
+    // The toggle-fullscreen shortcut (default Ctrl+Up) runs only while focus is inside the panel, and in the
+    // capture phase so it wins over xterm's own keydown. Focus elsewhere — the chat above the panel, for
+    // example — is handled by that area.
     $effect(() => {
         if (standalone) return;
         const handleKeydown = (e: KeyboardEvent) => {
@@ -167,7 +165,7 @@
         return () => document.removeEventListener('keydown', handleKeydown, true);
     });
 
-    /** Load saved height from IndexedDB. */
+    /** loadHeight reads the saved height back through storage.ts. */
     async function loadHeight(): Promise<number> {
         const stored = await loadAppSetting(HEIGHT_KEY, DEFAULT_HEIGHT);
         const val = Number.parseInt(String(stored), 10);
@@ -175,18 +173,17 @@
         return DEFAULT_HEIGHT;
     }
 
-    /** Save height to IndexedDB. */
+    /** saveHeight writes the height through storage.ts. */
     async function saveHeight(value: number): Promise<void> {
         await saveAppSetting(HEIGHT_KEY, value);
     }
 
-    // Load saved height on init
     $effect(() => {
         if (standalone) return;
         loadHeight().then(h => { panelHeight = h; }).catch(() => {});
     });
 
-    // Create/recreate the terminal WebSocket for the current project/task.
+    // The terminal WebSocket for the current project or task is created or recreated here.
     function createTerminalWS(proj: import('$lib/types').Project | null, task: import('$lib/types').Task | null) {
         if (proj && task) {
             ws = createTerminal(proj.id, task.id, term!, close, transformInput);
@@ -209,7 +206,6 @@
         setTimeout(() => triggerEl?.focus(), 50);
     }
 
-    // Terminal resize handlers
     let resizeStartY = 0;
     let resizeStartHeight = 0;
 
@@ -232,8 +228,7 @@
             trap = createFocusTrap(panelEl, close);
         }
 
-        // Subscribe to task updates for task terminals (assigned_ports changes)
-        // Track task port changes via $effect
+        // A task terminal's ports come from the task row's assigned_ports.
         $effect(() => {
             const task = appStore.selectedTask;
             if (task && task.assigned_ports && task.assigned_ports.length > 0) {
@@ -246,7 +241,6 @@
             }
         });
 
-        // Track project-level terminal ports via $effect
         $effect(() => {
             const ports = appStore.projectTerminalPorts;
             if (!appStore.selectedTask) {
@@ -254,15 +248,13 @@
             }
         });
 
-        // Fetch fresh port data from API to avoid stale store values.
-        // Stores can be empty/stale when the terminal opens (e.g., container
-        // already exists so no WebSocket broadcast is sent).
+        // Fresh data is read from the API because a store can be empty or stale when the terminal opens —
+        // the container already exists, so no broadcast was sent.
         (async () => {
             const proj = appStore.selectedProject;
             const task = appStore.selectedTask;
             if (!proj) return;
             if (task) {
-                // Task terminal: fetch latest task to get assigned_ports
                 try {
                     const fresh = await getTask(proj.id, task.id);
                     if (fresh.assigned_ports && fresh.assigned_ports.length > 0) {
@@ -270,7 +262,6 @@
                     }
                 } catch { /* stale data is fine — WebSocket will update */ }
             } else {
-                // Project terminal: fetch latest project to get active_terminal_ports
                 try {
                     const fresh = await getProject(proj.id);
                     if (fresh.active_terminal_ports && fresh.active_terminal_ports.length > 0) {
@@ -289,7 +280,7 @@
             theme: terminalTheme(),
         });
 
-        // Local non-null references for closures (term is Terminal | null at module level).
+        // Local non-null references for the closures; the module-level term is Terminal | null.
         const terminal = term!;
 
         let webglRef: WebglAddon | null = new WebglAddon();
@@ -301,7 +292,7 @@
         fit.fit();
         terminal.focus();
 
-        // terminal.element is only set AFTER open() — must not access before.
+        // terminal.element is set only after open(), so nothing may touch it before.
         const element = terminal.element!;
 
         const proj = appStore.selectedProject;
@@ -309,7 +300,7 @@
         createTerminalWS(proj, task);
 
         // A socket that stopped answering is not revived by the page coming back, so this check rides the
-        // shared return signal: `visibilitychange` alone never fires for a window that was only unfocused.
+        // shared return signal: `visibilitychange` alone does not run for a window that was only unfocused.
         const returnWatcher = createTabReturn({
             revalidateOnReturn: true,
             onReturn: () => {
@@ -329,7 +320,7 @@
         });
         observer.observe(container);
 
-        // Mobile touch selection: long-press → word select → draggable handles + copy/paste.
+        // Mobile touch selection: long press, then word select, then draggable handles and copy/paste.
         let touchStartY = 0;
         let touchVelSamples: { y: number; t: number }[] = [];
         let inertiaRaf: number | null = null;
@@ -340,7 +331,6 @@
         let touchStartTime = 0;
         let longPressTimer: ReturnType<typeof setTimeout> | null = null;
 
-        // Selection UI state.
         let selMode = false;
         let selStartRow = 0;
         let selEndRow = 0;
@@ -365,7 +355,7 @@
 
         const getTermBounds = () => element.getBoundingClientRect();
 
-        /** Measure actual text area offset and cell dimensions. */
+        /** measure answers the text area offset and the cell dimensions as drawn. */
         let _cellW: number | null = null;
         let _cellH: number | null = null;
         let _textOffX = 0;
@@ -389,7 +379,7 @@
             }
         };
 
-        /** Convert page coordinates to viewport row/col. */
+        /** toRowCol converts page coordinates to a viewport row and column. */
         const pageToChar = (pageX: number, pageY: number): { row: number; col: number } => {
             measureCells();
             const b = getTermBounds();
@@ -401,7 +391,7 @@
             };
         };
 
-        /** Find word boundaries on a buffer row. Returns { start, end } inclusive, or null. */
+        /** wordBoundsAt answers the word boundaries on a buffer row as { start, end } inclusive, or null. */
         const getScrollOffset = (): number => {
             return (terminal.buffer.active as any).ydisp ?? terminal.buffer.active.baseY ?? 0;
         };
@@ -434,12 +424,11 @@
                 [sr, er] = [er, sr];
                 [sc, ec] = [ec, sc];
             }
-            // Skip if no range.
             if (sr === er && sc === ec) {
                 positionHandles();
                 return;
             }
-            // Viewport → absolute rows for term.select().
+            // Viewport rows become absolute rows for term.select().
             const ydisp = getScrollOffset();
             const absStart = ydisp + sr;
             const absEnd = ydisp + er;
@@ -492,7 +481,6 @@
                 [sr, er] = [er, sr];
                 [sc, ec] = [ec, sc];
             }
-            // Hide handles when no range.
             if (sr === er && sc === ec) {
                 startHandleEl.style.display = 'none';
                 endHandleEl.style.display = 'none';
@@ -505,7 +493,6 @@
             const startBottom = getRowTop(sr + 1);
             const endBottom = getRowTop(er + 1);
             const handleW = 28;
-            // Clamp to viewport.
             const sLeft = Math.max(0, startX - handleW);
             const eLeft = Math.max(0, Math.min(endX, window.innerWidth - handleW));
             startHandleEl.style.left = `${sLeft}px`;
@@ -554,7 +541,6 @@
             eSvg.innerHTML = '<path d="M0,0 L14,0 A14,14 0 0,1 14,28 A14,14 0 0,1 0,14 L0,0 Z" style="fill: var(--color-accent)"/>';
             endHandleEl.appendChild(eSvg);
 
-            // Pill container.
             btnBarEl = document.createElement('div');
             btnBarEl.style.cssText = `position:fixed;z-index:${Z.max};display:flex;align-items:center;background:var(--color-accent);border-radius:var(--radius-pill);box-shadow:var(--shadow-popover);overflow:hidden;`;
 
@@ -571,7 +557,7 @@
             pasteBtnEl.addEventListener('mousedown', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                // Hidden textarea + execCommand.
+                // A hidden textarea plus execCommand, because the clipboard API is not available here.
                 const ta = document.createElement('textarea');
                 ta.style.position = 'fixed';
                 ta.style.left = '-9999px';
@@ -579,7 +565,7 @@
                 ta.focus();
                 try {
                     document.execCommand('paste');
-                    // Read after async execCommand.
+                    // The value is read after execCommand has run.
                     setTimeout(() => {
                         const text = ta.value;
                         ta.remove();
@@ -599,7 +585,7 @@
             const doCopy = () => {
                 const text = terminal.getSelection();
                 if (!text) { removeSelectionOverlay(); return; }
-                // execCommand for mobile.
+                // execCommand is the mobile path.
                 const ta = document.createElement('textarea');
                 ta.value = text;
                 ta.style.position = 'fixed';
@@ -616,7 +602,6 @@
             document.body.appendChild(startHandleEl);
             document.body.appendChild(endHandleEl);
 
-            // Assemble pill.
             const hasSelection = !(selStartRow === selEndRow && selStartCol === selEndCol);
             if (hasSelection) {
                 btnBarEl.appendChild(copyBtnEl);
@@ -692,7 +677,7 @@
             if (isDisposed) return;
             stopInertia();
             if (selMode) {
-                // Tap terminal to dismiss.
+                // A tap on the terminal dismisses the selection.
                 if (!draggingHandle) removeSelectionOverlay();
                 return;
             }
@@ -787,7 +772,7 @@
         element.addEventListener('touchmove', onTouchMove, { passive: true });
         element.addEventListener('touchend', onTouchEnd, { passive: true });
 
-        // Handle paste: send clipboard text to terminal.
+        // A paste sends the clipboard text to the terminal.
         const handlePaste = (e: ClipboardEvent) => {
             const text = e.clipboardData?.getData('text');
             if (text) {
@@ -1027,7 +1012,6 @@
         padding: 4px;
         min-height: 0;
     }
-    /* Mobile keyboard shortcut panel */
     .mobile-keyboard {
         display: none;
     }
@@ -1089,7 +1073,7 @@
             border-color: var(--color-accent) !important;
             color: var(--color-btn-text) !important;
         }
-        /* Push the terminal viewport up so its bottom doesn't sit behind
+        /* Push the terminal viewport up so its bottom does not sit behind
            the keyboard panel (~75px tall). flex: 1 + margin-bottom in a
            flex column shrinks the flex child by the margin amount. */
         .terminal-container {

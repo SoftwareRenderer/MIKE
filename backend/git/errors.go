@@ -7,21 +7,18 @@ import (
 	"strings"
 )
 
-// ErrWorktreeNotFound is returned when a task's worktree is missing.
-// Use errors.Is to classify it.
+// ErrWorktreeNotFound says a task's worktree is missing. Callers classify it with errors.Is.
 var ErrWorktreeNotFound = errors.New("worktree not found")
 
-// ErrNothingToStash is returned by PushStash when no changes were found to stash.
-// Use errors.Is to classify it.
+// ErrNothingToStash says PushStash() found no change to stash. Callers classify it with errors.Is.
 var ErrNothingToStash = errors.New("stash push created no entry")
 
-// RestoreConflictError is a failed stash apply that left unmerged paths.
-// The work remains on the stack and in the working tree with conflict markers.
-// Use errors.As to classify it.
+// RestoreConflictError is a failed stash apply that left unmerged paths. The work remains on the stack and in
+// the working tree with conflict markers. Callers classify it with errors.As.
 type RestoreConflictError struct {
 	Hash  string
 	Paths []string
-	// GitMessage is the reason for the failed apply.
+	// GitMessage is git's reason for the failed apply.
 	GitMessage string
 }
 
@@ -31,7 +28,7 @@ func (e *RestoreConflictError) Error() string {
 }
 
 // PushConflictError is a stash push refused because the directory already holds unmerged paths: nothing was
-// parked, so the bracketed work must not run. Use errors.As to classify it.
+// parked, so the bracketed work must not run. Callers classify it with errors.As.
 type PushConflictError struct {
 	// Paths are the files the index holds unmerged.
 	Paths []string
@@ -43,7 +40,7 @@ func (e *PushConflictError) Error() string {
 }
 
 // RestoreRefusedError is a stash apply git refused without leaving unmerged paths: the entry stays on the
-// stack, so the parked work is neither lost nor back in the tree. Use errors.As to classify it.
+// stack, so the parked work is neither lost nor back in the tree. Callers classify it with errors.As.
 type RestoreRefusedError struct {
 	Hash string
 	// GitMessage is the reason for the refused apply.
@@ -67,8 +64,8 @@ func gitMessage(out string, err error) string {
 	return msg
 }
 
-// GitExitCode returns the exit code of the git subprocess. An exit code of 128
-// often indicates a repository-level failure (e.g. bad revision).
+// GitExitCode returns the exit code of the git subprocess. An exit code of 128 often means a repository-level
+// failure, such as a bad revision.
 func GitExitCode(err error) (int, bool) {
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {

@@ -88,7 +88,7 @@ func TestMountPolicyValidateHostPath(t *testing.T) {
 		if err := os.Symlink(outside, link); err != nil {
 			t.Fatalf("symlinks unavailable: %v", err)
 		}
-		// The literal path looks like it is inside the allowlist...
+		// root/link/secret is inside the allowlist as written; resolving the link escapes it.
 		target := filepath.Join(link, "secret")
 		_, err := policy.ValidateHostPath(target)
 		if err == nil {
@@ -98,7 +98,7 @@ func TestMountPolicyValidateHostPath(t *testing.T) {
 			t.Errorf("error %q should report an allowlist escape", err.Error())
 		}
 
-		// A symlink pointing directly at a file outside the root too.
+		// A symlink points directly at a file outside the root.
 		direct := filepath.Join(root, "direct")
 		if err := os.Symlink(filepath.Join(outside, "secret"), direct); err != nil {
 			t.Fatal(err)
@@ -178,13 +178,10 @@ func TestValidateMount(t *testing.T) {
 }
 
 // TestValidateSandboxAdditions is the validator behind install, update and
-// PUT /api/extensions/{id}: a mount outside the allowlist and a capability that is not one plain
-// name are both refused before anything is stored. Which capability *names* are acceptable is not
-// judged here — the grant lands in a gVisor guest that started from --cap-drop ALL — and the shape
-// rule it reaches is the one every container shares (sandboxruntime.ValidateCapability, whose table
-// TestValidateCapabilityRule in pkg/sandboxruntime pins, beside TestValidateContainerPathSharedRule
-// for the container path every mount is measured with); the pairing that makes a name like
-// SYS_ADMIN safe is TestBuildExtensionCreateArgs_CapabilityPosture.
+// PUT /api/extensions/{id}: a mount outside the allowlist and a capability that is not a plain name
+// are both refused before anything is stored. Capability *names* are not judged here, because the
+// grant lands in a gVisor guest that started from --cap-drop ALL; the shape rule is the one every
+// container shares (sandboxruntime.ValidateCapability).
 func TestValidateSandboxAdditions(t *testing.T) {
 	root := t.TempDir()
 	policy := policyWith(root)
@@ -242,7 +239,7 @@ func TestMountRootsIncludesTheWiredExtras(t *testing.T) {
 		}
 	}
 
-	// A path under an env-provided root is now mountable.
+	// A path under an env-provided root is mountable.
 	sub := filepath.Join(extraB, "models")
 	if _, err := policy.ValidateHostPath(sub); err != nil {
 		t.Errorf("ValidateHostPath under MIKE_EXT_MOUNT_ROOTS = %v, want nil", err)
@@ -296,8 +293,8 @@ func TestMountPolicyProjectRootsAreAllowedButPinnedReadOnly(t *testing.T) {
 
 	p := newMountPolicyWithReadOnly([]string{appRoot, projectCache}, []string{projectCache})
 
-	// The borrowed path is mountable at all — this is the whole point: without it
-	// a language server never sees the modules its workspace can compile against.
+	// The borrowed path is mountable at all: without it a language server never sees the modules
+	// its workspace can compile against.
 	borrowed, err := p.ValidateHostPath(filepath.Join(projectCache, "pkg", "mod"))
 	if err != nil {
 		t.Fatalf("project-configured path rejected: %v", err)
@@ -366,7 +363,7 @@ func TestValidateHostPath_RejectsDanglingSymlink(t *testing.T) {
 		t.Error("a dangling symlink accepted as a mount host path")
 	}
 
-	// A mount path that simply does not exist yet (podman creates it) stays
+	// A mount path that does not exist yet (podman creates it) stays
 	// allowed — only the symlink is refused.
 	if _, err := p.ValidateHostPath(filepath.Join(root, "new", "data")); err != nil {
 		t.Errorf("not-yet-existing mount under an allowed root = %v, want nil", err)

@@ -13,8 +13,8 @@ import (
 	"mike/backend/types"
 )
 
-// setupCommitAndMergeTest creates a TaskExecutor with a real git repo
-// containing a task branch with changes, ready for commit-and-merge testing.
+// setupCommitAndMergeTest creates a TaskExecutor with a real git repo holding a task branch whose worktree
+// has a staged change.
 func setupCommitAndMergeTest(t *testing.T) (*TaskExecutor, string, string, string) {
 	t.Helper()
 	tmpDir := t.TempDir()
@@ -23,7 +23,6 @@ func setupCommitAndMergeTest(t *testing.T) (*TaskExecutor, string, string, strin
 	os.MkdirAll(repoDir, 0o755)
 	os.MkdirAll(worktreesDir, 0o755)
 
-	// Initialize git repo
 	testgit.Git(t, repoDir, "init")
 	testgit.Git(t, repoDir, "config", "user.email", "test@test.com")
 	testgit.Git(t, repoDir, "config", "user.name", "Test")
@@ -31,7 +30,6 @@ func setupCommitAndMergeTest(t *testing.T) (*TaskExecutor, string, string, strin
 	testgit.Git(t, repoDir, "add", "README.md")
 	testgit.Git(t, repoDir, "commit", "-m", "Initial")
 
-	// Create store and config
 	dbPath := filepath.Join(tmpDir, "test.db")
 	s := teststore.StoreIn(t, dbPath)
 
@@ -54,16 +52,14 @@ func setupCommitAndMergeTest(t *testing.T) (*TaskExecutor, string, string, strin
 	}
 	s.CreateTask(task)
 
-	// Create task branch
 	testgit.Git(t, repoDir, "checkout", "-b", "task/test-task")
 	testgit.Git(t, repoDir, "checkout", "master")
 
-	// Create worktree
 	wtPath := filepath.Join(worktreesDir, projectID, taskID)
 	os.MkdirAll(wtPath, 0o755)
 	testgit.Git(t, repoDir, "worktree", "add", wtPath, "task/test-task")
 
-	// Create an unstaged change in the worktree (simulating LLM edits)
+	// A staged change in the worktree is the shape commit-and-merge expects from an agent's edits.
 	os.WriteFile(filepath.Join(wtPath, "feature.txt"), []byte("feature content\n"), 0o644)
 	testgit.Git(t, wtPath, "add", "feature.txt")
 

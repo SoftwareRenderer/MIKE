@@ -15,7 +15,7 @@ func TestInsideLexicalOnly(t *testing.T) {
 	}{
 		{"/work/proj", []string{"/work/proj"}, true},
 		{"/work/proj/a/b.go", []string{"/work/proj"}, true},
-		// A sibling whose name merely starts with the root is NOT inside it.
+		// A sibling whose name merely starts with the root is not inside it.
 		{"/work/project2/a.go", []string{"/work/proj"}, false},
 		{"/work/proj/a.go", []string{"/other", ""}, false},
 		// Optional roots arrive empty; they must never match.
@@ -32,7 +32,7 @@ func TestInsideLexicalOnly(t *testing.T) {
 // TestResolveSymlinksResolvesEveryShapeOfPath is the one question Contained asks before it compares:
 // what would this path open? An existing link answers its target, and a name that is not there yet — the
 // shape of a write target — answers the nearest existing ancestor with the missing tail re-joined, so a
-// create is judged where it will land rather than refused for not existing.
+// create is judged where it lands rather than refused for not existing.
 func TestResolveSymlinksResolvesEveryShapeOfPath(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -114,7 +114,7 @@ func TestResolveSymlinks_RejectsDanglingTail(t *testing.T) {
 	if err := os.MkdirAll(proj, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Target does not exist yet: writing here would CREATE it, outside the root.
+	// The target does not exist yet: writing here would create it, outside the root.
 	dangling := filepath.Join(proj, "dangling")
 	if err := os.Symlink(filepath.Join(base, "escape", "payload"), dangling); err != nil {
 		t.Fatal(err)

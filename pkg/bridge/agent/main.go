@@ -1,7 +1,8 @@
 // Command sandbox-bridge is the in-container half of the sandbox bridge. It runs as
-// /sandbox-bridge and services tool calls over the stdin/stdout of one "podman exec -i",
-// using the framing in pkg/bridge/protocol. No listener, no port: the process lives exactly
-// as long as the host-side exec. Logs go to stderr only - stdout is the protocol.
+// /sandbox-bridge inside a gVisor container and services tool calls over the stdin and stdout of
+// one "podman exec -i", using the framing of pkg/bridge/protocol. It has no listener and no port:
+// the process lives exactly as long as the host-side exec. Logs go to stderr only, because stdout
+// is the protocol.
 package main
 
 import (
@@ -17,14 +18,13 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	log.SetOutput(os.Stderr)
 
-	// Bridge agent: communicates over stdin/stdout with the host-side relay.
-	// Runs inside gVisor containers via `podman exec -i ... /sandbox-bridge`.
-	// The two pipes are the whole transport: no listener, no port, no deadline a socket
-	// could carry, so nothing here is typed as a connection.
+	// A socket would bring a deadline with it; the two pipes bring none, so nothing here is typed as
+	// a connection.
 	h := newHandler()
 	h.closed.Store(false)
 
-	// Handle SIGTERM gracefully
+	// SIGTERM and SIGINT arrive when the host stops the exec; closing here also stops the language
+	// server this bridge started.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 

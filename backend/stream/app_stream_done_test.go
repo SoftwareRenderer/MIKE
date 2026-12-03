@@ -145,11 +145,11 @@ func TestDoneTaskInitialStats_ServedFromSnapshotWithoutGit(t *testing.T) {
 	tip := commitInWorktree(t, wm, "task-1", "a.txt", "alpha\n")
 	markDone(t, s, task, base, tip)
 
-	// Materialize the snapshot first (this is what an earlier connection did).
+	// The snapshot exists before this connection arrives.
 	if _, err := MaterializeDoneTaskDiff(s, wm, "proj-1", task); err != nil {
 		t.Fatalf("materialize: %v", err)
 	}
-	// Break git entirely: the frame must come from the snapshot, not git.
+	// git is made unavailable, so only the snapshot can answer.
 	if err := os.Rename(filepath.Join(repoDir, ".git"), filepath.Join(repoDir, ".git.bak")); err != nil {
 		t.Fatalf("rename .git: %v", err)
 	}
@@ -168,24 +168,20 @@ func TestDoneTaskInitialStats_ServedFromSnapshotWithoutGit(t *testing.T) {
 	}
 }
 
-// TestNilProjectWatcherNoPanic covers the pre-existing latent panic: when
-// fsnotify.NewWatcher fails (e.g. inotify limit exhausted under heavy
-// parallel load), NewAppStreamManager leaves projectWatcher nil and the
-// unguarded Watch/Unwatch calls nil-panicked, dropping the WS connection.
+// TestNilProjectWatcherNoPanic covers fsnotify.NewWatcher failing under the inotify limit, which leaves
+// projectWatcher nil. Watch, Unwatch and the initial-data pass keep the connection open.
 func TestNilProjectWatcherNoPanic(t *testing.T) {
 	_, s, _, wm, _ := setupDoneSnapshotTest(t)
 
 	asm := NewAppStreamManager(s, wm)
 	t.Cleanup(asm.Close)
-	// Simulate an fsnotify init failure (which really does happen under heavy
-	// parallel test load — inotify limit). If the watcher was created, tear it
-	// down first so it can't keep firing events during the test.
+	// The watcher is closed when it was created, so it fires no event during this test.
 	if asm.projectWatcher != nil {
 		asm.projectWatcher.Close()
 		asm.projectWatcher = nil
 	}
 
-	// Subscribe + initial data must complete with the connection intact.
+	// The subscription and its initial data complete, and the connection stays open.
 	frames := streamInitialFrames(t, asm, "proj-1", nil)
 	if len(frames) == 0 {
 		t.Fatal("expected initial data frames")

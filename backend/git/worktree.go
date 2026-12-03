@@ -30,33 +30,33 @@ const EmptyTreeHash = "4b825dc642cb6eb9a060e54bf899d69f826635b6"
 // hexRe matches a string of exactly 40 hex characters (a git SHA-1).
 var hexRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// authorName and authorEmail hold the commit identity the whole server shares. An empty name or
-// email means git falls back to whatever the repository configures. The server sets this at
-// startup and again when it initialises a repository, both times while tasks are committing, so it
-// is read through SetAuthorIdentity and AuthorIdentity.
+// authorName and authorEmail hold the commit identity the whole server shares. An empty half means
+// git falls back to whatever the repository configures. A writer holds authorMu because the server
+// sets these while tasks are committing.
 var (
 	authorMu    sync.RWMutex
 	authorName  string
 	authorEmail string
 )
 
-// SetAuthorIdentity sets the identity commits are signed with. An empty half means "git's default".
+// SetAuthorIdentity sets the commit identity the whole server shares. An empty half leaves that half
+// to git's own configuration.
 func SetAuthorIdentity(name, email string) {
 	authorMu.Lock()
 	authorName, authorEmail = name, email
 	authorMu.Unlock()
 }
 
-// ResolveAuthorIdentity returns the identity for a commit: the one configured for this server,
-// with whichever of the name and email it did not set looked up through fill. The caller supplies
-// fill because only it knows whether the repository in hand is the one about to be committed to.
+// ResolveAuthorIdentity returns the identity for a commit outside any project: the one configured for
+// this server, with whichever half it does not set looked up through fill. The caller supplies fill
+// because only the caller knows which repository the commit lands in.
 func ResolveAuthorIdentity(fill func(key string) string) (name, email string) {
 	return ProjectAuthorIdentity("", "", fill)
 }
 
-// ProjectAuthorIdentity is ResolveAuthorIdentity for one project: the half the project's own row
-// names outranks the identity this server was stamped with, and a half neither names is answered by
-// fill. Screens that name a committer answer from here, so what they show is what the commit carries.
+// ProjectAuthorIdentity is ResolveAuthorIdentity for one project: the half the project's row names
+// outranks the identity this server was stamped with, and a half neither names is answered by fill.
+// Screens that name a committer answer from here, so what they show is what the commit carries.
 func ProjectAuthorIdentity(name, email string, fill func(key string) string) (string, string) {
 	id := ProjectIdentity(name, email)
 	if id.Name == "" {
@@ -69,8 +69,8 @@ func ProjectAuthorIdentity(name, email string, fill func(key string) string) (st
 }
 
 // AuthorIdentityFromEnv reads the commit identity from GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL,
-// GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL. The committer values win when both pairs are set, and a
-// name or email that none of them sets comes back empty.
+// GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL. The committer value wins for a half when both pairs set it,
+// and a half none of them sets comes back empty.
 func AuthorIdentityFromEnv(lookup func(string) string) (name, email string) {
 	return firstNamed(lookup, "GIT_COMMITTER_NAME", "GIT_AUTHOR_NAME"),
 		firstNamed(lookup, "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_EMAIL")
@@ -86,14 +86,14 @@ func firstNamed(lookup func(string) string, names ...string) string {
 }
 
 // GlobalConfig reads one git configuration key from the operator's own config file. It returns an
-// empty string when the key is not set there or when git cannot read the file.
+// empty string when no level sets the key and when git cannot read the file.
 func GlobalConfig(key string) string {
 	return configValue("config", "--global", key)
 }
 
-// RepoConfig reads one git configuration key as the repository at dir sees it: that repository's
-// own config first, then the operator's, then the system's. It returns an empty string when no
-// level sets the key.
+// RepoConfig reads one git configuration key as the repository at dir sees it: that repository's own
+// config first, then the operator's, then the system's. It returns an empty string when no level sets
+// the key.
 func RepoConfig(dir, key string) string {
 	return configValue("-C", dir, "config", key)
 }
@@ -106,30 +106,30 @@ func configValue(args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// AuthorIdentity returns the identity configured for this whole server. A project's own row can
-// outrank either half of it; ProjectIdentity is where that layering happens.
+// AuthorIdentity returns the commit identity configured for this whole server. A project's row
+// outranks either half of it; ProjectIdentity is where that layering happens.
 func AuthorIdentity() (name, email string) {
 	authorMu.RLock()
 	defer authorMu.RUnlock()
 	return authorName, authorEmail
 }
 
-// Identity is the pair a commit is authored and committed as. An empty half is the repository's own
-// user.name or user.email to answer.
+// Identity is the pair a commit is authored and committed as. An empty half is left to the
+// repository's own user.name or user.email.
 type Identity struct {
 	Name  string
 	Email string
 }
 
-// serverIdentity is the identity configured for this whole server. A project's own row can outrank
-// either half of it; ProjectIdentity is where that layering happens.
+// serverIdentity is AuthorIdentity as an Identity.
 func serverIdentity() Identity {
 	name, email := AuthorIdentity()
 	return Identity{Name: name, Email: email}
 }
 
 // ProjectIdentity is the identity a commit in one project carries: each half the project's row names,
-// and each half it does not this server's. A project that names nothing leaves both to the repository.
+// and each half it does not this server's. A project that names nothing leaves both halves to the
+// repository.
 func ProjectIdentity(name, email string) Identity {
 	server := serverIdentity()
 	if name == "" {
@@ -141,8 +141,8 @@ func ProjectIdentity(name, email string) Identity {
 	return Identity{Name: name, Email: email}
 }
 
-// flags are the -c arguments naming this identity to git's config. An empty half sends nothing, so
-// git answers that half itself rather than from an empty value.
+// flags are the -c arguments naming this identity to git's config. An empty half sends no argument,
+// so git answers that half rather than reading an empty value.
 func (id Identity) flags() []string {
 	var flags []string
 	if id.Name != "" {
@@ -154,9 +154,9 @@ func (id Identity) flags() []string {
 	return flags
 }
 
-// envEntries are the environment half of the identity: git's own names, carrying the halves it names.
-// A half it does not name sends no variable at all, which is what lets the repository's config answer
-// — an empty GIT_AUTHOR_NAME is not unset to git, it is an ident it refuses.
+// envEntries are the environment half of the identity: git's own names, carrying the halves the
+// identity names. A half it does not name sends no variable, which is what lets the repository's
+// config answer — an empty GIT_AUTHOR_NAME is not unset to git, it is an ident git refuses.
 func (id Identity) envEntries() []string {
 	var entries []string
 	if id.Name != "" {
@@ -168,15 +168,14 @@ func (id Identity) envEntries() []string {
 	return entries
 }
 
-// GitAuthorFlags returns the -c flags for the identity configured for this whole server.
-// When neither half is set, returns nil so Git uses its configured defaults.
+// GitAuthorFlags returns the -c flags naming the identity this whole server was stamped with, and nil
+// when it names neither half.
 func GitAuthorFlags() []string {
 	return serverIdentity().flags()
 }
 
-// ignoredDirs is a set of well-known directory names that should never be
-// watched or shown in diffs. Covers directories found in virtually every
-// .gitignore file.
+// ignoredDirs are build and dependency directories no diff view shows and the worktree watcher never
+// reports, whatever the repository's own .gitignore says.
 var ignoredDirs = map[string]struct{}{
 	"node_modules":  {},
 	".next":         {},
@@ -199,10 +198,8 @@ var ignoredDirs = map[string]struct{}{
 	".docker":       {},
 }
 
-// IgnoredDirs returns the well-known directory names to always skip.
-//
-// It returns a COPY: handing out the live map let any caller change what every other caller,
-// including the worktree watcher, considers ignorable.
+// IgnoredDirs returns a copy of the always-skipped directory names. Handing out the live map would let
+// one caller change what every other caller, the worktree watcher included, ignores.
 func IgnoredDirs() map[string]struct{} {
 	out := make(map[string]struct{}, len(ignoredDirs))
 	for k, v := range ignoredDirs {
@@ -211,9 +208,8 @@ func IgnoredDirs() map[string]struct{} {
 	return out
 }
 
-// ShouldIgnorePath returns true if any path component (directory name) in the
-// given path matches a known ignored directory. Uses full component match only
-// (e.g., "node_modules" matches "a/node_modules/b.js" but NOT "my_node_modules/b.js").
+// ShouldIgnorePath reports whether any path component names an ignored directory. A component must
+// equal the name: "node_modules" matches "a/node_modules/b.js", not "my_node_modules/b.js".
 func ShouldIgnorePath(path string) bool {
 	for component := range strings.SplitSeq(path, string(filepath.Separator)) {
 		if _, ok := ignoredDirs[component]; ok {
@@ -223,8 +219,8 @@ func ShouldIgnorePath(path string) bool {
 	return false
 }
 
-// ShouldIgnoreFile returns true if the filename matches a known temporary/backup
-// pattern that should not trigger diff broadcasts.
+// ShouldIgnoreFile reports whether the file is an editor or tool scratch file, which must not trigger
+// a diff broadcast.
 func ShouldIgnoreFile(path string) bool {
 	base := filepath.Base(path)
 
@@ -242,20 +238,19 @@ func ShouldIgnoreFile(path string) bool {
 	if strings.HasPrefix(base, ".#") {
 		return true
 	}
-	// Backup files: file~ or file.bak
 	if strings.HasSuffix(base, "~") || strings.HasSuffix(base, ".bak") {
 		return true
 	}
-	// OS metadata
 	if base == ".DS_Store" || base == "Thumbs.db" || base == "desktop.ini" {
 		return true
 	}
 	return false
 }
 
-// IsGitIgnored reports whether relPath (relative to repoRoot) is excluded by gitignore. Tracked
-// files are never considered ignored (git check-ignore's default), so events for them are still
-// broadcast. False when git is unavailable, the repo is missing, or the path is outside it.
+// IsGitIgnored reports whether git's ignore files exclude relPath, which is relative to repoRoot. A
+// tracked path is never reported as ignored — git check-ignore's default — so its events are still
+// broadcast. It reports false when git is unavailable, the repository is missing, or the path sits
+// outside the repository.
 func IsGitIgnored(repoRoot, relPath string) bool {
 	if repoRoot == "" || relPath == "" {
 		return false
@@ -267,17 +262,15 @@ func IsGitIgnored(repoRoot, relPath string) bool {
 		}
 	}
 	cmd := Command(repoRoot, "check-ignore", "--quiet", "--", relPath)
-	// Exit code 0 means ignored, 1 means not ignored, 128 means fatal error.
-	// Any error (not ignored or git unavailable) → not ignored.
+	// git exits 0 only for an ignored path.
 	return cmd.Run() == nil
 }
 
-// IgnoredPaths reports which of relPaths — paths under dir — git excludes, answering a whole
-// directory listing from one check-ignore process. git finds the repository from dir, so a
-// subdirectory is judged by the .gitignore files that reach it.
-//
-// A tracked path is never reported. Nothing is reported when there is no repository, no git, or git
-// fails. Pass paths the directory really holds: git matches `build/` only against a directory it sees.
+// IgnoredPaths reports which of relPaths — paths under dir — git excludes, answering a whole directory
+// listing from one check-ignore process. git finds the repository from dir, so a subdirectory is
+// judged by the ignore files that reach it. A tracked path is never reported, and nothing is reported
+// when there is no repository, no git, or git fails. Pass paths the directory holds: git matches
+// `build/` only against a directory it sees.
 func IgnoredPaths(dir string, relPaths []string) map[string]bool {
 	ignored := make(map[string]bool, len(relPaths))
 	if dir == "" || len(relPaths) == 0 {
@@ -309,10 +302,9 @@ func IgnoredPaths(dir string, relPaths []string) map[string]bool {
 	return ignored
 }
 
-// IsInternalFile returns true if the path is an internal file that should not
-// appear in the diff panel or card stats (e.g., .git/*, kanban.trace).
+// IsInternalFile reports whether the path belongs to a repository or to this server rather than to the
+// project, so no diff panel or card stat shows it. Any component named .git counts, not just the first.
 func IsInternalFile(path string) bool {
-	// Check if any path component is .git (handles vendor/lib/.git, .git/index, etc.)
 	for _, part := range strings.Split(path, string(filepath.Separator)) {
 		if part == ".git" {
 			return true
@@ -325,27 +317,27 @@ func IsInternalFile(path string) bool {
 	return false
 }
 
-// WorktreeManager handles git worktree operations.
+// WorktreeManager owns the per-task worktree, its branch, and the three per-project locks that keep
+// git's shared state — the worktree registrations, the one stash stack and the main checkout — in one
+// order.
 type WorktreeManager struct {
 	store       *store.Store
 	configStore *config.ConfigStore
 
-	// Three lock domains, all keyed by project. Distinct named types, and each one its own table: with
-	// one shared table, fusing two domains would compile, and the keys cannot be trusted to tell them
-	// apart because a task ID and a project ID are drawn from the same alphabet. With a type per
-	// domain, that mistake does not compile.
+	// Three lock domains, all keyed by project, each a distinct named type over its own table. A task ID
+	// and a project ID come from the same alphabet, so one shared table would let two domains fuse
+	// silently; a type per domain makes that mistake fail to compile.
 	worktree worktreeLocks // worktree creation
 	stash    stashLocks    // the one stash stack, shared by every worktree and by the user's own entries
 	merge    mergeLocks    // the main checkout, which has a single HEAD and index
 
 	// taskSpaceWarn keeps the reason MeasureProjectTaskSpace could not price one project's worktrees to
-	// one line: the measurement is retried on every refresh.
+	// one line: the measurement runs again on every refresh.
 	taskSpaceWarn sync.Once
 }
 
-// Embedded by value, not by pointer: a domain built this way is usable at its zero value the way the
-// sync.Map it replaced was, and a copy of the owning struct is refused by `go vet` copylocks instead of
-// silently giving two callers two guards over one map.
+// Embedded by value, not by pointer: a domain is then usable at its zero value, and `go vet` copylocks
+// refuses a copy of the owning struct instead of letting two callers hold two guards over one map.
 type (
 	worktreeLocks struct{ keylock.Table }
 	stashLocks    struct{ keylock.Table }
@@ -353,20 +345,18 @@ type (
 )
 
 // worktreeLockTimeout is how long a caller waits for a project's worktree lock. Creating a worktree
-// runs a handful of git commands, so a longer wait means something is wedged. It is the one bounded
-// git wait, and the number is unchanged: it predates this package and was chosen for the operation it
-// guards, which is the only git-family section that does not wait on anything else.
+// runs a handful of git commands and waits on nothing else, so it is the one bounded git wait and a
+// longer wait means something is wedged.
 const worktreeLockTimeout = 30 * time.Second
 
-// gitSlowWait is when a lock wait is worth a log line. A bound is not the right instrument for the
-// stash and merge locks because both sections can legitimately wait on a task's worktree lock —
-// `exec/merge.go:654` takes mergeMu and then waits for the task's own tool lock at `:672`, and that one
-// is held across a whole tool call (`bash` runs up to 300 s) — so a seconds-scale timeout there would
-// fail the merges and checkpoints it is meant to protect. The wait is reported instead.
+// gitSlowWait is when a lock wait is worth a log line. The stash and merge sections can legitimately
+// wait on a task's worktree lock — `exec/merge.go:654` takes mergeMu and then waits for the task's own
+// tool lock at `:672`, which one tool call holds for up to 300 s — so a seconds-scale bound there would
+// fail the merges and checkpoints it is meant to protect. The wait is reported instead of bounded.
 const gitSlowWait = 2 * time.Second
 
-// slowWaitReporter names the domain in the slow-wait line, because a project can be contended on any of
-// the three locks and "which one" is the first question the answer needs.
+// slowWaitReporter names the domain in the slow-wait line: a project can be contended on any of the
+// three locks, and which one is the first thing the answer needs to say.
 func slowWaitReporter(domain string) keylock.WaitReport {
 	return func(projectID string, waited time.Duration) {
 		logging.For(logging.Git).With(logging.ProjectID, projectID).Warnf(
@@ -383,12 +373,12 @@ func NewWorktreeManager(store *store.Store, configStore *config.ConfigStore) *Wo
 	return wm
 }
 
-// GetTaskByID retrieves a task by its globally-unique ID (without project ID).
+// GetTaskByID reads a task by its ID, which is unique across projects.
 func (wm *WorktreeManager) GetTaskByID(taskID string) (*types.Task, error) {
 	return wm.store.GetTaskByID(taskID)
 }
 
-// worktreesRoot is the directory every task worktree lives under
+// worktreesRoot is the directory every task worktree lives under.
 func (wm *WorktreeManager) worktreesRoot() string {
 	return wm.configStore.WorkspaceDir()
 }
@@ -398,14 +388,13 @@ func (wm *WorktreeManager) projectWorktreesDir(projectID string) string {
 	return filepath.Join(wm.worktreesRoot(), projectID)
 }
 
-// RemoveProjectWorktrees removes a project's worktree directory. Each task's own removal takes only
-// its own, so this is what takes the parent and anything a failed removal left in it.
+// RemoveProjectWorktrees removes a project's worktree directory. Each task's own removal takes only its
+// own directory, so this is what takes the parent and anything a failed removal left in it.
 func (wm *WorktreeManager) RemoveProjectWorktrees(projectID string) error {
 	return os.RemoveAll(wm.projectWorktreesDir(projectID))
 }
 
-// WorktreePath returns the filesystem path for a task's worktree.
-// Path format: worktreesDir/projectID/taskID
+// WorktreePath returns the path of a task's worktree: <worktreesDir>/<projectID>/<taskID>.
 func (wm *WorktreeManager) WorktreePath(taskID string) (string, error) {
 	task, err := wm.store.GetTaskByID(taskID)
 	if err != nil {
@@ -414,11 +403,11 @@ func (wm *WorktreeManager) WorktreePath(taskID string) (string, error) {
 	return filepath.Join(wm.projectWorktreesDir(task.ProjectID), taskID), nil
 }
 
-// CreateWorktree creates a git worktree for a task, capturing the current working tree state.
-// If sourceBranch is non-empty, the worktree is created from that branch instead of HEAD.
-// Returns (worktreePath, originalBranch, error).
+// CreateWorktree creates the task's worktree and its branch, and returns the worktree path, the branch
+// to merge back into, and an error. A worktree starts from a committed ref: an uncommitted edit in the
+// project checkout is not carried into it.
 func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceBranch string) (string, string, error) {
-	// Guard against empty or 40-hex branch names (ambiguous with commit SHAs).
+	// A 40-hex branch name is ambiguous with a commit SHA, so such a name is never used.
 	if branchName == "" || (len(branchName) == 40 && branchName == hexRe.FindString(branchName)) {
 		branchName = "task/" + taskID
 	}
@@ -431,7 +420,6 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 	worktreesDir := wm.worktreesRoot()
 	worktreePath := filepath.Join(worktreesDir, projectID, taskID)
 
-	// Acquire per-project mutex with timeout
 	unlockWorktree, locked := wm.tryLockProjectWorktree(projectID, worktreeLockTimeout)
 	if !locked {
 		return "", "", fmt.Errorf("timeout waiting for worktree lock (another task is initializing)")
@@ -452,14 +440,11 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 		return worktreePath, originalBranch, nil
 	}
 
-	// Save the originating branch to the project (best-effort)
 	if originalBranch != "" {
 		_ = wm.store.UpdateProjectOriginBranch(projectID, originalBranch)
 	}
 
-	// Worktree starts from HEAD (committed state only — uncommitted changes are not carried)
 	sourceRef := "HEAD"
-	// If a source branch is specified (e.g., parent branch for child tasks), use it instead
 	if sourceBranch != "" {
 		sourceRef = sourceBranch
 	}
@@ -473,9 +458,8 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 		return "", "", fmt.Errorf("create worktree: %s: %w", string(out), err)
 	}
 
-	// Create the branch in the worktree. If the branch already exists (e.g., created
-	// by ensureParentBranch for a parent whose subtask started first), just checkout it.
-	// Otherwise, create it with -B (forces creation at current commit).
+	// A branch ensureParentBranch already made for a parent whose subtask started first is checked out
+	// rather than recreated: -B would move it off the commit that branch holds.
 	branchExists := wm.branchExistsInRepo(project.Path, branchName)
 	var branchErr error
 	if branchExists {
@@ -488,9 +472,8 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 		return "", "", fmt.Errorf("create branch %s: %w", branchName, branchErr)
 	}
 
-	// Return the source branch name (merge target / diff baseline).
-	// For child tasks this is the parent's branch. For root tasks, fall back
-	// to the origin branch captured before worktree creation.
+	// The returned ref is the merge target and diff baseline: the parent's branch for a child task,
+	// otherwise the branch the project checkout stood on.
 	baseRef := sourceBranch
 	if baseRef == "" {
 		baseRef = originalBranch
@@ -499,10 +482,11 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 	return worktreePath, baseRef, nil
 }
 
-// RemoveWorktree removes a task's worktree directory, its registration, and its branch.
+// RemoveWorktree removes a task's worktree directory, its registration and its branch.
 //
-// The order matters: the .git/worktrees/ registration, not the directory, is what stops git deleting
-// the branch, and a prune before the directory is gone prunes nothing.
+// The order is directory, prune, branch, and no other order deletes anything: the
+// .git/worktrees/ registration, not the directory, is what stops git deleting the branch, and a prune
+// run while the directory is on disk prunes nothing.
 func (wm *WorktreeManager) RemoveWorktree(projectID, taskID, branchName string) error {
 	project, err := wm.store.GetProject(projectID)
 	if err != nil {
@@ -522,7 +506,7 @@ func (wm *WorktreeManager) RemoveWorktree(projectID, taskID, branchName string) 
 	}
 	_ = wm.gitRun(project.Path, "worktree", "prune")
 	// A populated submodule registered a worktree of its own under the project's shared store, and that
-	// registration outlives this directory as the project's own would.
+	// registration outlives this directory the project's own would.
 	PruneSubmoduleWorktrees(project.Path)
 	if branchName != "" {
 		if err := wm.deleteBranch(project.Path, branchName); err != nil {
@@ -532,7 +516,7 @@ func (wm *WorktreeManager) RemoveWorktree(projectID, taskID, branchName string) 
 	return errors.Join(errs...)
 }
 
-// GitStatus returns the git status --porcelain output for a task's worktree.
+// GitStatus returns the `git status --porcelain` output of a task's worktree.
 func (wm *WorktreeManager) GitStatus(taskID string) (string, error) {
 	worktreePath, err := wm.taskWorktree(taskID)
 	if err != nil {
@@ -546,10 +530,10 @@ func (wm *WorktreeManager) GitStatus(taskID string) (string, error) {
 	return out, nil
 }
 
-// ParseStatusPaths reads `git status --porcelain` (v1) output into workspace-relative paths: two
-// status columns, a space, then the path — "R  old -> new" for a rename (whose destination is the
-// file that exists), quoted when it contains unusual characters. An untracked directory ("?? dir/")
-// comes back unexpanded; use walkUntrackedEntries for the files inside it.
+// ParseStatusPaths reads `git status --porcelain` (v1) output into workspace-relative paths: two status
+// columns, a space, then the path — "R  old -> new" for a rename, whose destination is the file that
+// exists, quoted when it holds unusual characters. An untracked directory ("?? dir/") comes back
+// unexpanded; use walkUntrackedEntries for the files inside it.
 func ParseStatusPaths(out string) []string {
 	var files []string
 	for _, line := range strings.Split(out, "\n") {
@@ -568,7 +552,7 @@ func ParseStatusPaths(out string) []string {
 	return files
 }
 
-// UntrackedFile carries raw content lines: an untracked file is always new, so there is no diff.
+// UntrackedFile carries raw content lines: an untracked file is always new, so it has no diff.
 type UntrackedFile struct {
 	Path      string   `json:"path"`
 	Lines     []string `json:"lines,omitempty"`     // file content lines (set for text files)
@@ -579,19 +563,20 @@ type UntrackedFile struct {
 	OrigAdded int      `json:"orig_added,omitzero"` // original line count before truncation
 }
 
-// DiffRow represents a single line in a parsed diff. Word-level inline
-// highlighting is NOT modelled here: the frontend derives those segments itself
-// from paired removed/added rows (see frontend/src/lib/utils/diff-parser.ts).
+// DiffRow is one line of a parsed diff. Word-level inline highlighting is not modelled here: the
+// frontend derives those segments itself from paired removed/added rows, in
+// frontend/src/lib/utils/diff-parser.ts.
 type DiffRow struct {
 	LineNumber *int   `json:"lineNumber"` // null for non-code rows
 	Variant    string `json:"variant"`    // "context", "added", "removed"
 	Text       string `json:"text"`       // empty string for blank lines
 }
 
-// TrackedDiffFile holds the parsed diff for a single tracked file.
+// TrackedDiffFile holds the parsed diff of one tracked file.
 //
 // HasWorking and HasCommitted say which comparison the change is in — the working tree against HEAD, or
-// HEAD against the base. A text file's rows say that by themselves; these two are for files that have none.
+// HEAD against the base. A text file's rows say that by themselves; these two are for files that have
+// none.
 type TrackedDiffFile struct {
 	Path          string    `json:"path"`
 	OrigPath      string    `json:"origPath,omitempty"`      // original path for renames (a/ path when different from b/)
@@ -608,7 +593,7 @@ type TrackedDiffFile struct {
 	OrigRemoved   int       `json:"origRemoved,omitzero"`
 	HasWorking    bool      `json:"hasWorking,omitzero"`   // true when the working tree changes this file
 	HasCommitted  bool      `json:"hasCommitted,omitzero"` // true when the branch changes this file since the base
-	// BlobHash is the blob git names as the new side in the patch's index line. ComputeFileHash hashes it.
+	// BlobHash is the blob git names as the new side in the patch's index line. ComputeFileHash() hashes it.
 	BlobHash string `json:"-"`
 }
 
@@ -618,27 +603,27 @@ type TaskDiff struct {
 	Diff          string                      `json:"diff"`
 	CommittedDiff string                      `json:"-"` // committed half of a working-tree comparison: baseRef..HEAD
 	Tracked       map[string]*TrackedDiffFile `json:"-"` // per-file parsed diffs (not JSON-serialized in legacy format)
-	// Set when the diff compares two named refs rather than the working tree. Such a diff's patch is
-	// already the committed work.
+	// ComparesRefs is set when the diff compares two named refs rather than the working tree. Such a
+	// diff's patch is already the committed work.
 	ComparesRefs bool `json:"-"`
 	// ParsedFiles is the diff as an ordered array, present only when the caller asked for ?parsed=1, so
-	// the browser does not run a second grammar over the same patch text. Not named `files`: this route's
-	// manifest response already uses that key for a keyed map of hashes.
+	// the browser does not run a second grammar over the same patch text. It is not named `files`: this
+	// route's manifest response already uses that key for a keyed map of hashes.
 	ParsedFiles       []TrackedDiffFile          `json:"parsed_files,omitempty"`
 	Untracked         []UntrackedFile            `json:"untracked"`
 	ShortStat         string                     `json:"short_stat"`
 	TruncatedFiles    []string                   `json:"truncated_files,omitempty"`
 	OriginalFileStats map[string]FileChangeStats `json:"original_file_stats,omitempty"`
-	// BaseRef names the commit this comparison measured from. The panel shows it beside the head so a
-	// historical view says what it compared instead of leaving the reader to guess which baseline it got.
+	// BaseRef names the commit this comparison measured from. The panel shows it beside the head, so a
+	// historical view says what it compared instead of leaving the reader to guess the baseline.
 	BaseRef     string   `json:"base_ref,omitempty"`
 	StagedHash  string   `json:"-"` // SHA-256 of staged state; changes diff hash when files are staged/unstaged
 	StagedPaths []string `json:"-"` // paths currently staged in the index
 }
 
-// CommittedHalf is the patch that counts as committed work: the baseRef..HEAD overlay for a working-tree
-// diff, and the comparison itself for a ref comparison. One answer keeps every task_diff_stats producer on
-// one hash for one diff.
+// CommittedHalf is the patch that counts as committed work: the baseRef..HEAD overlay of a
+// working-tree diff, and the comparison itself for a ref comparison. Every task_diff_stats producer
+// takes its one hash for one diff from this one answer.
 func (d *TaskDiff) CommittedHalf() string {
 	if d.ComparesRefs {
 		return d.Diff
@@ -646,8 +631,8 @@ func (d *TaskDiff) CommittedHalf() string {
 	return d.CommittedDiff
 }
 
-// HasCommittedWork is the work past the baseline that is already committed — what the stats frame reports
-// as has_committed_changes.
+// HasCommittedWork reports committed work past the baseline — what the stats frame answers as
+// has_committed_changes.
 func (d *TaskDiff) HasCommittedWork() bool { return d.CommittedHalf() != "" }
 
 // HasChanges reports that the comparison holds anything to show.
@@ -655,17 +640,17 @@ func (d *TaskDiff) HasChanges() bool {
 	return d.Diff != "" || d.CommittedHalf() != "" || len(d.Untracked) > 0
 }
 
-// FileChangeStats holds the original added/removed line counts for a file.
+// FileChangeStats holds the added and removed line counts of one file's comparison.
 type FileChangeStats struct {
 	Added   int `json:"added"`
 	Removed int `json:"removed"`
 }
 
-// ComputeFileHash computes a SHA-256 hash for a tracked diff file based on its rows.
+// ComputeFileHash hashes a tracked diff file's rows, so a panel reload refetches only what changed.
 func ComputeFileHash(f *TrackedDiffFile) string {
 	var sb strings.Builder
-	// Without the blob, replacing a picture with one of the same size changes no hash and nothing refetches
-	// the new bytes.
+	// Without the blob, replacing a picture with one of the same size changes no hash, and nothing
+	// refetches the new bytes.
 	if f.IsBinary || f.FileSize != nil {
 		fmt.Fprintf(&sb, "blob:%s\n", f.BlobHash)
 		if f.FileSize != nil {
@@ -681,8 +666,8 @@ func ComputeFileHash(f *TrackedDiffFile) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(sb.String())))
 }
 
-// GetPerFileHashes returns a map of file path → hash for all tracked and untracked files.
-// Tracked entries take priority — untracked files already in the tracked section are skipped.
+// GetPerFileHashes returns one hash per file path for the tracked and untracked files. A tracked entry
+// wins: an untracked file the tracked section already holds is skipped.
 func (d *TaskDiff) GetPerFileHashes() map[string]string {
 	hashes := make(map[string]string)
 	for path, f := range d.Tracked {
@@ -696,10 +681,10 @@ func (d *TaskDiff) GetPerFileHashes() map[string]string {
 	return hashes
 }
 
-// Default maximum number of change lines per file before truncation.
+// defaultMaxChangeLines is how many change lines of one file a diff carries before truncating.
 const defaultMaxChangeLines = 60
 
-// countFileChanges scans a unified diff and returns per-file added/removed counts.
+// countFileChanges counts added and removed lines per file in a unified diff.
 func countFileChanges(diff string) map[string]FileChangeStats {
 	stats := make(map[string]FileChangeStats)
 	if !strings.Contains(diff, "\n") {
@@ -729,7 +714,7 @@ func countFileChanges(diff string) map[string]FileChangeStats {
 	return stats
 }
 
-// PluralS returns "s" if count is not 1, empty string otherwise.
+// PluralS returns "s" unless n is 1.
 func PluralS(n int) string {
 	if n == 1 {
 		return ""
@@ -737,8 +722,8 @@ func PluralS(n int) string {
 	return "s"
 }
 
-// SplitLines splits file content into lines, dropping a trailing empty entry
-// caused by a final newline (matching how files are conventionally stored).
+// SplitLines splits file content into lines, dropping the trailing empty entry a final newline leaves,
+// which is how the file is conventionally counted.
 func SplitLines(content string) []string {
 	lines := strings.Split(content, "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
@@ -747,22 +732,22 @@ func SplitLines(content string) []string {
 	return lines
 }
 
-// hunkRe parses a unified diff hunk header: 1=oldStart, 2=oldCount, 3=newStart, 4=newCount,
-// 5=context.
+// hunkRe parses a unified diff hunk header: 1=oldStart, 2=oldCount, 3=newStart, 4=newCount, 5=context.
 var hunkRe = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?(.*)@@`)
 
-// Stash message label prefixes used by kanban operations
+// Stash message label prefixes MIKE writes.
 const (
 	stashLabelSwitch = "mike-switch-"
 	stashLabelFork   = "mike-fork-"
-	// Never written now — checkpoints are snapshots pinned under a ref (see snapshots.go). Kept so
-	// the sweep cleans up repos whose checkpoints were stash entries.
+	// Nothing writes this any more: a checkpoint is a snapshot pinned under a ref (snapshots.go). The
+	// sweep still needs the prefix to clear the entries an older build left behind.
 	stashLabelCheckpoint = "mike-checkpoint-"
 	stashLabelSyncMerge  = "mike-sync-merge-"
 	stashLabelAutoMerge  = "mike-auto-merge-"
 )
 
-// kanbanLabelPrefixes are the stash message prefixes used by kanban operations.
+// kanbanLabelPrefixes is every prefix in the group above, which is how a subject is recognised as
+// MIKE's own.
 var kanbanLabelPrefixes = []string{
 	stashLabelSwitch,
 	stashLabelFork,
@@ -771,10 +756,11 @@ var kanbanLabelPrefixes = []string{
 	stashLabelAutoMerge,
 }
 
-// hasKanbanLabel returns true if the subject carries any kanban label prefix, whatever task it names.
+// hasKanbanLabel reports whether the subject carries any prefix from kanbanLabelPrefixes, whatever task
+// it names.
 func hasKanbanLabel(subject string) bool { return matchKanbanTaskID(subject, "") }
 
-// matchKanbanTaskID returns true if the subject is a kanban-labeled stash for the given task.
+// matchKanbanTaskID reports whether the subject is MIKE's stash label for taskID.
 func matchKanbanTaskID(subject, taskID string) bool {
 	for _, p := range kanbanLabelPrefixes {
 		if strings.Contains(subject, p+taskID) {
@@ -784,8 +770,8 @@ func matchKanbanTaskID(subject, taskID string) bool {
 	return false
 }
 
-// DropStashEntriesForTask removes kanban-labeled stash entries for the given task.
-// Drops by commit hash — no index renumbering issues.
+// DropStashEntriesForTask drops the MIKE-labelled stash entries naming this task. It drops by commit
+// hash, because a position names a different entry as soon as another worktree pushes.
 func (wm *WorktreeManager) DropStashEntriesForTask(projectID, taskID string) error {
 	defer wm.LockProjectStash(projectID)()
 	return wm.dropMatchingStashes(projectID, func(subject string) bool {
@@ -795,7 +781,7 @@ func (wm *WorktreeManager) DropStashEntriesForTask(projectID, taskID string) err
 
 // -- Helper functions --
 
-// fileAnnotation holds metadata for a file whose diff was replaced with an annotation.
+// fileAnnotation holds the metadata of a file whose diff was replaced with an annotation.
 type fileAnnotation struct {
 	path     string // b/ path (current name)
 	origPath string // a/ path (empty if same as path)
@@ -803,7 +789,8 @@ type fileAnnotation struct {
 	isBinary bool
 }
 
-// getFileSize tries os.Stat() first, falls back to git cat-file -s for blob hash.
+// getFileSize returns the size of a diff-side file: from the working tree where the file exists, and
+// from the blob otherwise.
 func getFileSize(worktreePath, filePath, blobHash string, wm *WorktreeManager) (int64, bool) {
 	if filePath != "" {
 		fullPath := filepath.Join(worktreePath, filePath)
@@ -828,14 +815,13 @@ func (wm *WorktreeManager) gitCatFileSize(hash string) (int64, error) {
 	return strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 }
 
-// extractBinarySize tries to get the file size from a "Binary files a/X and b/Y differ" line.
-// Git doesn't include sizes in this line, so this always returns 0.
-// The caller must resolve the size via os.Stat() or git cat-file.
+// extractBinarySize exists because the "Binary files a/X and b/Y differ" line carries no size; the
+// caller resolves the size through os.Stat() or git cat-file.
 func extractBinarySize(_ string) int64 {
 	return 0
 }
 
-// splitQuotedPathPair divides `"a/x" "b/x"` into its two raw quoted tokens, honoring backslash escapes
+// splitQuotedPathPair divides `"a/x" "b/x"` into its two raw quoted tokens, honouring backslash escapes
 // so an escaped quote inside the first path is not mistaken for its end.
 func splitQuotedPathPair(s string) (string, string) {
 	for i := 1; i < len(s); i++ {
@@ -849,8 +835,8 @@ func splitQuotedPathPair(s string) (string, string) {
 	return s, ""
 }
 
-// unquoteGitPath turns a git C-quoted path token into the path itself. strconv.Unquote speaks the same
-// escape language git writes (\", \\, \n, \t, \uXXXX), so it is used rather than a hand-rolled subset.
+// unquoteGitPath turns a git C-quoted path token into the path. strconv.Unquote speaks the same escape
+// language git writes, so it is used rather than a hand-rolled subset.
 func unquoteGitPath(tok string) string {
 	tok = strings.TrimSpace(tok)
 	if len(tok) < 2 || tok[0] != '"' || tok[len(tok)-1] != '"' {
@@ -859,46 +845,37 @@ func unquoteGitPath(tok string) string {
 	if unq, err := strconv.Unquote(tok); err == nil {
 		return unq
 	}
-	// An escape strconv rejects (git writes \a, for instance) must not lose the path. Return the token
-	// with its outer quotes removed, which is still a usable path and beats the empty string.
+	// An escape strconv rejects (git writes \a, for instance) must not lose the path. The token without
+	// its outer quotes is still a usable path, and beats the empty string.
 	return tok[1 : len(tok)-1]
 }
 
-// binaryExts lists extensions unreadable as text; it is what labels a new file "Binary file — N
-// bytes" in the diff panel. SVG is deliberately absent (it is XML source) — the separate imageExts
-// allowlist in backend/exec/loop.go is what includes it.
+// binaryExts lists extensions unreadable as text; it is what labels a new file "Binary file — N bytes"
+// in the diff panel. SVG is absent: it is XML source, and the separate imageExts allowlist
+// in backend/exec/loop.go is what includes it.
 var binaryExts = map[string]bool{
-	// Images
 	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
 	".bmp": true, ".ico": true, ".tiff": true, ".tif": true,
 	".avif": true, ".heic": true, ".heif": true, ".psd": true, ".ai": true,
 	".raw": true, ".cr2": true, ".nef": true,
-	// Archives/Compressed
 	".zip": true, ".tar": true, ".gz": true, ".bz2": true, ".xz": true,
 	".7z": true, ".rar": true, ".tz": true, ".tgz": true, ".txz": true,
 	".deb": true, ".rpm": true, ".jar": true, ".war": true, ".ear": true,
-	// Fonts
 	".woff": true, ".woff2": true, ".ttf": true, ".otf": true, ".eot": true,
-	// Media
 	".mp3": true, ".mp4": true, ".avi": true, ".mov": true, ".wav": true,
 	".webm": true, ".ogg": true, ".flac": true, ".m4a": true, ".wmv": true,
 	".mkv": true, ".flv": true, ".wma": true, ".aac": true, ".ogv": true,
-	// Executables/Binary
 	".dll": true, ".so": true, ".dylib": true, ".exe": true, ".bin": true,
 	".msi": true, ".dmg": true, ".appimage": true,
-	// Compiled/Object
 	".class": true, ".pyc": true, ".o": true, ".a": true, ".lib": true,
 	".pdb": true, ".pyo": true,
-	// Documents
 	".pdf": true, ".doc": true, ".docx": true, ".xls": true, ".xlsx": true,
 	".ppt": true, ".pptx": true,
-	// Database
 	".sqlite": true, ".sqlite3": true, ".db": true,
-	// Other
 	".DS_Store": true, ".git": true, ".lock": true,
 }
 
-// isBinaryExtension checks if a file path has a known binary extension.
+// isBinaryExtension reports whether the path's extension is in binaryExts.
 func isBinaryExtension(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	return binaryExts[ext]
@@ -994,8 +971,8 @@ func (wm *WorktreeManager) GitRunInWorktreeOutput(taskID string, args ...string)
 	return Run(worktreePath, args...)
 }
 
-// GitRunInWorktreeOutputAs is GitRunInWorktreeOutput for a command that creates a commit, which
-// carries the project's own identity rather than whatever this process inherited.
+// GitRunInWorktreeOutputAs is GitRunInWorktreeOutput() for a command that creates a commit: it carries
+// the project's own identity rather than whatever this process inherited.
 func (wm *WorktreeManager) GitRunInWorktreeOutputAs(taskID string, id Identity, args ...string) (string, error) {
 	worktreePath, err := wm.taskWorktree(taskID)
 	if err != nil {
@@ -1004,13 +981,12 @@ func (wm *WorktreeManager) GitRunInWorktreeOutputAs(taskID string, id Identity, 
 	return RunWithIdentity(worktreePath, id, args...)
 }
 
-// StageIndexedFiles refreshes the index of currently staged files from the
-// working tree, so post-staging manual edits are included in the next commit
-// instead of being silently dropped. Never-staged files stay untouched.
-// Best-effort: logs failures, never blocks the commit.
+// StageIndexedFiles refreshes the index entries of the staged files from the working tree, so an edit
+// made after staging lands in the next commit instead of being dropped. A never-staged file is left
+// alone, and a failure is logged rather than blocking the commit.
 //
 // An unmerged path is skipped: `git add` is how git is told a conflict is resolved. The paths it left
-// alone are returned so the caller can refuse the commit.
+// alone are returned, so the caller can refuse the commit.
 func (wm *WorktreeManager) StageIndexedFiles(taskID string) []string {
 	out, err := wm.GitRunInWorktreeOutput(taskID, "diff", "--staged", "--name-only", "-z", "HEAD")
 	if err != nil {
@@ -1030,7 +1006,7 @@ func (wm *WorktreeManager) StageIndexedFiles(taskID string) []string {
 			unmergedList = append(unmergedList, p)
 		}
 	}
-	// Output is NUL-separated; the final token after the trailing NUL is empty.
+	// git separates the names with NUL, so the final token after the trailing NUL is empty.
 	var paths []string
 	for _, p := range strings.Split(out, "\x00") {
 		if p == "" || skip[p] {
@@ -1079,9 +1055,8 @@ func (wm *WorktreeManager) GitRunInDirOutput(dir string, args ...string) (string
 	return Run(dir, args...)
 }
 
-// GetTaskCommits returns the commit log for a task's worktree branch.
-// If baseRef is provided, only commits after the divergence from baseRef are returned (baseRef..HEAD).
-// Also returns the commit at baseRef as BaseCommit for display purposes.
+// GetTaskCommits returns the commit log of a task's branch. With a baseRef it returns only the commits
+// after the divergence from that ref (baseRef..HEAD), plus the commit at baseRef for display.
 func (wm *WorktreeManager) GetTaskCommits(taskID, baseRef string) (*TaskCommitsResult, error) {
 	worktreePath, err := wm.taskWorktree(taskID)
 	if err != nil {
@@ -1091,7 +1066,7 @@ func (wm *WorktreeManager) GetTaskCommits(taskID, baseRef string) (*TaskCommitsR
 	return TaskCommitsIn(worktreePath, baseRef, "")
 }
 
-// IsAncestor reports whether `ancestor` is an ancestor of (or equal to) `descendant`.
+// IsAncestor reports whether ancestor is an ancestor of, or equal to, descendant.
 func (wm *WorktreeManager) IsAncestor(taskID, ancestor, descendant string) bool {
 	worktreePath, err := wm.WorktreePath(taskID)
 	if err != nil {
@@ -1101,10 +1076,10 @@ func (wm *WorktreeManager) IsAncestor(taskID, ancestor, descendant string) bool 
 	return cmd.Run() == nil
 }
 
-// ResetWorktreeTo restores the files a snapshot captured and never moves HEAD: they land as
-// unstaged/untracked changes, which is what git status, the diff views and the commit flow read.
-// The snapshot is read as a tree, not applied as a patch — a patch cannot carry a binary file, and
-// `reset --hard` would move the branch onto the snapshot commit.
+// ResetWorktreeTo restores the files a snapshot captured and never moves HEAD: they land as unstaged and
+// untracked changes, which is what git status, the diff views and the commit flow read. The snapshot is
+// read as a tree, not applied as a patch — a patch cannot carry a binary file, and `reset --hard` would
+// move the branch onto the snapshot commit.
 func (wm *WorktreeManager) ResetWorktreeTo(taskID, hash string) error {
 	worktreePath, err := wm.WorktreePath(taskID)
 	if err != nil {
@@ -1113,16 +1088,15 @@ func (wm *WorktreeManager) ResetWorktreeTo(taskID, hash string) error {
 	if strings.TrimSpace(hash) == "" {
 		return fmt.Errorf("restore: no snapshot given for task %s", taskID)
 	}
-	// Check the snapshot exists before throwing the current work away.
+	// The snapshot is checked before the current work is thrown away.
 	if _, err := Run(worktreePath, "rev-parse", "--verify", hash+"^{tree}"); err != nil {
 		return fmt.Errorf("%w: snapshot %.12s is not in this repository: %w", ErrSnapshotMissing, hash, err)
 	}
 
-	// Clean working tree.
 	_ = wm.gitRun(worktreePath, "checkout", "-f", "HEAD")
 	_ = wm.gitRun(worktreePath, "clean", "-fd")
 
-	// Make index and working tree match the snapshot exactly; --reset overwrites local changes.
+	// --reset overwrites local changes, so index and working tree match the snapshot exactly.
 	if err := wm.gitRun(worktreePath, "read-tree", "--reset", "-u", hash); err != nil {
 		return fmt.Errorf("restore task %s to snapshot %.12s: %w", taskID, hash, err)
 	}
@@ -1132,14 +1106,14 @@ func (wm *WorktreeManager) ResetWorktreeTo(taskID, hash string) error {
 			return fmt.Errorf("restore untracked files of snapshot %.12s: %w", hash, err)
 		}
 	}
-	// Unstage again so the restored files read as the task's own changes, not a staged commit.
+	// Unstaged again, so the restored files read as the task's own changes rather than a staged commit.
 	if err := wm.gitRun(worktreePath, "reset", "-q"); err != nil {
 		return fmt.Errorf("unstage restored files for task %s: %w", taskID, err)
 	}
 	return nil
 }
 
-// StashEntry holds a parsed stash list entry.
+// StashEntry is one entry of `git stash list`.
 type StashEntry struct {
 	Ref     string // stash@{N}
 	Hash    string // commit hash
@@ -1160,7 +1134,7 @@ func (wm *WorktreeManager) stashHashSet(repoPath string) (map[string]bool, error
 	return set, nil
 }
 
-// shortHash renders a commit hash for a log line or error message.
+// shortHash renders a commit hash for a log line or an error message.
 func shortHash(hash string) string {
 	if len(hash) <= 8 {
 		return hash
@@ -1168,10 +1142,10 @@ func shortHash(hash string) string {
 	return hash[:8]
 }
 
-// RestoreStashForTask restores the stash entry pushed under `label` (a StashMessageFor* value), if
-// one is on the stack; found reports whether anything of ours was there. It exists so no caller
-// reaches for `git stash pop`, which ignores who pushed it.
-// The caller holds the project stash mutex — see PushStash.
+// RestoreStashForTask restores the stash entry pushed under label (a StashMessageFor* value), if one is
+// on the stack; found reports whether anything of ours was there. It exists so no caller reaches for
+// `git stash pop`, which ignores who pushed it. The caller holds the project's stash mutex — see
+// PushStash().
 func (wm *WorktreeManager) RestoreStashForTask(dir, label string) (bool, error) {
 	hash, found, err := wm.NewestStashHashForMessage(dir, label)
 	if err != nil || !found {
@@ -1180,9 +1154,9 @@ func (wm *WorktreeManager) RestoreStashForTask(dir, label string) (bool, error) 
 	return wm.PopStashByHash(dir, hash)
 }
 
-// DropStashForTask discards the stash entry pushed under label (a StashMessageFor* value), if
-// present: the conflict-resolution path discards stashed pre-sync edits rather than re-applying
-// them, because they are committed by then. The caller holds the project stash mutex — see PushStash.
+// DropStashForTask discards the stash entry pushed under label (a StashMessageFor* value), if present:
+// the conflict-resolution path discards stashed pre-sync work instead of re-applying it, because that
+// work is committed by then. The caller holds the project's stash mutex — see PushStash().
 func (wm *WorktreeManager) DropStashForTask(dir, label string) (bool, error) {
 	hash, found, err := wm.NewestStashHashForMessage(dir, label)
 	if err != nil || !found {
@@ -1191,11 +1165,10 @@ func (wm *WorktreeManager) DropStashForTask(dir, label string) (bool, error) {
 	return true, wm.DropStashByHash(dir, hash)
 }
 
-// maxStashMessage is the maximum length for any stash message.
+// maxStashMessage is the length every stash message is cut to.
 const maxStashMessage = 50
 
-// stashMessageWithPrefix creates a stash message from a prefix and task ID,
-// truncated to maxStashMessage characters.
+// stashMessageWithPrefix builds a stash message from a prefix and a task ID, cut to maxStashMessage.
 func stashMessageWithPrefix(prefix, taskID string) string {
 	msg := prefix + taskID
 	if len(msg) > maxStashMessage {
@@ -1204,41 +1177,41 @@ func stashMessageWithPrefix(prefix, taskID string) string {
 	return msg
 }
 
-// StashMessageForSwitch returns a stash message for a thread switch.
+// StashMessageForSwitch returns the stash label for a thread switch.
 func StashMessageForSwitch(taskID string) string {
 	return stashMessageWithPrefix(stashLabelSwitch, taskID)
 }
 
-// StashMessageForFork returns a stash message for a thread fork.
+// StashMessageForFork returns the stash label for a thread fork.
 func StashMessageForFork(taskID string) string {
 	return stashMessageWithPrefix(stashLabelFork, taskID)
 }
 
-// IsGitRepo checks if a path is a git repository.
+// IsGitRepo reports whether path is inside a git repository.
 func IsGitRepo(path string) bool {
 	cmd := Command(path, "-C", path, "rev-parse", "--git-dir")
 	return cmd.Run() == nil
 }
 
-// HasGitDir reports whether path carries a .git entry of its own — a repository root, a linked
-// worktree (where .git is a file), or a submodule. One stat instead of a `git rev-parse`, for
-// callers that check many entries. Narrower than IsGitRepo, whose rev-parse walks up the tree.
+// HasGitDir reports whether path carries a .git entry of its own — a repository root, a linked worktree
+// (where .git is a file), or a submodule. One stat instead of a `git rev-parse`, for callers that check
+// many entries. Narrower than IsGitRepo(), whose rev-parse walks up the tree.
 func HasGitDir(path string) bool {
 	_, err := os.Lstat(filepath.Join(path, ".git"))
 	return err == nil
 }
 
 // CommonGitDir is the directory a repository's shared git data lives in, which a linked worktree or a
-// submodule names from its `.git` file. What is shared rather than per-checkout lives here: the local exclude
-// file, and the `modules` tree of submodule stores.
+// submodule names from its `.git` file. What is shared rather than per-checkout lives here: the local
+// exclude file, and the `modules` tree of submodule stores.
 func CommonGitDir(path string) (string, error) {
 	return absGitDir(path, "--git-common-dir")
 }
 
-// checkoutGitDir is the gitdir of a checkout itself: the common directory for an ordinary checkout, and the
-// admin directory for one `git worktree add` made, which keeps its own `modules` tree beside it. Ask this
-// rather than CommonGitDir wherever the per-checkout answer is what matters; an empty path is refused rather
-// than asked, because git would answer for whichever repository this process happens to sit in.
+// checkoutGitDir is the gitdir of a checkout itself: the common directory for an ordinary checkout, and
+// the admin directory for one `git worktree add` made, which keeps its own `modules` tree beside it.
+// Ask this rather than CommonGitDir() wherever the per-checkout answer is what matters. An empty path is
+// refused rather than asked, because git would answer for whichever repository this process sits in.
 func checkoutGitDir(path string) (string, error) {
 	if path == "" {
 		return "", fmt.Errorf("no checkout to find the git directory of")
@@ -1246,8 +1219,8 @@ func checkoutGitDir(path string) (string, error) {
 	return absGitDir(path, "--git-dir")
 }
 
-// absGitDir asks git one of its two directory questions and requires an absolute answer: a relative one is
-// git quoting the path back the way the caller fed it, which a later join would silently resolve against the
+// absGitDir asks git one of its two directory questions and requires an absolute answer: a relative one
+// is git quoting the path back the way the caller fed it, which a later join would resolve against the
 // wrong directory.
 func absGitDir(path, which string) (string, error) {
 	out, err := Run(path, "rev-parse", "--path-format=absolute", which)

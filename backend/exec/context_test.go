@@ -42,9 +42,9 @@ func TestBuildCheckpointLabelMessages(t *testing.T) {
 
 // --- ExtractCommitContext Tests ---
 
-// reviewCall builds a request_review tool call. ExtractCommitContext selects the
-// assistant messages to hand to the commit generator by Function.Name, so fixtures
-// must set the name — an ID alone is just some other tool call.
+// reviewCall builds a request_review tool call. ExtractCommitContext selects the assistant messages to hand
+// to the commit generator by Function.Name, so fixtures must set the name — an ID alone is some other tool
+// call.
 func reviewCall(id string) types.ToolCallMsg {
 	return toolCallMsg(id, "request_review")
 }
@@ -78,19 +78,16 @@ func TestExtractCommitContext_FullConversation(t *testing.T) {
 		{Role: "user", Content: "Also add a config option"},
 		{Role: "assistant", Content: "Done", ToolCalls: []types.ToolCallMsg{toolCallMsg("call_1", "edit_file")}},
 		{Role: "tool", Content: "wrote 1234 bytes", ToolCallID: "call_1"},
-		// The assistant that requested the review — the one we want
 		{Role: "assistant", Content: "Rate limiting is implemented. Here's a summary of changes.", ToolCalls: []types.ToolCallMsg{reviewCall("call_2")}},
 		{Role: "tool", Content: "review requested", ToolCallID: "call_2"},
 	}
 
 	result := ExtractCommitContext(messages)
 
-	// Should return: first user + request_review assistant + tool result for call_2
 	if len(result) != 3 {
 		t.Fatalf("expected 3 messages, got %d: %v", len(result), contentOf(result))
 	}
 
-	// First message should be the original user request — not the follow-up user turn
 	if result[0].Role != "user" {
 		t.Errorf("first message role = %q, want %q", result[0].Role, "user")
 	}
@@ -98,7 +95,6 @@ func TestExtractCommitContext_FullConversation(t *testing.T) {
 		t.Errorf("first message content = %q, want original task prompt", result[0].Content)
 	}
 
-	// Second message should be the request_review assistant message
 	if result[1].Role != "assistant" {
 		t.Errorf("second message role = %q, want %q", result[1].Role, "assistant")
 	}
@@ -109,7 +105,6 @@ func TestExtractCommitContext_FullConversation(t *testing.T) {
 		t.Errorf("second message tool calls = %+v, want [call_2]", result[1].ToolCalls)
 	}
 
-	// Third message should be the tool result for that assistant's tool call
 	if result[2].Role != "tool" {
 		t.Errorf("third message role = %q, want %q", result[2].Role, "tool")
 	}
@@ -159,7 +154,7 @@ func TestExtractCommitContext_NoRequestReview_KeepsEveryTurn(t *testing.T) {
 
 func TestExtractCommitContext_OneReviewDisablesTheProseFallback(t *testing.T) {
 	t.Parallel()
-	// One review anywhere selects the review path, and the working turns around it stay out.
+	// One request_review call anywhere selects the review path, and the working turns around it stay out.
 	messages := []types.ChatMessage{
 		{Role: "user", Content: "Build feature"},
 		{Role: "assistant", Content: "Working", ToolCalls: []types.ToolCallMsg{toolCallMsg("c1", "edit_file")}},
@@ -187,7 +182,7 @@ func TestExtractCommitContext_OneReviewDisablesTheProseFallback(t *testing.T) {
 
 func TestExtractCommitContext_MultipleRequestReviewsUsesAll(t *testing.T) {
 	t.Parallel()
-	// Multiple request_review calls — should include ALL of them
+	// Two request_review calls in one conversation both reach the commit context.
 	messages := []types.ChatMessage{
 		{Role: "user", Content: "Build feature"},
 		// First request_review (intermediate)
@@ -198,7 +193,6 @@ func TestExtractCommitContext_MultipleRequestReviewsUsesAll(t *testing.T) {
 			}{Name: "request_review", Arguments: `{}`}},
 		}},
 		{Role: "tool", Content: "Task complete phase 1", ToolCallID: "call_r1"},
-		// More work
 		{Role: "assistant", Content: "Continuing...", ToolCalls: []types.ToolCallMsg{
 			{ID: "call_2", Function: struct {
 				Name      string `json:"name"`
@@ -218,7 +212,6 @@ func TestExtractCommitContext_MultipleRequestReviewsUsesAll(t *testing.T) {
 
 	result := ExtractCommitContext(messages)
 
-	// Should include: first user + ALL request_review assistants + all their tool results
 	if len(result) != 5 {
 		t.Fatalf("expected 5 messages, got %d", len(result))
 	}
@@ -231,7 +224,6 @@ func TestExtractCommitContext_MultipleRequestReviewsUsesAll(t *testing.T) {
 	if result[2].Role != "assistant" || result[2].Content != "All done. Final summary." {
 		t.Errorf("third = %q, want final request_review assistant", result[2].Content)
 	}
-	// Both tool results present, in chronological order
 	var toolContents []string
 	for _, m := range result {
 		if m.Role == "tool" {
@@ -243,8 +235,9 @@ func TestExtractCommitContext_MultipleRequestReviewsUsesAll(t *testing.T) {
 	}
 }
 
-// formatToolAction is how one tool call reads in the commit generator's context: a review says what it
-// claimed to accomplish, and a review with nothing to say says only that it asked.
+// TestFormatToolAction_RequestReviewIsLabelledByItsSummary renders one tool call as the commit generator's
+// context reads it: a review says what it claimed to accomplish, and a review with nothing to say says only
+// that it asked.
 func TestFormatToolAction_RequestReviewIsLabelledByItsSummary(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -283,8 +276,8 @@ func editCall(id, path string) types.ToolCallMsg {
 }
 
 // TestCommitContextText renders the turns the commit message is written from. The exact comparison is the
-// whole assertion: a review call narrated into the text, a working call swallowed by the review block, or
-// a second Assistant label for one turn all change a row this table pins.
+// whole assertion: a review call narrated into the text, a working call taken into the review block, or a
+// second Assistant label for one turn all change a row this table pins.
 func TestCommitContextText(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -378,8 +371,8 @@ func TestFormatConversationTurns_RequestReviewStaysALabelledTurn(t *testing.T) {
 
 func TestExtractCommitContext_RequestReviewWithOtherToolCalls(t *testing.T) {
 	t.Parallel()
-	// The request_review turn also carries other tool calls — the assistant message is
-	// included verbatim (all ToolCalls preserved) and all its tool results come along.
+	// The request_review turn also carries other tool calls: the assistant message is included
+	// verbatim (all ToolCalls preserved) and all its tool results come along.
 	messages := []types.ChatMessage{
 		{Role: "user", Content: "Build feature"},
 		{Role: "assistant", Content: "Done", ToolCalls: []types.ToolCallMsg{
@@ -392,15 +385,12 @@ func TestExtractCommitContext_RequestReviewWithOtherToolCalls(t *testing.T) {
 
 	result := ExtractCommitContext(messages)
 
-	// Should include: first user + that assistant + both tool results
 	if len(result) != 4 {
 		t.Fatalf("expected 4 messages, got %d: %v", len(result), contentOf(result))
 	}
-	// The assistant message keeps both of its tool calls, in order
 	if len(result[1].ToolCalls) != 2 || result[1].ToolCalls[0].ID != "call_edit" || result[1].ToolCalls[1].ID != "call_review" {
 		t.Errorf("assistant tool calls = %+v, want [call_edit call_review]", result[1].ToolCalls)
 	}
-	// Tool results should be present
 	toolRoles := 0
 	for _, m := range result {
 		if m.Role == "tool" {

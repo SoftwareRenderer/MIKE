@@ -57,14 +57,14 @@ func (te *TaskExecutor) resumeBranch(taskID string) {
 }
 
 // PauseTaskAndDescendants stops a task and its descendants: it cancels runs and marks waiting rows
-// as paused. Rows are marked before cancellation so the scheduler doesn't auto-resume the branch.
+// as paused. Rows are marked before cancellation so the scheduler does not auto-resume the branch.
 func (te *TaskExecutor) PauseTaskAndDescendants(taskID string) error {
 	order, err := te.branchRows(taskID)
 	if err != nil {
 		return err
 	}
 
-	// determine which rows hold a run to cancel; provider-queued runs are in_progress+idle.
+	// The rows holding a run to cancel; a provider-queued run is in_progress+idle.
 	held := make(map[string]bool, len(order))
 	var waiting []types.Task
 	for _, row := range order {
@@ -76,7 +76,7 @@ func (te *TaskExecutor) PauseTaskAndDescendants(taskID string) error {
 		}
 	}
 
-	// Re-read rows that refused transition to check if they are now in-flight.
+	// Re-read the rows that refused the transition, to see whether they are now in flight.
 	for _, row := range te.moveBranch(waiting, types.ExecStateIdle, types.ExecStatePaused) {
 		if fresh, rerr := te.store.GetTaskByID(row.ID); rerr == nil && fresh.ExecutionState.InFlight() {
 			held[row.ID] = true

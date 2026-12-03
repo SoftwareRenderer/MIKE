@@ -54,7 +54,7 @@ func TestHasGitDir(t *testing.T) {
 	}
 }
 
-// TestHasGitDirNarrowerThanIsGitRepo: rev-parse walks up the tree, the stat does
+// TestHasGitDirNarrowerThanIsGitRepo holds that rev-parse walks up the tree and the stat does
 // not. A caller that needs the walk-up answer asks IsGitRepo once for the
 // directory it is listing, and then knows every entry inside is in that repo.
 func TestHasGitDirNarrowerThanIsGitRepo(t *testing.T) {

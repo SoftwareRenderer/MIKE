@@ -4,7 +4,6 @@ import { existsSync, writeFileSync, mkdirSync } from 'fs';
 import { getProjectId, createTaskViaApi, csrfFetch, navigateToTask, getWorktreePath, waitForWorktree,
   waitForTaskState, runHasEnded, isolatedProject, gotoProject, ownProjectPath } from './helpers';
 
-// Test project and worktrees locations (managed by global-setup.ts)
 // This spec commits through the app and then reads the PROJECT checkout, so it must not
 // share that checkout with anyone: other specs run their own `git add -A && git commit`
 // in the shared test repo, and an index race there shows up here as "the staged file is
@@ -21,7 +20,7 @@ function writeStagedFile(projectId: string, taskId: string, filePath: string, co
   execSync(`cd ${wt} && git add ${filePath}`);
 }
 
-/** Write a file into the task worktree WITHOUT staging it (untracked). */
+/** Write a file into the task worktree without staging it (untracked). */
 function writeUntrackedFile(projectId: string, taskId: string, filePath: string, content: string): void {
   const wt = getWorktreePath(projectId, taskId);
   mkdirSync(wt, { recursive: true });
@@ -67,26 +66,22 @@ test.describe.serial('Commit and move to done excludes unstaged files', () => {
     writeStagedFile(projectId, taskId, stagedName, 'staged content\n');
     writeUntrackedFile(projectId, taskId, untrackedName, 'unstaged content\n');
 
-    // Navigate to the task and wait for the review bar
     await navigateToTask(page, taskId);
     await expect(page.locator('.task-detail-page')).toBeVisible();
     await expect(page.locator('.chat-review-bar')).toBeVisible({ timeout: 60000 });
 
-    // Wait for the "Commit and move to Done" button — it only renders once
-    // diff stats report staged changes, so this also proves the changes are
-    // visible to the client.
+    // The button renders only once diff stats report staged changes, so it also proves the client sees
+    // them.
     const commitBtn = page.locator('.btn-commit-and-done');
     await expect(commitBtn).toBeVisible({ timeout: 60000 });
 
-    // Click "Commit and move to done"
     await commitBtn.click();
 
-    // Commit dialog should appear — `[role="dialog"]` is never unique, so the dialog is picked out by
-    // the field only it draws.
+    // The commit dialog is named by the field only it draws; `[role="dialog"]` is never unique.
     const commitDialog = page.locator('[role="dialog"]').filter({ has: page.locator('.commit-textarea') });
     await expect(commitDialog).toBeVisible({ timeout: 60000 });
 
-    // Fill the commit message (also cancels streaming generation)
+    // Editing the commit message cancels the streaming generation.
     const textarea = page.locator('.commit-textarea');
     await expect(textarea).toBeVisible({ timeout: 60000 });
     await textarea.fill(`cdn test commit ${unique}`);
@@ -95,7 +90,6 @@ test.describe.serial('Commit and move to done excludes unstaged files', () => {
     await expect(confirmBtn).toBeEnabled({ timeout: 60000 });
     await confirmBtn.click();
 
-    // Wait for the task to move to done
     await expect(async () => {
       const task = await page.evaluate(async ({ pid, tid }) => {
         const res = await fetch(`/api/projects/${pid}/tasks/${tid}`);
@@ -108,8 +102,8 @@ test.describe.serial('Commit and move to done excludes unstaged files', () => {
     expect(existsSync(`${TEST_REPO()}/${stagedName}`)).toBe(true);
     expect(projectGit(`log --all --oneline -- ${stagedName}`)).not.toBe('');
 
-    // The untracked file must NOT have landed in the main project folder:
-    // not on disk, not in any ref, not in the project's git status.
+    // The untracked file must not have landed in the main project folder: not on disk, not in any ref,
+    // not in the project's git status.
     expect(existsSync(`${TEST_REPO()}/${untrackedName}`)).toBe(false);
     expect(projectGit(`log --all --oneline -- ${untrackedName}`)).toBe('');
     expect(projectGit('status --porcelain')).not.toContain(untrackedName);

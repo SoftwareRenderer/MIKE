@@ -5,8 +5,8 @@ import (
 	"unicode"
 )
 
-// blockDetector tracks raw text blocks within a single streaming response
-// to detect exact repetitions of any block (not just sentences) in real-time.
+// blockDetector watches the raw text blocks of one streaming response for a block that repeats exactly,
+// which is wider than the sentences phraseDetector counts.
 type blockDetector struct {
 	buffer string
 	maxLen int
@@ -32,9 +32,8 @@ func (d *blockDetector) check(text string) bool {
 		return false
 	}
 
-	// Check for repetitions of blocks from 22 to 100 characters.
-	// A loop is detected if the same block repeats 3 times consecutively.
-	// Minimum of 22 avoids false positives on short repeated fragments.
+	// Three consecutive copies of one block of at least 22 characters are a loop; the lower bound
+	// leaves short repeated fragments alone.
 	for size := 22; size <= len(d.buffer)/3; size++ {
 		block := d.buffer[len(d.buffer)-size:]
 		if len(d.buffer) >= 3*size &&
@@ -46,19 +45,18 @@ func (d *blockDetector) check(text string) bool {
 	return false
 }
 
-// phraseDetector tracks sentences/phrases seen within a single streaming response
-
-// to detect exact repetition in real-time.
+// phraseDetector tracks the sentences and phrases seen within one streaming response, so exact
+// repetition is detected while the response is still arriving.
 type phraseDetector struct {
 	seen    map[string]int // phrase -> occurrence count
 	pending string         // incomplete sentence waiting for more text
 	fired   bool           // already triggered for this response
 }
 
-// minPhraseWords: shorter phrases are not tracked — they match too much common text.
+// minPhraseWords is the shortest phrase tracked: a shorter one matches too much common text.
 const minPhraseWords = 5
 
-// newPhraseDetector creates a new phraseDetector.
+// newPhraseDetector builds an empty detector.
 func newPhraseDetector() *phraseDetector {
 	return &phraseDetector{
 		seen: make(map[string]int),
@@ -68,24 +66,22 @@ func newPhraseDetector() *phraseDetector {
 // maxPhraseRepeats is the number of times a phrase must repeat before firing.
 const maxPhraseRepeats = 10
 
-// reset clears all tracked state for a new response.
+// reset drops every tracked phrase, ready for the next response.
 func (d *phraseDetector) reset() {
 	d.seen = make(map[string]int)
 	d.pending = ""
 	d.fired = false
 }
 
-// check feeds new text to the detector and reports repeated exact phrases. Once it fires,
-// later calls return false until reset. New text is appended to any pending text, complete
-// sentences are checked against the phrases already seen, and the incomplete tail stays
-// pending for the next call.
+// check feeds new text to the detector and reports whether one exact phrase has now repeated
+// often enough. Once it fires, later calls return false until reset. The incomplete tail of the
+// text stays pending for the next call.
 func (d *phraseDetector) check(newText string) bool {
 	if d.fired {
 		return false
 	}
 
-	// Combine pending text with new text using Builder to avoid allocation
-	// when pending is empty (common case for complete sentences).
+	// The builder avoids an allocation when nothing was left pending, which is the common case.
 	var b strings.Builder
 	if d.pending != "" {
 		b.WriteString(d.pending)
@@ -94,17 +90,14 @@ func (d *phraseDetector) check(newText string) bool {
 	text := b.String()
 	d.pending = ""
 
-	// Split on sentence boundaries
 	segments := splitSentences(text)
 
-	// Process all segments except the last (which may be incomplete)
 	completeCount := len(segments)
 	if completeCount > 0 {
 		last := segments[completeCount-1]
-		// Check if the last segment looks complete (ends with sentence punctuation)
 		lastTrimmed := strings.TrimSpace(last)
 		if len(lastTrimmed) == 0 || !isSentenceEnd(rune(lastTrimmed[len(lastTrimmed)-1])) {
-			// Incomplete — keep as pending
+			// An incomplete tail is kept for the next call.
 			d.pending = last
 			completeCount--
 		}
@@ -123,8 +116,6 @@ func (d *phraseDetector) check(newText string) bool {
 		}
 	}
 
-	// Bound the pending buffer to prevent unbounded memory growth
-	// from extremely long text without sentence boundaries.
 	if len(d.pending) > maxPendingSize {
 		d.pending = ""
 	}
@@ -132,14 +123,13 @@ func (d *phraseDetector) check(newText string) bool {
 	return false
 }
 
-// splitSentences splits text into segments at sentence boundaries.
-// A sentence boundary is: .!? followed by whitespace/newline, .!? followed by uppercase,
-// or a double newline.
-// The last segment (incomplete sentence) is included so it can accumulate more text.
-// maxPendingSize bounds phraseDetector.pending, so text with no sentence boundaries cannot
-// grow the buffer without limit.
+// maxPendingSize bounds phraseDetector.pending, so text with no sentence boundary cannot grow
+// the buffer without limit.
 const maxPendingSize = 16 * 1024
 
+// splitSentences splits text into segments at sentence boundaries: ".!?" before whitespace or a
+// newline, ".!?" before an uppercase letter, or a double newline. The last segment is kept even
+// when the sentence is incomplete, so it can accumulate more text.
 func splitSentences(text string) []string {
 	runes := []rune(text)
 	n := len(runes)
@@ -153,9 +143,7 @@ func splitSentences(text string) []string {
 
 		if isSentenceEnd(r) && i+1 < n {
 			next := runes[i+1]
-			// Boundary: punctuation followed by whitespace or uppercase
 			if unicode.IsSpace(next) || (next >= 'A' && next <= 'Z') {
-				// Consume trailing whitespace as delimiter
 				i++
 				for i < n && unicode.IsSpace(runes[i]) {
 					i++
@@ -165,9 +153,8 @@ func splitSentences(text string) []string {
 				continue
 			}
 		}
-		// Also handle double newline as boundary
 		if r == '\n' && i+1 < n && runes[i+1] == '\n' {
-			i++ // consume second newline
+			i++
 			segments = append(segments, current.String())
 			current.Reset()
 			continue
@@ -175,7 +162,6 @@ func splitSentences(text string) []string {
 		i++
 	}
 
-	// Add remaining text (incomplete sentence)
 	if current.Len() > 0 {
 		segments = append(segments, current.String())
 	}
@@ -189,14 +175,12 @@ func splitSentences(text string) []string {
 
 // normalizePhrase lowercases, trims whitespace and trailing punctuation, and collapses internal whitespace.
 func normalizePhrase(s string) string {
-	// Lowercase
 	s = strings.ToLower(s)
-	// Collapse whitespace and trim in one pass (Fields splits on all whitespace, Join uses single space)
+	// Fields splits on any run of whitespace and Join writes single spaces, so one pass does both.
 	fields := strings.Fields(s)
 	if len(fields) == 0 {
 		return ""
 	}
-	// Trim trailing punctuation from the last word
 	last := len(fields) - 1
 	fields[last] = strings.TrimRight(fields[last], ".,!?;:")
 	if fields[last] == "" && len(fields) == 1 {
@@ -208,7 +192,7 @@ func normalizePhrase(s string) string {
 	return strings.Join(fields, " ")
 }
 
-// isSentenceEnd checks if a rune is sentence-ending punctuation.
+// isSentenceEnd reports whether a rune is sentence-ending punctuation.
 func isSentenceEnd(r rune) bool {
 	return r == '.' || r == '!' || r == '?'
 }

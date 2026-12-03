@@ -347,8 +347,8 @@ func (s *Service) Status(set Settings) Status {
 // browser asked first: the first one today gets the fetch, and every later one is answered from what that
 // fetch learned. A check that ran and failed spent the day like one that succeeded.
 func (s *Service) CheckAutomatic(ctx context.Context, set Settings) (Status, error) {
-	// The refusal is answered before the day is consulted, and no day is spent on a check that will not
-	// run: a person's later yes gets its first answer on the next boot rather than tomorrow.
+	// The refusal answers before the day is consulted, and no day is spent on a check that does not run: a
+	// person's later yes gets its first answer on the next boot rather than tomorrow.
 	if err := s.checkRefusal(set); err != nil {
 		return s.Status(set), err
 	}
@@ -358,8 +358,8 @@ func (s *Service) CheckAutomatic(ctx context.Context, set Settings) (Status, err
 	return s.Check(ctx, set)
 }
 
-// checkRefusal ensures that disabling updates takes precedence over the daily check limit. Both entry points ask it before dialling,
-// so a refusal reason is returned instead of a cached result from earlier today.
+// checkRefusal puts the switch above the daily check limit. Both entry points ask it before dialling, so a
+// refusal answers rather than a cached result from earlier today.
 func (s *Service) checkRefusal(set Settings) error {
 	if err := s.forbidden(); err != nil {
 		return err
@@ -370,7 +370,7 @@ func (s *Service) checkRefusal(set Settings) error {
 	return nil
 }
 
-// checkedToday reports whether a check has run since the UTC day turned. A stored instant that will not
+// checkedToday reports whether a check has run since the UTC day turned. A stored instant that does not
 // parse reads as unspent: an unknown is a reason to ask, not a reason to stay quiet.
 func (s *Service) checkedToday() bool {
 	s.mu.Lock()

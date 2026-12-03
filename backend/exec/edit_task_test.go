@@ -7,8 +7,7 @@ import (
 	"mike/backend/types"
 )
 
-// editTaskTarget creates a backlog task in the given project with explicit
-// auto-merge fields, returning it for use as the current task if needed.
+// editTaskTarget creates a backlog task in the project with the auto-merge fields set and returns it.
 func editTaskTarget(t *testing.T, s *store.Store, projectID, taskID string, autoCommit, autoMerge, subtasksAutoMerge bool, parentTaskID string) *types.Task {
 	t.Helper()
 	task := createTaskInProject(t, s, projectID, taskID)
@@ -61,8 +60,7 @@ func TestHandleEditTask_TitleEditSetsTheMark(t *testing.T) {
 // "allow subtask to auto merge" preference is off disables the task's auto_merge, whatever config says.
 func TestHandleEditTask_NestingRespectsParentSubtasksAutoMerge_False(t *testing.T) {
 	t.Parallel()
-	// Config defaults: auto_merge=true — but the parent explicitly disallows
-	// subtask auto-merge.
+	// The config defaults are auto_merge=true; the parent disallows subtask auto-merge.
 	te := newTestExecutorWithConfig(t, true, true)
 	parent := createParentTask(t, te.store, "parent-nest-1", "proj-nest-1", "backlog")
 	parent.SubtasksAutoMerge = false
@@ -85,22 +83,21 @@ func TestHandleEditTask_NestingRespectsParentSubtasksAutoMerge_False(t *testing.
 	if updated.ParentTaskID != "parent-nest-1" {
 		t.Errorf("expected ParentTaskID=parent-nest-1, got %q", updated.ParentTaskID)
 	}
-	// auto_merge must follow the parent's "allow subtask to auto merge" preference
+	// auto_merge follows the parent's "allow subtask to auto merge" preference
 	if updated.AutoMerge {
 		t.Errorf("expected AutoMerge=false (parent SubtasksAutoMerge=false), got true")
 	}
-	// the task's own subtasks_auto_merge (governing its children) is preserved
+	// subtasks_auto_merge, which governs the task's own children, stays
 	if !updated.SubtasksAutoMerge {
 		t.Errorf("expected SubtasksAutoMerge=true (preserved), got false")
 	}
 }
 
-// TestHandleEditTask_NestingInheritsSubtasksAutoMergeTrue verifies that nesting
-// under a parent that allows subtask auto-merge enables the task's auto_merge
-// (with the auto_commit prerequisite).
+// TestHandleEditTask_NestingInheritsSubtasksAutoMergeTrue: nesting under a parent that allows subtask
+// auto-merge enables the task's auto_merge, with the auto_commit prerequisite.
 func TestHandleEditTask_NestingInheritsSubtasksAutoMergeTrue(t *testing.T) {
 	t.Parallel()
-	// Config defaults: auto_merge=false — but the parent allows subtask auto-merge.
+	// The config defaults are auto_merge=false; the parent allows subtask auto-merge.
 	te := newTestExecutorWithConfig(t, false, false)
 	parent := createParentTask(t, te.store, "parent-nest-2", "proj-nest-2", "backlog")
 	parent.SubtasksAutoMerge = true
@@ -128,9 +125,8 @@ func TestHandleEditTask_NestingInheritsSubtasksAutoMergeTrue(t *testing.T) {
 	}
 }
 
-// TestHandleEditTask_UnnestResetsToConfigDefaults verifies that removing the
-// parent resets auto_merge/auto_commit to the server config defaults while
-// preserving the task's own subtasks_auto_merge.
+// TestHandleEditTask_UnnestResetsToConfigDefaults: removing the parent resets auto_merge and auto_commit
+// to the server config defaults and preserves the task's own subtasks_auto_merge.
 func TestHandleEditTask_UnnestResetsToConfigDefaults(t *testing.T) {
 	t.Parallel()
 	// Config defaults: auto_merge=true, subtasks_auto_merge=false.
@@ -169,9 +165,8 @@ func TestHandleEditTask_UnnestResetsToConfigDefaults(t *testing.T) {
 	}
 }
 
-// TestHandleEditTask_UnchangedParentDoesNotClobberAutoMerge verifies that
-// re-sending the current parent (a no-op reparent) leaves an explicit
-// auto_merge override untouched.
+// TestHandleEditTask_UnchangedParentDoesNotClobberAutoMerge: re-sending the current parent, a no-op
+// reparent, leaves an explicit auto_merge override untouched.
 func TestHandleEditTask_UnchangedParentDoesNotClobberAutoMerge(t *testing.T) {
 	t.Parallel()
 	te := newTestExecutorWithConfig(t, true, true)
@@ -179,8 +174,7 @@ func TestHandleEditTask_UnchangedParentDoesNotClobberAutoMerge(t *testing.T) {
 	parent.SubtasksAutoMerge = false
 	_ = te.store.UpdateTask(parent)
 
-	// Subtask whose auto_merge was explicitly overridden to true despite the
-	// parent disallowing subtask auto-merge.
+	// The subtask's auto_merge is overridden to true although the parent disallows subtask auto-merge.
 	editTaskTarget(t, te.store, "proj-same-4", "target-same-4", true, true, true, "parent-same-4")
 
 	_, err := te.tools.handleEditTask(map[string]any{
@@ -200,9 +194,8 @@ func TestHandleEditTask_UnchangedParentDoesNotClobberAutoMerge(t *testing.T) {
 	}
 }
 
-// TestHandleEditTask_UnnestWhenAlreadyIndependent verifies that clearing the
-// parent on an already-independent task leaves auto_merge untouched (no
-// unnecessary reset to config defaults).
+// TestHandleEditTask_UnnestWhenAlreadyIndependent: clearing the parent on an already-independent task
+// leaves auto_merge untouched, with no reset to the config defaults.
 func TestHandleEditTask_UnnestWhenAlreadyIndependent(t *testing.T) {
 	t.Parallel()
 	// Config defaults: auto_merge=false.
@@ -231,8 +224,8 @@ func TestHandleEditTask_UnnestWhenAlreadyIndependent(t *testing.T) {
 	}
 }
 
-// TestHandleEditTask_TitleOnlyEditKeepsAutoMerge verifies that editing only the
-// title leaves auto-merge fields untouched.
+// TestHandleEditTask_TitleOnlyEditKeepsAutoMerge: editing only the title leaves the auto-merge fields
+// untouched.
 func TestHandleEditTask_TitleOnlyEditKeepsAutoMerge(t *testing.T) {
 	t.Parallel()
 	te := newTestExecutorWithConfig(t, false, false)

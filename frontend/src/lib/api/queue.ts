@@ -29,58 +29,47 @@ import {
 import { updateConfigRaw } from './raw/config';
 import { forkTaskThreadRaw, switchTaskThreadRaw } from './raw/threads';
 
-// Re-export QueuedAction from storage (canonical definition)
+// The stored record's type is the definition; this is the name the rest of the API layer uses.
 export type { StoredQueuedAction as QueuedAction };
 
 registerSetHttpReachable((reachable: boolean) => setHttpReachable(reachable));
 
-// =============================================================================
-// Offline Action Queue
-// =============================================================================
-// Queues write operations while the app cannot reach the server, as `getOfflineStatus` decides. Persists
-// to IndexedDB so actions survive a page refresh, and replays them in order once nothing holds them.
-// =============================================================================
+// The offline queue holds write operations while the app cannot reach the server, as
+// `getOfflineStatus` decides. It persists to IndexedDB, so actions survive a page refresh.
 
 type QueuedAction = StoredQueuedAction;
 
-/** All recognized action types for the offline queue. */
 type ActionType =
-    // Task CRUD
     | 'createTask' | 'updateTask' | 'deleteTask' | 'moveTask'
     | 'commitAndDone' | 'clearDoneTasks' | 'dismissMemoryAlert'
-    // Task execution
     | 'startTask' | 'startSubtask' | 'stopTask' | 'resumeTask'
-    // Messages
     | 'sendTaskMessage' | 'deleteTaskMessagesAfter'
     | 'deleteTaskMessage' | 'updateTaskMessage'
-    // Threads
     | 'switchTaskThread' | 'forkTaskThread'
-    // Projects
     | 'createProject' | 'updateProject' | 'deleteProject'
-    // Config
     | 'updateConfig' | 'resetProjectStats'
 
 
-// Two independent reasons to hold a write: what the socket says, and what this app's own requests say.
+// declaredOffline is the pair of reasons a write waits on: what the socket says, and what this app's own requests say.
 // Each is released only by its own evidence, because an answered request says nothing about a socket
 // that is gone, and a socket that is up says nothing about a server that stopped answering HTTP.
 let declaredOffline = false;
 let httpUnreachable = false;
-/** A replay in flight: writes go out with it instead of queueing behind it, and a reason raised now wins. */
+/** replaying says a replay is in flight: writes go out with it instead of queueing behind it, and a reason raised now wins. */
 let replaying = false;
-// How soon a queue replays after one of its own sends failed. An answered request says the server is
+// replayRetryDelayMs is how soon a queue replays after one of its own sends failed. An answered request says the server is
 // reachable, not that this action will land, and every replay end provokes a read that answers.
 let replayRetryDelayMs = 0;
 let replayHeldUntil = 0;
 let actionQueue: QueuedAction[] = [];
 let flushPromise: Promise<void> | null = null;
 
-// The record is one per browser profile, so one window replays it and the rest only read it — two senders would
+// windowId names this window: the record is one per browser profile, so one window replays it and the rest only read it — two senders would
 // send each write twice. utils/queue-ownership.ts holds the rule; storage.ts holds the record.
 const windowId = generateId();
 let ownsReplay = false;
 
-/** The notice windows exchange so a reader follows without polling. */
+/** QueueNotice is the notice windows exchange so a reader follows without polling. */
 type QueueNotice = 'changed' | 'claimed' | 'released';
 const queueChannel: BroadcastChannel | null = typeof BroadcastChannel === 'function'
     ? new BroadcastChannel('mike-queue')
@@ -90,14 +79,14 @@ function announce(notice: QueueNotice): void {
     queueChannel?.postMessage({ notice, windowId });
 }
 
-/** Take the replay at boot, from whoever held it: the newest window sends. Two windows booting together both
+/** takeReplayAtBoot takes the replay at boot, from whoever held it: the newest window sends. Two windows booting together both
  * write, so the read back decides, and until the other notices, one action can go out twice. */
 async function takeReplayAtBoot(): Promise<void> {
     ownsReplay = await seizeQueue({ windowId, takenAt: Date.now() });
     announce('claimed');
 }
 
-/** Ask the record whether this window still sends: its own name, or nobody's. Taking a record an owner let go is
+/** checkReplay asks the record whether this window still sends: its own name, or nobody's. Taking a record an owner let go is
  * worth announcing, or readers never learn who took it. */
 async function checkReplay(): Promise<boolean> {
     const heldBefore = ownsReplay;
@@ -106,7 +95,7 @@ async function checkReplay(): Promise<boolean> {
     return ownsReplay;
 }
 
-/** Re-read the record, so a reader's pending rows and badges describe the shared queue. A window the browser
+/** adoptQueue re-reads the record, so a reader's pending rows and badges describe the shared queue. A window the browser
  * froze missed the notices, so the tab-return watcher asks for this on its way back. */
 export async function adoptQueue(): Promise<void> {
     actionQueue = await loadQueueFromStorage();
@@ -123,7 +112,7 @@ queueChannel?.addEventListener('message', (event: MessageEvent) => {
 });
 
 /**
- * Re-read once for a burst of notices rather than once per notice: a replay that lands N actions posts N of them.
+ * rereading is the re-read flag — once for a burst of notices rather than once per notice: a replay that lands N actions posts N of them.
  * A notice arriving mid-read sets a second pass, so the last one always gets a read that started after it.
  */
 let rereading: Promise<void> | null = null;
@@ -155,35 +144,34 @@ if (typeof window !== 'undefined') {
         void releaseQueue(windowId).then(() => announce('released'));
     });
 }
-// Actions the server refused outright (404, 403, …) during the most recent flush. They are out of
+// droppedActions are the actions the server refused outright (404, 403, …) during the most recent flush. They are out of
 // the queue, so "is this task still queued?" answers no for them exactly as for an applied action.
 let droppedActions: QueuedAction[] = [];
 
-/** Wait for any in-flight flush to complete. Resolves immediately if none. */
+/** waitForFlush waits for any in-flight flush to complete. Resolves immediately if none. */
 export async function waitForFlush(): Promise<void> {
     if (flushPromise) await flushPromise;
 }
 
-/** Safe access to actionQueue length (defensive against null/undefined). */
 function queueLength(): number {
     return Array.isArray(actionQueue) ? actionQueue.length : 0;
 }
 let queueChangeCallbacks: Array<() => void> = [];
 let queueFlushedCallbacks: Array<(optimisticTaskIds: string[], resolvedTasks: Map<string, any>) => void> = [];
 
-/** Whether a write should be queued instead of sent. */
+/** getOfflineStatus says whether a write is queued instead of sent. */
 export function getOfflineStatus(): boolean {
     return !replaying && (declaredOffline || httpUnreachable);
 }
 
-/** Set when the socket drops, the browser reports offline, or the boot probe gets no answer. */
+/** setOfflineStatus is the socket reason: the socket drops, the browser reports offline, or the boot probe gets no answer. */
 export function setOfflineStatus(offline: boolean) {
     declaredOffline = offline;
     if (offline) replaying = false;
     sendQueueIfReachable();
 }
 
-/** The HTTP reason: no answer is unreachable, and any answer of any status is not. `apiFetch` is its
+/** setHttpReachable records the HTTP reason: no answer is unreachable, and any answer of any status is not. `apiFetch` is its
  * only writer, through the seam above. */
 function setHttpReachable(reachable: boolean) {
     httpUnreachable = !reachable;
@@ -191,7 +179,7 @@ function setHttpReachable(reachable: boolean) {
     sendQueueIfReachable();
 }
 
-/** The queue goes out when no reason holds it and its pace is spent. The cheap checks come first because a
+/** sendQueueIfReachable sends the queue when no reason holds it and its pace is spent. The cheap checks come first because a
  * window that only reads still answers this on every reachability flip. */
 function sendQueueIfReachable() {
     if (!shouldReplay({
@@ -203,7 +191,7 @@ function sendQueueIfReachable() {
     void startReplay();
 }
 
-/** The one replay this window may run. The handle and the in-flight flag are taken before the record is read, so
+/** startReplay runs the one replay this window may run. The handle and the in-flight flag are taken before the record is read, so
  * a caller waiting for the queue to settle waits for that read too. */
 function startReplay(): Promise<void> {
     if (!flushPromise) {
@@ -216,7 +204,7 @@ function startReplay(): Promise<void> {
     return flushPromise;
 }
 
-/** Take the replay if the record allows it; a reader waits for the owner. */
+/** replayIfOwned takes the replay if the record allows it; a reader waits for the owner. */
 async function replayIfOwned(): Promise<void> {
     try {
         if (!(await checkReplay())) return;
@@ -228,7 +216,7 @@ async function replayIfOwned(): Promise<void> {
     }
 }
 
-/** Register a callback fired when the queue changes (enqueue/dequeue/flush). */
+/** onQueueChanged registers a listener for an enqueue, a drop or a flush. */
 export function onQueueChanged(callback: () => void) {
     queueChangeCallbacks.push(callback);
     return () => {
@@ -242,7 +230,7 @@ function notifyQueueChanged() {
     }
 }
 
-/** Register a callback fired when the queue finishes flushing. Receives map of optimistic ID → real Task. */
+/** onQueueFlushed registers a listener for the end of a flush, which gets the optimistic ids and the tasks they resolved to. */
 export function onQueueFlushed(callback: (optimisticTaskIds: string[], resolvedTasks: Map<string, any>) => void): () => void {
     queueFlushedCallbacks.push(callback);
     return () => {
@@ -257,7 +245,7 @@ function notifyQueueFlushed(optimisticTaskIds: string[], resolvedTasks: Map<stri
 }
 
 /**
- * Read the record, then take the replay: this window is the newest, so it sends and an older one goes quiet.
+ * loadQueue reads the record, then takes the replay: this window is the newest, so it sends and an older one goes quiet.
  */
 export async function loadQueue(): Promise<QueuedAction[]> {
     const loaded = await loadQueueFromStorage();
@@ -266,7 +254,7 @@ export async function loadQueue(): Promise<QueuedAction[]> {
     return actionQueue;
 }
 
-/** Apply a change to the shared record and keep what it now holds as this window's copy. A change is stated
+/** changeQueue applies a change to the shared record and keep what it now holds as this window's copy. A change is stated
  * against the record because every window shares it. */
 async function changeQueue(change: (held: QueuedAction[]) => QueuedAction[]): Promise<void> {
     actionQueue = await updateQueueRecord(change, actionQueue);
@@ -275,9 +263,9 @@ async function changeQueue(change: (held: QueuedAction[]) => QueuedAction[]): Pr
 }
 
 /**
- * Drop the in-memory queue without touching storage. Sign-out pairs it with
- * clearAll(): a leftover array would be written back into the emptied database by
- * the next enqueue.
+ * clearQueue drops the in-memory queue and leaves storage alone. Sign-out pairs it with
+ * clearAll(): a leftover array would be written back into the emptied database by the next
+ * enqueue.
  */
 export function clearQueue(): void {
     actionQueue = [];
@@ -285,7 +273,7 @@ export function clearQueue(): void {
     notifyQueueChanged();
 }
 
-/** Add an action to the queue and persist. */
+/** enqueueAction appends an action to the shared record. */
 export async function enqueueAction(action: { type: ActionType; params: Record<string, any> }): Promise<QueuedAction> {
     const item: QueuedAction = {
         ...action,
@@ -304,7 +292,7 @@ export async function enqueueAction(action: { type: ActionType; params: Record<s
     return item;
 }
 
-/** Task IDs whose queued write the server refused in the most recent flush. A UI that clears a
+/** getDroppedTaskIds answers the task ids whose queued write the server refused in the most recent flush. A UI that clears a
  * "queued" marker on "no longer queued" has to ask this first. */
 export function getDroppedTaskIds(): Set<string> {
     const ids = new Set<string>();
@@ -314,17 +302,16 @@ export function getDroppedTaskIds(): Set<string> {
     return ids;
 }
 
-/** Every write the server refused — the count a report needs. */
+/** getDroppedActions answers every write the server refused — the count a report needs. */
 export function getDroppedActions(): QueuedAction[] {
     return [...droppedActions];
 }
 
-/** Get set of task IDs that have pending queued actions. */
+/** getQueuedTaskIds returns every task id a queued action names. */
 export function getQueuedTaskIds(): Set<string> {
     const ids = new Set<string>();
     for (const action of actionQueue) {
         if (action.params.taskId) ids.add(action.params.taskId);
-        // Also include optimistic task IDs from createTask actions
         if (action.type === 'createTask' && action.params.taskData?.id) {
             ids.add(action.params.taskData.id);
         }
@@ -332,7 +319,7 @@ export function getQueuedTaskIds(): Set<string> {
     return ids;
 }
 
-/** Get set of task IDs that have a pending delete action. */
+/** getQueuedDeleteTaskIds returns the task ids a queued delete names. */
 export function getQueuedDeleteTaskIds(): Set<string> {
     const ids = new Set<string>();
     for (const action of actionQueue) {
@@ -360,14 +347,14 @@ function toPendingSend(action: QueuedAction): PendingSend {
     };
 }
 
-/** The sends still waiting to be applied for one task, in the order they were written. */
+/** getQueuedSends answers the sends still waiting to be applied for one task, in the order they were written. */
 export function getQueuedSends(projectId: string, taskId: string): PendingSend[] {
     return actionQueue
         .filter(a => isSendAction(a) && a.params.projectId === projectId && a.params.taskId === taskId)
         .map(toPendingSend);
 }
 
-/** The sends the server refused for one task; they have left the queue, so the verdict is stored. */
+/** getRefusedSends answers the sends the server refused for one task; they have left the queue, so the verdict is stored. */
 export async function getRefusedSends(projectId: string, taskId: string): Promise<PendingSend[]> {
     const stored = await getBoardCache<PendingSend[]>(refusedSendsCacheKey(projectId, taskId));
     return Array.isArray(stored) ? stored : [];
@@ -387,16 +374,16 @@ async function clearRefusedSends(projectId: string, taskId: string): Promise<voi
 
 
 
-/** Check if an error is a transient network failure (retryable). */
+/** isTransientError says whether a flushed action waits for a later replay. */
 export function isTransientError(e: unknown): boolean {
-    // A cancellation is not a transient failure. The user stopped this request; queueing it replays
+    // A cancellation is not a transient failure. The reader stopped this request; queueing it replays
     // something they asked to stop — later, from IndexedDB, possibly after the tab is closed.
     if (isAborted(e)) return false;
     return (e as any)?.name === 'TypeError';
 }
 
 /**
- * Record what one flushed action settled: a created task's real id, and the newest state of a task the
+ * trackResult records what one flushed action settled: a created task's real id, and the newest state of a task the
  * action returned.
  */
 function trackResult(action: QueuedAction, result: any, idMap: Map<string, string>, resolvedTasks: Map<string, any>) {
@@ -412,7 +399,7 @@ function trackResult(action: QueuedAction, result: any, idMap: Map<string, strin
     }
 }
 
-/** Flush every queued action, in order.
+/** doFlush flushes every queued action, in order.
  * @param onTransientError  Called on a retryable error; return true to stop flushing.
  */
 async function doFlush(onTransientError?: (e: unknown) => boolean): Promise<Map<string, any>> {
@@ -436,7 +423,7 @@ async function doFlush(onTransientError?: (e: unknown) => boolean): Promise<Map<
                     break; // stop flushing on transient error
                 }
             } else {
-                // Permanent errors (404, 403, etc.) — skip this action, don't block the rest.
+                // A permanent error (404, 403, …) drops this action and blocks nothing else.
                 // Recorded before it leaves the queue, so the UI can say "refused" rather than
                 // reading its absence as "applied".
                 droppedActions.push(action);
@@ -452,13 +439,13 @@ async function doFlush(onTransientError?: (e: unknown) => boolean): Promise<Map<
     return resolvedTasks;
 }
 
-/** Boot's own attempt: the record goes out without waiting for the socket, through the same door as any replay. */
+/** flushQueueNow is boot's own attempt: the record goes out without waiting for the socket, through the same door as any replay. */
 export async function flushQueueNow(): Promise<void> {
     if (queueLength() === 0) return;
     return startReplay();
 }
 
-/** Stop the replay at the first retryable error, and hold the queue before trying again; a refused action
+/** stopAtFirstTransientError stops the replay at the first retryable error, and hold the queue before trying again; a refused action
  * is dropped by `doFlush` itself. */
 function stopAtFirstTransientError() {
     replayRetryDelayMs = replayRetryDelayMs === 0
@@ -468,23 +455,19 @@ function stopAtFirstTransientError() {
     return true;
 }
 
-/** A replay that applied everything waits at the base pace again. */
+/** noteReplayDrained puts a replay that applied everything back at the base pace. */
 function noteReplayDrained() {
     if (queueLength() > 0) return;
     replayRetryDelayMs = 0;
     replayHeldUntil = 0;
 }
 
-// =============================================================================
-// Replay queued actions onto cached board data (read-only transform)
-// =============================================================================
-// The cache mirrors server state. This function applies pending queue actions
-// on top so the UI reflects what the user last did before going offline.
-// Does NOT mutate the cache — returns a new tasks array for UI display.
-// =============================================================================
+// The board cache mirrors server state, so the replay below lays the pending actions over it
+// and leaves the record alone: it returns a new task array for the screen rather than writing
+// the cache.
 
 /**
- * Replay queued actions onto a copy of the cached board data.
+ * applyQueuedActionsToBoard replays queued actions onto a copy of the cached board data.
  *
  * @param forProject  The project the list belongs to. Every board-shaped action names its own project, and
  *                    one from another project belongs to that project's board — replaying it here would add a
@@ -494,7 +477,6 @@ export function applyQueuedActionsToBoard(
     tasks: Task[],
     forProject?: string,
 ): Task[] {
-    // Map optimistic task IDs → real task IDs (resolved during flush)
     const optIdMap = new Map<string, string>();
     const result = tasks.map(t => ({ ...t })); // shallow copy
 
@@ -605,17 +587,16 @@ export function applyQueuedActionsToBoard(
                 break;
             }
 
-            // Message/project/config actions don't affect board task list
+            // Message, project and config actions change no board row.
         }
     }
 
     return result;
 }
 
-/** Execute a single queued action by type. Resolves optimistic task IDs via idMap. */
+/** executeQueuedAction sends one queued action, resolving optimistic task ids through idMap. */
 async function executeQueuedAction(action: QueuedAction, idMap: Map<string, string>): Promise<any> {
     const p = action.params;
-    // Resolve optimistic task ID → real task ID
     const resolveId = (taskId: string) => idMap.get(taskId) || taskId;
     const taskId = resolveId(p.taskId);
     switch (action.type) {
@@ -685,7 +666,7 @@ async function executeQueuedAction(action: QueuedAction, idMap: Map<string, stri
             await resetProjectStatsRaw(p.projectId, p.modelName, p.providerName);
             break;
         default: {
-            // The queue is persisted, so a type deleted from ActionType in a later build can still be
+            // _exhaustive exists because the queue is persisted: a type deleted from ActionType in a later build can still be
             // read from disk. It leaves the queue unexecuted rather than blocking the flush.
             const _exhaustive: never = action.type as never;
             console.warn('[Queue] Unknown action type:', _exhaustive);
@@ -694,7 +675,7 @@ async function executeQueuedAction(action: QueuedAction, idMap: Map<string, stri
 }
 
 /**
- * Enqueue an action and return the optimistic result, tagged with the queued action's id.
+ * queueWrite enqueues an action and returns the optimistic result, tagged with the queued action's id.
  * `params` carries the write's `clientToken`, which the replay sends again — see `writeOrQueue`.
  */
 export async function queueWrite<T>(type: ActionType, params: Record<string, any>, optimistic: T): Promise<T> {
@@ -703,7 +684,7 @@ export async function queueWrite<T>(type: ActionType, params: Record<string, any
 }
 
 /**
- * The offline promise for one write: a request the server answered is answered by the server, and a request
+ * writeOrQueue keeps the offline promise for one write: a request the server answered is answered by the server, and a request
  * nobody answered is kept and sent when the connection returns. A refusal of any status *is* an answer and goes
  * back to the caller, because a write the server refused must not come back out of IndexedDB behind the
  * person's back; a cancellation is not a failure, which is what `isTransientError` separates. Queuing from the
@@ -714,7 +695,7 @@ export async function writeOrQueue<T>(
     live: (clientToken: string) => Promise<T>,
     optimistic?: () => T,
 ): Promise<T> {
-    // Minted before the write sets out, so the live attempt and the replay of it are one write to the server.
+    // clientToken is minted before the write sets out, so the live attempt and the replay of it are one write to the server.
     // Only a send, a create and a fork are guarded by it; the rest carry it unused.
     const clientToken = generateId();
     const params = { ...action.params, clientToken };

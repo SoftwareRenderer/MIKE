@@ -34,9 +34,8 @@ type sseEvent struct {
 	Result    *ExtensionResponse `json:"result,omitzero"`
 }
 
-// inFlight guards concurrent install/update per extension name. The guard stays
-// held until the detached background goroutine finishes, so a reinstall can't
-// race an in-flight one (even after a page close).
+// inFlight guards concurrent install and update per extension name. The guard stays held until the
+// detached background goroutine finishes, so a reinstall cannot race an in-flight one after a page close.
 type inFlight struct {
 	mu   sync.Mutex
 	busy map[string]bool
@@ -67,7 +66,7 @@ type ExtensionHandler struct {
 	inFlightOps        *inFlight
 	onImageUpdated     func(extID string) // callback after successful image update
 	onExtensionChanged func()             // callback after any extension change (enable/disable/create/delete)
-	// where a development row's bytes live: the project table and the worktree layout.
+	// Where a development row's bytes live: the project table and the worktree layout.
 	devSources DevSources
 	// authoring is the bundle a new extension repository is scaffolded from, injected by the process
 	// that embeds it. Its zero value declines creation rather than reaching for a directory.
@@ -86,8 +85,7 @@ type ExtensionConfig struct {
 // directory the static server serves as /extensions.
 const DefaultExtensionsDir = "extensions"
 
-// ExtensionsDirOrDefault returns the configured extensions directory, defaulting
-// to "extensions" (the directory the static server serves as /extensions/).
+// ExtensionsDirOrDefault returns the configured extensions directory, or the default when none is set.
 func (c *ExtensionConfig) ExtensionsDirOrDefault() string {
 	if c == nil || c.ExtensionsDir == "" {
 		return DefaultExtensionsDir
@@ -95,10 +93,9 @@ func (c *ExtensionConfig) ExtensionsDirOrDefault() string {
 	return c.ExtensionsDir
 }
 
-// authorDir turns a registry author into a safe, single-segment directory name:
-// lowercased, with any non-alphanumeric character (other than '-', '_', '.')
-// collapsed to '-'. Empty/whitespace authors fall back to "unknown" so the
-// install path never escapes or becomes an empty segment.
+// authorDir turns a registry author into a safe single-segment directory name: lowercase, with any
+// character outside letters, digits, '-', '_' and '.' collapsed to '-'. An empty author falls back
+// to "unknown", so the install path never escapes the root or becomes an empty segment.
 func authorDir(author string) string {
 	slug := strings.ToLower(strings.TrimSpace(author))
 	if slug == "" {
@@ -126,6 +123,8 @@ func authorDir(author string) string {
 	return strings.TrimRight(out, "-._")
 }
 
+// NewExtensionHandler builds the handler over the extension store, its sandbox manager, the
+// registry client and the handler configuration.
 func NewExtensionHandler(store *ExtensionStore, sandbox *ExtensionSandboxManager, registry *RegistryClient, cfg *ExtensionConfig) *ExtensionHandler {
 	return &ExtensionHandler{
 		store:       store,
@@ -141,14 +140,15 @@ func (h *ExtensionHandler) SetOnImageUpdated(fn func(extID string)) {
 	h.onImageUpdated = fn
 }
 
-// SetOnExtensionChanged sets a callback invoked after any extension state change.
+// SetOnExtensionChanged sets the callback the handler runs after any extension state change, so the
+// browser re-reads the installed list and the agent registry reloads.
 func (h *ExtensionHandler) SetOnExtensionChanged(fn func()) {
 	h.onExtensionChanged = fn
 }
 
-// mountPolicy returns the host-mount allowlist an extension sandbox is held to:
-// the sandbox manager's policy (workspace dir, registered projects, extensions
-// dir, temp dir, MIKE_EXT_MOUNT_ROOTS) plus this handler's extensions directory.
+// mountPolicy returns the host-mount allowlist an extension sandbox is held to: the sandbox
+// manager's policy (workspace dir, registered projects, extensions dir, temp dir,
+// MIKE_EXT_MOUNT_ROOTS) plus this handler's extensions directory.
 func (h *ExtensionHandler) mountPolicy() *MountPolicy {
 	extDir := h.config.ExtensionsDirOrDefault()
 	if h.sandbox != nil {
@@ -183,7 +183,6 @@ func (h *ExtensionHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 		return extensions[i].Name < extensions[j].Name
 	})
 
-	// Add runtime status
 	statuses := h.sandbox.ListRunning()
 	result := make([]ExtensionResponse, len(extensions))
 	for i, ext := range extensions {
@@ -243,7 +242,7 @@ func (h *ExtensionHandler) HandleGet(w http.ResponseWriter, r *http.Request, id 
 	httputil.JSONResponse(w, http.StatusOK, h.toResponse(ext, statuses))
 }
 
-// HandleUpdate updates an existing extension.
+// HandleUpdate patches one extension's display text, configuration, container and sandbox additions.
 func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, id string) {
 
 	ext, ok := h.extensionOr404(w, id)
@@ -258,16 +257,14 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	// A client must not be able to widen a sandbox past the extension's purpose:
-	// mounts are limited to the app's own roots and capabilities that reach past the
-	// container are refused. Nothing is persisted on rejection, and
-	// buildExtensionCreateArgs re-checks at container creation.
+	// A client must not be able to widen a sandbox past the extension's purpose: mounts are limited to
+	// the app's own roots and capabilities that reach past the container are refused. Nothing is
+	// persisted on rejection, and buildExtensionCreateArgs re-checks at container creation.
 	if err := h.mountPolicy().ValidateSandboxAdditions(req.SandboxConfig.Mounts, req.SandboxConfig.Capabilities); err != nil {
 		httputil.JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	// Apply partial update
 	if req.Version != "" {
 		ext.Version = req.Version
 	}
@@ -303,18 +300,15 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 			strVal, isStr := v.(string)
 			isSensitive := ext.SensitiveProperty(k)
 			if isSensitive && isStr && strVal == types.MaskedSecret {
-				// Preserve existing value (user didn't change the field)
 				if existing, ok := ext.Config[k]; ok {
 					merged[k] = existing
 					continue
 				}
-				// No existing value — treat empty masked as empty
 				merged[k] = ""
 				continue
 			}
 			merged[k] = v
 		}
-		// Keep existing keys not present in the update
 		for k, v := range ext.Config {
 			if _, exists := merged[k]; !exists {
 				merged[k] = v
@@ -341,13 +335,11 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 			ext.ContainerConfig.WorkingDir = req.ContainerConfig.WorkingDir
 		}
 	}
-	// Sandbox config — merge fields
 	if req.SandboxConfig.MemoryLimit > 0 {
 		ext.SandboxConfig.MemoryLimit = req.SandboxConfig.MemoryLimit
 	}
-	// Sync config.memory_limit → SandboxConfig.MemoryLimit
-	// The edit form saves memory_limit via config_schema, but sandbox reads SandboxConfig.
-	// 0 = no limit; negative values are clamped to 0.
+	// The edit form saves memory_limit via config_schema, but the sandbox reads SandboxConfig.
+	// 0 means no limit; a negative value is clamped to 0.
 	if req.Config != nil {
 		if ml, ok := req.Config["memory_limit"]; ok {
 			switch v := ml.(type) {
@@ -379,7 +371,6 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 	if len(req.SandboxConfig.Capabilities) > 0 {
 		ext.SandboxConfig.Capabilities = req.SandboxConfig.Capabilities
 	}
-	// LSP config — merge fields from manifest
 	if req.Manifest.Capabilities != nil && req.Manifest.Capabilities.LSP != nil {
 		if ext.Manifest.Capabilities == nil {
 			ext.Manifest.Capabilities = &Capabilities{}
@@ -426,16 +417,15 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
-	// A translation pack has no user-editable field, so the stored declaration is re-checked on
-	// every save, after the merges above: an extension must not be able to rewrite its own way
-	// out of validation.
+	// A translation pack has no field a person edits, so the stored declaration is re-checked after the
+	// merges: an extension must not rewrite its own way out of validation.
 	if err := ext.Manifest.Capabilities.GetI18N().Validate(); err != nil {
 		http.Error(w, "extension declares an unusable translation pack: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	// Same rule for the stylesheet: it is the one stored declaration the browser resolves into a
-	// <link> and into the pre-paint storage, so a save must not be able to aim it elsewhere.
+	// The stylesheet is the one stored declaration the browser resolves into a <link> and into the
+	// pre-paint storage, so a save must not aim it elsewhere.
 	if err := ext.Manifest.Capabilities.GetCSS().Validate(); err != nil {
 		http.Error(w, "extension declares an unusable stylesheet: "+err.Error(), http.StatusBadRequest)
 		return
@@ -462,7 +452,6 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	// Apply the saved memory limit to a running sandbox
 	if ext.IsLSP() && ext.SandboxConfig.MemoryLimit != oldMemoryLimit {
 		if memErr := h.sandbox.ApplyMemoryLimit(id, ext.SandboxConfig.MemoryLimit); memErr != nil {
 			logging.For(logging.Extensions).Infof("ext=%s WARNING: memory limit %dMB not applied to running sandbox: %v", id, ext.SandboxConfig.MemoryLimit, memErr)
@@ -472,7 +461,6 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 	statuses := h.sandbox.ListRunning()
 	httputil.JSONResponse(w, http.StatusOK, h.toResponse(ext, statuses))
 
-	// Notify frontend + reload agent registry so config changes take effect immediately
 	if h.onExtensionChanged != nil {
 		h.onExtensionChanged()
 	}
@@ -492,13 +480,12 @@ func (h *ExtensionHandler) HandleDelete(w http.ResponseWriter, r *http.Request, 
 
 	response := map[string]string{"status": "deleted"}
 	if leftover != "" {
-		// Reported, not swallowed: from the UI the extension is gone either way.
+		// Reported, not hidden: from the UI the extension is gone either way.
 		response["leftover"] = leftover
 	}
 
 	httputil.JSONResponse(w, http.StatusOK, response)
 
-	// Notify frontend to refresh UI injection slots
 	if h.onExtensionChanged != nil {
 		h.onExtensionChanged()
 	}
@@ -553,8 +540,7 @@ func (h *ExtensionHandler) HandleSetEnabled(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// Disabling stops the sandbox. Enabling needs nothing here: an LSP sandbox is
-	// started lazily on first use.
+	// Disabling stops the sandbox. Enabling needs nothing here: an LSP sandbox starts lazily on first use.
 	if !req.Enabled {
 		_ = h.sandbox.Stop(id)
 	}
@@ -566,23 +552,22 @@ func (h *ExtensionHandler) HandleSetEnabled(w http.ResponseWriter, r *http.Reque
 	statuses := h.sandbox.ListRunning()
 	httputil.JSONResponse(w, http.StatusOK, h.toResponse(ext, statuses))
 
-	// Notify frontend to refresh UI injection slots
 	if h.onExtensionChanged != nil {
 		h.onExtensionChanged()
 	}
 }
 
 // HandleSetDependencyCache grants — or revokes — the one host directory an extension's language
-// server reads its resolved dependencies from. Its own endpoint because an empty value means
+// server reads its resolved dependencies from. It has its own endpoint because an empty value means
 // "revoke" while the form handler copies only non-empty fields, and because applying it must
-// destroy the running container. Only a human names the directory: a manifest carrying
+// destroy the running container. Only a person names the directory: a manifest carrying
 // dependency_host_path is refused at install.
 func (h *ExtensionHandler) HandleSetDependencyCache(w http.ResponseWriter, r *http.Request, id string) {
 
 	// A pointer, because "empty" and "absent" must not mean the same thing here. An empty value is a
-	// revoke — that is the documented way to take a grant back — but a body whose key is misspelled
-	// would otherwise decode to the empty string and silently revoke a working grant while answering
-	// 200. Absent is a caller mistake, so it is answered as one.
+	// revoke — the documented way to take a grant back — but a body whose key is misspelled would
+	// decode to the empty string and revoke a working grant while answering 200. Absent is a caller
+	// mistake, so it is answered as one.
 	var req struct {
 		HostPath *string `json:"host_path"`
 	}
@@ -616,8 +601,8 @@ func (h *ExtensionHandler) HandleSetDependencyCache(w http.ResponseWriter, r *ht
 
 	previous := ext.SandboxConfig.DependencyHostPath
 	if granted == previous {
-		// Nothing changed: answering without stopping the container, so clicking Apply twice does
-		// not cost a cold start of a server someone is using.
+		// Nothing changed: answer without stopping the container, so pressing Apply twice does not cost a
+		// cold start of a server a person is using.
 		httputil.JSONResponse(w, http.StatusOK, h.toResponse(ext, h.sandbox.ListRunning()))
 		return
 	}
@@ -650,6 +635,8 @@ func (h *ExtensionHandler) HandleSetDependencyCache(w http.ResponseWriter, r *ht
 	}
 }
 
+// AgentMountConfigKey is the configuration key holding the folders a person approved for one agent
+// extension's sandbox.
 const AgentMountConfigKey = "sandbox_mount"
 
 // HandleSetAgentMount writes the folders a person approved for one extension's agent sandbox. Sending
@@ -698,7 +685,7 @@ func (h *ExtensionHandler) HandleSetAgentMount(w http.ResponseWriter, r *http.Re
 	}
 
 	// An agent extension has no container of its own. The executor recreates the containers of the tasks
-	// that run it when this list changes; see TaskExecutor.agentGrantHash.
+	// that run it when this list changes; see `TaskExecutor.agentGrantHash()`.
 	if len(granted) == 0 {
 		logging.For(logging.Extensions).Infof("ext=%s agent mount grant revoked (was %s) — a task running it keeps its container's view until that container is recreated", id, previous)
 	} else {
@@ -766,9 +753,9 @@ func describeMounts(mounts []types.SandboxMount) string {
 }
 
 // inferExtensionType returns the extension type implied by its capabilities, in priority order
-// (lsp > ui > css > agent > llm > i18n), or "" when none maps to a type. i18n is last because a
-// pack is pure data and validateI18N refuses a pack with a sibling capability, so this order only
-// decides what a rejected manifest is called in the log.
+// (tool > lsp > ui > css > agent > llm > i18n), or "" when none maps to a type. i18n is last
+// because a pack is pure data and `validateI18N()` refuses a pack with a sibling capability, so
+// this order only decides what a rejected manifest is called in the log.
 func inferExtensionType(caps *Capabilities) string {
 	if caps == nil {
 		return ""
@@ -1193,7 +1180,6 @@ func (h *ExtensionHandler) installInBackground(name string, entry *RegistryEntry
 	result := h.toResponse(ext, statuses)
 	events <- sseEvent{Extension: name, Progress: 100, Message: "Installed", Done: true, Result: &result}
 
-	// Notify frontend to refresh UI injection slots
 	if h.onExtensionChanged != nil {
 		h.onExtensionChanged()
 	}
@@ -1202,7 +1188,7 @@ func (h *ExtensionHandler) installInBackground(name string, entry *RegistryEntry
 // acquireInstallImage returns the image an installing extension will run, or "" if it ships neither
 // a pre-built image nor a Dockerfile. It is the install-side twin of extensionImageSource. A
 // declared image is not pulled here: the sandbox pulls it on first use, so an install never
-// downloads an image the user may never start.
+// downloads an image a person may never start.
 func (h *ExtensionHandler) acquireInstallImage(entry *RegistryEntry, registryURL, targetDir string, gitPinned bool, emit func(float64, string)) (string, error) {
 	if entry.Image != "" {
 		return entry.Image, nil
@@ -1258,7 +1244,7 @@ func (h *ExtensionHandler) installDockerfile(entry *RegistryEntry, registryURL, 
 
 // installNeedsImage reports whether an extension cannot be installed without an image. That is the type
 // that gets a container: sandboxes are created for rows of type lsp (GetByType); every other type is
-// just files.
+// files alone.
 func installNeedsImage(entry *RegistryEntry) bool {
 	if entry.Type == ExtensionTypeLSP {
 		return true
@@ -1325,7 +1311,6 @@ func (h *ExtensionHandler) HandleCheckUpdates(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Compare with installed extensions
 	extensions, err := h.store.List()
 	if err != nil {
 		httputil.Fault(w, "list extensions", err)
@@ -1339,7 +1324,7 @@ func (h *ExtensionHandler) HandleCheckUpdates(w http.ResponseWriter, r *http.Req
 				continue
 			}
 			domainsAdded := len(newEgressHosts(ext.Manifest.Capabilities, entry.Capabilities)) > 0
-			// Git-pinned extensions update when the curated (vetted) commit changes.
+			// A git-pinned row updates when the registry's commit differs from the stored one.
 			if ext.Commit != "" && entry.Commit != "" {
 				if ext.Commit != entry.Commit {
 					updates = append(updates, ExtensionUpdate{
@@ -1373,16 +1358,15 @@ func (h *ExtensionHandler) HandleCheckUpdates(w http.ResponseWriter, r *http.Req
 	httputil.JSONResponse(w, http.StatusOK, updates)
 }
 
-// changelogForUpdate fetches the extension's published changelog and returns
-// the entries newer than sinceHash (oldest → newest). Changelogs are
-// best-effort metadata: any failure (not published, fetch error) yields an
-// empty list and never blocks update detection.
+// changelogForUpdate fetches the extension's published changelog and returns the entries newer than
+// sinceHash (oldest to newest). A changelog is best-effort metadata: any failure (not published,
+// fetch error) yields an empty list and never blocks update detection.
 func (h *ExtensionHandler) changelogForUpdate(entry RegistryEntry, sinceHash string) []ChangelogEntry {
 	if sinceHash == "" {
 		return nil
 	}
-	// The changelog path is built from entry.Name; this metadata is best-effort, so a bad
-	// entry is skipped rather than reported.
+	// The changelog path is built from entry.Name; this metadata is best-effort, so a bad entry is
+	// skipped rather than reported.
 	if err := refuseUninstallable(&entry); err != nil {
 		return nil
 	}
@@ -1393,8 +1377,8 @@ func (h *ExtensionHandler) changelogForUpdate(entry RegistryEntry, sinceHash str
 	return ChangelogSince(ParseChangelog(data), sinceHash)
 }
 
-// HandleUpdateImage updates an extension's image from the registry.
-// Rebuilds from Dockerfile if available, otherwise pulls latest pre-built image.
+// HandleUpdateImage updates one extension's image: it rebuilds from the Dockerfile when the entry
+// ships one, and otherwise pulls the newest pre-built image.
 func (h *ExtensionHandler) HandleUpdateImage(w http.ResponseWriter, r *http.Request, id string) {
 
 	ext, ok := h.extensionOr404(w, id)
@@ -1431,7 +1415,6 @@ func (h *ExtensionHandler) HandleUpdateImage(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	// Prevent a concurrent update of the same extension.
 	if !h.inFlightOps.begin(ext.Name) {
 		httputil.JSONError(w, http.StatusConflict, "update already in progress: "+ext.Name)
 		return
@@ -1490,7 +1473,6 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 			name, entry.Version, summarizeHosts(added)))
 		return
 	}
-	// Stop sandbox if running
 	_ = h.sandbox.Stop(id)
 
 	if err := refuseUninstallable(entry); err != nil {
@@ -1507,7 +1489,7 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 	}
 
 	if gitPinned {
-		// Re-checkout the newly vetted commit (verified) and rebuild from it.
+		// Check out the newly vetted commit and rebuild from it.
 		targetDir := extensionDir(h.config.ExtensionsDirOrDefault(), entry.Author, entry.Name)
 		emit(10, "Fetching extension...")
 		if err := h.registry.CheckoutExtension(entry.Repo, entry.Commit, entry.Subdir, targetDir); err != nil {
@@ -1531,15 +1513,14 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 				fail(fmt.Errorf("extension %s declares an unusable language configuration: %w", entry.Name, err))
 				return
 			}
-			// Same rule for a translation pack: the new commit's declaration is vetted and its
-			// catalog and templates are read from the checkout already on disk, before the stored
-			// manifest is replaced.
+			// Same rule for a translation pack: the new commit's declaration is vetted and its catalog and
+			// templates are read from the checkout already on disk.
 			if err := validateI18N(m.Capabilities, targetDir); err != nil {
 				fail(fmt.Errorf("extension %s declares an unusable translation pack: %w", entry.Name, err))
 				return
 			}
-			// And the same for the new commit's stylesheet: an update that moves or escapes
-			// css_url is refused before the stored manifest is replaced.
+			// And the same for the new commit's stylesheet: one that moves or escapes css_url is refused
+			// before the stored manifest is replaced.
 			if err := m.Capabilities.GetCSS().Validate(); err != nil {
 				fail(fmt.Errorf("extension %s declares an unusable stylesheet: %w", entry.Name, err))
 				return
@@ -1591,7 +1572,6 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 			}
 		}
 	} else {
-		// Rebuild from Dockerfile if available, otherwise pull image
 		if entry.DockerfileURL != "" {
 			emit(20, "Fetching Dockerfile...")
 			dockerfileURL := ResolveURL(url, entry.DockerfileURL)
@@ -1618,7 +1598,6 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 		}
 	}
 
-	// Update extension with new image ref, version, and commit
 	ext.Version = entry.Version
 	if imageRef != "" {
 		ext.ImageRef = imageRef
@@ -1629,13 +1608,12 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 		return
 	}
 
-	// Update built_at timestamp
 	if err := h.store.SetBuiltAt(id); err != nil {
 		fail(fmt.Errorf("failed to update build timestamp: %w", err))
 		return
 	}
 
-	// Notify listeners (e.g., LSP handler to broadcast reset to frontend)
+	// The LSP handler uses this to tell the browser its server is gone.
 	if h.onImageUpdated != nil {
 		h.onImageUpdated(id)
 	}
@@ -1708,7 +1686,6 @@ func (h *ExtensionHandler) HandleProxy(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 
-	// The content type is MIKE's choice, never the upstream's.
 	w.Header().Set("Content-Type", proxyContentType(result.ContentType))
 	w.WriteHeader(result.StatusCode)
 	w.Write(result.Body)
@@ -1740,10 +1717,9 @@ func (h *ExtensionHandler) HandleTestURL(w http.ResponseWriter, r *http.Request,
 	httputil.JSONResponse(w, http.StatusOK, result)
 }
 
-// HandleStorage provides scoped key-value storage for an extension.
-// Keys are scoped by (extension, namespace) so extensions cannot read or
-// write each other's data. Namespace is derived from the host injection
-// context (e.g. project/task), keeping the server feature-agnostic.
+// HandleStorage serves an extension's namespaced key-value store. A key is scoped by (extension,
+// namespace) so extensions cannot read or write each other's data. The namespace comes from the
+// host injection context (project, task), which keeps the server feature-agnostic.
 func (h *ExtensionHandler) HandleStorage(w http.ResponseWriter, r *http.Request, id string) {
 	if _, err := h.store.GetByID(id); err != nil {
 		httputil.Fail(w, err, "get extension", "extension not found")
@@ -1811,8 +1787,8 @@ func (h *ExtensionHandler) HandleStorage(w http.ResponseWriter, r *http.Request,
 	}
 }
 
-// resolveProxyTemplate resolves {{property_name}} placeholders in a template string
-// using values from the extension's configuration.
+// resolveProxyTemplate resolves {{property_name}} placeholders in a template from the extension's
+// configuration.
 func resolveProxyTemplate(template string, config map[string]any) string {
 	for k, v := range config {
 		placeholder := "{{" + k + "}}"
@@ -1821,9 +1797,8 @@ func resolveProxyTemplate(template string, config map[string]any) string {
 	return template
 }
 
-// servedURLFromDir is the URL prefix an extension's own files are served under
-//
-// Returns "" when the directory is not under the extensions root
+// servedURLFromDir is the URL prefix an extension's own files are served under, or "" when the
+// directory sits outside the extensions root.
 func servedURLFromDir(extensionsDir, dir string) string {
 	extensionsDir = filepath.Clean(extensionsDir)
 	rel, err := filepath.Rel(extensionsDir, dir)
@@ -1891,21 +1866,20 @@ type ExtensionUpdate struct {
 	AvailableVersion string `json:"available_version"`
 	CurrentCommit    string `json:"current_commit,omitempty"`
 	AvailableCommit  string `json:"available_commit,omitempty"`
-	// NewPermissions lists the UI permissions the update would newly grant
-	// (present in the registry version but not the installed one).
+	// NewPermissions lists the UI permissions the update would newly grant: present in the registry
+	// version but not the installed one.
 	NewPermissions []string `json:"new_permissions,omitempty"`
 	// DomainsAdded is set when the update names a host in `allowed_domains` that the installed
 	// manifest does not. Removing a host never sets it.
 	DomainsAdded bool `json:"domains_added,omitzero"`
-	// Changelog lists the changes (oldest → newest) newer than the installed
-	// commit, from the extension's published changelog. Empty when no
-	// changelog is published, it cannot be fetched, the installed commit is
-	// not in it, or the update is not git-pinned.
+	// Changelog lists the changes newer than the installed commit (oldest to newest), from the
+	// extension's published changelog. Empty when no changelog is published, it cannot be fetched, the
+	// installed commit is not in it, or the update is not git-pinned.
 	Changelog []ChangelogEntry `json:"changelog,omitempty"`
 }
 
-// maskConfig replaces every schema-declared sensitive value with the mask. An empty
-// value passes through — a mask in a blank field reads as if a secret were set.
+// maskConfig replaces every schema-declared sensitive value with the mask. An empty value passes
+// through — a mask in a blank field reads as if a secret were set.
 func maskConfig(config map[string]any, schema *ConfigSchema) map[string]any {
 	return mapSensitiveConfig(config, schema, func(key string, v any) (any, bool) {
 		if fmt.Sprintf("%v", v) == "" {
@@ -1918,7 +1892,7 @@ func maskConfig(config map[string]any, schema *ConfigSchema) map[string]any {
 	})
 }
 
-// toResponse converts an Extension to an ExtensionResponse with runtime status.
+// toResponse builds an ExtensionResponse from a stored record and the running-sandbox status.
 func (h *ExtensionHandler) toResponse(ext *Extension, statuses map[string]ExtensionRuntimeStatus) ExtensionResponse {
 	status, ok := statuses[ext.ID]
 	resp := ExtensionResponse{
@@ -1941,17 +1915,16 @@ func (h *ExtensionHandler) toResponse(ext *Extension, statuses map[string]Extens
 		Repo:            ext.Repo,
 		Commit:          ext.Commit,
 	}
-	// One directory, two readers. `extensionDir` is what every other consumer
-	// resolves an extension through (and it stats the disk for a `local` record,
-	// so asking it twice per row would be two stats for one answer); the on-disk
-	// path is what the Settings row shows, and the served URL is what the browser
-	// fetches assets from — see servedURLFromDir for why that has to be the server's
-	// answer and not something the client guesses from a manifest author.
+	// One directory, two readers. `extensionDir` is what every other consumer resolves an extension
+	// through (and it stats the disk for a `local` record, so asking it twice per row would be two
+	// stats for one answer); the on-disk path is what the Settings row shows, and the served URL is
+	// what the browser fetches assets from. See servedURLFromDir for why that is the server's answer
+	// and not something the client guesses from a manifest author.
 	root := h.config.ExtensionsDirOrDefault()
 	extDir := devOrExtensionDir(root, ext)
 	resp.ServedURL = servedURLFromDir(root, extDir)
-	// Local (filesystem) extensions have a concrete on-disk path; files stay where
-	// a human put them, which is why the path comes from the same derivation.
+	// A local row has a concrete on-disk path: the files stay where a person put them, so the path
+	// comes from the same derivation.
 	if ext.InstallSource == "local" || ext.IsDev() {
 		resp.LocalPath = extDir
 	}

@@ -31,7 +31,7 @@ func unitsIn(msgs []types.TaskMessage) int {
 	return units
 }
 
-// seedLongAnswers writes turns the way a busy one looks: a prompt, an answer, a run of cards, and the
+// seedLongAnswers writes turns as a busy one looks: a prompt, an answer, a run of cards, and the
 // closing answer — the run a page cut in the middle of would strand.
 func seedLongAnswers(t *testing.T, s *Store, taskID, threadID string, turns, cards int) []string {
 	t.Helper()

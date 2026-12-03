@@ -20,14 +20,13 @@ func taskCheckoutFixture(t *testing.T) (project, worktree string) {
 	return project, worktree
 }
 
-// The builder must carry every field the project configured — that is the failure it prevents, a
-// field present in one create path and missing in another.
-//
-// What it must NOT carry is a host directory the project never asked for. A dependency directory
-// granted to an LSP extension has no place in SandboxOpts at all: it is bound read-only into the
-// extension's own sandbox and nowhere else (backend/extensions/dependency_mount_test.go pins that),
-// and a project that wants a task to fill such a directory declares it in its own Sandbox
-// Configuration, where the mount and the toolchain variable are both visible per project.
+// TestSandboxCreateOpts_CarriesEveryConfiguredField: the builder carries every field the project
+// configured, which is the failure it prevents — a field present in one create path and missing in
+// another. It carries no host directory the project did not ask for. A dependency directory granted to an
+// LSP extension has no place in SandboxOpts: it is bound read-only into the extension's own sandbox
+// (backend/extensions/dependency_mount_test.go holds that). A project that wants a task to fill such a
+// directory declares it in its own Sandbox Configuration, where the mount and the toolchain variable are
+// both visible per project.
 func TestSandboxCreateOpts_CarriesEveryConfiguredField(t *testing.T) {
 	t.Parallel()
 	project, worktree := taskCheckoutFixture(t)

@@ -9,9 +9,8 @@ import (
 )
 
 // The extension endpoints have the same contract as the git and task ones: an
-// extension that is absent is a 404, while a store that cannot answer is a 500.
-// Before the taxonomy both looked identical to the browser, so a database fault
-// rendered Settings → Extensions as "nothing installed".
+// extension that is absent is a 404, and a store that cannot answer is a 500. One
+// status for both renders a database fault as "nothing installed".
 
 func extErrorBody(t *testing.T, rr *httptest.ResponseRecorder) string {
 	t.Helper()

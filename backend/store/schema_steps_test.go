@@ -82,7 +82,7 @@ func TestARowThatArrivedWithNullsBootsAndReads(t *testing.T) {
 		VALUES ('np', 'np', '/tmp/np', '2026-10-20T00:00:00Z', '2026-10-20T00:00:00Z')`); err != nil {
 		t.Fatalf("seed the project: %v", err)
 	}
-	// The three columns are left out, the way an ALTER without a default leaves them.
+	// The three columns are left out, as an ALTER without a default leaves them.
 	if _, err := db.Exec(`INSERT INTO tasks (id, project_id, title, prompt, created_at, updated_at)
 		VALUES ('nt', 'np', 'row with the columns unfilled', 'the prompt',
 		        '2026-10-20T00:00:00Z', '2026-10-20T00:00:00Z')`); err != nil {
@@ -176,7 +176,7 @@ func TestSchemaStepDropsAProjectColumnAnOlderReleaseHad(t *testing.T) {
 					t.Fatalf("build the older schema: %v", err)
 				}
 			}
-			// The column is added the way the release that had it added it, so the file is the shape that
+			// The column is added as the release that had it added it, so the file is the shape that
 			// release left behind.
 			if _, err := db.Exec(tc.declare); err != nil {
 				t.Fatalf("add the column: %v", err)
@@ -210,8 +210,8 @@ func TestSchemaStepDropsAProjectColumnAnOlderReleaseHad(t *testing.T) {
 	}
 }
 
-// The same decline on a fresh file: this build's DDL never had the column, so the step finds nothing to
-// drop and the boot continues.
+// On a fresh file the step finds nothing to drop — this build's DDL never declared the column — and the
+// boot continues.
 func TestSchemaStepBootsOverADropWithNothingToDrop(t *testing.T) {
 	for _, tc := range []struct {
 		label  string
@@ -287,7 +287,7 @@ func TestAFileFromTheFutureRefusesAStepItCannotUndo(t *testing.T) {
 	}
 }
 
-// countNulls counts the NULL values in those columns, read straight from the file.
+// countNulls counts the NULL values in those columns, read directly from the file.
 func countNulls(db execer) (int, error) {
 	total := 0
 	for _, column := range nullToBlankColumns {

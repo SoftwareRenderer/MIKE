@@ -1,7 +1,6 @@
-// Package fsutil answers one question: is this path inside that root, once
-// symlinks are followed?
+// Package fsutil answers one question: is this path inside that root, once symlinks are followed?
 //
-// Symlinks resolve against the host; string comparison alone is insufficient to prevent a link from reaching outside a project.
+// A symlink resolves against the host, so a string comparison alone lets a link reach outside a project.
 package fsutil
 
 import (
@@ -12,7 +11,8 @@ import (
 	"strings"
 )
 
-// InsideRoots reports whether a resolved path is within the provided roots. Comparison is lexical and requires the path to be processed by ResolveSymlinks() and roots by NormalizeRoots().
+// InsideRoots reports whether a resolved path is within the given roots. The comparison is lexical: the
+// path must come from `ResolveSymlinks()` and the roots from `NormalizeRoots()`.
 func InsideRoots(resolved string, roots []string) bool { return inside(resolved, roots) }
 
 // RootForms returns a directory in the two forms a candidate path is compared against: absolute and
@@ -69,7 +69,8 @@ func inside(p string, roots []string) bool {
 // ErrOutside says a path is not under any of the roots it was jailed to.
 var ErrOutside = errors.New("path is outside the allowed directory")
 
-// Contained returns a safe-to-open form of the path by requiring both the lexical path and its symlink-resolved form to be within the roots. This prevents symlinks from bypassing containment.
+// Contained returns a form of the path that is safe to open. Both the lexical path and its
+// symlink-resolved form must sit inside the roots, so a symlink cannot carry a path out of containment.
 func Contained(path string, roots []string) (string, error) {
 	clean := filepath.Clean(path)
 	if !inside(clean, roots) {
@@ -92,13 +93,15 @@ func Contained(path string, roots []string) (string, error) {
 	return resolved, nil
 }
 
-// ErrSwapped indicates the file changed after a containment check.
+// ErrSwapped says the file changed after the containment check.
 var ErrSwapped = errors.New("path changed after containment")
 
 // ErrNotRegular says the name holds something other than a file. Opening a FIFO waits for its writer.
 var ErrNotRegular = errors.New("path is not a regular file")
 
-// OpenVerified opens a path returned by Contained() and verifies it is still the same file to prevent TOCTOU attacks. It ensures the file is not a symlink or a non-regular file.
+// OpenVerified opens the file `Contained()` checked. before is the stat that check made. The answer is
+// refused when the name now holds other bytes, a symlink, or anything but a regular file: whoever owns
+// the directory can move bytes under that name between the check and the open.
 func OpenVerified(p string, before os.FileInfo) (*os.File, os.FileInfo, error) {
 	if before == nil {
 		return nil, nil, ErrNotRegular
@@ -136,7 +139,9 @@ func OpenChecked(p string) (*os.File, os.FileInfo, error) {
 	return OpenVerified(p, before)
 }
 
-// ResolveSymlinks resolves all symlinks in p. For non-existent paths, it resolves the nearest existing ancestor and appends the remaining tail. If the final path would be a symlink, an error is returned to prevent writing through it.
+// ResolveSymlinks resolves every symlink in p. A path that does not exist yet resolves through its
+// nearest existing ancestor with the remaining tail appended. A final component that is a symlink is an
+// error, so nothing is written through it.
 func ResolveSymlinks(p string) (string, error) {
 	var tail []string
 	cur := filepath.Clean(p)

@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// Phase 9's acceptance specs, written in Phase 3h: the checks that say what the user experiences when they
-// stop watching an operation, asserted on server state rather than on what the page that left still shows.
+// What a person experiences when they stop watching an operation, asserted on server state rather
+// than on what the page that left still shows.
 
 // An SSE operation streams out of a goroutine that owns the work, through a buffered channel. When the
 // browser goes away the reader has to keep taking events out, because an operation blocked on a send to a
@@ -156,7 +156,7 @@ func TestInstallLocalCompletesAfterTheClientGoesAway(t *testing.T) {
 }
 
 // lspManifestNoImage is the local-folder shape that forces a build at install: a language server with no
-// declared image, whose own Dockerfile is therefore the only source of one.
+// declared image, whose own Dockerfile is the only source of one.
 const lspManifestNoImage = `{
 	"display_name": "Fixture Language Server",
 	"description": "Local folder that builds its image.",

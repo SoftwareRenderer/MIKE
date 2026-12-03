@@ -18,14 +18,15 @@ import (
 // the connection is closed.
 const ReadLimit = 1 << 20
 
-// AcceptWS upgrades an HTTP connection to a WebSocket using shared settings.
-// logTag is used for logging failures. Returns ok=false if the upgrade failed.
+// AcceptWS upgrades an HTTP connection to a WebSocket. logTag names the socket in a
+// refusal's log line, and ok is false when the upgrade wrote the answer.
 //
-// The Origin header is checked to prevent cross-site WebSocket hijacking. Requests
-// with no Origin are accepted, as they typically come from non-browser clients.
+// The Origin header is checked against the request host to prevent cross-site WebSocket
+// hijacking. A request with no Origin is accepted: it comes from a non-browser client.
 func AcceptWS(w http.ResponseWriter, r *http.Request, logTag string) (conn *websocket.Conn, ok bool) {
 	if origin := r.Header.Get("Origin"); origin != "" && !sameOriginHost(origin, r.Host) {
-		// The operator needs to see the mismatch, not just that something refused.
+		// The log names the Origin and the request host, so the operator can see the
+		// mismatch.
 		logging.For(logging.HTTP).Warnf("websocket handshake at %s refused: Origin %q is not the request host %q",
 			logTag, origin, r.Host)
 		http.Error(w, "cross-origin websocket request rejected", http.StatusForbidden)
@@ -42,8 +43,8 @@ func AcceptWS(w http.ResponseWriter, r *http.Request, logTag string) (conn *webs
 	return c, true
 }
 
-// sameOriginHost checks if the Origin header matches the request host. The scheme
-// is ignored, and ports are considered part of the origin.
+// sameOriginHost reports whether the Origin header matches the request host. The scheme
+// is ignored, and a port is part of the origin.
 func sameOriginHost(origin, host string) bool {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" {
@@ -57,7 +58,7 @@ func sameOriginHost(origin, host string) bool {
 	if !strings.EqualFold(oHost, rHost) || oHost == "" {
 		return false
 	}
-	// An address with no port is the scheme's default; both sides are compared as written.
+	// A missing port stays missing: neither side is filled with its scheme's default.
 	return oPort == rPort
 }
 
@@ -85,34 +86,32 @@ const (
 	// KeepaliveInterval stays under the 30-60 s idle timeout a proxy or VPN enforces.
 	KeepaliveInterval = 27 * time.Second
 
-	// KeepaliveTimeout is the maximum time to wait for a pong before considering
-	// the peer dead.
+	// KeepaliveTimeout is the time to wait for a pong before the peer counts as dead.
 	KeepaliveTimeout = 10 * time.Second
 
-	// KeepaliveFrame is a JSON payload sent as an application-level ping to
-	// ensure the browser's connection timer is reset.
+	// KeepaliveFrame is the JSON payload sent as an application-level ping, so the
+	// browser's connection timer is reset.
 	KeepaliveFrame = `{"type":"ping"}`
 )
 
-// KeepaliveOption changes one aspect of the loop; see WithAppFrame.
+// KeepaliveOption changes one aspect of the loop; see `WithAppFrame()`.
 type KeepaliveOption func(*keepaliveOptions)
 
 type keepaliveOptions struct {
 	appFrame bool
 }
 
-// WithAppFrame sends an application-level ping (KeepaliveFrame) after each
-// control ping.
+// WithAppFrame sends an application-level ping (KeepaliveFrame) after each control ping.
 func WithAppFrame() KeepaliveOption {
 	return func(o *keepaliveOptions) { o.appFrame = true }
 }
 
-// Keepalive pings the connection in a separate goroutine. If a ping fails,
-// onDead is called and the loop stops. The caller must be reading from the
-// connection to process pongs.
+// Keepalive pings the connection in a separate goroutine. If a ping fails, onDead is
+// called and the loop stops. The caller must be reading from the connection to process
+// pongs.
 //
-// If writeMu is provided, it is used to prevent concurrent writes. TryLock is
-// used to avoid queuing pings behind slow writes.
+// writeMu, when provided, keeps a control ping from racing another writer. TryLock is
+// used so a ping never queues behind a slow write.
 func Keepalive(ctx context.Context, conn *websocket.Conn, writeMu *sync.Mutex, onDead func(), opts ...KeepaliveOption) {
 	keepalive(ctx, conn, KeepaliveInterval, KeepaliveTimeout, writeMu, onDead, opts...)
 }

@@ -8,10 +8,11 @@ import (
 	"mike/backend/toolresult"
 )
 
-// The host bash path writes a tool command's output straight into this process's memory;
-// toolresult.Truncate caps only what the LLM sees, and runs on a string that is already whole. So the
-// capture itself must stop at the limit, and only past it — a command that fits comes back byte for
-// byte, and the live stream is never capped, or a long build silently stops painting.
+// TestExecCommandStreamCapsTheCaptureNotTheRun holds the host bash path: a tool command's output goes
+// straight into this process's memory, and toolresult.Truncate caps only what the LLM sees and runs on a
+// string that is already whole. So the capture itself must stop at the limit, and only past it — a command
+// that fits comes back byte for byte, and the live stream is never capped, or a long build stops reporting
+// output with no notice.
 func TestExecCommandStreamCapsTheCaptureNotTheRun(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

@@ -35,8 +35,8 @@
 
     let { toolCall: tc, expandedArgs, onToggleArgs, editDiffOverrides, onToggleEditDiff, onNavigateTask, projectId, taskId }: Props = $props();
 
-    // For bash: distinguish streaming (command being generated) from executing (command running).
-    // Streaming: raw_args is partial JSON. Executing: raw_args is complete JSON (or args.command set).
+    // For bash, streaming means the command is still being generated and raw_args is partial JSON; executing
+    // means raw_args is complete JSON or args.command is set.
     let isBashExecuting = $derived(
         tc.toolName === 'bash' && tc.isPending && (
             !!tc.args.command || rawArgsComplete(tc.raw_args)
@@ -53,9 +53,9 @@
         !(tc.toolName === 'write_file' ? tc.args.content : Array.isArray(tc.args.edits))
     );
 
-    // Elapsed time for pending tool calls — updates every second via timer.
-    // Non-reactive timerRef: state would cause an effect read/write self-loop.
+    // How long a pending tool call has been running; the timer refreshes it every second.
     let elapsedMs = $state(0);
+    // timerRef is not state: an effect that reads and writes the same state would loop on itself.
     let timerRef: ReturnType<typeof setInterval> | null = null;
 
     $effect(() => {
@@ -93,11 +93,11 @@
     let argsDisplay = $derived(formatToolArgs(tc.toolName, tc.args, tc.raw_args));
     let truncated = $derived(truncateArgs(argsDisplay));
 
-    // Pending-tool-call progress line: one message per variant, placeholders included, so a language
-    // that puts them elsewhere can say so. `bash` before its command is complete falls through to "Writing".
+    // The progress line of a pending tool call: one message per variant, placeholders included, so a language
+    // that puts them elsewhere can say so. A `bash` whose command is not complete still reads "Writing".
     //
-    // A card with no arguments yet has only this line to name the file with, so the writing tools name
-    // it here as `read_file` and `bash` do; a `write_file` holds it back when its header prints it.
+    // A card with no arguments yet has only this line to name the file with, so the writing tools name it here
+    // as `read_file` and `bash` do; a `write_file` holds it back when its header prints it.
     let progressText = $derived.by(() => {
         // The elapsed line measures the tool running, so it waits for the tool — `isWriteGenerating`.
         if (elapsedText && !isWriteGenerating) return elapsedText;
@@ -137,7 +137,7 @@
         return { text: display.slice(0, ARGS_MAX_LEN) + '…', truncated: true };
     }
 
-    // Track text selection so clicking to select doesn't toggle expanded args
+    // Text selection is tracked so a click that selects does not toggle the arguments.
     let selectionStart = $state(0);
     let wasSelecting = $state(false);
 
@@ -156,17 +156,17 @@
         wasSelecting = false;
     }
 
-    // Bash result truncation: max 10 lines AND max 1KB (whichever is smaller)
+    // Both limits apply to a result, and the smaller one wins.
     const RESULT_MAX_LINES = 10;
     const RESULT_MAX_BYTES = 1024;
     let resultExpanded = $state(false);
     let resultLoading = $state(false);
     let resolvedResult = $state<string | undefined>();
 
-    /** Effective result: resolved (fetched) value, or the prop value. */
+    /** The fetched full result wins over the truncated one the prop carries. */
     let effectiveResult = $derived(resolvedResult ?? tc.result ?? '');
 
-    // Bash actively streaming — no truncation, auto-scroll enabled.
+    // True while a bash result is still arriving, so it is not truncated and the pane follows it.
     let isBashStreaming = $derived(
         tc.toolName === 'bash' && tc.isPending && effectiveResult && effectiveResult.length > 0
     );
@@ -176,7 +176,7 @@
     let userScrolledUp = $state(false);
     let prevResultLen = $state(0);
 
-    // Bash tools streamed this session — never truncated (array for reactivity).
+    // A bash call streamed in this session is never truncated.
     let streamedBashToolIds = $state<string[]>([]);
     let prevIsPending = $state<boolean | undefined>();
 
@@ -189,15 +189,14 @@
         prevIsPending = pending;
     });
 
-    /** Scroll to bottom of result window. */
     function scrollToBottom() {
         if (scrollEl) {
             scrollEl.scrollTop = scrollEl.scrollHeight;
         }
     }
 
-    // The pane is 120px of 12px mono (~6 lines), so the shared slack is about two lines: scrolled
-    // up further than that, the reader keeps their place while the streamed output grows.
+    // The pane is 120px of 12px mono, about 6 lines, so the shared slack is about two lines: scrolled up
+    // further than that, the reader keeps their place while the streamed output grows.
     function handleResultScroll() {
         if (scrollEl) {
             userScrolledUp = !isAtBottom(scrollEl);
@@ -244,7 +243,7 @@
             tc.resultTruncated || effectiveResult.split('\n').length > RESULT_MAX_LINES || effectiveResult.length > RESULT_MAX_BYTES
         )
     );
-    // Use original stats from backend when available, otherwise compute from current result
+    // The counts the backend took win; the text on screen is counted only when they are absent.
     let bashResultStats = $derived({
         fullLength: tc.originalBytes ?? (effectiveResult ? effectiveResult.length : 0),
         lineCount: tc.originalLines ?? (effectiveResult ? effectiveResult.split('\n').length : 0),
@@ -255,7 +254,7 @@
             resultExpanded = false;
             return;
         }
-        // If result was truncated by backend, fetch full message
+        // The stored result arrived truncated, so the full row is fetched.
         if (tc.resultTruncated && tc.messageId && projectId && taskId && !resolvedResult) {
             resultLoading = true;
             try {
@@ -275,10 +274,9 @@
         resultExpanded = true;
     }
 
-    // LSP tools (hover, references, definition) use a magnifying glass icon
+    // The LSP query tools share the magnifying glass icon.
     const LSP_TOOLS = new Set(['lsp_hover', 'lsp_references', 'lsp_definition']);
 
-    // Icon selection
     let iconInfo = $derived(
         tc.toolName === 'read_file' ? { src: fileTextIcon } :
         tc.toolName === 'write_file' || tc.toolName === 'edit_file' || tc.toolName === 'lsp_rename' ? { src: editIcon } :
@@ -288,21 +286,18 @@
         { src: zapIcon }
     );
 
-    // Parse create_task result
     let createResult = $derived(
         tc.toolName === 'create_task' && tc.result ?
         (() => { try { return JSON.parse(tc.result); } catch { return null; } })() :
         null
     );
 
-    // Parse edit_task result
     let editResult = $derived(
         tc.toolName === 'edit_task' && tc.result ?
         (() => { try { return JSON.parse(tc.result); } catch { return null; } })() :
         null
     );
 
-    // Parse view_tasks result
     let viewTasksResult = $derived(
         tc.toolName === 'view_tasks' && tc.result ?
         (() => { try { const arr = JSON.parse(tc.result); return Array.isArray(arr) ? arr : null; } catch { return null; } })() :
@@ -325,27 +320,27 @@
             const newSlice = newLines.slice(0, maxLines);
             const pairCount = Math.min(oldSlice.length, newSlice.length);
 
-            // Pair positionally
+            // Old and new lines pair by position.
             for (let p = 0; p < pairCount; p++) {
                 const oldLine = oldSlice[p]!;
                 const newLine = newSlice[p]!;
                 if (oldLine === newLine) {
-                    // Identical — show as single context line
+                    // An identical pair is one context line.
                     lines.push({ type: 'context', text: oldLine });
                 } else {
-                    // Different — removed+added, word-diffed when the pair is small enough to afford.
+                    // A differing pair is a removed and an added line, word-diffed when it is small enough.
                     const segments = buildModifiedSegments(oldLine, newLine);
                     lines.push({ type: 'removed', text: oldLine, segments: segments?.oldSegments });
                     lines.push({ type: 'added', text: newLine, segments: segments?.newSegments });
                 }
             }
 
-            // Unpaired removed lines (more old lines than new)
+            // The old lines past the last pair have no partner.
             for (let p = pairCount; p < oldSlice.length; p++) {
                 lines.push({ type: 'removed', text: oldSlice[p] ?? '' });
             }
 
-            // Unpaired added lines (more new lines than old)
+            // The new lines past the last pair have no partner.
             for (let p = pairCount; p < newSlice.length; p++) {
                 lines.push({ type: 'added', text: newSlice[p] ?? '' });
             }
@@ -355,7 +350,7 @@
         return blocks;
     }
 
-    /** Count actual added/removed lines by comparing old/new text positionally. */
+    /** countEditChanges counts the added and removed lines by comparing old and new text by position. */
     function countEditChanges(edits: EditDiffEntry[]): { added: number; removed: number } {
         let added = 0;
         let removed = 0;
@@ -372,17 +367,16 @@
         return { added, removed };
     }
 
-    // Model/agent args are not trustworthy: an edit may be missing a side
-    // (still streaming, truncated, or hallucinated keys). Normalize once so
-    // every consumer (count + diff) reads string-guaranteed entries and no
-    // renderer can hit `undefined.split()`.
+    // The arguments a model wrote are not trustworthy: an edit may be missing a side (still streaming,
+    // truncated, or hallucinated keys). normalizeEdits() runs once so every consumer, the count and the diff,
+    // reads string-guaranteed entries and no renderer can hit `undefined.split()`.
     let editEntries = $derived<EditDiffEntry[]>(normalizeEdits(tc.args?.edits));
 
-    // Edit diff expand/collapse — auto-expand for tiny changes (≤2 lines).
-    // State is managed by parent (ChatMessage) to survive virtual list remounts.
+    // The diff of an edit opens by itself for a tiny change (≤2 lines). ChatMessage owns the override state,
+    // so it survives a remount by the virtual list.
     let _editChanges = $derived(countEditChanges(editEntries));
     let isEditDiffTrivial = $derived((_editChanges.added + _editChanges.removed) <= 2);
-    // Use explicit user override if set, otherwise fall back to trivial auto-expand default
+    // The reader's override wins; otherwise the trivial-diff default applies.
     let editDiffExpanded = $derived(
         tc.toolId in editDiffOverrides ? editDiffOverrides[tc.toolId]! : isEditDiffTrivial
     );
@@ -390,22 +384,22 @@
     let editLinesRemoved = $derived(() => _editChanges.removed);
     let hasEditDiff = $derived(tc.toolName === 'edit_file' && editEntries.length > 0);
 
-    // Rendered markdown for request_review summary
+    // The markdown of a request_review summary, sanitized for the sink that draws it.
     let renderedSummaryHtml = $derived(
         tc.toolName === 'request_review' && tc.args && tc.args.summary
             ? markdownToSafeHTML(tc.args.summary as string)
             : ''
     );
 
-    // Rendered markdown for ask_question
+    // The markdown of an ask_question prompt, sanitized for the sink that draws it.
     let renderedQuestionHtml = $derived(
         tc.toolName === 'ask_question' && tc.args && tc.args.question
             ? markdownToSafeHTML(tc.args.question as string)
             : ''
     );
 
-    // Auto-answered when the tool result differs from the question (a human-
-    // answered question keeps its result as the question).
+    // A question the app answered has a result that differs from the question; a question a person answered
+    // keeps its result as the question.
     let isAutoAnswered = $derived(
         tc.toolName === 'ask_question' && !!tc.result && tc.result !== (tc.args && tc.args.question)
     );
@@ -415,8 +409,8 @@
             : ''
     );
 
-    // Bash timeout (in seconds, from args or raw_args fallback)
-    // Computed inline to avoid Svelte 5 $derived function-call TypeScript issues.
+    // The bash timeout in seconds, read from the arguments or from the raw text. Computed inline because a
+    // $derived calling a function trips the Svelte 5 TypeScript checker.
     let bashTimeout = $derived<number | undefined>(
         tc.toolName !== 'bash' ? undefined :
         tc.args && 'timeout' in tc.args ? (tc.args.timeout as number) || undefined :
@@ -1025,7 +1019,6 @@
         flex: 1;
         min-width: 0;
     }
-    /* Inline word-level diff segments */
     .edit-segment {
         font-family: inherit;
         font-size: inherit;

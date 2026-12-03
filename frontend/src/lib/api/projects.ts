@@ -18,20 +18,20 @@ import { repoNameFromGitUrl } from '../utils/repo-name';
 import { gitUrlCarriesCredentials } from '../utils/git-url';
 import { t } from '$lib/i18n';
 
-/** The projects list as this browser last saw it, marked as cached data. `null` when nothing is mirrored. */
+/** getCachedProjects answers the projects list as this browser last saw it, marked as cached data. `null` when nothing is mirrored. */
 export async function getCachedProjects(): Promise<Project[] | null> {
     const cached = await getBoardCache<Project[]>('projects');
     return cached ? markCached(cached) : null;
 }
 
-/** Fetch all projects from the server. Falls back to cached copy on failure.
- * Always tries the network first: a read is what releases the queue (`api/queue.ts`). */
+/** getProjects reads every project, and falls back to the cached copy when the read fails. It
+ *  always tries the network first: a read is what releases the queue (`api/queue.ts`). */
 export async function getProjects(): Promise<Project[]> {
     try {
         const res = await apiFetch(`${API_BASE}/projects`);
         if (!res.ok) throw await apiError(res, t('api.fetchProjects'));
         const data = await res.json();
-        // Cache fire-and-forget
+        // The mirror is written for later; a write that fails costs this read nothing.
         setBoardCache('projects', data).catch(() => {});
         return data;
     } catch (e) {
@@ -41,28 +41,27 @@ export async function getProjects(): Promise<Project[]> {
     }
 }
 
-/** Fetch a single project by ID. */
 export async function getProject(id: string): Promise<Project> {
     const res = await apiFetch(`${API_BASE}/projects/${id}`);
     if (!res.ok) throw await apiError(res, t('api.fetchProject'));
     return res.json();
 }
 
-/** Fetch task counts per column for all projects. Returns a map of projectId → counts. */
+/** getProjectCounts answers each project's task count per column. */
 export async function getProjectCounts(): Promise<Record<string, ProjectCounts>> {
     const res = await apiFetch(`${API_BASE}/projects/counts`);
     if (!res.ok) throw await apiError(res, t('api.fetchProjectCounts'));
     return res.json();
 }
 
-/** Fetch usage statistics (token counts, costs) for a specific project. */
+/** getProjectStats answers one project's token counts and costs. */
 export async function getProjectStats(projectId: string): Promise<ProjectStats> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/stats`);
     if (!res.ok) throw await apiError(res, t('api.fetchProjectStats'));
     return res.json();
 }
 
-/** Reset usage statistics for a specific model in a project. Queued when offline. */
+/** resetProjectStats clears one model's usage in one project. Queued when offline. */
 export async function resetProjectStats(projectId: string, modelName: string, providerName?: string): Promise<void> {
     if (getOfflineStatus()) {
         await enqueueAction({ type: 'resetProjectStats', params: { projectId, modelName, providerName } });
@@ -71,7 +70,7 @@ export async function resetProjectStats(projectId: string, modelName: string, pr
     return resetProjectStatsRaw(projectId, modelName, providerName);
 }
 
-/** Create a new project at the given filesystem path (or from a git repo). Queued when offline. */
+/** createProject adds a project at a filesystem path, or from a git repository. Queued when offline. */
 export async function createProject(path: string, sandboxEnabled = false, gitUrl?: string): Promise<Project> {
     if (getOfflineStatus()) {
         refuseQueuedGitCredentials(gitUrl);
@@ -83,16 +82,13 @@ export async function createProject(path: string, sandboxEnabled = false, gitUrl
     return createProjectRaw(path, sandboxEnabled, gitUrl);
 }
 
-// -- Clone with live progress (SSE) --
 
 /**
- * A clone URL with a credential in it is refused while offline, never stripped.
- *
- * The queue is persisted, so a queued URL is an access token in IndexedDB after the
- * tab closes — the same reasoning that refuses to queue a provider key
- * (`updateConfig`). Stripping the userinfo instead would queue a URL that clones
- * something else (a public repo of the same name, or nothing), which is the quiet
- * failure the key refusal exists to avoid.
+ * refuseQueuedGitCredentials refuses a clone URL that carries a credential while offline, and
+ * never strips it. The queue is persisted, so a queued URL is an access token in IndexedDB after
+ * the tab closes — the same reasoning that refuses to queue a provider key (`updateConfig`).
+ * Stripping the userinfo instead would queue a URL that clones something else, a public repository
+ * of the same name or nothing, which is the quiet failure the key refusal exists to avoid.
  */
 function refuseQueuedGitCredentials(gitUrl?: string): void {
     if (gitUrl && gitUrlCarriesCredentials(gitUrl)) {
@@ -100,17 +96,17 @@ function refuseQueuedGitCredentials(gitUrl?: string): void {
     }
 }
 
-/** Terminal events emitted by POST /api/projects/clone (one JSON object per SSE frame). */
+/** CloneEvent is one terminal event of POST /api/projects/clone, one JSON object per SSE frame. */
 type CloneEvent =
     | { type: 'status'; message: string }
     | { type: 'progress'; percent: number }
     | { type: 'done'; project: Project }
     | { type: 'error'; message: string; detail: string };
 
-/** One report from a clone in flight: the percentage it reached, or the line the server just said. */
+/** CloneUpdate is one report from a clone in flight: the percentage it reached, or the line the server said. */
 type CloneUpdate = { percent?: number; status?: string };
 
-/** A clone that stopped: `detail` is git's own output kept as lines, which a flattened sentence loses. */
+/** CloneFailure is a clone that stopped: `detail` is git's own output kept as lines, which a flattened sentence loses. */
 export class CloneFailure extends Error implements CloneFailureInfo {
     readonly detail: string;
 
@@ -122,7 +118,7 @@ export class CloneFailure extends Error implements CloneFailureInfo {
 }
 
 /**
- * Parse a single SSE `data:` frame payload from the clone endpoint. Returns null for a frame that
+ * parseCloneEvent parses a single SSE `data:` frame payload from the clone endpoint. Returns null for a frame that
  * is not one of these events; `cloneProject` drops what comes back null.
  */
 function parseCloneEvent(data: string): CloneEvent | null {
@@ -146,9 +142,9 @@ function parseCloneEvent(data: string): CloneEvent | null {
     }
 }
 
-/** Clone a git repository into a new project, streaming the percentage and the server's own lines via
- * onUpdate while online. Offline, the action is queued and replayed through the synchronous create
- * endpoint on reconnect. */
+/** cloneProject clones a repository into a new project, reporting the percentage and the server's
+ *  own lines through onUpdate while online. Offline the action is queued and replayed through the
+ *  synchronous create endpoint. */
 export async function cloneProject(
     targetDir: string,
     gitUrl: string,
@@ -215,7 +211,7 @@ async function cloneProjectRaw(
     return project;
 }
 
-/** Update project metadata (name, sandbox settings). Queued when offline. */
+/** updateProject writes a project's name or sandbox settings. Queued when offline. */
 export async function updateProject(id: string, updates: ProjectUpdates): Promise<Project> {
     if (getOfflineStatus()) {
         return await queueWrite('updateProject', { id, updates }, { id, ...updates } as Project);
@@ -224,7 +220,7 @@ export async function updateProject(id: string, updates: ProjectUpdates): Promis
 }
 
 /**
- * Delete a project and all its tasks. Queued when offline with the folder decision attached, so the replay
+ * deleteProject deletes a project and all its tasks. Queued when offline with the folder decision attached, so the replay
  * is the request that was made and not a lesser one.
  */
 export async function deleteProject(id: string, deletion?: ProjectDeletion): Promise<void> {
@@ -235,16 +231,15 @@ export async function deleteProject(id: string, deletion?: ProjectDeletion): Pro
     return deleteProjectRaw(id, deletion);
 }
 
-// -- Board endpoints --
 
-/** Fetch the full board state (tasks + columns) for a project. Falls back to cached copy on failure.
- * Always tries the network first: a read is what releases the queue (`api/queue.ts`). */
+/** getBoard reads one project's board, and falls back to the cached copy when the read fails. It
+ *  always tries the network first: a read is what releases the queue (`api/queue.ts`). */
 export async function getBoard(projectId: string): Promise<Board> {
     try {
         const res = await apiFetch(`${API_BASE}/projects/${projectId}/board`);
         if (!res.ok) throw await apiError(res, t('api.fetchBoard'));
         const data = await res.json();
-        // Cache fire-and-forget
+        // The mirror is written for later; a write that fails costs this read nothing.
         setBoardCache(boardCacheKey(projectId), data).catch(() => {});
         return data;
     } catch (e) {

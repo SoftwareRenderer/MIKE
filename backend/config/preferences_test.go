@@ -52,8 +52,8 @@ func sampleRow(p configPref) string {
 
 // TestPreferenceTableCoversEveryPreference is the completeness check a round-trip test cannot be.
 // updates_test.go walks every preference through the handler, so a mistyped key already fails a test;
-// what nothing could see is the preference never plumbed at all — a field added to types.Config and left
-// out of the table reads as unset forever, saves nothing, and answers a PUT by dropping the key.
+// what nothing could see is the preference with no table entry at all — a field added to types.Config and
+// left out of the table reads as unset forever, saves nothing, and answers a PUT by dropping the key.
 func TestPreferenceTableCoversEveryPreference(t *testing.T) {
 	byTag, preference := preferenceFieldsByTag()
 
@@ -74,8 +74,8 @@ func TestPreferenceTableCoversEveryPreference(t *testing.T) {
 		}
 
 		// decode then encode must move the field the key names and hand back the same row. An entry
-		// whose closures were copied from a neighbour stores one field into two rows and reads the
-		// other one back forever.
+		// whose closures came from a neighbour stores one field into two rows and reads the other one
+		// back forever.
 		raw := sampleRow(p)
 		if raw == "" {
 			t.Errorf("table entry %q has shape %T, which the test has no sample row for", key, p)
@@ -116,7 +116,7 @@ func fieldHoldsValue(v reflect.Value) bool {
 
 // TestEveryPreferenceMergesItsOwnKey covers the third consumer of the table: the PUT merge. Each entry
 // must take its own key out of the body and leave the current value alone when the body never sent it.
-// That is the partial-update contract read row by row, which no hand-written line names any more.
+// That is the partial-update contract read row by row, which no hand-written line states any more.
 func TestEveryPreferenceMergesItsOwnKey(t *testing.T) {
 	byTag, _ := preferenceFieldsByTag()
 	for _, p := range configPrefs {
@@ -174,8 +174,8 @@ func sampleBody(p configPref) string {
 	return ""
 }
 
-// TestConfigRowKeysComeFromTheTable: the read list is the table's key list, so a full read cannot fetch a
-// row the write ladder will not write, or miss one it will.
+// TestConfigRowKeysComeFromTheTable says the read list is the table's key list, so a full read cannot
+// fetch a row the write ladder does not write, or miss one it does.
 func TestConfigRowKeysComeFromTheTable(t *testing.T) {
 	if len(configRowKeys) != len(configPrefs) {
 		t.Fatalf("configRowKeys holds %d rows, the table has %d entries", len(configRowKeys), len(configPrefs))

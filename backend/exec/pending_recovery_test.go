@@ -36,8 +36,8 @@ func seedPendingTask(t *testing.T, te *TaskExecutor, projectID, id string, roles
 	return task
 }
 
-// TestRecoverStaleTasksNormalizesPendingRows checks the startup cleanup of tasks stranded
-// in "In Progress + Pending", and that every legitimately pending row is left alone.
+// TestRecoverStaleTasksNormalizesPendingRows: the startup cleanup normalizes tasks stranded in
+// "In Progress + Pending" and leaves every legitimately pending row alone.
 func TestRecoverStaleTasksNormalizesPendingRows(t *testing.T) {
 	t.Parallel()
 	te := newSessionCostTestExecutor(t)
@@ -103,7 +103,7 @@ func TestRecoverStaleTasksNormalizesPendingRows(t *testing.T) {
 		}
 	}
 
-	// the in-flight recovery still ran
+	// The in-flight recovery ran
 	if got, err := te.store.GetTaskByID(running.ID); err != nil || got.ExecutionState != types.ExecStatePaused {
 		t.Errorf("in-flight row: state=%q err=%v, want paused", got.ExecutionState, err)
 	}

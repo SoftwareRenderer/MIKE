@@ -14,8 +14,8 @@ func tailCall(id, name, args string) types.ToolCallMsg {
 	return tc
 }
 
-// A long conversation with one superseded summary in the middle, so what the reproduction picks up
-// comes from the turns the model is about to lose and from nowhere older.
+// tailConversation is a long conversation with one superseded summary in the middle, so what the
+// reproduction picks up comes from the turns the model is about to lose and from nowhere older.
 func tailConversation() []types.ChatMessage {
 	return []types.ChatMessage{
 		{Role: "system", Content: "THE-PROMPT"},
@@ -114,8 +114,9 @@ func TestRenderRecentContextEndsEachPieceWhereTheModelNeedsIt(t *testing.T) {
 	}
 }
 
-// A turn that made many calls is over the cap on its own even with every piece capped, so the oldest of
-// several such turns has to go before the newest is squeezed.
+// TestRenderRecentContextDropsTheOldestTurnFirst: a turn that made many calls is over the cap on
+// its own even with every piece capped, so the oldest of several such turns has to go before the
+// newest is squeezed.
 func TestRenderRecentContextDropsTheOldestTurnFirst(t *testing.T) {
 	t.Parallel()
 	conv := []types.ChatMessage{{Role: "system", Content: "prompt"}, {Role: "user", Content: "the ask"}}

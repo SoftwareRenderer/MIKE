@@ -11,7 +11,7 @@ import { loadAppSetting, saveAppSetting } from '$lib/storage';
 import { dayKey } from '$lib/utils/day-key';
 import { t } from '$lib/i18n';
 
-/** Which release was last fetched, and on which day. See stampPrepare. */
+/** Which release was last fetched, and on which day. See stampPrepare(). */
 const PREPARE_STAMP_KEY = 'update-prepare-stamp';
 
 /** What the Settings icon renders. `question` is the opt-in answer this install still owes, `ready` a
@@ -51,12 +51,12 @@ class UpdateCheckStore {
         }
     }
 
-    /** Forget the pass. For tests, which boot the store more than once in one module instance. */
+    /** reset forgets the pass, for the tests, which boot the store more than once in one module instance. */
     reset(): void {
         this.started = false;
     }
 
-    /** Read what the server already knows. Performs no egress of its own. */
+    /** refresh reads what the server already knows and performs no egress of its own. */
     async refresh(): Promise<void> {
         try {
             this.status = await fetchUpdateStatus();
@@ -66,7 +66,7 @@ class UpdateCheckStore {
         }
     }
 
-    /** The dot on the Settings icon. */
+    /** dot is the badge on the Settings icon. */
     get dot(): UpdateDot {
         const status = this.status;
         if (!status || status.managed) return 'none';
@@ -75,7 +75,7 @@ class UpdateCheckStore {
         return this.consentOwed ? 'question' : 'none';
     }
 
-    /** Whether this install may be offered the opt-in question at all. */
+    /** consentOwed says whether this install may be offered the opt-in question. */
     get consentOwed(): boolean {
         const status = this.status;
         return !!status && !status.answered && !status.managed;
@@ -91,7 +91,7 @@ class UpdateCheckStore {
         await this.check(true);
     }
 
-    /** The button. Always asks, whoever asked last. */
+    /** checkNow is the button: it always asks, whoever asked last. */
     async checkNow(): Promise<void> {
         if (await this.check(false)) await this.autoPrepare();
     }
@@ -118,9 +118,10 @@ class UpdateCheckStore {
     }
 
     /**
-     * The automatic half: a newer release this install could take is fetched without being asked for.
-     * Gated per release and day (stampPrepare), so a failure that will not fix itself between two reloads
-     * — no space, no route to the host — is retried once a day. Installing is never decided here.
+     * autoPrepare is the automatic half: the app fetches a newer release this install could take
+     * without being asked. Gated per release and day (stampPrepare), so a failure that cannot fix
+     * itself between two reloads — no space, no route to the host — is retried once a day. Installing
+     * is never decided here.
      */
     async autoPrepare(): Promise<void> {
         const st = this.status;
@@ -211,7 +212,7 @@ class UpdateCheckStore {
         await this.setConsent(enabled);
     }
 
-    /** Write the answer to the preference. The About tab's toggle saves through Settings instead. */
+    /** setConsent writes the answer to the preference. The About tab's toggle saves through Settings instead. */
     async setConsent(enabled: boolean): Promise<void> {
         try {
             await setUpdateCheckConsent(enabled);

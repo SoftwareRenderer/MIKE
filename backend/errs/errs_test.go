@@ -9,7 +9,6 @@ import (
 )
 
 func TestIsNotFoundClassifiesAtAnyWrapDepth(t *testing.T) {
-	// A producer's real shape: entity sentinel wrapping the taxonomy sentinel.
 	entity := fmt.Errorf("task %w", ErrNotFound)
 	reworked := fmt.Errorf("resolve worktree: %w", fmt.Errorf("load task: %w", entity))
 
@@ -34,7 +33,6 @@ func TestIsNotFoundClassifiesAtAnyWrapDepth(t *testing.T) {
 }
 
 func TestConflictClassifiesAndKeepsItsSentence(t *testing.T) {
-	// The producer's sentinel shape: a named error that is a conflict and reads as its own sentence.
 	errTaskRunning := Conflict("task already running")
 	wrapped := fmt.Errorf("start task: %w", errTaskRunning)
 
@@ -67,8 +65,8 @@ func TestConflictClassifiesAndKeepsItsSentence(t *testing.T) {
 }
 
 func TestCancellationIsContextCanceled(t *testing.T) {
-	// ErrCanceled must be context.Canceled itself, not a lookalike: producers already return the stdlib
-	// value, and a distinct sentinel would leave the common case unclassified.
+	// Producers already return the stdlib value, so ErrCanceled is that value and not a
+	// lookalike: a distinct sentinel would leave the common case unclassified.
 	if ErrCanceled != context.Canceled {
 		t.Error("ErrCanceled is not context.Canceled, so existing producers do not classify")
 	}
@@ -80,9 +78,9 @@ func TestCancellationIsContextCanceled(t *testing.T) {
 	}
 }
 
-// An operation's cause is often a lookup that failed — and a failed lookup is not "the thing does not
-// exist". If Operation unwrapped its cause, a broken repository would answer 404 and the UI would say
-// "no such task" about a task that is there.
+// An operation's cause is often a lookup that failed, and a failed lookup is not "the
+// thing does not exist". If `Operation()` unwrapped its cause, a broken repository
+// would answer 404 and report "no such task" about a task that is there.
 func TestOperationDoesNotInheritItsCausesClassification(t *testing.T) {
 	err := Operation("git log", fmt.Errorf("read index: %w", ErrNotFound))
 
@@ -97,8 +95,8 @@ func TestOperationDoesNotInheritItsCausesClassification(t *testing.T) {
 	}
 }
 
-// The sentence is the response body and the cause is the log line; getting either one backwards is the
-// whole leak.
+// The sentence is the response body and the cause is the log line; one of them in
+// the other place is the whole leak.
 func TestOperationKeepsTheSentenceAndTheCauseApart(t *testing.T) {
 	cause := errors.New("exit status 128\nfatal: bad object /home/operator/.git/objects/ab/cdef")
 	err := Operation("git log", cause)
@@ -115,7 +113,7 @@ func TestOperationKeepsTheSentenceAndTheCauseApart(t *testing.T) {
 	if Cause(ErrNotFound) != nil {
 		t.Error("an error with no cause must answer nil, not a zero value")
 	}
-	// Classification survives the handler's own wrapping on the way to the transport.
+	// The classification survives the handler's own wrapping on the way to the transport.
 	if !IsOperation(fmt.Errorf("branch view: %w", err)) {
 		t.Error("IsOperation must see through an ordinary wrap")
 	}

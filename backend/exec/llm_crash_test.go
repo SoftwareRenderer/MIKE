@@ -17,17 +17,17 @@ import (
 	"github.com/google/uuid"
 )
 
-// A mock that ends the body without sseDone leaves what a dying provider leaves: streamed frames and
-// no terminal frame. Reading that to EOF is no error at the HTTP layer, so only the client decides
-// whether the provider died.
+// sseFrame renders one streamed delta. A mock that ends the body without sseDone leaves what a dying
+// provider leaves: streamed frames and no terminal frame. Reading that to EOF is no error at the HTTP
+// layer, so only the client decides whether the provider died.
 func sseFrame(content, finishReason string) string {
 	return fmt.Sprintf(`data: {"choices":[{"delta":{"content":%q},"finish_reason":%s}]}`+"\n\n", content, finishReason)
 }
 
 const sseDone = "data: [DONE]\n\n"
 
-// sseText answers with a text completion. It ends in a question on purpose: a statement with
-// finish_reason=stop reads as a repeated-statement loop, which ends the run for an unrelated reason.
+// sseText answers with a text completion. It ends in a question: a statement with finish_reason=stop reads
+// as a repeated-statement loop, which ends the run for an unrelated reason.
 func sseText(w http.ResponseWriter, content string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	fmt.Fprint(w, sseFrame(content, "null"))
@@ -50,7 +50,7 @@ func sseToolCall(w http.ResponseWriter, id, path string) {
 }
 
 // sseReasoningThenBashCall reasons in two chunks and then asks for a bash call, saying nothing else — the
-// shape whose reasoning the reader is shown rather than withheld.
+// shape in which the reader is shown the reasoning.
 func sseReasoningThenBashCall(w http.ResponseWriter, command string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	fmt.Fprintf(w, `data: {"choices":[{"delta":{"reasoning_content":%q},"finish_reason":null}]}`+"\n\n", "Let me look at what is here before I say anything at all. ")
@@ -229,9 +229,8 @@ func rolesInOrder(t *testing.T, te *TaskExecutor, taskID, threadID string) []str
 	return rolesOf(mustMessages(t, te, taskID, threadID))
 }
 
-// TestLLMCrashMidTurnWithToolCallLeavesNoPartialTurn pins the stored conversation when the provider
-// dies mid-answer on a turn that already ran tools. The dead call must leave no assistant row: that
-// row is what marks its prompt as answered.
+// TestLLMCrashMidTurnWithToolCallLeavesNoPartialTurn: when the provider dies mid-answer on a turn that
+// already ran tools, the dead call leaves no assistant row — that row marks its prompt as answered.
 func TestLLMCrashMidTurnWithToolCallLeavesNoPartialTurn(t *testing.T) {
 	t.Parallel()
 	srv, calls := crashLLM(t,
@@ -264,7 +263,7 @@ func TestLLMCrashMidTurnWithToolCallLeavesNoPartialTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
-	// The tool turn really ran, or this asserts nothing about a mid-turn crash.
+	// The tool turn ran, or the test asserts nothing about a mid-turn crash.
 	var sawAssistant, sawTool bool
 	for _, m := range msgs {
 		switch m.Role {
@@ -287,10 +286,9 @@ func TestLLMCrashMidTurnWithToolCallLeavesNoPartialTurn(t *testing.T) {
 	}
 }
 
-// lastErrorRow returns the content of the thread's last error row, or "".
-// waitForFailureRow waits until the run is failed and its error row is stored. `failTask` writes the
-// failed task row before the error row, so the state alone does not mean the thread is complete —
-// reading it between those two writes is a red under load.
+// waitForFailureRow waits until the run is failed and its error row is stored. failTask writes the failed
+// task row before the error row, so the state alone does not mean the thread is complete — reading it
+// between those two writes is a red under load.
 func waitForFailureRow(t *testing.T, te *TaskExecutor, taskID string, wait time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(wait)
@@ -303,6 +301,7 @@ func waitForFailureRow(t *testing.T, te *TaskExecutor, taskID string, wait time.
 	}
 }
 
+// lastErrorRow returns the content of the thread's last error row, or "".
 func lastErrorRow(msgs []types.TaskMessage) string {
 	last := ""
 	for _, m := range msgs {
@@ -343,9 +342,9 @@ func TestLLMProviderDiesBeforeFirstFrameRetriesThenFailsIntoReview(t *testing.T)
 	assertPromptStillUnanswered(t, msgs)
 }
 
-// TestLLMCompletionWithNoContentFailsIntoReview covers the other nothing: a full completion -
-// terminal frames and all - with no text, reasoning or tool call. Nothing to retry, nothing to
-// settle on, and no reason for the task to keep waiting.
+// TestLLMCompletionWithNoContentFailsIntoReview: the other nothing — a full completion, terminal frames and
+// all, with no text, reasoning or tool call. Nothing to retry, nothing to settle on, and no reason for the
+// task to keep waiting.
 func TestLLMCompletionWithNoContentFailsIntoReview(t *testing.T) {
 	t.Parallel()
 	srv, calls := crashLLM(t, sseEmptyCompletion)
@@ -398,8 +397,8 @@ func mustMessages(t *testing.T, te *TaskExecutor, taskID, threadID string) []typ
 	return msgs
 }
 
-// TestAbortedStreamIsRetriedAndTheTurnCompletes: a provider that dies once is asked again by itself,
-// and the retry's answer is the turn's answer.
+// TestAbortedStreamIsRetriedAndTheTurnCompletes: the run asks a provider that dies once again, and the
+// retry's answer becomes the turn's answer.
 func TestAbortedStreamIsRetriedAndTheTurnCompletes(t *testing.T) {
 	t.Parallel()
 	srv, calls := crashLLM(t,

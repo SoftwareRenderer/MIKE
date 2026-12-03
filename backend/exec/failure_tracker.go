@@ -29,9 +29,8 @@ func (t *failureTracker) failingCall() (name, rawArgs string) {
 	return t.lastFailure.name, t.lastFailure.rawArgs
 }
 
-// recordTurn processes the results of all tool calls in a single turn.
-// Pass an empty slice for a text-only (no tool calls) response.
-// Returns the current consecutive failure count after processing.
+// recordTurn processes every tool call of one turn and gives the consecutive failure count after it. A
+// text-only turn passes an empty slice.
 func (t *failureTracker) recordTurn(results []turnResult) int {
 	if len(results) == 0 {
 		t.reset()
@@ -51,13 +50,13 @@ func (t *failureTracker) recordTurn(results []turnResult) int {
 	}
 
 	if len(sigs) > 1 {
-		// Different tool calls failed — reset counter, start fresh with the last one
+		// A different call failed: the count starts again from this one.
 		t.lastFailure = results[len(results)-1]
 		t.failCount = 1
 		return 1
 	}
 
-	// All failed with the same signature
+	// Every call failed with the same signature.
 	repeat := results[0].signature == t.lastFailure.signature
 	t.lastFailure = results[0]
 	if repeat {

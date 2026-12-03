@@ -1,6 +1,6 @@
-// Package api holds the request-facing domain operations the API is made of - tasks,
-// projects, board state, per-project git - between backend/server and the store, git and
-// exec layers below. Long-running work belongs to backend/exec, not here.
+// Package api holds the request-facing domain operations the API is made of — tasks, projects,
+// board state, per-project git — between backend/server and the store, git and exec layers below.
+// Long-running work belongs to backend/exec, not here.
 package api
 
 import (
@@ -29,7 +29,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// TaskHandler handles task CRUD operations.
+// TaskHandler answers the task routes.
 type TaskHandler struct {
 	store          *store.Store
 	boardStreamMgr *stream.AppStreamManager
@@ -66,7 +66,7 @@ type TaskDeps struct {
 	SandboxMgr  taskSandboxOps
 }
 
-// NewTaskHandler creates a new TaskHandler.
+// NewTaskHandler builds a TaskHandler from its dependencies.
 func NewTaskHandler(deps TaskDeps) *TaskHandler {
 	return &TaskHandler{
 		store:          deps.Store,
@@ -91,7 +91,7 @@ func (h *TaskHandler) refreshTaskPorts(task *types.Task) {
 	}
 }
 
-// EnrichWorktreeExists sets WorktreeExists field based on filesystem state.
+// EnrichWorktreeExists sets WorktreeExists from the filesystem.
 func EnrichWorktreeExists(tasks []types.Task, workspaceDir string) {
 	for i := range tasks {
 		path := filepath.Join(workspaceDir, tasks[i].ProjectID, tasks[i].ID)
@@ -143,7 +143,7 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// attachments is not a field on Task, so it is the one value read back out of the raw
-		// fields - decoded rather than asserted, because `att.(string)` panicked on a number.
+		// fields — decoded rather than asserted, because `att.(string)` panics on a number.
 		var attachments string
 		if _, err := rawBody.decode("attachments", &attachments); err != nil {
 			httputil.JSONError(w, http.StatusBadRequest, err.Error())
@@ -273,7 +273,7 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// HandleByID handles GET/PUT/DELETE for a single task.
+// HandleByID routes one task's request by method.
 func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
@@ -315,13 +315,14 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 			httputil.JSONError(w, http.StatusBadRequest, applyErr.Error())
 			return
 		}
-		// Remount container if not currently running to apply new mount mode (ro vs rw)
+		// The remount applies a changed mount mode, and only a container that is not running can
+		// be remounted.
 		if modeChanged && task.ExecutionState != types.ExecStateRunning && h.executor != nil {
 			h.executor.StopSandbox(task.ID)
 		}
 
-		// When parent_task_id changes, re-derive auto_merge/auto_commit to respect
-		// the new parent's "allow subtask to auto merge" preference
+		// A parent change re-derives auto_merge and auto_commit, which follow the new parent's
+		// "allow subtask to auto merge" preference.
 		if req.ParentTaskID != nil && task.ParentTaskID != originalParentTaskID {
 			skipFields := req.autoMergeFieldsSent()
 			var parentTask *types.Task
@@ -343,7 +344,6 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 		}
 		types.ClearSubtaskBaseBranch(task)
 		task.UpdatedAt = time.Now()
-		// Auto-commit is a prerequisite for auto-merge
 		if task.AutoMerge {
 			task.AutoCommit = true
 		}
@@ -351,7 +351,6 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 			httputil.Fail(w, err, "update task", "task not found")
 			return
 		}
-		// Propagate subtasks_auto_merge change to all descendants
 		if task.SubtasksAutoMerge != originalSubtasksAutoMerge {
 			h.propagateSubtasksAutoMerge(taskID, task.SubtasksAutoMerge)
 		}
@@ -452,8 +451,8 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	task.Status = targetStatus
 	task.UpdatedAt = time.Now()
 
-	// Stop the executor if the task is moved out of In Progress.
-	// This ensures the goroutine exits and HasRunningTasks() reflects the new state.
+	// A task moved out of In Progress stops its executor, so the goroutine exits and
+	// HasRunningTasks() reflects the new state.
 	if originalStatus == types.StatusInProgress && targetStatus != types.StatusInProgress && h.executor != nil {
 		wasTurn := task.ExecutionState.InFlight() || task.ExecutionState == types.ExecStatePaused
 		_ = h.executor.StopTask(taskID)
@@ -468,7 +467,6 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 			h.executor.StopSandbox(taskID)
 		}
 		// Capture branch tip for post-commit diff comparison.
-		// If already set (commit-and-done flow), keep the existing value.
 		if task.BranchTip == "" && task.Branch != "" {
 			project, pErr := h.store.GetProject(projectID)
 			if pErr == nil {
@@ -479,7 +477,7 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else if task.ExecutionState == types.ExecStateCompleted {
-		// Task moved away from Done — reset status so it can run again
+		// A task moved away from Done is idle again, so it can run.
 		task.ExecutionState = types.ExecStateIdle
 	}
 	started := false
@@ -490,7 +488,7 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 		if childErr != nil {
 			// An unreadable child list is not "no children". Starting here could run this
 			// task next to its own subtasks, so the move stands and the auto-start does
-			// not — the user starts it once the read works again.
+			// not — a person starts it once the read works again.
 			logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("children unreadable — not auto-starting: %v", childErr)
 		} else {
 			out := h.startUnderSchedule(projectID, task, children)
@@ -498,8 +496,8 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 			case len(out.startedChildren) > 0:
 				started = true
 			case out.childStartErr != nil:
-				// All subtask starts failed — keep task in_progress (user's
-				// explicit action); record error for visibility.
+				// All subtask starts failed — the task stays in_progress, because a person
+				// asked for this start; the error is recorded for visibility.
 				task.ExecutionState = types.ExecStateIdle
 				task.Output = out.childStartErr.Error()
 			case out.selfStartErr != nil:
@@ -515,7 +513,7 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// Reload after a successful start so the final UpdateTask doesn't clobber the
+	// Reload after a successful start so the final UpdateTask does not overwrite the
 	// branch set by the start path. Re-apply the target status: starting a
 	// subtask instead of this task leaves its row's status stale. Not when the start
 	// found nothing to run and left the row in review — that is where it belongs.
@@ -535,7 +533,6 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Move all descendants to the same column (recursive, leaf-first)
 	// Use task.Status (actual final status) in case auto-start failed and reverted.
 	// Skipped when nothing ran: dragging a parent whose children are all Done must not
 	// pull those Done children into review.
@@ -543,7 +540,6 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 		h.moveAllDescendants(taskID, task.Status)
 	}
 
-	// If a subtask moved to review/done, auto-start the next sibling
 	if task.ParentTaskID != "" && (targetStatus == types.StatusReview || targetStatus == types.StatusDone) {
 		_ = h.executor.AutoStartNextSibling(projectID, taskID, task.ParentTaskID)
 	}
@@ -596,7 +592,6 @@ func (h *TaskHandler) moveAllDescendantsToInProgress(taskID string) {
 // moveAllDescendants recursively moves descendants to target status, leaves first.
 func (h *TaskHandler) moveAllDescendants(taskID string, targetStatus types.Status) {
 	h.eachDescendant(taskID, true, func(d *types.Task) bool {
-		// Skip in-flight descendants
 		if d.ExecutionState.InFlight() {
 			return false
 		}
@@ -606,13 +601,11 @@ func (h *TaskHandler) moveAllDescendants(taskID string, targetStatus types.Statu
 		if targetStatus == types.StatusInProgress && d.Status != types.StatusBacklog {
 			return false
 		}
-		// Stop the executor if the descendant was in In Progress and is being moved out
 		if d.Status == types.StatusInProgress && targetStatus != types.StatusInProgress && h.executor != nil {
 			_ = h.executor.StopTask(d.ID)
 		}
 		d.Status = targetStatus
 		d.UpdatedAt = time.Now().UTC()
-		// Set execution_state based on target column
 		switch targetStatus {
 		case types.StatusDone:
 			d.ExecutionState = types.ExecStateCompleted
@@ -621,7 +614,6 @@ func (h *TaskHandler) moveAllDescendants(taskID string, targetStatus types.Statu
 			}
 		case types.StatusBacklog, types.StatusInProgress, types.StatusReview:
 			if d.ExecutionState == types.ExecStateCompleted {
-				// Moved away from done — reset
 				d.ExecutionState = types.ExecStateIdle
 			}
 			// Keep existing state (failed, stopped, idle) if not overridden above
@@ -647,7 +639,7 @@ func (h *TaskHandler) unfinishedDescendants(taskID string) int {
 	return n
 }
 
-// checkAncestorInProgress checks if any ancestor is In Progress.
+// checkAncestorInProgress reports whether any ancestor of the task is In Progress.
 func (h *TaskHandler) checkAncestorInProgress(task *types.Task) error {
 	visited := make(map[string]struct{})
 	currentID := task.ParentTaskID
@@ -719,21 +711,19 @@ func (h *TaskHandler) handConflictToAgent(w http.ResponseWriter, projectID, task
 	if h.executor != nil {
 		h.executor.ArmCommitAndDone(taskID)
 	}
-	// Already resolving a merge conflict — don't add duplicate messages
+	// Already resolving a merge conflict: add no duplicate messages
 	if task.ExecutionState == types.ExecStateRunning {
 		logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("already resolving merge conflict, skipping")
 		h.boardStreamMgr.BroadcastTaskUpdated(projectID, task)
 		httputil.JSONResponse(w, http.StatusOK, task)
 		return
 	}
-	// Merge conflict — trigger LLM to resolve via user message (handleLazyStart)
+	// The conflict is handed to the model as a user message.
 	logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("merge conflict detected, triggering LLM resolution")
 
-	// Get conflicted files for the prompt
 	worktreePath, _ := h.worktreeMgr.WorktreePath(taskID)
 	conflictedFiles := exec.GetConflictedFiles(worktreePath)
 
-	// Render merge conflict prompt template
 	userContent, pErr := prompts.RenderMergeConflictPrompt(prompts.MergeConflictData{
 		TaskBranch:      task.Branch,
 		TargetBranch:    h.executor.ResolveMergeTarget(projectID, task),
@@ -747,7 +737,6 @@ func (h *TaskHandler) handConflictToAgent(w http.ResponseWriter, projectID, task
 		userContent = "Resolve the merge conflicts and complete the task"
 	}
 
-	// Persist system message in chat.
 	// The executor loop's HasMergeConflict path handles the post-resolution
 	// merge (stage resolved files, commit, pop stash, MergeBranch, mark done).
 	h.store.CreateTaskMessage(&types.TaskMessage{
@@ -759,7 +748,6 @@ func (h *TaskHandler) handConflictToAgent(w http.ResponseWriter, projectID, task
 		CreatedAt: time.Now().UTC(),
 	})
 
-	// Persist user message with conflict context
 	h.store.CreateTaskMessage(&types.TaskMessage{
 		ID:        uuid.New().String(),
 		TaskID:    taskID,
@@ -769,13 +757,12 @@ func (h *TaskHandler) handConflictToAgent(w http.ResponseWriter, projectID, task
 		CreatedAt: time.Now().UTC(),
 	})
 
-	// Move task to In Progress so the board reflects the LLM is working
+	// The board shows the row as In Progress while the resolver works.
 	task.Status = types.StatusInProgress
 	task.UpdatedAt = time.Now()
 	_ = h.store.UpdateTask(task)
 
 	// Release commit lock BEFORE starting LLM (defer release handles this on return)
-	// Start LLM to resolve — handleLazyStart will set executionState=running
 	if h.executor != nil {
 		h.executor.ForwardUserMessage(projectID, taskID, stream.UserMessage{
 			Content:   userContent,
@@ -797,7 +784,6 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Read optional commit_message from request body
 	var body struct {
 		CommitMessage string `json:"commit_message"`
 	}
@@ -874,7 +860,6 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Capture branch tip before merge (for post-commit diff comparison)
 	if task.Branch != "" && projectErr == nil {
 		c := git.Command("", "-C", project.Path, "rev-parse", task.Branch)
 		if out, err := c.CombinedOutput(); err == nil {
@@ -882,9 +867,8 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	// Ensure parent branch exists for child tasks (safety net for manual commit-and-done).
-	// Normally this is done during task start (ensureParentBranch), but if the user
-	// commits a subtask without starting it, the parent branch may not exist yet.
+	// A child task's branch needs its parent's branch to exist. ensureParentBranch normally makes it
+	// at task start, so a subtask committed without being started is the case that finds it missing.
 	if task.ParentTaskID != "" {
 		parent, pErr := h.store.GetTaskByID(task.ParentTaskID)
 		if pErr == nil && parent.Branch == "" {
@@ -892,7 +876,6 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 			if err := h.executor.EnsureParentBranch(projectID, parent); err != nil {
 				logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("failed to ensure parent branch: %v", err)
 			} else {
-				// Reload task with updated parent info
 				reloaded, ok := h.reloadTask(w, projectID, taskID)
 				if !ok {
 					return
@@ -919,7 +902,6 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	// Reload task — MergeBranch may have set merge conflict flag
 	reloaded, ok := h.reloadTask(w, projectID, taskID)
 	if !ok {
 		return
@@ -930,7 +912,6 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Clean merge — move task to Done
 	task.Status = types.StatusDone
 	task.ExecutionState = types.ExecStateCompleted
 	task.UpdatedAt = time.Now()
@@ -939,12 +920,10 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Stop sandbox container
 	if h.executor != nil {
 		h.executor.StopSandbox(taskID)
 	}
 
-	// If a subtask was marked done, auto-start the next sibling
 	if task.ParentTaskID != "" {
 		_ = h.executor.AutoStartNextSibling(projectID, taskID, task.ParentTaskID)
 	}
@@ -954,12 +933,13 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 	httputil.JSONResponse(w, http.StatusOK, task)
 }
 
-// taskTreeDeleter is the interface for task tree deletion.
+// taskTreeDeleter is the subtree deletion the task routes call.
 type taskTreeDeleter interface {
 	deleteTaskTrees(projectID string, taskIDs ...string)
 }
 
-// deleteTaskTrees deletes task and its subtree, then prunes orphans.
+// deleteTaskTrees is the one path that deletes a task: each row's whole subtree goes with it, the
+// branches are pruned once for the batch, and every deleted row is broadcast.
 func (h *TaskHandler) deleteTaskTrees(projectID string, taskIDs ...string) {
 	for _, taskID := range taskIDs {
 		// Read before anything is deleted: the descendants go with their root by CASCADE, so a list
@@ -993,7 +973,7 @@ func (h *TaskHandler) cleanupTask(taskID string, descendants []types.Task) {
 	h.cleanupSingleTask(taskID)
 }
 
-// cleanupSingleTask cleans up a single task.
+// cleanupSingleTask tears down one task.
 func (h *TaskHandler) cleanupSingleTask(taskID string) {
 	// A development version loaded from this task is served from a copy under the extensions tree; the
 	// task's own teardown is what removes it, so no served bytes outlive the task they came from.
@@ -1054,7 +1034,7 @@ func (h *TaskHandler) cleanupSingleTask(taskID string) {
 	}
 }
 
-// startTitleGeneration spawns goroutine to generate task title via LLM.
+// startTitleGeneration asks the model for a title in the background.
 func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -1104,7 +1084,6 @@ func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 			return
 		}
 
-		// Store title generation usage as an invisible message (role='title')
 		// so it appears in project stats but not in the chat UI.
 		if usage != nil {
 			providerName := h.configStore.GetProviderIDByURL(serverURL)
@@ -1174,7 +1153,7 @@ func (h *TaskHandler) HandleInit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("worktree ready")
-	// Enrich with worktree existence so the frontend knows the terminal is available
+	// The board needs worktree existence to know the terminal is available.
 	if h.worktreeMgr != nil && h.configStore != nil {
 		enrichTaskWorktree(task, h.configStore.WorkspaceDir())
 	}
@@ -1183,7 +1162,7 @@ func (h *TaskHandler) HandleInit(w http.ResponseWriter, r *http.Request) {
 	httputil.JSONResponse(w, http.StatusOK, task)
 }
 
-// HandleStart starts task and its descendants via the schedule.
+// HandleStart starts a task and what the schedule picks under it.
 func (h *TaskHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
@@ -1210,7 +1189,7 @@ func (h *TaskHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 	h.respondScheduleOutcome(w, projectID, taskID, out, "start task")
 }
 
-// HandleStop pauses task and its descendants.
+// HandleStop pauses a task and its descendants.
 func (h *TaskHandler) HandleStop(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
@@ -1224,7 +1203,7 @@ func (h *TaskHandler) HandleStop(w http.ResponseWriter, r *http.Request) {
 	h.respondWithTask(w, projectID, taskID)
 }
 
-// HandlePrioritize prioritizes task in provider queue.
+// HandlePrioritize moves a queued task to the front of the provider queue it waits in.
 func (h *TaskHandler) HandlePrioritize(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("taskID")
 	if _, ok := resolveTask(w, r, h.store); !ok {
@@ -1233,7 +1212,7 @@ func (h *TaskHandler) HandlePrioritize(w http.ResponseWriter, r *http.Request) {
 	httputil.JSONResponse(w, http.StatusOK, map[string]any{"promoted": h.executor.PrioritizeQueuedTask(taskID)})
 }
 
-// HandleDismissMemoryAlert dismisses memory alert on task row.
+// HandleDismissMemoryAlert records that a person dismissed the task's memory alert.
 func (h *TaskHandler) HandleDismissMemoryAlert(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")

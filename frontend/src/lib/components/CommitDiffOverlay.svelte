@@ -8,9 +8,9 @@
     import ImageDiffModal from './ImageDiffModal.svelte';
     import ArchiveModal from './ArchiveModal.svelte';
     import { highlightLinesAsync } from '$lib/highlighter';
-    // Token colors for the highlighted spans below. This overlay's side-by-side columns put that HTML
-    // straight in .diff-line-content (no .diff-text wrapper), so it reads the shared table rather than
-    // carrying a copy of its own — the copy it did carry was already missing a token.
+    // The colors of the highlighted spans below. This overlay's side-by-side columns put that HTML straight
+    // into .diff-line-content (no .diff-text wrapper), so it reads the shared table instead of carrying a
+    // copy of its own.
     import '$lib/styles/token-colors.css';
     import '$lib/styles/diff-viewer.css';
     import { escapeHtml } from '$lib/utils/format';
@@ -72,14 +72,13 @@
 
     let archiveModal = $state<DiffArchiveRequest | null>(null);
 
-    // Syntax highlight cache: path -> Map<lineText, highlightedHtml>
-    // Populated asynchronously via $effect (language packages loaded lazily).
+    /** The syntax highlight cache: path -> Map<lineText, highlightedHtml>. An $effect fills it, and the
+     * language packages are loaded lazily. */
     let highlightMap = $state<Record<string, Map<string, string>>>({});
 
     $effect(() => {
         const _files = diffFiles;
         const _commitHash = commit.hash;
-        // Async highlight computation — runs when diff files change
         (async () => {
             const result: Record<string, Map<string, string>> = {};
             for (const file of _files) {
@@ -112,13 +111,14 @@
         return highlightMap[formatPath(path)]?.get(text) || '';
     }
 
-    // Max change lines to show before truncating a file
+    /** TRUNCATE_AFTER is the number of change lines a file shows before it is truncated. */
     const TRUNCATE_AFTER = 60;
 
-    /** Build side-by-side rows for a file, optionally truncated to first N change lines. */
+    /** buildSideBySideRows builds the side-by-side rows of a file, truncated to the first N change lines
+     * when asked. */
     function buildRowsForFile(rows: DiffRow[], expanded: boolean): SideBySideRow[] {
         if (expanded) return buildSideBySideRows(rows);
-        // Truncate: keep rows until we've seen TRUNCATE_AFTER change lines
+        // Rows are kept until TRUNCATE_AFTER change lines have been seen.
         const truncated: DiffRow[] = [];
         let changeCount = 0;
         for (const row of rows) {
@@ -131,8 +131,6 @@
         return buildSideBySideRows(truncated);
     }
 
-    // Pre-compute side-by-side rows for all files.
-    // Recomputes when diff or expandedFiles changes.
     let fileRows = $derived.by(() => {
         const result: Record<string, SideBySideRow[]> = {};
         for (const file of diffFiles) {
@@ -141,12 +139,12 @@
         return result;
     });
 
-    /** Check if a file has more change lines than the threshold. */
+    /** fileIsTruncated says whether a file has more change lines than the threshold. */
     function isTruncated(rows: DiffRow[]): boolean {
         return rows.filter(r => r.variant === 'added' || r.variant === 'removed').length > TRUNCATE_AFTER;
     }
 
-    /** Get the index to slice rows at for unified view truncation. */
+    /** unifiedSlice answers the index to slice the rows at for the unified view's truncation. */
     function getUnifiedTruncateIndex(rows: DiffRow[]): number {
         let changeCount = 0;
         for (let i = 0; i < rows.length; i++) {
@@ -158,7 +156,7 @@
         return rows.length;
     }
 
-    // Expanded file state — track which truncated files are fully expanded
+    // Which truncated files are fully expanded.
     let expandedFiles = $state<Set<string>>(new Set());
 
     function toggleExpand(path: string) {
@@ -175,7 +173,6 @@
         return expandedFiles.has(path);
     }
 
-    // Collapsed file state — track which files are collapsed
     let collapsedFiles = $state<Set<string>>(new Set());
 
     function toggleFile(path: string) {
@@ -192,7 +189,7 @@
         return collapsedFiles.has(path);
     }
 
-    // Format file path for display (strip a/b/ prefix)
+    /** displayPath strips the a/b/ prefix from a file path. */
     function formatPath(path: string): string {
         return path.replace(/^[ab]\//, '');
     }
@@ -201,7 +198,6 @@
         onFileSelected(formatPath(path));
     }
 
-    // Handle keyboard navigation
     function handleKeydown(e: KeyboardEvent) {
         if (e.key === 'ArrowLeft' && hasNext) {
             e.preventDefault();
@@ -212,11 +208,9 @@
         }
     }
 
-    // Compute total stats
     let totalAdded = $derived(diffFiles.reduce((sum, f) => sum + f.added, 0));
     let totalRemoved = $derived(diffFiles.reduce((sum, f) => sum + f.removed, 0));
 
-    // Full message tooltip — shown when subject is clicked
     let showFullMessage = $state(false);
     // svelte-ignore non_reactive_update — DOM ref via bind:this
     let subjectBtnEl: HTMLButtonElement | null = null;
@@ -238,8 +232,8 @@
         return parts.join('\n');
     });
 
-    // Diff view mode: 'split' (side-by-side) or 'unified' (single column)
-    // Mobile always uses unified; desktop defaults to split with a toggle
+    // The diff view mode: 'split' (side by side) or 'unified' (one column). Mobile is always unified; a
+    // desktop starts split and has a toggle.
     let diffMode = $state<'split' | 'unified'>('split');
     let useUnifiedView = $derived(!!isMobile || diffMode === 'unified');
 
@@ -249,9 +243,9 @@
 
     useClickOutside(() => subjectBtnEl, () => { showFullMessage = false; }, { event: 'click' });
 
-    // Side-by-side horizontal scroll sync (per-file)
-    // Each file section has its own pair of scroll columns that must sync independently.
-    // bind:this uses object member expressions (svelte-compatible in {#each} loops).
+    // Side-by-side horizontal scroll sync, per file. Each file section has its own pair of scroll columns,
+    // and each pair syncs on its own. bind:this uses object member expressions, which Svelte accepts inside
+    // {#each} loops.
     let scrollLefts = $state<Record<string, HTMLDivElement | undefined>>({});
     let scrollRights = $state<Record<string, HTMLDivElement | undefined>>({});
     let syncingScroll = $state(false);
@@ -268,7 +262,7 @@
                 readyKeys.push(key);
             }
         }
-        // Attach listeners to ready pairs
+        // The listeners of the pairs that are ready.
         for (const key of readyKeys) {
             if (scrollListeners.has(key)) continue; // already attached
             const left = _lefts[key]!;
@@ -290,7 +284,7 @@
             scrollListeners.set(key, { onLeft: onLeftScroll, onRight: onRightScroll });
         }
         return () => {
-            // Cleanup only the listeners added in this effect run
+            // Only the listeners this effect run added are removed.
             for (const key of readyKeys) {
                 const l = scrollListeners.get(key);
                 if (l) {
@@ -304,7 +298,6 @@
 </script>
 
 <div class="commit-diff-overlay" role="dialog" tabindex="-1" onkeydown={handleKeydown}>
-    <!-- Header bar -->
     <div class="diff-header">
         <div class="diff-header-left">
             <button class="close-btn" onclick={onClose} title={t('diff.closeDiffAria')} aria-label={t('diff.closeDiffAria')}>
@@ -377,7 +370,6 @@
         {/if}
     </div>
 
-    <!-- Content area -->
     <div class="diff-body">
         {#if loading}
             <div class="diff-loading-center">{t('diff.loadingDiff')}</div>
@@ -391,7 +383,6 @@
                     {@const image = imageRequest(file, cleanPath)}
                     {@const archive = archiveRequest(file, cleanPath)}
                     <section class="diff-file-section">
-                        <!-- File header (collapsible, sticky) -->
                         <button
                             type="button"
                             class="diff-file-header"
@@ -412,7 +403,6 @@
                             </span>
                         </button>
 
-                        <!-- File content (when expanded) -->
                         {#if !collapsed}
                             <div class="diff-file-slide" transition:slide={{ duration: 200 }}>
                                 {#if file.rows.length === 0}
@@ -442,7 +432,6 @@
                                     </div>
                                 {/if}
                             {:else if useUnifiedView}
-                                <!-- Unified diff view (mobile) -->
                                 {@const unifiedRows = isExpanded(file.path) ? file.rows : file.rows.slice(0, getUnifiedTruncateIndex(file.rows))}
                                 <div class="diff-unified-body">
                                     <div class="diff-unified-scroll" role="button" tabindex="0" onclick={() => handleFileClick(file.path)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleFileClick(file.path); } }}>
@@ -473,10 +462,8 @@
                                     </button>
                                 {/if}
                             {:else}
-                                <!-- Side-by-side view (desktop) -->
                                 {@const rows = fileRows[file.path]}
                                 <div class="diff-sbs-body">
-                                    <!-- Column headers -->
                                     <div class="diff-sbs-header-row">
                                         <div class="diff-sbs-col-header">
                                             <span class="diff-sbs-label">{t('diff.oldSide')}</span>
@@ -485,7 +472,6 @@
                                             <span class="diff-sbs-label">{t('diff.newSide')}</span>
                                         </div>
                                     </div>
-                                    <!-- Scrollable columns -->
                                     <div class="diff-sbs-columns" role="button" tabindex="0" onclick={() => handleFileClick(file.path)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleFileClick(file.path); } }}>
                                     <!-- Left column (old) -->
                                     <div class="diff-sbs-column diff-sbs-left">
@@ -568,7 +554,6 @@
         overflow: hidden;
     }
 
-    /* Header */
     .diff-header {
         display: flex;
         align-items: center;
@@ -631,7 +616,6 @@
     .diff-commit-subject-btn.expanded .diff-subject-caret {
         transform: rotate(180deg);
     }
-    /* Tooltip for full commit message */
     .diff-commit-body-tooltip {
         position: absolute;
         top: calc(100% + 6px);
@@ -752,7 +736,6 @@
         outline-offset: 1px;
     }
 
-    /* Body */
     .diff-body {
         flex: 1;
         display: flex;
@@ -769,7 +752,6 @@
         font-size: var(--text-sm);
     }
 
-    /* Files scroll area */
     .diff-files-scroll {
         flex: 1;
         overflow-y: auto;
@@ -777,7 +759,6 @@
         padding: 0 16px 24px 16px;
     }
 
-    /* File section — card-like */
     .diff-file-section {
         margin-bottom: 16px;
         margin-top: 12px;
@@ -843,7 +824,6 @@
         color: var(--color-status-red);
     }
 
-    /* Binary notice */
     .diff-binary-notice {
         margin-top: 2px;
         border: 1px solid var(--color-border);
@@ -855,7 +835,6 @@
         font-style: italic;
     }
 
-    /* Deleted file notice */
     .diff-deleted-notice {
         margin-top: 2px;
         border: 1px solid var(--color-border);
@@ -868,7 +847,6 @@
         opacity: 0.8;
     }
 
-    /* Empty file notice */
     .diff-empty-file-notice {
         margin-top: 2px;
         border: 1px solid var(--color-border);
@@ -880,7 +858,6 @@
         font-style: italic;
     }
 
-    /* Column headers row */
     .diff-sbs-header-row {
         display: flex;
         border-bottom: 1px solid var(--color-border);
@@ -897,7 +874,6 @@
         background: var(--color-surface-0);
     }
 
-    /* Two columns side by side */
     .diff-sbs-columns {
         display: flex;
         overflow: hidden;
@@ -912,12 +888,10 @@
         border-right: none;
     }
 
-    /* Scrollable content area per column */
     .diff-sbs-scroll {
         overflow-x: auto;
     }
 
-    /* Individual line within a column */
     .diff-sbs-line {
         display: flex;
         font-size: var(--text-sm);
@@ -949,7 +923,6 @@
         cursor: text;
         overflow: visible;
     }
-    /* Colored lines: background on content, expands to text width */
     .diff-sbs-line.added .diff-line-content {
         background: rgb(from var(--color-git-added) r g b / 0.15);
         min-width: max-content;
@@ -959,7 +932,6 @@
         min-width: max-content;
     }
 
-    /* Expand button for truncated files */
     .diff-expand-btn {
         display: block;
         width: 100%;
@@ -993,7 +965,6 @@
         }
     }
 
-    /* Diff mode toggle button */
     .diff-mode-toggle {
         display: flex;
         align-items: center;
@@ -1019,7 +990,6 @@
         outline-offset: -2px;
     }
 
-    /* Unified diff view (mobile) */
     .diff-unified-body {
         border: 1px solid var(--color-border);
         border-top: none;

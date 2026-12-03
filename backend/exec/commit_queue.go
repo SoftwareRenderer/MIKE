@@ -16,8 +16,7 @@ func NewCommitQueue() *CommitQueue {
 	}
 }
 
-// Acquire blocks until the project's previous commit operation completes,
-// then returns a release function.
+// Acquire blocks until the project's previous commit operation finishes, and gives its release function.
 func (cq *CommitQueue) Acquire(projectID string) (release func()) {
 	cq.mu.Lock()
 	done, ok := cq.projects[projectID]

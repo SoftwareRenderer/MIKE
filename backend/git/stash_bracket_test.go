@@ -13,8 +13,8 @@ import (
 )
 
 // blockStashRef makes `git stash push` fail while leaving the repository usable — a directory where
-// the stash ref belongs. An index lock is the obvious injection and the wrong one: it blocks the
-// forced checkout too, so a test built on it passes even when the bracket proceeds and loses work.
+// the stash ref belongs. An index lock is not usable as the injection: it blocks the forced
+// checkout too, so a test built on it passes even when the bracket proceeds and loses work.
 func blockStashRef(t *testing.T, dir string) (release func()) {
 	t.Helper()
 	commonDir := strings.TrimSpace(runGitOutput(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
@@ -28,8 +28,8 @@ func blockStashRef(t *testing.T, dir string) (release func()) {
 	return func() { _ = os.RemoveAll(blocked) }
 }
 
-// TestWithStashDoesNotRunTheWorkWhenTheStashFails: with the push refused, the work is still in the
-// working tree and the caller never reaches the forced checkout.
+// TestWithStashDoesNotRunTheWorkWhenTheStashFails holds that with the push refused the work is still in
+// the working tree and the caller never reaches the forced checkout.
 func TestWithStashDoesNotRunTheWorkWhenTheStashFails(t *testing.T) {
 	repoDir, projID, _, _, _, wm := setupStashTest(t)
 	release := blockStashRef(t, repoDir)
@@ -59,8 +59,8 @@ func TestWithStashDoesNotRunTheWorkWhenTheStashFails(t *testing.T) {
 	}
 }
 
-// TestWithStashRunsAndRestoresWithNothingToStash: a clean tree is not a failure. git took nothing,
-// so there is nothing to restore and nothing on the stack may be touched — the entry that is
+// TestWithStashRunsAndRestoresWithNothingToStash holds that a clean tree is not a failure: git took
+// nothing, so there is nothing to restore and nothing on the stack may be touched — the entry that is
 // already there belongs to somebody else.
 func TestWithStashRunsAndRestoresWithNothingToStash(t *testing.T) {
 	repoDir, projID, _, _, _, wm := setupStashTest(t)
@@ -83,7 +83,7 @@ func TestWithStashRunsAndRestoresWithNothingToStash(t *testing.T) {
 	}
 }
 
-// TestWithStashRestoresTheEntryItCreated: ours comes back, the user's stays on the stack.
+// TestWithStashRestoresTheEntryItCreated pins that WithStash restores its own entry, not the user's.
 func TestWithStashRestoresTheEntryItCreated(t *testing.T) {
 	repoDir, projID, _, _, _, wm := setupStashTest(t)
 	userHash := seedUserStash(t, wm, repoDir)
@@ -111,8 +111,8 @@ func TestWithStashRestoresTheEntryItCreated(t *testing.T) {
 	}
 }
 
-// TestWithStashLeavesAnUnappliableEntry: a restore that conflicts must not also delete the saved
-// state, whatever the caller does next.
+// TestWithStashLeavesAnUnappliableEntry holds that a restore which conflicts must not also delete the
+// saved state, whatever the caller does next.
 func TestWithStashLeavesAnUnappliableEntry(t *testing.T) {
 	repoDir, projID, _, _, _, wm := setupStashTest(t)
 	wt := stashWorktree(t, wm, repoDir, projID, "bracket-one-opal")

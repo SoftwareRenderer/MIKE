@@ -112,7 +112,7 @@ describe('a queued send the server refuses', () => {
         expect(mod.getDroppedTaskIds().has('gone')).toBe(true);
         expect(await mod.getRefusedSends(PROJECT, 'gone')).toHaveLength(1);
 
-        // The user hit send again: a fresh attempt is pending, so neither the replay's own memory nor
+        // The person hit send again: a fresh attempt is pending, so neither the replay's own memory nor
         // the stored verdict is news any more.
         await queueSend('gone', 'trying again');
 

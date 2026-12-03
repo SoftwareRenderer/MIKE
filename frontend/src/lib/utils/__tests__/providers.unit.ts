@@ -95,7 +95,7 @@ describe('resolvePair', () => {
         expect(r.provider?.name).toBe('pi');
         expect(r.modelName).toBe('pi');
         expect(r.url).toBe('agent://pi');
-        // Even an empty configured model resolves for agents
+        // Even an empty configured model resolves for agents.
         const r2 = resolvePair(cfg, 'pi', '');
         expect(r2.modelName).toBe('pi');
         expect(r2.provider).not.toBeNull();

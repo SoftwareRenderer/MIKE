@@ -42,7 +42,7 @@ var (
 	ErrNoPasskeyForHost = errors.New("no passkey is registered for this host")
 
 	// ErrHostCannotHostPasskeys refuses a ceremony at a bare IP address. A credential is stamped with a
-	// hostname, and a verifier will not accept an address as a relying-party id, so MIKE reached at
+	// hostname, and a verifier refuses an address as a relying-party id, so MIKE reached at
 	// https://192.168.1.10:3000 has no passkey to offer. The operator names the host instead — a
 	// hostname in MIKE_ALLOWED_HOSTS, which is what the Host pinning already asks for.
 	ErrHostCannotHostPasskeys = errors.New("this address cannot use passkeys; open MIKE by its hostname")
@@ -318,7 +318,7 @@ func (p *Passkeys) FinishAssertion(ctx context.Context, host RelyingHost, ticket
 		// The signature verified, so this is the person's key — the question is whether it is a copy.
 		// A credential that cannot be synchronized has one counter and it must never go backwards. A
 		// synchronized one has no counter that means anything across devices, so it is reported and
-		// accepted rather than refusing a person who has just unlocked their phone.
+		// accepted rather than refusing a person who unlocked their phone.
 		if !credential.Flags.BackupEligible {
 			logging.For(logging.Auth).Errorf(
 				"refused a passkey for %s whose signature counter went backwards (credential %s): a key that "+
