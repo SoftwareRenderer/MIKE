@@ -13,7 +13,7 @@ import (
 	"mike/backend/types"
 )
 
-// fsSearchGet sends one file search the way the task view's @ picker sends it: with a project and a task.
+// fsSearchGet sends one file search as the task view's @ picker sends it: with a project and a task.
 func fsSearchGet(t *testing.T, s *Server, projectID, taskID string) *httptest.ResponseRecorder {
 	t.Helper()
 	v := url.Values{"project": {projectID}, "task": {taskID}, "q": {""}}
@@ -54,9 +54,8 @@ func fsSearchProjectRoot(t *testing.T, repo string) string {
 	return resolved
 }
 
-// TestFSSearchOfATaskAnswersFromItsWorktree: the @ picker in a task's chat input asks for that task's files,
-// so the answer has to come from the task's worktree. The file that exists only in the project directory is
-// what shows the search really was limited to the worktree.
+// TestFSSearchOfATaskAnswersFromItsWorktree answers the @ picker in a task's chat input from that task's
+// worktree. The file that exists only in the project directory shows the search was limited to the worktree.
 func TestFSSearchOfATaskAnswersFromItsWorktree(t *testing.T) {
 	s := testServer(t)
 	repo := testgit.Repo(t)
@@ -64,7 +63,7 @@ func TestFSSearchOfATaskAnswersFromItsWorktree(t *testing.T) {
 	if err := s.store.CreateProject(&types.Project{ID: projID, Name: "FS Search Worktree", Path: repo}); err != nil {
 		t.Fatal(err)
 	}
-	// Written but never committed, so this file is in the project directory and in no worktree made from its
+	// Written but never committed: the file is in the project directory and in no worktree made from its
 	// history.
 	testgit.WriteFile(t, repo, "project-only.txt", "project\n")
 
@@ -89,9 +88,9 @@ func TestFSSearchOfATaskAnswersFromItsWorktree(t *testing.T) {
 	}
 }
 
-// TestFSSearchOfATaskWithoutAWorktreeAnswersFromTheProject: a task that has never run has no worktree
-// directory, because the executor creates one when the task starts. The only directory holding files that
-// task can name is the project's.
+// TestFSSearchOfATaskWithoutAWorktreeAnswersFromTheProject answers from the project directory for a task that
+// never ran, which has no worktree directory because the executor creates one when the task starts. The
+// project's directory is the only one holding files that task can name.
 func TestFSSearchOfATaskWithoutAWorktreeAnswersFromTheProject(t *testing.T) {
 	s := testServer(t)
 	repo := testgit.Repo(t)
@@ -114,9 +113,9 @@ func TestFSSearchOfATaskWithoutAWorktreeAnswersFromTheProject(t *testing.T) {
 	}
 }
 
-// TestFSSearchOfAMissingTaskIsRefused: a task is honoured only when it belongs to the project the same
-// request names. Without that check, a request naming a task that does not exist would be answered with the
-// project's own files, because a missing worktree falls back to that directory.
+// TestFSSearchOfAMissingTaskIsRefused honours a task only when it belongs to the project the same request
+// names. Without that check, a request naming a task that does not exist is answered with the project's own
+// files, because a missing worktree falls back to that directory.
 func TestFSSearchOfAMissingTaskIsRefused(t *testing.T) {
 	s := testServer(t)
 	repo := testgit.Repo(t)
@@ -131,11 +130,10 @@ func TestFSSearchOfAMissingTaskIsRefused(t *testing.T) {
 	}
 }
 
-// TestFSSearchOfATaskOfAnotherProjectIsRefused: the project and the task in a request arrive uncorrelated, so
-// a request that pairs one project with another project's task has to be refused. This matters here because
-// the handler answers some task requests with the requesting project's own files, so a request whose task was
-// never checked could be answered instead of refused. A task of another project is refused exactly as a
-// missing one is, so nobody can use the status code to ask whether a task exists.
+// TestFSSearchOfATaskOfAnotherProjectIsRefused refuses a request that pairs one project with another
+// project's task: the two arrive uncorrelated. The handler answers some task requests with the requesting
+// project's own files, so an unchecked task would be answered instead of refused. A task of another project is
+// refused exactly as a missing one is, so the status code cannot be used to ask whether a task exists.
 func TestFSSearchOfATaskOfAnotherProjectIsRefused(t *testing.T) {
 	s := testServer(t)
 	repoA := testgit.Repo(t)
@@ -158,9 +156,9 @@ func TestFSSearchOfATaskOfAnotherProjectIsRefused(t *testing.T) {
 		t.Fatalf("status = %d, want 404: %s", rr.Code, strings.TrimSpace(rr.Body.String()))
 	}
 
-	// The same request against a task of another project that does have a worktree. The worktree directory is
-	// found by task id alone, so a request whose task was never checked against its project is the one that
-	// would answer with a different project's files.
+	// The same request against a task of another project that has a worktree. The worktree directory is found
+	// by task id alone, so a request whose task was never checked against its project answers with a different
+	// project's files.
 	const foreignWorktreeTask = "tb-with-worktree"
 	if err := s.store.CreateTask(&types.Task{ID: foreignWorktreeTask, ProjectID: "fs-search-b", Title: "tb2", Status: types.StatusInProgress}); err != nil {
 		t.Fatal(err)

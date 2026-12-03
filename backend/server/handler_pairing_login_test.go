@@ -33,8 +33,8 @@ func finishWithoutCredential(t *testing.T, s *Server, ticket string) *httptest.R
 	return testResponse(t, s, ceremonyPost(t, "/api/auth/passkey/register/finish", map[string]any{"ticket": ticket}, plainCeremony))
 }
 
-// With the switch closed a body without a credential is a malformed ceremony, and a malformed ceremony
-// has spent nothing.
+// TestPairingCodeSignInIsClosedUntilTheOperatorOpensIt treats a body without a credential as a malformed
+// ceremony while the switch is closed, and a malformed ceremony has spent nothing.
 func TestPairingCodeSignInIsClosedUntilTheOperatorOpensIt(t *testing.T) {
 	s := testServer(t)
 	code := mintPairingCode(t, s)
@@ -64,8 +64,9 @@ func TestPairingCodeSignInIsClosedUntilTheOperatorOpensIt(t *testing.T) {
 	}
 }
 
-// The code is typed once, the browser cannot make a passkey, and the session arrives. One code buys one
-// thing, so the passkey it could have bought is gone with it.
+// TestPairingCodeSignInOpensASessionAndSpendsTheCode signs in a browser that cannot make a passkey with a
+// code typed once, and the session arrives. One code buys one thing, so the passkey it could have bought is
+// gone with it.
 func TestPairingCodeSignInOpensASessionAndSpendsTheCode(t *testing.T) {
 	s := pairingLoginServer(t)
 	code := mintPairingCode(t, s)
@@ -114,8 +115,8 @@ func TestPairingCodeSignInOpensASessionAndSpendsTheCode(t *testing.T) {
 	}
 }
 
-// The door is the registration route: a ticket from the other ceremony is refused at it, and the refusal
-// spends nothing.
+// TestPairingCodeSignInRefusesAnotherCeremonysTicket answers at the registration route, which is the door: a
+// ticket from the other ceremony is refused at it, and the refusal spends nothing.
 func TestPairingCodeSignInRefusesAnotherCeremonysTicket(t *testing.T) {
 	s := pairingLoginServer(t)
 	registerTestPasskey(t, s)
@@ -134,7 +135,8 @@ func TestPairingCodeSignInRefusesAnotherCeremonysTicket(t *testing.T) {
 	}
 }
 
-// With the switch open the ordinary pairing is unchanged: a credential response is verified and written.
+// TestPairingCodeSignInLeavesTheCeremonyAlone keeps the ordinary pairing unchanged with the switch open: a
+// credential response is verified and written.
 func TestPairingCodeSignInLeavesTheCeremonyAlone(t *testing.T) {
 	s := pairingLoginServer(t)
 
@@ -150,7 +152,7 @@ func TestPairingCodeSignInLeavesTheCeremonyAlone(t *testing.T) {
 	}
 }
 
-// A ticket that never was is refused, either side of the switch.
+// TestPairingCodeSignInNeedsALiveTicket refuses a ticket that never was, on either side of the switch.
 func TestPairingCodeSignInNeedsALiveTicket(t *testing.T) {
 	s := pairingLoginServer(t)
 
@@ -166,7 +168,8 @@ func TestPairingCodeSignInNeedsALiveTicket(t *testing.T) {
 	}
 }
 
-// The login gate offers its code-only control only where the server would honour it.
+// TestAuthSessionReportsThePairingCodeSwitch offers the code-only control of the login gate only where the
+// server would honour it.
 func TestAuthSessionReportsThePairingCodeSwitch(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -186,8 +189,8 @@ func TestAuthSessionReportsThePairingCodeSwitch(t *testing.T) {
 	}
 }
 
-// The credential field arrives as raw JSON, so a client that says "no credential" with `null` means the
-// same request as one that leaves the field out.
+// TestPairingCodeSignInReadsANullResponseAsAbsence reads the credential field as raw JSON, so a client that
+// says "no credential" with `null` means the same request as one that leaves the field out.
 func TestPairingCodeSignInReadsANullResponseAsAbsence(t *testing.T) {
 	s := pairingLoginServer(t)
 	code := mintPairingCode(t, s)

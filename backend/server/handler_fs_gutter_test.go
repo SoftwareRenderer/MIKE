@@ -1,14 +1,14 @@
 package server
 
-// The editor's gutter asks one question per working-tree line: did `git diff HEAD` touch it? The answer
-// arrives as GET /api/fs/read's gutter_markers, derived from git.ParseUnifiedDiff — the product's only
-// diff grammar. These are the shapes that grammar has to answer.
+// The editor's gutter asks one question per working-tree line: did git diff HEAD touch it? The answer arrives
+// as GET /api/fs/read's gutter_markers, derived from git.ParseUnifiedDiff() — the product's only diff grammar.
+// These cases cover the shapes that grammar answers.
 
 import (
 	"testing"
 )
 
-// The lines every patch below repeats: git always writes them before the first hunk.
+// diffHeader is the lines every patch below repeats: git writes them before the first hunk.
 const diffHeader = `diff --git a/f.txt b/f.txt
 index 1234567..89abcde 100644
 --- a/f.txt
@@ -55,8 +55,7 @@ func TestGutterMarkers(t *testing.T) {
 			want: map[int][]string{2: {"modified"}},
 		},
 		{
-			// The parser this replaces marked line 2 "modified" *and* "removed" here: the second deletion
-			// was never accounted for. A line that exists is not removed.
+			// A line that exists is not removed, whatever the hunk counts against it.
 			name: "several deletions replaced by one addition mark one line modified",
 			patch: diffHeader + `@@ -1,4 +1,3 @@
  a

@@ -33,8 +33,8 @@ func readTurns(t *testing.T, s *Server, path string) ([]turnRow, http.Header) {
 	return turns, rr.Header()
 }
 
-// The case the chat header hits: a task whose newest turn is long answers its window with answers only,
-// and still names the prompt that opened the turn.
+// TestTurnsRouteNamesThePromptTheWindowLeftOut covers the case the chat header hits: a task whose newest turn
+// is long answers its window with answers only, and still names the prompt that opened the turn.
 func TestTurnsRouteNamesThePromptTheWindowLeftOut(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -63,7 +63,7 @@ func TestTurnsRouteNamesThePromptTheWindowLeftOut(t *testing.T) {
 	}
 }
 
-// Prompts a page at a time, each one handed over once.
+// TestTurnsRoutePagesOlderPrompts hands over prompts a page at a time, each one once.
 func TestTurnsRoutePagesOlderPrompts(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -147,8 +147,8 @@ func TestTurnsRouteRefusesACursorItDidNotIssue(t *testing.T) {
 	}
 }
 
-// The turns route resolves the task in the path before it reads any row, and answers 404 for a task it
-// cannot find — including one that lives under another project.
+// TestTurnsRouteAnswersNotFoundForATaskItCannotReach resolves the task in the path before it reads any row,
+// and answers 404 for a task it cannot find, including one that lives under another project.
 func TestTurnsRouteAnswersNotFoundForATaskItCannotReach(t *testing.T) {
 	s := testServer(t)
 	projA, taskA, projB, _ := twoProjectFixture(t, s)
@@ -171,7 +171,8 @@ func TestTurnsRouteAnswersNotFoundForATaskItCannotReach(t *testing.T) {
 	}
 }
 
-// A prompt's cursor is the floor that stops a window at that prompt.
+// TestTurnsRouteHandsOutTheCursorThatFloorsAWindow gives a prompt the cursor that is the floor stopping a
+// window at that prompt.
 func TestTurnsRouteHandsOutTheCursorThatFloorsAWindow(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)

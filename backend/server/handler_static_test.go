@@ -21,7 +21,8 @@ func staticGet(t *testing.T, s *Server, path string) *httptest.ResponseRecorder 
 
 var noncePattern = regexp.MustCompile(`nonce="([^"]+)"`)
 
-// A constant nonce is a published CSP bypass, so "/" carries a fresh one per request.
+// TestRootServesTheInjectedDocumentWithItsOwnNonce gives "/" a fresh nonce per request: a constant nonce is a
+// published CSP bypass.
 func TestRootServesTheInjectedDocumentWithItsOwnNonce(t *testing.T) {
 	s := testServer(t)
 
@@ -65,7 +66,8 @@ func TestAssetServedFromTheInjectedTree(t *testing.T) {
 	}
 }
 
-// An index of the asset directory hands an unauthenticated caller every chunk the build made.
+// TestAssetDirectoryIsNotListed withholds an index of the asset directory, which would hand an
+// unauthenticated caller every chunk the build made.
 func TestAssetDirectoryIsNotListed(t *testing.T) {
 	s := testServer(t)
 
@@ -78,7 +80,8 @@ func TestAssetDirectoryIsNotListed(t *testing.T) {
 	}
 }
 
-// An empty 200 would boot a blank page the client then caches.
+// TestRootRefusesWhenTheDocumentIsAbsent refuses instead of answering an empty 200, which would boot a blank
+// page the client then caches.
 func TestRootRefusesWhenTheDocumentIsAbsent(t *testing.T) {
 	s := testServerWithAssets(t, fstest.MapFS{}, nil)
 
@@ -99,9 +102,9 @@ func routerResponse(t *testing.T, s *Server, req *http.Request) *httptest.Respon
 	return rr
 }
 
-// The SPA sits behind the mux, so a request the mux refused must stay the mux's answer: a catch-all that
-// outranked it would hand the application document to a wrong verb on an API path, and the client would
-// read HTML where it asked for JSON.
+// TestTheSPANeverSwallowsTheMuxsVerbRefusal keeps the answer of the mux for a request the mux refused,
+// because the SPA sits behind it: a catch-all that outranked it would hand the application document to a
+// wrong verb on an API path, and the client would read HTML where it asked for JSON.
 func TestTheSPANeverSwallowsTheMuxsVerbRefusal(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -144,7 +147,8 @@ func TestTheSPANeverSwallowsTheMuxsVerbRefusal(t *testing.T) {
 	}
 }
 
-// The SPA is a construction requirement, not a route that may be missing.
+// TestServerRefusesNoAssetsAtAll treats the SPA as a construction requirement, not a route that may be
+// missing.
 func TestServerRefusesNoAssetsAtAll(t *testing.T) {
 	if _, err := NewServer(startup.Config{}, nil, nil, nil); err == nil {
 		t.Fatal("NewServer with no assets: got a server, want an error")

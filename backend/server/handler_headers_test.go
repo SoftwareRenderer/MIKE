@@ -12,10 +12,10 @@ import (
 	"mike/backend/startup"
 )
 
-// TestSessionCookieSecureFlag pins what decides the Secure flag. A TLS-terminating proxy is the
-// case that cannot be read from this process's own configuration — nothing about MIKE says
-// "encrypted" — so the answer comes from the request, and a boot-time answer would be wrong for
-// one of the two deployments the same binary serves.
+// TestSessionCookieSecureFlag pins what decides the Secure flag. A TLS-terminating proxy is the case that
+// cannot be read from this process's own configuration — nothing about MIKE says "encrypted" — so the answer
+// comes from the request, and an answer taken at boot would be wrong for one of the two deployments the same
+// binary serves.
 func TestSessionCookieSecureFlag(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -26,10 +26,9 @@ func TestSessionCookieSecureFlag(t *testing.T) {
 	}{
 		{name: "TLS terminated here", tls: true, wantSecure: true},
 		{
-			// Cleartext that reached a handler at all: the chain's HTTPS redirect answers
-			// this request in a real deployment, and it is pinned here because the flag and
-			// that redirect read one function, and because logout must clear with the flag
-			// login set whatever the answer is.
+			// Cleartext that reached a handler at all: the chain's HTTPS redirect answers this request in
+			// a real deployment. It is pinned here because the flag and that redirect read one function, and
+			// because logout clears with the flag login set, whatever the answer is.
 			name:       "cleartext with no proxy",
 			wantSecure: false,
 		},
@@ -40,10 +39,9 @@ func TestSessionCookieSecureFlag(t *testing.T) {
 			wantSecure: true,
 		},
 		{
-			// The same header from a client nobody vouches for. Honouring it would let a
-			// request pick its own protection level — and a Secure cookie the browser will
-			// not send back over the cleartext the operator is actually on is its own
-			// denial of service.
+			// The same header from a client nobody vouches for. Honouring it lets a request pick its own
+			// protection level, and a Secure cookie the browser will not send back over the cleartext the
+			// operator is on is its own denial of service.
 			name:       "X-Forwarded-Proto from an untrusted client",
 			forwarded:  "https",
 			wantSecure: false,
@@ -58,12 +56,12 @@ func TestSessionCookieSecureFlag(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Proxy trust is the resolved decision the server was built with, so the case says which
-			// process it is pretending to have booted rather than editing this one.
+			// Proxy trust is the resolved decision the server was built with, so the case says which process
+			// it pretends to have booted rather than editing this one.
 			s := testServerWith(t, func(c *startup.Config) { c.TrustProxy = tc.trustProxy })
 
-			// The ceremony is the one path that mints a session cookie, and its expected origin comes
-			// from the same answer as the cookie's Secure flag — so the transport is said once here.
+			// The ceremony is the one path that mints a session cookie, and its expected origin comes from the
+			// same answer as the cookie's Secure flag, so the transport is said once here.
 			_, finished := registerPasskeyOver(t, s, "test laptop", ceremonyTransport{
 				TLS:       tc.tls,
 				Forwarded: tc.forwarded,
@@ -77,8 +75,8 @@ func TestSessionCookieSecureFlag(t *testing.T) {
 				t.Errorf("Secure = %v, want %v in %q", got, tc.wantSecure, set)
 			}
 
-			// Logout has to clear the cookie with the flag it was set with, or the jar
-			// keeps a session the user believes they ended.
+			// Logout clears the cookie with the flag it was set with, or the jar keeps a session the user
+			// believes they ended.
 			value := strings.SplitN(strings.TrimPrefix(set, "PHPSESSID="), ";", 2)[0]
 			if value == "" {
 				t.Fatalf("the ceremony set no session token: %q", set)
@@ -86,8 +84,8 @@ func TestSessionCookieSecureFlag(t *testing.T) {
 			logout := testRequest(http.MethodPost, "/api/auth/logout", nil)
 			logout.Host = "localhost"
 			withAuthCSRF(logout, set, finished.Header().Get("X-CSRF-Token"))
-			// The clearing request has to arrive on the connection the ceremony did, or the flag it
-			// clears with is not the flag login set.
+			// The clearing request arrives on the connection the ceremony did, or the flag it clears with is
+			// not the flag login set.
 			logout.TLS = nil
 			if tc.tls {
 				logout.TLS = &tls.ConnectionState{}
@@ -107,9 +105,9 @@ func TestSessionCookieSecureFlag(t *testing.T) {
 	}
 }
 
-// TestIsolationHeaders lists what every response carries and, more usefully, the paths that must not
-// carry Cross-Origin-Resource-Policy: an opaque-origin frame cannot fetch a subresource marked
-// same-origin, so marking one of them switches that extension or preview off.
+// TestIsolationHeaders lists what every response carries and, more usefully, the paths that carry no
+// Cross-Origin-Resource-Policy: an opaque-origin frame cannot fetch a subresource marked same-origin, so
+// marking one of them switches that extension or preview off.
 func TestIsolationHeaders(t *testing.T) {
 	s := testServer(t)
 
@@ -160,8 +158,8 @@ func TestIsolationHeaders(t *testing.T) {
 			req := secureRequest(httptest.NewRequest(http.MethodGet, tc.path, nil))
 			req.Host = "localhost"
 			rr := httptest.NewRecorder()
-			// The chain Serve installs, not the bare mux: a header set by a middleware
-			// that is not wired is a header no response carries.
+			// The chain Serve() installs, not the bare mux: a header set by a middleware that is not wired is
+			// a header no response carries.
 			s.middlewareChain(s.mux).ServeHTTP(rr, req)
 
 			if got := rr.Header().Get("Cross-Origin-Resource-Policy"); (got == "same-origin") != tc.wantCORP {
@@ -196,12 +194,11 @@ func TestIsolationHeaders(t *testing.T) {
 	}
 }
 
-// TestExtensionListsAreStoredThenRevalidated pins the lifetime of an extension list answer, which is
-// what Settings → Extensions → Browse paints from. `Cache-Control: no-cache` is the HTTP sentence
-// "keep it, then ask before showing it", and the thing it asks with is the digest CompressMiddleware
-// computes from the body — so a handler that set its own ETag would replace a correct cache with no
-// revalidation at all. A 304 that loses either header leaves the client holding an answer whose
-// lifetime it cannot tell.
+// TestExtensionListsAreStoredThenRevalidated pins the lifetime of an extension list answer, which Settings →
+// Extensions → Browse paints from. Cache-Control: no-cache is the HTTP sentence "keep it, then ask before
+// showing it", and the thing it asks with is the digest CompressMiddleware() computes from the body. A
+// handler that set its own ETag would replace a correct cache with no revalidation at all. A 304 that loses
+// either header leaves the client holding an answer whose lifetime it cannot tell.
 func TestExtensionListsAreStoredThenRevalidated(t *testing.T) {
 	indexPath := filepath.Join(t.TempDir(), "registry.json")
 	if err := os.WriteFile(indexPath, []byte(`[{"name":"gopls","version":"1.0.0","type":"lsp","display_name":"gopls"}]`), 0o644); err != nil {

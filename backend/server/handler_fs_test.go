@@ -113,17 +113,17 @@ func fsListing(t *testing.T, s *Server, projectID, dir string) (bool, map[string
 	return isGitRepo, rows
 }
 
-// TestFSReadRefRejectsGitOptions: a `?ref=` shaped like a git option is refused with 400, and the
-// rev is passed after --end-of-options. An option-shaped ref handed to `git show "--output=X:p"`
-// would create or truncate a file anywhere the server user can write.
+// TestFSReadRefRejectsGitOptions refuses a `?ref=` shaped like a git option with 400, and passes the rev
+// after --end-of-options. An option-shaped ref handed to `git show "--output=X:p"` would create or truncate
+// a file anywhere the server user can write.
 func TestFSReadRefRejectsGitOptions(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
 	fsReadRefRepo(t, s, "fs-ref-inject")
 
-	// Payload: ref="--output=/tmp/pwn" + ":" + <relPath> -> writes /tmp/pwn:f.txt.
-	// Remove any leftover from an earlier (vulnerable) run so the assertions below
-	// describe THIS request, then re-check after the request.
+	// The payload names ref="--output=/tmp/pwn" plus ":" plus the relative path, which would write
+	// /tmp/pwn:f.txt. A leftover from an earlier run is removed first, so the assertions below describe
+	// this request.
 	targets := []string{"/tmp/pwn", "/tmp/pwn:f.txt"}
 	for _, p := range targets {
 		_ = os.Remove(p)
@@ -144,7 +144,7 @@ func TestFSReadRefRejectsGitOptions(t *testing.T) {
 		}
 	}
 
-	// Other option-shaped / syntax-carrying refs are refused the same way.
+	// An option-shaped ref carrying syntax is refused the same way.
 	for _, ref := range []string{
 		"-C/tmp",
 		"--exec-path=/tmp",
@@ -169,15 +169,15 @@ func TestFSReadRefRejectsGitOptions(t *testing.T) {
 	}
 }
 
-// TestFSReadRefValidRefsStillWork keeps the feature: reading a file at HEAD, at
-// a hex SHA and at a branch name must keep returning the committed content.
+// TestFSReadRefValidRefsStillWork keeps the reading: a file at HEAD, at a hex SHA and at a branch name each
+// answer with the committed content.
 func TestFSReadRefValidRefsStillWork(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
 	file, sha, branch := fsReadRefRepo(t, s, "fs-ref-valid")
 
-	// Modify the working tree copy: a ref read must still return the COMMITTED
-	// content, proving the read really goes through `git show`.
+	// The working tree copy is modified: a ref read still returns the committed content, which shows the
+	// read goes through `git show`.
 	if err := os.WriteFile(file, []byte("dirty working tree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -211,10 +211,9 @@ func TestFSReadRefValidRefsStillWork(t *testing.T) {
 	}
 }
 
-// TestFSReadRefInTaskWorktree covers the task-scoped branch of the handler
-// (GitRunInWorktreeOutput), which resolves the worktree from the DB before the
-// ref reaches git. Same rule must hold: option-shaped refs are rejected before
-// git runs, valid refs still read from the worktree's history.
+// TestFSReadRefInTaskWorktree covers the task-scoped branch of the handler (GitRunInWorktreeOutput()), which
+// resolves the worktree from the database before the ref reaches git. The same rule holds: an option-shaped
+// ref is refused before git runs, and a valid ref still reads from the history of the worktree.
 func TestFSReadRefInTaskWorktree(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -286,10 +285,10 @@ func TestFSReadRefInTaskWorktree(t *testing.T) {
 	}
 }
 
-// --- Symlink containment (security regression) --------------------------------
+// Symlink containment.
 //
 // A sandboxed task writes through the rw bind mount, so it can plant a symlink in
-// the worktree that resolves against the host. The fs handlers must resolve links,
+// the worktree that resolves against the host. The fs handlers resolve links,
 // re-check containment, and open the resolved path.
 
 // fsSymlinkProject creates a non-sandboxed project at <base>/repo with one
@@ -336,7 +335,7 @@ func TestFSReadRejectsSymlinkEscape(t *testing.T) {
 		t.Error("escaped the project root: outside content was returned")
 	}
 
-	// The containment check must not break ordinary in-project reads.
+	// The containment check leaves ordinary in-project reads working.
 	rr = fsReadAt(t, s, cookie, csrf, "fs-link-read", "ok.txt", "")
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "inside content") {
 		t.Fatalf("ordinary in-project read broken: %d %s", rr.Code, rr.Body.String())
@@ -382,8 +381,8 @@ func TestFSWriteRejectsSymlinkEscape(t *testing.T) {
 		t.Error("escaped the project root: file written outside")
 	}
 
-	// The final component being a DANGLING symlink (target does not exist yet)
-	// must be rejected too — writing through it would create the target.
+	// The final component being a dangling symlink, whose target does not exist yet, is rejected too:
+	// writing through it would create the target.
 	dangling := filepath.Join(repo, "dangling")
 	if err := os.Symlink(filepath.Join(outside, "new.txt"), dangling); err != nil {
 		t.Fatal(err)
@@ -409,15 +408,15 @@ func TestFSWriteRejectsSymlinkEscape(t *testing.T) {
 	if rr := testResponse(t, s, req); rr.Code != http.StatusOK {
 		t.Fatalf("ordinary in-project write broken: %d %s", rr.Code, rr.Body.String())
 	}
-	// The walk creates the parents and the save lands its bytes, not just its status.
+	// The walk creates the parents and the save lands its bytes, not only its status.
 	if got, err := os.ReadFile(filepath.Join(repo, "sub", "deeper", "new.txt")); err != nil || string(got) != "fine" {
 		t.Errorf("the nested save holds %q (%v), want \"fine\"", got, err)
 	}
 }
 
-// TestFSWriteRefusesSymlinkedParent: the task owns its worktree and can swap a directory for a link
-// before the parent chain is created, so parent creation is contained the same way the path was — the
-// jail's answer is 403 and the refused chain is not created on the way to that answer.
+// TestFSWriteRefusesSymlinkedParent contains parent creation the same way the path was contained. The task owns
+// its worktree and can swap a directory for a link before the parent chain is created; the jail's answer is 403
+// and the refused chain is not created on the way to that answer.
 func TestFSWriteRefusesSymlinkedParent(t *testing.T) {
 	s := testServer(t)
 	projectDir := t.TempDir()
@@ -463,7 +462,7 @@ func TestFSMkdirRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
-// TestFSMkdirRejectsAPathInsideTheRepository: a repository's own files are not a folder target —
+// TestFSMkdirRejectsAPathInsideTheRepository refuses a repository's own files as a folder target:
 // `.git/hooks` is where the next thing an agent runs would live.
 func TestFSMkdirRejectsAPathInsideTheRepository(t *testing.T) {
 	s := testServer(t)
@@ -488,9 +487,9 @@ func TestFSMkdirRejectsAPathInsideTheRepository(t *testing.T) {
 	}
 }
 
-// TestFSSearchSkipsSymlinks: content search walks the host tree, so it must
-// never open a symlinked file — its target resolves against the host and would
-// leak (or match) content from outside the search root.
+// TestFSSearchSkipsSymlinks keeps content search from opening a symlinked file: it walks the host tree, and
+// the target of a link resolves against the host, which would leak or match content from outside the search
+// root.
 func TestFSSearchSkipsSymlinks(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -518,8 +517,8 @@ func TestFSSearchSkipsSymlinks(t *testing.T) {
 	}
 }
 
-// TestFSInitGitRejectsPathOutsideProject (security): POST /api/fs/init-git stays inside the
-// project/workspace like every other fs endpoint.
+// TestFSInitGitRejectsPathOutsideProject keeps POST /api/fs/init-git inside the project and the workspace,
+// like every other fs endpoint.
 func TestFSInitGitRejectsPathOutsideProject(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -576,10 +575,9 @@ func TestFSInitGitRejectsPathOutsideProject(t *testing.T) {
 
 // --- Listing badges and search matching --------------------------------------
 
-// TestFSListGitBadge: the per-entry repository badge, now without a `git
-// rev-parse` per entry. An entry qualifies when the listed directory is inside a
-// repository (rev-parse walks up, so that covers every entry) or carries a .git
-// of its own — a nested repository or a linked worktree.
+// TestFSListGitBadge answers the per-entry repository badge without a `git rev-parse` per entry. An entry
+// qualifies when the listed directory is inside a repository (rev-parse walks up, so that covers every
+// entry) or carries a .git of its own — a nested repository or a linked worktree.
 func TestFSListGitBadge(t *testing.T) {
 	s := testServer(t)
 	base := t.TempDir()
@@ -594,7 +592,7 @@ func TestFSListGitBadge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A real repository, whose ordinary subdirectory must still read as being
+	// A real repository, whose ordinary subdirectory still reads as being
 	// inside one.
 	repo := filepath.Join(base, "repo")
 	if err := os.MkdirAll(filepath.Join(repo, "internal"), 0o755); err != nil {
@@ -645,9 +643,9 @@ func TestFSListGitBadge(t *testing.T) {
 	}
 }
 
-// TestFSSearchFilenamePattern: how a filename-mode pattern decides which names answer — one compiled
-// pattern per request, bounded by the whole-word toggle when it is on, and a pattern that does not
-// compile matching nothing rather than failing the request.
+// TestFSSearchFilenamePattern decides which names a filename-mode pattern answers with: one compiled
+// pattern per request, bounded by the whole-word toggle when it is on, and a pattern that does not compile
+// matches nothing rather than failing the request.
 func TestFSSearchFilenamePattern(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -707,8 +705,8 @@ func TestFSSearchFilenamePattern(t *testing.T) {
 	}
 }
 
-// TestFSSearchSkipsDotNames: neither half of a search reaches a dot-prefixed file or directory, and the
-// non-dot caches stay out as well. One token sits in most files of the fixture, so a single content query
+// TestFSSearchSkipsDotNames reaches no dot-prefixed file or directory in either half of a search, and keeps
+// the non-dot caches out as well. One token sits in most files of the fixture, so a single content query
 // answers both halves.
 func TestFSSearchSkipsDotNames(t *testing.T) {
 	s := testServer(t)
@@ -788,8 +786,8 @@ func TestFSSearchSkipsDotNames(t *testing.T) {
 	}
 }
 
-// TestFSSearchLongLine: one long line must not end the scan of its file, so a match after a minified line
-// is still found.
+// TestFSSearchLongLine keeps one long line from ending the scan of its file, so a match after a minified
+// line is still found.
 func TestFSSearchLongLine(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -826,8 +824,8 @@ func TestFSSearchLongLine(t *testing.T) {
 	}
 }
 
-// TestFSSearchFoldsNonASCII: a line with a non-ASCII byte takes the same fold the rest of the product uses,
-// or case-insensitive search is quietly ASCII-only.
+// TestFSSearchFoldsNonASCII gives a line with a non-ASCII byte the same fold the rest of the product uses;
+// otherwise case-insensitive search is ASCII-only.
 func TestFSSearchFoldsNonASCII(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -877,7 +875,7 @@ func TestFSSearchFoldsNonASCII(t *testing.T) {
 	}
 }
 
-// TestSearchSlotsBound: a search that cannot get a walk slot waits for one, and that wait ends when its
+// TestSearchSlotsBound makes a search that cannot get a walk slot wait for one, and ends that wait when its
 // request ends.
 func TestSearchSlotsBound(t *testing.T) {
 	slots := make(searchSlots, 2)
@@ -924,7 +922,7 @@ func TestSearchSlotsBound(t *testing.T) {
 		t.Fatal("the released slot was never taken")
 	}
 
-	// A spent release must neither block nor free a slot the search no longer holds.
+	// A spent release neither blocks nor frees a slot the search does not hold.
 	first()
 
 	// Both slots are held again, so this waiter's only way out is its own context.

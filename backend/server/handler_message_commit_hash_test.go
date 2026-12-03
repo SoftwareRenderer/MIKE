@@ -9,20 +9,19 @@ import (
 	"mike/backend/types"
 )
 
-// TestMessageCommitHashRequiresObjectID holds the shape rule at the entry point that is
-// actually live. A checkpoint's hash is written through this PATCH and read back later by
-// the message-deletion path, which hands the stored value to
+// TestMessageCommitHashRequiresObjectID holds the shape rule at the entry point that is live. A checkpoint's
+// hash is written through this PATCH and read back later by the message-deletion path, which hands the stored
+// value to
 //
 //	git rev-parse --verify <hash>^{tree}
 //	git read-tree --reset -u <hash>
 //
-// so an option-shaped value stored here is a flag on a command run later, not a strange
-// commit. Every hash the product writes is `git stash create` output, so requiring an
-// object id costs no legitimate request.
+// so an option-shaped value stored here is a flag on a command run later, not a strange commit. Every hash the
+// product writes is git stash create output, so requiring an object id costs no legitimate request.
 //
-// The shape itself is unit-tested in backend/types (TestValidateCommitHash); what this adds is that
-// the handler refuses before the store sees it — a forged hash that reached the database would be
-// re-read by a path that does not re-check it.
+// backend/types holds the shape's own unit test, TestValidateCommitHash(); what this adds is the refusal
+// before the store sees the value: a forged hash that reached the database is read again by a path that does
+// not re-check it.
 func TestMessageCommitHashRequiresObjectID(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -53,9 +52,9 @@ func TestMessageCommitHashRequiresObjectID(t *testing.T) {
 		}
 	}
 
-	// A well-formed id that is simply absent from the repository is stored: the rule is a
-	// shape rule, not a blocklist, and a restore of a hash the repository has already
-	// dropped must fail as a git answer rather than as a validation error.
+	// A well-formed id that is absent from the repository is stored: the rule is a shape rule, not a
+	// blocklist, and restoring a hash the repository already dropped fails as a git answer, not as a validation
+	// error.
 	valid := "0000000000000000000000000000000000000000"
 	if rr := patch(valid); rr.Code != http.StatusOK {
 		t.Fatalf("a valid object id was refused as malformed: %d %s", rr.Code, rr.Body.String())
@@ -82,8 +81,8 @@ func createCheckpointMessage(t *testing.T, s *Server, projectID, taskID string) 
 	return msg.ID
 }
 
-// storedCommitHash reads what the database holds, because a 400 that wrote anyway would
-// otherwise pass unnoticed.
+// storedCommitHash reads what the database holds, because a 400 that wrote anyway would otherwise pass
+// unnoticed.
 func storedCommitHash(t *testing.T, s *Server, messageID string) string {
 	t.Helper()
 	msg, err := s.store.GetTaskMessageByID(messageID)

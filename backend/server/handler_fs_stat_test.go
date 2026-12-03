@@ -15,13 +15,12 @@ import (
 	"mike/backend/types"
 )
 
-/*
- * What the Explorer's Info menu reads: which facts a row answers, and what is refused before any stat
- * runs — a folder's figure is a floor once its walk budget runs out, a path gone since the listing was
- * read stays a row, and a symbolic link is named without naming where it points.
- */
+// What the Explorer's Info menu reads: which facts a row answers, and what is refused before any stat runs —
+// a folder's figure is a floor once its walk budget runs out, a path gone since the listing was read stays a
+// row, and a symbolic link is named without naming where it points.
 
-// Spelled out here rather than imported: a field renamed or dropped changes the wire the Explorer reads.
+// statWireRow is spelled out here rather than imported: a field renamed or dropped changes the wire the
+// Explorer reads.
 type statWireRow struct {
 	Name     string `json:"name"`
 	Path     string `json:"path"`
@@ -38,9 +37,8 @@ type statWireAnswer struct {
 	Entries []statWireRow `json:"entries"`
 }
 
-// statProject registers a project whose checkout holds `files`, each key a repository-relative path.
-// The directory is a committed repository: a `.git` has to exist to be refused, and a task's worktree
-// needs a HEAD.
+// statProject registers a project whose checkout holds files, each key a repository-relative path. The
+// directory is a committed repository: a .git has to exist to be refused, and a task's worktree needs a HEAD.
 func statProject(t *testing.T, s *Server, id string, files map[string]string) string {
 	t.Helper()
 	repo := t.TempDir()
@@ -64,8 +62,8 @@ func statProject(t *testing.T, s *Server, id string, files map[string]string) st
 	return repo
 }
 
-// statAsk asks the route the way the Explorer does — one `path` key, repeated — and hands back the
-// status and body too, so a test can expect a refusal and read what came back.
+// statAsk asks the route as the Explorer does — one path key, repeated — and hands back the status and body
+// too, so a test can expect a refusal and read what came back.
 func statAsk(t *testing.T, s *Server, project, task string, paths ...string) (int, statWireAnswer, string) {
 	t.Helper()
 	query := url.Values{"project": {project}}
@@ -84,7 +82,7 @@ func statAsk(t *testing.T, s *Server, project, task string, paths ...string) (in
 	return rr.Code, answer, rr.Body.String()
 }
 
-// TestFSStatAnswersAFilesSizeTimesAndType: the four facts the listing leaves out. An unknown suffix
+// TestFSStatAnswersAFilesSizeTimesAndType answers the four facts the listing leaves out. An unknown suffix
 // answers no type.
 func TestFSStatAnswersAFilesSizeTimesAndType(t *testing.T) {
 	s := testServer(t)
@@ -126,8 +124,8 @@ func TestFSStatAnswersAFilesSizeTimesAndType(t *testing.T) {
 	}
 }
 
-// TestFSStatAnswersAFoldersItemCountAndByteTotal: a folder carries both how many and how much, and the
-// folder itself is not one of the things.
+// TestFSStatAnswersAFoldersItemCountAndByteTotal answers how many and how much a folder holds; the folder
+// itself is not one of the things.
 func TestFSStatAnswersAFoldersItemCountAndByteTotal(t *testing.T) {
 	s := testServer(t)
 	repo := statProject(t, s, "fs-stat-dir", map[string]string{
@@ -151,8 +149,8 @@ func TestFSStatAnswersAFoldersItemCountAndByteTotal(t *testing.T) {
 	}
 }
 
-// TestFSStatReportsAPartialFolderWhenTheWalkRunsOut: a tree past the budget answers what was counted and
-// says so — an unmarked floor reads as a total.
+// TestFSStatReportsAPartialFolderWhenTheWalkRunsOut answers what was counted and says so; an unmarked floor
+// reads as a total.
 func TestFSStatReportsAPartialFolderWhenTheWalkRunsOut(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
@@ -171,8 +169,8 @@ func TestFSStatReportsAPartialFolderWhenTheWalkRunsOut(t *testing.T) {
 	}
 }
 
-// TestFSStatPricesNothingForAnIrregularName: a FIFO, socket or device is named as what it is and priced
-// as nothing; a type claimed from its suffix would be invented.
+// TestFSStatPricesNothingForAnIrregularName names a FIFO, socket or device as what it is and prices it as
+// nothing; a type claimed from its suffix would be invented.
 func TestFSStatPricesNothingForAnIrregularName(t *testing.T) {
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "pipe")
@@ -189,8 +187,8 @@ func TestFSStatPricesNothingForAnIrregularName(t *testing.T) {
 	}
 }
 
-// TestFSStatClaimsNothingAboutANameItCannotState: the jail accepted this name and the kernel will not
-// describe it — a cause for the log and an empty row, not a missing file.
+// TestFSStatClaimsNothingAboutANameItCannotState answers an empty row and a cause for the log when the jail
+// accepted the name and the kernel will not describe it; a missing file is the wrong answer.
 func TestFSStatClaimsNothingAboutANameItCannotState(t *testing.T) {
 	dir := t.TempDir()
 	blocked := filepath.Join(dir, "locked")
@@ -218,8 +216,8 @@ func TestFSStatClaimsNothingAboutANameItCannotState(t *testing.T) {
 	}
 }
 
-// TestFSStatHoldsAGitDirectoryOutOfAFoldersFigure: no listing offers a row for .git, so the figure the
-// dialog draws beside that listing holds none of it either.
+// TestFSStatHoldsAGitDirectoryOutOfAFoldersFigure leaves .git out of the figure the dialog draws, because no
+// listing offers a row for it.
 func TestFSStatHoldsAGitDirectoryOutOfAFoldersFigure(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(strings.Repeat("a", 20)), 0o640); err != nil {
@@ -238,8 +236,8 @@ func TestFSStatHoldsAGitDirectoryOutOfAFoldersFigure(t *testing.T) {
 	}
 }
 
-// TestFSStatAnswersAMissingPathAsARow: a selection can be a listing a task has since emptied, and one
-// gone row must not take the rest of the answer with it.
+// TestFSStatAnswersAMissingPathAsARow keeps the rest of the answer when a selection names a listing a task has
+// since emptied; one gone row does not take the answer with it.
 func TestFSStatAnswersAMissingPathAsARow(t *testing.T) {
 	s := testServer(t)
 	repo := statProject(t, s, "fs-stat-gone", map[string]string{"here.txt": "here"})
@@ -263,10 +261,10 @@ func TestFSStatAnswersAMissingPathAsARow(t *testing.T) {
 	}
 }
 
-// TestFSStatRefusesAPathOutsideTheProject: a request aimed at the host beyond the checkout is refused
-// before anything is stated about it — by the lexical path, by a step above the root, and by the
-// symlink-resolved path a task planted inside the tree. The refusal is ErrOutside alone: the host path a
-// name resolves to is the server's to read, not the requester's.
+// TestFSStatRefusesAPathOutsideTheProject refuses a request aimed at the host beyond the checkout before
+// anything is stated about it — by the lexical path, by a step above the root, and by the symlink-resolved
+// path a task planted inside the tree. The refusal is ErrOutside alone: the host path a name resolves to is
+// the server's to read, not the requester's.
 func TestFSStatRefusesAPathOutsideTheProject(t *testing.T) {
 	s := testServer(t)
 	repo := statProject(t, s, "fs-stat-jailed", map[string]string{"here.txt": "here"})
@@ -300,7 +298,7 @@ func TestFSStatRefusesAPathOutsideTheProject(t *testing.T) {
 	}
 }
 
-// TestFSStatRefusesAGitSegment: a repository's own files are not what these endpoints describe.
+// TestFSStatRefusesAGitSegment keeps a repository's own files out of what these endpoints describe.
 func TestFSStatRefusesAGitSegment(t *testing.T) {
 	s := testServer(t)
 	repo := statProject(t, s, "fs-stat-gitdir", map[string]string{"here.txt": "here"})
@@ -311,7 +309,7 @@ func TestFSStatRefusesAGitSegment(t *testing.T) {
 	}
 }
 
-// TestFSStatNeedsAPathAProjectAndACappedBatch: the three shapes of a malformed request, each answered
+// TestFSStatNeedsAPathAProjectAndACappedBatch answers the three shapes of a malformed request, each refused
 // before any path is resolved.
 func TestFSStatNeedsAPathAProjectAndACappedBatch(t *testing.T) {
 	s := testServer(t)
@@ -334,8 +332,8 @@ func TestFSStatNeedsAPathAProjectAndACappedBatch(t *testing.T) {
 	}
 }
 
-// TestFSStatNamesANameThatIsASymbolicLinkAsOne: the row says so and stops — the target's size would be an
-// answer about a file the request never named.
+// TestFSStatNamesANameThatIsASymbolicLinkAsOne marks the row as a link and stops; the target's size would be
+// an answer about a file the request never named.
 func TestFSStatNamesANameThatIsASymbolicLinkAsOne(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "a-host-name-nobody-would-ask-for.txt")
@@ -356,7 +354,7 @@ func TestFSStatNamesANameThatIsASymbolicLinkAsOne(t *testing.T) {
 	}
 }
 
-// TestFSStatForATasksWorktree: ?task= scopes the read, so the file named is the one in that task's tree
+// TestFSStatForATasksWorktree scopes the read by ?task=, so the file named is the one in that task's tree
 // rather than the one of the same name in the checkout.
 func TestFSStatForATasksWorktree(t *testing.T) {
 	s := testServer(t)

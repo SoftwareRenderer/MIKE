@@ -101,7 +101,8 @@ func TestSendWithReplaceTruncatesAndSendsTheEditedRow(t *testing.T) {
 	}
 }
 
-// A plain repeat is still refused: without this, the test above would only prove that nothing was checked.
+// TestSendWithoutReplaceStillDedupesTheLastRow dedupes a plain repeat with no replace asked for: the send reuses
+// the row it matched and writes nothing.
 func TestSendWithoutReplaceStillDedupesTheLastRow(t *testing.T) {
 	s := testServer(t)
 	projectID := createTestProject(t, s)
@@ -124,8 +125,9 @@ func TestSendWithoutReplaceStillDedupesTheLastRow(t *testing.T) {
 	}
 }
 
-// A replace may drop what the agent wrote after the named row, but not a newer user question: truncating past
-// one would delete turns the client never saw, which is what a queued edit flushed after a reconnect would do.
+// TestSendWithReplaceRefusesAThreadThatMovedOn lets a replace drop what the agent wrote after the named row,
+// but not a newer user question: truncating past one would delete turns the client never saw, which is what a
+// queued edit flushed after a reconnect would do.
 func TestSendWithReplaceRefusesAThreadThatMovedOn(t *testing.T) {
 	s := testServer(t)
 	projectID := createTestProject(t, s)

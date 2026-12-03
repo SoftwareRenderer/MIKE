@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// TestExtensionsTreeRefusesSymlinkEscape (security): /extensions/ is served with no session
-// (isPublicPath) and http.Dir follows symlinks, so a link makes its target world-readable.
+// TestExtensionsTreeRefusesSymlinkEscape refuses a link out of the served tree. /extensions/ is served with
+// no session (isPublicPath) and http.Dir follows symlinks, so a link makes its target world-readable.
 func TestExtensionsTreeRefusesSymlinkEscape(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
@@ -39,7 +39,7 @@ func TestExtensionsTreeRefusesSymlinkEscape(t *testing.T) {
 		t.Fatal("a symlinked author directory was opened")
 	}
 
-	// Control: the tree still serves, so the refusal is the link.
+	// The control: the tree still serves an ordinary asset, so the refusal comes from the link.
 	f, err := extFS.Open("plain/manifest.json")
 	if err != nil {
 		t.Fatalf("an ordinary extension asset was refused: %v", err)
@@ -47,8 +47,9 @@ func TestExtensionsTreeRefusesSymlinkEscape(t *testing.T) {
 	defer f.Close()
 }
 
-// TestExtensionsTreeRefusesANameThatIsNotAFile (security): opening a FIFO never returns, and this
-// prefix answers without a session, so an anonymous request would park a server worker on the pipe.
+// TestExtensionsTreeRefusesANameThatIsNotAFile refuses a name that is not a regular file. Opening a FIFO
+// never returns, and this prefix answers without a session, so an anonymous request parks a server worker on
+// the pipe.
 func TestExtensionsTreeRefusesANameThatIsNotAFile(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "acme"), 0o755); err != nil {
@@ -68,10 +69,10 @@ func TestExtensionsTreeRefusesANameThatIsNotAFile(t *testing.T) {
 	}
 }
 
-// TestExtensionsTreeRefusesDotDirectories (security): an extension author's git checkout is created
-// under the served root, and this prefix is public, so `.git` — whose remote URL can carry a
-// credential — and the authoring files under `.agents` must not be readable. Nothing an extension
-// ships is reached through a dot path, so the control beside each refusal is the extension itself.
+// TestExtensionsTreeRefusesDotDirectories refuses every dot path. An extension author's git checkout is
+// created under the served root and this prefix is public, so .git — whose remote URL can carry a credential
+// — and the authoring files under .agents stay unreadable. Nothing an extension ships is reached through a
+// dot path, so the control beside each refusal is the extension itself.
 func TestExtensionsTreeRefusesDotDirectories(t *testing.T) {
 	root := t.TempDir()
 	ext := filepath.Join(root, "acme", "my-ext")
@@ -117,16 +118,16 @@ func TestExtensionsTreeRefusesDotDirectories(t *testing.T) {
 			t.Errorf("GET %s = %d, want 200 — the dot rule reached past the dot directories", name, code)
 		}
 	}
-	// The entry contract still works: the host mounts the extension's *directory* — never its
-	// index.html, which http.FileServer redirects to the directory as a matter of contract.
+	// The entry contract still holds: the host mounts the extension's directory, never its index.html, which
+	// http.FileServer redirects to the directory as a matter of contract.
 	if code := get("/acme/my-ext/"); code != http.StatusOK {
 		t.Errorf("GET the extension directory = %d, want 200", code)
 	}
 }
 
-// TestExtensionsTreeRefusesADotDirectoryThroughALink (security): a symlink is ordinary repository
-// content, so a committed link naming `.git` would hand the same bytes out under a URL with no dot
-// in it. The rule judges what the name resolves to, not how it was spelled.
+// TestExtensionsTreeRefusesADotDirectoryThroughALink refuses a dot directory reached through a link. A
+// symlink is ordinary repository content, so a committed link naming .git hands the same bytes out under a
+// URL with no dot in it. The rule judges what the name resolves to, not how it was spelled.
 func TestExtensionsTreeRefusesADotDirectoryThroughALink(t *testing.T) {
 	root := t.TempDir()
 	ext := filepath.Join(root, "acme", "my-ext")

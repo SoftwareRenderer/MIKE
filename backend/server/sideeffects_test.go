@@ -5,8 +5,9 @@ import (
 	"testing"
 )
 
-// A path sits in exactly one of the three sets, and says why. A path in two sets would be cancellable and
-// not cancellable at once; an entry with no reason is one the next reader deletes.
+// TestSideEffectClassificationIsDisjointAndExplained puts a path in exactly one of the three sets, and says
+// why. A path in two sets would be cancellable and not cancellable at once; an entry with no reason is one the
+// next reader deletes.
 func TestSideEffectClassificationIsDisjointAndExplained(t *testing.T) {
 	sets := map[string][]sideEffectEntry{
 		"detachedOperations":      detachedOperations,

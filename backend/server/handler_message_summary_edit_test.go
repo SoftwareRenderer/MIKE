@@ -9,12 +9,12 @@ import (
 	"mike/backend/types"
 )
 
-// Editing the summarized context goes through the one message PATCH: the summary is a task message
-// whose role is "summarization", and what it says is what the task's system prompt carries.
+// Editing the summarized context goes through the one message PATCH: the summary is a task message whose role
+// is "summarization", and what it says is what the task's system prompt carries.
 //
-// A blank content is refused for every role, not only for a summary. It is the row's existence that
-// makes buildLLMContext drop everything before it, so an empty summary would erase the conversation
-// from the model's context rather than restore it, and a PATCH is not the way to ask for that.
+// A blank content is refused for every role, not only for a summary. The row's existence is what makes
+// buildLLMContext() drop everything before it, so an empty summary erases the conversation from the model's
+// context rather than restoring it; a PATCH is not the way to ask for that.
 
 func TestSummaryEditRefusesBlankContent(t *testing.T) {
 	s := testServer(t)

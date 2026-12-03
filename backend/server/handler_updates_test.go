@@ -17,8 +17,6 @@ import (
 	"mike/backend/updates"
 )
 
-// fixtureManifest answers a release index from a local server: the loopback spelling of
-// MIKE_UPDATE_URL is what lets a test — and an operator running a mirror — be the update source.
 // manifestFixture is a release index served from a local server, counting what it was asked for so a test
 // can prove the absence of egress. The loopback spelling of MIKE_UPDATE_URL is what lets a test — and an
 // operator running a mirror — be the update source.
@@ -110,8 +108,8 @@ func TestUpdateStatusAnswersWithoutACheck(t *testing.T) {
 	}
 }
 
-// The preference is what turns the feature on, and the organization switch outranks it — visibly, because
-// a switch that does nothing needs a reason beside it.
+// TestUpdateStatusReportsWhoDecided reports the preference that turns the feature on, and the organization
+// switch outranks it. It outranks it visibly, because a switch that does nothing needs a reason beside it.
 func TestUpdateStatusReportsWhoDecided(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -155,8 +153,9 @@ func TestUpdateStatusReportsWhoDecided(t *testing.T) {
 	}
 }
 
-// Disabled is not a UI state: the routes that check, download, install and restart refuse it themselves,
-// so neither a cached answer nor a hand-made request gets past the switch.
+// TestDisabledDeploymentRefusesEveryUpdateRoute refuses a disabled deployment in the routes themselves: the
+// routes that check, download, install and restart each say no, so neither a cached answer nor a hand-made
+// request gets past the switch. Disabled is not a UI state.
 func TestDisabledDeploymentRefusesEveryUpdateRoute(t *testing.T) {
 	manifest := fixtureManifest(t, "9.9.9")
 	s := testServerWith(t, func(c *startup.Config) {
@@ -181,7 +180,8 @@ func TestDisabledDeploymentRefusesEveryUpdateRoute(t *testing.T) {
 	}
 }
 
-// A check with the preference off must not touch the network, and must say which switch said no.
+// TestUpdateCheckRefusedWhileDisabled keeps a check with the preference off from touching the network, and
+// makes it say which switch said no.
 func TestUpdateCheckRefusedWhileDisabled(t *testing.T) {
 	manifest := fixtureManifest(t, "9.9.9")
 	s := testServerWith(t, func(c *startup.Config) { c.UpdateManifestURL = manifest.URL })
@@ -196,11 +196,11 @@ func TestUpdateCheckRefusedWhileDisabled(t *testing.T) {
 	}
 }
 
-// The loopback spelling of the manifest URL is a real path through the egress rule: a host the operator
-// named is the only way a non-public address is dialled, and a mirror or a test fixture is exactly that.
-// The daily pass says so with `?auto=1`, and the install's day gates it: the second browser to boot today
-// is answered from the fetch the first one's pass caused. The button sends no flag, because a person who
-// asked is never told the day is spent. docs/auto-update.md.
+// TestUpdateCheckAgainstAHostTheOperatorNamed takes the loopback spelling of the manifest URL as a real path
+// through the egress rule: a host the operator named is the only way a non-public address is dialled, and a
+// mirror or a test fixture is exactly that. The daily pass says so with `?auto=1`, and the install's day gates
+// it: the second browser to boot today is answered from the fetch the pass of the first one caused. The button
+// sends no flag, because a person who asked is never told the day is spent. docs/auto-update.md.
 func TestUpdateCheckAgainstAHostTheOperatorNamed(t *testing.T) {
 	manifest := fixtureManifest(t, "9.9.9")
 	s := testServerWith(t, func(c *startup.Config) { c.UpdateManifestURL = manifest.URL })
@@ -247,8 +247,9 @@ func TestUpdateCheckAgainstAHostTheOperatorNamed(t *testing.T) {
 	}
 }
 
-// A manifest that will not answer is a server fault and is answered as one. The About tab shows what the
-// local status route still holds, so the failure costs nothing a re-read cannot put back.
+// TestUpdateCheckReportsAFailureWithoutLosingTheAnswer answers a manifest that will not answer as the server
+// fault it is. The About tab shows what the local status route still holds, so the failure costs nothing a
+// re-read cannot put back.
 func TestUpdateCheckReportsAFailureWithoutLosingTheAnswer(t *testing.T) {
 	manifest := fixtureManifest(t, "9.9.9")
 	s := testServerWith(t, func(c *startup.Config) { c.UpdateManifestURL = manifest.URL })
@@ -282,8 +283,8 @@ func TestUpdateCheckReportsAFailureWithoutLosingTheAnswer(t *testing.T) {
 	}
 }
 
-// Nothing is written over work that is running: the swap replaces the binary every in-flight turn is
-// driving commits and containers with.
+// TestUpdateApplyRefusesWhileATaskRuns writes nothing over work that is running: the swap replaces the binary
+// that every in-flight turn is driving commits and containers with.
 func TestUpdateApplyRefusesWhileATaskRuns(t *testing.T) {
 	s := testServer(t)
 	startRunningTask(t, s, "Write the changelog")
@@ -300,7 +301,8 @@ func TestUpdateApplyRefusesWhileATaskRuns(t *testing.T) {
 	}
 }
 
-// Fetching a release renames nothing, so the refusal that guards the swap does not belong on it.
+// TestUpdatePrepareIsNotStoppedByRunningWork leaves the refusal that guards the swap off a prepare: fetching a
+// release renames nothing.
 func TestUpdatePrepareIsNotStoppedByRunningWork(t *testing.T) {
 	s := testServer(t)
 	stageableUpdateService(t, s, updates.Options{})
@@ -316,8 +318,9 @@ func TestUpdatePrepareIsNotStoppedByRunningWork(t *testing.T) {
 	}
 }
 
-// An install that cannot take a release is managed. The status answer says who manages it, every route that
-// could act on a release refuses with that sentence, and the manifest is never asked about it.
+// TestAManagedInstallRefusesEveryUpdateRoute treats an install that cannot take a release as managed. The
+// status answer says who manages it, every route that could act on a release refuses with that sentence, and
+// the manifest is never asked about it.
 func TestAManagedInstallRefusesEveryUpdateRoute(t *testing.T) {
 	manifest := fixtureManifest(t, "9.9.9")
 	s := testServerWith(t, func(c *startup.Config) { c.UpdateManifestURL = manifest.URL })
@@ -347,7 +350,8 @@ func TestAManagedInstallRefusesEveryUpdateRoute(t *testing.T) {
 	}
 }
 
-// A restart is only ever the second half of an install.
+// TestUpdateRestartRefusesWhenNothingIsStaged refuses a restart that has nothing staged: a restart is only
+// ever the second half of an install.
 func TestUpdateRestartRefusesWhenNothingIsStaged(t *testing.T) {
 	s := testServer(t)
 	stageableUpdateService(t, s, updates.Options{})
@@ -360,7 +364,8 @@ func TestUpdateRestartRefusesWhenNothingIsStaged(t *testing.T) {
 	}
 }
 
-// The two routes that change anything are POSTs, and a verb they do not declare must never reach them.
+// TestUpdateRouteVerbs declares the two routes that change anything as POSTs, and a verb they do not declare
+// never reaches them.
 func TestUpdateRouteVerbs(t *testing.T) {
 	s := testServer(t)
 	for _, tc := range []struct {
@@ -382,7 +387,8 @@ func TestUpdateRouteVerbs(t *testing.T) {
 	}
 }
 
-// A request with no session gets nothing: these routes name a download and end a process.
+// TestUpdateRoutesAreNotPublic answers a request with no session with nothing: these routes name a download
+// and end a process.
 func TestUpdateRoutesAreNotPublic(t *testing.T) {
 	s := testServer(t)
 	for _, path := range []string{"/api/updates/status", "/api/updates/check"} {

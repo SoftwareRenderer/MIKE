@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// SIGTERM must end the process whatever a step does with the chance: a wedged step ends at the
-// deadline rather than leaving a zombie that still holds the data directory open, and a step that
+// TestRunShutdownWithDeadline ends the process on SIGTERM whatever a step does with the chance: a wedged step
+// ends at the deadline rather than leaving a zombie that still holds the data directory open, and a step that
 // answers is run once and decides the result.
 func TestRunShutdownWithDeadline(t *testing.T) {
 	t.Run("a wedged step ends at the deadline", func(t *testing.T) {

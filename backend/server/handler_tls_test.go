@@ -48,7 +48,7 @@ func TestTLSCADownloadServesCertificate(t *testing.T) {
 		t.Error("served certificate is not a CA certificate")
 	}
 
-	// Must be the CA that signed the leaf, not something else from the data dir.
+	// The CA that signed the leaf, not something else from the data dir.
 	onDisk, err := os.ReadFile(s.tlsConfig.CAFile)
 	if err != nil {
 		t.Fatal(err)
@@ -62,9 +62,9 @@ func TestTLSCADownloadServesCertificate(t *testing.T) {
 	}
 }
 
-// The device that needs the certificate is the one that has no session: a browser the connection will
-// not run a passkey prompt in is sent this certificate before it can pair. A bogus cookie changes
-// nothing, because a public path has no credential to check.
+// TestTLSCAIsPublicBeforeAnySession answers the device that needs the certificate and has no session: a
+// browser the connection will not run a passkey prompt in is sent this certificate before it can pair. A
+// bogus cookie changes nothing, because a public path has no credential to check.
 func TestTLSCAIsPublicBeforeAnySession(t *testing.T) {
 	s := testServer(t)
 
@@ -78,8 +78,8 @@ func TestTLSCAIsPublicBeforeAnySession(t *testing.T) {
 	}
 }
 
-// Public is one path, not one server: the Host pin still applies in front of it, so the download cannot
-// be pointed at another deployment's certificate.
+// TestTLSCAStillPinsTheHost keeps the Host pin in front of the public path, so the download cannot be
+// pointed at another deployment's certificate. Public is one path, not one server.
 func TestTLSCAStillPinsTheHost(t *testing.T) {
 	s := testServer(t)
 
@@ -92,10 +92,10 @@ func TestTLSCAStillPinsTheHost(t *testing.T) {
 	}
 }
 
-// A certificate the operator brought has no CA of ours behind it, so the download refuses and the
-// advertised flag stays down rather than linking at a 404. The download, the `/api/config` row and the
-// login gate's pairing notice all read the one boot decision, so they cannot disagree about whether a
-// link is there.
+// TestTLSCAAvailabilityDrivesTheDownloadAndTheFlag refuses the download and keeps the advertised flag down
+// when the certificate the operator brought has no MIKE CA behind it, rather than linking at a 404. The
+// download, the `/api/config` row and the pairing notice of the login gate all read the one boot decision,
+// so they cannot disagree about whether a link is there.
 func TestTLSCAAvailabilityDrivesTheDownloadAndTheFlag(t *testing.T) {
 	s := testServer(t)
 	cookie := loginTest(t, s)

@@ -17,9 +17,8 @@ import (
 	"mike/backend/types"
 )
 
-// seedMessage writes a message directly to the store. It is used to seed
-// internal-role (assistant/tool_call) fixture messages that the user-facing
-// POST endpoint must reject for security reasons.
+// seedMessage writes a message straight to the store. A test uses it for internal-role
+// (assistant/tool_call) fixture rows that the user-facing POST endpoint must refuse.
 func seedMessage(t *testing.T, s *Server, projID, taskID string, msg *types.TaskMessage) *types.TaskMessage {
 	t.Helper()
 	if msg.TaskID == "" {
@@ -42,9 +41,9 @@ func seedMessage(t *testing.T, s *Server, projID, taskID string, msg *types.Task
 	return msg
 }
 
-// The POST answers with the row it wrote, stamped with what the client did not send, and the window the
-// task opens on then reads that row back: a row written into another thread is a message the conversation
-// never sees.
+// TestMessageCreateWritesTheRowTheWindowReadsBack answers with the row it wrote, stamped with what the
+// client did not send, and the window the task opens on then reads that row back: a row written into
+// another thread is a message the conversation never sees.
 func TestMessageCreateWritesTheRowTheWindowReadsBack(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -90,9 +89,10 @@ func TestMessageCreateWritesTheRowTheWindowReadsBack(t *testing.T) {
 	}
 }
 
-// The message routes refuse a request they cannot act on, and each refusal costs a different answer: an
-// internal role would inject text into the LLM's conversation, and a body over the cap is a size problem
-// the caller can act on. A refused write leaves the thread as it was.
+// TestMessageRoutesRefuseARequestTheyCannotActOn refuses a request the message routes cannot act on, and
+// each refusal costs a different answer: an internal role would inject text into the LLM's conversation,
+// and a body over the cap is a size problem the caller can act on. A refused write leaves the thread as it
+// was.
 func TestMessageRoutesRefuseARequestTheyCannotActOn(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -133,9 +133,10 @@ func TestMessageRoutesRefuseARequestTheyCannotActOn(t *testing.T) {
 	}
 }
 
-// A PATCH writes the field the body names and leaves the one it does not. Both fields are load-bearing
-// downstream: a summarization row's content is what the task's system prompt carries, and a checkpoint hash
-// is later handed to `git read-tree`, so an absent key must never arrive as a zero written into the row.
+// TestPatchMessageWritesOnlyTheFieldItNames writes the field the body names and leaves the one it does
+// not. Both fields are load-bearing downstream: the content of a summarization row is what the system
+// prompt of the task carries, and a checkpoint hash is later handed to `git read-tree`, so an absent key
+// never arrives as a zero written into the row.
 func TestPatchMessageWritesOnlyTheFieldItNames(t *testing.T) {
 	const edited = "the edited text"
 
@@ -204,8 +205,9 @@ func storedMessageContent(t *testing.T, s *Server, messageID string) string {
 	return msg.Content
 }
 
-// The list holds back a write_file's payload — the bytes are on disk and the card prints the path — and
-// leaves every other tool's arguments whole, because for those the arguments are what the card shows.
+// TestMessageListRedactsWriteFileArgs holds back the payload of a write_file: the bytes are on disk and
+// the card prints the path. It leaves the arguments of every other tool whole, because for those the
+// arguments are what the card shows.
 func TestMessageListRedactsWriteFileArgs(t *testing.T) {
 	const fileBody = "package main\n\nfunc main() {}\n"
 
@@ -301,10 +303,10 @@ func windowRowByRole(t *testing.T, s *Server, path, role string) map[string]any 
 	return found
 }
 
-// Reasoning is bulk: a long chain of thought behind an answer costs bandwidth the answer already used, so
-// the list hides it and says it is there. Two shapes keep it whole — reasoning that IS the answer, and
-// reasoning that carried a tool call — and full=1 lifts the rule entirely. The same pass runs over the
-// window, so a task opened on one answer is redacted too.
+// TestMessageListSuppressesBulkReasoning hides reasoning and says it is there: a long chain of thought
+// behind an answer costs bandwidth the answer already used. Two shapes keep it whole — reasoning that is
+// the answer, and reasoning that carried a tool call — and full=1 lifts the rule entirely. The same pass
+// runs over the window, so a task opened on one answer is redacted too.
 func TestMessageListSuppressesBulkReasoning(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -372,7 +374,7 @@ func TestMessageGetByIDFull(t *testing.T) {
 	projID := createTestProject(t, s)
 	taskID := createTestTask(t, s, projID, "Test task")
 
-	// Create an assistant message with long reasoning + content (would be suppressed in list)
+	// A long reasoning chain beside content is what the list suppresses.
 	longReasoning := strings.Repeat("a", 500)
 	msg := seedMessage(t, s, projID, taskID, &types.TaskMessage{
 		Role:             "assistant",
@@ -380,7 +382,7 @@ func TestMessageGetByIDFull(t *testing.T) {
 		ReasoningContent: longReasoning,
 	})
 
-	// GET single message with full=1 — reasoning should be preserved
+	// The single-message GET with full=1 keeps the reasoning.
 	req := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/messages/"+msg.ID+"?full=1", nil)
 	rr := testResponseAuth(t, s, req)
 	if rr.Code != http.StatusOK {
@@ -396,9 +398,9 @@ func TestMessageGetByIDFull(t *testing.T) {
 	}
 }
 
-// The list redacts a tool result too long to ship whole, for the two tools that return bulk output. The
-// tool name is part of that decision, so it is a case here — and so is full=1, which is how the card that
-// asks for the whole result gets back the bytes it was cut from.
+// TestMessageListToolResultTruncation redacts a tool result too long to ship whole, for the two tools that
+// return bulk output. The tool name is part of that decision, so it is a case here — and so is full=1,
+// which is how the card that asks for the whole result gets back the bytes it was cut from.
 func TestMessageListToolResultTruncation(t *testing.T) {
 	long := strings.Repeat("line of output text\n", 20)
 	short := "total 100\ndrwxr-xr-x  5 user user  4096 Jan 1 .\n"
@@ -471,15 +473,13 @@ func TestMessageListToolResultTruncation(t *testing.T) {
 	}
 }
 
-// TestDeleteFirstRequestRollsBackToBase verifies that deleting the first real
-// request (and everything after it) rolls the worktree back to the task's base
-// commit. When the deleted portion contained the only checkpoint, no commit hash
-// remains in the thread and the code must fall back to task.BaseCommit so the
-// request's file changes are discarded.
+// TestDeleteFirstRequestRollsBackToBase rolls the worktree back to the base commit of the task when the
+// first real request and everything after it are deleted. The deleted portion held the only checkpoint, so
+// no commit hash remains in the thread and the route falls back to task.BaseCommit, which discards the file
+// changes of the request.
 func TestDeleteFirstRequestRollsBackToBase(t *testing.T) {
 	s := testServer(t)
 
-	// Create a project with a git repo that has an initial committed file.
 	tmpDir := t.TempDir()
 	initialContent := "hello world\n"
 	if err := os.WriteFile(filepath.Join(tmpDir, "file.txt"), []byte(initialContent), 0o644); err != nil {
@@ -509,7 +509,6 @@ func TestDeleteFirstRequestRollsBackToBase(t *testing.T) {
 	taskData := mustJSON[map[string]any](t, taskRR.Body)
 	taskID := taskData["id"].(string)
 
-	// Create worktree and record the task's base commit.
 	worktreePath, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
@@ -525,13 +524,12 @@ func TestDeleteFirstRequestRollsBackToBase(t *testing.T) {
 		t.Fatalf("update task branch: %v", err)
 	}
 
-	// Get the Main thread.
 	listReq := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)
 	listRR := testResponseAuth(t, s, listReq)
 	threads := mustJSON[[]map[string]any](t, listRR.Body)
 	mainThreadID := threads[0]["id"].(string)
 
-	// Create a request message + assistant checkpoint with explicit timestamps.
+	// Both rows carry explicit timestamps, so their order is fixed.
 	baseTime := time.Date(2025, 2, 1, 12, 0, 0, 0, time.UTC)
 	_ = s.store.CreateTaskMessage(&types.TaskMessage{
 		ID:        "req-msg",
@@ -551,14 +549,14 @@ func TestDeleteFirstRequestRollsBackToBase(t *testing.T) {
 		CreatedAt:     baseTime.Add(time.Second),
 	})
 
-	// Simulate the conversation's change in the worktree (uncommitted).
+	// The worktree holds the change the conversation made, uncommitted.
 	changedContent := "hello changed\n"
 	if err := os.WriteFile(filepath.Join(worktreePath, "file.txt"), []byte(changedContent), 0o644); err != nil {
 		t.Fatalf("write changed content: %v", err)
 	}
 	verifyWorktreeContent(t, worktreePath, "file.txt", changedContent, "conversation change present")
 
-	// Delete the request message → deletes it and the assistant response after it.
+	// The delete takes the request message and the assistant response after it.
 	delReq := testRequest("DELETE", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{
 		"message_id": "req-msg",
 	})
@@ -568,17 +566,17 @@ func TestDeleteFirstRequestRollsBackToBase(t *testing.T) {
 		t.Fatalf("delete: %d %s", delRR.Code, delRR.Body.String())
 	}
 
-	// No checkpoint remains, so the worktree should roll back to the base commit.
+	// No checkpoint remains, so the worktree rolls back to the base commit.
 	verifyWorktreeContent(t, worktreePath, "file.txt", initialContent, "after delete rollback to base")
 }
 
-// TestDeleteCounterRequestRollsBackToPriorCheckpoint reproduces the user scenario:
-//  1. "Create hello.cs" -> hello.cs WITHOUT counter (checkpoint A, survives)
-//  2. "count to 5"      -> hello.cs WITH counter    (checkpoint B, deleted)
-//  3. delete the "count to 5" message
+// TestDeleteCounterRequestRollsBackToPriorCheckpoint covers the conversation
+//  1. "Create hello.cs" writes hello.cs without a counter (checkpoint A, survives)
+//  2. "count to 5" writes hello.cs with a counter (checkpoint B, deleted)
+//  3. the "count to 5" message is deleted
 //
-// Expected: worktree rolls back to checkpoint A -> hello.cs WITHOUT counter
-// (NOT the base commit, which would remove the file entirely).
+// The worktree rolls back to checkpoint A, hello.cs without the counter. It does not roll back to the base
+// commit, which would remove the file entirely.
 func TestDeleteCounterRequestRollsBackToPriorCheckpoint(t *testing.T) {
 	s := testServer(t)
 
@@ -652,10 +650,10 @@ func TestDeleteCounterRequestRollsBackToPriorCheckpoint(t *testing.T) {
 	_ = s.store.CreateTaskMessage(&types.TaskMessage{ID: "user-b", TaskID: taskID, ThreadID: mainThreadID, Role: "user", Content: "count to 5", CreatedAt: baseTime.Add(2 * time.Second)})
 	_ = s.store.CreateTaskMessage(&types.TaskMessage{ID: "asm-b", TaskID: taskID, ThreadID: mainThreadID, Role: "assistant", Content: "done", GitCommitHash: checkpointB, CreatedAt: baseTime.Add(3 * time.Second)})
 
-	// Worktree currently holds the with-counter version (staged).
+	// The worktree holds the with-counter version, staged.
 	verifyWorktreeContent(t, worktreePath, "hello.cs", withCounter, "before delete")
 
-	// Delete the "count to 5" user message (removes it and asm-b).
+	// The delete takes the "count to 5" user message and asm-b.
 	delReq := testRequest("DELETE", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{
 		"message_id": "user-b",
 	})
@@ -665,14 +663,14 @@ func TestDeleteCounterRequestRollsBackToPriorCheckpoint(t *testing.T) {
 		t.Fatalf("delete: %d %s", delRR.Code, delRR.Body.String())
 	}
 
-	// Expected: roll back to checkpoint A -> hello.cs WITHOUT counter.
 	verifyWorktreeContent(t, worktreePath, "hello.cs", noCounter, "after delete rollback to prior checkpoint")
 }
 
-// A DELETE cuts the thread at the named row's entry: the row and everything after it go, everything older
-// stays, and the newest summary — what the turns before it are remembered by — is never swept by a cascade
-// aimed at an older row, which would reinstate the whole pre-summary history into the LLM context. Which
-// rows the cut takes is backend/store's own rule; this is the route the UI calls.
+// TestDeleteAfterNamedRowCutsTheThreadAtItsEntry cuts the thread at the entry of the named row: the row and
+// everything after it go, everything older stays, and the newest summary — what the turns before it are
+// remembered by — is never swept by a cascade aimed at an older row, which would reinstate the whole
+// pre-summary history into the LLM context. Which rows the cut takes is backend/store's own rule; this is
+// the route the UI calls.
 func TestDeleteAfterNamedRowCutsTheThreadAtItsEntry(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -751,10 +749,10 @@ func deleteCheck(t *testing.T, s *Server, projID, taskID, msgID string) map[stri
 	return mustJSON[map[string]any](t, rr.Body)
 }
 
-// The delete confirmation names what the click costs — the files it rewinds and the branch it deletes — and
-// that verdict is the server's, because it is the side that rewinds the worktree to the state the remaining
-// conversation describes. A summarized row owns no files, and a task with no worktree has nothing to go back
-// to. No fork hangs off these rows, so the branch half of the answer says so.
+// TestMessageDeleteCheckReportsFileRewind names what the click costs: the files it rewinds and the branch
+// it deletes. That verdict is the server's, because it is the side that rewinds the worktree to the state
+// the remaining conversation describes. A summarized row owns no files, and a task with no worktree has
+// nothing to go back to. No fork hangs off these rows, so the branch half of the answer says so.
 func TestMessageDeleteCheckReportsFileRewind(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)

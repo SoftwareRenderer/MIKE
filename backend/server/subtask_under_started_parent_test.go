@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// What happens after a started task accepts a subtask: which column the new card lands
-// in, and what Clear Done must not delete with it.
+// What happens after a started task accepts a subtask: which column the new card lands in, and what Clear Done
+// leaves untouched beside it.
 
-// putStatus parks a task in a column without running it, so the assertions are about the
-// create rules and not about an executor with no LLM to talk to.
+// putStatus parks a task in a column without running it, so the assertions are about the create rules and not
+// about an executor with no LLM to talk to.
 func putStatus(t *testing.T, s *Server, projectID, taskID, status, executionState string) {
 	t.Helper()
 	updateTask(t, s, projectID, taskID, map[string]any{
@@ -23,8 +23,8 @@ func getTaskField(t *testing.T, s *Server, projectID, taskID, field string) any 
 	return getTask(t, s, projectID, taskID)[field]
 }
 
-// TestSubtaskUnderStartedParentLandsPending: a subtask of a started task is created
-// in_progress/idle (Pending) beneath its parent; every other parent gets a backlog child.
+// TestSubtaskUnderStartedParentLandsPending puts a subtask of a started task in_progress/idle (Pending) beneath
+// its parent; every other parent gets a backlog child.
 func TestSubtaskUnderStartedParentLandsPending(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -60,9 +60,8 @@ func TestSubtaskUnderStartedParentLandsPending(t *testing.T) {
 	}
 }
 
-// TestClearDoneKeepsDoneParentWithUnfinishedSubtask: deleting a Done task deletes its
-// subtree, so a Done parent holding unfinished work is left behind while the rest of the
-// column clears.
+// TestClearDoneKeepsDoneParentWithUnfinishedSubtask leaves a Done parent that holds unfinished work while the
+// rest of the column clears: deleting a Done task deletes its subtree.
 func TestClearDoneKeepsDoneParentWithUnfinishedSubtask(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)

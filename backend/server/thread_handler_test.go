@@ -14,9 +14,10 @@ import (
 	"mike/backend/types"
 )
 
-// A fork becomes the task's active thread, answers the row the client will draw, and is named by counting
-// the forks when no edited question came with it. A switch moves the task's pointer back. Exactly one thread
-// is ever active — a second one leaves the picker showing two conversations as current.
+// TestThreadForkActivatesTheThreadAndSwitchGivesItBack makes a fork the active thread of the task, answers
+// the row the client will draw, and is named by counting the forks when no edited question came with it. A
+// switch moves the pointer of the task back. Exactly one thread is ever active: a second one leaves the
+// picker showing two conversations as current.
 func TestThreadForkActivatesTheThreadAndSwitchGivesItBack(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -102,7 +103,6 @@ func TestMessageScopedToThread(t *testing.T) {
 	projID := createTestProject(t, s)
 	taskID := createTestTask(t, s, projID, "Test task")
 
-	// Get Main thread
 	listReq := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)
 	listRR := testResponseAuth(t, s, listReq)
 	threads := mustJSON[[]map[string]any](t, listRR.Body)
@@ -111,7 +111,6 @@ func TestMessageScopedToThread(t *testing.T) {
 	}
 	mainThreadID := threads[0]["id"].(string)
 
-	// Create a message to fork from
 	createReq2 := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{
 		"role":    "user",
 		"content": "Fork point",
@@ -128,19 +127,17 @@ func TestMessageScopedToThread(t *testing.T) {
 	fork := mustJSON[map[string]any](t, forkRR.Body)
 	forkThreadID := fork["id"].(string)
 
-	// Create a message in the fork thread
 	createReq3 := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{
 		"role":    "user",
 		"content": "Message in Fork",
 	})
 	testResponseAuth(t, s, createReq3)
 
-	// Get messages — should be scoped to current (fork) thread
+	// The message list is scoped to the current thread, which is the fork.
 	listMsgReq := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", nil)
 	listMsgRR := testResponseAuth(t, s, listMsgReq)
 	msgs := mustJSON[[]map[string]any](t, listMsgRR.Body)
 
-	// Fork thread should have copied messages + new message
 	var hasForkMsg bool
 	for _, m := range msgs {
 		if m["content"] == "Message in Fork" {
@@ -151,7 +148,6 @@ func TestMessageScopedToThread(t *testing.T) {
 	if !hasForkMsg {
 		t.Fatal("fork thread should contain 'Message in Fork'")
 	}
-	// Verify the fork thread ID is set on messages
 	for _, m := range msgs {
 		if m["thread_id"] != forkThreadID {
 			t.Fatalf("message should be in fork thread, got thread_id=%s", m["thread_id"])
@@ -164,7 +160,6 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 	projID := createTestProject(t, s)
 	taskID := createTestTask(t, s, projID, "Test task")
 
-	// Get existing threads
 	listReq := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)
 	listRR := testResponseAuth(t, s, listReq)
 	threads := mustJSON[[]map[string]any](t, listRR.Body)
@@ -173,7 +168,6 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 	}
 	mainThreadID := threads[0]["id"].(string)
 
-	// Create a message to fork from
 	createReq := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{
 		"role":    "user",
 		"content": "Fork point",
@@ -182,7 +176,6 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 	msg := mustJSON[map[string]any](t, createRR.Body)
 	msgID := msg["id"].(string)
 
-	// Fork to create a second thread
 	forkReq := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/fork", map[string]any{
 		"from_thread_id":  mainThreadID,
 		"from_message_id": msgID,
@@ -191,12 +184,12 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 	fork := mustJSON[map[string]any](t, forkRR.Body)
 	forkThreadID := fork["id"].(string)
 
-	// Fire two concurrent thread switch requests (back and forth)
+	// Two thread switch requests run at once, back and forth.
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var results []int
 
-	// Switch to fork thread
+	// Switch to the fork thread.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -211,7 +204,7 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 		mu.Unlock()
 	}()
 
-	// Switch back to main thread
+	// Switch back to the main thread.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -228,25 +221,23 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 
 	wg.Wait()
 
-	// Both requests should succeed (serialized, not rejected)
+	// Both requests succeed: the switches are serialized, not rejected.
 	for i, code := range results {
 		if code != http.StatusOK {
 			t.Fatalf("request %d: expected 200, got %d", i, code)
 		}
 	}
 
-	// Final state: exactly one active thread
+	// The final state holds exactly one active thread.
 	taskReq := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID, nil)
 	taskRR := testResponseAuth(t, s, taskReq)
 	task := mustJSON[map[string]any](t, taskRR.Body)
 
-	// Current thread should be one of the two valid threads
 	currentThreadID := task["current_thread_id"].(string)
 	if currentThreadID != mainThreadID && currentThreadID != forkThreadID {
 		t.Fatalf("unexpected current_thread_id: %s", currentThreadID)
 	}
 
-	// Verify exactly one active thread in the list
 	listReq2 := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)
 	listRR2 := testResponseAuth(t, s, listReq2)
 	threads2 := mustJSON[[]map[string]any](t, listRR2.Body)
@@ -273,22 +264,19 @@ func verifyWorktreeContent(t *testing.T, worktreePath, filePath, expectedContent
 	}
 }
 
-// TestThreadForkFromInactiveThread verifies that forking from a non-active thread
-// does not corrupt that thread's saved worktree stash hash.
-// Bug: handleThreadFork always stashes the current worktree and saves it to
-// FromThreadID, even when FromThreadID != CurrentThreadID. This overwrites
-// the inactive thread's stash with the current (wrong) worktree state.
+// TestThreadForkFromInactiveThread forks from a thread that is not active without corrupting the worktree
+// stash hash that thread saved. A fork stashes the current worktree, so saving that stash under the
+// inactive thread would replace the stash of that thread with the state of the wrong worktree.
 func TestThreadForkFromInactiveThread(t *testing.T) {
 	s := testServer(t)
 
-	// Create a project with a git repo that has an initial committed file
 	tmpDir := t.TempDir()
 	initialContent := "hello world\n"
 	if err := os.WriteFile(filepath.Join(tmpDir, "file.txt"), []byte(initialContent), 0o644); err != nil {
 		t.Fatalf("write initial file: %v", err)
 	}
 	initGitRepo(t, tmpDir)
-	// Commit file.txt so it is tracked (untracked files are lost by clean -fd)
+	// file.txt is committed so git tracks it: `clean -fd` discards an untracked file.
 	testgit.Git(t, tmpDir, "add", "file.txt")
 	testgit.Git(t, tmpDir, "commit", "-m", "Add file.txt")
 
@@ -311,7 +299,6 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 	taskData := mustJSON[map[string]any](t, taskRR.Body)
 	taskID := taskData["id"].(string)
 
-	// Create worktree
 	worktreePath, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
@@ -327,19 +314,18 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 		t.Fatalf("update task branch: %v", err)
 	}
 
-	// --- Thread A (Main): write "hello friend" ---
+	// Thread A (Main) writes "hello friend".
 	friendContent := "hello friend\n"
 	if err := os.WriteFile(filepath.Join(worktreePath, "file.txt"), []byte(friendContent), 0o644); err != nil {
 		t.Fatalf("write friend content: %v", err)
 	}
 
-	// Get the Main thread
 	listReq := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)
 	listRR := testResponseAuth(t, s, listReq)
 	threads := mustJSON[[]map[string]any](t, listRR.Body)
 	mainThreadID := threads[0]["id"].(string)
 
-	// Create two checkpoint messages on Main
+	// Two checkpoint messages on Main give the two fork points.
 	msgReq1 := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{
 		"role":    "user",
 		"content": "Message 1",
@@ -358,7 +344,7 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 	msg2Data := mustJSON[map[string]any](t, msgRR2.Body)
 	msg2ID := msg2Data["id"].(string)
 
-	// --- Fork Thread B from Message 1 ---
+	// Thread B forks from Message 1.
 	forkReq1 := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/fork", map[string]any{
 		"from_thread_id":  mainThreadID,
 		"from_message_id": msg1ID,
@@ -371,15 +357,15 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 	fork1Data := mustJSON[map[string]any](t, forkRR1.Body)
 	forkBID := fork1Data["id"].(string)
 
-	// --- Simulate Thread B: write "hello choom" ---
+	// Thread B writes "hello choom".
 	choomContent := "hello choom\n"
 	if err := os.WriteFile(filepath.Join(worktreePath, "file.txt"), []byte(choomContent), 0o644); err != nil {
 		t.Fatalf("write choom content: %v", err)
 	}
 	verifyWorktreeContent(t, worktreePath, "file.txt", choomContent, "on fork B")
 
-	// --- Fork Thread C from Message 2 on Main (while worktree is on B!) ---
-	// A fork must not rewrite Main's stash hash.
+	// Thread C forks from Message 2 on Main while the worktree stands on B. A fork does not rewrite the
+	// stash hash of Main.
 	forkReq2 := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/fork", map[string]any{
 		"from_thread_id":  mainThreadID,
 		"from_message_id": msg2ID,
@@ -392,7 +378,7 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 	fork2Data := mustJSON[map[string]any](t, forkRR2.Body)
 	forkCID := fork2Data["id"].(string)
 
-	// --- Switch to Main: should show "hello friend" ---
+	// A switch to Main shows "hello friend".
 	switchReq := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": mainThreadID,
 	})
@@ -403,7 +389,7 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 	}
 	verifyWorktreeContent(t, worktreePath, "file.txt", friendContent, "switch#1 Main")
 
-	// --- Switch back to Fork B: should show "hello choom" ---
+	// A switch back to fork B shows "hello choom".
 	switchReq = testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": forkBID,
 	})
@@ -414,7 +400,7 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 	}
 	verifyWorktreeContent(t, worktreePath, "file.txt", choomContent, "switch#2 Fork B")
 
-	// --- Switch to Fork C: should show checkpoint content (hello world) ---
+	// A switch to fork C shows the checkpoint content, "hello world".
 	switchReq = testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": forkCID,
 	})
@@ -425,7 +411,7 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 	}
 	verifyWorktreeContent(t, worktreePath, "file.txt", initialContent, "switch#3 Fork C")
 
-	// --- Multiple round-trips: Main → B → C → Main → B → C → Main ---
+	// Each round-trip asks for the content of the thread it names: Main, B, C, three times over.
 	roundTripSwitch := func(label, want string, threadID string) {
 		switchReq = testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 			"thread_id": threadID,
@@ -438,17 +424,15 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 		verifyWorktreeContent(t, worktreePath, "file.txt", want, label)
 	}
 
-	// Round 2
 	roundTripSwitch("round2 Main", friendContent, mainThreadID)
 	roundTripSwitch("round2 Fork B", choomContent, forkBID)
 	roundTripSwitch("round2 Fork C", initialContent, forkCID)
 
-	// Round 3
 	roundTripSwitch("round3 Main", friendContent, mainThreadID)
 	roundTripSwitch("round3 Fork B", choomContent, forkBID)
 	roundTripSwitch("round3 Fork C", initialContent, forkCID)
 
-	// Round 4 — reverse order: C → B → Main → C → B → Main
+	// Round 4 reverses the order: C, B, Main, C, B, Main.
 	roundTripSwitch("round4 Main", friendContent, mainThreadID)
 	roundTripSwitch("round4 Fork B", choomContent, forkBID)
 	roundTripSwitch("round4 Fork C", initialContent, forkCID)
@@ -456,17 +440,14 @@ func TestThreadForkFromInactiveThread(t *testing.T) {
 	roundTripSwitch("round4 Main", friendContent, mainThreadID)
 }
 
-// TestThreadSwitchRestoresForkCheckpoint verifies that switching back to a fork
-// thread whose changes were committed (so it has no worktree stash) restores the
-// fork's checkpoint commit rather than resetting to baseRef. Bug: handleThreadSwitch
-// fell through to `reset --hard baseRef` for any thread without a stash hash, which
-// discarded the fork's committed file state and left an empty diff.
+// TestThreadSwitchRestoresForkCheckpoint restores the checkpoint commit of a fork thread whose changes were
+// committed, so it has no worktree stash. A thread without a stash does not fall through to
+// `reset --hard baseRef`, which would discard the committed file state of the fork and leave an empty diff.
 func TestThreadSwitchRestoresForkCheckpoint(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
 	taskID := createTestTask(t, s, projID, "Test task")
 
-	// Create worktree (simulating task start)
 	worktreePath, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
@@ -490,16 +471,15 @@ func TestThreadSwitchRestoresForkCheckpoint(t *testing.T) {
 	testgit.Git(t, worktreePath, "commit", "-m", "Add hello.cs")
 	commitHash := strings.TrimSpace(testgit.GitOutput(t, worktreePath, "rev-parse", "HEAD"))
 
-	// Get the Main thread
 	threads := mustJSON[[]map[string]any](t, testResponseAuth(t, s, testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)).Body)
 	if len(threads) < 1 {
 		t.Fatal("expected at least 1 thread")
 	}
 	mainThreadID := threads[0]["id"].(string)
 
-	// Create an assistant message carrying the commit hash, then a later checkpoint
-	// (user) message. GetLastCommitHashBeforeMessage uses created_at < cutoff, so the
-	// commit hash must live on a message strictly before the checkpoint message.
+	// GetLastCommitHashBeforeMessage uses created_at < cutoff, so the commit hash sits on a message
+	// strictly before the checkpoint message: an assistant message carrying the hash, then a later user
+	// checkpoint message.
 	base := time.Now().UTC()
 	assistantMsg := &types.TaskMessage{
 		ID: "forkcheck-msg-assistant", TaskID: taskID, ThreadID: mainThreadID, Role: "assistant",
@@ -516,7 +496,6 @@ func TestThreadSwitchRestoresForkCheckpoint(t *testing.T) {
 		t.Fatalf("create checkpoint msg: %v", err)
 	}
 
-	// Fork from the checkpoint message.
 	forkData := mustJSON[map[string]any](t, testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/fork", map[string]any{
 		"from_thread_id":  mainThreadID,
 		"from_message_id": checkpointMsg.ID,
@@ -533,28 +512,27 @@ func TestThreadSwitchRestoresForkCheckpoint(t *testing.T) {
 		t.Fatal("expected fresh fork to have no worktree stash hash")
 	}
 
-	// The fork branch is checked out at the checkpoint commit with hello.cs present.
 	verifyWorktreeContent(t, worktreePath, "hello.cs", csContent, "after fork")
 
-	// Switch to Main (clean fork -> no stash is created).
+	// The fork is clean, so this switch creates no stash.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": mainThreadID,
 	}))
-	// Main uses the task branch, which holds hello.cs (committed before the fork).
-	// With no stash it force-checks out that branch HEAD, so hello.cs is present.
+	// Main uses the branch of the task, which holds hello.cs, committed before the fork. With no stash it
+	// force-checks out the HEAD of that branch, so hello.cs is present.
 	verifyWorktreeContent(t, worktreePath, "hello.cs", csContent, "after switch to Main")
 
-	// Switch back to the fork. It has no stash, so it must restore its checkpoint
-	// commit (hello.cs present) instead of resetting to baseRef.
+	// The fork has no stash, so the switch restores its checkpoint commit, with hello.cs present, instead
+	// of resetting to baseRef.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": forkThreadID,
 	}))
 	verifyWorktreeContent(t, worktreePath, "hello.cs", csContent, "after switch back to fork")
 }
 
-// TestSwitchToMainRestoresTaskBranch verifies that switching back to the Main
-// thread (which has no dedicated git branch) after a fork restores the task's
-// original branch rather than leaving the worktree on the fork's branch.
+// TestSwitchToMainRestoresTaskBranch puts the worktree back on the original branch of the task after a
+// switch to the Main thread, which has no git branch of its own. The worktree does not stay on the branch
+// of the fork.
 func TestSwitchToMainRestoresTaskBranch(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -574,7 +552,6 @@ func TestSwitchToMainRestoresTaskBranch(t *testing.T) {
 		t.Fatalf("update task branch: %v", err)
 	}
 
-	// Commit hello.cs to the task branch.
 	if err := os.WriteFile(filepath.Join(worktreePath, "hello.cs"), []byte("class Hello {}\n"), 0o644); err != nil {
 		t.Fatalf("write hello.cs: %v", err)
 	}
@@ -600,7 +577,7 @@ func TestSwitchToMainRestoresTaskBranch(t *testing.T) {
 		t.Fatalf("create checkpoint msg: %v", err)
 	}
 
-	// Fork (becomes active on thread/<forkID> branch).
+	// The fork becomes the active thread, on the thread/<forkID> branch.
 	forkData := mustJSON[map[string]any](t, testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/fork", map[string]any{
 		"from_thread_id":  mainThreadID,
 		"from_message_id": checkpointMsg.ID,
@@ -620,8 +597,8 @@ func TestSwitchToMainRestoresTaskBranch(t *testing.T) {
 	}
 }
 
-// TestSwitchToAdvancedForkPreservesCommittedWork verifies switching to a fork that
-// committed work past its checkpoint does not roll it back to the checkpoint.
+// TestSwitchToAdvancedForkPreservesCommittedWork keeps the work a fork committed past its checkpoint: a
+// switch to that fork does not roll it back to the checkpoint.
 func TestSwitchToAdvancedForkPreservesCommittedWork(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -668,7 +645,7 @@ func TestSwitchToAdvancedForkPreservesCommittedWork(t *testing.T) {
 		t.Fatalf("create checkpoint msg: %v", err)
 	}
 
-	// Fork (becomes active on thread/<forkID> branch at the checkpoint commit).
+	// The fork becomes the active thread, on the thread/<forkID> branch at the checkpoint commit.
 	forkData := mustJSON[map[string]any](t, testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/fork", map[string]any{
 		"from_thread_id":  mainThreadID,
 		"from_message_id": checkpointMsg.ID,
@@ -678,8 +655,7 @@ func TestSwitchToAdvancedForkPreservesCommittedWork(t *testing.T) {
 		t.Fatalf("after fork, expected branch thread/%s, got %s", forkThreadID, got)
 	}
 
-	// On the fork branch, commit counter work (simulating the fork doing its task
-	// and committing). This advances the fork branch past its checkpoint.
+	// The fork advances past its checkpoint by committing counter work, as a fork does while it works.
 	counterContent := csContent + "// counter to 7\n"
 	if err := os.WriteFile(filepath.Join(worktreePath, "hello.cs"), []byte(counterContent), 0o644); err != nil {
 		t.Fatalf("write counter: %v", err)
@@ -688,13 +664,13 @@ func TestSwitchToAdvancedForkPreservesCommittedWork(t *testing.T) {
 	testgit.Git(t, worktreePath, "commit", "-m", "Add counter to 7")
 	forkAdvHash := strings.TrimSpace(testgit.GitOutput(t, worktreePath, "rev-parse", "HEAD"))
 
-	// Switch to Main (fork is clean/committed -> no stash created).
+	// The fork is committed and clean, so this switch creates no stash.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": mainThreadID,
 	}))
 
-	// Switch back to the fork. Its committed work must be preserved, not reset to
-	// the checkpoint (which would strip the counter).
+	// The committed work of the fork survives the switch; a reset to the checkpoint would strip the
+	// counter.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": forkThreadID,
 	}))
@@ -707,8 +683,8 @@ func TestSwitchToAdvancedForkPreservesCommittedWork(t *testing.T) {
 	verifyWorktreeContent(t, worktreePath, "hello.cs", counterContent, "after switch back to advanced fork")
 }
 
-// TestSwitchToMainRecoversSlugBranchPreservesFork verifies switching to Main on a
-// titled task (slug-named Main branch) and back to the fork preserves committed work.
+// TestSwitchToMainRecoversSlugBranchPreservesFork switches to Main on a titled task, whose Main branch is
+// slug-named, and back to the fork, and keeps the committed work of the fork.
 func TestSwitchToMainRecoversSlugBranchPreservesFork(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -766,7 +742,6 @@ func TestSwitchToMainRecoversSlugBranchPreservesFork(t *testing.T) {
 		t.Fatalf("after fork, expected branch thread/%s, got %s", forkThreadID, got)
 	}
 
-	// Commit counter work on the fork branch.
 	counterContent := csContent + "// counter to 7\n"
 	if err := os.WriteFile(filepath.Join(worktreePath, "hello.cs"), []byte(counterContent), 0o644); err != nil {
 		t.Fatalf("write counter: %v", err)
@@ -775,8 +750,8 @@ func TestSwitchToMainRecoversSlugBranchPreservesFork(t *testing.T) {
 	testgit.Git(t, worktreePath, "commit", "-m", "Add counter to 7")
 	forkAdvHash := strings.TrimSpace(testgit.GitOutput(t, worktreePath, "rev-parse", "HEAD"))
 
-	// Switch to Main. Its git_branch is empty and task/<taskID> does not exist, so
-	// ResolveMainBranch must recover the slug Main branch task/hey-zimxpq.
+	// Main has an empty git_branch and task/<taskID> does not exist, so ResolveMainBranch() recovers the
+	// slug Main branch task/hey-zimxpq.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": mainThreadID,
 	}))
@@ -784,7 +759,7 @@ func TestSwitchToMainRecoversSlugBranchPreservesFork(t *testing.T) {
 		t.Fatalf("after switch to Main, expected recovered slug branch %s, got %s", slugBranch, got)
 	}
 
-	// Switch back to the fork: its committed work must be preserved (HEAD = forkAdvHash).
+	// The committed work of the fork survives the switch, so HEAD is forkAdvHash.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": forkThreadID,
 	}))
@@ -794,9 +769,9 @@ func TestSwitchToMainRecoversSlugBranchPreservesFork(t *testing.T) {
 	verifyWorktreeContent(t, worktreePath, "hello.cs", counterContent, "after switch back to fork")
 }
 
-// setupForkWithCheckpointStash creates a task + fork thread and simulates the fork
-// doing uncommitted work: it writes a counter to hello.cs, checkpoint-stashes it, and
-// stores the stash hash on the fork's assistant message.
+// setupForkWithCheckpointStash creates a task and a fork thread, and gives the fork uncommitted work: it
+// writes a counter to hello.cs, checkpoint-stashes it, and stores the stash hash on the assistant message
+// of the fork.
 func setupForkWithCheckpointStash(t *testing.T, s *Server, projID, taskID string) (worktreePath, forkThreadID, stashHash, counterContent string) {
 	t.Helper()
 	var err error
@@ -851,12 +826,12 @@ func setupForkWithCheckpointStash(t *testing.T, s *Server, projID, taskID string
 		t.Fatalf("after fork, expected branch thread/%s, got %s", forkThreadID, got)
 	}
 
-	// Fork does uncommitted work: write counter to hello.cs (do NOT commit).
+	// The fork writes its counter to hello.cs and does not commit it.
 	counterContent = csContent + "// counter to 7\n"
 	if err := os.WriteFile(filepath.Join(worktreePath, "hello.cs"), []byte(counterContent), 0o644); err != nil {
 		t.Fatalf("write counter: %v", err)
 	}
-	// Simulate createCheckpoint: stage + stash create/store, keep worktree dirty.
+	// The work of createCheckpoint is staged, then stashed with create and store; the worktree stays dirty.
 	testgit.Git(t, worktreePath, "add", "-A")
 	stashHash = strings.TrimSpace(testgit.GitOutput(t, worktreePath, "stash", "create"))
 	if stashHash == "" {
@@ -873,8 +848,8 @@ func setupForkWithCheckpointStash(t *testing.T, s *Server, projID, taskID string
 	return
 }
 
-// TestSameThreadSwitchDoesNotWipeUncommittedWork verifies a same-thread switch (page
-// load with a thread URL param) does not wipe the thread's uncommitted work.
+// TestSameThreadSwitchDoesNotWipeUncommittedWork keeps the uncommitted work of a thread through a switch to
+// that same thread, which is what a page load with a thread URL parameter does.
 func TestSameThreadSwitchDoesNotWipeUncommittedWork(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -882,20 +857,19 @@ func TestSameThreadSwitchDoesNotWipeUncommittedWork(t *testing.T) {
 
 	worktreePath, forkThreadID, _, counterContent := setupForkWithCheckpointStash(t, s, projID, taskID)
 
-	// Verify the fork's uncommitted counter work is in the worktree before the switch.
 	verifyWorktreeContent(t, worktreePath, "hello.cs", counterContent, "before same-thread switch")
 
-	// Simulate a page load: switch to the fork, which is already the active thread.
+	// A page load switches to the fork, which is already the active thread.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": forkThreadID,
 	}))
 
-	// The counter must still be present — the switch must NOT have wiped the worktree.
+	// The counter is still there: the switch did not wipe the worktree.
 	verifyWorktreeContent(t, worktreePath, "hello.cs", counterContent, "after same-thread switch")
 }
 
-// TestSwitchRestoresForkCheckpointStash verifies a fork with an empty worktree stash
-// gets its last checkpoint stash re-applied on switch, restoring its real content.
+// TestSwitchRestoresForkCheckpointStash re-applies the last checkpoint stash of a fork whose worktree stash
+// is empty, which restores the content of the fork.
 func TestSwitchRestoresForkCheckpointStash(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -903,20 +877,19 @@ func TestSwitchRestoresForkCheckpointStash(t *testing.T) {
 
 	worktreePath, forkThreadID, _, counterContent := setupForkWithCheckpointStash(t, s, projID, taskID)
 
-	// Simulate the old bug's damage: the fork's uncommitted work was wiped, leaving the
-	// worktree clean at the branch checkpoint (counter lives only in the checkpoint stash).
+	// The worktree is left clean at the branch checkpoint, as a wiped fork leaves it: the counter lives
+	// only in the checkpoint stash.
 	testgit.Git(t, worktreePath, "checkout", "-f", "HEAD")
 	testgit.Git(t, worktreePath, "clean", "-fd")
 
-	// Get Main thread id.
 	threads := mustJSON[[]map[string]any](t, testResponseAuth(t, s, testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)).Body)
 	mainThreadID := threads[0]["id"].(string)
 
-	// Switch to Main first (fork worktree is clean, so no switch-away stash is saved).
+	// The worktree of the fork is clean, so this switch-away saves no stash.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": mainThreadID,
 	}))
-	// Switch back to the fork: its checkpoint stash must be re-applied.
+	// The checkpoint stash of the fork is re-applied.
 	testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 		"thread_id": forkThreadID,
 	}))
@@ -926,9 +899,10 @@ func TestSwitchRestoresForkCheckpointStash(t *testing.T) {
 	verifyWorktreeContent(t, worktreePath, "hello.cs", counterContent, "after switching back to fork (checkpoint stash re-applied)")
 }
 
-// TestForkRefusesAForkPointFromAnotherThread: the copy cuts the conversation at the named row's entry, so
-// a row of another thread names a conversation that does not end where the fork claims. The fork rewinds
-// the shared worktree on the way, so the refusal arrives before anything is stopped, stashed or moved.
+// TestForkRefusesAForkPointFromAnotherThread cuts the copy of the conversation at the entry of the named
+// row, so a row of another thread names a conversation that does not end where the fork claims. The fork
+// rewinds the shared worktree on the way, so the refusal arrives before anything is stopped, stashed or
+// moved.
 func TestForkRefusesAForkPointFromAnotherThread(t *testing.T) {
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "fork-refused")

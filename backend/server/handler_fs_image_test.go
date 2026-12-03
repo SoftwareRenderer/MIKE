@@ -16,7 +16,7 @@ import (
 	"mike/backend/types"
 )
 
-// One pixel of PNG: the bytes that come back are then recognisable as the file, not as padding.
+// pngFixture is one pixel of PNG: the bytes that come back are then recognisable as the file, not as padding.
 var pngFixture = []byte{
 	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
 	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -72,8 +72,8 @@ func readQuery(projectID, path, ref, task string) url.Values {
 	return q
 }
 
-// TestFSImageServesAnImageFromTheWorktree: the bytes of a binary file, intact, with the Content-Type a
-// browser paints. /api/fs/read cannot answer this — its JSON string replaces invalid bytes.
+// TestFSImageServesAnImageFromTheWorktree answers the bytes of a binary file, intact, with the Content-Type a
+// browser paints. /api/fs/read cannot answer this: its JSON string replaces invalid bytes.
 func TestFSImageServesAnImageFromTheWorktree(t *testing.T) {
 	s := testServer(t)
 	id, _ := committedProject(t, s, "p1", map[string][]byte{"docs/logo.png": pngFixture})
@@ -96,8 +96,8 @@ func TestFSImageServesAnImageFromTheWorktree(t *testing.T) {
 	}
 }
 
-// TestFSImageRefusesWhatItCannotPaint: the extension table is the permission, so a format that could run
-// is refused by name. SVG is the row that matters — markup, a common repo asset, loaded by an <img>.
+// TestFSImageRefusesWhatItCannotPaint refuses by name a format that could run: the extension table is the
+// permission. SVG is the row that matters — markup, a common repo asset, loaded by an <img>.
 func TestFSImageRefusesWhatItCannotPaint(t *testing.T) {
 	body := []byte("<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'></svg>")
 	s := testServer(t)
@@ -117,7 +117,7 @@ func TestFSImageRefusesWhatItCannotPaint(t *testing.T) {
 }
 
 // TestFSImageRefusesAPathAboveTheProject covers an absolute path, a step above the root, a Windows drive
-// path, and a symlink planted inside the repository — the last one because a lexical check reads right
+// path, and a symlink planted inside the repository. The last one matters because a lexical check reads right
 // through it.
 func TestFSImageRefusesAPathAboveTheProject(t *testing.T) {
 	s := testServer(t)
@@ -152,8 +152,8 @@ func TestFSImageRefusesAPathAboveTheProject(t *testing.T) {
 	}
 }
 
-// TestFSImageServesANameCarryingAColon: the refusal above is for a drive path, not for any name with a
-// colon in it.
+// TestFSImageServesANameCarryingAColon serves a name with a colon in it: the refusal above is for a drive
+// path.
 func TestFSImageServesANameCarryingAColon(t *testing.T) {
 	s := testServer(t)
 	id, _ := committedProject(t, s, "p1", map[string][]byte{"shots/a:b.png": pngFixture})
@@ -164,7 +164,7 @@ func TestFSImageServesANameCarryingAColon(t *testing.T) {
 	}
 }
 
-// TestFSImageRefusesATaskOfAnotherProject: ?project and ?task arrive uncorrelated.
+// TestFSImageRefusesATaskOfAnotherProject correlates ?project and ?task, which arrive uncorrelated.
 func TestFSImageRefusesATaskOfAnotherProject(t *testing.T) {
 	s := testServer(t)
 	a, _ := committedProject(t, s, "pa", map[string][]byte{"logo.png": pngFixture})
@@ -179,9 +179,8 @@ func TestFSImageRefusesATaskOfAnotherProject(t *testing.T) {
 	}
 }
 
-// TestFSImageServesAnImageReachedThroughAProjectSymlink: containment resolves the path before
-// opening it, so a symlink filed inside the repository still answers — the swap detector reads the
-// resolved name, not the link.
+// TestFSImageServesAnImageReachedThroughAProjectSymlink resolves the path before opening it, so a symlink
+// filed inside the repository still answers: the swap detector reads the resolved name, not the link.
 func TestFSImageServesAnImageReachedThroughAProjectSymlink(t *testing.T) {
 	s := testServer(t)
 	id, repo := committedProject(t, s, "p1", map[string][]byte{"vendor/logo.png": pngFixture, "link.png": pngFixture})
@@ -202,7 +201,7 @@ func TestFSImageServesAnImageReachedThroughAProjectSymlink(t *testing.T) {
 	}
 }
 
-// TestFSImageRefusesADirectoryNamedLikeAnImage: the extension check runs on the name, so a directory only
+// TestFSImageRefusesADirectoryNamedLikeAnImage runs the extension check on the name, so a directory only
 // meets the regular-file rule after the jail.
 func TestFSImageRefusesADirectoryNamedLikeAnImage(t *testing.T) {
 	s := testServer(t)
@@ -220,9 +219,9 @@ func TestFSImageRefusesADirectoryNamedLikeAnImage(t *testing.T) {
 	}
 }
 
-// TestFSImageRefusalNamesNoHostPath: every caller answers a containment refusal with err.Error(), so
-// the resolved target of a symlink committed into a repository must never reach that error — it
-// would let a crafted repository read the server's directory layout back out.
+// TestFSImageRefusalNamesNoHostPath keeps the resolved target of a symlink committed into a repository out of
+// the containment error. Every caller of that answer is err.Error(), so a host path in it would let a crafted
+// repository read the directory layout of the server back out.
 func TestFSImageRefusalNamesNoHostPath(t *testing.T) {
 	s := testServer(t)
 	hidden := t.TempDir()
@@ -250,8 +249,8 @@ func TestFSImageRefusalNamesNoHostPath(t *testing.T) {
 	}
 }
 
-// TestFSImageRefBranchRefusesAnOversizedBlob: the ref branch caps on `git cat-file -s` and again in
-// the read, so a refusal must not cost the 20MB it refused.
+// TestFSImageRefBranchRefusesAnOversizedBlob caps the ref branch on `git cat-file -s` and again in the read,
+// so a refusal costs none of the 20MB it refused.
 func TestFSImageRefBranchRefusesAnOversizedBlob(t *testing.T) {
 	s := testServer(t)
 	id, repo := committedProject(t, s, "p1", map[string][]byte{"logo.png": pngFixture})
@@ -276,9 +275,9 @@ func TestFSImageRefBranchRefusesAnOversizedBlob(t *testing.T) {
 	}
 }
 
-// TestFSImageImageIsNotBufferedOrRecompressed: a browser asks with Accept-Encoding, and CompressMiddleware
-// buffers every GET body to hash an ETag. For an image that costs several times the file in memory and
-// brotli-compresses bytes a codec already compressed, so the route's own cap stops being the bound.
+// TestFSImageImageIsNotBufferedOrRecompressed keeps the route's own cap as the bound. A browser asks with
+// Accept-Encoding, and CompressMiddleware() buffers every GET body to hash an ETag; for an image that costs
+// several times the file in memory and brotli-compresses bytes a codec already compressed.
 func TestFSImageImageIsNotBufferedOrRecompressed(t *testing.T) {
 	s := testServer(t)
 	id, repo := committedProject(t, s, "p1", map[string][]byte{"logo.png": pngFixture})
@@ -309,8 +308,8 @@ func TestFSImageImageIsNotBufferedOrRecompressed(t *testing.T) {
 	}
 }
 
-// TestFSImagePutsNoFileNameInAHeader: the file's name comes from the repository, so echoing it into
-// Content-Disposition would make a crafted name a header writer.
+// TestFSImagePutsNoFileNameInAHeader keeps the name of the file, which comes from the repository, out of
+// Content-Disposition: echoing it would make a crafted name a header writer.
 func TestFSImagePutsNoFileNameInAHeader(t *testing.T) {
 	s := testServer(t)
 	id, _ := committedProject(t, s, "p1", map[string][]byte{"logo.png": pngFixture})
@@ -321,8 +320,7 @@ func TestFSImagePutsNoFileNameInAHeader(t *testing.T) {
 	}
 }
 
-// TestFSImageReadsACommittedObject: the diff panel shows two sides of a changed image, and the old side
-// is no longer on disk.
+// TestFSImageReadsACommittedObject answers the two sides of a changed image, and the old side is not on disk.
 func TestFSImageReadsACommittedObject(t *testing.T) {
 	s := testServer(t)
 	id, repo := committedProject(t, s, "p1", map[string][]byte{"logo.png": pngFixture})
@@ -355,8 +353,8 @@ func TestFSImageReadsACommittedObject(t *testing.T) {
 	}
 }
 
-// TestFSImageRefReadsATaskWhoseWorktreeIsGone: worktrees of a project share its object database, so a
-// committed image is readable after commit-and-done deleted the worktree.
+// TestFSImageRefReadsATaskWhoseWorktreeIsGone reads a committed image after commit-and-done deleted the
+// worktree, because the worktrees of a project share its object database.
 func TestFSImageRefReadsATaskWhoseWorktreeIsGone(t *testing.T) {
 	s := testServer(t)
 	id, _ := committedProject(t, s, "p1", map[string][]byte{"logo.png": pngFixture})
@@ -373,8 +371,8 @@ func TestFSImageRefReadsATaskWhoseWorktreeIsGone(t *testing.T) {
 	}
 }
 
-// TestFSImageRefReadsTheTasksOwnHEAD: HEAD belongs to a worktree, and the diff panel asks for a committed
-// picture by that name. Answered from the checkout it is "no such file".
+// TestFSImageRefReadsTheTasksOwnHEAD reads a committed picture asked for by the name HEAD, which belongs to a
+// worktree and is what the diff panel asks for. Answered from the checkout it is "no such file".
 func TestFSImageRefReadsTheTasksOwnHEAD(t *testing.T) {
 	s := testServer(t)
 	id, _ := committedProject(t, s, "p1", map[string][]byte{"README.md": []byte("hello\n")})
@@ -403,9 +401,9 @@ func TestFSImageRefReadsTheTasksOwnHEAD(t *testing.T) {
 	}
 }
 
-// TestFSImageRefusesAnOversizedImageBeforeReadingIt: the cap runs on the stat, so a refusal costs one stat
-// and not the file. The sparse file is 32MB of hole, so what the request allocates is the only thing
-// that tells the two orders apart.
+// TestFSImageRefusesAnOversizedImageBeforeReadingIt runs the cap on the stat, so a refusal costs one stat and
+// not the file. The sparse file is 32MB of hole, so what the request allocates is the only thing that tells
+// the two orders apart.
 func TestFSImageRefusesAnOversizedImageBeforeReadingIt(t *testing.T) {
 	s := testServer(t)
 	repo := t.TempDir()
@@ -430,11 +428,11 @@ func TestFSImageRefusesAnOversizedImageBeforeReadingIt(t *testing.T) {
 	}
 }
 
-// TestFSImageRefusesAFileInsideGit: a picture's whole permission is the suffix map, and a repository's
-// own directory holds names that satisfy it. The jail lets .git through — it sits under the project root
-// — so the name refusal is the only rule between a task's hooks and an <img> tag, and it has to hold on
-// both halves: the committed read never touches a filesystem, so the relative name is the only place a
-// .git row can be seen at all.
+// TestFSImageRefusesAFileInsideGit refuses the names of a repository's own directory that the suffix map
+// satisfies: the suffix map is the whole permission of a picture. The jail lets .git through, because it sits
+// under the project root, so the name refusal is the only rule between the hooks of a task and an <img> tag,
+// and it has to hold on both halves: the committed read never touches a filesystem, so the relative name is
+// the only place a .git row can be seen at all.
 func TestFSImageRefusesAFileInsideGit(t *testing.T) {
 	s := testServer(t)
 	id, repo := committedProject(t, s, "p1", map[string][]byte{"docs/logo.png": pngFixture})
@@ -461,9 +459,9 @@ func TestFSImageRefusesAFileInsideGit(t *testing.T) {
 	}
 }
 
-// TestFSImageNamesACommittedObjectAsItsValidator: the committed half of every kind answers with the
-// object's id, because an id never names different bytes — which is what makes a repeat view of the same
-// picture cost a 304 and no object read at all.
+// TestFSImageNamesACommittedObjectAsItsValidator answers the committed half of every kind with the id of the
+// object, because an id never names different bytes. That is what makes a repeat view of the same picture cost
+// a 304 and no object read at all.
 func TestFSImageNamesACommittedObjectAsItsValidator(t *testing.T) {
 	s := testServer(t)
 	id, repo := committedProject(t, s, "p1", map[string][]byte{"docs/logo.png": pngFixture})

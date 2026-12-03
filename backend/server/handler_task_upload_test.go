@@ -97,13 +97,14 @@ func TestTaskUploadAnswersThePathItWrote(t *testing.T) {
 	if string(written) != "%PDF-1.7\x00\xff" {
 		t.Errorf("bytes changed on the way through the form: %q", written)
 	}
-	// The upload is git's to discard if it shows in the task's status, so it must not.
+	// The upload is git's to discard if it shows in the task's status, so it does not.
 	if out := strings.TrimSpace(testgit.GitOutput(t, wtPath, "status", "--porcelain")); out != "" {
 		t.Errorf("the upload shows in the task's git status:\n%s", out)
 	}
 }
 
-// The worktree is where the file lands, and preparing an environment is not this call's side effect.
+// TestTaskUploadRefusesATaskWithNoWorktree refuses a task with no worktree: the worktree is where the file
+// lands, and preparing an environment is not a side effect of this call.
 func TestTaskUploadRefusesATaskWithNoWorktree(t *testing.T) {
 	s, wtPath := taskUploadProject(t, "up-noworktree")
 	if err := os.RemoveAll(wtPath); err != nil {
@@ -135,9 +136,9 @@ func TestTaskUploadRefusesRequestsWithoutAFileOrWithoutATask(t *testing.T) {
 	}
 }
 
-// Both upload routes read their body through one helper, and its two refusals are two different answers:
-// a body over the cap is a size problem, a body that is not a multipart form at all is the caller's
-// request. They were one answer (413) on the task route.
+// TestUploadRefusesNotAFormAs400AndKeeps413ForSize gives the two refusals of the one helper both upload
+// routes read their body through two different answers: a body over the cap is a size problem, and a body
+// that is not a multipart form at all is the request of the caller.
 func TestUploadRefusesNotAFormAs400AndKeeps413ForSize(t *testing.T) {
 	s, _ := taskUploadProject(t, "up-shape")
 
@@ -167,9 +168,9 @@ func TestUploadRefusesNotAFormAs400AndKeeps413ForSize(t *testing.T) {
 	}
 }
 
-// An upload is deleted with its task and with nothing else. Every other transition that stops the executor
-// or the sandbox must leave the file where the message says it is — including the sandbox stop, which used
-// to take the task's uploads with it — and the task's own deletion takes the worktree that holds them.
+// TestUploadedFilesLiveAndDieWithTheirTask deletes an upload with its task and with nothing else. Every other
+// transition that stops the executor or the sandbox leaves the file where the message says it is, including
+// the sandbox stop, and the deletion of the task takes the worktree that holds them.
 func TestUploadedFilesLiveAndDieWithTheirTask(t *testing.T) {
 	s, wtPath := taskUploadProject(t, "up-keep")
 

@@ -11,9 +11,9 @@ import (
 	"mike/backend/types"
 )
 
-// The claim identity, not its words, decides whether a write happened: a later arrival of the identity
-// that already wrote is answered with what the first arrival produced, and the same words under a fresh
-// identity are a second write. docs/reconnection.md.
+// TestReplayedSendWritesNoSecondRow decides whether a write happened by the claim identity, not by its
+// words: a later arrival of the identity that already wrote is answered with what the first arrival
+// produced, and the same words under a fresh identity are a second write. docs/reconnection.md.
 func TestReplayedSendWritesNoSecondRow(t *testing.T) {
 	t.Run("the same identity", func(t *testing.T) {
 		s := testServer(t)
@@ -73,8 +73,9 @@ func TestReplayedSendWritesNoSecondRow(t *testing.T) {
 	})
 }
 
-// An edit-and-send names the row it takes the thread back to, and the first arrival made that row not-last. The
-// claim is the only thing that keeps the truncate from refusing a send that already happened.
+// TestReplayedEditAndSendIsNotRefusedByTheTruncateItCaused covers an edit-and-send, which names the row it
+// takes the thread back to, and the first arrival made that row not-last. The claim is the only thing that
+// keeps the truncate from refusing a send that already happened.
 func TestReplayedEditAndSendIsNotRefusedByTheTruncateItCaused(t *testing.T) {
 	s := testServer(t)
 	projectID := createTestProject(t, s)
@@ -174,7 +175,7 @@ func TestReplayedForkMakesNoSecondBranch(t *testing.T) {
 	}
 }
 
-// A token is answered only inside the task that wrote it.
+// TestOneTasksIdentityIsNotAnothersAnswer answers a token only inside the task that wrote it.
 func TestOneTasksIdentityIsNotAnothersAnswer(t *testing.T) {
 	s := testServer(t)
 	projectID := createTestProject(t, s)

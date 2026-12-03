@@ -97,7 +97,8 @@ func TestSessionsListShowsCurrentSessionAndNoSecrets(t *testing.T) {
 		t.Errorf("the row current for the work laptop is %q; want %q", curC.UserAgent, workLaptopUA)
 	}
 
-	// Shapes T2 codes against: RFC3339 timestamps, and the login IP and User-Agent the ceremony saw.
+	// The response shape a client codes against: RFC3339 timestamps, and the login IP and User-Agent the
+	// ceremony saw.
 	for _, se := range list {
 		if se.ID == "" {
 			t.Error("empty id")
@@ -125,8 +126,8 @@ func TestSessionsListShowsCurrentSessionAndNoSecrets(t *testing.T) {
 		}
 	}
 
-	// No credential material, ever: the response has no token / token_hash /
-	// csrf_token field and never echoes the bearer token itself.
+	// No credential material, ever: the response has no token, token_hash or csrf_token field and never echoes
+	// the bearer token itself.
 	for _, banned := range []string{"token", "csrf"} {
 		if strings.Contains(strings.ToLower(raw), banned) {
 			t.Errorf("GET /api/sessions leaked %q: %s", banned, raw)
@@ -160,7 +161,7 @@ func TestSessionRevokeDeletesOneSession(t *testing.T) {
 		t.Fatalf("remaining sessions = %+v; want the single current session", list)
 	}
 
-	// The revoked session no longer authenticates.
+	// The revoked session does not authenticate.
 	sessionReq := testRequest(http.MethodGet, "/api/auth/session", nil)
 	withAuth(sessionReq, cookieB)
 	if body := mustJSON[map[string]any](t, testResponse(t, s, sessionReq).Body); body["authenticated"] != false {
@@ -174,8 +175,8 @@ func TestSessionRevokeDeletesOneSession(t *testing.T) {
 		t.Fatalf("second revoke: status = %d; want 404", rr.Code)
 	}
 
-	// An id this server never issued is the same answer: the listing says what exists, and a revocation
-	// cannot tell a lost row from one that was never minted.
+	// An id this server never issued is the same answer: the listing says what exists, and a revocation cannot
+	// tell a lost row from one that was never minted.
 	req = testRequest(http.MethodDelete, "/api/sessions/does-not-exist", nil)
 	withAuthCSRF(req, cookieA, csrfA)
 	if rr = testResponse(t, s, req); rr.Code != http.StatusNotFound {
@@ -183,9 +184,9 @@ func TestSessionRevokeDeletesOneSession(t *testing.T) {
 	}
 }
 
-// TestSessionRevokeCurrentSessionIsAllowed: signing out everywhere else must not
-// prevent the user from killing the device they are on — the SPA then 401s on
-// its next request and falls back to the login modal.
+// TestSessionRevokeCurrentSessionIsAllowed lets a device revoke the session it is on: signing out everywhere
+// else does not stop the user from killing their own device. The SPA then 401s on its next request and falls
+// back to the login modal.
 func TestSessionRevokeCurrentSessionIsAllowed(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginSession(t, s, "Agent-A/1.0")
@@ -247,10 +248,10 @@ func TestSessionsRevokeOthers(t *testing.T) {
 	}
 }
 
-// TestSessionMutationsRequireAuthThenCSRF: the two gates in front of these routes answer in order — an
-// anonymous write is refused by SessionMiddleware before CSRF is consulted, and a session with no token
-// is refused by CSRFMiddleware. They are covered automatically because no /api/sessions path is ever
-// added to publicPaths.
+// TestSessionMutationsRequireAuthThenCSRF answers the two gates in front of these routes in order: an
+// anonymous write is refused by SessionMiddleware() before CSRFMiddleware() is consulted, and a session with no
+// token is refused by CSRFMiddleware(). Both are covered automatically because no /api/sessions path is added to
+// publicPaths.
 func TestSessionMutationsRequireAuthThenCSRF(t *testing.T) {
 	s := testServer(t)
 	cookie, _ := loginSession(t, s, "Agent-A/1.0")
