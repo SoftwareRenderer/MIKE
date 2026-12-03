@@ -26,7 +26,7 @@ func devHandler(t *testing.T) (*ExtensionHandler, *ExtensionStore, string) {
 }
 
 // devHandlerAt is the same handler over a caller-owned extensions directory, for the tests whose
-// repository has to live inside the very root the handler serves.
+// repository has to live inside the same root the handler serves.
 func devHandlerAt(t *testing.T, extStore *ExtensionStore, dir string) *ExtensionHandler {
 	t.Helper()
 	reg := NewRegistryClientWithBoot(bridgeBoot(t))

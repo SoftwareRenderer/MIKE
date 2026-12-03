@@ -12,7 +12,7 @@ import (
 // Which situation failed and which half of the read failed are the two things a person can act on:
 // "local extension has no manifest.json" means the folder they pointed at, "checked-out extension has no
 // manifest.json" means the registry checkout, and "invalid manifest.json in …" means the file is there
-// and is not JSON. One reader now answers all four sites, so all four sentences are pinned here.
+// and is not JSON. One reader answers all four sites, so all four sentences are pinned here.
 
 func manifestDirWith(t *testing.T, body string) string {
 	t.Helper()
