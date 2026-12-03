@@ -48,7 +48,7 @@ const NOTHING_TO_DO: BootActions = {
 };
 
 class SessionBoot {
-    /** The login gate. True means the app is on screen. */
+    /** isAuthenticated is the login gate. True means the app is on screen. */
     isAuthenticated = $state(false);
     /** Whether this install has any passkey, from the same answer that decided `isAuthenticated`. It is
      *  the login form's branch — a fresh install has no credential to ask for, so it asks for the pairing
@@ -63,25 +63,24 @@ class SessionBoot {
     pairingLogin = $state(false);
     /** First paint is this module's, not the board's: the session check decides what to paint. */
     isLoadingAuth = $state(true);
-    /** The session check has not answered, so the wait is what the loading screen says. */
+    /** bootSlow says the session check has not answered, so the wait is what the loading screen says. */
     bootSlow = $state(false);
-    /** The server did not answer and the mirror holds projects, so the mirror can be offered. */
+    /** hasLocalCache says the server did not answer and the mirror holds projects, so the mirror can be
+     *  offered. */
     hasLocalCache = $state(false);
-    /** What is on screen came out of the mirror — while the socket stayed up, which is why the
-     *  reconnecting banner is off and this banner carries its own way back. */
+    /** servingFromCache says what is on screen came out of the mirror — while the socket stayed up, which
+     *  is why the reconnecting banner is off and this banner carries its own way back. */
     servingFromCache = $state(false);
 
     private actions: BootActions = NOTHING_TO_DO;
 
-    /** Hand the boot the app's stream and its board read. */
+    /** configure hands the boot the app's stream and its board read. */
     configure(actions: BootActions): void {
         this.actions = actions;
     }
 
-    /** The boot every page starts with: ask the server, and offer the mirror only if it is slow. */
+    /** boot is the start of every page: ask the server, and offer the mirror only if it is slow. */
     async boot(): Promise<void> {
-        // A slow session answer is not an unreachable server: the 2 s timer only offers the offline
-        // mirror, and the answer that arrives later takes the offer back.
         let authResolved = false;
         const offlineTimer = setTimeout(async () => {
             if (authResolved) return;
@@ -156,9 +155,10 @@ class SessionBoot {
         this.offerLanguagePack();
     }
 
-    /** Signing out means this browser keeps nothing: the stores hold this user's messages, diffs, drafts
-     *  and queued writes, and `gc()` only prunes tasks that no longer exist. The in-memory queue goes with
-     *  them — a queue left behind is written back into the emptied database by the next enqueue. */
+    /** Signing out means this browser keeps nothing: the stores hold this person's messages, diffs,
+     *  drafts and queued writes, and `gc()` only prunes tasks that no longer exist. The in-memory
+     *  queue goes with them — a queue left behind is written back into the emptied database by the
+     *  next enqueue. */
     async signOut(): Promise<void> {
         await logout();
         clearQueue();
@@ -166,7 +166,7 @@ class SessionBoot {
         this.isAuthenticated = false;
     }
 
-    /** Forget every flag. For tests, which boot the module more than once per instance. */
+    /** reset forgets every flag, for the tests, which boot the module more than once per instance. */
     reset(): void {
         this.isAuthenticated = false;
         this.hasPasskey = null;
@@ -180,7 +180,8 @@ class SessionBoot {
         this.actions = NOTHING_TO_DO;
     }
 
-    /** Is there a mirrored project list to offer? A mirror that will not answer is no mirror. */
+    /** hasCachedProjects asks whether a mirrored project list can be offered. A mirror that will not
+     *  answer is no mirror. */
     private async hasCachedProjects(): Promise<boolean> {
         try {
             const cached = await getBoardCache<Project[]>('projects');
