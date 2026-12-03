@@ -10,13 +10,12 @@ import (
 	"mike/pkg/logging"
 )
 
-// A contributed tool's definition, endpoint and answer shape all come from an extension's manifest; this
-// file is the orchestration around it and knows nothing about the upstream.
-//
-// It runs in this process, so a project's network isolation does not cover it: that bounds the container,
-// and this call never enters it.
+// A contributed tool's definition, endpoint and answer shape come from an extension's manifest; this file
+// is the orchestration around it and knows nothing about the upstream. It runs in this process, so a
+// project's network isolation does not cover it: that bounds the container, and this call never enters it.
 
-// The production implementation is extensions.Egress; a test swaps in an answer.
+// egressFunc is the egress a contributed tool makes: extensions.Egress answers in production, and a
+// test swaps in its own.
 type egressFunc func(ctx context.Context, ext *extensions.Extension, req extensions.EgressRequest) (*extensions.EgressResult, error)
 
 func (r *toolRunner) runContributedTool(ctx context.Context, name string, args map[string]any, env *toolEnv) (string, bool) {

@@ -13,6 +13,7 @@ import (
 	"mike/pkg/logging"
 )
 
+// loopBreakerNoteText is the note a loop-breaker cut leaves in the conversation.
 // en.ts `chat.system.loopBreaker` must spell this sentence identically. docs/api-contract.md.
 const loopBreakerNoteText = "Loop breaker removed the failed tool call and the turns after it, and told the agent to proceed"
 
@@ -57,9 +58,8 @@ func (te *TaskExecutor) breakFailureLoop(setup *taskExecSetup, lc *loopContext) 
 		lc.messages = append(lc.messages, types.ChatMessage{Role: "user", Content: proceedInstruction})
 	}
 
-	// The streak and the repetition window were counting turns that no longer exist. The delete path also
-	// queues a context-changed notice that rebuilds the same way on the next iteration, but that notice is
-	// dropped when the channel is full, so rebuild here too.
+	// The streak and the repetition window counted turns that no longer exist. The delete path queues a
+	// context-changed notice that rebuilds them, but a full channel drops it, so rebuild here too.
 	lc.tracker.reset()
 	lc.detector.reset()
 	lc.detector.clearHints()

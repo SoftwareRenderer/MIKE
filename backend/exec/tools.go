@@ -184,7 +184,8 @@ func parseToolArgs(s string) map[string]any {
 			return trimmedArgs
 		}
 	}
-	// Don't log for clearly incomplete (streaming) JSON — e.g. just "{" or "{"path":"
+	// A call whose arguments are still arriving decodes as nothing: `"{"` or `"{"path":"`. No log line is
+	// written for those.
 	if len(s) >= 1 && s[0] == '{' && s[len(s)-1] != '}' {
 		return result
 	}
@@ -192,10 +193,10 @@ func parseToolArgs(s string) map[string]any {
 	return map[string]any{"raw": s}
 }
 
-// maxEchoedArgsBytes bounds what of a call's own arguments is quoted back to the model
+// maxEchoedArgsBytes bounds what of a call's own arguments is quoted back to the model.
 const maxEchoedArgsBytes = 200
 
-// unparseableToolArgs is the answer for a tool call whose arguments could not be decoded
+// unparseableToolArgs is the answer for a tool call whose arguments could not be decoded.
 func unparseableToolArgs(rawArgs string, parsed map[string]any) string {
 	trimmed := strings.TrimSpace(rawArgs)
 	if trimmed == "" || len(parsed) > 0 || jsontext.Value(trimmed).IsValid() {
@@ -234,8 +235,8 @@ func normalizePath(projectName, path string) string {
 	return cleaned
 }
 
-// findSymbolInText searches file content for an identifier and returns its LSP position
-// (0-indexed line, 0-indexed character). Uses word boundary matching to avoid partial matches.
+// findSymbolInText searches file content for an identifier and returns its LSP position (0-indexed line and
+// character). It matches whole words, so a longer identifier containing it does not answer.
 func findSymbolInText(content, symbol string) map[string]any {
 	lines := strings.Split(content, "\n")
 	for i, line := range lines {
@@ -247,12 +248,10 @@ func findSymbolInText(content, symbol string) map[string]any {
 	return nil
 }
 
-// findWordIndex finds the start position of a word in a line, matching whole words only.
-// Returns -1 if not found.
+// findWordIndex gives the start position of a word in a line, matching whole words only, or -1.
 func findWordIndex(line, word string) int {
 	for i := 0; i <= len(line)-len(word); i++ {
 		if line[i:i+len(word)] == word {
-			// Check word boundaries
 			beforeOK := i == 0 || !types.IsWordByte(line[i-1])
 			afterOK := i+len(word) >= len(line) || !types.IsWordByte(line[i+len(word)])
 			if beforeOK && afterOK {
@@ -317,16 +316,13 @@ func formatLocationArray(result any, worktreePath string, label string) string {
 	return buf.String()
 }
 
-// formatDefinitionResult formats a definition result (Location or Location[]).
+// formatDefinitionResult formats a definition answer: a Location, a Location[] or a LocationLink[].
 func formatDefinitionResult(result any, worktreePath string) string {
-	// Can be a single Location or LocationLink[] or Location[]
 	switch v := result.(type) {
 	case map[string]any:
-		// Single Location
 		rel, line, character := locationOf(v, worktreePath)
 		return fmt.Sprintf("Definition found at %s:%d:%d", rel, line, character)
 	case []any:
-		// Location[] or LocationLink[]
 		if len(v) == 0 {
 			return "No definition found"
 		}
@@ -364,7 +360,7 @@ func locationOf(loc map[string]any, worktreePath string) (rel string, line, char
 	return rel, int(lineF) + 1, int(charF) + 1
 }
 
-// formatHoverResult formats hover information result.
+// formatHoverResult formats one hover answer.
 func formatHoverResult(result any) string {
 	hover, ok := result.(map[string]any)
 	if !ok {
@@ -377,25 +373,24 @@ func formatHoverResult(result any) string {
 		return "No hover information available"
 	}
 
-	// Handle MarkupContent { kind, value }
+	// A MarkupContent object { kind, value } is the usual answer.
 	if kind, ok := contents["kind"].(string); ok {
 		value, _ := contents["value"].(string)
 		return fmt.Sprintf("[%s]\n%s", kind, value)
 	}
 
-	// Handle MarkupContent as plain string
+	// MarkupContent arriving as a plain string carries no kind.
 	if value, ok := contents["value"].(string); ok {
 		return value
 	}
 
-	// Fallback: marshal the whole thing
+	// Anything else is marshalled whole.
 	data, _ := json.Marshal(contents, jsontext.WithIndent("  "))
 	return string(data)
 }
 
-// stripANSI removes ANSI escape sequences from terminal output.
-// Handles CSI (\x1b[...m), OSC (\x1b]...\x07), and single-byte escapes (\x1bH).
-// CSI final bytes are in range 0x40–0x7E (@ through ~).
+// stripANSI removes ANSI escape sequences from terminal output: CSI (\x1b[...m), OSC (\x1b]...\x07) and
+// single-byte escapes (\x1bH). A CSI final byte is in the range 0x40–0x7E (@ through ~).
 func stripANSI(s string) string {
 	var buf strings.Builder
 	buf.Grow(len(s))
