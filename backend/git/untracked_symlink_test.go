@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// An untracked file's content ships to the browser in the diff, and git status lists a symlink the
-// way it lists a file — so a `key -> ~/.ssh/id_rsa` planted in a task worktree must answer "no",
+// An untracked file's content ships to the browser in the diff, and git status lists a symlink as it
+// lists a file — so a `key -> ~/.ssh/id_rsa` planted in a task worktree must answer "no",
 // not the key.
 
 const secretCanary = "CANARY-NEVER-LEAVES-THE-HOME-DIRECTORY"
@@ -69,7 +69,7 @@ func TestUntrackedSymlinkOutsideIsNeverReadIntoTheDiff(t *testing.T) {
 		}
 	}
 
-	// The real assertion: nothing the browser receives carries the secret. The whole struct
+	// Nothing the browser receives may carry the secret. The whole struct
 	// is marshalled because a leak could ride any field.
 	encoded, err := json.Marshal(diff)
 	if err != nil {

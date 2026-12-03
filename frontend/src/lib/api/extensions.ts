@@ -3,15 +3,16 @@ import type { ExtensionCreateSandboxOptions } from '$lib/utils/extension-create-
 import { API_BASE, apiFetch, apiError, csrfHeaders, readEventStream } from './helpers';
 import { t } from '$lib/i18n';
 
-/** Fetch all installed extensions with runtime status. */
+/** listExtensions reads every installed extension with its runtime status. */
 export async function listExtensions(): Promise<Extension[]> {
     const res = await apiFetch(`${API_BASE}/extensions`);
     if (!res.ok) throw await apiError(res, t('api.fetchExtensions'));
     return res.json();
 }
 
-// `config` carries the form's current values, so an unsaved address and an unsaved token are both tested.
-// Never queued when offline: a replayed probe answers a question nobody is still asking.
+// testExtensionUrl probes one address an extension's tools may send to. `config` carries the form's
+// current values, so an unsaved address and an unsaved token are both tested. Never queued when
+// offline: a replayed probe answers a question nobody is still asking.
 export async function testExtensionUrl(
     id: string,
     body: { key: string; url: string; config?: Record<string, any> }
@@ -25,13 +26,13 @@ export async function testExtensionUrl(
     return res.json();
 }
 
-/** One address an extension's tools send to, as the dialog reports it. */
+/** ExtensionUrlProbe is one address an extension's tools send to, as the dialog reports the attempt. */
 export interface ExtensionUrlProbe {
     success: boolean;
     message: string;
 }
 
-/** Update an existing extension. */
+/** updateExtension replaces an installed extension's row. */
 export async function updateExtension(id: string, data: {
     version?: string;
     manifest?: Record<string, any>;
@@ -48,7 +49,7 @@ export async function updateExtension(id: string, data: {
     return res.json();
 }
 
-/** Delete an extension and destroy its sandbox. */
+/** deleteExtension removes an installed extension's row and destroys its sandbox. */
 export async function deleteExtension(id: string): Promise<DeleteExtensionResult> {
     const res = await apiFetch(`${API_BASE}/extensions/${id}`, {
         method: 'DELETE',
@@ -57,14 +58,14 @@ export async function deleteExtension(id: string): Promise<DeleteExtensionResult
     return (await res.json().catch(() => ({}))) as DeleteExtensionResult;
 }
 
-/** `leftover` is set when the extension was deleted but its materialized files could not be removed —
- * files that are still served and still offered for install, and that nothing else in the UI can see. */
+/** DeleteExtensionResult is the deletion's answer. `leftover` is set when the extension was deleted but its materialized files could not be removed —
+ * files that are still served and still offered for install, and that no other screen shows. */
 export interface DeleteExtensionResult {
     status?: string;
     leftover?: string;
 }
 
-/** Toggle the enabled state of an extension. */
+/** setExtensionEnabled enables or disables one extension. */
 export async function setExtensionEnabled(id: string, enabled: boolean): Promise<Extension> {
     const res = await apiFetch(`${API_BASE}/extensions/${id}/enabled`, {
         method: 'PATCH',
@@ -76,7 +77,7 @@ export async function setExtensionEnabled(id: string, enabled: boolean): Promise
 }
 
 /**
- * Grant (or revoke, with an empty path) the one host directory an extension's language server
+ * setDependencyCache grants (or revokes, with an empty path) the one host directory an extension's language server
  * reads its resolved dependencies from. An empty string is a real value here — it means revoke —
  * which is why this is its own call rather than a field of the sandbox form.
  */
@@ -90,7 +91,7 @@ export async function setDependencyCache(id: string, hostPath: string): Promise<
     return res.json();
 }
 
-/** An empty list clears the approval. */
+/** setAgentMount writes the host folders a person approved for an agent extension; an empty list clears the approval. */
 export async function setAgentMount(
     id: string,
     mounts: { host_path: string; container_path: string; mode: string }[],
@@ -104,46 +105,44 @@ export async function setAgentMount(
     return res.json();
 }
 
-/** Fetch extensions present in the local extensions directory (filesystem). */
+/** listLocalExtensions reads the extensions sitting in the local extensions directory. */
 export async function listLocalExtensions(): Promise<RegistryEntry[]> {
     const res = await apiFetch(`${API_BASE}/extensions/local`);
     if (!res.ok) throw await apiError(res, t('api.fetchLocalExtensions'));
     return res.json();
 }
 
-/** Fetch the registry index. */
 export async function getRegistryIndex(): Promise<RegistryEntry[]> {
     const res = await apiFetch(`${API_BASE}/extensions/registry`);
     if (!res.ok) throw await apiError(res, t('api.fetchRegistry'));
     return res.json();
 }
 
-/** Stream SSE progress + final result; the install survives a client disconnect. */
+/** installExtension installs one registry extension; the install survives a client disconnect. */
 export function installExtension(name: string): AsyncIterable<BuildProgressEvent> {
     return streamOperation('/extensions/install', { name });
 }
 
-/** Install a local (unpublished) extension from the local extensions directory. */
+/** installLocalExtension installs an unpublished extension from the local extensions directory. */
 export function installLocalExtension(author: string, name: string): AsyncIterable<BuildProgressEvent> {
     return streamOperation('/extensions/install-local', { author, name });
 }
 
-/** Check for available updates. */
 export async function checkUpdates(): Promise<ExtensionUpdate[]> {
     const res = await apiFetch(`${API_BASE}/extensions/check-updates`);
     if (!res.ok) throw await apiError(res, t('api.checkForUpdates'));
     return res.json();
 }
 
-/** Stream SSE progress + final result for an image update (detached, like install). */
-/** Pass true only after the user accepts a version that can reach a new host; the server refuses
- * that update without it. */
+/** updateExtensionImage rebuilds one extension's image, detached like an install. Pass true only
+ *  after the person accepts a version that can reach a new host; the server refuses that update
+ *  without it. */
 export function updateExtensionImage(id: string, acknowledgeNewDomains = false): AsyncIterable<BuildProgressEvent> {
     return streamOperation(`/extensions/${id}/update`, { acknowledge_new_domains: acknowledgeNewDomains });
 }
 
 /**
- * Build progress event from an operation's SSE stream.
+ * BuildProgressEvent is one progress event of an operation's SSE stream.
  *
  * @knipignore The locale-offer test builds its faked install stream from these events.
  */
@@ -153,11 +152,11 @@ export interface BuildProgressEvent {
     message: string;
     done: boolean;
     error?: string;
-    /** The installed/updated extension on the final `done` event. */
+    /** The extension as it stands after the install or update, on the final `done` event. */
     result?: Extension;
 }
 
-/** POST to a streaming endpoint and parse its SSE response; HTTP errors are thrown. A plain fetch
+/** streamOperation posts to a streaming endpoint and parses its SSE response; HTTP errors are thrown. A plain fetch
  * rather than `apiFetch` for the reason `streamCommitPreview` (`api/tasks.ts`) states. */
 function streamOperation(path: string, body: Record<string, any>): AsyncIterable<BuildProgressEvent> {
     const url = `${API_BASE}${path}`;
@@ -173,9 +172,9 @@ function streamOperation(path: string, body: Record<string, any>): AsyncIterable
         });
         if (!res.ok) throw await apiError(res, t('api.operationFailed'));
 
-        // The server streams SSE; surface a clear error if it returns a plain body instead.
+        // The server answers SSE; a plain body instead is reported, not parsed as frames.
         const contentType = res.headers?.get('content-type') ?? '';
-        // Enforce SSE content-type only when the header is readable (some test mocks omit it).
+        // The content type is enforced only when the header is readable; some test mocks omit it.
         if (contentType && !contentType.toLowerCase().includes('text/event-stream')) {
             const text = await res.text();
             throw new Error(
@@ -205,7 +204,7 @@ function streamOperation(path: string, body: Record<string, any>): AsyncIterable
 }
 
 /**
- * Create a custom extension: the server lays down the authoring repository, the project beside it and the
+ * scaffoldExtension creates a custom extension: the server lays down the authoring repository, the project beside it and the
  * first task, and answers with all three. A request naming no sandbox answer leaves the project isolated
  * with no capability.
  */
@@ -229,7 +228,7 @@ export async function scaffoldExtension(
 }
 
 /**
- * Load one version of a development extension: a task id is that task's own bytes, no task id is the
+ * reloadExtensionVersion loads one version of a development extension: a task id is that task's own bytes, no task id is the
  * repository. A failure's text is the answer, and the caller shows it verbatim — except the 409, which is
  * a question about access the person has not approved for the version, answered by pressing again with
  * the `ack` the server named.

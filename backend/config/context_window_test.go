@@ -70,9 +70,9 @@ func TestDiscoverContextWindow(t *testing.T) {
 
 // TestDiscoverContextWindowInventsNoWindowWhenNothingReportsOne holds the accepted cost of an
 // unreported window (docs/context-window.md): the answer is nil, never a guess, because a guessed window
-// trims output the model needed on a number nothing told us. A dead host costs nil too — not a panic and
-// not a hung request. A case that hands back a counter also pins how many requests the probe may make: a
-// direct provider has no upstream endpoint, so asking for one is a bug.
+// trims output the model needed on a number nothing reported. A dead host costs nil too — not a panic
+// and not a hung request. A case that hands back a counter also pins how many requests the probe may
+// make: a direct provider has no upstream endpoint, so asking for one is a bug.
 func TestDiscoverContextWindowInventsNoWindowWhenNothingReportsOne(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -106,7 +106,7 @@ func TestDiscoverContextWindowInventsNoWindowWhenNothingReportsOne(t *testing.T)
 					calls++
 					w.Header().Set("Content-Type", "application/json")
 					if r.URL.Path == "/v1/models" {
-						// Direct vLLM: owned_by is vllm, so no upstream probe should happen.
+						// Direct vLLM: owned_by is vllm, so the probe answers here and asks no upstream endpoint.
 						_, _ = w.Write([]byte(`{"data":[{"id":"m","owned_by":"vllm","max_model_len":262144}]}`))
 						return
 					}

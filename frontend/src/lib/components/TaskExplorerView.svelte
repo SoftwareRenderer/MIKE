@@ -70,7 +70,6 @@
         }
     }
 
-    // Status color for branch badge
     let statusColor = $derived(
         taskStatus === 'backlog' ? 'var(--color-column-backlog)' :
         taskStatus === 'in_progress' ? 'var(--color-column-in-progress)' :
@@ -79,7 +78,6 @@
         'var(--color-text-secondary)'
     );
 
-    // Sync selectedBranch when parent updates
     $effect(() => {
         if (taskBranch) selectedBranch = taskBranch;
     });
@@ -140,7 +138,6 @@
 </script>
 
 <div class="explorer-view" class:fullscreen={core.editorFullscreen && core.activeFilePath} role="dialog" aria-label={t('explorer.taskView.aria')}>
-    <!-- Header bar -->
     <ExplorerHeader
         pathLabel={toHomeRelative(taskPath)}
         pathClamped

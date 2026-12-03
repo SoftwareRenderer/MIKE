@@ -4,8 +4,8 @@
 //   - Every command carries an explicit identity (-c user.name / -c user.email): a real git
 //     commit fails where no global identity exists, and a test must not depend on the
 //     developer's config.
-//   - Init does NOT rename the initial branch: suites that follow with git worktree add -B main
-//     create main rather than move it, so pinning it here would break them.
+//   - Init does not rename the initial branch: a suite that follows with git worktree add -B main
+//     creates main rather than moves it, so pinning the name here would break it.
 //
 // Test-only: nothing outside _test files may import it.
 package testgit
@@ -109,10 +109,10 @@ func Repo(t *testing.T) string {
 	return dir
 }
 
-// RepoAt turns dir into a repository with one committed file. The initial commit stages
-// README.md ONLY: several fixtures write extra files into the directory before calling this
-// and then commit them themselves, so staging the whole tree would silently swallow their
-// second commit.
+// RepoAt turns dir into a repository with one committed file. The initial commit stages README.md
+// alone: several fixtures write extra files into the directory before calling this and commit them
+// themselves, so staging the whole tree would take those files into the first commit and leave the
+// second one empty.
 func RepoAt(t *testing.T, dir string) {
 	t.Helper()
 	RepoAtMessage(t, dir, "Initial commit")

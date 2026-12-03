@@ -22,12 +22,12 @@ type BuildFile struct {
 	FirstFrom string
 }
 
-// ParseBuildFile answers one question and touches nothing: which images must the host fetch for this build.
-// It runs no podman and consults no environment.
+// ParseBuildFile answers one question and touches nothing: which images must the host fetch for this
+// build. It runs no podman and consults no environment.
 //
-// A ref spelled with a build arg resolves from the file's own `ARG` default, the only value the builder can give
-// it: MIKE hands over no `--build-arg`. A ref that cannot become a name is refused, because MIKE cannot fetch an
-// image it cannot name.
+// A ref spelled with a build arg resolves from the `ARG` default written in the same file, the only
+// value the builder can give it: MIKE passes no `--build-arg`. A ref that cannot become a name is
+// refused, because MIKE cannot fetch an image it cannot name.
 func ParseBuildFile(content string) (*BuildFile, error) {
 	logical, err := buildFileLogicalLines(content)
 	if err != nil {
@@ -158,9 +158,9 @@ func (b *BuildFile) addBase(ref string) {
 	b.Bases = append(b.Bases, ref)
 }
 
-// The bounds exist because this reads a repository's text. A default is resolved in full before it substitutes, so
-// one pass settles what can settle and the second proves the rest cannot; the length bound is what stops nested
-// `ARG A=${B}${B}` lines, each level measured before it is accepted.
+// The bounds exist because this reads a repository's text. A default is resolved in full before it
+// substitutes, so one pass settles what can settle and the second proves the rest cannot. The length
+// bound is what stops nested `ARG A=${B}${B}` lines: each level is measured before it is accepted.
 const (
 	buildExpandMaxPasses = 2
 	buildExpandMaxLen    = 1024
@@ -178,12 +178,12 @@ func isBuildArgName(name string) bool {
 	return name != "" && buildArgRefRe.MatchString("${"+name+"}")
 }
 
-// expandBuildArgRef replaces every `$NAME` and `${NAME}` with the value this file gave it. What it cannot expand
-// is a refusal rather than a guess: the builder would expand the line its own way, and MIKE would have fetched
-// something else.
+// expandBuildArgRef replaces every `$NAME` and `${NAME}` with the value this file gave it. What it cannot
+// expand is a refusal rather than a guess: the builder expands the line its own way, and MIKE would have
+// fetched something else.
 //
-// `visiting` holds the args already being resolved on this path, which is how a default that borrows itself is
-// caught instead of recursed forever.
+// `visiting` holds the args already being resolved on this path, which is how a default that borrows
+// itself is caught instead of recursed forever.
 func expandBuildArgRef(s string, args map[string]string, visiting map[string]bool, line int, instruction string) (string, error) {
 	for pass := 0; pass < buildExpandMaxPasses; pass++ {
 		if !strings.Contains(s, "$") {
@@ -267,10 +267,10 @@ type buildLogicalLine struct {
 	text string
 }
 
-// buildFileLogicalLines joins backslash continuations and drops comments and blanks.
+// buildFileLogicalLines joins backslash continuations and drops comments and blank lines.
 //
-// Only the default escape character is accepted: `# escape=` changes where a line ends, and a line split
-// wrongly is a different instruction from the one the builder reads.
+// Only the default escape character is accepted: `# escape=` changes where a line ends, and a line
+// split wrongly is a different instruction from the one the builder reads.
 func buildFileLogicalLines(content string) ([]buildLogicalLine, error) {
 	raw := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	var out []buildLogicalLine

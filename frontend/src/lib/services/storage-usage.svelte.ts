@@ -22,7 +22,8 @@ class StorageStatusStore {
         this.taskFigures[projectId] = figure;
     }
 
-    /** Returns what one project's worktrees hold, or null when the server has measured nothing for it. */
+    /** tasksFor returns what one project's worktrees hold, or null when the server has measured nothing
+     * for it. */
     tasksFor(projectId: string | undefined): TaskSpaceFigure | null {
         return projectId ? this.taskFigures[projectId] ?? null : null;
     }

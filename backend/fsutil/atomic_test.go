@@ -7,9 +7,9 @@ import (
 )
 
 // TestWriteFileAtomicReplacesTheFileWholesale: the save is a rename of a temporary file, so the bytes
-// that land are the bytes asked for (never a prefix of what was there) and the mode is the file's own —
-// 0644 only when there was no file to ask. os.WriteFile never changed the mode of a file it overwrote,
-// so a save must not quietly strip the +x from a script.
+// that land are the bytes asked for (never a prefix of what was there) and the mode stays the file's
+// own — 0644 only when there was no file to ask. os.WriteFile does not change the mode of a file it
+// overwrites, so a save must not strip the executable bit from a script.
 func TestWriteFileAtomicReplacesTheFileWholesale(t *testing.T) {
 	cases := []struct {
 		name     string

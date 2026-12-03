@@ -12,7 +12,7 @@
     import { StreamState } from '$lib/services/stream-state.svelte';
     import { createStreamHandler } from '$lib/services/stream-handler';
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
-    // UI extension injection point — re-render when extensions change
+    // The version read is the dependency: deleting it stops the slot re-rendering when extensions change.
     $effect(() => {
         const _v = uiInjector.getPointVersion(INJECTION_POINTS.TASK_CHAT);
         uiInjector.refreshSlot(INJECTION_POINTS.TASK_CHAT, { component: 'TaskChat', taskId, projectId });
@@ -48,10 +48,10 @@
 
     let { projectId, taskId, taskPrompt = '', taskStatus = 'backlog', taskExecutionState = '', taskSummarizing = false, hasStagedChanges: hasStagedChangesProp, onRefreshDiff, onMoveTask, onViewChanges, onReloadDiff, openCheckpointHash = '', onToggleFullscreen, isChatFullscreen, onChatInputFocus, onChatInputBlur, onMessageSent, onTaskDone }: { projectId: string; taskId: string; taskPrompt?: string; taskStatus?: string; taskExecutionState?: string; taskSummarizing?: boolean; hasStagedChanges?: boolean; onRefreshDiff?: (data: DiffManifest) => void; onMoveTask?: (status: string) => void; /** The chat moved the files under the Changes panel — a thread switch, a rewind that followed a deletion, a fork an edit retired — so reload it, never just clear it. */ onReloadDiff?: () => void; onViewChanges?: (commitHash: string, commitLabel?: string) => void; /** Which checkpoint the Changes panel is showing, so its band reads as the open one. */ openCheckpointHash?: string; onToggleFullscreen?: () => void; isChatFullscreen?: boolean; /** Focus entered / left the chat input — the owner of the maximize decides what that means. */ onChatInputFocus?: () => void; onChatInputBlur?: () => void; /** A message was sent — the auto maximize ends with the send, whatever the request did next. */ onMessageSent?: () => void; /** A Done click in the review bar succeeded — the view that owns navigation decides what happens next. Fires on a commit deferred to a conflict-resolution turn too, where the task stays in progress: the click still meant "I'm finished with it". */ onTaskDone?: () => void } = $props();
 
-    // Owns everything about "follow the latest message" (scroll container,
-    // atBottom, pinning). Shared with ChatEntries, which renders both.
+    // The composable owns the scroll container, atBottom and pinning. ChatEntries shares it, because it
+    // renders both.
     const follow = createChatFollow();
-    // True while the initial conversation history is being fetched
+    // The opening read of the conversation is in flight.
     let historyLoading = $state(false);
     /** Set when the transcript may not be current: read from this device's mirror, or not read at all. */
     let historyNotice = $state<WindowReadNotice>(null);
@@ -90,7 +90,7 @@
     let draftAttachments = $state<DraftAttachment[]>([]);
 
     /** This tab's belief about one draft store: what it holds (`null` until the opening read answers) and
-     * how many writes of ours there were, so a read can tell whether one overtook it. */
+     * how many writes this tab made, so a read can tell whether one overtook it. */
     interface DraftBelief<T> {
         task: string | null;
         stored: T;
@@ -184,7 +184,7 @@
         if (draftNeedsSave(textDraft.stored, inputValue)) writeDraftText(inputValue);
     }
 
-    // Save draft text to IndexedDB (debounced to avoid writes on every keystroke)
+    // One write per pause in typing rather than one per keystroke.
     function handleInputSave(val: string) {
         cancelDraftSaveTimer();
         if (!draftNeedsSave(textDraft.stored, val)) return;
@@ -194,20 +194,19 @@
         }, DRAFT_SAVE_DEBOUNCE_MS);
     }
 
-    // Clear draft on send (called synchronously from ChatForm)
+    // handleClearDraft empties the text and the tray. ChatForm calls it synchronously before the send.
     function handleClearDraft() {
         writeDraftText('');
         dropDraftAttachments();
     }
 
-    // Model selection state
     let providers: Provider[] = $state([]);
     let selectedModel = $state('');
     let selectedUrl = $state('');
     let selectedReasoningEffort = $state('');
     let operatingMode = $state('act');
-    // Tracks when local updates to task config are in-flight, so the board store
-    // $effect doesn't overwrite the user's selection with stale DB values.
+    // True while a local update of the task config is in flight, so the board store's $effect cannot
+    // overwrite the selection with a stale value from the server.
     let isUpdatingTask = $state(false);
     let isAgentSelected = $derived(() => {
         if (!selectedUrl) return false;
@@ -216,18 +215,15 @@
         return p ? isAgentProvider(p) : false;
     });
 
-    /**
-     * The selected provider's own name — for an agent that is the `display_name` in its manifest, because core
-     * names no agent. Empty when nothing is selected, so `MessageStats` answers with its own fallback.
-     */
+    /** The name the selected provider gives itself. For an agent that is the `display_name` in its manifest,
+     * because the core names no agent. Empty when nothing is selected, so MessageStats answers with its own
+     * fallback. */
     let selectedProviderName = $derived.by(() => {
         const p = providers.find(p => p.url === selectedUrl);
         return p ? getProviderDisplayName(p, providers) : '';
     });
 
-    // Stream state — managed by StreamState service (reactive via $state())
     let stream = new StreamState();
-    // Shorthand accessors for template use
     let entries = $derived(stream.state.entries);
     let currentAssistantId = $derived(stream.state.currentAssistantId);
     let pendingCheckpoints = $derived(stream.state.pendingCheckpoints);
@@ -251,20 +247,22 @@
     /** True from a "New Thread" click until its fork lands and its send goes out: the transcript holds a
      * question that is on its way to being answered. */
     let startingTurn = $state(false);
-    // Replay the buffer only while the task is in flight, so a stale buffer cannot flicker entries that are
-    // not coming. `isLoading` counts because the board's status lags the turn that frame announces.
+    // suppressEvents replays the buffer only while the task is in flight, so a stale buffer cannot draw
+    // entries that will not arrive. isLoading counts because the board's status lags the turn that frame
+    // announces.
     let suppressEvents = $state(true);
     $effect(() => { suppressEvents = taskStatus !== 'in_progress' && !isLoading; });
 
-    // rowExecutionState holds the task row's own `execution_state` as last read; rowStateBoardCopy is the
+    // rowExecutionState holds the execution_state of the task row as last read; rowStateBoardCopy is the
     // board's copy at that moment.
     let rowExecutionState = $state<string | null>(null);
     let rowStateBoardCopy = $state('');
     let knownExecutionState = $derived(
         trustedExecutionState(rowExecutionState, rowStateBoardCopy, taskExecutionState),
     );
-    /** noteTaskRow records what the task's row said, with the board's copy at the time of that read.
-     * trustedExecutionState() drops the recorded value once the board's copy moves, since that move is newer. */
+    /** noteTaskRow records what the task row said, with the board's copy at the time of that read.
+     * trustedExecutionState() drops the recorded value once the board's copy moves, because that move is
+     * newer. */
     function noteTaskRow(executionState: string | undefined, readAgainst = taskExecutionState) {
         rowExecutionState = executionState || null;
         rowStateBoardCopy = readAgainst;
@@ -279,20 +277,20 @@
         stream.dropUnresolvedToolCalls();
     });
 
-    // The row says a turn is running and the board's copy says it is not, and the row wins: the screen would keep
-    // saying "Agent is responding" with nothing left to correct it. So ask the server, the way a returning tab
-    // does (docs/reconnection.md → A row reading the board's copy cannot be ordered against).
+    // The row says a turn is running and the board's copy says it is not, and the row wins: the screen would
+    // keep saying "Agent is responding" with nothing left to correct it. So the view asks the server, as a
+    // returning tab does (docs/reconnection.md → A row reading the board's copy cannot be ordered against).
     $effect(() => {
         if (!taskIsInFlight(knownExecutionState) || taskIsInFlight(taskExecutionState)) return;
         void reconcileAfterAbsence();
     });
     let queueStatus = $derived(commitQueueStore.statusOf(projectId, taskId));
 
-    // A task of an authoring project loads its own version from here; the row comes from the app-wide
-    // list, so a reload elsewhere shows up without this view asking again.
+    // A task of an authoring project loads its own version from here. The row comes from the app-wide list,
+    // so a reload elsewhere shows up without this view asking again.
     const devRow = $derived(devRowForProject(extensionManager.state.extensions, projectId));
-    // The press, the sentence it leaves behind and the access question it may raise live in the
-    // composable, which the consent tests drive without mounting this view.
+    // useTryExtension() owns the button's busy flag, the sentence it leaves behind and the host-access
+    // question, which the consent tests drive without mounting this view.
     const tryExtension = useTryExtension(() => devRow?.id ?? '', () => taskId);
     const isTryingExtension = $derived(tryExtension.busy);
     const tryExtensionNotice = $derived(tryExtension.notice);
@@ -306,31 +304,29 @@
 
     let stopping = $state(false);
     let isSummarizing = $derived(taskSummarizing);
-    // isLoading: true when LLM is actively streaming tokens OR task is in running state.
-    // After page refresh, streamingTaskStore is empty but execution_state preserves running state.
+    // True while this task holds a streaming call or its row says it runs. After a page refresh
+    // streamingTaskStore is empty and knownExecutionState carries the running state.
     let isLoading = $derived(!stopping && (streamingTaskStore.has(taskId) || knownExecutionState === 'running'));
 
     /** Text from this turn is still arriving on this screen. `isLoading` cannot answer that: a Stop clears it
      * so the input comes back, while the cancelled call is still sending what it had buffered. */
     let generatingContent = $derived(streamingTaskStore.has(taskId) || entries.some(e => e.isStreaming));
 
-    // Last entry index for regenerate button gating
+    // The index the regenerate button gates on.
     let lastEntryIdx = $derived(entries.length - 1);
 
-    // Show "Start Task" button when task is in backlog (not yet started).
     let showStartButton = $derived(taskStatus === 'backlog' && !isLoading);
 
-    // Last entry ignoring client-side error notices (connection lost / queued).
-    // Error entries are appended after the message they relate to, so the
-    // Resume/Restart conditions must look past them.
+    // The last entry ignoring the client-side error notices (connection lost, queued). An error entry sits
+    // after the message it relates to, so the Resume and Restart conditions must look past it.
     let lastNonErrorEntry = $derived([...entries].reverse().find(e => e.role !== 'error'));
 
-    // Stopped mid-run: it stays in the In Progress column, and the ReviewBar offers Resume over the input.
-    // Asked of the task's own row, not the board's copy.
+    // A task stopped mid-run stays in the In Progress column, and ReviewBar offers Resume over the input.
+    // The answer comes from the task row, not the board's copy.
     let isPaused = $derived(isTaskPaused(knownExecutionState));
 
-    // "Restart Task" is hidden while paused (the Resume bar replaces it) and while summarizing, so the
-    // ChatForm's spinner stays visible.
+    // Hidden while paused, where the Resume bar replaces it, and while summarizing, so the ChatForm spinner
+    // stays visible.
     let showRestartButton = $derived(
         taskStatus === 'in_progress' &&
         !isLoading &&
@@ -353,8 +349,8 @@
         lastEntry: lastNonErrorEntry,
     }));
 
-    // Set of user message IDs with no assistant response after them. Window-safe: the window always
-    // ends on the newest row.
+    // The user message ids with no assistant response after them. Safe on a window: the window always ends
+    // on the newest row.
     let lastUserMessageIds = $derived(computeLastUserMessageIds(entries));
 
     let entryMetas = $derived.by(() => {
@@ -376,7 +372,8 @@
         return Math.random().toString(36).slice(2, 10);
     }
 
-    // Stable callback handlers — prevents unnecessary ChatMessage re-renders.
+    // These handlers keep one identity for the life of the component, so a ChatMessage prop does not change
+    // on every render.
     function handleMsgDelete(entry: ChatEntry) {
         const idx = entries.findIndex(e => e.id === entry.id);
         if (idx === 0) return; // first message cannot be deleted
@@ -398,8 +395,8 @@
         }
     }
 
-    // Follow model and provider changes made elsewhere (inline edit, settings), but skip them while a local
-    // updateTask is in flight, so a stale row cannot overwrite what the user just picked.
+    // Follows a model or provider change made elsewhere (inline edit, settings). The update is skipped while
+    // a local updateTask is in flight, so a stale row cannot overwrite the selection.
     $effect(() => {
         const boardTask = appStore.board?.tasks.find(t => t.id === taskId);
         if (boardTask) {
@@ -418,32 +415,30 @@
         }
     });
 
-    /** Read the `thread` URL param from the current URL. */
     function readThreadFromUrl(): string | null {
         return new URLSearchParams(location.search).get('thread');
     }
 
-    /** Update the URL to include `&thread=<threadId>`, pushing to browser history. */
     function updateThreadUrl(threadId: string) {
         const url = new URL(location.href);
         url.searchParams.set('thread', threadId);
         history.pushState({ task: taskId, thread: threadId }, '', url.toString());
     }
 
-    /** Reset stream state before loading a new thread's messages. */
+    // resetStreamState drops the stream state, the ETag baseline and the opening page, which all belong to
+    // the thread being left.
     function resetStreamState() {
         stream.resetForThreadSwitch();
         historyRevision = '';
         dropHeadRows();
     }
 
-    /** Forget the opening page: a conversation that was replaced must not carry another thread's first rows
-     * in front of it. */
+    /** dropHeadRows empties the opening page: a conversation that was replaced must not carry the first
+     * rows of another thread in front of it. */
     function dropHeadRows(): void {
         headRows = [];
     }
 
-    /** Merge an updated task into the app store. */
     function mergeTaskIntoBoard(updated: any) {
         const existing = appStore.board?.tasks.find(t => t.id === taskId);
         const merged = existing ? mergeQueuedUpdate(existing, updated) : updated;
@@ -454,14 +449,14 @@
         attachments?: Array<{ mimeType: string; data: string }>;
         /** The thread already holds this text, so the send means "answer what the thread holds". */
         regenerate?: boolean;
-        /** The optimistic entry on screen for this send, which the echo renames to the row's real id. */
+        /** The optimistic entry on screen for this send, which the echo renames to the id of the row. */
         entryId?: string;
-        /** Take the thread back to this row as the message lands. Server-side, so truncating and running
-         * are one step: see `handleTaskSend`. */
+        /** Take the thread back to this row as the message lands. The server does it, so truncating and
+         * running are one step: see handleTaskSend(). */
         replaceMessageId?: string;
     };
 
-    /** Send a message via the API with tracking state. Returns the message result, or null on failure. */
+    /** sendWithTracking records the send for the echo and returns the message result, or null on failure. */
     async function sendWithTracking(msg: string, request: SendRequest = {}): Promise<SendResult | null> {
         lastSentMessage = msg;
         lastSentEntryId = request.entryId ?? null;
@@ -484,14 +479,14 @@
         }
     }
 
-    /** Frames the anchor is re-read while lazily rendered rows find their height; see `settleOnRow`. */
+    /** The frames an anchor is re-read over while lazily rendered rows find their height; see settleOnRow(). */
     const ANCHOR_SETTLE_FRAMES = 20;
 
-    /** Cards this view stopped drawing. Nothing can delete them server-side, so the dismissal is remembered
-     * here or a re-derive of the queue paints them again. */
+    /** The cards this view stopped drawing. Nothing deletes them server-side, so the dismissal is remembered
+     * here, otherwise a re-derive of the queue draws them again. */
     const dismissedNotices = new Set<string>();
 
-    /** Append a client-side error entry (visible but never persisted to the DB). */
+    /** appendErrorEntry adds an entry this screen shows and never persists. */
     function appendErrorEntry(code: string, message: string) {
         stream.state.entries = [...stream.state.entries, {
             id: genId(),
@@ -505,9 +500,9 @@
     }
 
     /**
-     * A send was queued by a network failure: mark the optimistic row queued and add a notice that lives only
-     * in this UI until the queue flushes. The action id keeps a re-derive of the queue from drawing the
-     * message twice.
+     * A network failure queued the send: mark the optimistic row queued and add a notice that lives only in
+     * this UI until the queue flushes. The action id keeps a re-derive of the queue from drawing the message
+     * twice.
      */
     function handleQueuedSend(content: string, entryId?: string, actionId?: string) {
         const entry = entryId
@@ -533,7 +528,6 @@
         stream.state.promptProgress = 0;
     }
 
-    // Stream event handler — delegated to service
     const _handleStreamEvent = createStreamHandler(stream, {
         genId,
         scroll,
@@ -548,9 +542,9 @@
         onDiverged: () => { transcriptDiverged = true; },
     });
 
-    /** Wrapper around stream handler with component-specific echo logic. */
+    /** handleEvent answers the user_message echo itself and delegates every other frame to the stream
+     * handler. */
     function handleEvent(event: StreamEvent) {
-        // Handle user_message echo before delegating to stream handler
         if (event.type === 'user_message') {
             const data = event.data as { id?: string; role: string; content: string; thread_id?: string; attachments?: Array<{ mimeType: string; data: string }> };
             if (lastSentMessage === data.content) {
@@ -564,19 +558,18 @@
                     if (data.thread_id) entry.threadId = data.thread_id;
                     if (data.attachments) entry.attachments = data.attachments;
                 }
-                // An id that no longer resolves is not this echo's row; let the frame through and it appends.
+                // An id that resolves to no row is not this echo's row; the frame goes through and appends.
                 if (entry || !data.id) return;
             }
         }
         _handleStreamEvent(event, suppressEvents);
     }
 
-    /** Update providers from the app store (reacts to settings changes). */
+    /** updateProvidersFromStore reads the provider list from the app store after a settings change. */
     function updateProvidersFromStore() {
         const cfg = appStore.config;
         if (cfg && cfg.providers) {
             providers = cfg.providers;
-            // Keep a still-valid selection, otherwise follow the configured worker pair.
             const next = reselectProvider(cfg, providers, selectedUrl, selectedModel);
             if (next) {
                 selectedUrl = next.url;
@@ -594,10 +587,9 @@
         if (cfg) untrack(updateProvidersFromStore);
     });
 
-    /** Look up the context window for the currently selected model. */
     function updateContextLimit() {
         let provider = providers.find(p => p.url === selectedUrl);
-        // Agent: selectedUrl starts with AGENT_URL_PREFIX, look up the agent provider
+        // An agent is named by a URL under AGENT_URL_PREFIX, so any agent provider answers for the window.
         if (!provider && selectedUrl.startsWith(AGENT_URL_PREFIX)) {
             provider = providers.find(p => isAgentProvider(p));
         }
@@ -617,8 +609,8 @@
         read: Promise<MessageWindow>;
     }
 
-    /** Send for the newest window without waiting for it. The window route answers for whichever thread is
-     * current and names none, so this needs nothing but the task. */
+    /** issueWindowRead sends for the newest window without waiting for it. The window route answers for
+     * whichever thread is current and names none, so this needs nothing but the task. */
     function issueWindowRead(knownRevision = ''): WindowReadInFlight {
         const seq = ++historyReadSeq;
         const read = getTaskMessages(projectId, taskId, { knownRevision });
@@ -628,7 +620,7 @@
         return { seq, read };
     }
 
-    /** readTaskRow reads the task's row and records what it said. `execution_state` decides whether an
+    /** readTaskRow reads the task row and records what it said. execution_state decides whether an
      * unanswered tool call is work or a leftover. A failed read leaves the board's copy in charge. */
     async function readTaskRow(): Promise<Task | null> {
         const readAgainst = taskExecutionState;
@@ -641,9 +633,9 @@
         }
     }
 
-    /** Draw what this browser holds of the conversation while its read of the newest window is still out —
-     * the last Review result it saw, and nothing else: a window ending there holds no work that can still
-     * move, so showing it a round trip early loses nothing. The answered read replaces these rows. */
+    /** paintHeldWindow draws what this browser holds of the conversation while its read of the newest window
+     * is still out: the last Review result it saw, and nothing else. A window ending there holds no work that
+     * can still move, so showing it a round trip early loses nothing. The answered read replaces these rows. */
     async function paintHeldWindow(): Promise<void> {
         const held = await readCachedWindow(projectId, taskId);
         if (!held || destroyed || historyRows.length > 0) return;
@@ -657,10 +649,10 @@
         declareRows(historyNotice);
     }
 
-    /** `executionState` decides whether an unanswered tool call is work or a leftover: pass the task row,
-     * not the board's copy. The answer says how the read ended, so a caller can tell a mirror copy from
-     * the server's own rows. `preRead` is a window read already in flight, applied here once what the render
-     * needs has landed. */
+    /** executionState decides whether an unanswered tool call is work or a leftover: pass the task row, not
+     * the board's copy. The answer says how the read ended, so a caller can tell a mirror copy from the
+     * server's own rows. preRead is a window read already in flight, applied here once what the render needs
+     * has landed. */
     async function loadHistory(scrollAfter = false, executionState = knownExecutionState, knownRevision = '',
         preRead?: WindowReadInFlight): Promise<WindowRead> {
         let read: WindowRead = 'failed';
@@ -683,7 +675,7 @@
                     hasEarlier = window.hasMore;
                 }
                 // A window that cannot be joined replaced the conversation rather than extending it, and the
-                // reader's row is gone with it. Only then does a rebuild move the viewport.
+                // row the reader was on is gone with it. Only then does a rebuild move the viewport.
                 renderHistory(scrollAfter || !joined.keepsEarlier, executionState, !joined.keepsEarlier);
             }
             // The baseline names what this screen painted, never what it merely downloaded.
@@ -692,7 +684,7 @@
             await readTurns(true);
         } catch (e) {
             if (isStaleHistoryRead(destroyed, seq, historyReadSeq)) return 'failed';
-            // Task may have been deleted — the draft it holds goes with it
+            // The task may have been deleted, and the draft it holds goes with it.
             if (e instanceof Error && (e.message.includes('Not found') || e.message.includes('404'))) {
                 writeDraftText('');
                 dropDraftAttachments();
@@ -713,9 +705,9 @@
         return { holdsTaskKey: heldStream !== null, taskInFlight: taskIsInFlight(executionState) };
     }
 
-    /** Tell the hub whether this screen has a copy of the conversation the server answered: with none, or
-     * with only its own cached copy drawn (`'pending'`), the replay buffer is all it has and must not be
-     * trimmed. Re-declaring what the hub already knows sends nothing. */
+    /** declareRows tells the hub whether this screen has a copy of the conversation the server answered.
+     * With none, or with only its own cached copy drawn (`'pending'`), the replay buffer is all it has and
+     * must not be trimmed. Re-declaring what the hub already knows sends nothing. */
     function declareRows(notice: WindowReadNotice) {
         heldStream?.subscribeTask(projectId, taskId, replayBufferOwed(notice));
     }
@@ -748,8 +740,8 @@
         stream.state.entries = [...kept, ...additions];
     }
 
-    /** Draws the transcript from the rows loaded so far. Rebuilding it whole keeps a turn the window cut
-     * in the middle as one entry. */
+    /** renderHistory draws the transcript from the rows loaded so far. Rebuilding it whole keeps a turn the
+     * window cut in the middle as one entry. */
     function renderHistory(scrollAfter: boolean, executionState: string, replacedConversation = false) {
         // The opening page joins here and nowhere else: dedup by id drops it once the walk reaches the start.
         const rows = prependRows(historyRows, headRows);
@@ -763,8 +755,7 @@
         // detached; re-point them before more events for this turn arrive.
         stream.reconcileActiveToolCalls();
         stream.settleStreamingRef();
-        // Restore context usage from the last assistant message.
-        // Use total context (prompt + predicted) to reflect full window consumed.
+        // The context used is the total the last assistant row reported: prompt plus predicted tokens.
         const lastAssistant = [...stream.state.entries].reverse().find(e => e.role === 'assistant' && e.stats);
         if (lastAssistant?.stats) {
             stream.state.lastPromptTokens = (lastAssistant.stats.prompt_tokens || 0) + (lastAssistant.stats.predicted_tokens || 0);
@@ -778,7 +769,8 @@
         })();
     }
 
-    /** How one read of the older rows travels. Scroll-to-top paging leaves every field alone. */
+    /** OlderPage says how one read of the older rows travels. Scroll-to-top paging leaves every field
+     * alone. */
     interface OlderPage {
         from?: string;
         limit?: number;
@@ -790,8 +782,8 @@
         render?: boolean;
     }
 
-    /** Adds the next-older window above the rows held, leaving the reader on their row: the entry under
-     * the top edge is found again by id afterwards. True when rows arrived. */
+    /** loadEarlierMessages adds the next-older window above the rows held and leaves the reader on their
+     * row: the entry under the top edge is found again by id afterwards. True when rows arrived. */
     async function loadEarlierMessages(page: OlderPage = {}): Promise<boolean> {
         const { from = '', limit = 0, settle = true, render = true } = page;
         // The cursor is named for exactly as long as older rows exist, so the flag is the guard.
@@ -819,7 +811,7 @@
                 if (!render) return historyRows.length > held;
                 renderHistory(false, knownExecutionState);
                 await tick();
-                // A jump declines the settle and lands at its caller's hand, so it gets neither.
+                // A jump declines the settle, so it gets neither an anchor nor a settle.
                 if (anchor && el) await settleOnRow(el, anchor);
                 else if (!readingAbove) follow.pin(true);
                 return historyRows.length > held;
@@ -835,8 +827,9 @@
     }
 
     /**
-     * Reads the prompts beside the rows: the sticky header names the prompt a window counted in answers leaves
-     * out. A failed read costs the header those labels, not the conversation, so nothing here re-throws.
+     * readTurns reads the prompts beside the rows: the sticky header names the prompt a window counted in
+     * answers leaves out. A failed read costs the header those labels, not the conversation, so nothing here
+     * re-throws.
      */
     async function readTurns(fromTheStart: boolean): Promise<void> {
         try {
@@ -855,8 +848,10 @@
         }
     }
 
-    /** Lands the prompt the header named by asking for the rows between the oldest row held and that
-     * prompt, walking when no prompt read carried a cursor for it. The caller owns the scroll. */
+    /**
+     * jumpToTurn lands the prompt the header named by asking for the rows between the oldest row held and that
+     * prompt, walking when no prompt read carried a cursor for it. The caller owns the scroll.
+     */
     async function jumpToTurn(entryId: string): Promise<boolean> {
         const landed = await pageUntilRowLands(
             entryId,
@@ -870,9 +865,9 @@
     }
 
     /**
-     * Reads the conversation's opening page and hands it back for the caller to land: one read whether the
-     * thread holds fifty rows or five thousand. The rows between here and the window fill behind the
-     * landing — awaiting them here would queue the landing behind the whole thread again.
+     * walkToFirstMessage reads the conversation's opening page and hands it back for the caller to land: one
+     * read whether the thread holds fifty rows or five thousand. The rows between here and the window fill
+     * behind the landing — awaiting them here would queue the landing behind the whole thread again.
      */
     async function walkToFirstMessage(): Promise<void> {
         if (!hasEarlier || destroyed) return;
@@ -890,8 +885,8 @@
     }
 
     /**
-     * Reads the rows between the opening page and the window and draws them once: the reader is already
-     * where they asked to be, and every row these deliver lands below their viewport.
+     * fillBehindTheLanding reads the rows between the opening page and the window and draws them once: the
+     * reader is already where they asked to be, and every row these deliver lands below their viewport.
      *
      * A fill that stops early keeps the opening page — the oldest row held is then as close to the start as
      * the app knows.
@@ -912,16 +907,16 @@
         return !!el && !!el.querySelector(`[data-entry-id="${CSS.escape(entryId)}"]`);
     }
 
-    /** A jump that landed on the oldest prompt this browser knows asks for the ones above it, so the next
-     * click up has somewhere to go. */
+    /** keepTurnsAbove asks for the prompts above a jump that landed on the oldest prompt this browser knows,
+     * so the next click up has somewhere to go. */
     async function keepTurnsAbove(entryId: string): Promise<void> {
         if (!turnsHasMore || chatTurns[0]?.id !== entryId) return;
         await readTurns(false);
     }
 
-    /** Keeps the reader's row under the top edge while the prepended rows find their real heights — entries
-     * are `content-visibility: auto`, so a page that lands is placeholder-sized at first. A scroll stops
-     * it: the reader is driving. */
+    /** settleOnRow keeps the row the reader is on under the top edge while the prepended rows find their real
+     * heights — entries are `content-visibility: auto`, so a page that lands is placeholder-sized at first. A
+     * scroll stops it: the reader is driving. */
     async function settleOnRow(el: HTMLElement, anchor: ScrollAnchor): Promise<void> {
         let written = el.scrollTop;
         let steady = 0;
@@ -939,9 +934,9 @@
         }
     }
 
-    /** Frames to keep re-reading the anchor row while lazily rendered rows above it find their height. */
+    /** measuredEntries returns every entry box in offsets from the top of the scroll container, for
+     * resolveAnchor(). */
 
-    /** Every entry box in viewport offsets, for resolveAnchor. */
     function measuredEntries(el: HTMLElement): MeasuredEntry[] {
         const top = el.getBoundingClientRect().top;
         return Array.from(el.querySelectorAll<HTMLElement>('[data-entry-id]')).map(node => {
@@ -962,7 +957,7 @@
         }
     }
 
-    /** Update local thread state to reflect a new active thread (avoids refetching all threads). */
+    /** updateActiveThread marks a thread active locally, so the view does not refetch the whole list. */
     function updateActiveThread(threadId: string) {
         if (activeThreadId && threadId !== activeThreadId) resetStreamState();
         activeThreadId = threadId;
@@ -971,24 +966,21 @@
 
     async function handleThreadSwitch(threadId: string) {
         if (threadId === activeThreadId) return;
-        // Prevent concurrent thread switches — wait for the in-flight one to settle.
+        // One switch runs at a time; a second click is dropped.
         if (threadSwitching) return;
         threadSwitching = true;
         try {
             const switched = await switchTaskThread(projectId, taskId, threadId);
-            // Refresh threads list from server to pick up any changes (deletions, etc.)
             threads = await getTaskThreads(projectId, taskId);
             activeThreadId = switched.id;
-            // Clear streaming state before loading new thread's messages.
             resetStreamState();
-            // Load messages for the new thread immediately (don't wait for WS event)
+            // The messages are read here rather than waited for on the socket.
             await loadHistory(true);
-            // The new thread's files are a different comparison.
+            // The files of the new thread are a different comparison.
             onReloadDiff?.();
-            // Update URL with new thread param
             updateThreadUrl(threadId);
-            // No need to reconnect WebSocket — broadcaster is per-task, not per-thread.
-            // Server sends thread_switch + diff_changed events over existing connection.
+            // The socket needs no reconnect: the broadcaster is per task, not per thread, and the server
+            // sends thread_switch and diff_changed over the existing connection.
         } catch (e) {
             dialogStore.showToast(String(e));
         } finally {
@@ -997,8 +989,8 @@
     }
 
     /**
-     * Follow the latest content. Forced only for user-initiated actions, never for stream events, so a reader
-     * who scrolled up keeps their position.
+     * scroll moves to the latest content. It is forced only for a user-initiated action, never for a stream
+     * event, so a reader who scrolled up keeps their position.
      */
     function scroll(force = false) {
         follow.pin(force);
@@ -1011,7 +1003,7 @@
             stream.abandonInterruptedTurn();
             markNotStreaming();
         }
-        // If task is in Done, move it back to In Progress before sending
+        // A send to a Done task moves it back to In Progress first.
         if (taskStatus === 'done') {
             try {
                 const updated = await moveTask(projectId, taskId, 'in_progress');
@@ -1022,23 +1014,21 @@
             }
         }
         try {
-            // Remove all error entries (cleared by next user action)
+            // The client-side error notices go with the next user action.
             stream.state.entries = stream.state.entries.filter(e => e.role !== 'error');
-            // Add message optimistically with current thread context
             const entryId = genId();
             const isOfflineNow = getOfflineStatus();
             const isQueuedForSummarize = isSummarizing;
             stream.state.entries = [...stream.state.entries, { id: entryId, role: 'user', content: msg, attachments: attachments || undefined, threadId: activeThreadId, isStreaming: false, createdAt: new Date().toISOString(), queued: isOfflineNow || isQueuedForSummarize }];
             scroll(true);
-            // If queued for summarization, don't show awaiting spinner — executor hasn't started yet.
-            // The executor will be started after summarization completes and process this message.
+            // A send queued for summarization shows no awaiting spinner: the executor has not started, and it
+            // processes this message after the summary lands.
             if (isQueuedForSummarize) {
                 stream.state.awaitingResponse = false;
             }
-            // Send with model info for lazy-start
             const result = await sendWithTracking(msg, { attachments, entryId });
             if (result === null) {
-                // Permanent failure (e.g. server error) — the row goes by its id and the draft comes back.
+                // The send failed for good: the row goes by its id and the draft comes back.
                 stream.state.entries = removeFailedSend(stream.state.entries, {
                     entryId,
                     copy: { failed: t('chat.task.sendFailed') },
@@ -1050,8 +1040,8 @@
                 return;
             }
             if (result.queued) {
-                // Network failure — the message was queued (not lost). Keep it as an
-                // outgoing message and surface a visible, non-persisted notice.
+                // The network failed and the send is queued, not lost. The row stays an outgoing message with
+                // a notice this screen never persists.
                 handleQueuedSend(msg, entryId, result.actionId);
             }
             scroll(true);
@@ -1067,13 +1057,13 @@
         selectedUrl = providerUrl;
         selectedReasoningEffort = reasoningEffort || '';
         updateContextLimit();
-        // Recount context against the new provider's window.
+        // Recount the context against the window of the new provider.
         const lastAssistant = [...entries].reverse().find(e => e.role === 'assistant' && e.stats);
         if (lastAssistant?.stats) {
             stream.state.lastPromptTokens = (lastAssistant.stats.prompt_tokens || 0) + (lastAssistant.stats.predicted_tokens || 0);
             stream.state.contextState = { ...stream.state.contextState, used: stream.state.lastPromptTokens };
         }
-        // Agent providers always use explore mode; reset to act when switching away
+        // An agent provider always uses explore mode, and a switch away resets it to act.
         const isAgent = isAgentSelected();
         const updates: Record<string, string | undefined> = {
             model_name: modelName,
@@ -1087,7 +1077,6 @@
             operatingMode = 'act';
             updates.operating_mode = 'act';
         }
-        // Update task with new model/provider
         isUpdatingTask = true;
         try {
             await updateTask(projectId, taskId, updates);
@@ -1118,7 +1107,8 @@
     let summarizeController: AbortController | null = null;
 
     async function handleSummarize() {
-        // Live getters, so the dialog's donut and stats keep updating while the task streams.
+        // The getters stay live, so the donut and the stats of the dialog keep updating while the task
+        // streams.
         const confirmed = await dialogStore.showCompressContextDialog({
             used: () => stream.state.contextState.used,
             limit: () => stream.state.contextState.limit,
@@ -1153,7 +1143,7 @@
         }
     }
 
-    // Clear queued flags when summarization finishes (task.summarizing transitions to false).
+    // The queued flags clear when task.summarizing goes false.
     let wasSummarizing = $state(false);
     $effect(() => {
         if (wasSummarizing && !isSummarizing) {
@@ -1163,7 +1153,7 @@
     });
 
     function handleSummarizeCancel() {
-        // Call the summarize endpoint again — backend treats it as a cancel.
+        // The same request again asks the backend to cancel.
         summarizeTask(projectId, taskId).catch(() => {});
     }
 
@@ -1188,8 +1178,8 @@
             return;
         }
         if (result.queued) {
-            // Network failure — regeneration is queued; keep the last user message
-            // visible as outgoing and surface a non-persisted notice.
+            // The network failed and the regeneration is queued. The last user message stays visible as an
+            // outgoing message, with a notice this screen never persists.
             handleQueuedSend(lastUser.content, undefined, result.actionId);
         }
         scroll(true);
@@ -1197,7 +1187,7 @@
 
     async function handleStartTask() {
         if (isStarting) return;
-        // Ensure model is set on the task before starting
+        // The model is written to the task row before the task starts, because the turn reads it from there.
         if (selectedModel || selectedUrl) {
             try {
                 await updateTask(projectId, taskId, {
@@ -1208,8 +1198,8 @@
                 console.error('Failed to update task model before start:', e);
             }
         }
-        // If the last real message is the assistant's, moving the column is enough. Client-side notices
-        // don't count as a real message.
+        // When the last real message came from the assistant, moving the column is enough. A client-side
+        // notice is not a real message.
         const lastEntry = lastNonErrorEntry;
         if (lastEntry && lastEntry.role === 'assistant') {
             try {
@@ -1237,7 +1227,6 @@
         isStarting = false;
     }
 
-    // Start Task shortcut
     $effect(() => {
         function handleKeydown(e: KeyboardEvent) {
             if (e.defaultPrevented || e.repeat) return;
@@ -1257,10 +1246,9 @@
         stopping = true;
         markNotStreaming();
         stream.state.awaitingResponse = false;
-        // Save the streaming assistant ID before clearing
         const streamingId = currentAssistantId;
         stream.closeCurrentAssistant();
-        // An explicit stop answers every open call now — no waiting for the transition the effect above reads.
+        // A stop answers every open call now, rather than waiting for the transition the effect above reads.
         stream.dropUnresolvedToolCalls();
         stream.state.entries = stream.state.entries.filter(e => e.id !== streamingId);
         stream.state.processedToolIds = new Set();
@@ -1274,16 +1262,17 @@
             console.error('Failed to stop task:', e);
         }
         noteTaskRow(stoppedState, readAgainst);
-        // Re-read the transcript so unpersisted streaming rows don't come back as duplicates.
+        // The transcript is re-read so a streaming row that never persisted does not come back as a
+        // duplicate.
         await loadHistory(false, stoppedState);
-        // The provider keeps talking during the stop request and the read above keeps what that window
-        // opened, so the ended-state teardown runs again here — gated on the row, so a stop that never
+        // The provider keeps talking during the stop request, and the read above keeps what that window
+        // opened, so the ended-state teardown runs again here. It is gated on the row, so a stop that never
         // reached the server cannot mute a turn that is still running.
         if (!taskIsInFlight(knownExecutionState)) stream.endOpenTurn();
-        // The effect below clears the flag only once the task is out of the streaming set.
         stopping = false;
     }
 
+    // The effect clears stopping once the task is out of the streaming set.
     $effect(() => {
         if (!(streamingTaskStore.has(taskId) || knownExecutionState === 'running')) {
             stopping = false;
@@ -1291,8 +1280,8 @@
     });
 
     let diffStats = $derived(diffStatsStore.get(taskId));
-    // Prefer the prop from CardDetail, which reads DiffCache; the WebSocket store is the fallback for other
-    // callers. Merged commits don't count - only staged changes do.
+    // The prop from CardDetail, which reads DiffCache, wins; the WebSocket store is the fallback for other
+    // callers. A merged commit is not a staged change.
     let hasStagedChanges = $derived(
         hasStagedChangesProp ?? ((diffStats?.staged_paths || []).length > 0 || (!!diffStats?.has_committed_changes && !diffStats?.already_merged))
     );
@@ -1304,7 +1293,7 @@
         const thisTaskId = taskId;
         isCommitting = true;
         try {
-            // Open dialog — it will stream the commit message from the backend
+            // The commit message streams from the backend into the dialog.
             const confirmedMessage = await dialogStore.showCommitDialog({
                 streaming: true,
                 message: '',
@@ -1322,14 +1311,13 @@
             if (updated?.status === 'in_progress') {
                 stream.state.awaitingResponse = true;
             }
-            // Reload history to show any system messages from merge conflict resolution
+            // The history is re-read to show the system messages merge conflict resolution wrote.
             await loadHistory(false, updated?.execution_state || knownExecutionState);
             if (updated) onTaskDone?.();
         } catch (e) {
             dialogStore.showToast(String(e));
         } finally {
             isCommitting = false;
-            // Clear queue status for this project
             commitQueueStore.remove(thisProjectId);
         }
     }
@@ -1350,9 +1338,9 @@
     }
 
 
-    /** Ask what this deletion takes with it beyond the thread — a fork branch — then show the dialog.
-     *  No row count is claimed: what goes is every row after this one in the thread, which the loaded window
-     *  neither counts nor bounds. */
+    /** handleDeleteRequest asks what this deletion takes with it beyond the thread — a fork branch — then
+     *  shows the dialog. No row count is claimed: what goes is every row after this one in the thread, which
+     *  the loaded window neither counts nor bounds. */
     async function handleDeleteRequest(entryId: string) {
         let willDeleteBranch = false;
         let branchName = '';
@@ -1382,32 +1370,30 @@
         try {
             await deleteTaskMessagesAfter(projectId, taskId, entryId);
 
-            // Discard deleted entries so loadHistory doesn't merge them back as non-DB entries.
+            // The deleted rows are dropped from the entries so loadHistory() does not merge them back as
+            // non-DB rows.
             stream.state.entries = stream.state.entries.filter((_, i) => i < idx);
 
-            // Reload from DB — restores pre-summary messages if summary was deleted.
+            // The transcript is re-read: deleting a summary row brings back the rows it replaced.
             await loadHistory(true);
 
-            // Refresh threads.
             threads = await getTaskThreads(projectId, taskId);
             const active = threads.find(t => t.is_active);
             if (active && active.id !== activeThreadId) {
                 activeThreadId = active.id;
-                // Update URL to reflect the new active thread
                 updateThreadUrl(active.id);
             }
-            // Invalidate diff cache — the backend reset worktree to a different commit,
-            // changing the diff baseline. The worktree watcher doesn't detect soft resets
-            // (working tree/index unchanged), so staged status in cache becomes stale.
-            // Force a full HTTP reload to get fresh staged status.
+            // The backend reset the worktree to another commit, so the diff baseline changed. The worktree
+            // watcher does not detect a soft reset, where the working tree and index are unchanged, so the
+            // staged status in the cache is stale. A full HTTP reload reads it again.
             onReloadDiff?.();
         } catch (e) {
             dialogStore.showToast(String(e));
         }
     }
 
-    /** The edit of a task that has never run: the row and the task's own prompt are rewritten where they
-     * stand, and nothing is started. */
+    /** softEditMessage edits a task that has never run: the row and the prompt of the task are rewritten
+     * where they stand, and nothing is started. */
     function softEditMessage(entryId: string, newContent: string, attachments?: Array<{ mimeType: string; data: string }>) {
         stream.state.entries = stream.state.entries.map(e => e.id === entryId ? applyMessageEdit(e, newContent, attachments) : e);
         updateTaskMessage(projectId, taskId, entryId, newContent, attachments).catch(e => dialogStore.showToast(String(e)));
@@ -1417,7 +1403,6 @@
     async function handleEditFork(entryId: string, _originalContent: string, newContent: string, attachments?: Array<{ mimeType: string; data: string }>) {
         const entry = entries.find(e => e.id === entryId);
         if (!entry) return;
-        // Soft edit for backlog tasks: update message + task.prompt without triggering the LLM
         if (taskStatus === 'backlog') {
             softEditMessage(entryId, newContent, attachments);
             return;
@@ -1429,16 +1414,14 @@
             const forked = await forkTaskThread(projectId, taskId, fromThreadId, entryId, newContent, attachments);
             threads = await getTaskThreads(projectId, taskId);
             activeThreadId = forked.id;
-            // Clear streaming state before loading new thread's messages.
             resetStreamState();
             // The question is stored and its answer has not started, which is what the wait line means.
             stream.state.awaitingResponse = true;
-            // Load messages for the new thread
             await loadHistory(true);
             updateThreadUrl(forked.id);
             onReloadDiff?.();
-            // regenerate: the fork already wrote the edited question into the new thread, so this send is
-            // "answer what the thread holds", not a second copy of the same message.
+            // The fork already wrote the edited question into the new thread, so this send means "answer what
+            // the thread holds", not a second copy of the same message.
             const result = await sendWithTracking(newContent, { attachments, regenerate: true });
             if (result?.queued) handleQueuedSend(newContent, undefined, result.actionId);
         } catch (e) {
@@ -1449,14 +1432,14 @@
         }
     }
 
-    /** Re-run the turn from an edited message. One send carries the edit and the row it replaces: a
-     * delete-then-send leaves a gap whose thread the executor reads as a duplicate submit — no answer. */
+    /** handleEditSend re-runs the turn from an edited message. One send carries the edit and the row it
+     * replaces: a delete-then-send leaves a gap whose thread the executor reads as a duplicate submit — no
+     * answer. */
     async function handleEditSend(entryId: string, _originalContent: string, newContent: string, attachments?: Array<{ mimeType: string; data: string }>) {
         const idx = entries.findIndex(e => e.id === entryId);
         if (idx === -1) return;
         if (!newContent.trim() && (!attachments || attachments.length === 0)) return;
 
-        // Backlog: persist edit only (soft edit, no LLM trigger)
         if (taskStatus === 'backlog') {
             softEditMessage(entryId, newContent, attachments);
             return;
@@ -1499,12 +1482,13 @@
                 if (result.thread_id) entry.threadId = result.thread_id;
             }
         }
-        // Edit-and-send is a user-initiated send — jump to the latest message.
+        // An edit-and-send is user-initiated, so this screen jumps to the latest message.
         scroll(true);
     }
 
-    // Rewrites the summarized context. The entry shows what the stored row says, so a refusal puts
-    // back the text the server still holds rather than leaving prose on screen that no turn will read.
+    // handleSummaryEdit rewrites the summarized context. The entry shows what the stored row says, so a
+    // refusal puts back the text the server still holds rather than leaving prose on screen that no turn will
+    // read.
     async function handleSummaryEdit(entryId: string, newContent: string) {
         const entry = entries.find(e => e.id === entryId);
         if (!entry) return;
@@ -1518,7 +1502,8 @@
         }
     }
 
-    /** Dismiss a single error message without affecting other messages. */
+    /** handleDismissError drops one notice from this screen; a notice the server holds as a row is deleted
+     * there too. */
     async function handleDismissError(messageId: string) {
         const outcome = removeDismissedError(entries, messageId);
         // Whatever the outcome, this view stops drawing it.
@@ -1535,10 +1520,10 @@
 
     let destroyed = $state(false);
 
-    // On mobile, selecting a task must not auto-focus the chat input (pops the keyboard)
+    // On mobile the chat input must not take focus on open, because that pops the keyboard.
     const { isMobile } = useIsMobile();
 
-    // Mobile keyboard: track visualViewport shrink and add padding to keep input visible
+    // How much the on-screen keyboard covers the window; the input is padded by it.
     let keyboardOffset = $state(0);
     // svelte-ignore non_reactive_update — DOM ref via bind:this
     let chatFormComp: { focus: () => void; restoreDraft: (text: string, images?: Array<{ mimeType: string; data: string }>) => void } | null = null;
@@ -1553,7 +1538,6 @@
             keyboardOffset = diff;
         }
         vv.addEventListener('resize', onResize);
-        // Also listen for orientation changes
         window.addEventListener('orientationchange', onResize);
         return () => {
             vv.removeEventListener('resize', onResize);
@@ -1561,11 +1545,10 @@
         };
     }
 
-    /** Re-read thread param from URL and switch if needed (for popstate/Back navigation). */
+    /** syncThreadFromUrl switches to the thread the URL names, which is how popstate and Back arrive. */
     async function syncThreadFromUrl() {
         const urlThread = readThreadFromUrl();
         if (!urlThread) return;
-        // If URL specifies a thread and it differs from current active thread, switch to it
         if (urlThread !== activeThreadId && threads.some(t => t.id === urlThread)) {
             await handleThreadSwitch(urlThread);
         }
@@ -1578,7 +1561,7 @@
     });
 
     onMount(() => {
-        // Run async init in a promise chain; cleanup is returned synchronously.
+        // The cleanup is returned synchronously; the initialization runs in a promise.
         let unsubViewport: (() => void) | null | undefined = null;
         let unmounted = false;
         const handleUrlChange = () => syncThreadFromUrl();
@@ -1594,24 +1577,22 @@
             const rowRead = readTaskRow();
             let windowRead = issueWindowRead();
             // What this browser holds of the conversation goes on screen as soon as its cache gives it up,
-            // which is while those reads are still out. It paints nothing unless it ends on a Review result.
+            // which is while those reads are still out. It draws nothing unless it ends on a Review result.
             void paintHeldWindow();
 
             await threadsRead;
-            // If URL has a thread param, switch to that thread before loading history
             const urlThread = readThreadFromUrl();
             if (urlThread && threads.some(t => t.id === urlThread)) {
                 try {
                     const switched = await switchTaskThread(projectId, taskId, urlThread);
                     updateActiveThread(switched.id);
-                    // The read that went out answers for the thread this screen has just left.
+                    // The read that went out answers for the thread this screen left.
                     windowRead = issueWindowRead();
                 } catch (e) {
                     dialogStore.showToast(String(e));
                 }
             } else if (!urlThread && !activeThreadId) {
-                // No thread param — use the last active thread (is_active flag).
-                // Only default to "Main" if no thread is marked active (first open).
+                // With no thread param and no thread marked active, the first open defaults to Main.
                 const mainThread = threads.find(t => t.name === 'Main');
                 if (mainThread) {
                     try {
@@ -1634,9 +1615,8 @@
             // land ahead of the rows it belongs between.
             taskEvents.arm();
 
-            // Clear stale streaming state for non-running tasks.
-            // A leftover id in the streaming store from a visit that ended mid-turn would otherwise
-            // keep this chat showing a turn that is not running.
+            // A leftover id in the streaming store from a visit that ended mid-turn would otherwise keep this
+            // chat showing a turn that is not running.
             if (taskStatus === 'review' || taskStatus === 'done' || taskStatus === 'backlog') {
                 markNotStreaming();
             }
@@ -1661,13 +1641,12 @@
                 historyLoading = false;
             }
 
-            // Allow live events — buffer replay is done, DB state is loaded.
+            // Replay is done and the rows are loaded, so live events may apply.
             suppressEvents = false;
 
-            // Initial focus (skipped on mobile — auto-focus pops the virtual keyboard)
+            // Focus is skipped on mobile: it pops the virtual keyboard.
             if (!destroyed && !isMobile) chatFormComp?.focus();
 
-            // Task-specific model selection, from the row already read.
             if (taskRow) {
                 if (taskRow.llama_server_url) {
                     selectedUrl = taskRow.llama_server_url;
@@ -1678,19 +1657,15 @@
                 if (taskRow.reasoning_effort) {
                     selectedReasoningEffort = taskRow.reasoning_effort;
                 }
-                // Restore session cost from the persisted task value so the badge
-                // appears for non-streaming tasks.
+                // The badge needs the session cost of a task that is not streaming, and the row carries it.
                 stream.state.sessionCost = taskRow.session_cost || 0;
-                // Recalculate context limit now that task-specific model is set
                 updateContextLimit();
             }
-            // Scroll to bottom after history is loaded and rendered.
             // pin() re-pins for a few frames, so the list need not be final yet.
             scroll();
-            // If task was started externally (e.g., from board) and is running with no
-            // assistant response yet, show the "awaiting LLM" spinner until first token/tool_call.
-            // Only for a task the server says is running: a stalled one answers with the Restart
-            // bar, and `awaitingResponse` is what holds that bar off the chat input.
+            // A task started elsewhere can be running with no answer yet, and the awaiting line covers that
+            // until the first token or tool_call. Only a task the server says is running gets it: a stalled
+            // one answers with the Restart bar, and awaitingResponse is what holds that bar off the input.
             if (taskIsInFlight(knownExecutionState)) {
                 const lastEntry = entries[entries.length - 1];
                 if (lastEntry?.role === 'user') {
@@ -1719,9 +1694,9 @@
     onDestroy(() => {
         destroyed = true;
         follow.destroy();
-        // Clear the global streaming flag so the card's "Running" badge
-        // doesn't persist after the detail is closed while the task streams.
-        // The card falls back to execution_state === 'running' for the authoritative state.
+        // The global streaming flag clears so the "Running" badge on the card does not stay after the detail
+        // closes while the task streams. The card falls back to execution_state === 'running' for the
+        // authoritative state.
         markNotStreaming();
         unsubQueue?.();
         unsubFlushed?.();
@@ -1735,7 +1710,6 @@
     }
     window.addEventListener('beforeunload', handleBeforeUnload);
 
-    // Clear queued flags when queue changes (actions flushed)
     let unsubQueue: (() => void) | null = null;
     let unsubFlushed: (() => void) | null = null;
     onMount(() => {
@@ -1762,16 +1736,16 @@
         });
     });
 
-    // Turns completed while offline aren't replayed, so the transcript comes back from the
-    // database when the connection does. Running tasks replay their in-flight turn; loadHistory
-    // merges them without clobbering.
+    // Turns completed while offline are not replayed, so the transcript comes back from the database when the
+    // connection does. A running task replays its in-flight turn, and loadHistory() merges it without
+    // overwriting.
     useConnectionRestored(() => {
         historyRevision = '';
         void reconcileAfterAbsence();
     });
 
-    /** reconcileRun is the reconciliation in flight. Waking up fires the tab watcher and the reconnect handler
-     * together, and two runs can apply their results in the wrong order. */
+    /** reconcileRun is the reconciliation in flight. A tab wake and a reconnect can arrive together, and two
+     * runs can apply their results in the wrong order. */
     let reconcileRun: { force: boolean; done: Promise<void> } | null = null;
 
     /** reconcileAfterAbsence asks the server what this view missed: a window that has not been reading holds
@@ -1834,14 +1808,13 @@
         }
     }
 
-    // Drop stale streaming entries and reset streaming UI. Turns finished
-    // while offline aren't replayed by the server, so the DB is the source
-    // of truth. Streaming entries (temp IDs) would duplicate DB entries.
+    // Streaming entries with temporary ids would duplicate the rows read from the database, and a turn
+    // finished while offline is not replayed by the server, so the database is the source of truth.
     function dropStaleStreamingState() {
         stream.state.entries = stream.state.entries.filter(
             e => !e.isStreaming && !(e.toolCalls?.some(tc => tc.isPending))
         );
-        // resetStreaming already drops every ref — no reconcile needed here.
+        // resetStreaming() drops every ref, so nothing needs reconciling here.
         stream.resetStreaming();
         markNotStreaming();
     }

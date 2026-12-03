@@ -13,14 +13,13 @@ import (
 )
 
 // The keepalive loop keeps idle connections alive and tells the browser the link is
-// still up. Both are timing behaviour inside a goroutine — the kind a refactor drops
-// silently.
+// still up. Both are timing behaviour inside a goroutine.
 
 // wsPair accepts one connection on a test server and dials a client against it. It
 // returns the server's end and a channel of the text frames the client receives.
 //
-// Both ends read continuously, as they do in production — see the drain below.
-// The dial is same-origin, so AcceptWS's Origin check passes for the right reason.
+// Both ends read continuously, as they do in production — see the drain below. The dial
+// is same-origin, so AcceptWS's Origin check passes for the right reason.
 func wsPair(t *testing.T) (server *websocket.Conn, frames <-chan string) {
 	t.Helper()
 
@@ -71,7 +70,7 @@ func wsPair(t *testing.T) (server *websocket.Conn, frames <-chan string) {
 	case sc := <-connCh:
 		// Drain the server's read side. Only Read() delivers a pong, and Ping waits for
 		// the reader on the sending side too — without this loop every ping times out and
-		// reports a live peer dead. Every production endpoint has this loop already.
+		// reports a live peer dead. Every production endpoint has this loop.
 		go func() {
 			for {
 				if _, _, err := sc.Read(context.Background()); err != nil {
@@ -127,7 +126,7 @@ func awaitFrame(t *testing.T, frames <-chan string, want string, within time.Dur
 }
 
 // notDead reports whether the pinger has declared the peer dead yet. The keepalive keeps running
-// while the test looks, so the check is one-way: it proves only that the tick has not fired so far.
+// while the test looks, so the check is one-way: it proves only that the tick has not run so far.
 func notDead(t *testing.T, dead <-chan struct{}) bool {
 	t.Helper()
 	select {
@@ -138,18 +137,18 @@ func notDead(t *testing.T, dead <-chan struct{}) bool {
 	}
 }
 
-// testTick/testTimeout drive the keepalive's injected timings: a tick fast enough to
-// keep the test quick, and a ping timeout long enough that hitting one means the peer
-// really did stop answering.
+// testTick/testTimeout drive the keepalive's injected timings: a tick fast enough to keep
+// the test quick, and a ping timeout long enough that hitting one means the peer stopped
+// answering.
 const (
 	testTick    = 10 * time.Millisecond
 	testTimeout = time.Second
 )
 
-// TestKeepaliveSendsTheAppFrameOnlyToTheSocketThatAskedForIt: the frame is there because a browser cannot
-// see a control ping, and it is opt-in because /api/lsp speaks JSON-RPC and the terminal speaks
-// TerminalMessage — a socket whose protocol is not the app stream's must be pinged without it. The
-// control ping still has to reach the peer, or the pinger would retire a healthy connection.
+// TestKeepaliveSendsTheAppFrameOnlyToTheSocketThatAskedForIt: the frame is there because a browser
+// cannot see a control ping, and it is opt-in because /api/lsp speaks JSON-RPC and the terminal speaks
+// TerminalMessage — a socket whose protocol is not the app stream's is pinged without it. The control
+// ping still has to reach the peer, or the pinger retires a healthy connection.
 func TestKeepaliveSendsTheAppFrameOnlyToTheSocketThatAskedForIt(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -183,9 +182,9 @@ func TestKeepaliveSendsTheAppFrameOnlyToTheSocketThatAskedForIt(t *testing.T) {
 	}
 }
 
-// TestKeepaliveSerialisesFramesBehindWriteMu has two halves, and a busy connection is dead unless both
-// hold: while the lock is held nothing may go out, and a skipped tick must not end the loop — the pinger
-// is what keeps a proxy's idle timeout off a connection that goes quiet again after the write.
+// TestKeepaliveSerialisesFramesBehindWriteMu has two halves, and a busy connection is dead unless
+// both hold: while the lock is held nothing may go out, and a skipped tick must not end the loop — the
+// pinger keeps a proxy's idle timeout off a connection that goes quiet again after the write.
 func TestKeepaliveSerialisesFramesBehindWriteMu(t *testing.T) {
 	server, frames := wsPair(t)
 
@@ -206,10 +205,10 @@ func TestKeepaliveSerialisesFramesBehindWriteMu(t *testing.T) {
 	nextFrame(t, frames)
 }
 
-// TestKeepaliveDoesNotQueueBehindAWriter: a reconnecting client holds the write lock across a
-// whole replay backlog, which is longer than a ping timeout. The ticks that find the lock busy
-// must be skipped: a write in flight proves the peer is there, and killing it mid-replay makes it
-// reconnect and replay again, forever.
+// TestKeepaliveDoesNotQueueBehindAWriter: a reconnecting client holds the write lock across
+// a whole replay backlog, which is longer than a ping timeout. The ticks that find the lock
+// busy must be skipped: a write in flight proves the peer is there, and killing it
+// mid-replay makes it reconnect and replay again, forever.
 func TestKeepaliveDoesNotQueueBehindAWriter(t *testing.T) {
 	server, frames := wsPair(t)
 
@@ -234,10 +233,9 @@ func TestKeepaliveDoesNotQueueBehindAWriter(t *testing.T) {
 		t.Fatal("a write in flight was read as a dead peer")
 	}
 
-	// The liveness proof is the caller's own frame, not a keepalive frame: which visible frames
-	// an endpoint sends is the other test's subject, and a peer that survived the busy ticks must
-	// still carry traffic either way. Pre-fix the queued tick returns from Ping only when the lock
-	// frees, by which time its deadline is spent and the library has closed the socket.
+	// The liveness proof is the caller's own frame, not a keepalive frame: which visible
+	// frames an endpoint sends is the other test's subject, and a peer that survived the busy
+	// ticks must still carry traffic either way.
 	written := make(chan error, 1)
 	go func() {
 		mu.Lock()
@@ -275,9 +273,9 @@ func TestKeepaliveStopsWithTheContext(t *testing.T) {
 	expectQuiet(t, frames, 300*time.Millisecond)
 }
 
-// TestKeepaliveReportsADeadPeer: a peer that went silent never closes the connection,
-// so the failed ping has to reach the caller — that callback is what unblocks a read
-// waiting on a silent peer.
+// TestKeepaliveReportsADeadPeer: a peer that went silent never closes the connection, so
+// the failed ping has to reach the caller — that callback is what unblocks a read waiting
+// on a silent peer.
 func TestKeepaliveReportsADeadPeer(t *testing.T) {
 	server, _ := wsPair(t)
 
@@ -326,6 +324,7 @@ func acceptReader(t *testing.T) (sizes <-chan int, clientURL string) {
 	return seen, "ws" + srv.URL[len("http"):] + "/ws"
 }
 
+// dialWriter dials the test server as a client and closes it when the test ends.
 func dialWriter(t *testing.T, url string) *websocket.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -338,9 +337,9 @@ func dialWriter(t *testing.T, url string) *websocket.Conn {
 	return client
 }
 
-// TestAcceptWSReadLimitBoundsWhatASocketMaySay: a frame at the limit must be read whole, and one past it
-// must be refused — the limit is a number, not absent. A frame past the read limit closes the connection,
-// which the browser reads as a dropped link and reconnects into.
+// TestAcceptWSReadLimitBoundsWhatASocketMaySay: a frame at the limit is read whole, and one
+// past it is refused — the limit is a number, not absent. A frame past the read limit closes
+// the connection, which the browser reads as a dropped link and reconnects into.
 func TestAcceptWSReadLimitBoundsWhatASocketMaySay(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

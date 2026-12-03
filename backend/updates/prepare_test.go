@@ -9,7 +9,7 @@ import (
 )
 
 // reopen builds a second service over the same directory and the same stored answer: the process that
-// downloaded a release is not the one that will install it.
+// downloaded a release is not the one that installs it.
 func reopen(t *testing.T, f *stageFixture) *Service {
 	t.Helper()
 	svc, err := New(Options{
@@ -88,8 +88,8 @@ func TestNewDropsADownloadedReleaseTheAnswerDoesNotName(t *testing.T) {
 }
 
 // A download interrupted by a shutdown is a partial file, and an unpack that died with its process
-// leaves a directory named with this package's prefix: nothing else will ever remove either, and nothing
-// the package does not own may go with them.
+// leaves a directory named with this package's prefix: nothing else ever removes either, and nothing the
+// package does not own may go with them.
 func TestNewReapsWhatADeadProcessLeftBehind(t *testing.T) {
 	dir := releaseDir(t)
 	part := filepath.Join(dir, preparedDirName, preparedArchive+partSuffix)

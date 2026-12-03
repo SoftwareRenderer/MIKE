@@ -68,7 +68,7 @@ test.describe('New Thread from an edited message', () => {
         { pid: projectId, tid: taskId })).toBe(active.id);
     }).toPass({ timeout: 15000 });
 
-    // The edited text is the fork's live user message, not just the copied one.
+    // The edited text is the fork's live user message, not only the copied one.
     await expect(page.locator('.chat-message.user', { hasText: newText }).first()).toBeVisible({ timeout: 15000 });
 
     // The agent answers the forked question. Counting rows would be wrong — a fork carries the copied
@@ -98,10 +98,8 @@ test.describe('Switching to another thread', () => {
     await ensureTaskStarted(page, projectId, taskId);
     await navigateToTask(page, taskId);
 
-    // Wait for chat form to appear
     await expect(page.locator('.chat-form')).toBeVisible({ timeout: 10000 });
 
-    // Create a message to fork from
     const msgResult = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/messages`, {
       method: 'POST',
       body: { role: 'user', content: 'Fork point for UI test' },
@@ -109,39 +107,35 @@ test.describe('Switching to another thread', () => {
     expect(msgResult.ok).toBe(true);
     const msgId = msgResult.data?.id;
 
-    // Get the main thread
     const threadsResult = await page.evaluate(async ({ pid, tid }) => {
       const res = await fetch(`/api/projects/${pid}/tasks/${tid}/threads`);
       return res.json();
     }, { pid: projectId, tid: taskId });
     const mainThreadId = threadsResult[0]?.id;
 
-    // Fork to create a second thread
     const forkResult = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/threads/fork`, {
       method: 'POST',
       body: { from_thread_id: mainThreadId, from_message_id: msgId },
     });
     expect(forkResult.ok).toBe(true);
 
-    // Add a unique message to the fork thread
     const forkMsgResult = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/messages`, {
       method: 'POST',
       body: { role: 'user', content: 'Unique message in fork thread' },
     });
     expect(forkMsgResult.ok).toBe(true);
 
-    // Switch back to main thread via API
     const switchResult = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/threads/switch`, {
       method: 'POST',
       body: { thread_id: mainThreadId },
     });
     expect(switchResult.ok).toBe(true);
 
-    // Reload the page to verify thread state persisted
+    // A reload: the thread the server holds, not the screen's copy.
     await page.reload();
     await expect(page.locator('.task-detail-page')).toBeVisible({ timeout: 10000 });
 
-    // The fork thread's unique message should NOT appear in main thread's messages
+    // The fork thread's unique message does not appear among Main thread's messages.
     await expect(page.locator('text=Unique message in fork thread')).not.toBeVisible();
   });
 });

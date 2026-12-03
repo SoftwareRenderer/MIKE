@@ -2,22 +2,19 @@ import type { Config, Provider } from '$lib/types';
 import { isAgentProvider, AGENT_URL_PREFIX } from '$lib/types';
 import { t } from '$lib/i18n';
 
-/** A resolved provider/model pair: the provider, the selected model name, and its URL. */
+/** ResolvedPair is a resolved provider/model pair: the provider, the selected model name, and its URL. */
 export interface ResolvedPair {
     provider: Provider | null;
     modelName: string;
     url: string;
 }
 
-/** Normalize a model entry (legacy string or object) to its name. */
 export function getModelName(m: string | { name: string; reasoning_effort?: string }): string {
     return typeof m === 'string' ? m : m.name;
 }
 
-/**
- * Shorten a namespaced model name for compact display (e.g. the task view selector
- * label). If a model is formatted as "orgname/model", drop the leading "orgname/"
- */
+/** displayModelName drops the leading "orgname/" from a namespaced model name, for the compact
+ * labels of the task view selector. */
 export function displayModelName(name: string): string {
     if (!name) return name;
     const slash = name.indexOf('/');
@@ -25,9 +22,9 @@ export function displayModelName(name: string): string {
 }
 
 /**
- * Returns the string that names a provider: an agent's name, a saved provider's ID, or the uid of a
- * provider the server has not created yet. A draft carries the browser's own uid, so the server is never
- * handed a reference it cannot resolve.
+ * providerRef returns the string that names a provider: an agent's name, a saved provider's ID, or the
+ * uid of a provider the server has not created yet. A draft carries the browser's own uid, so the server
+ * is never handed a reference it cannot resolve.
  */
 export function providerRef(p: { id?: number; name?: string; kind?: string; url?: string; uid?: string }): string {
     if (p.kind === 'agent' || (p.url || '').startsWith(AGENT_URL_PREFIX)) return p.name || '';
@@ -35,10 +32,9 @@ export function providerRef(p: { id?: number; name?: string; kind?: string; url?
 }
 
 /**
- * Resolve a configured provider/model pair (worker or utility) from the config.
- * The reference is the provider's stable integer ID (as a string) for LLM providers,
- * or the provider name for agent providers. For agent providers the model is the
- * agent's own name and always valid. Returns null provider when the pair cannot be resolved.
+ * resolvePair resolves one configured provider/model pair from the config. The reference is the
+ * provider's stable integer ID as a string for an LLM provider, and the provider name for an agent
+ * provider, whose model is its own name and always valid.
  *
  * @knipignore A pair is resolved per config shape; `resolveWorker` reads only the worker fields of one.
  */
@@ -48,14 +44,12 @@ export function resolvePair(cfg: Config | null, ref: string, modelName: string):
     }
     const provider = cfg.providers.find(p => {
         if (isAgentProvider(p)) return p.name === ref;
-        // LLM providers are referenced by their stable ID; fall back to the
-        // (legacy) name for backward compatibility.
         return String(p.id) === ref || (!!ref && p.name === ref);
     }) || null;
     if (!provider) {
         return { provider: null, modelName: '', url: '' };
     }
-    // Agent providers don't have a real model list; the model is the agent name.
+    // An agent provider has no model list; its model is its name.
     if (isAgentProvider(provider)) {
         return { provider, modelName: provider.name || '', url: provider.url };
     }
@@ -66,14 +60,13 @@ export function resolvePair(cfg: Config | null, ref: string, modelName: string):
 }
 
 /**
- * What a provider selector should hold once the provider **list** has changed — the case an
- * open task chat hits when an agent extension is installed or removed while it is looking at
+ * reselectProvider returns what a provider selector should hold once the provider **list** has changed —
+ * the case an open task chat hits when an agent extension is installed or removed while it is looking at
  * the config (`agent://<name>` rows appear and disappear with the enabled extensions).
  *
- * The current selection wins whenever its provider is still offered: neither a task's own
- * model nor a choice the user just made is ours to second-guess. Otherwise fall back to the
- * configured worker pair, then to the first provider that has a model at all.
- * `null` means "leave the selection exactly as it is".
+ * The current selection wins whenever its provider is still offered; a task's own model and a choice the
+ * user just made are not the caller's to override. Otherwise the configured worker pair wins, then the
+ * first provider that has a model at all. `null` means "leave the selection exactly as it is".
  */
 export function reselectProvider(
     cfg: Config | null,
@@ -89,16 +82,15 @@ export function reselectProvider(
     return first ? { url: first.url, model: getModelName(first.models[0]) } : null;
 }
 
-/** Resolve the configured Worker provider/model pair. */
 export function resolveWorker(cfg: Config | null): ResolvedPair {
     if (!cfg) return { provider: null, modelName: '', url: '' };
     return resolvePair(cfg, cfg.worker_provider, cfg.worker_model);
 }
 
 /**
- * The provider URL and model one task actually runs on: its own when set, otherwise the worker default.
- * A subtask inherits from the worker configuration and never from the task above it, so any comparison
- * between a subtask and its parent has to resolve both sides rather than diff two fields.
+ * effectiveModel returns the provider URL and model one task runs on: its own when set, otherwise
+ * the worker default. A subtask inherits from the worker configuration and never from the task above it,
+ * so a comparison between a subtask and its parent resolves both sides rather than diffing two fields.
  */
 export function effectiveModel(
     task: { llama_server_url?: string; model_name?: string } | undefined,
@@ -108,7 +100,7 @@ export function effectiveModel(
     return { url: task?.llama_server_url || worker.url, model: task?.model_name || worker.modelName };
 }
 
-/** The subset of provider fields needed to derive a display name. */
+/** DisplayableProvider is the subset of provider fields a display name is derived from. */
 export interface DisplayableProvider {
     name?: string;
     url: string;
@@ -117,12 +109,13 @@ export interface DisplayableProvider {
 }
 
 /**
- * Extract the registrable domain from a hostname, dropping the subdomain (e.g. api.example.com → example.com).
+ * extractDomain returns the registrable domain of a hostname, without its subdomain
+ * (api.example.com → example.com).
  *
  * @knipignore The rule is asserted per host, including the hosts with no subdomain to drop.
  */
 export function extractDomain(host: string): string {
-    // IP addresses, localhost, and bare hosts have no subdomain to strip.
+    // An IPv6 host carries ':', and IPv4, localhost and bare hosts have no subdomain to drop.
     if (host === 'localhost' || host.includes(':') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return host;
     const parts = host.split('.');
     if (parts.length <= 2) return host;
@@ -130,10 +123,10 @@ export function extractDomain(host: string): string {
 }
 
 /**
- * Derive a provider's display name dynamically. Display names are never cached.
- * Agent providers use their (manifest-derived) name; LLM providers derive from the URL:
- * the hostname is shown as-is (no auto-capitalization), and the subdomain is only included
- * when multiple providers share the same registrable domain (to keep them distinguishable).
+ * getProviderDisplayName derives a provider's display name on every call; a display name is never
+ * cached. An agent provider shows its manifest name. An LLM provider shows its hostname, unchanged in
+ * case, and keeps the subdomain only where several providers share one registrable domain, which is what
+ * tells them apart.
  */
 export function getProviderDisplayName(provider: DisplayableProvider, allProviders: DisplayableProvider[]): string {
     if (isAgentProvider(provider)) {
@@ -152,7 +145,7 @@ export function getProviderDisplayName(provider: DisplayableProvider, allProvide
             catch { return false; }
         }).length;
         const displayHost = sameDomainCount > 1 ? host : domain;
-        // Omit the default port (e.g. 443 for https, 80 for http) from the heading.
+        // The default port is left out of the heading.
         return port === defaultPort ? displayHost : `${displayHost}:${port}`;
     } catch {
         return provider.name || t('settings.provider.providerFallback');

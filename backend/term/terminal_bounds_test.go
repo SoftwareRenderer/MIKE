@@ -1,8 +1,8 @@
 package term
 
-// What a browser may make the terminal manager hold: live sockets. The count that needs bounding
-// is connections, not PTYs — a session is per task or project and every client of it shares one
-// shell, so connections are what a client can multiply.
+// What a browser may make the terminal manager hold is live sockets. The count that needs bounding is
+// connections, not PTYs: a session is per task or project, every client of it shares one shell, and so
+// connections are what a client can multiply.
 
 import (
 	"net/http"
@@ -13,8 +13,8 @@ import (
 	"mike/backend/types"
 )
 
-// waitForLiveConns waits for a client that was accepted to finish registering, so the refusal that
-// follows is measured against a connection that is really attached.
+// waitForLiveConns waits for an accepted client to finish registering, so the refusal that follows is
+// measured against a connection that is attached.
 func waitForLiveConns(t *testing.T, tm *TerminalManager, want int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -26,8 +26,8 @@ func waitForLiveConns(t *testing.T, tm *TerminalManager, want int) {
 	}
 }
 
-// TestTerminalConnectionsStopAtTheAdmissionCap: past the cap the upgrade is refused with a 503, so
-// the browser sees a refusal rather than a shell that never prints.
+// TestTerminalConnectionsStopAtTheAdmissionCap covers the refusal past the cap: the upgrade is answered
+// with a 503, so the browser sees a refusal rather than a shell that never prints.
 func TestTerminalConnectionsStopAtTheAdmissionCap(t *testing.T) {
 	dir := t.TempDir()
 	s, cs := newTestConfigStore(t)

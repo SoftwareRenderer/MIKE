@@ -32,7 +32,7 @@ type Manifest struct {
 	Homepage    string `json:"homepage"`
 
 	// Capabilities are the declared capability blocks, kept as raw JSON so an unexpected or
-	// forbidden one is still seen instead of being dropped by an unknown-field decode.
+	// forbidden one is still seen and not dropped by an unknown-field decode.
 	Capabilities map[string]jsontext.Value
 	// TopLevelKeys records every key present, so a stray `permissions` is catchable.
 	TopLevelKeys map[string]jsontext.Value
@@ -177,7 +177,7 @@ func (m *Manifest) I18n(f *Findings) *I18nCapability {
 
 // validateRelativeAsset rejects anything that could leave the pack directory. The pack is
 // materialised under extensions/<author>/<name> and deleted with the extension, so an escaping
-// asset path is a file the installer would neither ship nor clean up.
+// asset path is a file the installer would neither ship nor remove.
 func validateRelativeAsset(field, v string) error {
 	if strings.TrimSpace(v) == "" {
 		return fmt.Errorf("%s is empty", field)

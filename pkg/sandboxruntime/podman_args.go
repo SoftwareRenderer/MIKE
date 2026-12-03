@@ -1,12 +1,12 @@
 package sandboxruntime
 
-// The parts of a `podman create` command line that are a security decision: the isolation preface
-// every container MIKE builds starts from (GVisorCreateArgs), the one append path for a capability
-// grant (AppendCapabilities), the one way a bind mount's `-v` value is written (BindMountSpec), and
-// the validators for values that arrive from outside this process.
+// The parts of a `podman create` command line that are a security decision: the isolation preface every
+// container MIKE builds starts from (GVisorCreateArgs), the one append path for a capability grant
+// (AppendCapabilities), the one way a bind mount's `-v` value is written (BindMountSpec), and the
+// validators for values that arrive from outside this process.
 //
-// Every caller that builds container arguments takes these from here; docs/sandbox-runtime.md holds
-// why each one is the boundary it is.
+// Every caller that builds container arguments takes these from here; docs/sandbox-runtime.md holds why
+// each one is the boundary it is.
 
 import (
 	"fmt"
@@ -21,9 +21,9 @@ import (
 // ValidateContainerPath for why ':' and ',' are excluded.
 var containerPathPattern = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 
-// capabilityPattern accepts plain capability names only, so a value cannot smuggle a flag,
+// capabilityPattern accepts a plain capability name and nothing else, so a value cannot carry a flag,
 // whitespace or a separator into the podman arguments: "--privileged" and "SYS_ADMIN ALL" reach
-// `--cap-add` as *arguments*, and no runtime makes that safe.
+// `--cap-add` as arguments, and no runtime makes that safe.
 var capabilityPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
 // HasDotDotSegment reports whether p contains a ".." path segment.
@@ -38,10 +38,9 @@ func HasDotDotSegment(p string) bool {
 	return false
 }
 
-// ValidateContainerPath checks a mount's in-container path: absolute, free of ".."
-// segments, and limited to a charset that cannot rewrite the podman mount spec
-// "<host>:<container>:rprivate,<mode>" — a ":rw" or ",rw" inside the path would turn a
-// read-only mount into a writable one.
+// ValidateContainerPath checks a mount's in-container path: absolute, free of ".." segments, and limited
+// to a charset that cannot rewrite the podman mount spec "<host>:<container>:rprivate,<mode>". A ":rw" or
+// ",rw" inside the path would turn a read-only mount into a writable one.
 func ValidateContainerPath(containerPath string) error {
 	if containerPath == "" {
 		return fmt.Errorf("mount container path is empty")
@@ -61,28 +60,27 @@ func ValidateContainerPath(containerPath string) error {
 	return nil
 }
 
-// BindMountSpec renders the value of one `-v` argument: "<host>:<container>:rprivate,<mode>". It is
-// the only place that writes the spec, so a mount reaches podman in the same shape that
-// ValidateContainerPath checked it for: the option suffix is the last field, and a path carrying ':'
-// or ',' would move it.
+// BindMountSpec renders the value of one `-v` argument: "<host>:<container>:rprivate,<mode>". It is the
+// only place that writes the spec, so a mount reaches podman in the shape ValidateContainerPath checked:
+// the option suffix is the last field, and a path carrying ':' or ',' would move it.
 func BindMountSpec(hostPath, containerPath, mode string) string {
 	return hostPath + ":" + containerPath + ":rprivate," + mode
 }
 
-// GitPointerFile is the entry a linked worktree leaves where its git data would otherwise
-// be: a plain file naming the directory that holds it.
+// GitPointerFile is the entry a linked worktree leaves where its git data would otherwise be: a plain
+// file naming the directory that holds it.
 const GitPointerFile = ".git"
 
 // gitDirPrefix is how git names the directory that holds a linked worktree's data.
 const gitDirPrefix = "gitdir: "
 
-// WorktreeGitPointerMount returns the `-v` pair that pins a task worktree's git pointer read-only,
-// or an error when there is no pointer to pin. The worktree is mounted read-write and the pointer is
-// a file inside it, so without this the guest chooses which gitdir — and so which configuration — the
-// host's git commands read.
+// WorktreeGitPointerMount returns the `-v` pair that pins a task worktree's git pointer read-only, or an
+// error when there is no pointer to pin. The worktree is mounted read-write and the pointer is a file
+// inside it, so without this the guest chooses which gitdir — and so which configuration — the host's git
+// commands read.
 //
-// Append the pair after the worktree's own mount. A missing or non-regular pointer is an error rather
-// than a skipped mount: a container started without the pin has no boundary.
+// Append the pair after the worktree's own mount. A missing or non-regular pointer is an error rather than
+// a skipped mount: a container started without the pin has no boundary.
 func WorktreeGitPointerMount(worktreePath, mountPath string) ([]string, error) {
 	if err := ValidateContainerPath(mountPath); err != nil {
 		return nil, err
@@ -104,9 +102,9 @@ func WorktreeGitPointerMount(worktreePath, mountPath string) ([]string, error) {
 }
 
 // VerifyWorktreeGitPointer requires a worktree's git pointer to name a gitdir under
-// <projectGitDir>/worktrees/ — the tree only the host writes. It ignores the admin directory's name,
-// which git derives and may disambiguate, and judges the cleaned path, because `..` in the text names
-// a directory git reaches outside that tree.
+// <projectGitDir>/worktrees/ — the tree only the host writes. It ignores the admin directory's name, which
+// git derives and may disambiguate, and it judges the cleaned path because `..` in the text names a
+// directory git reaches outside that tree.
 //
 // The mount holds the pointer's bytes; this says whether they were already wrong.
 func VerifyWorktreeGitPointer(worktreePath, projectGitDir string) error {
@@ -124,8 +122,8 @@ func VerifyWorktreeGitPointer(worktreePath, projectGitDir string) error {
 
 // gitPointerTarget reads the git pointer of a linked worktree — the worktree itself when rel is empty,
 // otherwise one of its submodule directories — and returns the directory its `gitdir:` line names. A
-// relative one is resolved against the directory holding the pointer, and the result is cleaned because git
-// reaches a target after its own cleaning of `..`.
+// relative target is resolved against the directory holding the pointer, and the result is cleaned because
+// git reaches a target after its own cleaning of `..`.
 func gitPointerTarget(worktreePath, rel string) (string, error) {
 	dir := worktreePath
 	if rel != "" {
@@ -158,9 +156,9 @@ func withinDir(root, target string) bool {
 	return target != root && strings.HasPrefix(target, root+string(filepath.Separator))
 }
 
-// ValidateCapability rejects a capability string that is not a plain capability name.
-// The name itself is not judged: a grant lands in a gVisor guest that started from
-// `--cap-drop ALL`, and GVisorIsolationForCaps is what holds the caller to that.
+// ValidateCapability rejects a capability string that is not a plain capability name. The name itself is
+// not judged: a grant lands in a gVisor guest that started from `--cap-drop ALL`, and
+// GVisorIsolationForCaps is what holds the caller to that.
 func ValidateCapability(cap string) error {
 	if strings.TrimSpace(cap) == "" {
 		return fmt.Errorf("capability is empty")
@@ -178,9 +176,9 @@ func GVisorCreateArgs(containerName string) []string {
 		"--runtime-flag=ignore-cgroups",
 		"create",
 		"--pull", "never",
-		// A `VOLUME` line makes podman create an anonymous volume per container and `rm -f` leaves it behind; enough
-		// leftovers fill podman's 2048 volume locks and every create is then refused. MIKE mounts only binds,
-		// which `ignore` leaves alone.
+		// A `VOLUME` line makes podman create an anonymous volume per container and `rm -f` leaves it behind.
+		// Enough leftovers fill podman's 2048 volume locks and every create is then refused. MIKE mounts only
+		// binds, which `ignore` leaves alone.
 		"--image-volume", "ignore",
 		"--name", containerName,
 		"--runtime", "runsc",
@@ -191,10 +189,10 @@ func GVisorCreateArgs(containerName string) []string {
 	}
 }
 
-// GVisorIsolationForCaps reports whether a `podman create` argument list isolates the container
-// the way granting a capability assumes: gVisor as the runtime, and every capability dropped
-// before the grant. Anywhere else `--cap-add` is a privilege on the host kernel, so a caller that
-// fails this check must not add one.
+// GVisorIsolationForCaps reports whether a `podman create` argument list isolates the container the way
+// granting a capability assumes: gVisor as the runtime, and every capability dropped before the grant.
+// Anywhere else `--cap-add` is a privilege on the host kernel, so a caller that fails this check must not
+// add one.
 func GVisorIsolationForCaps(args []string) error {
 	if !hasArgPair(args, "--runtime", "runsc") {
 		return fmt.Errorf("capabilities may only be granted to a gVisor (runsc) container; this command line does not select that runtime")
@@ -205,14 +203,14 @@ func GVisorIsolationForCaps(args []string) error {
 	return nil
 }
 
-// AppendCapabilities is the only way this repo appends a --cap-add. It writes the runsc and
-// --cap-drop ALL preface before the first capability, so a grant cannot land on a container that does
-// not start from that isolation, and no call site can get the ordering wrong or skip the shape check.
+// AppendCapabilities is the only way this repo appends a --cap-add. It writes the runsc and --cap-drop ALL
+// preface before the first capability, so a grant cannot land on a container that does not start from that
+// isolation, and no call site can get the ordering wrong or skip the shape check.
 func AppendCapabilities(args []string, caps []string) ([]string, error) {
 	if err := GVisorIsolationForCaps(args); err != nil {
 		return args, err
 	}
-	// A space or a leading dash in a name would reach podman as extra arguments.
+	// A space or a leading dash in a name would reach podman as further arguments.
 	if err := ValidateCapabilities(caps); err != nil {
 		return args, err
 	}
@@ -232,7 +230,7 @@ func hasArgPair(args []string, flag, value string) bool {
 	return false
 }
 
-// ValidateCapabilities validates a capability list, naming the first offender.
+// ValidateCapabilities checks each capability in order and names the first one it refuses.
 func ValidateCapabilities(caps []string) error {
 	for _, cap := range caps {
 		if err := ValidateCapability(cap); err != nil {

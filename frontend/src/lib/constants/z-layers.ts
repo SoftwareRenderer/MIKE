@@ -5,10 +5,11 @@
 // drifts between them puts a component in a rank nobody documented. `__tests__/z-layers.unit.ts`
 // reads `app.css` and fails on a mismatch, so the comment is a pointer, not the only guard.
 //
-// A tier is a rank, not a distance, and it only means something inside its own stacking context: an
-// ancestor with `transform`, `filter`, `opacity < 1`, or `position` + `z-index` restarts the game, so
-// a tier asked for under a `BaseModal` overlay orders that dialog's siblings and nothing else. Take
-// the lowest rank that clears the siblings in your own context.
+// A tier is a rank, not a distance, and it only means something inside its own stacking
+// context: an ancestor with `transform`, `filter`, `opacity < 1`, or `position` + `z-index`
+// starts a context of its own, so a tier asked for under a `BaseModal` overlay orders that
+// dialog's siblings and nothing else. Take the lowest rank that clears the siblings in the
+// context the component sits in.
 // =============================================================================
 
 export const Z = {

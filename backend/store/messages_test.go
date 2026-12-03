@@ -34,7 +34,6 @@ func TestCreateAndGetTaskMessages(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("expected 3 messages, got %d", len(got))
 	}
-	// Should be ordered by created_at
 	if got[0].Content != "hello" || got[1].Content != "hi there" || got[2].Content != "how are you" {
 		t.Fatalf("unexpected order: %v", got)
 	}
@@ -50,7 +49,6 @@ func TestGetTaskMessagesByThread(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// Create threads
 	th1 := newThread("thread-1", "task-1", "Main")
 	th2 := newThread("thread-2", "task-1", "Fork #1")
 	if err := s.CreateThread(th1); err != nil {
@@ -75,7 +73,6 @@ func TestGetTaskMessagesByThread(t *testing.T) {
 		}
 	}
 
-	// Get messages for thread-1
 	thread1Msgs, err := s.GetTaskMessages("task-1", "thread-1")
 	if err != nil {
 		t.Fatalf("get messages for thread-1: %v", err)
@@ -84,7 +81,6 @@ func TestGetTaskMessagesByThread(t *testing.T) {
 		t.Fatalf("unexpected thread-1 messages: %+v", thread1Msgs)
 	}
 
-	// Get all messages (no thread filter)
 	allMsgs, err := s.GetTaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get all messages: %v", err)
@@ -257,7 +253,7 @@ func TestUpdateTaskMessageToolResult(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// Create a tool_call message with empty tool_result (pending)
+	// A tool_call message with an empty tool_result is pending
 	msg := &types.TaskMessage{
 		ID:        "tc-1",
 		TaskID:    "task-1",
@@ -270,7 +266,6 @@ func TestUpdateTaskMessageToolResult(t *testing.T) {
 		t.Fatalf("create message: %v", err)
 	}
 
-	// Verify tool_result is empty
 	got, err := s.GetTaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
@@ -279,13 +274,11 @@ func TestUpdateTaskMessageToolResult(t *testing.T) {
 		t.Fatalf("expected empty tool_result, got: %s", got[0].ToolResult)
 	}
 
-	// Update with result
 	resultJSON := `{"output":"done","success":true,"duration":10000}`
 	if err := s.UpdateTaskMessageToolResult("tc-1", resultJSON); err != nil {
 		t.Fatalf("update tool result: %v", err)
 	}
 
-	// Verify tool_result is set
 	got, err = s.GetTaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
@@ -444,8 +437,8 @@ func TestMessageColumnsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestGetTaskMessagesByThreadEmptyTaskID: a thread-scoped lookup with an empty taskID still
-// returns the thread's messages, which is what getLastCommitHashInThread needs to find the
+// TestGetTaskMessagesByThreadEmptyTaskID holds that a thread-scoped lookup with an empty taskID still
+// returns the thread's messages, which is what getLastCommitHashInThread() needs to find the
 // remaining commit hashes by thread alone.
 func TestGetTaskMessagesByThreadEmptyTaskID(t *testing.T) {
 	s := testStore(t)
@@ -476,7 +469,7 @@ func TestGetTaskMessagesByThreadEmptyTaskID(t *testing.T) {
 	}
 }
 
-// TestGetLastMessageInThread: the newest row whatever its role, and inside one turn (an
+// TestGetLastMessageInThread pins the newest row whatever its role, and inside one turn (an
 // assistant row and its tool_call rows can share a created_at) the row written last wins.
 func TestGetLastMessageInThread(t *testing.T) {
 	s := testStore(t)

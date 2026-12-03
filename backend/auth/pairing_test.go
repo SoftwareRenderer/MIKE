@@ -282,7 +282,7 @@ func TestCodesDoNotRepeat(t *testing.T) {
 	codes := NewPairingCodes()
 	seen := map[string]bool{}
 	for range 200 {
-		// The cap is on *live* codes, so each one is spent to make room for the next.
+		// The cap counts live codes, so each one is spent to make room for the next.
 		minted, err := codes.Mint(DevicePairingTTL)
 		if err != nil {
 			t.Fatalf("mint: %v", err)

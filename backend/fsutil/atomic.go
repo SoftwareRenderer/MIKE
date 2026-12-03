@@ -12,7 +12,10 @@ func IsAtomicTemp(path string) bool {
 	return atomicfile.IsTemp(path)
 }
 
-// WriteFileAtomic replaces the file contents via a temporary file in the same directory to ensure atomicity. Existing files keep their mode; new files are 0644. The bytes are synced before renaming. Symlinks are refused here, before anything is opened, to prevent redirection of containment-checked paths — the write itself is atomicfile's.
+// WriteFileAtomic replaces a file's content through a temporary file in the same directory, so a reader
+// sees the old file or the new one. An existing file keeps its mode; a new file is 0644. The bytes are
+// synced before the rename. A symlink is refused here, before anything is opened, because a link would
+// carry the write outside the path containment checked — the write itself is atomicfile's.
 func WriteFileAtomic(path string, content []byte) error {
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return &os.PathError{Op: "write", Path: path, Err: os.ErrInvalid}

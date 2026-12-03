@@ -54,8 +54,8 @@ func (h *ExtensionHandler) ScaffoldDevRepo(name string) (dir string, files []str
 	}
 
 	// The person's own words, not the directory name, are what the README and AGENTS.md speak with:
-	// the slug is a path segment, and a folder called `my-cool-ext` should not read that way to a
-	// human opening the repository.
+	// the slug is a path segment, and a folder called `my-cool-ext` must not read that way to a
+	// person opening the repository.
 	written, err := writeBundle(bundle, dir, name)
 	if err != nil {
 		// Nothing half-written survives a failed scaffold: the name stays free and the next attempt

@@ -1,10 +1,8 @@
 /**
- * Derive a display name for a git clone target from the source URL —
- * mirrors the backend `repoNameFromGitURL` (backend/api/project.go)
- * so the sidebar placeholder matches the name the server will assign.
- *
- * Supports HTTPS (`https://host/org/repo.git`), SSH
- * (`git@host:org/repo.git`), file URLs and plain local paths.
+ * repoNameFromGitUrl derives the display name of a git clone target from its source URL. It mirrors the
+ * backend's `repoNameFromGitURL` (backend/api/project.go), so the sidebar placeholder matches the name the
+ * server assigns. HTTPS (`https://host/org/repo.git`), SSH (`git@host:org/repo.git`), file URLs and plain
+ * local paths all read the same way.
  */
 export function repoNameFromGitUrl(gitUrl: string): string {
     let s = gitUrl.trim();

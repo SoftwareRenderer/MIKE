@@ -22,7 +22,7 @@
         onSymbolClick: (line: number) => void;
     } = $props();
 
-    // Tree view toggle (persisted)
+    // The tree or flat choice, persisted through storage.ts.
     let treeView = $state(false);
     loadAppSetting('symbols-tree-view', false).then(v => { treeView = !!v; });
     function toggleTreeView() {
@@ -30,7 +30,7 @@
         saveAppSetting('symbols-tree-view', treeView);
     }
 
-    // Alphabetical sort toggle (persisted, default: true)
+    // The alphabetical sort choice, persisted through storage.ts; alphabetical is the default.
     let sortAlpha = $state(true);
     loadAppSetting('symbols-sort-alpha', true).then(v => { sortAlpha = v !== false; });
     function toggleSortAlpha() {
@@ -56,8 +56,8 @@
         collapsedByFile = byFile;
     }
 
-    // Icon mapping for symbol kinds — single-glyph badges (ƒ/C/S/…), derived from the
-    // LSP symbol kind rather than from prose, so they are never keyed.
+    // The badge of a symbol kind is one glyph (ƒ/C/S/…), derived from the LSP symbol kind rather than from
+    // prose, so it is never keyed.
     function getSymbolIcon(kind: string): string {
         switch (kind) {
             case 'function': return 'ƒ';
@@ -104,10 +104,10 @@
         }
     }
 
-    /** Check if all symbols are headings (markdown outline mode) */
+    /** allHeadings says whether every symbol is a heading, which is markdown outline mode. */
     let isOutlineMode = $derived(symbols.length > 0 && symbols.every(s => s.kind === 'heading'));
 
-    /** Top-level declarations only for flat view (no nested/local symbols) */
+    /** topLevels are the top-level declarations of the flat view: no nested or local symbols. */
     let flatList = $derived.by(() => {
         let list = symbols.filter(s => !s.containerName);
         if (sortAlpha) {
@@ -120,7 +120,8 @@
         return parentPath ? `${parentPath}/${index}` : `${index}`;
     }
 
-    /** Flatten tree symbols into a list with depth info, respecting collapsed state */
+    /** flattenTree flattens the tree symbols into a list with depth information, honouring the collapsed
+     * state. */
     type TreeItem = { symbol: typeof symbols[0]; depth: number; id: string; hasChildren: boolean };
     let flatTree = $derived.by(() => {
         if (!treeView || isOutlineMode) return [];
@@ -144,8 +145,8 @@
         return flat;
     });
 
-    // Outline mode: headings re-nested by level (h1 > h2 > h3) and numbered, which is
-    // what the outline renders — `flatHeadings` below is its virtual-list source.
+    // Outline mode re-nests the headings by level (h1 > h2 > h3) and numbers them, which is what the outline
+    // renders — `flatHeadings` below is its virtual-list source.
     type HeadingNode = {
         symbol: typeof symbols[0];
         children: HeadingNode[];
@@ -226,7 +227,6 @@
                     aria-label={treeView ? t('explorer.symbols.switchToFlat') : t('explorer.symbols.switchToTree')}
                 >
                     {#if treeView}
-                        <!-- Flat list icon -->
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                             <line x1="4" y1="3" x2="14" y2="3"/>
                             <line x1="4" y1="7.5" x2="14" y2="7.5"/>
@@ -236,7 +236,6 @@
                             <circle cx="2" cy="12" r="0.8" fill="currentColor" stroke="none"/>
                         </svg>
                     {:else}
-                        <!-- Tree icon -->
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
                             <circle cx="8" cy="3" r="2"/>
                             <circle cx="3" cy="12" r="2"/>
@@ -278,7 +277,6 @@
             {/snippet}
         </VirtualList>
     {:else if treeView}
-        <!-- Tree view for LSP symbols -->
         <VirtualList items={flatTree} itemHeight={22} minThreshold={50} role="tree" aria-label={t('explorer.symbols.treeAria')}>
             {#snippet children({ item })}
                 <div class={`tree-item depth-${item.depth}`}>
@@ -325,7 +323,6 @@
             {/snippet}
         </VirtualList>
     {:else}
-        <!-- Flat list for code symbols (top-level only) -->
         <VirtualList items={flatList} itemHeight={22} minThreshold={50} role="tree" aria-label={t('explorer.symbols.outlineListAria')}>
             {#snippet children({ item: symbol })}
                 <button
@@ -464,7 +461,6 @@
         font-family: var(--font-mono);
     }
 
-    /* Collapse/expand icon */
     .collapse-icon {
         display: flex;
         align-items: center;
@@ -480,7 +476,6 @@
         color: var(--color-text-secondary);
     }
 
-    /* Outline styles (flattened for virtualization) */
     .outline-item {
         margin: 0;
         padding: 0;
@@ -511,7 +506,6 @@
         padding-left: 24px;
     }
 
-    /* Tree view styles */
     .tree-item {
         margin: 0;
         padding: 0;

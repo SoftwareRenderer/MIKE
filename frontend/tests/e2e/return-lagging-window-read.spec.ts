@@ -5,7 +5,7 @@ import {
   PENDING_TOOL_STATUS as PENDING, TOOL_CALL_CARD as CARD,
 } from './helpers';
 
-// Each test file gets its own project: see isolatedProject() in helpers.ts.
+// This file starts a turn, so it owns its project: see helpers.ts.
 isolatedProject();
 clearTasksAfterEach();
 
@@ -96,8 +96,8 @@ test.describe('A returning window reads a call its socket already answered', () 
     await expect(page.locator(PENDING).first(), 'the call the rows hold open was never drawn')
       .toBeVisible({ timeout: 30_000 });
 
-    // The window stops being read; the socket keeps talking. Past the return's own dedupe window and the
-    // reconcile the open started, either of which would swallow this gesture.
+    // The window stops being read; the socket keeps talking. Past the return's own dedupe
+    // window and the reconcile the open started, either of which would discard this gesture.
     await page.evaluate(() => { (window as any).__unfocused = true; });
     await page.waitForTimeout(3000);
     await digestStopsAnswering(page, projectId, taskId);

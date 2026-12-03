@@ -11,12 +11,12 @@ import (
 	"time"
 )
 
-// A pairing code allows a browser to register a passkey. It does not authenticate the user or
-// create a session; the registration still requires a device signature. This makes printed codes
-// safe to leave on a terminal for a limited time.
+// A pairing code lets a browser register a passkey. It authenticates nothing and creates no session: the
+// registration still requires a device signature, so a printed code is safe to leave on a terminal for a
+// limited time.
 //
-// Codes live in memory. A registration spends one code. Abandoned ceremonies leave codes live until
-// they expire. Restarts drop all codes so they do not outlive the ceremony.
+// Codes live in memory. A registration spends one code. Abandoned ceremonies leave codes live until they
+// expire. A restart drops all codes, so none outlives the process that minted it.
 
 const (
 	// BootPairingTTL is how long the code printed at startup stays live. It is longer than the code a
@@ -48,7 +48,7 @@ var ErrInvalidPairingCode = errors.New("pairing code is not valid")
 // ErrTooManyPairingCodes refuses a mint while the cap is already full.
 var ErrTooManyPairingCodes = errors.New("too many pairing codes are already waiting")
 
-// PairingCode is a minted code with the expiry its presenter should be shown.
+// PairingCode is a minted code with the expiry the boot banner and the pairing response report.
 type PairingCode struct {
 	Code      string
 	ExpiresAt time.Time
@@ -63,8 +63,8 @@ type pairingCode struct {
 type PairingCodes struct {
 	mu    sync.Mutex
 	codes map[string]*pairingCode // keyed by hex(sha256(code)), so a presented code is one lookup
-	// epoch counts revokes. A code restored via undo() is refused if the epoch has moved,
-	// ensuring revoked codes stay dropped.
+	// epoch counts revokes. A code undo() restores is refused when the epoch has moved, so a
+	// revoked code stays dropped.
 	epoch uint64
 	// now is the clock, replaced only by a test that needs to watch a code expire.
 	now func() time.Time
@@ -200,8 +200,8 @@ func FormatPairingCode(code string) string {
 	return code[:4] + "-" + code[4:]
 }
 
-// randomCode draws from crypto/rand. It redraws bytes to avoid modulo bias, ensuring
-// each alphabet symbol is equally likely.
+// randomCode draws from crypto/rand. Bytes at the top of the range are redrawn, so the modulo below does
+// not make some alphabet symbols more likely than others.
 func randomCode() (string, error) {
 	limit := byte(256 - 256%len(pairingAlphabet))
 	b := make([]byte, pairingCodeLength)

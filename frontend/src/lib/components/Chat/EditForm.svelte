@@ -38,7 +38,7 @@
     let editFileInput: HTMLInputElement | null = $state(null);
     let canSubmit = $derived(editContent.trim().length > 0 || editAttachments.length > 0);
 
-    // @ file mention — shared state machine (see use-file-mention.svelte.ts)
+    // The @ file mention state machine lives in use-file-mention.svelte.
     const mention = useFileMention({
         getProjectId: () => projectId,
         getTaskId: () => taskId,

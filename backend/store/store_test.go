@@ -9,8 +9,7 @@ import (
 	"mike/backend/types"
 )
 
-// testStore creates a new Store with a temporary database for testing.
-// The temp directory is cleaned up by t.Cleanup.
+// testStore opens a Store on a database in t.TempDir, and closes it when the test ends.
 func testStore(t *testing.T) *Store {
 	t.Helper()
 	dir := t.TempDir()
@@ -23,7 +22,7 @@ func testStore(t *testing.T) *Store {
 	return s
 }
 
-// newTask creates a Task with default values for testing.
+// newTask returns a Task with default values.
 func newTask(id, projectID string) *types.Task {
 	now := time.Now().UTC()
 	return &types.Task{
@@ -38,7 +37,7 @@ func newTask(id, projectID string) *types.Task {
 	}
 }
 
-// newProject creates a Project with default values for testing.
+// newProject returns a Project with default values.
 func newProject(id, name, path string) *types.Project {
 	now := time.Now().UTC()
 	return &types.Project{
@@ -50,7 +49,7 @@ func newProject(id, name, path string) *types.Project {
 	}
 }
 
-// newMessage creates a TaskMessage with default values for testing.
+// newMessage returns a TaskMessage with default values.
 func newMessage(id, taskID, role, content string) *types.TaskMessage {
 	return &types.TaskMessage{
 		ID:        id,
@@ -61,7 +60,7 @@ func newMessage(id, taskID, role, content string) *types.TaskMessage {
 	}
 }
 
-// newThread creates a TaskThread with default values for testing.
+// newThread returns a TaskThread with default values.
 func newThread(id, taskID, name string) *types.TaskThread {
 	return &types.TaskThread{
 		ID:        id,
@@ -72,7 +71,7 @@ func newThread(id, taskID, name string) *types.TaskThread {
 	}
 }
 
-// TestNewStoreFilePermissions verifies the database and its directory are not
+// TestNewStoreFilePermissions pins that the database and its directory are not
 // readable by anyone but the owner — the file holds session token hashes and
 // encrypted provider secrets.
 func TestNewStoreFilePermissions(t *testing.T) {

@@ -34,7 +34,6 @@ func testExtensionStore(t *testing.T) *extensions.ExtensionStore {
 }
 
 func makeTestLSPExt(name, lang string) *extensions.Extension {
-	// Map language to common file extensions
 	extMap := map[string][]string{
 		"go":         {"go"},
 		"typescript": {"ts", "tsx"},
@@ -222,7 +221,7 @@ func TestLookupExtensionByFile_Extensionless(t *testing.T) {
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
 	mgr := NewExtensionLSPManager(store, sandbox, nil)
 
-	// Must return an error, not panic, for an extensionless file.
+	// An extensionless file is answered with an error, not a panic.
 	if _, err := mgr.lookupExtensionByFile("/tmp/workspace/Makefile"); err == nil {
 		t.Error("expected error for extensionless file")
 	}
@@ -304,17 +303,14 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
 	mgr := NewExtensionLSPManager(store, sandbox, nil)
 
-	// Subscribe two clients
 	sub1 := mgr.Subscribe()
 	sub2 := mgr.Subscribe()
 
-	// Simulate a server message being broadcast (normally from SendToServer or notification forwarding)
+	// A message of the kind SendToServer or notification forwarding broadcasts.
 	msg := jsontext.Value(`{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///tmp/test.go","diagnostics":[]}}`)
 
-	// Directly invoke broadcastToSubscribers (simulating what SendToServer does)
 	mgr.broadcastToSubscribers(msg)
 
-	// Both subscribers should receive the message
 	for i, ch := range []chan jsontext.Value{sub1, sub2} {
 		select {
 		case received := <-ch:
@@ -328,11 +324,10 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 
 	mgr.Unsubscribe(sub1)
 
-	// Broadcast another message
 	msg2 := jsontext.Value(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":1,"message":"test"}}`)
 	mgr.broadcastToSubscribers(msg2)
 
-	// sub1 should NOT receive it (channel closed)
+	// sub1's channel is closed, so it can receive nothing.
 	select {
 	case _, ok := <-sub1:
 		if ok {
@@ -342,7 +337,6 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 		t.Error("unsubscribed channel should have been closed")
 	}
 
-	// sub2 should receive it
 	select {
 	case received := <-sub2:
 		if string(received) != string(msg2) {
@@ -361,7 +355,6 @@ func TestIsToolCallsEnabledForFile(t *testing.T) {
 		t.Fatalf("InitSchema: %v", err)
 	}
 
-	// Create two LSP extensions: Go (tool calls disabled) and TypeScript (enabled)
 	goExt := makeTestLSPExt("gopls", "go")
 	falseVal := false
 	goExt.Manifest.Capabilities.LSP.ToolCallsEnabled = &falseVal
@@ -370,24 +363,21 @@ func TestIsToolCallsEnabledForFile(t *testing.T) {
 	}
 
 	tsExt := makeTestLSPExt("typescript", "typescript")
-	// ToolCallsEnabled is nil (defaults to true)
+	// ToolCallsEnabled stays nil, which is the default: enabled.
 	if err := store.Create(tsExt); err != nil {
 		t.Fatalf("create typescript: %v", err)
 	}
 
 	mgr := NewExtensionLSPManager(store, nil, nil)
 
-	// Go file — tool calls disabled
 	if mgr.IsToolCallsEnabledForFile("main.go") {
 		t.Error("IsToolCallsEnabledForFile(main.go) = true, want false (gopls tool calls disabled)")
 	}
 
-	// TypeScript file — tool calls enabled
 	if !mgr.IsToolCallsEnabledForFile("app.ts") {
 		t.Error("IsToolCallsEnabledForFile(app.ts) = false, want true (typescript tool calls enabled)")
 	}
 
-	// Unknown file type — no LSP extension
 	if mgr.IsToolCallsEnabledForFile("README.md") {
 		t.Error("IsToolCallsEnabledForFile(README.md) = true, want false (no LSP extension)")
 	}
@@ -411,11 +401,9 @@ func TestResolveWorkspaceMounts(t *testing.T) {
 	if len(resolved) != 1 {
 		t.Fatalf("resolveWorkspaceMounts returned %d mounts, want 1", len(resolved))
 	}
-	// {workspace} is replaced with the container path of the opened workspace.
 	if resolved[0].ContainerPath != "/mnt/steel-prism-crypt/frontend/node_modules" {
 		t.Errorf("ContainerPath = %q, want %q", resolved[0].ContainerPath, "/mnt/steel-prism-crypt/frontend/node_modules")
 	}
-	// Non-placeholder fields pass through unchanged.
 	if resolved[0].HostPath != "/host/share/node_modules" {
 		t.Errorf("HostPath = %q, want %q", resolved[0].HostPath, "/host/share/node_modules")
 	}
@@ -423,12 +411,11 @@ func TestResolveWorkspaceMounts(t *testing.T) {
 		t.Errorf("Mode = %q, want ro", resolved[0].Mode)
 	}
 
-	// No mounts -> no-op (nil).
 	if got := resolveWorkspaceMounts(nil, wsHost, projectMounts); got != nil {
 		t.Errorf("resolveWorkspaceMounts(nil) = %v, want nil", got)
 	}
 
-	// The original slice is not mutated.
+	// The caller's slice is not mutated.
 	if mounts[0].ContainerPath != "{workspace}/frontend/node_modules" {
 		t.Errorf("original mount mutated: %q", mounts[0].ContainerPath)
 	}

@@ -97,8 +97,8 @@ func TestChangelogSince(t *testing.T) {
 		{"no match shows nothing", three, "zzz", nil},
 		{"no installed hash shows nothing", three, "", nil},
 		{
-			// A duplicated hash anchors on the FIRST (oldest) occurrence, or the entries between
-			// the two copies stay hidden from the person who is on the older one.
+			// A duplicated hash anchors on the first (oldest) occurrence, or the entries between
+			// the two copies stay hidden from the person on the older one.
 			name:    "the first match wins",
 			entries: []ChangelogEntry{{Hash: "aaa"}, {Hash: "aaa"}, {Hash: "bbb"}},
 			since:   "aaa",

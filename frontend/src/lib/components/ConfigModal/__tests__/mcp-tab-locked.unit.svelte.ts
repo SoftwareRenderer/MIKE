@@ -4,7 +4,7 @@ import { buildMCPServers } from '../mcp-drafts';
 
 // MIKE_RESTRICT_MCP freezes the registry, not the offer: the tab still lists what is registered and says
 // the registry is frozen, and a frozen control points at that notice. Add and Test stay on screen and
-// refuse; Remove has no read-only meaning, so it is simply not offered. The variable itself is named by
+// refuse; Remove has no read-only meaning, so it is not offered. The variable itself is named by
 // the 403 a write gets, not by this copy.
 
 vi.mock('$lib/storage', () => ({

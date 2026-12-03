@@ -23,8 +23,8 @@ func (e *Extension) GetI18N() *I18NConfig {
 // or nil for English. The winner is the first enabled pack by priority then
 // name, matching the frontend's resolution rule.
 //
-// The server-side prompt locale calls this to ensure the UI and prompts
-// agree on the active pack.
+// The server-side prompt locale calls this so the UI and the prompts agree
+// on the active pack.
 func ActiveI18N(extensions []Extension) *Extension {
 	var winner *Extension
 	for i := range extensions {

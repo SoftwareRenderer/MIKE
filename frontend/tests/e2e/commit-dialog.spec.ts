@@ -5,9 +5,6 @@ import { getProjectId, createTaskViaApi, csrfFetch, navigateToTask, worktreeExis
 // Each test file gets its own project: see isolatedProject() in helpers.ts.
 isolatedProject();
 
-
-// --- Shared utilities ---
-
 // `-k`: the lane server signs its address with a CA of its own — docs/testing.md → Test environment.
 function getConfig() {
   return JSON.parse(execSync('curl -sk https://localhost:3000/api/config', { encoding: 'utf-8' }));
@@ -48,37 +45,31 @@ test.describe.serial('Commit Dialog', () => {
   });
 
   test('should move task to Done without dialog when no changes', async ({ page }) => {
-    // Create a task and move it to review
     const taskId = await createTaskViaApi(page, projectId, `commit-no-changes-${Date.now()}`);
     expect(taskId).not.toBe('');
 
-    // Move to review via API
     const moveResult = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/move`, {
       method: 'POST',
       body: { status: 'review' },
     });
     expect(moveResult.ok).toBe(true);
 
-    // Navigate to the task
     await navigateToTask(page, taskId);
     await expect(page.locator('.task-detail-page')).toBeVisible();
 
-    // Wait for the review bar to appear
     await expect(page.locator('.chat-review-bar')).toBeVisible({ timeout: 60000 });
 
-    // Click "Move to Done" (no changes, so no commit dialog should appear)
-    // The review bar has → Done button on the left side
+    // The review bar's Done button sits on the left; with no changes there is nothing to commit.
     const doneBtn = page.locator('.btn-move:has-text("Done")');
     if (await doneBtn.isVisible().catch(() => false)) {
       await doneBtn.click();
     } else {
-      // Fallback: use the first .btn-commit-done (Move to Done or Resume)
+      // Falls back to the first `.btn-commit-done`: the Done or Resume variant of the review bar.
       const commitBtn = page.locator('.btn-commit-done').first();
       await expect(commitBtn).toBeVisible({ timeout: 60000 });
       await commitBtn.click();
     }
 
-    // Wait for task to move to done (check via API)
     await expect(async () => {
       const task = await page.evaluate(async ({ pid, tid }) => {
         const res = await fetch(`/api/projects/${pid}/tasks/${tid}`);
@@ -87,16 +78,15 @@ test.describe.serial('Commit Dialog', () => {
       expect(task?.status).toBe('done');
     }).toPass({ timeout: 60000 });
 
-    // No changes means there is no commit dialog to confirm. The dialog is the node this flow must
-    // never create, so it is counted — a `not.toBeVisible().catch(() => {})` is an assertion that
-    // cannot fail, which is how this one stopped reporting anything.
+    // No changes means there is no commit dialog to confirm. This flow must never create one, so the
+    // dialog is counted: `not.toBeVisible().catch(() => {})` is an assertion that cannot fail, and a
+    // counted node is what reports one that appears.
     await expect(
       page.locator('[role="dialog"]').filter({ has: page.locator('.commit-textarea') }),
     ).toHaveCount(0);
   });
 
   test('should show commit dialog with changes and allow editing', async ({ page }) => {
-    // Create a task and move it to in_progress (triggers worktree creation via API)
     const taskId = await createTaskViaApi(page, projectId, `commit-with-changes-${Date.now()}`);
     expect(taskId).not.toBe('');
 
@@ -115,20 +105,17 @@ test.describe.serial('Commit Dialog', () => {
     // staged changes only, so an untracked file leaves the plain "Move to Done" variant.
     writeFileInWorktree(projectId, taskId, 'test-file.txt', 'test content for commit');
 
-    // Move to review
     await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/move`, {
       method: 'POST',
       body: { status: 'review' },
     });
 
-    // Navigate to the task
     await navigateToTask(page, taskId);
     await expect(page.locator('.task-detail-page')).toBeVisible();
 
-    // Wait for the review bar
     await expect(page.locator('.chat-review-bar')).toBeVisible({ timeout: 60000 });
 
-    // Wait for diff stats to arrive (indicates changes exist)
+    // The diff stats arriving says changes exist.
     await expect(async () => {
       const diff = await page.evaluate(async ({ pid, tid }) => {
         const res = await fetch(`/api/projects/${pid}/tasks/${tid}/diff`);
@@ -143,13 +130,12 @@ test.describe.serial('Commit Dialog', () => {
     await expect(commitBtn).toBeVisible({ timeout: 60000 });
     await commitBtn.click();
 
-    // Commit dialog should appear, identified by the field only it draws — `[role="dialog"]` alone is
-    // never a unique locator in this app.
+    // The commit dialog is named by the field only it draws: `[role="dialog"]` alone is never a
+    // unique locator in this app.
     const commitDialog = page.locator('[role="dialog"]').filter({ has: page.locator('.commit-textarea') });
     await expect(commitDialog).toBeVisible({ timeout: 60000 });
 
-    // Should show "Generating commit message..." initially
-    // Then show the textarea with the commit message
+    // The dialog shows "Generating commit message..." before the textarea holds the message.
     const textarea = page.locator('.commit-textarea');
     await expect(textarea).toBeVisible({ timeout: 60000 });
 
@@ -159,17 +145,15 @@ test.describe.serial('Commit Dialog', () => {
     await expect(textarea).not.toHaveValue('', { timeout: 20000 });
     expect((await textarea.inputValue()).trim()).not.toBe('');
 
-    // Edit the commit message (this also cancels streaming generation)
+    // Editing the message cancels the streaming generation.
     await textarea.fill('Edited commit message for testing');
 
-    // Wait for the confirm button to be enabled (streaming must finish/be cancelled)
+    // The confirm button becomes enabled once streaming finishes or is cancelled.
     const confirmBtn = page.locator('.modal-footer .btn-primary');
     await expect(confirmBtn).toBeEnabled({ timeout: 60000 });
 
-    // Confirm the commit
     await confirmBtn.click();
 
-    // Wait for task to move to done
     await expect(async () => {
       const task = await page.evaluate(async ({ pid, tid }) => {
         const res = await fetch(`/api/projects/${pid}/tasks/${tid}`);
@@ -180,7 +164,6 @@ test.describe.serial('Commit Dialog', () => {
   });
 
   test('should cancel commit dialog and keep task in review', async ({ page }) => {
-    // Create a task and move it to review
     const { taskId, commitBtn } = await taskWithStagedChanges(page, projectId, `commit-cancel-${Date.now()}`, 'cancel-test.txt');
     await commitBtn.click();
 
@@ -188,13 +171,10 @@ test.describe.serial('Commit Dialog', () => {
     const commitDialog = page.locator('[role="dialog"]').filter({ has: page.locator('.commit-textarea') });
     await expect(commitDialog).toBeVisible({ timeout: 60000 });
 
-    // Cancel the dialog
     await commitDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-    // Dialog should close
     await expect(commitDialog).not.toBeVisible({ timeout: 5000 });
 
-    // Task should still be in review
     const task = await page.evaluate(async ({ pid, tid }) => {
       const res = await fetch(`/api/projects/${pid}/tasks/${tid}`);
       return res.ok ? res.json() : null;
@@ -203,28 +183,22 @@ test.describe.serial('Commit Dialog', () => {
   });
 
   test('should cancel streaming commit message when user starts typing', async ({ page }) => {
-    // Create a task and move it to in_progress (triggers worktree creation via API)
     const { taskId, commitBtn } = await taskWithStagedChanges(page, projectId, `commit-cancel-type-${Date.now()}`, 'cancel-type-test.txt');
     await commitBtn.click();
 
-    // Commit dialog should appear (detect via the commit textarea which is unique to this dialog)
+    // The commit textarea is unique to this dialog, so it identifies the dialog.
     const textarea = page.locator('.commit-textarea');
     await expect(textarea).toBeVisible({ timeout: 60000 });
 
-    // Wait for the streaming indicator to appear (spinner + "Generating...")
     const streamingIndicator = page.locator('.commit-progress');
     await expect(streamingIndicator).toBeVisible({ timeout: 60000 });
 
-    // Type in the textarea while streaming is active
     await textarea.fill('My custom commit message');
 
-    // Streaming indicator should disappear (generation cancelled)
     await expect(streamingIndicator).not.toBeVisible({ timeout: 5000 });
 
-    // The textarea should contain the user's typed text
     await expect(textarea).toHaveValue('My custom commit message');
 
-    // The confirm button should be enabled (user has typed a message)
     const confirmBtn = page.locator('.modal-footer .btn-primary');
     await expect(confirmBtn).toBeEnabled();
 

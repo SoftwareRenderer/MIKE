@@ -57,7 +57,7 @@ func TestAdaptOpenRouterShapes(t *testing.T) {
 	a := NewAdapter()
 	a.SetMappings([]Mapping{openRouterMapping})
 
-	// Effort high → reasoning.effort set, no enabled.
+	// Effort high sets reasoning.effort and leaves reasoning.enabled unset.
 	body := baseBody()
 	headers, match, ok := a.Adapt("https://openrouter.ai/api/v1", "some-model", "high", body)
 	if !ok || match != "https://openrouter.ai" {
@@ -82,7 +82,7 @@ func TestAdaptOpenRouterShapes(t *testing.T) {
 		t.Errorf("headers = %v", headers)
 	}
 
-	// Effort default → reasoning.enabled true, no effort.
+	// Effort default sets reasoning.enabled true and leaves reasoning.effort unset.
 	body = baseBody()
 	if _, _, ok := a.Adapt("https://openrouter.ai", "m", "default", body); !ok {
 		t.Fatal("expected match")
@@ -95,7 +95,7 @@ func TestAdaptOpenRouterShapes(t *testing.T) {
 		t.Errorf("reasoning.effort should not be set for effort=default: %v", reasoning)
 	}
 
-	// Effort none → no reasoning field at all.
+	// Effort none writes no reasoning field.
 	body = baseBody()
 	if _, _, ok := a.Adapt("https://openrouter.ai", "m", "none", body); !ok {
 		t.Fatal("expected match")
@@ -146,7 +146,7 @@ func TestAdaptFirstMatchWins(t *testing.T) {
 	if !ok || match != "https://openrouter.ai" {
 		t.Fatalf("ok=%v match=%q", ok, match)
 	}
-	// The first mapping (other) wins: its header, not openrouter's.
+	// The first mapping wins: its header, and not the second mapping's header.
 	if headers["X-Other"] != "1" || headers["HTTP-Referer"] != "" {
 		t.Errorf("headers = %v, want first mapping only", headers)
 	}
@@ -185,7 +185,7 @@ func TestAdaptHeaderTemplateResolution(t *testing.T) {
 func TestSetRuleVariants(t *testing.T) {
 	body := map[string]any{}
 
-	// Plain-string shorthand: always applied, template-resolved.
+	// A plain-string shorthand is always applied and is template-resolved.
 	a := NewAdapter()
 	a.SetMappings([]Mapping{{Match: "https://a", Body: BodyRules{Set: map[string]SetRule{
 		"tag": {Value: "{{model}}"},
@@ -197,7 +197,7 @@ func TestSetRuleVariants(t *testing.T) {
 		t.Errorf("tag = %v, want m1", body["tag"])
 	}
 
-	// Constant value, when-gated on explicit from, "" is a legitimate entry.
+	// A constant value gated by an explicit From; "" is a legitimate When entry.
 	body = map[string]any{}
 	a.SetMappings([]Mapping{{Match: "https://a", Body: BodyRules{Set: map[string]SetRule{
 		"on": {From: "reasoning_effort", Value: true, When: []string{""}},
@@ -209,7 +209,7 @@ func TestSetRuleVariants(t *testing.T) {
 		t.Errorf("on = %v, want true for empty effort", body["on"])
 	}
 
-	// When-gated constant with no from and no placeholder → never applies.
+	// A when-gated constant with no From and no placeholder never applies.
 	body = map[string]any{}
 	a.SetMappings([]Mapping{{Match: "https://a", Body: BodyRules{Set: map[string]SetRule{
 		"never": {Value: true, When: []string{"low"}},
@@ -221,7 +221,7 @@ func TestSetRuleVariants(t *testing.T) {
 		t.Errorf("when-gated rule without variable must never apply, got %v", body["never"])
 	}
 
-	// Default from: first placeholder in value.
+	// With no From, the first placeholder in the value names the variable.
 	body = map[string]any{}
 	a.SetMappings([]Mapping{{Match: "https://a", Body: BodyRules{Set: map[string]SetRule{
 		"r.e": {Value: "{{reasoning_effort}}", When: []string{"high"}},
@@ -250,8 +250,8 @@ func TestSetValueTable(t *testing.T) {
 		thinking string
 		enable   bool
 	}{
-		// "low" stands in for any thinking level (all take the "*" fallback);
-		// "default"/"" likewise. "none"/"off" hit the explicit keys.
+		// "low" stands for any thinking level, so it takes the "*" fallback; "default" and "" do
+		// the same. "none" and "off" hit the explicit keys.
 		{"low", "enabled", true},
 		{"default", "enabled", true},
 		{"", "enabled", true},
@@ -274,7 +274,7 @@ func TestSetValueTable(t *testing.T) {
 }
 
 func TestSetValueTableNoMatch(t *testing.T) {
-	// No key matches and there is no "*" fallback: nothing is written.
+	// No key matches and no "*" fallback exists, so nothing is written.
 	a := NewAdapter()
 	a.SetMappings([]Mapping{{Match: "https://a", Body: BodyRules{Set: map[string]SetRule{
 		"x": {From: "reasoning_effort", Value: map[string]any{"low": "yes"}},
@@ -289,7 +289,7 @@ func TestSetValueTableNoMatch(t *testing.T) {
 }
 
 func TestSetValueTableEmptyEffortKey(t *testing.T) {
-	// "" is a legitimate key: an explicit entry beats the "*" fallback.
+	// "" is a legitimate key, and an explicit entry outranks the "*" fallback.
 	a := NewAdapter()
 	a.SetMappings([]Mapping{{Match: "https://a", Body: BodyRules{Set: map[string]SetRule{
 		"x": {From: "reasoning_effort", Value: map[string]any{"": "blank", "*": "fallback"}},
@@ -319,7 +319,7 @@ func TestSetValueTableWithoutFrom(t *testing.T) {
 }
 
 func TestSetValueTableWithWhenGate(t *testing.T) {
-	// The when-gate and the table lookup both key on the same "from" variable.
+	// The when-gate and the table lookup both key on the same From variable.
 	a := NewAdapter()
 	a.SetMappings([]Mapping{{Match: "https://a", Body: BodyRules{Set: map[string]SetRule{
 		"x": {From: "reasoning_effort", When: []string{"low", "medium"}, Value: map[string]any{
@@ -357,7 +357,7 @@ func TestSetValueTableTemplates(t *testing.T) {
 	if body["x"] != "gpt-x" {
 		t.Errorf("x = %v, want gpt-x (template-resolved)", body["x"])
 	}
-	// Unresolved template in the selected value disables the rule.
+	// An unresolved template in the selected value drops the rule.
 	body = map[string]any{}
 	if _, _, ok := a.Adapt("https://a", "gpt-x", "high", body); !ok {
 		t.Fatal("expected match")

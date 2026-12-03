@@ -2,7 +2,7 @@ package api
 
 // Every task-scoped handler opens the same way: the {projectID}/{taskID} pair in the
 // path becomes a task, then the worktree directory that task owns. Each step answers its
-// own failure so the handler reads as a linear happy path.
+// own failure.
 
 import (
 	"net/http"
@@ -22,7 +22,7 @@ func resolveProject(w http.ResponseWriter, r *http.Request, store httputil.Proje
 	return httputil.ResolveProjectID(w, store, r.PathValue("projectID"))
 }
 
-// resolveTask returns the task for the path, or answers 404/500.
+// resolveTask returns the task the path names, having answered its failure.
 func resolveTask(w http.ResponseWriter, r *http.Request, store taskGetter) (*types.Task, bool) {
 	task, err := store.GetTask(r.PathValue("projectID"), r.PathValue("taskID"))
 	if err != nil {
@@ -32,7 +32,7 @@ func resolveTask(w http.ResponseWriter, r *http.Request, store taskGetter) (*typ
 	return task, true
 }
 
-// requireWorktreeMgr returns false and answers 500 if worktree manager is missing.
+// requireWorktreeMgr answers 500 when no worktree manager is wired, and returns false.
 func requireWorktreeMgr(w http.ResponseWriter, mgr *git.WorktreeManager) bool {
 	if mgr == nil {
 		httputil.JSONError(w, http.StatusInternalServerError, "worktree manager not available")
@@ -53,7 +53,7 @@ func resolveWorktree(w http.ResponseWriter, r *http.Request, mgr *git.WorktreeMa
 	return path, true
 }
 
-// resolveTaskWithWorktree resolves the task and ensures worktree manager exists.
+// resolveTaskWithWorktree runs both preambles for one path.
 func resolveTaskWithWorktree(w http.ResponseWriter, r *http.Request, store taskGetter, mgr *git.WorktreeManager) (*types.Task, bool) {
 	task, ok := resolveTask(w, r, store)
 	if !ok {

@@ -71,7 +71,6 @@
     let updating = $state<Set<string>>(new Set());
     let buildProgress = $state<Record<string, OperationProgress>>({});
 
-    // Capabilities modal
     let showCapabilitiesModal = $state(false);
     let selectedExtension: Extension | null = $state(null);
 
@@ -96,7 +95,6 @@
     // several installs can be running at once.
     let setupFocusId = $state('');
 
-    // Load extensions on mount
     async function loadExtensions() {
         loading = true;
         error = '';
@@ -111,8 +109,7 @@
         }
     }
 
-    // Load extensions present in the local extensions directory (filesystem).
-    // Best-effort: a failure here should not block browsing the registry.
+    // Best-effort: a failure here does not block browsing the registry.
     async function loadLocalExtensions() {
         try {
             localExtensions = await listLocalExtensions();
@@ -121,7 +118,6 @@
         }
     }
 
-    // Load registry
     async function loadRegistry() {
         loadingRegistry = true;
         error = '';
@@ -143,14 +139,13 @@
         loadRegistry();
     }
 
-    // Remove a per-extension progress entry (reactive reassignment).
+    // The progress map is reassigned, not mutated, so the rows re-read it.
     function clearBuildProgress(name: string) {
         const next = { ...buildProgress };
         delete next[name];
         buildProgress = next;
     }
 
-    // Record the latest progress event for an extension.
     function setBuildProgress(name: string, progress: number, message: string, err?: string) {
         buildProgress = { ...buildProgress, [name]: { progress, message, error: err } };
     }
@@ -174,8 +169,7 @@
         if (pending) void runInstall(pending.entry, pending.isLocal, mount);
     }
 
-    // Install an extension, streaming progress into the card as it happens.
-    // Local (unpublished) extensions install from the filesystem, bypassing the registry.
+    // A local extension installs from the filesystem and bypasses the registry.
     async function runInstall(entry: RegistryEntry, isLocal: boolean, mount: boolean) {
         const name = entry.name;
         if (installing.has(name)) return;
@@ -248,7 +242,6 @@
         }
     }
 
-    // Delete extension
     async function handleDelete(id: string, name: string) {
         const confirmed = await dialogStore.showConfirm({
             title: t('settings.extensions.deleteTitle', { name }),
@@ -270,7 +263,6 @@
         }
     }
 
-    // Toggle enabled
     async function handleToggleEnabled(ext: Extension) {
         error = '';
         try {
@@ -291,7 +283,6 @@
             .catch(() => { /* a suggestion is a convenience; typing the path is the fallback */ });
     });
 
-    // Check for updates
     async function handleCheckUpdates() {
         activeView = 'installed';
         loadingUpdates = true;
@@ -307,8 +298,7 @@
         }
     }
 
-    // Perform the real file/image replacement for one extension by streaming the
-    // registry update operation. Returns true on success, false on failure.
+    // The replacement of the files and the image streams from the registry update operation.
     async function applyExtensionUpdate(id: string, name: string, acknowledgeNewDomains = false): Promise<boolean> {
         let ok = true;
         updating = new Set(updating).add(name);
@@ -336,8 +326,7 @@
         return ok;
     }
 
-    // Update a single extension — performs the actual file/image replacement.
-    // The user's answer goes to the server with the request, which refuses the update without it.
+    // The answer of the person goes to the server with the request, which refuses the update without it.
     async function handleUpdate(update: ExtensionUpdate) {
         error = '';
         let acknowledged = false;
@@ -357,8 +346,7 @@
         }
     }
 
-    // Update all available extensions, sequentially, performing real replacements.
-    // A row needing a decision is skipped, and stays listed for the user to decide.
+    // A row needing a decision is skipped, and stays listed for the person to decide.
     async function handleUpdateAll() {
         updatingAll = true;
         error = '';
@@ -379,7 +367,6 @@
         }
     }
 
-    // Update extension image from registry (rebuild or pull)
     async function handleUpdateImage(id: string, name: string) {
         const confirmed = await dialogStore.showConfirm({
             title: t('settings.extensions.updateImageTitle'),
@@ -431,7 +418,6 @@
         selectedCategories = next;
     }
 
-    // Extensions matching the text query, with local (unpublished) extensions first
     let installedMatches = $derived.by(() => {
         const query = searchQuery.toLowerCase();
         const list = searchQuery
@@ -484,7 +470,6 @@
     let categoryCounts = $derived(countByCategory(activeView === 'browse' ? browseMatches : installedMatches));
     let categories = $derived(visibleCategories(categoryCounts));
 
-    // Initialize on mount
     $effect(() => {
         (async () => {
             await loadExtensions();
@@ -516,10 +501,8 @@
         onclearcategories={() => selectedCategories = new Set()}
     />
 
-    <!-- Installed View -->
     {#if activeView === 'installed'}
         <div class="installed-view">
-            <!-- Updates Available -->
             <ExtensionUpdatesPanel
                 {updates}
                 hasChecked={hasCheckedUpdates}
@@ -529,7 +512,6 @@
                 onupdateall={handleUpdateAll}
             />
 
-            <!-- Extension List -->
             {#if loading}
                 <div class="loading">{t('settings.extensions.loadingExtensions')}</div>
             {:else if filteredExtensions.length === 0}
@@ -563,7 +545,6 @@
         </div>
     {/if}
 
-    <!-- Edit Extension Modal -->
     {#if draft.extension}
         <ExtensionEditModal
             {draft}
@@ -573,7 +554,6 @@
         />
     {/if}
 
-    <!-- Capabilities Modal -->
     {#if showCapabilitiesModal && selectedExtension}
         <ExtensionCapabilitiesModal extension={selectedExtension} onclose={closeCapabilities} />
     {/if}
@@ -601,11 +581,9 @@
         />
     {/if}
 
-    <!-- Browse View -->
     {#if activeView === 'browse'}
         <div class="browse-view">
 
-            <!-- Registry List -->
             {#if loadingRegistry}
                 <div class="loading">{t('settings.extensions.loadingRegistry')}</div>
             {:else if browseList.length === 0}
@@ -671,7 +649,6 @@
         padding: 0 0.25rem;
     }
 
-    /* Extension list */
     .extension-list {
         display: flex;
         flex-direction: column;

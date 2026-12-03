@@ -15,8 +15,8 @@ import (
 	"mike/backend/httputil"
 )
 
-// These tests see the era pin and the capability decline from the outside: a stub answers JSON-RPC by
-// hand and records every method it saw. It echoes the id it was given so the client is never left waiting.
+// These tests see the era pin and the capability decline from the outside: a stub answers JSON-RPC by hand
+// and records every method it saw. It echoes the id it was given, so the client is never left waiting.
 
 // wireLog is what a probe server saw, request by request.
 type wireLog struct {
@@ -47,8 +47,8 @@ func (w *wireLog) byMethod(method string) []wireRequest {
 	return out
 }
 
-// probeServer answers each method with what `answer` returns; a nil result with a non-nil error is
-// sent as a JSON-RPC error, which is how a server says "I have never heard of that method".
+// probeServer answers each method with what answer returns. A nil result with a non-nil error is sent as
+// a JSON-RPC error, which is how a server reports an unknown method.
 func probeServer(t *testing.T, answer func(method string) (map[string]any, map[string]any)) (*httptest.Server, *wireLog) {
 	t.Helper()
 	log := &wireLog{}
@@ -91,8 +91,8 @@ func probeServer(t *testing.T, answer func(method string) (map[string]any, map[s
 	return ts, log
 }
 
-// handshakeEra is a server that has never heard of server/discover and negotiates 2025-06-18 — the
-// shape nearly every deployed MCP server has today.
+// handshakeEra answers like a server that has never heard of server/discover and negotiates
+// 2025-06-18, the shape most deployed MCP servers have.
 func handshakeEra(method string) (map[string]any, map[string]any) {
 	if method == "server/discover" {
 		return nil, map[string]any{"code": -32601, "message": "Method not found"}
@@ -127,8 +127,8 @@ func statelessEra(method string) (map[string]any, map[string]any) {
 	return map[string]any{}, nil
 }
 
-// TestHandshakeEraServerIsRefusedByName is D2 against the shape that actually ships. The SDK falls
-// back to the initialize handshake on its own, so what is under test is MIKE's refusal afterwards.
+// TestHandshakeEraServerIsRefusedByName checks the refusal against the shape most servers ship. The SDK
+// falls back to the initialize handshake on its own, so what is under test is MIKE's refusal afterwards.
 func TestHandshakeEraServerIsRefusedByName(t *testing.T) {
 	ts, log := probeServer(t, handshakeEra)
 
@@ -142,7 +142,7 @@ func TestHandshakeEraServerIsRefusedByName(t *testing.T) {
 	if !strings.Contains(err.Error(), Era) {
 		t.Errorf("the refusal must name the version MIKE speaks: %q", err)
 	}
-	// The fallback really happened, which is the point: nothing but MIKE's own check refused it.
+	// The fallback happened, which is the point: nothing but MIKE's own check refused it.
 	if len(log.byMethod("server/discover")) == 0 {
 		t.Error("no server/discover on the wire, so the fallback was never exercised")
 	}
@@ -151,8 +151,8 @@ func TestHandshakeEraServerIsRefusedByName(t *testing.T) {
 	}
 }
 
-// The capability decline is only real if it is on the wire. The SDK's own default is to declare roots,
-// so this fails the moment the explicit empty capability set is dropped.
+// The capability decline counts only when it is on the wire. The SDK's own default is to declare roots,
+// so this fails as soon as the explicit empty capability set is dropped.
 func TestClientDeclinesEveryCapability(t *testing.T) {
 	ts, log := probeServer(t, statelessEra)
 	sess, err := connect(context.Background(), registered(ts.URL, 3), testID)
@@ -165,7 +165,7 @@ func TestClientDeclinesEveryCapability(t *testing.T) {
 	if len(discovered) == 0 {
 		t.Fatal("no server/discover on the wire to read the declaration from")
 	}
-	// The SEP-2575 triple rides in _meta, which is the whole shape change of the stateless era.
+	// The SEP-2575 triple travels in _meta, which is the whole shape change of the stateless era.
 	meta, _ := discovered[0].Params["_meta"].(map[string]any)
 	if meta == nil {
 		t.Fatalf("server/discover carried no _meta: %v", discovered[0].Params)
@@ -189,8 +189,8 @@ func TestClientDeclinesEveryCapability(t *testing.T) {
 	}
 }
 
-// A registered server is dialled with MIKE's own egress client, which is what keeps the address rule
-// in force: the URL is a person's, and the address it names is still bounded.
+// A registered server is dialled with MIKE's own egress client, which is what keeps the address rule in
+// force: the URL is a person's, and the address it names is still bounded.
 func TestTheAddressRuleAppliesToARegisteredServer(t *testing.T) {
 	for _, url := range []string{
 		"http://169.254.169.254/latest/meta-data/", // the cloud metadata address

@@ -1,7 +1,7 @@
 package extensions
 
-// Tests for the one field this feature asks of the user: a host directory. Everything downstream
-// follows from the string typed into it, so these pin what is accepted, what is refused with a
+// The host directory is the one field this feature asks of a person. Everything downstream follows
+// from the string typed into it, so these cases pin what is accepted, what is refused with a
 // readable sentence, and what a manifest is never allowed to supply.
 
 import (
@@ -17,8 +17,8 @@ import (
 func TestValidateDependencyGrant(t *testing.T) {
 	dir := t.TempDir()
 
-	// The accepted case, in the shape a person actually types it: a trailing slash and a
-	// redundant segment that cleaning takes care of.
+	// The accepted case, in the shape a person types it: a trailing slash and a redundant segment
+	// that cleaning removes.
 	got, err := ValidateDependencyGrant(dir + "/./")
 	if err != nil {
 		t.Fatalf("a real directory must be accepted: %v", err)
@@ -52,8 +52,8 @@ func TestValidateDependencyGrant(t *testing.T) {
 		})
 	}
 
-	// The same rule over directories that really exist — the ones a person could actually type into
-	// the field. Only the refusal is promised here; which sentence fires is the table's business.
+	// The same rule over directories that exist — the ones a person can type into the field. Only
+	// the refusal is promised here; which sentence fires is the table's business.
 	home, err := os.UserHomeDir()
 	if err != nil || filepath.Clean(home) == "/" {
 		t.Fatalf("no usable home directory: %v", err)
@@ -67,8 +67,8 @@ func TestValidateDependencyGrant(t *testing.T) {
 
 func TestValidateDependencyGrant_StoresTheSymlinkTarget(t *testing.T) {
 	// Storing the link's own path would let the grant widen after the fact: whoever can write the
-	// link can retarget it, and the mount would follow without anyone granting that. Resolving
-	// first means the path in the record is the path that gets bound, and is what the UI shows.
+	// link can retarget it, and the mount follows. Resolving first means the path in the record is
+	// the path that gets bound, and is what the UI shows.
 	outside := t.TempDir()
 	root := t.TempDir()
 	link := filepath.Join(root, "cache")
@@ -85,8 +85,8 @@ func TestValidateDependencyGrant_StoresTheSymlinkTarget(t *testing.T) {
 	}
 }
 
-// lspExtWithCache is an installed LSP extension of the shape task 2 produces: the declaration
-// present, no grant yet.
+// lspExtWithCache is an installed LSP extension of the shape the install path produces: the
+// declaration present, no grant yet.
 func lspExtWithCache(t *testing.T, store *ExtensionStore) *Extension {
 	t.Helper()
 	ext := &Extension{
@@ -165,8 +165,8 @@ func TestHandleSetDependencyCache_RejectsWhatIsNotAGrant(t *testing.T) {
 	h, store := testHandlerWithStore(t)
 	ext := lspExtWithCache(t, store)
 
-	// A path that does not exist yet is the common mistake, and a container that fails to build is
-	// not how it should surface.
+	// A path that does not exist yet is the common mistake; it refuses with a sentence rather than
+	// a container that fails to build.
 	if rec := putDependencyCache(t, h, ext.ID, "/nonexistent/mod-cache"); rec.Code != http.StatusBadRequest {
 		t.Errorf("missing directory = %d, want 400", rec.Code)
 	}
@@ -190,9 +190,8 @@ func TestHandleSetDependencyCache_RejectsWhatIsNotAGrant(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "declares no dependency cache") {
 		t.Errorf("error %q does not say why there is nothing to grant", rec.Body)
 	}
-	// Shape, not just wording: the browser reads the sentence out of {"error": …} and falls back to a
-	// generic label for anything else, so a refusal that is merely *readable* here can still be
-	// useless in the UI. Same for the path refusals above.
+	// The shape matters, not only the wording: the browser reads the sentence out of {"error": …}
+	// and falls back to a generic label for anything else. The path refusals above rely on it too.
 	var shaped struct {
 		Error string `json:"error"`
 	}
@@ -236,9 +235,9 @@ func TestHandleSetDependencyCache_SamePathTwiceWritesNothing(t *testing.T) {
 }
 
 func TestManifestMayNotSupplyTheHostPath(t *testing.T) {
-	// The refusal is the security argument: an extension declares where *it* looks and never what
-	// it may read on this machine. Stripping the field would let a manifest's value reach the
-	// stored record by whichever path forgot to strip it.
+	// An extension declares where it looks, never what it may read on this machine, so a manifest
+	// value never reaches the stored record. Stripping the field instead would let one arrive by
+	// whichever path forgot to strip it.
 	c := &LSPConfig{FileTypes: []LSPFileType{{Extension: "go", LanguageID: "go"}}}
 	c.Sandbox = &SandboxConfig{
 		Dependency:         &DependencyCache{ContainerPath: "/go/pkg/mod", Env: "GOMODCACHE"},
@@ -262,7 +261,7 @@ func TestManifestMayNotSupplyTheHostPath(t *testing.T) {
 }
 
 func TestGrantSurvivesAnUpdateFromTheRegistry(t *testing.T) {
-	// An update replaces the manifest's declared fields. It must not touch the user's grant: the
+	// An update replaces the manifest's declared fields. It must not touch the person's grant: the
 	// cache they pointed at is not the extension's to revoke, and losing it silently would put
 	// every language server back to answering from an empty image.
 	stored := SandboxConfig{
