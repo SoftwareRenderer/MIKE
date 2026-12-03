@@ -10,15 +10,15 @@ import (
 )
 
 // The Test action is the only place the classification reaches a person rather than the log, so what it
-// promises is the same promise the offer makes — and it writes nothing down.
+// promises is the same promise the offer makes, and it writes nothing down.
 
 func probeForm(t *testing.T, reg *Registry, body TestRequest) (TestAnswer, error) {
 	t.Helper()
 	return reg.ProbeForm(context.Background(), body)
 }
 
-// The form's own values are what gets dialled: a URL typed and never saved is still the address the
-// person means, and the tool count is the answer they came for.
+// The form's own values are what is dialled: a URL typed and never saved is still the address the person
+// means, and the tool count is the answer they came for.
 func TestProbeFormDialsTheFormsValues(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true})
 	reg, _, _ := registryFixture(t)
@@ -38,7 +38,7 @@ func TestProbeFormDialsTheFormsValues(t *testing.T) {
 	}
 }
 
-// A masked header stands for a stored one, and the probe resolves it server-side — and the log names the
+// A masked header stands for a stored one, and the probe resolves it server-side; the log names the
 // credential it spent without carrying it. A server that needs the token says so when the mask has
 // nothing behind it.
 func TestProbeFormUsesTheStoredTokenForAMaskedHeader(t *testing.T) {
@@ -148,8 +148,8 @@ func TestProbeFormSendsTheStoredTokenToALoopbackSpellingOfTheSavedHost(t *testin
 	}
 }
 
-// An address that cannot be dialled at all is a refusal naming the field — the same sentence saving it
-// would get, from the same rules — and nothing reaches the network.
+// An address that cannot be dialled at all is a refusal naming the field, the same sentence saving it
+// would get from the same rules, and nothing reaches the network.
 func TestProbeFormRefusesAnUndialableURLWithoutDialling(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true})
 	reg, _, _ := registryFixture(t)
@@ -179,7 +179,7 @@ func TestProbeFormRefusesAnUndialableURLWithoutDialling(t *testing.T) {
 	}
 }
 
-// A successful Test primes the cache the offer reads, so the next turn does not pay for that dial again.
+// A successful Test primes the cache the offer reads, so the next turn does not make that dial again.
 // A draft with no id is not cached: nothing is keyed on it.
 func TestProbeFormPrimesTheOfferForARegisteredRow(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true})
@@ -211,8 +211,8 @@ func TestProbeFormPrimesTheOfferForARegisteredRow(t *testing.T) {
 	}
 }
 
-// The name a failure is attributed to is the one the form holds; with none, it is the address, because
-// the sentence has to name who failed.
+// The name a failure is attributed to is the one the form holds; with none it is the address, because
+// the sentence has to name what failed.
 func TestProbeFormReportsAnUnnamedServerByItsAddress(t *testing.T) {
 	reg, _, _ := registryFixture(t)
 

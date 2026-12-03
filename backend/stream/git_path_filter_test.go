@@ -7,13 +7,13 @@ import (
 	"mike/backend/git"
 )
 
-// TestIsInternalFile verifies that internal files (.git + flight recorder) are detected.
+// TestIsInternalFile covers the paths a diff panel hides: a .git path and a flight recorder file.
 func TestIsInternalFile(t *testing.T) {
 	tests := []struct {
 		path     string
 		expected bool
 	}{
-		// Normal files — should NOT be filtered
+		// An ordinary file is not internal.
 		{"main.go", false},
 		{"src/main.go", false},
 		{"README.md", false},
@@ -21,12 +21,12 @@ func TestIsInternalFile(t *testing.T) {
 		{"kanban.trace.bak", false},  // not the exact name
 		{"trace/kanban.trace", true}, // basename is kanban.trace, matches
 
-		// .git paths — should be filtered (via isGitPath)
+		// A .git path is internal, through isGitPath.
 		{".git/index", true},
 		{".git/HEAD", true},
 		{"vendor/lib/.git", true},
 
-		// Flight recorder files — should be filtered
+		// A flight recorder file is internal.
 		{"kanban.trace", true},
 		{"kanban.trace.old", true},
 		{"data/kanban.trace", true},
@@ -45,7 +45,7 @@ func TestIsInternalFile(t *testing.T) {
 	}
 }
 
-// TestFilterInternalPathsFromHashes verifies that internal paths are removed from file hash maps.
+// TestFilterInternalPathsFromHashes: a task_diff_stats hash map holds no internal path.
 func TestFilterInternalPathsFromHashes(t *testing.T) {
 	hashes := map[string]string{
 		"main.go":              "abc123",
@@ -61,7 +61,7 @@ func TestFilterInternalPathsFromHashes(t *testing.T) {
 
 	filtered := filterInternalPathsFromHashes(hashes)
 
-	// Should keep normal files
+	// An ordinary file stays.
 	if _, ok := filtered["main.go"]; !ok {
 		t.Error("expected main.go in filtered hashes")
 	}
@@ -72,7 +72,7 @@ func TestFilterInternalPathsFromHashes(t *testing.T) {
 		t.Error("expected README.md in filtered hashes")
 	}
 
-	// Should NOT contain .git paths
+	// No .git path stays.
 	if _, ok := filtered[".git/index"]; ok {
 		t.Error("did not expect .git/index in filtered hashes")
 	}
@@ -83,7 +83,7 @@ func TestFilterInternalPathsFromHashes(t *testing.T) {
 		t.Error("did not expect vendor/lib/.git in filtered hashes")
 	}
 
-	// Should NOT contain flight recorder files
+	// No flight recorder file stays.
 	if _, ok := filtered["kanban.trace"]; ok {
 		t.Error("did not expect kanban.trace in filtered hashes")
 	}
@@ -99,7 +99,7 @@ func TestFilterInternalPathsFromHashes(t *testing.T) {
 	}
 }
 
-// TestFilterInternalPathsFromList verifies that internal paths are removed from string slices.
+// TestFilterInternalPathsFromList: a task_diff_stats path list holds no internal path.
 func TestFilterInternalPathsFromList(t *testing.T) {
 	paths := []string{
 		"main.go",
