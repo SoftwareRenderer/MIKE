@@ -26,7 +26,7 @@ const (
 // early costs a duplicate rather than a lost write, so the horizon trades guard coverage for table growth.
 const claimRetention = 30 * 24 * time.Hour
 
-// The horizon delete, shared with the schema test that proves it walks the created_at index.
+// pruneExpiredClaimsSQL is the horizon delete; the schema test proves it walks the created_at index.
 const pruneExpiredClaimsSQL = `DELETE FROM client_claims WHERE created_at < ?`
 
 // ClaimedWrite answers what this write identity already produced inside one task. A token is text from the

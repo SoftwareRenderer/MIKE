@@ -7,7 +7,7 @@ import (
 	"mike/backend/types"
 )
 
-// These tests hold the two properties a multi-statement write section must provide:
+// A multi-statement write section owes two properties:
 //
 //   - a delete that fails deletes nothing — no dependent row goes while the project stays listed;
 //   - a write sequence that fails part-way leaves the previous state, never a half-applied one.
@@ -94,7 +94,7 @@ func TestDeleteProjectRemovesEveryDependentRow(t *testing.T) {
 	}
 }
 
-// The one that pins the change: a project delete that fails must leave the tree alone.
+// A project delete that fails leaves the tree alone.
 func TestDeleteProjectThatFailsRemovesNothing(t *testing.T) {
 	s := testStore(t)
 	seededProject(t, s, "proj-abort")

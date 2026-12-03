@@ -1,8 +1,8 @@
 package git
 
 // The stash stack is shared by every worktree of the project and holds the user's own entries, so
-// PushStash has to identify the entry it created instead of taking whatever sits on top: handing back
-// somebody else's entry would store their state as this thread's work, and then drop it.
+// PushStash identifies the entry it created rather than the entry on top: handing back the top entry
+// would store the user's state as this thread's work, and then drop it.
 
 import (
 	"errors"
@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// seedUserStash puts one stash entry in the repo the way a user would, and returns its hash.
+// seedUserStash puts one stash entry in the repo as a user would, and returns its hash.
 func seedUserStash(t *testing.T, wm *WorktreeManager, repoDir string) string {
 	t.Helper()
 	writeFile(t, repoDir, "user.txt", "the user's own work\n")
@@ -43,7 +43,7 @@ func TestPushStashReturnsTheEntryItCreated(t *testing.T) {
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("both entries should be listed, got %v (%v)", entries, err)
 	}
-	// Releasing our entry is by hash for the same reason: the user's has to survive it.
+	// Releasing the entry by hash has the same reason: the user's entry has to survive it.
 	if err := wm.DropStashByHash(repoDir, got); err != nil {
 		t.Fatalf("drop our entry: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestPushStashReturnsTheEntryItCreated(t *testing.T) {
 }
 
 // A clean worktree makes `git stash push` exit successfully without creating anything. That is not a saved
-// state, and the entry already in the list is not ours.
+// state, and the entry already in the list belongs to the user.
 func TestPushStashWithNothingToStashNamesNoEntry(t *testing.T) {
 	repoDir, _, _, _, _, wm := setupStashTest(t)
 	userHash := seedUserStash(t, wm, repoDir)
@@ -72,10 +72,6 @@ func TestPushStashWithNothingToStashNamesNoEntry(t *testing.T) {
 
 // Why git refused has to survive into the error: it is what the user is shown when a switch or a fork is
 // refused. A lock held by another git process is the ordinary way this happens.
-//
-// Some git versions print nothing for a `git stash push` refused under a held index.lock, and then there
-// is no reason to carry — the red is an environment fact, recorded in
-// docs/testing.md → Go unit test environment, not a reason to drop the assertion.
 func TestPushStashCarriesGitReason(t *testing.T) {
 	repoDir, _, _, _, _, wm := setupStashTest(t)
 	writeFile(t, repoDir, "task.txt", "in-flight work\n")
