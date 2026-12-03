@@ -13,10 +13,10 @@ import (
 	"mike/pkg/bridge/protocol"
 )
 
-// streamingAgent answers every request with `chunks` frames of `size` bytes and then a Result
-// reporting the whole stream. Frame i carries a payload naming i, so an assembled body is checked
-// byte for byte rather than just for length. A pause between frames keeps the client's queue
-// drained, so the caller under test is the size budget rather than backpressure.
+// streamingAgent answers every request with `chunks` frames of `size` bytes and then a Result reporting the
+// whole stream. Frame i carries a payload naming i, so an assembled body is checked byte for byte rather
+// than for length alone. A pause between frames keeps the client's queue drained, so the caller under test
+// is the size budget rather than backpressure.
 func streamingAgent(t *testing.T, chunks, size int, pause time.Duration) (*Client, func(), []byte) {
 	t.Helper()
 	payloads := make([][]byte, chunks)
@@ -53,12 +53,11 @@ func streamingAgent(t *testing.T, chunks, size int, pause time.Duration) (*Clien
 	}, want
 }
 
-// TestReadFileBoundsTheStream holds one budget over one chunked response, counted as the frames
-// arrive rather than at assembly — a total checked when the body is put together has already cost
-// the host the whole response. It is a ceiling and not a ban: a stream that fits comes back whole,
-// and a stream that does not is refused naming the limit. A faster peer outruns the queue instead,
-// and losing a frame must be an error: a short file answered as a success would have a task edit a
-// file it believes it read whole.
+// TestReadFileBoundsTheStream holds one budget over one chunked response, counted as the frames arrive and
+// not at assembly: a total checked when the body is put together has already cost the host the whole
+// response. The budget is a ceiling and not a ban: a stream that fits comes back whole, and a stream that
+// does not is refused, naming the limit. A faster peer outruns the queue instead, and losing a frame must
+// be an error: a short file answered as a success leaves a task editing a file it believes it read whole.
 func TestReadFileBoundsTheStream(t *testing.T) {
 	const chunkSize = 64 * 1024
 

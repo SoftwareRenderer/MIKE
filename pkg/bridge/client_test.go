@@ -16,16 +16,14 @@ import (
 	"mike/pkg/bridge/protocol"
 )
 
-// TestBashContextCancellation verifies that cancelling the context sends a cancel frame.
-// A mock agent reads frames from the client and sends a result back.
+// TestBashContextCancellation: cancelling the context sends a cancel frame naming the bash request it
+// cancels.
 func TestBashContextCancellation(t *testing.T) {
-	// Pipes: client writes to agentReadPw, agent writes to clientReadPw
 	agentReadPr, agentReadPw := io.Pipe()   // client → test (frames sent by client)
 	clientReadPr, clientReadPw := io.Pipe() // agent → client (responses)
 
 	client := NewClient(agentReadPw, clientReadPr)
 
-	// Mock agent: read frames from client, capture bash + cancel, send result
 	received := make(chan *protocol.Frame, 4)
 	go func() {
 		for {
@@ -40,7 +38,6 @@ func TestBashContextCancellation(t *testing.T) {
 		}
 	}()
 
-	// Cancel the context immediately
 	ctx, cancelCtx := context.WithCancel(context.Background())
 	cancelCtx()
 
@@ -74,7 +71,6 @@ func TestBashContextCancellation(t *testing.T) {
 	result := protocol.NewResult(bashMsgID, protocol.NewBashResult(137, []byte(`{"cancelled":true}`)))
 	_ = protocol.WriteFrame(clientReadPw, result)
 
-	// Drain the holder
 	exitCode := <-holder.ExitCode()
 	if exitCode != 137 {
 		t.Errorf("exit code = %d, want 137", exitCode)
@@ -82,15 +78,10 @@ func TestBashContextCancellation(t *testing.T) {
 	client.Close()
 }
 
-// TestIsAliveFalseAfterClose verifies that IsAlive() returns false as soon as
-// Close() marks the client closed — not only after the readLoop goroutine
-// notices the closed pipe and exits.
-//
-// This is the root cause of persistent "read: client closed" tool failures:
-// SandboxManager.GetClient and recoverBridge use IsAlive() to decide whether a
-// stored client can be reused. If IsAlive() returns true for a closed client,
-// recovery "succeeds" by swapping in the same closed client, the retry fails,
-// and every tool call reports "Error: read: client closed".
+// TestIsAliveFalseAfterClose pins what SandboxManager.GetClient and recoverBridge read before reusing a
+// stored client: a client that Close() marked closed must report itself dead at once. A client that
+// answers alive in that window is swapped back in by the recovery, the retry fails, and every later tool
+// call reports "read: client closed".
 func TestIsAliveFalseAfterClose(t *testing.T) {
 	agentReadPr, agentReadPw := io.Pipe()   // client → agent
 	clientReadPr, clientReadPw := io.Pipe() // agent → client
@@ -111,17 +102,15 @@ func TestIsAliveFalseAfterClose(t *testing.T) {
 		t.Fatal("IsAlive() returned true after Close — client is closed and unusable")
 	}
 
-	// Every request against the closed client fails fast with "client closed".
 	if _, _, err := client.ReadFile(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "client closed") {
 		t.Fatalf("ReadFile on closed client: err=%v, want 'client closed'", err)
 	}
 	_ = agentReadPr.Close()
 }
 
-// TestReadFileFailsFastWhenReadLoopExits verifies that a request made after the
-// readLoop has exited returns "connection closed" immediately instead of
-// hanging forever. This lets executeTool trigger bridge recovery rather than
-// stalling the whole LLM turn.
+// TestReadFileFailsFastWhenReadLoopExits: a request made after readLoop has exited answers "connection
+// closed" at once, the answer that lets the caller trigger bridge recovery instead of waiting out the
+// whole LLM turn.
 func TestReadFileFailsFastWhenReadLoopExits(t *testing.T) {
 	agentReadPr, agentReadPw := io.Pipe()   // client → agent
 	clientReadPr, clientReadPw := io.Pipe() // agent → client
@@ -133,7 +122,6 @@ func TestReadFileFailsFastWhenReadLoopExits(t *testing.T) {
 	// dying without Client.Close() being called).
 	clientReadPw.Close()
 
-	// Wait for the readLoop to actually exit.
 	deadline := time.Now().Add(5 * time.Second)
 	for client.IsAlive() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -159,8 +147,8 @@ func TestReadFileFailsFastWhenReadLoopExits(t *testing.T) {
 	_ = agentReadPr.Close()
 }
 
-// TestPing verifies the liveness probe: a responsive bridge answers (even with
-// an error frame) so Ping succeeds; a dead connection fails quickly.
+// TestPing: a responsive bridge answers, even with an error frame, so Ping succeeds; a dead connection
+// fails quickly.
 func TestPing(t *testing.T) {
 	t.Run("responsive bridge", func(t *testing.T) {
 		agentReadPr, agentReadPw := io.Pipe()   // client → agent
@@ -220,14 +208,12 @@ func TestPing(t *testing.T) {
 	})
 }
 
-// TestConcurrentWritesNoCorruption verifies that writeFrame serializes concurrent
-// frame writes. Payloads here are larger than PIPE_BUF, so one frame spans
-// several Write calls on the underlying pipe; without the write lock two
-// goroutines would interleave bytes and corrupt both frames.
+// TestConcurrentWritesNoCorruption holds what writeFrame's serialization buys: the payloads here are larger
+// than PIPE_BUF, so one frame spans several Write calls on the underlying pipe, and two goroutines without
+// the write lock would interleave bytes and corrupt both frames.
 //
-// Frames are sent as bash requests (JSON params), which ParseRequest also
-// validates — a torn frame fails JSON parsing before the payload check, so
-// corruption is caught even earlier.
+// The frames are bash requests (JSON params), which ParseRequest also validates — a torn frame fails JSON
+// parsing before the payload check, so corruption is caught even earlier.
 func TestConcurrentWritesNoCorruption(t *testing.T) {
 	agentReadPr, agentReadPw := io.Pipe() // client → reader (frames written by client)
 	clientReadPr, _ := io.Pipe()          // reader → client (responses; unused here)
@@ -268,7 +254,7 @@ func TestConcurrentWritesNoCorruption(t *testing.T) {
 		}
 	}()
 
-	// Fire all writers concurrently from distinct goroutines.
+	// Every writer waits on start, so the writes reach the pipe at the same time.
 	start := make(chan struct{})
 	for i := 0; i < goroutines; i++ {
 		wg.Add(1)
@@ -313,19 +299,11 @@ func TestConcurrentWritesNoCorruption(t *testing.T) {
 	_ = agentReadPw.Close() // end the reader goroutine
 }
 
-// TestReadFileCancelDuringChunkFlood reproduces a "panic: send on closed
-// channel" race in the client readLoop. When a request's context is cancelled
-// (or times out) while the bridge is still streaming chunk frames, waitForCtx
-// runs cleanup(), which closes the pending request's chunk channel while
-// holding c.mu. The readLoop, however, dispatched earlier chunks after
-// releasing c.mu — the lookup of the pending request and the send to its
-// chunkCh were not atomic with cleanup()'s close, so the send could land on a
-// closed channel.
-//
-// The mock agent floods many chunks and the context is cancelled mid-flood,
-// forcing cleanup() to close chunkCh while the readLoop is still dispatching.
-// Under -race this fails on the old code with a DATA RACE; without -race the
-// flood+iteration count makes the send-on-closed-channel panic likely.
+// TestReadFileCancelDuringChunkFlood holds the atomicity the readLoop needs: cleanup() closes a pending
+// request's chunk channel while holding c.mu, so the lookup of that request and the send to its chunkCh
+// must be one step with that lock held — otherwise a send lands on a closed channel and panics the server.
+// The mock agent floods chunks and the context is cancelled mid-flood, so cleanup() runs while the readLoop
+// is still dispatching. -race is what reports the two steps landing apart.
 func TestReadFileCancelDuringChunkFlood(t *testing.T) {
 	const iterations = 400
 	const chunksPerFlood = 4000
@@ -376,6 +354,7 @@ func TestReadFileCancelDuringChunkFlood(t *testing.T) {
 	}
 }
 
+// waitForFrame returns the next frame the peer sent, and names label in its failure.
 func waitForFrame(t *testing.T, ch <-chan *protocol.Frame, label string) *protocol.Frame {
 	t.Helper()
 	select {
@@ -390,7 +369,7 @@ func waitForFrame(t *testing.T, ch <-chan *protocol.Frame, label string) *protoc
 	return nil // unreachable
 }
 
-// withShortLSPRoundTrip shrinks the client-side LSP floor for one test.
+// withShortLSPRoundTrip lowers maxLSPRoundTrip and restores it when the test ends.
 func withShortLSPRoundTrip(t *testing.T, d time.Duration) {
 	t.Helper()
 	prev := maxLSPRoundTrip
@@ -410,8 +389,8 @@ func wedgedBridge(t *testing.T) *Client {
 	return NewClient(clientWrite, bridgeRead)
 }
 
-// TestLSPNotifyAbandonsWedgedWrite: LSPNotify honours its context, so a bridge that stops
-// reading cannot park the task's executor goroutine.
+// TestLSPNotifyAbandonsWedgedWrite: LSPNotify honours its context, so a bridge that stops reading cannot
+// park the task's executor goroutine.
 func TestLSPNotifyAbandonsWedgedWrite(t *testing.T) {
 	withShortLSPRoundTrip(t, 50*time.Millisecond)
 	client := wedgedBridge(t)
@@ -433,7 +412,7 @@ func TestLSPNotifyAbandonsWedgedWrite(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("LSPNotify() error = %v, want it to wrap context.DeadlineExceeded", err)
 	}
-	// It must not close itself: see writeFrameCtx.
+	// It must not close itself: see `writeFrameCtx()`.
 	if !client.IsAlive() {
 		t.Error("IsAlive() = false after a stalled write; the client must not close itself")
 	}
@@ -471,8 +450,8 @@ func TestLSPNotifyCancellationKeepsClientUsable(t *testing.T) {
 	}
 }
 
-// TestLSPStartBoundedWithoutCallerDeadline: the client imposes its own round-trip floor, so a
-// bridge that never answers is bounded even when the caller passed no deadline.
+// TestLSPStartBoundedWithoutCallerDeadline: the client bounds the round trip itself, so a bridge that never
+// answers is bounded even when the caller passed no deadline.
 func TestLSPStartBoundedWithoutCallerDeadline(t *testing.T) {
 	withShortLSPRoundTrip(t, 100*time.Millisecond)
 
@@ -508,7 +487,7 @@ func TestLSPStartBoundedWithoutCallerDeadline(t *testing.T) {
 	}
 }
 
-// TestLSPCallCtx: a tighter caller deadline survives, a looser or absent one gets the floor.
+// TestLSPCallCtx: a tighter caller deadline survives, a looser or absent one gets the client's bound.
 func TestLSPCallCtx(t *testing.T) {
 	withShortLSPRoundTrip(t, time.Minute)
 
