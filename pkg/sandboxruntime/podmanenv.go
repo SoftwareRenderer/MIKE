@@ -1,13 +1,11 @@
 package sandboxruntime
 
-// The environment handed to the podman CLI. Rootless podman really does read it: storage is
-// keyed off the user, temporary volumes live under an XDG directory, and the systemd cgroup
-// manager is reached over D-Bus. cmd.Env is never left nil — that would hand the server's own
-// MIKE_ENCRYPTION_KEY to every podman call.
+// The environment handed to the podman CLI. Rootless podman reads it: storage is keyed off the user,
+// temporary volumes live under an XDG directory, and the systemd cgroup manager is reached over D-Bus.
+// cmd.Env is never left nil — that would hand the server's own MIKE_ENCRYPTION_KEY to every podman call.
 //
-// This is the podman CLIENT's environment: nothing here reaches a container (that is
-// containerEnvArgs in backend/sandbox), and deleting an entry can break sandboxing in a way
-// that reads like a podman bug.
+// This is the podman CLIENT's environment: nothing here reaches a container (that is containerEnvArgs in
+// backend/sandbox), and deleting an entry can break sandboxing in a way that reads like a podman bug.
 
 import (
 	"context"
@@ -16,7 +14,8 @@ import (
 	"mike/pkg/subproc"
 )
 
-// podmanBinary: a variable so a test can point a subprocess at a stub, the way backend/git does.
+// podmanBinary is the podman CLI. It is a variable so a test can point a subprocess at a stub, the way
+// backend/git does.
 var podmanBinary = "podman"
 
 // podmanEnvNames is the part of the server's environment the podman CLI is given.
@@ -62,31 +61,30 @@ var podmanEnvNames = map[string]bool{
 	"NO_PROXY_HOSTS": true, // how podman reaches a registry the proxy should not intercept
 }
 
-// podmanEnvPrefixes are families allowed in bulk: podman reads its behaviour out of CONTAINERS_*,
-// PODMAN_* and DOCKER_*, and enumerating its variables exactly would be wrong. Nothing secret in this
-// deployment is named by them.
+// podmanEnvPrefixes are families allowed in bulk: podman reads its behaviour out of CONTAINERS_*, PODMAN_*
+// and DOCKER_*, and enumerating its variables exactly would be wrong. Nothing secret in this deployment is
+// named by them.
 var podmanEnvPrefixes = []string{"CONTAINERS_", "PODMAN_", "DOCKER_", "LC_"}
 
 // isPodmanSafeEnv reports whether an environment variable name may reach the podman CLI.
 var isPodmanSafeEnv = subproc.Allows(podmanEnvNames, podmanEnvPrefixes)
 
-// PodmanEnv returns the environment for a podman subprocess: the allowlisted part of the server's
-// environment, then extras (extras last, because os/exec keeps the LAST occurrence of a key).
+// PodmanEnv answers the environment for a podman subprocess: the allowlisted part of the server's
+// environment, then extras. Extras go last, because os/exec keeps the LAST occurrence of a key.
 //
-// Empty values are dropped rather than passed through: podman treats an empty XDG_RUNTIME_DIR as a
-// fatal "cannot find runtime directory" rather than falling back, where an absent one is handled.
+// Empty values are dropped rather than passed through: podman treats an empty XDG_RUNTIME_DIR as a fatal
+// "cannot find runtime directory" rather than falling back, where an absent one is handled.
 func PodmanEnv(extra ...string) []string {
 	return append(subproc.Inherit(isPodmanSafeEnv, subproc.DropEmpty), extra...)
 }
 
 // PodmanCommand builds the *exec.Cmd for one podman invocation, with the environment allowlist and
-// PodmanWaitDelay already set. It is the podman counterpart of git.Command, and the reason is the
-// same: there were five separate podman spawn points, one of which
-// (RegistryClient.PullImage → `podman pull`) set no WaitDelay at all, so "every podman subprocess
-// carries WaitDelay" was a convention that one call site had already broken.
+// PodmanWaitDelay already set. It is the podman counterpart of git.Command, for the same reason: a spawn
+// outside it carries neither, and one call site (`podman pull` in the registry client) had already drifted
+// away from the rule that every podman subprocess carries a WaitDelay.
 //
-// Callers that need a long-lived process with pipes (the sandbox bridge's `podman exec -i`) get the
-// *exec.Cmd and own the process; the environment is not one of the things they may need to change.
+// A caller that needs a long-lived process with pipes (the bridge's `podman exec -i`) takes the *exec.Cmd
+// and owns the process; the environment is not one of the things it may change.
 func PodmanCommand(args ...string) *exec.Cmd {
 	return configurePodman(exec.Command(podmanBinary, args...))
 }
@@ -96,9 +94,8 @@ func PodmanCommandContext(ctx context.Context, args ...string) *exec.Cmd {
 	return configurePodman(exec.CommandContext(ctx, podmanBinary, args...))
 }
 
-// configurePodman applies the two invariants every podman subprocess must carry, from both
-// constructors. It takes a built *exec.Cmd rather than a context so the context-free form can share
-// it without passing a nil context.
+// configurePodman applies the two invariants every podman subprocess must carry, from both constructors. It
+// takes a built *exec.Cmd rather than a context so the context-free form can share it without a nil context.
 func configurePodman(c *exec.Cmd) *exec.Cmd {
 	return subproc.Bind(c, PodmanEnv(), PodmanWaitDelay)
 }

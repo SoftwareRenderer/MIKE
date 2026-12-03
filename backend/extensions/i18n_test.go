@@ -1,18 +1,15 @@
 package extensions
 
-// Tests for the i18n translation-pack type: the manifest that declares a pack and
-// the single derivation of which enabled pack *is* the active language. The
-// declaration's refusals — the bare-subtag locale, the external or absolute or
-// dot-segment catalog, the path bounds — are held by TestI18NConfigValidate and
-// TestValidateI18NFiles, beside the validator they call.
+// The i18n translation-pack type: the manifest that declares a pack and the one derivation of which
+// enabled pack *is* the active language. The declaration's refusals — the bare-subtag locale, the
+// external or absolute or dot-segment catalog, the path bounds — are held by TestI18NConfigValidate
+// and TestValidateI18NFiles, beside the validator they call.
 //
-// The ordering-rule test here (TestActiveI18N) and the "two enabled packs" case
-// in frontend/src/lib/i18n/__tests__/load-pack.unit.svelte.ts run over the SAME
-// three packs (pack-fr priority 10, pack-ja priority 1, pack-zh priority 1) and
-// must agree that pack-ja wins. That agreement is the acceptance check that the
-// rendered UI and the server-side prompt locale can never name different
-// languages: both derive from this rule, and nothing stores the answer.
-// Change the fixture in one and change it in the other.
+// The ordering test here (TestActiveI18N) and the "two enabled packs" case in
+// frontend/src/lib/i18n/__tests__/load-pack.unit.svelte.ts run over the same three packs (pack-fr
+// priority 10, pack-ja priority 1, pack-zh priority 1) and must agree that pack-ja wins. The rendered
+// UI and the server-side prompt locale then cannot name different languages: both derive from this
+// rule, and nothing stores the answer. Change the fixture in one and change it in the other.
 
 import (
 	"encoding/json/v2"

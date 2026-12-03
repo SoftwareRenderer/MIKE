@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// The decision under test: which host is permitted, by whom, and what the request carries once permitted.
-// It applies to the browser-callable proxy route and to a tool call alike.
+// Which host is permitted, by whom, and what the request carries once permitted. The rule applies
+// to the browser-callable proxy route and to a tool call alike.
 
 func egressExt(network *NetworkConfig, config map[string]any) *Extension {
 	ext := makeTestExt("egress-ext", "egress", ExtensionTypeTool)
