@@ -50,8 +50,7 @@ type MCPHeader struct {
 	Value *string `json:"value,omitzero"`
 }
 
-// Timeout is this server's deadline for one session. Zero is no deadline — the wait is bounded by the
-// caller's context, which ends when a task is stopped or this process shuts down.
+// Timeout is TimeoutSeconds as a duration.
 func (m *MCPServer) Timeout() time.Duration {
 	if m.TimeoutSeconds <= 0 {
 		return 0

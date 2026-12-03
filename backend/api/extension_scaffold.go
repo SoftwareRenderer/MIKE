@@ -55,7 +55,7 @@ func NewExtensionScaffoldHandler(deps ExtensionScaffoldDeps) *ExtensionScaffoldH
 
 // scaffoldRequest is decoded into pointer fields, so a body that sends neither field is refused
 // differently from one that sends them empty. Naming no sandbox answer widens nothing: the project is
-// isolated with no capability, as it has always been.
+// isolated with no capability.
 type scaffoldRequest struct {
 	Name                    *string  `json:"name"`
 	Description             *string  `json:"description"`
@@ -101,7 +101,6 @@ func (h *ExtensionScaffoldHandler) HandleScaffold(w http.ResponseWriter, r *http
 		return
 	}
 
-	// Before the first directory exists, so a refusal creates nothing.
 	if err := h.ext.ReserveDevName(name); err != nil {
 		httputil.Fail(w, err, "create extension", "")
 		return
