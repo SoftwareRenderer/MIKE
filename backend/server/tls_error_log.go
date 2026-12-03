@@ -9,14 +9,14 @@ import (
 	"mike/pkg/logging"
 )
 
-// net/http logs its own errors through Server.ErrorLog. One of them is pure noise here:
+// net/http logs its own errors through Server.ErrorLog. One of them is noise here:
 //
 //	http: TLS handshake error from 192.168.1.190:61946: remote error: tls: unknown certificate authority
 //
-// It comes from a client that could not chain our certificate to a root it trusts, and such a
-// device retries every request, so one phone buries the log. httpErrorLog logs a
-// certificate-trust rejection once per remote host, with the actionable hint, and drops the
-// rest; anything that does point at the server passes through.
+// A client that cannot chain this server's certificate to a root it trusts sends it, and such a device
+// retries every request, so one phone fills the log. httpErrorLog logs a certificate-trust rejection once
+// per remote host, with the actionable hint, and drops the rest; anything that points at the server passes
+// through.
 func httpErrorLog(caFile string) *log.Logger {
 	return log.New(&tlsTrustNoiseFilter{caFile: caFile, seen: map[string]bool{}}, "", 0)
 }
@@ -25,20 +25,19 @@ func httpErrorLog(caFile string) *log.Logger {
 // "http: TLS handshake error from %s: %v".
 const tlsHandshakeErrorPrefix = "http: TLS handshake error from "
 
-// clientTrustAlerts are the alerts a peer sends when it rejects our certificate
-// on trust grounds. Every one of them means "this device has not imported the
-// local CA", never a server fault. Deliberately absent: expired/revoked
-// certificate, handshake failure, decrypt error — those can be real problems.
+// clientTrustAlerts are the alerts a peer sends when it rejects this server's certificate on trust
+// grounds. Every one of them means "this device has not imported the local CA", never a server fault.
+// Deliberately absent: expired or revoked certificate, handshake failure, decrypt error — those can be
+// real problems.
 var clientTrustAlerts = map[string]bool{
 	"remote error: tls: unknown certificate authority": true, // alert 48 — Chrome, curl
 	"remote error: tls: unknown certificate":           true, // alert 46
 	"remote error: tls: bad certificate":               true, // alert 42 — Safari, Firefox
 }
 
-// classifyTrustFailure reports whether msg is a net/http TLS handshake error
-// caused by the client not trusting our certificate, and returns the remote
-// host (without its ephemeral port, which changes every connection) plus the
-// alert text.
+// classifyTrustFailure reports whether msg is a net/http TLS handshake error caused by the client not
+// trusting this server's certificate, and returns the remote host (without its ephemeral port, which
+// changes every connection) plus the alert text.
 func classifyTrustFailure(msg string) (host, alert string, ok bool) {
 	rest, found := strings.CutPrefix(msg, tlsHandshakeErrorPrefix)
 	if !found {
@@ -56,10 +55,9 @@ func classifyTrustFailure(msg string) (host, alert string, ok bool) {
 	return addr, reason, true
 }
 
-// maxTrustReports caps how many remote hosts are remembered per process, so a
-// server bound to a public interface can't be pushed into growing the set
-// without bound. Past the cap the messages are still suppressed, only the hint
-// stops being repeated for new hosts.
+// maxTrustReports caps how many remote hosts are remembered per process, so a server bound to a public
+// interface cannot be pushed into growing the set without bound. Past the cap the messages are still
+// suppressed; only the hint stops being repeated for a new host.
 const maxTrustReports = 256
 
 // tlsTrustNoiseFilter is the io.Writer behind net/http's error logger.

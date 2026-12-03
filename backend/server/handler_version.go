@@ -10,8 +10,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// indexHTMLLimit bounds the read of our own build artifact; index.html holds the pre-paint script
-// inline, so its size is not fixed by the app's structure.
+// indexHTMLLimit bounds the read of this server's own build artifact; index.html holds the pre-paint
+// script inline, so its size is not fixed by the app's structure.
 const indexHTMLLimit = 1 << 20
 
 // The mirror of the tag scripts/build-id.ts writes into dist/index.html — a change to the tag's shape
@@ -37,7 +37,7 @@ func (s *Server) assetBuildID() string {
 	return id
 }
 
-// Reads the tag rather than recomputing the digest, so the grammar stays in the build.
+// readAssetBuildID reads the tag rather than recomputing the digest, so the grammar stays in the build.
 func readAssetBuildID(assets fs.FS) (string, error) {
 	f, err := assets.Open("index.html")
 	if err != nil {

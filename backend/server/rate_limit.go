@@ -34,12 +34,12 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 		buckets: make(map[string]*clientBucket),
 		stopCh:  make(chan struct{}),
 	}
-	// Clean up stale buckets periodically to prevent unbounded memory growth.
+	// The buckets of idle clients are dropped, so the map cannot grow without bound.
 	go rl.cleanupLoop()
 	return rl
 }
 
-// allow checks if a request from the given IP is allowed.
+// allow reports whether a request from this IP fits the budget, and how long to wait when it does not.
 func (rl *RateLimiter) allow(ip string) (bool, time.Duration) {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
@@ -48,7 +48,6 @@ func (rl *RateLimiter) allow(ip string) (bool, time.Duration) {
 	bucket, exists := rl.buckets[ip]
 
 	if !exists || now.After(bucket.expiresAt) {
-		// Start a new window for this client
 		rl.buckets[ip] = &clientBucket{
 			count:     1,
 			expiresAt: now.Add(rl.window),
@@ -57,7 +56,6 @@ func (rl *RateLimiter) allow(ip string) (bool, time.Duration) {
 	}
 
 	if bucket.count >= rl.limit {
-		// Rate limited — calculate retry-after time
 		retryAfter := time.Until(bucket.expiresAt)
 		return false, retryAfter
 	}
@@ -66,7 +64,7 @@ func (rl *RateLimiter) allow(ip string) (bool, time.Duration) {
 	return true, 0
 }
 
-// cleanupLoop removes expired buckets to prevent memory leaks.
+// cleanupLoop drops the buckets whose window has passed.
 func (rl *RateLimiter) cleanupLoop() {
 	ticker := time.NewTicker(rl.window * 2)
 	defer ticker.Stop()
@@ -92,14 +90,13 @@ func (rl *RateLimiter) Stop() {
 	close(rl.stopCh)
 }
 
-// trustProxyIsSet is the name of the resolved decision, kept as a parameter rather than a lookup:
-// the answer decides whether a client-supplied header is believed, so it must be the same for the
-// rate limiter's key and for the cookie's Secure flag, and it must not change between two requests.
+// The trustProxy decision is passed in rather than looked up: the same value must decide the rate
+// limiter's key and the cookie's Secure flag, and it must not change between two requests.
 
 // clientIP is the address the login rate limiter budgets a request under. Behind a trusted proxy
-// (trustProxy, the resolved MIKE_TRUST_PROXY) that is the rightmost X-Forwarded-For entry — the only one the proxy wrote. Everything to its
-// left is client-chosen, so a key taken from there can be changed per attempt; a chain not ending
-// in an address falls back to the peer for the same reason.
+// (trustProxy, the resolved MIKE_TRUST_PROXY) that is the rightmost X-Forwarded-For entry — the only one
+// the proxy wrote. Everything to its left is client-chosen, so a key taken from there can be changed per
+// attempt; a chain not ending in an address falls back to the peer for the same reason.
 func clientIP(r *http.Request, trustProxy bool) string {
 	if trustProxy {
 		if last := lastForwardedIP(r.Header.Get("X-Forwarded-For")); last != "" {
@@ -136,8 +133,8 @@ func newLoginRateLimiter(limit int) *RateLimiter {
 	return NewRateLimiter(limit, time.Minute)
 }
 
-// RateLimitMiddleware applies rate limiting to requests. Clients exceeding the limit
-// receive HTTP 429 with a Retry-After header.
+// RateLimitMiddleware limits requests per client. A client over the limit gets HTTP 429 with a
+// Retry-After header.
 func RateLimitMiddleware(limiter *RateLimiter, trustProxy bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r, trustProxy)

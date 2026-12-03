@@ -1,22 +1,21 @@
 package server
 
-// Cancellation is decided by **side effect, not entry point**. The question is "does this leave server
-// state behind?", not "who called it?" — because the answer that matters when a browser tab closes is
-// whether the next person to open the board sees a whole result or half of one.
+// Cancellation is decided by side effect, not by entry point. The question is whether a path leaves
+// server state behind, not who called it: what matters when a browser tab closes is whether the next
+// person to open the board sees a whole result or half of one.
 //
-// Three sets, and a path in none of them is **unclassified**, which is a bug rather than an absence of
+// Three sets exist, and a path in none of them is unclassified, which is a bug rather than an absence of
 // work. TestSideEffectClassificationIsDisjointAndExplained checks one path per set and a reason per entry;
-// whether the route table is *covered* here stays a reviewer's decision.
+// whether the route table is covered here stays a reviewer's decision.
 //
 //   - detachedOperations persist a result. They run on Server.Detached() and finish, whatever the browser
-//     does. An abort mid-way is the intermittent wrong-screen bug this repo already documents.
+//     does. An abort mid-way leaves half a result on the board for the next person to open.
 //   - requestScopedReads serve a response and nothing else. Their context is the request's; a cancel
-//     leaves no trace, which is why it is silent — silent only when the user actually left.
-//   - idempotentWritesOnReads is the third clause: a read that writes is safe on a cancellable
-//     path only while **every** write on it is one idempotent statement. Add a second write to one of
-//     these handlers — a summary row beside the snapshot — and cancellation starts producing half-written
-//     state again. That is what archgate's writeselect rule watches for; this list is the reason it
-//     watches.
+//     leaves no trace, which is why it is silent — silent only when the person left.
+//   - idempotentWritesOnReads is the third clause: a read that writes is safe on a cancellable path only
+//     while every write on it is one idempotent statement. Add a second write to one of these handlers — a
+//     summary row beside the snapshot — and cancellation starts producing half-written state again. That is
+//     what archgate's writeselect rule watches for; this list is the reason it watches.
 
 // sideEffectEntry is one classified path: the route as it is registered (or the middleware, for a path
 // that is not a route), and why it sits where it does.

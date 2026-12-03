@@ -22,7 +22,7 @@ func (w *statusLogWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-// StatusLogMiddleware reports every answer of 400 or above, and sits just inside the panic recovery so a
+// StatusLogMiddleware reports every answer of 400 or above, and sits inside the panic recovery so a
 // recovered panic is reported too.
 func (s *Server) StatusLogMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

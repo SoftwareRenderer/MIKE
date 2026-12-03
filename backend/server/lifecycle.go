@@ -1,12 +1,12 @@
 package server
 
-// Shutdown walks declared stages in order; a component registers its step where it is built.
+// A component registers its shutdown step where it is built, so construction order is shutdown order
+// (docs/lifecycle.md).
 
 import "context"
 
-// stage is one step of the shutdown sequence. Its zero value is the first stage on purpose: a step that
-// forgets to name its stage lands at the front, where a missing teardown wedges the run instead of
-// looking like a clean exit.
+// stage is one step of the shutdown sequence. Its zero value is the first stage on purpose: an unnamed
+// step lands at the front, where a missing teardown stops the run instead of looking like a clean exit.
 type stage int
 
 const (
@@ -40,7 +40,7 @@ const (
 	stageCount
 )
 
-// stageNames is indexed by stage; TestShutdownOrderIsWhatWeDeclared fails if the two disagree.
+// stageNames is indexed by stage; TestShutdownOrderIsWhatWeDeclared fails when the two disagree.
 var stageNames = [stageCount]string{
 	stageDetachedWork:            "detached work",
 	stagePreviewSweeper:          "preview sweeper",
@@ -58,8 +58,8 @@ var stageNames = [stageCount]string{
 }
 
 // Shutdown runs every registered step in the declared order, logging each name before running it: no
-// step can be interrupted, so the last line in the log is what names a wedged shutdown. The deadline is
-// RunShutdownWithDeadline's and is enforced by leaving, not by cancelling.
+// step can be interrupted, so the last line in the log names a wedged shutdown. RunShutdownWithDeadline
+// holds the deadline, and it is enforced by leaving, not by cancelling.
 func (s *Server) Shutdown() error {
 	for st := stage(0); st < stageCount; st++ {
 		run := s.shutdown[st]

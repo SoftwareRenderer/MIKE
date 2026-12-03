@@ -8,10 +8,10 @@ import (
 	"mike/backend/mcp"
 )
 
-// handleMCPTest tests a single MCP server's availability. Returns a 200 with the
-// server's response, or a 4xx if the server cannot be reached.
+// handleMCPTest dials one MCP server once and answers its reply, or a 4xx when the server cannot be
+// reached.
 func (s *Server) handleMCPTest(w http.ResponseWriter, r *http.Request) {
-	// probes the provided address; refuses if MCP is restricted before attempting the dial.
+	// A frozen registry is refused before the address is dialed.
 	if s.settings.RestrictMCP {
 		httputil.JSONError(w, http.StatusForbidden, config.ErrMCPLocked.Error())
 		return

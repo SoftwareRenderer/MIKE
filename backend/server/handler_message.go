@@ -20,8 +20,8 @@ import (
 	"mike/backend/types"
 )
 
-// messageInTask verifies that a message belongs to the specified task.
-// Returns false if a response was already written.
+// messageInTask returns the row when the message belongs to the task the path names. ok is false after
+// a response was written.
 func (s *Server) messageInTask(w http.ResponseWriter, projectID, taskID, messageID string) (*types.TaskMessage, bool) {
 	if _, ok := s.taskInPath(w, projectID, taskID); !ok {
 		return nil, false
@@ -38,12 +38,12 @@ func (s *Server) messageInTask(w http.ResponseWriter, projectID, taskID, message
 	return msg, true
 }
 
-// truncateMessagesFrom deletes a message and all subsequent messages in its
-// thread, releasing associated snapshots, cleaning up orphan forks, and clearing
-// the replay buffer. No caller may state a subset of those steps.
+// truncateMessagesFrom deletes a message and every message after it in its thread, releasing the
+// snapshots they pinned, cleaning up orphan forks and clearing the replay buffer. No caller may state a
+// subset of those steps.
 //
-// if regenerate is true, the thread is about to be answered again, so the
-// executor re-syncs and fork cleanup is skipped.
+// regenerate says the thread is about to be answered again, so the executor re-syncs and fork cleanup is
+// skipped.
 func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID string, msg *types.TaskMessage, regenerate bool) error {
 	// Deleting the conversation rewinds the files, which is the same rewrite a thread switch performs, so this
 	// holds the worktree lock for all of it. The diff broadcast at the end goes out under the same lock.
@@ -59,7 +59,7 @@ func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID str
 	if err != nil {
 		return err
 	}
-	// The delete returns the ids, because only it knows which rows actually went.
+	// The delete returns the ids: only it knows which rows went.
 	s.releaseMessageSnapshots(taskID, deletedCheckpoints)
 	task, _ := s.store.GetTask(projectID, taskID)
 	// Waking an idle executor would start an unwanted LLM call; a running one picks the change up before its
@@ -111,7 +111,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 			JSONError(w, http.StatusBadRequest, "message_id required")
 			return
 		}
-		// If delete_single is true, only remove that one message (e.g., dismissing an error).
+		// delete_single removes that one row alone, as when a person dismisses an error.
 		if req.DeleteSingle {
 			// Read the row first: it may be the one naming a checkpoint, and once it is gone nothing
 			// in the database says so.
@@ -128,8 +128,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.releaseMessageSnapshots(taskID, released)
-			// Notify running executor to reset loop detector and re-sync messages.
-			// Only when actively running — waking an idle executor triggers an unwanted LLM call.
+			// Only a running executor is told; see `truncateMessagesFrom()` for why an idle one is left alone.
 			if s.executor != nil {
 				task, _ := s.store.GetTask(projectID, taskID)
 				if task != nil && task.ExecutionState == types.ExecStateRunning {
@@ -159,7 +158,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 			JSONError(w, http.StatusBadRequest, "role and content required")
 			return
 		}
-		// Only user-initiated roles may be created over HTTP
+		// Only a role a person can author may be created over HTTP.
 		switch msg.Role {
 		case "user", "error":
 		default:
@@ -174,7 +173,6 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 		msg.TaskID = taskID
 		msg.ID = uuid.New().String()
 		msg.CreatedAt = time.Now().UTC()
-		// Set thread_id from task's current thread if not provided
 		if msg.ThreadID == "" {
 			task, _ := s.store.GetTask(projectID, taskID)
 			if task != nil {
@@ -192,7 +190,6 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 		httputil.MethodNotAllowed(w)
 		return
 	}
-	// Get the task to find its current thread
 	task, taskErr := s.store.GetTask(projectID, taskID)
 	threadID := ""
 	if taskErr == nil && task != nil {
@@ -250,7 +247,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Messages-Before", page.Before)
 		}
 	}
-	// Suppress write_file content args, reasoning_content, and bash tool results unless full=1
+	// Without full=1 the heavy fields are cut: write_file content, reasoning, and tool results.
 	if q.Get("full") != "1" {
 		for i := range messages {
 			if messages[i].ToolCalls != "" {
@@ -282,8 +279,8 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 	JSONResponse(w, http.StatusOK, messages)
 }
 
-// handleTaskTurns returns the prompt history for a conversation, which is
-// separate from the message window.
+// handleTaskTurns answers the prompt history of a conversation, which is paged by a window of its own,
+// apart from the message window.
 func (s *Server) handleTaskTurns(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
@@ -314,8 +311,7 @@ func (s *Server) handleTaskTurns(w http.ResponseWriter, r *http.Request) {
 	JSONResponse(w, http.StatusOK, page.Turns)
 }
 
-// messageFloor returns the oldest cursor a window may include, which
-// requires a 'before' cursor to be set.
+// messageFloor is the oldest cursor a window may include. It travels with a `before` cursor.
 func messageFloor(r *http.Request) (string, error) {
 	floor := r.URL.Query().Get("from")
 	if floor != "" && r.URL.Query().Get("before") == "" {
@@ -324,8 +320,7 @@ func messageFloor(r *http.Request) (string, error) {
 	return floor, nil
 }
 
-// pageLimit returns the requested page limit, defaulting if absent and
-// returning an error if it exceeds the ceiling.
+// pageLimit is the requested page size: def when the query names none, and an error above ceiling.
 func pageLimit(r *http.Request, def, ceiling int) (int, error) {
 	raw := r.URL.Query().Get("limit")
 	if raw == "" {
@@ -347,13 +342,12 @@ func (s *Server) handleTaskMessageByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		// Return full message (with unsuppressed reasoning_content and tool_calls) when full=1
+		// full=1 answers the whole row, with reasoning and tool calls unsuppressed.
 		if r.URL.Query().Get("full") == "1" {
 			JSONResponse(w, http.StatusOK, msg)
 			return
 		}
-		// Check if deleting this message would delete a fork branch.
-		// Used by the frontend to show a warning in the delete dialog.
+		// A delete that would take a fork's branch is warned about in the delete dialog.
 		checkpointThreads, _ := s.store.GetThreadsByCheckpointMessageID(messageID)
 		if len(checkpointThreads) == 0 {
 			if msgTime, err := s.store.GetMessageCreatedAt(messageID); err == nil && msgTime != nil {
@@ -426,8 +420,8 @@ func (s *Server) handleTaskMessageByID(w http.ResponseWriter, r *http.Request) {
 			s.publishSummaryEdit(projectID, taskID, msg, *content)
 		}
 		if req.CommitHash != "" {
-			// This hash is later handed to reset-worktree, so a forged one stored here
-			// reaches git just as surely as one sent to that route.
+			// This hash is later handed to reset-worktree, so a forged one stored here reaches git as
+			// surely as one sent to that route.
 			if err := types.ValidateCommitHash(req.CommitHash); err != nil {
 				JSONError(w, http.StatusBadRequest, err.Error())
 				return
@@ -464,8 +458,8 @@ func readTray(field jsontext.Value) (string, error) {
 	return written, nil
 }
 
-// publishSummaryEdit broadcasts a summary edit and notifies the executor if
-// the current active summary was changed.
+// publishSummaryEdit broadcasts a summary edit and notifies the executor when the edited row is the
+// thread's current summary.
 func (s *Server) publishSummaryEdit(projectID, taskID string, msg *types.TaskMessage, content string) {
 	s.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeSummarization, Data: map[string]any{
 		"id":      msg.ID,
@@ -485,11 +479,11 @@ func (s *Server) publishSummaryEdit(projectID, taskID string, msg *types.TaskMes
 	}
 }
 
-// cleanupDeletedMessageForks deletes orphan fork threads when a checkpoint message is deleted.
-// Skips worktree reset if the deleted message was a summary (summary doesn't change files).
+// cleanupDeletedMessageForks removes the fork threads whose checkpoint row was deleted. A summarization
+// row owns no files, so its deletion resets no worktree.
 func (s *Server) cleanupDeletedMessageForks(projectID, taskID string, task *types.Task, threadID, messageID string, msgCreatedAt *time.Time, msgTimeErr error, msgRole string) {
-	// Match by message ID first (direct match), then by created_at time (for copied messages
-	// in fork threads that have new IDs but preserved timestamps).
+	// A fork's copied messages carry new ids but keep the checkpoint row's timestamp, so a miss by id is
+	// asked again by created_at.
 	checkpointThreads, _ := s.store.GetThreadsByCheckpointMessageID(messageID)
 	if len(checkpointThreads) == 0 && msgTimeErr == nil && msgCreatedAt != nil {
 		checkpointThreads, _ = s.store.GetThreadsByCheckpointMessageTime(msgCreatedAt.Format(time.RFC3339))
@@ -510,8 +504,7 @@ func (s *Server) cleanupDeletedMessageForks(projectID, taskID string, task *type
 			_ = s.store.DeleteThread(th.ID)
 		}
 		if activeWasDeleted {
-			// Switch to the parent thread of the deleted active thread.
-			// Walk up the parent chain in case parents were also deleted.
+			// Walk up the parent chain to the first thread that survived the delete.
 			allThreads, _ := s.store.GetThreadsByTask(taskID)
 			threadMap := make(map[string]types.TaskThread)
 			for _, t := range allThreads {
@@ -522,11 +515,9 @@ func (s *Server) cleanupDeletedMessageForks(projectID, taskID string, task *type
 			for candidate != "" {
 				parent, ok := threadMap[candidate]
 				if !ok {
-					// Parent was also deleted; walk up further
 					candidate = parent.ParentThreadID
 					continue
 				}
-				// Found a surviving parent
 				_ = s.store.SetActiveThread(parent.ID)
 				task.CurrentThreadID = parent.ID
 				task.UpdatedAt = time.Now().UTC()
@@ -535,7 +526,7 @@ func (s *Server) cleanupDeletedMessageForks(projectID, taskID string, task *type
 				candidate = "" // break
 			}
 			if candidate != "" {
-				// No surviving parent found; fall back to root/Main thread
+				// No surviving parent: fall back to the root, named Main.
 				for _, t := range allThreads {
 					if t.Name == "Main" || t.ParentThreadID == "" {
 						_ = s.store.SetActiveThread(t.ID)
@@ -547,7 +538,7 @@ func (s *Server) cleanupDeletedMessageForks(projectID, taskID string, task *type
 					}
 				}
 			}
-			// Check out the new active thread's branch BEFORE the orphaned ones go (git will not delete a
+			// Check out the new active thread's branch before the orphaned ones go (git will not delete a
 			// checked-out branch), and record where the worktree ended up.
 			if branch := s.checkoutThreadBranch(projectID, taskID, task, targetThread); branch != "" && task != nil && task.Branch != branch {
 				task.Branch = branch
@@ -557,24 +548,22 @@ func (s *Server) cleanupDeletedMessageForks(projectID, taskID string, task *type
 				s.deleteThreadBranch(taskID, branch)
 			}
 		} else {
-			// Non-active fork deleted; just clean up its branch
+			// The fork was not active, so only its own branch is removed.
 			for _, branch := range branchesToDelete {
 				s.deleteThreadBranch(taskID, branch)
 			}
 		}
-		// Reset file state to match the (possibly new) active thread's conversation.
-		// Skip for summary deletion — summary doesn't change files.
+		// File state follows the active thread's conversation.
 		if msgRole != "summarization" {
 			lastCommit := s.resolveRollbackCommit(task, task.CurrentThreadID)
 			s.resetWorktreeToCommit(taskID, lastCommit)
 		}
 		s.broadcastTaskDiff(taskID)
-		// Broadcast updated task so frontend has new currentThreadID before diff loads
+		// The board's copy needs the new currentThreadID before the diff loads.
 		s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
 		s.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeThreadSwitch, Data: map[string]string{"thread_id": task.CurrentThreadID, "task_id": taskID}})
 	} else {
-		// No fork threads affected, but messages were deleted.
-		// Reset file state to match remaining conversation. Skip for summary deletion.
+		// No fork thread was affected; the file state still follows the remaining conversation.
 		if msgRole != "summarization" {
 			lastCommit := s.resolveRollbackCommit(task, threadID)
 			s.resetWorktreeToCommit(taskID, lastCommit)
@@ -583,9 +572,8 @@ func (s *Server) cleanupDeletedMessageForks(projectID, taskID string, task *type
 	}
 }
 
-// resolveRollbackCommit determines the commit to reset the worktree to after
-// message deletion, checking remaining messages, the thread checkpoint, and
-// finally the task base commit.
+// resolveRollbackCommit picks the commit a worktree resets to after a delete: the thread's last commit,
+// else the thread's checkpoint, else the task's base commit.
 func (s *Server) resolveRollbackCommit(task *types.Task, threadID string) string {
 	if c := s.getLastCommitHashInThread(threadID); c != "" {
 		return c
@@ -623,9 +611,9 @@ func redactWriteFileContent(toolCallsJSON string) string {
 	return string(redacted)
 }
 
-// truncateToolResult truncates bash and read_file output to 10 lines / 1KB.
+// truncateToolResult replaces a bash or read_file result with the shared preview, and reports whether it
+// changed.
 func truncateToolResult(msg *types.TaskMessage) bool {
-	// Check if this is a tool with displayable output
 	var tc map[string]any
 	if err := json.Unmarshal([]byte(msg.ToolCalls), &tc); err != nil {
 		return false
@@ -634,7 +622,6 @@ func truncateToolResult(msg *types.TaskMessage) bool {
 	if toolName != "bash" && toolName != "read_file" {
 		return false
 	}
-	// Parse tool_result
 	var result map[string]any
 	if err := json.Unmarshal([]byte(msg.ToolResult), &result); err != nil {
 		return false
@@ -643,7 +630,6 @@ func truncateToolResult(msg *types.TaskMessage) bool {
 	if !ok {
 		return false
 	}
-	// Delegate truncation to the shared helper
 	preview, originalLines, originalBytes, truncated := toolresult.Truncate(output)
 	if !truncated {
 		return false

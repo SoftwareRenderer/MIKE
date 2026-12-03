@@ -41,9 +41,9 @@ func (s *Server) handleThreads(w http.ResponseWriter, r *http.Request) {
 }
 
 // releaseThreadSnapshots unpins the worktree state a thread owns: its handoff snapshot plus the checkpoint
-// each of its messages captured. Call it BEFORE deleting the thread — the message ids are what name those
+// each of its messages captured. Call it before deleting the thread — the message ids are what name those
 // snapshots. It is safe for threads forked from this one, because a fork re-pins what it inherited under
-// its own message ids (see CopyMessagesToThread).
+// its own message ids (see `CopyMessagesToThread()`).
 func (s *Server) releaseThreadSnapshots(taskID, threadID string) {
 	wm := s.executor.WorktreeMgr()
 	var ids []string
@@ -62,8 +62,8 @@ func (s *Server) releaseThreadSnapshots(taskID, threadID string) {
 	}
 }
 
-// releaseMessageSnapshots unpins the snapshots the given messages captured. Call it with ids that were
-// just deleted: an unnamed snapshot is a copy of the worktree git can never reclaim.
+// releaseMessageSnapshots unpins the snapshots the given messages captured. Call it with ids whose rows
+// are deleted: an unnamed snapshot is a copy of the worktree that git can never reclaim.
 func (s *Server) releaseMessageSnapshots(taskID string, messageIDs []string) {
 	if len(messageIDs) == 0 {
 		return
@@ -88,7 +88,7 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 	if !ok {
 		return
 	}
-	// Can't delete the only thread (Main)
+	// The thread a task is on cannot be deleted when it is the only one.
 	if task.CurrentThreadID == req.ThreadID {
 		threads, _ := s.store.GetThreadsByTask(taskID)
 		if len(threads) <= 1 {
@@ -112,8 +112,8 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 	// Release the thread's saved worktree state while its rows still exist to name it.
 	s.releaseThreadSnapshots(taskID, req.ThreadID)
 
-	// One store call: the messages and the thread row go together, and the deleted row
-	// tells us which branch to clean up afterwards.
+	// One store call: the messages and the thread row go together, and the deleted row names the branch
+	// to remove afterwards.
 	deletedThread, err := s.store.DeleteThreadWithMessages(req.ThreadID)
 	if err != nil {
 		Fail(w, err, "delete thread", "thread not found")
@@ -123,11 +123,10 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 	if deletedThread != nil {
 		deletedBranch = deletedThread.GitBranch
 	}
-	// If the deleted thread was the active one, switch to another
 	if task.CurrentThreadID == req.ThreadID {
 		remaining, _ := s.store.GetThreadsByTask(taskID)
 		if len(remaining) > 0 {
-			// Check out the replacement's branch BEFORE the old one is deleted — git will not remove a
+			// Check out the replacement's branch before the old one is deleted — git will not remove a
 			// branch that is still checked out — and record where the worktree ended up.
 			targetThread, _ := s.store.GetThread(remaining[0].ID)
 			branch := s.checkoutThreadBranch(projectID, taskID, task, targetThread)
@@ -138,14 +137,13 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 			}
 			task.UpdatedAt = time.Now().UTC()
 			_ = s.store.UpdateTask(task)
-			// Reset file state to match the new thread's conversation
 			lastCommit := s.getLastCommitHashInThread(remaining[0].ID)
 			s.resetWorktreeToCommit(taskID, lastCommit)
 			s.broadcastTaskDiff(taskID)
 			s.deleteThreadBranch(taskID, deletedBranch)
 		}
 	} else if deletedBranch != "" {
-		// Not active but still has a branch — clean it up
+		// The thread was not active; only its own branch is removed.
 		s.deleteThreadBranch(taskID, deletedBranch)
 	}
 	task, _ = s.store.GetTask(projectID, taskID)
@@ -171,7 +169,6 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.taskInPath(w, projectID, taskID); !ok {
 		return
 	}
-	// Validate thread exists and belongs to this task
 	thread, err := s.store.GetThread(req.ThreadID)
 	if err != nil || thread.TaskID != taskID {
 		JSONError(w, http.StatusBadRequest, "thread not found")
@@ -183,10 +180,9 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Switching to the already-active thread (page-load with thread URL): the worktree
-	// already holds this thread's content, so skip checkout/stash/restore to avoid
-	// wiping uncommitted work. Just refresh the diff, and answer without stopping: opening a page must not be
-	// able to pause a run.
+	// A switch to the thread already active (a page load with a thread URL) leaves the worktree alone: its
+	// content is already there, and a checkout or stash would wipe uncommitted work. The diff is refreshed
+	// and nothing is stopped: opening a page must not be able to pause a run.
 	if task.CurrentThreadID == req.ThreadID {
 		s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
 		s.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeThreadSwitch, Data: map[string]string{"thread_id": req.ThreadID, "task_id": taskID}})
@@ -238,7 +234,7 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 			task.Branch = branch
 		}
 		// A thread's saved worktree snapshot is its working state; without one the branch HEAD is all
-		// there is (do NOT reset to the base commit — that would discard committed fork work).
+		// there is (do not reset to the base commit — that would discard committed fork work).
 		if thread.WorktreeStashHash != "" {
 			if err := s.executor.WorktreeMgr().ResetWorktreeTo(taskID, thread.WorktreeStashHash); err != nil {
 				logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("thread=%s could not restore its saved worktree (%.12s): %v", req.ThreadID, thread.WorktreeStashHash, err)
@@ -258,11 +254,10 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err, "update task", "task not found")
 		return
 	}
-	// Broadcast updated task so frontend has new currentThreadID before diff loads
+	// The board's copy needs the new currentThreadID before the diff loads.
 	s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
-	// Broadcast thread_switch event to WebSocket clients
 	s.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeThreadSwitch, Data: map[string]string{"thread_id": req.ThreadID, "task_id": taskID}})
-	// Send fresh diff so the Changes panel reflects the new thread's branch
+	// The fresh diff makes the Changes panel show the new thread's branch.
 	s.broadcastTaskDiff(taskID)
 	JSONResponse(w, http.StatusOK, thread)
 }
@@ -298,7 +293,6 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.taskInPath(w, projectID, taskID); !ok {
 		return
 	}
-	// Validate source thread exists
 	sourceThread, err := s.store.GetThread(req.FromThreadID)
 	if err != nil || sourceThread.TaskID != taskID {
 		JSONError(w, http.StatusBadRequest, "source thread not found")
@@ -348,19 +342,16 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	// A fork's git branch is named by the thread ID, so the ID is minted before the row exists.
 	newThreadID := s.store.NewThreadID()
 	newBranchName := fmt.Sprintf("thread/%s", newThreadID)
-	// Find the file state at the checkpoint: last commit BEFORE the checkpoint message.
-	// This is the state before its tool calls ran, so the fork starts from a clean slate.
+	// The file state at the checkpoint is the last commit before the checkpoint message: the state before
+	// its tool calls ran, so the fork starts from committed work only.
 	checkpointCommit, _ := s.store.GetLastCommitHashBeforeMessage(req.FromMessageID, req.FromThreadID)
-	// Determine the branch point for the fork
 	branchPoint := checkpointCommit
 	if branchPoint == "" {
 		branchPoint = task.BaseRef
 	}
-	// Save current worktree state before forking. Uses labeled stash push + list
-	// search to capture worktree as a commit hash saved to the CURRENT thread.
-	// Must save to CurrentThreadID (not FromThreadID) because the worktree belongs
-	// to the currently active thread. Forking from an inactive thread should not
-	// overwrite that inactive thread's already-saved stash hash.
+	// The worktree belongs to the active thread, so its state is saved under CurrentThreadID and not
+	// FromThreadID: a fork taken from an inactive thread must not overwrite the stash that thread already
+	// holds.
 	if task.Branch != "" {
 		_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "checkout", task.Branch)
 		// Save the worktree as it is: this thread's in-flight work has to survive the rewind below, and
@@ -375,15 +366,13 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "branch", newBranchName, branchPoint)
 		_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "checkout", newBranchName)
-		// Update task.Branch to track the currently checked-out branch
 		task.Branch = newBranchName
-		// Reset worktree to checkpoint state.
 		if branchPoint != "" {
 			if err := s.executor.WorktreeMgr().ResetWorktreeTo(taskID, branchPoint); err != nil {
 				logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("could not rewind the worktree to %.12s: %v", branchPoint, err)
 			}
 		} else {
-			// No checkpoint — reset to base ref (clean initial state).
+			// No checkpoint: reset to the base ref, the task's initial state.
 			baseRef := task.BaseRef
 			if baseRef == "" {
 				baseRef = "master"
@@ -392,7 +381,6 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 			_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "clean", "-fd")
 		}
 	}
-	// Create new thread
 	now := time.Now().UTC()
 	newThread := &types.TaskThread{
 		ID:                    newThreadID,
@@ -427,7 +415,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Re-pin every snapshot the fork inherited under the fork's own rows. The rows name these hashes,
-	// but until now the only ref keeping them reachable belonged to the parent thread — delete the
+	// and the only ref keeping them reachable belongs to the parent thread — deleting the
 	// parent and the fork's checkpoints become prunable, which is a restore failing much later against
 	// a conversation that still claims the state exists. Best-effort: the parent's ref still pins the
 	// same objects, so a failed re-pin costs durability against a future deletion, not correctness now.
@@ -455,11 +443,10 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err, "update task", "task not found")
 		return
 	}
-	// Broadcast updated task so frontend has new currentThreadID before diff loads
+	// The board's copy needs the new currentThreadID before the diff loads.
 	s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
-	// Broadcast thread_switch event
 	s.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeThreadSwitch, Data: map[string]string{"thread_id": newThreadID, "task_id": taskID}})
-	// Send fresh diff so the Changes panel reflects the forked branch
+	// The fresh diff makes the Changes panel show the forked branch.
 	s.broadcastTaskDiff(taskID)
 	s.generateCheckpointLabelForFork(taskID, projectID, req.FromMessageID)
 	JSONResponse(w, http.StatusCreated, newThread)
@@ -495,7 +482,7 @@ func (s *Server) checkoutThreadBranch(projectID, taskID string, task *types.Task
 	// thread's own checkpoint straight after this.
 	out, err := s.executor.WorktreeMgr().GitRunInWorktreeOutput(taskID, "checkout", "-f", branch)
 	if err != nil {
-		// git's own words, because "exit status 1" tells you nothing about a refused checkout.
+		// git's own words, because "exit status 1" says nothing about a refused checkout.
 		logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("could not check out %s: %v: %s", branch, err, subproc.Summarize([]byte(out), subproc.AnswerMax))
 		return ""
 	}
@@ -515,8 +502,8 @@ func (s *Server) deleteThreadBranch(taskID string, branchName string) {
 	}
 }
 
-// Save the worktree's changes for threadID. A clean worktree returns "" with no error: nothing to save. An
-// abandoned wait returns `ctx.Err()` and stashes nothing.
+// stashWorktreeState saves the worktree's changes for threadID. A clean worktree returns "" with no
+// error: nothing to save. An abandoned wait returns `ctx.Err()` and stashes nothing.
 func (s *Server) stashWorktreeState(ctx context.Context, projectID, taskID, threadID, label string) (string, error) {
 	wm := s.executor.WorktreeMgr()
 	// The status is read here rather than through a yes/no helper: a worktree this cannot read must
@@ -550,7 +537,7 @@ func (s *Server) stashWorktreeState(ctx context.Context, projectID, taskID, thre
 	}
 	if pinErr := wm.PinSnapshot(worktreePath, git.SnapshotRef(taskID, git.ThreadSnapshotOwner(threadID)), stashHash); pinErr != nil {
 		// Leave the stash entry where it is: dropped and unpinned, the snapshot is git's to prune, and an
-		// entry the user can see outliving its thread is the lesser evil.
+		// entry a person can still see outliving its thread is the lesser evil.
 		logging.For(logging.Worktree).With(logging.TaskID, taskID).Warnf("thread=%s saved %.12s but could not pin it, so it stays in the stash list: %v", threadID, stashHash, pinErr)
 		return stashHash, nil
 	}
@@ -607,11 +594,12 @@ func (s *Server) quietWorktreeFrom(ctx context.Context, w http.ResponseWriter, p
 	}
 }
 
-// refuseUnsavedWork answers a switch or fork that could not capture the worktree: no thread was changed and
-// nothing was discarded, so the reply names git's reason and says the operation did not happen — the user's
-// next move is to fix the complaint and click again, not to work out what a half-completed operation broke.
+// refuseUnsavedWork answers a switch or fork that could not capture the worktree: no thread was changed
+// and nothing was discarded, so the reply names git's reason and says the operation did not happen — the
+// person's next move is to answer the complaint and click again, not to work out what a half-completed
+// operation broke.
 //
-// One thing really did change: a task stopped so its work could be captured stays stopped. That is recorded
+// One thing did change: a task stopped so its work could be captured stays stopped. That is recorded
 // and broadcast here, because a card still showing "running" after a refusal is a lie about the board.
 func (s *Server) refuseUnsavedWork(w http.ResponseWriter, projectID string, task *types.Task, done string, cause error, wasRunning bool) {
 	logging.For(logging.Thread).With(logging.TaskID, task.ID).Warnf("refused to %s: %v", done, cause)
@@ -643,13 +631,12 @@ func (s *Server) resetWorktreeToCommit(taskID, commitHash string) {
 	}
 }
 
-// getLastCommitHashInThread finds the last commit hash in a thread.
+// getLastCommitHashInThread returns the last commit hash in a thread.
 func (s *Server) getLastCommitHashInThread(threadID string) string {
 	messages, err := s.store.GetTaskMessages("", threadID)
 	if err != nil || len(messages) == 0 {
 		return ""
 	}
-	// Walk backward to find the last message with a commit hash
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].GitCommitHash != "" {
 			return messages[i].GitCommitHash
@@ -658,10 +645,8 @@ func (s *Server) getLastCommitHashInThread(threadID string) string {
 	return ""
 }
 
-// broadcastTaskDiff sends the current git diff manifest via WebSocket.
-// Sends manifest format (files map with per-file metadata) instead of legacy
-// TaskDiff (diff string + untracked array) so the frontend gets staged status
-// and per-file hashes in the WebSocket update.
+// broadcastTaskDiff sends the current diff manifest over the task stream. The manifest carries a files map
+// with per-file metadata, so the board learns staged status and per-file hashes without a refetch.
 func (s *Server) broadcastTaskDiff(taskID string) {
 	task, err := s.store.GetTaskByID(taskID)
 	if err != nil {
@@ -690,7 +675,7 @@ func (s *Server) lockWorktree(taskID string) func() {
 //
 // Release function rather than mutex: these are injected into api.GitHandler, and a mutex handed
 // across a package boundary is a value that can be stored, copied, and unlocked by whoever holds a
-// copy — see git.WorktreeManager.LockProjectStash for the same argument.
+// copy — see `git.WorktreeManager.LockProjectStash()` for the same argument.
 func (s *Server) lockWorktreeWatched(ctx context.Context, projectID, taskID string) (func(), bool) {
 	return s.executor.LockWorktreeWatched(ctx, taskID, stream.LockWaitNoticeEvery,
 		s.appStreamMgr.LockWaitNotifier(projectID, taskID, "worktree"))
@@ -711,12 +696,10 @@ func (s *Server) generateCheckpointLabelForFork(taskID, projectID, fromMessageID
 	if err != nil {
 		return
 	}
-	// Get diff stat at the fork point
 	diffStat, _ := s.executor.WorktreeMgr().GitRunInWorktreeOutput(taskID, "diff", "--stat", "HEAD")
 	if diffStat == "" {
 		diffStat = "no diff available"
 	}
-	// Get conversation up to the checkpoint message
 	taskMsgs, _ := s.store.GetTaskMessages(taskID, task.CurrentThreadID)
 	conversation := exec.BuildConversationFromTaskMessages(taskMsgs)
 	turnText := exec.FormatConversationTurns(exec.ExtractLastTurns(conversation, 3))

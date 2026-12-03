@@ -11,12 +11,10 @@ const (
 	sessionMaxAge     = 30 * 24 * 3600 // 30 days in seconds
 )
 
-// The SESSION cookie's Secure flag comes from requestIsHTTPS: TLS terminated here, or a
-// TLS-terminating proxy that said so under MIKE_TRUST_PROXY. There is deliberately no variable for
-// it — a flag an operator has to know about is a flag that is off during the deployment it is for.
+// Nothing in the session cookie comes from a variable. Its Secure flag in particular has no variable:
+// a flag an operator has to know about is a flag that is off during the deployment it is for.
 
-// POST /api/auth/logout
-// Requires a valid session. Deletes the session and clears the cookie.
+// handleAuthLogout ends the session and clears its cookie.
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 
 	cookie, err := r.Cookie(sessionCookieName)
@@ -30,7 +28,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Detached like login: a logout whose delete is cancelled leaves the session live.
+	// A logout runs detached like a login: a cancelled delete leaves the session live.
 	ctx, cancel := s.Detached()
 	defer cancel()
 	_ = s.sessionMgr.Logout(ctx, cookie.Value)
@@ -38,10 +36,9 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	JSONResponse(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// GET /api/auth/session
-// Returns the current authentication status, and whether this install has any passkey at all — the
-// boolean is the login form's branch between "sign in" and "type the code", and nothing else about a
-// credential is ever answered here.
+// handleAuthSession answers the login gate's opening questions. Whether this install holds any passkey
+// is the login form's branch between "sign in" and "type the code", and nothing else about a credential
+// is answered here.
 func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{}
 	// A store fault leaves the field out rather than guessing: a form that does not know shows the
@@ -54,7 +51,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	// The login gate offers the CA download only when this route would answer one — the same answer the
 	// download itself and the /api/config row read.
 	body["tls_ca_available"] = s.localCAvailable()
-	// Use the same guess as the passkey ceremony to ensure consistency.
+	// The device name comes from the same reading of the user agent that the passkey ceremony makes.
 	if name, ok := guessedDeviceLabel(r.UserAgent()); ok {
 		body["device_name"] = name
 	}
@@ -76,7 +73,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 }
 
 // sessionCookie is the SESSION cookie with its secure flags. The Secure flag is decided per request
-// (see requestIsHTTPS), never once at boot: the same server answers cleartext on loopback for
+// (see `requestIsHTTPS()`), never once at boot: the same server answers cleartext on loopback for
 // development and HTTPS behind a proxy, and a boot-time answer is wrong for one of them.
 func (s *Server) sessionCookie(r *http.Request, token string, maxAge int) *http.Cookie {
 	return &http.Cookie{
@@ -94,9 +91,8 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token 
 	http.SetCookie(w, s.sessionCookie(r, token, maxAge))
 }
 
-// clearSessionCookie removes the SESSION cookie. It has to be written with the same Secure flag it
-// was set with, or the browser keeps the cookie it already has and "logout" leaves a live session
-// in the jar.
+// clearSessionCookie removes the SESSION cookie. It must be written with the Secure flag it was set
+// with, or the browser keeps the cookie it already has and a logout leaves a live session in the jar.
 func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, s.sessionCookie(r, "", -1))
 }

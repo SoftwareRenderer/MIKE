@@ -40,12 +40,12 @@ const (
 // the second lock, not the first.
 const previewDocCSPStrict = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"
 
-// previewDocCSPNoScript — the default posture: nothing runs and nothing is sent out, while the page's
+// previewDocCSPNoScript is the default posture: nothing runs and nothing is sent out, while the page's
 // own static resources still load. It is its own policy because the strict one permits script execution,
 // which a frame with a dropped sandbox attribute, or this URL opened in a tab, would then use.
 const previewDocCSPNoScript = "default-src 'none'; script-src 'none'; worker-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src * 'unsafe-inline' data: blob:; img-src * data: blob:; font-src * data: blob:; media-src * data: blob:; frame-src * data: blob:; sandbox;"
 
-// previewDocCSPNetwork — the permissive policy, reached only through the preview.serveNetwork grant.
+// previewDocCSPNetwork is the permissive policy, reached only through the preview.serveNetwork grant.
 // Its `connect-src *` includes 'self', so this is the policy that most needs the sandbox.
 const previewDocCSPNetwork = "default-src * data: blob: 'unsafe-inline'; script-src * 'unsafe-inline' data: blob:; style-src * 'unsafe-inline' data: blob:; img-src * data: blob:; font-src * data: blob:; connect-src * data: blob:; frame-src * data: blob:; worker-src * blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"
 
@@ -102,8 +102,8 @@ type previewDoc struct {
 	lastAccess time.Time
 }
 
-// previewDocContentType: natural type of the previewed file (host-derived —
-// extensions can't influence it), defaulting to text/html.
+// previewDocContentType is the natural type of the previewed file. The host derives it from the name, so
+// an extension cannot influence it, and it defaults to text/html.
 func previewDocContentType(fileName string) string {
 	ct := ""
 	if fileName != "" {
@@ -153,7 +153,7 @@ func (ps *previewStore) stopSweeper() {
 	}
 }
 
-// errPreviewTooLarge: the stored (post-rewrite) content exceeds the cap.
+// errPreviewTooLarge says the stored content, after the rewrite, exceeds the cap.
 var errPreviewTooLarge = errors.New("preview content too large")
 
 func (ps *previewStore) put(content, fileName, baseDir, dirRel string, posture previewPosture) (string, error) {
@@ -179,8 +179,8 @@ func (ps *previewStore) put(content, fileName, baseDir, dirRel string, posture p
 	return token, nil
 }
 
-// isHTMLFamilyCT — content types the browser renders as pages; only these
-// get the root-relative rewrite and the doc CSP on sibling responses.
+// isHTMLFamilyCT reports the content types a browser renders as pages. Only these get the root-relative
+// rewrite, and the doc CSP on a sibling response.
 func isHTMLFamilyCT(ct string) bool {
 	return strings.HasPrefix(ct, "text/html") ||
 		ct == "image/svg+xml" ||
@@ -207,17 +207,16 @@ var (
 	rootRelURLRe = regexp.MustCompile(`(url\(\s*["']?)(/)([^)"']*)`)
 )
 
-// rewriteRootRelative — the browser resolves "/x" against the origin (the
-// host app), but the preview site starts at the worktree, served under the
-// token. Absolute and protocol-relative refs are left alone.
+// rewriteRootRelative rewrites a root-relative ref to sit under the token. The browser resolves "/x"
+// against the origin, which is the host app, while the preview starts at the worktree. An absolute or
+// protocol-relative ref is left alone.
 func rewriteRootRelative(content, root string) string {
 	content = rewriteRootRel(content, root, rootRelAttrRe)
 	return rewriteRootRel(content, root, rootRelURLRe)
 }
 
-// rewriteRootRel — RE2 has no backreferences, so the substitution rebuilds
-// each match from its groups: prefix (group 1) + token root + ref remainder
-// (group 3).
+// rewriteRootRel rebuilds each match from its groups: prefix (group 1) + token root + ref remainder
+// (group 3). RE2 has no backreferences.
 func rewriteRootRel(content, root string, re *regexp.Regexp) string {
 	locs := re.FindAllStringSubmatchIndex(content, -1)
 	if len(locs) == 0 {
@@ -308,14 +307,13 @@ func (ps *previewStore) evictOldestLocked() {
 	delete(ps.docs, oldest)
 }
 
-// previewRand is the entropy source behind preview tokens. Package-level seam so
-// tests can exercise the mint-failure path; production always reads crypto/rand.
+// previewRand is the entropy source behind preview tokens. The package-level seam lets a test exercise
+// the mint-failure path; production always reads crypto/rand.
 var previewRand io.Reader = rand.Reader
 
-// newPreviewToken — 128 bits of randomness; the only credential for the public
-// document/asset GETs. Minting is fallible on purpose: a guessable token is an
-// unauthenticated read of the document and every sibling under its asset root, so
-// a failed entropy read fails the request instead of falling back.
+// newPreviewToken mints 128 bits of randomness, the only credential of the public document and asset
+// GETs. Minting is fallible on purpose: a guessable token is an unauthenticated read of the document and
+// every sibling under its asset root, so a failed entropy read fails the request and does not fall back.
 func newPreviewToken() (string, error) {
 	b := make([]byte, 16)
 	if _, err := io.ReadFull(previewRand, b); err != nil {
@@ -334,9 +332,8 @@ type previewServeRequest struct {
 	Posture string `json:"posture"`
 }
 
-// HandlePreviewServe — POST /api/preview (session + CSRF). url is the doc's
-// directory under the token, so relative refs resolve against the file's
-// siblings.
+// HandlePreviewServe stores one document and answers the URL it is served at. The url is the doc's
+// directory under the token, so a relative ref resolves against the file's siblings.
 func (s *Server) HandlePreviewServe(w http.ResponseWriter, r *http.Request) {
 	// +8 KB slack over the cap for JSON framing/escaping.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, previewMaxContent+8192))
@@ -375,8 +372,7 @@ func (s *Server) HandlePreviewServe(w http.ResponseWriter, r *http.Request) {
 		baseDir = worktreeRoot // widened asset root: the whole worktree
 		rel, err := filepath.Rel(worktreeRoot, dir)
 		if err != nil || !fsutil.RelInsideRoot(rel) {
-			// The file is outside the worktree (a workspace-only path): use
-			// its own directory as the asset root instead.
+			// The file sits outside the worktree, so its own directory becomes the asset root.
 			baseDir = dir
 		} else if rel != "." {
 			dirRel = filepath.ToSlash(rel)
@@ -404,12 +400,10 @@ func (s *Server) HandlePreviewServe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// HandlePreviewGet — public GET /api/preview/{token}[/...]; the token is
-// the only credential (the preview iframe has an opaque origin and can't
-// send a session cookie). The doc serves at its own directory under the
-// token; other paths are sibling files from the worktree. Sibling pages
-// carry the doc's CSP, so a page the doc navigates to keeps the same egress
-// posture.
+// HandlePreviewGet serves the stored document or one of its siblings. The route is public: the token is
+// the only credential, because a preview iframe has an opaque origin and cannot send a session cookie.
+// The doc serves at its own directory under the token; another path is a sibling file from the worktree.
+// A sibling page carries the doc's CSP, so a page the doc navigates to keeps the same egress posture.
 func (s *Server) HandlePreviewGet(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	if token == "" {
@@ -417,9 +411,8 @@ func (s *Server) HandlePreviewGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc := s.previewStore.get(token)
-	// A real page load (not a css/js/img subresource)? The preview frame is a
-	// subframe, and Chromium sends Sec-Fetch-Dest: "iframe" for in-subframe
-	// navigations, not "document".
+	// A page load, or a css/js/img subresource? The preview frame is a subframe, and Chromium sends
+	// Sec-Fetch-Dest: "iframe" for a navigation inside a subframe, not "document".
 	isDocNav := func() bool {
 		dest := r.Header.Get("Sec-Fetch-Dest")
 		return dest == "document" || dest == "iframe"
@@ -449,8 +442,8 @@ func (s *Server) HandlePreviewGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// The token root: the doc's directory when the file is at the worktree
-	// root, otherwise the worktree root itself (no listing).
+	// The token root: the doc's directory when the file sits at the worktree root, otherwise the worktree
+	// root itself, which answers no listing.
 	if rel == "" {
 		if doc.dirRel == "" {
 			if !strings.HasSuffix(r.URL.Path, "/") {
@@ -468,8 +461,8 @@ func (s *Server) HandlePreviewGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The doc's own directory: /token/<dirRel>/ (a file at the worktree root
-	// has dirRel "" and was handled at the token root above).
+	// The doc's own directory: /token/<dirRel>/. A file at the worktree root has dirRel "" and was
+	// answered at the token root above.
 	if rel == doc.dirRel {
 		if !strings.HasSuffix(r.URL.Path, "/") {
 			http.Redirect(w, r, "/api/preview/"+token+"/"+doc.dirRel+"/", http.StatusMovedPermanently)
@@ -549,10 +542,9 @@ func (s *Server) HandlePreviewGet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// HandlePreviewNav — GET /api/preview-nav/{token} (session-authed). Returns
-// the last page load under the token; the extension asks this after a frame
-// load it didn't start, and allows the navigation only if a fresh record
-// came back.
+// HandlePreviewNav answers the last page load under the token; the route is session-authed. An extension
+// asks it after a frame load it did not start, and allows the navigation only when a fresh record comes
+// back.
 func (s *Server) HandlePreviewNav(w http.ResponseWriter, r *http.Request) {
 	seq, nav, ok := s.previewStore.lastNav(r.PathValue("token"))
 	if !ok {
@@ -568,15 +560,14 @@ func (s *Server) HandlePreviewNav(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// HandlePreviewDelete — DELETE /api/preview/{token} (session + CSRF); the
+// HandlePreviewDelete forgets one preview token. The route is session-authed and CSRF-guarded, and the
 // TTL sweep is the backstop.
 func (s *Server) HandlePreviewDelete(w http.ResponseWriter, r *http.Request) {
 	s.previewStore.delete(r.PathValue("token"))
 	JSONResponse(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// resolvePreviewAsset resolves rel under baseDir, rejecting traversal and
-// symlink escapes.
+// resolvePreviewAsset resolves rel under baseDir, and rejects traversal and symlink escapes.
 func (s *Server) resolvePreviewAsset(baseDir, rel string) (string, error) {
 	if rel == "" || strings.ContainsRune(rel, 0) {
 		return "", errors.New("invalid path")
@@ -609,7 +600,8 @@ var previewAssetCT = map[string]bool{
 	"audio/aac": true, "audio/flac": true, "audio/webm": true,
 }
 
-// previewAssetContentType: the extension's type, and whether that type may be served at all.
+// previewAssetContentType returns the type a preview of path would carry, and whether that type may be
+// served at all.
 func previewAssetContentType(path string) (string, bool) {
 	ct := mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
 	if ct == "" {
@@ -623,9 +615,9 @@ func previewAssetContentType(path string) (string, bool) {
 	return ct, previewAssetCT[base]
 }
 
-// resolveWorktreeForFile: host worktree for project/task (task worktree or
-// project root) + /home/sandbox/<name>/… → host path translation. The task is
-// honoured only when it belongs to the project — see requireTaskOwnership.
+// resolveWorktreeForFile returns the host worktree for project and task (the task's worktree, or the
+// project root) plus the host path of a /home/sandbox/<name>/… spelling. The task is honoured only when
+// it belongs to the project — see `requireTaskOwnership()`.
 func (s *Server) resolveWorktreeForFile(project *types.Project, taskID, path string) (string, string, error) {
 	if err := s.requireTaskOwnership(project, taskID); err != nil {
 		return "", "", err
@@ -671,7 +663,7 @@ func (s *Server) resolveFSFilePath(projectID, taskID, filePath string) (worktree
 		}
 		return "", "", "", errs.Operation("resolve worktree", err)
 	}
-	// Relative paths resolve against the worktree root defensively.
+	// A relative path names a file under the worktree root.
 	if !filepath.IsAbs(hostPath) {
 		hostPath = filepath.Join(worktreePath, hostPath)
 	}
