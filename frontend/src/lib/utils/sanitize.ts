@@ -1,29 +1,31 @@
 /**
- * The one place core turns markup someone else wrote into an HTML string it will render: chat and
- * tool output, agent descriptions, language-server documentation. `html-sinks.py` fails the gate when
- * a sink stops importing this module.
+ * The one place core turns markup someone else wrote into an HTML string it renders: chat and tool
+ * output, agent descriptions, language-server documentation. Everything untrusted passes here, and
+ * `html-sinks.py` fails when a sink stops importing this module.
  *
- * The refusals below and why each is that shape: `docs/markup-sanitizing.md → The Sanitizer`.
- * `__tests__/sanitize.unit.ts` pins them as a payload list, measured on the pinned DOMPurify.
+ * The refusals and why each is that shape: `docs/markup-sanitizing.md → The Sanitizer`. The payload
+ * list, measured on the pinned DOMPurify: `__tests__/sanitize.unit.ts`.
  */
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { storeBounded } from '$lib/utils/bounded-map';
 
-/** Attributes no untrusted fragment may carry, whatever their value. A mutable array only because
- * that is what DOMPurify's config type accepts. */
+/** Attributes no untrusted fragment may carry, whatever their value. The array is mutable because
+ * DOMPurify's config type accepts a mutable array. */
 const FORBID_ATTR: string[] = ['style', 'id', 'name'];
 
 /**
- * A class token a fragment may keep: the two color-only shapes a renderer this app feeds emits —
- * `marked`'s fence label, and the editor theme's class for a tag (`ͼ`-prefixed today). The attack
- * and the stylesheet gate beside it: `docs/markup-sanitizing.md → Class Adoption and the Stylesheet`.
+ * KEPT_CLASS is the two class token shapes a fragment may keep: the color-only ones a renderer this
+ * app feeds emits — `marked`'s fence label, and the editor theme's class for a tag (`ͼ`-prefixed).
+ * A class selects a rule the application already shipped, so an unfiltered token carries the layout
+ * power the `style` refusal exists to deny. The attack and the stylesheet gate beside it:
+ * `docs/markup-sanitizing.md → Class Adoption and the Stylesheet`.
  */
 const KEPT_CLASS = /^(?:language-[\w.-]+|\u037c[\w-]+)$/;
 
 /**
- * Drop every class token `KEPT_CLASS` does not cover. Per token, because one span carries the
- * classes for more than one tag.
+ * keepRecognizedClasses drops every class token `KEPT_CLASS` does not cover. It works per token
+ * because one element carries the classes of more than one tag.
  */
 function keepRecognizedClasses(root: Element): void {
     for (const el of Array.from(root.querySelectorAll('[class]'))) {
@@ -33,14 +35,13 @@ function keepRecognizedClasses(root: Element): void {
     }
 }
 
-/** Elements no untrusted fragment may carry, whatever they contain. Mutable for the same reason as
- * `FORBID_ATTR`; `style` is listed because DOMPurify keeps a nested one. */
+/** Elements no untrusted fragment may carry, whatever they contain. Mutable for the reason named at
+ * `FORBID_ATTR`; `style` is listed because DOMPurify keeps one nested in a container. */
 const FORBID_TAGS: string[] = ['form', 'style'];
 
 /**
- * Sanitize an HTML fragment authored outside this app.
- *
- * `forbidTags` adds to `FORBID_TAGS` for one call site's reason; it cannot re-allow anything.
+ * sanitizeHTML filters an HTML fragment authored outside this app. `forbidTags` adds to
+ * `FORBID_TAGS` for one call site and cannot re-allow anything.
  */
 export function sanitizeHTML(html: string, forbidTags?: readonly string[]): string {
     const tags = forbidTags?.length ? [...FORBID_TAGS, ...forbidTags] : FORBID_TAGS;
@@ -98,15 +99,14 @@ const embeddingMarkdown = new Marked({ async: false }).use({
 export const MARKDOWN_RENDER_CACHE_MAX = 200;
 
 /**
- * Rendered runs keyed by their source: a streaming answer asks for its finished paragraphs again on
- * every token flush, so anything the output starts to depend on has to join the key.
+ * renderedMarkdown holds rendered runs keyed by their source. A streaming answer asks again for its
+ * finished paragraphs on every token flush, so every input the output depends on is part of the key.
  */
 const renderedMarkdown = new Map<string, string>();
 
 /**
- * Markdown authored outside this app, rendered and sanitized in one step — what every chat-side sink
- * needs. `async: false` is required, not stylistic: without it `marked` returns a promise and the sink
- * stringifies `[object Promise]`.
+ * markdownToSafeHTML renders and sanitizes Markdown authored outside this app in one step. `async: false`
+ * is required: without it `marked` returns a promise and the sink renders `[object Promise]`.
  */
 export function markdownToSafeHTML(markdown: string): string {
     const cached = renderedMarkdown.get(markdown);
@@ -123,9 +123,9 @@ const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const REFERRING_ATTRS = ['href', 'xlink:href', 'src'];
 
 /**
- * A generated SVG *document* headed for an `<img>`, or `''` if it is not one — the only markup this app
- * keeps `style` on, because these bytes become an image of their own. Isolation model:
- * `docs/markup-sanitizing.md → Mermaid Diagrams`.
+ * svgImageMarkup returns a generated SVG *document* headed for an `<img>`, or `''` when the markup is
+ * not one. It is the only markup this app keeps `style` on, because these bytes become an image of
+ * their own. Isolation model: `docs/markup-sanitizing.md → Mermaid Diagrams`.
  */
 export function svgImageMarkup(markup: string): string {
     if (!markup) return '';
@@ -156,9 +156,9 @@ export function safeCSSValue(value: string, fallback: string): string {
 }
 
 /**
- * An icon file's contents, accepted only as a lone `<svg>` root — otherwise nothing. Every `Icon.svelte`
- * `src` today is a `?raw` import, and this check is what still holds if the next one comes from a
- * manifest instead.
+ * singleSvgMarkup accepts an icon file's contents as a lone `<svg>` root, and nothing otherwise.
+ * `Icon.svelte` reads icon markup only through this function, so a manifest-supplied file is filtered
+ * as a build-time `?raw` import is.
  */
 export function singleSvgMarkup(markup: string): string {
     if (!markup) return '';
@@ -168,8 +168,8 @@ export function singleSvgMarkup(markup: string): string {
     keepRecognizedClasses(body);
     const kids = Array.from(body.children);
     if (kids.length !== 1 || kids[0].tagName.toLowerCase() !== 'svg') return '';
-    // Text beside the root is a second payload riding along with the icon; text inside it is the
-    // icon's own content and is inert.
+    // Text beside the root is a second payload. Text inside the root is the icon's own content and is
+    // inert.
     const beside = Array.from(body.childNodes).filter(n => n.nodeType === Node.TEXT_NODE);
     if (beside.some(n => (n.textContent ?? '').trim() !== '')) return '';
     return kids[0].outerHTML;

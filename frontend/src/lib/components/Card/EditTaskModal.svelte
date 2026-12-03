@@ -49,7 +49,6 @@
     let subtasksAutoMergeDraft = $state(true);
     let branchDraft = $state('');
 
-    // Branch list for selector
     let branches = $state<string[]>([]);
 
     // Look up the live task from the board so auto-merge values stay in sync
@@ -88,7 +87,7 @@
     });
 
     let titleInput: HTMLInputElement | null = null;
-    // Track the initial operating mode so we can restore it when switching away from agent
+    // The mode the task was saved with; restored when the model stops being an agent model.
     let initialOperatingMode = $state('act');
 
     $effect(() => {
@@ -117,7 +116,6 @@
         if (providerUrl.startsWith(AGENT_URL_PREFIX) || (provider && isAgentProvider(provider))) {
             operatingModeDraft = 'explore';
         } else if (operatingModeDraft === 'explore') {
-            // Switching away from agent: restore the original mode
             operatingModeDraft = initialOperatingMode;
         }
     }

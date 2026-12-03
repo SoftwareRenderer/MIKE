@@ -49,7 +49,7 @@ resolve() {
 		fi
 	done
 
-	# Finally PATH, which may hold a distro/vendored build we know nothing about.
+	# Finally PATH, which may hold a distro or vendored build the gate knows nothing about.
 	if command -v "$tool" >/dev/null 2>&1; then
 		command -v "$tool"
 		return 0

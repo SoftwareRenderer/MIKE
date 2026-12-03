@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Unit tests for turning a drop event into files + the paths they were dropped with.
 import { describe, it, expect } from 'vitest';
 import {
     collectDroppedFiles,
@@ -9,8 +8,8 @@ import {
     MAX_DROP_FILES,
 } from '$lib/utils/file-drop';
 
-// The entry API is browser-internal; these build just enough of it to drive the
-// walk, including the batched readEntries a real Chromium hands out.
+// The entry API is browser-internal; these build only what the walk needs, including the
+// batched readEntries a real Chromium hands out.
 type EntryOk = (entries: unknown[]) => void;
 
 function fileEntry(name: string, content = 'x'): unknown {
@@ -32,9 +31,9 @@ function unreadableFileEntry(name: string): unknown {
 }
 
 /**
- * A directory whose children arrive in `batchSize` chunks — Chromium's real cap is
- * ~100 — counting how many readers were created so a test can prove the walk drains
- * one reader instead of restarting a new one per batch.
+ * `dirEntry` — a directory whose children arrive in `batchSize` chunks (Chromium's cap is ~100), counting
+ * the readers created so a test can prove the walk drains one reader instead of starting a new one per
+ * batch.
  */
 function dirEntry(name: string, children: unknown[], batchSize = 100, stats = { readers: 0 }): unknown {
     return {

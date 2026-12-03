@@ -1,4 +1,4 @@
-/** This module holds the two key decisions a branch list makes, kept pure so they are testable without a browser. */
+/** branch-rows.ts holds the two key decisions a branch list makes, kept pure so a test needs no browser. */
 
 /** matchesBranch tells whether a query names a ref, matched case-insensitively anywhere in it. An empty
  * query names everything. */

@@ -94,7 +94,7 @@ describe('declared syntax: tokenizing', () => {
   });
 
   it('colors a called name and an upper-case name, which is what the word lists cannot know', () => {
-    // The reported line, verbatim: before these rules it produced three styled ranges in all.
+    // The reported line, verbatim: without these rules it produces three styled ranges in all.
     const state = stateWith(
       'func formatChatHistory(messages []types.ChatMessage, skipSummaryMsg bool) string {',
       { ...SPEC, keywords: [...(SPEC.keywords || []), 'func'], types: [...(SPEC.types || []), 'bool'] },
@@ -123,7 +123,7 @@ describe('declared syntax: tokenizing', () => {
     const neither = stateWith(doc, { ...SPEC, capitalized_types: false, call_as_function: false });
     const off = new Map(tokens(neither));
     expect(off.get('function')).toBe('keyword');
-    // Both rules off is the old guarantee: a name in no word list is styled by nothing.
+    // Both rules off: a name in no word list is styled by nothing.
     expect(off.has('plainThing')).toBe(false);
     expect(off.has('Thing')).toBe(false);
   });

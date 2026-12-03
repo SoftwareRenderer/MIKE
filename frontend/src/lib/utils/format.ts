@@ -1,22 +1,15 @@
 /**
- * Shared text/number formatting helpers.
+ * format.ts holds the shared text and number formatting.
  *
- * Consolidates implementations that previously lived as byte-identical copies
- * in ContextUsage, CompressContextDialog, StatsModal, sticky-scroll and
- * FileSearchPanel. The canonical escapeHtml here is the strictest of the old
- * copies (it also escapes `'`), so output is safe in attribute context too.
- *
- * Number formatting here follows the ACTIVE locale (`$lib/i18n/runtime.svelte`), never
- * the browser default and never a value cached against an older locale. Currency stays
- * USD throughout — this is grouping and symbol shape, not currency conversion.
+ * Number formatting here follows the ACTIVE locale (`$lib/i18n/runtime.svelte`), never the browser
+ * default, and never a value cached against an older locale. Currency stays USD throughout — this is
+ * grouping and symbol shape, not currency conversion.
  */
 import { activeLocale } from '$lib/i18n/runtime.svelte';
 
 /**
- * Escape HTML special characters in a string.
- *
- * Quotes are included so the result is safe in an attribute as well as a
- * text node — callers build HTML strings that carry `class="…"` attributes
+ * escapeHtml escapes the HTML special characters of a string. Quotes are included so the result is safe
+ * in an attribute as well as a text node — callers build HTML strings that carry `class="…"` attributes
  * next to the escaped content.
  */
 export function escapeHtml(text: string): string {
@@ -28,7 +21,7 @@ export function escapeHtml(text: string): string {
         .replace(/'/g, '&#39;');
 }
 
-/** Compact token count: 1234 → "1.2K", 2500000 → "2.5M", 999 → "999". */
+/** formatTokens is the compact token count: 1234 → "1.2K", 2500000 → "2.5M", 999 → "999". */
 export function formatTokens(n: number): string {
     if (n >= 1_000_000) return compactNumber(n / 1_000_000, 1) + 'M';
     if (n >= 1_000) return compactNumber(n / 1_000, 1) + 'K';
@@ -36,9 +29,9 @@ export function formatTokens(n: number): string {
 }
 
 /**
- * Byte count with a binary unit: 900 → "900 B", 2048 → "2.0 KB", 5 MiB → "5.0 MB".
- * Sizes here are file contents, which are counted in 1024-byte blocks, so the units
- * are binary even though the label reads "KB"/"MB".
+ * formatBytes is a byte count with a binary unit: 900 → "900 B", 2048 → "2.0 KB", 5 MiB → "5.0 MB".
+ * Sizes here are file contents, counted in 1024-byte blocks, so the units are binary even though the
+ * label reads "KB"/"MB".
  */
 export function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${compactNumber(bytes, 0)} B`;
@@ -47,25 +40,22 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * Memory in whole megabytes, grouped per the active locale: 13624 → "13,624 MB".
+ * formatMB is memory in whole megabytes, grouped per the active locale: 13624 → "13,624 MB".
  *
- * Distinct from formatBytes, which compacts to one decimal for file sizes, and from
- * memory-stats' formatMemoryLimitMB, which answers "No limit" for 0 and prints a project's cap
- * ungrouped — a ceiling an operator compares against installed RAM is neither of those.
+ * formatBytes compacts to one decimal for file sizes, and memory-stats' formatMemoryLimitMB answers
+ * "No limit" for 0 and prints a project's cap ungrouped. A ceiling an operator compares against
+ * installed RAM is neither of those.
  */
 export function formatMB(mb: number): string {
     return new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: 0 }).format(mb) + ' MB';
 }
 
 /**
- * A number rendered in the active locale WITHOUT digit grouping, at `digits` decimals.
- *
- * This is what makes `formatTokens`/`formatBytes` locale-aware without changing their
- * shape: the decimal separator localizes ("1,2K" in `de`) while the mantissa stays a
- * scale, not an amount — grouping inside a compact number ("1,000.0K") would be wrong,
- * and `999_999 → "1000.0K"` is a pinned output. The thresholds and the `toFixed` rounding
- * are the long-standing ones; `toFixed` first, then re-print, so no second rounding step
- * can move a value a tenth.
+ * compactNumber renders a number in the active locale without digit grouping, at `digits` decimals. It
+ * is what makes `formatTokens` and `formatBytes` locale-aware without changing their shape: the decimal
+ * separator localizes ("1,2K" in `de`) while the mantissa stays a scale, not an amount — grouping
+ * inside a compact number ("1,000.0K") would be wrong, and `999_999 → "1000.0K"` is a pinned output.
+ * `toFixed` runs first, then the reprint, so no second rounding step can move a value a tenth.
  */
 function compactNumber(value: number, digits: number): string {
     return Number(value.toFixed(digits)).toLocaleString(activeLocale(), {
@@ -76,14 +66,10 @@ function compactNumber(value: number, digits: number): string {
 }
 
 /**
- * The USD symbol for the active locale ("$", "US$", "$US") — the bare symbol, for
- * decorating a form field. `formatCost` does NOT use this: it lets ICU place the
- * symbol, which puts it AFTER the amount in German and French.
- *
- * The cache is keyed by the locale it was derived from, so it cannot go stale. It used
- * to be one module-level `let` computed once from `undefined`, which was harmless only
- * while the locale could not change: the first call in a session pinned "$" for a user
- * who then switched language.
+ * usdSymbol is the bare USD symbol of the active locale ("$", "US$", "$US"), for decorating a form
+ * field. `formatCost` does not use it: ICU places that symbol, which puts it after the amount in German
+ * and French. The cache is keyed by the locale each symbol was derived from, so a language change
+ * cannot leave a stale one behind.
  */
 const usdSymbolByLocale = new Map<string | undefined, string>();
 export function usdSymbol(): string {
@@ -102,16 +88,14 @@ export function usdSymbol(): string {
 }
 
 /**
- * Format a USD cost with locale-aware grouping: 4 decimals below $1, 2 above.
- * Non-positive costs render as `empty` ("" for the chat badge's "hide the
- * cost entirely" semantics, "-" for the stats table's "no data" cell).
+ * formatCost formats a USD cost with locale-aware grouping: 4 decimals below $1, 2 above. A
+ * non-positive cost renders as `empty` ("" for the chat badge's "hide the cost entirely" semantics, "-"
+ * for the stats table's "no data" cell).
  *
- * One ICU currency format does the whole job — symbol, placement, grouping, decimal
- * separator — because assembling them by hand is how a prefix-only symbol ends up in
- * front of an amount in a language that writes it after. In `en` the output is
- * byte-identical to the old `symbol + toLocaleString(...)`; the digits rule is applied
- * through `Intl` so the rounding stays the long-standing one (`toFixed` first, then
- * print at exactly that many decimals).
+ * One ICU currency format does the whole job — symbol, placement, grouping, decimal separator — because
+ * assembling them by hand is how a prefix-only symbol ends up in front of an amount in a language that
+ * writes it after. The digits rule goes through `Intl`: `toFixed` first, then print at exactly that many
+ * decimals, so one rounding step decides.
  */
 export function formatCost(cost: number, empty = ''): string {
     if (cost <= 0) return empty;

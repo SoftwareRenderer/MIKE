@@ -10,7 +10,7 @@ import (
 )
 
 // The cache is the part of the offer that can be wrong without anyone noticing, so every test here
-// counts dials: what a turn costs, and what makes it pay again.
+// counts dials: what a turn costs, and what makes it dial again.
 
 // fakeSource is the registered registry.
 type fakeSource struct {
@@ -67,8 +67,8 @@ func TestOfferForAProjectThatEnabledNothing(t *testing.T) {
 	}
 }
 
-// The offer names a tool after both its owners, so two servers with the same tool cannot collide, and
-// carries the server's own schema and label.
+// The offer names a tool after both of its owners, so two servers listing the same tool cannot collide,
+// and the spec carries the server's own schema and label.
 func TestOfferedNameAndSpec(t *testing.T) {
 	reg, _, _ := registryFixture(t)
 	specs := reg.SpecsForProject(context.Background(), "p-on")
@@ -93,8 +93,8 @@ func TestOfferedNameAndSpec(t *testing.T) {
 	}
 }
 
-// The lookup is the offer: a tool of a server this project did not enable is not resolvable, which is
-// what makes dispatch's refusal real rather than a courtesy.
+// The lookup reads the offer: a tool of a server this project did not enable is not resolvable, so
+// dispatch's refusal is the same answer the offer gave.
 func TestLookupFollowsTheOffer(t *testing.T) {
 	reg, _, _ := registryFixture(t)
 	ctx := context.Background()
@@ -115,7 +115,7 @@ func TestLookupFollowsTheOffer(t *testing.T) {
 	}
 }
 
-// A listing is reused until it goes stale or the row changes: a turn must not pay for a dial the last
+// A listing is reused until it goes stale or the row changes, so a turn does not make a dial the last
 // turn already made.
 func TestListingIsReusedUntilTheRowChanges(t *testing.T) {
 	reg, fake, _ := registryFixture(t)
@@ -136,7 +136,7 @@ func TestListingIsReusedUntilTheRowChanges(t *testing.T) {
 	}
 
 	// The same id under a different URL is a different server as far as the cache is concerned: the
-	// offer dials again instead of answering from the listing taken for the old row.
+	// offer dials again rather than answering from the listing taken for the old row.
 	moved := registered(fake.URL+"/moved", 5)
 	changed := NewRegistry(fakeSource{servers: []types.MCPServer{moved}},
 		fakeProjects{byID: map[string][]string{"p-on": {moved.ID}}}, testID)
@@ -173,7 +173,7 @@ func TestUnlistableServerOffersNothingAndSaysWhy(t *testing.T) {
 }
 
 // hasLine reports whether one captured line holds all the fragments, which is how a level and its
-// sentence are checked together rather than trusting a substring of the whole buffer.
+// sentence are checked together rather than over the whole buffer.
 func hasLine(lines []string, fragments ...string) bool {
 	for _, line := range lines {
 		found := true
@@ -190,7 +190,7 @@ func hasLine(lines []string, fragments ...string) bool {
 	return false
 }
 
-// Probe is the click that says "look again now": it lists over the cache and the offer sees the result.
+// Probe is the click that re-lists now: it lists over the cache, and the offer sees the result.
 func TestProbeOverwritesAFailure(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true})
 	dead := registered("http://127.0.0.1:1/mcp", 1)

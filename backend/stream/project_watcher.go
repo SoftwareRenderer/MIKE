@@ -13,8 +13,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// isInternalPathInProject judges a watched event by the same internal-file rule the diff panel uses.
-// That rule reads a project-relative path, so the absolute event name is made relative first.
+// isInternalPathInProject judges a watched event by the internal-file rule the diff panel uses. That rule
+// reads a project-relative path, so the absolute event name is made relative first.
 func isInternalPathInProject(absPath, projectRoot string) bool {
 	rel, err := filepath.Rel(projectRoot, absPath)
 	if err != nil {
@@ -25,8 +25,8 @@ func isInternalPathInProject(absPath, projectRoot string) bool {
 
 type fsBroadcastFn func(projectID, repoRoot, op, path string)
 
-// ProjectWatcher detects file create/delete events in project directories via fsnotify.
-// A single shared fsnotify.Watcher monitors all project directories.
+// ProjectWatcher detects file create and delete events in project directories. One fsnotify.Watcher serves
+// every project.
 type ProjectWatcher struct {
 	mu        sync.Mutex
 	watcher   *fsnotify.Watcher
@@ -111,7 +111,7 @@ func (pw *ProjectWatcher) Close() {
 	logging.For(logging.Watcher).Info("closed")
 }
 
-// StartEventLoop runs the fsnotify event loop. Call in a goroutine.
+// StartEventLoop runs the fsnotify event loop. Call it in a goroutine.
 func (pw *ProjectWatcher) StartEventLoop() {
 	runWatcherEventLoop(pw.watcher, "project-watcher", pw.handleEvent)
 }
@@ -133,9 +133,8 @@ func (pw *ProjectWatcher) handleEvent(event fsnotify.Event) {
 		return
 	}
 
-	// Ignore atomic-write temporaries to avoid broadcasting files that are
-	// immediately renamed away. The worktree watcher skips the same names
-	// via git.ShouldIgnoreFile.
+	// An atomic-write temporary is renamed away immediately, so broadcasting it would announce a file
+	// that no longer exists. The worktree watcher skips the same names through git.ShouldIgnoreFile.
 	if fsutil.IsAtomicTemp(event.Name) {
 		pw.mu.Unlock()
 		return

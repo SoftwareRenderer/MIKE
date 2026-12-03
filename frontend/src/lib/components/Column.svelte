@@ -106,7 +106,6 @@
             if (taskId && canDrop && !canDrop(taskId, columnId)) continue;
             if (taskId) onDrop(taskId);
         }
-        // Clear multi-select after a successful drop
         if (multiSelect && multiSelect.hasSelection) {
             multiSelect.clear();
         }

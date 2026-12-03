@@ -12,7 +12,6 @@ test.describe('Find in Files', () => {
         await selectProject(page, await getProjectId(page));
         await page.waitForSelector('.card, .empty-state, .file-tree', { timeout: 10000 });
 
-        // Open the Explorer view
         await page.locator('.explorer-btn').click();
         await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 10000 });
     });

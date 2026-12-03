@@ -6,14 +6,14 @@ import (
 	"sync"
 )
 
-// MaxCaptureBytes bounds how many bytes of a command's output this process keeps. It is not
-// Truncate, which runs after the whole output is already in memory: a tool command writes
-// whatever it likes, so the capture itself has to stop somewhere.
+// MaxCaptureBytes bounds how many bytes of a command's output this process keeps. A tool command
+// writes whatever it likes, so the capture stops here; Truncate runs later, once the whole output
+// is already in memory.
 const MaxCaptureBytes = 1 << 20
 
-// CapText bounds text that arrived whole — a tool answer rather than a stream being written into a
-// Capture. It keeps the same number of bytes and appends the same marker, so a reader cannot tell
-// a capped answer from a capped command by its tail.
+// CapText bounds text that arrived whole, such as a tool answer, rather than a stream written
+// into a Capture. It keeps the same byte count and appends the same marker, so a reader cannot
+// tell a capped answer from a capped command by its tail.
 func CapText(text string) string {
 	if len(text) <= MaxCaptureBytes {
 		return text
@@ -21,18 +21,18 @@ func CapText(text string) string {
 	return text[:MaxCaptureBytes] + CaptureMarker(len(text)-MaxCaptureBytes)
 }
 
-// CaptureMarker is appended once when output was dropped; a silent cut reads as "that was
-// all the command printed".
+// CaptureMarker is appended once when output was dropped. A cut with no marker reads as the
+// command having printed everything.
 func CaptureMarker(dropped int) string {
 	return "\n… (output truncated at " + strconv.Itoa(MaxCaptureBytes) + " bytes; " +
 		strconv.Itoa(dropped) + " more bytes dropped)"
 }
 
-// Capture accumulates a command's output up to MaxCaptureBytes and implements io.Writer, so
-// it goes straight into exec.Cmd.Stdout/Stderr. Write always reports the full length and a
-// nil error: a short count makes io.Copy stop and lose the rest. The mutex is for callers
-// that hand one Capture to both copiers — os/exec guarantees a single goroutine only when
-// Stdout and Stderr are the same writer object.
+// Capture accumulates a command's output up to MaxCaptureBytes and implements io.Writer, so it
+// goes straight into exec.Cmd.Stdout/Stderr. Write always reports the full length and a nil
+// error: a short count makes io.Copy stop and lose the rest. The mutex serves a caller that hands
+// one Capture to both copiers — os/exec guarantees one goroutine only when Stdout and Stderr are
+// the same writer object.
 type Capture struct {
 	mu      sync.Mutex
 	buf     bytes.Buffer
@@ -68,7 +68,7 @@ func (c *Capture) String() string {
 }
 
 // Truncated reports whether bytes were dropped and how many. String carries the marker a person
-// reads; this is the same fact without parsing that sentence.
+// reads; this returns the same fact without that sentence.
 func (c *Capture) Truncated() (bool, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

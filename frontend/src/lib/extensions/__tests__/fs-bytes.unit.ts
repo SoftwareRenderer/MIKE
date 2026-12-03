@@ -69,7 +69,7 @@ function respondWith(blob: Blob, ok = true, status = 200) {
     apiFetchMock.mockResolvedValue(ok ? fakeResponse(blob, status) : fakeResponse(JSON.stringify({ error: 'no such file' }), status));
 }
 
-/** The query the handler actually sent, from the n-th call (0-based). */
+/** The query the handler sent, from the n-th call (0-based). */
 function sentQuery(n = 0): URLSearchParams {
     const url = apiFetchMock.mock.calls[n]?.[0] as string;
     return new URLSearchParams(url.split('?')[1] ?? '');

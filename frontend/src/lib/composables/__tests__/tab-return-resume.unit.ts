@@ -17,7 +17,7 @@ describe('createTabReturn', () => {
     }
 
     beforeEach(() => {
-        // jsdom reports a page that is not visible at all; every case here is a window the user can see.
+        // jsdom reports a page that is not visible at all; every case here is a window the person can see.
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
     });
     afterEach(() => {
