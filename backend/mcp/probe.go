@@ -10,8 +10,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// The Test action answers over the cache and writes nothing to storage: the row it dials is the form's
-// current values, so an unsaved URL and an unsaved token are both exercised. Its transport is
+// The Test action answers over the cache and writes nothing to storage: the row it dials holds the
+// form's current values, so an unsaved URL and an unsaved token are both exercised. Its transport is
 // `POST /api/mcp/test`, so this package names no net/http type.
 
 // TestRequest is what the Test action is asked about. A header whose value is types.MaskedSecret asks
@@ -42,9 +42,9 @@ type TestAnswer struct {
 	Dropped int    `json:"dropped,omitzero"`
 }
 
-// ProbeForm dials the server the form describes and lists it. A server that could not be reached is a
-// verdict with a kind and a sentence, not an error; only a body there is no point dialling is an error,
-// and it names the field the same way a save of that row would.
+// ProbeForm dials the server the form describes and lists its tools. A server that cannot be reached
+// produces a verdict with a kind and a sentence, not an error. Only a body worth no dial is an error,
+// and it names the field the same way a save of that row does.
 func (r *Registry) ProbeForm(ctx context.Context, body TestRequest) (TestAnswer, error) {
 	server, withheld, err := r.probeTarget(body)
 	if err != nil {
@@ -61,8 +61,8 @@ func (r *Registry) ProbeForm(ctx context.Context, body TestRequest) (TestAnswer,
 		answer.Kind = string(failureKind(probeErr))
 		answer.Message = probeErr.Error()
 		if withheld {
-			// A server that was never offered the credential needs a different fix from one that
-			// rejected it, and the status code cannot tell the two apart.
+			// A server that never received the credential needs a different fix from one that rejected
+			// it, and the status code cannot tell the two apart.
 			answer.Message = withheldTokenNotice + " " + answer.Message
 		}
 		return answer, nil
@@ -78,8 +78,8 @@ func (r *Registry) ProbeForm(ctx context.Context, body TestRequest) (TestAnswer,
 const withheldTokenNotice = "A saved token was not sent, because this address names a different host " +
 	"than the saved server; re-enter the token to test this address with it."
 
-// probeTarget is the form's row as a registered server. A masked header comes from the registry, never
-// the request, and is spent only on the host that row names. withheld says a header was held back.
+// probeTarget is the form's row as a registered server. A masked header comes from the registry, never from
+// the request, and is spent only on the host that row names. withheld reports a header held back.
 func (r *Registry) probeTarget(body TestRequest) (types.MCPServer, bool, error) {
 	if strings.TrimSpace(body.URL) == "" {
 		return types.MCPServer{}, false, errors.New("url is required")
@@ -137,8 +137,8 @@ func (r *Registry) probeTarget(body TestRequest) (types.MCPServer, bool, error) 
 	return server, withheld, nil
 }
 
-// storedRow is one registered server by id, with its header values opened. An unregistered id has none,
-// which reads as the zero row.
+// storedRow is one registered server by id, with its header values opened. An unregistered id has no
+// row, which reads as the zero row.
 func (r *Registry) storedRow(id string) types.MCPServer {
 	if id == "" {
 		return types.MCPServer{}
@@ -172,8 +172,8 @@ func reportName(raw string) string {
 	return "the server"
 }
 
-// failureKind is the classification a caller answers with. A failure that is not one of ours is
-// reported as the server not answering, which is what the person will find.
+// failureKind is the classification a caller answers with. A failure that is not an *Error is reported
+// as the server not answering, which is what the person will find.
 func failureKind(err error) Failure {
 	var failure *Error
 	if errors.As(err, &failure) && failure != nil {

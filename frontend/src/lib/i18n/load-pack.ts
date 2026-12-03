@@ -11,7 +11,7 @@ import { clearCachedCatalog, writeCachedCatalog } from './cache';
  * nothing is stored and there is no new server route — the catalog is a file in the
  * pack's own directory, served from `ext.served_url` exactly as a css pack's css_url is.
  *
- * The server-side mirror is `extensions.ActiveI18N`; both read the capability
+ * The server-side mirror is `extensions.ActiveI18N`. Both read the capability
  * declaration rather than the `type` field, skip disabled packs and order by
  * (priority, name), which is what keeps the UI and the prompt locale in agreement.
  */
@@ -24,15 +24,15 @@ export interface I18NLoadResult {
     source: string | null;
     /** Why a pack did not make it. Present whenever the answer is not what the list asked for. */
     reason?: string;
-    /** A previously-applied catalog from the same pack was kept rather than dropped. */
+    /** A catalog already on screen from the same pack was kept rather than dropped. */
     kept?: boolean;
 }
 
 /**
  * The pack that defines the active language, or null — which is English. Ordered by
- * `manifest.priority` then name, the rule `HandleList` sorts by and the backend derives with,
- * applied here so the winner does not depend on the order a response arrived in. Keyed on
- * the capability declaration rather than `type === 'i18n'`, which is an inference.
+ * `manifest.priority` then name, the rule `HandleList` sorts by and the backend derives
+ * with, applied here so the winner does not depend on the order a response arrived in.
+ * Keyed on the capability declaration rather than `type === 'i18n'`, which is an inference.
  */
 export function resolveI18NPack(extensions: Extension[]): Extension | null {
     let winner: Extension | null = null;
@@ -68,7 +68,8 @@ export async function loadI18NFromExtensions(extensions: Extension[]): Promise<I
     const winner = resolveI18NPack(extensions);
 
     if (!winner) {
-        // No enabled pack means English, and the cache goes with it so a language cannot outlive its pack.
+        // No enabled pack means English, and the cache goes with it so a language cannot
+        // outlive its pack.
         await clearCachedCatalog();
         if (me !== reconcileSeq) return result();
         // Answer English unconditionally. `applied` tracks only what *this*
@@ -103,10 +104,10 @@ export async function loadI18NFromExtensions(extensions: Extension[]): Promise<I
 
     // The pack did not load.
     if (applied.source === source && i18n.catalog !== null) {
-        // The same pack is already on screen and simply failed to refresh — keep
-        // the working catalog rather than flashing a working UI back to English,
-        // and say so. A *different* winner that fails does fall through to
-        // English below: the language the list asked for is not the one on screen.
+        // The same pack is on screen and only failed to refresh: keep the
+        // working catalog rather than drop a working UI into English, and say so. A
+        // *different* winner that fails falls through to English below, because the
+        // language the list asked for is not the one on screen.
         console.error(
             `[i18n] ${source} (${cfg.locale}) could not be refreshed (${reason}); keeping the catalog already in use`,
         );
@@ -126,8 +127,8 @@ function result(): I18NLoadResult {
 
 /**
  * Say which pack won. Two enabled packs is a supported configuration with a
- * deterministic answer, and the answer should be in the log rather than
- * something the user infers from which language happened to appear.
+ * deterministic answer, and the answer belongs in the log rather than in what the
+ * person infers from which language happened to appear.
  */
 function reportWinner(winner: Extension, locale: string, extensions: Extension[]): void {
     const others = extensions.filter(

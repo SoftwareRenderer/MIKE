@@ -86,7 +86,7 @@
                 const card = listEl?.querySelector<HTMLElement>(`.card[data-task-id="${taskId}"]`);
                 if (!card) return;
                 // Already fully visible: leave the reader where they are. Without a
-                // measurable scroll range (no layout, e.g. tests) we still scroll.
+                // measurable scroll range (no layout, as in tests), the card is still scrolled.
                 const scroller = verticalScrollParent(card);
                 if (scroller && isFullyVisibleIn(scroller.getBoundingClientRect(), card.getBoundingClientRect())) return;
                 card.scrollIntoView({ behavior: 'auto', block: 'center' });

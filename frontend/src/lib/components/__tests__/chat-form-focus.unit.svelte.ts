@@ -2,10 +2,8 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { render, fireEvent, waitFor, cleanup } from '@testing-library/svelte';
 
 import ChatForm from '$lib/components/Chat/ChatForm.svelte';
-// ============================================================
 // CHAT FORM — FOCUS ENTERING / LEAVING THE CHAT INPUT (Task View auto-maximize),
 // AND WHERE THE CARET SITS WHEN A MESSAGE IS SENT
-// ============================================================
 // The panel maximizes while the chat input holds focus, and the input is the only thing that
 // reports it: every other control of the form — the model bar (provider, model, compaction,
 // operating mode) and the buttons beside the input — is transparent in both directions: reporting
@@ -43,7 +41,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-    // Polyfill matchMedia for useIsMobile (desktop: never matches)
+    // useIsMobile reads this stub; mediaMatches decides whether the query matches.
     vi.stubGlobal('matchMedia', (query: string) => ({
         matches: mediaMatches,
         media: query,

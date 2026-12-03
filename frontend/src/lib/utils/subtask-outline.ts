@@ -1,7 +1,7 @@
 import type { Task } from '$lib/types';
 import { sortByLastMoved } from './sort-tasks';
 
-/** One row of a card's subtask outline. */
+/** SubtaskRow is one row of a card's subtask outline. */
 export interface SubtaskRow {
     task: Task;
     /** 1 for a leaf, otherwise 1 + the wave of its deepest descendant. */
@@ -10,16 +10,16 @@ export interface SubtaskRow {
     owners: string[];
 }
 
-/** One top-level subtask and everything that has to finish before it. */
+/** SubtaskGroup is one top-level subtask and everything that has to finish before it. */
 export interface SubtaskGroup {
     root: Task;
     rows: SubtaskRow[];
 }
 
 /**
- * The descendants of `rootId` as one group per top-level subtask, rows ordered by wave so none comes before
- * its own descendant, mirroring the schedule `backend/exec` runs (`IsStartableNow`). A collapsed parent
- * keeps its row and contributes none below it; its own card is what collapses it.
+ * subtaskOutlineGroups returns the descendants of `rootId` as one group per top-level subtask, with rows ordered
+ * by wave so none comes before its own descendant, mirroring the schedule `backend/exec` runs (`IsStartableNow`).
+ * A collapsed parent keeps its row and contributes none below it; its own card is what collapses it.
  */
 export function subtaskOutlineGroups(
     rootId: string,

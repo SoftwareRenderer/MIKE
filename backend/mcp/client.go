@@ -1,8 +1,8 @@
 // Package mcp is MIKE's client side of the Model Context Protocol: it dials a registered server, reads
 // the tools it lists, and runs one of them on a task's behalf.
 //
-// It speaks one protocol era (Era) over Streamable HTTP, holds nothing between calls, and declares no
-// capability beyond tools. docs/mcp.md.
+// The package speaks one protocol era (Era) over Streamable HTTP, keeps nothing between calls, and
+// declares no capability beyond tools. docs/mcp.md.
 package mcp
 
 import (
@@ -22,23 +22,23 @@ import (
 	"mike/pkg/logging"
 )
 
-// Era is the only protocol version this package speaks; a server answering another is refused by name,
-// never negotiated down to. The handshake-era shape assumes a session that outlives a request.
+// Era is the only protocol version this package speaks. A server answering another version is refused by
+// name, never negotiated down to. The handshake-era shape assumes a session that outlives a request.
 const Era = "2026-07-28"
 
-// maxEventBytes bounds one server-sent event, set beside httputil.MaxUpstreamBodyBytes so the two
-// bounds on somebody else's bytes agree. Past it an answer is refused, not buffered.
+// maxEventBytes bounds one server-sent event. It is set beside httputil.MaxUpstreamBodyBytes so the two
+// bounds on another program's bytes agree. Past it an answer is refused, not buffered.
 const maxEventBytes = 8 << 20
 
-// Identity is what MIKE reports about itself to a server. It is passed in rather than read here, so
-// the version a server sees is the one this binary was built with.
+// Identity is what MIKE reports about itself to a server. The caller passes it in, so the version a
+// server sees is the one this binary was built with.
 type Identity struct {
 	Name    string
 	Version string
 }
 
-// Failure is the kind of a failed MCP interaction; each kind has a different fix in a different
-// program. The sentence a person reads comes from the kind and the cause stays in the log.
+// Failure is the kind of a failed MCP interaction. Each kind has a different fix in a different program;
+// the sentence a person reads comes from the kind, and the cause stays in the log.
 type Failure string
 
 const (
@@ -48,18 +48,18 @@ const (
 	FailureNotMCP Failure = "not_mcp"
 	// FailureWrongEra: an MCP server that speaks a protocol MIKE does not.
 	FailureWrongEra Failure = "wrong_era"
-	// FailureRefused: the server reached us and said no — an unset or wrong token lives here.
+	// FailureRefused: the server reached the client and declined. An unset or wrong token is here.
 	FailureRefused Failure = "refused"
 	// FailureTimeout: the server did not answer inside its own deadline.
 	FailureTimeout Failure = "timeout"
-	// FailureTooBig: the server answered, with more bytes than this process will hold.
+	// FailureTooBig: the server answered with more bytes than this process will hold.
 	FailureTooBig Failure = "too_big"
 	// FailureToolError: the tool ran and reported its own failure.
 	FailureToolError Failure = "tool_error"
 )
 
-// Error is one failed interaction. Error() is what a person or the model reads and holds MIKE's own
-// sentence; a transport fault's text stays in Cause.
+// Error is one failed interaction. Error() holds MIKE's own sentence, which a person or the model
+// reads; the text of a transport fault stays in Cause.
 type Error struct {
 	Server string
 	Kind   Failure
@@ -96,8 +96,8 @@ func (e *Error) detail() string {
 	}
 }
 
-// Tool is one tool as its server listed it, before any name MIKE gives it. The offer carries which
-// server listed it; the row is what a call dials.
+// Tool is one tool as its server listed it, before any name MIKE gives it. The offer names the server
+// that listed it; the registry row is what a call dials.
 type Tool struct {
 	// Name is the server's own tool name, which is what a call must carry.
 	Name        string
@@ -107,9 +107,9 @@ type Tool struct {
 	Parameters map[string]any
 }
 
-// session is one connection to one server, alive for one listing or call. The server's own deadline is
-// on it when it set one; with no deadline the caller's context is the only bound. The SDK's wait ends
-// when that context ends; an http.Client timeout does not bound it.
+// session is one connection to one server, alive for one listing or one call. The server's own deadline
+// is on it when the server set one; with no deadline, the caller's context is the only bound. The SDK's
+// wait ends when that context ends; an http.Client timeout does not bound it.
 type session struct {
 	server types.MCPServer
 	sess   *mcp.ClientSession
@@ -125,32 +125,31 @@ func connect(ctx context.Context, server types.MCPServer, id Identity) (*session
 		return nil, &Error{Server: server.Name, Kind: FailureNotMCP, Cause: err}
 	}
 	timeout := server.Timeout()
-	// The deadline covers the whole session, which is the wait the person agreed to. No deadline is a
-	// choice rather than an oversight: the caller's context — a stopped task, a shutting-down server —
-	// is then the only thing that ends the wait.
+	// The deadline covers the whole session, which is the wait the person agreed to. With no deadline, the
+	// caller's context (a stopped task, a shutting-down server) is the only bound on the wait.
 	callCtx, cancel := context.WithCancel(ctx)
 	if timeout > 0 {
 		callCtx, cancel = context.WithTimeout(ctx, timeout)
 	}
 
-	// The address a person typed is the only host granted at loopback, and the grant is per server.
-	// The server's own headers ride the same client because the SDK's transport has no per-request hook.
+	// The address a person typed is the only host granted at loopback, and the grant is per server. The
+	// server's own headers ride the same client, because the SDK's transport has no per-request hook.
 	egress := httputil.WithHeaders(
 		httputil.NewExtensionEgressClientGranting(timeout, []string{u.Hostname()}),
 		requestHeaders(server))
 
 	client := mcp.NewClient(&mcp.Implementation{Name: id.Name, Version: id.Version}, &mcp.ClientOptions{
-		// Declaring nothing is the decline: with no capability on the wire a server cannot sample our
-		// model, elicit from a human, or ask for roots it was never offered.
+		// An empty value is the decline. With no capability on the wire a server cannot sample the
+		// model, request input from a person, or ask for roots this client never offered.
 		Capabilities: &mcp.ClientCapabilities{},
 	})
 
 	sess, err := client.Connect(callCtx, &mcp.StreamableClientTransport{
 		Endpoint:   server.URL,
 		HTTPClient: egress,
-		// One attempt: a retry would run the tool twice, and a tool is not idempotent.
+		// One attempt. A retry would run the tool twice, and a tool is not idempotent.
 		MaxRetries: -1,
-		// The long-lived GET stream is how the older era pushed at a client, and a session that lives
+		// The long-lived GET stream is how the older era pushed to a client, and a session that lives
 		// for one call cannot answer a push.
 		DisableStandaloneSSE: true,
 		MaxEventSize:         maxEventBytes,
@@ -161,7 +160,7 @@ func connect(ctx context.Context, server types.MCPServer, id Identity) (*session
 	}
 
 	// The SDK falls back to the initialize handshake whenever server/discover fails, so pinning the
-	// version does not enforce the era. This check does.
+	// version does not enforce the era; this check does.
 	got := ""
 	if res := sess.InitializeResult(); res != nil {
 		got = res.ProtocolVersion
@@ -174,7 +173,7 @@ func connect(ctx context.Context, server types.MCPServer, id Identity) (*session
 	return &session{server: server, sess: sess, ctx: callCtx, cancel: cancel}, nil
 }
 
-// close ends the session and its deadline. Safe on a session whose connection already went away.
+// close ends the session and its deadline. It is safe on a session whose connection already went away.
 func (s *session) close() error {
 	if s == nil {
 		return nil
@@ -188,9 +187,9 @@ func (s *session) close() error {
 	return s.sess.Close()
 }
 
-// listTools reads the server's own tool list, keeping at most types.MaxToolsPerServer and returning the
-// rest as a dropped count for the caller to report. The context is the caller's cancellation; the
-// server's own deadline is already on the session.
+// listTools reads the server's own tool list. It keeps at most types.MaxToolsPerServer tools and
+// returns the rest as a dropped count for the caller to report. The context carries the caller's
+// cancellation; the server's own deadline is already on the session.
 func (s *session) listTools(ctx context.Context) (tools []Tool, dropped int, err error) {
 	if ctx.Err() != nil {
 		return nil, 0, ctx.Err()
@@ -239,8 +238,8 @@ func toolDisplayName(tool *mcp.Tool) string {
 }
 
 // schemaMap is the server's schema as a plain map, the shape the provider is given. A schema that is
-// not a JSON object comes back empty, and llama.ContributedToolDefinitions turns an empty map into the
-// object schema a model is offered.
+// not a JSON object comes back empty, and llama.ContributedToolDefinitions() turns an empty map into
+// the object schema a model is offered.
 func schemaMap(schema any) map[string]any {
 	if schema == nil {
 		return map[string]any{}
@@ -260,8 +259,8 @@ func schemaMap(schema any) map[string]any {
 }
 
 // call runs one tool and returns its answer as plain text, capped where it is captured. A tool that
-// reports its own failure is a FailureToolError carrying that text: it is the answer, not a fault of
-// ours.
+// reports its own failure becomes a FailureToolError carrying that text: it is the answer, not a fault
+// of MIKE.
 func (s *session) call(ctx context.Context, name string, args map[string]any) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
@@ -278,7 +277,7 @@ func (s *session) call(ctx context.Context, name string, args map[string]any) (s
 }
 
 // renderContent flattens the answer's content blocks to text. A non-text block is named and skipped
-// rather than dropped in silence.
+// rather than dropped without a name.
 func renderContent(res *mcp.CallToolResult) string {
 	if res == nil {
 		return ""
@@ -314,7 +313,7 @@ func classify(server string, err error) error {
 		return nil
 	}
 	if errors.Is(err, context.Canceled) {
-		// A cancelled caller is not a server fault: pass it through to the turn's cancellation path.
+		// A cancelled caller is not a server fault, so the error goes to the turn's cancellation path.
 		return err
 	}
 	kind := FailureNotMCP
@@ -340,8 +339,8 @@ func isTimeout(err error) bool {
 	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
-// isTooBig: the answer was bigger than this process will hold, which is a fix on the server side. Only
-// the wordings that mean the server's own bytes are matched, so a context deadline stays a timeout.
+// isTooBig reports an answer bigger than this process will hold, which is a fix on the server side. Only the
+// wordings that mean the server's own bytes are matched, so a context deadline stays a timeout.
 func isTooBig(err error) bool {
 	return containsAny(err, "sse event exceeded", "response too large", "body exceeds")
 }
@@ -352,7 +351,7 @@ func isRefusedByServer(err error) bool {
 	return containsAny(err, "status 401", "status 403", "unauthorized", "forbidden")
 }
 
-// isUnreachable is the dial failing: no route, no DNS answer, nothing listening.
+// isUnreachable reports the dial failing: no route, no DNS answer, nothing listening.
 func isUnreachable(err error) bool {
 	var (
 		urlErr *url.Error
@@ -364,8 +363,9 @@ func isUnreachable(err error) bool {
 	return containsAny(err, "connection refused", "no such host", "network is unreachable", "connection reset", "eof")
 }
 
-// isNotMCP: the other end answered in a shape that is not this protocol — a 404 page, an HTML landing
-// page, a JSON-RPC endpoint that has never heard of these methods, or a version nothing shares.
+// isNotMCP reports the other end answering in a shape that is not this protocol: a 404 page, an HTML
+// landing page, a JSON-RPC endpoint that has never heard of these methods, or a version nothing
+// shares.
 func isNotMCP(err error) bool {
 	return containsAny(err,
 		"status 404", "status 405", "status 5", "content-type", "content type", "html",

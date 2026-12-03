@@ -16,11 +16,9 @@ describe('extension identity key', () => {
   });
 
   it('mirrors the backend authorDir() quirks exactly, blank included', () => {
-    // backend/extensions/handler.go authorDir(): blank -> "unknown"; a symbol-only
-    // author collapses to "-" and is then TrimRight'ed to "" — the empty segment is
-    // a quirk of BOTH implementations, and the frontend must reproduce it, because
-    // an identity mismatch is what makes one extension count as two. If you change
-    // one side, change the other and this test.
+    // backend/extensions/handler.go authorDir(): blank gives "unknown"; a symbol-only author collapses
+    // to "-" and TrimRight leaves "". Both implementations produce the empty segment and the frontend
+    // reproduces it, because an identity mismatch counts one extension as two.
     expect(slugifyAuthor(undefined)).toBe('unknown');
     expect(slugifyAuthor('   ')).toBe('unknown');
     expect(slugifyAuthor('!!!')).toBe('');

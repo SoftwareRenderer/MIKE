@@ -71,7 +71,7 @@ describe('fsEventConcernsFile', () => {
     expect(fsEventConcernsFile({ op: 'create', path: 'format.ts' }, `${host}/src/lib/format.ts`, {
       projectId: PROJECT, taskId: TASK,
     })).toBe(true);
-    // ...and does not once it knows the root the file is addressed by.
+    // With the root the file is addressed by, it does not wake.
     expect(fsEventConcernsFile({ op: 'create', path: 'format.ts' }, `${host}/src/lib/format.ts`, {
       projectId: PROJECT, taskId: TASK, rootPath: host,
     })).toBe(false);

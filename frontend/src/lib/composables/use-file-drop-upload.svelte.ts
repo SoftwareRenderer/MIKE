@@ -10,8 +10,8 @@ import { useFileDropZone } from './use-file-drop-zone.svelte';
  *
  *  - Depth counting: `dragleave` fires when the pointer crosses a child element, so an
  *    overlay that hides on the first leave blinks on every row.
- *  - Files only: in-app drags carry `text/plain` and must neither light the zone up nor
- *    be swallowed by it.
+ *  - Files only: in-app drags carry `text/plain` and must neither light the zone up nor be
+ *    taken by it.
  *  - One question per drop: the server answers 409 per existing name, so a folder drop
  *    asks once for every clash. Answering "no" aborts the drop; what is already written
  *    stays written and the toast says so.
@@ -105,12 +105,12 @@ export function useFileDropUpload(options: FileDropUploadOptions) {
     function reportUnexpected(e: unknown) {
         // Nothing here is expected to throw: entry reads are caught during collection
         // and transport failures come back as results. A throw is a bug, and a silent
-        // one leaves the user looking at a listing that never moved.
+        // one leaves the person looking at a listing that never moved.
         console.error('File upload failed:', e);
         dialogStore.showToast(t('explorer.shared.dropError', { error: String(e) }), 'error');
     }
 
-    /** Stop the run: every in-flight request is aborted and nothing further starts. */
+    /** cancel stops the run: every in-flight request is aborted and nothing further starts. */
     function cancel() {
         controller?.abort();
     }
@@ -122,9 +122,9 @@ export function useFileDropUpload(options: FileDropUploadOptions) {
     }
 
     /**
-     * Upload `slots`, writing each file's byte count into the shared `loaded` array at
-     * the slot's own index, so a retry pass reports into the same progress bar as the
-     * run it belongs to. Outcomes come back keyed by that index.
+     * uploadAll uploads `slots`, writing each file's byte count into the shared `loaded` array at the
+     * slot's own index, so a retry pass reports into the same progress bar as the run it belongs to.
+     * Outcomes come back keyed by that index.
      */
     async function uploadAll(slots: UploadSlot[], overwrite: boolean, loaded: number[]) {
         const signal = controller?.signal;
@@ -193,7 +193,7 @@ export function useFileDropUpload(options: FileDropUploadOptions) {
 
         const outcomes = await uploadAll(slots, false, loaded);
 
-        // Every clash is known now, so the user answers for the whole drop once.
+        // Every clash is known now, so the person answers for the whole drop once.
         const conflicts = slots.filter((slot) => outcomes.get(slot.index)?.status === 'conflict');
         if (conflicts.length > 0 && !controller.signal.aborted) {
             const confirmed = await dialogStore.showConfirm({
@@ -206,7 +206,7 @@ export function useFileDropUpload(options: FileDropUploadOptions) {
             });
             if (!confirmed) {
                 // Declining cancels the whole run: starting the rest would keep
-                // writing after the user said stop.
+                // writing after the person said stop.
                 controller.abort();
                 finish(outcomes, selection.files, notes, true);
                 return;

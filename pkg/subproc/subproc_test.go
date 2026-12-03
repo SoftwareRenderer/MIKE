@@ -12,11 +12,10 @@ import (
 	"unicode/utf8"
 )
 
-// TestInheritEmitsExactlyWhatTheFilterAccepts is the whole reason a filter is passed in rather than
-// an allowlist being built here: the names belong to the package that decides them. The two empty
-// policies are the one place the three families differ, so each is pinned rather than left to
-// whichever call site remembers — a set-but-empty SSH_AUTH_SOCK reads as a broken agent, not as an
-// unset one, and an adapter that distinguishes cleared from unset needs the name to arrive.
+// TestInheritEmitsExactlyWhatTheFilterAccepts is the whole reason a filter is passed in rather than an
+// allowlist being built here: the names belong to the package that decides them. The two empty policies are
+// the one place the three families differ, so each is pinned here rather than left to whichever call site
+// remembers.
 func TestInheritEmitsExactlyWhatTheFilterAccepts(t *testing.T) {
 	t.Setenv("SUBPROC_TEST_KEPT", "value")
 	t.Setenv("SUBPROC_TEST_OTHER", "value")
@@ -49,8 +48,7 @@ func TestInheritEmitsExactlyWhatTheFilterAccepts(t *testing.T) {
 	}
 }
 
-// TestBindSetsBothFields: the environment and the wait delay are not independent — the delay is what
-// stops a killed child's still-open output pipes from parking cmd.Wait forever.
+// TestBindSetsBothFields: the environment and the wait delay are set together, as `Bind()` requires.
 func TestBindSetsBothFields(t *testing.T) {
 	env := []string{"PATH=/usr/bin"}
 	cmd := Bind(exec.Command("true"), env, 7*time.Second)
@@ -63,9 +61,8 @@ func TestBindSetsBothFields(t *testing.T) {
 	}
 }
 
-// The delay must survive the real spawn path, not just the field assignment. A cancelled context
-// kills the child but does not close its output pipes, so cmd.Wait — and the request goroutine inside
-// it — waits for whoever still holds them. Here the child hands its stdout to a grandchild and dies.
+// TestBoundCommandReturnsAfterACancelEvenThoughThePipeStaysOpen: the delay must hold on the real spawn
+// path, not only in the field assignment — the child hands its stdout to a grandchild and dies.
 func TestBoundCommandReturnsAfterACancelEvenThoughThePipeStaysOpen(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -85,16 +82,16 @@ func TestBoundCommandReturnsAfterACancelEvenThoughThePipeStaysOpen(t *testing.T)
 	if err == nil {
 		t.Error("a cancelled command reported success")
 	}
-	// Killed at ~100ms, then WaitDelay gives the pipes 300ms. Without the delay this returns ~30s
-	// later, which is the failure this pairing prevents; 5s is far above both and far below the child.
+	// Killed at ~100ms, then WaitDelay gives the pipes 300ms. Without the delay this returns ~30s later,
+	// which is the failure the pairing prevents; 5s is far above both and far below the child.
 	if elapsed > 5*time.Second {
 		t.Errorf("Output() took %v — WaitDelay did not fire, so a wedged pipe holds the caller", elapsed)
 	}
 }
 
-// TestWatchBoundsASubprocessThatOutlastsItsThreshold: a subprocess still running when the threshold
-// passes becomes visible, once; a subprocess that finished must not be reported at all, or the line
-// means "something is slow" and stops meaning anything. Both halves need the stop function.
+// TestWatchBoundsASubprocessThatOutlastsItsThreshold: a subprocess still running when the threshold passes
+// becomes visible, once; a subprocess that finished is never reported, or the line means "something is
+// slow" and stops meaning anything. Both halves need the stop function.
 func TestWatchBoundsASubprocessThatOutlastsItsThreshold(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -127,7 +124,7 @@ func TestWatchBoundsASubprocessThatOutlastsItsThreshold(t *testing.T) {
 			}
 			stop()
 
-			// The report fires on a timer, so absence has to be waited for rather than sampled.
+			// The report arrives on a timer, so absence has to be waited for rather than sampled.
 			deadline := time.Now().Add(tc.settle)
 			for time.Now().Before(deadline) {
 				mu.Lock()
@@ -167,8 +164,9 @@ func TestSummarizeBoundsSubprocessOutput(t *testing.T) {
 	}
 }
 
-// The tail of a failed clone is read as a block under the progress bar, so the bound keeps lines and
-// keeps the end: the line that explains the failure is at the bottom.
+// TestTailKeepsTheLastLinesOfASubprocessOutput: the tail of a failed clone is read as a block under the
+// progress bar, so the bound keeps lines and keeps the end — the line that explains the failure is at the
+// bottom.
 func TestTailKeepsTheLastLinesOfASubprocessOutput(t *testing.T) {
 	for _, tc := range []struct {
 		name               string

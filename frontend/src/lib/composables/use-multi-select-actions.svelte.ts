@@ -1,23 +1,18 @@
 /**
- * Composable that wires up multi-select action events from the floating bar.
- *
- * The MultiSelectBar component dispatches custom events on the window.
- * This composable listens for those events and delegates to view-specific
- * callbacks, keeping the parent component clean.
- *
- * Returns { multiSelect, setup } where setup() returns a cleanup function.
- * Call setup() in onMount and the returned cleanup in its teardown.
+ * useMultiSelectActions listens for the events MultiSelectBar dispatches on the window and delegates
+ * them to view-specific callbacks. setup() registers the listeners and returns the teardown; call the
+ * first from onMount and the second from its cleanup.
  */
 import { MultiSelect } from './use-multi-select.svelte';
 
 export interface MultiSelectActionsOptions {
-    /** Called when the user clicks "Delete N tasks" in the floating bar. */
+    /** Called when the person clicks "Delete N tasks" in the floating bar. */
     onDelete: (taskIds: string[], titles: string[]) => Promise<void>;
-    /** Called when the user clicks "Start N tasks" in the floating bar. */
+    /** Called when the person clicks "Start N tasks" in the floating bar. */
     onStart: (taskIds: string[]) => Promise<void>;
-    /** Called when the user changes the model for selected tasks in the floating bar. */
+    /** Called when the person changes the model for the selected tasks in the floating bar. */
     onModelChange?: (taskIds: string[], providerUrl: string, modelName: string | undefined, reasoningEffort: string | undefined) => Promise<void>;
-    /** Called when the user confirms a bulk move to one of the board's columns. */
+    /** Called when the person confirms a bulk move to one of the board's columns. */
     onMove?: (taskIds: string[], status: string) => Promise<void>;
 }
 
@@ -40,7 +35,7 @@ export function useMultiSelectActions(options: MultiSelectActionsOptions) {
     }
 
     function handleModelChange(e: CustomEvent) {
-        // Modal dispatches empty taskIds — use the live selection instead
+        // The modal dispatches empty taskIds, so the live selection is used instead.
         const taskIds = multiSelect.toArray();
         const providerUrl = e.detail.providerUrl as string;
         const modelName = e.detail.modelName as string | undefined;
@@ -62,7 +57,7 @@ export function useMultiSelectActions(options: MultiSelectActionsOptions) {
         }
     }
 
-    /** Wire up window event listeners. Returns a cleanup function. */
+    /** setup registers the window listeners and returns the teardown. */
     function setup(): () => void {
         window.addEventListener('multi-select-delete', handleDelete as EventListener);
         window.addEventListener('multi-select-start', handleStart as EventListener);

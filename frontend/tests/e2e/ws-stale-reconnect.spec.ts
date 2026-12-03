@@ -14,7 +14,6 @@ const ANNOUNCEMENT = '.sr-only[role="status"]';
 
 // Own project: these tests go away and come back, and expect the board to carry what was written while
 // this window was not reading it. On a board another worker is moving cards on, a missing card is
-// indistinguishable from a lost update. See isolatedProject() in helpers.ts.
 isolatedProject();
 clearTasksAfterEach();
 

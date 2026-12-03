@@ -10,7 +10,7 @@
         /**
          * Called on mount with a function that focuses the find input, and on
          * destroy with null. Lets the owner refocus the find input (e.g. when
-         * the user pressed Ctrl+F again from the code editor).
+         * the person pressed Ctrl+F again from the code editor).
          */
         onFocusFind?: (fn: (() => void) | null) => void;
     }
@@ -32,7 +32,7 @@
     let matches = $state<Array<{ from: number; to: number }>>([]);
     /**
      * Read on every render rather than stored, so switching language re-labels a panel that is already
-     * open. Empty until the user has typed something.
+     * open. Empty until the person types something.
      */
     let matchCount = $derived(query ? t('editor.matches', { count: matches.length }) : '');
 
@@ -100,19 +100,18 @@
         view.dispatch({
             selection: (SelectionRange as any).create(m.from, m.to),
         });
-        // Scroll into view, offset upward to account for find panel at bottom
+        // Scroll the match clear of the find panel at the bottom
         requestAnimationFrame(() => {
             const coords = view.coordsAtPos(m.from);
             if (!coords) return;
             const scroller = view.scrollDOM;
             const viewportHeight = scroller.clientHeight;
             const matchBottom = coords.bottom - scroller.scrollTop;
-            // If match is in bottom 30% of viewport, scroll up to show it above panel
+            // A match in the bottom 30% sits under the panel, so scroll it up
             if (matchBottom > viewportHeight * 0.3) {
                 const targetScroll = scroller.scrollTop + matchBottom - viewportHeight * 0.4;
                 scroller.scrollTo({ top: Math.max(0, targetScroll), behavior: 'smooth' });
             } else {
-                // Default scroll into view
                 scroller.scrollTo({ top: coords.top + scroller.scrollTop - viewportHeight * 0.3, behavior: 'smooth' });
             }
         });
@@ -134,7 +133,6 @@
             changes: { from: m.from, to: m.to, insert: r },
             selection: { anchor: m.from + r.length },
         });
-        // Re-find matches after replacement
         setTimeout(() => onInput(), 0);
     }
 
@@ -202,7 +200,7 @@
         visible = true;
         inputEl?.focus();
 
-        // On mobile, position panel above the keyboard using visualViewport
+        // On mobile the panel sits above the keyboard, read from visualViewport
         function updatePosition() {
             if (!containerEl) return;
             const vv = typeof visualViewport !== 'undefined' ? visualViewport : null;
@@ -219,7 +217,7 @@
         const vv = typeof visualViewport !== 'undefined' ? visualViewport : null;
         vv?.addEventListener('resize', updatePosition);
         window.addEventListener('resize', updatePosition);
-        // Initial position after focus triggers keyboard
+        // Position once, after focus raises the keyboard
         setTimeout(updatePosition, 100);
 
         return () => {
@@ -235,7 +233,6 @@
 
 <div class="search-panel-container" bind:this={containerEl}>
     <div class="search-panel" class:visible={visible}>
-        <!-- Search row -->
         <div class="search-row">
             <div class="search-input-wrap">
                 <input
@@ -307,7 +304,6 @@
             </div>
         </div>
 
-        <!-- Replace row (collapsible) -->
         {#if showReplace}
             <div class="replace-row">
                 <div class="search-input-wrap replace-wrap">

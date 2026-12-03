@@ -34,7 +34,7 @@ EXTENSIONS_DIR = os.path.normpath(os.path.join(ROOT, '..', 'MIKE-extensions'))
 REGISTRY_PATH = os.path.join(EXTENSIONS_DIR, 'registry.json')
 
 # The registry fields no manifest declares. A curator sets these in `registry.json` itself, so a
-# regeneration carries them across instead of deleting the curation: presence and absence both come
+# regeneration carries them across rather than deleting the curation: presence and absence both come
 # from the previous file, which makes deleting one by hand the way it gets deleted. Read by
 # backend/extensions' `RegistryEntry.Featured` and frontend `lib/composables/use-browse-order.ts`.
 CURATED_FIELDS = ('featured',)
@@ -297,7 +297,7 @@ def build_entry(ext_type, name, manifest_path, repo, commit, subdir=None):
 
 
 def read_existing_registry():
-    """Return a dict keyed by (type, name) of the previously generated registry."""
+    """Return a dict keyed by (type, name) of the registry already on disk."""
     existing = {}
     try:
         with open(REGISTRY_PATH) as f:
@@ -417,7 +417,7 @@ def collect_entries(existing):
 
         # A run that touched nothing has to leave the registry stable, so the previous pin is kept only
         # while it still holds this content on both counts: the manifest the entry is projected from, and
-        # the subdirectory the install checks out, which is the content an install actually receives.
+        # the subdirectory the install checks out, which is the content an install receives.
         pinned = pinned_entry(prev, ext_type, name, repo) if prev else None
         pin_tree = git_subdir_tree(prev.get('commit', ''), subdir)
         if pinned is not None and pin_tree and entry_matches(entry, pinned) \

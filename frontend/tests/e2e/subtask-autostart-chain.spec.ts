@@ -1,23 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { getProjectId, createTaskViaApi, csrfFetch, getTaskData, isolatedProject, gotoProject, signedInPage } from './helpers';
 
-// Each test file gets its own project: see isolatedProject() in helpers.ts.
+// This file starts turns, so it owns its project: see helpers.ts.
 isolatedProject();
 
 
-// ============================================================
-// SUBTASK AUTOSTART CHAIN — P → C1 → G1, G2
-//
-// Starting the parent P (POST /start) must:
-//  - move the whole chain to In Progress (started-but-pending),
-//  - start the lowest-level subtask (G1) first,
-//  - continue the chain: G2 after G1's turn; C1 only after BOTH
-//    G1 and G2 are Done; P (the root) runs last, after C1 is Done.
-//
-// Auto-started tasks run against the mock LLM (text response →
-// Review), which is exactly why the chain only advances when we
-// explicitly move tasks to Done — Review is a human gate.
-// ============================================================
+// The chain this file builds: parent P → child C1 → grandchildren G1 and G2. An
+// auto-started task runs against the mock LLM (text response → Review), which is why
+// the chain advances only when the spec moves a task to Done — Review is a human gate.
 
 test.describe.serial('subtask autostart chain', () => {
   let projectId: string;
@@ -60,9 +50,9 @@ test.describe.serial('subtask autostart chain', () => {
   }
 
   /**
-   * Poll until the task has actually started an execution: running now, or
-   * already finished its (fast mock-LLM) turn and sitting in Review.
-   * A task that never starts stays in_progress/idle and the poll times out.
+   * Poll until the task has started an execution: running now, or already finished its
+   * (fast mock-LLM) turn and sitting in Review. A task that never starts stays
+   * in_progress/idle and the poll times out.
    */
   async function expectTaskStarted(page: Page, taskId: string, label: string): Promise<void> {
     await expect
@@ -81,13 +71,11 @@ test.describe.serial('subtask autostart chain', () => {
     await gotoProject(page);
     projectId = await getProjectId(page);
 
-    // Build the chain P → C1 → G1, G2 (all in Backlog).
     parentId = await createTaskViaApi(page, projectId, `chain parent ${suffix}`);
     c1Id = await createSubtask(page, parentId, `chain c1 ${suffix}`);
     g1Id = await createSubtask(page, c1Id, `chain g1 ${suffix}`);
     g2Id = await createSubtask(page, c1Id, `chain g2 ${suffix}`);
 
-    // Start the parent.
     const result = await csrfFetch(page, `/api/projects/${projectId}/tasks/${parentId}/start`, {
       method: 'POST',
     });
@@ -108,7 +96,6 @@ test.describe.serial('subtask autostart chain', () => {
       }
       await context.close();
     } catch {
-      // best effort
     }
   });
 
@@ -122,7 +109,6 @@ test.describe.serial('subtask autostart chain', () => {
     expect(c1.status, 'intermediate subtask should be In Progress (started-but-pending)').toBe('in_progress');
     expect(c1.execution_state, 'intermediate subtask should stay pending').toBe('idle');
 
-    // The lowest-level subtask (G1) is the one that starts first.
     await expectTaskStarted(page, g1Id, 'lowest-level subtask G1');
 
     // P and C1 must still be pending (they cannot run before their children are done).
@@ -141,7 +127,7 @@ test.describe.serial('subtask autostart chain', () => {
 
   test('the intermediate task starts only after ALL its children are Done, and the root runs last', async ({ page }) => {
     await gotoProject(page);
-    // Both leaves in Review are NOT done — C1 must not start yet.
+    // Both leaves sit in Review, which is not Done, so C1 must not start yet.
     const c1Before = await getTaskData(page, projectId, c1Id);
     expect(c1Before.execution_state, 'C1 must wait until both leaves are Done').not.toBe('running');
 

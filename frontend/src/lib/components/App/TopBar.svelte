@@ -55,7 +55,6 @@
 </script>
 
 <header class="top-bar">
-    <!-- Hamburger menu button (hidden on desktop via CSS) -->
     <button class="icon-btn btn hamburger" onclick={onOpenMenu} aria-label={t('app.sidebar.openMenuAria')} title={t('app.sidebar.openMenuAria')}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="3" y1="6" x2="21" y2="6"/>
@@ -115,7 +114,6 @@
         >
             <Icon src={terminalIcon} width={14} height={14} />
         </a>
-        <!-- Desktop-only buttons (hidden on mobile via CSS) -->
         <button class="icon-btn btn desktop-only-btn" onclick={onShowStats} aria-label={t('app.sidebar.tokenUsageAria')} title={t('app.sidebar.tokenUsageAria')}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <rect x="1" y="8" width="3" height="6" rx="0.5" fill="currentColor"/>
@@ -232,7 +230,6 @@
         pointer-events: none;
     }
 
-    /* Desktop-only buttons — hidden on mobile */
     @media (max-width: 768px) {
         .desktop-only-btn {
             display: none;

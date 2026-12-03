@@ -92,7 +92,7 @@ RUN arch="$(dpkg --print-architecture)" && \
     cd / && rm -rf "$tmp" && \
     runsc --version
 
-# Configure Podman: use file logging instead of journald, keep crun as default runtime, and enforce docker.io for short-name resolution.
+# Configure Podman: log to a file rather than journald, keep crun as default runtime, and enforce docker.io for short-name resolution.
 RUN mkdir -p /etc/containers/registries.conf.d && \
     printf '%s\n' \
       '[engine]' \

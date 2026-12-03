@@ -36,7 +36,7 @@ frontend: ## Build frontend (Vite)
 # `make bridge` records what it built from; `make bridge-check` refuses a binary whose
 # sources have moved. The stamp hashes the bridge's inputs (module sources plus
 # go.mod/go.sum), not the artifact: a toolchain upgrade changes every byte of the binary
-# while changing none of those, and a check that cries wolf gets ignored.
+# while changing none of those, and a check that reports a false failure gets ignored.
 # Stamp logic + its test: scripts/bridge-stamp.sh, scripts/bridge-stamp_test.sh.
 BRIDGE_BIN   := sandbox/sandbox-bridge
 BRIDGE_STAMP := $(BRIDGE_BIN).srcs
@@ -195,7 +195,7 @@ i18n-parity: ## Check a locale pack against the English contract (make i18n-pari
 # method, a route no caller reaches, a state write on a cancellable GET, the app-stream event
 # vocabulary, and the shape of the executor's split: who may build it, what a collaborator may hold,
 # how long a function may get.
-# Every rule runs against a frozen baseline, so the count only shrinks and a fixed violation must be
+# Every rule runs against a frozen baseline, so the count only shrinks and a repaired violation must be
 # shrunk out of the register. scripts/archgate holds the reasons, the commands that re-measure them, and
 # the derivations that turned out to be wrong.
 .PHONY: archgate
@@ -212,7 +212,7 @@ test-i18n-parity: ## Run the i18n parity checker's own tests (~0.2s)
 
 # Documentation has the same failure mode as code: a pointer that names a heading the last trim
 # deleted, an environment variable that was renamed, a line number that now points at a blank
-# line. scripts/docs-check.py measures that instead of arguing about it, and its register
+# line. scripts/docs-check.py measures that rather than arguing about it, and its register
 # (scripts/docscheck/baseline.json) is a ceiling like archgate's baselines — `make docs-check
 # UPDATE=1` re-freezes it, and only on purpose.
 .PHONY: docs-check
@@ -307,7 +307,7 @@ check: ## THE GATE: lint + archgate + docs-check + bridge-check + build + sandbo
 
 # The packages that own the detached goroutines and the executor's lock discipline - the executor,
 # the stream manager and the sandbox/terminal layers run ~120 of them between them. A -race sweep of
-# every package is ~4min and would not get run, so this is where races have actually hidden. AGENTS.md:
+# every package is ~4min and would not get run, so this is where races have hidden. AGENTS.md:
 # "A green ./backend/exec/ is not proof" - the executor's locking bugs surface only under -race in
 # ./backend/server/, so both are here. `-parallel 4` because the race detector multiplies the work per
 # test, and the sandbox packages need a working podman + runsc on top of it. `./backend/llama/` is here

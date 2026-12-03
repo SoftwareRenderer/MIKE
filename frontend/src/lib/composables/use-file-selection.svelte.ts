@@ -67,7 +67,8 @@ export function useFileSelection({ rows }: FileSelectionOptions) {
         selectionMode = true;
     }
 
-    /** Point the selection at one row, which is what a right-click on a row outside it does first. */
+    /** selectRow points the selection at one row, which is what a right-click on a row outside it does
+     * first. */
     function selectRow(index: number): void {
         const row = rows()[index];
         if (!row || !row.selectable || selection.paths.has(row.path)) return;
@@ -75,8 +76,8 @@ export function useFileSelection({ rows }: FileSelectionOptions) {
     }
 
     /**
-     * Give the held rows back. True when there were any, which tells a host listening for the same key
-     * that the key went to the selection rather than to closing the panel.
+     * releaseSelection gives the held rows back. True when there were any, which tells a host listening
+     * for the same key that the key went to the selection rather than to closing the panel.
      */
     function releaseSelection(): boolean {
         if (selection.paths.size === 0) return false;
@@ -84,8 +85,8 @@ export function useFileSelection({ rows }: FileSelectionOptions) {
         return true;
     }
 
-    /** True when the row itself should open: a plain click does, a modifier or a tap inside a phone's
-     *  selection only moves the selection. */
+    /** handleClick says whether the row itself should open: a plain click does, a modifier or a tap
+     *  inside a phone's selection only moves the selection. */
     function handleClick(e: MouseEvent, index: number): boolean {
         const fromFinger = pressWasTouch;
         // Consume it here: a click from the keyboard or from an older press must not read this press.
@@ -109,7 +110,7 @@ export function useFileSelection({ rows }: FileSelectionOptions) {
     // Touch has no ctrl key, so holding a row is the multi-select gesture.
     let longPressTimer: ReturnType<typeof setTimeout> | null = null;
     let pressAt = { x: 0, y: 0 };
-    // Set by a long press, so the click that follows doesn't also open the row.
+    // Set by a long press, so the click that follows does not also open the row.
     let swallowClick = false;
     // The pointer type of the press that is down, which is what makes a `contextmenu` from a finger
     // mean something other than a `contextmenu` from a right button.
@@ -119,7 +120,7 @@ export function useFileSelection({ rows }: FileSelectionOptions) {
     let pressWasTouch = false;
 
     function handlePointerDown(e: PointerEvent, index: number): void {
-        // Clear this so a long press that never got its click doesn't swallow the next one.
+        // Clear this so a long press that never got its click does not swallow the next one.
         swallowClick = false;
         cancelLongPress();
         pressType = e.pointerType;
@@ -150,10 +151,11 @@ export function useFileSelection({ rows }: FileSelectionOptions) {
     }
 
     /**
-     * Whether a `contextmenu` on a row is a menu request. A held finger raises one about when the hold
-     * fires, and that gesture already went to the selection — answering it again would point the
-     * selection back at the row the hold just released. A touch listing has no right button, and its
-     * menu is the action bar. True when the gesture already answered it, so the host opens no menu.
+     * handleContextmenu answers whether a `contextmenu` on a row is a menu request. A held finger raises
+     * one about when the hold fires, and that gesture already went to the selection — answering it again
+     * would point the selection back at the row the hold just released. A touch listing has no right
+     * button, and its menu is the action bar. True when the gesture answered it, so the host opens no
+     * menu.
      */
     function handleContextmenu(e: MouseEvent | KeyboardEvent): boolean {
         if (pressType !== 'touch') return false;
@@ -171,8 +173,8 @@ export function useFileSelection({ rows }: FileSelectionOptions) {
     }
 
     /**
-     * The row a key arrived on when nothing is selected — a key aimed at a row is about that row. Null for
-     * the folder above, and for a key aimed at anything but a row.
+     * focusedRowPath returns the row a key arrived on when nothing is selected — a key aimed at a row is
+     * about that row. Null for the folder above, and for a key aimed at anything but a row.
      */
     function focusedRowPath(e: KeyboardEvent): string | null {
         const at = rowFromEvent(e);
