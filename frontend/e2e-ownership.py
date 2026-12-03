@@ -78,7 +78,7 @@ def scan(spec_dir):
 
 
 def render_baseline(offenders):
-    """The BASELINE block, rebuilt from what the tree actually does."""
+    """The BASELINE block, rebuilt from what the tree does."""
     lines = ['BASELINE = {']
     for name in sorted(offenders):
         lines.append(f"    {name!r}: 'not converted: queues on the shared project',")
