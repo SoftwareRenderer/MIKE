@@ -19,7 +19,8 @@ const SchemaVersion = 1
 const maxManifestBytes = 64 << 10
 
 // MaxPackageBytes bounds a release archive; the 8 MiB upstream cap is for API responses. The download is
-// streamed to disk rather than read into memory, so this is where "not our tarball" becomes certain.
+// streamed to disk rather than read into memory, so the size limit is where an archive that is not MIKE's
+// becomes certain.
 const MaxPackageBytes int64 = 512 << 20
 
 var (

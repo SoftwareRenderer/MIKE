@@ -18,9 +18,9 @@ import (
 	"mike/backend/types"
 )
 
-// TestChatStream_SilenceCeilingEndsStream a stream that goes quiet past the ceiling the caller set
-// ends with ErrStreamSilent naming the silence. It must never read as "deadline exceeded": that
-// borrowed error sent people looking for a timeout the product does not have.
+// TestChatStream_SilenceCeilingEndsStream: a stream that goes quiet past the ceiling the caller set ends
+// with ErrStreamSilent naming the silence. It must not read as "deadline exceeded", which names a
+// timeout this product does not have.
 func TestChatStream_SilenceCeilingEndsStream(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)
@@ -94,7 +94,7 @@ func TestChatStream_SilenceBeforeFirstTokenIsWaitedOut(t *testing.T) {
 }
 
 // TestChatStream_SilenceThatResumesCompletes: a provider that goes quiet and then finishes is a
-// successful response, and the notice that fired while it was quiet is not an error.
+// successful response, and the notice sent while it was quiet is not an error.
 func TestChatStream_SilenceThatResumesCompletes(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f, ok := w.(http.Flusher)
@@ -127,7 +127,7 @@ func TestChatStream_SilenceThatResumesCompletes(t *testing.T) {
 	}
 }
 
-// TestChatStream_TimedOutRace closes the connection as the idle timer fires. This is the whole
+// TestChatStream_TimedOutRace closes the connection as the idle timer expires. This is the whole
 // concurrency surface of `backend/llama` that the gate sees: the repetition here is not what proves the
 // race, the detector is, so the package belongs in RACE_PKGS and a small count is enough here.
 func TestChatStream_TimedOutRace(t *testing.T) {
@@ -172,7 +172,7 @@ func handleRaceConn(t *testing.T, conn net.Conn) {
 	time.Sleep(55 * time.Millisecond)
 }
 
-// TestHasContent verifies the hasContent helper detects meaningful token deltas.
+// TestHasContent covers the deltas hasContent counts as output.
 func TestHasContent(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -351,10 +351,10 @@ func TestNormalizeReasoning(t *testing.T) {
 	})
 }
 
-// TestChatStream_WallClockTimingFallback verifies that ChatStream splits prompt_ms and predicted_ms
-// from wall-clock when the provider supplies no Timings, and that a delta carrying only reasoning is a
-// token: either field name must reach the callback in Delta.ReasoningContent and start the clock, or a
-// thinking model reads as a turn that never began.
+// TestChatStream_WallClockTimingFallback splits prompt_ms and predicted_ms from the wall clock when the
+// provider sends no Timings, and counts a delta carrying only reasoning as a token: either field name must
+// reach the callback in Delta.ReasoningContent and start the clock, or a thinking model reads as a turn
+// that never began.
 func TestChatStream_WallClockTimingFallback(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -708,9 +708,8 @@ func TestChatStream_OnUsageCallback(t *testing.T) {
 	})
 
 	t.Run("snapshots are independent copies", func(t *testing.T) {
-		// On the timings path the client mutates ONE usage struct in place across
-		// frames, so a retained early pointer would otherwise observe the final
-		// frame's values. onUsage must hand out copies.
+		// The timings path mutates one usage struct in place across frames, so a retained early pointer
+		// would see the final frame's values. onUsage hands out copies.
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Write([]byte(`data: {"choices":[{"delta":{"content":"a"}}],"timings":{"cache_n":0,"prompt_n":1,"prompt_ms":1,"predicted_n":1,"predicted_ms":1}}` + "\n\n"))
@@ -868,7 +867,7 @@ func assertRateLimited(t *testing.T, err error, wantText string) {
 
 // --- User message guard tests ---
 
-// testMessages returns a minimal message list that satisfies the user message guard.
+// testMessages returns the shortest message list that passes the user-role guard.
 func testMessages() []types.ChatMessage {
 	return []types.ChatMessage{{Role: "user", Content: "hi"}}
 }
@@ -977,10 +976,9 @@ func TestChatStream_ReasoningParams(t *testing.T) {
 	}
 }
 
-// TestChatStream_StreamOptionsRequestsUsage verifies the streaming request asks
-// for the usage block. vLLM omits usage from streamed responses unless
-// stream_options.include_usage is set, which silently zeroed all token stats,
-// cost and timings for the turn.
+// TestChatStream_StreamOptionsRequestsUsage covers the streaming request asking for the usage block: vLLM
+// omits usage from a streamed response unless stream_options.include_usage is set, so a request that
+// forgets it reports no tokens, no cost and no timings for the turn.
 func TestChatStream_StreamOptionsRequestsUsage(t *testing.T) {
 	var captured map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

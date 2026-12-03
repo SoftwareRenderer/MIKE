@@ -20,7 +20,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// adapterRegistry holds registered adapter factories; tests can use RegisterAdapterFactory to mock.
+// adapterRegistry holds the adapter factories by agent name, filled by `RegisterAdapterFactory()`.
 var adapterRegistry = struct {
 	sync.RWMutex
 	factories map[string]agent.AdapterFactory
@@ -28,7 +28,7 @@ var adapterRegistry = struct {
 	factories: make(map[string]agent.AdapterFactory),
 }
 
-// RegisterAdapterFactory overrides adapter factory for tests; not for production config.
+// RegisterAdapterFactory replaces the factory for one agent name. A test uses it; production wiring does not.
 func RegisterAdapterFactory(name string, fn agent.AdapterFactory) {
 	adapterRegistry.Lock()
 	defer adapterRegistry.Unlock()
@@ -44,7 +44,7 @@ func RegisterAdapterFactory(name string, fn agent.AdapterFactory) {
 //	WASM → host: the module calls host-imported store_result(data string), which reads
 //	  the string and delivers it on resultCh — synchronous, before fn.Call returns.
 //
-// serialized under mu: module, allocator and resultCh are not concurrency-safe.
+// mu serializes every call: the module, the allocator and resultCh are not safe for concurrent use.
 type wasmAdapter struct {
 	mu       sync.Mutex
 	runtime  wazero.Runtime
@@ -53,7 +53,7 @@ type wasmAdapter struct {
 	resultCh chan []byte // receives results from store_result host callback
 }
 
-// LoadAdapter loads AgentAdapter from factory (tests) or WASM.
+// LoadAdapter returns an extension's adapter: a registered factory's, or the WASM module the manifest names.
 func LoadAdapter(ext *extensions.Extension) (agent.AgentAdapter, error) {
 	adapterRegistry.RLock()
 	factory, ok := adapterRegistry.factories[ext.Name]
@@ -65,7 +65,7 @@ func LoadAdapter(ext *extensions.Extension) (agent.AgentAdapter, error) {
 	return loadWasmAdapter(ext)
 }
 
-// loadWasmAdapter instantiates a WASI reactor module using -buildmode=c-shared.
+// loadWasmAdapter instantiates the WASI reactor module the manifest names, built with -buildmode=c-shared.
 func loadWasmAdapter(ext *extensions.Extension) (agent.AgentAdapter, error) {
 	if ext.Manifest.Capabilities.GetAgent() == nil || ext.Manifest.Capabilities.GetAgent().WasmModule == "" {
 		return nil, fmt.Errorf("extension %q has no wasm_module configured", ext.Name)
@@ -147,7 +147,7 @@ func resolveWasmPath(ext *extensions.Extension) string {
 	wasmModule := ext.Manifest.Capabilities.GetAgent().WasmModule
 
 	// Tried in order: the installed folder, the source tree the module build writes into, then the bare
-	// module name, which is also what the caller's error reports.
+	// module name, which is also what the caller's error names.
 	candidates := []string{
 		filepath.Join(extensions.InstalledDir(ext), wasmModule),
 		filepath.Join(extensions.DefaultExtensionsDir, "agent", ext.Name, wasmModule),
@@ -163,7 +163,7 @@ func resolveWasmPath(ext *extensions.Extension) string {
 	return candidates[len(candidates)-1]
 }
 
-// allocString allocates WASM linear memory and writes data; must be freed.
+// allocString allocates WASM linear memory and writes data into it. The module owns the free.
 func (a *wasmAdapter) allocString(data []byte) (int32, error) {
 	if len(data) == 0 {
 		return 0, nil
@@ -193,14 +193,14 @@ func (a *wasmAdapter) freeString(ptr int32) {
 	}
 }
 
-// callFnStrings calls exported WASM function with string parameters; requires mu.
+// callFnStrings calls an exported WASM function with string parameters. It takes mu.
 func (a *wasmAdapter) callFnStrings(ctx context.Context, name string, strs ...string) ([]byte, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.callFnStringsLocked(ctx, name, strs...)
 }
 
-// callFnStringsLocked is callFnStrings without locking.
+// callFnStringsLocked is `callFnStrings()` with the lock already held.
 func (a *wasmAdapter) callFnStringsLocked(ctx context.Context, name string, strs ...string) ([]byte, error) {
 	fn := a.module.ExportedFunction(name)
 	if fn == nil {
@@ -229,7 +229,7 @@ func (a *wasmAdapter) callFnStringsLocked(ctx context.Context, name string, strs
 	}()
 
 	if _, err := fn.Call(ctx, args...); err != nil {
-		// drain resultCh to prevent deadlock on next call.
+		// Drain resultCh; otherwise the next call waits on a result no caller delivers.
 		select {
 		case <-a.resultCh:
 		default:
@@ -240,7 +240,7 @@ func (a *wasmAdapter) callFnStringsLocked(ctx context.Context, name string, strs
 	return a.readResult(ctx)
 }
 
-// readResult blocks until store_result delivers data or ctx is cancelled.
+// readResult blocks until the module's store_result callback delivers data, or ctx is done.
 func (a *wasmAdapter) readResult(ctx context.Context) ([]byte, error) {
 	select {
 	case data := <-a.resultCh:
@@ -250,7 +250,7 @@ func (a *wasmAdapter) readResult(ctx context.Context) ([]byte, error) {
 	}
 }
 
-// Init initializes adapter with config JSON; returns error if init or validation fails.
+// Init sends the configuration JSON to the module and reports a failure to start or to validate it.
 func (a *wasmAdapter) Init(ctx context.Context, config []byte) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -289,6 +289,7 @@ func (a *wasmAdapter) Init(ctx context.Context, config []byte) error {
 	return nil
 }
 
+// SubprocessConfig asks the module how to start the agent's own binary.
 func (a *wasmAdapter) SubprocessConfig(ctx context.Context) agent.SubprocessConfig {
 	data, err := a.callFnStrings(ctx, agent.WasmFnSubprocessConfig)
 	if err != nil || len(data) == 0 {
@@ -303,6 +304,7 @@ func (a *wasmAdapter) SubprocessConfig(ctx context.Context) agent.SubprocessConf
 	return cfg
 }
 
+// EncodeCommand asks the module to encode one command and its arguments as the agent's stdin bytes.
 func (a *wasmAdapter) EncodeCommand(ctx context.Context, cmd string, data []byte) []byte {
 	result, err := a.callFnStrings(ctx, agent.WasmFnEncodeCommand, cmd, string(data))
 	if err != nil {
@@ -312,6 +314,7 @@ func (a *wasmAdapter) EncodeCommand(ctx context.Context, cmd string, data []byte
 	return result
 }
 
+// ParseOutput asks the module to turn one line of the agent's stdout into events.
 func (a *wasmAdapter) ParseOutput(ctx context.Context, data []byte) []agent.Event {
 	result, err := a.callFnStrings(ctx, agent.WasmFnParseOutput, string(data))
 	if err != nil || len(result) == 0 {
@@ -326,6 +329,7 @@ func (a *wasmAdapter) ParseOutput(ctx context.Context, data []byte) []agent.Even
 	return events
 }
 
+// HandleUIRequest answers a UI request the module raised, on the channel that carries it.
 func (a *wasmAdapter) HandleUIRequest(ctx context.Context, id, method string) []byte {
 	result, err := a.callFnStrings(ctx, agent.WasmFnHandleUIRequest, id, method)
 	if err != nil {
@@ -335,7 +339,7 @@ func (a *wasmAdapter) HandleUIRequest(ctx context.Context, id, method string) []
 	return result
 }
 
-// Close releases wazero runtime and calls WASM Close; requires mu.
+// Close asks the module to close and releases the wazero runtime. It takes mu.
 func (a *wasmAdapter) Close() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -352,7 +356,7 @@ func (a *wasmAdapter) Close() {
 	}
 }
 
-// ListModels returns models by running binary with --list-models; implemented natively.
+// ListModels runs the agent binary with --list-models. It does not go through the module.
 func (a *wasmAdapter) ListModels(ctx context.Context) []agent.AgentModel {
 	cfg := a.SubprocessConfig(ctx)
 	if cfg.Binary == "" {
@@ -389,7 +393,7 @@ func (a *wasmAdapter) ListModels(ctx context.Context) []agent.AgentModel {
 	return models
 }
 
-// parseContextWindow parses context window strings (e.g. 256K, 1M).
+// parseContextWindow reads a context window written with a unit, such as 256K or 1M.
 func parseContextWindow(s string) (int, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {

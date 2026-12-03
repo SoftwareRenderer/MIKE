@@ -10,17 +10,17 @@ import (
 	"mike/pkg/logging"
 )
 
-// ConfigStore interface for user-configured agent settings.
+// ConfigStore is the part of the configuration an agent extension reads for its settings.
 type ConfigStore interface {
 	GetAgentProvider() *types.Provider
 }
 
-// ExtensionStore interface for extension discovery.
+// ExtensionStore is the part of the extension table the registry scans for agent rows.
 type ExtensionStore interface {
 	GetByType(extType string) ([]ext.Extension, error)
 }
 
-// AgentRegistry discovers enabled agent extensions and maps agent://<name> URLs.
+// AgentRegistry holds the enabled agent extensions and maps an agent://<name> URL to its row.
 type AgentRegistry struct {
 	mu          sync.RWMutex
 	store       ExtensionStore
@@ -29,6 +29,8 @@ type AgentRegistry struct {
 	enabled     []string                  // names of enabled agents
 }
 
+// NewAgentRegistry builds an empty registry over the extension table and the configuration, and fills
+// it with the agent rows that are already enabled.
 func NewAgentRegistry(store ExtensionStore, configStore ConfigStore) *AgentRegistry {
 	r := &AgentRegistry{
 		store:       store,
@@ -39,6 +41,7 @@ func NewAgentRegistry(store ExtensionStore, configStore ConfigStore) *AgentRegis
 	return r
 }
 
+// LookupByName returns the enabled agent with that name, or nil.
 func (r *AgentRegistry) LookupByName(name string) *ext.Extension {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -49,7 +52,7 @@ func (r *AgentRegistry) LookupByName(name string) *ext.Extension {
 	return ext
 }
 
-// ToProviders converts agents to provider entries for the UI.
+// ToProviders lists the enabled agents as provider entries for the config response.
 func (r *AgentRegistry) ToProviders() []types.Provider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -74,7 +77,8 @@ func (r *AgentRegistry) ToProviders() []types.Provider {
 	return providers
 }
 
-// GetAgentSandbox returns sandbox config if mounts are approved in Settings > Extensions.
+// GetAgentSandbox returns the sandbox a granted agent runs in, or nil when no mount was approved in
+// Settings → Extensions.
 func (r *AgentRegistry) GetAgentSandbox(agentName string) *types.AgentSandbox {
 	r.mu.RLock()
 	installed, ok := r.agents[agentName]
@@ -107,7 +111,7 @@ func (r *AgentRegistry) GetAgentSandbox(agentName string) *types.AgentSandbox {
 		granted = append(granted, m)
 	}
 
-	// provider config directory replaces host path of an approved mount.
+	// The provider's config directory replaces the host path of the first approved mount.
 	if dir := r.agentConfigDir(); dir != "" {
 		if len(granted) > 0 {
 			logging.For(logging.Agent).Infof("agent=%s mount %q takes its host path from the provider's config directory %q",
@@ -131,7 +135,7 @@ func (r *AgentRegistry) GetAgentSandbox(agentName string) *types.AgentSandbox {
 		return nil
 	}
 
-	// manifest environment variables are returned only if mounts are approved.
+	// The manifest's environment variables come along only when a mount was approved.
 	if def.Sandbox != nil {
 		if resolved := def.ResolveSandboxTemplates(installed.Manifest.ConfigSchema); resolved != nil {
 			sb.Envs = resolved.Envs
@@ -145,7 +149,7 @@ func (r *AgentRegistry) GetAgentSandbox(agentName string) *types.AgentSandbox {
 	return &sb
 }
 
-// refuseMount validates mount and checks if host path is approved.
+// refuseMount refuses a mount the manifest mis-shapes, or whose host path no person granted.
 func refuseMount(m types.SandboxMount) error {
 	if err := types.ValidateSandboxMount(m); err != nil {
 		return err
@@ -153,6 +157,7 @@ func refuseMount(m types.SandboxMount) error {
 	return ext.CheckGrantedHostPath(m.HostPath)
 }
 
+// AgentSandboxForURL returns the sandbox the agent behind a provider URL runs in, or nil.
 func (r *AgentRegistry) AgentSandboxForURL(providerURL string) *types.AgentSandbox {
 	if r == nil {
 		return nil
@@ -175,7 +180,7 @@ func (r *AgentRegistry) agentConfigDir() string {
 	return ext.ExpandHostPath(strings.TrimSpace(provider.AgentConfigDir))
 }
 
-// parseEnvArray parses JSON array of env objects.
+// parseEnvArray reads a manifest's JSON array of environment objects.
 func parseEnvArray(v any) ([]types.SandboxEnv, error) {
 	items, ok := v.([]any)
 	if !ok {
@@ -194,16 +199,15 @@ func parseEnvArray(v any) ([]types.SandboxEnv, error) {
 	return envs, nil
 }
 
-// Reload re-scans store for agent extensions.
+// Reload re-reads the agent rows from the extension table.
 func (r *AgentRegistry) Reload() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.reload()
 }
 
-// reload is the unlocked version of Reload.
+// reload is `Reload()` with r.mu already held for writing.
 func (r *AgentRegistry) reload() {
-	// Must be called with r.mu held (write lock)
 	extList, err := r.store.GetByType(ext.ExtensionTypeAgent)
 	if err != nil {
 		logging.For(logging.Agent).Warnf("failed to query agent extensions: %v", err)
