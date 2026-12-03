@@ -15,21 +15,20 @@ import type { FsEvent } from '$lib/utils/fs-event';
 import type { GitCommit, GitLogResponse } from '$lib/types';
 import type { DiffFile } from '$lib/types/diff';
 
-/** Commits per page of history. */
 const COMMIT_BATCH_SIZE = 30;
-/** Diff base for a commit with no parent. */
+/** EMPTY_TREE is the diff base of a commit that has no parent. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf899d69f826635b6';
-/** Tab state is written after a quiet period: a click through several tabs is one write. */
+/** TAB_SAVE_DELAY_MS is the quiet period that makes a click through several tabs one write. */
 const TAB_SAVE_DELAY_MS = 300;
-/** The listing's scroller, as `FileBrowserView` renders it. */
+/** FILE_LIST_SELECTOR is the listing's scroller, as `FileBrowserView` renders it. */
 const FILE_LIST_SELECTOR = '.file-browser-list';
-/** How long the listing's scroll restore waits for a listing that has nothing to scroll yet. */
+/** FILE_LIST_RESTORE_ATTEMPTS is how long the scroll restore waits for a listing with nothing to scroll. */
 const FILE_LIST_RESTORE_ATTEMPTS = 20;
 const FILE_LIST_RESTORE_POLL_MS = 100;
 
 /**
- * What App hands either explorer screen, whatever it is browsing. A screen adds its own subject
- * beside these — a project path and branch, or a task — and passes the same decisions to the core.
+ * ExplorerProps is what App hands either explorer screen. A screen adds its own subject beside these
+ * — a project path and branch, or a task — and passes the same decisions to the core.
  */
 export interface ExplorerProps {
     projectId: string;
@@ -43,38 +42,38 @@ export interface ExplorerProps {
 }
 
 /**
- * The `ExplorerCore` constructor's argument: what the branch view and the task view answer
- * differently. The core owns everything else about an explorer screen.
+ * ExplorerEdges is the `ExplorerCore` constructor's argument: what the branch view and the task view
+ * answer differently. The core owns everything else about an explorer screen.
  */
 interface ExplorerEdges {
-    /** The record this screen's tabs, pins, scroll and unsaved marker are written to — one of
-     * `$lib/storage`'s `explorerRecordKey`s. */
+    /** storageKey is the record this screen's tabs, pins, scroll and unsaved marker are written to —
+     * one of `$lib/storage`'s `explorerRecordKey`s. */
     storageKey: () => string;
-    /** Path prefixes a file must sit under to be openable here. */
+    /** pathRoots are the path prefixes a file must sit under to be openable here. */
     pathRoots: () => string[];
     isMobile: { readonly isMobile: boolean };
-    /** File-system events the listing and the open editors are told about. */
+    /** fsEvents are the file-system events the listing and the open editors are told about. */
     fsEvents: () => FsEvent[];
-    /** Project a gutter line-selection becomes a child of; `null` is the board itself. */
+    /** lineSelectionParent is the project a gutter line-selection becomes a child of; `null` is the board. */
     lineSelectionParent: () => string | null;
     updateFile: (path: string | null) => void;
     changesOpen: () => boolean;
     setChangesOpen: (open: boolean) => void;
     closeView: () => void;
-    /** One page of history — the caller decides which branch, and whether a file narrows it. */
+    /** fetchLog returns one page of history; the caller picks the branch and whether a file narrows it. */
     fetchLog: (offset: number, limit: number) => Promise<GitLogResponse>;
     fetchCommitDiff: (baseHash: string, headHash: string) => Promise<DiffFile[]>;
-    /** Runs before a file opens; false abandons the open. */
+    /** prepareFileOpen runs before a file opens; false abandons the open. */
     prepareFileOpen?: () => Promise<boolean>;
-    /** Take an Escape before the shared order does. True means it was consumed. */
+    /** consumeEscape takes an Escape before the shared order does. True means it was consumed. */
     consumeEscape?: () => boolean;
 }
 
-    /** The explorer screens this browser has mounted: text under an editor the person is looking at is never
-     *  that task's to take away, so a wipe asks them what is open. */
+    /** mountedCores holds the explorer screens this browser has mounted: text under an editor the
+     * person is looking at is never that task's to take away, so a wipe asks what is open. */
     const mountedCores = new Set<ExplorerCore>();
 
-/** The file paths the mounted explorer screens hold open, in either spelling their editor used. */
+/** openExplorerPaths returns the file paths the mounted explorer screens hold open, in either spelling. */
 export function openExplorerPaths(): Set<string> {
     const paths = new Set<string>();
     for (const core of mountedCores) {
@@ -84,9 +83,9 @@ export function openExplorerPaths(): Set<string> {
 }
 
 /**
- * The state one explorer screen is made of: tabs, their persistence, the save handshake, the
- * symbol outline, history and the commit-diff overlay. Both explorer components build on one of
- * these, so a fix to any of it lands on both screens.
+ * ExplorerCore is the state one explorer screen is made of: tabs, their persistence, the save
+ * handshake, the symbol outline, history and the commit-diff overlay. Both explorer components build
+ * on one of these, so a fix to any of it lands on both screens.
  */
 export class ExplorerCore {
     openFiles = $state<OpenFileTab[]>([]);
@@ -96,8 +95,8 @@ export class ExplorerCore {
     unsavedFiles = $state(new Set<string>());
 
     /**
-     * Scroll offsets are plain fields on purpose: `EditorTabs` takes `scrollTops` as a prop and a
-     * new object on every scroll event would churn it.
+     * scrollTops are plain fields, not reactive state: `EditorTabs` takes `scrollTops` as a prop, and a
+     * new object on every scroll event would make each scroll a prop change.
      */
     scrollTops: Record<string, number> = {};
     fileListScroll = 0;
@@ -105,9 +104,9 @@ export class ExplorerCore {
     editorFocused = $state(false);
     editorSaving = $state(false);
     /**
-     * The tab that owes the caret, and how many times it has been asked for: a file the person just
-     * created is typed into, not merely listed. A request carried down as a prop, never an event —
-     * `docs/navigation.md → File List` holds why. The editor spends the nonce; 0 is no ask for that tab.
+     * focusRequest is the tab that owes the caret, and how many times it has been asked for: a file the
+     * person just created is typed into, not merely listed. It is carried down as a prop, never as an
+     * event — `docs/navigation.md → File List` holds why. The editor spends the nonce; 0 is no ask.
      */
     focusRequest = $state<{ path: string; nonce: number } | null>(null);
     private lastFocusNonce = 0;
@@ -116,7 +115,7 @@ export class ExplorerCore {
     activeTab = $state<'files' | 'editor' | 'symbols' | 'changes'>('files');
     editorFullscreen = $state(false);
     pendingFsEvent = $state<FsEvent | null>(null);
-    /** The file listing's scroller, bound by the workspace that renders it. */
+    /** fileBrowserEl is the file listing's scroller, bound by the workspace that renders it. */
     fileBrowserEl = $state<HTMLDivElement | null>(null);
 
     commits = $state<GitCommit[]>([]);
@@ -136,14 +135,16 @@ export class ExplorerCore {
     private commitOffset = $state(0);
     private tabSaveTimer: ReturnType<typeof setTimeout> | null = null;
     private lastEventCount = 0;
-    /** The subject whose tabs the screen holds; the argument `resetTabs` answers to. */
+    /** tabsSubject is the subject whose tabs the screen holds; resetTabs() answers to it. */
     private tabsSubject = '';
     /**
-     * The record these tabs are written to, captured with the subject rather than read from the edges when a
-     * write fires: a debounced write that outlives a switch must land under the subject whose tabs it holds.
+     * recordKey is the record these tabs are written to, captured with the subject rather than read
+     * from the edges when a write fires: a debounced write that outlives a switch must land under the
+     * subject whose tabs it holds.
      */
     private recordKey = $state('');
-    /** The listing's offset is applied to the first listing that can scroll, not to every one after it. */
+    /** fileListScrollRestored says the listing's offset has been applied, to the first listing that can
+     * scroll and not to every one after it. */
     private fileListScrollRestored = false;
 
     constructor(edges: ExplorerEdges) {
@@ -168,8 +169,9 @@ export class ExplorerCore {
             this.queueTabSave();
         });
 
-        // The listing's own scroll: taken on every scroll, and handed back once — restoring it again would
-        // fight a reader who is already moving through the folder. The record is read so a new subject re-arms it.
+        // The listing's own scroll: taken on every scroll, and handed back once — restoring it again
+        // would move the scroller under a reader already moving through the folder. The record is read
+        // so a new subject re-arms it.
         $effect(() => {
             this.recordKey;
             const el = this.fileBrowserEl;
@@ -205,8 +207,8 @@ export class ExplorerCore {
             const events = edges.fsEvents();
             const len = events.length;
             if (len === 0) {
-                // The queue was cleared (the screen moved to another subject); the last event
-                // stays, because the listing has not been told about anything newer.
+                // The queue was cleared (the screen moved to another subject); the last event stays,
+                // because the listing has been told about nothing newer.
                 this.lastEventCount = 0;
                 return;
             }
@@ -217,7 +219,7 @@ export class ExplorerCore {
         });
     }
 
-    /** The listeners an explorer owns for as long as it is mounted. */
+    /** mount registers the listeners and the mounted-screen record an explorer holds while mounted. */
     mount(): void {
         mountedCores.add(this);
         window.addEventListener(EDITOR_SAVE_SETTLED, this.handleSaveSettled);
@@ -242,16 +244,16 @@ export class ExplorerCore {
     // ---- Tabs ----
 
     /**
-     * Empty the tab list, the offsets and the unsaved set for a new subject — a project, a task — and only
-     * when the subject is new. A screen re-runs its subject effect without the subject changing, and clearing
-     * then letting the address bar re-open the file throws away whatever the caller asked for beyond a
-     * path: a go-to-definition jump that opened this explorer carries a line, and the URL carries none.
+     * resetTabs empties the tab list, the offsets and the unsaved set for a new subject — a project, a
+     * task — and only when the subject is new. A screen re-runs its subject effect without the subject
+     * changing, and clearing then letting the address bar re-open the file throws away whatever the
+     * caller asked for beyond a path: a go-to-definition jump carries a line, the URL carries none.
      */
     resetTabs(subject: string): void {
         if (subject === this.tabsSubject) return;
-        // The tabs still held belong to the subject being left, so they reach its record first — but a screen
-        // built for this subject has held nothing of its own, and writing then would erase the record its
-        // caller is about to read back.
+        // The tabs still held belong to the subject being left, so they reach its record first — but a
+        // screen built for this subject has held nothing of its own, and writing then would erase the
+        // record its caller is about to read back.
         if (this.tabsSubject !== '') this.flushTabSave();
         this.tabsSubject = subject;
         this.recordKey = this.edges.storageKey();
@@ -269,7 +271,7 @@ export class ExplorerCore {
         return loadEditorTabs(this.recordKey);
     }
 
-    /** Adopt a restored list. Which of its tabs survive is the caller's. */
+    /** applyTabs adopts a restored list. Which of its tabs survive is the caller's. */
     applyTabs(openFiles: OpenFileTab[], activeFilePath: string, pinnedFiles: Set<string>): void {
         this.openFiles = openFiles;
         this.activeFilePath = activeFilePath;
@@ -277,8 +279,8 @@ export class ExplorerCore {
     }
 
     /**
-     * Adopt the offsets a restored record holds, keeping any this screen has already reported: a file opened
-     * from a link has an offset of its own before the read lands.
+     * adoptScroll takes the offsets a restored record holds, keeping any this screen has already
+     * reported: a file opened from a link has an offset of its own before the read lands.
      */
     adoptScroll(saved: EditorTabState): void {
         this.scrollTops = { ...saved.scrollTops, ...this.scrollTops };
@@ -303,7 +305,7 @@ export class ExplorerCore {
         }).catch(() => {});
     }
 
-    /** A pending throttled write is worth more than the screen that queued it. */
+    /** flushTabSave lands a pending throttled write, which is worth more than the screen that queued it. */
     flushTabSave(): void {
         if (!this.tabSaveTimer) return;
         clearTimeout(this.tabSaveTimer);
@@ -316,7 +318,7 @@ export class ExplorerCore {
         this.queueTabSave();
     };
 
-    /** The listing's offset, kept in the record that holds the tabs. */
+    /** handleFileListScroll keeps the listing's offset in the record that holds the tabs. */
     private handleFileListScroll = (): void => {
         const list = this.fileBrowserEl?.querySelector<HTMLElement>(FILE_LIST_SELECTOR);
         if (!list) return;
@@ -329,14 +331,15 @@ export class ExplorerCore {
     }
 
     /**
-     * The listing created a file the person is about to type into, so it opens pinned — never into the
-     * preview slot — and asks for the caret. `revealFileTab` and `focusRequest` hold those two rules.
+     * handleFileCreated opens a file the listing just created. The person is about to type into it, so it
+     * opens pinned — never into the preview slot — and asks for the caret. `revealFileTab` and
+     * `focusRequest` hold those two rules.
      */
     handleFileCreated = (path: string): void => {
         this.openRequested(path, undefined, true, true);
     }
 
-    /** Every open goes through here, so a task's worktree is made before its file is read. */
+    /** openRequested is the one way a file opens here, so a task's worktree exists before its file is read. */
     private openRequested(path: string, line: number | undefined, pin: boolean, focus: boolean): void {
         if (!this.isPathSafe(path)) return;
         const prepare = this.edges.prepareFileOpen;
@@ -379,7 +382,6 @@ export class ExplorerCore {
         if (wasActive) this.activateTabAfter(this.openFiles, idx);
     }
 
-    /** Remove these paths from the tabs, the unsaved set, and the pins. */
     private dropTabs(paths: Set<string>): void {
         const still = (file: string) => !paths.has(file);
         this.openFiles = this.openFiles.filter(f => still(f.path));
@@ -387,7 +389,6 @@ export class ExplorerCore {
         this.pinnedFiles = new Set([...this.pinnedFiles].filter(still));
     }
 
-    /** Activate the tab next to the one at `idx`, or none if nothing is left. */
     private activateTabAfter(next: OpenFileTab[], idx: number): void {
         if (next.length === 0) {
             this.activeFilePath = '';
@@ -396,14 +397,13 @@ export class ExplorerCore {
             this.editorFullscreen = false;
             return;
         }
-        // Adjacent tab, preferring the left neighbour.
         const newIdx = Math.min(idx, next.length - 1);
         this.activeFilePath = next[newIdx].path;
         this.edges.updateFile(this.activeFilePath);
     }
 
-    // Close the tabs for files the listing deleted, with their drafts and undo history. A deleted
-    // folder takes every tab under it.
+    // handleFilesDeleted closes the tabs of files the listing deleted, with their drafts and undo
+    // history. A deleted folder takes every tab under it.
     handleFilesDeleted = (paths: string[]): void => {
         const isGone = (file: string) => paths.some(p => isUnderPath(file, p));
         const gone = this.openFiles.filter(f => isGone(f.path));
@@ -420,7 +420,7 @@ export class ExplorerCore {
 
     // ---- Save handshake ----
 
-    /** Ask the active editor to save; EDITOR_SAVE_SETTLED frees the button. */
+    /** handleEditorSave asks the active editor to save; EDITOR_SAVE_SETTLED frees the button. */
     handleEditorSave = (): void => {
         if (!this.activeFilePath || !this.unsavedFiles.has(this.activeFilePath)) return;
         if (!this.saveGuard.request(this.activeFilePath)) return;
@@ -480,7 +480,7 @@ export class ExplorerCore {
         this.editorFullscreen = !this.editorFullscreen;
     };
 
-    /** Symbol clicks land in the editor, which on mobile means switching to its tab first. */
+    /** revealSymbol lands a symbol click in the editor, which on mobile means switching to its tab first. */
     revealSymbol = (line: number): void => {
         if (this.edges.isMobile.isMobile) {
             this.activeTab = 'editor';
@@ -560,10 +560,10 @@ export class ExplorerCore {
 
     // ---- Keyboard ----
 
-    /** Escape closes panels in order: this screen's own, then find, review, diff, the screen. */
+    /** handleKeydown closes panels on Escape: this screen's own, then find, review, diff, the screen. */
     handleKeydown = (e: KeyboardEvent): void => {
         if (e.key === 'Escape') {
-            // A modal (e.g. the floating line-task modal) owns Escape while open
+            // A modal — the floating line-task modal, for instance — owns Escape while it is open.
             if (isAnyModalOpen()) return;
             if (this.edges.consumeEscape?.()) return;
             if (this.showFind) {
@@ -580,8 +580,8 @@ export class ExplorerCore {
             e.preventDefault();
             this.toggleFind();
         }
-        // Toggle-fullscreen shortcut (default Ctrl+Up): maximize/minimize the
-        // editor when it is the focused area (file open, no commit diff).
+        // Ctrl+Up by default, and only while the editor is the focused area: a file is open and no
+        // commit diff is shown.
         if (e.key === 'ArrowUp' && !e.repeat && !e.defaultPrevented && !this.diffCommit && this.openFiles.length > 0) {
             const key = effectiveToggleFullscreenKey(appStore.config);
             if (key && matchShortcut(key, e)) {

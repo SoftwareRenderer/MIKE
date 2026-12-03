@@ -1,14 +1,15 @@
 // =============================================================================
-// Shared constants — magic numbers and strings extracted from components/utils
+// Shared constants — the numbers and strings a component or a service names once
 //
-// Nothing here imports `$lib/i18n`, and `./modes` is not re-exported: readers of these numbers (the
-// stream, the terminal, the highlighter) must not have to evaluate the catalog to get a timeout.
-// Mode copy is `$lib/constants/modes`; the stacking tiers are `$lib/constants/z-layers`.
+// Nothing here imports `$lib/i18n`, and `./modes` is not re-exported: readers of these
+// numbers (the stream, the terminal, the highlighter) must not have to evaluate the catalog
+// to get a timeout. Mode copy is `$lib/constants/modes`; the stacking tiers are
+// `$lib/constants/z-layers`.
 // =============================================================================
 
 // ─── Scroll Thresholds ───
 
-/** Pixels from bottom of scroll container to consider "at bottom" (auto-scroll). */
+/** Pixels from the bottom of a scroll container that still count as "at bottom" (auto-scroll). */
 export const SCROLL_BOTTOM_THRESHOLD = 32;
 
 // ─── Debounce Intervals ───
@@ -18,8 +19,8 @@ export const DRAFT_SAVE_DEBOUNCE_MS = 100;
 
 // ─── WebSocket / Stream Timeouts ───
 
-/** Max idle time (ms) before a WebSocket connection is considered stale (zombie).
- * Server pings at 27s + 10s timeout = ~37s, plus buffer. */
+/** Maximum idle time (ms) before a WebSocket connection counts as stale.
+ * The server pings at 27s plus a 10s timeout, so 37s, plus buffer. */
 export const STALE_THRESHOLD_MS = 60_000;
 
 /** Interval (ms) between stale-connection heartbeat checks. */
@@ -37,8 +38,8 @@ export const RECONNECT_MAX_DELAY_MS = 30_000;
 export const RECONNECT_BANNER_DELAY_MS = 1_000;
 
 /** A gap this long between two of the stream's own timer ticks means the page was not running
- * between them — sleep, hidden-tab throttling, a frozen page — rather than merely busy: a page that
- * is running fires within milliseconds of the delay it asked for. */
+ * between them — sleep, hidden-tab throttling, a frozen page. A page that is running wakes within
+ * milliseconds of the delay it asked for. */
 export const SUSPENDED_GAP_MS = 10_000;
 
 /** First delay (ms) before the offline queue replays again after one of its own sends failed. Each
@@ -49,7 +50,7 @@ export const QUEUE_RETRY_BASE_DELAY_MS = 1_000;
  * `SAVE_RETRY_MAX_DELAY_MS`. */
 export const SAVE_RETRY_BASE_DELAY_MS = 2_000;
 
-/** The longest that wait gets. It is a pace, not a deadline. */
+/** The longest that wait reaches. It is a pace, not a deadline. */
 export const SAVE_RETRY_MAX_DELAY_MS = 15_000;
 
 // ─── UI Defaults ───

@@ -1,8 +1,7 @@
 /**
- * Identifiers and tokens minted in the browser.
- *
- * The CSPRNG is asked for directly, not through `crypto.randomUUID`: that one is missing on a
- * plain-HTTP origin, where an ID minted here still becomes the identity of a stored row.
+ * random.ts mints identifiers and tokens in the browser. The CSPRNG is asked for directly, not through
+ * `crypto.randomUUID`: that one is missing on a plain-HTTP origin, where an ID minted here still becomes
+ * the identity of a stored row.
  */
 
 function randomBytes(length: number): Uint8Array {
@@ -17,15 +16,13 @@ function toHex(bytes: Uint8Array): string {
     return out;
 }
 
-/** `length` random bytes as lowercase hex. */
+/** randomHex returns `length` random bytes as lowercase hex. */
 export function randomHex(length: number): string {
     return toHex(randomBytes(length));
 }
 
-/**
- * A v4 UUID — the shape `crypto.randomUUID` answers with, assembled here so it is available on
- * a non-secure origin too.
- */
+/** randomUUIDv4 is a v4 UUID — the shape `crypto.randomUUID` answers with, assembled here so it is
+ * available on a non-secure origin too. */
 export function randomUUIDv4(): string {
     const bytes = randomBytes(16);
     bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4

@@ -1,18 +1,18 @@
 /**
- * The state machine behind a file save: whether one may start, and what to do
- * with a request that arrives while another save is running. No Svelte and no
- * fetch here, so it can be tested without mounting an editor.
+ * save-state.ts is the state machine behind a file save: whether one may start,
+ * and what to do with a request that arrives while another save is running. It
+ * holds no Svelte and no fetch, so a test runs it without mounting an editor.
  */
 
 import { SAVE_RETRY_BASE_DELAY_MS, SAVE_RETRY_MAX_DELAY_MS } from '$lib/constants';
 
-/** Fired by an editor when it is no longer saving `detail.path`. */
+/** EDITOR_SAVE_SETTLED is fired by an editor when it is no longer saving `detail.path`. */
 export const EDITOR_SAVE_SETTLED = 'editor-save-settled';
 
 /**
- * How long an explorer waits for EDITOR_SAVE_SETTLED before freeing its Save
- * button anyway. Only reached if nothing answers (an editor unmounting
- * mid-save), so it is a deadlock guard, not something a save runs into.
+ * SAVE_SETTLE_BACKSTOP_MS is how long an explorer waits for EDITOR_SAVE_SETTLED before freeing its Save
+ * button anyway. Nothing a normal save reaches — it fires only when nothing answers, an editor unmounting
+ * mid-save — so it is a deadlock guard, not a save timeout.
  */
 export const SAVE_SETTLE_BACKSTOP_MS = 10_000;
 
@@ -25,8 +25,8 @@ export class SaveController {
     }
 
     /**
-     * May a save start? A request during a save is refused but remembered:
-     * the buffer may have changed since that save began.
+     * begin answers whether a save may start. A request during a save is refused
+     * but remembered: the buffer may have changed since that save began.
      */
     begin(dirty: boolean): boolean {
         if (this.inFlight) {
@@ -39,9 +39,9 @@ export class SaveController {
     }
 
     /**
-     * The save is over, ok or not. True means save again: someone asked during
-     * that save and the buffer is still dirty — which a failed write also
-     * leaves it, so a dropped request does not cost the user their edits.
+     * settle ends the save, ok or not. True means save again: someone asked during
+     * that save and the buffer is still dirty — which a failed write also leaves
+     * it, so a dropped request does not cost the user their edits.
      */
     settle(dirtyAfter: boolean): boolean {
         this.inFlight = false;
@@ -50,7 +50,7 @@ export class SaveController {
         return again;
     }
 
-    /** Forget a queued request (the editor is going away). */
+    /** reset forgets a queued request, for the editor that is going away. */
     reset(): void {
         this.inFlight = false;
         this.queued = false;
@@ -58,8 +58,8 @@ export class SaveController {
 }
 
 /**
- * How long a save that got no answer waits before it is written again. The wait grows to a ceiling and never
- * ends: a buffer that still differs from the file is not given up on.
+ * saveRetryDelayMs is how long a save that got no answer waits before it is written again. The wait grows to a
+ * ceiling and never ends: a buffer that still differs from the file is not given up on.
  */
 export function saveRetryDelayMs(attempt: number): number {
     const rung = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
@@ -67,14 +67,14 @@ export function saveRetryDelayMs(attempt: number): number {
 }
 
 /**
- * The explorer's side: one save request may be outstanding at a time. The
- * component mirrors `busy` into `$state` for the UI.
+ * SaveRequestGuard is the explorer's side: one save request may be outstanding at
+ * a time. The component mirrors `busy` into `$state` for the UI.
  */
 export class SaveRequestGuard {
     busy = false;
     private pendingPath = '';
 
-    /** Record a request for `path`. False when one is already outstanding. */
+    /** request records a request for `path`. False when one is already outstanding. */
     request(path: string): boolean {
         if (this.busy || !path) return false;
         this.busy = true;
@@ -83,8 +83,8 @@ export class SaveRequestGuard {
     }
 
     /**
-     * True when this answers the request this explorer made. Both explorers
-     * listen on the same window event, so an answer for another file is not ours.
+     * settled is true when this answers the request this explorer made. Both explorers
+     * listen on the same window event, so an answer for another file is not this one's.
      */
     settled(path: string | undefined): boolean {
         if (this.pendingPath && path !== this.pendingPath) return false;
@@ -93,7 +93,7 @@ export class SaveRequestGuard {
         return true;
     }
 
-    /** The backstop fired: nothing answered, so free the button anyway. */
+    /** expire frees the button when the backstop fired and nothing answered. */
     expire(): void {
         this.busy = false;
         this.pendingPath = '';
