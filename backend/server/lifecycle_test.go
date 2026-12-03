@@ -8,12 +8,12 @@ import (
 	"mike/pkg/logging"
 )
 
-// TestShutdownOrderIsWhatWeDeclared: the declared sequence is [stageCount] names, and Shutdown must run
-// the registered steps in exactly that order whatever order they were registered in. Construction order
-// cannot express this sequence (the LSP handler is built after the sandbox manager but must close before
-// it), so the order is a declaration and this test is what keeps it one. The names are part of the
-// declaration: when the shutdown deadline fires, the last line in the log is the only thing that names
-// what wedged, so a stage with no name is a wedge with no owner.
+// TestShutdownOrderIsWhatWeDeclared keeps the declared sequence: [stageCount] names, and Shutdown() runs the
+// registered steps in exactly that order whatever order they were registered in. Construction order cannot
+// express this sequence (the LSP handler is built after the sandbox manager but closes before it), so the order
+// is a declaration, and only the declaration holds it. The names are part of the declaration: when the
+// shutdown deadline fires, the last line in the log is the only thing that names what wedged, so a stage with
+// no name is a wedge with no owner.
 func TestShutdownOrderIsWhatWeDeclared(t *testing.T) {
 	var ran []string
 	record := func(name string) func() { return func() { ran = append(ran, name) } }
@@ -60,10 +60,10 @@ func TestShutdownOrderIsWhatWeDeclared(t *testing.T) {
 	}
 }
 
-// A second registration of one stage would silently drop a step, which is a leaked goroutine discovered
-// later as a shutdown that never returns; a step registered as nil — the method value of a component that
-// is not assigned yet — is a nil-func panic during an exit. Both are boot failures instead, and neither
-// may occupy the stage it was refused for.
+// TestRegistrationRefusesAStepItCannotRun refuses both shapes that cannot run. A second registration of one
+// stage would silently drop a step, which is a leaked goroutine discovered later as a shutdown that never
+// returns; a step registered as nil — the method value of a component that is not assigned yet — is a nil-func
+// panic during an exit. Both are boot failures instead, and neither may occupy the stage it was refused for.
 func TestRegistrationRefusesAStepItCannotRun(t *testing.T) {
 	t.Run("the same stage twice", func(t *testing.T) {
 		s := &Server{}
@@ -94,8 +94,8 @@ func TestRegistrationRefusesAStepItCannotRun(t *testing.T) {
 	})
 }
 
-// A component a test never built has no step, so the sequence must skip it rather than fail — this is the
-// property that replaced eleven nil checks.
+// TestShutdownRunsOnlyWhatWasRegistered skips a component a test never built, which has no step, rather than
+// failing the sequence.
 func TestShutdownRunsOnlyWhatWasRegistered(t *testing.T) {
 	var ran []string
 	s := &Server{}
@@ -110,8 +110,9 @@ func TestShutdownRunsOnlyWhatWasRegistered(t *testing.T) {
 	}
 }
 
-// NewServer registers the real steps; a server built by the production constructor must walk the whole
-// declared sequence. This is the check that a component cannot be added without its step.
+// TestNewServerRegistersEveryStage walks the whole declared sequence for a server built by the production
+// constructor: NewServer() registers the real steps. This is the check that a component cannot be added without
+// its step.
 func TestNewServerRegistersEveryStage(t *testing.T) {
 	s := testServer(t)
 	var missing []string
@@ -124,13 +125,14 @@ func TestNewServerRegistersEveryStage(t *testing.T) {
 		t.Errorf("stages with no registered step: %v", missing)
 	}
 
-	// No Shutdown here: testServer registers one as a cleanup, and a step run twice (a closed channel,
-	// a closed database) is a different failure than the one this test is about.
+	// No Shutdown() here: testServer registers one as a cleanup, and a step run twice (a closed channel, a
+	// closed database) is a different failure.
 }
 
-// A detached operation outlives the request that started it and dies with the process. Both halves matter:
-// cancelling one operation must not cancel another (they share the base only for the shutdown signal), and
-// the base has no deadline, because the bound on a merge is the work finishing, not a timer.
+// TestDetachedContextsShareTheBaseAndNothingElse keeps a detached operation outliving the request that started
+// it and dying with the process. Both halves matter: cancelling one operation must not cancel another (they
+// share the base only for the shutdown signal), and the base has no deadline, because the bound on a merge is
+// the work finishing, not a timer.
 func TestDetachedContextsShareTheBaseAndNothingElse(t *testing.T) {
 	s := testServer(t)
 
@@ -150,9 +152,9 @@ func TestDetachedContextsShareTheBaseAndNothingElse(t *testing.T) {
 	}
 }
 
-// The first shutdown stage is the base cancellation, so every step that runs afterwards can still be
-// written to. A task that unwinds into a closed database is how a shutdown starts reporting phantom
-// failures the operator cannot reproduce.
+// TestShutdownCancelsTheBaseForEverythingStillRunning puts the base cancellation first, so every step that runs
+// afterwards can still be written to. A task that unwinds into a closed database is how a shutdown starts
+// reporting phantom failures the operator cannot reproduce.
 func TestShutdownCancelsTheBaseForEverythingStillRunning(t *testing.T) {
 	s := &Server{}
 	base, cancel := context.WithCancel(context.Background())

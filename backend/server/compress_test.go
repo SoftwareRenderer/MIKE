@@ -62,7 +62,7 @@ func TestEverySelectableEncodingHasAWriter(t *testing.T) {
 // TestCompressMiddleware_EncodingNegotiation is the negotiation matrix: what the client
 // offers × how big the body is → which encoding the response ends up carrying, plus the
 // invariants that hold on every response (Vary is always set, the bytes survive the
-// round trip, and a response claiming an encoding really is encoded). SSE, websocket
+// round trip, and a response claiming an encoding is encoded). SSE, websocket
 // upgrades and the stacked middleware are separate mechanisms and keep their own tests.
 func TestCompressMiddleware_EncodingNegotiation(t *testing.T) {
 	cases := []struct {
@@ -234,9 +234,9 @@ func TestCompressMiddleware_WebSocketSkip(t *testing.T) {
 	}
 }
 
-// TestGetImageResponseIsPassedThrough: the GET buffer exists to hash an ETag, and an image is
-// already-compressed bytes, so holding one costs several times the file in memory for a body that
-// cannot shrink. This is what keeps a large binary response's own size cap the real bound.
+// TestGetImageResponseIsPassedThrough keeps an image out of the GET buffer. The buffer exists to hash an ETag,
+// and an image is already-compressed bytes, so holding one costs several times the file in memory for a body
+// that cannot shrink. This is what keeps a large binary response's own size cap the real bound.
 func TestGetImageResponseIsPassedThrough(t *testing.T) {
 	s := testServer(t)
 	chunk := bytes.Repeat([]byte{0x89}, 256<<10)
@@ -272,8 +272,9 @@ func TestGetImageResponseIsPassedThrough(t *testing.T) {
 	}
 }
 
-// An `attachment` response leaves as the handler wrote it — in pieces, with the handler's own headers —
-// because buffering it would hold the whole download to hash it and compress it a second time.
+// TestGetAttachmentResponseIsPassedThrough lets an `attachment` response leave as the handler wrote it: in
+// pieces, with the headers of the handler. Buffering it would hold the whole download to hash it and
+// compress it a second time.
 func TestGetAttachmentResponseIsPassedThrough(t *testing.T) {
 	s := testServer(t)
 	chunk := bytes.Repeat([]byte{0x1f, 0x8b}, 128<<10) // gzip's own bytes: nothing left to gain from brotli
@@ -351,7 +352,7 @@ func TestETagGenerated(t *testing.T) {
 	if etag == "" {
 		t.Fatal("expected ETag header, got none")
 	}
-	// Should be quoted, 32 hex chars inside quotes
+	// Quoted, 32 hex chars inside quotes
 	if len(etag) != 34 { // 32 hex + 2 quotes
 		t.Fatalf("ETag length = %d; want 34 (32 hex + quotes)", len(etag))
 	}
@@ -466,9 +467,9 @@ func TestETagSkippedForNonGET(t *testing.T) {
 	}
 }
 
-// TestETagStandsAsideWhenTheHandlerAlreadyDecided: the digest is this middleware's answer for a body it
-// buffered itself. A handler that named its own ETag, or answered 304 on its own, has decided already —
-// a second opinion here would replace a correct cache with no revalidation, or dress a bodiless 304 in
+// TestETagStandsAsideWhenTheHandlerAlreadyDecided steps back from the digest, which is this middleware's answer
+// for a body it buffered itself. A handler that named its own ETag, or answered 304 on its own, has decided
+// already: a second opinion here would replace a correct cache with no revalidation, or dress a bodiless 304 in
 // the headers of a body nobody wrote.
 func TestETagStandsAsideWhenTheHandlerAlreadyDecided(t *testing.T) {
 	s := testServer(t)
@@ -526,7 +527,7 @@ func TestETagEmptyBody(t *testing.T) {
 	if etag == "" {
 		t.Fatal("expected ETag even for empty body")
 	}
-	// Verify it's the ETag of empty content
+	// Verify it is the ETag of empty content
 	expected := computeETag([]byte{})
 	if etag != expected {
 		t.Errorf("ETag = %q; want %q", etag, expected)
@@ -554,7 +555,7 @@ func TestETagWithCompression304(t *testing.T) {
 		t.Fatal("expected ETag on first request")
 	}
 
-	// Second request with compression + If-None-Match: should get 304
+	// The second request with compression and If-None-Match answers 304.
 	req2 := httptest.NewRequest("GET", "/test/comp304", nil)
 	req2.Header.Set("Accept-Encoding", "br")
 	req2.Header.Set("If-None-Match", etag)
@@ -597,8 +598,9 @@ func TestEtagMatches(t *testing.T) {
 	}
 }
 
-// The compressor's window is what its memory costs, so the two claims worth pinning are that it never
-// outreaches the body and that narrowing it costs no bytes on the bodies this server serves.
+// TestBrotliWindowCoversTheBodyAndNoMore pins the two claims about the window of the compressor, which is
+// what its memory costs: the window never outreaches the body, and narrowing it costs no bytes on the
+// bodies this server serves.
 func TestBrotliWindowCoversTheBodyAndNoMore(t *testing.T) {
 	for _, tc := range []struct {
 		body int64

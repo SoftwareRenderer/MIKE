@@ -33,8 +33,9 @@ func storedMessage(t *testing.T, s *Server, messageID string) *types.TaskMessage
 	return msg
 }
 
-// TestMessageEditWritesTheTrayWithTheText: a picture attached while editing a message is what the row holds
-// afterwards, and each half is written only when the request names it.
+// TestMessageEditWritesTheTrayWithTheText stores an edited message's pictures with its new words: a picture
+// attached while editing is what the row holds afterwards, and each half is written only when the request
+// names it.
 func TestMessageEditWritesTheTrayWithTheText(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -75,8 +76,8 @@ func TestMessageEditWritesTheTrayWithTheText(t *testing.T) {
 		t.Errorf("content = %q, want the new words", got.Content)
 	}
 
-	// An emptied tray is a decision, so it arrives — and it is stored as no tray, the shape a message
-	// without pictures has from the moment it is written.
+	// An emptied tray is a decision, so it arrives; it is stored as no tray, the shape a message without
+	// pictures has from the moment it is written.
 	if rr := editMessage(t, s, projID, taskID, msg.ID, map[string]any{"attachments": "[]"}); rr.Code != http.StatusOK {
 		t.Fatalf("clearing edit: got %d, want 200: %s", rr.Code, rr.Body.String())
 	}
@@ -122,8 +123,9 @@ func TestMessageEditRefusesATrayThatIsNotAnArray(t *testing.T) {
 	}
 }
 
-// TestMessageEditReadsAtTheMessageBound: why this route decodes where a send does. Four pictures at the
-// browser's intake cap are ~107 MB of base64, and an edit that only rearranges them must arrive.
+// TestMessageEditReadsAtTheMessageBound reads an edit at the message bound rather than the general request
+// bound. Four pictures at the browser's intake cap are ~107 MB of base64, and an edit that only rearranges
+// them arrives.
 func TestMessageEditReadsAtTheMessageBound(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)

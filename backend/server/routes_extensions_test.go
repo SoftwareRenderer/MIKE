@@ -10,11 +10,10 @@ import (
 	"testing"
 )
 
-// L1: /extensions/ is an UNAUTHENTICATED static surface (sandboxed
-// extension iframes have an opaque origin and cannot send session cookies —
-// see isPublicPath), so it must serve FILES ONLY. A raw http.FileServer
-// renders a directory index for any directory lacking index.html, which
-// would disclose the installed-extension tree; such requests must 404.
+// TestExtensionsStatic_NoDirectoryListings serves files only from /extensions/, which is an unauthenticated
+// static surface: a sandboxed extension iframe has an opaque origin and cannot send a session cookie (see
+// isPublicPath). A raw http.FileServer renders a directory index for any directory lacking index.html, which
+// would disclose the installed-extension tree, so such requests answer 404.
 func TestExtensionsStatic_NoDirectoryListings(t *testing.T) {
 	s := testServer(t)
 

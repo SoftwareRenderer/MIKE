@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// What a bearer token may and may not do. Every request here runs through the middleware Serve
+// What a bearer token may and may not do. Every request here runs through the middleware Serve()
 // installs, with no session cookie — a token is the only credential the client has.
 
 // bearerCall runs a request carrying `Authorization: Bearer <secret>` (an empty secret sends no
@@ -65,7 +65,7 @@ func TestBearerTokenReachesItsScopedRoutes(t *testing.T) {
 		}
 	})
 
-	// No CSRF header is sent by any request in this test: the credential is the header the
+	// No CSRF header is sent by any request here: the credential is the header the
 	// caller chose to send, not a cookie the browser attaches on its own.
 	t.Run("writes", func(t *testing.T) {
 		created := bearerCall(t, s, http.MethodPost, "/api/projects/"+projectID+"/tasks", secret,
@@ -166,10 +166,10 @@ func TestBearerTokenRefusedOutsideItsScope(t *testing.T) {
 	})
 }
 
-// A credential that is not live is answered 401 naming the scheme, and a request that presents one is
-// never served by the session cookie it happens to travel with: a dead credential must not degrade into
-// "still signed in as whoever's cookie this is". What decides that is whether the header presents a
-// bearer claim at all — a header naming another scheme presents none, and leaves the cookie to answer.
+// TestBearerTokenMustBeLive answers a credential that is not live with 401 naming the scheme, and never serves
+// a request that presents one by the session cookie it happens to travel with: a dead credential does not
+// degrade into "still signed in as whoever's cookie this is". What decides that is whether the header presents
+// a bearer claim at all — a header naming another scheme presents none, and leaves the cookie to answer.
 func TestBearerTokenMustBeLive(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -206,7 +206,7 @@ func TestBearerTokenMustBeLive(t *testing.T) {
 		want       int
 	}{
 		{"an empty bearer value", "Bearer", false, http.StatusUnauthorized},
-		// The cookie is the whole point of these two rows: a dead token must not be answered by it.
+		// The cookie is the whole point of these two rows: a dead token is not answered by it.
 		{"a dead token carrying a session", "Bearer mike_not-a-real-token", true, http.StatusUnauthorized},
 		{"another scheme carrying a session", "Basic dXNlcjpwYXNz", true, http.StatusOK},
 	}
@@ -224,9 +224,9 @@ func TestBearerTokenMustBeLive(t *testing.T) {
 	}
 }
 
-// A token authenticates a request without making it look signed in. Handlers ask
-// currentSessionID to decide who is asking; a token caller has no answer to that question, and
-// reporting one would let a scoped credential be treated as a session identity.
+// TestBearerTokenRequestCarriesNoSessionID authenticates a request with a token without making it look signed
+// in. Handlers ask currentSessionID to decide who is asking; a token caller has no answer to that question,
+// and reporting one would let a scoped credential be treated as a session identity.
 func TestBearerTokenRequestCarriesNoSessionID(t *testing.T) {
 	s := testServer(t)
 	secret := issueTokenThroughAPI(t, s, "ci")["token"].(string)
@@ -249,8 +249,8 @@ func TestBearerTokenRequestCarriesNoSessionID(t *testing.T) {
 	}
 }
 
-// The allowlist is the product's security boundary, so widening it is a deliberate edit to this
-// list rather than a line added to a map somewhere.
+// TestTokenScopeIsTheApprovedSet holds the allowlist as the security boundary of the product, so widening it
+// is a deliberate edit to this list rather than a line added to a map somewhere.
 func TestTokenScopeIsTheApprovedSet(t *testing.T) {
 	approved := []string{
 		"DELETE /api/projects/{projectID}/tasks/{taskID}",

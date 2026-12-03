@@ -20,13 +20,11 @@ import (
 	"mike/backend/types"
 )
 
-/**
- * The download route answers two different questions with one URL, so what is held here is which answer
- * came back and what was refused before any byte: a file's own bytes under its own name, or one archive
- * holding a whole selection. The container-path half of the jail is `fsScopeTarget`'s and is held by
- * handler_fs_sandbox_test.go where that translation lives; these tests run against a host checkout,
- * which is where the bytes of either tree sit.
- */
+// The download route answers two different questions with one URL, so what is held here is which answer came
+// back and what was refused before any byte: a file's own bytes under its own name, or one archive holding a
+// whole selection. The container-path half of the jail is fsScopeTarget()'s and is held by
+// handler_fs_sandbox_test.go where that translation lives; these tests run against a host checkout, which is
+// where the bytes of either tree sit.
 
 // downloadProject registers a project whose checkout holds the named files. The repository is
 // initialised because the route refuses a `.git`, and that needs a real one.
@@ -186,8 +184,9 @@ func TestFSDownloadPacksASelectionIntoOneArchiveNamedAfterItsFolder(t *testing.T
 	}
 }
 
-// A path above the folder the archive is built from would unpack outside the folder that was clicked,
-// so the request is refused rather than quietly re-rooted.
+// TestFSDownloadRefusesAPathAboveTheArchiveFolder refuses a path above the folder the archive is built from,
+// because it would unpack outside the folder that was clicked; the request is refused rather than quietly
+// re-rooted.
 func TestFSDownloadRefusesAPathAboveTheArchiveFolder(t *testing.T) {
 	s := testServer(t)
 	id, repo := downloadProject(t, s, "dl-split", map[string]string{"a.txt": "first", "src/deep/b.txt": "second"})
@@ -226,8 +225,9 @@ func TestFSDownloadRefusesAPathOutsideTheProject(t *testing.T) {
 	}
 }
 
-// A `.git` path is inside the project, so containment alone does not refuse it, and one such row refuses
-// the whole selection rather than dropping that row and streaming the rest.
+// TestFSDownloadRefusesAGitPath refuses a `.git` path, which sits inside the project, so containment alone
+// does not refuse it. One such row refuses the whole selection rather than dropping that row and streaming
+// the rest.
 func TestFSDownloadRefusesAGitPath(t *testing.T) {
 	s := testServer(t)
 	id, repo := downloadProject(t, s, "dl-git", map[string]string{"a.txt": "first"})
@@ -275,7 +275,8 @@ func TestFSDownloadReportsAMissingPath(t *testing.T) {
 	}
 }
 
-// A row that vanished since the listing is stale rather than missing: the rest still goes out.
+// TestFSDownloadSkipsAVanishedRowOfASelection treats a row that vanished since the listing as stale rather
+// than missing: the rest still goes out.
 func TestFSDownloadSkipsAVanishedRowOfASelection(t *testing.T) {
 	s := testServer(t)
 	id, repo := downloadProject(t, s, "dl-partial", map[string]string{"a.txt": "first", "b.txt": "second"})
@@ -293,7 +294,7 @@ func TestFSDownloadSkipsAVanishedRowOfASelection(t *testing.T) {
 	}
 }
 
-// The Explorer's batch bound, asked for over a URL rather than a body.
+// TestFSDownloadRefusesTooManyPaths asks for the batch bound of the Explorer over a URL rather than a body.
 func TestFSDownloadRefusesTooManyPaths(t *testing.T) {
 	s := testServer(t)
 	id, repo := downloadProject(t, s, "dl-many", map[string]string{"a.txt": "first"})
@@ -311,8 +312,8 @@ func TestFSDownloadRefusesTooManyPaths(t *testing.T) {
 	}
 }
 
-// A file name is repository content and this route must put it in a header, so the encoding is what
-// holds: RFC 2231 percent-encoding, plus an ASCII twin.
+// TestFSDownloadNamesTheFileWithoutLettingTheNameWriteAHeader puts a file name, which is repository content,
+// into a header, so the encoding is what holds: RFC 2231 percent-encoding, plus an ASCII twin.
 func TestFSDownloadNamesTheFileWithoutLettingTheNameWriteAHeader(t *testing.T) {
 	names := []string{`we"ird.txt`, "two words.txt", "süß.txt", "line\nbreak.txt"}
 	s := testServer(t)
@@ -342,8 +343,8 @@ func TestFSDownloadNamesTheFileWithoutLettingTheNameWriteAHeader(t *testing.T) {
 	}
 }
 
-// CompressMiddleware buffers every GET body to hash an ETag, so the absence of one is the observable
-// that this response streamed past it.
+// TestFSDownloadIsNotBufferedForAnETag reads the absence of an ETag as the observable that this response
+// streamed past CompressMiddleware(), which buffers every GET body to hash one.
 func TestFSDownloadIsNotBufferedForAnETag(t *testing.T) {
 	s := testServer(t)
 	id, repo := downloadProject(t, s, "dl-stream", map[string]string{"src/main.go": "package main"})
@@ -373,7 +374,8 @@ func TestFSDownloadIsNotBufferedForAnETag(t *testing.T) {
 	}
 }
 
-// A folder's bytes must arrive intact through the middleware chain, because nothing reads them twice.
+// TestFSDownloadArchiveOfALargerFileIsIntact delivers the bytes of a folder intact through the middleware
+// chain, because nothing reads them twice.
 func TestFSDownloadArchiveOfALargerFileIsIntact(t *testing.T) {
 	s := testServer(t)
 	id, repo := downloadProject(t, s, "dl-big", nil)

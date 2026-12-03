@@ -21,12 +21,12 @@ import (
 	"mike/pkg/logging"
 )
 
-// The hybrid listener reads a connection's first byte to tell TLS from plain HTTP, and
-// http.Server accepts serially. These tests cover the peers that must never reach it:
-// one that connects and stays silent, and one that hangs up without sending a byte.
+// The hybrid listener reads a connection's first byte to tell TLS from plain HTTP, and http.Server accepts
+// serially. These tests cover the peers that must not block it: one that connects and stays silent, and one
+// that hangs up without sending a byte.
 
-// hybridTestServer runs a trivial http.Server over a hybridListener on a loopback port,
-// returning its address, the channel Serve's result lands on, and a teardown.
+// hybridTestServer runs a trivial http.Server over a hybridListener on a loopback port, and answers its
+// address, the channel the Serve() result lands on, and a teardown.
 func hybridTestServer(t *testing.T, sniffTimeout time.Duration, stdCfg *stdtls.Config) (addr string, served chan error, stop func()) {
 	t.Helper()
 
@@ -50,8 +50,8 @@ func hybridTestServer(t *testing.T, sniffTimeout time.Duration, stdCfg *stdtls.C
 	return ln.Addr().String(), served, func() { srv.Close() }
 }
 
-// silentPeer opens a TCP connection and sends nothing — a lost first packet, a
-// cancelled preconnect, a health check or a port scan.
+// silentPeer opens a TCP connection and sends nothing — a lost first packet, a cancelled preconnect, a health
+// check or a port scan.
 func silentPeer(t *testing.T, addr string) net.Conn {
 	t.Helper()
 	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
@@ -81,8 +81,8 @@ func fetch(t *testing.T, url string, timeout time.Duration, tlsCfg *stdtls.Confi
 	return string(body), nil
 }
 
-// mustBeServed asserts a normal client is served promptly. The bound sits far below
-// every sniff timeout used here, so a listener that waited on a stalled peer fails it.
+// mustBeServed asserts a normal client is served promptly. The bound sits far below every sniff timeout used
+// here, so a listener that waited on a stalled peer fails it.
 func mustBeServed(t *testing.T, addr string, timeout time.Duration) {
 	t.Helper()
 	got, err := fetch(t, "http://"+addr+"/", timeout, nil)
@@ -94,7 +94,7 @@ func mustBeServed(t *testing.T, addr string, timeout time.Duration) {
 	}
 }
 
-// serveDied reports whether Serve has returned (i.e. the accept loop died).
+// serveDied reports whether Serve() has returned (i.e. the accept loop died).
 func serveDied(served chan error) (error, bool) {
 	select {
 	case err := <-served:
@@ -104,20 +104,20 @@ func serveDied(served chan error) (error, bool) {
 	}
 }
 
-// TestHybridListener_SilentPeerDoesNotBlockOtherClients: a connection that has not sent its first
-// byte must not delay the next client.
+// TestHybridListener_SilentPeerDoesNotBlockOtherClients serves the next client while a connection has not sent
+// its first byte.
 func TestHybridListener_SilentPeerDoesNotBlockOtherClients(t *testing.T) {
 	addr, served, stop := hybridTestServer(t, 5*time.Second, nil)
 	defer stop()
 
 	silent := silentPeer(t, addr)
-	// Stays silent for the whole test: its 5s sniff deadline outlasts every request
-	// bound below, so a listener that waits on it cannot pass.
+	// Stays silent for the whole test: its 5s sniff deadline outlasts every request bound below, so a listener
+	// that waits on it cannot pass.
 	defer silent.Close()
 
 	mustBeServed(t, addr, time.Second)
 
-	// Many stalled peers at once: a fix that only caps concurrency is still caught.
+	// Many stalled peers at once: a fix that only caps concurrency still fails.
 	for i := 0; i < 12; i++ {
 		other := silentPeer(t, addr)
 		defer other.Close()
@@ -129,9 +129,8 @@ func TestHybridListener_SilentPeerDoesNotBlockOtherClients(t *testing.T) {
 	}
 }
 
-// TestHybridListener_ZeroBytePeerDoesNotEndServe: a peer that hangs up without sending a
-// byte arrives as EOF or ECONNRESET, which net/http reads as a dead listener — Serve
-// must not end on it.
+// TestHybridListener_ZeroBytePeerDoesNotEndServe keeps Serve() running over a peer that hangs up without sending
+// a byte: the read arrives as EOF or ECONNRESET, which net/http reads as a dead listener.
 func TestHybridListener_ZeroBytePeerDoesNotEndServe(t *testing.T) {
 	for _, mode := range []string{"eof", "reset"} {
 		t.Run(mode, func(t *testing.T) {
@@ -156,8 +155,7 @@ func TestHybridListener_ZeroBytePeerDoesNotEndServe(t *testing.T) {
 				}
 			}
 
-			// Still up in both senses: Serve has not returned, and new connections
-			// are served.
+			// Still up in both senses: Serve() has not returned, and new connections are served.
 			if err, died := serveDied(served); died {
 				t.Fatalf("Serve returned after a zero-byte peer (%s): %v", mode, err)
 			}
@@ -166,15 +164,15 @@ func TestHybridListener_ZeroBytePeerDoesNotEndServe(t *testing.T) {
 	}
 }
 
-// TestHybridListener_SniffDeadlineDropsStalledPeer: past the timeout the stalled peer
-// is closed and the following request is served.
+// TestHybridListener_SniffDeadlineDropsStalledPeer closes the stalled peer past the timeout and serves the
+// following request.
 func TestHybridListener_SniffDeadlineDropsStalledPeer(t *testing.T) {
 	addr, served, stop := hybridTestServer(t, 200*time.Millisecond, nil)
 	defer stop()
 
 	silent := silentPeer(t, addr)
 
-	// The server must close it on its own: reading returns EOF.
+	// The server closes it on its own: reading returns EOF.
 	if err := silent.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatalf("set read deadline: %v", err)
 	}
@@ -189,9 +187,8 @@ func TestHybridListener_SniffDeadlineDropsStalledPeer(t *testing.T) {
 	mustBeServed(t, addr, 2*time.Second)
 }
 
-// TestHybridListener_ProtocolSniff checks the sniffed byte still reaches the protocol
-// reader: net/http reads its request line from that byte, a TLS server its ClientHello
-// from the 0x16 record type.
+// TestHybridListener_ProtocolSniff passes the sniffed byte to the protocol reader: net/http reads its request
+// line from that byte, a TLS server its ClientHello from the 0x16 record type.
 func TestHybridListener_ProtocolSniff(t *testing.T) {
 	t.Run("plain http", func(t *testing.T) {
 		addr, _, stop := hybridTestServer(t, 5*time.Second, nil)
@@ -214,9 +211,8 @@ func TestHybridListener_ProtocolSniff(t *testing.T) {
 	})
 }
 
-// TestHybridListener_ListenerCloseEndsServe: closing the listener must end Serve — it
-// is the one error allowed to propagate — even with a stalled peer in flight, and
-// without waiting for that peer's sniff to expire.
+// TestHybridListener_ListenerCloseEndsServe ends Serve() when the listener closes — the one error allowed to
+// propagate — even with a stalled peer in flight, and without waiting for that peer's sniff to expire.
 func TestHybridListener_ListenerCloseEndsServe(t *testing.T) {
 	addr, served, stop := hybridTestServer(t, 10*time.Second, nil)
 
@@ -239,8 +235,7 @@ func TestHybridListener_ListenerCloseEndsServe(t *testing.T) {
 	<-stopped
 }
 
-// TestSniffDropLogger_RateLimitsPerHost keeps a scan from burying the log while still
-// reporting each new host once.
+// TestSniffDropLogger_RateLimitsPerHost reports each new host once, so a scan cannot bury the log.
 func TestSniffDropLogger_RateLimitsPerHost(t *testing.T) {
 	buf, restore := logging.TestSink()
 	defer restore()
@@ -261,8 +256,7 @@ func TestSniffDropLogger_RateLimitsPerHost(t *testing.T) {
 	}
 }
 
-// selfSignedCert mints a throwaway loopback certificate so the TLS branch can be
-// exercised with a real handshake.
+// selfSignedCert mints a throwaway loopback certificate so the TLS branch runs a real handshake.
 func selfSignedCert(t *testing.T) stdtls.Certificate {
 	t.Helper()
 

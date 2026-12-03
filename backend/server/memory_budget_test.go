@@ -32,10 +32,10 @@ func TestMeminfoMB(t *testing.T) {
 	}
 }
 
-// Measure is the one figure the gate, the About tab and the supervisor tick all read: the accountants
-// summed (a container belongs to only one of them, so summing is correct), the server's own process
-// beside them, and the host's two readings passed through for the floor rule. An unreadable host is
-// reported as not measured, never as a host holding nothing.
+// TestMemoryBudgetMeasure pins Measure() as the one figure the gate, the About tab and the supervisor tick all
+// read: the accountants summed (a container belongs to only one of them, so summing is correct), the process
+// of the server beside them, and the two readings of the host passed through for the floor rule. An
+// unreadable host is reported as not measured, never as a host holding nothing.
 func TestMemoryBudgetMeasure(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -103,8 +103,9 @@ func TestSelfRSSMB(t *testing.T) {
 	}
 }
 
-// MIKE's own process is in the budget: it has no cgroup and no limit, so what it holds is what it
-// costs. An unreadable reading adds nothing and says so once, not once per tick.
+// TestSelfProcessAccountantChargesTheServer counts the process of MIKE in the budget: it has no cgroup and no
+// limit, so what it holds is what it costs. An unreadable reading adds nothing and says so once, not once per
+// tick.
 func TestSelfProcessAccountantChargesTheServer(t *testing.T) {
 	held, charge := (&selfProcessAccountant{read: func() (int64, bool) { return 242, true }}).MemoryAccounting()
 	if held != 242 || charge != 242 {

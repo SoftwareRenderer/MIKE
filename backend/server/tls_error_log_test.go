@@ -98,9 +98,9 @@ func TestClassifyTrustFailure(t *testing.T) {
 	}
 }
 
-// A device without the CA retries every request. Each host is reported once, with the hint (the CA path)
-// and the promise that further errors are suppressed; the remembered-host set is bounded, so a scan
-// cannot grow it without end.
+// TestTLSTrustNoiseFilterReportsOncePerHost reports each host once, with the hint (the CA path) and the
+// promise that further errors are suppressed: a device without the CA retries every request. The
+// remembered-host set is bounded, so a scan cannot grow it without end.
 func TestTLSTrustNoiseFilterReportsOncePerHost(t *testing.T) {
 	t.Run("a retrying device", func(t *testing.T) {
 		buf := captureLog(t)
@@ -161,11 +161,11 @@ func TestTLSTrustNoiseFilterReportsOncePerHost(t *testing.T) {
 	})
 }
 
-// Everything that is not client-side certificate noise must reach the log, and its message must
-// survive UNMODIFIED - not dropped, not truncated, not rewritten. The line as a whole is no longer
-// the input (the handler adds time/level/component), so the comparison is against the msg attribute
-// exactly, which is where "byte-for-byte" still means something. Multi-line panic traces matter
-// here: the handler quotes them, so an unquoted Contains would pass on mangled text.
+// TestTLSTrustNoiseFilterPassesThrough sends everything that is not client-side certificate noise to the log,
+// with its message unmodified — not dropped, not truncated, not rewritten. The line as a whole is not the
+// input (the handler adds time/level/component), so the comparison is against the msg attribute exactly,
+// which is where "byte-for-byte" still means something. Multi-line panic traces matter here: the handler
+// quotes them, so an unquoted Contains would pass on mangled text.
 func TestTLSTrustNoiseFilterPassesThrough(t *testing.T) {
 	buf := captureLog(t)
 	f := &tlsTrustNoiseFilter{caFile: "/data/tls/mike-ca.crt", seen: map[string]bool{}}
@@ -184,7 +184,7 @@ func TestTLSTrustNoiseFilterPassesThrough(t *testing.T) {
 		if want := "msg=" + strconv.Quote(msg); !strings.Contains(got, want) {
 			t.Errorf("after %q\ngot:\n%s\nwant a line carrying %s", msg, got, want)
 		}
-		// It must be the http component, not the old [tag]-free standard log.
+		// The line names the http component; a standard log line carries no component at all.
 		if !strings.Contains(got, "component=http") {
 			t.Errorf("after %q: no component on the line, so it bypassed the logger: %s", msg, got)
 		}

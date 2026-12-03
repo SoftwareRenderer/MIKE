@@ -28,8 +28,8 @@ func TestMessagesRouteHeadAnswersTheOpeningPage(t *testing.T) {
 		}
 	}
 
-	// Neither header a walk runs on rides a head answer, and the window read still carries both: without
-	// the contrast, this assertion would pass on a route that simply never sets them.
+	// Neither header a walk runs on rides a head answer, and the window read still carries both: without the
+	// contrast, this assertion passes on a route that never sets them.
 	if got := headers.Get("X-Messages-More"); got != "" {
 		t.Fatalf("a head answer promised older rows: %q", got)
 	}

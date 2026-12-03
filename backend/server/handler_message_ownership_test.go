@@ -29,11 +29,12 @@ func plantMessage(t *testing.T, s *Server, taskID, id string) {
 	}
 }
 
-// A route under a task path names a task, but a message is keyed by its own id alone: the lookup that fetches
-// a row never learns which task asked. So each message route resolves the task in the path first and refuses
-// another task's row, and a refusal must change nothing — a stored hash is later handed to a worktree reset,
-// and a deleted row is not recoverable. server.messageInTask is the one guard every one of these goes
-// through; the threads route has its own half of the same rule in TestListThreadsRefusesAnotherProjectsTask.
+// TestMessageRoutesRefuseAnotherTasksRow makes each message route resolve the task in the path first and
+// refuse a row of another task. A route under a task path names a task, but a message is keyed by its own id
+// alone: the lookup that fetches a row never learns which task asked. A refusal changes nothing — a
+// stored hash is later handed to a worktree reset, and a deleted row is not recoverable.
+// server.messageInTask is the one guard every one of these goes through; the threads route has its own half
+// of the same rule in TestListThreadsRefusesAnotherProjectsTask.
 func TestMessageRoutesRefuseAnotherTasksRow(t *testing.T) {
 	const foreignID = "msg-cross-project"
 

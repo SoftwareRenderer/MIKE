@@ -8,10 +8,10 @@ import (
 	"mike/backend/types"
 )
 
-// What only the server can prove about this route: that it is registered, that it is not one of the
-// public paths, and that the workspace jail is actually wired into it — a handler whose validator was
-// never installed answers 200 for any directory on the host, because the bind-mount source of the
-// language server's container comes out of this query string.
+// TestLSPMemoryRouteIsGatedAndJailed proves what only the server can prove about this route: that it is
+// registered, that it is not one of the public paths, and that the workspace jail is wired into it. A handler
+// whose validator was never installed answers 200 for any directory on the host, because the bind-mount source
+// of the language server's container comes out of this query string.
 func TestLSPMemoryRouteIsGatedAndJailed(t *testing.T) {
 	s := testServer(t)
 

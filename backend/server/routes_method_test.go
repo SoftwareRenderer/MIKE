@@ -1,9 +1,9 @@
 package server
 
-// Every /api route declares its method in the pattern (routes.go), so the mux answers 405 with an Allow
-// header before a handler runs. That is only a simplification if the 405 is right, and only safe if
-// nothing that talks to this server relied on a route accepting anything: the container healthcheck reads
-// /api/health and /api/config with plain GETs, which two GET patterns still answer.
+// Every /api route declares its method in the pattern (routes.go), so the mux answers 405 with an Allow header
+// before a handler runs. That is a simplification only if the 405 is right, and safe only if nothing that talks
+// to this server relied on a route accepting anything: the container healthcheck reads /api/health and
+// /api/config with plain GETs, which two GET patterns still answer.
 
 import (
 	"net/http"
@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// methodContract is what each route accepts. The pairs are the ones a wrong verb would hurt on:
-// writes that mutate repositories, and the two reads whose response shape the browser parses.
+// methodContract is what each route accepts. The pairs are the ones a wrong verb hurts: writes that mutate
+// repositories, and the two reads whose response shape the browser parses.
 var methodContract = []struct {
 	path  string
 	allow []string // methods that must reach the handler
@@ -37,8 +37,8 @@ var methodContract = []struct {
 	{"/api/projects/p1/git/pull", []string{"POST"}, "GET", ""},
 	{"/api/projects/p1/tasks/t1/threads", []string{"GET", "DELETE"}, "POST", ""},
 	{"/api/config", []string{"GET", "PUT"}, "DELETE", ""},
-	// The credential surface: a ceremony route reached on the wrong verb must not run, and a route that
-	// mints or revokes a credential answers from the mux rather than from its handler.
+	// The credential surface: a ceremony route reached on the wrong verb does not run, and a route that mints or
+	// revokes a credential answers from the mux rather than from its handler.
 	{"/api/auth/passkey/register/begin", []string{"POST"}, "GET", ""},
 	{"/api/auth/passkey/assert/begin", []string{"POST"}, "GET", ""},
 	{"/api/auth/passkeys", []string{"GET"}, "POST", ""},
@@ -56,8 +56,8 @@ var methodContract = []struct {
 	{"/api/sessions", []string{"GET"}, "PUT", ""},
 }
 
-// TestRoutesRefuseUnregisteredMethodsThroughTheMux is the whole point of the method patterns: the
-// refusal happens in the mux, so a handler cannot be reached by a verb it was never meant to serve.
+// TestRoutesRefuseUnregisteredMethodsThroughTheMux refuses a verb in the mux, so a handler cannot be reached by
+// a verb it was never meant to serve.
 func TestRoutesRefuseUnregisteredMethodsThroughTheMux(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -74,7 +74,7 @@ func TestRoutesRefuseUnregisteredMethodsThroughTheMux(t *testing.T) {
 			if rr.Code != http.StatusMethodNotAllowed {
 				t.Fatalf("%s %s: got %d, want 405 (body %q)", tc.deny, tc.path, rr.Code, rr.Body.String())
 			}
-			// Allow must name the registered methods: it is the mux's own record of the pattern.
+			// Allow names the registered methods: it is the mux's own record of the pattern.
 			allow := rr.Header().Get("Allow")
 			if allow == "" {
 				t.Fatalf("%s %s: 405 without an Allow header; the mux did not make this decision", tc.deny, tc.path)
@@ -88,10 +88,10 @@ func TestRoutesRefuseUnregisteredMethodsThroughTheMux(t *testing.T) {
 	}
 }
 
-// TestStaticPathFallsThroughToTheParameterisedSibling: net/http chooses the **most specific path**
-// first and only then checks the method. With `DELETE /api/projects/{p}/tasks/done` registered and no
-// GET on that path, a GET matches `GET .../tasks/{taskID}` with taskID="done" and answers 404, so "a
-// wrong verb always gets 405" is not universally true.
+// TestStaticPathFallsThroughToTheParameterisedSibling states where the 405 rule stops holding: net/http chooses
+// the most specific path first and only then checks the method. With DELETE /api/projects/{p}/tasks/done
+// registered and no GET on that path, a GET matches GET .../tasks/{taskID} with taskID="done" and answers 404,
+// so "a wrong verb always gets 405" is not universally true.
 func TestStaticPathFallsThroughToTheParameterisedSibling(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -107,10 +107,10 @@ func TestStaticPathFallsThroughToTheParameterisedSibling(t *testing.T) {
 	}
 }
 
-// TestGETPatternAlsoAnswersHEAD pins the mux half of HEAD: a GET pattern matches HEAD, so a handler
-// that suppresses a HEAD body — the two preview handlers, which check `r.Method != http.MethodHead`
-// and skip writing the content — still receives the request. /api/health is used because handlers that
-// switch on r.Method decide HEAD for themselves.
+// TestGETPatternAlsoAnswersHEAD pins the mux half of HEAD: a GET pattern matches HEAD, so a handler that
+// suppresses a HEAD body — the two preview handlers, which check r.Method != http.MethodHead and skip writing
+// the content — still receives the request. The test uses /api/health because handlers that switch on r.Method
+// decide HEAD for themselves.
 func TestGETPatternAlsoAnswersHEAD(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
