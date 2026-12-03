@@ -7,12 +7,12 @@ import (
 	"fmt"
 )
 
-// Method identifiers. A retired ID stays reserved rather than being reused, so a stale bridge binary
-// still speaking the older protocol gets a clean "unknown method" error instead of reaching an
-// unrelated handler: 0x05-0x08 are the shell methods (a terminal is a host-side PTY, see
-// backend/sandbox and backend/term) and 0x0B is write_bytes, which no host path sends. A params
-// change is a new ID for the same reason — a guest that does not know a new field answers success
-// anyway.
+// Method identifiers are permanent: a retired ID stays reserved, so a stale bridge that still
+// speaks the older protocol answers "unknown method" where it would otherwise reach an unrelated
+// handler. IDs 0x05-0x08 are the retired shell methods (a terminal is a host-side PTY, in
+// backend/sandbox and backend/term) and 0x0B is the retired write_bytes, which no host path
+// sends. A changed parameter list needs a new ID: a guest that does not know a field answers
+// success anyway.
 const (
 	MethodRead       uint8 = 0x01
 	MethodWrite      uint8 = 0x02
@@ -41,27 +41,28 @@ func methodString(m uint8) string {
 	}
 }
 
-// Request represents a parsed request frame.
+// Request is the parsed form of a request frame.
 type Request struct {
 	MsgID  uint32
 	Method uint8
 	Params []byte // raw JSON payload
 }
 
-// ParseRequest parses a Request from a Request frame.
+// ParseRequest parses a request frame into a Request.
 func ParseRequest(frame *Frame) (*Request, error) {
 	if len(frame.Payload) < 6 {
 		return nil, fmt.Errorf("request payload too short (%d bytes)", len(frame.Payload))
 	}
 	method := frame.Payload[0]
-	// payload[1] is reserved (0x00)
+	// Byte 1 of the payload is reserved and carries 0.
 	jsonLen := binary.BigEndian.Uint32(frame.Payload[2:6])
 	if uint32(len(frame.Payload)) < 6+jsonLen {
 		return nil, fmt.Errorf("request payload truncated: need %d JSON bytes, have %d", jsonLen, len(frame.Payload)-6)
 	}
 	params := frame.Payload[6 : 6+jsonLen]
 
-	// Validate JSON only for non-binary methods
+	// A binary method carries parameters that are not JSON, so ParseRequest validates only the
+	// other methods.
 	if jsonLen > 0 && !isBinaryMethod(method) {
 		var js jsontext.Value
 		if err := json.Unmarshal(params, &js); err != nil {
@@ -84,7 +85,7 @@ func isBinaryMethod(m uint8) bool {
 	return false
 }
 
-// NewRequest creates a Request frame from method and JSON params.
+// NewRequest returns a request frame for method carrying paramsJSON.
 func NewRequest(msgID uint32, method uint8, paramsJSON []byte) *Frame {
 	// [method:1][reserved:1][jsonLen:4][json:params]
 	payload := make([]byte, 2+4+len(paramsJSON))
@@ -96,14 +97,14 @@ func NewRequest(msgID uint32, method uint8, paramsJSON []byte) *Frame {
 	return &Frame{MsgID: msgID, Type: TypeRequest, Payload: payload}
 }
 
-// MethodString returns the human-readable method name.
+// MethodString returns the name of the method.
 func (r *Request) MethodString() string {
 	return methodString(r.Method)
 }
 
-// --- Binary (non-JSON) request params ---
+// Binary, non-JSON request parameters.
 
-// newBinaryRequest builds a request frame carrying a single uint32 param.
+// newBinaryRequest builds a request frame carrying one uint32 parameter.
 // Payload layout: [method:1][reserved:1][jsonLen:4=4][value:4]
 func newBinaryRequest(msgID uint32, method uint8, value uint32) *Frame {
 	payload := make([]byte, 2+4+4) // method + reserved + jsonLen + value
@@ -114,12 +115,12 @@ func newBinaryRequest(msgID uint32, method uint8, value uint32) *Frame {
 	return &Frame{MsgID: msgID, Type: TypeRequest, Payload: payload}
 }
 
-// BashCancelParams holds the target message ID for a bash cancel request.
+// BashCancelParams carries the target message ID of a bash cancel request.
 type BashCancelParams struct {
 	TargetMsgID uint32 // MsgID of the bash request to cancel
 }
 
-// ParseBashCancelParams parses bash_cancel params from request payload.
+// ParseBashCancelParams parses the bash_cancel parameters of a request frame.
 // Format: [targetMsgID:4]
 func ParseBashCancelParams(frame *Frame) (BashCancelParams, error) {
 	payload := frame.Payload
@@ -137,6 +138,8 @@ func ParseBashCancelParams(frame *Frame) (BashCancelParams, error) {
 	return BashCancelParams{TargetMsgID: binary.BigEndian.Uint32(data[0:4])}, nil
 }
 
+// NewBashCancelRequest returns a bash_cancel frame asking the guest to kill the bash command
+// whose request carried targetMsgID.
 func NewBashCancelRequest(msgID uint32, targetMsgID uint32) *Frame {
 	return newBinaryRequest(msgID, MethodBashCancel, targetMsgID)
 }
