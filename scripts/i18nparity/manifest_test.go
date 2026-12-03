@@ -105,8 +105,8 @@ func TestManifestRejectsPermissions(t *testing.T) {
 }
 
 // The rule is "written in English", not "written in ASCII": a description in another language is
-// refused, and a pack whose English is fluent but not ASCII must pass. This exact false positive fired on
-// the sibling ja pack's real description, which is fluent English containing an em dash.
+// refused, and a pack whose English is fluent but not ASCII must pass. The sibling ja pack's real
+// description — fluent English containing an em dash — is the false positive this guards against.
 func TestManifestDescriptionAllowsEnglishTypography(t *testing.T) {
 	for _, ok := range []string{
 		"Data only — no UI injection, no network access, no permissions.",
@@ -226,7 +226,7 @@ func TestCheckPackFilesRequiresLicenseTrio(t *testing.T) {
 // The trio is what a directory OWES. REVIEW.md is not in it on purpose: no pack ships one yet, so
 // making its absence an error would fail every build in the repo and teach everyone to ignore the
 // build. It is a warning that names the file, which is the only way the "unreviewed wording"
-// residual stays visible. (It used to print `%!s(MISSING)` — the name was missing from the call.)
+// residual stays visible.
 func TestCheckPackFilesWarnsAboutMissingReviewNote(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range requiredPackFiles {

@@ -19,7 +19,7 @@ test.describe.configure({ mode: 'serial' });
 // socket, not in the transcript — and the reader gets it back by asking. What each frame means on screen is
 // `stream-handler.unit.ts` and `reasoning-block.unit.svelte.ts`.
 
-/** The text the reasoning fixture thinks, and the text its answer says. */
+/** The text the reasoning fixture writes, and the text its answer says. */
 const REASONING = 'Let me think through this step by step.';
 const ANSWER = 'my response after reasoning';
 
@@ -144,9 +144,9 @@ test.describe('a collapsed reasoning stream', () => {
     const notice = page.locator('.reasoning-pending');
     await expect(notice).toBeVisible();
     await expect(notice).toContainText('Processing');
-    // Whether this turn earns a figure is the product's answer — six chunks at 100ms may not span the window
-    // `formatReasoningRate` prices — so asserting either way would ride on machine speed. The figure and its
-    // clock are `reasoning-block.unit.svelte.ts`'s, on a clock it controls.
+    // Whether this turn produces a figure is the product's decision: six chunks at 100ms may not span the
+    // window `formatReasoningRate` prices, so asserting either way would depend on machine speed. The figure
+    // and its clock are `reasoning-block.unit.svelte.ts`'s, on a clock it controls.
     await expect(notice).toHaveText(/^\s*Processing( · [\d.,]+ tok\/s)?\s*$/);
     // A toggle over reasoning that has not finished arriving is the same claim made twice.
     await expect(page.locator('.reasoning-toggle')).toHaveCount(0);

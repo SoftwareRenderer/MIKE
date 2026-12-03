@@ -30,8 +30,7 @@ test.describe.serial('Offline send queue', () => {
         const projectId = await getProjectId(page);
         const taskId = await createTaskViaApi(page, projectId, `offline-send-${Date.now()}`);
 
-        // Move the task to review (same pattern as ui-modals.spec.ts) so the
-        // ReviewBar is visible and the "Resume" button can appear.
+        // The task moves to Review so the ReviewBar is on screen and can show "Resume".
         const move = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/move`, {
             method: 'POST',
             body: { status: 'review' },
@@ -43,34 +42,29 @@ test.describe.serial('Offline send queue', () => {
         await expect(page.locator('.chat-review-bar')).toBeVisible({ timeout: 10000 });
         await expect(page.locator('.btn-send')).toBeVisible({ timeout: 10000 });
 
-        // Block the send endpoint to simulate a network failure on send.
+        // The send route is aborted: a fully offline context takes the document down too, so the
+        // app must survive one failing request.
         await page.route(`**/api/projects/*/tasks/*/send`, (route) => route.abort('failed'));
 
-        // Send a message via the chat UI.
         const msgContent = `queued-msg-${Date.now()}`;
         const chatTextarea = page.locator('textarea[placeholder*="message"]');
         await chatTextarea.fill(msgContent);
         await chatTextarea.press('Enter');
 
-        // 1. The message is NOT lost — it stays visible as an outgoing message with the queued indicator.
         const msgEntry = page.locator('.chat-message').filter({ hasText: msgContent });
         await expect(msgEntry).toBeVisible({ timeout: 10000 });
         await expect(msgEntry.locator('.queued-indicator')).toBeVisible();
 
-        // 2. A visible error notice appears ("Connection lost — message queued...").
         const errorCard = page.locator('.error-card');
         await expect(errorCard).toBeVisible({ timeout: 10000 });
         await expect(errorCard).toContainText('queued');
 
-        // 3. The "Resume" button is displayed (review bar, last non-error entry is the queued user message).
         await expect(page.locator('.chat-review-bar .btn-commit-done', { hasText: 'Resume' })).toBeVisible({ timeout: 10000 });
 
-        // 4. The action is persisted in the IndexedDB offline queue.
         await expect(async () => {
             expect(await queuedActionCount(page)).toBeGreaterThan(0);
         }).toPass({ timeout: 10000 });
 
-        // 5. A reload while still offline shows it as pending again.
         await page.reload();
         await page.waitForSelector('.card', { timeout: 10000 });
         await navigateToTask(page, taskId, projectId);
@@ -81,7 +75,6 @@ test.describe.serial('Offline send queue', () => {
         await expect(page.locator('.error-card', { hasText: 'queued' })).toBeVisible({ timeout: 10000 });
         await expect(page.locator('.chat-review-bar .btn-commit-done', { hasText: 'Resume' })).toBeVisible({ timeout: 10000 });
 
-        // Restore the network and reload — the queue flushes on page load.
         await page.route(`**/api/projects/*/tasks/*/send`, async (route) => {
             await route.continue();
         });
@@ -89,7 +82,6 @@ test.describe.serial('Offline send queue', () => {
         await page.waitForSelector('.card', { timeout: 10000 });
         await navigateToTask(page, taskId, projectId);
 
-        // 6. The message is on the server, and on screen.
         await expect(async () => {
             const present = await page.evaluate(async ({ pid, tid, content }) => {
                 const res = await fetch(`/api/projects/${pid}/tasks/${tid}/messages`);
@@ -104,12 +96,10 @@ test.describe.serial('Offline send queue', () => {
         await expect(applied.first()).toBeVisible({ timeout: 15000 });
         await expect(applied.locator('.queued-indicator')).toHaveCount(0);
 
-        // 7. The queue is drained.
         await expect(async () => {
             expect(await queuedActionCount(page)).toBe(0);
         }).toPass({ timeout: 10000 });
 
-        // 8. The queued error notice is gone (client-side only — never persisted to the DB).
         await expect(page.locator('.error-card', { hasText: 'queued' })).toHaveCount(0);
     });
 

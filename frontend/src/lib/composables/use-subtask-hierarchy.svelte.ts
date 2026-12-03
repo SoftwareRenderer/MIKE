@@ -4,12 +4,12 @@ import { expandedTasksStore } from '$lib/stores/expanded-tasks.svelte';
 import { sortByLastMoved } from '$lib/utils/sort-tasks';
 import { ancestorsOf } from '$lib/utils/task-utils';
 
-/** Composable for subtask hierarchy management.
- * Tracks expanded/collapsed state, consolidation of subtasks under same-column ancestors,
- * and auto-expansion of parent tasks.
- * Accepts getter functions for reactive props so $derived/$effect see live values. */
+/**
+ * useSubtaskHierarchy holds the expanded and collapsed state of parent cards, the consolidation of
+ * subtasks under a same-column ancestor, and the auto-expansion of parents. Props arrive as getters, so
+ * $derived and $effect see the live value.
+ */
 export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentId: () => string | undefined) {
-    // Build children map for subtask hierarchy
     const childrenMap = $derived.by(() => {
         const tasks = getAllTasks();
         const map = new Map<string, Task[]>();
@@ -30,7 +30,7 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
     });
     const subtaskIds = $derived.by(() => new Set(getAllTasks().filter(t => t.parent_task_id).map(t => t.id)));
 
-    // Subtask IDs that should be consolidated (hidden) because any ancestor is in the same column
+    // consolidatedSubtaskIds are the subtasks hidden because an ancestor sits in the same column.
     const consolidatedSubtaskIds = $derived.by(() => {
         const tasks = getAllTasks();
         const consolidated = new Set<string>();
@@ -46,10 +46,9 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         return consolidated;
     });
 
-    // IDs of tasks that have children (potential parents)
     const parentTaskIds = $derived.by(() => new Set(getAllTasks().filter(t => childrenMap.has(t.id)).map(t => t.id)));
 
-    // Initialize expanded tasks from IndexedDB (default: all expanded) — run once
+    // The expanded set comes from IndexedDB once: a task with no stored entry starts expanded.
     let expandedInitialized = $state(false);
     $effect(() => {
         if (expandedInitialized) return;
@@ -60,7 +59,7 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         }
     });
 
-    // Auto-expand parent of currently selected task (only on task change, not on updates)
+    // A parent is expanded when the selection first arrives at it, not on every update to that task.
     let lastAutoExpandedParent: string | null = $state(null);
     function autoExpandParent(parentId: string | undefined) {
         if (parentId && parentId !== lastAutoExpandedParent) {
@@ -69,12 +68,11 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         }
     }
 
-    // Auto-expand parent of currently selected task
     $effect(() => {
         autoExpandParent(getCurrentParentId());
     });
 
-    // Auto-expand parent cards when new subtasks appear
+    // A parent card opens when its first subtask appears.
     let lastExpandedParents = $state<Set<string>>(new Set());
     $effect(() => {
         const currentParents = new Set(childrenMap.keys());

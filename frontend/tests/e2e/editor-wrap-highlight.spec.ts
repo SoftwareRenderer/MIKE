@@ -4,33 +4,25 @@ import { execSync } from 'node:child_process';
 import { join } from 'path';
 import { csrfFetch, signedInPage } from './helpers';
 
-// Repro for: word wrap interferes with syntax highlighting — while scrolling a
-// wrapped file, an unhighlighted (faded, low-contrast) line sits over the
-// code at the top of the viewport.
+// Word wrap must not disturb syntax highlighting or the sticky section header: while scrolling a
+// wrapped file, an unhighlighted (faded, low-contrast) line must not sit over the code at the top of
+// the viewport.
 //
-// Root cause (fixed in src/lib/utils/sticky-scroll.ts): with Wrap on, the
-// CodeMirror content element carries the class `cm-lineWrapping`. The sticky
-// section-header helper matched line elements with a substring test
-// (`className.includes('cm-line')`), which also matches `cm-lineWrapping` —
-// so when the header line was culled (above the viewport) it cloned the
-// ENTIRE editor content into the `.cm-sticky-scroll` overlay. The visible top
-// sliver of that clone is a plain-text (unhighlighted) line sitting over the
-// real code.
+// With Wrap on, the CodeMirror content element carries the class `cm-lineWrapping`. The sticky
+// section-header helper therefore has to match line elements by more than a substring test, because
+// `className.includes('cm-line')` also matches `cm-lineWrapping`: when the header line is culled above
+// the viewport such a match clones the entire editor content into the `.cm-sticky-scroll` overlay, and
+// the visible top sliver of that clone is a plain-text line over the real code.
 //
-// The fixture is a large CSS file with long lines so every line wraps into
-// multiple visual lines and section headers get culled while scrolling. We
-// scroll with the mouse wheel (the user's actual flow, incl. smooth-scroll
-// frames) and sample at every step:
-//   1. visible `.cm-line` elements missing highlight spans (user symptom),
-//   2. nested `.cm-line` elements inside the sticky overlay and its height
-//      (root cause: a healthy header is inline highlight spans/text only —
-//      it must never contain cloned `.cm-line` elements — and stays ~one line
-//      tall; a content-clone bloat contains dozens of `.cm-line` children).
+// The fixture is a large CSS file with long lines, so every line wraps into multiple visual lines and
+// section headers get culled while scrolling. The run scrolls with the mouse wheel (the user's flow,
+// including smooth-scroll frames) and samples at every step:
+//   1. visible `.cm-line` elements missing highlight spans,
+//   2. `.cm-line` elements nested inside the sticky overlay, and its height.
 //
-// Isolation: this spec runs against a DEDICATED repo + project
-// (/tmp/kanban-test-repo-wrap) — never the shared kanban-test-repo — so the
-// 900KB fixture and its per-test create/delete cannot race with (or be
-// committed by) other specs' git operations in parallel workers.
+// Isolation: this spec runs against a dedicated repo and project
+// (/tmp/kanban-test-repo-wrap), never the shared kanban-test-repo. The 900KB fixture's per-test create
+// and delete must not race, or get committed by, other specs' git operations in parallel workers.
 
 const WRAP_REPO = '/tmp/kanban-test-repo-wrap';
 const PROJECT_NAME = 'kanban-test-repo-wrap';
@@ -70,7 +62,7 @@ function makeCssSource(): string {
 const PUA_CLASS_PATTERN = '[\\u0370-\\u037F]';
 
 interface WheelStats {
-  /** True if the scroller actually moved during the run. */
+  /** Whether the scroller moved during the run. */
   scrolled: boolean;
   /** Max count of visible non-blank .cm-line elements without highlight spans. */
   maxUnmarkedVisibleLines: number;
@@ -83,9 +75,8 @@ interface WheelStats {
 }
 
 /**
- * Wheel-scroll through the editor, sampling after each wheel tick (mid
- * smooth-scroll, like a real user sees). Returns stats about faded lines and
- * the sticky-overlay health at every sample.
+ * Scrolls the editor by wheel ticks, sampling mid smooth-scroll after each tick. Returns stats about
+ * faded lines and the sticky-overlay health at every sample.
  */
 async function sampleWheelScroll(page: any, wheels = 25, delta = 400): Promise<WheelStats> {
   const editor = page.locator('.cm-editor').first();
@@ -144,7 +135,7 @@ async function sampleWheelScroll(page: any, wheels = 25, delta = 400): Promise<W
   return stats;
 }
 
-/** Wait until the first visible lines show highlight marks (baseline). */
+/** Waits until the first visible lines show highlight marks (the baseline). */
 async function waitForHighlight(page: any, timeout = 20000): Promise<void> {
   await expect(async () => {
     const hasMarks = await page.locator('.cm-editor').first().evaluate((root: HTMLElement, puaPattern: string) => {
@@ -156,7 +147,7 @@ async function waitForHighlight(page: any, timeout = 20000): Promise<void> {
   }).toPass({ timeout });
 }
 
-/** Toggle the word-wrap button in the editor footer. */
+/** Sets the word-wrap button in the editor footer to the requested state. */
 async function setWrap(page: any, enabled: boolean): Promise<void> {
   const btn = page.locator('.footer-toggle[title="Toggle word wrap"]');
   const active = await btn.evaluate((el) => el.classList.contains('active'));
@@ -165,7 +156,7 @@ async function setWrap(page: any, enabled: boolean): Promise<void> {
   else await expect(btn).not.toHaveClass(/active/);
 }
 
-/** Verify the cm-content white-space actually reflects the wrap state. */
+/** Whether the cm-content white-space reflects the wrap state. */
 async function wrapApplied(page: any, enabled: boolean): Promise<boolean> {
   return page.locator('.cm-editor').first().evaluate((root: HTMLElement, enabled: boolean) => {
     const content = root.querySelector('.cm-content') as HTMLElement;
@@ -176,10 +167,10 @@ async function wrapApplied(page: any, enabled: boolean): Promise<boolean> {
   }, enabled);
 }
 
-// `page` fixtures aren't available in beforeAll/afterAll — create a dedicated
-// context (with the harness's logged-in storage state) for setup/teardown.
-// serial: tests share the dedicated repo/project created in beforeAll —
-// fullyParallel would otherwise split them across workers (racing beforeAll).
+// The `page` fixture is not available in beforeAll/afterAll, so setup and teardown create a dedicated
+// context carrying the harness's logged-in storage state. The tests share the dedicated repo and
+// project that beforeAll creates, so the describe is serial: fullyParallel would split them across
+// workers and race the setup.
 test.describe.serial('Editor word wrap + syntax highlighting', () => {
   let projectId = '';
 

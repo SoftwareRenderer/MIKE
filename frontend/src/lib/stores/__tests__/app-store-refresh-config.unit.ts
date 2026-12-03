@@ -95,8 +95,8 @@ describe('AppStore.refreshConfig', () => {
     });
 
     it('coalesces concurrent refreshes into a single request', async () => {
-        // Installing/toggling extensions broadcasts one event per operation; each handler
-        // calls refreshConfig(), but only one fetch should leave the browser.
+        // Installing or toggling extensions broadcasts one event per operation; each handler
+        // calls refreshConfig(), and only one fetch leaves the browser.
         let resolveFetch: (c: Config) => void = () => {};
         mockedGetConfig.mockReturnValue(new Promise(r => { resolveFetch = r; }));
 

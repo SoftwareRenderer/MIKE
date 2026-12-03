@@ -34,10 +34,10 @@ type Catalog struct {
 	// `…other` cannot be mistaken for a plural form.
 	Tables map[string]map[string]string
 	// Duplicates are keys declared more than once. The last declaration wins in both JS and Go,
-	// so a duplicate silently discards a message instead of failing a build.
+	// so a duplicate silently discards a message rather than failing a build.
 	Duplicates []string
-	// Notes are load-time problems worth reporting (a non-string value, a TS expression we could
-	// not fold into a string). They are not parity failures on their own.
+	// Notes are load-time problems worth reporting (a non-string value, a TS expression the loader
+	// could not fold into a string). They are not parity failures on their own.
 	Notes []string
 }
 
@@ -489,7 +489,7 @@ func (r *tsReader) readKey() (string, error) {
 }
 
 // readStringLiteral reads one quoted literal and applies the escapes TS would apply at runtime,
-// so a placeholder is compared against the bytes the UI actually renders.
+// so a placeholder is compared against the bytes the UI renders.
 func (r *tsReader) readStringLiteral() (string, error) {
 	quote := r.cur()
 	raw, err := r.readRawString()
@@ -742,7 +742,7 @@ func diffCounts(en, pack map[string]int, locale string) (missing, extra []string
 	return missing, extra
 }
 
-// hasCJK reports whether a value contains any CJK ideograph. Only used to flag a value that was
+// hasCJK reports whether a value contains any CJK ideograph. It flags a value that was
 // copied rather than translated; it is not a correctness rule, since a German or French pack has
 // no CJK either.
 func hasCJK(s string) bool {
