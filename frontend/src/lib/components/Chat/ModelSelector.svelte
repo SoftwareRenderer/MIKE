@@ -38,7 +38,8 @@
         null
     );
 
-    /** Resolve { name, effort } for a model entry (string or object). */
+    /** resolveModelInfo reads a name and an effort from one model entry, which arrives as a string or as an
+     * object. */
     function resolveModelInfo(m: string | { name: string; reasoning_effort?: string }): { name: string; effort: string } {
         return {
             name: typeof m === 'string' ? m : m.name,
@@ -49,7 +50,6 @@
     let availableModels = $derived(
         (() => {
             if (!selectedProvider?.models.length) return [];
-            // Build unique model+effort pairs
             const pairs = new Map<string, { name: string; effort: string }>();
             for (const m of selectedProvider.models) {
                 const info = resolveModelInfo(m);
@@ -65,7 +65,7 @@
     );
 
     let activeProviders = $derived(
-        // models may be null on agents from older servers — treat as empty.
+        // An agent from an older server reports no models list, so it reads as empty.
         providers.filter(p => (p.models?.length ?? 0) > 0)
     );
 
@@ -77,7 +77,6 @@
         providers.find(p => p.kind === 'agent' || p.url.startsWith(AGENT_URL_PREFIX)) || null
     );
 
-    // Total selectable options: LLM providers with models + agent
     let selectableCount = $derived(
         activeProviders.length + (hasAgentProvider ? 1 : 0)
     );
@@ -86,7 +85,6 @@
         selectedProviderUrl.startsWith(AGENT_URL_PREFIX)
     );
 
-    // Agent model fetching
     let agentModels = $state<Array<{ name: string; context_window?: number }>>([]);
     let agentModelsLoading = $state(false);
     let lastFetchedAgentUrl = $state('');
@@ -108,7 +106,6 @@
         }
     }
 
-    // Fetch agent models when selectedProviderUrl changes to an agent URL
     $effect(() => {
         const url = selectedProviderUrl;
         if (url.startsWith(AGENT_URL_PREFIX)) {
@@ -121,9 +118,8 @@
 
     $effect(() => {
         if (currentModel && providers.length > 0) {
-            // Only override the provider URL if the current provider (from currentUrl)
-            // doesn't have the model. This avoids conflicts when multiple providers
-            // share the same model name.
+            // The provider URL is overridden only when the provider behind currentUrl does not have the
+            // model, because several providers can carry the same model name.
             const currentProvider = providers.find(p => p.url === currentUrl);
             const hasModel = currentProvider?.models.some(m => (typeof m === 'string' ? m : m.name) === currentModel);
             if (!hasModel) {
@@ -141,7 +137,7 @@
         return { top: r.bottom + 6, left: r.left };
     }
 
-    // After dropdown renders, measure actual size and adjust if it would overflow
+    // The dropdown is measured after it renders, and adjusted when it would overflow.
     function adjustDropdownPosition(portalClass: string, triggerEl: HTMLElement | null, rect: { top: number; left: number } | null, setRect: (r: { top: number; left: number } | null) => void) {
         if (!triggerEl || !rect) return;
         const portal = document.querySelector(portalClass);
@@ -162,7 +158,7 @@
         if (left + dropdownWidth > viewportWidth - 8) {
             left = viewportWidth - dropdownWidth - 8;
         }
-        // Ensure left edge doesn't go negative
+        // The left edge never goes negative.
         if (left < 8) left = 8;
         setRect({ top, left });
     }
@@ -201,24 +197,23 @@
         selectedProviderUrl = agentProvider.url;
         providerDropdownOpen = false;
         modelDropdownOpen = false;
-        // If agent has static models, select one immediately
+        // An agent with static models gets one at once.
         if ((agentProvider.models?.length ?? 0) > 0) {
             onSelect(providerRef(agentProvider), getModelName(agentProvider.models[0]), agentProvider.url);
         } else {
-            // No static models — call onSelect with placeholder so parent updates selectedUrl.
-            // Real model auto-selected by $effect below when dynamic models are fetched.
+            // With no static models the placeholder name is sent so the parent updates selectedUrl. The
+            // $effect below selects the real model once the dynamic list arrives.
             onSelect(providerRef(agentProvider), getProviderDisplayName(agentProvider, providers), agentProvider.url);
         }
-        // Trigger agent model fetch — auto-select handled by $effect below
+        // The fetch starts here; the $effect below does the auto-select.
         fetchAgentModels(agentProvider.url);
     }
 
-    // Auto-select a model when agent models are fetched
     $effect(() => {
         if (agentModels.length > 0 && isAgentSelected) {
             const agentProvider = providers.find(p => p.url === selectedProviderUrl);
             if (!agentProvider) return;
-            // Fallback: first fetched model (only if nothing valid selected)
+            // The first fetched model is the fallback, and only when nothing valid is selected.
             if (!currentModel || currentModel === getProviderDisplayName(agentProvider, providers)) {
                 onSelect(providerRef(agentProvider), agentModels[0].name, agentProvider.url);
             }
@@ -301,7 +296,6 @@
         alsoInside: () => [document.querySelector('.portal-model-dropdown')],
     });
 
-    // Measure and adjust dropdown positions after render
     $effect(() => {
         if (providerDropdownOpen && providerRect) {
             const raf = requestAnimationFrame(() => {
@@ -383,7 +377,7 @@
     </svg>
 {/snippet}
 
-<!-- Provider dropdown (rendered in shadow DOM to escape overflow clipping) -->
+<!-- The provider dropdown, in shadow DOM to escape overflow clipping -->
 {#if providerDropdownOpen && providerRect}
     <svelte:element this={"div"} class="portal-provider-dropdown" role="listbox" aria-label={t('chat.model.selectProvider')} style="position:fixed;top:{providerRect.top}px;left:{providerRect.left}px;z-index:{Z.overlay};min-width:180px;max-height:320px;overflow-y:auto;background:var(--color-surface-1);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);padding:4px;">
         {#if hasAgentProvider}
@@ -411,7 +405,6 @@
     </svelte:element>
 {/if}
 
-<!-- Model dropdown -->
 {#if modelDropdownOpen && modelRect}
     <svelte:element this={"div"} class="portal-model-dropdown" role="listbox" aria-label={t('chat.model.selectModel')} style="position:fixed;top:{modelRect.top}px;left:{modelRect.left}px;z-index:{Z.overlay};min-width:180px;max-height:320px;overflow-y:auto;background:var(--color-surface-1);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);padding:4px;">
         {#if isAgentSelected}

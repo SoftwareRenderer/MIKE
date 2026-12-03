@@ -27,8 +27,8 @@ test.describe('Board Layout', () => {
     await expect(page.locator('.column')).toHaveCount(4);
   });
 
-  // The landmark/skip-link contract lives in App.svelte's markup and is only real in a
-  // browser — a screen reader reads the rendered document, not the component source.
+  // The landmark and skip-link contract lives in App.svelte's markup and is only real in a browser: a
+  // screen reader reads the rendered document, not the component source.
   test('exposes the landmarks and skip link a keyboard/AT user navigates by', async ({ page }) => {
     await expect(page.locator('.board-container')).toHaveAttribute('aria-label', 'Kanban board');
     await expect(page.locator('.board')).toBeVisible();
@@ -37,7 +37,7 @@ test.describe('Board Layout', () => {
     await expect(skip).toHaveAttribute('href', '#main-content');
     await expect(skip).toContainText('Skip to main content');
 
-    // The skip link must land on a real, focusable target.
+    // The skip link lands on a real, focusable target.
     await expect(page.locator('#main-content')).toHaveCount(1);
     await skip.focus();
     await expect(skip).toBeVisible();
@@ -77,8 +77,8 @@ test.describe('Column Ordering by Last Move', () => {
     const task3 = await createTaskViaApi(page, projectId, `move-order-3-${Date.now()}`);
     const ids = [task1, task2, task3];
 
-    // moved_at has second precision, so pause between moves. Polling for a change instead
-    // would never resolve: moving a task into its current column is a no-op.
+    // moved_at has second precision, so the loop pauses between moves. Polling for a change would never
+    // resolve, because moving a task into the column it is already in does nothing.
     for (let i = 0; i < ids.length; i++) {
       if (i > 0) await page.waitForTimeout(1100);
       await csrfFetch(page, `/api/projects/${projectId}/tasks/${ids[i]}/move`, {
@@ -90,7 +90,7 @@ test.describe('Column Ordering by Last Move', () => {
     await gotoProject(page);
     await page.waitForSelector('.card', { timeout: 10000 });
 
-    // task3 moved last, so it sits on top; task1 (moved first) at the bottom.
+    // task3 moved last, so it sits on top, and task1, moved first, sits at the bottom.
     await expect(async () => {
       const order = await columnCardOrder(page, 2, ids);
       expect(order).toEqual([task3, task2, task1]);
@@ -117,7 +117,7 @@ test.describe('Column Ordering by Last Move', () => {
       expect(await columnCardOrder(page, 2, ids)).toEqual([second, first]);
     }).toPass({ timeout: 10000 });
 
-    // Editing the bottom card (title + prompt) must not bring it to the top.
+    // Editing the bottom card's title and prompt must not bring it to the top.
     const beforeMovedAt = await taskField(page, projectId, first, 'moved_at');
     await csrfFetch(page, `/api/projects/${projectId}/tasks/${first}`, {
       method: 'PUT',
@@ -227,12 +227,10 @@ test.describe('Scroll to Current Task in Side Panel', () => {
     await expect(backlogHeader).toHaveAttribute('aria-expanded', 'true');
     await expect(backlogHeader).toHaveAttribute('title', 'Collapse Backlog');
 
-    // Clicking collapses the section
     await backlogHeader.click();
     await expect(backlogHeader).toHaveAttribute('aria-expanded', 'false');
     await expect(backlogHeader).toHaveAttribute('title', 'Expand Backlog');
 
-    // Clicking again expands it
     await backlogHeader.click();
     await expect(backlogHeader).toHaveAttribute('aria-expanded', 'true');
 
@@ -280,13 +278,13 @@ test.describe('Clear Done Tasks', () => {
 
   test('should not show Clear all button when no done tasks exist', async ({ page }) => {
     const projectId = await getProjectId(page);
-    // The board this test owns, emptied: choosing the expectation from a count read off the server
-    // let the run decide what it had proven, and its else branch re-asserted the test above.
+    // The board this test owns is emptied first, so the expectation is the test's own and not a count the
+    // run happens to produce.
     await clearBoardExcept(page, projectId);
     await gotoProject(page);
     await expect(page.locator('.board')).toBeVisible({ timeout: 10000 });
 
-    // The button is a node the column never builds for an empty column, so it is counted.
+    // The column never builds this button when it is empty, so the check counts nodes.
     await expect(page.locator('.clear-btn')).toHaveCount(0);
   });
 
@@ -303,7 +301,7 @@ test.describe('Clear Done Tasks', () => {
     await page.goto(`/?project=${projectId}`);
     await page.waitForSelector('.card', { timeout: 10000 });
 
-    // Verify our task is in done
+    // The task of this test is in Done.
     await expect(async () => {
       const task = await page.evaluate(async ({ pid, tid }) => {
         const res = await fetch(`/api/projects/${pid}/tasks/${tid}`);
@@ -317,11 +315,11 @@ test.describe('Clear Done Tasks', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('.confirm-message')).toContainText('Permanently delete');
 
-    // Click Cancel to dismiss without deleting
+    // Cancel dismisses the confirmation without deleting.
     await dialog.locator('.btn-cancel').click();
     await expect(dialog).not.toBeVisible({ timeout: 5000 });
 
-    // Verify our specific task is still in done (not deleted)
+    // This test's task is still in Done: nothing was deleted.
     await expect(async () => {
       const task = await page.evaluate(async ({ pid, tid }) => {
         const res = await fetch(`/api/projects/${pid}/tasks/${tid}`);
@@ -360,7 +358,7 @@ test.describe('Clear Done Tasks', () => {
       const board = await res.json();
       return board.tasks.filter((t: any) => t.status === 'done').length;
     }, { pid: projectId });
-    // Use >= because parallel tests may have added more done tasks
+    // At least, because another worker's test may have added more Done tasks
     expect(doneCountBefore).toBeGreaterThanOrEqual(doneCountBase + 2);
 
     await page.click('.clear-btn');
@@ -375,7 +373,7 @@ test.describe('Clear Done Tasks', () => {
       const board = await res.json();
       return board.tasks.filter((t: any) => t.status === 'done').length;
     }, { pid: projectId });
-    // Verify the tasks we created are gone (count decreased by at least our known tasks)
+    // The tasks this test created are gone: the count fell by at least the number it knows
     expect(doneCountAfter).toBeLessThanOrEqual(doneCountBefore - 2);
   });
 
@@ -441,20 +439,19 @@ test.describe('Mobile Delete Scroll Column', () => {
       body: { status: 'review' },
     });
 
-    // Create a second task in Review so the column stays non-empty after deletion
-    // (Board.svelte skips scrolling to empty columns)
+    // A second task keeps the Review column non-empty after the deletion, because Board.svelte skips
+    // scrolling to an empty column
     const taskId2 = await createTaskViaApi(page, projectId, `mobile-scroll-keep-${Date.now()}`);
     await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId2}/move`, {
       method: 'POST',
       body: { status: 'review' },
     });
 
-    // Scroll board to Backlog (first column) so Review is NOT centered
+    // Scroll the board to Backlog, the first column, so Review is not centered
     await page.evaluate(() => {
       const board = document.querySelector('.board');
       if (board) board.scrollLeft = 0;
     });
-    // Wait for scroll to apply
     await expect(async () => {
       const sl = await page.evaluate(() => {
         const board = document.querySelector('.board');
@@ -472,7 +469,7 @@ test.describe('Mobile Delete Scroll Column', () => {
 
     await expect(page.locator('.board')).toBeVisible({ timeout: 10000 });
 
-    // Wait for scroll animation: board should have scrolled away from 0
+    // The scroll animation moves the board away from 0
     await expect(async () => {
       const sl = await page.evaluate(() => {
         const board = document.querySelector('.board');
@@ -481,7 +478,6 @@ test.describe('Mobile Delete Scroll Column', () => {
       expect(sl).toBeGreaterThan(0);
     }).toPass({ timeout: 3000 });
 
-    // Small delay for layout to settle
     await page.waitForFunction(() => false, {}, { timeout: 200, polling: 200 }).catch(() => {});
 
     const result = await page.evaluate(() => {
@@ -497,7 +493,7 @@ test.describe('Mobile Delete Scroll Column', () => {
     });
 
     if (!result) {
-      // If Review column is gone (last task deleted), verify scroll moved from 0
+      // When the Review column is gone (its last task deleted), the scroll still moved from 0
       const sl = await page.evaluate(() => {
         const board = document.querySelector('.board');
         return board ? board.scrollLeft : 0;
@@ -508,7 +504,7 @@ test.describe('Mobile Delete Scroll Column', () => {
 
     const colCenter = result.colOffset + result.colWidth / 2;
     const viewportCenter = result.scrollLeft + result.boardWidth / 2;
-    // Column center should be within 1.5 column widths of the viewport center (wider tolerance for mobile)
+    // The column center sits within 1.5 column widths of the viewport center, the wider mobile tolerance
     expect(Math.abs(colCenter - viewportCenter)).toBeLessThan(result.colWidth * 1.5);
   });
 });
@@ -578,7 +574,6 @@ test.describe('Multi-Select', () => {
     const bar = page.locator('.multi-select-bar');
     await expect(bar).toBeVisible();
 
-    // Press Escape — should clear selection
     await page.keyboard.press('Escape');
 
     await expect(bar).not.toBeVisible();

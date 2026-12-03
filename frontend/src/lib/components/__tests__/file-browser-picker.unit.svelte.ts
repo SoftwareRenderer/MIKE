@@ -15,7 +15,7 @@ import FileBrowser from '$lib/components/FileBrowser.svelte';
  *    and `..` — spelled with dots — survives the filter because it is the only way back out;
  *  - whichever reply lands LAST is the one shown, so the older load has to be refused. The replies carry
  *    no ordering guarantee, and the mount-time home listing overlaps any first navigation, so both a slow
- *    listing and a slow `/api/home` can answer over the directory the person actually chose — which is
+ *    listing and a slow `/api/home` can answer over the directory the person chose — which is
  *    also what "Select" hands to the project create.
  *
  * `onMount` is a no-op under vitest (see vitest-setup.ts), so a test opens the home button or types a

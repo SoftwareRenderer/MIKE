@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import ToolCall from '$lib/components/Chat/ToolCall.svelte';
 
-// Mock dependencies
 vi.mock('$lib/components/Icon.svelte', () => ({
     default: () => '',
 }));
@@ -14,11 +13,10 @@ vi.mock('$lib/assets/icons/search.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/edit.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/check-circle.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/question.svg?raw', () => ({ default: '' }));
-// NOTE: this file used to mock `marked` and `dompurify` directly. ToolCall no longer
-// imports either — markdown goes through `$lib/utils/sanitize` — so those mocks were
-// both dead and misleading: an identity `sanitize` mock means this suite could never
-// have noticed a sink that stopped sanitizing. What the three markdown sinks render is
-// pinned in `chat-sink-sanitization.unit.svelte.ts`, which mocks nothing of the sort.
+// No `marked` or `dompurify` mock here. ToolCall imports neither module — markdown goes through
+// `$lib/utils/sanitize` — and an identity `sanitize` mock would leave this suite unable to notice a
+// sink that stopped sanitizing. What the three markdown sinks render is pinned in
+// `chat-sink-sanitization.unit.svelte.ts`, which mocks nothing of the sort.
 vi.mock('$lib/utils/diff-parser', () => ({
     buildModifiedSegments: () => ({ oldSegments: [], newSegments: [] }),
 }));

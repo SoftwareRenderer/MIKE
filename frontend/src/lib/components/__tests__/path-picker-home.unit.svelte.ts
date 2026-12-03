@@ -3,7 +3,7 @@ import { render, cleanup, waitFor } from '@testing-library/svelte';
 import PathPicker from '$lib/components/PathPicker.svelte';
 
 /**
- * A host-directory picker opens where the server can actually answer: `GET /api/fs` with no project
+ * A host-directory picker opens where the server can answer: `GET /api/fs` with no project
  * is jailed to the operator's home, so a picker that opened on a fixed `/home` opens on that jail's
  * refusal wherever the home is not under it. `/api/home` is what reports the directory, and `/home`
  * is only where the picker lands when that lookup itself fails.

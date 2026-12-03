@@ -30,7 +30,7 @@ function answeringFetch(sent: string[]) {
     }) as unknown as typeof fetch;
 }
 
-/** A window that has just booted: its own copy of the queue module, reading the record and taking the replay.
+/** A window that has booted: its own copy of the queue module, reading the record and taking the replay.
  * A module instance never unwires itself from `window`, so each scenario keeps to its own task. */
 async function openWindow() {
     vi.resetModules();

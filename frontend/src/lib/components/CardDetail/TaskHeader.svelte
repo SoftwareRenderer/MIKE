@@ -84,7 +84,7 @@
     const terminalHref = $derived(taskTerminalHref(task.project_id, task.id));
 
     // Full worktree display path shown in the header (CSS-ellipsized when it
-    // doesn't fit; the native `title` below only appears on hover).
+    // does not fit; the native `title` below only appears on hover).
     const fullPath = $derived(getWorktreeDisplayPath(workspaceDir || '', task.project_id, taskId));
 
     // Mobile: tapping the (truncated) path shows the full path as a tooltip —

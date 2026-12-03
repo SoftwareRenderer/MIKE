@@ -1,9 +1,9 @@
 import { appStore, dialogStore, uiStore } from '$lib/stores';
 
 /**
- * One modal that owns the Escape key while it is open. `store` + `field` name the property on a store
- * instance, which is what `__tests__/modal-state.unit.svelte.ts` enumerates; `open` says whether that
- * modal is up right now.
+ * ModalFlag is one modal that owns the Escape key while it is open. `store` + `field` name the property on
+ * a store instance, which is what `__tests__/modal-state.unit.svelte.ts` enumerates; `open` says whether
+ * that modal is up right now.
  */
 export interface ModalFlag {
     store: 'uiStore' | 'appStore' | 'dialogStore';
@@ -12,9 +12,9 @@ export interface ModalFlag {
 }
 
 /**
- * Every modal that swallows Escape, so the app behind it does not react to one. A store that grows a
- * modal-shaped field fails `__tests__/modal-state.unit.svelte.ts`: list the field here, or decline it
- * in that file.
+ * MODAL_FLAGS lists every modal that consumes Escape, so the app behind it does not react to one. A store
+ * that grows a modal-shaped field fails `__tests__/modal-state.unit.svelte.ts`: list the field here, or
+ * decline it in that file.
  *
  * @knipignore The completeness check enumerates the stores against the whole table.
  */
@@ -31,10 +31,10 @@ export const MODAL_FLAGS: readonly ModalFlag[] = [
     { store: 'dialogStore', field: 'compressContextDialogSlot', open: () => dialogStore.compressContextDialogSlot.pending !== null },
 ];
 
-/** True when any modal owns the Escape key (the app behind must not react to
- *  Escape while one of these is open). The explorer views' Escape handlers, the
- *  board and task-view shortcut gates and the start-task shortcut all ask it, so
- *  a new modal needs no new check. */
+/** isAnyModalOpen is true when any modal owns the Escape key, which the app behind
+ *  must not react to. The explorer views' Escape handlers, the board and task-view
+ *  shortcut gates and the start-task shortcut all ask it, so a new modal needs no
+ *  new check. */
 export function isAnyModalOpen(): boolean {
     return MODAL_FLAGS.some((flag) => flag.open());
 }

@@ -420,8 +420,8 @@ def regex_starts_here(text, i):
     if prev == '':
         return True
     # A `/` that opens a brace group is a Svelte block closer (`{/if}`, `{/each}`), not a regex.
-    # Reading it as one swallows the group's own `}` and the brace depth then never closes, so
-    # the scan runs to the end of the region counting markup as copy.
+    # Reading it as one takes the group's own `}` as regex content, so the brace depth never
+    # closes and the scan runs to the end of the region counting markup as copy.
     if prev == '{':
         return False
     if re.match(r'[A-Za-z0-9_$)\]}' '\'"`]', prev):
@@ -908,8 +908,8 @@ def text_attr_items(src, start, end, path):
     """(line, attribute, literal, allow-key-or-None) for every literal written into a text
     attribute in the template region `src[start:end]` of `path`."""
     # An HTML comment is blanked, not skipped: `tag_len` reads `<!--` as the start of a tag
-    # and runs to the first `>`, so a comment that quotes one would swallow the markup after
-    # it — as would a comment a prose `>` ends early. Blanking keeps every offset and line.
+    # and runs to the first `>`, so a comment that quotes one would take the markup after it
+    # as part of the tag — as would a comment a prose `>` ends early. Blanking keeps every offset and line.
     text = re.sub(r'<!--.*?-->', lambda m: re.sub(r'[^\n]', ' ', m.group(0)),
                   src[start:end], flags=re.DOTALL)
     items = []

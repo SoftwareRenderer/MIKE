@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { installFakeIndexedDB } from './fake-indexeddb';
 
-// ─── Tests ───────────────────────────────────────────────────────────────────
 
 const TABS = {
     openFiles: [{ path: '/repo/main.go', targetLine: 42 }],

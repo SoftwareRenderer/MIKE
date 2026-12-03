@@ -29,10 +29,10 @@ export const CAP_EDITOR_SAVE = 'editor.save';
 export const CONTENT_SET_USER_EVENT = 'setContent';
 
 /**
- * True when EVERY transaction in a CodeMirror update came from an extension's
+ * True when every transaction in a CodeMirror update came from an extension's
  * editor.setContent push. Such updates must not be forwarded as editor.contentChange: the
  * extension already knows the text it sent, and a delayed echo of a superseded push makes a
- * WYSIWYG extension rewrite its document from stale text and yank the caret.
+ * WYSIWYG extension rewrite its document from stale text and move the caret.
  *
  * Takes the structural `userEvent` shape so it is unit-testable without a real view.
  */
@@ -40,17 +40,16 @@ export function isExtensionContentSet(userEvents: readonly (string | undefined)[
     return userEvents.length > 0 && userEvents.every(e => e === CONTENT_SET_USER_EVENT);
 }
 
-// Buttons created by extensions, keyed `${extensionId}:${buttonId}`. Because a
-// point (e.g. `fileEditor`) can be mounted in many instances at once (one open
-// file each), the value tracks one cleanup per anchor instance — so each open
-// file keeps its own independent Preview button. Removed on demand and cleaned
-// up when the owning instance's channel is torn down.
+// Buttons created by extensions, keyed `${extensionId}:${buttonId}`. One injection point
+// (for example `fileEditor`) can be mounted in many instances at once (one open file each),
+// so the value keeps one cleanup per anchor instance and each open file owns its own button.
+// A button is removed on demand, and when the owning instance's channel is destroyed.
 const footerButtons = new Map<string, Map<HTMLElement | null, () => void>>();
 
 /**
  * How many footer buttons one extension may own in one editor instance. The
  * footer is host UI shared with LSP status and the file's own controls, so a
- * granted `editor.addFooterButton` must not be able to flood it.
+ * granted `editor.addFooterButton` must not be able to fill it up.
  *
  * @knipignore The footer-button test fills this budget and adds one more.
  */
@@ -81,10 +80,9 @@ function footerLeft(ctx: HostContext): HTMLElement | null {
 }
 
 /**
- * Add (or update) a button in the editor footer, right after "Wrap".
- * Idempotent: calling again with the same `id` replaces the button and its
- * click wiring. `label` and `active` are optional — omit them to only update
- * the active state without touching the label.
+ * Add (or update) a button in the editor footer, right after "Wrap". Calling again with the
+ * same `id` replaces the button and its click wiring. `label` and `active` are optional —
+ * omit them to update only the active state.
  */
 function addFooterButton(ctx: HostContext, args: { id: string; label?: string; active?: boolean }): void {
     const left = footerLeft(ctx);
@@ -98,8 +96,7 @@ function addFooterButton(ctx: HostContext, args: { id: string; label?: string; a
         footerButtons.set(key, anchors);
     }
 
-    // Budget: re-declaring an id it already owns is an update, a NEW id is
-    // capped.
+    // Re-declaring an id the extension already owns is an update; a new id is capped.
     const owned = ownedButtonIds(ctx.extensionId, anchor);
     if (!owned.includes(args.id) && owned.length >= MAX_FOOTER_BUTTONS_PER_INSTANCE) {
         anchors.delete(anchor);
@@ -109,10 +106,9 @@ function addFooterButton(ctx: HostContext, args: { id: string; label?: string; a
         );
     }
 
-    // Replace an existing button with the same id *in this same instance
-    // (anchor)*. If no label is supplied (a pure active-state update),
-    // preserve the previous label. A button in a different instance is left
-    // untouched — each open file owns its own button.
+    // Replace a button with the same id in this same instance (anchor). With no label
+    // supplied (a pure active-state update) the previous label is kept. A button in a
+    // different instance is left untouched — each open file owns its own button.
     const existingCleanup = anchors.get(anchor);
     let prevLabel = '';
     if (existingCleanup) {
@@ -128,13 +124,11 @@ function addFooterButton(ctx: HostContext, args: { id: string; label?: string; a
     const label = args.label !== undefined && args.label !== null ? String(args.label) : (prevLabel || args.id);
     const btn = document.createElement('button');
     btn.type = 'button';
-    // `ext-footer-btn` is styled globally (EditorFooter.svelte) to match the
-    // editor footer buttons. The component's scoped `footer-btn` class cannot
-    // apply to DOM injected outside the component, so we rely on the global
-    // companion rule only.
-    // `footer-toggle` marks the button as a toggle (like Wrap) so it picks up
-    // the enabled outline style when `active` is set. Styling for both classes
-    // lives in EditorFooter.svelte.
+    // `ext-footer-btn` is styled globally (EditorFooter.svelte) to match the editor's own
+    // footer buttons: a component's scoped `footer-btn` class cannot apply to DOM injected
+    // outside the component. `footer-toggle` marks the button as a toggle (like Wrap) so it
+    // takes the enabled outline style when `active` is set; both rules live in
+    // EditorFooter.svelte.
     btn.className = 'ext-footer-btn footer-toggle';
     btn.dataset.extFooterBtn = args.id;
     btn.dataset.extFooterExt = ctx.extensionId;
@@ -146,7 +140,7 @@ function addFooterButton(ctx: HostContext, args: { id: string; label?: string; a
         ctx.sendEvent(CAP_EDITOR_FOOTER_CLICK, { id: args.id });
     });
 
-    // Place right after the Wrap button so extension buttons appear next to it.
+    // After the Wrap button, so an extension's button sits beside the editor's own.
     const wrapBtn = left.querySelector('button[title="Toggle word wrap"]');
     if (wrapBtn && wrapBtn.nextSibling) {
         left.insertBefore(btn, wrapBtn.nextSibling);
@@ -183,8 +177,8 @@ function getContent(ctx: HostContext): { content: string } {
 /**
  * Replace the entire editor document text, for WYSIWYG-style extensions pushing overlay
  * edits back into the code editor. It flows through the normal `updateListener` (dirty
- * tracking, drafts, history all apply) but carries the {@link CONTENT_SET_USER_EVENT}
- * marker so it is not echoed back as `contentChange` (see {@link isExtensionContentSet}).
+ * tracking, drafts, history all apply) but carries the `CONTENT_SET_USER_EVENT` marker so it
+ * is not echoed back as `contentChange` (see `isExtensionContentSet()`).
  */
 function setContent(ctx: HostContext, args: { content: string }): void {
     const root = editorRoot(ctx);
@@ -214,9 +208,6 @@ function setOverlay(ctx: HostContext, args: { visible: boolean }): void {
 
     if (args.visible) {
         wrapper.style.display = 'none';
-        // Fill the editor content area (above the footer). The iframe is sized
-        // to its anchor, which already fills .editor-content, so the overlay
-        // resizes automatically with the editor/panel (no stale pixel height).
         ctx.ui.setFill();
     } else {
         wrapper.style.display = '';
@@ -244,8 +235,8 @@ function saveFile(ctx: HostContext): void {
 }
 
 /**
- * Remove all footer buttons registered by an extension. Called by the host
- * when an extension channel is destroyed (e.g. editor closes, file changes).
+ * Remove every footer button an extension registered. The host calls this when an extension
+ * channel is destroyed (the editor closes, or the file changes).
  */
 export function cleanupFooterButtons(extensionId: string, anchor?: HTMLElement | null): void {
     const prefix = `${extensionId}:`;

@@ -1,11 +1,11 @@
-// Package procterm ends a spawned command: kill its whole process group, then flush what
-// it already wrote without waiting for an EOF that may never arrive. ProcessGone is how
-// both runners check that a kill reached a detached grandchild.
+// Package procterm ends a spawned command: it kills the whole process group, then flushes what
+// the command already wrote without waiting for an EOF that may never arrive. ProcessGone
+// is how both runners check that a kill reached a detached grandchild.
 //
 // Both bash runners need the pair — backend/exec on the host, the sandbox-bridge inside a
-// container — and the halves are one rule. A detached grandchild keeps the output pipe
-// open, so killing the group is what ends the stream, and draining is what still delivers
-// the output already produced.
+// container — and the halves follow one rule. A detached grandchild keeps the output pipe
+// open, so killing the group is what ends the stream, and draining is what still delivers the
+// output the command had already produced.
 package procterm
 
 import (
@@ -21,17 +21,17 @@ const (
 	// DrainGrace is how long readers may keep flushing after the command exited.
 	DrainGrace = 250 * time.Millisecond
 
-	// DrainCap is the hard stop for that flush.
+	// DrainCap is the hard stop of that flush.
 	DrainCap = 2 * time.Second
 )
 
-// KillGroup SIGKILLs the command's process group (commands run with Setpgid, so the pgid
-// equals the pid), falling back to the direct child if the group is gone or the signal is
-// refused. Killing only the child leaves grandchildren alive with stdout still open, so the
-// output never ends.
+// KillGroup sends SIGKILL to the process group of the command. Commands run with Setpgid, so the
+// group id equals the process id. If the group is gone or the signal is refused, KillGroup falls
+// back to the direct child. Killing only the child leaves grandchildren alive with stdout still
+// open, so the output never ends.
 //
-// Stop using this once the leader has been reaped — its pid, which is the pgid, can then
-// be recycled onto an unrelated process.
+// Stop calling this once the leader has been reaped: its pid, which is the group id, can then be
+// recycled onto an unrelated process.
 func KillGroup(p *os.Process) error {
 	if p == nil {
 		return nil
@@ -42,10 +42,10 @@ func KillGroup(p *os.Process) error {
 	return nil
 }
 
-// ProcessGone reports whether pid is no longer running. A killed child is reparented to an
-// init that may never reap it, so a zombie counts as gone — signal 0 succeeds against one.
-// Without procfs the signal check alone decides, so a caller keeps polling instead of
-// treating an unreadable file as gone.
+// ProcessGone reports whether pid is no longer running. A killed child is reparented to an init
+// that may never reap it, so a zombie counts as gone: signal 0 succeeds against one. Without
+// procfs the signal check alone decides, so a caller keeps polling rather than treating an
+// unreadable file as gone.
 func ProcessGone(pid int) bool {
 	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
 		return true
@@ -67,14 +67,14 @@ func ProcessGone(pid int) bool {
 	return false
 }
 
-// Drain waits for every reader to signal on done (one value each), closing the given read
-// ends at the grace deadline and again at the hard stop. That close is what frees a reader
-// stuck on a pipe a detached child still holds; closing twice is an error, ignored here.
+// Drain waits for every reader to signal on done, one value each, and closes the given read ends at
+// the grace deadline and again at the hard stop. That close is what frees a reader stuck on a pipe a
+// detached child still holds. Closing twice is an error, ignored here.
 func Drain(done <-chan struct{}, readers ...*os.File) {
 	drain(done, DrainGrace, DrainCap, readers...)
 }
 
-// drain is Drain with the bounds injected, so they are testable.
+// drain is Drain with its bounds injected, so a test can choose them.
 func drain(done <-chan struct{}, grace, hardStop time.Duration, readers ...*os.File) {
 	graceTimer := time.NewTimer(grace)
 	defer graceTimer.Stop()

@@ -301,7 +301,7 @@ describe('useFileDropUpload', () => {
         const onUploaded = vi.fn();
         const drop = useFileDropUpload({ projectId: () => 'proj-1', dir: () => DIR, onUploaded });
         const picked = [pickedFile('notes.txt', 10), pickedFile('img.png', 20)];
-        // Through the change handler an <input> actually calls, not uploadFiles directly:
+        // Through the change handler an <input> calls, not uploadFiles directly:
         // clearing the input is half of what a picker has to get right.
         const input = { files: picked, value: 'notes.txt' };
         drop.handlePicked({ target: input } as unknown as Event);

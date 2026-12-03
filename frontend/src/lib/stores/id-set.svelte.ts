@@ -1,7 +1,7 @@
 /**
- * A set of ids that a reactive reader can depend on. Every change replaces the `Set`, because
- * Svelte sees the new reference and not an in-place edit; a reader takes `all` and never mutates
- * it. A subclass adds whatever its domain means by membership — nothing here knows what an id is.
+ * IdSet is a set of ids a reactive reader can depend on. Every change replaces the `Set`, because
+ * Svelte sees the new reference and not an in-place edit; a reader takes `all` and never mutates it.
+ * A subclass adds whatever its domain means by membership — nothing here knows what an id is.
  */
 export class IdSet {
     protected ids = $state<Set<string>>(new Set());

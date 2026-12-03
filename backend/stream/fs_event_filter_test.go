@@ -8,9 +8,8 @@ import (
 	"mike/backend/testutil/testgit"
 )
 
-// TestShouldSkipFsEvent verifies fs_event filtering: internal files (.git,
-// flight recorder), the server's own atomic-write temporary files, and paths
-// ignored by .gitignore are skipped, everything else is broadcast.
+// TestShouldSkipFsEvent covers what an fs_event drops: a .git path, a flight recorder file, the server's own
+// atomic-write temporary, and a path .gitignore ignores. Everything else is broadcast.
 func TestShouldSkipFsEvent(t *testing.T) {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")

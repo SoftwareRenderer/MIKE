@@ -8,7 +8,7 @@
  * `typeof indexedDB === 'undefined'` back for the next test file.
  *
  * Scope is the surface `$lib/storage` touches, and nothing else. Requests and transactions only ever
- * succeed: no path here fires `onerror`, there is no `deleteDatabase`, `abort()` or `tx.error`. A
+ * succeed: no path here calls `onerror`, there is no `deleteDatabase`, `abort()` or `tx.error`. A
  * storage.ts error branch therefore cannot be exercised through this double.
  * A transaction completes when its own requests have drained — not when it was opened — because a
  * read-modify-write (`updateQueue`) queues its second request from the first request's handler.

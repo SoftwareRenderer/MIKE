@@ -1,10 +1,10 @@
-// A queued message has no row on the server, so `offline-queue` is its only record and these rows are
-// derived from it rather than remembered in the mirror. A row is named for the queue action, so a
-// rebuild draws the same row instead of a second one.
+// pending-sends.ts derives its rows from the queue. A queued message has no row on the server, so
+// `offline-queue` is its only record and these rows are not remembered in the mirror. A row is named for
+// the queue action, so a rebuild draws the same row instead of a second one.
 
 import type { ChatEntry } from '$lib/types';
 
-/** A send waiting in the queue, or refused by the server, reduced to what a row shows. */
+/** PendingSend is a send waiting in the queue, or refused by the server, reduced to what a row shows. */
 export interface PendingSend {
     actionId: string;
     content: string;
@@ -12,20 +12,20 @@ export interface PendingSend {
     timestamp: number;
 }
 
-/** The notice's two sentences, passed in so this module stays free of the catalog. */
+/** PendingSendCopy is the notice's two sentences, passed in so this module stays free of the catalog. */
 export interface PendingSendCopy {
     queued: string;
     refused: string;
 }
 
-/** Marks a row as derived from the queue, which is what a re-derive removes. */
+/** PENDING_SEND_ID_PREFIX marks a row as derived from the queue, which is what a re-derive removes. */
 export const PENDING_SEND_ID_PREFIX = 'queued:';
 
 function pendingSendEntryId(actionId: string): string {
     return `${PENDING_SEND_ID_PREFIX}${actionId}`;
 }
 
-/** One row per send still owed a row, plus the notice that explains them. */
+/** pendingSendEntries returns one row per send still owed a row, plus the notice that explains them. */
 export function pendingSendEntries(args: {
     /** Still waiting to be applied, in the order they were written. */
     pending: PendingSend[];
