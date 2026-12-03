@@ -13,7 +13,7 @@ package main
 // Two vocabularies stay outside this rule because they are not the app stream: the clone stream's SSE
 // names (`status`, `progress`, `done`, `error`) and the terminal WebSocket's `ping`. They collide with
 // app-stream names by accident, and a rule that reports a working protocol as a violation gets
-// ignored rather than fixed.
+// ignored rather than repaired.
 
 import (
 	"fmt"
@@ -29,7 +29,7 @@ var reFrameType = regexp.MustCompile(`"type":\s*"([^"]+)"`)
 
 // reAppFrame counts the sealed way a frame is named: appFrame(types.WSType…, …). It exists so the rule's
 // population is "frames built", which stays true after the literals are gone — a rule whose population is
-// "literals found" reports a fixed tree as a broken matcher.
+// "literals found" reports a clean tree as a broken matcher.
 var reAppFrame = regexp.MustCompile(`\bappFrame\(types\.WSType\w+`)
 
 // reAppFrameLiteral catches the shortcut that would undo the sealing from inside the builder: a string

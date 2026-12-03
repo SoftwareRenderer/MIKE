@@ -2,8 +2,6 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { escapeHtml, formatTokens, formatBytes, formatCost, formatMB, usdSymbol } from '$lib/utils/format';
 import { setLocale } from '$lib/i18n/runtime.svelte';
 
-// Pins the outputs established by the pre-consolidation copies in
-// ContextUsage / CompressContextDialog / StatsModal / highlighter.
 
 describe('escapeHtml', () => {
     it('escapes every character that can break out of a text node or attribute', () => {
@@ -21,7 +19,7 @@ describe('escapeHtml', () => {
 describe('formatMB', () => {
     it('prints a memory amount in full, grouped per the active locale', () => {
         // A ceiling an operator compares against installed RAM: compacting it to "13.6K MB" would
-        // hide the figure the gate was actually started with.
+        // hide the figure the gate was started with.
         setLocale('en');
         expect(formatMB(13624)).toBe('13,624 MB');
         expect(formatMB(900)).toBe('900 MB');
@@ -56,8 +54,8 @@ describe('formatTokens', () => {
 });
 
 describe('formatCost', () => {
-    // The suite runs under a fixed locale; assert through the same symbol the
-    // formatter derives, so the test is locale-robust like the code.
+    // The suite runs under a fixed locale; the assertion reads through the same symbol the formatter
+    // derives, so the test follows the locale as the code does.
     const symbol = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' })
         .formatToParts(1).find(p => p.type === 'currency')?.value || '$';
 
@@ -77,13 +75,8 @@ describe('formatCost', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// Locale. These are the regression tests for the module-level `usdSymbol` cache,
-// which was computed ONCE from `undefined`: the first cost rendered in a session
-// pinned the symbol and the separators for every locale after it. The `en` side of
-// each assertion is pinned above; what these pin is that switching LOCALE changes
-// the output, which a cached value cannot do.
-// ---------------------------------------------------------------------------
+// Locale. The `en` side of each assertion is pinned above; what these pin is that switching the
+// locale changes the symbol and the separators, which a value cached at module scope cannot do.
 describe('active locale', () => {
     afterEach(() => setLocale(null));
 
@@ -93,8 +86,8 @@ describe('active locale', () => {
         setLocale('de');
         const de = formatCost(1234.5);
         expect(en).not.toBe(de);
-        // Derived through Intl so the assertion does not encode one ICU version's
-        // choice of "1.234,50 $" vs "1.234,50 US$" — the point is that it MOVED.
+        // Derived through Intl, so the assertion does not encode one ICU version's choice between
+        // "1.234,50 $" and "1.234,50 US$" — the point is that the output moved.
         expect(de).toBe(new Intl.NumberFormat('de', {
             style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2,
         }).format(1234.5));
@@ -121,9 +114,9 @@ describe('active locale', () => {
     });
 
     it('localizes the separators of a compact number without grouping or moving a threshold', () => {
-        // Compact notations carry a scale, not an amount: "1000,0K" is right in de and
-        // "1,000.0K" would be wrong in en. That is why useGrouping is off here, and why the
-        // thresholds, units and rounding below are the ones pinned in `en` — only separators move.
+        // A compact notation carries a scale, not an amount: "1000,0K" is right in de and "1,000.0K"
+        // would be wrong in en. `useGrouping` is off for that reason, so only separators move below —
+        // the thresholds, units and rounding stay the ones pinned in `en`.
         for (const [locale, digits, compact, kb, bytes] of [
             ['en', ['0', '999'], ['1.0K', '1.2K', '2.5M', '1000.0K'], '2.0 KB', '900 B'],
             ['de', ['0', '999'], ['1,0K', '1,2K', '2,5M', '1000,0K'], '2,0 KB', '900 B'],

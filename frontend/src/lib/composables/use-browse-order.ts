@@ -3,12 +3,11 @@
  * the wiring lives in ExtensionsTab.svelte (same pattern as
  * use-task-detail-column-nav.ts).
  *
- * Order: unpublished local extensions first (as before), then featured registry
- * entries that are not yet installed, then the not-yet-installed translation
- * pack for the browser's language, then the remaining registry entries in their
- * original (registry index) order. An installed entry keeps its normal position
- * — a pin only applies while the entry is not installed, so a pack the user
- * already has (enabled or disabled) is not promoted.
+ * Order: unpublished local extensions first, then featured registry entries that are not yet
+ * installed, then the not-yet-installed translation pack for the browser's language, then the
+ * remaining registry entries in their original (registry index) order. An installed entry keeps its
+ * normal position — a pin only applies while the entry is not installed, so a pack the person already
+ * has (enabled or disabled) is not promoted.
  *
  * The language comparison is the first-run offer's own, from
  * `$lib/utils/locale-offer`: the primary subtag on both sides, so a regional

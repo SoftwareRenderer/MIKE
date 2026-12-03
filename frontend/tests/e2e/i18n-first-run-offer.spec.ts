@@ -1,11 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { apiGetJson, csrfFetch } from './helpers';
 
-// ============================================================
-// First-run language offer: a zh-CN browser with no pack installed is
-// offered the registry's 简体中文 pack, installs it in one click, and the UI
-// switches without a reload.
-// ============================================================
+// First-run language offer: a zh-CN browser with no pack installed is offered the registry's
+// 简体中文 pack, installs it in one click, and the UI switches without a reload.
 //
 // Everything here is the real path: the registry index comes from the fixture
 // (pinned by global-setup to a local git repo it builds), the install is the SSE
@@ -43,10 +40,8 @@ async function removeInstalledPack(page: any): Promise<void> {
 }
 
 test.describe.serial('First-run language offer', () => {
-    // Every case starts from "no pack installed", whatever the previous test left
-    // behind (an interrupted run included) — the offer is precisely a no-pack
-    // state, and a pack left installed would make a later case pass for the wrong
-    // reason or fail for someone else's.
+    // The offer is precisely a no-pack state, so every case starts from nothing installed: a pack that
+    // stays installed makes a later case pass for the wrong reason.
     test.beforeEach(async ({ page }) => {
         await removeInstalledPack(page);
     });
@@ -74,7 +69,6 @@ test.describe.serial('First-run language offer', () => {
             expect(entry.capabilities?.i18n?.locale).toBe('zh');
             expect(await installedPack(page)).toBeFalsy();
 
-            // --- the offer ---
             const offer = page.locator(OFFER);
             await expect(offer).toBeVisible({ timeout: 15000 });
             // Named by the pack's own registry entry, in its own script — core holds
@@ -83,7 +77,6 @@ test.describe.serial('First-run language offer', () => {
             await expect(offer.locator('.locale-offer-dismiss')).toBeVisible();
             expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
 
-            // --- install, over the real SSE operation ---
             const catalog = page
                 .waitForResponse((r) => r.url().includes(CATALOG_PATH) && r.status() === 200, { timeout: 30000 })
                 .catch(() => null);
@@ -102,7 +95,6 @@ test.describe.serial('First-run language offer', () => {
             expect(ext.enabled).toBe(true);
             await expect(offer).toHaveCount(0);
 
-            // --- and it is not asked again ---
             await page.reload();
             await page.waitForSelector('.project-item', { timeout: 10000 });
             await expect(offer).toHaveCount(0);
