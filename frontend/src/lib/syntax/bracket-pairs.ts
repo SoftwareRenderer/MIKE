@@ -21,12 +21,12 @@ const bracketClass = (level: number): string => `cm-bracket-l${level}`;
 /**
  * How far the level scan runs from the top of the document.
  *
- * A pair's level is the depth of everything opened above it, so answering that for the visible window
- * means reading the document above it. There is no incremental bracket model here (VS Code keeps one;
- * we have a syntax tree, not a bracket index), so past this much text the scan costs more per keystroke
- * than the color is worth and nothing is colored — which is also what VS Code does with a document it
- * considers too large. Deliberately larger than the fold scan's window: a fold only needs its own line
- * and body, while a level needs the file.
+ * A pair's level is the depth of everything opened above it, so answering that for the visible
+ * window means reading the document above it. There is no incremental bracket model here (VS Code
+ * keeps one; this engine has a syntax tree, not a bracket index), so past this much text the scan
+ * costs more per keystroke than the color is worth and nothing is colored — which is also what VS
+ * Code does with a document it considers too large. Deliberately larger than the fold scan's
+ * window: a fold only needs its own line and body, while a level needs the file.
  *
  * @knipignore Its test asks for a scan one character past this limit.
  */
@@ -142,7 +142,7 @@ const MARKS = Array.from({ length: BRACKET_LEVELS }, (_, level) =>
 /**
  * Colorize the brackets the spec declares. A `ViewPlugin` rather than tree decorations because the
  * answer is not a property of a node — a stream grammar has no bracket nodes — and it is only worth
- * computing for what the user can see.
+ * computing for what the person can see.
  */
 export function specBracketPairColorization(spec: SyntaxSpec) {
   if (!(spec.pairs || []).length) return [];
@@ -181,7 +181,7 @@ export function specBracketPairColorization(spec: SyntaxSpec) {
           };
         }
         // Only what is on screen gets a decoration: a document a scroll away keeps its color the
-        // moment it comes into view, and pays nothing for the part that is not.
+        // moment it comes into view, and costs nothing for the part that is not visible.
         const marks = [];
         for (const range of visibleRanges) {
           for (const b of this.found.levels) {

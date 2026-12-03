@@ -2,16 +2,14 @@ import { test, expect, type Page } from '@playwright/test';
 import { identityKey } from '../../src/lib/utils/extension-identity';
 import { apiGetJson, csrfFetch, openSettingsTab } from './helpers';
 
-// ============================================================
 // Extensions Tab — Settings → Extensions, and the CSS extension it installs
-// ============================================================
 //
 // One file because one install drives both halves: the Browse/Installed list is how a CSS extension
 // gets onto the server, and the injected <link> is what the install is for. Installing one is server
 // state that every other extension spec reads, so this file runs on the `isolated` lane, and the
 // fixture is installed once in `beforeAll` and removed in `afterAll` rather than per test.
 
-// Compute the Browse view's segments from the (fixture-pinned) APIs:
+// The Browse view's segments come from the fixture-pinned APIs:
 //  1. unpublished — present in the local extensions dir but absent from the
 //     registry index (API order); must render first.
 //  2. featured — registry entries with featured: true that are not yet
@@ -22,9 +20,8 @@ import { apiGetJson, csrfFetch, openSettingsTab } from './helpers';
 //     fallback (`en`), so it promotes nothing and these two segments are the
 //     whole list; the tier itself is `extensions-browse-locale-order.unit.svelte.ts`.
 //  4. rest — the remaining registry entries in API order.
-// Also returns the card counts the DOM must reach before ordering assertions
-// are safe (local + registry entries load asynchronously, so the rendered
-// card set can be transiently partial).
+// It also returns the card counts the DOM must reach before the ordering assertions run: local
+// and registry entries load asynchronously, so the rendered card set can be transiently partial.
 async function getBrowseSegments(page: Page) {
   // The identity model is imported from src/lib/utils/extension-identity, the module
   // ExtensionsTab.svelte uses, so the test's idea of "the same extension" cannot drift from the app's.
@@ -100,9 +97,9 @@ async function setEnabled(page: Page, enabled: boolean) {
 
 test.describe.serial('Extensions Tab', () => {
   test.beforeAll(async ({ browser }) => {
-    // A leftover install from an interrupted run would leave the Browse card showing "Installed" instead
-    // of the Install button the first test clicks, and the stylesheet tests below read the enabled flag
-    // the install left behind. Start from nothing installed.
+    // A leftover install from an interrupted run leaves the Browse card showing "Installed" instead of
+    // the Install button the first test clicks, and the stylesheet tests below read the enabled flag the
+    // install left behind. Start from nothing installed.
     const page = await browser.newPage();
     const id = await installedId(page);
     if (id) await csrfFetch(page, `/api/extensions/${id}`, { method: 'DELETE' });
@@ -126,22 +123,21 @@ test.describe.serial('Extensions Tab', () => {
   test('installs a local CSS extension from the Browse list', async ({ page }) => {
     await openExtensionsTab(page);
 
-    // Go to Browse and install the local "Light Mode" extension — a directory with no record is listed
-    // as installable under the manifest it shipped with, and there is no "create extension" API.
+    // The local fixture has no registry record, so Browse lists it as installable under the manifest it
+    // shipped with; there is no create-extension API.
     await page.click('.view-tab:has-text("Browse")');
     await expect(page.locator('.browse-view')).toBeVisible({ timeout: 5000 });
     const lightCard = browseCard(page, FIXTURE.author, FIXTURE.name);
     await expect(lightCard).toBeVisible({ timeout: 10000 });
     await lightCard.locator('button:has-text("Install")').click();
 
-    // Wait for it to be marked installed in the browse list.
     await expect(lightCard.locator('.installed-badge')).toBeVisible({ timeout: 10000 });
   });
 
   test('lists an installed local extension first, styled as local', async ({ page }) => {
     await openExtensionsTab(page);
 
-    // The install just made is the same record the Installed view reads, and a local install carries the
+    // The install this test made is the same record the Installed view reads, and a local install carries
     // same styling there as in Browse (hazard-stripe card + "Local" badge).
     await page.click('.view-tab:has-text("Installed")');
     const installedLight = installedCard(page, FIXTURE.author, FIXTURE.name);
@@ -149,10 +145,9 @@ test.describe.serial('Extensions Tab', () => {
     await expect(installedLight).toHaveClass(/unpublished-card/);
     await expect(installedLight.locator('.unpublished-badge')).toHaveText('Local');
 
-    // Local extensions are listed first (at the top of the Installed list): the local cards form a prefix,
-    // so no non-local row sits above a local one, and this install is inside that prefix. Stated over the
-    // whole list rather than as "the first card is this fixture's", which held only while this install was
-    // the only local one the lane server held — the other extension specs install theirs too.
+    // Local extensions are listed first: the local cards form a prefix of the Installed list, so no
+    // non-local row sits above a local one, and this install is inside that prefix. The other extension
+    // specs install theirs too, so the assertion covers the whole list rather than the first card.
     const fixtureIdentity = identityKey(FIXTURE.author, FIXTURE.name);
     const rows = await page.locator('.extension-card').evaluateAll((els) =>
       els.map((e) => ({ identity: e.getAttribute('data-identity'), local: e.classList.contains('unpublished-card') })),
@@ -202,13 +197,11 @@ test.describe.serial('Extensions Tab', () => {
     expect(segments.featured.length).toBeGreaterThan(0);
     expect(segments.rest.length).toBeGreaterThan(0);
 
-    // Switch to Browse
     await page.click('.view-tab:has-text("Browse")');
     await expect(page.locator('.browse-view')).toBeVisible({ timeout: 5000 });
 
-    // Wait for the FULL list to render: registry and local entries load
-    // asynchronously, so the card set can be transiently partial. The total
-    // comes from the API segments above, not the DOM.
+    // The full list must be rendered: registry and local entries load asynchronously, so the card set can
+    // be transiently partial. The total comes from the API segments above, not the DOM.
     await expect(page.locator('.registry-card')).toHaveCount(
       segments.unpublished.length + segments.featured.length + segments.rest.length,
       { timeout: 10000 },
@@ -224,7 +217,7 @@ test.describe.serial('Extensions Tab', () => {
       ...segments.rest,
     ]);
 
-    // Local cards should carry the prominent unpublished styling + badge.
+    // Local cards carry the prominent unpublished styling and the badge.
     const unpublishedCards = page.locator('.registry-card.unpublished-card');
     await expect(unpublishedCards).toHaveCount(segments.unpublished.length);
     await expect(unpublishedCards.first().locator('.unpublished-badge')).toHaveText('Local');
@@ -249,11 +242,9 @@ test.describe.serial('Extensions Tab', () => {
   test('switches to the Installed view when Check for Updates is clicked in Browse view', async ({ page }) => {
     await openExtensionsTab(page);
 
-    // Switch to Browse view
     await page.click('.view-tab:has-text("Browse")');
     await expect(page.locator('.browse-view')).toBeVisible({ timeout: 5000 });
 
-    // Click Check for Updates from the Browse tab
     await page.click('button:has-text("Check for Updates")');
 
     // The view must switch to Installed so the check results are visible
@@ -261,7 +252,7 @@ test.describe.serial('Extensions Tab', () => {
     await expect(page.locator('.view-tab:has-text("Installed")')).toHaveClass(/active/);
     await expect(page.locator('.browse-view')).toHaveCount(0);
 
-    // The check must complete (button label returns from "Checking..." to "Check for Updates")
+    // The check completes: the button label returns from "Checking..." to "Check for Updates".
     await expect(page.locator('button:has-text("Check for Updates")')).toBeVisible({ timeout: 15000 });
   });
 
@@ -276,19 +267,15 @@ test.describe.serial('Extensions Tab', () => {
 
     await openExtensionsTab(page);
 
-    // Switch to Browse view
     await page.click('.view-tab:has-text("Browse")');
     await expect(page.locator('.browse-view')).toBeVisible({ timeout: 5000 });
 
-    // Wait for registry cards to load
     await expect(page.locator('.registry-card').first()).toBeVisible({ timeout: 10000 });
 
-    // Check that registry cards show capability badges
     const firstCard = page.locator('.registry-card').first();
     const badges = firstCard.locator('.cap-badge');
     await expect(badges).toHaveCount(1);
 
-    // Verify the badge has an aria-label for accessibility
     const ariaLabel = await badges.first().getAttribute('aria-label');
     expect(ariaLabel).toBeTruthy();
     expect(ariaLabel!.length).toBeGreaterThan(0);

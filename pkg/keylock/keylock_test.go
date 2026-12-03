@@ -1,8 +1,7 @@
 package keylock
 
-// Tests for the mechanism every keyed lock in the server sits on. The properties that matter are the
-// ones a keyed lock can lose silently: two keys that block each other, a timed-out wait that still
-// acquires later, two tables that share a key, and a table that only ever grows.
+// These tests cover the properties a keyed lock can lose silently: two keys that block each other, a
+// timed-out wait that still acquires later, two tables that share a key, and a table that only grows.
 
 import (
 	"fmt"
@@ -92,15 +91,12 @@ func TestTryLockTimesOutWhileHeld(t *testing.T) {
 	}
 }
 
-// TestTimedOutWaitAcquiresNothingLater pins the difference from the implementation this replaced. That
-// one let a goroutine keep waiting on the mutex after the caller had given up, and unlock when it
-// eventually won — so a timed-out wait could later seize the key for an instant and make an unrelated
-// caller wait for work nobody asked for.
+// TestTimedOutWaitAcquiresNothingLater: a waiter that gave up must never take the key afterwards, or it
+// seizes the key for an instant and makes an unrelated caller wait for work nobody asked for.
 func TestTimedOutWaitAcquiresNothingLater(t *testing.T) {
 	tbl := newTable(0, nil)
 	holder, _ := tbl.TryLock("k", time.Second)
 
-	// Five callers give up while the key is held.
 	for i := 0; i < 5; i++ {
 		if _, ok := tbl.TryLock("k", 10*time.Millisecond); ok {
 			t.Fatal("TryLock succeeded while the key was held")
@@ -139,8 +135,8 @@ func TestTableDoesNotGrowForever(t *testing.T) {
 	}
 }
 
-// TestAbandonedWaitsLeakNoGoroutines: the timed-out path must not need a janitor goroutine per wait,
-// which is what the previous implementation paid for its "never leave the mutex held" guarantee.
+// TestAbandonedWaitsLeakNoGoroutines: a timed-out wait must not need a goroutine of its own, or every
+// abandoned wait leaves a waiter standing in the process.
 func TestAbandonedWaitsLeakNoGoroutines(t *testing.T) {
 	tbl := newTable(0, nil)
 	release := tbl.Lock("held")
@@ -163,8 +159,8 @@ func TestAbandonedWaitsLeakNoGoroutines(t *testing.T) {
 	}
 }
 
-// TestDoubleReleaseIsRefused: a caller that releases what it does not hold is a bug about ownership,
-// and the failure has to name it. sync.Mutex panicked; so does this.
+// TestDoubleReleaseIsRefused: a caller that releases what it does not hold is a bug about ownership, and
+// the failure has to name it.
 func TestDoubleReleaseIsRefused(t *testing.T) {
 	tbl := newTable(0, nil)
 	release := tbl.Lock("k")
@@ -179,9 +175,8 @@ func TestDoubleReleaseIsRefused(t *testing.T) {
 }
 
 // TestTablesAreIndependentDomains is the mechanism-level half of the domain rule. The named-type wrappers
-// are what stop a wrong-domain call at compile time; independence is what makes a runtime alias
-// impossible: a task ID and a project ID can be the same string, and two domains must still not see each
-// other.
+// stop a wrong-domain call at compile time; independence is what makes a runtime alias impossible: a task
+// ID and a project ID can be the same string, and two domains must still not see each other.
 func TestTablesAreIndependentDomains(t *testing.T) {
 	stash := newTable(0, nil)
 	merge := newTable(0, nil)
@@ -229,8 +224,8 @@ func TestWaitersAllRun(t *testing.T) {
 // about to use it would hand the next caller a second lock for the same key. Run under -race.
 func TestConcurrentAcquireAndDrop(t *testing.T) {
 	tbl := newTable(0, nil)
-	// Counted per key: two different keys holding at once is the point of a keyed lock, so one
-	// shared counter would report every legitimate overlap.
+	// Counted per key, as in `TestSameKeyIsExclusive()`: two different keys holding at once is what a
+	// keyed lock is for.
 	var inside [3]int32
 	var overlaps int32
 	var wg sync.WaitGroup
@@ -250,8 +245,8 @@ func TestConcurrentAcquireAndDrop(t *testing.T) {
 			if !ok {
 				return
 			}
-			// The test's own mutation check: revert keylock to a shared table behind two keys and
-			// this reports an overlap, because two keys would then share one token.
+			// The test's own mutation check: revert keylock to one table behind two keys and this
+			// reports an overlap, because two keys would then share one token.
 			slot := i % 3
 			if n := atomic.AddInt32(&inside[slot], 1); n > 1 {
 				atomic.AddInt32(&overlaps, 1)
@@ -271,12 +266,8 @@ func TestConcurrentAcquireAndDrop(t *testing.T) {
 	}
 }
 
-// --- the slow-wait report ---------------------------------------------------
-//
-// This is what replaced the plan's seconds-scale bound on the git-family locks. Those sections can be
-// held across a wait on a task's tool lock, which outlives any small timeout by orders of magnitude,
-// so a bound there would fail legitimate work. The report keeps the one thing the bound was for: a
-// section that outlives the threshold becomes visible instead of being silently normal.
+// --- the slow-wait report ---
+// Why a report and not a bound: see WaitReport.
 
 // newTable is the package's own constructor for tests, mirroring what an embedding owner does.
 func newTable(slowAfter time.Duration, onSlow WaitReport) *Table {
@@ -340,8 +331,8 @@ func TestOrdinaryWaitsAreNotReported(t *testing.T) {
 	}
 }
 
-// A zero Table must work: a keyed lock that panics when its owner was built as `&T{}` puts a crash in
-// production paths no test touched.
+// TestZeroTableIsUsable: a Table built as `&Table{}` still locks, which is the shape every embedding
+// owner in this repo uses.
 func TestZeroTableIsUsable(t *testing.T) {
 	var tbl Table
 	release := tbl.Lock("from-a-struct-literal")

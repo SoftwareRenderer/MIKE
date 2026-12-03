@@ -11,18 +11,17 @@
  */
 
 /**
- * Must equal `workbox.runtimeCaching[0].options.cacheName` in `vite.config.ts`.
+ * EXTENSION_ASSET_CACHE must equal `workbox.runtimeCaching[0].options.cacheName` in `vite.config.ts`.
  *
  * @knipignore The drop tests assert which cache name is deleted.
  */
 export const EXTENSION_ASSET_CACHE = 'kanban-extensions';
 
 /**
- * Drop every cached extension asset. Best-effort and never throws: no cached
- * body is worth a failed extension load, and the next fetch repopulates it.
- * A browser with no Cache Storage (or no service worker registered, which is the
- * case in tests and before the worker takes control)
- * has nothing to drop and says so by doing nothing.
+ * dropExtensionAssetCache removes every cached extension asset. Best-effort and never throws: no
+ * cached body is worth a failed extension load, and the next fetch repopulates it. A browser with no
+ * Cache Storage (or no service worker registered, which is the case in tests and before the worker
+ * takes control) has nothing to drop and says so by doing nothing.
  */
 export async function dropExtensionAssetCache(): Promise<void> {
     if (typeof caches === 'undefined') return;
@@ -34,10 +33,10 @@ export async function dropExtensionAssetCache(): Promise<void> {
 }
 
 /**
- * What the installed extension set looks like to the browser. Two lists with the
- * same fingerprint serve the same bytes from the same URLs; any difference is one
- * where a cached extension asset may be the wrong answer: a new entry, a removed
- * one, a re-enabled one, or the same path holding a different commit.
+ * extensionSetFingerprint is what the installed extension set looks like to the browser. Two lists
+ * with the same fingerprint serve the same bytes from the same URLs; any difference is one where a
+ * cached extension asset may be the wrong answer: a new entry, a removed one, a re-enabled one, or
+ * the same path holding a different commit.
  */
 export function extensionSetFingerprint(extensions: ReadonlyArray<{
     id: string;

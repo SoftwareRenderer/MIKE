@@ -50,7 +50,7 @@ function parserFor(spec: SyntaxSpec) {
     startState: (): SpecState => ({ blockComment: false, string: null }),
 
     token(stream: StringStream, state: SpecState): string | null {
-      // A block comment already open swallows the line up to its closer.
+      // A block comment already open consumes the line up to its closer.
       if (state.blockComment && spec.block_comment) {
         const close = spec.block_comment.close;
         if (stream.skipTo(close)) {
@@ -125,9 +125,9 @@ function isOperator(ch: string): boolean {
 }
 
 /**
- * Is the next thing on this line, past nothing but spaces, an opening bracket? Looking no further
- * than the first non-space is what makes this cheap and safe: the `/` of a trailing comment, or the
- * `,` ending a parameter, stops the scan, so neither makes a name look like a call.
+ * Does the next thing on this line, past nothing but spaces, open a bracket? Looking no
+ * further than the first non-space is what keeps this cheap: the `/` of a trailing comment,
+ * or the `,` ending a parameter, stops the scan, so neither makes a name look like a call.
  */
 function appliedToArguments(stream: StringStream): boolean {
   const { string, pos } = stream;
@@ -225,7 +225,7 @@ function specBracketFoldService(spec: SyntaxSpec) {
   const closing = new Set(pairs.map((p) => p.close));
 
   return foldService.of((state: EditorState, lineStart: number, lineEnd: number) => {
-    // Cheap line-local check first; only a line that opens something pays for the wide scan below.
+    // Cheap line-local check first; only a line that opens something runs the wide scan below.
     if (!lineOpensBracket(state, lineStart, lineEnd, opening, closing)) return null;
 
     const end = Math.min(state.doc.length, lineStart + SCAN_LIMIT);

@@ -38,7 +38,7 @@ class ReviewNotifier {
     /** Per project, task id to the `moved_at` announced: the store restamps it on every column move,
      *  so a task that left Review and came back is a different move and news again. */
     private announced = new Map<string, Map<string, string>>();
-    /** What this client put up, by tag, so the user can be caught up with later. */
+    /** shown holds what this client put up, by tag, so the person can be caught up with later. */
     private shown = new Map<string, ShownNotice>();
     private openBoard: { projectId: string; tasks: Task[] } | null = null;
     private selfMoved = new Map<string, number>();
@@ -91,14 +91,14 @@ class ReviewNotifier {
         this.openBoard = null;
     }
 
-    /** A card this tab dragged into Review is not news. */
+    /** noteSelfMove marks a card this tab dragged into Review, which is not news. */
     noteSelfMove(taskId: string): void {
         this.selfMoved.set(taskId, Date.now());
     }
 
     /**
-     * Take back what the user has now seen: the task they opened, or the Review column they are looking
-     * at. Focus is not a reactive value, so it is read here rather than watched.
+     * observeAttention takes back what the person has now seen: the task they opened, or the Review
+     * column they are looking at. Focus is not a reactive value, so it is read here rather than watched.
      */
     observeAttention(openTaskId: string | null, reviewProject: string | null): void {
         if (this.shown.size === 0) return;
@@ -214,8 +214,8 @@ class ReviewNotifier {
     }
 
     /**
-     * What the user is looking at, read at the moment of the decision — `document.hasFocus()` is not a
-     * reactive value, so nothing here can watch it.
+     * attention reads what the person is looking at, at the moment of the decision —
+     * `document.hasFocus()` is not a reactive value, so nothing here can watch it.
      */
     private attention(): AttentionState {
         return {
@@ -225,7 +225,7 @@ class ReviewNotifier {
         };
     }
 
-    /** Only what reached the screen is worth remembering. */
+    /** show remembers only a notice that reached the screen. */
     private show(spec: BrowserNotification, notice: ShownNotice): void {
         if (!showBrowserNotification(spec)) return;
         this.shown.set(notice.tag, notice);

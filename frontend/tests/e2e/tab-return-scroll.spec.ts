@@ -91,10 +91,10 @@ async function parkOnList(page: Page): Promise<void> {
 }
 
 /**
- * Page to the oldest row the way a reader does: the wheel, repeated, counting the older pages that arrive.
- * Writing `scrollTop` is not a gesture — the follow tracker reads an unexplained move as the document
- * shifting under the reader and pins them back, and the fetch at the edge then never fires. That is how this
- * spec lost its second page under load and had nothing left to measure.
+ * Pages to the oldest row the way a reader does: the wheel, repeated, counting the older pages
+ * that arrive. Writing `scrollTop` is not a gesture — the follow tracker reads an unexplained
+ * move as the document shifting under the reader and pins them back, and the fetch at the edge
+ * then never fires. A spec that sets it has one page and nothing to measure.
  */
 async function wheelToTheTop(page: Page): Promise<number> {
   await parkOnList(page);
@@ -119,7 +119,7 @@ async function wheelToTheTop(page: Page): Promise<number> {
 }
 
 /** Come back down into what is loaded, so the reader sits mid-transcript with the newest row out of view —
- *  the state this spec's title names and the wake-up read is free to disturb. */
+ *  the state this spec's title names, which the wake-up read can disturb. */
 async function parkMidTranscript(page: Page): Promise<void> {
   await parkOnList(page);
   await page.mouse.wheel(0, 1200);
@@ -149,7 +149,6 @@ test.describe('returning to a tab whose reader had scrolled up', () => {
 
     const pages = await wheelToTheTop(page);
     expect(pages, 'no older page arrived, so this run cannot show what a read replaces').toBeGreaterThan(0);
-    // Sit somewhere in the middle of what is loaded, like a reader who stopped scrolling.
     await parkMidTranscript(page);
 
     const before = await settledView(page);

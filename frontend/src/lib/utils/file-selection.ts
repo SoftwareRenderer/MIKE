@@ -11,7 +11,7 @@ interface SelectableRow {
 
 export type RowOrder = readonly SelectableRow[];
 
-/** The selected paths, plus the row index a shift-click extends from (-1 for none). */
+/** FileSelection is the selected paths, plus the row index a shift-click extends from (-1 for none). */
 export interface FileSelection {
     paths: Set<string>;
     anchor: number;
@@ -19,7 +19,7 @@ export interface FileSelection {
 
 export const emptySelection = (): FileSelection => ({ paths: new Set(), anchor: -1 });
 
-/** Ctrl and ⌘ count as the same modifier. */
+/** ClickModifiers counts Ctrl and ⌘ as the same modifier. */
 export interface ClickModifiers {
     ctrl: boolean;
     shift: boolean;
@@ -58,7 +58,7 @@ export function allSelectablePaths(rows: RowOrder): Set<string> {
     return new Set(rows.filter(r => r.selectable).map(r => r.path));
 }
 
-/** Drop paths that are no longer in the listing, so actions don't run on rows that have gone. */
+/** pruneSelection drops paths no longer in the listing, so an action cannot run on a row that has gone. */
 export function pruneSelection(rows: RowOrder, selection: FileSelection): FileSelection {
     const present = new Set(rows.map(r => r.path));
     const paths = new Set([...selection.paths].filter(p => present.has(p)));
@@ -91,15 +91,15 @@ export function indexPaths(rows: RowOrder, from: number, to: number, withinGroup
  */
 export const CONFIRM_LIST_MAX = 8;
 
-/** The names a confirm dialog lists: at most `CONFIRM_LIST_MAX`, then one line counting the rest, which
- *  `more` words because the phrase lives in the catalog. */
+/** confirmList returns the names a confirm dialog lists: at most `CONFIRM_LIST_MAX`, then one line
+ *  counting the rest, which `more` words because the phrase lives in the catalog. */
 export function confirmList(names: string[], more: (count: number) => string): string[] {
     const listed = names.slice(0, CONFIRM_LIST_MAX);
     const rest = names.length - listed.length;
     return rest > 0 ? [...listed, more(rest)] : listed;
 }
 
-/** Where a paste goes: the clicked folder, the folder holding the clicked file, or the listed folder. */
+/** pasteTarget is where a paste goes: the clicked folder, the folder holding the clicked file, or the listing. */
 export function pasteTarget(entry: { path: string; isDir: boolean } | null, listedPath: string): string {
     if (!entry) return listedPath;
     if (entry.isDir) return entry.path;

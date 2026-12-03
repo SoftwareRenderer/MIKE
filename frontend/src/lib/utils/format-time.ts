@@ -1,16 +1,15 @@
 /**
- * Shared time formatting utilities.
- * Replaces duplicated formatTime/formatTimestamp implementations across components.
+ * format-time.ts holds the shared time formatting.
  *
- * Everything user-facing here is locale-driven: phrases come from the i18n catalog
- * (or `Intl.RelativeTimeFormat` when the active pack has no key for a rung), and
- * dates/times go through `Intl.DateTimeFormat` on the **active locale** — never the
- * browser default, never a hardcoded English string. See `$lib/i18n/runtime.svelte`.
+ * Everything user-facing here is locale-driven: phrases come from the i18n catalog, or from
+ * `Intl.RelativeTimeFormat` when the active pack has no key for a rung, and dates and times go through
+ * `Intl.DateTimeFormat` on the **active locale** — never the browser default, never a hardcoded English
+ * string. See `$lib/i18n/runtime.svelte`.
  */
 import { activeLocale, packText, t } from '$lib/i18n/runtime.svelte';
 import type { MessageKey } from '$lib/i18n/en';
 
-/** The `1m 30s` rung both duration answers end on: whole minutes, seconds only when there are some. */
+/** minutesSeconds is the `1m 30s` rung both duration answers end on: whole minutes, seconds only when nonzero. */
 function minutesSeconds(totalSec: number): string {
     const min = Math.floor(totalSec / 60);
     const sec = totalSec % 60;
@@ -18,11 +17,9 @@ function minutesSeconds(totalSec: number): string {
 }
 
 /**
- * Format elapsed milliseconds into a human-readable string (e.g. "6s", "1m 30s").
- * Used by ToolCall for pending tool duration display.
- *
- * Not localized on purpose: "6s"/"1m 30s" are unit abbreviations, not phrases, and
- * the chat stats line (`X tokens · Ys · Z tok/s`) is pinned to this shape.
+ * formatElapsed is elapsed milliseconds as "6s" or "1m 30s". It is not localized on purpose: those are
+ * unit abbreviations, not phrases, and the chat stats line (`X tokens · Ys · Z tok/s`) is pinned to this
+ * shape.
  */
 export function formatElapsed(ms: number): string {
     const totalSec = Math.floor(ms / 1000);
@@ -30,11 +27,9 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
- * Format a tool call duration in ms, using seconds when >= 1000ms.
- * Returns e.g. "342ms", "1.2s", "15s".
- *
- * Same reasoning as `formatElapsed`: abbreviations, not phrases. It reads the sub-second
- * rung the elapsed counter has none of, because a tool call that took 342ms is worth knowing.
+ * formatDuration is a tool call's duration as "342ms", "1.2s" or "15s". Same reasoning as
+ * `formatElapsed`: abbreviations, not phrases. It reads the sub-second rung the elapsed counter has none
+ * of, because a tool call that took 342ms is worth knowing.
  */
 export function formatDuration(ms: number): string {
     if (ms >= 1000) {
@@ -48,29 +43,27 @@ export function formatDuration(ms: number): string {
 }
 
 /**
- * How `timeAgo` phrases something older than a day.
+ * RelativeTimeScale is how `timeAgo` phrases something older than a day.
  *
- * - `compact` keeps counting: 2w ago, 3mo ago, 1y ago. Right when the *age* is the
- *   fact (a commit lane, a sync indicator).
- * - `calendar` switches to the date itself: "Mar 4". Right when the *moment* is the
- *   fact and "23mo ago" answers a question nobody asked.
+ * - `compact` keeps counting: 2w ago, 3mo ago, 1y ago. Right when the *age* is the fact (a commit lane,
+ *   a sync indicator).
+ * - `calendar` switches to the date itself: "Mar 4". Right when the *moment* is the fact and "23mo ago"
+ *   answers a question nobody asked.
  */
 export type RelativeTimeScale = 'compact' | 'calendar';
 
-/** Units `Intl.RelativeTimeFormat` knows, i.e. the rungs `timeAgo` can count in. */
+/** RelativeUnit is a unit `Intl.RelativeTimeFormat` knows, which is a rung `timeAgo` can count in. */
 type RelativeUnit = 'second' | 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year';
 
 /**
- * "N units ago", in the active locale. Two sources, in order:
+ * relativePhrase is "N units ago" in the active locale, from one of two sources in order:
  *
- * 1. The active pack's `time.<unit>Ago` key — ICU is not always usable (French narrow
- *    renders "-5 min", a diff rather than a label), so a pack must be able to overrule it.
- * 2. `Intl.RelativeTimeFormat(locale, { style: 'narrow' })` otherwise. Narrow is what
- *    yields "5m ago" / "2mo ago"; `long` prints "5 minutes ago" and breaks every pinned
- *    assertion, so do not "fix" it to long.
+ * 1. The active pack's `time.<unit>Ago` key — ICU is not always usable (French narrow renders "-5 min",
+ *    a diff rather than a label), so a pack must be able to overrule it.
+ * 2. `Intl.RelativeTimeFormat(locale, { style: 'narrow' })` otherwise. Narrow yields "5m ago" and
+ *    "2mo ago"; `long` prints "5 minutes ago" and breaks every pinned assertion, so the style stays narrow.
  *
- * With no locale chosen the `en` catalog answers, so a user with no pack sees what they
- * saw before i18n existed.
+ * With no locale chosen the `en` catalog answers.
  */
 function relativePhrase(unit: RelativeUnit, n: number): string {
     const fromPack = packText(`time.${unit}Ago`, { n });
@@ -79,16 +72,14 @@ function relativePhrase(unit: RelativeUnit, n: number): string {
 }
 
 /**
- * "How long ago" for anything that can be read as a moment: an ISO string, an epoch
- * millisecond number, or a Date. Returns '' when the input is not a moment at all.
+ * timeAgo answers "how long ago" for anything readable as a moment: an ISO string, an epoch millisecond
+ * number, or a Date. It returns '' when the input is not a moment at all.
  *
- * `template` is a **core** catalog key wrapping the phrase around a `{when}` token
- * (`time.built` = "Built {when}") — `MessageKey`-typed, because a template is chosen
- * by the caller in code, never supplied by a pack. A template rather than the old
- * `prefix` string because "Built " is not a PREFIX in every language — the wording
- * and its position belong to the catalog. An unreadable date still answers '' before
- * anything is wrapped, which is what lets callers write
- * `timeAgo(x, { template }) || fallback` without ever rendering a dangling "Built ".
+ * `template` is a **core** catalog key that wraps the phrase around a `{when}` token (`time.built` =
+ * "Built {when}"), `MessageKey`-typed because the caller chooses it in code and a pack never supplies it.
+ * A template, not a prefix string, because "Built " is not a prefix in every language — the wording and
+ * its position belong to the catalog. An unreadable date answers '' before anything is wrapped, which is
+ * what lets a caller write `timeAgo(x, { template }) || fallback` without rendering a dangling "Built ".
  */
 export function timeAgo(
     when: string | number | Date,
@@ -125,20 +116,16 @@ export function timeAgo(
     return p(relativePhrase('year', Math.floor(diffDay / 365)));
 }
 
-/**
- * Format a relative time string (e.g. "2m ago", "3h ago", "2d ago"), falling back to the
- * date itself past a week. Used by commit lists and the session list.
- */
+/** formatRelativeTime is "2m ago", "3h ago" or "2d ago", and the date itself past a week. */
 export function formatRelativeTime(isoStr: string): string {
     if (!isoStr) return '';
     return timeAgo(isoStr, { scale: 'calendar' });
 }
 
 /**
- * formatAgeAndTooltip answers both questions a row asks about one timestamp: how old it is, which
- * goes in `display`, and when it was, which goes in `tooltip`. A table words a missing timestamp in
- * its own phrases, so the caller supplies them; `display` falls back to the moment when the age has
- * no words of its own.
+ * formatAgeAndTooltip answers both questions a row asks about one timestamp: how old it is, which goes in
+ * `display`, and when it was, which goes in `tooltip`. A table words a missing timestamp in its own
+ * phrases, so the caller supplies them; `display` falls back to the moment when the age has no words.
  */
 export function formatAgeAndTooltip(
     isoStr: string,
@@ -152,11 +139,8 @@ export function formatAgeAndTooltip(
     return { display: formatRelativeTime(isoStr) || tooltip, tooltip };
 }
 
-/**
- * Format a timestamp for chat message display (e.g. "3:45 PM", "Yesterday at 3:45 PM").
- * Returns `{ display, tooltip }` for inline display + hover tooltip.
- * Used by ChatMessage.
- */
+/** formatTimestamp is a chat message's time as "3:45 PM" or "Yesterday at 3:45 PM", with the
+ * full date as its hover tooltip. */
 export function formatTimestamp(isoStr: string): { display: string; tooltip: string } {
     const date = new Date(isoStr);
     if (isNaN(date.getTime())) return { display: '', tooltip: '' };
@@ -185,7 +169,7 @@ export function formatTimestamp(isoStr: string): { display: string; tooltip: str
 }
 
 /**
- * An absolute date and time, or date alone, in the active locale — the tooltip of a row whose visible
+ * formatDateTime is an absolute date and time in the active locale — the tooltip of a row whose visible
  * label counts age instead. An input that is not a moment answers itself. `formatTimestamp` is the other
  * question: a chat message's own label, with the day folded in.
  */
@@ -200,7 +184,7 @@ export function formatDate(when: string): string {
 }
 
 /**
- * The age of what is on screen, for the banner that admits there is no live stream.
+ * dataAgeText is the age of what is on screen, for the banner that admits there is no live stream.
  * `null` — nothing has landed since this client opened — answers empty, not "just now".
  */
 export function dataAgeText(lastSyncedAt: number | null): string {
