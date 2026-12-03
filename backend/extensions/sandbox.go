@@ -24,7 +24,7 @@ const (
 	DefaultExtensionMemory = 2048
 	// ExtensionLivenessTTL is the cache duration for liveness check results.
 	ExtensionLivenessTTL = 5 * time.Minute
-	// ExtensionStopGracePeriod avoids restart overhead if the user quickly reconnects.
+	// ExtensionStopGracePeriod lets a quick reconnect avoid the cost of restarting the container.
 	ExtensionStopGracePeriod = 15 * time.Minute
 )
 
@@ -93,6 +93,8 @@ type extensionSandboxState struct {
 	memLimitMB int64
 }
 
+// NewExtensionSandboxManager builds the manager; boot decides whether this process may sweep a host
+// left by an earlier run.
 func NewExtensionSandboxManager(reg *RegistryClient, store *ExtensionStore, boot sandboxruntime.Boot) *ExtensionSandboxManager {
 	rt := sandboxruntime.NewRuntimeWithBoot(boot)
 	sm := &ExtensionSandboxManager{
@@ -132,6 +134,7 @@ func (sm *ExtensionSandboxManager) cleanupStaleContainers() {
 	sm.rt.CleanupStaleContainers("ext-sandbox", ExtensionContainerPrefix+"-")
 }
 
+// SetExtensionsDir keeps the previous directory when the value is empty.
 func (sm *ExtensionSandboxManager) SetExtensionsDir(dir string) {
 	if strings.TrimSpace(dir) == "" {
 		return
@@ -139,6 +142,7 @@ func (sm *ExtensionSandboxManager) SetExtensionsDir(dir string) {
 	sm.extensionsDir = dir
 }
 
+// SetWorkspaceDir keeps the previous workspace when the value is empty.
 func (sm *ExtensionSandboxManager) SetWorkspaceDir(dir string) {
 	if strings.TrimSpace(dir) == "" {
 		return
@@ -146,16 +150,16 @@ func (sm *ExtensionSandboxManager) SetWorkspaceDir(dir string) {
 	sm.workspaceDir = dir
 }
 
-// MountPolicy returns host roots an extension sandbox may mount. Built on demand so new projects
-// apply without restart. Granted dependency directories are excluded; see MountPolicyForExtension.
+// MountPolicy returns the host roots an extension sandbox may mount. It is built on demand so a new
+// project applies without a restart. A granted dependency directory is excluded; see
+// MountPolicyForExtension.
 func (sm *ExtensionSandboxManager) MountPolicy() *MountPolicy {
 	return sm.mountPolicy("")
 }
 
-// MountPolicyForExtension returns MountPolicy plus the granted dependency directory, pinned read-only.
-// This ensures the bind passes the same validation gate as other mounts. The pin is unconditional:
-// a shared granted directory must be read-only to prevent one project's turn from affecting
-// another's dependencies.
+// MountPolicyForExtension returns MountPolicy plus the granted dependency directory, pinned
+// read-only. The pin is unconditional: a granted directory is shared, so one project's turn must
+// not be able to change another's dependencies.
 func (sm *ExtensionSandboxManager) MountPolicyForExtension(ext *Extension) *MountPolicy {
 	var grant string
 	if ext != nil {
@@ -175,8 +179,8 @@ func (sm *ExtensionSandboxManager) mountPolicy(grantHostPath string) *MountPolic
 	if sm != nil {
 		workspaceDir = sm.workspaceDir
 		extensionsDir = sm.extensionsDir
-		// Snapshot of the wired extras, taken under the same lock as the other fields: SetExtraMountRoots
-		// writes it under the lock, so reading it outside would be an unsynchronized read.
+		// Snapshot of the wired extras under the same lock as the other fields: SetExtraMountRoots writes
+		// it under the lock, so reading it outside would be an unsynchronized read.
 		extraRoots = append(extraRoots, sm.extraMountRoots...)
 		var err error
 		if projectPaths, err = sm.store.ListProjectPaths(); err != nil {
@@ -199,6 +203,7 @@ func (sm *ExtensionSandboxManager) mountPolicy(grantHostPath string) *MountPolic
 	return newMountPolicyWithReadOnly(roots, readOnlyRoots)
 }
 
+// extensionMemoryLimit returns the configured limit; a negative limit means no bound.
 func extensionMemoryLimit(ext *Extension) int {
 	if ext.SandboxConfig.MemoryLimit < 0 {
 		return 0
@@ -206,8 +211,8 @@ func extensionMemoryLimit(ext *Extension) int {
 	return ext.SandboxConfig.MemoryLimit
 }
 
-// DependencyMount is the mount and environment assignment for a granted dependency directory.
-// Derived in one place so compatibility checks and container creation agree.
+// DependencyMount is the mount and environment assignment for one granted dependency directory. One
+// derivation serves both the compatibility snapshot and the container creation.
 type DependencyMount struct {
 	Mount  types.SandboxMount
 	Env    types.SandboxEnv
@@ -215,8 +220,8 @@ type DependencyMount struct {
 	Reason string // why nothing is bound; empty when there is no grant at all, or when OK
 }
 
-// dependencyBind resolves grant against the extension's policy. Non-honorable grants are reported
-// but not fatal to allow the extension to start and report its state.
+// dependencyBind resolves a grant against the extension's policy. A grant that cannot be honoured
+// is reported and is not fatal: the extension still starts and reports its own state.
 func dependencyBind(ext *Extension, policy *MountPolicy) DependencyMount {
 	host := ext.SandboxConfig.DependencyGrant()
 	if host == "" {
@@ -228,7 +233,7 @@ func dependencyBind(ext *Extension, policy *MountPolicy) DependencyMount {
 		return DependencyMount{Reason: fmt.Sprintf("the granted directory %s cannot be mounted: %v", host, err)}
 	}
 	// Checked here too, not only when the grant was applied: a directory deleted afterwards would be
-	// recreated by podman root-owned at container start, and the task that later warms it could not
+	// recreated by podman root-owned at container start, and the task that later fills it could not
 	// write to it.
 	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
 		if err != nil {
@@ -239,18 +244,18 @@ func dependencyBind(ext *Extension, policy *MountPolicy) DependencyMount {
 	return DependencyMount{
 		// Read-only, always: the mode is not a manifest's to choose and not this container's to want.
 		Mount: types.SandboxMount{HostPath: resolved, ContainerPath: declared.ContainerPath, Mode: "ro"},
-		// The container path, not the host path: the host path means nothing in there, and must not
-		// reach a process that could report it back. Both halves are fields the manifest already
-		// states, so this derives nothing the manifest could invent at runtime; an extension whose
-		// dependencies sit in the checkout (node_modules) or in the image declares no cache at all
-		// and is answered above with no mount.
+		// The container path, not the host path: the host path means nothing in there, and must not reach
+		// a process that could report it back. Both halves are fields the manifest already states, so
+		// this derives nothing the manifest could invent at runtime; an extension whose dependencies sit
+		// in the checkout (node_modules) or in the image declares no cache at all and is answered above
+		// with no mount.
 		Env: types.SandboxEnv{Key: declared.Env, Value: declared.ContainerPath},
 		OK:  true,
 	}
 }
 
-// DesiredDependencyMount is what a create for ext would bind. Compatibility checks need this, not
-// their own guess.
+// DesiredDependencyMount is what a create for ext would bind. A compatibility check needs this, not
+// its own guess.
 func (sm *ExtensionSandboxManager) DesiredDependencyMount(ext *Extension) DependencyMount {
 	if ext == nil {
 		return DependencyMount{}
@@ -258,8 +263,8 @@ func (sm *ExtensionSandboxManager) DesiredDependencyMount(ext *Extension) Depend
 	return dependencyBind(ext, sm.MountPolicyForExtension(ext))
 }
 
-// withDependency appends bound dependency to a snapshot for compatibility checks. Copying
-// prevents modifying the stored list.
+// withDependency appends a bound dependency to a copy of a snapshot, so a compatibility check never
+// modifies the stored list.
 func withDependency[T any](items []T, bind DependencyMount, add T) []T {
 	if !bind.OK {
 		return items
@@ -267,13 +272,13 @@ func withDependency[T any](items []T, bind DependencyMount, add T) []T {
 	return append(append([]T(nil), items...), add)
 }
 
-// buildExtensionCreateArgs assembles `podman create` args (always `--network none`) and returns
-// mounted project paths. Re-validates mounts and capabilities to ensure only valid arguments are passed.
+// buildExtensionCreateArgs assembles the `podman create` arguments (always `--network none`) and
+// returns the mounted project paths, with mounts and capabilities re-validated.
 func buildExtensionCreateArgs(ext *Extension, containerName, image string, projectMounts map[string]string, policy *MountPolicy) ([]string, []string) {
 	// Container runs sleep infinity; sandbox-bridge is started via podman exec when needed.
 	createArgs := append(sandboxruntime.GVisorCreateArgs(containerName), "--network", "none")
 
-	// A malformed NAME is skipped individually so one stale entry doesn't block others.
+	// A malformed NAME is skipped individually so one stale entry does not block the others.
 	var valid []string
 	for _, cap := range ext.SandboxConfig.Capabilities {
 		if err := sandboxruntime.ValidateCapability(cap); err != nil {
@@ -310,8 +315,8 @@ func buildExtensionCreateArgs(ext *Extension, containerName, image string, proje
 	// Sort for deterministic comparison
 	sort.Strings(mountedProjects)
 
-	// Environment variables. Each one goes through types.SandboxEnvArgs, which can only produce
-	// `-e KEY=VALUE`: a bare `-e NAME` means "copy NAME out of the podman process's environment" to
+	// Environment variables. Each one goes through types.SandboxEnvArgs, which can only produce `-e
+	// KEY=VALUE`: a bare `-e NAME` means "copy NAME out of the podman process's environment" to
 	// podman, and that process is the server, so an empty or malformed key must never reach the
 	// argument vector. Skipped and logged rather than returned as an error, matching how mounts and
 	// capabilities are handled here — and a manifest's envs are validated at install too.
@@ -335,8 +340,8 @@ func buildExtensionCreateArgs(ext *Extension, containerName, image string, proje
 	}
 
 	// The granted dependency directory, first among the mounts: where it lands is declared by the
-	// extension and cannot be moved, so a borrowed mount that wants the same container path is the
-	// one that has to give way (see the collision check below).
+	// extension and cannot be moved, so a borrowed mount that wants the same container path is the one
+	// that has to give way (see the collision check below).
 	bind := dependencyBind(ext, policy)
 	if bind.OK {
 		bindEnv, err := types.SandboxEnvArgs([]types.SandboxEnv{bind.Env})
@@ -354,8 +359,8 @@ func buildExtensionCreateArgs(ext *Extension, containerName, image string, proje
 	}
 
 	// Custom mounts, each re-checked: the container path charset keeps the
-	// "<host>:<container>:rprivate,<mode>" spec from being rewritten by the value
-	// itself, and the host path must resolve inside one of the app's own roots.
+	// "<host>:<container>:rprivate,<mode>" spec from being rewritten by the value itself, and the host
+	// path must resolve inside one of the app's own roots.
 	for _, m := range ext.SandboxConfig.Mounts {
 		if bind.OK && m.ContainerPath == bind.Mount.ContainerPath {
 			// Two -v specs on one container path make podman fail the whole create, which would
@@ -372,9 +377,8 @@ func buildExtensionCreateArgs(ext *Extension, containerName, image string, proje
 			logging.For(logging.Sandbox).Infof("ext=%s SKIPPED mount (container %q): %v", ext.ID, m.ContainerPath, err)
 			continue
 		}
-		// Read-only unless the caller asked for write access to a path the app owns.
-		// A path that only exists because a user configured it for a project stays
-		// read-only no matter what mode was requested.
+		// Read-only unless the caller asked for write access to a path the app owns. A path that only
+		// exists because a person configured it for a project stays read-only whatever mode was asked for.
 		mode := "ro"
 		if m.Mode == "rw" && !policy.ForceReadOnly(resolved) {
 			mode = "rw"
@@ -384,7 +388,6 @@ func buildExtensionCreateArgs(ext *Extension, containerName, image string, proje
 		)
 	}
 
-	// Container entrypoint: sleep infinity (agent is started via podman exec)
 	createArgs = append(createArgs, image,
 		"/bin/sh", "-c",
 		"chmod +x /sandbox-bridge && sleep infinity",
@@ -407,7 +410,6 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 	}
 	containerName := fmt.Sprintf("%s-%s", ExtensionContainerPrefix, safeID)
 
-	// Check if container already exists
 	exists, err := sm.rt.ContainerExists(containerName)
 	if err != nil {
 		return nil, fmt.Errorf("check container: %w", err)
@@ -419,7 +421,6 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 		}
 	}
 
-	// Resolve agent binary path
 	agentPath, err := sm.rt.GetAgentBinaryPath()
 	if err != nil {
 		return nil, fmt.Errorf("sandbox-bridge binary not found: %w", err)
@@ -446,7 +447,6 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 	// and it is a root for this container only.
 	createArgs, mountedProjects := buildExtensionCreateArgs(ext, containerName, image, projectMounts, sm.MountPolicyForExtension(ext))
 
-	// Create container
 	out, err := sm.rt.PodmanExec(createArgs...)
 	if err != nil {
 		if imgErr := sandboxruntime.ImageAvailabilityError(image, out); imgErr != nil {
@@ -455,14 +455,13 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 		return nil, fmt.Errorf("create container %s: %w (output: %s)", containerName, err, string(out))
 	}
 
-	// Copy agent binary into container
 	cpOut, cpErr := sm.rt.PodmanExec("cp", agentPath, containerName+":"+"/sandbox-bridge")
 	if cpErr != nil {
 		_ = sm.rt.RemoveContainer(containerName)
 		return nil, fmt.Errorf("copy agent to container: %w (%s)", cpErr, cpOut)
 	}
 
-	// Start the container (needed for exec sessions)
+	// A bridge session is an exec, and an exec needs a running container.
 	startOut, err := sm.rt.PodmanExec("--runtime-flag=overlay2=root:self", "--runtime-flag=ignore-cgroups", "start", containerName)
 	if err != nil {
 		_ = sm.rt.RemoveContainer(containerName)
@@ -479,13 +478,12 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 
 	logging.For(logging.Sandbox).Infof("ext=%s created and started container %s (mounts: %d projects)", ext.ID, containerName, len(projectMounts))
 
-	// Snapshot of the extension's custom mounts and own envs for compatibility checks.
-	// The same derivation the create used, so a later compatibility check wants what this container
-	// actually got — including the dependency directory, if it was bound.
+	// Snapshot of the extension's custom mounts and own envs for compatibility checks. The same
+	// derivation the create used, so a later check wants what this container actually got — including
+	// the dependency directory, if it was bound.
 	bind := dependencyBind(ext, sm.MountPolicyForExtension(ext))
 	customMounts := customMountSnapshot(withDependency(ext.SandboxConfig.Mounts, bind, bind.Mount))
 
-	// Store state
 	sm.states[ext.ID] = &extensionSandboxState{
 		containerName:   containerName,
 		memLimitMB:      int64(extensionMemoryLimit(ext)),
@@ -499,6 +497,8 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 	return nil, nil
 }
 
+// StartSession opens one bridge connection into the extension's container and takes the reference
+// that keeps the sandbox alive. Every consumer of a language server gets its own session.
 func (sm *ExtensionSandboxManager) StartSession(extID string) (*bridge.Client, error) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -543,7 +543,7 @@ func startBridgeLocked(containerName string) (*exec.Cmd, *bridge.Client, error) 
 		stdin.Close()
 		return nil, nil, fmt.Errorf("create stdout pipe: %w", err)
 	}
-	// The agent logs to stderr; keep it on the server's log.
+	// The bridge logs to stderr, which belongs on the server's log.
 	agentCmd.Stderr = os.Stderr
 
 	if err := agentCmd.Start(); err != nil {
@@ -620,14 +620,13 @@ func (sm *ExtensionSandboxManager) stopLocked(extID string) {
 		return
 	}
 
-	// Cancel any pending stop timer
 	if state.stopTimer != nil {
 		state.stopTimer.Stop()
 		state.stopTimer = nil
 	}
 
-	// End every bridge session. Closing the connection is what reaps the language server: the
-	// agent kills its own session when the connection goes.
+	// End every bridge session. Closing the connection is what reaps the language server: the agent
+	// kills its own session when the connection goes.
 	for client, agentCmd := range state.sessions {
 		_ = client.Close()
 		if agentCmd != nil && agentCmd.Process != nil {
@@ -637,7 +636,6 @@ func (sm *ExtensionSandboxManager) stopLocked(extID string) {
 	}
 	state.sessions = nil
 
-	// Stop container
 	_, _ = sm.rt.PodmanExec("stop", "-t", "5", state.containerName)
 
 	delete(sm.refs, extID)
@@ -647,6 +645,7 @@ func (sm *ExtensionSandboxManager) stopLocked(extID string) {
 	logging.For(logging.Sandbox).Infof("ext=%s stopped", extID)
 }
 
+// Stop stops one extension's sandbox, whatever its reference count says.
 func (sm *ExtensionSandboxManager) Stop(extID string) error {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -654,6 +653,7 @@ func (sm *ExtensionSandboxManager) Stop(extID string) error {
 	return nil
 }
 
+// Destroy stops the sandbox, removes its container, and removes an image this host built for it.
 func (sm *ExtensionSandboxManager) Destroy(extID string) error {
 	sm.mu.Lock()
 	state := sm.states[extID]
@@ -667,8 +667,8 @@ func (sm *ExtensionSandboxManager) Destroy(extID string) error {
 		}
 	}
 
-	// Remove image if it was built locally. A manager built without a store has no record
-	// to look up; the container above is what Destroy owns either way.
+	// An image built locally goes with the extension; a pulled image belongs to the host. A manager
+	// without a store has no record to look up; the container above is what Destroy owns either way.
 	if sm.store == nil {
 		return nil
 	}
@@ -696,6 +696,7 @@ func (sm *ExtensionSandboxManager) Close() {
 	}
 }
 
+// ApplyMemoryLimit writes a limit to a running container; an unknown or stopped one answers nil.
 func (sm *ExtensionSandboxManager) ApplyMemoryLimit(extID string, limitMB int) error {
 	sm.mu.Lock()
 	state, ok := sm.states[extID]
@@ -715,6 +716,7 @@ func (sm *ExtensionSandboxManager) ApplyMemoryLimit(extID string, limitMB int) e
 	return sm.rt.ApplyMemoryLimit(state.containerName, limitMB)
 }
 
+// MemoryAccounting reports the memory the extension containers hold and what they are charged for.
 func (sm *ExtensionSandboxManager) MemoryAccounting() (heldMB, chargeMB int64) {
 	sm.mu.Lock()
 	containers := make([]sandboxruntime.ContainerCharge, 0, len(sm.states))
@@ -729,7 +731,7 @@ func (sm *ExtensionSandboxManager) MemoryAccounting() (heldMB, chargeMB int64) {
 }
 
 // GetMemoryStats reads the extension sandbox's cgroup v2 memory controller, returning zero stats
-// (Running: false) when it was never created, isn't running, or can't be read.
+// (Running: false) when it was never created, is not running, or cannot be read.
 //
 // The resolved cgroup directory is cached per extension and invalidated on a failed read.
 func (sm *ExtensionSandboxManager) GetMemoryStats(extID string) *types.SandboxMemoryStats {
@@ -748,6 +750,8 @@ func (sm *ExtensionSandboxManager) GetMemoryStats(extID string) *types.SandboxMe
 	return types.NewSandboxMemoryStats(sm.memory().Usage(containerName))
 }
 
+// IsRunning reports whether the extension's container is up, answering from the cached verdict
+// inside ExtensionLivenessTTL.
 func (sm *ExtensionSandboxManager) IsRunning(extID string) bool {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -757,7 +761,6 @@ func (sm *ExtensionSandboxManager) IsRunning(extID string) bool {
 		return false
 	}
 
-	// Check cache
 	if time.Since(state.lastCheckedAt) < ExtensionLivenessTTL {
 		return state.isAlive
 	}
@@ -796,7 +799,7 @@ func envSnapshot(envs []types.SandboxEnv) []string {
 // create, with a reason when it must be recreated: a different project set, mounts, or
 // extension envs (a container's env is fixed at `podman create`).
 //
-// desiredEnvs is the extension's own env list (manifest + user config). Per-workspace
+// desiredEnvs is the extension's own env list (manifest + Settings). Per-workspace
 // assignments are not part of it: they belong to one connection, and letting them in
 // would make one project's dependency root restart every other project's server.
 func (sm *ExtensionSandboxManager) MountsCompatible(extID string, desired map[string]string, desiredCustom []types.SandboxMount, desiredEnvs []types.SandboxEnv) (bool, string) {
@@ -815,17 +818,16 @@ func (sm *ExtensionSandboxManager) MountsCompatible(extID string, desired map[st
 	if !slices.Equal(desiredSorted, state.mountedProjects) {
 		return false, "project mounts changed"
 	}
-	// Compare custom extension mounts (e.g. node_modules)
 	if !slices.Equal(customMountSnapshot(desiredCustom), state.customMounts) {
 		return false, "mounts changed"
 	}
-	// Compare the extension's own container env
 	if !slices.Equal(envSnapshot(desiredEnvs), state.envs) {
 		return false, "envs changed"
 	}
 	return true, ""
 }
 
+// ListRunning reports which extension sandboxes are up and the ports they hold.
 func (sm *ExtensionSandboxManager) ListRunning() map[string]ExtensionRuntimeStatus {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -856,12 +858,11 @@ func pullsMissingRemoteImage(image string) bool {
 	return image != "" && !strings.HasPrefix(image, sandboxruntime.LocalImageRegistry+"/")
 }
 
-// extensionImageSource answers two questions together because they must agree: which image an
-// extension's sandbox runs, and what builds it when the host lacks it.
+// extensionImageSource answers two questions together because they must agree: which image an extension's
+// sandbox runs, and what builds it when the host lacks it.
 //
-// There is no default image: an extension that cannot name one is an error and no container is
-// created. A record with no image but a Dockerfile on disk is repaired here, so it heals on its next
-// start.
+// There is no default image: an extension that cannot name one is an error, and no container is created.
+// A record with no image but a Dockerfile on disk is repaired here, so it heals on its next start.
 func (sm *ExtensionSandboxManager) extensionImageSource(ext *Extension) (image, dockerfilePath string, err error) {
 	dockerfilePath, dfErr := sm.findLocalDockerfile(ext.Name)
 	if dfErr != nil {
@@ -875,7 +876,7 @@ func (sm *ExtensionSandboxManager) extensionImageSource(ext *Extension) (image, 
 		if err := sandboxruntime.ValidateImageRef(declared); err != nil {
 			return "", "", fmt.Errorf("extension %s declares an unusable image: %w", ext.ID, err)
 		}
-		// Old records carry a short ref ("kanban-ext-gopls:1.0.0"); resolve it to the local build.
+		// An old record may carry a short ref ("kanban-ext-gopls:1.0.0"); resolve it to the local build.
 		return sm.resolveImageRef(declared), dockerfilePath, nil
 	}
 	if dockerfilePath == "" {
@@ -912,9 +913,9 @@ func (sm *ExtensionSandboxManager) persistDerivedImage(ext *Extension, image str
 	logging.For(logging.Sandbox).Infof("ext=%s had no image on record; built %s and recorded it", ext.ID, image)
 }
 
-// ensureExtensionImage makes the image exist locally: rebuild it from the extension's Dockerfile, pull
-// it if it is a remote ref, or fail. The create uses --pull never, so an image that is not here has to
-// be settled now or it fails later with a worse message.
+// ensureExtensionImage makes the image exist locally: rebuild it from the extension's Dockerfile,
+// pull it if it is a remote ref, or fail. The create uses --pull never, so an image that is not
+// here has to be settled now or it fails later with a worse message.
 func (sm *ExtensionSandboxManager) ensureExtensionImage(ext *Extension, image, dockerfilePath string) error {
 	if sm.registry.ImageExists(image) {
 		return nil
@@ -946,7 +947,6 @@ func (sm *ExtensionSandboxManager) findLocalDockerfile(name string) (string, err
 	var found string
 	err := filepath.WalkDir(sm.extensionsDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
-			// Skip unreadable entries (e.g. missing dir, permission errors).
 			return nil
 		}
 		if d.IsDir() || d.Name() != "Dockerfile" {

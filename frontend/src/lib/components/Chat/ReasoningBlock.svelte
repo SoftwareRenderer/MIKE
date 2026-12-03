@@ -30,16 +30,15 @@
 
     let { reasoningContent, hasReasoning = false, messageId, projectId, taskId, isStreaming = false, toolCalls = [], content = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, reasoningPending, collapseReasoning = false }: Props = $props();
 
-    // Resolved reasoning content — fetched on-demand when backend suppresses it
+    // The text the server withheld is being fetched.
     let reasoningLoading = $state(false);
 
-    /** Effective reasoning content: resolved (fetched) value, or the prop value. */
+    /** The fetched text wins over the prop's. */
     let effectiveReasoning = $derived(resolvedReasoningOverride ?? reasoningContent);
 
     /** The row reasoned and nothing was sent — redacted by the read, or held back by the collapse. */
     let withheld = $derived(!effectiveReasoning || effectiveReasoning === '[HIDDEN]');
 
-    /** Whether to show the reasoning toggle. */
     let showReasoningToggle = $derived(hasReasoning || !!reasoningContent);
 
     /** Thinking that is arriving but not shown: the count says what is happening and how fast. */

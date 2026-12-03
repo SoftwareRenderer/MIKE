@@ -31,7 +31,7 @@ func TestCreateAndGetProject(t *testing.T) {
 
 func TestListProjects(t *testing.T) {
 	s := testStore(t)
-	// Create projects in non-alphabetical order
+	// The projects are created in non-alphabetical order
 	for _, name := range []string{"Charlie", "Alpha", "Bravo"} {
 		proj := newProject(name, name, "/tmp/"+name)
 		if err := s.CreateProject(proj); err != nil {
@@ -46,7 +46,6 @@ func TestListProjects(t *testing.T) {
 	if len(projects) != 3 {
 		t.Fatalf("expected 3 projects, got %d", len(projects))
 	}
-	// Should be sorted by creation time (insertion order)
 	names := []string{projects[0].Name, projects[1].Name, projects[2].Name}
 	expected := []string{"Charlie", "Alpha", "Bravo"}
 	if names[0] != expected[0] || names[1] != expected[1] || names[2] != expected[2] {
@@ -550,8 +549,8 @@ func wantText(t *testing.T, column, got, want string) {
 	}
 }
 
-// TestProjectCommitAssistedByDefaultsOff: a row that never answered gets no trailer, whether it was
-// created without an answer or inserted without the column.
+// TestProjectCommitAssistedByDefaultsOff pins that a row which never answered gets no trailer, whether it
+// was created without an answer or inserted without the column.
 func TestProjectCommitAssistedByDefaultsOff(t *testing.T) {
 	s := testStore(t)
 
@@ -573,7 +572,8 @@ func TestProjectCommitAssistedByDefaultsOff(t *testing.T) {
 	}
 }
 
-// TestUpdateProjectCommitAssistedBy: an explicit "off" is stored as an answer, not collapsed into the default.
+// TestUpdateProjectCommitAssistedBy pins that an explicit "off" is stored as an answer, not collapsed
+// into the default.
 func TestUpdateProjectCommitAssistedBy(t *testing.T) {
 	s := testStore(t)
 	off := false

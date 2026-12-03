@@ -16,10 +16,11 @@ import { openSettingsTab } from './helpers';
  * Revoking another row drops it from the list; revoking the CURRENT row runs the modal's existing sign-out
  * path and lands back on the login screen.
  *
- * Both mutate immediately — they are outside the modal's Save/Cancel flow — and both need a second device,
- * which only a ceremony can make: `pairDevice` opens a signed-out browser, attaches the virtual
- * authenticator and walks the login form. They share one file because they share that ceremony and that
- * tab; a mint is not free (a lane server holds three live pairing codes), so the file runs serially.
+ * Both mutate immediately — they are outside the modal's Save/Cancel flow — and both need a
+ * second device, which only a ceremony can make: `pairDevice` opens a signed-out browser, attaches
+ * the virtual authenticator and fills in the login form. They share one file because they share
+ * that ceremony and that tab. Minting a code costs one of the lane server's three live pairing
+ * codes, so the file runs serially.
  *
  * One pairing code is spent two ways, and this file stages only one: the sign-in a pairing code opens needs
  * `MIKE_ALLOW_PAIRING_LOGIN`, a startup variable (`docs/configuration.md`) global setup does not open for
@@ -58,11 +59,9 @@ const SESSION_ROW = '.sessions-section .settings-row';
 const CURRENT_BADGE = '.session-badge';
 const ROW_REVOKE = 'button[aria-label^="Revoke session "]';
 const REVOKE_ALL = 'button:has-text("Revoke all other sessions")';
-// Login modal that replaces the app when unauthenticated.
 const LOGIN_HEADING = '.login-header h2';
 const LOGIN_BUTTON = '.login-btn';
 
-/** Open Settings and name the tab this file works in. */
 async function openAboutTab(page: Page) {
   await page.goto('/');
   await openSettingsTab(page, 'About');
@@ -85,7 +84,6 @@ function currentRow(page: Page) {
   return page.locator(`${SESSION_ROW}:has(${CURRENT_BADGE})`);
 }
 
-/** Locator for the session row whose data-session-id matches. */
 function rowSessionId(page: Page, id: string) {
   return page.locator(`${SESSION_ROW}[data-session-id="${id}"]`);
 }
@@ -126,7 +124,7 @@ async function signInWithFreshPasskey(page: Page): Promise<void> {
   await pairBrowser(page, laneOrigin(), pairing.code);
 }
 
-/** Re-read the session list straight from the API (browser's own session). */
+/** The session list as the API answers it for this browser's own session. */
 async function apiSessions(page: Page): Promise<Array<{ id: string; current: boolean }>> {
   return await page.evaluate(async () => {
     const res = await fetch('/api/sessions', { credentials: 'include' });
@@ -195,7 +193,7 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
 
     const note = page.locator(EXPIRED_NOTE);
     await expect(note).toHaveText('This code has expired. Create a new one.');
-    // The countdown line, which would say the code still works, is gone.
+    // The countdown line claims the code still works, so its absence is the fault the screen shows.
     await expect(page.locator(COUNTDOWN)).toHaveCount(0);
 
     // Compared against a probe wearing the section's own error class rather than against a hard-coded
@@ -228,7 +226,7 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     // No reload anywhere below. The section re-reads the list while the code is live, that row is the code's
     // spend, and the toast names the device the server labelled from its own browser.
     await expect(page.locator(TOAST)).toContainText('is paired', { timeout: 15000 });
-    // Oldest first, so the device that just joined is the last row.
+    // Oldest first, so the device that joined most recently is the last row.
     await expect(page.locator(ROW)).toHaveCount(before + 1, { timeout: 10000 });
     await expect(page.locator(PAIRING_BOX)).toHaveCount(0);
     // The registration opened a session beside its passkey, and that list is the sibling section's own: the
@@ -252,7 +250,6 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     expect(link).toContain(`&name=${name.replace(/ /g, '+')}`);
 
     const code = (await page.locator(PAIRING_CODE).textContent()) ?? '';
-    // The link is the only thing that carries the name.
     await pairDevice(browser, code, { link: link.trim() });
 
     await page.reload();
@@ -263,12 +260,10 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
   test('About lists sessions and marks this device', async ({ page }) => {
     await openSessionsSection(page);
 
-    // Exactly one "This device" badge, on a visible row.
     await expect(currentRow(page).first()).toBeVisible();
     await expect(currentRow(page)).toHaveCount(1);
     await expect(currentRow(page).locator(CURRENT_BADGE)).toHaveText('This device');
 
-    // The current row carries its metadata + a stable, test-friendly revoke label.
     const row = currentRow(page).first();
     await expect(row.locator('.session-meta-item', { hasText: 'Created' })).toBeVisible();
     await expect(row.locator('.session-meta-item', { hasText: 'Last seen' })).toBeVisible();
@@ -277,10 +272,9 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     await expect(ua).toBeVisible();
     await expect(ua).toHaveAttribute('title', /.+/);
 
-    // Revoke affordance: a translated name that carries the row's own id.
+    // The revoke control's name is a translated string that carries the row's own id.
     const label = await row.locator(ROW_REVOKE).getAttribute('aria-label');
     expect(label).toMatch(/^Revoke session .+$/);
-    // The row's own id is in the name (and in data-session-id).
     const sessionId = await apiSessions(page).then(s => s.find(x => x.current)?.id ?? '');
     expect(label).toBe(`Revoke session ${sessionId}`);
     await expect(row).toHaveAttribute('data-session-id', sessionId);
@@ -290,7 +284,6 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     await openSessionsSection(page);
     const sessionId = await apiSessions(page).then(s => s.find(x => x.current)?.id ?? '');
 
-    // Seed one "other" session (its browser is closed — the page keeps its own session).
     await addOtherSession(page, browser);
     await page.locator('button[aria-label="Reload the session list"]').click();
     await expect(async () => {
@@ -301,7 +294,6 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     await page.locator(REVOKE_ALL).click();
     await page.locator(CONFIRM_BTN).click();
 
-    // Only this device remains, both in the UI and on the server.
     await expect(page.locator(SESSION_ROW)).toHaveCount(1, { timeout: 10000 });
     await expect(currentRow(page)).toHaveCount(1);
     await expect(currentRow(page).locator(CURRENT_BADGE)).toHaveText('This device');
@@ -313,14 +305,10 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     expect(remaining[0].current).toBe(true);
     expect(remaining[0].id).toBe(sessionId);
 
-    // With no other rows left, the empty state is shown and the bulk action idles.
     await expect(page.locator(`${SESSIONS_SECTION} .settings-list-status`)).toHaveText('No other active sessions');
   });
 
   test('revoking the current session returns to the login screen', async ({ page }) => {
-    // Sign this page into a session of its own first: the row it is about to revoke is
-    // the row this page holds, and the shared storage-state session other isolated
-    // specs sign in with has to survive it.
     await signInWithFreshPasskey(page);
 
     await openSessionsSection(page);
@@ -330,7 +318,7 @@ test.describe('Settings → About: devices, passkeys and sessions', () => {
     await currentRow(page).locator(ROW_REVOKE).click();
     await page.locator(CONFIRM_BTN).click();
 
-    // The app is back at the login modal, and it offers a passkey — this install has one.
+    // The install still holds a passkey, so the login gate offers one.
     await expect(page.locator(LOGIN_BUTTON)).toBeVisible({ timeout: 10000 });
     await expect(page.locator(LOGIN_HEADING)).toHaveText('Sign in');
     await expect(page.locator('.sidebar')).toHaveCount(0);

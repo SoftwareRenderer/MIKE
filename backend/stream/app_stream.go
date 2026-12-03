@@ -67,8 +67,8 @@ func filterInternalPathsFromList(paths []string) []string {
 const maxFrameBufferSize = 256 * 1024 // 256KB
 
 const (
-	// DefaultBufferSize and DefaultBufferBytes bound the task replay buffer and connection send queue.
-	// A frame count is a secondary bound because frames can be up to maxFrameBufferSize.
+	// DefaultBufferSize and DefaultBufferBytes bound the task replay buffer and the connection send queue.
+	// A frame count is the secondary bound, because a frame can reach maxFrameBufferSize.
 	DefaultBufferSize  = 5000
 	DefaultBufferBytes = 16 << 20
 
@@ -78,7 +78,7 @@ const (
 	// DefaultMaxConnections bounds live /api/stream sockets.
 	DefaultMaxConnections = 256
 
-	// DefaultMaxTaskSubs and DefaultMaxProjectSubs limit subscriptions per connection.
+	// DefaultMaxTaskSubs and DefaultMaxProjectSubs bound the subscriptions one connection holds.
 	DefaultMaxTaskSubs    = 1024
 	DefaultMaxProjectSubs = 256
 )
@@ -98,16 +98,16 @@ type clientState struct {
 	conn       *websocket.Conn
 	projectSub map[string]struct{}
 	taskSub    map[string]struct{}
-	// noRowsTask is the subset of taskSub for tasks where the client declared NoRows; see DurableThrough().
+	// noRowsTask is the subset of taskSub whose tasks the client declared NoRows for; see DurableThrough().
 	noRowsTask map[string]struct{}
 	// writeMu synchronizes the sender goroutine and the keepalive pinger (httputil.Keepalive).
 	writeMu sync.Mutex
 	out     *sendQueue
-	// traffic counts frames sent by type, used for disconnect logging.
+	// traffic counts the frames sent per bucket, for the disconnect log.
 	traffic *trafficLedger
 
-	// A project's initial data is fetched by one worker per connection in subscription order.
-	// initMu guards initPending, and initOrder tracks the order.
+	// One worker per connection fetches a project's initial data, in subscription order. initMu guards
+	// initPending and initOrder.
 	initMu      sync.Mutex
 	initPending map[string]AppStreamSubscription
 	initOrder   []string
@@ -124,12 +124,11 @@ type AppStreamMessage struct {
 type AppStreamSubscription struct {
 	ProjectID string `json:"project_id"`
 	TaskID    string `json:"task_id,omitempty"`
-	// KnownStats maps done task IDs to their updated_at timestamps. If the server-side
-	// task.UpdatedAt matches, the initial task_diff_stats frame is skipped as the client's
-	// cache is current.
+	// KnownStats maps a done task ID to the updated_at timestamp the client holds. When task.UpdatedAt
+	// matches it, the initial task_diff_stats frame is skipped, because the client's cache is current.
 	KnownStats map[string]string `json:"known_stats,omitempty"`
-	// NoRows indicates the client has no stored conversation, so the task's replay
-	// buffer is kept whole (DurableThrough()). The client drops this claim after its first successful read.
+	// NoRows says the client holds no stored conversation, so the task's replay buffer is kept whole
+	// (DurableThrough()). The client drops the claim after its first successful read.
 	NoRows bool `json:"no_rows,omitzero"`
 }
 
@@ -140,22 +139,22 @@ type AppStreamManager struct {
 	store       *store.Store
 	worktreeMgr *git.WorktreeManager
 
-	// Filesystem watcher for worktree changes
+	// watcher detects file changes in task worktrees.
 	watcher *WorktreeWatcher
 
-	// Filesystem watcher for project directory changes (create/delete)
+	// projectWatcher detects file create and delete events in project directories.
 	projectWatcher *ProjectWatcher
 
-	// Event-driven branch watcher — watches .git/HEAD for branch switches
+	// branchWatcher watches .git/HEAD for branch switches.
 	branchWatcher *BranchWatcher
 
-	// Per-task ring buffer for reconnect sync. When a client subscribes, it receives
-	// buffered events (tokens, tool_calls) missed during disconnection.
+	// taskBuffers is the per-task replay buffer a subscriber reads on subscribe: it carries the frames
+	// (tokens, tool_calls) the client missed while disconnected.
 	taskBufMu   sync.Mutex
 	taskBuffers map[string][]taskFrame // task key -> ring buffer
 	taskBufSize int
-	// taskBufLoad is the byte size of each buffer. taskBufOrder tracks the buffers
-	// for eviction (oldest first).
+	// taskBufLoad is the byte size of each buffer. taskBufOrder holds the buffers in eviction order,
+	// oldest first.
 	taskBufLoad  map[string]int
 	taskBufOrder []string
 	// convRev counts durable conversation writes per task key; see ConversationRevision().
@@ -169,33 +168,32 @@ type AppStreamManager struct {
 	maxTaskSubs    int
 	maxProjectSubs int
 
-	// Latest-known sandbox memory stats
+	// sandboxStatsProvider supplies the latest known sandbox memory stats for a task.
 	sandboxStatsProvider func(projectID, taskID string) *types.SandboxMemoryStats
 
-	// storageProbe feeds storageUsageFrame; nil sends nothing.
+	// storageProbe feeds storageUsageFrame; a nil probe sends nothing.
 	storageProbe func() (fsutil.DiskUsage, bool)
 	// taskSpaceProbe measures what one project's task worktrees hold. A nil probe sends no task figure.
-	// The measurement is a tree walk, so it runs only through this cache and never while a frame is
-	// built.
+	// The measurement is a tree walk, so it runs only through this cache and never while a frame is built.
 	taskSpaceProbe func(projectID string) (git.TaskWorktreeUsage, bool)
 	// taskSpace holds one figure per project a browser has open. An entry is made when the project is
 	// first asked for and dropped when its last subscriber leaves, so the walk never covers a project
 	// nobody is reading.
 	taskSpace   map[string]*git.TaskWorktreeUsage
 	taskSpaceAt map[string]time.Time
-	// taskSpaceBusy is the single-flight latch, one entry per project. However many readings ask at the
-	// same time, one walk of that project runs, and the readings in the meantime send the figure held.
+	// taskSpaceBusy is the single-flight latch, one entry per project. One walk of a project runs however
+	// many readings ask at the same time, and a reading in the meantime sends the figure held.
 	taskSpaceBusy map[string]bool
 
-	// writeTimeout bounds a single frame's delivery (httputil.WriteTimeout).
+	// writeTimeout bounds the delivery of one frame (httputil.WriteTimeout).
 	writeTimeout time.Duration
 }
 
 type taskFrame struct {
 	data   []byte
 	toolID string
-	// settlesToolID identifies the tool call this frame reports the result of. The
-	// replay fold matches frames by toolID, and a result's ID is held separately.
+	// settlesToolID names the tool call this frame reports the result of. The replay fold matches frames
+	// by toolID, and a result's ID is held apart from it.
 	settlesToolID string
 	bucket        string
 }
@@ -221,7 +219,7 @@ func NewAppStreamManager(store *store.Store, worktreeMgr *git.WorktreeManager) *
 		maxProjectSubs: DefaultMaxProjectSubs,
 		writeTimeout:   httputil.WriteTimeout,
 	}
-	// The diff cache callback is set later via SetDiffCacheUpdate, once GitHandler exists.
+	// SetDiffCacheUpdate sets the diff cache callback later, once GitHandler exists.
 	var err error
 	asm.watcher, err = NewWorktreeWatcher(worktreeMgr, asm.BroadcastDiffStats, nil, asm.BroadcastFsEvent)
 	if err == nil {
@@ -270,8 +268,8 @@ func (asm *AppStreamManager) Close() {
 
 // -- Subscription management --
 
-// subscribeProject adds a project subscription. It returns true if the subscription is new.
-// A repeated subscription changes nothing, and an unsubscribe must follow to stop watchers.
+// subscribeProject adds a project subscription and reports whether it is new. A repeated subscription
+// changes nothing, and an unsubscribe must follow to stop the watchers.
 func (asm *AppStreamManager) subscribeProject(conn *websocket.Conn, projectID string) bool {
 	asm.mu.Lock()
 	client := asm.clients[conn]
@@ -294,7 +292,7 @@ func (asm *AppStreamManager) subscribeProject(conn *websocket.Conn, projectID st
 	client.projectSub[projectID] = struct{}{}
 	asm.mu.Unlock()
 
-	// Watch the project directory for branch switches and file create/delete events.
+	// The project directory is watched for branch switches and file create and delete events.
 	project, err := asm.store.GetProject(projectID)
 	if err == nil && project != nil && project.Path != "" {
 		if asm.branchWatcher != nil {
@@ -345,16 +343,16 @@ func (asm *AppStreamManager) subscribeTask(conn *websocket.Conn, projectID, task
 	}
 	client.taskSub[key] = struct{}{}
 	asm.settleTaskClaim(client, projectID, taskID, noRows)
-	// Read the buffer before releasing the lock that made this connection a subscriber, so a frame
-	// being sent right now is either already in it or will be delivered to this socket.
+	// The snapshot is read before the hub lock is released, so a frame being sent right now is either
+	// already in it or will be delivered to this socket.
 	frames := asm.taskBufferFrames(key)
 	asm.mu.Unlock()
 
-	// Joining a call's frames is a pass over the snapshot with JSON in it, so it runs once the hub
-	// lock is gone; what the connection is owed was settled by the snapshot, not by the fold.
+	// Joining one call's frames is a pass over the snapshot that parses JSON, so it runs after the hub
+	// lock is gone; the snapshot, not the fold, decides what the connection is owed.
 	buf := foldToolCallFrames(frames)
-	// Then the latest sandbox stats, which the task view needs even when that buffer has been
-	// cleared. One batch, so the stats land after the replay they extend and share its budget.
+	// The latest sandbox stats follow, which the task view needs even when that buffer was cleared. One
+	// batch keeps the stats after the replay they extend and inside its budget.
 	if statsFrame := asm.latestSandboxStatsFrame(projectID, taskID); statsFrame != nil {
 		buf = append(buf, *statsFrame)
 	}
@@ -365,9 +363,8 @@ func (asm *AppStreamManager) subscribeTask(conn *websocket.Conn, projectID, task
 	return true
 }
 
-// latestSandboxStatsFrame returns the task_event frame carrying the
-// provider's latest known sandbox memory stats for the task, or nil when no
-// provider is registered or it reports no known stats.
+// latestSandboxStatsFrame returns the task_event frame carrying the provider's latest known sandbox memory
+// stats for the task, or nil when no provider is registered or it reports nothing.
 func (asm *AppStreamManager) latestSandboxStatsFrame(projectID, taskID string) *outboundFrame {
 	asm.mu.RLock()
 	provider := asm.sandboxStatsProvider
@@ -388,17 +385,16 @@ func (asm *AppStreamManager) latestSandboxStatsFrame(projectID, taskID string) *
 	return &outboundFrame{data: msg, bucket: string(event.Type)}
 }
 
-// SetSandboxStatsProvider registers the source of latest-known sandbox memory
-// stats. The function is called on every subscribe_task; returning nil
-// (unknown task) sends nothing.
+// SetSandboxStatsProvider registers the source of the latest known sandbox memory stats. The function runs
+// on every subscribe_task; returning nil (unknown task) sends nothing.
 func (asm *AppStreamManager) SetSandboxStatsProvider(fn func(projectID, taskID string) *types.SandboxMemoryStats) {
 	asm.mu.Lock()
 	asm.sandboxStatsProvider = fn
 	asm.mu.Unlock()
 }
 
-// settleTaskClaim records or drops one connection's NoRows claim on a task it holds. The caller holds
-// asm.mu for writing.
+// settleTaskClaim records or drops one connection's NoRows claim on a task it holds. The caller holds asm.mu
+// for writing.
 func (asm *AppStreamManager) settleTaskClaim(client *clientState, projectID, taskID string, noRows bool) {
 	key := projectID + ":" + taskID
 	_, claimed := client.noRowsTask[key]
@@ -432,10 +428,9 @@ func (asm *AppStreamManager) hasProjectSubscribers(projectID string) bool {
 	return len(asm.subscribers(projectSubs, projectID)) > 0
 }
 
-// releaseProjectWatchers stops a project's branch and filesystem watchers once no live
-// connection holds the project, which is every client's count and not the caller's. The
-// caller holds no lock and, when it is a connection leaving, has already removed its own
-// entry: hasProjectSubscribers takes asm.mu as a reader.
+// releaseProjectWatchers stops a project's branch and filesystem watchers once no live connection holds the
+// project, which is every client's count, not the caller's. The caller holds no lock and, when it is a
+// connection leaving, has already removed its own entry: hasProjectSubscribers takes asm.mu as a reader.
 func (asm *AppStreamManager) releaseProjectWatchers(projectID string) {
 	if asm.hasProjectSubscribers(projectID) {
 		return
@@ -449,8 +444,7 @@ func (asm *AppStreamManager) releaseProjectWatchers(projectID string) {
 	}
 }
 
-// subField selects one of a client's subscription sets (project- or
-// task-scoped), so the fan-out helpers below stay single-purpose.
+// subField selects one of a client's subscription sets, so the fan-out helpers stay single-purpose.
 type subField func(*clientState) map[string]struct{}
 
 var (
@@ -458,8 +452,8 @@ var (
 	taskSubs    subField = func(c *clientState) map[string]struct{} { return c.taskSub }
 )
 
-// subscribers returns the connected clients holding key in the chosen subscription set, which
-// is the whole of what "holding" means. Callers must hold at least asm.mu.RLock().
+// subscribers returns the connected clients that hold key in the chosen subscription set. Callers hold at
+// least asm.mu.RLock().
 func (asm *AppStreamManager) subscribers(field subField, key string) []*clientState {
 	targets := make([]*clientState, 0, len(asm.clients))
 	for _, client := range asm.clients {
@@ -470,8 +464,8 @@ func (asm *AppStreamManager) subscribers(field subField, key string) []*clientSt
 	return targets
 }
 
-// allClients snapshots the connected clients. Callers must hold at least
-// asm.mu.RLock(); the snapshot lets per-client writes run lock-free.
+// allClients snapshots the connected clients, so per-client writes run outside the hub lock. Callers hold at
+// least asm.mu.RLock().
 func (asm *AppStreamManager) allClients() []*clientState {
 	targets := make([]*clientState, 0, len(asm.clients))
 	for _, client := range asm.clients {
@@ -495,10 +489,10 @@ func (asm *AppStreamManager) sendBoardPayload(projectID string, frame map[string
 	asm.deliver(targets, msg, frameBucket(frame))
 }
 
-// appFrame builds one app-stream frame. The "type" key and the event name are written here and nowhere
-// else in this package: a name spelled inline is a second spelling of the types.WSType constant, and the
-// parity rule that compares the vocabulary against what the browser reads only sees the constants. Keys
-// are marshalled sorted, so this changes no byte on the wire.
+// appFrame builds one app-stream frame. The "type" key and the event name are written here and nowhere else
+// in this package: a name spelled inline is a second spelling of the types.WSType constant, and the parity
+// rule that compares the vocabulary against what the browser reads sees only the constants. Map keys marshal
+// sorted, so this changes no byte on the wire.
 func appFrame(event types.WSMessageType, fields map[string]any) map[string]any {
 	frame := make(map[string]any, len(fields)+1)
 	frame["type"] = string(event)
@@ -508,8 +502,8 @@ func appFrame(event types.WSMessageType, fields map[string]any) map[string]any {
 	return frame
 }
 
-// TaskEventPayload builds the flat task_event envelope shared by SendTaskEvent
-// and on-subscribe replays (e.g. the latest sandbox stats).
+// TaskEventPayload builds the flat task_event envelope SendTaskEvent and the on-subscribe replay share, e.g.
+// the latest sandbox stats.
 func TaskEventPayload(taskID string, event types.StreamEvent) map[string]any {
 	return appFrame(types.WSTypeTaskEvent, map[string]any{
 		"task_id": taskID,
@@ -518,13 +512,11 @@ func TaskEventPayload(taskID string, event types.StreamEvent) map[string]any {
 	})
 }
 
-// LockWaitNoticeEvery is how often a waiting caller repeats itself: three seconds is where "still going"
-// stops looking like a pause and starts looking like a wait someone is deciding about.
+// LockWaitNoticeEvery is how often a waiting caller repeats its notice.
 const LockWaitNoticeEvery = 3 * time.Second
 
-// LockWaitNotifier tells a task's clients why they are still waiting for a lock and how the wait ended:
-// taken, or given up before it was. Only the caller knows which, and a client told the wrong one either
-// keeps a spinner or thanks a lock that stayed free.
+// LockWaitNotifier reports to a task's clients why they still wait for a lock and how the wait ended:
+// acquired, or abandoned before it was. Only the caller knows which.
 func (asm *AppStreamManager) LockWaitNotifier(projectID, taskID, domain string) keylock.WaitNotice {
 	return func(waited time.Duration, outcome keylock.WaitOutcome) {
 		data := map[string]any{
@@ -543,13 +535,14 @@ func (asm *AppStreamManager) LockWaitNotifier(projectID, taskID, domain string) 
 func (asm *AppStreamManager) SendTaskEvent(projectID, taskID string, event types.StreamEvent) {
 	asm.sendTaskPayload(projectID, taskID, TaskEventPayload(taskID, event))
 
-	// Clears the task buffer when a streaming turn ends to prevent stale token replay.
+	// The task buffer is cleared when a streaming turn ends, so a replay cannot resend a finished turn's
+	// tokens.
 	switch event.Type {
 	case types.WSTypeStatus:
 		status, ok := event.Data.(types.TurnStatus)
 		if !ok {
-			// A status frame nobody built with types.TurnStatusEvent: the frame still goes out,
-			// and whether the turn ended is a question nobody answered.
+			// A status frame that is not a types.TurnStatus is still delivered, but it cannot say whether the
+			// turn ended.
 			logging.For(logging.Stream).With(logging.TaskID, taskID).Warnf("status frame carrying %T instead of types.TurnStatus", event.Data)
 			return
 		}
@@ -575,9 +568,9 @@ func (asm *AppStreamManager) sendTaskPayload(projectID, taskID string, frame map
 	if err != nil {
 		return
 	}
-	// tool_id rides the buffered frame so a replay can collapse one call's frames; it is read here
-	// because the hub lock taken below must not be held across JSON parsing. A result frame's id is held
-	// apart from toolID because the fold would otherwise let it replace the call's own frame.
+	// tool_id rides the buffered frame so a replay can collapse one call's frames. It is read here because
+	// the hub lock taken below must not be held across JSON parsing. A result frame's id is held apart from
+	// toolID, because the fold would otherwise let it replace the call's own frame.
 	var toolID, settles string
 	switch {
 	case bytes.Contains(msg, toolCallMarker):
@@ -586,11 +579,9 @@ func (asm *AppStreamManager) sendTaskPayload(projectID, taskID string, frame map
 		settles = extractToolID(msg)
 	}
 
-	// Handing the frame to the subscribers and adding it to the replay buffer are one step, and so
-	// is taking the task (see subscribeTask). A frame therefore reaches a connection exactly once:
-	// either it was buffered before that connection held the task, so the replay carries it, or it
-	// arrives over the socket. Split apart, a subscribe landing between the two steps got the frame
-	// twice or never, and never is a hole the client cannot see.
+	// Handing the frame to the subscribers and adding it to the replay buffer are one step, as is taking
+	// the task (see subscribeTask). A frame therefore reaches a connection exactly once: it was buffered
+	// before that connection held the task, so the replay carries it, or it arrives over the socket.
 	asm.mu.Lock()
 	asm.deliver(asm.subscribers(taskSubs, key), msg, frameBucket(frame))
 	asm.bufferTaskLocked(key, msg, toolID, settles, frameBucket(frame))
@@ -621,7 +612,7 @@ func (asm *AppStreamManager) BroadcastProjectCounts() {
 func (asm *AppStreamManager) Broadcast(projectID string) {
 	asm.sendBoardPayload(projectID, appFrame(types.WSTypeBoardRefresh, nil))
 	asm.BroadcastProjectCounts()
-	// Runs after every teardown step, so freed bytes are already counted.
+	// The storage reading follows every teardown step, so freed bytes are already counted.
 	asm.broadcastStorageUsage()
 	asm.broadcastProjectTaskSpace(projectID)
 }
@@ -650,10 +641,9 @@ func (asm *AppStreamManager) SetTaskSpaceProbe(probe func(projectID string) (git
 	asm.mu.Unlock()
 }
 
-// taskSpaceFigure is the figure a project's frame is built with: the measurement last taken for that
-// project, with a fresh walk started once its last attempt has aged past the budget. A walk that fails
-// leaves the previous figure in place, because a figure that is out of date is not a figure that is
-// wrong.
+// taskSpaceFigure returns the figure a project's frame is built with: the measurement last taken for that
+// project, with a fresh walk started once its last attempt is older than the budget. A walk that fails leaves
+// the previous figure in place.
 func (asm *AppStreamManager) taskSpaceFigure(projectID string) *git.TaskWorktreeUsage {
 	asm.mu.Lock()
 	defer asm.mu.Unlock()
@@ -683,8 +673,8 @@ func (asm *AppStreamManager) refreshTaskSpace(projectID string, probe func(strin
 			asm.taskSpace[projectID] = &space
 		}
 	} else {
-		// The board closed while this walk was running. A stamp left here with no figure would tell the
-		// next reader that its figure is fresh, and no walk would start again until the budget expired.
+		// The board closed during this walk. The stamp goes with the figure, so a reader that arrives later
+		// starts a walk instead of trusting a figure that never existed.
 		delete(asm.taskSpace, projectID)
 		delete(asm.taskSpaceAt, projectID)
 	}
@@ -695,10 +685,10 @@ func (asm *AppStreamManager) refreshTaskSpace(projectID string, probe func(strin
 	}
 }
 
-// forgetTaskSpace drops a project's cached figure once no connection holds the project. That is what
-// keeps the walk to the projects a browser is reading, and what makes a reopened board measure again
-// from nothing. The walk's latch belongs to the goroutine that set it, so a board reopened during a walk
-// is served by the walk already running rather than by a second one.
+// forgetTaskSpace drops a project's cached figure once no connection holds the project. That keeps the walk
+// to the projects a browser reads, and makes a reopened board measure again from nothing. The walk's latch
+// belongs to the goroutine that set it, so a board reopened during a walk is served by the walk already
+// running rather than by a second one.
 func (asm *AppStreamManager) forgetTaskSpace(projectID string) {
 	asm.mu.Lock()
 	defer asm.mu.Unlock()
@@ -730,9 +720,8 @@ func (asm *AppStreamManager) storageUsageFrame() *outboundFrame {
 	return &outboundFrame{data: msg, bucket: string(types.WSTypeStorageUsage)}
 }
 
-// projectTaskSpaceFrame builds the frame carrying one project's task figure, or nil when that project
-// has never been measured. A frame of zeroes would reach the browser as "0 B in 0 worktrees", which it
-// cannot tell apart from a board with no tasks.
+// projectTaskSpaceFrame builds the frame carrying one project's task figure, or nil when that project was
+// never measured. A frame of zeroes would read as a board with no tasks.
 func (asm *AppStreamManager) projectTaskSpaceFrame(projectID string) *outboundFrame {
 	space := asm.taskSpaceFigure(projectID)
 	if space == nil {
@@ -749,9 +738,8 @@ func (asm *AppStreamManager) projectTaskSpaceFrame(projectID string) *outboundFr
 	return &outboundFrame{data: msg, bucket: string(types.WSTypeStorageUsage)}
 }
 
-// broadcastProjectTaskSpace pushes one project's task figure to the connections holding that project.
-// A browser reading another project never receives it, and where no browser holds the project there is
-// nobody to ask the walk for anything.
+// broadcastProjectTaskSpace pushes one project's task figure to the connections holding that project. A
+// browser reading another project never receives it.
 func (asm *AppStreamManager) broadcastProjectTaskSpace(projectID string) {
 	asm.mu.RLock()
 	targets := asm.subscribers(projectSubs, projectID)
@@ -766,8 +754,8 @@ func (asm *AppStreamManager) broadcastProjectTaskSpace(projectID string) {
 	asm.deliver(targets, frame.data, frame.bucket)
 }
 
-// broadcastStorageUsage pushes the filesystem reading to every client. One missed is one kept.
-// docs/api-contract.md → The filesystem reading is pushed
+// broadcastStorageUsage pushes the filesystem reading to every client; a push one client missed is covered by
+// the next. docs/api-contract.md → The filesystem reading is pushed
 func (asm *AppStreamManager) broadcastStorageUsage() {
 	frame := asm.storageUsageFrame()
 	if frame != nil {
@@ -790,8 +778,8 @@ func (asm *AppStreamManager) BroadcastBranch(projectID, branch string) {
 	}))
 }
 
-// shouldSkipFsEvent reports whether an fs_event for the given path should be dropped (e.g. internal files,
-// atomic temp files, or git-ignored paths).
+// shouldSkipFsEvent reports whether an fs_event for the path is dropped: an internal file, an atomic
+// temporary, or a git-ignored path.
 func shouldSkipFsEvent(repoRoot, path string) bool {
 	if git.IsInternalFile(path) {
 		return true
@@ -821,8 +809,7 @@ func (asm *AppStreamManager) SetDiffCacheUpdate(fn func(taskID string, taskDiff 
 	}
 }
 
-// SetWorktreeBusy tells the watcher how to ask whether a task's worktree is being rewritten. A watcher that
-// never hears that publishes whatever its read caught, which can render a task as having no changes.
+// SetWorktreeBusy tells the watcher how to ask whether a task's worktree is being rewritten.
 func (asm *AppStreamManager) SetWorktreeBusy(fn func(taskID string) bool) {
 	if asm.watcher == nil {
 		return
@@ -842,7 +829,7 @@ func (asm *AppStreamManager) BroadcastDiffStats(event DiffStatsEvent) {
 	asm.sendBoardPayload(event.ProjectID, appFrame(types.WSTypeTaskDiffStats, fields))
 }
 
-// DiffHash computes a hash of the TaskDiff.
+// DiffHash is the hash a task_diff_stats frame carries for one computed diff.
 func DiffHash(d *git.TaskDiff) string {
 	var hashInput strings.Builder
 	hashInput.WriteString(d.Diff)
@@ -856,8 +843,8 @@ func DiffHash(d *git.TaskDiff) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(hashInput.String())))
 }
 
-// BroadcastTaskUpdated broadcasts a task update. Uses types.Task to ensure the
-// payload matches the client's contract.
+// BroadcastTaskUpdated broadcasts a task update. The payload is a types.Task, which is the shape the client
+// reads.
 func (asm *AppStreamManager) BroadcastTaskUpdated(projectID string, task *types.Task) {
 	asm.sendBoardPayload(projectID, appFrame(types.WSTypeTaskUpdated, map[string]any{
 		"task": TaskForBrowser(task),
@@ -872,8 +859,7 @@ func (asm *AppStreamManager) BroadcastTaskUpdated(projectID string, task *types.
 
 // BroadcastTaskDeleted drops the task's replay buffer and broadcasts deletion.
 func (asm *AppStreamManager) BroadcastTaskDeleted(projectID, taskID string) {
-	// Drop the replay buffer: a deleted task's frames must never be replayed.
-	// Normal lifecycle clears this, but deletion bypasses it.
+	// A deleted task's frames are never replayed, and deletion bypasses the lifecycle clear.
 	asm.clearTaskBuffer(projectID + ":" + taskID)
 	asm.forgetConversationRevision(projectID, taskID)
 	asm.sendBoardPayload(projectID, appFrame(types.WSTypeTaskDeleted, map[string]any{
@@ -889,8 +875,7 @@ func (asm *AppStreamManager) BroadcastProjectPorts(projectID string, ports []typ
 	}))
 }
 
-// BroadcastExtensionChange sends an extension_change event to all connected clients.
-// This triggers the frontend to reload extensions and refresh UI injection slots.
+// BroadcastExtensionChange tells every client to reload its extensions and refresh the UI injection slots.
 func (asm *AppStreamManager) BroadcastExtensionChange() {
 	frame := appFrame(types.WSTypeExtensionChange, nil)
 	msg, _ := json.Marshal(frame)
@@ -1012,7 +997,7 @@ func (asm *AppStreamManager) DurableThrough(projectID, taskID string) {
 }
 
 func (asm *AppStreamManager) bufferTaskLocked(taskKey string, frame []byte, toolID, settlesToolID, bucket string) {
-	// Skip large frames to prevent memory exhaustion
+	// A frame over the per-frame bound is not buffered.
 	if len(frame) > maxFrameBufferSize {
 		return
 	}
@@ -1024,7 +1009,7 @@ func (asm *AppStreamManager) bufferTaskLocked(taskKey string, frame []byte, tool
 		asm.taskBufOrder = append(asm.taskBufOrder, taskKey)
 	}
 
-	// Copy frame to avoid aliasing
+	// The buffer owns its copy, because the send queue holds the same bytes for the sender.
 	frameCopy := make([]byte, len(frame))
 	copy(frameCopy, frame)
 	buf := append(asm.taskBuffers[taskKey], taskFrame{data: frameCopy, toolID: toolID, settlesToolID: settlesToolID, bucket: bucket})
@@ -1066,11 +1051,10 @@ func extractToolID(frame []byte) string {
 	return data.ToolID
 }
 
-// foldToolCallFrames collapses streaming tool call deltas into a single frame for subscribers.
-//
-// A frame carrying the whole args supersedes what was collected (args only grow), and a delta is
-// appended to the whole held so far. A delta with no whole ahead of it — the head has been trimmed
-// from the buffer — stays a delta: there is nothing to join it to, and dropping it would hide the call.
+// foldToolCallFrames collapses the streaming deltas of one tool call into a single frame for a subscriber. A
+// frame carrying the whole args supersedes what was collected, because args only grow, and a delta is
+// appended to the whole held so far. A delta with no whole before it, which is what a trimmed buffer head
+// leaves, stays a delta: there is nothing to join it to, and dropping it would hide the call.
 func foldToolCallFrames(buf []taskFrame) []outboundFrame {
 	out := make([]outboundFrame, 0, len(buf))
 	heldAt := map[string]int{}
@@ -1171,9 +1155,8 @@ func (asm *AppStreamManager) ClearTaskBuffer(projectID, taskID string) {
 	asm.clearTaskBuffer(projectID + ":" + taskID)
 }
 
-// computeAlreadyMerged reports whether the task's branch commits are already
-// merged into the target branch — a single git merge-base call in the project
-// repo, no worktree required.
+// computeAlreadyMerged reports whether the task's branch commits are already merged into the target branch.
+// It runs one git merge-base in the project repository and needs no worktree.
 func (asm *AppStreamManager) computeAlreadyMerged(projectID string, task types.Task) bool {
 	targetBranch, ok := CheckAlreadyMerged(task)
 	if !ok {
@@ -1192,8 +1175,8 @@ func (asm *AppStreamManager) sendDoneTaskInitialDiff(client *clientState, projec
 	if err != nil || d == nil || !d.HasChanges {
 		return
 	}
-	// The client already has stats for this exact task state (updated_at
-	// unchanged) — identical refs, identical immutable diff.
+	// The client holds stats for this exact task state: updated_at is unchanged, so the refs and the
+	// immutable diff are identical.
 	if known, ok := sub.KnownStats[task.ID]; ok && known != "" && known == task.UpdatedAt.Format(time.RFC3339) {
 		return
 	}
@@ -1201,8 +1184,8 @@ func (asm *AppStreamManager) sendDoneTaskInitialDiff(client *clientState, projec
 	if err := json.Unmarshal([]byte(d.StatsJSON), &statsFields); err != nil {
 		return
 	}
-	// already_merged is deliberately not snapshotted: it can flip (target
-	// branch advances) without the diff changing, so it's recomputed fresh.
+	// already_merged is not snapshotted: the target branch can advance without the diff changing, so it is
+	// recomputed.
 	statsFields["already_merged"] = asm.computeAlreadyMerged(projectID, task)
 	frame := appFrame(types.WSTypeTaskDiffStats, map[string]any{"task_id": task.ID})
 	for k, v := range statsFields {
@@ -1218,8 +1201,9 @@ func (asm *AppStreamManager) HandleStream(w http.ResponseWriter, r *http.Request
 	live := len(asm.clients)
 	asm.mu.RUnlock()
 	if live >= asm.maxConns {
-		// Refuses connections if the server is at capacity before upgrading to WebSocket. This reads a count only: connections arrive during the gap
-		// before the slot is taken at registration below, so that is the authoritative bound.
+		// A connection over the limit is refused before the upgrade. This reads a count only: connections
+		// arrive during the gap before the slot is taken at registration below, which is the authoritative
+		// bound.
 		logging.For(logging.Stream).Warnf("refusing a connection: %d already live (limit %d)", live, asm.maxConns)
 		http.Error(w, "too many live stream connections", http.StatusServiceUnavailable)
 		return
@@ -1265,22 +1249,20 @@ func (asm *AppStreamManager) HandleStream(w http.ResponseWriter, r *http.Request
 
 	logging.For(logging.Stream).Infof("connection accepted (total: %d)", total)
 
-	// A failed ping cancels the read context, unblocking the Read loop below. The write
-	// lock covers the ping because the sender goroutine writes frames to this connection too.
+	// A failed ping cancels the read context, which unblocks the Read loop below. The ping takes the write
+	// lock because the sender goroutine writes this socket too.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Only this endpoint's client measures silence from onmessage, so only it gets the app frame.
 	httputil.Keepalive(ctx, conn, &client.writeMu, cancel, httputil.WithAppFrame())
 	go asm.runSender(ctx, client)
 
-	// Send initial project counts
 	asm.BroadcastProjectCounts()
 	// The Done count's reading too: this connection has missed every push.
 	if frame := asm.storageUsageFrame(); frame != nil {
 		client.out.push(frame.data, frame.bucket)
 	}
 
-	// Read loop — handle client messages
 	for {
 		_, msg, err := conn.Read(ctx)
 		if err != nil {
@@ -1298,7 +1280,7 @@ func (asm *AppStreamManager) HandleStream(w http.ResponseWriter, r *http.Request
 			if err := json.Unmarshal(input.Data, &sub); err == nil && sub.ProjectID != "" {
 				if asm.subscribeProject(conn, sub.ProjectID) {
 					logging.For(logging.Stream).With(logging.ProjectID, sub.ProjectID).Info("subscribed")
-					// Queued rather than run here: the pass must not block the read loop.
+					// The pass is queued, because it must not block the read loop.
 					asm.queueInitialProjectData(ctx, client, sub)
 				}
 			}
@@ -1331,11 +1313,10 @@ func (asm *AppStreamManager) HandleStream(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// queueInitialProjectData asks for a project's initial data. One worker per connection takes
-// the pending projects in arrival order, and a project already pending is not queued twice: a
-// second pass over a project would re-read the diffs the first is reading and re-watch the
-// worktrees it is already watching, so it buys nothing but git processes — and two passes
-// writing at once would interleave their frames.
+// queueInitialProjectData asks for a project's initial data. One worker per connection takes the pending
+// projects in arrival order, and a project already pending is not queued twice: a second pass would re-read
+// the diffs and re-watch the worktrees the first pass already covers, and two passes writing at once would
+// interleave their frames.
 func (asm *AppStreamManager) queueInitialProjectData(ctx context.Context, client *clientState, sub AppStreamSubscription) {
 	client.initMu.Lock()
 	if _, pending := client.initPending[sub.ProjectID]; !pending {
@@ -1368,8 +1349,8 @@ func (asm *AppStreamManager) initialProjectWorker(ctx context.Context, client *c
 		delete(client.initPending, projectID)
 		client.initMu.Unlock()
 
-		// A project the connection left while its pass waited is not worth reading: the
-		// frames would answer a subscription that no longer exists.
+		// A project the connection left while its pass waited is skipped: the frames would answer a
+		// subscription that no longer exists.
 		asm.mu.RLock()
 		_, held := client.projectSub[projectID]
 		asm.mu.RUnlock()
@@ -1404,21 +1385,18 @@ func (asm *AppStreamManager) sendInitialProjectData(ctx context.Context, client 
 		default:
 		}
 		if task.Status == types.StatusDone {
-			// Done tasks are never watched and never hit the worktree watcher's
-			// git baseline resolution — their canonical diff (pinned
-			// BaseCommit..BranchTip) is immutable, so the stored snapshot is the
-			// source of truth (re-watched normally if the task leaves Done).
+			// A done task is never watched and never reaches the worktree watcher's git baseline
+			// resolution: its canonical diff (pinned BaseCommit..BranchTip) is immutable, so the stored
+			// snapshot is the source of truth. A task that leaves Done is watched again.
 			asm.sendDoneTaskInitialDiff(client, projectID, task, sub)
 			continue
 		}
 		baseRef := asm.worktreeMgr.TaskDiffBaseline(&task)
-		// Watch worktrees for tasks in active states or with an initialized worktree.
 		if task.Status == types.StatusInProgress || task.Status == types.StatusReview || task.Branch != "" {
 			asm.WatchWorktree(task.ID, projectID)
 		}
 		if diffResult, err := asm.worktreeMgr.GetTaskDiff(task.ID, baseRef, ""); err == nil && diffResult.HasChanges() {
 			event := BuildDiffStatsEvent(projectID, task.ID, diffResult)
-			// Check if task branch commits are already merged into the target branch.
 			event.AlreadyMerged = asm.computeAlreadyMerged(projectID, task)
 			fields := diffStatsKeys(event)
 			fields["task_id"] = task.ID
@@ -1426,8 +1404,8 @@ func (asm *AppStreamManager) sendInitialProjectData(ctx context.Context, client 
 			statsFrame := appFrame(types.WSTypeTaskDiffStats, fields)
 			statsMsg, _ := json.Marshal(statsFrame)
 			client.out.push(statsMsg, frameBucket(statsFrame))
-			// No per-file task_diff manifest frame is broadcast: no component reads it, and the
-			// task detail view fetches its data from the REST diff endpoint.
+			// No per-file task_diff manifest frame is sent: no component reads it, and the task detail view
+			// fetches its data from the REST diff endpoint.
 		}
 	}
 

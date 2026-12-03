@@ -8,14 +8,14 @@ import (
 	"mike/backend/types"
 )
 
-// configUpdates handles PUT /api/config. Fields stay encoded so that "was this key sent"
-// and "what type was sent" stay answerable, and type mismatches become a 400.
+// configUpdates is the decoded body of PUT /api/config. A field stays encoded, so "was this key sent"
+// and "what type was sent" stay answerable and a type mismatch becomes a 400.
 //
 // A JSON null reads as absent, so a client sending "providers": null keeps the provider list.
 type configUpdates struct {
 	fields map[string]jsontext.Value
-	// err is reported as a 400. Recording it rather than returning keeps the handler
-	// a linear list of assignments.
+	// err is reported as a 400. Recording it, instead of returning it, keeps the handler a linear list
+	// of assignments.
 	err error
 }
 
@@ -27,8 +27,8 @@ func newConfigUpdates(body []byte) (*configUpdates, error) {
 	return &configUpdates{fields: fields}, nil
 }
 
-// field reports whether key was sent. Absent and null are both "not sent";
-// anything else that will not decode is recorded as this request's error.
+// field reports whether key was sent. Absent and null both mean "not sent"; anything else that does not
+// decode is recorded as this request's error.
 func (u *configUpdates) field(key string, target any) bool {
 	raw, ok := u.fields[key]
 	if !ok || string(raw) == "null" {
@@ -56,8 +56,8 @@ func (u *configUpdates) strOr(key, cur string) string {
 	return cur
 }
 
-// ptrOr stays a pointer so a stored "no opinion" survives a save that never mentions the field: cur is
-// what comes back when the payload sent nothing for the key.
+// ptrOr keeps the answer a pointer, so a stored "no opinion" survives a save that never mentions the
+// field: cur comes back when the payload sent nothing for the key.
 func (u *configUpdates) ptrOr[T any](key string, cur *T) *T {
 	var v T
 	if u.field(key, &v) {
@@ -66,8 +66,8 @@ func (u *configUpdates) ptrOr[T any](key string, cur *T) *T {
 	return cur
 }
 
-// modeOr refuses unrecognised modes to prevent the UI echoing them back or tasks
-// running in them. Reading one out of the database is still coerced (GetConfig).
+// modeOr refuses a mode it does not recognise, so neither the UI echo nor a task run carries one. A row
+// read from the database is coerced instead; see `GetConfig()`.
 func (u *configUpdates) modeOr(key string, cur *types.OperatingMode) *types.OperatingMode {
 	var s string
 	if !u.field(key, &s) {
@@ -81,7 +81,7 @@ func (u *configUpdates) modeOr(key string, cur *types.OperatingMode) *types.Oper
 	return &mode
 }
 
-// operatingModePtr ensures a bad mode is not stored, without changing the wire format.
+// operatingModePtr renders a stored mode as the string the wire carries.
 func operatingModePtr(m *types.OperatingMode) *string {
 	if m == nil {
 		return nil

@@ -48,11 +48,10 @@ test.describe.serial('Dangerous permission warnings in Extensions tab', () => {
       throw new Error(`install-local failed (${res.status}): ${res.text?.slice(0, 300)}`);
     }
 
-    // Open Settings → Extensions (Installed view) — fresh mount loads the list.
+    // A fresh mount loads the Installed list.
     await openSettingsTab(page, 'Extensions');
     await page.waitForSelector('.extensions-tab', { timeout: 5000 });
 
-    // Open the HTML Preview card's capability details.
     const card = page.locator(`.extension-card[data-identity="${identityKey(res.author, 'html-preview')}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     await card.locator('.cap-badge').first().click();

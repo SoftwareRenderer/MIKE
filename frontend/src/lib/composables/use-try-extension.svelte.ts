@@ -2,7 +2,7 @@ import { reloadExtensionVersion, setAgentMount } from '$lib/api';
 import type { ExtensionConsentRequest } from '$lib/types';
 import { t } from '$lib/i18n';
 
-/** Public surface of one press of Try Extension. */
+/** TryExtension is the public surface of one press of Try Extension. */
 export interface TryExtension {
     /** A press is in flight; the button shows the spinner. */
     readonly busy: boolean;

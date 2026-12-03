@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 )
 
-// walkTree calls visit for path and then, for a directory, for everything below it. Symlinks are visited as links, irregular files (sockets, FIFOs, devices) are skipped, and .git directories are not entered. An error from visit stops the walk.
+// walkTree calls visit for path and then, for a directory, for everything below it. A symlink is visited
+// as a link, an irregular file (a socket, a FIFO, a device) is skipped, and a .git directory is not
+// entered. An error from visit stops the walk.
 func walkTree(path, out, outSep string, info fs.FileInfo, visit func(path, out string, info fs.FileInfo) error) error {
 	if !info.Mode().IsRegular() && !info.IsDir() && info.Mode()&fs.ModeSymlink == 0 {
 		return nil

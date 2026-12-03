@@ -30,12 +30,12 @@ func TestSandboxContainerSeesNoHostEnv(t *testing.T) {
 	// is inherited at all" — a filter by prefix would pass this and fail the real case.
 	t.Setenv("MIKE_TEST_UNDECLARED", "should-not-cross")
 	// ...and one that IS allowed into the podman client's environment, by the CONTAINERS_ prefix in
-	// sandboxruntime.PodmanEnv. This is what keeps the test sharp.
+	// sandboxruntime.PodmanEnv.
 	//
 	// A leak needs two failures at once: the client holds the variable AND something emits a bare `-e NAME`
 	// to copy it. PodmanEnv removes the first, so a test that only asserts about MIKE_* variables passes even
-	// with the second defense gone - nothing is left to copy, and "guarded" is indistinguishable from "moot".
-	// A variable PodmanEnv deliberately passes through keeps the bare-`-e` mechanism live inside the test.
+	// with the second defense gone — nothing is left to copy, and "guarded" is indistinguishable from
+	// "moot". A variable PodmanEnv passes through on purpose keeps the bare-`-e` mechanism live in the test.
 	//
 	// Verified to bite: `-e CONTAINERS_UNRELATED_PROBE` in containerEnvArgs fails this test;
 	// `-e MIKE_TEST_UNDECLARED` does not.

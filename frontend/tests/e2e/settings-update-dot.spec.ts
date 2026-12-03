@@ -1,19 +1,18 @@
 import { test, expect, type Page } from '@playwright/test';
 
 /**
- * The release pass runs once per boot (`updateCheck.start()`, called from `loadAppData` so both boot
- * paths reach it), and the dot on the Settings control is what it announces. `docs/auto-update.md`
- * promises the click that follows a mark opens Settings **on About**, where the row explaining the mark
- * lives — which means the tab Settings opens is the app's decision and never a spec's assumption. That
- * is what `settings-provider.spec.ts` assumed, and it timed out on a Providers locator with the About
- * panel on screen.
+ * The release pass runs once per boot (`updateCheck.start()`, called from `loadAppData` so both
+ * boot paths reach it), and the dot on the Settings control is what it announces. The click that
+ * follows a mark opens Settings **on About**, where the row explaining the mark lives, so the tab
+ * Settings opens is the app's decision and never a spec's assumption (`docs/auto-update.md`).
  *
- * The run's own servers are managed (`MIKE_DISABLE_UPDATES=1` and a source tree, so `/api/updates/status`
- * answers `managed`), and the status is stubbed here: the posture a person lives in, without the manifest
- * host in the run. The stub also records the check requests, because which of them carries `?auto=1` is
- * the contract between the daily pass and the install's day. The button's half of that contract — no flag,
- * so the day cannot refuse a person — is pinned by `update-check.unit.svelte.ts` and the handler test
- * instead: About shows the action row only for a saved preference, which a stubbed status cannot grant.
+ * The run's own servers are managed (`MIKE_DISABLE_UPDATES=1` and a source tree, so
+ * `/api/updates/status` answers `managed`), and the status is stubbed here: the posture a person
+ * lives in, without the manifest host in the run. The stub also records the check requests,
+ * because which of them carries `?auto=1` is the contract between the daily pass and the
+ * install's day. The button's half of that contract — no flag, so the day cannot refuse a
+ * person — is pinned by `update-check.unit.svelte.ts` and the handler test instead: About shows
+ * the action row only for a saved preference, which a stubbed status cannot grant.
  */
 
 // The shape `/api/updates/status` answers with (backend/updates/service.go). `can_stage` stays false here so

@@ -13,14 +13,14 @@ import (
 	"mike/backend/types"
 )
 
-// TestConnectionRequest is the body for POST /api/config/test-connection.
+// TestConnectionRequest is the body of POST /api/config/test-connection.
 type TestConnectionRequest struct {
 	LlamaServerURL string `json:"llama_server_url"`
 	ModelName      string `json:"model_name"`
 	APIKey         string `json:"api_key"`
 }
 
-// TestConnectionResponse is the result of a connection test.
+// TestConnectionResponse is the result of one connection test.
 type TestConnectionResponse struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
@@ -76,7 +76,7 @@ func (cs *ConfigStore) TestConnection(req TestConnectionRequest) TestConnectionR
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return TestConnectionResponse{Success: true, Message: "Connection successful!"}
 	}
-	// Parse error response for better feedback
+	// The provider's own error message tells a person more than a status code does.
 	if len(body) > 0 {
 		var errResp struct {
 			Error struct {
@@ -92,9 +92,9 @@ func (cs *ConfigStore) TestConnection(req TestConnectionRequest) TestConnectionR
 	return TestConnectionResponse{Success: false, Message: fmt.Sprintf("Connection failed: HTTP %d", resp.StatusCode)}
 }
 
-// ResolveAPIKey returns the effective API key for a provider URL, substituting
-// the stored key when the client sends the masked placeholder or nothing. It is the
-// second of the two places a stored key is opened (see GetProviderAPIKey).
+// ResolveAPIKey returns the API key an outbound call uses: the provided one, or the stored key when
+// the client sends the masked placeholder or nothing. It is the second of the two places a stored key
+// is opened; the other is `GetProviderAPIKey()`.
 func (cs *ConfigStore) ResolveAPIKey(serverURL string, providedKey string) string {
 	if providedKey != "" && providedKey != maskedAPIKey {
 		return providedKey
@@ -114,11 +114,11 @@ func (cs *ConfigStore) HandleTestConnection(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// A masked/empty key means "use the stored key for this provider".
+	// A masked or empty key means "use the stored key for this provider".
 	req.APIKey = cs.ResolveAPIKey(req.LlamaServerURL, req.APIKey)
 
 	result := cs.TestConnection(req)
-	// Always return 200 so UI can display the message
+	// A failed test is a result, not a fault: the status stays 200 and the message carries the reason.
 	httputil.JSONResponse(w, http.StatusOK, result)
 }
 
@@ -128,19 +128,19 @@ type FetchModelsRequest struct {
 	APIKey         string `json:"api_key"`
 }
 
-// FetchedModel represents a model returned from the LLM's /models endpoint.
+// FetchedModel is one model a server's /models endpoint reported.
 type FetchedModel struct {
 	Name          string `json:"name"`
-	ContextWindow *int   `json:"context_window,omitzero"` // nil if not reported by LLM
+	ContextWindow *int   `json:"context_window,omitzero"` // nil when the server reported none
 }
 
-// FetchModelsResponse is the result of fetching models from an LLM server.
+// FetchModelsResponse is the model list of one server, or the reason it could not be read.
 type FetchModelsResponse struct {
 	Models []FetchedModel `json:"models"`
 	Error  string         `json:"error,omitempty"`
 }
 
-// FetchModels calls GET {url}/v1/models on an OpenAI-compatible endpoint and returns model metadata.
+// FetchModels calls GET {url}/v1/models on an OpenAI-compatible endpoint and returns the model list.
 func (cs *ConfigStore) FetchModels(req FetchModelsRequest) FetchModelsResponse {
 	baseURL := strings.TrimRight(req.LlamaServerURL, "/")
 	url := baseURL + "/models"
@@ -153,7 +153,7 @@ func (cs *ConfigStore) FetchModels(req FetchModelsRequest) FetchModelsResponse {
 	if req.APIKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+req.APIKey)
 	}
-	// Provider adaptation (headers only — /models has no request body).
+	// Provider adaptation covers headers only: /models sends no request body.
 	if cs.llmAdapter != nil {
 		if headers, _, ok := cs.llmAdapter.Adapt(baseURL, "", "", map[string]any{}); ok {
 			for k, v := range headers {
@@ -175,15 +175,15 @@ func (cs *ConfigStore) FetchModels(req FetchModelsRequest) FetchModelsResponse {
 		return FetchModelsResponse{Models: nil, Error: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(body))}
 	}
 
-	// Parse OpenAI-compatible response: { "object": "list", "data": [{ "id": "model-name", ... }] }
+	// The OpenAI-compatible shape: { "object": "list", "data": [{ "id": "model-name", ... }] }
 	var oaiResp struct {
 		Data []struct {
 			ID          string         `json:"id"`
-			MaxModelLen int            `json:"max_model_len"` // llama.cpp / vLLM
+			MaxModelLen int            `json:"max_model_len"` // llama.cpp and vLLM
 			MaxTokens   int            `json:"max_tokens"`    // some OpenAI-compatible servers
-			Metadata    map[string]int `json:"metadata"`      // generic metadata map
+			Metadata    map[string]int `json:"metadata"`
 			Meta        struct {
-				NContext *int `json:"n_ctx"` // llama.cpp context window
+				NContext *int `json:"n_ctx"` // llama.cpp
 			} `json:"meta"`
 		} `json:"data"`
 	}
@@ -202,13 +202,11 @@ func (cs *ConfigStore) FetchModels(req FetchModelsRequest) FetchModelsResponse {
 	return FetchModelsResponse{Models: models}
 }
 
-// DiscoverContextWindow queries the llama-swap upstream endpoint for a model's
-// context window; nil if the server is not llama-swap or the query fails.
-// llama-swap's own /v1/models omits these fields, so the per-model upstream
-// endpoint is the only source. Covers llama.cpp (meta.n_ctx) and vLLM
-// (max_model_len).
+// DiscoverContextWindow returns a model's context window read from the llama-swap upstream endpoint,
+// or nil when the server is not llama-swap or the query fails. llama-swap's own /v1/models omits these
+// fields, so the per-model upstream endpoint is the only source. It covers llama.cpp (meta.n_ctx) and
+// vLLM (max_model_len).
 func (cs *ConfigStore) DiscoverContextWindow(modelName, providerURL string) *int {
-	// Check if this is a llama-swap server
 	baseURL := strings.TrimRight(providerURL, "/")
 	modelsURL := baseURL + "/models"
 
@@ -233,7 +231,7 @@ func (cs *ConfigStore) DiscoverContextWindow(modelName, providerURL string) *int
 		return nil
 	}
 
-	// Only query upstream for llama-swap servers
+	// A server that is not llama-swap has no upstream endpoint to ask.
 	isLlamaSwap := false
 	for _, m := range oaiResp.Data {
 		if m.OwnedBy == "llama-swap" {
@@ -245,7 +243,6 @@ func (cs *ConfigStore) DiscoverContextWindow(modelName, providerURL string) *int
 		return nil
 	}
 
-	// Query upstream for this specific model
 	upstreamBase := strings.TrimSuffix(baseURL, "/v1")
 	upstreamURL := fmt.Sprintf("%s/upstream/%s/v1/models", upstreamBase, modelName)
 
@@ -272,8 +269,8 @@ func (cs *ConfigStore) DiscoverContextWindow(modelName, providerURL string) *int
 	}
 	if len(upstreamResp.Data) > 0 {
 		m := upstreamResp.Data[0]
-		// n_ctx first: on llama.cpp it is the runtime context (-c flag), which
-		// beats any advertised model maximum.
+		// n_ctx comes first: on llama.cpp it is the runtime context (the -c flag), which outranks any
+		// advertised model maximum.
 		if m.Meta.NContext != nil {
 			return m.Meta.NContext
 		}
@@ -284,7 +281,7 @@ func (cs *ConfigStore) DiscoverContextWindow(modelName, providerURL string) *int
 	return nil
 }
 
-// extractContextWindow pulls the context window from LLM response fields.
+// extractContextWindow returns the context window among the fields a server reported.
 // Priority: max_model_len > meta.n_ctx > max_tokens > metadata keys.
 func extractContextWindow(maxModelLen, maxTokens int, nContext *int, metadata map[string]int) *int {
 	if maxModelLen > 0 {
@@ -304,8 +301,8 @@ func extractContextWindow(maxModelLen, maxTokens int, nContext *int, metadata ma
 	return nil
 }
 
-// GetModelReasoningEffort looks up the reasoning effort for a model by name across all providers.
-// Returns types.DefaultReasoningEffort if the model is not found or has no explicit effort.
+// GetModelReasoningEffort returns the reasoning effort stored for a model name across all providers,
+// or types.DefaultReasoningEffort when the model is absent or names none.
 func (cs *ConfigStore) GetModelReasoningEffort(modelName string) string {
 	cfg, err := cs.GetConfig()
 	if err != nil {
@@ -324,8 +321,8 @@ func (cs *ConfigStore) GetModelReasoningEffort(modelName string) string {
 	return types.DefaultReasoningEffort
 }
 
-// GetProviderIDByURL returns the provider's stable ID (as a string) for a
-// server URL, or "" if no match. Used to record the provider on token rows.
+// GetProviderIDByURL returns the provider's stable ID as a string for a server URL, or "" when none
+// matches. It records the provider on a token row.
 func (cs *ConfigStore) GetProviderIDByURL(serverURL string) string {
 	p := cs.ResolveProviderByURL(serverURL)
 	if p == nil || p.ID == 0 {
@@ -334,7 +331,7 @@ func (cs *ConfigStore) GetProviderIDByURL(serverURL string) string {
 	return strconv.Itoa(p.ID)
 }
 
-// ResolveProviderByURL returns a copy of the provider matching a server URL, or nil.
+// ResolveProviderByURL returns a copy of the provider matching a server URL, or nil when none matches.
 func (cs *ConfigStore) ResolveProviderByURL(serverURL string) *types.Provider {
 	cfg, err := cs.GetConfig()
 	if err != nil {
@@ -350,10 +347,9 @@ func (cs *ConfigStore) ResolveProviderByURL(serverURL string) *types.Provider {
 	return nil
 }
 
-// ResolveProvider returns a copy of the provider for a reference: the stable
-// integer ID (as a string) for LLM providers, or the name for agent providers.
-// Agent providers are registry-derived and not persisted, so name references
-// also fall back to the agent registry (enabled agent extensions).
+// ResolveProvider returns a copy of the provider a reference names: the stable integer ID as a string
+// for an LLM provider, or the name for an agent provider. A name also falls back to the agent registry,
+// whose providers are never stored.
 func (cs *ConfigStore) ResolveProvider(ref string) *types.Provider {
 	if ref == "" {
 		return nil
@@ -371,7 +367,7 @@ func (cs *ConfigStore) ResolveProvider(ref string) *types.Provider {
 		}
 		return nil
 	}
-	// Non-integer references are agent provider names.
+	// A non-integer reference is an agent provider name.
 	for i := range cfg.Providers {
 		if cfg.Providers[i].Name == ref {
 			p := cfg.Providers[i]
@@ -387,9 +383,9 @@ func (cs *ConfigStore) ResolveProvider(ref string) *types.Provider {
 	return nil
 }
 
-// ResolveProviderPricing returns the effective per-1M-token prices (USD) for a
-// provider and model: model overrides win over provider defaults; cache_write
-// replaces input_price for non-cached input. Zeros for agent/unknown providers.
+// ResolveProviderPricing returns the effective price per 1M tokens in USD for a provider and model.
+// A model override wins over the provider default, and cache_write replaces input_price for non-cached
+// input. An agent or unknown provider answers zero.
 func ResolveProviderPricing(p *types.Provider, modelName string) (inputRate, cacheReadRate, outputRate float64) {
 	if p == nil || p.EffectiveKind() != types.ProviderKindLLM {
 		return 0, 0, 0
@@ -417,16 +413,15 @@ func ResolveProviderPricing(p *types.Provider, modelName string) (inputRate, cac
 		}
 		break
 	}
-	// cache_write_price overrides input_price for non-cached input tokens.
 	if cacheWrite > 0 {
 		inputRate = cacheWrite
 	}
 	return inputRate, cacheReadRate, outputRate
 }
 
-// EstimateCallCost returns the API cost (USD) of one LLM call from token usage.
-// Returns 0 when the provider has no per-token pricing, is an agent provider
-// (they report their own cost), is unknown, or usage is nil.
+// EstimateCallCost returns the API cost in USD of one LLM call from its token usage. It answers 0 when
+// the provider has no per-token pricing, is an agent provider (which reports its own cost), is unknown,
+// or usage is nil.
 func (cs *ConfigStore) EstimateCallCost(serverURL, modelName string, usage *types.ChatUsage) float64 {
 	if usage == nil {
 		return 0
@@ -445,9 +440,9 @@ func (cs *ConfigStore) EstimateCallCost(serverURL, modelName string, usage *type
 		float64(usage.CompletionTokens)*outputRate) / 1_000_000
 }
 
-// GetWorkerTarget returns the URL and model of the configured worker pair, for a task that names no pair
-// of its own. ok is false when no provider answers the reference or the pair names no model; an agent
-// provider's model is its own name.
+// GetWorkerTarget returns the URL and model of the configured worker pair, for a task that names no
+// pair of its own. ok is false when no provider answers the reference or the pair names no model; an
+// agent provider's model is its own name.
 func (cs *ConfigStore) GetWorkerTarget() (serverURL, model string, ok bool) {
 	cfg, err := cs.GetConfig()
 	if err != nil {
@@ -466,7 +461,7 @@ func (cs *ConfigStore) GetWorkerTarget() (serverURL, model string, ok bool) {
 	return p.URL, cfg.WorkerModel, true
 }
 
-// GetUtility returns the configured Utility provider name and model.
+// GetUtility returns the configured utility provider name and model.
 func (cs *ConfigStore) GetUtility() (providerName, model string) {
 	cfg, err := cs.GetConfig()
 	if err != nil {
@@ -475,9 +470,8 @@ func (cs *ConfigStore) GetUtility() (providerName, model string) {
 	return cfg.UtilityProvider, cfg.UtilityModel
 }
 
-// providerInt returns the matching provider's value from get, or def if the
-// provider is not found (matched by server URL, ignoring a trailing slash) or
-// the value is invalid (< 1). If GetConfig fails, def is returned.
+// providerInt returns the matching provider's value from get, or def when no provider matches (a server
+// URL compared without its trailing slash) or the value is below 1. A failed GetConfig also answers def.
 func (cs *ConfigStore) providerInt(serverURL string, get func(p types.Provider) int, def int) int {
 	cfg, err := cs.GetConfig()
 	if err != nil {
@@ -496,8 +490,8 @@ func (cs *ConfigStore) providerInt(serverURL string, get func(p types.Provider) 
 }
 
 // providerModel returns the stored configuration of one model of one provider, matched by server URL
-// the same way providerInt matches a provider. It is the model-level twin of that helper: every
-// per-model setting is one field of the result rather than one more copy of this walk.
+// the way `providerInt()` matches a provider. It is that helper's model-level twin: each per-model
+// setting is one field of the result instead of one more copy of this walk.
 func (cs *ConfigStore) providerModel(modelName, providerURL string) (types.ModelConfig, bool) {
 	cfg, err := cs.GetConfig()
 	if err != nil {
@@ -517,32 +511,30 @@ func (cs *ConfigStore) providerModel(modelName, providerURL string) (types.Model
 	return types.ModelConfig{}, false
 }
 
-// GetProviderConcurrency returns the concurrency limit for the provider matching the given server URL.
-// Returns 1 (default minimum) if no matching provider is found or concurrency is not set.
+// GetProviderConcurrency returns the concurrency limit of the provider matching a server URL. The
+// minimum of 1 answers when no provider matches or the value is unset.
 func (cs *ConfigStore) GetProviderConcurrency(serverURL string) int {
 	return cs.providerInt(serverURL, func(p types.Provider) int { return p.Concurrency }, 1)
 }
 
-// GetProviderMaxRequestsPerSecond returns the max new-request-start rate (requests/second)
-// for the provider matching the given server URL. Returns 0 (unlimited) if the provider
-// is not found or the value is unset/invalid.
+// GetProviderMaxRequestsPerSecond returns the highest new-request-start rate, in requests per second,
+// of the provider matching a server URL. Zero (unlimited) answers when no provider matches or the value
+// is unset or invalid.
 func (cs *ConfigStore) GetProviderMaxRequestsPerSecond(serverURL string) int {
 	return cs.providerInt(serverURL, func(p types.Provider) int { return p.MaxRequestsPerSecond }, 0)
 }
 
 // GetProviderStreamIdle returns how long one response may stay silent before MIKE ends it, for the
-// provider matching the given server URL. Zero — the unset default — means no ceiling: silence is
-// reported and waited out, because a provider generating constrained output can hold thousands of
-// tokens behind a silent minute and then finish normally.
+// provider matching a server URL. Zero, the unset default, means no ceiling: silence is reported and
+// waited out, because a provider that generates constrained output can hold thousands of tokens behind
+// a silent minute and then finish normally.
 func (cs *ConfigStore) GetProviderStreamIdle(serverURL string) time.Duration {
 	return time.Duration(cs.providerInt(serverURL, func(p types.Provider) int { return p.StreamIdleSeconds }, 0)) * time.Second
 }
 
-// IsAgentProvider returns true if the provider matching the given server URL is an agent (non-LLM kind).
-// Also returns true for agent:// URLs (agent extensions).
-// Returns false if no matching provider is found.
+// IsAgentProvider reports whether the provider matching a server URL is an agent (a non-llm kind). An
+// agent:// URL answers true, and a server URL no provider matches answers false.
 func (cs *ConfigStore) IsAgentProvider(serverURL string) bool {
-	// Handle agent:// URLs (agent extensions)
 	if types.IsAgentURL(serverURL) {
 		return true
 	}
@@ -559,8 +551,8 @@ func (cs *ConfigStore) IsAgentProvider(serverURL string) bool {
 	return false
 }
 
-// GetModelContextWindow looks up the context window for a model by name and provider URL.
-// Returns nil if the context window is not known (not reported by the LLM).
+// GetModelContextWindow returns the context window stored for a model name and provider URL, or nil
+// when the server never reported one.
 func (cs *ConfigStore) GetModelContextWindow(modelName, providerURL string) *int {
 	m, ok := cs.providerModel(modelName, providerURL)
 	if !ok {

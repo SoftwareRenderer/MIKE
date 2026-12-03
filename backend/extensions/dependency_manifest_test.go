@@ -1,8 +1,8 @@
 package extensions
 
-// Tests for dependency_cache: a manifest saying where it reads resolved dependencies from. Everything
-// the core later binds is derived from these few characters, so they are refused at the manifest, not
-// stored.
+// dependency_cache says where an extension reads its resolved dependencies from. Everything the
+// core later binds derives from these few characters, so they are refused at the manifest rather
+// than stored.
 
 import (
 	"encoding/json/v2"
@@ -42,7 +42,7 @@ func TestValidate_DependencyCache(t *testing.T) {
 		{"no container path", DependencyCache{ContainerPath: "  ", Env: "GOMODCACHE"}, "container_path is required"},
 		{"relative container path", DependencyCache{ContainerPath: "go/pkg/mod", Env: "GOMODCACHE"}, "not absolute"},
 		// "/" is refused by the charset rule (the pattern needs a segment after the slash); which
-		// of sandboxruntime.ValidateContainerPath's rules catches it does not matter, that it is refused does.
+		// rule inside sandboxruntime.ValidateContainerPath catches it is not the point.
 		{"container root", DependencyCache{ContainerPath: "/", Env: "GOMODCACHE"}, "is invalid"},
 		{"dotdot", DependencyCache{ContainerPath: "/go/../etc", Env: "GOMODCACHE"}, "must not contain '..'"},
 		// A colon or comma would be read as part of the -v spec and silently change what is mounted.
@@ -66,8 +66,8 @@ func TestValidate_DependencyCache(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			err := lspManifest(&SandboxConfig{Dependency: &tc.dep}).Validate()
 			if tc.want == "" {
-				// The accepted case exists so the refusal above cannot be widened into "refuse
-				// everything with the word cache in it".
+				// An accepted case beside the refusal above: the rule names the tmpfs roots, not
+				// the word cache.
 				if err != nil {
 					t.Fatalf("accepted-to-refuse %+#v: %v", tc.dep, err)
 				}
@@ -140,11 +140,10 @@ func TestValidate_EnvironmentGate(t *testing.T) {
 }
 
 func TestDependencyCache_IgnoresTheRemovedReadOnlyKey(t *testing.T) {
-	// `read_only` is gone: this container always reads, and the containers that fill the cache write
-	// it from their own side. A manifest or a stored record that still carries the key must decode,
-	// validate and behave exactly like one that never mentioned it — the published registry pins point
-	// at commits whose manifests have the field, so refusing it would be an install failure for an
-	// extension that asks for nothing.
+	// `read_only` is not a field any more: this container always reads, and the containers that fill
+	// the cache write it from their own side. A manifest or stored record that still carries the key
+	// must decode, validate and behave like one that never mentioned it, because the published
+	// registry pins point at commits whose manifests have the field.
 	for _, raw := range []string{
 		`{"container_path":"/go/pkg/mod","env":"GOMODCACHE"}`,
 		`{"container_path":"/go/pkg/mod","env":"GOMODCACHE","read_only":true}`,
@@ -179,9 +178,8 @@ func TestDependencyCache_IgnoresTheRemovedReadOnlyKey(t *testing.T) {
 		t.Errorf("a record carrying the removed field = %q, want the granted directory", host)
 	}
 
-	// And nothing in either type can express a write request any more: what reaches the container is
-	// the mount core builds (always ro), and a declaration only reaches it once a human has granted a
-	// host directory.
+	// Neither type can express a write request: what reaches the container is the mount the core
+	// builds (always ro), and a declaration reaches it only once a person grants a host directory.
 	var none *SandboxConfig
 	if none.DependencyGrant() != "" {
 		t.Error("an absent configuration must grant no directory")
@@ -213,7 +211,7 @@ func TestSandboxConfigFromManifest_CarriesTheDeclaredFields(t *testing.T) {
 }
 
 func TestMergeManifestSandboxAdditions_ReplacesDeclaredFields(t *testing.T) {
-	// These are declarations, not user-additive lists. An update that kept merging the old values
+	// These are declarations, not lists a person adds to. An update that kept merging the old values
 	// would keep acting on a manifest that no longer exists — and a manifest that dropped its gate
 	// would keep suppressing codes forever.
 	stored := SandboxConfig{

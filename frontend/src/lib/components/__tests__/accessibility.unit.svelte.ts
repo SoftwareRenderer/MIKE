@@ -34,7 +34,7 @@ afterEach(cleanup);
 /**
  * Accessibility of the board's building blocks, asserted the only way that means
  * anything: render the component and read the attributes off the nodes the browser
- * would actually hand to a screen reader.
+ * would hand to a screen reader.
  */
 describe('Accessibility (Section 508 / WCAG 2.1 AA)', () => {
     function createMockProject(): Project {

@@ -268,7 +268,6 @@ describe('PreferencesTab open-terminal row', () => {
         await fireEvent.click(chip);
         await fireEvent.keyDown(window, { key: 'T', altKey: true, shiftKey: true });
         expect(chip.textContent).toBe('Shift+Alt+T');
-        // The other rows are untouched.
         expect(create.getByRole('button', { name: /create task shortcut/i }).textContent).toBe('C');
         expect(onDirty).toHaveBeenCalledTimes(1);
     });
@@ -304,7 +303,6 @@ describe('PreferencesTab submit row', () => {
         await fireEvent.click(chip);
         await fireEvent.keyDown(window, { key: 'Enter', shiftKey: true });
         expect(chip.textContent).toBe('Shift+Enter');
-        // The other row is untouched.
         expect(create.getByRole('button', { name: /create task shortcut/i }).textContent).toBe('C');
         expect(onDirty).toHaveBeenCalledTimes(1);
     });
@@ -334,7 +332,6 @@ describe('PreferencesTab toggle-fullscreen row', () => {
         await fireEvent.click(chip);
         await fireEvent.keyDown(window, { key: 'F', shiftKey: true, altKey: true });
         expect(chip.textContent).toBe('Shift+Alt+F');
-        // The other rows are untouched.
         expect(start.getByRole('button', { name: /start task shortcut/i }).textContent).toBe('Ctrl+Enter');
         expect(onDirty).toHaveBeenCalledTimes(1);
     });
@@ -359,7 +356,6 @@ describe('PreferencesTab start-task row', () => {
         await fireEvent.click(chip);
         await fireEvent.keyDown(window, { key: 'Enter', shiftKey: true });
         expect(chip.textContent).toBe('Shift+Enter');
-        // The other rows are untouched.
         expect(submit.getByRole('button', { name: /create task \(submit\) shortcut/i }).textContent).toBe('Ctrl+Enter');
         expect(onDirty).toHaveBeenCalledTimes(1);
     });

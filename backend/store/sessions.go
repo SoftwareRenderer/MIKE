@@ -80,7 +80,7 @@ func (s *Store) CreateSession(ctx context.Context, ses NewSession) error {
 }
 
 // GetSessionByToken returns the session id, CSRF token and expiry for a
-// presented token, or sql.ErrNoRows if nothing matches. The lookup is by digest
+// presented token, or sql.ErrNoRows when nothing matches. The lookup is by digest
 // only. It also stamps last_seen, throttled to one write per lastSeenInterval.
 func (s *Store) GetSessionByToken(ctx context.Context, token string) (id, csrfToken string, expiresAt time.Time, err error) {
 	if token == "" {
@@ -124,8 +124,7 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	return nil
 }
 
-// DeleteExpiredSessions removes all sessions whose expires_at is in the past.
-// Returns the number of sessions deleted.
+// DeleteExpiredSessions removes every session whose expires_at is in the past, and returns how many went.
 func (s *Store) DeleteExpiredSessions(ctx context.Context) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -190,8 +189,7 @@ func scanSessionRow(r *sql.Rows) (SessionInfo, error) {
 	return info, nil
 }
 
-// DeleteSessionByID revokes a single session. Returns false when no session
-// has that id.
+// DeleteSessionByID revokes a single session, and reports false when no session has that id.
 func (s *Store) DeleteSessionByID(ctx context.Context, id string) (bool, error) {
 	if id == "" {
 		return false, nil

@@ -32,7 +32,7 @@ package main
 //     it reads, which is a judgement about fields, not about types;
 //   - *TaskExecutor as a result — NewTaskExecutor's own signature.
 //
-// Two entries are baselined rather than fixed, both helpers that run inside a TaskExecutor method and
+// Two entries stay baselined rather than cleared, both helpers that run inside a TaskExecutor method and
 // reach it directly: diagnosticsPass.te (one turn-boundary pass over the files that turn changed) and
 // handleLoopDetected's te parameter (the loop's termination path). Clearing one means handing that
 // helper the func value in its place.

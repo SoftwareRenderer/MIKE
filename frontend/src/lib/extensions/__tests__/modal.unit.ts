@@ -1,5 +1,5 @@
 /**
- * `ui.modal` budget — the dialog is blocking and user-dismissed, so a granted
+ * `ui.modal` budget — the dialog blocks and a person dismisses it, so a granted
  * `ui.modal` must not be able to stack dialogs until the app is unusable.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -22,7 +22,7 @@ describe('extension dialog budget', () => {
     });
 
     afterEach(() => {
-        // Close (not just remove) so the module-level open-dialog bookkeeping
+        // Close (not merely remove) so the module-level open-dialog bookkeeping
         // is back to zero for the next test.
         let guard = 0;
         while (openModals().length > 0 && guard++ < 20) dismissTop();

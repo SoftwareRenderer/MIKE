@@ -78,7 +78,7 @@ async function installRecorder(page: Page): Promise<void> {
             if (e.deltaY < 0 && !rec.firstWheelUp) rec.firstWheelUp = performance.now();
         }, { capture: true, passive: true });
         document.addEventListener('keydown', landed, { capture: true });
-        // Where a key actually landed: a scroll key only moves the transcript through the focus chain.
+        // Where the key landed: a scroll key moves the transcript only through the focus chain.
         const name = (n: EventTarget | null) => {
             const t = n as HTMLElement | null;
             return t ? `${t.tagName.toLowerCase()}.${String(t.className || '').split(' ')[0]}` : 'null';
@@ -92,7 +92,8 @@ async function installRecorder(page: Page): Promise<void> {
     });
 }
 
-/** Declare the reader's gesture. What counts as a reply is measured from where it lands, not here. */
+/** beginGesture declares the reader's gesture. What counts as a reply is measured from where it lands,
+ *  not from here. */
 function beginGesture(page: Page): Promise<void> {
     return page.evaluate(() => {
         const rec = (window as any).__rec as any;
@@ -116,7 +117,7 @@ async function waitForScrollEvent(page: Page): Promise<void> {
 
 interface Since { pins: Write[]; scrolls: number; lastKey: string; focusTrail: string[] }
 
-/** What the app wrote, and what the browser moved, since the gesture began. */
+/** sinceGesture reports what the app wrote and what the browser moved since the gesture began. */
 function sinceGesture(page: Page): Promise<Since> {
     return page.evaluate(() => {
         const rec = (window as any).__rec as any;
@@ -135,7 +136,7 @@ function sinceGesture(page: Page): Promise<Since> {
     });
 }
 
-/** How far the viewport sits above the very bottom, and how tall the transcript is. */
+/** position reports how far the viewport sits above the very bottom and how tall the transcript is. */
 function position(page: Page): Promise<{ fromBottom: number; scrollTop: number; viewport: number; height: number }> {
     return page.evaluate(() => {
         const el = document.querySelector('.chat-messages') as HTMLElement;
@@ -148,7 +149,8 @@ function position(page: Page): Promise<{ fromBottom: number; scrollTop: number; 
     });
 }
 
-/** Where the focus actually is — a scroll key only reaches the transcript through the focus chain. */
+/** activeElement reports where the focus is; a scroll key reaches the transcript only through the focus
+ *  chain. */
 function activeElement(page: Page): Promise<string> {
     return page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
@@ -165,7 +167,7 @@ interface Sample {
     stop: boolean;
 }
 
-/** Sample how far the viewport sits above the bottom every 50ms until stopped. */
+/** startSampler samples how far the viewport sits above the bottom every 50ms until it is stopped. */
 async function startSampler(page: Page): Promise<void> {
     await page.evaluate(() => {
         const w = window as any;
@@ -192,14 +194,14 @@ async function stopSampler(page: Page): Promise<Sample[]> {
     });
 }
 
-/** Nothing may land above the reader during a measurement: an older page arriving is answered with the
- *  app's own settle, which writes `scrollTop` partway down the document. */
+/** holdOlderPages holds the page of older rows: an older page arriving is answered with the app's own
+ *  settle, which writes `scrollTop` partway down, and nothing may land above the reader mid-measurement. */
 function holdOlderPages(page: Page): Promise<Disposable> {
     return page.route(url => url.searchParams.has('before'), () => { /* held for the rest of the test */ });
 }
 
-/** A task with a long transcript. It is written, never started, so the seed rows are its whole content
- *  until the spec's own send. */
+/** createConversation makes a task with a long transcript. It is written, never started, so the seed rows
+ *  are its whole content until the spec's own send. */
 async function createConversation(page: Page, label: string, rows: number): Promise<{ projectId: string; taskId: string }> {
     await gotoProject(page);
     await page.waitForSelector('.project-item', { timeout: 10000 });
@@ -214,7 +216,7 @@ async function createConversation(page: Page, label: string, rows: number): Prom
     return { projectId, taskId };
 }
 
-/** Open it and rest at the bottom of it. */
+/** openAtBottom opens the task and rests at the bottom of its transcript. */
 async function openAtBottom(page: Page, projectId: string, taskId: string): Promise<void> {
     await navigateToTask(page, taskId, projectId);
     await waitForChatFormReady(page);
@@ -253,7 +255,7 @@ async function settledPosition(page: Page) {
     return prev;
 }
 
-/** The reader left the bottom, and nothing in the app put them back. */
+/** expectLeftAlone asserts the reader left the bottom and nothing in the app put them back. */
 async function expectLeftAlone(page: Page, note: string): Promise<void> {
     const end = await settledPosition(page);
     const since = await sinceGesture(page);
@@ -271,7 +273,8 @@ async function expectLeftAlone(page: Page, note: string): Promise<void> {
     ).toBeGreaterThan(BOTTOM_BAND);
 }
 
-/** Move the viewport the way the scrollbar does: the position changes, no gesture listener hears it. */
+/** moveViewport moves the viewport the way the scrollbar does: the position changes and no gesture
+ *  listener hears it. */
 async function moveViewport(page: Page, delta: number): Promise<void> {
     await page.evaluate((d) => {
         const rec = (window as any).__rec as any;
@@ -358,17 +361,14 @@ test.describe('Following a streamed answer', () => {
         await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 });
         const { projectId, taskId } = await createConversation(page, 'stream-follow', SEED_ROWS);
         await openAtBottom(page, projectId, taskId);
-        // Nothing may land above the reader during the measurement: an older page arriving is answered
-        // with its own settle, which writes scrollTop.
         await holdOlderPages(page);
         await installRecorder(page);
         await startSampler(page);
 
         // Type and send, and keep the round trips between the keystroke and the wheel to the one this needs.
-        // The pinned answer is ~1.6s of wall time (16 chunks at 100ms) and every assertion spent before the
-        // wheel takes a slice of it: a live wait for the stop button was once asked after the turn had already
-        // finished. Whether the answer was still arriving when the reader left is read out of the recording
-        // below, which the sampler started before the send.
+        // The pinned answer is about 1.6s of wall time (16 chunks at 100ms), and every assertion before the
+        // wheel takes a slice of it. Whether the answer was still arriving when the reader left is read out of
+        // the recording below, which the sampler started before the send.
         const typed = `stream-follow ${Date.now()} ${STREAMING_PROMPT}`;
         const centre = await scrollerCentre(page);
         const chatTextarea = page.locator('textarea[placeholder*="message"]');
@@ -457,7 +457,7 @@ test.describe('Following a streamed answer', () => {
         await expect.poll(() => paged, 'the app asked for a page of older rows to fill the chat').toBe(true);
         await page.waitForTimeout(600);
 
-        // A second tab works the task; this one only watches, so nothing here pins itself.
+        // A second tab works the task; this one only watches, so nothing here pins itself to the turn.
         const worker = await page.context().newPage();
         await navigateToTask(worker, taskId, projectId);
         await waitForChatFormReady(worker);
@@ -471,7 +471,7 @@ test.describe('Following a streamed answer', () => {
         const samples = await stopSampler(page);
         const end = await position(page);
         const worst = samples.reduce((m, s) => Math.max(m, s.fromBottom), 0);
-        // The premise, asserted from this tab's own samples: the turn it watched really ran here, whatever a
+        // The premise, asserted from this tab's own samples: the turn it watched ran in this tab, whatever a
         // starved render did with the stop button on this tab.
         expect(
             samples.some(s => s.stop),

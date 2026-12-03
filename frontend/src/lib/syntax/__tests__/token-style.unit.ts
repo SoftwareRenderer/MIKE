@@ -1,11 +1,10 @@
 /**
  * The one token table, checked against everything that has to know about a token.
  *
- * The bug this exists for: a declared profile tags a language's constants (`true`, `None`, `nil`) as
- * `tags.atom`, `atom` has no parent tag, and all three hand-written color lists carried
- * `constant(keyword)` instead — so constants painted nothing, in the editor and in the diff alike,
- * quietly. There is one table now; these checks run it through the real engine rather than reading the
- * table back to itself.
+ * A declared profile tags a language's constants (`true`, `None`, `nil`) as `tags.atom`, and
+ * `atom` has no parent tag to inherit from, so a missing row paints constants nowhere, in the
+ * editor and in the diff alike. These checks run the one table through the real engine rather
+ * than reading the table back to itself.
  */
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'fs';
@@ -84,9 +83,9 @@ function leaves(): Array<{ token: string; text: string }> {
 /**
  * What each token the stream engine can emit must be painted as. This is the contract between
  * `stream-tokens.ts` (which names the tokens) and `token-style.ts` (which colors them), and the
- * reason it is spelled out: a tag can inherit another tag's color and nobody notices. With no row of
- * its own, `tags.atom` resolved through `tags.keyword`, so every declared language's constants came
- * out in the keyword color — a mislabelling that looks exactly like a decision.
+ * reason it is spelled out: a tag can inherit another tag's color and nobody notices. With no row
+ * of its own, `tags.atom` resolves through `tags.keyword`, so every declared language's constants
+ * come out in the keyword color — a mislabelling that looks exactly like a decision.
  */
 const TOKEN_DIFF_CLASS: Record<string, string> = {
   [TOK.comment]: 'hl-comment',
@@ -111,7 +110,7 @@ function expectedColor(mode: 'dark' | 'light', token: string): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** The color the mounted theme paints `text` with, read off the DOM like a user sees it. */
+/** The color the mounted theme paints `text` with, read off the DOM as a person sees it. */
 function colorOf(view: EditorView, text: string): string {
   const span = Array.from(view.dom.querySelectorAll('span')).find((el) => el.textContent === text);
   if (!span) throw new Error(`no span for ${JSON.stringify(text)} — the grammar did not tokenize it`);
@@ -138,8 +137,8 @@ describe('every token the engine emits gets painted', () => {
   }
 
   it('paints a declared constant as a constant, not as a keyword', () => {
-    // The regression: none of the three old lists had an `atom` row, and `atom` resolves through
-    // `keyword`, so True/False/None/nil took the keyword color and read as control flow.
+    // `atom` has no row of its own to fall back on: it resolves through `keyword`, so
+    // True/False/None/nil take the keyword color and read as control flow.
     const view = editorFor('dark');
     expect(leaves().find((l) => l.text === 'con')?.token).toBe(TOK.constant);
     expect(colorOf(view, 'con')).toBe(expectedColor('dark', TOK.constant));
@@ -159,10 +158,10 @@ describe('every token the engine emits gets painted', () => {
     }
   });
   it('paints a JSON literal as a constant, off the real core grammar', () => {
-    // The same mislabelling one grammar over: `@codemirror/lang-json` tags its literals `bool` and
-    // `null`, neither of which is `atom`, and the table had no row for either — so in a `.json` diff
-    // `true` came out unpainted and `null` came out the color of `if`. No profile involved: JSON is a
-    // core fallback, so this is what a user with no extension installed sees.
+    // The same mislabelling one grammar over: `@codemirror/lang-json` tags its literals `bool`
+    // and `null`, neither of which is `atom`, so a table without a row for either paints `true`
+    // nowhere and `null` in the color of `if`. No profile is involved: JSON is a core fallback,
+    // so this is what a person with no extension installed sees.
     const doc = '{"a": true, "b": false, "c": null, "d": 1}';
     const painted = new Map<string, string>();
     highlightTree(json().language.parser.parse(doc), diffHighlighter, (from, to, classes) => {
@@ -176,10 +175,8 @@ describe('every token the engine emits gets painted', () => {
 });
 
 describe('one stylesheet paints every token class', () => {
-  // The fourth leg, and the drift this exists for: the commit overlay used to carry its own copy of the
-  // class list (still missing the constant token after the table gained one) while the diff view
-  // carried a second copy. One file now — so these check the table against that file in both
-  // directions, and against every other stylesheet not naming a token at all.
+  // The fourth leg: one stylesheet owns the class list, so these check the table against that
+  // file in both directions, and against every other stylesheet that names no token at all.
   const TOKEN_COLOURS = join('styles', 'token-colors.css');
   const ruleLists = new Map<string, Set<string>>(
     readdirSync(SRC, { recursive: true })

@@ -69,8 +69,8 @@ function makeChannel(granted: string[], anchor: HTMLElement) {
         iframe,
         channelToken: TEST_TOKEN,
     });
-    // Arm the channel: model the mounted document proving itself, then drop
-    // the handshake frames so assertions about posted messages stay index-stable.
+    // Arm the channel: the mounted document proves itself, then the handshake frames are
+    // dropped so assertions about posted messages stay index-stable.
     channel.notifyFrameLoad();
     window.dispatchEvent(new MessageEvent('message', {
         data: { type: 'exthello', token: TEST_TOKEN }, source: contentWindow as any, origin: 'null',
@@ -87,9 +87,8 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('editor capability catalog', () => {
     it('registers all editor.* capabilities', () => {
-        // NOTE: editor.footerButtonClick is intentionally NOT a capability —
-        // clicking a button an extension created is intrinsic to
-        // editor.addFooterButton, not a grantable permission.
+        // `editor.footerButtonClick` is not a capability: clicking a button an extension
+        // created is intrinsic to editor.addFooterButton, not a grantable permission.
         for (const cap of [
             'editor.addFooterButton',
             'editor.removeFooterButton',
@@ -160,8 +159,8 @@ describe('editor.addFooterButton', () => {
     });
 
     it('takes a crafted button id as an id and nothing else', async () => {
-        // The id comes from the frame, and it used to be interpolated into a CSS selector, where
-        // a `"` lets it reach for another extension's button.
+        // The id comes from the frame. Read as a CSS selector, a `"` in it would end the
+        // attribute value and reach for another extension's button.
         const crafted = 'x"][data-ext-footer-ext="victim';
         const victim = document.createElement('button');
         victim.dataset.extFooterBtn = 'keep';
@@ -398,7 +397,7 @@ describe('editor.addFooterButton budget', () => {
         }
         expect(footerLeft.querySelectorAll(`button[data-ext-footer-ext="ext-md"]`)).toHaveLength(MAX_FOOTER_BUTTONS_PER_INSTANCE);
 
-        // One more (new id) is refused instead of flooding the host footer.
+        // A new id is refused; the footer is host UI.
         send(channel, contentWindow, { type: 'call', id: 'fbX', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'over' } });
         await flush();
         const over = messages.find((m) => m.id === 'fbX');
@@ -406,7 +405,7 @@ describe('editor.addFooterButton budget', () => {
         expect(over.error).toContain('too many editor footer buttons');
         expect(footerLeft.querySelector('button[data-ext-footer-btn="over"]')).toBeNull();
 
-        // Re-declaring an id it already owns stays an update, not a new slot.
+        // Re-declaring an id the extension already owns is an update, not a new slot.
         send(channel, contentWindow, { type: 'call', id: 'fbU', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'b0', label: 'Renamed' } });
         await flush();
         const upd = messages.find((m) => m.id === 'fbU');

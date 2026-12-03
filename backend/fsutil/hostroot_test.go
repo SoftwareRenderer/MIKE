@@ -174,8 +174,8 @@ func TestHostRootRefusesASymlinkPointingOutOfTheRoots(t *testing.T) {
 	_, err = h.ReadDir(link)
 	assertRefused(t, err, "ReadDir(symlink out of root)")
 
-	// Listing the directory that HOLDS the link still shows the name — the entry
-	// is a directory entry, not a read of the target.
+	// Listing the directory that holds the link still shows the name: a directory entry is not a read of
+	// the target.
 	names, err := h.ReadDir(home)
 	if err != nil {
 		t.Fatal(err)
@@ -191,8 +191,9 @@ func TestHostRootRefusesASymlinkPointingOutOfTheRoots(t *testing.T) {
 	}
 }
 
-// os.Root refuses a final component that is a symlink even when the link stays inside the
-// root. The fallback through Contained is what keeps such a directory usable.
+// TestHostRootReadsThroughASymlinkThatStaysInside covers a directory os.Root refuses because its final
+// component is a symlink that stays inside the root: the fallback through Contained is what keeps it
+// usable.
 func TestHostRootReadsThroughASymlinkThatStaysInside(t *testing.T) {
 	h := jail(t)
 	home := os.Getenv("HOME")

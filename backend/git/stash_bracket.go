@@ -9,10 +9,10 @@ import (
 // WithStash passes it back unchanged, so the caller reads it with errors.Is.
 var ErrKeepStash = errors.New("keep the stash entry")
 
-// WithStash runs fn with dir's uncommitted work parked in a stash entry, then puts it back. The
-// bracket opens with `git checkout -f`, which silently reverts tracked modifications to HEAD, so when
-// the push did not take the work WithStash refuses to run fn at all - running it would destroy that
-// work. It is the only place the push/run/restore sequence is written.
+// WithStash runs fn with dir's uncommitted work parked in a stash entry, then puts it back. The bracket opens
+// with `git checkout -f`, which silently reverts tracked modifications to HEAD, so when the push did not take
+// the work WithStash refuses to run fn at all: running it would destroy that work. It is the only place the
+// push/run/restore sequence is written.
 func (wm *WorktreeManager) WithStash(projectID, dir, label string, fn func() error) error {
 	release := wm.LockProjectStash(projectID)
 	hash, pushErr := wm.PushStash(dir, label)

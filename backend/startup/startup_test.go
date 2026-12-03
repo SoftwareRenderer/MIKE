@@ -12,7 +12,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// env is the test-only variable used by the ladder tests. Nothing in production reads it.
+// probeEnv is the test-only variable the ladder tests set. Nothing in production reads it.
 const probeEnv = "MIKE_RESOLVE_STRING_TEST"
 
 func TestListenAddr(t *testing.T) {
@@ -74,8 +74,8 @@ func TestResolveStringPrecedence(t *testing.T) {
 	if got := resolveString("", probeEnv, "fallback"); got != "fallback" {
 		t.Errorf("unset env = %q, want fallback", got)
 	}
-	// A set-but-empty env var means unset, so an accidental MIKE_LISTEN= cannot
-	// silently become "all interfaces".
+	// A set-but-empty variable means unset, so an accidental MIKE_LISTEN= cannot silently become
+	// "all interfaces".
 	os.Setenv(probeEnv, "")
 	if got := resolveString("", probeEnv, "fallback"); got != "fallback" {
 		t.Errorf("empty env = %q, want fallback", got)
@@ -297,8 +297,9 @@ func TestLoginRateLimitCannotBeDisabled(t *testing.T) {
 	})
 }
 
-// The memory budget percentage decides how much of the machine MIKE may occupy, so a value that does
-// not parse refuses the boot naming the variable rather than quietly taking the default share.
+// TestMemoryBudgetPctRefusesAnythingButAPercentage covers the percentage that decides how much of the
+// machine MIKE may occupy: a value that does not parse refuses the boot and names the variable, instead
+// of falling back to the default share.
 func TestMemoryBudgetPctRefusesAnythingButAPercentage(t *testing.T) {
 	for _, tc := range []struct {
 		raw  string
@@ -464,8 +465,9 @@ func TestResolveRefusesAMissingEncryptionKey(t *testing.T) {
 	}
 }
 
-// A listen address that resolves to nothing is refused with the variable named, rather than a
-// net.Listen failure later that says only "too many colons".
+// TestResolveRefusesAnUnparsableListenAddress covers Resolve refusing a listen address that resolves to
+// nothing and naming the variable, instead of leaving a later net.Listen failure to say only "too many
+// colons".
 func TestResolveRefusesAnUnparsableListenAddress(t *testing.T) {
 	t.Setenv(EnvEncryptionKey, "a-long-enough-test-key")
 	t.Setenv(EnvListen, ":nope:")
@@ -564,10 +566,9 @@ func TestResolveAllowedHosts(t *testing.T) {
 	}
 }
 
-// WeakSecrets is the boot's "this secret is shorter than we would like" line. It reports in a fixed
+// WeakSecrets is the boot's line about a secret shorter than MinSecretLength. It reports in a fixed
 // order (the warning is one block the operator reads, and map order is not a thing to print in), it
-// ignores an unset secret (resolution refuses the ones that must be present), and the threshold is
-// MinSecretLength.
+// ignores an unset secret (resolution refuses the ones that must be present).
 func TestWeakSecrets(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -607,7 +608,7 @@ func TestResetPasskeysIsFlagOnly(t *testing.T) {
 }
 
 // The sandbox sweep switch is not the exact-value-1 rule: MIKE_SANDBOX_SKIP_STARTUP_CLEANUP suppresses
-// the sweep for ANY non-empty value, because it only ever turns the destructive half off. A truthy typo
+// the sweep for any non-empty value, because it only ever turns the destructive half off. A truthy typo
 // therefore costs a stale container rather than a live sandbox, and no boot warning is owed for it.
 func TestSandboxSweepIsSuppressedByAnyNonEmptyValue(t *testing.T) {
 	for _, tc := range []struct {
@@ -705,8 +706,9 @@ func TestUpdateManifestURLIsResolvedAtBoot(t *testing.T) {
 	}
 }
 
-// The switch disables on one exact value, and a value that only looks like one says so: the failure it is
-// asked to prevent is a deployment believing itself switched off while it is not.
+// TestDisableUpdatesIsTheExactValue covers a switch that disables on one exact value and says so about a
+// value that only looks like one: the failure it prevents is a deployment believing itself switched off
+// while it is not.
 func TestDisableUpdatesIsTheExactValue(t *testing.T) {
 	cases := []struct {
 		value    string

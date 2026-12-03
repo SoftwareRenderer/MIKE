@@ -1,7 +1,6 @@
-// Package tls provisions HTTPS material via a self-signed local CA and a
-// server certificate covering localhost, the hostname, and host addresses.
-// The CA key never leaves the data dir, and the CA is replaced only when
-// it cannot be used.
+// Package tls provisions the HTTPS material from a self-signed local CA: a server certificate covering
+// localhost, the hostname and the host's addresses. The CA key never leaves the data directory, and the
+// CA is replaced only when it cannot be used.
 package tls
 
 import (
@@ -25,13 +24,15 @@ import (
 	"time"
 )
 
-// Config holds TLS certificate paths for the server.
+// Config names the certificate, key and CA files this server presents.
 type Config struct {
 	CertFile string
 	KeyFile  string
 	CAFile   string
 }
 
+// The pair of variables naming an operator's own certificate. Both or neither: a half pair stops the
+// boot. docs/tls.md.
 const (
 	EnvTLSCert = "MIKE_TLS_CERT"
 	EnvTLSKey  = "MIKE_TLS_KEY"
@@ -45,8 +46,8 @@ const (
 	caValidFor   = 10 * 365 * 24 * time.Hour // the CA is imported once; make it last
 	leafValidFor = 365 * 24 * time.Hour      // the leaf is cheap to replace
 
-	// leafRenewalWindow determines how early a leaf is replaced on restart
-	// to prevent expiration.
+	// A leaf inside this window of its expiry is re-issued at restart, so a server does not boot with a
+	// certificate about to expire.
 	leafRenewalWindow = 30 * 24 * time.Hour
 
 	caCertName   = "mike-ca.crt"
@@ -67,7 +68,6 @@ type certificateAuthority struct {
 // expiration. Returns a *Config (never nil).
 func LoadWithCert(dataDir, certFile, keyFile string) (*Config, error) {
 	if certFile != "" && keyFile != "" {
-		// User-provided cert and key files
 		if _, err := os.Stat(certFile); err != nil {
 			return nil, fmt.Errorf("tls: cert file not found: %s: %w", certFile, err)
 		}
@@ -81,7 +81,6 @@ func LoadWithCert(dataDir, certFile, keyFile string) (*Config, error) {
 		return &Config{CertFile: certFile, KeyFile: keyFile}, nil
 	}
 
-	// Default: local CA + CA-signed certificate
 	tlsDir := filepath.Join(dataDir, "tls")
 	if err := os.MkdirAll(tlsDir, 0o700); err != nil {
 		return nil, fmt.Errorf("tls: failed to create tls directory: %w", err)
@@ -109,9 +108,8 @@ func LoadWithCert(dataDir, certFile, keyFile string) (*Config, error) {
 	return &Config{CertFile: certPath, KeyFile: keyPath, CAFile: ca.certPath}, nil
 }
 
-// CertPEM returns the PEM encoding of a file's first CERTIFICATE block.
-// Re-encoding ensures only the certificate is returned and validates the
-// file content.
+// CertPEM returns the PEM form of a file's first CERTIFICATE block. Re-encoding drops every other block and
+// rejects bytes that are not a certificate.
 func CertPEM(path string) ([]byte, error) {
 	pemBytes, err := os.ReadFile(path)
 	if err != nil {
@@ -127,8 +125,8 @@ func CertPEM(path string) ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes}), nil
 }
 
-// ensureCA loads the local CA from tlsDir, creating and persisting it on first use.
-// Usable CAs are never replaced to maintain trust on client devices; unusable ones are.
+// ensureCA loads the local CA from tlsDir and stores it there on first use. A usable CA is never replaced:
+// a device that imported it must keep trusting it. An unusable one is.
 func ensureCA(tlsDir string) (*certificateAuthority, error) {
 	certPath := filepath.Join(tlsDir, caCertName)
 	keyPath := filepath.Join(tlsDir, caKeyName)
@@ -188,8 +186,8 @@ func ensureCA(tlsDir string) (*certificateAuthority, error) {
 	return &certificateAuthority{cert: caCert, key: caKey, certPath: certPath}, nil
 }
 
-// leftBehind reports whether either path exists, used to detect if a
-// first install is replacing an existing root.
+// leftBehind reports whether either path already exists, which tells a first install it is replacing an
+// existing root.
 func leftBehind(paths ...string) bool {
 	for _, path := range paths {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
@@ -254,7 +252,7 @@ func generateLeaf(certPath, keyPath string, ca *certificateAuthority, dnsNames [
 		NotBefore: time.Now(),
 		NotAfter:  time.Now().Add(leafValidFor),
 
-		// Use digitalSignature for P-256; keyEncipherment is for RSA.
+		// digitalSignature is the usage an ECDSA leaf key signs with; keyEncipherment belongs to RSA.
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
@@ -275,8 +273,7 @@ func generateLeaf(certPath, keyPath string, ca *certificateAuthority, dnsNames [
 	return writeKeyPEM(keyPath, leafKey)
 }
 
-// leafIsValid returns true if the cert is valid, signed by ca, and
-// not nearing expiration.
+// leafIsValid reports whether the certificate is current, signed by ca, and not nearing expiry.
 func leafIsValid(certPath, keyPath string, ca *certificateAuthority, dnsNames []string, ips []net.IP) bool {
 	pair, err := cryptotls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
@@ -295,15 +292,14 @@ func leafIsValid(certPath, keyPath string, ca *certificateAuthority, dnsNames []
 	return sanNamesMatch(leaf, dnsNames, ips)
 }
 
-// sanNamesMatch checks if certificate SANs exactly match the current
-// host configuration.
+// sanNamesMatch reports whether the certificate's SANs exactly match the current host configuration.
 func sanNamesMatch(leaf *x509.Certificate, dnsNames []string, ips []net.IP) bool {
 	return sameNames(leaf.DNSNames, dnsNames) && sameIPs(leaf.IPAddresses, ips)
 }
 
-// collectLeafNames returns names for the server certificate: localhost,
-// hostname, and all non-loopback addresses. Both slices are de-duplicated
-// and sorted for stability.
+// collectLeafNames returns the names the server certificate carries: localhost, the hostname, and every
+// non-loopback address. Both slices are de-duplicated and sorted, so the certificate does not change when
+// nothing did.
 func collectLeafNames() (dnsNames []string, ips []net.IP) {
 	nameSet := map[string]bool{"localhost": true}
 	ipSet := map[string]net.IP{}
@@ -372,8 +368,8 @@ func writeCertPEM(path string, der []byte) error {
 	return nil
 }
 
-// writePrivateFile ensures owner-only permissions regardless of file existence.
-// A target that is not a regular file is refused.
+// writePrivateFile writes with owner-only permissions whether or not the file exists. A target that is
+// not a regular file is refused.
 func writePrivateFile(path string, content []byte) error {
 	if fi, err := os.Lstat(path); err == nil {
 		if !fi.Mode().IsRegular() {

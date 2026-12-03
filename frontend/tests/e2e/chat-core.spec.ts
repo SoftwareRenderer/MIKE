@@ -24,7 +24,8 @@ test.describe.configure({ mode: 'serial' });
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-/** The ids this task's message window holds, for a later read that asks what arrived since. */
+/** rowIds answers with the ids this task's message window holds, for a later read that asks what
+ *  arrived since. */
 async function rowIds(page: Page, projectId: string, taskId: string): Promise<Set<string>> {
   return new Set((await messageRows(page, projectId, taskId)).map(r => r.id));
 }
@@ -55,6 +56,10 @@ test.describe('Chat Core', () => {
   });
 
   // ─── LLM Interaction ──────────────────────────────────────────────────────
+  //
+  // Each test below waits for the task to be idle before sending rather than skipping without
+  // it: a skipped check is a green test that checks nothing, and the task's own initial turn may
+  // still be running when the view opens.
 
   test('should send a message and receive a text LLM response', async ({ page }) => {
     test.setTimeout(90000);
@@ -63,8 +68,6 @@ test.describe('Chat Core', () => {
     await expect(page.locator('.task-detail-page')).toBeVisible({ timeout: 10000 });
     await waitForChatForm(page);
 
-    // Not an early return: a skipped check is a green test that checks nothing. Wait for
-    // the task to be idle (its own initial turn may still be running) and fail if it never is.
     await expect(page.locator('.btn-send'), 'the task is idle before sending').toBeVisible({ timeout: 60000 });
 
     await sendMessage(page, 'hello interaction test');
@@ -80,19 +83,17 @@ test.describe('Chat Core', () => {
     await expect(page.locator('.task-detail-page')).toBeVisible({ timeout: 10000 });
     await waitForChatForm(page);
 
-    // Not an early return: a skipped check is a green test that checks nothing. Wait for
-    // the task to be idle (its own initial turn may still be running) and fail if it never is.
     await expect(page.locator('.btn-send'), 'the task is idle before sending').toBeVisible({ timeout: 60000 });
 
-    // "read-file-probe" is a mock-LLM keyword (see selectResponse): it routes to a fixture
-    // whose tool call the UI renders WITH arguments. An ordinary prompt cannot ask for one —
-    // the plan-first skill is in every system prompt, so a plain prompt routes to
-    // create_task, and create_task args are hidden by design (HIDE_ARGS_FOR_TOOLS).
+    // "read-file-probe" is a mock-LLM keyword (see selectResponse): it routes to a fixture whose tool
+    // call the UI renders with arguments. An ordinary prompt cannot ask for one: the plan-first skill is
+    // in every system prompt, so a plain prompt routes to create_task, and create_task arguments are
+    // hidden by design (HIDE_ARGS_FOR_TOOLS).
     await sendMessage(page, `read-file-probe ${Date.now()}`);
     await expect(page.locator('.chat-message.user').first()).toBeVisible({ timeout: 10000 });
     await expect(page.locator('.tool-call-card').first()).toBeVisible({ timeout: 15000 });
     await expect(page.locator('.tool-name').first()).toBeVisible();
-    // The args line is what formatToolArgs produces for read_file: the path, ./-prefixed.
+    // The args line is what formatToolArgs produces for read_file: the path, prefixed with ./.
     await expect(page.locator('.tool-args').first()).toContainText('./README.md');
     await expect(page.locator('.btn-send')).toBeVisible({ timeout: 15000 });
   });
@@ -130,32 +131,32 @@ test.describe('Chat Core', () => {
     await expect(chatTextarea).toHaveValue('');
     await expect(page.locator('.chat-message.user').first()).toBeVisible({ timeout: 10000 });
 
-    // isVisible() answers immediately and does not poll, so it cannot express "appears
-    // within 10s" — under load the turn starts a tick after Enter and this read false.
+    // isVisible() answers immediately and does not poll, so it cannot express "appears within 10s":
+    // under load the turn starts a tick after Enter, and this read answers false.
     const indicatorAppeared = await queueIndicator
       .waitFor({ state: 'visible', timeout: 10000 })
       .then(() => true)
       .catch(() => false);
     expect(indicatorAppeared, 'the indicator does not appear while the turn waits for its first chunk').toBe(true);
 
-    // Wait until the first turn is ACTUALLY STREAMING, not merely in flight. Measured
-    // against the app, `.awaiting-llm` means "request sent, nothing back yet" and is ABSENT
-    // while chunks arrive, so streaming is exactly "stop button up, indicator gone" — and a
-    // second message sent during the warm-up gap leaves no indicator window to assert on.
+    // Wait until the first turn is streaming, not merely in flight. Measured against the app,
+    // `.awaiting-llm` means "request sent, nothing back yet" and is absent while chunks arrive, so
+    // streaming is exactly "stop button up, indicator gone" - and a second message sent during the
+    // warm-up gap leaves no indicator window to assert on.
     await expect(async () => {
       expect(await page.locator('.btn-stop').isVisible(), 'turn is in flight').toBe(true);
       expect(await page.locator('.awaiting-llm').isVisible(), 'chunks are arriving').toBe(false);
     }).toPass({ timeout: 15000 });
 
-    // Send second message mid-turn: absorbed, not rejected, and it starts a turn of its own.
+    // The second message goes mid-turn: absorbed, not rejected, and it starts a turn of its own.
     const before = await rowIds(page, projectId, taskId);
     await chatTextarea.fill(secondMsg);
     await chatTextarea.press('Enter');
     await expect(chatTextarea).toHaveValue('');
 
-    // Both messages are in the chat, in order. Counting to an absolute 2 assumed the chat
-    // holds nothing but this test's messages — an auto-started task's own initial prompt is
-    // a user message too, so assert the two we sent, not the total.
+    // Both messages are in the chat, in order. Counting to an absolute 2 assumed the chat holds
+    // nothing but this test's messages: an auto-started task's own initial prompt is a `user`
+    // row too, so the check counts the two the test sent, not the total.
     const userMessages = page.locator('.chat-message.user');
     await expect(userMessages.nth(-1)).toContainText(secondMsg);
     await expect(userMessages.nth(-2)).toContainText(firstMsg);
@@ -185,8 +186,6 @@ test.describe('Chat Core', () => {
     await navigateToTask(page, taskId);
     await waitForChatForm(page);
 
-    // Not an early return: a skipped check is a green test that checks nothing. Wait for
-    // the task to be idle (its own initial turn may still be running) and fail if it never is.
     await waitForTaskState(page, projectId, taskId, notInFlight, 60000);
     await waitForSendButton(page);
 

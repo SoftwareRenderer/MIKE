@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 
 /**
- * The login form's branches, as data. Every one of these is a screen a person can end up on, and the two
- * that must never happen are the ones pinned first: a fresh install asking for a passkey it does not have,
- * and a browser that cannot run a ceremony being left holding a button that can only fail.
+ * The login form's branches, as data. Each is a screen a person can end up on. Two must never happen: a
+ * fresh install asking for a passkey it does not have, and a browser that cannot run a ceremony being left
+ * holding a button that can only fail.
  */
 import {
     codeBuys,
@@ -27,7 +27,7 @@ describe('what a typed code can buy here', () => {
     it('buys a session only where the server honours a code on its own', () => {
         expect(codeBuys('no-api', true)).toBe('code');
         expect(codeBuys('insecure-context', true)).toBe('code');
-        // Neither way out is what the dead-end body is for.
+        // The dead-end body answers neither of these.
         expect(codeBuys('no-api', false)).toBe('');
         expect(codeBuys('insecure-context', false)).toBe('');
     });

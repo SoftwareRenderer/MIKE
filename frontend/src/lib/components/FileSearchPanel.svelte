@@ -74,7 +74,6 @@
         return taken;
     });
 
-    // Debounce timer
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     /** Names the one search whose answer may paint: several can be in flight while a reader types. */
@@ -94,7 +93,7 @@
         debounceTimer = setTimeout(doSearch, 300);
     }
 
-    // Emptying the field is just a search for nothing, so the empty-query branch owns what it clears.
+    // Emptying the field is a search for nothing, so the empty-query branch owns what it clears.
     function clearQuery() {
         query = '';
         doSearch();
@@ -161,7 +160,6 @@
             return;
         }
         if (e.key === 'Enter') {
-            // Trigger immediate search on Enter
             e.preventDefault();
             if (debounceTimer) clearTimeout(debounceTimer);
             doSearch();
@@ -230,7 +228,6 @@
         return t('editor.results', { count: results.length });
     }
 
-    // Focus input on mount
     $effect(() => {
         requestAnimationFrame(() => inputEl?.focus());
     });
@@ -242,7 +239,6 @@
 </script>
 
 <div class="file-search-panel">
-    <!-- Search bar -->
     <div class="search-bar">
         <div class="search-input-wrap">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="search-icon" aria-hidden="true">
@@ -331,7 +327,6 @@
         </div>
     </div>
 
-    <!-- Results -->
     {#if error}
         <div class="search-error">{error}</div>
     {:else if loading}
@@ -346,7 +341,6 @@
         {/if}
         <div class="search-results" role="list" aria-label={t('editor.resultsAria')}>
             {#each visibleGroups as group}
-                <!-- File header -->
                 <div class="result-file-header" title={group.path}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="file-icon" aria-hidden="true">
                         <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
@@ -392,7 +386,6 @@
         </div>
     {/if}
 
-    <!-- Footer bar -->
     <div class="search-footer">
         <span class="match-count">{getMatchCount()}</span>
     </div>

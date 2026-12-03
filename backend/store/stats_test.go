@@ -109,7 +109,6 @@ func TestGetProjectStatsExcludesUserMessages(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// User messages should not count toward stats
 	userMsg := newMessage("m1", "task-1", "user", "hello")
 	userMsg.PromptTokens = 999
 	userMsg.PredictedTokens = 999
@@ -129,7 +128,6 @@ func TestGetProjectStatsExcludesUserMessages(t *testing.T) {
 		t.Fatalf("get stats: %v", err)
 	}
 
-	// Should only count assistant message
 	if stats.TotalPromptTokens != 100 {
 		t.Fatalf("expected 100 prompt tokens (assistant only), got %d", stats.TotalPromptTokens)
 	}
@@ -157,8 +155,7 @@ func TestGetProjectStatsThroughputExcludesNoTimingData(t *testing.T) {
 	msg1.PromptMs = 1000
 	msg1.PredictedMs = 2000
 
-	// Agent provider with NO timing data: 2000 gen tokens, 0ms
-	// This should NOT inflate the overall throughput
+	// The agent provider has no timing data: 2000 gen tokens, 0ms
 	msg2 := newMessage("m2", "task-1", "assistant", "agent response")
 	msg2.ModelName = "pi"
 	msg2.PromptTokens = 500
@@ -177,7 +174,6 @@ func TestGetProjectStatsThroughputExcludesNoTimingData(t *testing.T) {
 		t.Fatalf("get stats: %v", err)
 	}
 
-	// Total tokens include both providers
 	if stats.TotalGeneratedTokens != 2500 {
 		t.Fatalf("expected 2500 total generated tokens, got %d", stats.TotalGeneratedTokens)
 	}
@@ -192,7 +188,6 @@ func TestGetProjectStatsThroughputExcludesNoTimingData(t *testing.T) {
 		t.Fatalf("expected ~250 generation tok/s, got %.2f", stats.AvgGenerationTps)
 	}
 
-	// Per-model stats should still show correct individual values
 	if len(stats.ByModel) != 2 {
 		t.Fatalf("expected 2 model groups, got %d", len(stats.ByModel))
 	}
@@ -207,14 +202,13 @@ func TestGetProjectStatsThroughputExcludesNoTimingData(t *testing.T) {
 	if gpt4 == nil || pi == nil {
 		t.Fatal("missing model group")
 	}
-	// gpt-4 has timing data, so its TPS should be correct
 	if !floatEquals(gpt4.AvgPromptTps, 1000.0, 1.0) {
 		t.Fatalf("expected gpt-4 ~1000 prompt tok/s, got %.2f", gpt4.AvgPromptTps)
 	}
 	if !floatEquals(gpt4.AvgGenerationTps, 250.0, 1.0) {
 		t.Fatalf("expected gpt-4 ~250 gen tok/s, got %.2f", gpt4.AvgGenerationTps)
 	}
-	// pi has no timing data, so its TPS should be 0
+	// pi reports no timing, so its TPS is 0
 	if pi.AvgGenerationTps != 0 {
 		t.Fatalf("expected pi gen tok/s = 0, got %.2f", pi.AvgGenerationTps)
 	}
@@ -347,7 +341,7 @@ func TestGetProjectStatsTitleMessages(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// Title messages should be counted (same as assistant)
+	// A title message counts the same as an assistant one
 	titleMsg := newMessage("m1", "task-1", "title", "generated title")
 	titleMsg.PromptTokens = 50
 	titleMsg.PredictedTokens = 10
@@ -368,7 +362,6 @@ func TestGetProjectStatsTitleMessages(t *testing.T) {
 
 func TestGetProjectStatsIsolatedByProject(t *testing.T) {
 	s := testStore(t)
-	// Create two projects
 	for _, id := range []string{"proj-1", "proj-2"} {
 		proj := newProject(id, id, "/tmp/"+id)
 		if err := s.CreateProject(proj); err != nil {
@@ -395,7 +388,7 @@ func TestGetProjectStatsIsolatedByProject(t *testing.T) {
 		t.Fatalf("get stats proj-2: %v", err)
 	}
 
-	// Each project should see only its own stats
+	// A project sees only its own stats
 	if stats1.TotalTasks != 1 || stats2.TotalTasks != 1 {
 		t.Fatalf("each project should have 1 task: proj-1=%d, proj-2=%d", stats1.TotalTasks, stats2.TotalTasks)
 	}
@@ -404,7 +397,7 @@ func TestGetProjectStatsIsolatedByProject(t *testing.T) {
 	}
 }
 
-// floatEquals checks if two floats are approximately equal within a tolerance.
+// floatEquals reports whether two floats differ by less than a tolerance.
 func floatEquals(a, b, tol float64) bool {
 	return math.Abs(a-b) < tol
 }
@@ -477,7 +470,6 @@ func TestGetProjectStatsTotalTasksExcludesLLMFreeTasks(t *testing.T) {
 		}
 	}
 
-	// Only task-1 and task-2 have LLM usage
 	for _, taskID := range []string{"task-1", "task-2"} {
 		msg := newMessage("m-"+taskID, taskID, "assistant", "response")
 		msg.PromptTokens = 100
@@ -492,11 +484,11 @@ func TestGetProjectStatsTotalTasksExcludesLLMFreeTasks(t *testing.T) {
 		t.Fatalf("get stats: %v", err)
 	}
 
-	// TotalTasks should only count tasks with LLM usage (2), not all tasks (3)
+	// TotalTasks counts the two tasks with LLM usage, not all three
 	if stats.TotalTasks != 2 {
 		t.Fatalf("expected 2 tasks with LLM usage, got %d", stats.TotalTasks)
 	}
-	// Sum of per-model task_counts should also be 2
+	// The per-model task_counts sum to the same two
 	var sumTaskCount int
 	for _, m := range stats.ByModel {
 		sumTaskCount += m.TaskCount
@@ -517,7 +509,7 @@ func TestAccumulateProjectStats(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// Create an assistant message to seed the project_token_stats row
+	// An assistant message seeds the project_token_stats row
 	msg := newMessage("m1", "task-1", "assistant", "response")
 	msg.ModelName = "model-a"
 	msg.ProviderName = "provider-x"
@@ -527,11 +519,9 @@ func TestAccumulateProjectStats(t *testing.T) {
 		t.Fatalf("create message: %v", err)
 	}
 
-	// Accumulate cost via AccumulateProjectStats
 	s.AccumulateProjectStats("proj-1", "model-a", "provider-x", 0.45)
 	s.AccumulateProjectStats("proj-1", "model-a", "provider-x", 0.55)
 
-	// Verify the accumulated cost is reflected in GetProjectStats
 	stats, err := s.GetProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)

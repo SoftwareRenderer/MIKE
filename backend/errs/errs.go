@@ -1,7 +1,7 @@
-// Package errs holds the sentinel errors that cross package boundaries. A
-// producer wraps one of these sentinels, and the transport maps it to an HTTP
-// status in one place, `httputil.Fail()`. Only a classification a caller acts on
-// belongs here.
+// Package errs holds the sentinel errors that cross package boundaries. A producer wraps one of these
+// sentinels, and the transport maps it to an HTTP status in one place, `httputil.Fail()`, so a producer
+// never chooses a status and a handler never compares error strings. Only a classification a caller acts
+// on belongs here.
 package errs
 
 import (
@@ -9,10 +9,9 @@ import (
 	"errors"
 )
 
-// ErrNotFound marks that the thing this request names does not exist. The
-// transport answers 404, retries nothing and reports no fault. A producer wraps
-// it with the entity name, so the message stays readable while IsNotFound still
-// matches.
+// ErrNotFound marks that the thing this request names does not exist. The transport answers 404, retries
+// nothing and reports no fault. A producer wraps it with the entity name, so the message stays readable
+// while IsNotFound still matches.
 var ErrNotFound = errors.New("not found")
 
 // IsNotFound reports whether err declares a missing thing at any wrap depth. A
@@ -21,10 +20,9 @@ func IsNotFound(err error) bool {
 	return errors.Is(err, ErrNotFound)
 }
 
-// ErrConflict is the outcome where the thing exists and its state forbids this
-// action. The caller caused it and can fix it, so the transport answers 409 with
-// the producer's sentence; a handler that reads only "an error happened" answers
-// 500 instead.
+// ErrConflict is the outcome where the thing exists and its state forbids this action. The caller caused
+// it and can fix it, so the transport answers 409 with the producer's sentence. A handler that reads only
+// `err != nil` answers 500 for a fault the person caused and can act on.
 var ErrConflict = errors.New("conflict")
 
 // IsConflict reports whether err declares a state clash.
@@ -32,10 +30,9 @@ func IsConflict(err error) bool {
 	return errors.Is(err, ErrConflict)
 }
 
-// Conflict states a conflict in the words the caller should see, such as "task
-// already running". The result classifies as ErrConflict at any wrap depth and
-// keeps that sentence as its message, so one value is both the classification and
-// the browser's text:
+// Conflict states a conflict in the words a person reads ("task already running"). The result classifies
+// as ErrConflict at any wrap depth while keeping that sentence as its message, which is what lets a
+// producer's sentinel be both a classification and the browser's text:
 //
 //	var ErrTaskAlreadyRunning = errs.Conflict("task already running")
 func Conflict(message string) error {
@@ -54,12 +51,11 @@ func IsCanceled(err error) bool {
 	return errors.Is(err, ErrCanceled)
 }
 
-// ErrOperation is the outcome where MIKE could not do what the request asked: a
-// git subprocess failed, the store refused a read, a registry did not answer. It
-// is a server fault, so the transport answers 500, and MIKE writes the browser's
-// sentence itself because the cause carries git's stderr, a driver message and
-// absolute host paths, which belong in the log. A producer reaches for this
-// instead of choosing a status code.
+// ErrOperation is the outcome where MIKE could not do what the request asked: a git subprocess failed,
+// the store refused a read, a registry did not answer. It is a server fault, so the transport answers
+// 500, and MIKE writes the browser's sentence itself: the cause carries git's stderr, a driver message and
+// absolute host paths, which belong in the log. A producer reaches for this instead of choosing a status
+// code.
 var ErrOperation = errors.New("operation failed")
 
 // IsOperation reports whether err declares a server fault.
