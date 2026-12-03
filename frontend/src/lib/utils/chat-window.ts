@@ -8,7 +8,7 @@ export interface PagedRow {
     id: string;
 }
 
-/** Older rows below the rows held. Pages overlap at most at their edges, so dropping held ids is the whole dedup. */
+/** Older rows below the rows held. Pages overlap at most at their edges, so dropping ids the held rows already carry is the whole dedup. */
 export function prependRows<T extends PagedRow>(held: T[], older: T[]): T[] {
     if (older.length === 0) return held;
     const seen = new Set(held.map(r => r.id));
@@ -87,10 +87,10 @@ export function replayBufferOwed(notice: WindowReadNotice): boolean {
  */
 export const CACHED_ROWS_FLOOR = 60;
 
-/** The rows to leave in the cache after a read: the window just answered, with the rows the cache held
- * directly above it, up to the floor.
+/** The rows to leave in the cache after a read: the window that read answered, with the rows the cache
+ * held directly above it, up to the floor.
  *
- * Rows a window leapt past are dropped rather than kept. A page is only ever prepended, so a mirror with a
+ * The cache drops the rows a window leapt past. A page is only ever prepended, so a mirror with a
  * hole in it either skips that hole when the reader pages up or lands the fetched run above older rows.
  */
 export function mergeCachedRows<T extends PagedRow>(fresh: T[], held: T[]): T[] {
@@ -134,10 +134,10 @@ export function anchorScrollDelta(anchor: ScrollAnchor, anchorTopNow: number): n
 /**
  * Whether the reader moved the viewport up since the anchoring loop wrote it.
  *
- * A kinetic scroll fires no `wheel`, `touchstart` or `keydown` once the finger leaves the screen, so the
- * position is the only evidence that someone is driving. A move the other way is not a takeover: scroll
- * anchoring raises `scrollTop` to hold a row in place when rows land above it, which is the same
- * direction this loop writes in.
+ * A kinetic scroll emits no `wheel`, `touchstart` or `keydown` once the finger leaves the screen, so
+ * the position is the only evidence that the reader is driving. A move the other way is not a
+ * takeover: scroll anchoring raises `scrollTop` to hold a row in place when rows land above it, which
+ * is the direction this loop writes in.
  */
 export function readerScrolledUp(writtenTop: number, topNow: number, slack = 2): boolean {
     return writtenTop - topNow > slack;
@@ -157,7 +157,7 @@ export function appliedRevision(read: WindowRead, applied: boolean, seen: { wind
     return seen.windowRevision ?? '';
 }
 
-/** True when a read belongs to an older request or to a screen that no longer exists. */
+/** True when a read belongs to an older request or to a destroyed screen. */
 export function isStaleHistoryRead(destroyed: boolean, seq: number, currentSeq: number): boolean {
     return destroyed || seq !== currentSeq;
 }

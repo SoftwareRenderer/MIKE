@@ -23,7 +23,7 @@ describe('gitStatusLabel', () => {
     });
 
     it('falls back to the letter itself for anything else', () => {
-        // A status we don't know is still worth reading aloud, not a blank title.
+        // A status letter the app does not know is still worth reading aloud, not a blank title.
         expect(gitStatusLabel('T')).toBe('T');
         expect(gitStatusLabel('')).toBe('');
     });
@@ -59,7 +59,7 @@ describe('gitStatusColor', () => {
     it('colours every letter its class map styles, each differently', () => {
         // A letter with a class but no colour renders as an unstyled badge, which is how a
         // newly-handled status slips in unnoticed; two letters sharing a colour is the other half of
-        // the same accident — the panel can no longer tell an added path from a modified one.
+        // the same accident — the panel cannot tell an added path from a modified one.
         const classed = ['M', 'A', 'D', 'R', 'U', 'C'];
         for (const c of classed) {
             expect(gitStatusColor(c), c).toMatch(/^var\(--color-git-[a-z]+\)$/);

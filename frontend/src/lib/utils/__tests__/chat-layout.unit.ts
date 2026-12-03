@@ -17,8 +17,8 @@ describe('computeInterleavedLayout', () => {
     });
 
     it('renders ask_question after content (null → standardContent) when it is the only positioned tool', () => {
-        // Reasoning completes (length 13), then content streams (length 20), then ask_question is called.
-        // reasoningIndex === reasoning length would previously place the card inside reasoning, before content.
+        // Reasoning completes (length 13), then content streams (length 20), then the turn calls ask_question.
+        // A `reasoningIndex` equal to the reasoning length places the card inside the reasoning.
         const reasoning = 'Let me think';
         const content = 'Here is my question:';
         const tcs = [tool('ask-1', 'ask_question', reasoning.length, content.length)];

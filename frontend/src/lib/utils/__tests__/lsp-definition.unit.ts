@@ -26,7 +26,7 @@ const DOC = [
 ].join('\n');
 
 const text = (doc = DOC) => Text.of(doc.split('\n'));
-/** Offset of the nth occurrence of `needle` (1-based occurrence index). */
+/** offsetOf answers the offset of the nth occurrence of `needle`, counting occurrences from 1. */
 function offsetOf(doc: string, needle: string, nth = 1): number {
     let idx = -1;
     for (let i = 0; i < nth; i++) idx = doc.indexOf(needle, idx + 1);
@@ -70,7 +70,7 @@ describe('isInsideWorkspace', () => {
     });
 
     it('rejects a sibling whose name starts with the root name', () => {
-        // The bug this replaces: a raw startsWith() said true for proj2.
+        // A sibling whose name only starts with the root's name is not inside it, which a raw startsWith() answers.
         expect(isInsideWorkspace('/home/u/proj2/a/b.go', '/home/u/proj')).toBe(false);
     });
 
@@ -134,8 +134,8 @@ describe('identifierRange', () => {
         const doc = text();
         const afterFunc = DOC.indexOf('func main');
         expect(identifierRange(doc, afterFunc + 4)).toEqual({ from: afterFunc, to: afterFunc + 4 });
-        // One further right is the start of the next word, and the space inside
-        // '() {' belongs to no word at all.
+        // One further right starts the next word: neither the space nor the punctuation belongs to
+        // one.
         expect(identifierRange(doc, afterFunc + 5)).toEqual({ from: afterFunc + 5, to: afterFunc + 9 });
         expect(identifierRange(doc, DOC.indexOf('() {') + 2)).toBe(null);
     });

@@ -14,7 +14,7 @@ import { t } from '$lib/i18n';
  *
  * It answers in the active language, because it is asked in two places and only one of
  * them is a bare tooltip: the changes panel passes it to a `title`, and BranchFileBrowser
- * passes it as the status word *inside* a translated `aria-label`
+ * passes it as the status word inside a translated `aria-label`
  * (`explorer.branchFiles.gitStatusAria`) — where an English word in a Japanese sentence is
  * the half-translation this file exists to avoid. English renders byte-identical either way.
  */
@@ -31,7 +31,7 @@ export function gitStatusLabel(char: string): string {
     }
 }
 
-/** CSS class that colors a status badge, or '' for a letter we don't style. */
+/** gitStatusClass answers the class that colors a status badge, or '' for a letter the palette does not style. */
 export function gitStatusClass(char: string): string {
     switch (char) {
         case 'M': return 'git-status-modified';
@@ -58,7 +58,7 @@ export function gitStatusColor(char: string): string {
         case 'R': return 'var(--color-git-renamed)';
         case 'U': return 'var(--color-git-unmerged)';
         case 'C': return 'var(--color-git-copied)';
-        // A letter we do not style is a quiet letter: untracked is the palette's de-emphasized one.
+        // A letter the palette does not style is a quiet one: untracked is its de-emphasized colour.
         default: return 'var(--color-git-untracked)';
     }
 }
@@ -72,8 +72,8 @@ export function gitStatusAbsentFromHead(char: string): boolean {
 }
 
 /**
- * Which letter wins when one path carries several statuses (higher = more significant).
- * A conflict outranks a deletion, which outranks a rename, and so on down to untracked.
+ * gitStatusPriority answers which letter wins when one path carries several statuses, where a higher
+ * number is the more significant one.
  */
 export function gitStatusPriority(char: string): number {
     switch (char) {

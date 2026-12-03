@@ -1,11 +1,10 @@
 /**
- * A language server's markdown, rendered through the client the app actually uses.
+ * These tests render a language server's markdown through the client the app configures.
  *
- * `@codemirror/lsp-client` highlights a fenced block only if the tag resolves to a `Language`: either
- * the tag equals the editor's grammar name, or `highlightLanguage` answers it. Our grammars are all
- * named `mike-declared`, so the first never matches — and the hook was never set, so every hover
- * signature came out monochrome. So: a real `LSPClient` from the production config factory, a real
- * `EditorView` carrying the theme's `HighlightStyle`, and the real `hoverDocsHTML`.
+ * `@codemirror/lsp-client` highlights a fenced block only when the tag resolves to a `Language`: either
+ * the tag equals the editor's grammar name, or `highlightLanguage` answers it. Every grammar this app
+ * declares is named `mike-declared`, so the first never matches. So a real `LSPClient` from the production
+ * config factory, a real `EditorView` carrying the theme's `HighlightStyle`, and the real `hoverDocsHTML`.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { EditorState } from '@codemirror/state';
@@ -29,13 +28,13 @@ const GO_PROFILE: SyntaxSpec = {
   numbers: true,
 };
 
-/** The signature gopls sends for `fmt.Println`, as markdown. */
+/** GOPLS_HOVER is the signature gopls sends for `fmt.Println`, as markdown. */
 const GOPLS_HOVER = '```go\nfunc Println(a ...any) (n int, err error)\n```\n\nPrintln formats using the default formats.';
 
 const views: EditorView[] = [];
 
-/** An editor wired the way `FileEditor` wires one. `withHook: false` builds the client as it was built
- *  before this existed — the bug, kept executable. */
+/** editorFor wires an editor the way `FileEditor` wires one. `withHook: false` leaves the client
+ *  without the `highlightLanguage` hook, which is the case the config factory exists to prevent. */
 function editorFor(filePath: string, languageId: string, withHook = true): EditorView {
   const client = new LSPClient(
     withHook
@@ -63,14 +62,14 @@ function pluginFor(view: EditorView): LSPPlugin {
   return plugin;
 }
 
-/** The class this editor's theme gives a tag, so the tests never hard-code a generated `cm-*` name. */
+/** classOf reads the class this editor's theme gives a tag, so these tests never name a generated `cm-*` class. */
 function classOf(view: EditorView, tag: Tag): string {
   const cls = highlightingFor(view.state, [tag]);
   if (!cls) throw new Error(`the theme gives no class for ${tag}`);
   return cls.trim();
 }
 
-/** The class the rendered HTML put on `text`, or null when it got no span at all. */
+/** classOn answers the class the rendered HTML put on `text`, or null when it got no span. */
 function classOn(html: string, text: string): string | null {
   const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = new RegExp(`<span class="([^"]*)">${escaped}</span>`).exec(html);
@@ -80,9 +79,9 @@ function classOn(html: string, text: string): string | null {
 const mounted: HTMLElement[] = [];
 
 /**
- * The block as the app renders it — inside the card's elements, attached to the document so the
- * stylesheet the editor mounted applies. jsdom resolves those rules, so this answers what an attribute
- * check cannot: does the class the renderer emitted actually paint.
+ * mountedBlock puts the block where the app renders it — inside the card's elements, attached to the
+ * document so the stylesheet the editor mounted applies. jsdom resolves those rules, so this answers
+ * what an attribute check cannot: whether the class the renderer emitted paints.
  */
 function mountedBlock(html: string): HTMLElement {
   const host = document.createElement('div');
@@ -142,8 +141,8 @@ describe('a hover card signature is painted like the code it shows', () => {
     const html = hoverDocsHTML(pluginFor(view), { contents: { kind: 'markdown', value: GOPLS_HOVER } });
     expect(classOn(html, 'func'), html).toBe(classOf(view, tags.keyword));
     expect(classOn(html, 'int'), html).toBe(classOf(view, tags.typeName));
-    // DOMPurify runs over the block: a stripped class attribute would reopen the bug silently, and
-    // highlighting the block must not swallow the doc comment beside it.
+    // DOMPurify runs over the block: a stripped class attribute would leave the signature unstyled
+    // silently, and highlighting the block must not drop the documentation beside it.
     expect(html).toContain('<pre>');
     expect(html.match(/<span class="[^"]+">/g) ?? []).not.toHaveLength(0);
     expect(html).toContain('Println formats using the default formats.');
@@ -197,7 +196,8 @@ describe('a hover card signature is painted like the code it shows', () => {
   });
 
   it('answers nothing when no hook is configured — the bug, executable', () => {
-    // Same input and theme, client built as it was before `lspClientConfig`: `go` resolves to nothing.
+    // Same input and theme, with the client built without `lspClientConfig`: the `go` tag resolves
+    // to nothing.
     const view = editorFor('/repo/x.go', 'go', false);
     const html = hoverDocsHTML(pluginFor(view), { contents: { kind: 'markdown', value: GOPLS_HOVER } });
     expect(classOn(html, 'func'), html).toBeNull();

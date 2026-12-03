@@ -20,8 +20,8 @@ const APPEAR_FRAMES = 600;
  * Bring a reopened editor back to the offset it had when it was last closed. One write is not enough. The pane
  * may have no height yet, and an offset clamped against a height of zero is the top of the file, so such a
  * pane is waited out. CodeMirror then rewrites the offset from its own line estimates for a few frames, so
- * this holds the offset for a while and stops. The caller owns the pane and answers null once it is gone. Out
- * of frames, or as soon as anyone else moves the view, the reader has the scroll back.
+ * this holds the offset for a while and stops. The caller owns the pane and answers null once it is
+ * gone. Out of frames, or as soon as another writer moves the view, the reader has the scroll back.
  */
 export function restoreScrollTop(readScroller: () => ScrollTarget | null, top: number): void {
     if (top <= 0) return;

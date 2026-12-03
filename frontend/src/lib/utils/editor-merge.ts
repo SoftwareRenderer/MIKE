@@ -77,7 +77,7 @@ export function completeBlocks(marks: (MarkerKind | null)[]): ConflictBlock[] {
     let separated = false;
     for (let i = 0; i < marks.length; i++) {
         const mark = marks[i];
-        // A second `ours` restarts the block: an unclosed one is nobody's conflict.
+        // A second `ours` restarts the block: an unclosed one is not a conflict.
         if (mark === 'ours') { open = i + 1; separated = false; }
         else if (mark === 'separator' && open && !separated) separated = true;
         else if (mark === 'theirs' && open && separated) {

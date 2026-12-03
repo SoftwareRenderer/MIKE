@@ -1,10 +1,9 @@
 /**
- * When the task chat maximizes itself, extracted from CardDetail.svelte for unit tests.
+ * When the task chat maximizes itself.
  *
- * Three layers agree here: ChatForm decides what counts as focus leaving the chat input,
- * CardDetail owns the maximize state the sticky toggle and shortcut also drive, and this
- * file decides which focus event moves that state and which of those moves blur or a send
- * may undo.
+ * Three layers agree here: ChatForm decides what counts as focus leaving the chat input, CardDetail
+ * owns the maximize state the sticky toggle and shortcut also drive, and this file decides which
+ * focus event moves that state and which of those moves a blur or a send may undo.
  */
 
 /** What the preference and the layout allow. */
@@ -24,7 +23,7 @@ export interface ChatMaximizeState {
     autoMaximized: boolean;
 }
 
-/** Collapse, and hand ownership back to the user. */
+/** chatCollapseState collapses the chat and hands ownership back to the person. */
 export function chatCollapseState(): ChatMaximizeState {
     return { fullscreen: false, autoMaximized: false };
 }
@@ -43,14 +42,15 @@ export function chatBlurState(state: ChatMaximizeState): ChatMaximizeState {
 }
 
 /**
- * A message was sent, which ends the maximize however the request turns out: the send is the
- * user's part being done, and a refused or queued send leaves the draft where they can act again.
+ * chatSendState answers what a send leaves behind: the maximize ends however the request turns out,
+ * because the send is the person's part being done, and a refused or queued send leaves the draft
+ * where they can act again.
  */
 export function chatSendState(state: ChatMaximizeState): ChatMaximizeState {
     return state.autoMaximized ? chatCollapseState() : state;
 }
 
-/** The sticky toggle or its shortcut: the user owns the state, so no blur reverses it. */
+/** chatManualToggleState is the sticky toggle or its shortcut: the person owns the state, so no blur reverses it. */
 export function chatManualToggleState(state: ChatMaximizeState): ChatMaximizeState {
     return { fullscreen: !state.fullscreen, autoMaximized: false };
 }

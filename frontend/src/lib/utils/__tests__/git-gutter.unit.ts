@@ -4,8 +4,8 @@ import { EditorState } from '@codemirror/state';
 import { gitGutter, scrollbarMarkerRect, hasVerticalScrollbar } from '../git-gutter';
 
 /** Mount a minimal editor with the git gutter in jsdom and return its gutter rows.
- *  (Extensions must go into EditorState.create — the EditorView config takes no
- *  `extensions` option and would silently ignore them.) */
+ *  Extensions go into `EditorState.create`: the EditorView config takes no `extensions`
+ *  option and ignores one silently. */
 function mountGutterEditor(options?: { title?: string }): {
     rows: HTMLElement[];
     cleanup: () => void;
@@ -93,7 +93,7 @@ describe('gitGutter rows across a document change', () => {
 
         expect(mounted.row(1)).toBe(untouched);
         expect(mounted.row(3)).not.toBeNull();
-        // The changed line now carries an indicator, which a plain row has no place for.
+        // A changed line carries an indicator, and a plain row has no place for one.
         expect(mounted.row(3)!.querySelector('span[style*="repeating-linear-gradient"], span[style*="clip-path"]')).not.toBeNull();
     });
 });
@@ -112,17 +112,17 @@ describe('scrollbarMarkerRect', () => {
         h?: number;
     }
 
-    // The one decision: a marker covers its line's block, scaled to the content the canvas draws,
-    // and a boundary mark sits at that block's bottom edge. Measured block or estimated row is the
-    // only thing that changes between the rows.
+    // One decision per row: a marker covers its line's block, scaled to the content the canvas draws,
+    // and a boundary mark sits at that block's bottom edge. A measured block or an estimated row is
+    // the only difference between the rows.
     const placements: Placement[] = [
         // Estimated row: the band center of (line - 0.5) / total, one band = canvas / total.
         { name: 'the first line at the top band center', line: 1, total: 10, canvas: 100, y: (1 - 0.5) / 10 * 100, h: 100 / 10 - 0.5 },
         { name: 'a middle line at its band center', line: 5, total: 10, canvas: 100, y: (5 - 0.5) / 10 * 100 },
         { name: 'the last line at the bottom band center', line: 10, total: 10, canvas: 100, y: (10 - 0.5) / 10 * 100 },
         { name: 'a single-line document', line: 1, total: 1, canvas: 100, y: (1 - 0.5) / 1 * 100, h: 100 / 1 - 0.5 },
-        // 600 / 10000 - 0.5 is under a pixel, and a marker nobody can see is a marker that lies about
-        // the file having changes in it.
+        // This band's height, 600 / 10000 - 0.5, is under one pixel, so it would not be visible even
+        // though the file reports changes.
         { name: 'a band no thinner than 1px in a large document', line: 500, total: 10000, canvas: 600, h: 1 },
         {
             name: 'the measured block center when layout is provided',
@@ -130,13 +130,13 @@ describe('scrollbarMarkerRect', () => {
             y: (20 + 5) / 200 * 100, h: 10 / 200 * 100 - 0.5,
         },
         {
-            // A line wrapped over 3 visual rows: its block is 3x the default height.
+            // A line wrapped over 3 visual rows has a block 3 times the default height.
             name: 'a wrapped line (taller block) at its real position',
             line: 5, total: 100, canvas: 100, layout: { top: 400, height: 30, contentHeight: 1000 },
             y: (400 + 15) / 1000 * 100, h: 30 / 1000 * 100 - 0.5,
         },
         {
-            // A line after a fold: block.top already reflects the collapsed height.
+            // A line after a fold: block.top carries the collapsed height.
             name: 'a folded-away region accounted for by the collapsed block positions',
             line: 900, total: 1000, canvas: 100, layout: { top: 500, height: 10, contentHeight: 600 }, y: (500 + 5) / 600 * 100,
         },
@@ -157,8 +157,8 @@ describe('scrollbarMarkerRect', () => {
     });
 
     it('clamps a boundary mark on the last line inside the canvas', () => {
-        // Estimated row: 10/10*100 = 100. Measured block: (990 + 10)/1000*100 = 100. Both must land
-        // at height - 1 rather than be drawn outside the canvas.
+        // Estimated row: 10/10*100 = 100. Measured block: (990 + 10)/1000*100 = 100. Both land at
+        // height - 1, not outside the canvas.
         expect(scrollbarMarkerRect(10, 10, 100, undefined, true).y).toBe(99);
         expect(
             scrollbarMarkerRect(100, 100, 100, { top: 990, height: 10, contentHeight: 1000 }, true).y,
@@ -167,7 +167,7 @@ describe('scrollbarMarkerRect', () => {
 });
 
 describe('hasVerticalScrollbar', () => {
-    // One decision: the scrollbar exists when the content is strictly taller than the viewport.
+    // One decision: the scrollbar exists when the content is taller than the viewport.
     it.each([
         ['content overflows', 1000, 500, true],
         ['content overflows by a pixel', 501, 500, true],
