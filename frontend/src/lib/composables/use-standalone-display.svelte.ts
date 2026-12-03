@@ -1,13 +1,9 @@
 /**
- * Shared "running in its own installed window" detection.
- * Returns `{ standalone: boolean }` via $state. Updates when the display mode changes.
+ * useStandaloneDisplay says whether the app runs in its own installed window.
  *
- * The media query is the whole signal: it answers false for a browser tab (and for a tab
- * the user put into fullscreen, which reports `display-mode: fullscreen`), and current
- * iOS Safari answers it too, so `navigator.standalone` is not needed.
- *
- * Usage:
- *   const { standalone } = useStandaloneDisplay();
+ * The media query is the whole signal: it answers false for a browser tab (and for a tab the person
+ * put into fullscreen, which reports `display-mode: fullscreen`), and current iOS Safari answers it
+ * too, so `navigator.standalone` is not needed.
  */
 export function useStandaloneDisplay(): { standalone: boolean } {
     let standalone = $state(false);
