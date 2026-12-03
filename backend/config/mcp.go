@@ -29,7 +29,8 @@ const mcpKeyPurpose = "mcp-header"
 
 const mcpServersRow = "mcp_servers"
 
-// parseMCPServers warns if the row is unreadable; a missing registry only disables MCP tools.
+// parseMCPServers reads the row and warns when it is unreadable: a missing registry disables MCP tools
+// and is not a fault.
 func parseMCPServers(raw string) []types.MCPServer {
 	if strings.TrimSpace(raw) == "" {
 		return nil
@@ -58,7 +59,8 @@ func copyMCPServers(src []types.MCPServer) []types.MCPServer {
 	return out
 }
 
-// storedMCPServers is used for read-modify-write to avoid dropping values from GetConfig.
+// storedMCPServers is the registry as stored, every secret sealed. A read-modify-write of that row goes
+// through it, because `GetConfig()` hands out masked values and writing its result back would drop one.
 func (cs *ConfigStore) storedMCPServers() ([]types.MCPServer, error) {
 	snap, err := cs.snapshot()
 	if err != nil {
@@ -94,7 +96,7 @@ func (cs *ConfigStore) OpenMCPServers() ([]types.MCPServer, error) {
 	return servers, nil
 }
 
-// openMCPHeader returns the value as-is if it is not sealed.
+// openMCPHeader returns the sealed text unchanged when it is not sealed at all.
 func (cs *ConfigStore) openMCPHeader(serverID, name, sealed string) (string, error) {
 	if cs.box == nil {
 		return "", fmt.Errorf("no encryption key configured")
@@ -112,8 +114,8 @@ func mcpRecord(serverID, name string) string {
 	return serverID + "\x00" + strings.ToLower(name)
 }
 
-// maskMCPServerSecrets allows Settings to show a token is set without receiving it. The mask list
-// comes from the stored row, not the list being masked.
+// maskMCPServerSecrets lets Settings show that a token is set without receiving it. The mask list comes
+// from the stored row, not from the list being masked.
 func maskMCPServerSecrets(servers []types.MCPServer, stored []types.MCPServer) {
 	if len(servers) == 0 {
 		return
@@ -138,7 +140,7 @@ func maskMCPServerSecrets(servers []types.MCPServer, stored []types.MCPServer) {
 	}
 }
 
-// prepareMCPServers ensures every server is validated and secrets are sealed before writing.
+// prepareMCPServers validates every server and seals every secret before a row is written.
 func (cs *ConfigStore) prepareMCPServers(incoming []types.MCPServer) ([]types.MCPServer, error) {
 	stored, err := cs.storedMCPServers()
 	if err != nil {
@@ -203,7 +205,8 @@ func (cs *ConfigStore) prepareMCPServers(incoming []types.MCPServer) ([]types.MC
 	return out, nil
 }
 
-// mcpRegistryUnchanged compares the prepared list to the stored row to avoid redundant writes.
+// mcpRegistryUnchanged reports whether the prepared list equals the stored row, which is how a frozen
+// registry still accepts a save that changes nothing.
 func mcpRegistryUnchanged(prepared, stored []types.MCPServer) (bool, error) {
 	if len(prepared) == 0 && len(stored) == 0 {
 		return true, nil
@@ -236,7 +239,7 @@ func (cs *ConfigStore) refuseMCPChange(prepared []types.MCPServer) error {
 	return ErrMCPLocked
 }
 
-// validateMCPServers refuses shapes that cannot be dialled safely.
+// validateMCPServers refuses a registry that cannot be dialled safely.
 func validateMCPServers(servers []types.MCPServer) error {
 	if len(servers) > types.MaxMCPServers {
 		return fmt.Errorf("too many MCP servers: %d, the most is %d", len(servers), types.MaxMCPServers)
@@ -253,8 +256,8 @@ func validateMCPServers(servers []types.MCPServer) error {
 			return fmt.Errorf("two MCP servers are named %q", name)
 		}
 		seen[key] = true
-		// The offered tool name is built from this slug, so two names that slug alike would ask
-		// for the same tool twice.
+		// The offered tool name comes from this slug, so two names that slug alike would ask for the
+		// same tool twice.
 		slug := types.Slugify(name, types.MCPServerSlugLen)
 		if other, ok := slugs[slug]; ok {
 			return fmt.Errorf("MCP servers %q and %q would both name their tools %q", other, name, slug)

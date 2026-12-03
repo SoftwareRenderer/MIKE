@@ -1,6 +1,6 @@
 /**
- * Signing out clears every store and the kanban-* pre-paint hints. gc() only prunes
- * tasks that no longer exist, so without this the next person to open the browser
+ * Signing out clears every store and the kanban-* pre-paint hints. gc() prunes only
+ * tasks whose rows are gone, so without this the next person to open the browser
  * inherits the last one's messages, diffs, drafts and queued writes.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

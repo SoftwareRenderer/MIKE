@@ -8,12 +8,11 @@ import (
 	"mike/pkg/logging"
 )
 
-// bridgeSandboxManager is a subset of SandboxManager for bridge recovery,
-// enabling tests without gVisor.
+// bridgeSandboxManager is the part of SandboxManager bridge recovery uses, so a test needs no gVisor.
 type bridgeSandboxManager interface {
 	// GetClient returns the agent client for a task, reconnecting if needed.
 	GetClient(taskID string) (*bridge.Client, error)
-	// ContainerIsRunning reports if the task's sandbox container is running.
+	// ContainerIsRunning reports whether the task's sandbox container is running.
 	ContainerIsRunning(taskID string) bool
 	// Stop tears down the task's sandbox container, agent, and client.
 	Stop(taskID string) error
@@ -54,7 +53,7 @@ func (te *TaskExecutor) recoverBridgeForTask(mgr bridgeSandboxManager, setup *ta
 		err = probeErr
 	}
 
-	// Recreate sandbox if agent is dead.
+	// A dead agent gets a new container.
 	if mgr.ContainerIsRunning(setup.task.ID) {
 		logging.For(logging.Bridge).With(logging.TaskID, setup.task.ID).Warnf("client reconnect failed (%v), recreating sandbox", err)
 		if stopErr := mgr.Stop(setup.task.ID); stopErr != nil {

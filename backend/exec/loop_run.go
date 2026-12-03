@@ -12,7 +12,7 @@ import (
 // acquireRunSlots takes the two admission gates a run holds for its whole life: the per-provider
 // running-task slot, then the memory slot.
 //
-// The task slot is acquired BEFORE sandbox setup so a queued task doesn't hold a sandbox container
+// The task slot is acquired BEFORE sandbox setup so a queued task does not hold a sandbox container
 // while waiting; the memory slot follows it for the same reason — a queued task holds no container.
 // Agent providers manage their own concurrency and are excluded from the task slot.
 //
@@ -47,7 +47,7 @@ func (te *TaskExecutor) openTaskSandbox(setup *taskExecSetup, state *executionSt
 	}
 	sb := sandboxState{operatingMode: setup.task.OperatingMode, agentConfigHash: te.agentGrantHash(setup.providerURL())}
 	sb.exec, sb.execStream, sb.read, sb.write, sb.edit = makeSandboxCallbacks(setup.task.ID, agentClient)
-	// Wire up bridge recovery — reconnects client or (re)creates sandbox.
+	// Bridge recovery reconnects the client, or recreates the sandbox.
 	sb.recoverBridge = func() bool {
 		return te.recoverBridgeForTask(te.sandboxMgr, setup, state, imageToUse, func() {
 			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID,
@@ -96,13 +96,11 @@ func (te *TaskExecutor) newLoopContext(setup *taskExecSetup) *loopContext {
 	messages, updatedTask, storedPrompt := te.conversationFromDB(setup.task, setup.worktreePath, setup.promptScope())
 	setup.task = updatedTask
 
-	// Remove duplicate user messages that may occur during regeneration due to
-	// race conditions between DELETE and POST handlers.
+	// A regeneration can leave two copies of the user message, because the DELETE and POST handlers race.
 	if setup.regenerate {
 		messages = removeDuplicateUserMessage(messages)
 	}
 
-	// Consolidate all mutable loop state into a single struct.
 	lc := &loopContext{
 		messages:           messages,
 		prevArgLens:        make(map[string]int),
@@ -138,7 +136,7 @@ func (te *TaskExecutor) refreshRunConfig(setup *taskExecSetup, lc *loopContext, 
 		newModel := updatedTask.ModelName
 		curURL, curModel := lc.mc.get()
 		if newURL != "" && newURL != curURL || newModel != "" && newModel != curModel {
-			// Skip model switch if target is agent — requires different executor
+			// An agent target needs the agent executor, so this switch is declined.
 			if te.configStore.IsAgentProvider(newURL) {
 				logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("skipping switch to agent (requires executor restart)")
 			} else {
@@ -157,8 +155,8 @@ func (te *TaskExecutor) refreshRunConfig(setup *taskExecSetup, lc *loopContext, 
 				lc.detector.reset() // model changed, clear stale text window
 				lc.detector.clearHints()
 				logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("url=%s model=%s context_window=%v", newURL, newModel, lc.contextWindow)
-				// Provider (not just model) changed - move the running-task
-				// slot to the new provider (may queue while it's saturated).
+				// The provider, not only the model, changed: the running-task slot moves to it, which may
+				// queue while that provider is saturated.
 				if strings.TrimRight(newURL, "/") != strings.TrimRight(curURL, "/") {
 					if !te.syncTaskSlot(setup, newURL) {
 						te.handleCancelledTask(setup.task.ID, setup.projectID)
@@ -168,7 +166,7 @@ func (te *TaskExecutor) refreshRunConfig(setup *taskExecSetup, lc *loopContext, 
 			}
 		}
 
-		// Check for operating mode change — recreate sandbox with correct mount mode
+		// An operating-mode change recreates the sandbox with the other mount mode.
 		if setup.sandboxEnabled && te.sandboxMgr != nil && te.sandboxMgr.ContainerIsRunning(setup.task.ID) {
 			currentOperatingMode := state.sandbox().operatingMode
 			newOperatingMode := updatedTask.OperatingMode
@@ -195,7 +193,7 @@ func (te *TaskExecutor) refreshRunConfig(setup *taskExecSetup, lc *loopContext, 
 		}
 	}
 
-	// A folder the user just removed counts as a change.
+	// A folder removed since the last turn counts as a change.
 	if setup.sandboxEnabled && te.sandboxMgr != nil && te.sandboxMgr.ContainerIsRunning(setup.task.ID) {
 		currentHash := state.sandbox().agentConfigHash
 		newHash := te.agentGrantHash(setup.providerURL())

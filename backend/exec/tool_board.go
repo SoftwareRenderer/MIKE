@@ -27,8 +27,7 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 		return "", errors.New("title and prompt are required")
 	}
 
-	// Determine the actual parent: if parent_task_id is provided, use it (nested subtask).
-	// Otherwise, create as an independent task (no parent).
+	// A parent_task_id makes this a nested subtask; without one it is an independent task.
 	actualParentID := parentTaskID
 	var parentTask *types.Task
 	if actualParentID != "" {
@@ -39,9 +38,8 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 		}
 	}
 
-	// Create the new task
 	now := time.Now().UTC()
-	// Same rule the task API applies (types.SubtaskStatusFor).
+	// The status follows the same rule the task API applies (types.SubtaskStatusFor).
 	newTaskStatus := types.StatusBacklog
 	if parentTask != nil {
 		newTaskStatus = types.SubtaskStatusFor(parentTask.Status)
@@ -70,7 +68,7 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 		newTask.BaseRef = parent.BaseRef
 	}
 
-	// Apply config defaults + parent inheritance (same logic as UI task creation)
+	// Config defaults and parent inheritance follow the same rule the UI applies when it creates a task.
 	if r.configStore != nil {
 		if cfg, err := r.configStore.GetConfig(); err == nil {
 			types.ApplyTaskCreationDefaults(newTask, cfg, parentTask, nil)
@@ -82,7 +80,7 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 	}
 	newTaskID := newTask.ID
 
-	// Track the created task ID for plan mode validation
+	// The created id is what plan-mode validation reads back.
 	if state != nil {
 		state.createdIDs = append(state.createdIDs, newTaskID)
 	}
@@ -100,7 +98,6 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 	newTask.CurrentThreadID = mainThread.ID
 	_ = r.storeTask(newTask, newTask.ProjectID)
 
-	// Store the prompt as the first user message
 	if err := r.store.CreateTaskMessage(&types.TaskMessage{
 		ID:        uuid.New().String(),
 		TaskID:    newTaskID,
@@ -112,7 +109,6 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 		logging.For(logging.Tools).With(logging.TaskID, newTaskID).Warnf("failed to store prompt message: %v", err)
 	}
 
-	// Broadcast the new task to the frontend
 	r.appStreamMgr.BroadcastTaskUpdated(parent.ProjectID, newTask)
 
 	if actualParentID != "" {
@@ -121,12 +117,12 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 		logging.For(logging.Tools).With(logging.TaskID, parent.ID).Infof("created task %s: %q", newTaskID, title)
 	}
 
-	// Return JSON with task_id so the LLM can reference it for nested subtasks
+	// task_id comes back so the model can name this task in a nested create_task.
 	result, _ := json.Marshal(map[string]string{"task_id": newTaskID, "title": title})
 	return string(result), nil
 }
 
-// planCreatedTaskIDs returns the IDs successful create_task calls in task
+// planCreatedTaskIDs gives the ids the successful create_task calls of task recorded.
 func (r *toolRunner) planCreatedTaskIDs(task *types.Task, state *executionState) []string {
 	seen := make(map[string]bool)
 	var ids []string
@@ -176,8 +172,8 @@ func (r *toolRunner) planCreatedTaskIDs(task *types.Task, state *executionState)
 	return ids
 }
 
-// handleViewTasks returns all backlog tasks for the current project.
-// Returns a JSON array with id, title, prompt, and parent_task_id for each task.
+// handleViewTasks lists the project's backlog tasks as a JSON array of id, title, prompt and
+// parent_task_id.
 func (r *toolRunner) handleViewTasks(currentTask *types.Task) (string, error) {
 	tasks, err := r.store.GetTasksByProject(currentTask.ProjectID)
 	if err != nil {
@@ -216,8 +212,8 @@ func (r *toolRunner) handleViewTasks(currentTask *types.Task) (string, error) {
 	return string(data), nil
 }
 
-// handleEditTask edits title, prompt, or parent_task_id of a backlog task.
-// Only tasks with status 'backlog' in the current project can be edited.
+// handleEditTask edits title, prompt or parent_task_id of a task, and only of one still in backlog in the
+// current project.
 func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task) (string, error) {
 	taskID, _ := args["task_id"].(string)
 	if taskID == "" {
@@ -237,12 +233,10 @@ func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task
 		return "", fmt.Errorf("task %s not found", taskID)
 	}
 
-	// Must belong to the same project
 	if target.ProjectID != currentTask.ProjectID {
 		return "", fmt.Errorf("task %s does not belong to the current project", taskID)
 	}
 
-	// Must be in backlog status
 	if target.Status != types.StatusBacklog {
 		return "", fmt.Errorf("task %s is not in backlog (status: %s). Only backlog tasks can be edited", taskID, target.Status)
 	}
@@ -255,14 +249,14 @@ func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task
 			if err != nil {
 				return "", fmt.Errorf("parent task %s not found", parentTaskID)
 			}
-			// Only re-derive auto-merge when the parent actually changes
+			// auto_merge is re-derived only when the parent really changes.
 			if target.ParentTaskID != parentTaskID {
 				target.ParentTaskID = parentTaskID
 				// Respect the parent's "allow subtask to auto merge" preference
 				r.applyAutoMergeOnParentChange(target, parent)
 			}
 		} else if target.ParentTaskID != "" {
-			// Empty string means remove parent — reset auto-merge to config defaults.
+			// An empty parent removes it, so auto_merge goes back to the config defaults.
 			target.ParentTaskID = ""
 			r.applyAutoMergeOnParentChange(target, nil)
 		}
@@ -281,7 +275,6 @@ func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task
 		return "", fmt.Errorf("failed to update task: %w", err)
 	}
 
-	// Broadcast the updated task to the frontend
 	r.appStreamMgr.BroadcastTaskUpdated(currentTask.ProjectID, target)
 
 	logging.For(logging.Tools).With(logging.TaskID, currentTask.ID).Infof("edited task %s: %q", taskID, target.Title)
@@ -290,7 +283,7 @@ func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task
 	return string(result), nil
 }
 
-// applyAutoMergeOnParentChange re-derives auto_merge/auto_commit preferences
+// applyAutoMergeOnParentChange re-derives the auto_merge and auto_commit preferences of target.
 func (r *toolRunner) applyAutoMergeOnParentChange(target *types.Task, parent *types.Task) {
 	var cfg *types.Config
 	if r.configStore != nil {

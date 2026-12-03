@@ -2,7 +2,7 @@ import type { Plugin } from 'vite';
 import { DIAGRAM_NEIGHBOUR_MODULES, MERMAID_MODULES, MERMAID_VENDOR_CHUNK } from './mermaid-chunks.ts';
 
 // The gate walks the entry chunk's static imports and refuses what is named below; a dynamic import
-// is not an edge in this walk, it is the fix. Chunk names and module paths are read instead of file
+// is not an edge in this walk, it is the fix. The gate reads chunk names and module paths, not file
 // names, because the build calls any chunk `mmd-*` once no app module reaches it — the bundler's own
 // runtime included.
 

@@ -25,7 +25,6 @@ func setupTestRepo(t *testing.T) (string, string, *store.Store, *config.ConfigSt
 	os.MkdirAll(repoDir, 0o755)
 	os.MkdirAll(worktreesDir, 0o755)
 
-	// Initialize git repo
 	runGit(t, repoDir, "init")
 	runGit(t, repoDir, "config", "user.email", "test@test.com")
 	runGit(t, repoDir, "config", "user.name", "Test")
@@ -33,7 +32,6 @@ func setupTestRepo(t *testing.T) (string, string, *store.Store, *config.ConfigSt
 	runGit(t, repoDir, "add", "README.md")
 	runGit(t, repoDir, "commit", "-m", "Initial")
 
-	// Create in-memory store and config
 	dbPath := filepath.Join(tmpDir, "test.db")
 	s, err := store.NewStore(dbPath)
 	if err != nil {
@@ -113,14 +111,12 @@ func revParse(t *testing.T, dir, ref string) string {
 func TestGetTaskDiff_RejectsFatalBaseRef(t *testing.T) {
 	_, taskID, _, _, wm := setupTestRepo(t)
 
-	// Create the worktree first
 	branchName := "task/" + taskID
 	_, _, err := wm.CreateWorktree("test-project", taskID, branchName, "")
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
 
-	// Make a change in the worktree
 	wtPath, _ := wm.WorktreePath(taskID)
 	writeFile(t, wtPath, "README.md", "# Test changed\n")
 
@@ -129,15 +125,14 @@ func TestGetTaskDiff_RejectsFatalBaseRef(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTaskDiff should succeed with fatal baseRef (fallback to HEAD): %v", err)
 	}
-	// Should have diff content since we modified README.md
+	// The file was modified, so the comparison holds content.
 	if result.Diff == "" {
 		t.Error("expected diff content after modifying file, got empty diff")
 	}
 }
 
-// TestCreateWorktree_BothPathsReturnBranchName verifies that both the
-// fresh-creation and early-return (worktree exists) paths return a branch
-// name, not a commit SHA. This ensures BaseRef is always a usable merge target.
+// TestCreateWorktree_BothPathsReturnBranchName has both the fresh-creation and the early-return (worktree
+// exists) path return a branch name, not a commit SHA, so BaseRef is always a usable merge target.
 func TestCreateWorktree_BothPathsReturnBranchName(t *testing.T) {
 	_, taskID, _, _, wm := setupTestRepo(t)
 
@@ -146,7 +141,6 @@ func TestCreateWorktree_BothPathsReturnBranchName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
-	// Fresh creation returns a branch name (e.g. "master"), not a SHA
 	if len(baseRefFresh) == 40 {
 		t.Errorf("fresh CreateWorktree returned a 40-char SHA %q, expected branch name", baseRefFresh)
 	}
@@ -159,7 +153,6 @@ func TestCreateWorktree_BothPathsReturnBranchName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create worktree (early return): %v", err)
 	}
-	// Early return also returns a branch name
 	if len(baseRefEarly) == 40 {
 		t.Errorf("early return returned a 40-char SHA %q, expected branch name", baseRefEarly)
 	}
@@ -167,7 +160,6 @@ func TestCreateWorktree_BothPathsReturnBranchName(t *testing.T) {
 		t.Error("early return returned empty baseRef")
 	}
 
-	// Both paths should return the same branch name
 	if baseRefFresh != baseRefEarly {
 		t.Errorf("inconsistent baseRef: fresh=%q, early=%q", baseRefFresh, baseRefEarly)
 	}
@@ -208,7 +200,6 @@ func TestGetTaskDiff_UntrackedDirectory(t *testing.T) {
 	writeFile(t, filepath.Join(worktreePath, "js"), "app.js", "console.log('hello');\n")
 	writeFile(t, filepath.Join(worktreePath, "js"), "utils.js", "export fn() {}\n")
 
-	// Also create a file at root level
 	writeFile(t, worktreePath, "index.html", "<html></html>\n")
 
 	result, err := wm.GetTaskDiff(taskID, "", "")
@@ -216,7 +207,6 @@ func TestGetTaskDiff_UntrackedDirectory(t *testing.T) {
 		t.Fatalf("GetTaskDiff: %v", err)
 	}
 
-	// Should have 3 untracked files (2 in js/ + 1 at root)
 	if len(result.Untracked) != 3 {
 		t.Fatalf("expected 3 untracked files, got %d: paths=%v",
 			len(result.Untracked),
@@ -286,7 +276,6 @@ func TestGetTaskDiff_BinaryUntrackedFile_NoDiff(t *testing.T) {
 func TestGetTaskDiff_TrackedBinaryFile(t *testing.T) {
 	repoDir, taskID, _, _, wm := setupTestRepo(t)
 
-	// Add a binary file to the repo
 	binaryContent := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00}
 	writeFile(t, repoDir, "logo.png", string(binaryContent))
 	runGit(t, repoDir, "add", "logo.png")
@@ -298,7 +287,6 @@ func TestGetTaskDiff_TrackedBinaryFile(t *testing.T) {
 	}
 
 	worktreePath, _ := wm.WorktreePath(taskID)
-	// Modify the binary file
 	newContent := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03}
 	if err := os.WriteFile(filepath.Join(worktreePath, "logo.png"), newContent, 0o644); err != nil {
 		t.Fatalf("write binary file: %v", err)
@@ -309,7 +297,6 @@ func TestGetTaskDiff_TrackedBinaryFile(t *testing.T) {
 		t.Fatalf("GetTaskDiff: %v", err)
 	}
 
-	// Binary file should appear in Tracked map
 	if result.Tracked == nil {
 		t.Fatal("expected Tracked map to be non-nil")
 	}
@@ -337,7 +324,6 @@ func TestGetTaskDiff_LargeTextFile(t *testing.T) {
 	}
 
 	worktreePath, _ := wm.WorktreePath(taskID)
-	// Create a large text file (>1MB = 1048576 bytes)
 	largeContent := strings.Repeat("line of text\n", 81000) // 81000*13 = 1053000 bytes
 	if err := os.WriteFile(filepath.Join(worktreePath, "large.txt"), []byte(largeContent), 0o644); err != nil {
 		t.Fatalf("write large file: %v", err)
@@ -381,7 +367,6 @@ func TestIsBinaryExtension(t *testing.T) {
 func TestGetTaskDiff_DeletedBinaryFile(t *testing.T) {
 	repoDir, taskID, _, _, wm := setupTestRepo(t)
 
-	// Add a binary file to the repo
 	binaryContent := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00}
 	writeFile(t, repoDir, "logo.png", string(binaryContent))
 	runGit(t, repoDir, "add", "logo.png")
@@ -393,7 +378,6 @@ func TestGetTaskDiff_DeletedBinaryFile(t *testing.T) {
 	}
 
 	worktreePath, _ := wm.WorktreePath(taskID)
-	// Delete the binary file
 	if err := os.Remove(filepath.Join(worktreePath, "logo.png")); err != nil {
 		t.Fatalf("remove binary file: %v", err)
 	}
@@ -403,7 +387,6 @@ func TestGetTaskDiff_DeletedBinaryFile(t *testing.T) {
 		t.Fatalf("GetTaskDiff: %v", err)
 	}
 
-	// Deleted binary file should appear in Tracked map
 	if result.Tracked == nil {
 		t.Fatal("expected Tracked map to be non-nil")
 	}
@@ -419,23 +402,19 @@ func TestGetTaskDiff_DeletedBinaryFile(t *testing.T) {
 func TestGetTaskDiff_StagedFileWithBaseRef(t *testing.T) {
 	repoDir, taskID, _, _, wm := setupTestRepo(t)
 
-	// Create and commit a file on master
 	writeFile(t, repoDir, "hello.txt", "line1\nline2\n")
 	runGit(t, repoDir, "add", "hello.txt")
 	runGit(t, repoDir, "commit", "-m", "Initial")
 
-	// Create worktree on task branch
 	_, _, err := wm.CreateWorktree("test-project", taskID, "task/test-task", "")
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
 
 	worktreePath, _ := wm.WorktreePath(taskID)
-	// Modify and stage the file
 	writeFile(t, worktreePath, "hello.txt", "line1\nline2\nline3\nline4\nline5\nline6\n")
 	runGit(t, worktreePath, "add", "hello.txt")
 
-	// Debug: print raw git output
 	unstaged, _ := Run(worktreePath, "diff")
 	staged, _ := Run(worktreePath, "diff", "--staged", "master")
 	t.Logf("unstaged diff:\n%s", unstaged)
@@ -471,10 +450,8 @@ func runGitOutput(t *testing.T, dir string, args ...string) string {
 }
 
 func TestParseUnifiedDiffToFiles_BlankLinesHaveTextField(t *testing.T) {
-	// Verify that blank lines in a diff (empty context/added/removed lines)
-	// have the Text field serialized as an empty string, not omitted.
-	// This is critical for the frontend's enrichRowsWithInlineSegments,
-	// which pairs removed/added rows and accesses row.text.
+	// A blank diff row keeps Text as an empty string rather than omitting it: the frontend's
+	// enrichRowsWithInlineSegments pairs removed/added rows and reads row.text.
 	diff := `diff --git a/file.go b/file.go
 index abc1234..def5678 100644
 --- a/file.go
@@ -496,18 +473,15 @@ index abc1234..def5678 100644
 	}
 	file := files["file.go"]
 
-	// Verify row count and that blank lines have empty (not nil/missing) text
 	if len(file.Rows) == 0 {
 		t.Fatal("expected non-zero rows")
 	}
 
-	// Serialize to JSON and verify text field is always present
 	jsonBytes, err := json.Marshal(file.Rows)
 	if err != nil {
 		t.Fatalf("failed to marshal rows: %v", err)
 	}
 
-	// Parse back and verify each row has a "text" key
 	var rows []map[string]any
 	if err := json.Unmarshal(jsonBytes, &rows); err != nil {
 		t.Fatalf("failed to unmarshal rows: %v", err)
@@ -670,8 +644,8 @@ func TestGetTaskDiffKeepsABlankNewFile(t *testing.T) {
 	})
 }
 
-// A new file the size of a build artifact must not ship whole: the diff is capped, the panel is told
-// the file was cut and what it really held, and `skipTruncate` answers the rest on demand.
+// A new file the size of a build artifact must not ship whole: the diff is capped, the panel is told the file
+// was cut and what it held, and `skipTruncate` answers the rest on demand.
 func TestGetTaskDiffTruncatesLargeUntrackedFiles(t *testing.T) {
 	worktreeWith := func(t *testing.T, lines int) (*WorktreeManager, string) {
 		t.Helper()

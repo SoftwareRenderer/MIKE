@@ -36,8 +36,8 @@ func createBareRepo(t *testing.T, path string) {
 	}
 }
 
-// TestRepoNameFromGitURL verifies repository name extraction for both SSH and
-// HTTPS git URLs, plus local paths.
+// TestRepoNameFromGitURL reads the repository name out of SSH and HTTPS git URLs, and
+// out of local paths.
 func TestRepoNameFromGitURL(t *testing.T) {
 	cases := []struct {
 		url  string
@@ -79,8 +79,8 @@ func testProjectHandlerGranted(t *testing.T) (*ProjectHandler, string) {
 	return h, projID
 }
 
-// TestHandleCreateClone verifies that HandleCreate clones a repo into a
-// subdirectory of the target parent and creates the project from it.
+// TestHandleCreateClone clones a repo into a subdirectory of the target parent and
+// creates the project from it.
 func TestHandleCreateClone(t *testing.T) {
 	h, _ := testProjectHandlerGranted(t)
 	tmp := t.TempDir()
@@ -151,8 +151,8 @@ func makeCommittedRepo(t *testing.T, path string, commits int) string {
 	return "file://" + path
 }
 
-// TestHandleCloneStreamsProgress verifies that HandleClone streams clone
-// progress events and finishes with a done event carrying the new project.
+// TestHandleCloneStreamsProgress streams clone progress events and finishes with a done
+// event carrying the new project.
 func TestHandleCloneStreamsProgress(t *testing.T) {
 	h, _ := testProjectHandlerGranted(t)
 	tmp := t.TempDir()
@@ -234,7 +234,6 @@ func TestHandleCloneStreamsProgress(t *testing.T) {
 	if !git.IsGitRepo(wantPath) {
 		t.Fatal("clone target is not a git repository")
 	}
-	// The project must be persisted.
 	if _, err := h.store.GetProject(proj["id"].(string)); err != nil {
 		t.Fatalf("project not persisted: %v", err)
 	}
@@ -367,7 +366,7 @@ func TestHandleCloneRefusesWithOneTerminalErrorNamingTheCause(t *testing.T) {
 	}
 }
 
-// floatApprox checks if two floats are approximately equal within a tolerance.
+// floatApprox fails the test unless got is within tol of want.
 func floatApprox(t *testing.T, got, want, tol float64) {
 	t.Helper()
 	if got < want-tol || got > want+tol {
@@ -403,7 +402,6 @@ func testProjectHandlerWithStore(t *testing.T) (*ProjectHandler, string, *store.
 		hostRoot: fsutil.NewHostRoot(true, os.TempDir()),
 	}
 
-	// Create a test project
 	proj := &types.Project{
 		ID:   "test-proj",
 		Name: "test",
@@ -460,10 +458,9 @@ func doSandboxBuildRequest(t *testing.T, mux *http.ServeMux, projectID string) *
 	return rr
 }
 
-// TestHandleSandboxBuildNoDockerfilePath verifies the build endpoint rejects
-// builds when no Dockerfile path is configured. The frontend must persist the
-// selected Dockerfile path before triggering a build; otherwise the user sees
-// this exact error.
+// TestHandleSandboxBuildNoDockerfilePath refuses a build when no Dockerfile path is
+// configured. The frontend persists the selected Dockerfile path before it triggers a
+// build, so this is the message a person meets when that write did not happen.
 func TestHandleSandboxBuildNoDockerfilePath(t *testing.T) {
 	h, projID := testProjectHandler(t)
 
@@ -933,7 +930,6 @@ func TestApplyPricingPricesEachModelAgainstItsProvider(t *testing.T) {
 			},
 			wantModels: map[string]pricingModelWant{
 				"model-a": {cost: 0.0053, powerKwh: kwh(500.0, 5000)},
-				// prov-y quotes no cache read, so the cached tokens are free.
 				// prov-y quotes no cache read: (1800 * 1 + 200 * 0 + 300 * 2) / 1M
 				"model-b": {cost: 0.0024},
 			},
@@ -1048,10 +1044,9 @@ func TestApplyPricingPricesEachModelAgainstItsProvider(t *testing.T) {
 	}
 }
 
-// TestHandleCreateCloneRejectsHelperTransport verifies the end-to-end behaviour:
-// an `ext::` URL is refused with 400 and the payload never executes (no canary
-// file), even though git itself would honour it on a host that enables
-// protocol.ext.allow.
+// TestHandleCreateCloneRejectsHelperTransport refuses an `ext::` URL with 400 and never
+// executes the payload (no canary file), even though git itself would honour it on a host
+// that enables protocol.ext.allow.
 func TestHandleCreateCloneRejectsHelperTransport(t *testing.T) {
 	h, _ := testProjectHandlerGranted(t)
 	tmp := t.TempDir()

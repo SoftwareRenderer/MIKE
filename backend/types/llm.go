@@ -13,11 +13,8 @@ type Attachment struct {
 	Data     string `json:"data"` // base64, optionally a data: URL
 }
 
-// ImageSource carries base64 image data for a multi-modal content part.
-//
-// It is a named type rather than an inline struct field so that every place
-// building an image part does not have to re-declare the same anonymous shape.
-// Internally it holds raw base64; llama serializes it into OpenAI's
+// ImageSource carries base64 image data for a multi-modal content part. It holds raw base64;
+// the llama client serializes it into OpenAI's
 // {type:"image_url", image_url:{url:"data:<media>;base64,..."}} wire format.
 type ImageSource struct {
 	Type      string `json:"type"` // always "base64"
@@ -29,8 +26,7 @@ type ImageSource struct {
 type ContentPart struct {
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
-	// ImageSource is set only for image parts; serialized to OpenAI image_url
-	// format for the LLM API.
+	// ImageSource is set only for image parts.
 	ImageSource *ImageSource `json:"source,omitzero"`
 }
 
@@ -52,11 +48,10 @@ func NewImagePart(att Attachment) ContentPart {
 	}
 }
 
-// ContentParts builds the multi-modal content for a message: the text as the
-// leading part, then one image part per attachment (attachments with no data are
-// dropped). ok is false when attachmentsJSON is empty or unparseable, so the
-// caller falls back to plain-text content instead of sending a content-part
-// message the model may reject.
+// ContentParts builds the multi-modal content for a message: the text as the leading part, then
+// one image part per attachment (an attachment with no data is dropped). ok is false when
+// attachmentsJSON is empty or unparseable, so the caller sends plain-text content instead of a
+// content-part message the model may reject.
 func ContentParts(text, attachmentsJSON string) (parts []ContentPart, ok bool) {
 	if attachmentsJSON == "" {
 		return nil, false
@@ -150,7 +145,7 @@ type PromptTokensDetails struct {
 	CachedTokens int `json:"cached_tokens"`
 }
 
-// ChatUsage token usage stats from the LLM response.
+// ChatUsage is the token usage an LLM response reports.
 type ChatUsage struct {
 	PromptTokens        int                 `json:"prompt_tokens"`
 	PromptTokensDetails PromptTokensDetails `json:"prompt_tokens_details"`
@@ -159,7 +154,7 @@ type ChatUsage struct {
 	PredictedMs         int64               `json:"-"` // populated from timings after parse
 }
 
-// ChatTimings processing timings from the LLM response.
+// ChatTimings is the processing timing an LLM response reports.
 type ChatTimings struct {
 	CacheN      int     `json:"cache_n"`  // tokens served from KV cache
 	PromptN     int     `json:"prompt_n"` // tokens actually processed
@@ -185,12 +180,11 @@ type ChatResponse struct {
 	Metrics        *VllmMetrics        `json:"metrics,omitzero"`
 }
 
-// VllmMetrics carries the vLLM server-side timings the backend actually uses,
-// sent on the final frame next to usage. vLLM sends no timings block, so this is
-// its only timing source: time_to_first_token_ms is prompt processing,
-// generation_time_ms is generation. vLLM reports more (queue_time_ms,
-// mean_itl_ms, tokens_per_second); they are deliberately not captured — nothing
-// reads them, and this struct is never re-serialised to the client.
+// VllmMetrics carries the vLLM server-side timings this backend reads, sent on the final frame
+// beside usage. vLLM sends no timings block, so this is its only timing source:
+// time_to_first_token_ms is prompt processing, generation_time_ms is generation. vLLM reports more
+// (queue_time_ms, mean_itl_ms, tokens_per_second); none are captured — nothing reads them, and this
+// struct is never re-serialised to the client.
 type VllmMetrics struct {
 	TimeToFirstTokenMs float64 `json:"time_to_first_token_ms"`
 	GenerationTimeMs   float64 `json:"generation_time_ms"`
@@ -202,8 +196,8 @@ type StreamCallback func(choice ChatChoice)
 // PromptProgressCallback is called when the LLM sends prompt processing progress.
 type PromptProgressCallback func(progress PromptProgressData)
 
-// UsageCallback receives a snapshot of accumulated usage during streaming,
-// each time it changes (llama.cpp: per-frame timings; vLLM: the final usage
-// frame). The pointer is a copy, safe to retain. ChatStream's returned usage is
-// only available after the stream ends, which is too late for live stats.
+// UsageCallback receives a snapshot of accumulated usage during streaming, each time it changes
+// (llama.cpp: per-frame timings; vLLM: the final usage frame). The pointer is a copy, safe to
+// retain. The usage ChatStream returns is only available after the stream ends, which is too late
+// for live stats.
 type UsageCallback func(usage *ChatUsage)

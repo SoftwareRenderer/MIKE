@@ -26,7 +26,7 @@ func buildTestProject(repo string) *types.Project {
 }
 
 // useScratchRoot points MIKE's build scratch at a test directory. The scratch root is injected and starts
-// unset, with builds refused until something sets it, so a test that plans a build has to say where it writes.
+// unset, with builds refused until something sets it, so a test that plans a build must say where it writes.
 func useScratchRoot(t *testing.T) {
 	t.Helper()
 	previous := buildScratchRoot
@@ -214,8 +214,8 @@ func TestBuildContainerPublishesNoPorts(t *testing.T) {
 	}
 }
 
-// The guest command is what actually executes, so its shape is worth pinning: no pull, the archive as the
-// only network-shaped input, and the push as the only exit.
+// The guest command is what runs, so its shape is pinned: no pull, the archive as the only network-shaped
+// input, and the push as the only exit.
 func TestBuildContainerScriptPinsTheGuestContract(t *testing.T) {
 	project := buildTestProject(t.TempDir())
 	plan := testPlan(t, project)

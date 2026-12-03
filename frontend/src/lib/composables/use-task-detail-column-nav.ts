@@ -18,9 +18,9 @@ export function asChatScrollKey(key: string): ChatScrollKey | null {
 
 /**
  * How far a scroll key moves the chat transcript, in px, positive downward. A page leaves a band of the
- * page it came from on screen, so the reader keeps their place; the arrows move a whole viewport, which is
- * what they have always done here. The chat answers these keys wherever in the column the focus sits —
- * the transcript is not a tab stop, so the browser's own scroll keys would move some other scroll chain.
+ * page it came from on screen, so the reader keeps their place; the arrows move a whole viewport. The
+ * chat answers these keys wherever in the column the focus sits — the transcript is not a tab stop, so
+ * the browser's own scroll keys would move some other scroll chain.
  */
 export function chatScrollDelta(key: ChatScrollKey, viewportHeight: number): number {
     const page = Math.round(viewportHeight * 0.9);

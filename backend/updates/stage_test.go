@@ -247,7 +247,7 @@ func TestInstallPutsTheReleaseInPlace(t *testing.T) {
 		t.Errorf("the install rewrote the shipped sample with %q", got)
 	}
 
-	// The binary stays executable: a release that lands mode 0644 will not start.
+	// The binary stays executable: a release that lands mode 0644 does not start.
 	info, err := os.Stat(f.exe)
 	if err != nil {
 		t.Fatalf("stat: %v", err)
@@ -478,7 +478,7 @@ func TestAnInstallRefusesToReplaceABridgeOutsideTheInstall(t *testing.T) {
 	}
 }
 
-// The archive is our own file, so anything in it that is not one of ours is treated as an attack.
+// The archive is MIKE's own file, so anything in it that MIKE did not put there is treated as an attack.
 func TestUnpackRefusals(t *testing.T) {
 	top := "mike-server-1.4.2-linux-amd64"
 	cases := []struct {

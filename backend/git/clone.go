@@ -51,8 +51,8 @@ func clonePhaseName(segment string) string {
 // schemes git may use. Helper transports (ext:, fd:, python:) are absent on purpose.
 var CloneAllowedProtocols = []string{"http", "https", "git", "ssh", "file"}
 
-// CloneProtocolArgs returns arguments that disable git's executable helper transports (e.g. ext::),
-// preventing remote code execution via the URL scheme.
+// CloneProtocolArgs returns arguments that disable git's executable helper transports, ext:: among
+// them, which prevents remote code execution through the URL scheme.
 func CloneProtocolArgs() []string {
 	return []string{"-c", "protocol.ext.allow=never"}
 }
@@ -61,15 +61,15 @@ func CloneProtocolArgs() []string {
 //
 //	git -c protocol.ext.allow=never clone --progress <src> <dst>
 //
-// src must already be validated (see ValidateCloneURL); in particular it must
-// not start with '-', which git would read as a flag.
+// src must already be validated (see ValidateCloneURL()); in particular it must not start with '-',
+// which git would read as a flag.
 func CloneArgs(src, dst string) []string {
 	return append(CloneProtocolArgs(), "clone", "--progress", src, dst)
 }
 
-// ValidateCloneURL ensures a clone source is safe to pass to git. It rejects leading dashes,
-// helper transports (to prevent RCE), and unsupported schemes. It allows approved schemes,
-// scp-like SSH syntax, and local filesystem paths.
+// ValidateCloneURL accepts a clone source only on an allowed transport. It rejects a leading dash, the
+// remote-helper transports and an unsupported scheme, and accepts an approved scheme, scp-like SSH syntax and
+// a local filesystem path.
 func ValidateCloneURL(cloneURL string) error {
 	s := strings.TrimSpace(cloneURL)
 	if s == "" {
@@ -81,9 +81,9 @@ func ValidateCloneURL(cloneURL string) error {
 	if strings.ContainsAny(s, "\x00\n\r\v\f") {
 		return fmt.Errorf("clone source must not contain control characters")
 	}
-	// Remote-helper syntax (e.g. "ext::sh -c 'id'") never appears in a real URL and has
-	// no "://", so it is caught before the scheme rules. Only the text before a "://" is
-	// searched, so an IPv6 host (http://[::1]:8080/…) still passes.
+	// Remote-helper syntax (e.g. "ext::sh -c 'id'") never appears in a real URL and has no "://", so it is
+	// caught before the scheme rules. Only the text before a "://" is searched, so an IPv6 host
+	// (http://[::1]:8080/…) still passes.
 	head := s
 	if i := strings.Index(s, "://"); i >= 0 {
 		head = s[:i]
@@ -91,8 +91,8 @@ func ValidateCloneURL(cloneURL string) error {
 	if strings.Contains(head, "::") {
 		return fmt.Errorf("clone source must not use the git remote-helper transport syntax (::)")
 	}
-	// Scheme must be in CloneAllowedProtocols, compared verbatim: git's own check is
-	// case-sensitive, so "HTTPS://…" is refused as transport 'HTTPS'.
+	// The scheme must be in CloneAllowedProtocols, compared verbatim: git's own check is case-sensitive,
+	// so "HTTPS://…" is refused as transport 'HTTPS'.
 	if scheme, ok := cloneURLScheme(s); ok {
 		if !slices.Contains(CloneAllowedProtocols, scheme) {
 			return fmt.Errorf("clone source scheme %q is not allowed (allowed: %s; schemes are case-sensitive)",
@@ -100,8 +100,8 @@ func ValidateCloneURL(cloneURL string) error {
 		}
 		return nil
 	}
-	// No scheme: git picks an scp-style SSH remote or a local path by looking at
-	// the first ':' — text before it that holds no '/' is a host.
+	// No scheme: git picks an scp-style SSH remote or a local path by looking at the first ':' — text
+	// before it that holds no '/' is a host.
 	if i := strings.Index(s, ":"); i >= 0 {
 		if slash := strings.Index(s, "/"); slash < 0 || i < slash {
 			return validateScpLikeCloneURL(s, i)
@@ -111,8 +111,8 @@ func ValidateCloneURL(cloneURL string) error {
 	return nil
 }
 
-// cloneURLScheme returns the scheme of a "scheme://rest" URL, exactly as written
-// (git matches schemes case-sensitively, so the validator must not normalise it).
+// cloneURLScheme returns the scheme of a "scheme://rest" URL exactly as written: git matches schemes
+// case-sensitively, so the validator does not normalise it.
 func cloneURLScheme(s string) (string, bool) {
 	i := strings.Index(s, "://")
 	if i <= 0 {
@@ -129,10 +129,9 @@ func cloneURLScheme(s string) (string, bool) {
 	return scheme, true
 }
 
-// validateScpLikeCloneURL validates the scp-style SSH form `[user@]host:path`
-// (e.g. `git@github.com:org/repo.git`), the only scheme-less form git treats as a
-// remote. Looser shapes — whitespace, a second colon or slash in the host, an
-// empty path — are rejected.
+// validateScpLikeCloneURL validates the scp-style SSH form `[user@]host:path` (for example
+// `git@github.com:org/repo.git`), the only scheme-less form git treats as a remote. Looser shapes —
+// whitespace, a second colon or slash in the host, an empty path — are rejected.
 func validateScpLikeCloneURL(s string, colon int) error {
 	host, path := s[:colon], s[colon+1:]
 	if host == "" || path == "" {
@@ -165,17 +164,16 @@ func CloneEnv() []string {
 var submoduleProtocols = []string{"http", "https", "git", "ssh"}
 
 // submoduleEnv is CloneEnv with that narrower list, plus the pinned refusal of a redirect. widen is extra
-// environment a fixture appends, which os/exec's last-wins lets it override the allowlist with; production
-// passes none, and the function stays unexported so no call site can widen the fence.
+// environment a fixture appends, which os/exec's last-wins lets override the allowlist; production passes none,
+// and the function stays unexported so no call site can widen the fence.
 func submoduleEnv(widen []string) []string {
 	return envWithPinned(submodulePinned, append([]string{"GIT_ALLOW_PROTOCOL=" + strings.Join(submoduleProtocols, ":")}, widen...)...)
 }
 
-// CloneContext clones under ctx on the allowed transports, reporting the percentage whenever it
-// increases and the phase whenever it changes. Either report may be nil.
+// CloneContext clones under ctx on the allowed transports, reporting the percentage whenever it increases and
+// the phase whenever it changes. Either report may be nil.
 func CloneContext(ctx context.Context, src, dst string, onProgress func(percent int), onPhase func(phase string)) (string, error) {
-	// `git clone` is silent on stdout — stderr carries both progress and
-	// errors, so discarding stdout is safe.
+	// `git clone` is silent on stdout — stderr carries progress and errors — so stdout is discarded.
 	cmd := CommandContext(ctx, "", CloneArgs(src, dst)...)
 	cmd.Env = CloneEnv()
 	cmd.Stdout = io.Discard
@@ -196,8 +194,8 @@ func CloneContext(ctx context.Context, src, dst string, onProgress func(percent 
 	for scanner.Scan() {
 		line := scanner.Text()
 		_, _ = out.WriteString(line + "\n")
-		// Git rewrites the progress line in place with carriage returns, so one scanned line holds
-		// many updates.
+		// git rewrites the progress line in place with carriage returns, so one scanned line holds many
+		// updates.
 		if onPhase != nil {
 			for _, segment := range strings.Split(line, "\r") {
 				phase := clonePhaseName(segment)

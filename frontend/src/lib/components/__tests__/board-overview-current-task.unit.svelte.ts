@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render } from '@testing-library/svelte';
 
-// Regression: the Task View side board column must not scroll on its own while the
+// The Task View side board column must not scroll on its own while the
 // task detail is open. The executor broadcasts `task_updated` for the open task
 // several times a turn and App.svelte swaps in a new task object each time, so the
-// reveal effect has to key on the task id — keying on the object re-centred the
+// reveal effect has to key on the task id — keying on the object re-centres the
 // column on every frame.
 
 vi.mock('svelte/transition', () => ({ slide: vi.fn(), fade: vi.fn() }));
@@ -156,7 +156,7 @@ describe('BoardOverview — revealing the current task', () => {
 
     it('does not reach outside its own list for the card', async () => {
         // A floating task view renders the same task in a second instance; never
-        // grab a card outside this component's own list. The task isn't listed at
+        // grab a card outside this component's own list. The task is not listed at
         // all here, so only the foreign card exists.
         const outside = document.createElement('div');
         outside.className = 'card';

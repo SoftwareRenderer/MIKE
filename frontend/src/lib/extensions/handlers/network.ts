@@ -1,10 +1,10 @@
 /**
  * `network.proxy` — the ONLY network capability available to extensions.
  *
- * The sandboxed iframe has no session and cannot call `/api` itself. Instead
- * it asks the host to perform a request through the existing server-side proxy
- * endpoint `/api/extensions/{id}/proxy`, which enforces the manifest's domain
- * allowlist. This keeps all outbound traffic inside the trusted server gate.
+ * The sandboxed iframe has no session and cannot call `/api` itself. It asks the host to
+ * perform a request through the existing server-side proxy endpoint
+ * `/api/extensions/{id}/proxy`, which enforces the manifest's domain allowlist. Every
+ * outbound request therefore passes the server's gate.
  */
 import type { CapabilityDef } from '../types';
 import { apiFetch } from '$lib/api/helpers';
@@ -24,9 +24,9 @@ async function proxyRequest(
         body: JSON.stringify({ url: args.url, method, body: args.body || '' }),
     });
     if (!res.ok) {
-        // Thrown, never rendered: `dispatch` catches a handler throw and posts it to the extension frame as a
-        // JSON-RPC error. The reason is thrown inline rather than built in a `msg` local, which would read
-        // like display copy.
+        // Thrown, never rendered: the channel catches a handler throw and posts it to the
+        // extension frame as a failed response. The reason is thrown inline rather than built
+        // in a `msg` local, which would read like display copy.
         const body = await res.json().catch(() => null);
         if (body?.error) throw new Error(String(body.error));
         throw new Error(`proxy request failed (${res.status})`);

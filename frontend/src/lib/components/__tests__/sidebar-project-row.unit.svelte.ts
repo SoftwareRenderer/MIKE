@@ -4,12 +4,10 @@ import { render } from '@testing-library/svelte';
 import Sidebar from '$lib/components/App/Sidebar.svelte';
 import type { Project } from '$lib/types';
 
-// Mock the Icon component
 vi.mock('$lib/components/Icon.svelte', () => ({
     default: () => '',
 }));
 
-// Mock SVG imports
 vi.mock('$lib/assets/icons/shield.svg?raw', () => ({ default: '' }));
 vi.mock('$lib/assets/icons/shield-off.svg?raw', () => ({ default: '' }));
 

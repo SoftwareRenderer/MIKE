@@ -342,7 +342,7 @@ var loaderStateMessages = []string{
 	"This file is within module",
 }
 
-// isLoaderStateDiagnostic reports if a diagnostic is a loader state message.
+// isLoaderStateDiagnostic reports whether a diagnostic is a loader state message.
 func isLoaderStateDiagnostic(d LSPDiagnostic) bool {
 	if d.Source != "go list" {
 		return false
@@ -476,7 +476,7 @@ func (te *TaskExecutor) collectTurnDiagnostics(setup *taskExecSetup, lc *loopCon
 	queueAdvisory(lc, a)
 }
 
-// diagnosticsChanged reports if diagnostics have changed since last pass.
+// diagnosticsChanged reports whether diagnostics have changed since last pass.
 func diagnosticsChanged(lc *loopContext, text string) bool {
 	if text == lc.lastDiagnosticsText {
 		return false

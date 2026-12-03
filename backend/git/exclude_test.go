@@ -16,7 +16,7 @@ import (
 // package that imports it, and the literal is what these tests are pinning.
 const uploadsPattern = ".mike-uploads/"
 
-// excludedUploadWorktree builds a task worktree, excludes the uploads directory the way the upload path
+// excludedUploadWorktree builds a task worktree, excludes the uploads directory as the upload path
 // does, and leaves one uploaded file in it.
 func excludedUploadWorktree(t *testing.T, taskID string) (repoDir, wtPath string, wm *WorktreeManager) {
 	t.Helper()
@@ -90,7 +90,7 @@ func TestEnsureExcludedFollowsAGitdirPointerToTheSharedGitDir(t *testing.T) {
 		t.Error("a .git directory was invented inside the nested checkout")
 	}
 
-	// The proof that matters: git reads exclude from the common dir, so the nested checkout must obey it.
+	// git reads exclude from the common dir, so the nested checkout must obey it.
 	uploads := filepath.Join(nested, ".mike-uploads")
 	if err := os.MkdirAll(uploads, 0o700); err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestEnsureExcludedFollowsAGitdirPointerToTheSharedGitDir(t *testing.T) {
 	}
 }
 
-// The pattern is unanchored for a reason: exclude patterns are relative to the checkout root, and a task's
+// The pattern is unanchored: exclude patterns are relative to the checkout root, and a task's
 // worktree lives below it at `.worktrees/<taskID>/`. This is the fixture that reproduces that shape.
 func TestExcludedUploadsAreHiddenInAWorktreeInsideTheProject(t *testing.T) {
 	tmpDir := t.TempDir()

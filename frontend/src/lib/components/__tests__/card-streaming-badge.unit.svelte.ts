@@ -3,9 +3,7 @@ import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { t } from '$lib/i18n';
 
-// ============================================================
 // CARD STATUS BADGE — reactive sources
-// ============================================================
 // Two async inputs must both re-render the badge: the streaming-task store and the task's
 // execution_state. A badge that read the store without tracking it keeps showing "Running"
 // after the turn ended — invisible to a test that renders only once.

@@ -27,7 +27,7 @@ func TestParseStatus(t *testing.T) {
 			t.Errorf("ParseStatus(%q) = not-ok, want ok", s)
 		}
 	}
-	// The shapes a stray client value actually arrives in: a typo, a different case,
+	// The shapes a stray client value arrives in: a typo, a different case,
 	// a padded value, and the empty string a partial-update request may send.
 	for _, s := range []string{"baklog", "in-progress", "Backlog", " done", "", "reviewed", "DONE"} {
 		got, ok := ParseStatus(s)

@@ -16,7 +16,7 @@
      * name it can print is the pack's own, from the registry index.
      *
      * The decision, the install and the dismissal record all live in
-     * `$lib/services/locale-offer.svelte.ts`; this renders state and fires two
+     * `$lib/services/locale-offer.svelte.ts`; this renders state and handles two
      * clicks.
      */
     let state = $derived(localeOffer.state);

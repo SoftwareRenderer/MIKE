@@ -36,7 +36,7 @@ func TestAPITokenStoresOnlyTheDigest(t *testing.T) {
 		t.Errorf("token_hash = %q, want the digest %q", stored, wantHash)
 	}
 
-	// The secret must be absent from the bytes an attacker would actually steal, not merely
+	// The secret is absent from the bytes an attacker would steal, not only
 	// invisible to the accessor.
 	if raw := string(dbBytes(t, s, dbPath)); strings.Contains(raw, secret) {
 		t.Error("the plaintext token is present in the database file")

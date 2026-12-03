@@ -1,7 +1,7 @@
-// Package textedit is the grammar of the edit_file tool: every replacement is located in the original
-// content, the call is refused whole if one cannot be placed, and the rest is built in one forward
-// pass. The server runs it for a task that is not sandboxed and the bridge for one that is, so a
-// refusal reaches the model in one wording whichever half held the file.
+// Package textedit is the grammar of the edit_file tool: every replacement is located in the
+// original content, the call is refused whole when one cannot be placed, and the rest is built in
+// one forward pass. The server runs it for a task that is not sandboxed and the bridge runs it for
+// one that is, so a refusal reaches the model in one wording whichever half held the file.
 package textedit
 
 import (
@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// ErrNoEdits answers a call that arrived with an empty edit list. Each caller checks it before reading
-// the file, so Apply never sees one.
+// ErrNoEdits answers a call that arrived with an empty edit list. Every caller checks it before
+// reading the file, so Apply never sees an empty list.
 var ErrNoEdits = errors.New("no edits provided")
 
 // Edit is one replacement: text the file holds, and the text that takes its place.

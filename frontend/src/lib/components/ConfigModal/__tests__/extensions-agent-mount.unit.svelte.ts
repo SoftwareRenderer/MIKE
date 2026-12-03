@@ -18,7 +18,7 @@ function agentCapabilities(mounts: object[] | undefined) {
 
 /**
  * An installed agent as the extension endpoint reports it. `stored` is rewritten into the field order the
- * server uses, because the dialog must not report a change just because the order differs.
+ * server uses, because a difference in order alone is not a change to report.
  */
 function agentExtension(id: string, name: string, capabilities: object, stored?: object[], enabled = true): Extension {
     const config: Record<string, any> = {};

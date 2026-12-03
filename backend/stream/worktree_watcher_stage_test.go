@@ -59,7 +59,7 @@ func TestHandleEventMapsGitIndexEventToTask(t *testing.T) {
 	}
 }
 
-// TestWorktreeWatcherStageBroadcast: stage/unstage trigger a diff broadcast.
+// TestWorktreeWatcherStageBroadcast: a stage or an unstage reaches the board as a diff broadcast.
 func TestWorktreeWatcherStageBroadcast(t *testing.T) {
 	projID := "test-project"
 	f := newWatcherFixture(t, projID, "test")
@@ -99,14 +99,13 @@ func TestWorktreeWatcherStageBroadcast(t *testing.T) {
 		t.Fatalf("watch task: %v", err)
 	}
 
-	// Drain the initial broadcast after Watch (task may have existing changes).
+	// Watch broadcasts the changes a worktree already holds.
 	drainBroadcasts(broadcasts)
 
-	// Modify a tracked file in the worktree.
 	testgit.WriteFile(t, worktreePath, "README.md", "# Test\nchanged\n")
 	waitForBroadcast(t, broadcasts, "file modification")
 
-	// Stage the file: git add. Expect a broadcast with README.md in StagedPaths.
+	// A git add stages the path, and the frame names it.
 	cmd := exec.Command("git", "-C", worktreePath, "add", "--", "README.md")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git add failed: %v: %s", err, out)
@@ -116,7 +115,7 @@ func TestWorktreeWatcherStageBroadcast(t *testing.T) {
 		t.Fatalf("after stage: expected README.md in StagedPaths, got %v", ev.StagedPaths)
 	}
 
-	// Unstage the file: git reset HEAD. Expect a broadcast with README.md removed.
+	// A git reset removes that staged path.
 	cmd = exec.Command("git", "-C", worktreePath, "reset", "HEAD", "--", "README.md")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git reset failed: %v: %s", err, out)

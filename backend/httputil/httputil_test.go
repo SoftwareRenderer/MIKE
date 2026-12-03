@@ -14,7 +14,7 @@ import (
 	"mike/pkg/logging"
 )
 
-// decodeError reads the {"error": "..."} envelope JSONError/Fail write.
+// decodeError reads the {"error": "..."} envelope `JSONError()` and `Fail()` write.
 func decodeError(t *testing.T, body []byte) string {
 	t.Helper()
 	var got map[string]string
@@ -30,7 +30,6 @@ func TestFailAnswersNotFoundWithTheCallersMessage(t *testing.T) {
 		err  error
 	}{
 		{name: "bare taxonomy sentinel", err: errs.ErrNotFound},
-		// The shape the store actually returns: an entity sentinel wrapping it.
 		{name: "entity sentinel", err: fmt.Errorf("task %w", errs.ErrNotFound)},
 		{name: "wrapped by the caller", err: fmt.Errorf("resolve worktree: %w", fmt.Errorf("task %w", errs.ErrNotFound))},
 	} {
@@ -74,7 +73,7 @@ func TestFailTurnsAnyOtherErrorIntoServerFaultWithoutLeakingDetail(t *testing.T)
 	}
 }
 
-// A nil error is a handler bug; answering 500 surfaces it instead of a phantom 404.
+// TestFailTreatsNilErrorAsServerFault: a nil error is a handler bug, and the 500 is what surfaces it.
 func TestFailTreatsNilErrorAsServerFault(t *testing.T) {
 	// Captured rather than discarded: silence is indistinguishable from "the fault was never
 	// logged", which is the thing the sibling test asserts happens.
@@ -137,10 +136,9 @@ func TestFailTreatsCancellationAsNotAFault(t *testing.T) {
 	}
 }
 
-// A git subprocess failure carries git's stderr: absolute paths, the remote's URL, driver text. An
-// operation-classified fault answers 500 with MIKE's own sentence and puts the cause in the log, which is
-// the reverse of the hand-written 500 it replaces — that one showed the panel the path and left the server
-// with no trace of the failure at all. The sentence survives the caller's own wrapping on the way out,
+// A git subprocess failure carries git's stderr: absolute paths, the remote's URL, driver
+// text. An operation-classified fault answers 500 with MIKE's own sentence and puts the
+// cause in the log. The sentence survives the caller's own wrapping on the way out,
 // because a producer returns the operation from inside a helper.
 func TestFailAnswersAServerFaultWithMIKEsOwnSentenceAndLogsTheCause(t *testing.T) {
 	const cause = `exit status 128
@@ -169,8 +167,8 @@ fatal: not a git repository: /home/operator/.worktrees/frost-amber-quartz/.git`
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Fragments, not the whole string: slog quotes the message, so a cause carrying a newline is
-			// escaped on the way to the buffer and never appears as one substring.
+			// Fragments, not the whole string: slog quotes the message, so a cause carrying
+			// a newline is escaped on the way to the buffer and never appears as one substring.
 			logged, restore := logging.TestSink()
 			defer restore()
 
@@ -198,8 +196,8 @@ fatal: not a git repository: /home/operator/.worktrees/frost-amber-quartz/.git`
 	}
 }
 
-// Fault's contract, stated once: 500, the operation's sentence in the body, the cause in the log. A
-// handler that reaches for a status code re-opens the question of how much of the cause to show.
+// Fault's contract, stated once: 500, the operation's sentence in the body, the cause in the
+// log.
 func TestFaultAnswersWithTheOperationAndLogsTheCause(t *testing.T) {
 	logged, restore := logging.TestSink()
 	defer restore()

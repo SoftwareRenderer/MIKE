@@ -18,8 +18,8 @@ import (
 	"unicode/utf8"
 )
 
-// Manifest validation: a malformed syntax profile or a duplicated file type is rejected at install
-// time instead of stored and left to degrade silently. Same spirit as mount_policy.go.
+// Manifest validation refuses a malformed syntax profile or a duplicated file type at install,
+// rather than storing it and degrading afterwards.
 
 // Validate checks an extension's file types and syntax profiles. A bad manifest
 // is never persisted; it is rejected on install, update and PUT.
@@ -71,13 +71,12 @@ func (c *LSPConfig) Validate() error {
 		}
 	}
 
-	// The sandbox block holds three things the runtime acts on directly. Each is checked here,
-	// where a manifest is refused rather than stored and then worked around at every start.
+	// The sandbox block is checked here, where a manifest is refused, rather than stored and worked
+	// around at every start.
 	if c.Sandbox != nil {
-		// The host directory is a grant: asked of a human, never read from a manifest. An extension that
-		// names a directory on the machine it happens to be installed on has declared where *it* looks and
-		// then reached for the host. Nothing here is derived from a container path either, so a manifest
-		// cannot name a host directory by not filling one in.
+		// The host directory is a grant a person gives, never text a manifest carries: a manifest declares
+		// where the server looks inside its own container and reaches nothing on this machine. Nothing here
+		// derives from a container path either, so a manifest cannot name a host directory by omission.
 		if c.Sandbox.DependencyHostPath != "" {
 			return fmt.Errorf("capabilities.lsp.sandbox.dependency_host_path is a grant the user applies under Settings -> Extensions and may not come from a manifest (got %q)", c.Sandbox.DependencyHostPath)
 		}
@@ -94,14 +93,13 @@ func (c *LSPConfig) Validate() error {
 	return nil
 }
 
-// envName is a shell variable name: the only thing a manifest may name in dependency_cache.env.
-// An assignment ("GOMODCACHE=/x") or a value with a metacharacter in it is refused here rather
-// than sorted out where it is applied, and the value is not the manifest's to give anyway.
+// envName is a shell variable name: the only thing a manifest may name in dependency_cache.env. An
+// assignment or a value with a metacharacter is refused here, and the value is not the manifest's to give.
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// Validate checks a declared dependency location. It checks the *declaration*,
-// never whether some host directory exists: that is the user's setting and the
-// runtime's problem, and a manifest cannot be held to a machine it does not run on.
+// Validate checks a declared dependency location. It checks the declaration, never whether some
+// host directory exists: that is a person's setting and the runtime's business, and a manifest
+// cannot be held to a machine it does not run on.
 func (d *DependencyCache) Validate() error {
 	if d == nil {
 		return nil
@@ -115,22 +113,20 @@ func (d *DependencyCache) Validate() error {
 	if !envName.MatchString(d.Env) {
 		return fmt.Errorf("env %q is not a variable name — letters, digits and underscore, not starting with a digit", d.Env)
 	}
-	// The cache is mounted read-only, always, and a server that cannot write where it thinks
-	// its state lives publishes nothing at all about a file it cannot load. Refuse the location here,
-	// where the message can be acted on, rather than unmounting it in silence at every container start.
+	// The cache is always mounted read-only, and a server that cannot write where it believes its state
+	// lives publishes nothing about a file it cannot load. Refusing the location here gives a message a
+	// person can act on, rather than an unmounted cache at every container start.
 	//
-	// A manifest that still carries the removed `read_only` key validates and ignores it, and that
-	// silence is deliberate: the registry pins already published point at commits whose manifests have
-	// the key, so refusing it would be an install failure for an extension that asks for nothing.
+	// A manifest that still carries `read_only` validates and the key is ignored: registry pins point at
+	// commits whose manifests have it, so refusing the key would fail an install that asks for nothing.
 	if ShadowsToolState(d.ContainerPath) {
 		return fmt.Errorf("container_path %q covers the server's own writable state (the container's tmpfs or its user's .cache) — point it at a location the server only reads from", d.ContainerPath)
 	}
 	return nil
 }
 
-// validateReloadFiles checks the paths that trigger a server recycle. A path that
-// escapes the workspace or names the whole tree would recycle the server on every
-// turn of every project.
+// validateReloadFiles checks the paths that trigger a server recycle. A path that escapes the
+// workspace or names the whole tree would recycle the server on every turn of every project.
 func validateReloadFiles(files []string) error {
 	for _, f := range files {
 		trimmed := strings.TrimSpace(f)
@@ -152,9 +148,8 @@ func validateReloadFiles(files []string) error {
 	return nil
 }
 
-// Validate checks the environment gate. A gate whose check is empty would be
-// stored, run as nothing, and read as "the workspace is fine" forever — which is
-// the silence this whole field exists to prevent.
+// Validate checks the environment gate. A gate whose check names no command is a health check that
+// answers nothing, and storing one leaves the silence this field exists to prevent.
 func (g *EnvironmentGate) Validate() error {
 	if g == nil {
 		return nil
@@ -172,13 +167,13 @@ func (g *EnvironmentGate) Validate() error {
 
 // declaresNames reports whether the profile asks for the shape rules: a called name is a function, an
 // upper-case name is a type. Only an explicit true counts — a profile whose only declaration is
-// `capitalized_types: false` declares nothing, and the refusal below is the answer it deserves.
+// `capitalized_types: false` declares nothing, and `Validate()` refuses it.
 func (s SyntaxSpec) declaresNames() bool {
 	return (s.CapitalizedTypes != nil && *s.CapitalizedTypes) || (s.CallAsFunction != nil && *s.CallAsFunction)
 }
 
-// Validate checks one syntax profile; the grammar builder cannot guess what a
-// half-declared delimiter meant.
+// Validate checks one syntax profile; the grammar builder cannot guess what a half-declared
+// delimiter meant.
 func (s SyntaxSpec) Validate() error {
 	if s.LineComment == "" && len(s.LineComments) == 0 && s.BlockComment == nil && len(s.Strings) == 0 && len(s.Pairs) == 0 &&
 		len(s.Keywords) == 0 && len(s.Types) == 0 && len(s.Constants) == 0 && len(s.Builtins) == 0 && !s.Numbers && !s.declaresNames() {
@@ -251,13 +246,13 @@ func (s SyntaxSpec) Validate() error {
 
 // --- Translation packs (capabilities.i18n) -------------------------------------
 //
-// A pack is data: two paths inside its own directory and a language tag. Everything that makes
-// that promise true is checked here, where the manifest is refused, because the alternative is a
-// pack that fails in the browser (a catalog that will not parse), in the next executor turn (a
-// template that will not compile), or in the host (a path that resolved somewhere else).
+// A pack is data: two paths inside its own directory and a language tag. Everything that makes that
+// promise true is checked here, where the manifest is refused, because the alternative is a pack that
+// fails in the browser (a catalog that will not parse), in the next executor turn (a template that will
+// not compile), or in the host (a path that resolved somewhere else).
 
-// langSubtag is a bare BCP-47 language subtag: 2-3 letters for a primary subtag ("zh", "fr"),
-// 5-8 for an extended one. Nothing may follow it — see validateLocale for why the region form is
+// langSubtag is a bare BCP-47 language subtag: 2-3 letters for a primary subtag ("zh", "fr"), 5-8
+// for an extended one. Nothing may follow it — see `validateLocale()` for why the region form is
 // refused rather than reduced.
 var langSubtag = regexp.MustCompile(`^(?:[a-z]{2,3}|[a-z]{5,8})$`)
 
@@ -266,9 +261,8 @@ var langSubtag = regexp.MustCompile(`^(?:[a-z]{2,3}|[a-z]{5,8})$`)
 // spelling its path in one of the two ways a browser would follow.
 var externalRef = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
 
-// Validate checks a translation pack's declaration shape. The files it points
-// at are the caller's business — see validateI18N, which checks both once the
-// pack is on disk.
+// Validate checks a translation pack's declaration shape. The files it points at are the caller's
+// business — see `validateI18N()`, which checks both once the pack is on disk.
 func (c *I18NConfig) Validate() error {
 	if c == nil {
 		return nil
@@ -282,10 +276,10 @@ func (c *I18NConfig) Validate() error {
 	return validateAssetRelPath("capabilities.i18n.prompts_dir", c.PromptsDir, false)
 }
 
-// Validate checks a css pack's declaration shape. `css_url` is the one manifest field the
-// browser resolves before any of this package can run: the theme stylesheet is put in a <link>
-// and, because it must be right on the first frame, into the storage the pre-paint script in
-// index.html reads. The same refusals the i18n paths get apply here for the same reason.
+// Validate checks a css pack's declaration shape. `css_url` is the one manifest field the browser
+// resolves before any of this package can run: the theme stylesheet is put in a <link> and, because
+// it must be right on the first frame, into the storage the pre-paint script in index.html reads.
+// The same refusals the i18n paths get apply here for the same reason.
 func (c *CSSConfig) Validate() error {
 	if c == nil {
 		return nil
@@ -322,10 +316,10 @@ func (c *UIConfig) Validate() error {
 
 // validateLocale accepts one bare language subtag.
 //
-// Strict on purpose, and the error says so: "zh-CN" and "zh-TW" are not the same language, and a
-// core that silently truncated a region tag would hand a Traditional-Chinese reader a pack that
-// decided for them. One tag per pack is also what makes the registry's pre-install offer — a
-// browser language matched against the index — mean the same thing on both sides.
+// Strict deliberately: "zh-CN" and "zh-TW" are not the same language, and a core that silently
+// truncated a region tag would hand a Traditional-Chinese reader a pack that decided for them. One
+// tag per pack is also what makes the registry's pre-install offer — a browser language matched
+// against the index — mean the same thing on both sides.
 func validateLocale(locale string) error {
 	if strings.TrimSpace(locale) == "" {
 		return fmt.Errorf("capabilities.i18n.locale is required — a bare language subtag such as \"zh\", \"fr\" or \"ko\"")
@@ -334,8 +328,8 @@ func validateLocale(locale string) error {
 		return nil
 	}
 	// Only claim the lowercase rule when that is the whole mistake. "zh-CN" has an uppercase letter
-	// *and* a region, and its author needs to hear about the region — telling them to lowercase it
-	// would send them off with a tag that is still refused.
+	// and a region, and its author needs to hear about the region: telling them to lowercase it would
+	// send them off with a tag that is still refused.
 	if langSubtag.MatchString(strings.ToLower(locale)) {
 		return fmt.Errorf("capabilities.i18n.locale %q must be lowercase — a language tag is matched as written", locale)
 	}
@@ -347,10 +341,10 @@ func validateLocale(locale string) error {
 // path into a log line or an error message.
 const maxPackAssetPathLen = 200
 
-// validateAssetRelPath is the containment rule for every path a manifest declares
-// inside its own directory: the i18n catalog, the prompt overlay, a stylesheet. The
-// browser turns each one into a request against this server, so a path that escapes
-// the directory with `..` would be an authenticated read of anything the app serves.
+// validateAssetRelPath is the containment rule for every path a manifest declares inside its own
+// directory: the i18n catalog, the prompt overlay, a stylesheet. The browser turns each one into a
+// request against this server, so a path that escapes the directory with `..` would be an
+// authenticated read of anything the app serves.
 func validateAssetRelPath(where, value string, required bool) error {
 	if value == "" {
 		if required {
@@ -384,10 +378,9 @@ func validateAssetRelPath(where, value string, required bool) error {
 	return nil
 }
 
-// packFilePath resolves a pack-relative path inside the pack's directory and
-// proves the result is still inside it. The lexical check above is the readable
-// error; this is the enforcement, because filepath.Join collapses what a check
-// like the one above refused to see.
+// packFilePath resolves a pack-relative path inside the pack's directory and proves the result is
+// still inside it. The lexical check above is the readable error; this is the enforcement, because
+// filepath.Join collapses what a check like the one above refused to see.
 func packFilePath(packDir, rel string) (string, bool) {
 	rel = strings.TrimSpace(rel)
 	if rel == "" || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" {
@@ -401,8 +394,8 @@ func packFilePath(packDir, rel string) (string, bool) {
 	return full, true
 }
 
-// validateI18N refuses a manifest whose i18n block cannot be used as declared.
-// Pass extDir "" when nothing was fetched.
+// validateI18N refuses a manifest whose i18n block cannot be used as declared. Pass extDir "" when
+// nothing was fetched.
 func validateI18N(caps *Capabilities, extDir string) error {
 	c := caps.GetI18N()
 	if c == nil {
@@ -426,8 +419,7 @@ func validateI18N(caps *Capabilities, extDir string) error {
 }
 
 // otherCapabilityNames lists every capability key declared beside i18n, in the order Capabilities
-// declares them. The names are what the refusal quotes: an author has to be told which field to
-// delete, not that something about the manifest is wrong.
+// declares them. The names are what the refusal quotes: an author has to be told which field to delete.
 func (c *Capabilities) otherCapabilityNames() []string {
 	if c == nil {
 		return nil
@@ -457,29 +449,27 @@ func (c *Capabilities) otherCapabilityNames() []string {
 	return others
 }
 
-// pluralCategories are the forms `Intl.PluralRules` can answer with. A counted message may
-// be shipped as one of these instead of a string — {"card.tasks": {"one": "…", "other": "…"}} —
-// because "1 task / 3 tasks" is not one string with a plural inside it, and each language
-// decides its own forms: some answer one/other, some one/few/many/other, and some only ever
-// `other`, which is why `other` is required and sufficient. The frontend parses and renders
-// exactly this shape (`parseCatalog` and `I18nRuntime.render` in `$lib/i18n`), so the two
-// halves accept the same packs: refusing here what the runtime would render, or accepting
-// what it would silently drop, are the same bug in opposite directions.
+// pluralCategories are the forms `Intl.PluralRules` can answer with. A counted message may ship as
+// one of these instead of a string — {"card.tasks": {"one": "…", "other": "…"}} — because "1 task /
+// 3 tasks" is not one string, and each language decides its own forms: some answer one/other, some
+// one/few/many/other, and some only ever `other`, which is why `other` is required and sufficient.
+// The frontend parses exactly this shape (`parseCatalog` and `I18nRuntime.render` in `$lib/i18n`),
+// so refusing here what the runtime would render, or accepting what it would drop, is the same bug
+// in opposite directions.
 var pluralCategories = map[string]bool{
 	"zero": true, "one": true, "two": true, "few": true, "many": true, "other": true,
 }
 
-// validateCatalogValue accepts a translated string or a plural table of them,
-// refusing everything else with the offending value quoted into the message —
-// the installer shows this string, and "app.title is null" is the diagnosis.
+// validateCatalogValue accepts a translated string or a plural table of them, refusing everything
+// else with the offending value quoted into the message — the installer shows this string, and
+// "app.title is null" is the diagnosis.
 func validateCatalogValue(messagesURL, key string, value jsontext.Value) error {
 	notAString := fmt.Errorf("capabilities.i18n.messages_url %q: %s is %s, not a translated string — every value is a string or a plural table of them, and a null renders as a blank where a label belongs", messagesURL, key, value)
 	if len(value) == 0 {
 		return notAString
 	}
-	// Decoded as `any` rather than into a string: a JSON null must be refused (it is the
-	// loader being handed nothing where a label belongs), and a nested object is only a
-	// plural table if its keys say so.
+	// Decoded as `any` rather than into a string: a JSON null must be refused (it is the loader being handed
+	// nothing where a label belongs), and a nested object is a plural table only if its keys say so.
 	var decoded any
 	if err := json.Unmarshal(value, &decoded); err != nil {
 		return notAString
@@ -494,10 +484,9 @@ func validateCatalogValue(messagesURL, key string, value jsontext.Value) error {
 	return validatePluralForms(messagesURL, key, forms)
 }
 
-// validatePluralForms refuses a table from which no form could be selected: an
-// unknown category is a typo that would never be read, a non-string form is the
-// null problem again, and a table without `other` has no answer for the counts
-// its own language has no name for.
+// validatePluralForms refuses a table from which no form could be selected: an unknown category is
+// a typo that would never be read, a non-string form is the null problem again, and a table without
+// `other` has no answer for the counts its own language has no name for.
 func validatePluralForms(messagesURL, key string, forms map[string]any) error {
 	names := slices.Sorted(maps.Keys(forms))
 	for _, name := range names {
@@ -514,10 +503,9 @@ func validatePluralForms(messagesURL, key string, forms map[string]any) error {
 	return nil
 }
 
-// validateI18NFiles reads the declared assets. A catalog that will not parse is not
-// discovered when the interface first paints in another language, and a template
-// that will not compile is not discovered mid-turn: both are refused here, once,
-// at install.
+// validateI18NFiles reads the declared assets. A catalog that will not parse is not discovered when
+// the interface first paints in another language, and a template that will not compile is not
+// discovered mid-turn: both are refused here, once, at install.
 func validateI18NFiles(c *I18NConfig, packDir string) error {
 	msgPath, ok := packFilePath(packDir, c.MessagesURL)
 	if !ok {
@@ -531,9 +519,9 @@ func validateI18NFiles(c *I18NConfig, packDir string) error {
 	if err := json.Unmarshal(data, &catalog); err != nil {
 		return fmt.Errorf("capabilities.i18n.messages_url %q is not a message catalog — a JSON object of message key to translated string: %w", c.MessagesURL, err)
 	}
-	// Decoded as raw values rather than straight into map[string]string, which would take a JSON
-	// null as the empty string. A null is not a translation: it is the loader being handed nothing
-	// where a label belongs, and it is a mistake a translator makes with a find-and-replace.
+	// Decoded as raw values rather than straight into map[string]string, which would take a JSON null
+	// as the empty string. A null is not a translation: it is the loader being handed nothing where a
+	// label belongs, and a mistake a translator makes with a find-and-replace.
 	keys := slices.Sorted(maps.Keys(catalog))
 	for _, key := range keys {
 		if err := validateCatalogValue(c.MessagesURL, key, catalog[key]); err != nil {
@@ -560,14 +548,14 @@ func validateI18NFiles(c *I18NConfig, packDir string) error {
 			return nil
 		}
 		count++
-		// Named relative to the pack, not by the absolute path: this string reaches the browser
-		// as the install failure, and it has to say which of the pack's own files broke.
+		// Named relative to the pack, not by the absolute path: this string reaches the browser as the
+		// install failure, and it has to say which of the pack's own files broke.
 		name, relErr := filepath.Rel(packDir, path)
 		if relErr != nil {
 			name = filepath.Base(path)
 		}
-		// Parsed with the renderer's own function names: an unregistered function is a parse
-		// error, so a check that parsed without them would refuse a template the loader accepts.
+		// Parsed with the renderer's own function names: an unregistered function is a parse error, so a
+		// check that parsed without them would refuse a template the loader accepts.
 		if _, parseErr := template.New(filepath.Base(path)).Funcs(prompts.FuncMap()).ParseFiles(path); parseErr != nil {
 			return fmt.Errorf("%s does not parse as a prompt template: %w", name, parseErr)
 		}
@@ -576,8 +564,8 @@ func validateI18NFiles(c *I18NConfig, packDir string) error {
 	if err != nil {
 		return fmt.Errorf("capabilities.i18n.prompts_dir: %w", err)
 	}
-	// A directory that overrides nothing is the dependency-cache failure again: the declaration
-	// reads as a translated prompt set, and every turn silently renders the English original.
+	// A directory that overrides nothing is the dependency-cache failure again: the declaration reads
+	// as a translated prompt set, and every turn silently renders the English original.
 	if count == 0 {
 		return fmt.Errorf("capabilities.i18n.prompts_dir %q contains no %s file — drop the declaration or ship the templates it promises", c.PromptsDir, templateExt)
 	}

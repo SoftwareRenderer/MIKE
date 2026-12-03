@@ -1,7 +1,6 @@
-// Package llmadapter adapts MIKE's OpenAI-compatible LLM request format to
-// provider-specific formats. Mappings are declarative data (typically shipped
-// by `llm`-type extensions in a mappings file) and selected by provider base
-// URL prefix.
+// Package llmadapter adapts MIKE's OpenAI-compatible LLM request to the format a provider expects. A
+// mapping is data, which an `llm`-type extension usually ships in a mappings file, and is selected by the
+// provider base URL's prefix.
 package llmadapter
 
 import (
@@ -12,7 +11,7 @@ import (
 	"sync"
 )
 
-// Template variables available in header values and set-rule values.
+// The template variables available to a header value and to a set-rule value.
 const (
 	varReasoningEffort = "reasoning_effort"
 	varModel           = "model"
@@ -20,26 +19,25 @@ const (
 
 // Mapping describes how to adapt MIKE's request for one provider.
 type Mapping struct {
-	// Provider base-URL prefix. Matches if base equals prefix or is followed by '/'
-	// (e.g. 'https://openrouter' does not match 'https://openrouter.ai').
+	// Match is a provider base-URL prefix. A base matches when it equals the prefix or continues it with
+	// a '/': "https://openrouter" does not match "https://openrouter.ai".
 	Match string `json:"match"`
-	// Template-resolved headers. Headers with unresolved {{placeholders}} are skipped.
+	// Headers to add after template resolution; one whose value still holds a {{placeholder}} is skipped.
 	Headers map[string]string `json:"headers,omitempty"`
-	// Body transforms the request body in place.
+	// Body rewrites the request body in place.
 	Body BodyRules `json:"body"`
 }
 
-// BodyRules describes request-body transformations, applied in the order:
-// remove, remove_if, set.
+// BodyRules describes request-body transformations, applied in the order remove, remove_if, set.
 type BodyRules struct {
 	Remove []string `json:"remove,omitempty"`
-	// Deletes key only when referenced key is absent (e.g. drop tool_choice when no tools are sent).
+	// RemoveIf deletes a key when the key it names is absent: it drops tool_choice when no tools are sent.
 	RemoveIf map[string]string  `json:"remove_if,omitempty"`
 	Set      map[string]SetRule `json:"set,omitempty"`
 }
 
-// UnmarshalJSON accepts set entries either as a plain-string shorthand
-// (SetRule{Value: s}) or as a full SetRule object.
+// UnmarshalJSON accepts a set entry either as a plain-string shorthand (SetRule{Value: s}) or as a
+// full SetRule object.
 func (b *BodyRules) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		Remove   []string          `json:"remove"`
@@ -76,22 +74,26 @@ func (b *BodyRules) UnmarshalJSON(data []byte) error {
 
 // SetRule describes how to set one JSON body path.
 type SetRule struct {
-	// Variable used for gating and table lookups. If empty, uses the first placeholder in the string value.
+	// Variable used for gating and for a table lookup; when empty, the first placeholder names it.
 	From string `json:"from,omitempty"`
-	// Value to write: a string (template-resolved), a scalar (verbatim), or a map (lookup table with optional '*' fallback).
+	// Value to write: a template-resolved string, a scalar verbatim, or a lookup table with a '*' fallback.
 	Value any `json:"value,omitzero"`
-	// Rule applies only if resolved 'from' value is in this list. Gated rules with no resolvable variable never apply.
+	// The rule applies only when the resolved From value is in this list. A gated rule with no
+	// resolvable variable never applies.
 	When []string `json:"when,omitempty"`
 }
 
+// Adapter holds the mapping set and answers which mapping one provider URL matches. The set is replaced
+// as a whole, so a read never sees half of an update.
 type Adapter struct {
 	mu       sync.RWMutex
 	mappings []Mapping
 }
 
+// NewAdapter returns an adapter that matches nothing until a mapping set is installed.
 func NewAdapter() *Adapter { return &Adapter{} }
 
-// SetMappings replaces the active mapping set. First match wins.
+// SetMappings replaces the active mapping set. The first match wins.
 func (a *Adapter) SetMappings(mappings []Mapping) {
 	a.mu.Lock()
 	a.mappings = mappings
@@ -112,7 +114,8 @@ func (a *Adapter) Adapt(baseURL, model, effort string, body map[string]any) (hea
 	for k, tpl := range m.Headers {
 		v := resolveTemplate(tpl, vars)
 		if v == "" || strings.Contains(v, "{{") {
-			// Empty or unresolved — skip rather than send a blank/garbage header.
+			// An empty value or an unresolved template is not sent: a provider would read
+			// {{model}} as a literal value.
 			continue
 		}
 		headers[k] = v
@@ -142,6 +145,7 @@ func matchPrefix(base, prefix string) bool {
 	return strings.HasPrefix(base, prefix+"/")
 }
 
+// MappingsFromJSON decodes the JSON of a mappings file into a mapping set.
 func MappingsFromJSON(data []byte) ([]Mapping, error) {
 	var ms []Mapping
 	if err := json.Unmarshal(data, &ms); err != nil {
@@ -159,8 +163,8 @@ func applyBody(rules BodyRules, body map[string]any, vars map[string]string) {
 			delete(body, key)
 		}
 	}
-	// Deterministic order, shallow paths before deeper ones: a set on a parent
-	// path is applied before (and thus cannot clobber) a set on a child path.
+	// Sorted order puts a shallow path before a deeper one, so a set on a parent path lands before,
+	// and therefore cannot overwrite, a set on a child path.
 	paths := make([]string, 0, len(rules.Set))
 	for p := range rules.Set {
 		paths = append(paths, p)
@@ -185,12 +189,11 @@ func (r SetRule) resolve(vars map[string]string) (any, bool) {
 		from = firstPlaceholder(r.placeholderString())
 	}
 	if isTable && from == "" {
-		// A lookup table needs a variable to look up by: skip the rule.
+		// A lookup table needs a variable to look up by, so the rule is skipped.
 		return nil, false
 	}
 	if len(r.When) > 0 {
 		if from == "" {
-			// When-gated but no variable to gate on: never apply.
 			return nil, false
 		}
 		v := vars[from]
@@ -288,7 +291,7 @@ func firstPlaceholder(s string) string {
 	return strings.TrimSpace(s[i+2 : i+j])
 }
 
-// resolveTemplate replaces {{var}} using vars. Unresolved placeholders are left intact.
+// resolveTemplate replaces each {{var}} from vars. An unresolved placeholder is left intact.
 func resolveTemplate(tpl string, vars map[string]string) string {
 	for k, v := range vars {
 		tpl = strings.ReplaceAll(tpl, "{{"+k+"}}", v)

@@ -1,11 +1,9 @@
 /**
  * A WebSocket frame that is not JSON is dropped, not thrown.
  *
- * Both sockets used to `JSON.parse` inside `onmessage`, where a throw disappears into
- * the browser's event loop: the frame is lost, the socket stays open, and the app
- * believes it is current. These cases hold the three things that matter — the frame is
- * discarded, the connection survives it, and the NEXT frame still works — because a
- * guard that closed the socket instead would trade a lost frame for a lost session.
+ * A throw inside `onmessage` disappears into the browser's event loop: the frame is lost, the socket
+ * stays open, and the app believes it is current. These cases hold the three things that matter — the
+ * frame is discarded, the connection survives it, and the next frame still works.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { parseStreamFrame } from '../helpers';

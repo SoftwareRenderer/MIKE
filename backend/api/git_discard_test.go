@@ -53,7 +53,7 @@ func fileExists(repoPath, name string) bool {
 	return err == nil
 }
 
-// TestHandleProjectDiscardPaths_HeadDecidesRevertFromDelete covers the state machine one path can be
+// TestHandleProjectDiscardPaths_HeadDecidesRevertFromDelete: the state machine one path can be
 // in: an edit reverts, a delete comes back, an untracked file goes, and a staged entry has its index
 // half removed before the file. A discard is one click, not "unstage, then revert", and the last row
 // shows HEAD deciding per path inside one request rather than for the batch as a whole.
@@ -223,7 +223,7 @@ func removeFile(t *testing.T, repoPath, name string) {
 	}
 }
 
-// With no commits there is nothing to revert to, so every listed entry is removed.
+// TestHandleProjectDiscardPaths_NoCommitsYet: with no commits there is nothing to revert to, so every listed entry is removed
 func TestHandleProjectDiscardPaths_NoCommitsYet(t *testing.T) {
 	h, s, _, _ := newTestGitHandler(t)
 	repoPath := testgit.EmptyRepo(t)
@@ -250,7 +250,7 @@ func TestHandleProjectDiscardPaths_NoCommitsYet(t *testing.T) {
 	}
 }
 
-// The panel never lists an ignored file; a request naming one must not delete it.
+// TestHandleProjectDiscardPaths_LeavesIgnoredFileAlone: the panel never lists an ignored file; a request naming one must not delete it.
 func TestHandleProjectDiscardPaths_LeavesIgnoredFileAlone(t *testing.T) {
 	mux, repoPath := discardFixture(t)
 	testgit.WriteFile(t, repoPath, ".gitignore", "build/\n")
@@ -319,7 +319,7 @@ func TestHandleProjectDiscardPaths_RefusesAPathOutsideTheRepo(t *testing.T) {
 	}
 }
 
-// An empty list is a caller error naming its field, not a write of nothing.
+// TestHandleProjectDiscardPaths_RejectsEmptyPathList: an empty list is a caller error naming its field, not a write of nothing.
 func TestHandleProjectDiscardPaths_RejectsEmptyPathList(t *testing.T) {
 	mux, _ := discardFixture(t)
 

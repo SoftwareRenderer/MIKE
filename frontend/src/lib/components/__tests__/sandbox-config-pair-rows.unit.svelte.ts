@@ -31,7 +31,7 @@ function one<T extends Element>(container: HTMLElement, selector: string): T {
 }
 
 /** A row's text as it is painted: whitespace between two flex halves is not rendered, so only the glyphs
- *  a row actually writes are compared. */
+ *  a row writes are compared. */
 function visible(el: Element): string {
     return (el.textContent ?? '').replace(/\s+/g, '');
 }

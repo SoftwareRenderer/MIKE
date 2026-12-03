@@ -22,7 +22,7 @@ import (
 // sandboxRecreate describes a mid-turn rebuild of a running task's container.
 type sandboxRecreate struct {
 	reason string // reason for rebuild (e.g. "mode change")
-	// connErrCode is the error code reported if the new bridge doesn't answer.
+	// connErrCode is the error code reported if the new bridge does not answer.
 	connErrCode string
 	opts        sandbox.SandboxOpts
 	// underLock applies state changes in the same write as the new callbacks.

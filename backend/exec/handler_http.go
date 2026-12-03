@@ -109,7 +109,6 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("send %s went unclaimed: %v", msgID, err)
 	}
 
-	// Broadcast echo to WS clients
 	echoData := map[string]any{"id": msgID, "role": "user", "content": req.Content}
 	if threadID != "" {
 		echoData["thread_id"] = threadID

@@ -56,7 +56,6 @@
     function formatKwh(kwh: number | undefined): string {
         if (!kwh || kwh === 0) return '-';
         if (kwh >= 1) return `${kwh.toFixed(3)} kWh`;
-        // Show Wh for small values
         const wh = kwh * 1000;
         if (wh >= 1) return `${wh.toFixed(1)} Wh`;
         return `${(wh * 1000).toFixed(0)} mWh`;
@@ -116,7 +115,6 @@
             {:else if !stats || sortedModels.length === 0}
                 <div class="empty">{t('settings.stats.empty')}</div>
             {:else}
-                <!-- Overall summary -->
                 <div class="summary-card">
                     <div class="summary-row">
                         <div class="summary-item">
@@ -160,7 +158,6 @@
                     <p class="settings-note" role="note" data-testid="stats-reset-locked">{t('settings.stats.resetRestricted')}</p>
                 {/if}
 
-                <!-- Per-model breakdown -->
                 <table class="model-table">
                     <thead>
                         <tr>
@@ -221,7 +218,6 @@
         padding: 20px;
     }
 
-    /* Summary card */
     .summary-card {
         background: var(--color-surface-2);
         border: 1px solid var(--color-border);
@@ -258,7 +254,6 @@
         letter-spacing: 0.05em;
     }
 
-    /* Model table */
     .model-table {
         width: 100%;
         border-collapse: collapse;

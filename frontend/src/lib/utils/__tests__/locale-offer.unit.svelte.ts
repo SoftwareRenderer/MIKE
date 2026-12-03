@@ -9,13 +9,13 @@ import {
     type LocaleOfferRecord,
 } from '../locale-offer';
 
-// The whole first-run policy is here, and none of it needs a browser, a server or
-// a registry: the resolver is given the browser language, the index, the installed
-// extensions and the record, and answers offer/no-offer-with-a-reason. The four
-// "must hold" cases and every "say nothing" case are each one test.
+// The whole first-run policy is here, and none of it needs a browser, a server or a registry: the
+// resolver is given the browser language, the index, the installed extensions and the record, and
+// answers offer or no-offer-with-a-reason. Each of the four "must hold" cases and each "say nothing"
+// case is one test.
 //
-// `.svelte.ts` because the resolver reuses `resolveI18NPack`, whose module graph
-// reaches the i18n runtime's `$state`.
+// `.svelte.ts` because the resolver reuses `resolveI18NPack`, whose module graph reaches the i18n
+// runtime's `$state`.
 
 function makePack(opts: {
     name: string;
@@ -130,11 +130,10 @@ describe('resolveLocaleOffer — when it offers', () => {
     });
 
     it('reads the entry by primary subtag too, so a pre-rule index does not go silent', () => {
-        // A pack may only declare a bare subtag (`validateLocale` refuses "zh-CN"), but the
-        // registry index is a published file, not a validated one: an entry generated before
-        // that rule still has to reach the reader it was written for. Both spellings are the
-        // same language here, so the choice between them is the name tie-break, not a guess
-        // about which region the reader wanted.
+        // A pack may declare only a bare subtag (`validateLocale` refuses "zh-CN"), but the registry
+        // index is a published file, not a validated one, so an entry carrying a region still reaches
+        // the reader it was written for. Both spellings are one language here, so the name tie-break
+        // decides between them, not a guess about the region the reader wanted.
         const base = makeEntry({ name: 'locale-zh', locale: 'zh', display_name: '中文' });
         const legacy = makeEntry({ name: 'locale-zh-cn', locale: 'zh-CN', display_name: '简体中文' });
         const both = resolveLocaleOffer({ browserLanguage: 'zh-CN', registry: [legacy, base], extensions: [], record: null });
@@ -169,11 +168,10 @@ describe('resolveLocaleOffer — when it says nothing', () => {
             ...over,
         });
 
-    /**
-     * Why a case was refused. `LocaleOfferDecision` is a discriminated union, and
-     * `.reason` on the union is not something TypeScript narrows through an
-     * expectation — so the narrowing happens here, where an offer that should not
-     * have happened fails loudly instead of reading as `undefined`.
+    /** why is why a case was refused. `LocaleOfferDecision` is a discriminated union, and
+     * `.reason` is not something TypeScript narrows through an expectation, so the narrowing
+     * happens here: an offer that should not have happened fails loudly rather than reading as
+     * `undefined`.
      */
     const whyNot = (over: Parameters<typeof ask>[0] = {}): LocaleOfferReason => {
         const decision = ask(over);
@@ -229,9 +227,9 @@ describe('resolveLocaleOffer — when it says nothing', () => {
     });
 
     it('counts an installed-but-disabled pack as no pack enabled, and still does not offer it', () => {
-        // Rule 1 is about *enabled* packs, so a disabled one does not reach
-        // 'pack-enabled' — it stops at 'installed-entry', because installing it
-        // again would 409 and a pack the user switched off was their decision.
+        // Rule 1 is about *enabled* packs, so a disabled one does not reach 'pack-enabled' — it stops
+        // at 'installed-entry', because installing it again would 409 and switching it off was the
+        // user's decision.
         const disabled = makePack({ name: 'locale-ja', locale: 'ja', enabled: false });
         expect(whyNot({ extensions: [disabled] })).toBe('installed-entry');
     });
@@ -257,9 +255,8 @@ describe('resolveLocaleOffer — when it says nothing', () => {
     });
 
     it('does not offer an entry the user already has installed', () => {
-        // Registry identity is `<author-slug>/<name>`: `Tester/locale-ja` and an
-        // installed extension with author "Tester" and name `locale-ja` are the
-        // same pack, and installing it again answers 409.
+        // Registry identity is `<author-slug>/<name>`: `Tester/locale-ja` and an installed extension
+        // with author "Tester" and name `locale-ja` are the same pack, and installing it again answers 409.
         const installed = makePack({ name: 'locale-ja', author: 'Tester', enabled: false });
         expect(whyNot({ extensions: [installed] })).toBe('installed-entry');
     });
