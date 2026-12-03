@@ -64,9 +64,8 @@
     const terminalPanel = useLazyComponent(() => import('./TerminalPanel.svelte'));
 
     /**
-     * Open the project terminal (terminal button and open-terminal shortcut).
-     * When the task detail is open, initialize that task's worktree first if
-     * it does not exist yet.
+     * openTerminal opens the project terminal, from the terminal button or the open-terminal shortcut.
+     * With the task detail open, the task's worktree is created first when it does not exist.
      */
     async function openTerminal(): Promise<void> {
         terminalPanel.load();
@@ -112,9 +111,9 @@
     let visibilityRetryTimer: ReturnType<typeof setTimeout> | null = null; // retry refresh after network stabilizes
 
     /**
-     * Put a board on screen, if the project it was fetched for is still the one being looked at.
-     * Each async board path captures the id before its awaits and hands it here, so a response for
-     * a project the user has switched away from cannot replace the board they are now on.
+     * Put a board on screen, if the project it was fetched for is still the one being looked at. Each
+     * async board path captures the id before its awaits and hands it here, so a response for a project
+     * the person switched away from cannot replace the board on screen.
      *
      * `'live'` is a board the server answered, so it is mirrored and resets the age line. `'mirror'`
      * keeps the age it carries and gets this browser's queued writes replayed onto it.
@@ -144,7 +143,7 @@
     }
 
     $effect(() => {
-        // The board on screen tells the notifier which Review cards the user can already see, and the
+        // The board on screen tells the notifier which Review cards the person can already see, and the
         // explorer janitor which tasks have finished or gone and so keep no open files.
         const board = appStore.board;
         const projectId = appStore.selectedProject?.id;
@@ -157,7 +156,7 @@
     });
 
     $effect(() => {
-        // What the user opens, and which Review column they are looking at, is them having seen it.
+        // What the person opens, and which Review column they are looking at, is them having seen it.
         const openTaskId = appStore.selectedTask?.id || uiStore.floatingTask?.taskId || null;
         reviewNotifier.observeAttention(openTaskId, uiStore.reviewColumnInViewOf);
     });
@@ -171,10 +170,9 @@
     }
 
     let projectCounts: Record<string, { backlog: number; in_progress: number; review: number }> = $state({});
-    // Cached done-task diff stats, keyed "<projectId>:<taskId>". Done-task diffs
-    // are immutable (pinned BaseCommit..BranchTip), so entries persist in
-    // IndexedDB across sessions: on project subscribe they're declared via
-    // known_stats and the server skips re-sending the stats frame.
+    // Cached done-task diff stats, keyed "<projectId>:<taskId>". Done-task diffs are immutable (pinned
+    // BaseCommit..BranchTip), so entries persist in IndexedDB across sessions: on project subscribe they
+    // are declared via known_stats and the server skips re-sending the stats frame.
     let doneStatsCache: Record<string, { updated_at: string; stats: DiffStatsEntry }> = $state({});
     let boardRefreshPending = false; // deduplicate rapid refreshBoard calls
     let showFileBrowserVal = $state(false);
@@ -287,7 +285,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     // The router writes the address bar but holds no project list, so the shell hands it the answer.
     urlRouter.declareFileRoots(explorerRootsFor);
 
-    // Handle browser back/forward
     async function handlePopState() {
         const url = urlRouter.read();
         const projectId = url.project;
@@ -464,8 +461,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                 const merged = mergeTaskUpdateIntoBoard(board.tasks || [], updatedTask, appStore.selectedProject?.id ?? '');
                 if (!merged) return;
                 appStore.board = { ...board, tasks: merged };
-                // A frame this connection was sent is server-answered state, so the mirror and the
-                // age line follow it.
+                // A frame from this connection is server-answered state, so the mirror and the age line
+                // follow it.
                 const project = appStore.selectedProject;
                 if (project) {
                     mirrorBoard(project.id, { tasks: merged });
@@ -504,8 +501,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             },
             onCommitStatus: (task_id: string, status: 'queued' | 'processing') => {
                 const project = appStore.selectedProject;
-                // The frame names no project, so the board on screen decides whether the task is
-                // ours — the slot is one per project, and another project's task would occupy it.
+                // The frame names no project, so the board on screen decides whether the task belongs to
+                // it — the slot is one per project, and another project's task would occupy it.
                 if (project && appStore.tasks.some(t => t.id === task_id)) {
                     commitQueueStore.set(project.id, { taskID: task_id, status });
                 }
@@ -517,7 +514,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                     sandboxStatsStore.set(task_id, event.data as SandboxMemoryStats);
                     return;
                 }
-                // Dispatch to the task's TaskChat
                 const floatingId = uiStore.floatingTask?.taskId;
                 if ((appStore.selectedTask && appStore.selectedTask.id === task_id) ||
                     (floatingId && floatingId === task_id)) {
@@ -530,8 +526,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             },
             onExtensionChange: handleExtensionChange,
         }, {
-            // Declare which done-task stats we already have, so the server
-            // can skip re-sending them on (re)subscribe.
+            // Declares which done-task stats this browser already has, so the server can skip
+            // re-sending them on (re)subscribe.
             getKnownStats: (projectId: string) => {
                 const prefix = projectId + ':';
                 const known: Record<string, string> = {};
@@ -558,16 +554,13 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     async function loadAppData(mode: 'live' | 'mirror') {
         const mirrored = mode === 'mirror';
         try {
-            // Restore offline action queue from IndexedDB
             await loadQueue();
-            // Flush queued actions via HTTP immediately (don't wait for WebSocket to connect)
+            // The queue is flushed over HTTP at once, without waiting for the WebSocket to connect.
             flushQueueNow();
-            // After offline queue is flushed, replace optimistic tasks with real ones from HTTP responses
             onQueueFlushed((_optimisticIds, resolvedTasks) => {
                 // Replace optimistic tasks with their latest real state
                 // resolvedTasks has: optimisticId → createTask result, AND realId → latest update (start/move/etc.)
                 applyResolvedTasksToBoard(appStore, resolvedTasks);
-                // Clear cache indicator after flush succeeds
                 sessionBoot.servingFromCache = false;
                 reportRefusedWrites();
             });
@@ -590,7 +583,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                 }
                 // The landing replayed this project's queued writes already; a second pass opens a
                 // second card.
-                // Check if data was served from cache
                 sessionBoot.servingFromCache = isFromCache(projs);
             }
             // Best-effort each: a server that answers one and not the other still paints what it can.
@@ -689,9 +681,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         if (urlRafId !== null) cancelAnimationFrame(urlRafId);
     });
 
-    // Detect external URL changes (e.g., page.goto() in Playwright, direct URL navigation).
-    // Uses requestAnimationFrame with throttling — only checks when frame fires,
-    // skips if URL hasn't changed. ~10-60ms latency vs 500ms setInterval.
+    // Detects an external URL change, such as page.goto() in Playwright or direct URL navigation. The
+    // check runs on a frame and skips an unchanged URL: 10-60ms latency against 500ms for setInterval.
     let urlRafId: number | null = null;
 
     function checkUrlChange() {
@@ -708,9 +699,9 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         return () => { if (urlRafId !== null) cancelAnimationFrame(urlRafId); };
     });
 
-    // Function to restore task from URL after board loads.
-    // When task is not on the board (e.g., created via API, board stream
-    // hasn't pushed yet), refresh board from server to pick up new tasks.
+    // restoreTaskFromUrl() puts the URL's task on screen after the board loads. When the task is not on
+    // the board — the API created it, or the board stream has not pushed it yet — the board is re-read
+    // from the server.
     async function restoreTaskFromUrl() {
         const taskId = urlRouter.task;
         if (!taskId || !appStore.selectedProject) return;
@@ -718,7 +709,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         let task = appStore.tasks.find(t => t.id === taskId);
         if (!task) {
             try {
-                // Refresh board to pick up tasks created via API
+                // The board is re-read so a task the API created appears.
                 const b = await getBoard(projectId);
                 if (!applyBoard(b, projectId, boardSource(b))) return;
                 task = appStore.tasks.find(t => t.id === taskId);
@@ -760,10 +751,9 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         uiStore.showCardDetail = false;
     }
 
-    /** Hydrate cached done-task stats (IndexedDB) into the in-memory cache and the
-     * diff-stats store so cards render immediately and the next
-     * subscribe can declare them via known_stats. A cache miss just means the
-     * server sends the stats as usual. */
+    /** Hydrate cached done-task stats (IndexedDB) into the in-memory cache and the diff-stats store, so
+     * cards render immediately and the next subscribe can declare them via known_stats. A cache miss
+     * means the server sends the stats as usual. */
     async function hydrateDoneTaskStats(projectId: string, projectTasks: Task[]) {
         const pending = projectTasks.filter(t => t.status === 'done' && !doneStatsCache[`${projectId}:${t.id}`]);
         if (pending.length === 0) return;
@@ -790,9 +780,9 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         diffStatsStore.fillAbsent(toAdd);
     }
 
-    /** The board of the project just opened, as IndexedDB last saw it; dropped if that project is no longer
-     * on screen, or if a board for it has already landed. `final` marks the offline screen's copy, which no
-     * live board follows. */
+    /** The board of the project that was just opened, as IndexedDB last saw it; dropped if that project
+     * is no longer on screen, or if a board for it has already landed. `final` marks the offline screen's
+     * copy, which no live board follows. */
     async function showCachedBoard(projectId: string, final = false): Promise<void> {
         let entry: { data: unknown; cachedAt: number } | null = null;
         try {
@@ -814,12 +804,11 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         const projectId = appStore.selectedProject.id;
         boardRefreshPending = true;
         try {
-            // Wait for pending queue flush
             await waitForFlush();
             const b = await getBoard(projectId);
             if (!applyBoard(b, projectId, boardSource(b))) return;
             void hydrateDoneTaskStats(projectId, appStore.tasks);
-            // Update selected task reference to point to fresh object from API
+            // The selection is re-pointed at the board's copy of the task.
             const task = appStore.selectedTask;
             if (task) {
                 const fresh = appStore.tasks.find(t => t.id === task.id);
@@ -827,7 +816,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                     appStore.selectedTask = fresh;
                 }
             }
-            // Live data received — clear cache indicator
             sessionBoot.servingFromCache = isFromCache(b);
         } catch {
             // A board that did not answer leaves the one on screen untouched; the age line counts
@@ -845,7 +833,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     /** Silently refresh all cached data after reconnection. No flicker, no URL changes. */
     async function silentRefresh() {
         try {
-            // Wait for pending queue flush
             await waitForFlush();
             // If any read fell back to the mirror, the screen is still showing cached data: a reconnecting
             // socket says nothing about whether the data arrived.
@@ -858,7 +845,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                 const b = await getBoard(projectId);
                 fromMirror = fromMirror || isFromCache(b);
                 if (applyBoard(b, projectId, boardSource(b))) {
-                    // Update selected task reference
                     { const sel = appStore.selectedTask; if (sel) {
                         const fresh = appStore.tasks.find(t => t.id === sel.id);
                         if (fresh) {
@@ -888,7 +874,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     });
 
     function clearTaskDetail() {
-        // Push URL first so the subscription sees updated URL
+        // The URL is pushed first, so the subscription sees the updated address.
         urlRouter.write({ project: appStore.selectedProject?.id }, true, true);
         appStore.selectedTask = null;
         uiStore.showCardDetail = false;
@@ -956,8 +942,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         // A clone's placeholder has no row on the server: no board, mirror, subscription or setting to
         // ask of it.
         const pending = !!p.cloning;
-        // The list on screen belongs to the project the user left; the new project's own cached copy
-        // replaces it, never the old project's cards.
+        // The list on screen belongs to the person the project was switched away from; the new project's
+        // own cached copy replaces it, never the old project's cards.
         if (wasDifferentProject) {
             appStore.board = null;
             if (!pending) void showCachedBoard(p.id);
@@ -971,7 +957,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         } else {
             // The screen on screen is the `view` the new project's address bar has to keep naming.
             const viewParam = urlRouter.currentView();
-            // Re-mount explorer view for the new project (only on project switch, not initial load)
             if (wasProjectSwitch && urlRouter.remountExplorers()) fsEventQueue = [];
             // Preserve task param from URL — restoreTaskFromUrl needs it after the board loads.
             urlRouter.write({ project: p.id, task: appStore.selectedTask?.id || urlRouter.task, view: viewParam, file: urlRouter.file || null }, false, push);
@@ -984,7 +969,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                 // there is no board to restore a task onto or to subscribe with.
                 if (!appStore.board || appStore.selectedProject?.id !== p.id) return;
             } else {
-                // Boot fired the replay without awaiting it, so this read can overtake the rows it changes.
+                // Boot started the replay without awaiting it, so this read can overtake the rows it changes.
                 await waitForFlush();
                 const b = await getBoard(p.id);
                 if (!applyBoard(b, p.id, boardSource(b))) return;
@@ -995,20 +980,17 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             if (wasDifferentProject && isMobileCtx.isMobile) {
                 boardFocus = { projectId: p.id, column: resolveBoardLandingColumn(boardTasks) };
             }
-            // Restore task from URL after board loads (await so task detail renders before return)
+            // restoreTaskFromUrl() is awaited so the task detail renders before the return.
             await restoreTaskFromUrl();
-            // Hydrate cached done-task stats BEFORE subscribing so the
-            // known_stats handshake is in place when the server builds the
-            // initial payload (skips re-sending stats we already have).
+            // The cached stats are hydrated before subscribing, so the known_stats handshake is in place
+            // when the server builds the initial payload and skips stats this browser already has.
             await hydrateDoneTaskStats(p.id, boardTasks);
-            // Subscribe to project for real-time updates
             if (appStream) {
                 appStream.subscribeProject(p.id);
             }
         } catch (e) {
             console.error('Failed to load board:', e);
             if (appStore.selectedProject?.id !== p.id) return;
-            // Fallback: load board from cache if available
             try {
                 const cachedBoard = await getBoardCache<BoardData>(boardCacheKey(p.id));
                 if (cachedBoard && applyBoard(cachedBoard, p.id, 'mirror')) {
@@ -1040,8 +1022,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     }
 
     /** A created extension lands on its board the way an added project does, then opens its first task
-     *  the way a card click does. A start the server refused still opens: the card's Start button is
-     *  where that is fixed. */
+     *  the way a card click does. A start the server refused still opens: the card's Start button is where
+     *  the person acts on it. */
     async function handleOpenCreatedExtension(project: Project, task: Task) {
         if (!appStore.projects.some(p => p.id === project.id)) {
             appStore.projects = [...appStore.projects, project];
@@ -1128,7 +1110,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     function toggleSidebar() {
         collapsed = !collapsed;
         appStore.sidebarCollapsed = collapsed;
-        // Manage focus: when collapsing, focus the toggle button; when expanding, focus the first project
+        // Focus moves for real: collapsing focuses the toggle button, expanding focuses the first project
+        // row.
         queueMicrotask(() => {
             if (collapsed) {
                 (document.querySelector('.desktop-collapse-btn') as HTMLElement | null)?.focus();
@@ -1138,7 +1121,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         });
     }
 
-    // Track whether sidebar was auto-collapsed for tablet Explorer (so we can restore it)
+    // Set when the tablet Explorer collapsed the sidebar, so the close can restore it.
     let sidebarAutoCollapsed = $state(false);
 
     /** Check if viewport is tablet-sized (>768px and <=1024px). */
@@ -1199,7 +1182,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             const rest = appStore.projects;
             clearTaskDetail();
             if (rest.length > 0) {
-                // Auto-select next project (or previous if it was the last)
                 selectProject(rest[Math.min(Math.max(index, 0), rest.length - 1)]);
             } else {
                 clearProjectScreen();
@@ -1215,7 +1197,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
 
     async function handleSandboxSaved() {
         uiStore.showSandboxConfig = false;
-        // Refresh projects list to pick up changes
         try {
             const projs = await getProjects();
             appStore.projects = projs || [];
@@ -1233,9 +1214,9 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         }
     }
 
-    // Opening a FULL task view replaces the floating task view (if any) — on the opening, not as a standing
-    // ban. The board stream replaces `selectedTask` on every frame, so a standing ban destroys the window the
-    // Create-Subtask flow opens on purpose above the parent it is talking about.
+    // Opening the full task view replaces the floating task view, on the opening only. The board stream
+    // replaces `selectedTask` on every frame, so a standing ban destroys the window the Create-Subtask
+    // flow opens on purpose above the parent it is talking about.
     let fullViewWasOpen = false;
     $effect(() => {
         const openId = uiStore.showCardDetail ? appStore.selectedTask?.id ?? '' : '';
@@ -1246,7 +1227,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     });
 </script>
 
-<!-- Login gate -->
 {#if sessionBoot.isLoadingAuth}
     <div class="loading-screen">
         <img class="loading-icon" src={mikeIcon} width="96" height="96" alt={t('app.alt.loading')} />
@@ -1283,7 +1263,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
 <div class="sr-only" role="status" aria-live="polite">
     {#if reconnectBanner.notice}{reconnectBanner.notice}{/if}
 </div>
-<!-- Offline cache banner -->
+<!-- The offline mirror banner -->
 {#if sessionBoot.servingFromCache}
     <div class="cache-banner" role="status" aria-live="polite">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -1294,15 +1274,12 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     </div>
 {/if}
 <div class="app" class:collapsed class:task-detail={uiStore.showCardDetail && !!appStore.selectedTask} class:ws-disconnected={reconnectBanner.visible} class:cache-visible={sessionBoot.servingFromCache}>
-    <!-- Skip navigation link -->
     <a href="#main-content" class="skip-link">{t('app.skipToMain')}</a>
 
-    <!-- Mobile sidebar backdrop -->
     {#if isMobileCtx.isMobile && mobileMenuOpen}
         <button type="button" class="sidebar-backdrop" onclick={() => mobileMenuOpen = false} aria-label={t('app.sidebar.closeMenuAria')} title={t('app.sidebar.closeMenuAria')}></button>
     {/if}
 
-    <!-- Sidebar -->
     {#if !urlRouter.terminalOnly}
         <Sidebar
             projects={appStore.projects}
@@ -1329,7 +1306,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         />
     {/if}
 
-    <!-- Main Content -->
     <main id="main-content" class="main" tabindex="-1">
         {#if urlRouter.terminalOnly}
             {#if terminalScreen.key !== '' && !terminalScreen.failed && terminalPanel.component}
@@ -1400,7 +1376,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                         fsEventQueue = [];
                         urlRouter.write({ project: appStore.selectedProject?.id }, true, true);
                     }} onSelectTask={(t: Task) => {
-                        // Push URL first so the subscription sees updated URL and skips replaceState
+                        // The URL is pushed first, so the subscription sees the updated address and
+                        // skips replaceState.
                         urlRouter.write({ project: appStore.selectedProject?.id, task: t.id }, true, true);
                         if (isMobileCtx.isMobile) cardDetailActiveTab = 'chat';
                         appStore.selectedTask = t;
@@ -1446,7 +1423,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         {/if}
     </main>
 
-    <!-- Editor: Floating task view (Chat only) -->
     {#if uiStore.floatingTask}
         {@const floatingTaskData = appStore.tasks.find((t) => t.id === uiStore.floatingTask!.taskId) ?? uiStore.floatingTask!.task}
         {#if floatingTaskData}
@@ -1464,7 +1440,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                 onSelectTask={(t: Task) => { uiStore.floatingTask = { projectId: appStore.selectedProject?.id as string, taskId: t.id, task: t }; }}
                 onRefreshBoard={() => refreshBoard()}
                 onOpenTask={() => {
-                    // Navigate to the full task view and a new history entry
                     const ft = uiStore.floatingTask;
                     if (!ft) return;
                     uiStore.floatingTask = null;
@@ -1480,7 +1455,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         {/if}
     {/if}
 
-    <!-- Modals -->
     {#if uiStore.showCreateTask}
         <CreateTaskModal
             projectId={appStore.selectedProject?.id}
@@ -1489,7 +1463,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             initialPrompt={uiStore.createTaskLineSelection?.prompt}
             lineTask={!!uiStore.createTaskLineSelection}
             onOpenTask={(task: Task) => {
-                // Floating task view over the current view
                 uiStore.floatingTask = { projectId: appStore.selectedProject?.id as string, taskId: task.id, task };
             }}
             onClose={() => { uiStore.showCreateTask = false; uiStore.creatingChildOf = null; uiStore.createTaskLineSelection = null; }}
@@ -1562,7 +1535,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
 
 <style>
 
-    /* -- Loading screen -- */
     .loading-screen {
         position: fixed;
         inset: 0;
@@ -1585,7 +1557,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         opacity: 0.8;
     }
 
-    /* -- Offline screen -- */
     .offline-screen {
         position: fixed;
         inset: 0;
@@ -1630,7 +1601,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         border-color: var(--color-border-bright);
     }
 
-    /* -- Reconnecting banner -- */
     .reconnecting-banner {
         position: fixed;
         top: 0;
@@ -1679,12 +1649,11 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             transform: translateY(0);
         }
     }
-    /* Shift app content down when banner is visible */
+    /* The banner is taken out of the flow, so the app content is moved down beside it. */
     .app.ws-disconnected {
         padding-top: 30px;
     }
 
-    /* -- Cache banner (offline mirror) -- */
     .cache-banner {
         position: fixed;
         top: 0;
@@ -1711,12 +1680,10 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         padding-top: 28px;
     }
 
-    /* When both banners are visible, stack them */
     .app.ws-disconnected.cache-visible {
         padding-top: 58px;
     }
 
-    /* -- Global mobile styles -- */
     @media (max-width: 768px) {
         :global(input),
         :global(textarea),
@@ -1770,7 +1737,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         height: 100dvh;
         overflow: hidden;
     }
-    /* Fullscreen: add top margin for camera cutout on phones */
+    /* Fullscreen leaves a top margin for the camera cutout on phones. */
     :global(html:fullscreen) .app {
         padding-top: env(safe-area-inset-top, 0px);
     }
