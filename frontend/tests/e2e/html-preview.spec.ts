@@ -4,25 +4,23 @@ import { createServer, type Server as HttpServer, type IncomingMessage, type Ser
 import { join } from 'path';
 import { apiGetConfig, createTaskViaApi, csrfFetch, deleteStored, ensureTaskStarted, getTaskData, navigateToTask, storageStatePath, signedInPage } from './helpers';
 
-// HTML preview extension — end-to-end. Installs the local extension via
-// install-local, then verifies the Preview button (HTML-family only), the
-// preview-as-code-view-mirror contract (unsaved edits + external on-disk
-// changes refresh the preview live), and the security model against a local
-// egress listener:
-//  - DEFAULT (scripts off): the server serves script-src 'none', a sandbox with no tokens and no
-//    connect-src — the page renders like a no-JS browser, nothing dynamic leaves, and it cannot
-//    navigate itself at all.
-//  - SCRIPTS ON: strict zero-egress CSP, opaque-origin isolation; external
-//    self-navigation is blocked in flight by the host's frame-src 'self',
-//    same-origin navs OUT of the tree (incl. <meta refresh>) are contained
-//    by the load-event watchdog (frame reset, token released, warned).
-//  - IN-TREE NAVIGATION: the doc may navigate to any file in the project
-//    tree (links, JS, <meta refresh>) — the watchdog asks the server's nav
-//    record (GET /api/preview-nav/{token}) and allows only fresh in-tree serves; navigated
-//    sibling documents carry the same doc CSP as the root doc, and the live
-//    refresh is paused while the preview is on another in-tree page.
-// Fixtures live in a uniquely named /tmp/kanban-test-repo subdir (plus one
-// root-level CSS file for the widened asset root), removed in afterAll.
+// HTML preview extension, end to end. The spec installs the local extension through install-local and then
+// checks the Preview button (HTML family only), the code-view mirror contract (an unsaved edit and an
+// external on-disk change both refresh the preview live), and the security model against a local egress
+// listener:
+//  - Scripts off (the default): the server serves script-src 'none', a sandbox attribute with no tokens and
+//    no connect-src. The page renders like a browser with no JavaScript, nothing dynamic leaves, and the
+//    document cannot navigate itself at all.
+//  - Scripts on: a strict zero-egress CSP and opaque-origin isolation. The host's frame-src 'self' blocks an
+//    external self-navigation before the request; a same-origin navigation out of the tree (including
+//    <meta refresh>) the load-event watchdog contains: frame reset, token released, person warned.
+//  - In-tree navigation: the document may navigate to any file in the project tree (links, JavaScript,
+//    <meta refresh>). The watchdog asks the server's navigation record
+//    (GET /api/preview-nav/{token}) and allows only a fresh in-tree serve; a navigated sibling document
+//    carries the same doc CSP as the root document, and the live refresh is paused while the preview shows
+//    another in-tree page.
+// The fixtures live in a uniquely named directory under /tmp/kanban-test-repo, plus one root-level CSS file
+// for the widened asset root; afterAll removes them.
 
 const TEST_REPO = '/tmp/kanban-test-repo';
 const TS = Date.now();
@@ -36,11 +34,10 @@ const ROOT_CSS_FILE = `preview-root-css-${TS}.css`;
 const REL_CSS_FILE = 'rel.css';
 const SVG_FILE = 'logo.svg';
 
-// Egress listener: records every request a previewed page sends outside the
-// preview origin. Only the scripts-off previews' AUTHOR-WRITTEN static refs
-// (STATIC_REFS) may legitimately arrive; scripts-on previews (strict CSP) may
-// send nothing — including the deliberate nav attack. Serves valid content per
-// path so an opened channel actually loads (and is counted).
+// The egress listener records every request a previewed page sends outside the preview origin. Only the
+// author-written static refs (STATIC_REFS) of a scripts-off preview may arrive; a scripts-on preview runs
+// under a strict CSP and may send nothing, including the deliberate navigation attack. It serves valid
+// content per path so a channel that is not blocked loads and is counted.
 let egressServer: HttpServer;
 let egressBase = '';
 const egressRequests: string[] = [];
@@ -50,7 +47,7 @@ function handleEgress(req: IncomingMessage, res: ServerResponse) {
   egressRequests.push(`${req.method} ${req.url}`);
   const url = req.url || '';
   if (url.startsWith('/image') || url.startsWith('/img')) {
-    // 1x1 GIF so an unblocked <img> beacon would fire onload.
+    // A 1x1 GIF, so an <img> the CSP does not block reaches its load handler.
     res.writeHead(200, { 'Content-Type': 'image/gif' });
     res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
     return;
@@ -61,10 +58,9 @@ function handleEgress(req: IncomingMessage, res: ServerResponse) {
   res.end('<html><body>egress</body></html>');
 }
 
-// Fixture page. The STATIC_REFS resources are author-written (safe: a
-// scriptless page can only request what its author wrote). The <script> probes
-// are INERT in scripts-off mode and run under the strict CSP in the scripts-on
-// test (where every dynamic channel must be blocked). Built in beforeAll.
+// The fixture page. The STATIC_REFS resources are author-written: a page with no scripts can only request
+// what its author wrote. The <script> probes do nothing in scripts-off mode and run under the strict CSP in
+// the scripts-on test, where every dynamic channel must be blocked. beforeAll builds it.
 let HTML_FIXTURE = '';
 function buildHtmlFixture(exfilBase: string): string {
   return `<!DOCTYPE html>
@@ -153,12 +149,11 @@ const REL_CSS_FIXTURE = `#rel-box {
 
 const SVG_FIXTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>`;
 
-// Meta-refresh fixture: <meta refresh> is the only non-script self-navigation
-// a page has; same-origin target (/api/health), allowed by the host's
-// frame-src 'self'. Scripts OFF: the bare sandbox refuses the redirect (it
-// requires the allow-scripts keyword) — the preview stays. Scripts ON: the
-// nav happens and the watchdog contains it. 2s delay: observe the static
-// render first.
+// The meta-refresh fixture: <meta refresh> is the only self-navigation a page has without scripts. Its
+// same-origin target (/api/health) is allowed by the host's frame-src 'self'. With scripts off the bare
+// sandbox attribute refuses the redirect, because a redirect needs the allow-scripts keyword, and the
+// preview stays. With scripts on the navigation happens and the watchdog contains it. The 2s delay lets the
+// spec observe the static render first.
 const REFRESH_FIXTURE = `<!DOCTYPE html>
 <html>
 <head>
@@ -170,9 +165,8 @@ const REFRESH_FIXTURE = `<!DOCTYPE html>
 </body>
 </html>`;
 
-// In-tree <meta refresh> (scripts-on): the refresh targets a SIBLING in the
-// tree — the watchdog must ACCEPT it (the /api/health refresh above stays
-// the out-of-tree containment case).
+// The in-tree <meta refresh> (scripts on): the refresh targets a sibling in the tree, which the watchdog
+// must accept. The /api/health refresh above stays the out-of-tree containment case.
 const REFRESH_IN_TREE_FIXTURE = `<!DOCTYPE html>
 <html>
 <head>
@@ -184,9 +178,8 @@ const REFRESH_IN_TREE_FIXTURE = `<!DOCTYPE html>
 </body>
 </html>`;
 
-// Multi-page in-tree fixtures: index → page2 → sub/page3, and page2 links
-// back to index.html — the doc's SELF-REFERENCE, which serves the CURRENT
-// stored content, not the on-disk file.
+// The multi-page in-tree fixtures: index → page2 → sub/page3, and page2 links back to index.html — the
+// document's self-reference, which serves the stored content rather than the file on disk.
 const PAGE2_FIXTURE = `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
@@ -205,18 +198,18 @@ const PAGE3_FIXTURE = `<!DOCTYPE html>
 </body>
 </html>`;
 
-// Task-view fixture (lives in a task worktree): minimal page, one title.
+// The task-view fixture, which lives in a task worktree: a minimal page with one title.
 const TASK_FIXTURE = (tag: string) =>
     `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><h1 id="title">TASK-PREVIEW-${tag}</h1></body></html>`;
 
-/** Worktree host path for a task: <workspace_dir>/<projectId>/<taskId> (authenticated in-page config read). */
+/** getWorktreeDir answers with a task's worktree host path, `<workspace_dir>/<projectId>/<taskId>`, read from the server config inside the page. */
 async function getWorktreeDir(page: Page, projectId: string, taskId: string): Promise<string> {
     const config = await apiGetConfig(page);
     const workspaceDir = config?.workspace_dir || '';
     return join(workspaceDir, projectId, taskId);
 }
 
-/** Poll the previewed document's #title (the frame is replaced on every re-serve). */
+/** previewTitle reads the previewed document's #title; the frame is replaced on every re-serve. */
 async function previewTitle(page: Page): Promise<string | null> {
     const f = page.frames().find(fr => fr.url().includes('/api/preview/'));
     if (!f) return null;
@@ -224,19 +217,18 @@ async function previewTitle(page: Page): Promise<string | null> {
     return (await el.count()) > 0 ? el.textContent() : null;
 }
 
-// No page fixture in beforeAll/afterAll — dedicated logged-in context.
-/** Set in beforeAll: the two lanes are different servers, so the session file is lane-specific. */
+/** beforeAll sets it: the two lanes are different servers, so the session file belongs to one lane. */
 let storageState = '/tmp/kanban-test-storage-state.json';
 
 async function installLocal(page: Page): Promise<void> {
-  // Local author = on-disk namespace dir (slugified); resolve like the Settings UI.
+  // The local author is the on-disk namespace directory, slugified; resolved the way the Settings UI resolves it.
   const res = await page.evaluate(async () => {
     const session = await (await fetch('/api/auth/session')).json();
     const csrf = session.csrf_token || '';
     const localRes = await fetch('/api/extensions/local');
     const local = await localRes.json();
     // A non-array here means the server could not scan its extensions directory at all
-    // (500 "scan the extensions directory failed") — say so instead of dying in .find().
+    // (500 "scan the extensions directory failed"); say so rather than fail inside .find().
     if (!Array.isArray(local)) throw new Error(`/api/extensions/local -> ${localRes.status}: ${JSON.stringify(local).slice(0, 300)}`);
     const entry = local.find((e: any) => e.name === 'html-preview');
     if (!entry) return { status: 404, text: 'html-preview not in local extensions list' };
@@ -249,8 +241,8 @@ async function installLocal(page: Page): Promise<void> {
     const text = await r.text(); // SSE stream; fetch resolves when install completes
     return { status: r.status, text };
   });
-  // "already installed" means setup's goal is already met. Treating it as a failure would couple
-  // the spec to residue from an earlier run.
+  // "already installed" means the extension is already there. Reading it as a failure would make this spec
+  // depend on what an earlier run left behind.
   if (res.status === 409 && res.text.includes('already installed')) return;
   if (res.status !== 200 && res.status !== 201) {
     throw new Error(`install-local failed (${res.status}): ${res.text.slice(0, 300)}`);
@@ -266,9 +258,9 @@ async function getHtmlPreviewExtId(page: Page): Promise<string> {
 }
 
 /**
- * The project global-setup creates for TEST_REPO, looked up by PATH — the path is
- * the stable identity (its display name is the generic `test-project`, and other
- * specs create same-named siblings).
+ * testRepoProject finds the project global setup creates for TEST_REPO, looked up by path. The path is the
+ * stable identity: the display name is the generic `test-project`, and other specs create same-named
+ * siblings.
  */
 async function testRepoProject(page: Page): Promise<{ id: string; name: string }> {
   return await page.evaluate(async (path) => {
@@ -280,16 +272,18 @@ async function testRepoProject(page: Page): Promise<{ id: string; name: string }
   }, TEST_REPO);
 }
 
-/** Open TEST_REPO's project by deep link.
+/**
+ * selectTestRepoProject opens TEST_REPO's project by deep link.
  *
- * Not a sidebar click: another worker's project may be selected first, and the explorer would
- * list that path instead — a path the server refuses (400 "path outside allowed project
- * directory"), leaving the panel with no list at all. The deep link names the project. */
+ * A sidebar click is not enough: another worker's project may be selected first, and the explorer would list
+ * that path instead — a path the server refuses (400 "path outside allowed project directory"), which leaves
+ * the panel with no list at all. The deep link names the project.
+ */
 async function selectTestRepoProject(page: Page): Promise<void> {
   const { id, name } = await testRepoProject(page);
   expect(name, `a project exists for ${TEST_REPO}`).not.toBe('');
-  // Click the row (this is what actually mounts the project's explorer state); the deep link
-  // alone leaves the file explorer unmounted.
+  // The row click is what mounts the project's explorer state; the deep link alone leaves the file explorer
+  // unmounted.
   await page.locator(`a.project-item[href$="project=${id}"]`).click();
   await expect(page.locator('.top-bar')).toBeVisible({ timeout: 20000 });
 }
@@ -299,11 +293,9 @@ async function openFile(page: Page, parts: string[]): Promise<void> {
   await page.goto('/'); // so the project lookup below has a document to fetch from
   await selectTestRepoProject(page);
   await page.waitForSelector('.top-bar', { timeout: 10000 });
-  // The listing is a live `git status` of the repo: the slowest request on the box during
-  // a full-suite run. When it fails the explorer shows an error and does NOT retry, so
-  // reopen it the way a user would rather than fail on a transient.
-  // Keep the listing failures visible: the explorer does not retry after an error, so an
-  // open-and-no-list run is otherwise indistinguishable from a slow run.
+  // The listing is a live `git status` of the repo: the slowest request on this machine during a full-suite
+  // run. When it fails the explorer shows an error and does not retry, so reopen it the way a person would.
+  // Keep the listing failures visible: an open-and-no-list run is otherwise indistinguishable from a slow run.
   const listingFailures: string[] = [];
   let lastPath = '(never read)';
   page.on('response', (res) => {
@@ -315,10 +307,9 @@ async function openFile(page: Page, parts: string[]): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.locator('.explorer-btn').click();
     await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 20000 });
-    // Listing AND directory: `.file-browser-list` alone would happily describe another
-    // project's directory (the explorer takes its path from whatever the app has selected,
-    // and `/api/fs` resolves the project from the PATH — a stale selection gets refused with
-    // 400 "path outside allowed project directory" and no list at all).
+    // Listing AND directory: `.file-browser-list` alone can describe another project's directory. The
+    // explorer takes its path from whatever the app has selected, and `/api/fs` resolves the project from the
+    // path, so a stale selection is refused with 400 "path outside allowed project directory" and no list.
     const [listed, shownPath] = await Promise.all([
       page.locator('.file-browser-list').waitFor({ timeout: 10000 }).then(() => true).catch(() => false),
       page.locator('.file-browser-path-input').waitFor({ timeout: 10000 })
@@ -351,7 +342,7 @@ function previewButton(page: Page) {
   return page.locator('.file-editor.active .ext-footer-btn', { hasText: 'Preview' });
 }
 
-/** The nested preview frame (loaded from /api/preview/<token>/). */
+/** previewFrameOf returns the nested preview frame, loaded from /api/preview/<token>/. */
 async function previewFrameOf(page: Page): Promise<Frame> {
   for (let i = 0; i < 50; i++) {
     const f = page.frames().find(fr => fr.url().includes('/api/preview/'));
@@ -366,7 +357,7 @@ test.describe.serial('HTML Preview extension', () => {
 
   test.beforeAll(async ({ browser }, testInfo) => {
     storageState = storageStatePath(testInfo.project.name);
-    // Egress listener first — the fixture's exfil probes need its URL.
+    // The egress listener comes first: the fixture's egress probes need its URL.
     egressServer = createServer(handleEgress);
     await new Promise<void>((resolve) => egressServer.listen(0, '127.0.0.1', resolve));
     egressBase = `http://127.0.0.1:${(egressServer.address() as { port: number }).port}`;
@@ -375,8 +366,8 @@ test.describe.serial('HTML Preview extension', () => {
     mkdirSync(FIXTURE_DIR, { recursive: true });
     writeFileSync(join(FIXTURE_DIR, PAGE_FILE), HTML_FIXTURE);
     writeFileSync(join(FIXTURE_DIR, REFRESH_FILE), REFRESH_FIXTURE);
-    // Root-relative /<ROOT_CSS_FILE> now means the WORKTREE ROOT (widened
-    // asset root) — the file lives at the repo root, uniquely named.
+    // A root-relative /<ROOT_CSS_FILE> names the worktree root (the widened asset root), so this file lives
+    // at the repo root with a unique name.
     writeFileSync(join(TEST_REPO, ROOT_CSS_FILE), CSS_FIXTURE);
     writeFileSync(join(FIXTURE_DIR, REL_CSS_FILE), REL_CSS_FIXTURE);
     writeFileSync(join(FIXTURE_DIR, SVG_FILE), SVG_FIXTURE);
@@ -396,7 +387,7 @@ test.describe.serial('HTML Preview extension', () => {
   });
 
   test.afterAll(async ({ browser }) => {
-    // Final egress audit: only the scripts-off author-written static refs may have arrived.
+    // Final egress audit: only the author-written static refs of a scripts-off preview may have arrived.
     const unexpectedEgress = egressRequests.filter(
         r => !STATIC_REFS.some(ref => r.includes(ref)),
     );
@@ -426,19 +417,16 @@ test.describe.serial('HTML Preview extension', () => {
   });
 
   test('Preview button appears for HTML/SVG files but not Markdown', async ({ page }) => {
-    // Three openFile() calls = three app boots, three explorer listings and three
-    // CodeMirror mounts. The default 45s was hit under full-suite load with nothing
-    // actually wrong, so this one gets a bigger budget rather than fewer assertions.
+    // Three openFile() calls are three app boots, three explorer listings and three CodeMirror mounts. The
+    // default 45s expired under full-suite load while the product was fine, so this test gets a bigger budget
+    // instead of fewer assertions.
     test.setTimeout(120000);
-    // .html → button present
     await openFile(page, [`html-preview-${TS}`, PAGE_FILE]);
     await expect(previewButton(page)).toBeVisible({ timeout: 10000 });
 
-    // .md → no button
     await openFile(page, ['README.md']);
     await expect(previewButton(page)).toHaveCount(0);
 
-    // .svg → button present
     await openFile(page, [`html-preview-${TS}`, SVG_FILE]);
     await expect(previewButton(page)).toBeVisible({ timeout: 10000 });
   });
@@ -454,13 +442,12 @@ test.describe.serial('HTML Preview extension', () => {
     );
     await btn.click();
     const csp = (await docResponse).headers()['content-security-policy'] || '';
-    // Scripts off is the server's answer, not only the frame's attribute: the policy runs nothing and
-    // sends nothing, while the page's own static refs still load (asserted below).
+    // Scripts off is the server's answer, not only the frame's attribute: the policy runs nothing and sends
+    // nothing, while the page's own static refs still load (asserted below).
     expect(csp, 'scripts-off preview served with script-src none').toContain("script-src 'none'");
     expect(csp, 'scripts-off preview served with connect-src none').toContain("connect-src 'none'");
     expect(csp, 'scripts-off preview sandbox carries no tokens').toMatch(/(^|;\s*)sandbox\s*(;|$)/);
 
-    // Code view hidden, overlay shown.
     await expect(page.locator('.file-editor.active .editor-wrapper')).toHaveCSS('display', 'none', { timeout: 10000 });
     await expect(btn).toHaveClass(/active/);
 
@@ -472,22 +459,19 @@ test.describe.serial('HTML Preview extension', () => {
 
     const frame = await previewFrameOf(page);
 
-    // Static content + local sibling assets render.
     await expect(frame.locator('#title')).toHaveText('HTML Preview Fixture', { timeout: 15000 });
-    // Root-relative /<ROOT_CSS_FILE> — rewritten SERVER-side to the token's
-    // root (the worktree root): the file lives at the repo root, one level
-    // ABOVE the doc's directory (widened asset root).
+    // A root-relative /<ROOT_CSS_FILE> is rewritten on the server side to the token's root, the worktree
+    // root: the file lives at the repo root, one level above the document's directory (the widened asset
+    // root).
     await expect(frame.locator('#styled')).toHaveCSS('color', 'rgb(255, 0, 85)', { timeout: 15000 });
     await expect(frame.locator('#styled')).toHaveCSS('background-color', 'rgb(10, 20, 30)');
-    // Relative rel.css also loads.
     await expect(frame.locator('#rel-box')).toHaveCSS('color', 'rgb(0, 170, 170)');
-    // data: image renders.
     await expect(frame.locator('#data-img')).toBeVisible();
 
-    // Scripts are OFF: the fixture's inline script never ran.
+    // Scripts are off, so the fixture's inline script never ran.
     await expect(frame.locator('#js-target')).toHaveText('before');
 
-    // Remote static (author-written) resources DID load — no-JS-browser rendering.
+    // The author-written static resources load: the page renders like one in a browser with no JavaScript.
     const baseline = 0; // first preview open of the run
     await expect.poll(
         () => egressRequests.filter(req => STATIC_REFS.some(ref => req.includes(ref))).length,
@@ -495,15 +479,14 @@ test.describe.serial('HTML Preview extension', () => {
     ).toBe(baseline + STATIC_REFS.length);
     expect(egressRequests, 'no request may carry dynamic data').not.toContainEqual(expect.stringContaining('leak='));
 
-    // Toggle off → code view restored.
     await btn.click();
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
     await expect(btn).not.toHaveClass(/active/);
   });
 
   test('scripts-off with allow_network on: the served policy still refuses scripts', async ({ page }) => {
-    // Scripts off with the network setting on: the served policy still refuses scripts, and the frame
-    // no longer asks for allow-scripts either, so the two locks say the same thing.
+    // Scripts off with the network setting on: the served policy refuses scripts, and the frame no longer
+    // asks for allow-scripts either, so the two locks say the same thing.
     await csrfFetch(page, `/api/extensions/${extId}`, { method: 'PUT', body: { config: { allow_scripts: false, allow_network: true } } });
 
     await openFile(page, [`html-preview-${TS}`, PAGE_FILE]);
@@ -532,7 +515,7 @@ test.describe.serial('HTML Preview extension', () => {
   });
 
   test('scripts-off meta-refresh: the bare sandbox refuses the redirect, preview stays', async ({ page }) => {
-    // Both toggles explicitly off (the default; makes the test order-independent).
+    // Both toggles are set explicitly off (the default), so the test does not depend on which test ran first.
     await csrfFetch(page, `/api/extensions/${extId}`, { method: 'PUT', body: { config: { allow_scripts: false, allow_network: false } } });
 
     await openFile(page, [`html-preview-${TS}`, REFRESH_FILE]);
@@ -545,14 +528,13 @@ test.describe.serial('HTML Preview extension', () => {
     await btn.click();
     const docUrl = (await docResponse).url();
 
-    // The static page renders (the refresh fires after 2s).
+    // The static page renders (the refresh happens after 2s).
     const frame = await previewFrameOf(page);
     await expect(frame.locator('#title')).toHaveText('META-REFRESH', { timeout: 10000 });
 
-    // Well past the 2s refresh window: the bare sandbox refused the redirect
-    // (it requires the allow-scripts keyword) — nothing navigated, the token
-    // is still live, no warning. The scripts-off guarantee: zero
-    // self-navigation, including <meta refresh>.
+    // Well past the 2s refresh window: the bare sandbox refused the redirect, because it needs the
+    // allow-scripts keyword. Nothing navigated, the token is still live, and no warning appeared. The
+    // scripts-off guarantee is zero self-navigation, including <meta refresh>.
     await page.waitForTimeout(4000);
     await expect(frame.locator('#title')).toHaveText('META-REFRESH');
     await expect.poll(
@@ -561,7 +543,6 @@ test.describe.serial('HTML Preview extension', () => {
     ).toBe(200);
     await expect(page.locator('[data-ext-modal]', { hasText: 'navigate away' })).toHaveCount(0);
 
-    // Toggle off → code view restored.
     await btn.click();
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
     await expect(btn).not.toHaveClass(/active/);
@@ -576,7 +557,7 @@ test.describe.serial('HTML Preview extension', () => {
     const frame = await previewFrameOf(page);
     await expect(frame.locator('#title')).toHaveText('HTML Preview Fixture', { timeout: 15000 });
 
-    // Edit the code view only (disk untouched) — the preview must follow the unsaved buffer.
+    // Edit the code view only (the disk stays untouched): the preview must follow the unsaved buffer.
     const bufferOnly = `LIVE-BUFFER-${TS}`;
     const newContent = HTML_FIXTURE.replace('HTML Preview Fixture', bufferOnly);
     await page.evaluate((content) => {
@@ -586,7 +567,7 @@ test.describe.serial('HTML Preview extension', () => {
       });
     }, newContent);
 
-    // After the extension's 300ms debounce + re-serve, the buffer content is live (no save, no disk write).
+    // After the extension's 300ms debounce and a re-serve, the buffer content is live (no save, no disk write).
     await expect.poll(() => previewTitle(page), { timeout: 15000 }).toContain(bufferOnly);
 
     // Toggle off and drop the persisted editor draft so later tests open clean.
@@ -605,8 +586,8 @@ test.describe.serial('HTML Preview extension', () => {
     const frame = await previewFrameOf(page);
     await expect(frame.locator('#title')).toHaveText('HTML Preview Fixture', { timeout: 15000 });
 
-    // Change the file on disk (terminal/agent equivalent); the fs watcher (500ms)
-    // reconciles the code view, and the preview must mirror it.
+    // Change the file on disk (what a terminal or the agent does); the file-system watcher (500ms) reconciles
+    // the code view, and the preview must mirror it.
     const updated = `LIVE-DISK-${TS}`;
     const newContent = HTML_FIXTURE.replace('HTML Preview Fixture', updated);
     const filePath = join(FIXTURE_DIR, PAGE_FILE);
@@ -620,7 +601,7 @@ test.describe.serial('HTML Preview extension', () => {
       // (b) The preview mirrors the code view.
       await expect.poll(() => previewTitle(page), { timeout: 20000 }).toContain(updated);
     } finally {
-      // Restore the original fixture (cleanup for other tests), then toggle off.
+      // Restore the fixture for the tests after this one, then toggle off.
       writeFileSync(filePath, HTML_FIXTURE);
       await btn.click();
       await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
@@ -628,7 +609,7 @@ test.describe.serial('HTML Preview extension', () => {
   });
 
   test('scripts-on preview: strict zero-egress CSP + navigation watchdog', async ({ page }) => {
-    // Opt into scripts (extension setting; read at extension init → reopen).
+    // Opt into scripts (an extension setting, read at extension init, so the file is reopened).
     await csrfFetch(page, `/api/extensions/${extId}`, { method: 'PUT', body: { config: { allow_scripts: true } } });
 
     await openFile(page, [`html-preview-${TS}`, PAGE_FILE]);
@@ -642,12 +623,12 @@ test.describe.serial('HTML Preview extension', () => {
     const docUrl = (await docResponse).url();
     const csp = (await docResponse).headers()['content-security-policy'] || '';
 
-    // Strict policy: no '*' in any load-type directive (a wildcard there is a live exfil channel).
+    // A strict policy: no '*' in any load-type directive, because a wildcard there is a live egress channel.
     expect(csp, 'strict CSP on the preview doc').toContain("connect-src 'none'");
     expect(csp, 'no wildcard in any load-type directive').not.toMatch(
         /(script|style|img|font|media|frame|worker|object)-src[^;]*\*/);
 
-    // allow-scripts token set (still no allow-same-origin → opaque origin).
+    // The allow-scripts token is set, and allow-same-origin still is not, which gives an opaque origin.
     const extFrame = page.frames().find(fr => fr.url().includes('/extensions/') && fr.url().includes('html-preview'));
     expect(extFrame, 'extension frame present').toBeTruthy();
     const sandbox = await extFrame!.locator('#preview-frame').getAttribute('sandbox');
@@ -657,17 +638,16 @@ test.describe.serial('HTML Preview extension', () => {
     await expect(frame.locator('#probes')).not.toHaveText('', { timeout: 15000 });
     const probes = JSON.parse((await frame.locator('#probes').textContent())!);
 
-    // Opaque-origin host isolation.
     expect(probes.topDom, 'host DOM unreadable').toBe('blocked');
     expect(probes.storage, 'Web Storage unavailable').toBe('blocked');
     expect(probes.cookie, 'host cookies (session/CSRF) unreadable').toBe('blocked');
     expect(probes.api, 'host API responses unreadable (CORS)').toBe('rejected');
-    // Every script-driven egress channel closed by the strict CSP.
+    // Every egress channel a script can drive is closed by the strict CSP.
     expect(probes.exfilFetch, 'fetch/XHR beacon blocked (connect-src none)').toBe('blocked');
     expect(probes.exfilImage, 'image beacon blocked (img-src restricted)').toBe('blocked');
 
-    // With scripts on, even the static refs must be blocked — no new egress beyond
-    // the scripts-off ones from earlier tests.
+    // With scripts on, even the static refs must be blocked: no new egress beyond the scripts-off ones from
+    // the tests before this one.
     const expectedStaticCount = egressRequests.filter(req => STATIC_REFS.some(ref => req.includes(ref))).length;
     await expect.poll(
         () => egressRequests.filter(req => STATIC_REFS.some(ref => req.includes(ref))).length,
@@ -675,10 +655,9 @@ test.describe.serial('HTML Preview extension', () => {
     ).toBe(expectedStaticCount);
     expect(egressRequests, 'no dynamic egress with scripts on').not.toContainEqual(expect.stringContaining('leak='));
 
-    // window.location self-navigation: a child frame's navigation is governed by
-    // the embedding document's frame-src (host CSP: 'self'), so the attempt never
-    // reaches the listener; the blocked nav's error load fires the watchdog
-    // (frame reset, token killed, user warned, editor restored).
+    // A child frame's own navigation is governed by the frame-src of the document embedding it (the host CSP:
+    // 'self'), so the attempt never reaches the listener. The error load of the blocked navigation starts the
+    // watchdog: frame reset, token killed, person warned, editor restored.
     const egressBeforeNav = egressRequests.length;
     await frame.evaluate((nav) => { window.location = nav; }, `${egressBase}/nav?leak=nav-attack`);
 
@@ -687,24 +666,23 @@ test.describe.serial('HTML Preview extension', () => {
         () => page.frames().some(fr => fr.url().includes('/api/preview/')),
         { timeout: 10000 },
     ).toBe(false);
-    // Nothing reached the listener — the navigation was blocked in flight.
+    // The navigation was blocked before the request: nothing reached the listener.
     expect(egressRequests, 'blocked navigation must not reach the egress listener').toHaveLength(egressBeforeNav);
-    // The served doc's token is dead (release is async: postMessage → DELETE).
+    // The token of the served document is dead; releasing it is asynchronous (postMessage → DELETE).
     await expect.poll(
         async () => (await page.request.get(docUrl)).status(),
         { timeout: 10000 },
     ).toBe(404);
-    // The user is told what happened — as an app-level modal.
+    // The person is told what happened, as an app-level modal.
     const modal = page.locator('[data-ext-modal]', { hasText: 'navigate away' });
     await expect(modal).toBeVisible({ timeout: 10000 });
-    // Dismiss it.
     await modal.locator('button').click();
     await expect(modal).toHaveCount(0);
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
   });
 
   test('scripts-on meta-refresh: same-origin navigation is allowed, the watchdog contains it', async ({ page }) => {
-    // Scripts on (the setting is read at extension init — reopen the file).
+    // Scripts are on (the setting is read at extension init, so the file is reopened).
     await csrfFetch(page, `/api/extensions/${extId}`, { method: 'PUT', body: { config: { allow_scripts: true, allow_network: false } } });
 
     await openFile(page, [`html-preview-${TS}`, REFRESH_FILE]);
@@ -720,10 +698,9 @@ test.describe.serial('HTML Preview extension', () => {
     const frame = await previewFrameOf(page);
     await expect(frame.locator('#title')).toHaveText('META-REFRESH', { timeout: 10000 });
 
-    // With scripts on the redirect runs, and the same-origin target is
-    // allowed by the host's frame-src 'self' (the doc's CSP does not govern
-    // its own navigation) — so the frame really navigates; the WATCHDOG
-    // (not CSP) contains it.
+    // With scripts on the redirect runs, and the host's frame-src 'self' allows the same-origin target (the
+    // document's own CSP does not govern its navigation). The frame navigates, and the watchdog, not
+    // the CSP, contains it.
     await expect.poll(
         () => page.frames().some(fr => fr.url().includes('/api/preview/')),
         { timeout: 15000 },
@@ -732,10 +709,9 @@ test.describe.serial('HTML Preview extension', () => {
         async () => (await page.request.get(docUrl)).status(),
         { timeout: 10000 },
     ).toBe(404);
-    // The user is told what happened — as an app-level modal.
+    // The person is told what happened, as an app-level modal.
     const modal = page.locator('[data-ext-modal]', { hasText: 'navigate away' });
     await expect(modal).toBeVisible({ timeout: 10000 });
-    // Dismiss it.
     await modal.locator('button').click();
     await expect(modal).toHaveCount(0);
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
@@ -756,7 +732,7 @@ test.describe.serial('HTML Preview extension', () => {
     const frame = await previewFrameOf(page);
     await expect(frame.locator('#title')).toHaveText('HTML Preview Fixture', { timeout: 15000 });
 
-    // First hop: a sibling page (relative link, same token).
+    // The first hop: a sibling page, reached by a relative link under the same token.
     await frame.locator('#to-page2').click();
     await expect(frame.locator('#title')).toHaveText('PAGE-2', { timeout: 15000 });
     expect(frame.url()).toContain('/api/preview/');
@@ -765,12 +741,10 @@ test.describe.serial('HTML Preview extension', () => {
     await expect(btn).toHaveClass(/active/);
     await expect.poll(async () => (await page.request.get(docUrl)).status(), { timeout: 5000 }).toBe(200);
 
-    // Second hop: a page under a subdirectory.
     await frame.locator('#to-page3').click();
     await expect(frame.locator('#title')).toHaveText('PAGE-3', { timeout: 15000 });
     await expect(page.locator('[data-ext-modal]', { hasText: 'navigate away' })).toHaveCount(0);
 
-    // Toggle off → code view restored.
     await btn.click();
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
     await expect(btn).not.toHaveClass(/active/);
@@ -797,8 +771,8 @@ test.describe.serial('HTML Preview extension', () => {
     await expect(btn).toHaveClass(/active/);
     await expect.poll(async () => (await page.request.get(docUrl)).status(), { timeout: 5000 }).toBe(200);
 
-    // Cross-origin: the host CSP blocks the load in flight, then the watchdog
-    // contains it (the nav record is still page2's).
+    // Cross-origin: the host CSP blocks the load before the request, then the watchdog contains it. The
+    // navigation record still names page2.
     const egressBeforeNav = egressRequests.length;
     await frame.evaluate((nav) => { window.location = nav; }, `${egressBase}/nav?leak=scripts-on-in-tree-escape`);
     const modal = page.locator('[data-ext-modal]', { hasText: 'navigate away' });
@@ -814,7 +788,7 @@ test.describe.serial('HTML Preview extension', () => {
   });
 
   test('navigated sibling documents carry the doc CSP (posture preserved)', async ({ page }) => {
-    // Strict posture: scripts on, network off.
+    // A strict posture: scripts on, network off.
     await csrfFetch(page, `/api/extensions/${extId}`, { method: 'PUT', body: { config: { allow_scripts: true, allow_network: false } } });
 
     await openFile(page, [`html-preview-${TS}`, PAGE_FILE]);
@@ -829,8 +803,8 @@ test.describe.serial('HTML Preview extension', () => {
     const frame = await previewFrameOf(page);
     await expect(frame.locator('#title')).toHaveText('HTML Preview Fixture', { timeout: 15000 });
 
-    // The navigated sibling's DOCUMENT response must carry the strict doc
-    // CSP — a navigated page must not escape the doc's egress posture.
+    // The document response of the navigated sibling must carry the strict document CSP: a navigated page may
+    // not escape the egress posture of the document it came from.
     const page2Response = page.waitForResponse(
         (resp) => resp.url().includes(PAGE2_FILE) && resp.request().resourceType() === 'document',
     );
@@ -842,14 +816,14 @@ test.describe.serial('HTML Preview extension', () => {
     await expect(frame.locator('#title')).toHaveText('PAGE-2', { timeout: 15000 });
     await expect(page.locator('[data-ext-modal]', { hasText: 'navigate away' })).toHaveCount(0);
 
-    // Non-document siblings keep the no-CSP behavior (unchanged). rel.css
-    // lives in the doc's own dir (docUrl is the fixture dir under the token).
+    // A sibling that is not a document keeps the no-CSP behaviour. rel.css lives in the document's own
+    // directory (docUrl is the fixture directory under the token).
     const cssResp = await page.request.get(docUrl + REL_CSS_FILE);
     expect(cssResp.status()).toBe(200);
     expect(cssResp.headers()['content-security-policy'], 'sibling asset responses carry no doc CSP').toBeUndefined();
 
-    // Flip allow_network, open a CLEAN page (the fixture's egress probes
-    // would genuinely leave — the afterAll audit must stay green).
+    // Flip allow_network and open a page with no probes in it: the fixture's egress probes would really send
+    // something, and the afterAll audit must stay green.
     await btn.click();
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
     await csrfFetch(page, `/api/extensions/${extId}`, { method: 'PUT', body: { config: { allow_scripts: true, allow_network: true } } });
@@ -878,10 +852,10 @@ test.describe.serial('HTML Preview extension', () => {
     const frame = await previewFrameOf(page);
     await expect(frame.locator('#title')).toHaveText('META-REFRESH-INTREE', { timeout: 10000 });
 
-    // The 2s refresh navigates to page2.html — in-tree, so allowed.
-    // Checked as a decision, because the two failures are different bugs: the title staying
-    // META-REFRESH-INTREE means the refresh never fired; the title going null with a warning
-    // modal means the extension contained the frame (its /nav lookup came back stale).
+    // The 2s refresh navigates to page2.html, which is in the tree, so it is allowed. The check is a decision,
+    // because the two failures are different bugs: the title staying META-REFRESH-INTREE means the refresh
+    // never happened; the title going null with a warning modal means the extension contained the frame, its
+    // /nav lookup having come back stale.
     await expect
         .poll(
             async () => ({
@@ -893,7 +867,6 @@ test.describe.serial('HTML Preview extension', () => {
         .toEqual({ title: 'PAGE-2', warned: 0 });
     await expect(btn).toHaveClass(/active/);
 
-    // Toggle off → code view restored.
     await btn.click();
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
     await expect(btn).not.toHaveClass(/active/);
@@ -912,8 +885,8 @@ test.describe.serial('HTML Preview extension', () => {
     await frame.locator('#to-page2').click();
     await expect(frame.locator('#title')).toHaveText('PAGE-2', { timeout: 15000 });
 
-    // Edit the code view: the refresh must not yank the preview back to the
-    // doc while the user is browsing.
+    // Edit the code view: the refresh must not move the preview back to the document while the person is
+    // browsing.
     const newContent = HTML_FIXTURE.replace('HTML Preview Fixture', `LIVE-BROWSED-${TS}`);
     await page.evaluate((content) => {
       const cm = document.querySelector('.file-editor.active .cm-editor') as any;
@@ -923,8 +896,8 @@ test.describe.serial('HTML Preview extension', () => {
     await page.waitForTimeout(1000);
     await expect(frame.locator('#title')).toHaveText('PAGE-2');
 
-    // Self-reference link back to the doc (serves the stored content), then
-    // edit: refresh works again.
+    // The self-reference link back to the document serves the stored content; after it, the edit refreshes
+    // again.
     await frame.locator('#to-index').click();
     await expect(frame.locator('#title')).toHaveText('HTML Preview Fixture', { timeout: 15000 });
     const backContent = HTML_FIXTURE.replace('HTML Preview Fixture', `LIVE-BACK-${TS}`);
@@ -945,11 +918,11 @@ test.describe.serial('HTML Preview extension', () => {
     test.setTimeout(90000);
     await page.goto('/');
     await page.waitForSelector('.project-item', { timeout: 10000 });
-    // Same identity rule as openFile: this spec's fixtures live in the TEST_REPO
-    // project, not in "whichever project happens to be first".
+    // The same identity rule as openFile: this spec's fixtures live in the TEST_REPO project, not in
+    // "whichever project happens to be first".
     const { id: projectId } = await testRepoProject(page);
     expect(projectId, `project for ${TEST_REPO} exists`).not.toBe('');
-    // Own task (not the shared global-setup ones) — moved back to backlog in finally.
+    // A task of this spec's own (not the shared global-setup ones), moved back to backlog in the finally.
     const taskId = await createTaskViaApi(page, projectId, `preview live ${TS}`);
     let worktreeDir = '';
     try {
@@ -960,7 +933,7 @@ test.describe.serial('HTML Preview extension', () => {
         expect(t.branch).toBeTruthy();
       }).toPass({ timeout: 30000 });
 
-      // Write an HTML fixture into the worktree (like an agent would).
+      // Write an HTML fixture into the worktree, the way the agent would.
       worktreeDir = await getWorktreeDir(page, projectId, taskId);
       const absDir = join(worktreeDir, `preview-live-${TS}`);
       const absFile = join(absDir, 'index.html');
@@ -982,7 +955,7 @@ test.describe.serial('HTML Preview extension', () => {
       const frame = await previewFrameOf(page);
       await expect(frame.locator('#title')).toHaveText('TASK-PREVIEW-V1', { timeout: 15000 });
 
-      // External (agent/terminal) write to the worktree file.
+      // A write from outside (the agent or a terminal) to the file in the worktree.
       writeFileSync(absFile, TASK_FIXTURE('V2'));
       // (a) The diff-mode code view reconciles the on-disk content...
       await expect.poll(() => page.evaluate(() => {
@@ -993,7 +966,7 @@ test.describe.serial('HTML Preview extension', () => {
       await expect.poll(() => previewTitle(page), { timeout: 20000 }).toContain('TASK-PREVIEW-V2');
     } finally {
       try { rmSync(join(worktreeDir, `preview-live-${TS}`), { recursive: true, force: true }); } catch { /* ignore */ }
-      // Return the task to backlog (stops the executor; keeps shared board helpers stable).
+      // Return the task to backlog: that stops the executor and keeps the shared board helpers stable.
       await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/move`, {
         method: 'POST',
         body: { status: 'backlog' },

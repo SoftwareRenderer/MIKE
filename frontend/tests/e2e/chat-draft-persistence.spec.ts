@@ -15,17 +15,17 @@ clearTasksAfterEach();
 
 test.describe.configure({ mode: 'serial' });
 
-/** The task this page is showing, from the address the task view put there. */
+/** shownTask reads the task this page is showing from the address the task view put there. */
 function openTaskId(page: Page): string {
   return new URL(page.url()).searchParams.get('task')!;
 }
 
-/** What the `drafts` store holds for this task: the text, or null when it holds nothing. */
+/** draftOf answers what the `drafts` store holds for this task: the text, or null when it holds nothing. */
 function storedDraft(page: Page, taskId: string): Promise<string | null> {
   return readStored<string>(page, 'drafts', taskId);
 }
 
-/** The value of the chat input, or `absent` while the task view shows something else in its place. */
+/** boxValue answers with the value of the chat input, or `absent` when the task view shows another task. */
 function boxValue(page: Page): Promise<string> {
   return page.evaluate(() => document.querySelector<HTMLTextAreaElement>('.chat-form textarea')?.value ?? 'absent');
 }
@@ -40,7 +40,7 @@ async function openTask(page: Page, projectId: string, label: string): Promise<L
   return textarea;
 }
 
-/** The box ready for text: the task is idle, so a draft written now is not raced by a turn rebuilding it. */
+/** readyBox leaves the box ready for text: the task is idle, so no turn rebuilds it under a draft. */
 async function idleBox(page: Page, projectId: string, taskId: string): Promise<Locator> {
   await waitForTaskState(page, projectId, taskId, notInFlight, 60000);
   await waitForSendButton(page);
@@ -57,7 +57,7 @@ async function typeAndLetItSave(page: Page, textarea: Locator, text: string): Pr
       { message: 'the typed text reaches the drafts store' }).toBe(text);
 }
 
-/** Deletes the way a person does: select all, backspace. */
+/** deleteAll deletes the way a person does: select all, then backspace. */
 async function deleteAll(textarea: Locator): Promise<void> {
   await textarea.click();
   await textarea.press('ControlOrMeta+a');
@@ -81,7 +81,7 @@ function sampleBox(page: Page, times: number): Promise<string[]> {
   })();
 }
 
-/** The readings that hold text — `absent` is what the task view shows in the box's place. */
+/** heldReadings are the readings that hold text; `absent` is what the task view shows in the box's place. */
 const filledSamples = (samples: string[]) => samples.filter(v => v !== '' && v !== 'absent');
 
 /**
@@ -119,7 +119,7 @@ async function stopDelayingDraftReads(page: Page): Promise<void> {
   });
 }
 
-/** How many reads of the `drafts` store the app has started since `delayDraftReads`. */
+/** draftReadCount answers how many `drafts` reads the app started since `delayDraftReads`. */
 function draftReadCount(page: Page): Promise<number> {
   return page.evaluate(() => (window as unknown as { __draftReads: number }).__draftReads);
 }
@@ -212,7 +212,7 @@ test.describe('Chat draft text and the drafts store', () => {
     const taskId = openTaskId(page);
     await idleBox(page, projectId, taskId);
 
-    // A message for the agent to answer, so messages arrive around the deletion.
+    // A message for the agent to answer, so other messages arrive around the deletion.
     await sendMessage(page, `write a note ${Date.now()} llm-fixture:text`);
     await waitForTurnAnswered(page, projectId, taskId);
 
