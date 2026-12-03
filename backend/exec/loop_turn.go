@@ -19,7 +19,7 @@ import (
 // to be rebuilt from; then the turn ends where its results put the task — back for another call,
 // waiting on a question, or settled by the commit a review asked for.
 func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, assistantText, activeModel string, maxFailures int) turnOutcome {
-	// Persist assistant message BEFORE tool calls so DB ordering matches LLM output order
+	// The assistant row goes in before any call runs, so the DB order matches what the model emitted.
 	promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs := computeStats(lc.usage)
 	logStatsSpeed(setup.task.ID, activeModel, promptTokens-cacheTokens, predictedTokens, promptMs, predictedMs)
 	assistantCreatedAt := time.Now().UTC()
@@ -54,20 +54,19 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 		return turnNextLLMCall
 	}
 
-	// ask_question: auto-started tasks auto-answer from parent context and
-	// continue; otherwise stop and wait for the user.
+	// ask_question: an auto-started task's questions are answered from the parent's context and the run
+	// continues; any other question stops and waits for the person.
 	if te.settleAskQuestion(setup, lc, toolResults, hadRequestReview) {
 		return turnStop
 	}
 
-	// request_review: handle task completion (commit/merge)
-	// This runs AFTER auto-answer so that ask_question in the same turn
-	// is answered before the task completes.
+	// request_review handles task completion (commit and merge). It runs after auto-answer, so an
+	// ask_question in the same turn is answered before the task completes.
 	if hadRequestReview {
 		return te.settleReviewTurn(setup, lc, assistantMsgID, activeModel, hadGitCmd)
 	}
 
-	// Check consecutive identical tool call failures (turn-level).
+	// The failure tracker counts identical failures across whole turns; this is the turn-level score.
 	if count := lc.tracker.recordTurn(turnFailures); count >= maxFailures {
 		// The breaker cuts the failed call and the turns after it out of the conversation and asks
 		// the model to proceed; declining leaves the ordinary failure path.
@@ -86,10 +85,9 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 	// The turn and its answers join the conversation the next call is built from.
 	lc.appendToolTurn(assistantText, toolResults)
 
-	// One diagnostics pass for everything this turn changed, then deliver the
-	// buffered environment notes. Both must happen after the tool messages above
-	// (so the notes comment on work the model can already see) and before
-	// summarization (so the notes survive compaction).
+	// One diagnostics pass for everything this turn changed, then the buffered environment notes. Both
+	// must happen after the tool messages above, so the notes comment on work the model can already see,
+	// and before summarization, so the notes survive compaction.
 	te.collectTurnDiagnostics(setup, lc)
 	te.flushAdvisories(setup, lc)
 
@@ -112,19 +110,19 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 	// Auto-commit file changes as a checkpoint.
 	te.createCheckpoint(setup.ctx, setup.projectID, setup.task.ID, assistantMsgID)
 
-	// Auto-summarize if context is approaching the limit
 	te.summarize.maybeAutoSummarize(setup, lc, activeModel, true)
 
-	// Continue to call LLM again with tool results — don't fall through to blocking select
+	// The turn continues into another LLM call with the tool results; it does not fall through to the
+	// blocking select.
 	return turnNextLLMCall
 }
 
-// runTurnToolCalls runs one turn's tool calls in the order the model asked for them and reports what
-// they left behind: the results the provider is answered with, the per-call failures the turn is
-// scored on, whether any bash call ran git, and whether the model asked for a review. The git flag
-// matters because fsnotify can't detect diff state changes from a commit, checkout or merge — the
-// branch pointer moves without any working tree file changing. An incomplete call is skipped rather
-// than run, so the results are not index-aligned with lc.pendingToolCalls.
+// runTurnToolCalls runs one turn's tool calls in the order the model asked for them and reports what they
+// left behind: the results the provider is answered with, the per-call failures the turn is scored on,
+// whether any bash call ran git, and whether the model asked for a review. The git flag matters because
+// fsnotify cannot detect a diff-state change from a commit, checkout or merge — the branch pointer moves
+// without any working tree file changing. An incomplete call is skipped rather than run, so the results are
+// not index-aligned with lc.pendingToolCalls.
 func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, toolCtx context.Context, interrupted func() bool, assistantMsgID string) (toolResults []toolResult, turnFailures []turnResult, hadGitCmd bool, hadRequestReview bool) {
 	for _, tc := range lc.pendingToolCalls {
 		if tc.ID == "" || tc.Function.Name == "" {
@@ -144,8 +142,8 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 				te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolProgress, Data: map[string]any{"tool_id": tc.ID, "bytes_written": len(tc.Function.Arguments), "path": path}})
 			}
 		}
-		// Persist tool_call message BEFORE execution so it survives page refresh.
-		// ToolResult is empty until execution completes.
+		// Persist the tool_call message before execution, so it survives a page refresh. ToolResult stays
+		// empty until execution completes.
 		tcJSON, _ := json.Marshal(map[string]any{
 			"tool_id":           tc.ID,
 			"tool_name":         tc.Function.Name,
@@ -162,9 +160,8 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 			Role:      "tool_call",
 			Content:   "",
 			ToolCalls: string(tcJSON),
-			// The assistant row is persisted before tools run, so its id is known
-			// here: recording it is what lets the conversation be rebuilt without
-			// relying on the tool_call rows being contiguous.
+			// The assistant row is persisted before tools run, so its id is known here. Recording it is what
+			// lets the conversation be rebuilt without relying on the tool_call rows being contiguous.
 			AssistantMsgID: assistantMsgID,
 			CreatedAt:      time.Now().UTC(),
 		}); err != nil {
@@ -183,9 +180,9 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 		// skipped: nothing ran, so nothing was committed, touched or put up for review.
 		skipped := false
 		wasInterrupted := false
-		// A tool call takes its read, write and edit functions from the task's execution state, so look
-		// that up again for each call. If the task was stopped or started again since this turn began,
-		// the lookup finds nothing and the rest of this batch must not run.
+		// A tool call takes its read, write and edit functions from the task's execution state, so the state
+		// is looked up again for each call. If the task was stopped or started again since this turn began, the
+		// lookup finds nothing and the rest of this batch must not run.
 		state := te.ownExecutionState(setup.task.ID, setup.ctx)
 		switch {
 		case interrupted():
@@ -194,15 +191,15 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 			result, success, skipped = refusal, false, true
 			logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Warnf("refused %s: arguments that did not decode", tc.Function.Name)
 		case state == nil:
-			// The task was stopped or started again, so this call does not run. Storing Stopped as its
-			// result gives the card and the conversation an answer for it.
+			// The task was stopped or started again, so this call does not run. Storing Stopped as its result
+			// gives the card and the conversation an answer for it.
 			result, success, skipped = stoppedToolResult, false, true
 			logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Infof("answered %s as stopped: the task was stopped or started again", tc.Function.Name)
 		default:
 			// tool_call event already sent during streaming, just execute and send result
 			logging.For(logging.Tools).Infof("executing %s for setup.task=%s", tc.Function.Name, setup.task.ID)
-			// runToolProtected holds the worktree lock for this block and turns a panic
-			// into a failed result, so the tool_result below is always sent and stored.
+			// runToolProtected holds the worktree lock for this block and turns a panic into a failed result,
+			// so the tool_result below is always sent and stored.
 			result, success = te.runToolProtected(setup.task.ID, tc.Function.Name, func() (string, bool) {
 				result, success := te.executeTool(toolCtx, tc.Function.Name, args, setup.worktreePath, setup.task, state, func(toolID string, text string) {
 					streamed = true
@@ -210,9 +207,9 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 				})
 
 				// Remember what this tool touched. Diagnostics run at the turn boundary
-				// (collectTurnDiagnostics), not here: this callback holds the worktree
-				// mutex, where a language server round trip would serialise the rest of
-				// the turn and report a state the turn's later edits may already fix.
+				// (collectTurnDiagnostics), not here: this callback holds the worktree mutex, where a language
+				// server round trip would serialise the rest of the turn and report a state the turn's later
+				// edits may already fix.
 				switch tc.Function.Name {
 				case types.ToolWriteFile, types.ToolEditFile:
 					if path, ok := args["path"].(string); ok && path != "" {
@@ -224,8 +221,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 				return result, success
 			})
 			if interrupted() {
-				// A killed call answers what a skipped one does, and its partial output goes with
-				// the stop.
+				// A killed call answers what a skipped one does, and its partial output goes with the stop.
 				result, success, wasInterrupted = interruptedToolResult, false, true
 			}
 		}
@@ -306,7 +302,7 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 					tr := toolResults[ri]
 					tr.output = answers[k]
 					toolResults[ri] = tr
-					// Persist the answer as this tool call's result.
+					// The answer is persisted as this tool call's result.
 					resultJSON, _ := json.Marshal(map[string]any{"output": tr.output, "success": tr.success, "duration": tr.duration})
 					if err := te.store.UpdateTaskMessageToolResult(tr.messageID, string(resultJSON)); err == nil {
 						te.rowsDurable(setup.projectID, setup.task.ID)
@@ -319,10 +315,10 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 			}
 		}
 
-		// Not auto-answered and no request_review: stop and wait for the user.
+		// Nothing was auto-answered and there is no request_review: stop and wait for the person.
 		if !hadRequestReview && !autoAnswered {
-			// A question hands the task back to the user, so it replaces any pending
-			// commit-and-done click - the merge-conflict prompt invites exactly that question.
+			// A question hands the task back to the person, so it replaces any pending commit-and-done click:
+			// the merge-conflict prompt invites exactly that question.
 			te.merge.clearCommitAndDone(setup.task.ID)
 			tr := toolResults[askResults[questionIdxs[0]]]
 			setup.task.ExecutionState = types.ExecStateIdle
@@ -335,8 +331,8 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 				"summary":  "Agent has a question",
 			}})
 			logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Infof("stopping executor, awaiting user answer")
-			// Deliver anything the environment said this turn before idling: the answer
-			// arrives on a later run, which rebuilds its context from the DB.
+			// Deliver anything the environment said this turn before idling: the answer arrives on a later
+			// run, which rebuilds its context from the DB.
 			te.flushAdvisories(setup, lc)
 			// Remove from setup.task registry so next user message triggers handleLazyStart
 			te.taskMu.Lock()
@@ -348,13 +344,13 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 	return false
 }
 
-// settleReviewTurn does what a request_review asks — the commit, and the merge when the task asked
-// for one — and puts the task where the result earned. Nothing reaches Done that did not reach the
-// target branch: a merge that failed, and a task that was never going to merge, both land in Review.
-// A conflict the resolution did not clear hands the model the instructions and runs the turn again.
+// settleReviewTurn does what a request_review asks — the commit, and the merge when the task asked for one —
+// and puts the task where the result earned. Nothing reaches Done that did not reach the target branch: a
+// merge that failed, and a task that was never going to merge, both land in Review. A conflict the resolution
+// did not clear hands the model the instructions and runs the turn again.
 //
-// The turn's usage is what the stream reported, and nothing writes it once the stream has ended, so
-// these are the numbers the assistant row was stored with.
+// The turn's usage is what the stream reported, and nothing writes it once the stream has ended, so these are
+// the numbers the assistant row was stored with.
 func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, assistantMsgID, activeModel string, hadGitCmd bool) turnOutcome {
 	promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs := computeStats(lc.usage)
 	if setup.task.AutoCommit {
@@ -465,14 +461,10 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 }
 
 // appendToolTurn adds this turn's assistant message and one tool message per answered call to the
-// conversation. Including tool_calls in the message history is critical for models like gemma to
-// understand what tool was called and match it to the result. Reasoning stays in ReasoningContent so
-// toAPIMessage sends it as reasoning_content.
+// conversation. Including tool_calls in the message history is critical for models like gemma to understand
+// what tool was called and match it to the result. Reasoning stays in ReasoningContent so toAPIMessage sends
+// it as reasoning_content.
 func (lc *loopContext) appendToolTurn(assistantText string, toolResults []toolResult) {
-	// Build assistant message with reasoning, content, and tool calls.
-	// Including tool_calls in the message history is critical for models like gemma
-	// to understand what tool was called and match it to the result.
-	// Keep reasoning in ReasoningContent so toAPIMessage sends it as reasoning_content.
 	var assistantToolCalls []types.ToolCallMsg
 	for _, tc := range lc.pendingToolCalls {
 		if tc.ID != "" && tc.Function.Name != "" {
@@ -498,11 +490,10 @@ func (lc *loopContext) appendToolTurn(assistantText string, toolResults []toolRe
 	}
 }
 
-// finalizeTextTurn settles the turn that answered in prose and called nothing. Waiting for the
-// person is what it settles to — the phrase detector, a queued message or an auto-answer from the
-// parent are the ways it keeps running instead.
+// finalizeTextTurn settles the turn that answered in prose and called nothing. Waiting for the person is what
+// it settles to — the phrase detector, a queued message or an auto-answer from the parent are the ways it keeps
+// running instead.
 func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, assistantText, activeModel string) turnOutcome {
-	// Text-only response resets the failure tracker
 	lc.tracker.reset()
 
 	// Keep reasoning in ReasoningContent so toAPIMessage sends it as reasoning_content.
@@ -527,11 +518,10 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 	lc.assistantContent.Reset()
 	lc.reasoningContent.Reset()
 
-	// Loop detection for text-only responses
 	loopType, _ := lc.detector.recordTurn(nil, assistantText, lc.finishReason)
 	lc.finishReason = ""
-	// Also check for phrase repetition detected during streaming.
-	// Skip if the response contains a question (natural question, not a loop).
+	// Phrase repetition counted during streaming is a loop too, unless the response asks a question, which
+	// is a natural stop rather than a repeat.
 	if loopType == LoopNone && lc.detector.phraseDetected() && !strings.Contains(assistantText, "?") {
 		loopType = LoopPhrase
 	}
@@ -545,17 +535,15 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 			te.persistTaskClaiming(setup)
 			return turnNextLLMCall
 		}
-		// In exploration/plan mode: text-only responses are valid (brainstorming / planning).
-		// Fall through to end the turn.
+		// A text-only answer is valid work in exploration and plan mode, so the turn ends here.
 	}
-	// Valid text-only response: remove previously injected hints from context
+	// A valid text-only answer takes back the hints an earlier loop injected.
 	lc.messages = lc.detector.removeHints(lc.messages)
 
-	// Mark the response complete and the task idle FIRST so the assistant
-	// message renders as finished (streaming cursor stops) before any
-	// auto-summarization runs. This prevents the message from looking like it
-	// is still generating while the summary is produced. Release the
-	// running-task slot too - an idle task no longer blocks other tasks.
+	// The response is marked complete and the task idle first, so the assistant message renders as finished
+	// and the streaming cursor stops before any auto-summarization runs; otherwise the message looks like it
+	// is still generating while the summary is produced. The running-task slot goes too: an idle task no
+	// longer blocks other tasks.
 	te.releaseTaskSlot(setup)
 	setup.task.Status = types.StatusReview
 	setup.task.ExecutionState = types.ExecStateIdle
@@ -565,19 +553,17 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 		"idle", assistantMsgID, promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs,
 		activeModel, duration, map[string]any{"summary": "Agent finished responding"})})
 
-	// Auto-summarize if context is approaching the window limit. Runs right
-	// after the message completes, without waiting for the task transition.
-	// The task goes idle here (context is NOT fed back to the LLM), so no
-	// "Proceed" is injected — a queued real user message supersedes it.
+	// Auto-summarize runs right after the message completes, without waiting for the task transition. The
+	// task goes idle here (the context is not fed back to the LLM), so no "Proceed" is injected — a queued
+	// real user message supersedes it.
 	te.summarize.maybeAutoSummarize(setup, lc, activeModel, false)
 
-	// Check for queued user messages.
 	select {
 	case um := <-setup.userMsgChan:
 		if um.ContextChanged {
 			logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("conversation context changed after response, re-syncing")
 			te.foldQueuedUserMessage(setup, lc, um)
-			// A fresh LLM call follows - re-acquire the running-task slot.
+			// A fresh LLM call follows, so the running-task slot is re-acquired.
 			if te.claimProviderSlot(setup, lc) {
 				return turnStop
 			}
@@ -588,8 +574,8 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 		if um.ModelName != "" {
 			te.adoptMessageModel(setup, lc, um)
 		}
-		// The task went idle after the response - re-acquire the
-		// running-task slot (a provider switch rides along via lc.mc).
+		// The task went idle after the response, so the running-task slot is re-acquired; a provider switch
+		// comes along through lc.mc.
 		if te.claimProviderSlot(setup, lc) {
 			return turnStop
 		}
@@ -605,19 +591,17 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 		return out
 	}
 
-	// If this is a subtask, auto-start the next sibling
 	if setup.task.ParentTaskID != "" {
 		_ = te.AutoStartNextSibling(setup.projectID, setup.task.ID, setup.task.ParentTaskID)
 	}
 	return turnWaitIdle
 }
 
-// finalizeReasoningTurn settles the turn that thought and said nothing: the reasoning is stored and
-// joins the history, so the model sees its own thinking, and the loop detector decides whether to
-// ask for an action.
+// finalizeReasoningTurn settles the turn that thought and said nothing: the reasoning is stored and joins the
+// history, so the model sees its own thinking, and the loop detector decides whether to ask for an action.
 func (te *TaskExecutor) finalizeReasoningTurn(setup *taskExecSetup, lc *loopContext, activeModel string) turnOutcome {
-	// Reasoning-only response: no visible content, no tool calls.
-	// Persist the reasoning, inject a hint, and retry.
+	// A reasoning-only turn has no visible content and no tool calls: persist the reasoning, inject a hint,
+	// and retry.
 	reasoningText := lc.reasoningContent.String()
 
 	// Persist the reasoning-only assistant message
@@ -634,8 +618,8 @@ func (te *TaskExecutor) finalizeReasoningTurn(setup *taskExecSetup, lc *loopCont
 	})
 	te.announceClosingReasoning(setup.projectID, setup.task.ID, assistantMsgID, reasoningText, lc.collapsedReasoning)
 
-	// Append reasoning to conversation history so the LLM sees its own thinking.
-	// Put in ReasoningContent so toAPIMessage sends it as reasoning_content.
+	// The reasoning joins the conversation history as ReasoningContent, so toAPIMessage sends it as
+	// reasoning_content and the model sees its own thinking.
 	lc.messages = append(lc.messages, types.ChatMessage{Role: "assistant", Content: "", ReasoningContent: reasoningText})
 
 	// Advance loop detector and check max hints (injects hint into messages + DB + WebSocket)
@@ -649,7 +633,7 @@ func (te *TaskExecutor) finalizeReasoningTurn(setup *taskExecSetup, lc *loopCont
 	lc.finishReason = ""
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Reasoning-only response, requesting action"))
 
-	// Auto-summarize if context is approaching the window limit
+	// The reasoning turn goes on to another call, so the auto triggers run before it.
 	te.summarize.maybeAutoSummarize(setup, lc, activeModel, true)
 
 	return turnNextLLMCall
