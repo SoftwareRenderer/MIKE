@@ -3,9 +3,7 @@ import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs
 import { dirname, join } from 'node:path';
 import { getProjectId, gotoProject, isolatedProject, ownProjectPath, selectProject } from './helpers';
 
-// ============================================================
 // The Explorer's context menu reports what a file is
-// ============================================================
 //
 // A stat under the jail and a byte count the browser has never seen: only a real file in a real project
 // puts those together. The row shapes — a gone path, a folder's floor, the refusal sentence — are held by

@@ -1,12 +1,9 @@
 /**
- * The login form's states, as data.
- *
- * Kept out of the component because the interesting part of this screen is not its markup: it is that a
- * fresh install must not ask anyone to sign in with a credential that does not exist yet, that a pairing
- * code buys a **registration** and — only where the operator opened MIKE_ALLOW_PAIRING_LOGIN — a session,
- * and that a browser which cannot run a ceremony must be told so instead of sitting on a button that can
- * only fail. Those are branches, and a branch this file can answer is a branch a unit test can pin — which
- * is more than a `.svelte` file can promise.
+ * login-flow.ts holds the login form's states as data, outside the component, so a unit test can pin the
+ * branches: a fresh install must not ask anyone to sign in with a credential that does not exist yet, a
+ * pairing code buys a **registration** and — only where the operator opened MIKE_ALLOW_PAIRING_LOGIN — a
+ * session, and a browser that cannot run a ceremony is told so instead of sitting on a button that can only
+ * fail.
  */
 import type { PasskeySupport } from './webauthn';
 
@@ -17,9 +14,8 @@ type LoginStage =
     /** Type the pairing code. The entrance a fresh install has, and the only one left to a browser
      *  that cannot run a ceremony when the server signs a code in. */
     | 'code'
-    /** The form is waiting, on an authenticator or on the server. Nothing else is clickable: two
-     *  concurrent prompts on one authenticator is one prompt, and the person cannot tell which one they
-     *  answered. */
+    /** The form waits on an authenticator or on the server, and nothing else is clickable: two concurrent
+     *  prompts on one authenticator are one prompt the person cannot tell apart. */
     | 'ceremony'
     /** This browser cannot run a ceremony over this connection, and no code signs it in either. */
     | 'unsupported';
@@ -36,8 +32,8 @@ type LoginPending = 'passkey' | 'code' | '';
 
 export interface LoginState {
     stage: LoginStage;
-    /** Whether this install has any passkey. It decides the wording and the entrance, nothing else: the
-     *  server answers the pairing question, and `null` means the session check could not read it. */
+    /** Whether this install has any passkey. It decides the wording and the entrance only: the server
+     *  answers the pairing question, and `null` means the session check could not read it. */
     hasPasskey: boolean | null;
     support: PasskeySupport;
     /** Whether this server signs a browser in on a pairing code alone (`pairingLogin` in the session
@@ -52,8 +48,8 @@ export interface LoginState {
     tone: LoginTone;
     /** What is typed in the code field. */
     code: string;
-    /** What this device is called, sent with the registration. It opens with the name the server read off
-     *  this browser, or the one the pairing link carried; blank asks the server to name the device. */
+    /** What this device is called, sent with the registration. It opens with the server's reading of this
+     *  browser or the pairing link's name; blank asks the server to name the device. */
     name: string;
 }
 
@@ -69,17 +65,15 @@ export type LoginEvent =
 /** How long a device label is. `maxPasskeyNameLen` (`backend/server/handler_passkey.go`) is the source. */
 export const DEVICE_NAME_LIMIT = 64;
 
-/** What a typed code can buy in this browser: a passkey, a session on the code alone, or nothing. The
- *  server's answer is half of it; the other half is whether this connection can run a ceremony at all. */
+/** codeBuys is what a typed code can buy in this browser: a passkey, a session on the code alone, or
+ *  nothing. The server's answer is half of it; the other half is whether this connection can run a ceremony. */
 export function codeBuys(support: PasskeySupport, pairingLogin: boolean): 'passkey' | 'code' | '' {
     if (support === 'available') return 'passkey';
     return pairingLogin ? 'code' : '';
 }
 
-/**
- * The body this browser starts on. `signin` is never the answer when there is no credential to offer, and
- * a pairing link is always answered by the code body: the link carried the thing to spend.
- */
+/** initialStage is the body this browser starts on. `signin` is never the answer when there is no
+ * credential to offer, and a pairing link is always answered by the code body: the link carried the code. */
 function initialStage(hasPasskey: boolean | null, support: PasskeySupport, codeFromLink = '', pairingLogin = false): LoginStage {
     if (codeFromLink) return 'code';
     switch (codeBuys(support, pairingLogin)) {
@@ -93,9 +87,9 @@ function initialStage(hasPasskey: boolean | null, support: PasskeySupport, codeF
 }
 
 /**
- * The form as it opens. `fromLink` is what a pairing link carried, already read out of the address
- * (`pairingLinkFromHash`), empty when nobody arrived from a link. `guessedName` is the server's reading of
- * this browser, which the link's own name outranks: someone typed that one for this device.
+ * initialState builds the form as it opens. `fromLink` is what a pairing link carried, already read out of
+ * the address by `pairingLinkFromHash`, empty when nobody arrived from a link. `guessedName` is the
+ * server's reading of this browser, which the link's own name outranks: someone typed that one for it.
  */
 export function initialState(
     hasPasskey: boolean | null,
@@ -122,8 +116,8 @@ export function initialState(
 }
 
 /**
- * One step of the machine. Total on purpose: every event is legal in every stage, and what it does is
- * either a move or nothing, so an event that arrives after a cancelled ceremony cannot strand the form.
+ * next is one total step of the machine: every event is legal in every stage and does either a move or
+ * nothing, so an event arriving after a cancelled ceremony cannot strand the form.
  */
 export function next(state: LoginState, event: LoginEvent): LoginState {
     switch (event.type) {
@@ -143,8 +137,8 @@ export function next(state: LoginState, event: LoginEvent): LoginState {
                 code: '',
             };
         case 'code':
-            // One shape in the state however the field was filled; a keystroke arrives grouped from
-            // `pairingCodeInput`, and a pairing link carries the server's grouping already.
+            // One shape in the state however the field was filled: `pairingCodeInput` groups a keystroke,
+            // and a pairing link carries the server's grouping already.
             return { ...state, code: formatPairingCode(event.value), error: '' };
         case 'name':
             return { ...state, name: event.value, error: '' };
@@ -175,41 +169,38 @@ const PAIRING_CODE_LENGTH = 8;
 const PAIRING_CODE_GROUP = 4;
 
 /**
- * What a typed code becomes before it is sent: upper case, spaces and dashes gone.
+ * normalizePairingCode is what a typed code becomes before it is sent: upper case, spaces and dashes gone.
  *
- * `NormalizePairingCode` (`backend/auth/pairing.go`) owns this rule and applies it again on the way in, so
- * a browser that sent the bytes as typed would still be understood. The form normalizes for its own
- * reasons — the button lights when the eight characters are there, not when they are typed with a stray
- * space — and the two must agree, or the form sends something its own button called incomplete.
+ * `NormalizePairingCode` (`backend/auth/pairing.go`) owns this rule and applies it again on the way in, so a
+ * browser that sent the bytes as typed would still be understood. The form normalizes so its button lights
+ * when the eight characters are there, and the two must agree.
  */
 export function normalizePairingCode(value: string): string {
     return (value ?? '').toUpperCase().replace(/[\s-]/g, '');
 }
 
-/** Whether the code field holds something worth spending a ceremony on. */
+/** pairingCodeReady is true when the code field holds something worth spending a ceremony on. */
 export function pairingCodeReady(value: string): boolean {
     return normalizePairingCode(value).length === PAIRING_CODE_LENGTH;
 }
 
-/** The one place the group break is written. */
+/** groupPairingCode is the one place the group break is written. */
 function groupPairingCode(chars: string): string {
     return chars.length > PAIRING_CODE_GROUP
         ? `${chars.slice(0, PAIRING_CODE_GROUP)}-${chars.slice(PAIRING_CODE_GROUP)}`
         : chars;
 }
 
-/** What the code field holds for any text it was given. Display only: `normalizePairingCode` still
- *  decides what counts as a code, and the server applies its own rule again on the way in. */
+/** formatPairingCode is what the code field holds for any text it was given. Display only:
+ *  `normalizePairingCode` decides what counts as a code, and the server applies its own rule again. */
 function formatPairingCode(value: string): string {
     return groupPairingCode(normalizePairingCode(value).slice(0, PAIRING_CODE_LENGTH));
 }
 
 /**
- * The field's answer to a keystroke: the text it ends up holding, and where the caret sits in it.
- *
- * `value` and `caret` are the DOM's own, after the browser applied the edit. The caret is counted in code
- * characters rather than in positions, so the break the field inserts never sits under it. `backward` says
- * the keystroke was a backspace.
+ * pairingCodeInput is the field's answer to a keystroke: the text it ends up holding, and where the caret
+ * sits. `value` and `caret` are the DOM's own, after the browser applied the edit. The caret is counted in
+ * code characters rather than positions, so the break the field inserts never sits under it.
  */
 export function pairingCodeInput(value: string, caret: number, backward = false): { value: string; caret: number } {
     const text = value ?? '';
@@ -228,13 +219,12 @@ export function pairingCodeInput(value: string, caret: number, backward = false)
 }
 
 /**
- * What a pairing link carries, if this page was opened from one: the code and the name ride the
- * **fragment** (`#pair=CODE`) because a query string reaches a proxy's access log and a Referer header.
- * The name is text out of a URL, so it arrives capped to `DEVICE_NAME_LIMIT`.
+ * pairingLinkFromHash is what a pairing link carries, when this page was opened from one. The code and the
+ * name ride the **fragment** (`#pair=CODE`), because a query string reaches a proxy's access log and a
+ * Referer header. The name is text out of a URL, so it arrives capped to `DEVICE_NAME_LIMIT`.
  */
 export function pairingLinkFromHash(hash: string): { code: string; name: string } {
     const fragment = hash ?? '';
-    // Only a fragment: a pairing code never belongs in a query string, which a proxy logs.
     if (!fragment.startsWith('#')) return { code: '', name: '' };
     const fields = new URLSearchParams(fragment.slice(1));
     return { code: fields.get('pair') ?? '', name: (fields.get('name') ?? '').slice(0, DEVICE_NAME_LIMIT) };

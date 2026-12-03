@@ -7,7 +7,7 @@ import type { TaskSyncDigest } from '$lib/types';
  */
 const inFlight = new Map<string, Promise<TaskSyncDigest | null>>();
 
-/** The digest, or null when it could not be had. */
+/** fetchTaskSync returns the digest, or null when it could not be had. */
 export function fetchTaskSync(projectId: string, taskId: string): Promise<TaskSyncDigest | null> {
     const key = `${projectId}:${taskId}`;
     const already = inFlight.get(key);

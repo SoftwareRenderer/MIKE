@@ -52,8 +52,7 @@ fi
 /usr/local/bin/mike-podman-state.sh clear || die "could not clear podman's transient state (see the line above)."
 
 # `podman info` exercises the real store to resolve the graph driver and mount storage.
-# This ensures that drivers refused by the kernel cause a failure here instead of later
-# during sandbox execution.
+# A driver the kernel refuses therefore fails here, before sandbox execution.
 storage_probe() {
     podman info --format '{{.Store.GraphDriverName}}' 2>&1
 }

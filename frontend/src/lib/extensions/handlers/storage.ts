@@ -1,10 +1,10 @@
 /**
  * `storage.*` — scoped key-value persistence for extensions.
  *
- * The sandboxed iframe has no localStorage of its own (opaque origin), so
- * storage is a host capability. Keys are namespaced by the injection context
- * (project/task) server-side, keeping the core feature-agnostic: an extension
- * stores what it wants (e.g. tags) without the host knowing what it means.
+ * The sandboxed iframe has no localStorage of its own (opaque origin), so storage is a host
+ * capability. Keys are namespaced by the injection context (project/task) server-side, which
+ * keeps the host out of the meaning: an extension stores what it wants (tags, for example)
+ * and the host only stores bytes.
  */
 import type { CapabilityDef, HostContext } from '../types';
 import { apiFetch } from '$lib/api/helpers';
@@ -30,7 +30,7 @@ function storageURL(ctx: HostContext): string {
     return `/api/extensions/${ctx.extensionId}/storage`;
 }
 
-/** Fetch a single value by key (resolves null if absent). */
+/** Read one value by key; an absent key answers null. */
 async function get(ctx: HostContext, args: { key: string }): Promise<any> {
     if (!args?.key) throw new Error('key is required');
     const ns = buildStorageNamespace(ctx.context);
@@ -53,7 +53,7 @@ async function set(ctx: HostContext, args: { key: string; value: any }): Promise
     if (!res.ok) throw new Error(`storage.set failed (${res.status})`);
 }
 
-/** Delete a key (no-op if absent). */
+/** Delete a key; an absent key is a no-op. */
 async function del(ctx: HostContext, args: { key: string }): Promise<void> {
     if (!args?.key) throw new Error('key is required');
     const ns = buildStorageNamespace(ctx.context);
