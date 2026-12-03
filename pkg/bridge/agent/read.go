@@ -8,10 +8,10 @@ import (
 	"mike/pkg/bridge/protocol"
 )
 
-// readChunkSize is the size of each chunk sent for file reads.
+// readChunkSize is the payload size of one read chunk.
 const readChunkSize = 64 * 1024 // 64KB
 
-// handleRead reads a file and sends content as Chunk frames + Result(size).
+// handleRead sends the bytes of a file as Chunk frames, then a Result carrying the total size.
 func handleRead(h *handler, out io.Writer, req *protocol.Request) error {
 	p, err := toolParams(req, "read", func(p *protocol.ReadParams) string { return p.Path })
 	if err != nil {
@@ -34,7 +34,6 @@ func handleRead(h *handler, out io.Writer, req *protocol.Request) error {
 		return fmt.Errorf("%w: %s is %d bytes, limit %d", protocol.ErrResponseTooLarge, p.Path, totalSize, protocol.MaxReadBytes)
 	}
 
-	// Read and send in chunks
 	buf := make([]byte, readChunkSize)
 	remaining := totalSize
 	for remaining > 0 {
@@ -57,7 +56,6 @@ func handleRead(h *handler, out io.Writer, req *protocol.Request) error {
 		remaining -= int64(n)
 	}
 
-	// Send result with total size
 	result := protocol.NewResult(req.MsgID, protocol.NewUint64Result(uint64(totalSize)))
 	return h.writeFrame(out, result)
 }

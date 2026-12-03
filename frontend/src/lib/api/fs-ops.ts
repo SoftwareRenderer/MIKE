@@ -4,19 +4,19 @@ import { t } from '$lib/i18n';
 // Paths are what the listing gave the browser: container paths for a sandboxed project, host paths
 // otherwise. The server translates them and never returns a host path.
 
-/** Which tree the operation runs in: a project, plus its task's worktree when there is one. */
+/** FsOpsScope says which tree the operation runs in: a project, plus its task's worktree when there is one. */
 export interface FsOpsScope {
     projectId: string;
     taskId?: string;
 }
 
-/** One path of the answer. `from` is the path as the caller sent it; `to` is where it landed. */
+/** FsOpsItem is one path of the answer. `from` is the path as the caller sent it; `to` is where it landed. */
 interface FsOpsItem {
     from: string;
     to?: string;
     /** The name was taken, so the item landed under a different one. */
     renamed?: boolean;
-    /** Set when this item failed, in the server's words. */
+    /** The failure text, in the server's words. */
     reason?: string;
 }
 
@@ -25,7 +25,7 @@ export interface FsOpsResult {
     failed: FsOpsItem[];
 }
 
-// Written out because an archgate rule checks that a caller reaches each registered route.
+// FS_OPS_ROUTES is written out because an archgate rule checks that a caller reaches each registered route.
 const FS_OPS_ROUTES = {
     delete: '/api/fs/delete',
     copy: '/api/fs/copy',
@@ -56,8 +56,8 @@ export function deleteFsPaths(scope: FsOpsScope, paths: string[]): Promise<FsOps
     return postFsOps<FsOpsResult>('delete', scope, { paths }, t('explorer.shared.errDeleteFiles'));
 }
 
-/** Copy every path into `dest`; a name already there gets a free one. `from` names the tree the paths
- *  came from when that is another project's or another task's. */
+/** copyFsPaths copies every path into `dest`; a name already there gets a free one. `from` names the
+ *  tree the paths came from when that is another project's or another task's. */
 export function copyFsPaths(scope: FsOpsScope, paths: string[], dest: string, from?: FsOpsScope): Promise<FsOpsResult> {
     return postFsOps<FsOpsResult>('copy', scope, { paths, dest, ...fromFields(from) }, t('explorer.shared.errCopyFiles'));
 }

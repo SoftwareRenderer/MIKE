@@ -5,7 +5,7 @@
     import { errorText } from '$lib/utils/error-text';
     import Icon from '$lib/components/Icon.svelte';
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
-    // UI extension injection point — re-render when extensions change
+    // UI extension slot: reading the version re-renders the slot when extensions change
     $effect(() => {
         const _v = uiInjector.getPointVersion(INJECTION_POINTS.FILE_BROWSER);
         uiInjector.refreshSlot(INJECTION_POINTS.FILE_BROWSER, { component: 'FileBrowser' });
@@ -115,7 +115,6 @@
         error = '';
         try {
             await initGitRepository({ path: currentPath });
-            // Refresh directory to confirm git init succeeded, then auto-select
             await loadDir(currentPath);
             onSelect(currentPath, sandboxEnabled);
         } catch (e) {
@@ -273,12 +272,10 @@
                 {#if loading}
                     <div class="loading">{t('explorer.shared.loading')}</div>
                 {:else}
-                    <!-- Git indicator -->
                     {#if isGitRepo}
                         <div class="git-indicator">{t('explorer.fileBrowser.isGitRepo')}</div>
                     {/if}
 
-                    <!-- File list -->
                     <div class="file-list" role="list" aria-label={t('explorer.shared.contentsAria')}>
                         {#each visibleEntries as entry}
                             <button

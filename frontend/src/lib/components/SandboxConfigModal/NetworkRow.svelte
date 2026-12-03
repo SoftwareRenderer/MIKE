@@ -14,7 +14,6 @@
 
     let { draft, locked }: { draft: SandboxDraftOwner; locked: boolean } = $props();
 
-    // See $lib/utils/server-tool-network for the rule.
     const serverToolNotice = $derived(
         serverToolExtensions(appStore.config, draft.sandboxEnabled, draft.networkIsolation)
     );

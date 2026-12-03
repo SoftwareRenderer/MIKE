@@ -3,17 +3,15 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getProjectId, gotoProject, isolatedProject, ownProjectPath, selectProject } from './helpers';
 
-// ============================================================
 // Dropping files onto the Explorer's file list uploads them
-// ============================================================
 //
 // The browser half (drag events, the overlay, the overwrite question) and the
 // server half (a binary-safe write into the project) only meet through a real
 // Chromium and a real Go server, so this owns that seam. What happens *inside*
 // either half — folder traversal, 409 handling, cancellation — is unit-tested.
 //
-// Each test writes into ITS OWN project directory (isolatedProject), because the
-// upload is a real filesystem write into the browsed tree.
+// Each test writes into its own project directory (isolatedProject): the upload is a real filesystem
+// write into the browsed tree.
 
 isolatedProject();
 

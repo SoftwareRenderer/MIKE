@@ -73,7 +73,7 @@
     /**
      * Whether this screen should hand over the certificate. A browser with no passkey API has a fault no
      * certificate touches, and a server that signs nothing has nothing to offer; every other screen can
-     * name the prerequisite it just told the reader about.
+     * name the prerequisite it told the reader about.
      */
     let offersCertificate = $derived(caDownload && form.support !== 'no-api');
 

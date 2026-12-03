@@ -9,8 +9,8 @@ import {
 // isolated lane and puts the preference back when it is done.
 isolatedProject();
 
-// A live task is charged against the executor's memory budget until it is deleted, so they go between
-// tests, not at the end of the file.
+// A live task is charged against the executor's memory budget until it is deleted, so tasks are
+// released between tests, not at the end of the file.
 clearTasksAfterEach();
 
 test.describe.configure({ mode: 'serial' });

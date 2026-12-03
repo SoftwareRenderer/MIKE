@@ -7,10 +7,9 @@ import { setBoardCache, getBoardCache, diffCacheKey, doneDiffCacheKey } from '..
 import { markCached, isDisconnectedError } from './cache';
 import { t } from '$lib/i18n';
 
-// -- Git endpoints --
 
-/** Fetch git log with full commit details (hash, parents, date, branches). Optional branch filter.
- * Returns commits array plus current_branch, origin_tip, and has_more metadata. */
+/** getGitLogFull reads commit detail — hash, parents, date, branches — for one branch, path or
+ *  window when the caller names one. */
 export async function getGitLogFull(projectId: string, options?: { branch?: string; limit?: number; offset?: number; path?: string }): Promise<GitLogResponse> {
     const params = new URLSearchParams({ full: '1' });
     if (options?.branch) params.set('branch', options.branch);
@@ -24,7 +23,7 @@ export async function getGitLogFull(projectId: string, options?: { branch?: stri
 
 
 /**
- * A file as the server parsed it. The field names are backend/git.TrackedDiffFile's JSON tags, which
+ * ParsedDiffFile is a file as the server parsed it. The field names are backend/git.TrackedDiffFile's JSON tags, which
  * are the same names the task-diff manifest already uses — note `isNew` on the wire vs the client's
  * `DiffFile.isNewFile`, a mapping diff-cache.svelte.ts already performs.
  */
@@ -47,12 +46,11 @@ export interface ParsedDiffFile {
 }
 
 /**
- * Turn server-parsed entries into the DiffFile list the diff components bind to.
- *
- * Two steps that used to be inside parseUnifiedDiff and stay a VIEW concern:
- *  - the display filter (`hasAnythingToShow` in utils/diff-base), and
- *  - word-level inline segments, which need the `diff` package and pair removed/added rows by eye.
- * Parsing is the server's; presenting stays here.
+ * toDiffFiles turns server-parsed entries into the DiffFile list the diff components bind to.
+ * Two view-only steps belong here and nowhere else: the display filter (`hasAnythingToShow` in
+ * utils/diff-base), and word-level inline segments, which need the `diff` package and pair a
+ * removed row with the added row that replaced it. Parsing is the server's; presenting stays
+ * here.
  */
 export function toDiffFiles(parsed: ParsedDiffFile[]): DiffFile[] {
     return parsed
@@ -77,7 +75,7 @@ export function toDiffFiles(parsed: ParsedDiffFile[]): DiffFile[] {
         .map(f => ({ ...f, rows: enrichRowsWithInlineSegments(f.rows as unknown as ApiDiffRow[]) as unknown as DiffFile['rows'] }));
 }
 
-/** Fetch a project diff. The route answers `git.ParseUnifiedDiff`'s output unconditionally. */
+/** getProjectDiffFiles fetches a project diff. The route answers `git.ParseUnifiedDiff`'s output unconditionally. */
 export async function getProjectDiffFiles(projectId: string, options?: { base?: string; head?: string; cached?: boolean }): Promise<DiffFile[]> {
     const params = new URLSearchParams();
     if (options?.base) params.set('base', options.base);
@@ -90,7 +88,7 @@ export async function getProjectDiffFiles(projectId: string, options?: { base?: 
     return toDiffFiles(await res.json());
 }
 
-/** Fetch the diff between two commits, already parsed by the server. */
+/** getCommitDiffFiles fetches the diff between two commits, already parsed by the server. */
 export async function getCommitDiffFiles(projectId: string, baseHash: string, headHash: string): Promise<DiffFile[]> {
     return getProjectDiffFiles(projectId, { base: baseHash, head: headHash });
 }
@@ -112,7 +110,9 @@ async function getGitBranches(projectId: string): Promise<BranchRef[]> {
     return res.json();
 }
 
-/** isLocalRef tells whether a row is a branch of this repository rather than a memory of a remote one. */
+/** isLocalRef tells whether a row is a branch of this repository. A remote-tracking ref arrives
+ *  already shortened to `origin/x`, which is the shape a local `feature/x` has, so the prefix is
+ *  the only thing that tells the two apart. */
 function isLocalRef(ref: BranchRef): boolean {
     return !ref.name.startsWith('origin/') && ref.name !== 'HEAD';
 }
@@ -154,7 +154,7 @@ export interface HeldBranch {
     taskId: string;
 }
 
-/** Checkout a branch in a project's worktree. */
+/** checkoutBranch checks out a branch in a project's worktree. */
 export async function checkoutBranch(projectId: string, branch: string): Promise<{ branch: string }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/checkout`, {
         method: 'POST',
@@ -165,11 +165,9 @@ export async function checkoutBranch(projectId: string, branch: string): Promise
     return res.json();
 }
 
-/** Fetch git status (porcelain format) for a project.
- * Returns { clean: boolean, status: string, head: string, authorName: string, authorEmail: string,
- * ahead: number, behind: number }. Status is the raw `git status --porcelain` output. Author fields
- * are from project git config. `ahead`/`behind` are counted against the upstream's remote-tracking
- * ref, so `fetchProjectRemote` moves them, not the remote moving. */
+/** getGitStatus answers the project's raw `git status --porcelain` text, the head, and the author
+ *  identity from the project's git config. `ahead` and `behind` count against the upstream's
+ *  remote-tracking ref, so `fetchProjectRemote()` moves them, not the remote moving. */
 export async function getGitStatus(projectId: string): Promise<{ clean: boolean; status: string; head: string; authorName: string; authorEmail: string; ahead: number; behind: number }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/status`);
     if (!res.ok) throw await apiError(res, t('api.fetchGitStatus'));
@@ -177,19 +175,18 @@ export async function getGitStatus(projectId: string): Promise<{ clean: boolean;
 }
 
 
-/** The identity a commit in this project is authored as. The server layers it — backend's
- * git.ProjectAuthorIdentity — so what this answers is what a commit carries. An empty half means
- * nothing anywhere names one. */
+/** getProjectGitAuthor answers the identity a commit in this project is authored as. The server
+ *  layers it (`git.ProjectAuthorIdentity`), so what this answers is what a commit carries. An
+ *  empty half means nothing anywhere names one. */
 export async function getProjectGitAuthor(projectId: string): Promise<{ authorName: string; authorEmail: string }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git-author`);
     if (!res.ok) throw await apiError(res, t('api.fetchGitAuthor'));
     return res.json();
 }
 
-/** Fetch the content (or metadata) of a single file in the project repo.
- * When meta=true, only line_count/file_size/isBinary are returned (cheap).
- * Otherwise returns the unified diff plus the full file lines.
- * Works for tracked and untracked files. */
+/** getProjectDiffFile reads one file of the project repo, tracked or untracked. `meta` asks for
+ *  only line_count, file_size and isBinary; otherwise the answer carries the patch and the file's
+ *  lines. */
 export async function getProjectDiffFile(projectId: string, path: string, options?: { meta?: boolean }): Promise<{ diff?: string; lines?: string[]; line_count?: number; file_size?: number; isBinary?: boolean }> {
     const params = new URLSearchParams({ path });
     if (options?.meta) params.set('meta', '1');
@@ -199,9 +196,9 @@ export async function getProjectDiffFile(projectId: string, path: string, option
 }
 
 /**
- * What a batch git write answers: the paths that landed, and the ones it refused, each with MIKE's own
- * sentence. A batch that refused some paths is still an HTTP success — docs/git-operations.md → A git write
- * names every path it moved.
+ * GitBatchResult is what a batch git write answers: the paths that landed, and the ones it
+ * refused, each with MIKE's own sentence. A batch that refused some paths is still an HTTP
+ * success — docs/git-operations.md → A git write names every path it moved.
  */
 export interface GitBatchResult {
     status: string;
@@ -210,7 +207,7 @@ export interface GitBatchResult {
     failed: { path: string; error: string }[];
 }
 
-/** Stage or unstage every named file in the project repo. */
+/** stageProjectPaths stages or unstages every named file in the project repo. */
 export async function stageProjectPaths(projectId: string, paths: string[], stage: boolean): Promise<GitBatchResult> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/stage`, {
         method: 'POST',
@@ -221,7 +218,7 @@ export async function stageProjectPaths(projectId: string, paths: string[], stag
     return res.json();
 }
 
-/** Discard every named file's changes in the project repo: back to HEAD, or removed when HEAD never held it. */
+/** discardProjectPaths discards every named file's changes in the project repo: back to HEAD, or removed when HEAD never held it. */
 export async function discardProjectPaths(projectId: string, paths: string[]): Promise<GitBatchResult> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/discard`, {
         method: 'POST',
@@ -232,7 +229,7 @@ export async function discardProjectPaths(projectId: string, paths: string[]): P
     return res.json();
 }
 
-/** Commit staged changes in the project repo. */
+/** commitProject commits staged changes in the project repo. */
 export async function commitProject(projectId: string, message: string): Promise<{ status: string }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/commit`, {
         method: 'POST',
@@ -243,7 +240,7 @@ export async function commitProject(projectId: string, message: string): Promise
     return res.json();
 }
 
-/** Move the project's remote-tracking refs to what the remote holds now and answer with the ahead/behind
+/** fetchProjectRemote moves the project's remote-tracking refs to what the remote holds now and answer with the ahead/behind
  * pair counted after it; `ok: false` means that pair is worth nothing. Never queued — a replay reports a
  * remote that has moved on. */
 export async function fetchProjectRemote(projectId: string): Promise<{ ok: boolean; ahead: number; behind: number }> {
@@ -252,14 +249,14 @@ export async function fetchProjectRemote(projectId: string): Promise<{ ok: boole
     return res.json();
 }
 
-/** Pull from the remote in the project repo. */
+/** pullProject pulls from the remote in the project repo. */
 export async function pullProject(projectId: string): Promise<{ status: string }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/pull`, { method: 'POST' });
     if (!res.ok) throw await apiError(res, t('api.pull'));
     return res.json();
 }
 
-/** Push to the remote in the project repo. */
+/** pushProject pushes to the remote in the project repo. */
 export async function pushProject(projectId: string): Promise<{ status: string }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/push`, { method: 'POST' });
     if (!res.ok) throw await apiError(res, t('api.push'));
@@ -267,7 +264,7 @@ export async function pushProject(projectId: string): Promise<{ status: string }
 }
 
 /**
- * One gitlink a commit names, as the person's own checkout holds it. The field names are
+ * SubmoduleState is one gitlink a commit names, as the person's own checkout holds it. The field names are
  * `backend/git.SubmoduleState`'s JSON tags, and both the card's notice and the task's refusal are built from
  * that one row.
  */
@@ -280,7 +277,7 @@ export interface SubmoduleState {
     note: string;
 }
 
-/** The submodules the task's own commit names, and whether the person's checkout holds each one. Read-only:
+/** getTaskSubmodules answers the submodules the task's own commit names, and whether the person's checkout holds each one. Read-only:
  * nothing here reaches the network. */
 export async function getTaskSubmodules(projectId: string, taskId: string): Promise<SubmoduleState[]> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/submodules`);
@@ -289,7 +286,7 @@ export async function getTaskSubmodules(projectId: string, taskId: string): Prom
     return (body.submodules ?? []) as SubmoduleState[];
 }
 
-/** What one click of "Initialize submodules" did: what came down, what git said about it, and what is still
+/** SubmoduleInitResult is what one click of "Initialize submodules" did: what came down, what git said about it, and what is still
  * missing afterwards. */
 export interface SubmoduleInitResult {
     populated: string[];
@@ -297,7 +294,7 @@ export interface SubmoduleInitResult {
     missing: SubmoduleState[];
 }
 
-/** Fetch, into the person's own checkout, every submodule the project's commit records. Never queued: it is a
+/** initProjectSubmodules fetches every submodule the project's commit records into the person's own checkout. Never queued: it is a
  * fetch, and a replay would ask the network again for a state the answer already reported. */
 export async function initProjectSubmodules(projectId: string): Promise<SubmoduleInitResult> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/submodules/init`, { method: 'POST' });
@@ -310,10 +307,9 @@ export async function initProjectSubmodules(projectId: string): Promise<Submodul
     };
 }
 
-// -- Task Git endpoints --
 
 /**
- * What `/tasks/{id}/diff` answers: the manifest plus, for the calls that asked for it, the patch text and
+ * TaskDiff is what `/tasks/{id}/diff` answers: the manifest plus, for the calls that asked for it, the patch text and
  * the server's own parse of it.
  */
 export interface TaskDiff extends DiffManifest {
@@ -327,8 +323,8 @@ export interface TaskDiff extends DiffManifest {
     parsed_files?: ParsedDiffFile[];
 }
 
-/** How a caller narrows `/diff`: which two refs to compare, whether to send full file content, and
- * whether the server should hand back the diff it already parsed. */
+/** TaskDiffOptions is how a caller narrows `/diff`: which two refs to compare, whether to send full file content, and
+ * whether the server hands back the diff it already parsed. */
 export interface TaskDiffOptions {
     headRef?: string;
     baseRef?: string;
@@ -337,9 +333,9 @@ export interface TaskDiffOptions {
 }
 
 /**
- * Fetch the unified diff for a task's worktree. Supports optional head/base refs and full file content.
- * The current worktree diff (no head/base) is cached so it stays viewable when the server
- * cannot be reached; non-current diffs are not cached.
+ * getTaskDiff reads a task's diff. A head and base ref pair and full file content are optional.
+ * Only the current worktree diff — no head and no base ref — is cached, so it stays viewable when
+ * the server cannot be reached.
  */
 export async function getTaskDiff(projectId: string, taskId: string, options?: TaskDiffOptions): Promise<TaskDiff> {
     const params = new URLSearchParams();
@@ -350,11 +346,10 @@ export async function getTaskDiff(projectId: string, taskId: string, options?: T
     const url = params.toString() ? `${API_BASE}/projects/${projectId}/tasks/${taskId}/diff?${params}` : `${API_BASE}/projects/${projectId}/tasks/${taskId}/diff`;
     // Cacheability is the ref shape, never the parsed flag: the diff panel sends parsed=1 on every load.
     const isCurrentDiff = !options?.headRef && !options?.baseRef;
-    // The canonical done-task diff (pinned BaseCommit..BranchTip, requested by
-    // head ref only) is immutable — serve it straight from IndexedDB when we
-    // have it (zero network), and persist it after the first fetch. Checkpoint
-    // diffs and custom-base comparisons share the headRef param but are NOT
-    // the canonical done diff, so they must bypass this cache.
+    // The canonical done-task diff (pinned BaseCommit..BranchTip, asked for by head ref only) is
+    // immutable: it is served from IndexedDB when this browser holds it, and stored after the
+    // first fetch. A checkpoint diff and a custom-base comparison share the headRef param but
+    // are not the canonical done diff, so they bypass this cache.
     const isDoneDiff = !!options?.headRef && !options?.baseRef && !options?.full;
     // A stored body that carries only patch text is a miss for a parsed request: it renders empty.
     const usableCached = (cached: TaskDiff | null): cached is TaskDiff =>
@@ -367,7 +362,7 @@ export async function getTaskDiff(projectId: string, taskId: string, options?: T
         const res = await apiFetch(url);
         if (!res.ok) throw await apiError(res, t('api.fetchDiff'));
         const data = await res.json();
-        // Cache only the current worktree diff (fire-and-forget)
+        // Only the current worktree diff is stored, and a write that fails costs nothing here.
         if (isCurrentDiff) {
             setBoardCache(diffCacheKey(projectId, taskId), data).catch(() => {});
         }
@@ -389,14 +384,14 @@ export async function getTaskDiff(projectId: string, taskId: string, options?: T
     }
 }
 
-/** Fetch commit history for a task, including the base commit and all task commits. */
+/** getTaskCommits reads the task's base commit and every commit its branch made. */
 export async function getTaskCommits(projectId: string, taskId: string): Promise<{ base_commit?: TaskCommit; commits: TaskCommit[] }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/commits`);
     if (!res.ok) throw await apiError(res, t('api.fetchCommits'));
     return res.json();
 }
 
-/** Fetch the content of a single file (tracked or untracked) from the cached diff. With `headRef` the answer
+/** getDiffFile reads the content of a single file (tracked or untracked) from the cached diff. With `headRef` the answer
  * is that file between `headRef` and `baseRef` (default: the task's diff baseline) — the comparison a
  * checkpoint panel shows, not the working tree. */
 export async function getDiffFile(projectId: string, taskId: string, path: string, options?: { full?: boolean; signal?: AbortSignal; headRef?: string; baseRef?: string }): Promise<DiffFileResponse> {
@@ -409,7 +404,7 @@ export async function getDiffFile(projectId: string, taskId: string, path: strin
     return res.json();
 }
 
-/** Stage or unstage every named file in the task's worktree. */
+/** stageTaskPaths stages or unstages every named file in the task's worktree. */
 export async function stageTaskPaths(projectId: string, taskId: string, paths: string[], stage: boolean): Promise<GitBatchResult> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/diff/stage`, {
         method: 'POST',
@@ -420,10 +415,8 @@ export async function stageTaskPaths(projectId: string, taskId: string, paths: s
     return res.json();
 }
 
-// -- Task Explorer Git endpoints --
 
-/** Fetch full git log for a task's worktree branch (like project git log but task-scoped).
- * Returns commits array plus current_branch, origin_tip, and has_more metadata. */
+/** getTaskGitLog reads a task's worktree branch log with the same detail as the project route. */
 export async function getTaskGitLog(projectId: string, taskId: string, options?: { branch?: string; limit?: number; offset?: number }): Promise<GitLogResponse> {
     const params = new URLSearchParams({ full: '1' });
     if (options?.branch) params.set('branch', options.branch);
@@ -436,12 +429,10 @@ export async function getTaskGitLog(projectId: string, taskId: string, options?:
 
 
 /**
- * The diff for one commit in a task's log, already parsed by the server.
- *
- * The old path read this route's body with `res.text()` and fed it to the browser's diff parser — but
- * `/tasks/{id}/diff` answers with a JSON TaskDiff, and a JSON document on one line yields zero files,
- * so the overlay had nothing to draw. Taking `files` off the parsed response is both the fix and the
- * point: the server already parsed this diff, so the client should not try to.
+ * getTaskCommitDiffFiles reads the diff for one commit of a task's log, already parsed by the
+ * server. `?parsed=1` asks for it, and `parsed_files` is the only reading of the body: the route
+ * answers a JSON TaskDiff, and patch text handed to a browser parser yields zero files. The
+ * server's `git.ParseUnifiedDiff` is the product's only diff grammar.
  */
 export async function getTaskCommitDiffFiles(projectId: string, taskId: string, baseHash: string, headHash: string): Promise<DiffFile[]> {
     const body = await getTaskDiff(projectId, taskId, { baseRef: baseHash, headRef: headHash, parsed: true });

@@ -152,7 +152,7 @@ test.describe.serial('Explorer header with a long branch name', () => {
 
     test('task explorer keeps its buttons on screen at every width', async ({ page }) => {
         const projectId = ownProjectId();
-        // Only a model-written title buys a long branch. generateBranchName slugs the title only when a model
+        // Only a model-written title produces a long branch name. generateBranchName slugs the title only when a model
         // wrote it, and an ID-named branch is too short to overflow, so the task is created titleless with the
         // long-title fixture pinned. Backlog status keeps the executor out of this spec.
         const created = await csrfFetch(page, `/api/projects/${projectId}/tasks`, {

@@ -52,14 +52,14 @@ describe('formatToolArgs - edit_file', () => {
     });
 
     it('shows path from raw_args during streaming (empty args)', () => {
-        // During streaming, args is {} but raw_args has the partial JSON
+        // While streaming, args is {} and raw_args holds the partial JSON.
         const args = {};
         const rawArgs = '{"path":"src/file.go","edits":[{"oldText":"a","newText":"b"}]}';
         expect(formatToolArgs('edit_file', args, rawArgs)).toBe('./src/file.go (1 edit)');
     });
 
     it('shows path from partial raw_args during streaming', () => {
-        // Partial JSON — path is complete but edits are still streaming
+        // Partial JSON: the path is complete, the edits are still streaming.
         const args = {};
         const rawArgs = '{"path":"src/file.go","edits":[{"oldText":"hel';
         expect(formatToolArgs('edit_file', args, rawArgs)).toBe('./src/file.go');

@@ -23,7 +23,6 @@
 
     const isMobileCtx = useIsMobile();
 
-    // Sandbox mount path for this project
     let mountPath = $derived(sandboxEnabled ? sandboxMountFromPath(projectPath) : '');
 
     let selectedBranch = $state('');
@@ -66,10 +65,10 @@
         return core.isPathSafe(target.path) ? target : { path: '', isDir: false };
     });
     let urlFolder = $derived(urlTarget.isDir ? urlTarget.path : parentDir(urlTarget.path));
-    /** The folder the listing shows: the URL's until the user navigates, then theirs. */
+    /** The folder the listing shows: the URL's until the person navigates, then theirs. */
     let currentFolderPath = $derived(navigatedFolder || urlFolder || (sandboxEnabled ? mountPath : projectPath));
 
-    // Sync selectedBranch when the parent updates currentBranch via WebSocket
+    // selectedBranch follows the branch the parent updates through the WebSocket.
     $effect(() => {
         if (currentBranch) selectedBranch = currentBranch;
     });
@@ -107,7 +106,7 @@
         try {
             await checkoutBranch(projectId, branch);
             selectedBranch = branch;
-            // Commits reload via the effect watching selectedBranch
+            // The commit list reloads through the effect that watches selectedBranch.
         } catch (e) {
             console.error('Failed to checkout branch:', e);
             // Without this a refused switch is a control that appears to do nothing.
@@ -183,7 +182,7 @@
     onMount(() => {
         void core.loadCommits();
         void loadBranches();
-        // If a file is already open, switch to editor tab
+        // An already open file needs its tab switched.
         if (core.openFiles.length > 0) {
             core.activeTab = 'editor';
         }
@@ -192,7 +191,7 @@
         core.mount();
     });
 
-    // open-file dispatch (go-to-definition / search results)
+    // The open-file event, from go-to-definition or a search result.
     function handleOpenFile(e: Event) {
         const { path, line, taskId } = (e as CustomEvent<{ path: string; line?: number; taskId?: string }>).detail;
         if (taskId) return;

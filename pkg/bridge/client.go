@@ -1,6 +1,6 @@
-// Package bridge is the host-side client of the sandbox-bridge protocol. It wraps the stdin/stdout of
-// one "podman exec ... /sandbox-bridge" and issues tool calls over it - no dial, no port - so a tool call
-// does not pay for a podman exec each.
+// Package bridge is the host-side client of the sandbox-bridge protocol. It wraps the stdin and stdout of
+// one "podman exec ... /sandbox-bridge" process and issues tool calls over it: no dial, no port, and one
+// bridge serves every tool call of a task.
 package bridge
 
 import (
@@ -20,9 +20,9 @@ import (
 )
 
 // pipeConn is the pair of podman exec pipes, spoken to as a stream: the host writes requests to the
-// bridge's stdin and reads its answers from stdout. It is deliberately not a net.Conn — the bridge has
-// no address and no deadlines, and a SetDeadline that reported success while doing nothing would be a
-// lie a caller could act on.
+// bridge's stdin and reads its answers from its stdout. It is not a net.Conn: the bridge has no address
+// and no deadlines, so a SetDeadline that reported success while doing nothing would mislead a caller
+// that trusted it.
 type pipeConn struct {
 	reader io.ReadCloser
 	writer io.WriteCloser
@@ -32,8 +32,8 @@ func (c *pipeConn) Read(b []byte) (int, error)  { return c.reader.Read(b) }
 func (c *pipeConn) Write(b []byte) (int, error) { return c.writer.Write(b) }
 func (c *pipeConn) Close() error                { return c.reader.Close() }
 
-// Client connects to a sandbox bridge.
-// It handles request/response correlation and chunk streaming.
+// Client is one connection to a sandbox bridge. It correlates each request with its answer and streams
+// chunked results.
 type Client struct {
 	mu      sync.Mutex
 	writeMu sync.Mutex // serializes writes to conn (see writeFrame)
@@ -43,12 +43,11 @@ type Client struct {
 
 	readDone chan struct{}
 	closed   bool
-	// lspNotificationCh receives LSP server notifications (e.g., publishDiagnostics)
-	// forwarded from the sandbox bridge.
+	// lspNotificationCh is what LSPNotificationCh hands out; readLoop is the only writer.
 	lspNotificationCh chan jsontext.Value
 }
 
-// pendingReq tracks an in-flight request.
+// pendingReq is one request that is waiting for its answer.
 type pendingReq struct {
 	chunkCh   chan *protocol.Frame // chunk frames arrive here
 	done      chan *protocol.Frame // result/error frame arrives here
@@ -56,24 +55,24 @@ type pendingReq struct {
 	doneOnce  sync.Once            // prevent double-close
 }
 
-// closeChunk closes the chunk channel safely (idempotent).
+// closeChunk closes the chunk channel, once.
 func (p *pendingReq) closeChunk() {
 	p.chunkOnce.Do(func() { close(p.chunkCh) })
 }
 
-// closeDone closes the done channel safely (idempotent).
+// closeDone closes the done channel, once.
 func (p *pendingReq) closeDone() {
 	p.doneOnce.Do(func() { close(p.done) })
 }
 
-// BashResultHolder wraps the bash result for streaming.
+// BashResultHolder carries one streaming bash run: its output as it arrives, then its exit code.
 type BashResultHolder struct {
 	outputCh chan []byte
 	exitCode chan int32
 }
 
-// NewClient creates a Client from stdin/stdout pipes (e.g., from podman exec).
-// The stdin pipe is used for writing requests, stdout for reading responses.
+// NewClient creates a Client over the two pipes of a "podman exec" of the bridge: requests go to stdin,
+// answers come from stdout. It starts the readLoop.
 func NewClient(stdin io.WriteCloser, stdout io.ReadCloser) *Client {
 	conn := &pipeConn{reader: stdout, writer: stdin}
 	c := &Client{
@@ -87,10 +86,9 @@ func NewClient(stdin io.WriteCloser, stdout io.ReadCloser) *Client {
 	return c
 }
 
-// IsAlive reports whether the client can still be used: not closed, and its readLoop still
-// running. The closed flag matters because Close() marks the client closed before readLoop notices
-// the closed pipe and exits; in that window a readDone-only check reports true while every request
-// fails with "client closed", which made GetClient and recoverBridge reuse a dead client.
+// IsAlive reports whether the client can still be used: not closed, and its readLoop still running. The
+// closed flag matters because Close() marks the client closed before readLoop notices the closed pipe and
+// exits; in that window a readDone-only check reports true while every request fails with "client closed".
 func (c *Client) IsAlive() bool {
 	c.mu.Lock()
 	closed := c.closed
@@ -101,9 +99,9 @@ func (c *Client) IsAlive() bool {
 	return !c.readDoneClosed()
 }
 
-// readDoneClosed reports whether the readLoop has exited. Must be called with
-// c.mu held: readLoop closes readDone while holding c.mu (after delivering
-// errors to pending requests), so this is race-free with request registration.
+// readDoneClosed reports whether the readLoop has exited. It is called with c.mu held: readLoop closes
+// readDone while holding c.mu, after delivering errors to pending requests, so the answer cannot race a
+// request registration.
 func (c *Client) readDoneClosed() bool {
 	select {
 	case <-c.readDone:
@@ -113,25 +111,25 @@ func (c *Client) readDoneClosed() bool {
 	}
 }
 
-// LSPNotificationCh returns a channel that receives LSP server notifications
-// (e.g., publishDiagnostics) forwarded from the sandbox bridge.
+// LSPNotificationCh returns the channel that receives LSP server notifications, such as
+// publishDiagnostics, forwarded from the sandbox bridge.
 func (c *Client) LSPNotificationCh() <-chan jsontext.Value {
 	return c.lspNotificationCh
 }
 
-// nextMsgID returns the next unique message ID.
+// nextMsgID returns the next message ID. IDs start at 1, so MsgID 0 stays free for the frames that
+// answer no request.
 func (c *Client) nextMsgID() uint32 {
 	return c.nextID.Add(1) - 1
 }
 
-// maxLSPRoundTrip bounds every LSP call and notification write, even when the caller
-// passes a context with no deadline. A language server in the sandbox that stops
-// answering would otherwise park the caller forever, and the turn-boundary diagnostics
-// pass runs on the task's executor goroutine — so a parked call leaves the task
-// "running" with nothing left to cancel. Var so tests can shrink it.
+// maxLSPRoundTrip bounds every LSP call and notification write, even when the caller passes a context
+// with no deadline. A language server in the sandbox that stops answering would otherwise park the caller
+// forever, and the turn-boundary diagnostics pass runs on the task's executor goroutine — so a parked
+// call leaves the task "running" with nothing left to cancel. A variable so a test can shrink it.
 var maxLSPRoundTrip = 60 * time.Second
 
-// lspCallCtx bounds one LSP call. An earlier caller deadline is kept as-is.
+// lspCallCtx bounds one LSP call. A caller deadline that is already tighter is kept.
 func lspCallCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= maxLSPRoundTrip {
 		return ctx, func() {}
@@ -146,20 +144,19 @@ func (c *Client) writeFrame(frame *protocol.Frame) error {
 	return protocol.WriteFrame(c.conn, frame)
 }
 
-// ErrWriteStalled reports that a frame could not be handed to the bridge before the
-// deadline — the peer stopped reading. Callers decide whether to retire the client.
+// ErrWriteStalled reports that a frame could not be handed to the bridge before the deadline — the peer
+// stopped reading. The caller decides whether to retire the client.
 var ErrWriteStalled = errors.New("bridge write stalled past its deadline")
 
-// ErrStreamOverflow reports that frames arrived faster than this process could queue them. The
-// lost bytes cannot be recovered, so the request fails rather than answering with a short body.
+// ErrStreamOverflow reports that frames arrived faster than this process could queue them. The lost bytes
+// cannot be recovered, so the request fails; a short body is not an answer.
 var ErrStreamOverflow = errors.New("bridge stream overflowed the client buffer")
 
-// writeFrameCtx writes one frame, giving up when ctx is done. Giving up does not close the
-// connection, even though the abandoned Write holds writeMu until the peer drains: closing would
-// let a task sandbox build a second client over the same pipes and interleave frames mid-frame,
-// and EOF on the bridge's stdin kills the `podman exec` that nothing restarts. Callers that can
-// reconnect — extension sandboxes, whose Start spawns a fresh bridge — retire the client on
-// ErrWriteStalled themselves.
+// writeFrameCtx writes one frame, giving up when ctx is done. Giving up does not close the connection,
+// even though the abandoned Write holds writeMu until the peer drains: closing would let a task sandbox
+// build a second client over the same pipes and interleave frames mid-frame, and EOF on the bridge's
+// stdin kills the `podman exec` that nothing restarts. A caller that can reconnect — an extension
+// sandbox, whose Start spawns a fresh bridge — retires the client on ErrWriteStalled itself.
 func (c *Client) writeFrameCtx(ctx context.Context, frame *protocol.Frame) error {
 	if ctx.Done() == nil {
 		return c.writeFrame(frame)
@@ -177,16 +174,15 @@ func (c *Client) writeFrameCtx(ctx context.Context, frame *protocol.Frame) error
 	}
 }
 
-// readLoop reads frames from the connection and dispatches them to pending requests
-// and LSP notifications.
+// readLoop reads frames from the connection and dispatches them to pending requests and to the LSP
+// notification channel.
 func (c *Client) readLoop() {
 	defer func() {
 		c.mu.Lock()
-		// Mark the connection dead BEFORE delivering errors: requests that
-		// arrive after this point fail fast (see waitForCtx) instead of being
-		// registered as pending and hanging forever with no reader.
+		// The connection is marked dead before the errors are delivered: a request that arrives after
+		// this point fails fast (see `waitForCtx()`) instead of being registered as pending and waiting
+		// for a reader that no longer exists.
 		close(c.readDone)
-		// Deliver error to all pending requests
 		for _, p := range c.pending {
 			select {
 			case p.done <- protocol.NewError(0, "connection closed"):
@@ -233,7 +229,6 @@ func (c *Client) readLoop() {
 			continue
 		}
 
-		// Handle LSP notifications (e.g., publishDiagnostics)
 		if frame.Type == protocol.TypeNotification && frame.MsgID == 0 {
 			select {
 			case c.lspNotificationCh <- frame.Payload:
@@ -265,8 +260,8 @@ func (c *Client) waitForCtx(ctx context.Context, frame *protocol.Frame, timeout 
 	var chunks []*protocol.Frame
 	chunkBytes := 0
 
-	// timeout == 0 means block indefinitely, and a receive from a nil channel blocks forever, so
-	// one select answers both cases.
+	// A timeout of 0 means block indefinitely, and a receive from a nil channel blocks forever, so one
+	// select answers both cases.
 	var timeoutC <-chan time.Time
 	if timeout > 0 {
 		timer := time.NewTimer(timeout)
@@ -274,7 +269,6 @@ func (c *Client) waitForCtx(ctx context.Context, frame *protocol.Frame, timeout 
 		timeoutC = timer.C
 	}
 
-	// Phase 1: collect chunks until the stream closes or the answer arrives.
 	for {
 		select {
 		case chunk, ok := <-p.chunkCh:
@@ -282,8 +276,8 @@ func (c *Client) waitForCtx(ctx context.Context, frame *protocol.Frame, timeout 
 				goto waitDone
 			}
 			chunks = append(chunks, chunk)
-			// Counted as it arrives: a total checked at assembly has already cost the host the
-			// whole response. Read is the only method that streams through this path.
+			// Counted as a chunk arrives: a total checked at assembly has already cost the host the whole
+			// response. Read is the only method that streams through this path.
 			chunkBytes += len(chunk.Payload)
 			if chunkBytes > protocol.MaxReadBytes {
 				c.cleanup(msgID)
@@ -291,9 +285,9 @@ func (c *Client) waitForCtx(ctx context.Context, frame *protocol.Frame, timeout 
 					protocol.ErrResponseTooLarge, chunkBytes, protocol.MaxReadBytes)
 			}
 		case final := <-p.done:
-			// The readLoop closes the chunk channel before it answers, so a chunk still queued
-			// here belongs to this body: returning on the answer alone handed back a random
-			// prefix of a streamed file as a success.
+			// readLoop closes the chunk channel before it answers, so a chunk still queued here belongs to
+			// this body: returning on the answer alone can hand back a prefix of a streamed file as a
+			// success.
 			var queued int
 			chunks, queued = drainQueued(p.chunkCh, chunks)
 			if chunkBytes += queued; chunkBytes > protocol.MaxReadBytes {
@@ -313,9 +307,9 @@ func (c *Client) waitForCtx(ctx context.Context, frame *protocol.Frame, timeout 
 	}
 
 waitDone:
-	// Phase 2: the chunk stream ended with no answer; wait for the result alone. Chunks are
-	// dropped on cancellation here and never were returned, which is what the caller wants:
-	// a cancelled call has nothing downstream that reads a partial stream.
+	// The chunk stream ended with no answer; wait for the result alone. Chunks are dropped on
+	// cancellation here and never returned, which is what the caller wants: a cancelled call has nothing
+	// downstream that reads a partial stream.
 	select {
 	case final := <-p.done:
 		c.cleanup(msgID)
@@ -329,9 +323,9 @@ waitDone:
 	}
 }
 
-// drainQueued collects the frames a chunk channel still holds. Receiving from a closed channel
-// yields its buffered frames first, and the default branch keeps this from waiting on a stream
-// that has not been closed.
+// drainQueued collects the frames a chunk channel still holds. Receiving from a closed channel yields its
+// buffered frames first, and the default branch keeps this from waiting on a stream that has not been
+// closed.
 func drainQueued(ch chan *protocol.Frame, into []*protocol.Frame) ([]*protocol.Frame, int) {
 	total := 0
 	for {
@@ -348,11 +342,11 @@ func drainQueued(ch chan *protocol.Frame, into []*protocol.Frame) ([]*protocol.F
 	}
 }
 
-// register puts a pending request into the table under msgID, refusing when nothing could
-// ever answer it. Both refusals say the same thing to a caller: a request registered now
-// would wait for a reply that can no longer arrive - for an LSP call up to its round-trip
-// bound, for bash up to the whole command timeout - so each one is a fast error that lets
-// the caller trigger bridge recovery instead of parking.
+// register puts a pending request into the table under msgID, refusing when nothing could ever answer
+// it. Both refusals say the same thing to the caller: a request registered now would wait for a reply
+// that can no longer arrive — for an LSP call up to its round-trip bound, for bash up to the whole
+// command timeout — so each one is a fast error that lets the caller trigger bridge recovery instead of
+// waiting.
 func (c *Client) register(msgID uint32) (*pendingReq, error) {
 	p := &pendingReq{
 		chunkCh: make(chan *protocol.Frame, 64),
@@ -381,8 +375,7 @@ func (c *Client) cleanup(msgID uint32) {
 	}
 }
 
-// ReadFile reads a file from the sandbox.
-// Returns the content as a string and the total size.
+// ReadFile reads a file from the sandbox and returns its content and its total size.
 func (c *Client) ReadFile(ctx context.Context, path string) (string, int64, error) {
 	params, _ := json.Marshal(protocol.ReadParams{Path: path})
 	frame := protocol.NewRequest(c.nextMsgID(), protocol.MethodRead, params)
@@ -395,13 +388,11 @@ func (c *Client) ReadFile(ctx context.Context, path string) (string, int64, erro
 		return "", 0, errors.New(final.ErrorMsg())
 	}
 
-	// Assemble content from chunks
 	var content []byte
 	for _, chunk := range chunks {
 		content = append(content, chunk.Payload...)
 	}
 
-	// Parse size from result
 	size, err := protocol.Uint64Result(final.Payload)
 	if err != nil {
 		return "", 0, fmt.Errorf("parse read result: %w", err)
@@ -410,8 +401,8 @@ func (c *Client) ReadFile(ctx context.Context, path string) (string, int64, erro
 	return string(content), int64(size), nil
 }
 
-// sendUint64 sends a request and returns the uint64 in its Result payload.
-// op names the operation for error messages (e.g. "write", "edit").
+// sendUint64 sends a request and returns the uint64 in its Result payload. op names the operation in an
+// error, as in "write" or "edit".
 func (c *Client) sendUint64(ctx context.Context, op string, method uint8, params any) (int64, error) {
 	payload, _ := json.Marshal(params)
 	frame := protocol.NewRequest(c.nextMsgID(), method, payload)
@@ -431,14 +422,12 @@ func (c *Client) sendUint64(ctx context.Context, op string, method uint8, params
 	return int64(size), nil
 }
 
-// WriteFile writes content to a file in the sandbox.
-// Returns the number of bytes written.
+// WriteFile writes content to a file in the sandbox and returns the number of bytes written.
 func (c *Client) WriteFile(ctx context.Context, path, content string) (int64, error) {
 	return c.sendUint64(ctx, "write", protocol.MethodWrite, protocol.WriteParams{Path: path, Content: content})
 }
 
-// EditFile applies text replacements to a file in the sandbox.
-// Returns the number of bytes written.
+// EditFile applies text replacements to a file in the sandbox and returns the number of bytes written.
 func (c *Client) EditFile(ctx context.Context, path string, edits []protocol.Edit) (int64, error) {
 	return c.sendUint64(ctx, "edit", protocol.MethodEdit, protocol.EditParams{Path: path, Edits: edits})
 }
@@ -460,8 +449,8 @@ func (b *BashResultHolder) ExitCode() <-chan int32 {
 	return b.exitCode
 }
 
-// Bash runs a shell command in the sandbox with streaming output.
-// If ctx is cancelled, the running bash process is killed on the agent.
+// Bash runs a shell command in the sandbox and streams its output. When ctx is cancelled, the agent kills
+// the running command.
 func (c *Client) Bash(ctx context.Context, command string, timeout int64) (*BashResultHolder, error) {
 	if timeout <= 0 {
 		timeout = 5
@@ -478,12 +467,11 @@ func (c *Client) Bash(ctx context.Context, command string, timeout int64) (*Bash
 		exitCode: make(chan int32, 1),
 	}
 
-	// Start the request
 	msgID := frame.MsgID
 	p, err := c.register(msgID)
 	if err != nil {
-		// Both halves of the holder close even on this early exit: a caller that got no
-		// result must see "no more output" rather than block on a channel no one will write.
+		// Both halves of the holder close even on this early exit: a caller that got no result must see
+		// the end of the output rather than wait on a channel nobody writes.
 		close(holder.outputCh)
 		close(holder.exitCode)
 		return nil, err
@@ -496,20 +484,17 @@ func (c *Client) Bash(ctx context.Context, command string, timeout int64) (*Bash
 		return nil, fmt.Errorf("send bash request: %w", err)
 	}
 
-	// Watch for context cancellation — send cancel frame to agent
+	// The agent kills the command only when it receives this frame, and nothing waits for the answer.
 	cancelled := make(chan struct{})
 	go func() {
 		select {
 		case <-ctx.Done():
-			// Send cancel frame to agent (fire-and-forget)
 			cancelFrame := protocol.NewBashCancelRequest(c.nextMsgID(), msgID)
 			_ = c.writeFrame(cancelFrame)
 		case <-cancelled:
-			// Request completed normally, no need to cancel
 		}
 	}()
 
-	// Process response in background
 	go func() {
 		defer func() {
 			close(cancelled) // signal the cancel goroutine to exit
@@ -526,7 +511,6 @@ func (c *Client) Bash(ctx context.Context, command string, timeout int64) (*Bash
 			select {
 			case chunk, ok := <-p.chunkCh:
 				if !ok {
-					// Chunks done, wait for result
 					select {
 					case final := <-p.done:
 						if final.Type == protocol.TypeResult {
@@ -565,16 +549,15 @@ func (c *Client) Bash(ctx context.Context, command string, timeout int64) (*Bash
 	return holder, nil
 }
 
-// LSPSend sends a raw JSON-RPC message to the LSP server and waits for the response.
-// The raw parameter is the raw JSON-RPC message bytes.
-// Returns the raw JSON-RPC response bytes.
+// LSPSend sends one raw JSON-RPC message to the LSP server and returns the raw JSON-RPC answer.
 func (c *Client) LSPSend(ctx context.Context, raw jsontext.Value) ([]byte, error) {
 	return c.lspRoundTrip(ctx, protocol.LSPParams{Raw: raw})
 }
 
 // lspRoundTrip sends one LSP request and waits for the single answer the bridge owes it. The wait is
-// bounded by lspCallCtx rather than the caller's context, because a wedged server would otherwise hold
-// the caller's request goroutine with it. An error frame is an answer, so it comes back as an error.
+// bounded by lspCallCtx rather than the caller's context, because a wedged language server would
+// otherwise hold the caller's request goroutine with it. An error frame is an answer, so it comes back as
+// an error.
 func (c *Client) lspRoundTrip(ctx context.Context, params protocol.LSPParams) ([]byte, error) {
 	ctx, cancel := lspCallCtx(ctx)
 	defer cancel()
@@ -592,9 +575,9 @@ func (c *Client) lspRoundTrip(ctx context.Context, params protocol.LSPParams) ([
 	return final.Payload, nil
 }
 
-// LSPNotify sends a raw JSON-RPC notification to the LSP server without waiting for a response.
-// Use this for notifications (messages without an 'id' field) like initialized, didOpen, etc.
-// ctx bounds the write, which is the only thing here that can block.
+// LSPNotify sends one raw JSON-RPC notification to the LSP server and waits for nothing back: a
+// notification carries no "id" field, as initialized and didOpen do. ctx bounds the write, the only part
+// of this that can block.
 func (c *Client) LSPNotify(ctx context.Context, raw jsontext.Value) error {
 	ctx, cancel := lspCallCtx(ctx)
 	defer cancel()
@@ -610,21 +593,19 @@ func (c *Client) LSPNotify(ctx context.Context, raw jsontext.Value) error {
 	return c.writeFrameCtx(ctx, frame)
 }
 
-// LSPStart starts the LSP server process inside the sandbox. Command and args specify the server.
+// LSPStart starts the LSP server process inside the sandbox.
 //
-// There is deliberately no environment parameter: the server's environment is the container's, set at
-// creation, which is also what the extension's own environment check sees.
+// There is no environment parameter: the server's environment is the container's, set at creation, which
+// is also what the extension's own environment check sees.
 func (c *Client) LSPStart(ctx context.Context, command string, args []string) error {
 	_, err := c.lspRoundTrip(ctx, protocol.LSPParams{Command: command, Args: args})
 	return err
 }
 
-// Ping performs a lightweight round-trip to verify the bridge is responsive.
-// Any response — including an error frame — proves the bridge answered, so a
-// TypeError result still counts as a successful ping. Used by bridge recovery
-// to avoid declaring success on a client whose underlying pipes are dead.
-// Bounded internally by a 3s timeout so callers can pass their own (possibly
-// longer-lived) context safely.
+// Ping performs one round-trip to ask whether the bridge is responsive. Any answer proves the bridge
+// answered, including an error frame, so a TypeError still counts as a successful ping. Bridge recovery
+// calls it, because a client whose pipes are dead must not be declared usable. Its own 3s timeout bounds
+// the call, so a caller may pass a longer-lived context.
 func (c *Client) Ping(ctx context.Context) error {
 	params, _ := json.Marshal(protocol.ReadParams{Path: "."})
 	frame := protocol.NewRequest(c.nextMsgID(), protocol.MethodRead, params)
@@ -632,9 +613,8 @@ func (c *Client) Ping(ctx context.Context) error {
 	return err
 }
 
-// Close closes the client connection. The readLoop's own shutdown delivers
-// errors to any requests still in flight, so Close only has to mark the client
-// closed (which fails fast for later calls) and drop the pipes.
+// Close ends the client. readLoop's own shutdown delivers an error to every request still in flight, so
+// Close only marks the client closed, which makes a later request fail fast, and drops the pipes.
 func (c *Client) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -1,26 +1,24 @@
 import type { Task } from '$lib/types';
 
-/** Merge an update into a task, preserving existing fields when the update is queued.
- * Queued updates are optimistic local changes that may be incomplete and should
- * be shallow-merged into the existing task rather than replacing it entirely. */
+/** mergeQueuedUpdate merges an update into a task. A queued update is an optimistic local change
+ * that may be incomplete, so it is shallow-merged over the task instead of replacing it. */
 export function mergeQueuedUpdate(task: Task, updated: Partial<Task>): Task {
     return (updated as any).queued ? { ...task, ...updated } : updated as Task;
 }
 
 /**
- * True while the executor can still write to this task's transcript. The vocabulary is
- * `backend/types/exec_state.go`'s (mirrored server-side by `terminalTurnStates`), and a
- * task's `status` is never the answer: stopping one keeps `in_progress` and only moves
- * `execution_state` to `paused`.
+ * taskIsInFlight is true while the executor can still write to this task's transcript. The vocabulary is
+ * `backend/types/exec_state.go`'s, mirrored server-side by `terminalTurnStates`, and a task's `status` is
+ * never the answer: stopping a task keeps `in_progress` and moves only `execution_state` to `paused`.
  */
 export function taskIsInFlight(executionState: string): boolean {
     return executionState === 'running' || executionState === 'pulling_image';
 }
 
 /**
- * A task plus the descendants that match `status`, counted only through a matching task: a parent in
- * another column hides its matching child, which is what a column's count means. Every task counts once,
- * however the `parent_task_id` graph is knotted.
+ * countWithDescendants counts a task plus the descendants that match `status`, walking only through a
+ * matching task: a parent in another column hides its matching child, which is what a column's count
+ * means. Every task counts once, however the `parent_task_id` graph is shaped.
  */
 export function countWithDescendants(taskId: string, status: string, childrenMap: Map<string, Task[]>): number {
     const seen = new Set<string>([taskId]);
@@ -37,9 +35,10 @@ export function countWithDescendants(taskId: string, status: string, childrenMap
 }
 
 /**
- * Every ancestor of `task`, nearest first, never the task itself. The chain ends at an id `find` cannot
- * resolve — a task outside the list on screen — and at the first id already seen: `parent_task_id` is
- * written by a person or an agent, and a cycle must end rather than hang the render that walked it.
+ * ancestorsOf returns every ancestor of `task`, nearest first, never the task itself. The chain ends at
+ * an id `find` cannot resolve — a task outside the list on screen — and at the first id already seen:
+ * `parent_task_id` is written by a person or an agent, and a cycle must end rather than hang the render
+ * that walked it.
  */
 export function ancestorsOf(task: Task, find: (id: string) => Task | undefined): Task[] {
     const chain: Task[] = [];
@@ -55,17 +54,17 @@ export function ancestorsOf(task: Task, find: (id: string) => Task | undefined):
     return chain;
 }
 
-/** True while some ancestor of this task sits in In Progress. The server refuses the same shape
- * per request (`checkAncestorInProgress` in `backend/api/task.go`). */
+/** ancestorInProgress is true while some ancestor of this task sits in In Progress. The server refuses
+ * the same shape per request (`checkAncestorInProgress` in `backend/api/task.go`). */
 export function ancestorInProgress(tasks: Task[], taskId: string): boolean {
     const byId = new Map(tasks.map(t => [t.id, t]));
     const task = byId.get(taskId);
     return !!task && ancestorsOf(task, id => byId.get(id)).some(a => a.status === 'in_progress');
 }
 
-/** True when a subtask moved to `targetStatus` joins the column its parent is already in, and is
- * folded into the parent's card. An optimistic board update must skip it or the card vanishes
- * mid-action. */
+/** willConsolidateIntoParent is true when a subtask moved to `targetStatus` joins the column its parent
+ * is already in and is folded into the parent's card. An optimistic board update must skip it or the card
+ * vanishes mid-action. */
 export function willConsolidateIntoParent(task: Task, tasks: Task[], targetStatus: string): boolean {
     return !!task.parent_task_id && tasks.some(t => t.id === task.parent_task_id && t.status === targetStatus);
 }
@@ -79,9 +78,10 @@ export interface BulkMovePlan {
 }
 
 /**
- * Which of a batch move's selections to send, and in what order. Nothing already in the target column
- * is sent; the rest is ordered ancestors-first because the server answers each request from the state
- * the previous one left behind, so an ancestor this batch moves out of In Progress stops blocking.
+ * planBulkMove chooses which of a batch move's selections to send, and in what order. Nothing already in
+ * the target column is sent; the rest is ordered ancestors-first, because the server answers each request
+ * from the state the previous one left behind, so an ancestor this batch moves out of In Progress stops
+ * blocking.
  */
 export function planBulkMove(tasks: Task[], taskIds: string[], targetStatus: string): BulkMovePlan {
     const byId = new Map(tasks.map(t => [t.id, t]));
@@ -117,8 +117,9 @@ export function planBulkMove(tasks: Task[], taskIds: string[], targetStatus: str
     return { movable, blocked, alreadyThere };
 }
 
-/** Whether an ancestor keeps this subtask out of Backlog: it is In Progress, and this batch does not
- * move it out of there. An id the batch never decided keeps its status, so it holds. */
+/** heldByInProgressAncestor is true when an ancestor keeps this subtask out of Backlog: the ancestor is
+ * In Progress and this batch does not move it out of there. An id the batch never decided keeps its
+ * status, so it holds. */
 function heldByInProgressAncestor(
     task: Task,
     byId: Map<string, Task>,
@@ -128,18 +129,17 @@ function heldByInProgressAncestor(
         .some(a => a.status === 'in_progress' && !decided.get(a.id));
 }
 
-/** Column the mobile board shows after switching projects: the one with the most urgent
- * work — Review, else In Progress, else Backlog. Tasks hidden inside a collapsed parent
- * card still count. */
+/** resolveBoardLandingColumn is the column the mobile board shows after a project switch: the one
+ * holding the most urgent work — Review, else In Progress, else Backlog. Tasks hidden inside a collapsed
+ * parent card still count. */
 export function resolveBoardLandingColumn(tasks: Pick<Task, 'status'>[]): 'review' | 'in_progress' | 'backlog' {
     if (tasks.some(t => t.status === 'review')) return 'review';
     if (tasks.some(t => t.status === 'in_progress')) return 'in_progress';
     return 'backlog';
 }
 
-/**
- * Column the board lands on when a task view closes: Review if its not empty, otherwise shows backlog
- */
+/** resolveClosedTaskColumn is the column the board lands on when a task view closes: Review when that
+ * column holds any other task, otherwise Backlog. */
 export function resolveClosedTaskColumn(
     status: string,
     tasks: Pick<Task, 'id' | 'status'>[],
@@ -149,8 +149,8 @@ export function resolveClosedTaskColumn(
     return tasks.some(t => t.id !== closedTaskId && t.status === 'review') ? 'review' : 'backlog';
 }
 
-/** Reduce a set of task IDs to those whose parent is NOT also in the set.
- * Descendants are excluded because the server recursively deletes them */
+/** filterTopLevelTaskIds reduces a set of task ids to those whose parent is not in the set. Descendants
+ * are excluded because the server deletes them with their parent. */
 export function filterTopLevelTaskIds(taskIds: string[], tasks: Task[]): string[] {
     const selected = new Set(taskIds);
     const taskById = new Map(tasks.map(t => [t.id, t]));
@@ -167,8 +167,8 @@ export function filterTopLevelTaskIds(taskIds: string[], tasks: Task[]): string[
  * A task the board has never held is appended only when the frame names this project: the server
  * replays the board frames it buffered for this connection, and those include projects the client
  * switched away from. A task already on the board is updated whatever the frame claims, and one whose
- * project the frame does not name is never appended — refreshing a row we already hold is safe,
- * adding a card of unknown ownership is not.
+ * project the frame does not name is never appended — refreshing a row the board holds is safe, adding
+ * a card of unknown ownership is not.
  */
 export function mergeTaskUpdateIntoBoard(tasks: Task[], updated: Task, projectId: string): Task[] | null {
     const idx = tasks.findIndex(t => t.id === updated.id);

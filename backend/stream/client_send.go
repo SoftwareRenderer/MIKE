@@ -1,7 +1,7 @@
 package stream
 
-// One goroutine per connection is the only writer to its socket besides the keepalive pinger.
-// This separates the turn producer from the delivery pace of any single slow browser.
+// One goroutine per connection writes its socket, besides the keepalive pinger. It separates the turn
+// producer from the delivery pace of one slow browser.
 
 import (
 	"context"
@@ -13,9 +13,9 @@ import (
 	"mike/pkg/logging"
 )
 
-// sendQueue holds the frames waiting for one connection. It uses a fixed frame and byte budget,
-// dropping the oldest frames first. A smaller budget is reserved for replays to prevent resyncs
-// when subscribing to large buffers.
+// sendQueue holds the frames waiting for one connection. It holds a fixed frame and byte budget and drops
+// the oldest frames first; a dropped frame ends the connection instead of leaving a gap. A smaller budget
+// bounds one replay batch, so subscribing to a large buffer cannot starve live frames.
 type sendQueue struct {
 	wake  chan struct{} // buffered 1; signals that the deque is non-empty
 	frame int
@@ -68,8 +68,8 @@ func (q *sendQueue) push(frame []byte, bucket string) {
 	q.notify()
 }
 
-// pushReplay queues frames a subscriber missed. Replays are placed behind existing replays
-// and ahead of live frames. Batches exceeding the replay budget are trimmed (oldest first).
+// pushReplay queues the frames a subscriber missed, behind the replays already queued and ahead of the live
+// frames. A batch over the replay budget is trimmed from the oldest frame.
 func (q *sendQueue) pushReplay(batch []outboundFrame) int {
 	if len(batch) == 0 {
 		return 0
@@ -95,7 +95,7 @@ func (q *sendQueue) pushReplay(batch []outboundFrame) int {
 	return refused
 }
 
-// fitToBudget trims a batch to fit the budget, ensuring at least one frame survives.
+// fitToBudget trims a batch to the budget and keeps at least one frame.
 func fitToBudget(batch []outboundFrame, frames, bytes int) ([]outboundFrame, int) {
 	total := 0
 	for _, f := range batch {
@@ -130,14 +130,14 @@ func (q *sendQueue) pop() (outboundFrame, bool) {
 	return frame, true
 }
 
-// droppedFrames is how many frames this connection missed.
+// droppedFrames reports how many frames this connection missed.
 func (q *sendQueue) droppedFrames() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return q.dropped
 }
 
-// close closes the queue and clears pending frames.
+// close marks the queue closed and clears the frames it held.
 func (q *sendQueue) close() {
 	q.mu.Lock()
 	q.live, q.replayed, q.bytes = nil, 0, 0
@@ -145,7 +145,7 @@ func (q *sendQueue) close() {
 	q.mu.Unlock()
 }
 
-// trimLocked drops oldest frames until the queue is within bounds, ensuring at least one frame remains.
+// trimLocked drops the oldest frames until the queue is within bounds and keeps at least one frame.
 func (q *sendQueue) trimLocked() {
 	for len(q.live) > 1 && (len(q.live) > q.frame || q.bytes > q.byte) {
 		frame := q.live[0]
@@ -178,19 +178,20 @@ func newClientState(conn *websocket.Conn, asm *AppStreamManager) *clientState {
 		out:         newSendQueue(asm.queueFrames, asm.queueBytes),
 		traffic:     newTrafficLedger(),
 	}
-	// Schedules the replay budget as half of the total queue capacity.
+	// The replay budget is half the queue capacity.
 	client.out.replayBudget(asm.queueFrames/2, asm.queueBytes/2)
 	return client
 }
 
-// deliver queues a frame for each target. Delivery is asynchronous.
+// deliver queues a frame for each target; it does not write to any socket.
 func (asm *AppStreamManager) deliver(targets []*clientState, frame []byte, bucket string) {
 	for _, client := range targets {
 		client.out.push(frame, bucket)
 	}
 }
 
-// runSender writes queued frames to the connection. Synchronizes with the keepalive pinger via writeMu.
+// runSender writes the queued frames to the connection, under writeMu, which the keepalive pinger also
+// takes.
 func (asm *AppStreamManager) runSender(ctx context.Context, client *clientState) {
 	defer client.out.close()
 	for {
@@ -219,8 +220,7 @@ func (asm *AppStreamManager) runSender(ctx context.Context, client *clientState)
 	}
 }
 
-// endConnectionForResync closes a connection that missed frames. This forces the client to
-// establish a new connection and resync its state.
+// endConnectionForResync closes a connection that missed frames, so the client resyncs over a new one.
 func endConnectionForResync(client *clientState, missed int) {
 	logging.For(logging.Stream).Warnf("dropped %d frame(s) for a connection that stopped reading; ending it so the client resyncs", missed)
 	client.writeMu.Lock()

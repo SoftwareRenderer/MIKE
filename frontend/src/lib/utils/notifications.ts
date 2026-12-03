@@ -1,9 +1,9 @@
 /**
- * Browser notifications. Every entry point is safe where `Notification` does not exist — a plain-http
- * origin, a webview, Safari's page-context ban — since a browser that cannot notify still stores the flag.
+ * notifications.ts shows browser notifications. Every entry point returns where `Notification` is absent — a
+ * plain-http origin, a webview, Safari's page-context ban — and a browser that cannot notify still stores the flag.
  */
 
-/** `tag` replaces an earlier notification for the same task instead of stacking. */
+/** BrowserNotification carries a `tag`, which replaces the earlier notification for the same task. */
 export interface BrowserNotification {
     title: string;
     body: string;
@@ -15,8 +15,8 @@ export interface BrowserNotification {
 export type PermissionAnswer = 'unsupported' | 'default' | 'granted' | 'denied';
 
 /**
- * What the worker posts when a notification it showed is clicked while a window is open. Named here and
- * in `public/sw-notifications.js`, which is a classic worker script and cannot import this module.
+ * WORKER_CLICK_MESSAGE names the message the worker posts when a notification it showed is clicked while a
+ * window is open. It is named here and in `public/sw-notifications.js`, which cannot import this module.
  */
 const WORKER_CLICK_MESSAGE = 'mike:notification-click';
 
@@ -35,8 +35,8 @@ function parse(url: string): URL | null {
 }
 
 /**
- * What a notification wants opened, as an absolute url of this origin: `null` when it carries no target
- * or one belonging to another origin. Whether this tab has to move to reach it is the caller's question.
+ * notificationTarget returns what a notification wants opened, as an absolute url of this origin, or `null` when
+ * it carries no target or one of another origin. Whether this tab must move to reach it is the caller's question.
  *
  * @knipignore The same-origin rule is asserted on two urls; the posting paths need a Notification API.
  */
@@ -48,7 +48,7 @@ export function notificationTarget(current: string, url: string | undefined): st
     return target.href;
 }
 
-/** Bring the app to what the notification spoke for. The worker's click path and the page's agree here. */
+/** openNotifiedTarget moves the app to what the notification named; the worker's click path and the page share it. */
 function openNotifiedTarget(url: string | undefined): void {
     const target = notificationTarget(location.href, url);
     if (!target) return;
@@ -57,9 +57,9 @@ function openNotifiedTarget(url: string | undefined): void {
 }
 
 /**
- * Constructor-path notifications by tag, so one can be closed later: `getNotifications` answers only
- * for what `showNotification` showed, never for these. Entries leave on the `close` event, which the
- * browser fires for its own timeout and the user's own swipe as well as for ours.
+ * held keeps the constructor-path notifications by tag, so one can be closed later: `getNotifications` answers
+ * only for what `showNotification` showed, never for these. An entry leaves on the `close` event, which the
+ * browser fires for its own timeout and the user's swipe as well as for a close this app asked for.
  */
 const held = new Map<string, Set<Notification>>();
 
@@ -96,8 +96,8 @@ export async function requestNotificationPermission(): Promise<PermissionAnswer>
 }
 
 /**
- * True on the service-worker path is optimistic: the notice is handed to the registration, and whether
- * the browser puts it up is not answered back.
+ * showBrowserNotification returns whether the notice was handed over. True on the service-worker path is
+ * optimistic: the notice goes to the registration, and whether the browser puts it up is not answered back.
  */
 export function showBrowserNotification(spec: BrowserNotification): boolean {
     const n = api();
@@ -126,9 +126,9 @@ export function showBrowserNotification(spec: BrowserNotification): boolean {
 }
 
 /**
- * Hear the clicks the worker cannot answer on its own: `WindowClient.navigate` is not available
- * everywhere, so it focuses this window and posts it the target. Called at boot rather than at the first
- * show, because a notification can outlive the reload of the page that wants to open it.
+ * watchNotificationClicks receives the clicks the worker cannot answer on its own: `WindowClient.navigate` is
+ * not available everywhere, so the worker focuses this window and posts it the target. It is called at boot
+ * rather than at the first show, because a notification can outlive the reload of the page that opens it.
  */
 export function watchNotificationClicks(): void {
     if (watchingClicks) return;
@@ -143,9 +143,9 @@ export function watchNotificationClicks(): void {
 }
 
 /**
- * Take back a notification this app showed under `tag`: the objects this page still holds, plus
- * whatever a live registration reports for that tag — which is how one that outlived a reload goes.
- * Quiet everywhere the API is absent.
+ * dismissBrowserNotification closes a notification this app showed under `tag`: the objects this page still
+ * holds, plus whatever a live registration reports for that tag, which is how one that outlived a reload is
+ * closed. It does nothing wherever the API is absent.
  */
 export function dismissBrowserNotification(tag: string): void {
     const ours = held.get(tag);

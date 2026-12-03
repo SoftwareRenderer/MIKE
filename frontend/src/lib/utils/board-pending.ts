@@ -1,10 +1,10 @@
 import type { Project } from '$lib/types';
 import { t } from '$lib/i18n';
 
-/** How many of the server's lines the box shows; the newest is the caption, the rest sit above it. */
+/** SHOWN_LINES is how many of the server's lines the box shows; the newest is the caption, the rest sit above it. */
 const SHOWN_LINES = 8;
 
-/** What the backlog column shows while the project it belongs to has no row on the server yet. */
+/** BoardPending is what the backlog column shows while the project it belongs to has no row on the server. */
 export interface BoardPending {
     /** The add stopped, and the box holds what git said. */
     failed: boolean;
@@ -18,7 +18,7 @@ export interface BoardPending {
     detail: string;
 }
 
-/** The percentage the stream last reported, clamped into what a bar can be drawn at. */
+/** clamped returns the percentage the stream last reported, in what a bar can be drawn at. */
 function clamped(project: Project): number | null {
     const reported = project.cloneProgress;
     // A frame can carry a value that is not a number, and a bar has no width for one.
@@ -28,7 +28,7 @@ function clamped(project: Project): number | null {
 }
 
 /**
- * The number a clone's bar draws, or `null` for an indeterminate one.
+ * cloneBarPercent is the number a clone's bar draws, or `null` for an indeterminate one.
  *
  * `git clone --progress` counts objects received out of what the remote announced and prints its 100%
  * before resolving deltas, checking out files or fetching submodules. So 0 is the remote still counting
@@ -42,10 +42,10 @@ export function cloneBarPercent(project: Project): number | null {
 }
 
 /**
- * Whether the backlog column owes its add button to an add in flight. It reads the row the list
- * holds, not the selected object, which the clone's own frames never touch — a bar built from the
- * selection would sit at zero for the whole clone. While this answers something other than `null`,
- * every other way to create a task must be refused too: its project id is one the server has never seen.
+ * addInProgress says whether the backlog column owes its add button to an add in flight. It reads the row
+ * the list holds, not the selected object, which the clone's own frames never touch — a bar built from the
+ * selection would sit at zero for the whole clone. While this answers something other than `null`, every
+ * other way to create a task must be refused too: its project id is one the server has never seen.
  */
 export function addInProgress(projects: Project[], selectedId: string | undefined): BoardPending | null {
     if (!selectedId) return null;

@@ -1,8 +1,8 @@
 package keylock
 
-// Held is the question the worktree watcher asks before it publishes: is someone rewriting this right now. It
-// answers from a flag, because a probe that drained the token to look at it would let a waiter slip in and be
-// handed a lock nobody owns.
+// TestHeldFollowsTheHolderAndGrowsNothing pins the question the worktree watcher asks before it publishes:
+// is someone rewriting this right now. Held answers from a flag and grows nothing, because a probe that
+// drained the token to look at it would let a waiter be handed a lock nobody owns.
 
 import "testing"
 

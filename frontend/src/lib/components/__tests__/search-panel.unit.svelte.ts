@@ -110,7 +110,6 @@ describe('CustomSearchPanel focus contract', () => {
         let focusFind: (() => void) | null | undefined;
         const { container } = renderPanel((fn) => { focusFind = fn; });
 
-        // Open the replace row
         container.querySelector('.toggle-replace-btn')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         // Let Svelte flush the re-render from the DOM event
         await new Promise((r) => setTimeout(r, 0));

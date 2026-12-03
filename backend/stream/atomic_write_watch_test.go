@@ -54,10 +54,8 @@ func collect(t *testing.T, events chan fsEvent) []fsEvent {
 	}
 }
 
-// TestProjectWatcherIgnoresAtomicTempFiles covers the window the filter exists for:
-// a watcher reports one event per project per 500 ms, so while the temporary file
-// exists its create/delete can be what gets broadcast — the browser would be told
-// to create a file that has already been renamed away, then to delete it.
+// TestProjectWatcherIgnoresAtomicTempFiles: the debounce reports one event per project per 500 ms, so while
+// an atomic-write temporary exists its create and delete are what would be broadcast.
 func TestProjectWatcherIgnoresAtomicTempFiles(t *testing.T) {
 	dir := t.TempDir()
 	events := watcherRecorder(t, dir)
@@ -66,7 +64,7 @@ func TestProjectWatcherIgnoresAtomicTempFiles(t *testing.T) {
 	if err := os.WriteFile(temp, []byte("half-written"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// Longer than the debounce: the temporary's event would otherwise be sent.
+	// Longer than the debounce, so an unfiltered temporary's event would be sent.
 	time.Sleep(900 * time.Millisecond)
 	if err := os.Remove(temp); err != nil {
 		t.Fatal(err)
@@ -77,9 +75,9 @@ func TestProjectWatcherIgnoresAtomicTempFiles(t *testing.T) {
 	}
 }
 
-// TestProjectWatcherReportsAtomicSave: filtering the temporary must not swallow
-// the save. A rename into place is not a create/delete of the target's name, so
-// the browser must still hear that the file changed, or the editor never re-reads.
+// TestProjectWatcherReportsAtomicSave: filtering the temporary does not swallow the save. A rename into
+// place is not a create or a delete of the target's name, so the browser must still hear that the file
+// changed, or the editor never re-reads it.
 func TestProjectWatcherReportsAtomicSave(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "notes.txt")

@@ -48,7 +48,7 @@
     /** How often the list is re-read while a code waits. The window it can run in is the code's own TTL. */
     const pairingPollMs = 2000;
 
-    /** Oldest first: the first passkey paired is the one a person recognises as "my laptop". */
+    /** Oldest first: the first passkey a person paired is the one they recognise as their own machine. */
     const rows = $derived.by(() =>
         [...passkeys].sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''))
     );
@@ -175,8 +175,8 @@
      * code as they were — **Cancel the code** and **Refresh** stay the visible actions.
      */
     async function checkForPairing() {
-        // A write of ours owns the lists meanwhile: a read that began before it must not put the old label,
-        // or a row that was just revoked, back on screen.
+        // A write from this screen owns the lists meanwhile: a read that began before it must not put the old label,
+        // or a row that was revoked a moment ago, back on screen.
         if (savingId || revokingId || revokingCodes) return;
         let latest: CredentialRows;
         try {

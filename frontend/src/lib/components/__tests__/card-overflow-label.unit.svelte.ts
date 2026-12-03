@@ -163,8 +163,8 @@ describe('Card overflow menu labels', () => {
             document.querySelectorAll('.card-overflow-menu').forEach((el) => el.remove());
         }
 
-        // The shapes of the five original icons, transcribed from the markup the
-        // menu used to concatenate.
+        // The five icon shapes, transcribed by hand from the shipped icon assets, so a glyph edit
+        // has to be written here too.
         const expected = [
             'path|M8 3v10M3 8h10',
             'path|M11.5 2.5l2 2L5 13H3v-2L11.5 2.5z',

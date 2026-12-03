@@ -1,6 +1,6 @@
 /**
- * Category quick-search for Settings → Extensions: a category is the extension `type`, the field the card's
- * icon badge already labels. Pure resolver only — the wiring lives in ExtensionsTab.svelte.
+ * extension-categories.ts is the category quick-search of Settings → Extensions: a category is the extension
+ * `type`, the field the card's icon badge labels. Pure resolver only — ExtensionsTab.svelte holds the wiring.
  *
  * Counts are measured over the list the text query left, never over the narrowed one: a number says what
  * clicking that badge would show, not what is on screen already.
@@ -13,7 +13,7 @@ const EXTENSION_CATEGORIES: ExtensionType[] = ['lsp', 'agent', 'ui', 'css', 'i18
 
 type CategoryCounts = Map<ExtensionType, number>;
 
-/** A stored count is never zero: only a seen type is a key. */
+/** countByCategory stores a count per type; a stored count is never zero, because only a seen type is a key. */
 export function countByCategory(items: readonly { type: ExtensionType }[]): CategoryCounts {
     const counts: CategoryCounts = new Map();
     for (const item of items) {
@@ -23,9 +23,9 @@ export function countByCategory(items: readonly { type: ExtensionType }[]): Cate
 }
 
 /**
- * Categories to offer, in EXTENSION_CATEGORIES order. Every counted type is offered, including one the
- * fixed list does not name — a local manifest whose capabilities map to no type arrives as `""` — because
- * a badge row that hides an item the list shows is a bug.
+ * visibleCategories are the categories to offer, in EXTENSION_CATEGORIES order. Every counted type is
+ * offered, including one the fixed list does not name — a local manifest whose capabilities map to no
+ * type arrives as `""` — because a badge row that hides an item the list shows is a bug.
  */
 export function visibleCategories(counts: CategoryCounts): ExtensionType[] {
     const known = EXTENSION_CATEGORIES.filter((type) => counts.has(type));
@@ -34,8 +34,8 @@ export function visibleCategories(counts: CategoryCounts): ExtensionType[] {
 }
 
 /**
- * A selection whose category the query has since emptied keeps narrowing the list with no badge of its own:
- * the Clear control in ExtensionsTab is the way out, so the row must render while a selection stands.
+ * filterByCategory keeps a selection whose category the query has since emptied narrowing the list with no
+ * badge of its own: the Clear control in ExtensionsTab is the way out, so the row renders while a selection stands.
  */
 export function filterByCategory<T extends { type: ExtensionType }>(
     items: readonly T[],

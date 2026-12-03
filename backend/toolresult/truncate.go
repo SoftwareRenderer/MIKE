@@ -5,12 +5,12 @@ import (
 	"strings"
 )
 
-// Truncate truncates a tool output string to at most 10 lines and 1024 bytes, returning the
+// Truncate limits a tool output string to at most 10 lines and 1024 bytes, and returns the
 // preview, the original line and byte counts, and whether truncation was applied.
 //
-// The preview holds up to maxLines-1 lines plus a marker, where maxLines is the number of
-// lines that fit in 1024 bytes capped at 10; when a single line exceeds that, the preview is
-// the first 1024 runes plus the marker.
+// The preview holds up to maxLines-1 lines plus a marker, where maxLines is the number of lines
+// that fit in 1024 bytes, capped at 10. When one line exceeds that, the preview is the first
+// 1024 runes plus the marker.
 func Truncate(output string) (preview string, originalLines int, originalBytes int, truncated bool) {
 	originalLines = len(strings.Split(output, "\n"))
 	originalBytes = len(output)
@@ -21,7 +21,7 @@ func Truncate(output string) (preview string, originalLines int, originalBytes i
 
 	lines := strings.Split(output, "\n")
 
-	// Find how many lines fit within 1024 bytes (including newline separators).
+	// The loop counts a line's bytes together with its newline separator.
 	var bytesAt1KB int
 	byteTotal := 0
 	for i, line := range lines {
@@ -45,7 +45,7 @@ func Truncate(output string) (preview string, originalLines int, originalBytes i
 	if maxLines > 1 {
 		preview = strings.Join(lines[:maxLines-1], "\n") + "\n... (truncated)"
 	} else {
-		// Single very long line — slice on runes for UTF-8 safety.
+		// One long line is sliced on runes so a multi-byte rune is not split.
 		runes := []rune(output)
 		if len(runes) > 1024 {
 			preview = string(runes[:1024]) + "... (truncated)"

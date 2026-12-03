@@ -1,6 +1,6 @@
 // Package atomicfile replaces a file in one visible step and names the temporary file the write
 // leaves until the rename lands. The server and the sandbox bridge both write through it, so the
-// host's ignore rule meets one name however the write was asked for.
+// ignore rule of the host meets one name however the write was asked for.
 package atomicfile
 
 import (
@@ -10,24 +10,25 @@ import (
 	"strings"
 )
 
-// TempPrefix is the name a mid-write file carries. The guest writes it and the host's filters drop it,
-// so both sides read it from here; a leftover is committed by a `git add -A`.
+// TempPrefix is the name a mid-write file carries. The guest writes it and the filters of the host
+// drop it by this constant, so both halves read it from here. A half-written file whose name does not
+// carry this prefix is listed as untracked, and a `git add -A` commits it.
 const TempPrefix = ".mike-tmp-"
 
 // tempNameBaseMaxLen keeps a temporary name within NAME_MAX.
 const tempNameBaseMaxLen = 180
 
-// IsTemp reports whether path is one of this package's temporary files.
+// IsTemp reports whether path is a temporary file of this package.
 func IsTemp(path string) bool {
 	return strings.HasPrefix(filepath.Base(path), TempPrefix)
 }
 
-// Write replaces path's contents in one visible step: a temporary file beside it, the bytes, the
-// mode, a sync, then the rename over the target. It reports the bytes written, and removes the
+// Write replaces the contents of path in one visible step: a temporary file beside it, the bytes,
+// the mode, a sync, then the rename over the target. It reports the bytes written, and removes the
 // temporary file on every failure.
 //
-// An existing regular file keeps its own mode, so an edit does not quietly strip the +x from a script
-// the task then commits; anything else, a link included, gets mode.
+// An existing regular file keeps its own mode, so an edit does not strip the executable bit from a
+// script the task then commits; anything else, a link included, gets mode.
 func Write(path string, content []byte, mode os.FileMode) (int, error) {
 	if existing, err := os.Lstat(path); err == nil && existing.Mode().IsRegular() {
 		mode = existing.Mode().Perm()
