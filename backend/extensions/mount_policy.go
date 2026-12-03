@@ -11,17 +11,16 @@ import (
 	"mike/pkg/sandboxruntime"
 )
 
-// Extension sandboxes start with `--cap-drop ALL` and no host filesystem access beyond
-// the mounts the app adds itself. This file checks what a caller can add on top: mounts
-// and capabilities from `PUT /api/extensions/{id}`, or from a manifest at install time.
-// The mounts are what can undo the sandbox — one mount of "/" hands over the host tree,
-// and a ":" inside a container path turns an "ro" into an "rw". A capability cannot: it
-// lands in a gVisor guest, so what is checked about one is its shape (see
-// sandboxruntime.ValidateCapability) and, where it is granted, the runtime pairing
-// sandboxruntime.GVisorIsolationForCaps describes.
+// Extension sandboxes start with `--cap-drop ALL` and no host filesystem access beyond the mounts
+// the app adds itself. This file checks what a caller can add on top: mounts and capabilities from
+// `PUT /api/extensions/{id}`, or from a manifest at install time. The mounts are what can undo the
+// sandbox — one mount of "/" hands over the host tree, and a ":" inside a container path turns an
+// "ro" into an "rw". A capability cannot: it lands in a gVisor guest, so what is checked about one
+// is its shape (see sandboxruntime.ValidateCapability) and, where it is granted, the runtime
+// pairing sandboxruntime.GVisorIsolationForCaps describes.
 
-// MountPolicy is an allowlist of host roots an extension sandbox may
-// bind-mount from. A nil policy fails closed.
+// MountPolicy is an allowlist of the host roots an extension sandbox may bind-mount from. A nil
+// policy fails closed.
 type MountPolicy struct {
 	roots []string
 	// readOnlyRoots are roots the sandbox may read but never write: the workspace dir (every
@@ -37,7 +36,8 @@ func newMountPolicy(roots []string) *MountPolicy {
 	return &MountPolicy{roots: fsutil.NormalizeRoots(roots)}
 }
 
-// newMountPolicyWithReadOnly is newMountPolicy plus the subset of roots that may only ever be bind-mounted read-only.
+// newMountPolicyWithReadOnly is newMountPolicy plus the subset of roots that may only ever be
+// bind-mounted read-only.
 func newMountPolicyWithReadOnly(roots, readOnlyRoots []string) *MountPolicy {
 	return &MountPolicy{roots: fsutil.NormalizeRoots(roots), readOnlyRoots: fsutil.NormalizeRoots(readOnlyRoots)}
 }
@@ -53,9 +53,9 @@ func (p *MountPolicy) Roots() []string {
 
 // mountRoots assembles the default allowlist.
 //
-// extraRoots is the resolved value of that variable (startup.Config.ExtMountRoots), passed in by the
-// sandbox manager that was wired with it. Reading it here instead would let one policy in the
-// install path and another in the create path disagree about what the operator declared.
+// extraRoots is the resolved value of MIKE_EXT_MOUNT_ROOTS (startup.Config.ExtMountRoots), passed
+// in by the sandbox manager that was wired with it. Reading it here instead would let one policy in
+// the install path and another in the create path disagree about what the operator declared.
 func mountRoots(extensionsDir, workspaceDir string, projectPaths, extraRoots []string) []string {
 	roots := make([]string, 0, len(projectPaths)+4)
 	if workspaceDir != "" {
@@ -87,11 +87,11 @@ func (p *MountPolicy) ForceReadOnly(resolved string) bool {
 	return fsutil.InsideRoots(resolved, p.readOnlyRoots)
 }
 
-// ValidateHostPath checks a mount's host path for absolute path, no ".." segment, and containment within the policy's roots.
+// ValidateHostPath checks a host path: absolute, no ".." segment, inside the policy's roots.
 //
-// Resolution is fsutil.ResolveSymlinks rather than an ancestor walk: a symlink standing where
-// the mount source would be created has a target that does not exist, so it cannot be checked,
-// and binding that path binds wherever the link points.
+// Resolution is fsutil.ResolveSymlinks rather than an ancestor walk: a symlink standing where the
+// mount source would be created has a target that does not exist, so it cannot be checked, and
+// binding that path binds wherever the link points.
 func (p *MountPolicy) ValidateHostPath(hostPath string) (string, error) {
 	if hostPath == "" {
 		return "", fmt.Errorf("mount host path is empty")
@@ -112,8 +112,8 @@ func (p *MountPolicy) ValidateHostPath(hostPath string) (string, error) {
 	return resolved, nil
 }
 
-// withExtraRoots returns a policy with additional roots (re-normalized,
-// deduplicated). Adding a root must not un-pin the existing ones.
+// withExtraRoots returns a policy with additional roots (re-normalized, deduplicated). Adding a
+// root must not un-pin the existing ones.
 func (p *MountPolicy) withExtraRoots(roots ...string) *MountPolicy {
 	if p == nil {
 		return newMountPolicy(roots)
@@ -144,7 +144,7 @@ func (p *MountPolicy) ValidateMounts(mounts []types.SandboxMount) error {
 	return nil
 }
 
-// ValidateSandboxAdditions checks the two fields that can widen a sandbox: host mounts and Linux capabilities.
+// ValidateSandboxAdditions checks what can widen a sandbox: host mounts and Linux capabilities.
 func (p *MountPolicy) ValidateSandboxAdditions(mounts []types.SandboxMount, capabilities []string) error {
 	if err := p.ValidateMounts(mounts); err != nil {
 		return err
@@ -152,13 +152,13 @@ func (p *MountPolicy) ValidateSandboxAdditions(mounts []types.SandboxMount, capa
 	return sandboxruntime.ValidateCapabilities(capabilities)
 }
 
-// ShadowsToolState reports whether a path covers the language server's own
-// writable state in its container (tmpfs or user cache).
+// ShadowsToolState reports whether a path covers the language server's own writable state in its
+// container (tmpfs or user cache).
 //
 // Both users mount it read-only, and a server with a read-only cache publishes nothing about a file
 // it cannot load — no error, no warning — so a broken file looks clean. A borrowed Sandbox
-// Configuration mount over one of these paths is therefore dropped, and a manifest naming one as its
-// dependency_cache container_path is refused at install instead of unmounted at every start.
+// Configuration mount over one of these paths is therefore dropped, and a manifest naming one as
+// its dependency_cache container_path is refused at install instead of unmounted at every start.
 func ShadowsToolState(containerPath string) bool {
 	// Only the tmpfs roots themselves; a read-only mount over /tmp makes the whole scratch space
 	// unusable, while a subtree of it is fine.
@@ -180,9 +180,8 @@ func ShadowsToolState(containerPath string) bool {
 	return false
 }
 
-// ValidateDependencyGrant returns the resolved host path of a dependency cache,
-// or refuses it. The user typed it themselves, so it is judged on having a sensible
-// shape rather than against the allowlist.
+// ValidateDependencyGrant returns the resolved host path of a dependency cache, or refuses it. A person
+// typed it themselves, so it is judged on having a sensible shape rather than against the allowlist.
 func ValidateDependencyGrant(hostPath string) (string, error) {
 	trimmed := strings.TrimSpace(hostPath)
 	if trimmed == "" {
@@ -214,8 +213,8 @@ func ValidateDependencyGrant(hostPath string) (string, error) {
 	return resolved, nil
 }
 
-// ValidateAgentMountGrant returns the grant to store for one agent sandbox mount.
-// A folder that does not exist yet is accepted if a folder above it exists, as the agent creates its own config folder.
+// ValidateAgentMountGrant returns the grant to store for one agent sandbox mount. A folder that does not
+// exist yet is accepted when a folder above it exists, because the agent creates its own config folder.
 func ValidateAgentMountGrant(mount types.SandboxMount) (types.SandboxMount, error) {
 	expanded := ExpandHostPath(strings.TrimSpace(mount.HostPath))
 	if expanded == "" {
@@ -279,16 +278,17 @@ func ExpandHostPath(p string) string {
 	return filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(p, "~"), "/"))
 }
 
-// systemGrantRoots are host trees a dependency directory is never in, and that must never be handed to a language server.
+// systemGrantRoots are host trees a dependency directory is never in, and that must never be handed
+// to a language server.
 var systemGrantRoots = []string{"/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/boot", "/dev", "/proc", "/sys", "/run", "/var"}
 
-// credentialGrantDirs hold secrets rather than dependencies, relative to any home. A grant is readable
-// from inside the extension's container, where what a language server does with a file it can open is
-// nobody's promise, so a grant must not point at the stores an attacker would most like to read.
-// A denylist of credential stores: host safety, not language knowledge.
+// credentialGrantDirs hold secrets rather than dependencies, relative to any home. A grant is
+// readable from inside the extension's container, where what a language server does with a file it
+// can open is nobody's promise, so a grant must not point at the stores an attacker would most like
+// to read. It is a denylist of credential stores: host safety, not language knowledge.
 var credentialGrantDirs = []string{".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gcloud", ".config/gh", ".config/huggingface", ".config/pip"}
 
-// Lets a refusal name the field the user filled in, instead of talking about dependencies in both cases.
+// grantKind lets a refusal name the field a person filled in rather than say dependencies twice.
 type grantKind struct {
 	thing     string // what the field names
 	example   string // a directory of the user's own
@@ -311,8 +311,8 @@ var (
 	}
 )
 
-// A new kind of approved folder should add a grantKind rather than a new set of checks. The home folders
-// are passed in so the rule can be tested without touching a real home directory.
+// checkGrantShape judges one approved folder. A new kind of folder adds a grantKind rather than new
+// checks, and the home folders come in as an argument so the rule is testable without a real home.
 func checkGrantShape(resolved string, homes []string, k grantKind) error {
 	trimmed := strings.Trim(resolved, "/")
 	if trimmed == "" {
@@ -345,7 +345,7 @@ func checkGrantShape(resolved string, homes []string, k grantKind) error {
 }
 
 // hostHomeDirs returns the server's own home, /root, and one level of /home and /Users. Bounded on
-// purpose: a safety check on a typed path, not a directory service.
+// purpose: this is a safety check on a typed path, not a directory service.
 func hostHomeDirs() []string {
 	homes := []string{}
 	if h, err := os.UserHomeDir(); err == nil && h != "" {

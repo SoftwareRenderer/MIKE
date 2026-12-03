@@ -30,7 +30,7 @@ type PromptOverlay struct {
 //
 // A list that cannot be read is an error rather than an English answer: the caller
 // decides whether to keep the previous language or fall back, and "the database had
-// a bad moment" must not silently become "the user's language is English".
+// a bad moment" must not silently become "the person's language is English".
 func ActivePromptOverlay(store *ExtensionStore, extensionsDir string) (PromptOverlay, error) {
 	exts, err := store.List()
 	if err != nil {
