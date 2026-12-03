@@ -9,7 +9,7 @@ import (
 	"mike/backend/types"
 )
 
-// CreateThread inserts a new thread for a task, minting its ID the way CreateTask does.
+// CreateThread inserts a new thread for a task, minting its ID as CreateTask() does.
 func (s *Store) CreateThread(th *types.TaskThread) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -24,7 +24,7 @@ func (s *Store) CreateThread(th *types.TaskThread) error {
 }
 
 // threadColumns lists the task_threads columns in the exact order scanTaskThread
-// reads them. Keep the two in step (see projectColumns for why that matters).
+// reads them. The two must stay in step; projectColumns states why.
 const threadColumns = `id, task_id, parent_thread_id, name, is_active, git_branch, checkpoint_message_id, checkpoint_message_time, checkpoint_commit_hash, worktree_stash_hash, created_at`
 
 // queryThreads reads every thread matching a `WHERE <where>` clause. Callers must
@@ -79,7 +79,7 @@ func (s *Store) getThreadLocked(db execer, threadID string) (*types.TaskThread, 
 }
 
 // DeleteThreadWithMessages removes a thread and its messages as one locked sequence, and
-// returns the deleted row (nil, nil if there was nothing to delete).
+// returns the deleted row (nil, nil when there was nothing to delete).
 // The row is read first and returned so the caller can clean up the git branch it names.
 // Deleting an absent thread is not an error: the endpoint may be replayed.
 func (s *Store) DeleteThreadWithMessages(threadID string) (*types.TaskThread, error) {
@@ -164,8 +164,8 @@ func (s *Store) UpdateThreadWorktreeStashHash(threadID, hash string) error {
 	return err
 }
 
-// GetThreadsByCheckpointMessageTime returns all threads whose checkpoint message time matches the given time.
-// This is used for cleanup when a copied checkpoint message (with a new ID but same created_at) is deleted.
+// GetThreadsByCheckpointMessageTime returns all threads whose checkpoint message time matches the given
+// time. A copied checkpoint message has a new ID and the same created_at, so cleanup asks by time.
 func (s *Store) GetThreadsByCheckpointMessageTime(messageTime string) ([]types.TaskThread, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -333,13 +333,12 @@ func (s *Store) copyMessagesToThreadLocked(db execer, sourceThreadID, targetThre
 	if err != nil {
 		return nil, err
 	}
-	// Get the task_id of the source thread
 	var taskID string
 	err = db.QueryRow(`SELECT task_id FROM task_threads WHERE id = ?`, sourceThreadID).Scan(&taskID)
 	if err != nil {
 		return nil, fmt.Errorf("get source thread task: %w", err)
 	}
-	// Fetch all source messages into memory first (SQLite doesn't allow writes with open read cursors)
+	// Every source row is read before any insert: SQLite allows no write while a read cursor is open.
 	sourceRows, err := db.Query(`
 		SELECT id, role, severity, content, reasoning_content, tool_calls, tool_result, attachments, model_name, provider_name, prompt_tokens, predicted_tokens, cache_tokens, prompt_ms, predicted_ms, duration, git_commit_hash, is_loop_hint, assistant_msg_id, kind, created_at
 		FROM task_messages

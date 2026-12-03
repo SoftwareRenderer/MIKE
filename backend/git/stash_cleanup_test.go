@@ -84,7 +84,7 @@ func countStashEntries(t *testing.T, repoDir string) int {
 	return len(lines)
 }
 
-// stashSubjects returns just the subject lines from the stash list.
+// stashSubjects returns the subject lines from the stash list.
 func stashSubjects(t *testing.T, repoDir string) []string {
 	t.Helper()
 	out, err := exec.Command("git", "-C", repoDir, "stash", "list", "--format=%gs").CombinedOutput()

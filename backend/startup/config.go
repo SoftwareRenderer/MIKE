@@ -13,11 +13,10 @@ import (
 	"mike/backend/types"
 )
 
-// Environment variable names. Every read of a variable happens here; a consumer keeps a constant of
-// its own only where the name is part of a refusal it prints (fsutil.AllowRootFSEnv,
-// updates.EnvDisableUpdates), and TestEnvNamesMatchTheirOwners holds this copy and those together,
-// because two spellings of one variable drift in exactly the way that ends with a documented flag
-// doing nothing.
+// The environment variable names this ladder reads. A consumer keeps a constant of its own only where
+// the name is part of a refusal it prints (fsutil.AllowRootFSEnv, updates.EnvDisableUpdates).
+// TestEnvNamesMatchTheirOwners holds this copy and those together, because two spellings of one
+// variable drift in the way that ends with a documented flag doing nothing.
 const (
 	EnvPort              = "MIKE_PORT"
 	EnvListen            = "MIKE_LISTEN"
@@ -34,7 +33,6 @@ const (
 	EnvDisableUpdates    = "MIKE_DISABLE_UPDATES"
 	EnvRestrictMCP       = "MIKE_RESTRICT_MCP"
 	EnvRestrictStatReset = "MIKE_RESTRICT_STAT_RESET"
-	// EnvAllowPairingLogin lets a pairing code open a session on a browser that cannot create a passkey.
 	EnvAllowPairingLogin = "MIKE_ALLOW_PAIRING_LOGIN"
 	EnvExtMountRoots     = "MIKE_EXT_MOUNT_ROOTS"
 	EnvAgentPath         = "MIKE_AGENT_PATH"
@@ -46,9 +44,8 @@ const (
 	EnvGCDryRun          = "MIKE_GC_DRY_RUN"
 	EnvPProf             = "MIKE_PPROF"
 	EnvMemoryBudgetPct   = "MIKE_MEMORY_BUDGET_PCT"
-	// EnvAllowPrivateSubmoduleHosts widens the submodule address screen to private networks, for a host
-	// whose git server lives on one. Its name is owned here and mirrored by
-	// git.AllowPrivateSubmoduleHostsEnv, which is the sentence a refusal prints.
+	// EnvAllowPrivateSubmoduleHosts is named here and mirrored by git.AllowPrivateSubmoduleHostsEnv,
+	// which is the sentence a refusal prints.
 	EnvAllowPrivateSubmoduleHosts = "MIKE_ALLOW_PRIVATE_SUBMODULE_HOSTS"
 	// EnvBuildOutputLimitMB caps the disk one image build may write into its output directory.
 	EnvBuildOutputLimitMB = "MIKE_BUILD_OUTPUT_LIMIT_MB"
@@ -72,9 +69,8 @@ const (
 	// cannot silently drop brute-force protection.
 	DefaultLoginRateLimit = 5
 
-	// MinSecretLength is the length below which a secret is reported as weak at boot. The credential
-	// that used to sit beside it is gone: login is a passkey ceremony, so the only secret this ladder
-	// resolves is the encryption key.
+	// MinSecretLength is the length below which a secret is reported as weak at boot. Login is a
+	// passkey ceremony, so the encryption key is the only secret this ladder resolves.
 	MinSecretLength = 8
 
 	// DefaultMemoryBudgetPct is the share of installed RAM the memory budget admits against. The
@@ -144,8 +140,8 @@ type Config struct {
 	// ResetPasskeys is the resolved --reset-passkeys: this process is the one-shot wipe, not a server.
 	ResetPasskeys bool
 
-	// AllowedHosts are the *extra* Host values accepted beyond localhost and the listen host; the
-	// rest of the pinning rule lives in the middleware that reads this.
+	// AllowedHosts are the extra Host values accepted beyond localhost and the listen host; the rest
+	// of the pinning rule lives in the middleware that reads this.
 	AllowedHosts []string
 
 	// EncryptionKey is the secret every credential at rest is sealed with, and the only secret this
@@ -167,7 +163,8 @@ type Config struct {
 	// project still removes the rows it owns.
 	RestrictStatReset bool
 	// AllowPairingLogin lets a pairing code open a session on a browser that cannot create a passkey.
-	// Off by default. docs/passkeys.md.
+	// The code is spent on that session instead of on a credential. It is off by default, and a pairing
+	// code authenticates nothing else. docs/passkeys.md.
 	AllowPairingLogin bool
 
 	// AllowPrivateSubmoduleHosts widens the address screen a repository-chosen submodule URL is checked
@@ -183,10 +180,10 @@ type Config struct {
 	AgentPath string
 	// SweepStaleContainersAtBoot is the server's claim on the host's container namespace: the boot
 	// sweep deletes stale kanban-* container families, which is a host-wide delete.
-	// MIKE_SANDBOX_SKIP_STARTUP_CLEANUP suppresses it for **any** non-empty value, because a test
-	// binary must never sweep the host it runs on. That is deliberately not the exact-value-1 rule the
-	// widening switches use: this variable only ever turns the destructive half OFF, so a truthy typo
-	// costs one stale container rather than a live sandbox.
+	// MIKE_SANDBOX_SKIP_STARTUP_CLEANUP suppresses it for any non-empty value, because a test binary
+	// must never sweep the host it runs on. That is deliberately not the exact-value-1 rule the widening
+	// switches use: this variable only ever turns the destructive half off, so a truthy typo costs one
+	// stale container rather than a live sandbox.
 	SweepStaleContainersAtBoot bool
 
 	TrustProxy bool
@@ -214,16 +211,16 @@ type Config struct {
 	// so it is off unless asked for by name.
 	PProf bool
 
-	// Warnings are the operator-facing notes resolution produced: values that were refused *softly*
-	// (a switch set to something that is not its opt-in value, a budget that fell back to the
-	// default). They are collected here so the boot says them once, in one place, instead of a
-	// handler noticing the typo on the request that happened to look.
+	// Warnings are the operator-facing notes resolution produced: the values that were refused softly
+	// (a switch set to something that is not its opt-in value, a budget that fell back to the default).
+	// They are collected here so the boot says them once, in one place, instead of a handler noticing
+	// the typo on the request that happened to look.
 	Warnings []string
 }
 
 // Resolve runs the ladder: flag, then environment, then default. Every failure names the variable or
-// flag it came from, because the alternative is a server configured differently from what the
-// operator typed. It performs no side effect, so a refusal leaves nothing behind.
+// flag it came from, because the alternative is a server configured differently from what the operator
+// typed. It performs no side effect, so a refusal leaves nothing behind.
 func Resolve(f Flags) (Config, error) {
 	c := Config{}
 	var err error
@@ -271,8 +268,8 @@ func Resolve(f Flags) (Config, error) {
 	if c.EncryptionKey == "" {
 		return Config{}, fmt.Errorf("%s environment variable is not set", EnvEncryptionKey)
 	}
-	// Empty means "not given": the hosted index is the config package's default (config.DefaultRegistryURL),
-	// and this package does not duplicate the URL.
+	// Empty means "not given": the hosted index is the config package's default
+	// (config.DefaultRegistryURL), and this package does not duplicate the URL.
 	c.RegistryURL = resolveString("", EnvRegistryURL, "")
 	// The manifest is the channel a newer binary is announced over, so its scheme is checked at boot.
 	c.UpdateManifestURL, err = resolveUpdateURL(os.Getenv(EnvUpdateURL))
@@ -296,8 +293,8 @@ func Resolve(f Flags) (Config, error) {
 
 	c.LoginRateLimit = resolveRateLimit(os.Getenv(EnvLoginRateLimit), &c.Warnings)
 
-	// A budget percentage that does not parse would silently decide how much of the machine MIKE
-	// takes, so it is refused outright rather than warned into the default.
+	// A budget percentage that does not parse would silently decide how much of the machine MIKE takes,
+	// so it is refused outright rather than warned into the default.
 	c.MemoryBudgetPct, err = resolvePercent(os.Getenv(EnvMemoryBudgetPct))
 	if err != nil {
 		return Config{}, err
@@ -387,8 +384,8 @@ func validatePort(port int, what string) error {
 	return nil
 }
 
-// resolveRateLimit accepts a positive integer budget and refuses everything else *softly*: the
-// protection must survive a typo, so a bad value warns into *warnings and uses the default.
+// resolveRateLimit accepts a positive integer budget and refuses everything else softly: the protection
+// must survive a typo, so a bad value warns into *warnings and uses the default.
 func resolveRateLimit(raw string, warnings *[]string) int {
 	if raw == "" {
 		return DefaultLoginRateLimit

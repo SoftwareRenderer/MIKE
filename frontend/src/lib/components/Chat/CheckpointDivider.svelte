@@ -21,8 +21,7 @@
 
     let { timestamp, threads, activeThreadId, onSwitch, isSwitching = false, isPending = false, commitLabel, commitHash, showChanges = false, onViewChanges }: Props = $props();
 
-    // Filter threads to only show those relevant at this checkpoint.
-    // Compare as Date values (not strings): checkpoint_message_time is stored at
+    // Compare as Date values, not strings: checkpoint_message_time is stored at
     // second precision (RFC3339) while message created_at is nanosecond precision,
     // so a lexicographic compare misjudges equal instants ("...36Z" > "...36.6Z").
     let relevantThreads = $derived(threads.filter(t => {

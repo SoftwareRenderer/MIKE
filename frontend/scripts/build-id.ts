@@ -11,7 +11,7 @@ import type { Plugin } from 'vite';
 const ASSET_URL = /(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g;
 
 /** `null` when the document loads no hashed asset — `vite dev`, and the reason the client fallback
- *  cannot fire against a dev server. */
+ *  cannot run against a dev server. */
 export function buildIdOf(html: string): string | null {
     const urls = [...html.matchAll(ASSET_URL)].map((m) => m[1]).sort();
     if (urls.length === 0) return null;

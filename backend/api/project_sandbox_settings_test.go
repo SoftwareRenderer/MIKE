@@ -10,7 +10,7 @@ import (
 )
 
 // TestCreateProjectRefusesWideningSandboxSettings is the project side of the rule an
-// extension manifest has always met: the settings that go into the container's
+// extension manifest meets: the settings that go into the container's
 // argument list are checked before they are stored, because a task runs an LLM's
 // commands inside that container and one of these two fields undoes the boundary it
 // is supposed to provide.

@@ -18,12 +18,10 @@ const secretMarker = "DO-NOT-LEAK-0d30f2"
 // TestProjectDiffFilePathContainment is the jail for the one git route that reads a
 // working-tree file on the host: GET /api/projects/{id}/git/diff/file.
 //
-// `../` was never the interesting case — git refuses a pathspec outside the
-// repository, so the handler failed before reading anything. A symlink INSIDE the
-// repository is: git answers the diff from the object database, then the handler
-// read the file through the link, which resolves against the host. A cloned repo
-// shipping `key.pem -> ../../../home/user/.ssh/id_rsa` therefore read any file the
-// server user could open, and so did the same route through a symlinked directory.
+// A pathspec outside the repository is git's own refusal. The case this handler answers
+// alone is a symlink inside the repository: git names the file from the object database,
+// then this route opens the name, and a link resolves against the host. A cloned
+// repository can ship one, so containment is checked on the resolved path as well.
 func TestProjectDiffFilePathContainment(t *testing.T) {
 	h, s, _, _ := newTestGitHandler(t)
 	projPath := t.TempDir()

@@ -5,7 +5,7 @@ import { LOCALE_OFFER_SETTING_KEY, type LocaleOfferRecord } from '$lib/utils/loc
 
 // The service is the part that touches IndexedDB, the registry and the install
 // stream, so all three are faked here: what is under test is which of the four
-// outcomes the user sees and what is remembered, not what the server does.
+// outcomes the person sees and what is remembered, not what the server does.
 //
 // The resolver's own rules are unit-tested in `utils/__tests__/locale-offer`; this
 // file covers what only this layer can: that a registry failure is silence rather
@@ -114,7 +114,7 @@ describe('localeOffer.detect', () => {
         await localeOffer.detect('ja');
         expect(localeOffer.state.phase).toBe('offered');
         // A second boot path (or any later caller) must not pay for the registry
-        // again, and after the user has answered, nothing re-raises the offer.
+        // again, and after the person has answered, nothing re-raises the offer.
         await localeOffer.detect('de');
         expect(api.getRegistryIndex).toHaveBeenCalledTimes(1);
         await localeOffer.dismiss();

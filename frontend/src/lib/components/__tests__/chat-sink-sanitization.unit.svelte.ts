@@ -4,12 +4,12 @@ import { marked } from 'marked';
 
 // Wiring, not mechanism: `sanitize.unit.ts` proves what the sanitizer refuses, and
 // `html-sinks.py` rule 4 proves these files import it. This proves the rendered
-// component really runs the value through it — that a call site cannot go back to
+// component runs the value through it — that a call site cannot go back to
 // `marked.parse(...)` into `{@html}` while still importing the module somewhere.
 //
-// Its own file on purpose: `tool-call.unit.svelte.ts` used to mock `marked` and
-// `dompurify`, and module mocks are registry-wide, so a case added there renders
-// whatever its mocks say rather than what ships. Nothing here mocks the sanitizer.
+// Its own file on purpose: module mocks are registry-wide, so a `marked` or `dompurify` mock
+// added to `tool-call.unit.svelte.ts` would make these cases render what its mocks say rather
+// than what ships. Nothing here mocks the sanitizer.
 
 // jsdom has no matchMedia and ChatMessage reads the viewport through useIsMobile.
 window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -28,7 +28,7 @@ vi.mock('$lib/api', () => ({ getTaskMessageFull: vi.fn() }));
 // Hoisted because the mock factory below runs while the import graph is still being
 // built, before this file's own statements have run.
 const { PAYLOAD } = vi.hoisted(() => ({
-    // An LLM (or the repository a tool just read, or a manifest, or a language server)
+    // An LLM (or the repository a tool read, or a manifest, or a language server)
     // wrote this. The overlay is the payload that matters: it executes nothing, so
     // DOMPurify's defaults keep it, and it paints over the app in the app's own theme.
     PAYLOAD: [

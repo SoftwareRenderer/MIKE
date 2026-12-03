@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The Escape guard is a table, so the thing that can go wrong is a table that stopped matching the
-// stores. These tests read what the store instances actually declare and fail when the table and the
-// stores disagree — in either direction.
+// modal-state.unit covers the Escape guard, which is a table, so what can go wrong is a table that
+// stopped matching the stores. These tests read what the store instances declare and fail when the
+// table and the stores disagree, in either direction.
 import { describe, it, expect, afterEach } from 'vitest';
 import { appStore, dialogStore, uiStore } from '$lib/stores';
 import { PromiseSlot } from '$lib/stores/dialogs.svelte';
@@ -16,7 +16,7 @@ const ESCAPE_INDIFFERENT_FIELDS: readonly string[] = [
     'uiStore.showCardDetail',
 ];
 
-/** The store instances the table draws on. A new store with modals belongs here too. */
+/** The store instances the table draws on. A new store that holds modals belongs here too. */
 const STORES = { uiStore, appStore, dialogStore } as const;
 type StoreName = keyof typeof STORES;
 

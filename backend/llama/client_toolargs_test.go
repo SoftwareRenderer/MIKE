@@ -12,7 +12,7 @@ import (
 	"mike/backend/types"
 )
 
-// truncatedToolCallArgs is what a model really sent in task ridge-meteor-anvil: the object cut short
+// truncatedToolCallArgs is what a model sent in task ridge-meteor-anvil: the object cut short
 // by a stray escaped quote, followed by the tool-call tag it was being written inside. The provider
 // decodes `arguments` to render the conversation, so replaying this text makes it refuse every later
 // request for the thread — 400 "Expecting value: line 1 column 111 (char 110)".
@@ -85,7 +85,7 @@ func TestToAPIMessage_ToolCallWithoutIDOrNameIsNotSent(t *testing.T) {
 }
 
 // TestToAPIMessage_ContentPartsAreSentOrDropped: a content array the provider can read, or the plain
-// text — never an entry that decodes to null, and never the user's words lost behind a stale part.
+// text — never an entry that decodes to null, and never a person's words lost behind a stale part.
 func TestToAPIMessage_ContentPartsAreSentOrDropped(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

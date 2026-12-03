@@ -88,8 +88,8 @@ func TestTestConnectionAppliesTheMatchingMapping(t *testing.T) {
 	}
 }
 
-// TestFetchModels_AdapterHeaders verifies /models requests carry the
-// mapping's headers.
+// TestFetchModels_AdapterHeaders covers the mapping's headers reaching a /models request: a listing sent
+// without them is a listing the provider refuses.
 func TestFetchModels_AdapterHeaders(t *testing.T) {
 	var gotHeader http.Header
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

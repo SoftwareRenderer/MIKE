@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// The KDF is expensive on purpose, so one box is shared; a test that needs its own says why.
+// testBox derives one shared Box; the KDF is expensive, so a test that needs its own
+// says why.
 func testBox(t *testing.T) *Box {
 	t.Helper()
 	box, err := New("test-passphrase", []byte("0123456789abcdef"))
@@ -47,7 +48,7 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestTwoSealsOfOneValueDiffer(t *testing.T) {
-	// A random nonce per value is what stops two identical secrets producing an identical row.
+	// Encrypt draws a fresh nonce, so two identical secrets never share a row.
 	box := testBox(t)
 	a, _ := box.Encrypt(purpose, record, "same")
 	b, _ := box.Encrypt(purpose, record, "same")
@@ -84,7 +85,7 @@ func TestRecordIdentityIsBoundIn(t *testing.T) {
 	}
 }
 
-// The separator is the only thing telling these two spellings of one identity apart.
+// TestIdentityFieldsDoNotCollide: the separator is the only thing telling these two spellings of one identity apart
 func TestIdentityFieldsDoNotCollide(t *testing.T) {
 	box := testBox(t)
 	sealed, err := box.Encrypt("ab", "c", "x")
@@ -96,8 +97,8 @@ func TestIdentityFieldsDoNotCollide(t *testing.T) {
 	}
 }
 
-// Both shapes of a value that claims the format and does not authenticate answer the same way: bytes
-// somebody edited, and bytes that were never sealed at all but are long enough to look like a record.
+// A value that claims the format and does not authenticate is refused whichever way
+// it got there.
 func TestDecryptRefusesBytesThatDoNotAuthenticate(t *testing.T) {
 	box := testBox(t)
 	sealed, err := box.Encrypt(purpose, record, "sk-secret-value")
@@ -122,8 +123,8 @@ func TestDecryptRefusesBytesThatDoNotAuthenticate(t *testing.T) {
 
 func TestNotARecord(t *testing.T) {
 	box := testBox(t)
-	// Nothing names the format, so shape decides: outside base64, or shorter than a nonce and a tag,
-	// was never a record.
+	// Nothing names the format, so shape decides: outside base64, or shorter than a nonce
+	// and a tag, a value was never a record.
 	for _, v := range []string{
 		"sk-plain-old-key", "not base64 at all!", "AAA=", base64.StdEncoding.EncodeToString([]byte("short")),
 	} {
@@ -155,7 +156,6 @@ func TestAnotherSaltIsAnotherKey(t *testing.T) {
 	}
 }
 
-// One derivation per process is what the Box exists to buy.
 func TestDerivationHappensOncePerBox(t *testing.T) {
 	before := Derivations()
 	box := testBox(t)

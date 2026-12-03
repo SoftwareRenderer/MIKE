@@ -16,8 +16,8 @@ import (
 
 // mockAnswerLLM returns an httptest server that answers a non-streaming chat
 // completion with a fixed consolidated numbered answer string. Like the real
-// servers behind strict chat templates (e.g. Qwen3.8 on llama.cpp), it rejects
-// requests that carry no user message with a 500.
+// servers behind strict chat templates (Qwen3.8 on llama.cpp, for example), it
+// rejects a request that carries no user message with a 500.
 func mockAnswerLLM(answer string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -49,9 +49,9 @@ func mockAnswerLLM(answer string) *httptest.Server {
 
 func setupAutoAnswerTasks(t *testing.T) (*TaskExecutor, *types.Task, *types.Task) {
 	t.Helper()
-	// RenderAnswerQuestionPrompt loads prompts/answer_question.tmpl from the CWD —
-	// chdir to the repo root so the template is found (mirrors other prompt tests). The callers are
-	// serial for the reason at chdirRepoRoot, and the CWD is left here on purpose.
+	// RenderAnswerQuestionPrompt loads prompts/answer_question.tmpl from the working directory, so the test
+	// runs from the repo root. The callers are serial for the reason at chdirRepoRoot, which leaves the
+	// directory changed on purpose.
 	_, thisFile, _, _ := runtime.Caller(0)
 	repoRoot := filepath.Join(filepath.Dir(thisFile), "..", "..")
 	if err := os.Chdir(repoRoot); err != nil {
@@ -149,7 +149,7 @@ func TestAutomatedAnswers_NoParent(t *testing.T) {
 }
 
 // mkToolCall builds a ChatToolCall (Function is an anonymous struct, so it
-// can't be set in a literal).
+// cannot be set in a literal).
 func mkToolCall(id, name, args string) types.ChatToolCall {
 	tc := types.ChatToolCall{ID: id}
 	tc.Function.Name = name

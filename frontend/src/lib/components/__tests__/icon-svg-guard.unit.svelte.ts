@@ -5,9 +5,9 @@ import shieldIcon from '$lib/assets/icons/shield.svg?raw';
 import { singleSvgMarkup, safeCSSValue } from '$lib/utils/sanitize';
 import { htmlHazards } from '$lib/utils/__tests__/html-hazards';
 
-// Icon.svelte renders its `src` prop with `{@html}`. The reason that was ever safe
-// is a fact about its call sites (26 of them, across 13 files, each one an
-// `*.svg?raw` import), not about the component — so the component now checks the shape
+// Icon.svelte renders its `src` prop with `{@html}`. Whether that is safe is a fact about its
+// call sites (26 of them, across 13 files, each one an
+// `*.svg?raw` import), not about the component — so the component checks the shape
 // itself, and this file is what proves the check bites. `html-sinks.py` records the
 // guard by name; renaming `singleSvgMarkup` there is a gate failure, and so is dropping
 // it here.
@@ -113,7 +113,7 @@ describe('safeCSSValue', () => {
         expect(safeCSSValue(value, 'currentColor')).toBe('currentColor');
     });
 
-    // What the call sites actually pass: refusing one of these would quietly repaint every icon.
+    // What the call sites pass: refusing one of these would repaint every icon.
     it.each([
         'currentColor',
         '#eab308',

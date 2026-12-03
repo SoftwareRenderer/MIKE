@@ -6,12 +6,8 @@ import {
 isolatedProject();
 
 
-// ============================================================
-// FOCUS MANAGEMENT — inputs that appear on user interaction
-// ============================================================
-// Rows/forms inserted after a click must receive keyboard focus
-// programmatically (the browser ignores `autofocus` on inserted
-// elements). This spec guards that behavior.
+// Inputs that appear on user interaction: a row or form inserted after a click must receive keyboard
+// focus programmatically, because the browser ignores `autofocus` on inserted elements.
 
 /** Assert that the currently focused element matches `selector`. */
 async function expectFocused(page: Page, selector: string) {
@@ -25,9 +21,9 @@ async function expectFocused(page: Page, selector: string) {
         .toBe(true);
 }
 
-/** Click the toggle, assert the row appears focused, then dismiss it.
- *  Dismiss must be row-specific (cancel button / blur) — these views have
- *  window-level Escape handlers that close whole panels/modals. */
+/** Clicks the toggle, asserts the row appears focused, then dismisses it. The dismissal is
+ *  row-specific (cancel button or blur): these views have window-level Escape handlers that close
+ *  whole panels and modals. */
 async function expectToggleFocusesInput(
     page: Page,
     scope: Locator,
@@ -91,7 +87,7 @@ test.describe('Focus management for conditionally rendered inputs', () => {
         const fb = page.locator('.explorer-view .file-browser');
         await fb.locator('button[aria-label="Create new file"]').waitFor({ timeout: 10000 });
 
-        // Blur to dismiss (onblur closes the row) — Escape would close the whole view
+        // Blur dismisses the row (onblur closes it); Escape would close the whole view.
         const blur = () => fb.locator('.file-browser-label').click();
 
         await expectToggleFocusesInput(

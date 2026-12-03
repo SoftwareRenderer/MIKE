@@ -1,6 +1,6 @@
 /**
- * Decides whether a "the user came back" signal is worth a fetch. Pure, so the thresholds are
- * reachable from a test; `use-tab-return` owns the listeners.
+ * tab-return.ts decides whether a "the user came back" signal is worth a fetch. It is pure, so a test
+ * reaches the thresholds; `use-tab-return` owns the listeners.
  */
 
 /** How long a stream must have said nothing for silence to stand in for "this window went unread". */

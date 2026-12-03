@@ -16,10 +16,10 @@ const PLURAL_CATEGORIES: readonly PluralCategory[] = ['zero', 'one', 'two', 'few
 export type Catalog = Record<string, MessageValue>;
 
 /**
- * Ceilings on a catalog a pack may hand us. They are sanity bounds, not a
- * denial-of-service fight — the file is same-origin and served by our own
- * static tree, but a pack that ships a 200 MB catalog or one giant value is
- * broken, and rendering that into every string lookup is not a thing to attempt.
+ * Ceilings on a catalog a pack may ship. They are sanity bounds, not a defence against an
+ * attacker — the file is same-origin and served by this server's own static tree, but a
+ * pack that ships a 200 MB catalog or one giant value is broken, and rendering that into
+ * every string lookup is not a thing to attempt.
  */
 const MAX_CATALOG_BYTES = 1_000_000;
 /** @knipignore Its test builds one key more than this. */
@@ -37,7 +37,7 @@ export type CatalogParse =
  * `JSON.parse` throwing must not escape into the caller's extension load.
  */
 export function parseCatalogJSON(text: string): CatalogParse {
-    // Byte bound first: a pathological body should not even be parsed.
+    // Byte bound first: a body over the limit is never parsed.
     const bytes = new TextEncoder().encode(text).length;
     if (bytes > MAX_CATALOG_BYTES) {
         return { ok: false, reason: `catalog is ${bytes} bytes, over the ${MAX_CATALOG_BYTES}-byte limit` };
@@ -54,10 +54,9 @@ export function parseCatalogJSON(text: string): CatalogParse {
 /**
  * Validate an already-decoded value as a catalog.
  *
- * Strict on purpose: an array, a number, an object of objects that is not a plural
- * table, or a table missing its `other` form is a pack that does not match the
- * contract, and the answer to that is English-with-a-reason, not a UI rendering
- * `[object Object]`.
+ * Strict: an array, a number, an object of objects that is not a plural table, or a table
+ * missing its `other` form is a pack that does not match the contract, and the answer to
+ * that is English-with-a-reason, not a UI rendering `[object Object]`.
  */
 export function parseCatalog(raw: unknown): CatalogParse {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -69,9 +68,9 @@ export function parseCatalog(raw: unknown): CatalogParse {
     }
     const catalog: Catalog = {};
     for (const [key, value] of entries) {
-        // Prototype-pollution keys are refused outright rather than skipped: a
-        // pack reaching for `__proto__` is not a pack with a typo, it is a pack
-        // doing something else, and "stay English and report it" is the answer.
+        // A prototype-pollution key is refused outright rather than skipped: a pack
+        // reaching for `__proto__` is not a pack with a typo, it is a pack doing
+        // something else, and "stay English and report it" is the answer.
         if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
             return { ok: false, reason: `catalog declares the reserved key ${JSON.stringify(key)}` };
         }
@@ -105,10 +104,10 @@ export function parseCatalog(raw: unknown): CatalogParse {
 }
 
 /**
- * A plural table, or the reason this value is not one. Kept to the same shape the
- * runtime resolves: at least `other`, every key a real `Intl.PluralRules` category,
- * every form a bounded string. The reason reads as a fragment — the caller names the
- * key and says what was expected.
+ * A plural table, or the reason this value is not one. The shape is the one the runtime
+ * resolves: at least `other`, every key a real `Intl.PluralRules` category, every form a
+ * bounded string. The reason reads as a fragment — the caller names the key and says what
+ * was expected.
  */
 function parsePluralTable(value: unknown): PluralTable | string {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {

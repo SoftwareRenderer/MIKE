@@ -29,7 +29,7 @@ func buildCheckpointLabelMessages(diffStat, turnText string) []types.ChatMessage
 	}
 }
 
-// formatToolAction extracts a human-readable description from a tool call.
+// formatToolAction describes a tool call in words for the transcript.
 func formatToolAction(name, arguments string) string {
 	var args map[string]any
 	if err := json.Unmarshal([]byte(arguments), &args); err != nil {
@@ -114,7 +114,7 @@ func reviewSummary(arguments string) string {
 	return strings.TrimSpace(argStr(args, "summary"))
 }
 
-// formatToolStatus determines success or failure from a tool result.
+// formatToolStatus reads success or failure out of a tool result.
 func formatToolStatus(toolCallID string, toolResults map[string]string) string {
 	output, ok := toolResults[toolCallID]
 	if !ok {
@@ -128,7 +128,7 @@ func formatToolStatus(toolCallID string, toolResults map[string]string) string {
 	return "successful"
 }
 
-// isTaskID checks if a string matches task ID format (word-word-word).
+// isTaskID reports whether a string matches the task ID form (word-word-word).
 func isTaskID(s string) bool {
 	parts := strings.Split(s, "-")
 	if len(parts) != 3 {
@@ -142,7 +142,7 @@ func isTaskID(s string) bool {
 	return true
 }
 
-// extractTaskFields extracts task_id and title from a JSON tool result.
+// extractTaskFields reads task_id and title out of a JSON tool result.
 func extractTaskFields(output string) (taskID, title string) {
 	var result map[string]string
 	if err := json.Unmarshal([]byte(output), &result); err != nil {
@@ -151,7 +151,7 @@ func extractTaskFields(output string) (taskID, title string) {
 	return result["task_id"], result["title"]
 }
 
-// formatToolResult returns descriptive result text for a tool call.
+// formatToolResult gives the descriptive result text for a tool call.
 func formatToolResult(name, toolCallID string, status string, toolResults map[string]string) string {
 	if name == types.ToolCreateTask {
 		if status == "successful" {
@@ -188,12 +188,12 @@ func formatToolResult(name, toolCallID string, status string, toolResults map[st
 	return "which was " + status
 }
 
-// sandboxableTools are tools that can run inside a sandbox.
+// sandboxableTools are the tools that can run inside a sandbox.
 var sandboxableTools = map[string]struct{}{
 	types.ToolReadFile: {}, types.ToolWriteFile: {}, types.ToolEditFile: {}, types.ToolBash: {},
 }
 
-// lspTools always run in an LSP sandbox, regardless of project settings.
+// lspTools always run in an LSP sandbox, whatever the project settings say.
 var lspTools = map[string]struct{}{
 	types.ToolLSPReferences: {}, types.ToolLSPDefinition: {}, types.ToolLSPHover: {}, types.ToolLSPRename: {},
 }
@@ -219,12 +219,10 @@ func (te *TaskExecutor) createCheckpoint(ctx context.Context, projectID, taskID,
 		return // no changes
 	}
 
-	// Send pending event to frontend
 	te.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeCheckpointPending, Data: map[string]string{"message_id": assistantMsgID}})
 
-	// In the background, so a slow git never delays the turn.
+	// The snapshot runs in the background, so a slow git never delays the turn.
 	go func() {
-		// Check for cancellation before git operations
 		select {
 		case <-ctx.Done():
 			return
@@ -245,13 +243,13 @@ func (te *TaskExecutor) createCheckpoint(ctx context.Context, projectID, taskID,
 			return strings.TrimSpace(out), err
 		}
 
-		// Both locks are taken in the order docs/locking.md gives — worktree, then stash — and dropped before the
-		// pin. syncTargetIntoTask() takes them the same way; the reverse is a deadlock between two tasks of one
-		// project, and both waits here are indefinite.
+		// Both locks are taken in the order docs/locking.md gives — worktree, then stash — and dropped
+		// before the pin. syncTargetIntoTask() takes them the same way; the reverse is a deadlock between two
+		// tasks of one project, and both waits here are indefinite.
 		snapHash, snapErr := func() (string, error) {
 			unlockWorktree := te.LockWorktree(taskID)
 			defer unlockWorktree()
-			// Staging touches the shared index; projects are locked to prevent concurrent index modification.
+			// Staging touches the shared index, so the project's stash lock keeps two writers off it.
 			if projectID != "" {
 				unlockStash := te.worktreeMgr.LockProjectStash(projectID)
 				defer unlockStash()
@@ -259,7 +257,8 @@ func (te *TaskExecutor) createCheckpoint(ctx context.Context, projectID, taskID,
 			return capture()
 		}()
 
-		// A snapshot must be pinned to prevent git from pruning the object, ensuring the state exists during later restore.
+		// A snapshot is pinned so git cannot prune the object, which keeps the state available for a later
+		// restore.
 		if snapErr == nil && snapHash != "" {
 			if pinErr := te.worktreeMgr.PinTaskSnapshot(taskID, assistantMsgID, snapHash); pinErr != nil {
 				snapErr = pinErr
@@ -280,7 +279,6 @@ func (te *TaskExecutor) createCheckpoint(ctx context.Context, projectID, taskID,
 			_ = te.store.UpdateTaskMessageCommitHash(assistantMsgID, snapHash)
 		}
 
-		// Send complete event to frontend
 		te.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeCheckpointComplete, Data: map[string]string{
 			"message_id":  assistantMsgID,
 			"commit_hash": snapHash,
@@ -319,7 +317,7 @@ func (te *TaskExecutor) GenerateCheckpointLabel(ctx context.Context, taskID, dif
 	return label
 }
 
-// BuildConversationFromTaskMessages converts DB TaskMessages into ChatMessages for utility prompts.
+// BuildConversationFromTaskMessages turns stored TaskMessages into ChatMessages for utility prompts.
 func BuildConversationFromTaskMessages(taskMsgs []types.TaskMessage) []types.ChatMessage {
 	return groupTaskMessages(taskMsgs)
 }
@@ -434,7 +432,7 @@ func parseToolCallRow(m types.TaskMessage) (toolID, toolName, rawArgs string) {
 	return toolID, toolName, rawArgs
 }
 
-// toolCallIDFromMessage extracts tool_id from tool_calls JSON.
+// toolCallIDFromMessage reads tool_id out of the tool_calls JSON.
 func toolCallIDFromMessage(m types.TaskMessage) string {
 	if m.ToolCalls == "" {
 		return ""
@@ -447,7 +445,7 @@ func toolCallIDFromMessage(m types.TaskMessage) string {
 	return id
 }
 
-// toolResultMessage rebuilds tool role message from result.
+// toolResultMessage rebuilds the tool role message from a stored result.
 func toolResultMessage(m types.TaskMessage) (types.ChatMessage, bool) {
 	if m.ToolResult == "" {
 		return types.ChatMessage{}, false
@@ -463,7 +461,7 @@ func toolResultMessage(m types.TaskMessage) (types.ChatMessage, bool) {
 	return types.ChatMessage{Role: "tool", Content: output, ToolCallID: toolCallIDFromMessage(m)}, true
 }
 
-// collectUniqueModels extracts unique model names from assistant messages.
+// collectUniqueModels lists the distinct models across assistant messages.
 func collectUniqueModels(taskMsgs []types.TaskMessage) []string {
 	seen := make(map[string]bool)
 	var models []string
@@ -501,7 +499,7 @@ func buildAssistedBy(models []string) string {
 	return sb.String()
 }
 
-// buildCommitMessageWithAssistedBy appends Assisted-by trailers to commit message body.
+// buildCommitMessageWithAssistedBy appends the Assisted-by trailers to the commit message body.
 func buildCommitMessageWithAssistedBy(body string, models []string) string {
 	trailer := buildAssistedBy(models)
 	if trailer == "" {
@@ -562,7 +560,7 @@ func ExtractCommitContext(messages []types.ChatMessage) []types.ChatMessage {
 	for _, m := range requestReviews {
 		result = append(result, *m)
 	}
-	// Include tool result messages for the included assistants' tool calls.
+	// A tool result joins the turns it belongs to, so the generator sees what each call returned.
 	for i := range messages {
 		m := &messages[i]
 		if m.Role == "tool" && toolIDSet[m.ToolCallID] {
@@ -594,7 +592,7 @@ func commitProse(messages []types.ChatMessage) []types.ChatMessage {
 	return result
 }
 
-// reviewSummaries returns summaries of all request_review calls.
+// reviewSummaries returns the summaries of every request_review call.
 func reviewSummaries(taskMsgs []types.TaskMessage) string {
 	messages := groupTaskMessages(taskMsgs)
 	seen := make(map[string]bool)
@@ -618,10 +616,10 @@ func reviewSummaries(taskMsgs []types.TaskMessage) string {
 	return strings.Join(summaries, "\n\n")
 }
 
-// ExtractLastTurns extracts the last N turns from a conversation.
+// ExtractLastTurns returns the last N turns of a conversation.
 func ExtractLastTurns(messages []types.ChatMessage, n int) []types.ChatMessage {
-	// Group messages into turns: each turn starts with a user message and includes
-	// all following assistant/tool_call messages until the next user message.
+	// A turn starts at a user message and holds the assistant and tool_call messages that follow it, up
+	// to the next user message.
 	var turns [][]types.ChatMessage
 	var current []types.ChatMessage
 
@@ -630,7 +628,6 @@ func ExtractLastTurns(messages []types.ChatMessage, n int) []types.ChatMessage {
 			turns = append(turns, current)
 			current = nil
 		}
-		// Skip system messages for turn extraction
 		if m.Role == "system" {
 			continue
 		}
@@ -645,7 +642,6 @@ func ExtractLastTurns(messages []types.ChatMessage, n int) []types.ChatMessage {
 		turns = turns[len(turns)-n:]
 	}
 
-	// Flatten back into a single slice
 	var result []types.ChatMessage
 	for _, turn := range turns {
 		result = append(result, turn...)
@@ -653,12 +649,12 @@ func ExtractLastTurns(messages []types.ChatMessage, n int) []types.ChatMessage {
 	return result
 }
 
-// FormatConversationTurns formats chat messages into readable text for prompts.
+// FormatConversationTurns renders chat messages as readable text for prompts.
 func FormatConversationTurns(messages []types.ChatMessage) string {
 	return formatTurns(messages, false)
 }
 
-// commitContextText builds context for the commit message generator.
+// commitContextText builds the context the commit message generator reads.
 func commitContextText(conversation []types.ChatMessage) string {
 	return formatTurns(ExtractCommitContext(conversation), true)
 }
@@ -690,8 +686,8 @@ func formatTurns(messages []types.ChatMessage, consolidate bool) string {
 			sb.WriteString("\n\n")
 			continue
 		case "tool":
-			// Standalone tool message (no preceding assistant with ToolCalls).
-			// Already incorporated into assistant line when ToolCalls are present.
+			// A standalone tool message has no preceding assistant with ToolCalls, and its text is already
+			// in the assistant line when ToolCalls are present.
 			continue
 		}
 

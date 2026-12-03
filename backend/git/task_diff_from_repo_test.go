@@ -166,7 +166,6 @@ func TestTaskDiffFromRepo_TruncatesLargeDiff(t *testing.T) {
 	if len(res.TruncatedFiles) == 0 {
 		t.Fatal("expected big.txt in TruncatedFiles")
 	}
-	// skipTruncate keeps all rows
 	full, err := wm.TaskDiffFromRepo(repoDir, base, tip, true)
 	if err != nil {
 		t.Fatalf("TaskDiffFromRepo(full): %v", err)

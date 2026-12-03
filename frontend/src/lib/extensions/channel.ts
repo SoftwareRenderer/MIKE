@@ -43,10 +43,9 @@ export interface ExtensionHostOptions {
     anchor: HTMLElement | null;
     iframe: HTMLIFrameElement;
     /**
-     * One-time channel token. It is also carried in the iframe URL as `extch`,
-     * so the document the host mounted knows it and any other document in that
-     * frame does not. The channel stays disarmed until it is echoed back
-     * (see the handshake note in types.ts).
+     * One-time channel token. The iframe URL carries it as `extch`, so the document the host
+     * mounted knows it and any other document in that frame does not. The channel stays
+     * disarmed until the mounted document echoes it back (see the handshake note in types.ts).
      */
     channelToken: string;
 }
@@ -54,18 +53,17 @@ export interface ExtensionHostOptions {
 /**
  * Mint a per-mount channel token (128-bit, hex).
  *
- * Not a secret from the frame's own point of view (it is in that document's
- * URL) — it is only unguessable/unreadable for a *different* document that ends
- * up in the same frame.
+ * The token is not a secret from the mounted frame's point of view — it is in that
+ * document's URL. It is unguessable and unreadable only for a *different* document that
+ * ends up in the same frame.
  */
 export function mintChannelToken(): string {
     return randomHex(16);
 }
 
 export class ExtensionHostChannel {
-    /** Capability-call budget: see `overBudget()`. Comfortably above what a
-     * keystroke-driven extension does (a few calls per edit) while still
-     * capping a runaway loop. */
+    /** Capability-call budget: see `overBudget()`. Above what a keystroke-driven
+     * extension does (a few calls per edit), and low enough to cap a runaway loop. */
     private static readonly CALL_LIMIT = 60;
     private static readonly CALL_WINDOW_MS = 1000;
 
@@ -76,19 +74,19 @@ export class ExtensionHostChannel {
     private listener: (ev: MessageEvent) => void;
     private destroyed = false;
     private statusEl: HTMLDivElement | null = null;
-    /** True between a valid handshake and the next frame load: only then are
-     * `call`s dispatched and host→frame payloads posted. */
+    /** True between a valid handshake and the next frame load: only then are `call`s
+     * dispatched and host→frame payloads posted. */
     private armed = false;
-    /** `load` events seen on the frame. The mounted document is a single
-     * document, so anything above 1 means the frame navigated. */
+    /** `load` events seen on the frame. The mounted document is a single document, so a
+     * count above 1 means the frame navigated. */
     private frameLoads = 0;
-    /** Sliding-window capability budget (see `overBudget`). */
+    /** Sliding-window capability budget (see `overBudget()`). */
     private callTimes: number[] = [];
     private lastRateWarnAt = 0;
     /** Pushed capabilities refused for lack of a grant, warned about once each. */
     private refusedPushes = new Set<string>();
 
-    /** The injection point this channel is mounted at (public for host bookkeeping). */
+    /** The injection point this channel is mounted at. */
     get point(): InjectionPoint {
         return this.opts.point;
     }
@@ -98,7 +96,7 @@ export class ExtensionHostChannel {
         this.iframe = opts.iframe;
         this.granted = new Set(opts.granted);
 
-        // Implicit and safe grants
+        // Granted to every extension: none of these reaches outside the frame's own view.
         this.granted.add('config.get');
         this.granted.add('log.write');
         this.granted.add(CAP_THEME_GET);
@@ -116,9 +114,8 @@ export class ExtensionHostChannel {
             this.granted.add(CAP_PREVIEW_SERVE);
             this.granted.add(CAP_PREVIEW_RELEASE);
         }
-        // The watchdog's decision channel rides along with any preview
-        // capability: it only reports what the server served under the
-        // extension's own tokens.
+        // The watchdog's decision channel rides along with any preview capability: it
+        // reports only what the server served under the extension's own tokens.
         if (
             this.granted.has(CAP_PREVIEW_SERVE) ||
             this.granted.has(CAP_PREVIEW_SERVE_SCRIPTS) ||
@@ -133,14 +130,14 @@ export class ExtensionHostChannel {
     }
 
     /**
-     * Handle a `load` of the extension iframe. The frame's document cannot be re-read
-     * (an opaque-origin frame's URL is unreadable), so identity is re-established by
-     * handshake: the 1st load asks the mounted document to prove itself; a 2nd load means
-     * the frame navigated, which is always unexpected, so warn, DISARM (stop answering
-     * calls, stop pushing events/config) and ask again. A genuine reload simply
-     * re-handshakes. No teardown: the watchdog is diagnostic, the handshake is the
-     * control. Residual by design: a document that forwards `extch` to its navigation
-     * target hands the channel over — the warning is the signal for that.
+     * Handle a `load` of the extension iframe. The frame's document cannot be re-read (an
+     * opaque-origin frame's URL is unreadable), so identity is re-established by handshake:
+     * the 1st load asks the mounted document to prove itself; a 2nd load means the frame
+     * navigated, which is always unexpected, so warn, disarm (stop answering calls, stop
+     * pushing events/config) and ask again. A genuine reload re-handshakes. No teardown:
+     * the watchdog is diagnostic, the handshake is the control. Residual by design: a
+     * document that forwards `extch` to its navigation target hands the channel over — the
+     * warning is the signal for that.
      */
     notifyFrameLoad(): void {
         if (this.destroyed) return;
@@ -168,7 +165,6 @@ export class ExtensionHostChannel {
             config: this.opts.config,
             context: this.opts.context,
         });
-        // Set up event listeners for granted event capabilities.
         for (const cap of this.granted) {
             const def = SUPPORTED_CAPABILITIES[cap];
             if (!def || def.kind !== 'event' || !def.onGrant) continue;
@@ -182,9 +178,9 @@ export class ExtensionHostChannel {
     }
 
     /**
-     * Back to disarmed: tear down every host-side listener that would push data
-     * into the frame (editor content, paste events, …) and stop responding to
-     * calls, until a fresh handshake arrives.
+     * Back to disarmed: tear down every host-side listener that would push data into the
+     * frame (editor content, paste events, …) and stop responding to calls, until a fresh
+     * handshake arrives.
      */
     private disarm(): void {
         this.armed = false;
@@ -209,7 +205,7 @@ export class ExtensionHostChannel {
     /**
      * Push an app event into the frame, unless the capability is not granted:
      * `editor.contentChange` carries the whole file, which is what the `editor.getContent`
-     * permission is bought for.
+     * grant is bought for.
      */
     forward(cap: string, data: any) {
         if (!this.granted.has(cap)) {
@@ -256,9 +252,6 @@ export class ExtensionHostChannel {
                 setError: (message) => this.renderStatus('error', message),
                 hide: () => this.renderStatus('none'),
                 setSize: (height) => { this.iframe.style.height = `${height}px`; },
-                // Fill the anchor element, which already fills the editor content
-                // area (absolute inset:0), so the iframe tracks editor/panel
-                // resizes automatically instead of holding a stale pixel height.
                 setFill: () => { this.iframe.style.height = '100%'; },
             },
         };
@@ -302,11 +295,10 @@ export class ExtensionHostChannel {
     }
 
     /**
-     * Sliding-window capability budget: CALL_LIMIT calls per CALL_WINDOW_MS per
-     * mounted extension instance. Handlers can hit the network (`network.proxy`,
-     * `storage.*`, `preview.serve`) and mutate the user's editor, so the loop
-     * guard belongs here, at the single dispatch point — not in each handler.
-     * Warns at most once per window.
+     * Sliding-window capability budget: CALL_LIMIT calls per CALL_WINDOW_MS per mounted
+     * extension instance. Handlers can reach the network (`network.proxy`, `storage.*`,
+     * `preview.serve`) and change the person's editor, so the loop guard belongs here, at the
+     * single dispatch point, and not in each handler. Warns at most once per window.
      */
     private overBudget(): boolean {
         const now = Date.now();
@@ -329,12 +321,11 @@ export class ExtensionHostChannel {
 
     private post(msg: HostMessage) {
         if (this.destroyed) return;
-        // Nothing goes into the frame until its document has proven itself —
-        // not even the handshake request's counterpart. Everything else is host
-        // data: `init` (extension config + grants + context), pushed events such
-        // as editor content, and call responses (a legit client queues its
-        // calls until `init`, so nothing legitimate is in flight while armed is
-        // false).
+        // Nothing goes into the frame until its document has proven itself — not even the
+        // handshake request's counterpart. Everything else is host data: `init` (extension
+        // config + grants + context), pushed events such as editor content, and call
+        // responses (a client queues its calls until `init`, so nothing legitimate is in
+        // flight while armed is false).
         if (!this.armed && msg.type !== 'exthello-request') return;
         // Round-trip through JSON to strip Svelte $state proxies (not cloneable).
         let plain: HostMessage;
@@ -343,21 +334,20 @@ export class ExtensionHostChannel {
         } catch {
             return;
         }
-        // targetOrigin MUST stay '*': the frame is sandboxed without
-        // allow-same-origin, and an opaque-origin frame accepts messages only
-        // when targetOrigin is a wildcard — both 'null' and the host's own
-        // origin are silently dropped by Chromium (measured; see
-        // ExtensionHostChannel.onMessage). So the origin cannot constrain the
-        // destination, and a frame that navigated would receive anything posted
-        // here — which is why arming (not targetOrigin) gates what we send.
+        // targetOrigin MUST stay '*': the frame is sandboxed without allow-same-origin, and
+        // an opaque-origin frame accepts messages only when targetOrigin is a wildcard —
+        // both 'null' and the host's own origin are silently dropped by Chromium (measured;
+        // see ExtensionHostChannel.onMessage). So the origin cannot constrain the
+        // destination, and a frame that navigated would receive anything posted here — which
+        // is why arming (not targetOrigin) gates what the host sends.
         this.iframe.contentWindow?.postMessage(plain, '*');
     }
 
     /**
-     * Answer a capability call with a file's bytes. Deliberately not `post()`: the stringify there is
-     * what strips `$state` proxies, and run over a Blob it posts `{}` — the extension would render an
-     * empty file and be told nothing went wrong. Structured clone carries a Blob by reference. Arming
-     * gates this payload as it gates every other host→frame send.
+     * Answer a capability call with a file's bytes, outside `post()`: the stringify there is
+     * what strips `$state` proxies, and run over a Blob it posts `{}` — the extension would
+     * render an empty file and be told nothing went wrong. Structured clone carries a Blob by
+     * reference. Arming gates this payload as it gates every other host→frame send.
      */
     private postBytes(id: string, blob: Blob): void {
         if (this.destroyed || !this.armed) return;
@@ -367,13 +357,11 @@ export class ExtensionHostChannel {
 
     private async onMessage(ev: MessageEvent) {
         if (this.destroyed) return;
-        // Only accept messages from OUR sandboxed iframe: the exact window AND
-        // an opaque origin ('null').
-        //
-        // NOTE: these two checks are necessary but NOT sufficient — sandbox
-        // flags belong to the browsing context, so a document the frame
-        // navigated to is still an opaque origin in the same window. Document
-        // identity is what the handshake below establishes.
+        // Only accept messages from the host's own sandboxed iframe: the exact window AND an
+        // opaque origin ('null'). These two checks are necessary but NOT sufficient —
+        // sandbox flags belong to the browsing context, so a document the frame navigated to
+        // is still an opaque origin in the same window. Document identity is what the
+        // handshake below establishes.
         if (ev.source !== this.iframe.contentWindow) return;
         if (ev.origin !== 'null') return;
 
@@ -390,8 +378,8 @@ export class ExtensionHostChannel {
         const id = req.id;
         if (typeof id !== 'string' || !id) return;
 
-        // Identity check: no capability work, and no reply at all, for an
-        // unproven document (a silent channel leaks nothing about itself).
+        // Identity: no capability work, and no reply at all, for an unproven document (a
+        // silent channel leaks nothing about itself).
         if (!this.armed) {
             console.warn(
                 `[extension-host] ${this.opts.extensionName}: ignored a capability call from an ` +
@@ -400,14 +388,13 @@ export class ExtensionHostChannel {
             return;
         }
 
-        // Budget check: one extension must not starve the app (or the server
-        // behind its capabilities) with a call loop.
+        // Budget: one extension must not starve the app (or the server behind its
+        // capabilities) with a call loop.
         if (this.overBudget()) {
             this.post({ type: 'response', id, ok: false, error: 'rate limit exceeded' });
             return;
         }
 
-        // Grant check.
         if (!this.granted.has(req.cap)) {
             this.post({ type: 'response', id, ok: false, error: `capability not granted: ${req.cap}` });
             return;
@@ -418,7 +405,6 @@ export class ExtensionHostChannel {
             return;
         }
 
-        // Arg validation.
         const args = req.args ?? {};
         if (def.argsSchema) {
             const err = validateArgs(args, def.argsSchema);
@@ -428,7 +414,6 @@ export class ExtensionHostChannel {
             }
         }
 
-        // Dispatch.
         try {
             const result = await def.handler(this.ctx(), args);
             if (result instanceof Blob) {

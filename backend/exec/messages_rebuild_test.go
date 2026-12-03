@@ -161,8 +161,9 @@ func TestBuildMessagesFromDB_MissingToolResultStaysMissing(t *testing.T) {
 	}
 }
 
-// The system prompt's summary is read off the rebuilt conversation, so a summarization row has to
-// survive that rebuild: a row dropped from the conversation is a summary missing from the prompt.
+// TestRebuildKeepsTheSummarizationRows: the system prompt's summary is read off the rebuilt
+// conversation, so a summarization row has to survive that rebuild: a row dropped from the
+// conversation is a summary missing from the prompt.
 func TestRebuildKeepsTheSummarizationRows(t *testing.T) {
 	t.Parallel()
 	rows := []types.TaskMessage{

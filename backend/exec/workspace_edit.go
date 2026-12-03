@@ -43,13 +43,13 @@ type lspPosition struct {
 	Character int `json:"character"`
 }
 
-// lspRange is a LSP start/end position pair.
+// lspRange is an LSP start and end position pair.
 type lspRange struct {
 	Start lspPosition `json:"start"`
 	End   lspPosition `json:"end"`
 }
 
-// lspTextEdit is a LSP TextEdit: replace Range with NewText.
+// lspTextEdit is an LSP TextEdit: it replaces Range with NewText.
 type lspTextEdit struct {
 	Range   lspRange `json:"range"`
 	NewText string   `json:"newText"`

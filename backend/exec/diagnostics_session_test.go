@@ -253,10 +253,10 @@ func passExecutor(t *testing.T, s *store.Store, mgr lspManager) *TaskExecutor {
 }
 
 // TestCollectTurnDiagnostics_OneSessionPerLanguage: a pass attaches, handshakes and releases each language
-// server exactly once, whatever number of files it reads and however many languages a turn touched.
-// Attaching per file let each file's Release be the last reference, so the next file cold-started a server
-// that reported nothing. The first row's manifest leaves the top-level `language` out, which a manifest is
-// allowed to do: the pass must still attach one server and handshake it once.
+// server exactly once, whatever number of files it reads and however many languages a turn touched. A
+// session per file makes each file's Release the last reference, so the next file cold-starts a server that
+// reports nothing. The first row's manifest leaves the top-level `language` out, which a manifest may do,
+// and the pass still attaches one server and handshakes it once.
 func TestCollectTurnDiagnostics_OneSessionPerLanguage(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -441,8 +441,8 @@ func TestDiagnosticsPassReportWarning(t *testing.T) {
 	}
 }
 
-// A server that answers the handshake and then nothing else: the pass must say so, per file,
-// rather than ending the turn as if the code were clean.
+// TestDiagnosticsPass_SilentServerIsReported: a server that answers the handshake and then nothing
+// else: the pass must say so, per file, rather than ending the turn as if the code were clean.
 func TestDiagnosticsPass_SilentServerIsReported(t *testing.T) {
 	t.Parallel()
 	s := testStore(t)
@@ -472,8 +472,8 @@ func TestDiagnosticsPass_SilentServerIsReported(t *testing.T) {
 	}
 }
 
-// Stopping the task is not a language server failure: the pass that ends because the user
-// stopped the task has to stay quiet.
+// TestDiagnosticsPass_StoppedTaskStaysQuiet: stopping the task is not a language server failure:
+// the pass that ends because the user stopped the task has to stay quiet.
 func TestDiagnosticsPass_StoppedTaskStaysQuiet(t *testing.T) {
 	t.Parallel()
 	s := testStore(t)
@@ -532,9 +532,9 @@ func TestDiagnosticsPass_LoaderStateYieldsToTheSettledPublish(t *testing.T) {
 	}
 }
 
-// A server that never gets past its own loader state has told us nothing about the file. That
-// is unknown, and unknown has to be reported as such — counting it clean is how a whole
-// workspace loses its diagnostics and looks healthy.
+// TestDiagnosticsPass_LoaderStateOnlyIsUnknownNotClean: a server that never gets past its own
+// loader state says nothing about the file. That is unknown, and unknown has to be reported as
+// such — counting it clean is how a whole workspace loses its diagnostics and looks healthy.
 func TestDiagnosticsPass_LoaderStateOnlyIsUnknownNotClean(t *testing.T) {
 	t.Parallel()
 
@@ -565,7 +565,8 @@ func TestDiagnosticsPass_LoaderStateOnlyIsUnknownNotClean(t *testing.T) {
 	}
 }
 
-// Loader state travelling alongside a real finding must not smuggle itself into the advisory.
+// TestDiagnosticsPass_LoaderStateIsFilteredOutOfARealPublish: loader state travelling alongside a
+// real finding must not smuggle itself into the advisory.
 func TestDiagnosticsPass_LoaderStateIsFilteredOutOfARealPublish(t *testing.T) {
 	t.Parallel()
 	s := testStore(t)

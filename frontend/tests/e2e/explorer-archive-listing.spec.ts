@@ -4,9 +4,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { getProjectId, gotoProject, isolatedProject, ownProjectPath, selectProject } from './helpers';
 
-// ============================================================
 // Opening an archive in the Explorer lists its members
-// ============================================================
 //
 // A Go walk over the archive's bytes and a browser's table only meet here: a real file in a real project,
 // read through the jailed file path, drawn in the tab the Explorer opened. Both halves are unit-tested.
@@ -221,7 +219,7 @@ test.describe('Explorer archive listing on a phone', () => {
         scrolled: scroller.scrollLeft,
         nameLeft: Math.round(first.left),
         room: widest.getBoundingClientRect().width,
-        // How much name is actually readable next to the pinned columns at this scroll position.
+        // How much name is readable next to the pinned columns at this scroll position.
         nameVisible: size.left - Math.max(first.left, scroller.getBoundingClientRect().left),
         // The date keeps its own ellipsis; it must not be clipped by the column's width.
         dateCut: (() => {

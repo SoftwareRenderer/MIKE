@@ -149,8 +149,8 @@ describe('resolveClosedTaskColumn', () => {
 });
 
 describe('taskIsInFlight', () => {
-    // The whole vocabulary of backend/types/exec_state.go is pinned: a state added there and
-    // missed here leaves a stale card spinning.
+    // The whole vocabulary of backend/types/exec_state.go is pinned: a state added there and missed
+    // here leaves a stale card spinning.
     it('is in flight only in the states whose turn can still send a frame', () => {
         expect(taskIsInFlight('running')).toBe(true);
         expect(taskIsInFlight('pulling_image')).toBe(true);
@@ -170,10 +170,9 @@ describe('taskIsInFlight', () => {
 });
 
 describe('mergeTaskUpdateIntoBoard', () => {
-    // A task_updated frame names its own project, and the server replays the board frames it
-    // buffered for this connection — including ones from a project the client has switched away
-    // from. Appending such a frame plants a foreign card on the board, where it stays until the
-    // next board fetch.
+    // A task_updated frame names its own project, and the server replays the board frames it buffered
+    // for this connection — including ones from a project the client switched away from. Appending such
+    // a frame plants a foreign card on the board, where it stays until the next board fetch.
     it('refuses a task of another project, which is what mixed two projects onto one board', () => {
         const board = [makeTask('mine')];
         const foreign = { ...makeTask('theirs'), project_id: 'proj-2' };
@@ -247,8 +246,8 @@ describe('a parent_task_id cycle', () => {
         expect(ancestorsOf(three[0], findThree).map(t => t.id)).toEqual(['b', 'c']);
     });
 
-    // The shape that never ended: the row itself is outside the cycle, so no ancestor ever repeats its own
-    // id, and its status matches none of the cycle's, so the old walk had nothing else to stop on.
+    // The shape that never ends: the row sits outside the cycle, so no ancestor repeats its own id, and
+    // its status matches none of the cycle's, leaving a walk with no cycle check nothing to stop on.
     it('ends ancestorsOf on a cycle the row stands outside', () => {
         const tasks = [makeTask('x', 'a', 'backlog'), makeTask('a', 'b', 'review'), makeTask('b', 'a', 'in_progress')];
         const find = (id: string) => byIdOf(tasks).get(id);
@@ -276,7 +275,7 @@ describe('a parent_task_id cycle', () => {
 
         const plan = planBulkMove(tasks, ['a', 'b', 'c'], 'backlog');
 
-        // 'a' is already in Backlog; the other two are not held by a decided ancestor.
+        // 'a' is already in Backlog; the other two are not held by an ancestor the batch decided.
         expect(plan.movable).toEqual(['b', 'c']);
         expect(plan.blocked).toEqual([]);
         expect(plan.alreadyThere).toBe(1);

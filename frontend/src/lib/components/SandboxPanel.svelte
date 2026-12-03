@@ -119,7 +119,6 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                 <div class="error">{error}</div>
             {:else if project}
                 <div class="sandbox-settings">
-                    <!-- Network isolation -->
                     <div class="sandbox-row">
                         <span class="sandbox-label">{t('sandbox.networkIsolation')}</span>
                         <span class="sandbox-value">{project.sandbox_network_isolation ? t('sandbox.enabled') : t('sandbox.disabled')}</span>
@@ -133,26 +132,22 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                         <div class="server-tool-notice">{t('sandbox.networkIsolationMCPServersShort', { servers: mcpNotice.join(', ') })}</div>
                     {/if}
 
-                    <!-- Memory limit -->
                     <div class="sandbox-row">
                         <span class="sandbox-label">{t('sandbox.memoryLimit')}</span>
                         <span class="sandbox-value">{formatMemoryLimitMB(limitMB ?? undefined)}</span>
                     </div>
 
-                    <!-- Image -->
                     <div class="sandbox-row">
                         <span class="sandbox-label">{t('sandbox.image')}</span>
                         <span class="sandbox-value sandbox-value-mono">{project.sandbox_dockerfile_path || project.sandbox_image || t('sandbox.default')}</span>
                     </div>
 
-                    <!-- Forward ports -->
                     {#if project.forward_ports && project.forward_ports.length > 0}
                     <div class="sandbox-row sandbox-row-flat">
                         <span class="sandbox-label">{t('sandbox.forwardedPorts')}</span>
                         <span class="sandbox-value">{project.forward_ports.map(p => p.container_port).join(', ')}</span>
                     </div>
 
-                    <!-- Assigned ports (task-level) -->
                     <div class="sandbox-section sandbox-section-bounded">
                         <span class="sandbox-section-label">{t('sandbox.activePortMappings')}</span>
                         {#if task.assigned_ports && task.assigned_ports.length > 0}

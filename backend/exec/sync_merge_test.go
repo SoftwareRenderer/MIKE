@@ -58,7 +58,8 @@ func TestSyncTargetIntoTask_CleanMerge(t *testing.T) {
 	}
 }
 
-// A conflicted sync enters merge_conflict and leaves the merge open for the model to resolve.
+// TestSyncTargetIntoTask_Conflict_EntersMergeConflictState: a conflicted sync enters
+// merge_conflict and leaves the merge open for the model to resolve.
 func TestSyncTargetIntoTask_Conflict_EntersMergeConflictState(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID := setupExecutorWithGitForSubtask(t)
@@ -76,7 +77,7 @@ func TestSyncTargetIntoTask_Conflict_EntersMergeConflictState(t *testing.T) {
 	}
 	te.store.CreateTask(task)
 
-	// Create task branch with a change to shared file
+	// The task branch changes the shared file.
 	testgit.Git(t, repoDir, "checkout", "-b", "task/conflict-branch")
 	os.WriteFile(filepath.Join(repoDir, "shared.txt"), []byte("task version\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "shared.txt")
@@ -88,7 +89,7 @@ func TestSyncTargetIntoTask_Conflict_EntersMergeConflictState(t *testing.T) {
 	testgit.Git(t, repoDir, "worktree", "add", "--detach", wtPath, "task/conflict-branch")
 	testgit.Git(t, wtPath, "checkout", "task/conflict-branch")
 
-	// Add conflicting change to master
+	// Master changes the same file.
 	os.WriteFile(filepath.Join(repoDir, "shared.txt"), []byte("master version\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "shared.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "master change shared")
@@ -130,19 +131,19 @@ func TestSyncTargetIntoTask_WorktreeMissing(t *testing.T) {
 	}
 	te.store.CreateTask(task)
 
-	// Create the task branch
+	// The task branch holds its own commit.
 	testgit.Git(t, repoDir, "checkout", "-b", "task/no-wt-branch")
 	os.WriteFile(filepath.Join(repoDir, "task.txt"), []byte("task\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "task.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "task change")
 	testgit.Git(t, repoDir, "checkout", "master")
 
-	// Add a commit to master (so there are new commits)
+	// Master holds a new commit.
 	os.WriteFile(filepath.Join(repoDir, "master.txt"), []byte("master\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "master.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "master change")
 
-	// Don't create a worktree — sync should skip gracefully
+	// No worktree exists, and sync skips the task.
 	err := te.merge.syncTargetIntoTask(projectID, taskID, "master", "task/no-wt-branch", task)
 	if err != nil {
 		t.Fatalf("syncTargetIntoTask should return nil when worktree is missing: %v", err)
@@ -150,9 +151,9 @@ func TestSyncTargetIntoTask_WorktreeMissing(t *testing.T) {
 }
 
 // TestSyncTargetIntoTask_KeepsUnstagedWorkWhenTheStashFails: the sync begins with
-// `git checkout -f`, which reverts tracked modifications to HEAD with exit 0 and no warning, so the
-// stash taken before it is the only thing protecting the task's unstaged work. When that stash cannot
-// be taken, the sync has to refuse.
+// `git checkout -f`, which reverts tracked modifications to HEAD with exit 0 and no warning, so the stash
+// taken before it is the only thing protecting the task's unstaged work. When that stash cannot be taken, the
+// sync refuses.
 func TestSyncTargetIntoTask_KeepsUnstagedWorkWhenTheStashFails(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID := setupExecutorWithGitForSubtask(t)
@@ -189,8 +190,8 @@ func TestSyncTargetIntoTask_KeepsUnstagedWorkWhenTheStashFails(t *testing.T) {
 	os.WriteFile(filepath.Join(wtPath, "fileA.txt"), []byte("uncommitted work\n"), 0o644)
 
 	// The stash cannot be taken: the stash ref is unusable, while the rest of the repository — the
-	// checkout below included — still works. An index lock would be the obvious injection and the
-	// wrong one, because it stops that checkout too and the loss never happens.
+	// checkout below included — still works. An index lock would stop that checkout too, so the loss would
+	// never happen.
 	commonDirCmd := git.Command("", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	commonDirCmd.Dir = wtPath
 	commonDirOut, err := commonDirCmd.Output()

@@ -93,22 +93,20 @@ var promptDir = func() string {
 	return resolvePromptDir()
 }
 
-// resolvePromptDir is promptDir's default: the executable's directory first (installed binary),
-// then the current working directory (go run).
+// resolvePromptDir is promptDir's default: the first of the executable's directory and the current
+// working directory that holds .tmpl files, so an installed binary reads the copy beside it and `go run`
+// reads the source tree. With neither, the relative path answers.
 func resolvePromptDir() string {
 	candidates := []string{}
 
-	// 1. Relative to the running executable (works for compiled binary)
 	if exe, err := os.Executable(); err == nil {
 		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "prompts"))
 	}
 
-	// 2. Current working directory (works for `go run .`)
 	if cwd, err := os.Getwd(); err == nil {
 		candidates = append(candidates, filepath.Join(cwd, "prompts"))
 	}
 
-	// Return the first candidate that actually contains .tmpl files
 	for _, dir := range candidates {
 		matches, err := filepath.Glob(filepath.Join(dir, "*.tmpl"))
 		if err == nil && len(matches) > 0 {
@@ -116,12 +114,10 @@ func resolvePromptDir() string {
 		}
 	}
 
-	// Last resort: relative path
 	return "prompts"
 }
 
-// SkillsDir returns the absolute path to the prompts/skills/ directory.
-// Returns empty string if the directory does not exist.
+// SkillsDir returns the absolute path of the prompts/skills/ directory, or "" when it does not exist.
 func SkillsDir() string {
 	skillsDir := filepath.Join(promptDir(), "skills")
 	if _, err := os.Stat(skillsDir); err != nil {
@@ -176,7 +172,7 @@ func DiscoverSkills(roots ...SkillRoot) []Skill {
 		}
 	}
 
-	// Sort by name for deterministic output
+	// Sorted by name, so the same directory tree lists the same way on every run.
 	for i := range len(skills) {
 		for j := i + 1; j < len(skills); j++ {
 			if skills[i].Name > skills[j].Name {
@@ -237,14 +233,12 @@ func uniqueSkillName(taken map[string]bool, name, dirName, origin string) string
 func parseSkillFrontmatter(data []byte) (name, description string) {
 	text := string(data)
 
-	// Must start with ---
 	if !strings.HasPrefix(text, "---") {
 		return "", ""
 	}
 
-	// Find the closing ---
 	rest := text[3:]
-	// Handle \r\n after opening ---
+	// The opening --- may carry \r from a SKILL.md written on Windows.
 	if strings.HasPrefix(rest, "\r\n") {
 		rest = rest[2:]
 	} else if strings.HasPrefix(rest, "\n") {
@@ -258,7 +252,6 @@ func parseSkillFrontmatter(data []byte) (name, description string) {
 
 	frontmatter := rest[:idx]
 
-	// Parse key: value lines (simple YAML subset)
 	for _, line := range strings.Split(frontmatter, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "name:") {

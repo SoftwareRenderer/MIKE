@@ -16,15 +16,15 @@ import (
 	"strings"
 )
 
-// ErrSnapshotMissing is returned when a snapshot hash cannot be resolved in the repository. Restoring
-// refuses rather than carrying on: the alternative is discarding the current work to restore nothing.
+// ErrSnapshotMissing says a snapshot hash cannot be resolved in the repository. Restoring refuses rather
+// than carrying on: the alternative is discarding the current work to restore nothing.
 var ErrSnapshotMissing = errors.New("snapshot not found")
 
-// ErrInvalidSnapshotRef is returned for any ref (or ref component) that is not a well-formed name inside
-// the snapshot namespace. Callers classify with errors.Is; the text is for logs.
+// ErrInvalidSnapshotRef says a ref, or a ref component, is not a well-formed name inside the snapshot
+// namespace. Callers classify with errors.Is; the text is for logs.
 var ErrInvalidSnapshotRef = errors.New("invalid snapshot ref")
 
-// SnapshotRefPrefix is the ref namespace every MIKE snapshot lives under. It is deliberately not under
+// SnapshotRefPrefix is the ref namespace every MIKE snapshot lives under. It is not under
 // refs/heads or refs/tags: those are the user's.
 const SnapshotRefPrefix = "refs/mike/snap"
 
@@ -35,7 +35,7 @@ func SnapshotRef(taskID, ownerID string) string {
 	return SnapshotRefPrefix + "/" + taskID + "/" + ownerID
 }
 
-// ThreadSnapshotOwner is the owner id under which a thread's saved worktree state is pinned.
+// ThreadSnapshotOwner returns the owner id under which a thread's saved worktree state is pinned.
 func ThreadSnapshotOwner(threadID string) string { return "thread-" + threadID }
 
 // validSnapshotPart reports whether name is safe to embed in a snapshot ref. It follows git's ref-name
@@ -55,8 +55,7 @@ func validSnapshotPart(name string) bool {
 	}
 	for i := range len(name) {
 		c := name[i]
-		// ids MIKE generates are ASCII letters, digits, "-" and "_"; anything else is refused
-		// rather than sanitised.
+		// MIKE's ids are ASCII letters, digits, "-" and "_"; anything else is refused rather than sanitised.
 		if c < 0x21 || c > 0x7e {
 			return false
 		}
@@ -68,9 +67,9 @@ func validSnapshotPart(name string) bool {
 	return true
 }
 
-// snapshotRepoPath returns a directory whose refs a task's snapshots live in: its worktree while that
-// exists, the project checkout afterwards. Refs are shared across worktrees, and cleanup runs after the
-// worktree is already gone.
+// snapshotRepoPath returns a directory whose refs a task's snapshots live in: its worktree while that exists,
+// the project checkout afterwards. Refs are shared across worktrees, and cleanup runs after the worktree is
+// already gone.
 func (wm *WorktreeManager) snapshotRepoPath(taskID string) (string, error) {
 	if p, err := wm.WorktreePath(taskID); err == nil && p != "" {
 		if _, statErr := os.Stat(p); statErr == nil {
@@ -98,8 +97,8 @@ func (wm *WorktreeManager) PinTaskSnapshot(taskID, ownerID, hash string) error {
 	return wm.PinSnapshot(dir, SnapshotRef(taskID, ownerID), hash)
 }
 
-// DeleteTaskSnapshots unpins every snapshot of a task, letting git reclaim their objects. It takes
-// projectID because task cleanup runs it after the task row may already be gone.
+// DeleteTaskSnapshots unpins every snapshot of a task, letting git reclaim their objects. It takes projectID
+// because task cleanup runs it after the task row may already be gone.
 func (wm *WorktreeManager) DeleteTaskSnapshots(projectID, taskID string) (int, error) {
 	project, err := wm.store.GetProject(projectID)
 	if err != nil || project == nil || project.Path == "" {
@@ -117,9 +116,9 @@ func (wm *WorktreeManager) DeleteThreadSnapshot(taskID, threadID string) error {
 	return wm.UnpinSnapshot(dir, SnapshotRef(taskID, ThreadSnapshotOwner(threadID)))
 }
 
-// UnpinMessageSnapshots releases the snapshots the given messages captured. Safe to call on a thread being
-// deleted: a thread forked from it re-pinned whatever it inherited under its own message ids (see
-// CopyMessagesToThread), so nothing surviving depends on these names. Missing refs are not an error.
+// UnpinMessageSnapshots releases the snapshots the given messages captured. It is safe to call on a thread
+// being deleted: a thread forked from it re-pinned whatever it inherited under its own message ids (see
+// CopyMessagesToThread()), so nothing surviving depends on these names. A missing ref is not an error.
 func (wm *WorktreeManager) UnpinMessageSnapshots(taskID string, messageIDs []string) error {
 	dir, err := wm.snapshotRepoPath(taskID)
 	if err != nil {
@@ -136,9 +135,9 @@ func (wm *WorktreeManager) UnpinMessageSnapshots(taskID string, messageIDs []str
 	return nil
 }
 
-// isSnapshotRef reports whether ref is a well-formed ref inside the snapshot namespace. Nothing reads
-// the task ID and owner ID out of a ref — the namespace is what a delete is allowed to touch — so only
-// the shape is decided here.
+// isSnapshotRef reports whether ref is a well-formed ref inside the snapshot namespace. Nothing reads the task
+// ID and owner ID out of a ref — the namespace is what a delete is allowed to touch — so only the shape is
+// decided here.
 func isSnapshotRef(ref string) bool {
 	prefix := SnapshotRefPrefix + "/"
 	if !strings.HasPrefix(ref, prefix) {
@@ -151,9 +150,8 @@ func isSnapshotRef(ref string) bool {
 	return validSnapshotPart(taskID) && validSnapshotPart(ownerID)
 }
 
-// PinSnapshot makes hash reachable under ref so git cannot garbage-collect it. Idempotent. The object must
-// exist: a ref to something unresolvable would fail on every later use, so a failed pin is reported rather
-// than stored.
+// PinSnapshot makes hash reachable under ref so git cannot garbage-collect it. The object must exist: a ref to
+// something unresolvable would fail on every later use, so a failed pin is reported rather than stored.
 func (wm *WorktreeManager) PinSnapshot(repoPath, ref, hash string) error {
 	if !isSnapshotRef(ref) {
 		return fmt.Errorf("%w: %q", ErrInvalidSnapshotRef, ref)
@@ -181,6 +179,8 @@ func (wm *WorktreeManager) UnpinSnapshot(repoPath, ref string) error {
 	return nil
 }
 
+// DeleteSnapshotRefsUnder deletes every snapshot ref under prefix and returns how many it removed. prefix must
+// sit inside the snapshot namespace, and a ref outside it is never deleted.
 func (wm *WorktreeManager) DeleteSnapshotRefsUnder(repoPath, prefix string) (int, error) {
 	if prefix != SnapshotRefPrefix && !strings.HasPrefix(prefix, SnapshotRefPrefix+"/") {
 		return 0, fmt.Errorf("%w: refusing to delete refs under %q", ErrInvalidSnapshotRef, prefix)

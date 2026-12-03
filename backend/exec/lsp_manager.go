@@ -7,8 +7,8 @@ import (
 	"mike/backend/lsp"
 )
 
-// lspManager is the subset of *lsp.ExtensionLSPManager that TaskExecutor uses.
-// The concrete *lsp.ExtensionLSPManager satisfies it; tests inject fakes.
+// lspManager is the part of *lsp.ExtensionLSPManager that TaskExecutor uses. The concrete type satisfies
+// it; tests inject fakes.
 type lspManager interface {
 	GetRegistry() *lsp.ExtensionRegistry
 	GetOrCreate(ctx context.Context, workspacePath, language string) (*lsp.LSPProcess, error)

@@ -15,9 +15,9 @@ import (
 	"mike/backend/types"
 )
 
-// truncatedBashArgs is the argument text a model really produced in task ridge-meteor-anvil, with a
-// command that leaves a trace when it runs. The same command with intact arguments is what proves the
-// refusal — and not a shell that failed on its own — is what kept the file from appearing.
+// truncatedBashArgs is the argument text a model produced in task ridge-meteor-anvil, with a
+// command that leaves a trace when it runs. The same command with intact arguments proves the refusal,
+// and not a shell failing on its own, is what kept the file from appearing.
 func truncatedBashArgs() string {
 	return `{"command": "touch marker.txt", "timeout\": 300}` + "\n" + `</parameter": `
 }
@@ -158,7 +158,7 @@ func TestUnparseableToolArgs_RefusesOnlyWhatCouldNotBeDecoded(t *testing.T) {
 }
 
 // TestUnparseableToolArgs_QuotedArgumentsAreBounded: a call can be garbled for 24 KB, and its own text
-// must not cost the conversation that much on every later turn.
+// does not cost the conversation that much on every later turn.
 func TestUnparseableToolArgs_QuotedArgumentsAreBounded(t *testing.T) {
 	t.Parallel()
 	raw := `{"command": "` + strings.Repeat("x", 24*1024)

@@ -15,9 +15,9 @@ import (
 	"mike/backend/types"
 )
 
-// Outbound HTTP goes through this file so the redirect policy is decided once. Three clients, named
-// for the property that differs. The first two share one connection pool; the streaming one keeps
-// its own, so its keepalive floor does not reach extension egress or update checks.
+// Outbound HTTP goes through this file so the redirect policy is decided once. Each client
+// is named for the property that differs. The first two share one connection pool; the
+// streaming one keeps its own, so its keepalive floor does not reach extension egress.
 
 // sharedTransport is the pool behind every client here. The numbers are the stdlib defaults,
 // written out because the DialContext is not one of them: without a dial timeout, connecting to a
@@ -35,17 +35,17 @@ var sharedTransport = &http.Transport{
 	ExpectContinueTimeout: 1 * time.Second,
 }
 
-// NewClient follows redirects. Use it for a URL the server itself chose, such as a configured
-// provider endpoint. A zero timeout means no overall deadline, which is what a streaming LLM
-// response needs; say so at the call site when you pass 0.
+// NewClient follows redirects. Use it for a URL the server itself chose, such as a
+// configured provider endpoint. A zero timeout means no overall deadline, which is what
+// a streaming LLM response needs; a caller passing 0 says so at the call site.
 func NewClient(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: sharedTransport}
 }
 
 // streamTransport differs from sharedTransport in one way: how fast a peer that stopped existing
 // shows up. sharedTransport inherits the OS keepalive defaults (75s between probes, 9 of them here),
-// which notice a vanished host in ~12 minutes — invisible to an ordinary request, but the only thing
-// that will ever end a stream whose response is deliberately unbounded in time.
+// which notice a vanished host in ~12 minutes. That is invisible to an ordinary request, but it is
+// the only thing that will ever end a stream whose response is deliberately unbounded in time.
 var streamTransport = func() *http.Transport {
 	t := sharedTransport.Clone()
 	t.DialContext = (&net.Dialer{
@@ -62,8 +62,8 @@ var streamTransport = func() *http.Transport {
 
 // NewStreamClient is for a response that stays open for minutes: no wall-clock timeout, because a
 // completion is finished by its last token and not by the clock. The keepalive floor underneath is
-// for a host that is GONE - it is not a test of whether a stream is alive. A provider that is up and
-// saying nothing for a minute is normal; see llama.ErrStreamSilent for what silence actually means.
+// for a host that has gone away; it does not test whether a stream is alive. A provider that is up
+// and saying nothing for a minute is normal — see `llama.ErrStreamSilent` for what silence means.
 func NewStreamClient() *http.Client {
 	return &http.Client{Transport: streamTransport}
 }
@@ -73,7 +73,7 @@ func NewStreamClient() *http.Client {
 // any credential on it, to a host nothing validated. The 3xx is returned to the caller to report.
 var refuseRedirects = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-// NewSingleAttemptClient refuses redirects instead of following them. Use it for any URL an
+// NewSingleAttemptClient refuses redirects instead of following them. Use it for a URL an
 // extension or a request influenced.
 func NewSingleAttemptClient(timeout time.Duration) *http.Client {
 	return &http.Client{
@@ -95,9 +95,9 @@ var egressTransport = func() *http.Transport {
 // ErrInternalAddress says an egress target resolved to a non-public address.
 var ErrInternalAddress = errors.New("target resolves to a non-public address")
 
-// NewExtensionEgressClient is NewSingleAttemptClient plus the address rule in publicAddress,
-// for egress an extension asked for rather than the operator: an allowlisted name can resolve
-// to this host. RFC1918 stays allowed — a LAN service is a real extension target.
+// NewExtensionEgressClient is `NewSingleAttemptClient()` plus the address rule in
+// `publicAddress()`, for egress an extension asked for rather than the operator: an allowlisted
+// name can resolve to this host. RFC1918 stays allowed — a LAN service is a real extension target.
 func NewExtensionEgressClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:       timeout,
@@ -106,15 +106,15 @@ func NewExtensionEgressClient(timeout time.Duration) *http.Client {
 	}
 }
 
-// publicAddress: IsGlobalUnicast excludes loopback, link-local (the cloud metadata address),
-// interface-local and multicast; unspecified needs its own clause because "dial 0.0.0.0" is a
-// local dial.
+// publicAddress reports whether ip may be dialled as a public address. IsGlobalUnicast excludes
+// loopback, link-local (the cloud metadata address), interface-local and multicast; the
+// unspecified address needs its own clause, because "dial 0.0.0.0" is a local dial.
 func publicAddress(ip netip.Addr) bool {
 	return ip.IsGlobalUnicast() && !ip.IsUnspecified()
 }
 
-// FetchSchemeAllowed reports whether a URL the operator named may be fetched at all: HTTPS always, plain
-// HTTP only when the host is loopback. It guards the URLs whose bytes decide what runs next.
+// FetchSchemeAllowed reports whether a URL the operator named may be fetched at all: HTTPS
+// always, plain HTTP only when the host is loopback. It guards the URLs whose bytes decide what runs.
 func FetchSchemeAllowed(u *url.URL) bool {
 	switch u.Scheme {
 	case "https":
@@ -130,8 +130,8 @@ func dialPublicOnly(ctx context.Context, network, addr string) (net.Conn, error)
 	return dialAddresses(ctx, network, addr, func(_ string, ip netip.Addr) bool { return publicAddress(ip) })
 }
 
-// The resolved address is judged rather than the name: an allowlisted name can resolve to this host, and a
-// name can be re-pointed after it was checked.
+// dialAddresses dials addr and judges the resolved address rather than the name: an allowlisted
+// name can resolve to this host, and a name can be re-pointed after it was checked.
 func dialAddresses(ctx context.Context, network, addr string, admit func(host string, ip netip.Addr) bool) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -157,11 +157,11 @@ func dialAddresses(ctx context.Context, network, addr string, admit func(host st
 	return nil, last
 }
 
-// NewExtensionEgressClientGranting is NewExtensionEgressClient with loopback admitted for the hosts a
-// person named: the target is an address they typed, not one an allowlisted name resolved to.
+// NewExtensionEgressClientGranting is NewExtensionEgressClient with loopback admitted for the hosts
+// a person named: the target is an address that person typed, not one an allowlisted name resolved to.
 //
-// Only loopback is admitted — the metadata address and every other non-public range stay refused even when
-// named — and the grant is per call, so its transport is too, with keep-alives off.
+// Only loopback is admitted — the metadata address and every other non-public range stay refused even
+// when named. The grant is per call, so its transport is too, with keep-alives off.
 func NewExtensionEgressClientGranting(timeout time.Duration, grantedHosts []string) *http.Client {
 	if len(grantedHosts) == 0 {
 		return NewExtensionEgressClient(timeout)
@@ -187,17 +187,17 @@ func NewExtensionEgressClientGranting(timeout time.Duration, grantedHosts []stri
 	}
 }
 
-// Header is one request header to put on every request a client makes. A pair rather than a map so the
-// caller's order survives and so a caller outside the transport need not name a net/http type.
+// Header is one request header to put on every request a client makes. It is a pair and not a map, so
+// the caller's order survives and a caller outside the transport need not name a net/http type.
 type Header struct {
 	Name  string
 	Value string
 }
 
-// WithHeaders returns a client that adds these headers to every request, on top of whatever address rule
-// the injected client enforces. A protocol client that exposes no per-request hook can be handed a
-// credential no other way. The wrapper sits above the injected transport, so a redirect that client
-// refuses is never dialled and carries nothing.
+// WithHeaders returns a client that adds these headers to every request, on top of whatever
+// address rule the injected client enforces. A protocol client that exposes no per-request hook
+// can be handed a credential no other way. The wrapper sits above the injected transport, so a
+// redirect that client refuses is never dialled and carries nothing.
 func WithHeaders(base *http.Client, headers []Header) *http.Client {
 	if len(headers) == 0 {
 		return base
@@ -210,8 +210,8 @@ func WithHeaders(base *http.Client, headers []Header) *http.Client {
 	return &withHeaders
 }
 
-// headerTransport adds its headers to a clone of each request: a RoundTripper may not modify the request
-// it was handed, and a retrying client hands the same object to it twice.
+// headerTransport adds its headers to a clone of each request: a RoundTripper may not modify the
+// request it was handed, and a retrying client hands the same object to it twice.
 type headerTransport struct {
 	base    http.RoundTripper
 	headers []Header

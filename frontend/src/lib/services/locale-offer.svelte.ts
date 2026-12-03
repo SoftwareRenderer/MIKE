@@ -22,7 +22,7 @@ import { extensionManager } from './extension-manager.svelte';
  *    `extension_change`, and an offer that returns after being answered is a nag.
  *  - A registry that will not answer is silence, not an error: this calls
  *    `getRegistryIndex()` directly so its `state.error` cannot light up Settings with a
- *    failure the user never asked about.
+ *    failure the person never asked about.
  *  - The click is the consent; the install reuses the git-pinned registry path.
  */
 
@@ -50,11 +50,11 @@ function idleState(): LocaleOfferState {
 class LocaleOfferStore {
     state = $state<LocaleOfferState>(idleState());
 
-    /** One detection pass per boot — see the class comment. */
+    /** checked allows one detection pass per boot; loadExtensions() runs on every extension_change. */
     private checked = false;
 
     /**
-     * Ask the four questions and show the offer if all four hold.
+     * detect asks the four questions and shows the offer when all four hold.
      *
      * `language` exists so a test can hand in a browser language; production
      * reads `navigator.language`.
@@ -65,7 +65,7 @@ class LocaleOfferStore {
 
         const browserLanguage = language ?? (typeof navigator === 'undefined' ? '' : navigator.language ?? '');
 
-        // The record is read before the registry: a user who already answered —
+        // The record is read before the registry: a person who already answered —
         // or a pack that already failed to install — must not cost a registry
         // fetch on every boot. The decision is still made by the resolver, so
         // there is exactly one place that knows when to speak.
@@ -90,14 +90,13 @@ class LocaleOfferStore {
     }
 
     /**
-     * Install the offered pack over the registry's SSE progress stream, then let
-     * the language follow the enabled extension.
+     * install puts the offered pack in over the registry's SSE progress stream, then lets the language
+     * follow the enabled extension.
      *
-     * A successful install lands enabled (`installInBackground` stores
-     * `Enabled: true`), the server broadcasts `extension_change` for it, and that
-     * broadcast already drives `loadExtensions()` — which is the live switch. The
-     * `loadExtensions()` here is the same call through the path we own, so the
-     * switch does not depend on the socket having arrived first.
+     * A successful install lands enabled (`installInBackground` stores `Enabled: true`), the server
+     * broadcasts `extension_change` for it, and that broadcast already drives `loadExtensions()` — which
+     * is the live switch. The `loadExtensions()` here is the same call through the path this module owns,
+     * so the switch does not depend on the socket having arrived first.
      */
     async install(): Promise<void> {
         const entry = this.state.entry;
@@ -118,8 +117,8 @@ class LocaleOfferStore {
             this.state = idleState();
             await extensionManager.loadExtensions();
         } catch (e: any) {
-            // Stay English, say so once, and remember the failure: a registry or a
-            // pack that is broken must not re-ask on every boot.
+            // Stay English, say so once, and remember the failure: a registry or a pack that is broken
+            // must not re-ask on every boot.
             const message = e?.message || String(e);
             console.error(`[i18n] could not install ${pack}: ${message}`);
             await remember(pack, 'failed');
@@ -128,21 +127,21 @@ class LocaleOfferStore {
         }
     }
 
-    /** "Don't ask again" — the only dismissal there is. */
+    /** dismiss is the 'Don't ask again' answer — the only dismissal there is. */
     async dismiss(): Promise<void> {
         const entry = this.state.entry;
         this.state = idleState();
         if (entry) await remember(identityKey(entry.author, entry.name), 'dismissed');
     }
 
-    /** Forget the offer *and* the one-pass guard. For tests only. */
+    /** reset forgets the offer and the one-pass guard; the tests are the only caller. */
     reset(): void {
         this.state = idleState();
         this.checked = false;
     }
 }
 
-/** Read the dismissal record. A record we cannot understand is treated as no record. */
+/** readRecord reads the dismissal record. A record it cannot understand is no record. */
 async function readRecord(): Promise<LocaleOfferRecord | null> {
     try {
         const raw = await loadAppSetting<LocaleOfferRecord | null>(LOCALE_OFFER_SETTING_KEY, null);
@@ -150,15 +149,15 @@ async function readRecord(): Promise<LocaleOfferRecord | null> {
         if (raw.outcome !== 'dismissed' && raw.outcome !== 'installed' && raw.outcome !== 'failed') return null;
         return { pack: String(raw.pack ?? ''), outcome: raw.outcome };
     } catch (e) {
-        // Storage that will not answer is not a reason to nag: the safe reading of
-        // "unknown" is "we already asked", so a broken IndexedDB stays silent
-        // rather than offering on every boot.
+        // Storage that will not answer is not a reason to nag: the safe reading of an unknown record is
+        // that the offer was already made, so a broken IndexedDB stays silent rather than offering on
+        // every boot.
         console.warn('[i18n] could not read the language-offer record; not offering', e);
         return { pack: '', outcome: 'dismissed' };
     }
 }
 
-/** The registry index, or null when it could not be read — which is silence, not an error. */
+/** readRegistry returns the registry index, or null when it could not be read — silence, not an error. */
 async function readRegistry(): Promise<RegistryEntry[] | null> {
     try {
         const index = await getRegistryIndex();
@@ -168,7 +167,7 @@ async function readRegistry(): Promise<RegistryEntry[] | null> {
     }
 }
 
-/** Remember the answer. A storage failure here is logged, not surfaced. */
+/** remember stores the answer. A storage failure is logged, not surfaced. */
 async function remember(pack: string, outcome: LocaleOfferOutcome): Promise<void> {
     try {
         await saveAppSetting<LocaleOfferRecord>(LOCALE_OFFER_SETTING_KEY, { pack, outcome });

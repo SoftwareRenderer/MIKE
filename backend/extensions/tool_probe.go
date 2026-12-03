@@ -36,7 +36,7 @@ type testURLResponse struct {
 	Results int    `json:"results,omitzero"`
 }
 
-// The probe may only dial addresses that the extension's own tools would send to.
+// probeTarget checks that the extension contributes a tool that dials this property's address.
 func probeTarget(ext *Extension, key string) (*ToolConfig, string) {
 	if key == "" {
 		return nil, "key is required"
@@ -55,7 +55,7 @@ func probeTarget(ext *Extension, key string) (*ToolConfig, string) {
 	return tool, ""
 }
 
-// Rejections are returned in the response body so the dialog can display them in a consistent slot.
+// runProbe reports a rejection in the response body, so the dialog shows it in the same slot.
 func runProbe(ctx context.Context, ext *Extension, tool *ToolConfig, req testURLRequest) testURLResponse {
 	key := strings.TrimSpace(req.Key)
 	target := strings.TrimSpace(req.URL)
@@ -164,7 +164,7 @@ func (e *Extension) withOverlayConfig(values map[string]any) *Extension {
 	return &copied
 }
 
-// Uses the extension's own tool declaration rather than a made-up request.
+// toolForOriginProperty finds the declaration to send, so the probe invents no request.
 func toolForOriginProperty(ext *Extension, key string) (*ToolConfig, bool) {
 	tools, _ := ext.UsableContributedTools()
 	for i := range tools {
@@ -175,7 +175,7 @@ func toolForOriginProperty(ext *Extension, key string) (*ToolConfig, bool) {
 	return nil, false
 }
 
-// Only the required parameters are filled; the optional ones stay out.
+// probeArgs fills the required parameters; an optional one stays out of the call.
 func probeArgs(tool *ToolConfig) map[string]any {
 	args := map[string]any{}
 	props, _ := tool.Parameters["properties"].(map[string]any)
@@ -200,7 +200,7 @@ func probeArgs(tool *ToolConfig) map[string]any {
 	return args
 }
 
-// Network and TLS failures are grouped as they require the same fix.
+// probeFailure groups network and TLS failures, which share one fix.
 func probeFailure(host string, err error) testURLResponse {
 	switch {
 	case errors.Is(err, ErrEgressForbidden):
@@ -249,7 +249,7 @@ func classifyProbe(tool *ToolConfig, result *EgressResult) testURLResponse {
 	}
 }
 
-// The problem class is determined by the upstream's status and content type, with HTML answers taking priority.
+// answerProblemClass names the failure from the status and content type, or takes the fallback.
 func answerProblemClass(result *EgressResult, fallback string) string {
 	if class := failureClass(result); class != "" {
 		return class

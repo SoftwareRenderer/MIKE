@@ -14,20 +14,20 @@ import (
 	"time"
 )
 
-// A request to an external URL. This defines how the request is constructed:
-// one attempt, using caller-provided headers and reading the response under the upstream size limit.
+// A request to an external URL. It says how the request is constructed: one attempt, using
+// caller-provided headers, with the response read under the upstream size limit.
 
 type OutboundRequest struct {
 	Method string
 	URL    string
-	// Headers to include. Conditionally needed headers should be omitted rather than sent empty.
+	// Headers to include. A header the call does not need is omitted, not sent empty.
 	Headers map[string]string
-	// Request body. If ContentType is empty, a nil body is treated as JSON.
+	// Request body. An empty ContentType is sent as application/json.
 	Body        io.Reader
 	ContentType string
-	// If zero, only the context bounds the call.
+	// Timeout, when zero, leaves only the context to bound the call.
 	Timeout time.Duration
-	// Hosts explicitly allowed by the operator. Loopback addresses are only dialed if explicitly granted.
+	// Hosts the operator explicitly allowed. A loopback address is dialled only for a host named here.
 	GrantedHosts []string
 }
 
@@ -37,13 +37,13 @@ type OutboundAnswer struct {
 	Body        []byte
 }
 
-// DoOutbound makes one attempt to the specified URL. Redirects are not followed to
-// prevent credentials from being sent to an unvalidated host.
+// DoOutbound makes one attempt at the URL. A redirect is not followed, because a
+// credential would then reach a host nothing validated.
 func DoOutbound(ctx context.Context, r OutboundRequest) (*OutboundAnswer, error) {
 	return DoOutboundWith(ctx, NewExtensionEgressClientGranting(r.Timeout, r.GrantedHosts), r)
 }
 
-// DoOutboundWith makes the call using a provided http.Client.
+// DoOutboundWith makes the call with the given client, which sets the address rule and the redirect policy.
 func DoOutboundWith(ctx context.Context, client *http.Client, r OutboundRequest) (*OutboundAnswer, error) {
 	method := strings.ToUpper(strings.TrimSpace(r.Method))
 	if method == "" {
@@ -81,11 +81,11 @@ func DoOutboundWith(ctx context.Context, client *http.Client, r OutboundRequest)
 func (a *OutboundAnswer) OK() bool          { return a.StatusCode >= 200 && a.StatusCode < 300 }
 func (a *OutboundAnswer) RateLimited() bool { return a.StatusCode == http.StatusTooManyRequests }
 
-// ErrDownloadTooLarge indicates the response body exceeded the size limit.
+// ErrDownloadTooLarge says a download went past its byte limit.
 var ErrDownloadTooLarge = errors.New("download exceeds its limit")
 
-// DownloadToFileGranting streams a GET request to dest using a client that allows
-// the specified hosts, returning the byte count and SHA256 digest.
+// DownloadToFileGranting streams one GET into dest with a client that dials the named
+// hosts, and returns the byte count and the SHA256 digest of what arrived.
 func DownloadToFileGranting(ctx context.Context, rawURL, dest string, limit int64, grantedHosts []string) (int64, string, error) {
 	client := NewExtensionEgressClientGranting(0, grantedHosts)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
@@ -118,14 +118,14 @@ func DownloadToFileGranting(ctx context.Context, rawURL, dest string, limit int6
 	return n, hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-// RefusedForCredentials returns true if the response indicates a lack of authority.
+// RefusedForCredentials reports whether the answer is 401 or 403: the address was reached and refused the credential.
 func (a *OutboundAnswer) RefusedForCredentials() bool {
 	return a.StatusCode == http.StatusForbidden || a.StatusCode == http.StatusUnauthorized
 }
 
 func (a *OutboundAnswer) IsJSON() bool { return IsJSONContentType(a.ContentType) }
 
-// IsJSONContentType provides a single point of truth for identifying JSON content types.
+// IsJSONContentType decides, in one place, whether a Content-Type names JSON.
 func IsJSONContentType(raw string) bool {
 	media, _, err := mime.ParseMediaType(raw)
 	if err != nil {

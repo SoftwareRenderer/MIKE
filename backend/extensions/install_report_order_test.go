@@ -7,13 +7,12 @@ import (
 	"time"
 )
 
-// A client told "install failed" does what the message says: it retries, or it re-lists what is installed.
-// Those are requests, and they arrive the moment the event is seen — so the rollback of a failed install's
-// own checkout, and the release of its in-flight name, have to be finished before that event is emitted.
-// `streamOperation` returns on the Done event, so the order inside the operation, not the caller's patience,
-// decides what the next request sees. Getting it the other way round leaves a window in which
-// `GET /api/extensions/local` offers the ghost folder the rollback has not deleted yet, under the manifest it
-// shipped with, and the retry the message invites is refused as "install already in progress".
+// A client told "install failed" retries or re-lists what is installed. Those are requests, and
+// they arrive the moment the event is seen, so the rollback of a failed install's own checkout and
+// the release of its in-flight name finish before that event is emitted. `streamOperation` returns
+// on the Done event, so the order inside the operation decides what the next request sees: the
+// wrong order lets `GET /api/extensions/local` offer the ghost folder the rollback has not deleted
+// yet, and the retry the message invites is refused as "install already in progress".
 
 func TestFailedInstallSettlesTheStateBeforeItReportsFailure(t *testing.T) {
 	repo, commit := makeGitRepo(t, map[string]string{

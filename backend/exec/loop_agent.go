@@ -20,15 +20,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// agentInitialPrompt determines the initial prompt based on session state and history.
+// agentInitialPrompt chooses the prompt an agent run starts from, by session state and history.
 func agentInitialPrompt(task *types.Task, taskMsgs []types.TaskMessage, initialContent string, useSessionResumption bool) (initialPrompt string) {
 	if initialContent != "" {
 		if useSessionResumption {
-			// resume session
 			initialPrompt = initialContent
 			logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("lazy-start via session resume: sending user message")
 		} else {
-			// fallback to context replay
 			replayMsgs := taskMsgs
 			if len(taskMsgs) > 0 && taskMsgs[len(taskMsgs)-1].Content == initialContent {
 				replayMsgs = taskMsgs[:len(taskMsgs)-1]
@@ -43,7 +41,7 @@ func agentInitialPrompt(task *types.Task, taskMsgs []types.TaskMessage, initialC
 		}
 	} else if len(taskMsgs) > 1 {
 		if useSessionResumption {
-			// Agent has the session, send the task prompt to continue.
+			// The agent holds the session, so the task prompt alone continues it.
 			initialPrompt = task.Prompt
 			logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("restart via session resume: sending task prompt")
 		} else {
@@ -58,7 +56,7 @@ func agentInitialPrompt(task *types.Task, taskMsgs []types.TaskMessage, initialC
 }
 
 func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
-	// use local copies for consistency.
+	// The loop reads these once, so its reads stay consistent while the setup is shared with its caller.
 	ctx, task, projectID, worktreePath := setup.ctx, setup.task, setup.projectID, setup.worktreePath
 	serverURL, requestedModel := setup.serverURL, setup.modelName
 	userMsgChan, sandboxEnabled, initialContent := setup.userMsgChan, setup.sandboxEnabled, setup.initialContent
@@ -87,7 +85,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 		return
 	}
 
-	// load adapter to find the binary name.
+	// The adapter is the only place the agent's binary name exists.
 	prepared, err := te.prepareAgent(ctx, ext, task.ID, worktreePath, sessionName, sandboxEnabled)
 	if err != nil {
 		te.failTask(task, projectID, err.Error(), agentStartErrorCode(err))
@@ -100,7 +98,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 		return
 	}
 
-	// store runner for post-loop operations (e.g. compaction).
+	// The runner is stored for operations after the loop, compaction among them.
 	te.taskMu.Lock()
 	if state, exists := te.tasks[task.ID]; exists && state.ctx == ctx {
 		state.agentRunner = runner
@@ -121,7 +119,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	modelCancel()
 	logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("model=%s", activeModel)
 
-	// resume agent session.
+	// The session file is reported, nothing else reads it here.
 	sessionFile := runner.SessionFile()
 	if sessionFile != "" {
 		logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("sessionFile=%s", sessionFile)
@@ -142,7 +140,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 
 	te.appStreamMgr.SendTaskEvent(projectID, task.ID, types.TurnStatusEvent("running", "Agent started"))
 
-	// resume saved session or replay history as a transcript.
+	// A saved session is switched into; otherwise the history is replayed as a transcript.
 	useSessionResumption := false
 	if len(taskMsgs) > 1 && task.SessionID != "" {
 		switchCtx, switchCancel := context.WithTimeout(ctx, 5*time.Second)
@@ -169,7 +167,6 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 		return
 	}
 
-	// verify agent started.
 	if !te.validateAgentStart(ctx, runner, task, projectID, sandboxEnabled) {
 		return
 	}
@@ -187,7 +184,8 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 		te.sendAgentStreamEvent(projectID, task.ID, event)
 	}, collapsedReasoning)
 
-	// broadcast cumulative session stats. Cost falls back to per-message accumulation if stats report 0.
+	// Session stats are broadcast as they arrive. Cost falls back to per-message accumulation when the
+	// stats report 0.
 	sendAgentStats := func(stats pkgagent.SessionStatsData) {
 		if stats.ContextWindow <= 0 {
 			return
@@ -207,7 +205,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 		}})
 	}
 
-	// notify frontend that turn is complete. Token figures are per-turn sums.
+	// The turn's completion goes to the client; the token figures are per-turn sums.
 	sendAgentComplete := func(state types.ExecutionState, promptTokens, predictedTokens int, turnDuration time.Duration) {
 		te.appStreamMgr.SendTaskEvent(projectID, task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: map[string]any{
 			"state":            state,
@@ -258,7 +256,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 				break
 			}
 
-			// Track first token arrival to compute prompt vs gen timing
+			// The first token's arrival separates prompt processing from generation.
 			if event.Type == pkgagent.EventTypeToken && firstTokenTime.IsZero() {
 				firstTokenTime = time.Now()
 			}
@@ -276,7 +274,8 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 					promptMs = firstTokenTime.Sub(turnStartTime).Milliseconds()
 					predictedMs = turnEnd.Sub(firstTokenTime).Milliseconds()
 				} else {
-					// No tokens received (e.g., error turn); use full duration as gen time
+					// No token arrived, for example on an error turn, so the whole duration counts as
+					// generation time.
 					predictedMs = turnEnd.Sub(turnStartTime).Milliseconds()
 				}
 				// add timing for speed metrics.
@@ -328,7 +327,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 					}
 				default:
 					te.handleAgentTurnComplete(task, projectID, worktreePath, runner, stopReason, &agentEnded)
-					// keep loop alive for follow-ups.
+					// The loop stays open for follow-ups.
 					if !agentEnded {
 						sendAgentComplete(task.ExecutionState, totalPromptTokens, totalPredictedTokens, time.Since(turnStartTime))
 					}
@@ -390,12 +389,12 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	}
 }
 
-// agentBinaries checks if a binary exists in the container.
+// agentBinaries answers whether the task's sandbox container holds a given binary.
 type agentBinaries interface {
 	BinaryAvailable(taskID, binary string) bool
 }
 
-// errAgentBinaryNotAvailable is returned when the sandbox container lacks the agent binary.
+// errAgentBinaryNotAvailable answers a sandbox container that lacks the agent binary.
 var errAgentBinaryNotAvailable = errors.New("agent binary not available in the sandbox container")
 
 // agentStartErrorCode maps start errors to codes.
@@ -406,7 +405,7 @@ func agentStartErrorCode(err error) string {
 	return "agent_start_failed"
 }
 
-// binaryProber provides the binary availability check.
+// binaryProber is the binary availability check the pre-flight runs.
 func (te *TaskExecutor) binaryProber() agentBinaries {
 	if te.agentBinaries != nil {
 		return te.agentBinaries
@@ -417,8 +416,8 @@ func (te *TaskExecutor) binaryProber() agentBinaries {
 	return nil
 }
 
-// prepareAgent initializes the agent and verifies its binary in the sandbox.
-// The adapter is the only place the binary name exists.
+// prepareAgent initializes the agent and verifies its binary in the sandbox. The adapter is the only place
+// the binary name exists.
 func (te *TaskExecutor) prepareAgent(ctx context.Context, ext *extensions.Extension, taskID, worktreePath, sessionName string, sandboxEnabled bool) (*agent.Prepared, error) {
 	prepared, err := agent.PrepareAgent(ctx, agent.RunnerDeps{
 		Ext:            ext,
@@ -446,8 +445,7 @@ func (te *TaskExecutor) prepareAgent(ctx context.Context, ext *extensions.Extens
 	return prepared, nil
 }
 
-// accumulateAgentSessionCost adds current run cost to totals.
-// The task total accumulates costs across multiple runs.
+// accumulateAgentSessionCost adds this run's cost to the task total, which accumulates across runs.
 func (te *TaskExecutor) accumulateAgentSessionCost(projectID string, task *types.Task, finalCost float64, modelName, providerName string) {
 	if finalCost > 0 {
 		if providerName == "" {
@@ -520,7 +518,7 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 			return
 		}
 		if !task.AutoMerge && !commitDone {
-			// Nothing asked for this merge (auto_merge=false, no click) - don't mark done
+			// Nothing asked for this merge (auto_merge=false, no click) - do not mark done
 			task.ExecutionState = types.ExecStateIdle
 			task.Status = types.StatusReview
 			if te.sandboxMgr != nil {
@@ -604,8 +602,8 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 	te.appStreamMgr.BroadcastTaskUpdated(projectID, task)
 }
 
-// persistAgentTurnEntries saves agent turns to the database.
-// Sandbox flag is added to ToolCallsJSON for frontend visibility.
+// persistAgentTurnEntries saves agent turns to the database. The sandbox flag goes into ToolCallsJSON so the
+// browser can show which side ran the call.
 func (te *TaskExecutor) persistAgentTurnEntries(projectID, taskID, threadID string, entries []pkgagent.PersistEntry, startTime time.Time, sandbox, collapsed bool) (totalPromptTokens, totalPredictedTokens int) {
 	if len(entries) == 0 {
 		return 0, 0
@@ -764,7 +762,7 @@ func buildContextReplay(messages []types.TaskMessage) string {
 	return sb.String()
 }
 
-// sendAgentStreamEvent forwards an agent event to the client
+// sendAgentStreamEvent forwards an agent event to the client.
 func (te *TaskExecutor) sendAgentStreamEvent(projectID, taskID string, event types.StreamEvent) {
 	if data, ok := event.Data.(map[string]string); ok && event.Type == types.WSTypeError {
 		te.persistAndSendError(taskID, data["message"], data["code"], false)
@@ -889,15 +887,15 @@ func toStreamEvent(event pkgagent.Event, sandbox bool) types.StreamEvent {
 		return types.StreamEvent{Type: types.WSTypeError, Data: map[string]string{"message": msg, "code": code}}
 
 	default:
-		// Pass through unknown events as status
+		// An unknown event passes through as a status.
 		return types.TurnStatusEvent("running", fmt.Sprintf("Agent: %s", event.Type))
 	}
 }
 
-// validateAgentStart ensures the agent is responsive.
-// Returns false if the agent fails to report a status within the timeout.
+// validateAgentStart waits for the agent's first status. It reports false when the agent does not report one
+// within the timeout.
 func (te *TaskExecutor) validateAgentStart(ctx context.Context, runner *agent.AgentRunner, task *types.Task, projectID string, sandboxEnabled bool) bool {
-	// An agent that has not reported a status within this timeout is a failed start.
+	// An agent that reports no status within this timeout is a failed start.
 	startupCtx, startupCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer startupCancel()
 
@@ -924,7 +922,7 @@ func (te *TaskExecutor) validateAgentStart(ctx context.Context, runner *agent.Ag
 					startupValidated = true
 				}
 			case pkgagent.EventTypePersist:
-				// agent_end produced persist entries — startup validated
+				// agent_end produced persist entries, so the start is validated
 				startupValidated = true
 			case pkgagent.EventTypeError:
 				te.failTask(task, projectID, fmt.Sprintf("Agent error: %v", event.RawData), "agent_error")
@@ -936,7 +934,7 @@ func (te *TaskExecutor) validateAgentStart(ctx context.Context, runner *agent.Ag
 				runner.Close()
 				te.failTask(task, projectID, "Agent failed to start (timeout)", "agent_startup_timeout")
 			} else {
-				// Stopped by user during agent startup
+				// The person stopped the task during agent startup
 				te.handleCancelledTask(task.ID, projectID)
 				return false
 			}

@@ -11,9 +11,9 @@ import (
 	"mike/backend/types"
 )
 
-// newResolvedConflictFixture is a task worktree mid-sync-merge with TWO conflicted files, the model's
-// resolution written for both, and the work that must not ride along on the resolution commit: a
-// modification to a tracked file and an untracked file.
+// resolvedConflict is a task worktree mid-sync-merge with two conflicted files and the model's resolution
+// written for both. It also holds the work the resolution commit must not carry: a modification to a tracked
+// file and an untracked file.
 type resolvedConflict struct {
 	te        *TaskExecutor
 	repoDir   string
@@ -43,7 +43,7 @@ func newResolvedConflictFixture(t *testing.T, taskID, branch string) resolvedCon
 		t.Fatalf("create task: %v", err)
 	}
 
-	// The base holds both conflictable files plus one the model edits without conflicting.
+	// The base commits both conflicted files plus one file the model edits without conflicting.
 	testgit.WriteFile(t, repoDir, "shared.txt", "line 1\nbase\nline 3\n")
 	testgit.WriteFile(t, repoDir, "other.txt", "line 1\nbase\nline 3\n")
 	testgit.WriteFile(t, repoDir, "tracked_note.txt", baseNote)
@@ -64,7 +64,7 @@ func newResolvedConflictFixture(t *testing.T, taskID, branch string) resolvedCon
 	testgit.Git(t, repoDir, "worktree", "add", "--detach", wtPath, branch)
 	testgit.Git(t, wtPath, "checkout", branch)
 
-	// The target branch changes the same two lines, then is merged in.
+	// The target branch changes the same two lines, so the merge conflicts.
 	testgit.WriteFile(t, repoDir, "shared.txt", "line 1\nmaster change\nline 3\n")
 	testgit.WriteFile(t, repoDir, "other.txt", "line 1\nmaster elsewhere\nline 3\n")
 	testgit.Git(t, repoDir, "commit", "-qam", "master edits")
@@ -113,7 +113,6 @@ func TestCommitMergeConflictResolution_RecordsOnlyTheResolution(t *testing.T) {
 		t.Errorf("resolution commit has %d parents, want 2 (a merge commit)", parents)
 	}
 
-	// Only the two resolved files are in it.
 	listed := strings.Fields(runGitCmd(fx.wtPath, "show", "--name-only", "--format=", "HEAD").output)
 	if len(listed) != 2 || !strings.Contains(strings.Join(listed, " "), "shared.txt") ||
 		!strings.Contains(strings.Join(listed, " "), "other.txt") {
@@ -139,8 +138,8 @@ func TestCommitMergeConflictResolution_RecordsOnlyTheResolution(t *testing.T) {
 	}
 }
 
-// syncConflict is a task worktree sitting in a sync-merge conflict: the task branch and the target
-// branch changed the same line, the target was merged in, and nothing has resolved it yet.
+// syncConflict is a task worktree in an unresolved sync-merge: the task branch and the target branch
+// changed the same line.
 type syncConflict struct {
 	te        *TaskExecutor
 	repoDir   string
@@ -149,11 +148,11 @@ type syncConflict struct {
 	wtPath    string
 }
 
-// syncResolved resolves the conflict the fixture creates.
+// syncResolved is the resolution of the conflict the syncConflict fixture creates.
 const syncResolved = "line 1\ncombined task and master\nline 3\n"
 
-// newSyncConflictFixture builds that state. autoMerge is the setting the tests vary: a click merges
-// whatever it says.
+// newSyncConflictFixture creates a task worktree mid-sync-merge on shared.txt. autoMerge is the setting
+// the tests vary: a click merges whatever it says.
 func newSyncConflictFixture(t *testing.T, taskID, branch string, autoMerge bool) syncConflict {
 	t.Helper()
 	te, repoDir, projectID := setupExecutorWithGitForSubtask(t)
@@ -176,7 +175,7 @@ func newSyncConflictFixture(t *testing.T, taskID, branch string, autoMerge bool)
 		t.Fatalf("create task: %v", err)
 	}
 
-	// Task branch changes the middle line.
+	// The task branch changes the middle line.
 	testgit.Git(t, repoDir, "checkout", "-b", branch)
 	os.WriteFile(filepath.Join(repoDir, "shared.txt"), []byte("line 1\ntask change\nline 3\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "shared.txt")
@@ -191,7 +190,7 @@ func newSyncConflictFixture(t *testing.T, taskID, branch string, autoMerge bool)
 	testgit.Git(t, repoDir, "worktree", "add", "--detach", wtPath, branch)
 	testgit.Git(t, wtPath, "checkout", branch)
 
-	// The target branch changes the same line, then gets merged into the task branch.
+	// The target branch changes the same line, so the merge into the task branch conflicts.
 	os.WriteFile(filepath.Join(repoDir, "shared.txt"), []byte("line 1\nmaster change\nline 3\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "shared.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "master edit")
@@ -250,7 +249,8 @@ func TestGetResolvedConflictedFiles_WaitsForEveryConflict(t *testing.T) {
 	}
 }
 
-// TestCommitConflictResolution_DoesNotSweepUntrackedFiles: `add -u` path skips untracked files.
+// TestCommitConflictResolution_DoesNotSweepUntrackedFiles: the resolution commit stages with `git add -u`,
+// so an untracked file stays out of it.
 func TestCommitConflictResolution_DoesNotSweepUntrackedFiles(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID := setupExecutorWithGitForSubtask(t)
@@ -274,14 +274,13 @@ func TestCommitConflictResolution_DoesNotSweepUntrackedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Task branch with a committed change.
 	testgit.Git(t, repoDir, "checkout", "-b", "task/no-sweep")
 	os.WriteFile(filepath.Join(repoDir, "shared.txt"), []byte("task change\n"), 0o644)
 	testgit.Git(t, repoDir, "add", "shared.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "task edit")
 	testgit.Git(t, repoDir, "checkout", "master")
 
-	// Worktree on the task branch, in a final-merge conflict state (no MERGE_HEAD).
+	// The worktree sits in a final-merge conflict state, which has no MERGE_HEAD.
 	wtPath, err := te.worktreeMgr.WorktreePath(taskID)
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +292,7 @@ func TestCommitConflictResolution_DoesNotSweepUntrackedFiles(t *testing.T) {
 		t.Fatal("precondition: no merge should be in progress")
 	}
 
-	// The LLM's resolution edit (tracked, unstaged) plus a user's untracked file.
+	// The model's resolution edit stays tracked and unstaged; untracked.txt belongs to the person.
 	os.WriteFile(filepath.Join(wtPath, "shared.txt"), []byte("resolved\n"), 0o644)
 	os.WriteFile(filepath.Join(wtPath, "untracked.txt"), []byte("unstaged content\n"), 0o644)
 
@@ -302,18 +301,16 @@ func TestCommitConflictResolution_DoesNotSweepUntrackedFiles(t *testing.T) {
 		t.Fatal("commitConflictResolution should succeed")
 	}
 
-	// The resolution edit must be committed and merged into the project branch.
 	if out := runGitCmd(repoDir, "show", "master:shared.txt").output; strings.TrimSpace(out) != "resolved" {
 		t.Errorf("master shared.txt should hold the resolution, got %q", out)
 	}
-	// The untracked file must NOT be committed or merged into the project.
 	if out := runGitCmd(repoDir, "log", "--all", "--oneline", "--", "untracked.txt").output; strings.TrimSpace(out) != "" {
 		t.Errorf("untracked.txt must not be committed, but it is in history: %s", out)
 	}
 	if res := runGitCmd(repoDir, "cat-file", "-e", "master:untracked.txt"); res.exitCode == 0 {
 		t.Error("untracked.txt must not be on the project's master branch")
 	}
-	// It must remain in the worktree, still untracked.
+	// The untracked file stays in the worktree, still untracked.
 	if _, err := os.Stat(filepath.Join(wtPath, "untracked.txt")); err != nil {
 		t.Error("untracked.txt should remain in the worktree")
 	}
@@ -363,7 +360,7 @@ func TestCommitConflictResolution_MergeFollowsTheClick(t *testing.T) {
 			if fx.te.CommitAndDonePending(fx.taskID) {
 				t.Error("the click survived the resolution it asked for")
 			}
-			// The point: the work reached the target branch only when the click asked for it.
+			// The work reaches the target branch only when the click asked for it.
 			landed := strings.Contains(runGitCmd(fx.repoDir, "show", "master:shared.txt").output, "combined task and master")
 			if landed != clicked {
 				t.Errorf("master holds the resolution = %v, want %v:\n%s", landed, clicked,
@@ -406,7 +403,7 @@ func TestCommitConflictResolution_StillConflictedKeepsTheClick(t *testing.T) {
 		t.Error("a resolution that is not over spent the click")
 	}
 
-	// Resolve the new conflict and run it again: the click still completes.
+	// The click survives, so resolving the new conflict completes it.
 	os.WriteFile(filepath.Join(fx.wtPath, "shared.txt"), []byte(syncResolved), 0o644)
 	task, err = fx.te.store.GetTaskByID(fx.taskID)
 	if err != nil {
@@ -425,13 +422,13 @@ func TestCommitConflictResolution_StillConflictedKeepsTheClick(t *testing.T) {
 	}
 }
 
-// gitCmdResult holds the result of a git command.
+// gitCmdResult is the output and exit code of a git command a fixture ran.
 type gitCmdResult struct {
 	output   string
 	exitCode int
 }
 
-// runGitCmd runs a git command and returns the result.
+// runGitCmd runs git directly, so a fixture can read the exit code of a command expected to fail.
 func runGitCmd(dir string, args ...string) gitCmdResult {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir

@@ -55,20 +55,18 @@
         onReasoningToggle?: (expanded: boolean) => void;
         resolvedReasoningOverride?: string;
         onReasoningResolved?: (content: string) => void;
-        /** See `ReasoningBlock`'s prop of the same name. */
+        /** The prop of the same name on ReasoningBlock. */
         collapseReasoning?: boolean;
     }
 
     let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false }: Props = $props();
 
-    // Edit state
     let isEditing = $state(false);
     let isSubmitting = $state(false);
     let mobileEditDialog: HTMLDialogElement | null = $state(null);
     let copied = $state(false);
     let expandedArgs = $state<Set<string>>(new Set());
 
-    // Mobile detection
     const isMobileCtx = useIsMobile();
 
     let timestampInfo = $derived(timestamp ? formatTimestamp(timestamp) : { display: '', tooltip: '' });
@@ -80,7 +78,7 @@
             : ''
     );
 
-    // Resolved reasoning for interleaved layout (fetched on-demand)
+    // The reasoning fetched for the interleaved layout, when the server withheld it.
     let resolvedReasoningContent = $state<string | undefined>();
     let effectiveReasoning = $derived(resolvedReasoningContent ?? reasoningContent);
     let interleavedLayout = $derived(computeInterleavedLayout(toolCalls, effectiveReasoning, content));
@@ -111,7 +109,8 @@
         isEditing = false;
     }
 
-    /** Submit an edit. An attachment alone is a message, which the form's own submit already allows. */
+    /** submitEdit sends an edit. An attachment alone is a message, which the form's own submit already
+     * allows. */
     async function submitEdit(newContent: string, newAttachments?: Array<{ mimeType: string; data: string }>) {
         const text = newContent.trim();
         if (!messageId || (!text && !newAttachments?.length)) return;
@@ -145,7 +144,6 @@
     {@render getMessageContent()}
 </div>
 
-<!-- Mobile edit dialog -->
 {#if isMobileCtx.isMobile && isEditing}
     <dialog class="edit-dialog" bind:this={mobileEditDialog}>
         <div class="edit-modal">
@@ -275,7 +273,7 @@
                 resolvedReasoningOverride={resolvedReasoningOverride}
                 onReasoningResolved={onReasoningResolved}
             />
-            <!-- Tool calls within reasoning region always visible -->
+            <!-- A tool call inside the reasoning region is always visible. -->
             {#each interleavedLayout!.reasoningSegments as seg}
                 {#if seg.type === 'tool'}
                     <ToolCall toolCall={seg.tc} {expandedArgs} onToggleArgs={toggleArgs} {editDiffOverrides} onToggleEditDiff={onToggleEditDiff} {onNavigateTask} {projectId} taskId={msgTaskId} />

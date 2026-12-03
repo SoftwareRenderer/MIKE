@@ -2,6 +2,8 @@ package config
 
 import "mike/backend/types"
 
+// GetAgentProvider returns the first agent provider, from the stored rows first and then from the agent
+// registry, or nil when neither has one.
 func (cs *ConfigStore) GetAgentProvider() *types.Provider {
 	cfg, err := cs.GetConfig()
 	if err == nil {

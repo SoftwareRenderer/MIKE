@@ -34,6 +34,7 @@ const (
 	devAuthor = "operator"
 )
 
+// IsDev reports whether the row stands beside an authoring repository rather than an install.
 func (e *Extension) IsDev() bool { return e != nil && e.InstallSource == DevInstallSource }
 
 // IsLoaded reports whether a dev row's bytes are the running ones. An unloaded row is inert — no
@@ -43,8 +44,7 @@ func (e *Extension) IsLoaded() bool {
 }
 
 // DevSlug is the directory name an extension name gets, through the one slugifier this repo has. Its
-// output is letters, digits and inner dashes, so no name can ever be slugged into a directory the server
-// owns.
+// output is letters, digits and inner dashes, so no name can be slugged into a directory the server owns.
 func DevSlug(name string) (string, error) {
 	slug := types.Slugify(strings.TrimSpace(name), devSlugMaxLen)
 	if reason := unsafeDirName(slug); reason != "" {
@@ -128,9 +128,9 @@ func devOrExtensionDir(extensionsDir string, ext *Extension) string {
 	return extensionDir(extensionsDir, ext.Author, ext.Name)
 }
 
-// DevStagingUnderRoot is the loaded copy of a task's bytes, relative to the extensions root, or "" when
-// the row loads the repository itself — which the server must not remove. LoadedDir is written only by
-// the load path, so its two shapes are the whole contract.
+// DevStagingUnderRoot is the loaded copy of a task's bytes, relative to the extensions root, or ""
+// when the row loads the repository itself — which the server must not remove. LoadedDir is written
+// only by the load path, so its two shapes are the whole contract.
 func (e *Extension) DevStagingUnderRoot() string {
 	if e == nil || !e.IsDev() || e.LoadedDir == "" {
 		return ""

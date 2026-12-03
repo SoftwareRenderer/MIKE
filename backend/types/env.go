@@ -24,8 +24,8 @@ func ValidateSandboxEnv(e SandboxEnv) error {
 		return fmt.Errorf("sandbox env: empty variable name")
 	}
 	// `=` is the delimiter: `A=B=C` would be handed to podman as an assignment whose NAME contains
-	// `=`, which podman rejects, taking the whole container create down with a message about
-	// arguments rather than about the configuration row that caused it.
+	// `=`, which podman rejects, failing the whole container create with a message about arguments
+	// rather than about the configuration row that caused it.
 	if strings.ContainsAny(e.Key, "=\n\r\t ,") {
 		return fmt.Errorf("sandbox env name %q must not contain '=', whitespace or ','", e.Key)
 	}
@@ -34,7 +34,7 @@ func ValidateSandboxEnv(e SandboxEnv) error {
 	}
 	// A newline in the VALUE cannot be escaped through the argument vector (it is one argv string,
 	// not a shell word), but podman's own parsing of the assignment treats it as a separator, so it
-	// is refused rather than passed and hoped over.
+	// is refused rather than passed through.
 	if strings.ContainsAny(e.Value, "\r\n") {
 		return fmt.Errorf("sandbox env %q: value must not contain a newline", e.Key)
 	}
@@ -44,9 +44,9 @@ func ValidateSandboxEnv(e SandboxEnv) error {
 // SandboxEnvArgs builds the `-e` flags for a set of declared variables, in order, skipping the
 // blank rows a saved form leaves behind and refusing anything else that is not a valid assignment.
 //
-// Its return type is deliberately []string of PAIRS ("‑e", "KEY=VALUE") rather than a joined
-// string: the caller appends it straight to an argument vector, and every element is one argv entry,
-// so no quoting or word-splitting is possible at the call site.
+// It returns []string of pairs ("-e", "KEY=VALUE") and not a joined string: the caller appends it
+// straight to an argument vector, and every element is one argv entry, so no quoting or
+// word-splitting is possible at the call site.
 func SandboxEnvArgs(envs []SandboxEnv) ([]string, error) {
 	var args []string
 	for _, e := range envs {

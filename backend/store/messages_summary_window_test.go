@@ -11,7 +11,7 @@ import (
 // it, so reading it again every turn costs the whole history to send the model the same window.
 
 // summarySeedBase is the instant these seeds count their rows from, so a summary's place in the
-// conversation order is fixed rather than read off the clock.
+// conversation order is fixed rather than taken from the clock.
 var summarySeedBase = time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)
 
 func seedMessages(t *testing.T, s *Store, taskID, threadID string, from, count int) []string {

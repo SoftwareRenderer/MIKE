@@ -1,9 +1,9 @@
 package git
 
 // A lock that leaves its package can be stored and copied, and a caller that copies the owning struct
-// swaps which mutexes future callers find - two callers then serialize on different locks while each
-// thinks it holds the one protecting the repository. So the accessors return a release function, and
-// these tests hold that line.
+// swaps which mutexes future callers find: two callers then serialize on different locks while each
+// thinks it holds the one protecting the repository. The accessors therefore return a release function,
+// never a mutex.
 
 import (
 	"bufio"
@@ -17,13 +17,13 @@ import (
 	"time"
 )
 
-// TestTryLockProjectWorktreeReleasesTheLateWinner: a waiter that times out must not stay on the
-// lock, or every later CreateWorktree for that project times out behind it.
+// TestTryLockProjectWorktreeReleasesTheLateWinner holds that a waiter which times out must not stay on
+// the lock, or every later CreateWorktree for that project times out behind it.
 func TestTryLockProjectWorktreeReleasesTheLateWinner(t *testing.T) {
 	wm := NewWorktreeManager(nil, nil)
 	const projectID = "leaky-project"
 
-	// Hold the lock the way a slow worktree creation would.
+	// Hold the lock as a slow worktree creation would.
 	holder, held := wm.tryLockProjectWorktree(projectID, time.Second)
 	if !held {
 		t.Fatal("could not take the lock to hold it")
@@ -36,7 +36,7 @@ func TestTryLockProjectWorktreeReleasesTheLateWinner(t *testing.T) {
 		t.Fatal("tryLockProjectWorktree acquired a lock that was held")
 	}
 
-	// The holder finishes after the waiter gave up. The late win must hand the lock straight back.
+	// The holder finishes after the waiter gave up. The late win must release the lock immediately.
 	holder()
 	time.Sleep(200 * time.Millisecond)
 
@@ -49,7 +49,7 @@ func TestTryLockProjectWorktreeReleasesTheLateWinner(t *testing.T) {
 }
 
 // TestTryLockProjectWorktreeHappyPath pins the ordinary contract: acquired returns a release function
-// that actually releases.
+// that releases.
 func TestTryLockProjectWorktreeHappyPath(t *testing.T) {
 	wm := NewWorktreeManager(nil, nil)
 
@@ -69,19 +69,19 @@ func TestTryLockProjectWorktreeHappyPath(t *testing.T) {
 	again()
 }
 
-// TestLockProjectStashAndMergeAreDistinctTables: the stash lock and the merge lock are separate
-// domains with a documented acquisition order. If they ever shared a table, taking one would block
-// the other and the ordering rule would silently become a self-deadlock.
+// TestLockProjectStashAndMergeAreDistinctTables holds that the stash lock and the merge lock are
+// separate domains with a documented acquisition order. If they ever shared a table, taking one would
+// block the other and the ordering rule would become a self-deadlock.
 func TestLockProjectStashAndMergeAreDistinctTables(t *testing.T) {
 	wm := NewWorktreeManager(nil, nil)
 
-	// The mechanism-level half: three domains, three tables. Keys are the same kind of string in all
+	// Three domains, three tables. Keys are the same kind of string in all
 	// three, so a shared table would make "stash" and "merge" block each other by accident and turn the
 	// documented ordering rule into a self-deadlock.
 	if &wm.stash.Table == &wm.merge.Table || &wm.stash.Table == &wm.worktree.Table || &wm.merge.Table == &wm.worktree.Table {
 		t.Fatal("two git lock domains share one table")
 	}
-	// Types, not just addresses: two domains sharing a type would make `wm.stash = wm.merge` compile,
+	// Two domains sharing a type would make `wm.stash = wm.merge` compile,
 	// which is the fusion the keys cannot be trusted to reveal. Pointers are compared because
 	// passing the value to reflect.TypeOf would itself copy the lock.
 	if reflect.TypeOf(&wm.stash) == reflect.TypeOf(&wm.merge) {
@@ -107,10 +107,9 @@ func TestLockProjectStashAndMergeAreDistinctTables(t *testing.T) {
 // exportedMutexMethod matches an exported method that returns a raw mutex.
 var exportedMutexMethod = regexp.MustCompile(`^func \([a-z_]+ \*?[A-Za-z_][A-Za-z0-9_]*\) [A-Z][A-Za-z0-9_]*\([^)]*\) \*sync\.Mutex`)
 
-// TestNoExportedMutexAccessor keeps the encapsulation from rotting back: a comment saying "don't hand out
-// locks" is worth nothing next to a test that fails when someone does.
+// TestNoExportedMutexAccessor fails when a lock accessor becomes exported.
 //
-// Unexported methods are fine - a mutex may be handed around inside the package that owns it - as long as
+// An unexported method may hand a mutex around inside the package that owns it, as long as
 // it cannot cross a package boundary.
 func TestNoExportedMutexAccessor(t *testing.T) {
 	root := moduleRoot(t)

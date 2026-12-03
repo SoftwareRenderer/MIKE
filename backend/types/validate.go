@@ -29,18 +29,12 @@ func charTable(extra ...byte) [256]bool {
 	return t
 }
 
-// allowedBranchChars is a lookup table for characters permitted in git branch
-// names: -, _, ., / and +.
+// allowedBranchChars marks the characters a git branch name may hold: -, _, ., / and +.
 var allowedBranchChars = charTable('-', '_', '.', '/', '+')
 
-// ValidateBranchName ensures a branch name is safe to pass as a git ref argument.
-// It rejects:
-//   - empty names
-//   - names starting with a hyphen (prevents git argument injection, e.g. "-f")
-//   - names containing characters outside the allowed set (letters, digits,
-//     -, _, ., /, +) — blocks ~ ^ : ? * [ \ space and other special characters
-//   - names containing ".." (prevents git range syntax confusion and is invalid
-//     per git branch naming rules)
+// ValidateBranchName accepts a name that is safe to pass to git as a ref argument. The letters,
+// digits and - _ . / + of allowedBranchChars are all of it: a leading '-' would read to git as an
+// option such as "-f", and ".." is git range syntax and invalid in a branch name.
 func ValidateBranchName(name string) error {
 	if len(name) == 0 {
 		return fmt.Errorf("branch name is empty")
@@ -59,21 +53,19 @@ func ValidateBranchName(name string) error {
 	return nil
 }
 
-// allowedRefChars is a lookup table for characters permitted in a client-supplied
-// git ref: ASCII alphanumeric plus - _ . / . It is deliberately tighter than
-// branch names because these refs come straight from an HTTP query parameter. SHAs,
-// `HEAD`, tags and branch names pass; anything git could read as revision syntax or
-// as an option (~ ^ : ? * [ ] backslash { } " ' $ ` ; space) does not.
+// allowedRefChars marks the characters a client-supplied git ref may hold: ASCII alphanumeric
+// plus - _ . / . It is tighter than a branch name because these refs come straight from an HTTP
+// query parameter. SHAs, `HEAD`, tags and branch names pass; anything git could read as revision
+// syntax or as an option (~ ^ : ? * [ ] backslash { } " ' $ ` ; space) does not.
 var allowedRefChars = charTable('-', '_', '.', '/')
 
-// ValidateGitRef ensures a client-supplied ref (e.g. the `ref` query parameter of
-// /api/fs/read) is safe to pass to git inside a `ref:path` argument. It rejects an
-// empty ref, a leading '-' (git would read it as an option, e.g.
-// "--output=/tmp/pwn", which `git show` accepts), ".." (git range syntax),
-// whitespace or NUL, and any character outside [A-Za-z0-9._/-].
+// ValidateGitRef accepts a client-supplied ref (the `ref` query parameter of /api/fs/read) that is
+// safe to pass to git inside a `ref:path` argument. It takes allowedRefChars, and refuses a leading
+// '-' (git reads an option, e.g. "--output=/tmp/pwn", which `git show` accepts), ".." (git range
+// syntax), whitespace and NUL.
 //
-// Callers should also pass "--end-of-options" to git commands that take a rev, so
-// a ref that slips through is never parsed as an option.
+// A caller also passes "--end-of-options" to a git command that takes a rev, so a ref that slips
+// through is never parsed as an option.
 func ValidateGitRef(ref string) error {
 	if len(ref) == 0 {
 		return fmt.Errorf("ref is empty")
@@ -160,7 +152,7 @@ func ValidateGitAuthorEmail(email string) error {
 	if strings.IndexFunc(email, gitIdentityControl) >= 0 {
 		return fmt.Errorf("git author email %q contains a control character", email)
 	}
-	// The parse alone would accept `<ada@example.com>` — an angle-addr whose display name is simply
+	// The parse alone would accept `<ada@example.com>` — an angle-addr whose display name is
 	// absent — so the bracket itself is refused rather than the pair of fields it hides.
 	if strings.ContainsAny(email, "<>") {
 		return fmt.Errorf("git author email %q is not an email address", email)
@@ -172,8 +164,8 @@ func ValidateGitAuthorEmail(email string) error {
 	return nil
 }
 
-// ValidateTaskID ensures a task ID does not start with a hyphen,
-// which would allow Git argument injection when the ID is used in branch names.
+// ValidateTaskID refuses a task ID that starts with a hyphen, which would reach git as an option
+// when the ID is used in a branch name.
 func ValidateTaskID(id string) error {
 	if len(id) == 0 {
 		return fmt.Errorf("task ID is empty")
@@ -207,9 +199,9 @@ func NormalizeSandboxHostIP(ip string) (string, error) {
 	return parsed.String(), nil
 }
 
-// ValidateSandboxForwardPorts checks what a project asks to publish: a container port in
-// range, and a bind address that is an IP address. Nothing else is judged - the address
-// reaches podman as written.
+// ValidateSandboxForwardPorts checks what a project asks to publish: a container port in range,
+// and a bind address that is an IP address. Nothing else is judged — the address reaches podman
+// as written.
 func ValidateSandboxForwardPorts(ports []PortForward) error {
 	for _, pf := range ports {
 		if pf.ContainerPort < 1 || pf.ContainerPort > 65535 {
@@ -236,15 +228,13 @@ func NormalizeSandboxForwardPorts(ports []PortForward) ([]PortForward, error) {
 	return out, nil
 }
 
-// ValidateSandboxMount checks one project Sandbox Configuration mount before it can
-// reach podman.
+// ValidateSandboxMount checks one project mount before it can reach podman.
 //
-// The host path is deliberately not restricted to an allowlist — "mount this host
-// directory into the project's sandbox" is the feature, and a human picks it. What is
-// checked are the two ways a mount silently becomes something else: a container path
-// carrying ":" or ",", which rewrites the mount spec and turns "ro" into "rw", and a
-// host path that is relative (podman resolves it against the server's working
-// directory) or walks up.
+// The host path is not restricted to an allowlist — "mount this host directory into the project's
+// sandbox" is the feature, and a person picks it. What is checked are the two ways a mount becomes
+// something else without saying so: a container path carrying ":" or ",", which rewrites the mount
+// spec and turns "ro" into "rw", and a host path that is relative (podman resolves it against the
+// server's working directory) or walks up.
 func ValidateSandboxMount(m SandboxMount) error {
 	if err := sandboxruntime.ValidateContainerPath(m.ContainerPath); err != nil {
 		return err
@@ -258,9 +248,9 @@ func ValidateSandboxMount(m SandboxMount) error {
 	if sandboxruntime.HasDotDotSegment(m.HostPath) {
 		return fmt.Errorf("mount host path %q must not contain '..'", m.HostPath)
 	}
-	// The host root is refused for the same reason a container path may not be "/": the
-	// operator picks which directories the sandbox sees, and "the whole filesystem,
-	// read-write" is not a directory choice.
+	// The host root is refused for the same reason a container path may not be "/": the operator
+	// picks which directories the sandbox sees, and "the whole filesystem, read-write" is not a
+	// directory choice.
 	if cleaned := filepath.Clean(m.HostPath); cleaned == string(filepath.Separator) {
 		return fmt.Errorf("mount host path %q must not be the host filesystem root", m.HostPath)
 	}
@@ -270,10 +260,9 @@ func ValidateSandboxMount(m SandboxMount) error {
 	return nil
 }
 
-// ValidateSandboxAdditions checks the two project settings that widen its container:
-// the mounts above, and the capabilities re-added after `--cap-drop ALL`. The
-// capability rules are sandboxruntime's, the same ones an extension manifest is
-// measured against.
+// ValidateSandboxAdditions checks the two project settings that widen its container: the mounts
+// above, and the capabilities re-added after `--cap-drop ALL`. The capability rules are
+// sandboxruntime's, the same ones an extension manifest is measured against.
 func ValidateSandboxAdditions(mounts []SandboxMount, capabilities []string) error {
 	for i, m := range mounts {
 		if err := ValidateSandboxMount(m); err != nil {

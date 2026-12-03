@@ -7,8 +7,9 @@ import (
 	"mike/backend/types"
 )
 
-// One failure means one stored error and one frame: an error frame must not stay in the task's
-// replay buffer, where each later subscriber would render it as a new failure.
+// TestFailTask_PersistsOneErrorAndStopsReplayingIt: one failure means one stored error and one
+// frame: an error frame must not stay in the task's replay buffer, where each later subscriber
+// would render it as a new failure.
 func TestFailTask_PersistsOneErrorAndStopsReplayingIt(t *testing.T) {
 	t.Parallel()
 	e := newTestExecutor(t)
@@ -74,8 +75,9 @@ func TestFailTask_PersistsOneErrorAndStopsReplayingIt(t *testing.T) {
 	}
 }
 
-// An agent-reported error is stored by the server too, so the client never has to
-// write one, and the run keeps its replay buffer — an agent error need not end it.
+// TestSendAgentStreamEvent_PersistsAgentError: an agent-reported error is stored by the server
+// too, so the client never has to write one, and the run keeps its replay buffer — an agent error
+// need not end it.
 func TestSendAgentStreamEvent_PersistsAgentError(t *testing.T) {
 	t.Parallel()
 	e := newTestExecutor(t)

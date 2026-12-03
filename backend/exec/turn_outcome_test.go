@@ -188,14 +188,14 @@ func TestExecuteTask_ToolCallLoopsBackWithoutUserInput(t *testing.T) {
 			streamCalls.Load(), storedErrorRows(t, te, taskID))
 	}
 
-	// It really was unprovoked: nothing arrived on the user-message channel.
+	// The turn was unprovoked: nothing arrived on the user-message channel.
 	select {
 	case um := <-setup.userMsgChan:
 		t.Fatalf("a user message reached the executor even though the test sent none: %+v", um)
 	default:
 	}
 
-	// And after the text answer it settles: no third call, and the task is no longer running.
+	// After the text answer the turn settles: no third call, and the task stops running.
 	time.Sleep(500 * time.Millisecond)
 	if got := streamCalls.Load(); got != 2 {
 		t.Errorf("streaming LLM calls = %d after a text answer, want 2: a settled turn must wait for the user, not loop", got)
@@ -209,10 +209,10 @@ func TestExecuteTask_ToolCallLoopsBackWithoutUserInput(t *testing.T) {
 	}
 }
 
-// TestExecuteTask_QuotedSeparatorEndsNoTurn is the regression for a review turn that died because the loop
-// detector read a bash command by splitting its raw text on `&&`: the separator sat inside a quoted
-// argument, the text after it began with `|`, and the read-only classification panicked on the executor's
-// own goroutine — outside the protection around tool execution, so a hint decision ended the run.
+// TestExecuteTask_QuotedSeparatorEndsNoTurn keeps a review turn alive when the loop detector classifies a
+// bash command whose `&&` sits inside a quoted argument: the text after it begins with `|`, and a
+// read-only classification that panics on the executor's own goroutine — outside the protection around tool
+// execution — ends the run on a hint decision.
 func TestExecuteTask_QuotedSeparatorEndsNoTurn(t *testing.T) {
 	t.Parallel()
 	var streamCalls atomic.Int32

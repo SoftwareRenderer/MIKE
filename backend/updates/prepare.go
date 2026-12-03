@@ -174,7 +174,7 @@ func (s *Service) Prepare(ctx context.Context) (PreparedInfo, error) {
 }
 
 // verifyArchive unpacks the downloaded archive into a throwaway directory, reports what installing it
-// would replace, and throws the tree away, identifying potential failures before the installation is promised.
+// would replace, and throws the tree away. It finds a failure before the install is promised.
 func (s *Service) verifyArchive(archive, version string) (int, []string, error) {
 	f, err := os.Open(archive)
 	if err != nil {

@@ -17,14 +17,13 @@ import (
 	"mike/backend/testutil/testgit"
 )
 
-// TestBranchWatcherLifecycle verifies that the branch watcher starts, detects
-// a branch change via fsnotify, and stops cleanly. Uses channels for fast signaling.
+// TestBranchWatcherLifecycle covers a branch switch over the real fsnotify loop reaching the board, and
+// Unwatch leaving the project behind.
 func TestBranchWatcherLifecycle(t *testing.T) {
 	projID := "test-project"
 	f := newWatcherFixture(t, projID, "test")
 	repoDir := f.RepoDir
 
-	// Set up branch change detection with a channel
 	var mu sync.Mutex
 	var branches []string
 	bw, err := NewBranchWatcher(func(projectID, branch string) {
@@ -38,23 +37,21 @@ func TestBranchWatcherLifecycle(t *testing.T) {
 	go bw.StartEventLoop()
 	defer bw.Close()
 
-	// Watch the project — should detect initial branch (master/main)
 	err = bw.Watch(projID, repoDir)
 	if err != nil {
 		t.Skipf("skip branch watcher test (inotify limit): %v", err)
 	}
 
-	// Give the watcher a moment to settle
+	// The loop needs one settle window before it reports an event.
 	time.Sleep(100 * time.Millisecond)
 
-	// Simulate a branch switch by writing a new HEAD file
+	// Writing .git/HEAD is how a branch switch arrives.
 	headPath := filepath.Join(repoDir, ".git", "HEAD")
 	err = os.WriteFile(headPath, []byte("ref: refs/heads/feature-test\n"), 0o644)
 	if err != nil {
 		t.Fatalf("write HEAD: %v", err)
 	}
 
-	// Wait for the branch change to be detected
 	timeout := time.After(2 * time.Second)
 	detected := false
 	for !detected {
@@ -76,10 +73,8 @@ func TestBranchWatcherLifecycle(t *testing.T) {
 		}
 	}
 
-	// Unwatch should not panic
 	bw.Unwatch(projID)
 
-	// Verify the watcher is cleaned up
 	bw.mu.Lock()
 	_, exists := bw.projects[projID]
 	bw.mu.Unlock()
@@ -88,8 +83,8 @@ func TestBranchWatcherLifecycle(t *testing.T) {
 	}
 }
 
-// TestBranchWatcherHandlesNonGitDir verifies that the branch watcher handles
-// non-git directories gracefully (no panic).
+// TestBranchWatcherHandlesNonGitDir covers a directory that is not a checkout: it broadcasts nothing, and
+// Unwatch after a failed Watch is harmless.
 func TestBranchWatcherHandlesNonGitDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	nonGitDir := filepath.Join(tmpDir, "not-a-repo")
@@ -108,17 +103,15 @@ func TestBranchWatcherHandlesNonGitDir(t *testing.T) {
 	go bw.StartEventLoop()
 	defer bw.Close()
 
-	// Watch a non-git directory — should not panic
 	err = bw.Watch("non-git-project", nonGitDir)
 	if err != nil {
-		// It's OK if watching fails (no .git dir) — just shouldn't panic
+		// A missing .git directory may fail the watch. Neither answer is a failure here.
 		t.Logf("watch non-git dir (expected error): %v", err)
 	}
 
-	// Give the watcher a moment to settle
+	// The loop needs one settle window before it reports an event.
 	time.Sleep(100 * time.Millisecond)
 
-	// No broadcasts should have been sent for a non-git dir
 	mu.Lock()
 	count := broadcastCount
 	mu.Unlock()
@@ -126,17 +119,14 @@ func TestBranchWatcherHandlesNonGitDir(t *testing.T) {
 		t.Fatalf("expected no broadcasts for non-git dir, got %d", count)
 	}
 
-	// Unwatch should not panic even if Watch failed
 	bw.Unwatch("non-git-project")
 }
 
-// TestBranchWatcherDetectsDetachedHEAD verifies that the branch watcher
-// correctly detects detached HEAD state.
+// TestBranchWatcherDetectsDetachedHEAD covers a detached HEAD, which arrives as its short SHA.
 func TestBranchWatcherDetectsDetachedHEAD(t *testing.T) {
 	repoDir := t.TempDir()
 	testgit.RepoAtMessage(t, repoDir, "Initial")
 
-	// Get the current commit SHA
 	out, err := exec.Command("git", "-C", repoDir, "rev-parse", "HEAD").Output()
 	if err != nil {
 		t.Fatalf("rev-parse HEAD: %v", err)
@@ -162,16 +152,16 @@ func TestBranchWatcherDetectsDetachedHEAD(t *testing.T) {
 		t.Skipf("skip detached HEAD test (inotify limit): %v", err)
 	}
 
+	// The loop needs one settle window before it reports an event.
 	time.Sleep(100 * time.Millisecond)
 
-	// Switch to detached HEAD by writing the raw SHA to .git/HEAD
+	// A raw SHA in .git/HEAD is a detached HEAD.
 	headPath := filepath.Join(repoDir, ".git", "HEAD")
 	err = os.WriteFile(headPath, []byte(fullSHA+"\n"), 0o644)
 	if err != nil {
 		t.Fatalf("write detached HEAD: %v", err)
 	}
 
-	// Wait for the detached HEAD to be detected
 	timeout := time.After(2 * time.Second)
 	detected := false
 	for !detected {
@@ -194,8 +184,7 @@ func TestBranchWatcherDetectsDetachedHEAD(t *testing.T) {
 	}
 }
 
-// TestBranchWatcherDuplicateEvents verifies that writing the same branch
-// twice does not produce duplicate broadcasts.
+// TestBranchWatcherDuplicateEvents covers the same branch written twice, which produces one broadcast.
 func TestBranchWatcherDuplicateEvents(t *testing.T) {
 	repoDir := t.TempDir()
 	testgit.RepoAtMessage(t, repoDir, "Initial")
@@ -218,14 +207,13 @@ func TestBranchWatcherDuplicateEvents(t *testing.T) {
 		t.Skipf("skip duplicate events test (inotify limit): %v", err)
 	}
 
+	// The loop needs one settle window before it reports an event.
 	time.Sleep(100 * time.Millisecond)
 
-	// Reset counter after initial branch detection
 	mu.Lock()
 	broadcastCount = 0
 	mu.Unlock()
 
-	// Write the same branch ref multiple times
 	headPath := filepath.Join(repoDir, ".git", "HEAD")
 	for i := 0; i < 3; i++ {
 		err = os.WriteFile(headPath, []byte("ref: refs/heads/same-branch\n"), 0o644)
@@ -237,13 +225,11 @@ func TestBranchWatcherDuplicateEvents(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	// Should have received exactly 1 broadcast (first write) then 0 for duplicates
 	mu.Lock()
 	count := broadcastCount
 	mu.Unlock()
 
-	// First write changes from master/main to same-branch (1 broadcast).
-	// Subsequent writes of the same value should produce 0 broadcasts.
+	// The first write moves the branch; the writes after it repeat it.
 	if count != 1 {
 		t.Fatalf("expected 1 broadcast for branch change, got %d", count)
 	}

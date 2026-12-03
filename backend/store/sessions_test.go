@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// newStoreAt creates a Store at an explicit path so tests can inspect the
-// database file itself, not just its contents through SQL.
+// newStoreAt creates a Store at an explicit path so a test can read the
+// database file itself rather than its contents through SQL.
 func newStoreAt(t *testing.T) (*Store, string) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "test.db")
@@ -25,7 +25,7 @@ func newStoreAt(t *testing.T) (*Store, string) {
 }
 
 // dbBytesRaw returns the bytes of the database plus any sidecars, exactly as
-// they sit on disk right now.
+// they sit on disk.
 func dbBytesRaw(t *testing.T, dbPath string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -52,10 +52,9 @@ func dbBytes(t *testing.T, s *Store, dbPath string) []byte {
 	return dbBytesRaw(t, dbPath)
 }
 
-// TestSessionStoresHashOnly asserts the core of the session-hash migration: a session is created once and
-// read back by the token its client holds, the row resolves that token through hex(sha256(token)), the
-// plaintext never reaches the file, and the stored digest is not itself a usable credential (a stolen
-// database cannot be replayed).
+// TestSessionStoresHashOnly pins the digest rule: a session reads back by the token its client holds,
+// the row resolves that token through hex(sha256(token)), the plaintext never reaches the file, and the
+// stored digest is not itself a usable credential (a stolen database cannot be replayed).
 func TestSessionStoresHashOnly(t *testing.T) {
 	s, dbPath := newStoreAt(t)
 	ctx := context.Background()
@@ -152,12 +151,10 @@ func TestSessionDeleteExpired(t *testing.T) {
 		t.Errorf("deleted = %d; want 1", n)
 	}
 
-	// Expired session should be gone
 	if _, _, _, err = s.GetSessionByToken(ctx, "expired-token"); err == nil {
 		t.Fatal("expected error for expired session")
 	}
 
-	// Valid session should still exist
 	if _, _, _, err = s.GetSessionByToken(ctx, "valid-token"); err != nil {
 		t.Fatalf("valid session should still exist: %v", err)
 	}
@@ -175,7 +172,6 @@ func TestSessionUniqueToken(t *testing.T) {
 		t.Fatalf("create first session: %v", err)
 	}
 
-	// Second session with same token should fail
 	err := s.CreateSession(ctx, NewSession{ID: "sess-b", Token: token, CSRFToken: csrfToken, ExpiresAt: expiresAt})
 	if err == nil {
 		t.Fatal("expected error for duplicate token")
@@ -270,7 +266,6 @@ func TestSessionListAndDeleteByID(t *testing.T) {
 		t.Error("a session without an id was listed")
 	}
 
-	// Delete one by id.
 	ok, err := s.DeleteSessionByID(ctx, "s-b")
 	if err != nil {
 		t.Fatalf("delete: %v", err)
@@ -301,7 +296,7 @@ func TestSessionListAndDeleteByID(t *testing.T) {
 		t.Fatalf("remaining sessions = %+v; want just s-a", list)
 	}
 
-	// An unknown current id must not nuke the whole table.
+	// An unknown current id deletes nothing.
 	if n, err := s.DeleteOtherSessions(ctx, ""); err != nil || n != 0 {
 		t.Fatalf("delete others with empty id = (%d, %v); want (0, nil)", n, err)
 	}

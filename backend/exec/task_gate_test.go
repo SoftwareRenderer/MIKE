@@ -18,7 +18,7 @@ import (
 	ext "mike/backend/extensions"
 )
 
-// heldLLMMock is an httptest LLM server that HOLDS every chat request open
+// heldLLMMock is an httptest LLM server that holds every chat request open
 // until Release() has been called at least n times (n = request index),
 // simulating an in-flight LLM stream. After its release, a request streams a
 // short text-only response (turn-complete). This lets tests observe tasks
@@ -187,7 +187,7 @@ var (
 	isIdle    = func(st types.Status, es types.ExecutionState) bool { return st == "review" && es == "idle" }
 )
 
-// TestTaskGate_SecondTaskQueues verifies that with concurrency 1 (the default
+// TestTaskGate_SecondTaskQueues: with concurrency 1 (the default
 // for a provider URL not in config), a second task on the same provider is
 // queued (in_progress + execution_state idle = "Pending") while the first
 // task runs, and picks up the slot as soon as the first task goes idle.
@@ -229,9 +229,8 @@ func TestTaskGate_SecondTaskQueues(t *testing.T) {
 	te.StopTask("tg-queue-2")
 }
 
-// TestTaskGate_PerProviderIsolation verifies that the running-task limit is
-// per provider URL: a task on provider B starts immediately even while
-// provider A's single slot is occupied.
+// TestTaskGate_PerProviderIsolation: the running-task limit is per provider URL — a task on provider B
+// starts immediately even while provider A's single slot is occupied.
 func TestTaskGate_PerProviderIsolation(t *testing.T) {
 	t.Parallel()
 	te := newSessionCostTestExecutor(t)
@@ -249,7 +248,7 @@ func TestTaskGate_PerProviderIsolation(t *testing.T) {
 	mockA.waitForArrival(t, 1)
 	waitTaskState(t, s, "tg-iso-1", isRunning)
 
-	// Task on a DIFFERENT provider starts immediately (no pending phase).
+	// A task on a different provider starts immediately (no pending phase).
 	runExecTask(t, te, proj, "tg-iso-2", serverB.URL, "task B")
 	mockB.waitForArrival(t, 1)
 	waitTaskState(t, s, "tg-iso-2", isRunning)
@@ -268,7 +267,7 @@ type emptyExtStore struct{}
 
 func (emptyExtStore) GetByType(_ string) ([]ext.Extension, error) { return nil, nil }
 
-// TestTaskGate_AgentProviderBypasses verifies that agent providers (agent://)
+// TestTaskGate_AgentProviderBypasses: agent providers (agent://)
 // do not go through the LLM running-task gate — the task is routed to the
 // agent executor (which fails here: no agent extension is installed).
 func TestTaskGate_AgentProviderBypasses(t *testing.T) {
@@ -286,7 +285,7 @@ func TestTaskGate_AgentProviderBypasses(t *testing.T) {
 	te.StopTask("tg-agent-1")
 }
 
-// TestTaskGate_ProviderSwapFreesOldProvider verifies that switching a running
+// TestTaskGate_ProviderSwapFreesOldProvider: switching a running
 // task to another provider releases the old provider's task slot (freeing a
 // queued task there) and moves the task's slot to the new provider.
 func TestTaskGate_ProviderSwapFreesOldProvider(t *testing.T) {
@@ -336,7 +335,7 @@ func TestTaskGate_ProviderSwapFreesOldProvider(t *testing.T) {
 	te.StopTask("tg-swap-2")
 }
 
-// TestTaskSlotReleasedWhenIdle verifies that a task which finishes its turn
+// TestTaskSlotReleasedWhenIdle: a task which finishes its turn
 // (goes review/idle) releases its running-task slot, so a new task on the
 // same provider can start without queueing.
 func TestTaskSlotReleasedWhenIdle(t *testing.T) {
@@ -421,7 +420,7 @@ func TestUtilityCalls_RespectInFlightLimit(t *testing.T) {
 	te.StopTask("tg-util-1")
 }
 
-// TestPersistTaskPreservesTitle verifies that a full-row write from the
+// TestPersistTaskPreservesTitle: a full-row write from the
 // executor's stale task copy does not clobber a title that changed
 // concurrently (async title generation or a user edit). The provider
 // task-concurrency queue makes this race likely: title calls queue behind
@@ -442,7 +441,7 @@ func TestPersistTaskPreservesTitle(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	// The executor's copy, loaded BEFORE the title changes.
+	// The executor's copy, loaded before the title changes.
 	stale, err := s.GetTask(proj.ID, "tg-title-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)

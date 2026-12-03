@@ -14,8 +14,8 @@ const (
 	ToolEditFile  = "edit_file"
 	ToolBash      = "bash"
 
-	// Conversation and workflow tools: asking the user, signalling completion, and the task board the
-	// agent can edit.
+	// Conversation and workflow tools: asking a person, signalling completion, and the task board
+	// the agent can edit.
 	ToolAskQuestion   = "ask_question"
 	ToolRequestReview = "request_review"
 	ToolCreateTask    = "create_task"

@@ -36,7 +36,7 @@
     const EDGE_MARGIN = 8;
 
     let menuEl = $state<HTMLDivElement | null>(null);
-    // Hidden until measured, so it doesn't flash at the pointer before being clamped.
+    // Hidden until measured, so the box does not flash at the pointer before clamping.
     let pos = $state({ left: 0, top: 0, ready: false });
     // Focus to give back if the menu is dismissed without choosing.
     let trigger: HTMLElement | null = null;

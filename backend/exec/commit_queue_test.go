@@ -14,25 +14,21 @@ func TestCommitQueue_ConcurrentSameProjectBlocks(t *testing.T) {
 	var order atomic.Int64
 	var wg sync.WaitGroup
 
-	// First acquire — should succeed immediately
 	release1 := cq.Acquire("proj-1")
 
-	// Second acquire — should block
 	wg.Go(func() {
 		release2 := cq.Acquire("proj-1")
 		order.Add(1)
 		release2()
 	})
 
-	// Small delay to ensure the goroutine is blocked
+	// The second goroutine needs time to reach the lock.
 	time.Sleep(50 * time.Millisecond)
 
-	// Verify the second goroutine hasn't proceeded yet
 	if order.Load() != 0 {
 		t.Fatal("second acquire should have been blocked")
 	}
 
-	// Release first — second should proceed
 	release1()
 	wg.Wait()
 
@@ -50,14 +46,13 @@ func TestCommitQueue_ConcurrentDifferentProjectsParallel(t *testing.T) {
 
 	release1 := cq.Acquire("proj-1")
 
-	// Concurrent acquire on proj-2 — should NOT block
 	wg.Go(func() {
 		release2 := cq.Acquire("proj-2")
 		order.Add(1)
 		release2()
 	})
 
-	// proj-2 should proceed immediately
+	// proj-2 proceeds at once.
 	time.Sleep(50 * time.Millisecond)
 	if order.Load() != 1 {
 		t.Fatal("proj-2 acquire should have proceeded in parallel")
@@ -110,7 +105,7 @@ func TestLockWorktreeIsPerTask(t *testing.T) {
 		var mu sync.Mutex
 		done := make(chan struct{})
 
-		// G1: holds task-1 mutex
+		// G1 holds the task-1 lock.
 		go func() {
 			release := te.LockWorktree("task-1")
 			mu.Lock()
@@ -122,7 +117,7 @@ func TestLockWorktreeIsPerTask(t *testing.T) {
 
 		time.Sleep(50 * time.Millisecond)
 
-		// G2: blocks on task-1 mutex
+		// G2 waits for the task-1 lock.
 		gotSecond := make(chan struct{})
 		go func() {
 			release := te.LockWorktree("task-1")
@@ -133,7 +128,7 @@ func TestLockWorktreeIsPerTask(t *testing.T) {
 			close(gotSecond)
 		}()
 
-		// G3: different task, should not block
+		// G3 takes a different task's lock and is not held up.
 		gotThird := make(chan struct{})
 		go func() {
 			release := te.LockWorktree("task-2")
@@ -144,14 +139,14 @@ func TestLockWorktreeIsPerTask(t *testing.T) {
 			close(gotThird)
 		}()
 
-		// G3 must reach its own lock while G2 is still waiting on task-1's.
+		// G3 reaches its own lock while G2 still waits for task-1's.
 		select {
 		case <-gotThird:
 		case <-time.After(1 * time.Second):
 			t.Fatal("goroutine 3 should not have blocked")
 		}
 
-		// G2 should still be blocked
+		// G2 still waits.
 		select {
 		case <-gotSecond:
 			t.Fatal("goroutine 2 should still be blocked")
@@ -160,7 +155,7 @@ func TestLockWorktreeIsPerTask(t *testing.T) {
 
 		close(done)
 
-		// G2 should now proceed
+		// G2 proceeds.
 		select {
 		case <-gotSecond:
 		case <-time.After(1 * time.Second):

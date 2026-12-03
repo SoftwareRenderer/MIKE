@@ -132,7 +132,7 @@ func TestReclaimFreePagesIsFlooredAndBounded(t *testing.T) {
 		t.Errorf("reclaim below the floor returned %d pages, want 0 — every query in the process waits behind a truncation nobody asked for", freed)
 	}
 
-	// Garbage the way the board makes it: a task's messages, then the task deleted.
+	// Garbage as the board makes it: a task's messages, then the task deleted.
 	if err := s.CreateProject(newProject("proj-vac", "proj-vac", "/tmp/proj-vac")); err != nil {
 		t.Fatalf("create project: %v", err)
 	}

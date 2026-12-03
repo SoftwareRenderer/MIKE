@@ -186,8 +186,8 @@ func TestResetPasskeys(t *testing.T) {
 	}
 }
 
-// The one that pins the change: a reset that fails half way must not take the credentials and leave the
-// sessions — the surviving sessions would be the very access the reset was for.
+// A reset that fails half-way leaves neither the credentials nor the sessions standing: surviving
+// sessions would be the access the reset exists to remove.
 func TestResetPasskeysThatFailsRemovesNothing(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

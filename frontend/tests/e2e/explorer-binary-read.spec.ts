@@ -5,9 +5,7 @@ import {
   getProjectId, gitIn, gotoProject, isolatedProject, openChangesPanel, ownProjectId, ownProjectPath, selectProject,
 } from './helpers';
 
-// ============================================================
 // A file whose bytes are not text, opened from the Explorer
-// ============================================================
 //
 // The wire between the Go refusal and the browser's picture, which neither unit test reaches: a real PNG in
 // a real checkout, refused as text by the server and painted from the read route. The halves are in
