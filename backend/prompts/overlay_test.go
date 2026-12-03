@@ -241,9 +241,9 @@ func TestPackTemplateWinsPerTemplate(t *testing.T) {
 	}
 }
 
-// TestPackBaseTemplateResolvesCoreSubTemplates is why the whole core glob is parsed: a pack's
-// base.tmpl must resolve core's sub-templates by the name each file *defines*, so a pack that
-// translates one keeps that {{define}} name.
+// TestPackBaseTemplateResolvesCoreSubTemplates is why the whole core glob is parsed: a pack's base.tmpl
+// must resolve core's sub-templates by the name each file defines, so a pack that translates one keeps
+// that {{define}} name.
 func TestPackBaseTemplateResolvesCoreSubTemplates(t *testing.T) {
 	withRealTemplates(t)
 	resetOverlay(t)

@@ -69,10 +69,8 @@
         { id: 'done', labelKey: 'board.column.done' },
     ];
 
-    // Collapsible sections
     let collapsedSections: Set<string> = $state(new Set());
 
-    // Load collapsed sections from IndexedDB on init
     loadCollapsedSections().then(ids => { collapsedSections = ids; }).catch(() => {});
 
     function toggleSection(sectionId: string) {
@@ -86,7 +84,6 @@
         saveCollapsedSections(next).catch(() => {});
     }
 
-    // Board overview drag-and-drop (extracted composable)
     let dnd = useBoardDnd(() => allTasks, () => task.project_id);
 
     async function handleClearDone(count: number) {
@@ -119,27 +116,23 @@
     /** The column's label in the active language. */
     const statusLabel = createStatusLabel(overviewSections);
 
-    // Diff state — managed by DiffCache service (reactive via $state())
     let diffCache = new DiffCache({
         getTaskDiff,
         getDiffFile,
         stageTaskPaths,
         enrichRows: enrichRowsWithInlineSegments,
     }, () => task.project_id, () => task.id);
-    // Derived arrays for DiffViewer (sorted, split by staged status)
-    // For done tasks, all diff files are shown as "Merged" (no staging/unstaged concept).
+    // For a done task every diff file is shown as "Merged": the staging/unstaging concept does not
+    // apply.
     let isDoneTask = $derived(task.status === 'done');
     let stagedFiles = $derived(isDoneTask ? [] : Object.values(diffCache.state.files).filter(f => f.staged && !diffCache.state.untracked[f.path] && hasWorkingChanges(f)));
     let unstagedFiles = $derived(isDoneTask ? [] : Object.values(diffCache.state.files).filter(f => !f.staged && !diffCache.state.untracked[f.path] && hasWorkingChanges(f)));
     let committedFiles = $derived(isDoneTask
         ? Object.values(diffCache.state.files).filter(f => !diffCache.state.untracked[f.path] && hasAnythingToShow(f))
         : Object.values(diffCache.state.files).filter(f => hasCommittedChanges(f)));
-    // Authoritative staged-changes count from DiffCache (source of truth).
-    // Passed to TaskChat so the ReviewBar button stays in sync with the diff panel
-    // when the user stages/unstages files.
-    // Includes both staged index changes and committed-but-unmerged changes.
-    // When commits are already merged into the target branch, committed files
-    // don't count — only staged (index) changes matter.
+    // The staged-changes count TaskChat's ReviewBar button reads, so it stays in sync with the
+    // diff panel when a file is staged or unstaged. Committed-but-unmerged files count too, except
+    // once the commits are merged into the target branch — then only index changes matter.
     let hasStagedChanges = $derived.by(() => {
         const alreadyMerged = diffStatsStore.get(task.id)?.already_merged ?? false;
         return stagedFiles.length > 0 || (!alreadyMerged && committedFiles.length > 0);
@@ -150,16 +143,14 @@
         ...meta,
         file: diffCache.state.files[path] || { path, rows: [], added: 0, removed: 0 },
     })));
-    // Terminal - worktree exists when task is initialized (branch created via init or start)
+    // A worktree exists once the task is initialized (the branch is created by init or start).
     let worktreeExists = $derived(task.worktree_exists || !!task.branch);
-    // Note: opening the terminal (button and shortcut) initializes the task
-    // worktree first if needed — that logic lives in App.svelte's openTerminal().
+    // Opening the terminal, by button or shortcut, initializes the task worktree first; that logic lives
+    // in App.svelte's openTerminal().
 
-    // Commit history for diff comparison
     let commits: TaskCommit[] = $state([]);
     let baseCommit: TaskCommit | null = $state(null);
 
-    // Checkpoint diff overlay (overlays the diff panel)
     let checkpointDiffOpen = $state(false);
     let checkpointDiffHash = $state(''); // which checkpoint hash is currently shown
     let checkpointDiffBaseRef = $state(''); // what that checkpoint was compared against
@@ -175,7 +166,6 @@
     let diffFrom = $state('');
     let diffTo = $state('working');
 
-    // File editor overlay
     let editingFile = $state<{ path: string; lineNumber: number; displayPath: string } | null>(null);
     let editingFilePath = $derived(editingFile?.path ?? '');
     let editingFileLine = $derived(editingFile?.lineNumber ?? 0);
@@ -184,7 +174,6 @@
     let editingTaskProjectId = $derived(task?.project_id ?? '');
     let editingBaseRef = $derived(diffCache.state.baseRef ?? '');
     let editorFullscreen = $state(false);
-    // Diff viewer fullscreen
     let diffFullscreen = $state(false);
 
     // What each half of the diff panel is comparing. The panel can name a binary file but not what it
@@ -231,7 +220,6 @@
         return root ? `${root}/${relativePath}` : null;
     }
 
-    // Consume fs events from the shared queue
     let pendingFsEvent = $state<{ op: 'create' | 'delete'; path: string } | null>(null);
     let lastFsQueueLen = $state(0);
     $effect(() => {
@@ -438,7 +426,6 @@
         }
     });
 
-    // Status badge
     let badge = $derived.by(() => {
         const streaming = streamingTaskStore.has(task.id);
         const state = appStore.board?.tasks.find(t => t.id === task.id)?.execution_state ?? task.execution_state;
@@ -480,14 +467,11 @@
         chatMaximize = chatSendState(chatMaximize);
     }
 
-    // Subtask hierarchy (extracted composable)
     let hierarchy = useSubtaskHierarchy(() => allTasks, () => task.parent_task_id);
 
-    // True when this task actually has child subtasks (only then is the
-    // committed-files section legitimately "Merged from Subtasks").
+    // Only a task with child subtasks may show the committed-files section as "Merged from Subtasks".
     let hasMergedSubtasks = $derived((hierarchy.childrenMap.get(task.id)?.length ?? 0) > 0);
 
-    // Multi-select actions (wires up floating bar events)
     let multiSelectActions = useMultiSelectActions(createBulkTaskActions({
         tasks: () => allTasks,
         projectId: () => task.project_id,
@@ -523,7 +507,6 @@
 
     let multiSelect = multiSelectActions.multiSelect;
 
-    // Column resize (inline — matches ExplorerView pattern)
     let columnsRef: HTMLDivElement | null = $state(null);
     const DEFAULT_BOARD_RATIO = 0.22;
     const DEFAULT_CHAT_RATIO = 0.55;
@@ -571,7 +554,6 @@
         saveAppSetting('kanban:detail:chatRatio', chatRatio).catch(() => {});
     }
 
-    // Load saved ratios
     loadAppSetting('kanban:detail:boardRatio', DEFAULT_BOARD_RATIO).then(v => {
         const val = Number.parseFloat(String(v));
         if (!isNaN(val) && val > 0) boardRatio = val;
@@ -585,9 +567,9 @@
     let previousFocus: HTMLElement | null = null;
 
     onMount(() => {
-        // Save current focus so we can restore on close
+        // The element focused before CardDetail opened is remembered, so the close can hand focus back.
         previousFocus = document.activeElement as HTMLElement;
-        // Focus the detail panel for keyboard/screen reader users
+        // The detail panel takes focus, for a keyboard or screen-reader user.
         queueMicrotask(() => detailEl?.focus());
         const unsubsMultiSelect = multiSelectActions.setup();
 
@@ -595,10 +577,10 @@
 
         function handleKey(e: KeyboardEvent) {
             if (e.key === 'Escape') {
-                // A floating task view owns Escape while it's open — a background
-                // full task view must not close at the same time.
+                // The floating task view owns Escape while it is open: a background full task view must
+                // not close at the same time.
                 if (!floating && uiStore.floatingTask) return;
-                // Don't close when user is typing in an input/textarea
+                // A click in an input or textarea is not a close.
                 const tag = (document.activeElement as HTMLElement)?.tagName.toLowerCase();
                 if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
                 if (diffFullscreen) {
@@ -751,7 +733,6 @@
         queueMicrotask(() => previousFocus?.focus());
     });
 
-    // Real-time diff update: delegate to DiffCache service.
     $effect(() => {
         diffCache.processStats(diffStatsStore.get(task.id) ?? undefined, diffLoading);
     });
@@ -814,18 +795,19 @@
      * view, so a moved base resets the panel. */
     let loadedHeadRef = '';
 
-    /** Reload the full diff. Aborts in-flight delta fetches and resets overlay state.
-     * Used after thread switch or task change to ensure a clean slate.
-     * For done tasks, uses branch_tip to show the diff of committed changes. */
+    /**
+     * loadDiff reloads the full diff. It aborts in-flight delta fetches and resets the overlay state, which
+     * is what a thread switch or a task change needs. For a done task it uses branch_tip, so the panel
+     * shows the diff of committed changes.
+     */
     async function loadDiff() {
-        // A backlog task has no worktree unless it was sent back from active
+        // A backlog task has no worktree unless it came back from an active column.
         if (!task || (task.status === 'backlog' && !worktreeExists)) return;
         if (diffLoading) {
             // A load is in progress; a newer thread switch/task change supersedes it.
             diffReloadQueued = true;
             return;
         }
-        // Reset overlay and comparison state
         resetCheckpointDiff();
         editingFile = null;
         diffFrom = '';
@@ -850,8 +832,8 @@
             if (stat) {
                 diffCache.applyStagedPaths(stat.staged_paths);
             }
-            // If a newer request arrived during the load, run it now so the panel
-            // reflects the latest thread/task instead of staying stale.
+            // If a newer request arrived during the load, it runs now, so the panel answers the latest
+            // thread or task.
             if (diffReloadQueued) {
                 diffReloadQueued = false;
                 void loadDiff();
@@ -918,13 +900,12 @@
     async function handleExpandDiff(path?: string) {
         if (!task || (task.status === 'backlog' && !worktreeExists)) return;
         try {
-            // If a specific file path is provided, fetch only that file's full diff
             if (path) {
                 await expandTruncatedFile(path);
                 return;
             }
-            // Fallback: fetch full diff for all files
-            // For done tasks, always use branch_tip (committed diff), never working tree.
+            // For a done task the diff is always taken against branch_tip (the committed diff), never the
+            // working tree.
             let headRef: string | undefined;
             if (task.status === 'done') {
                 headRef = task.branch_tip || task.branch || undefined;
@@ -935,7 +916,6 @@
             const result = await getTaskDiff(task.project_id, task.id, { headRef, baseRef, full: true });
             diffCache.updateDiff(result);
         } catch (e) {
-            // Silently fail
         }
     }
 
@@ -945,7 +925,6 @@
         try {
             await diffCache.expandFile(path);
         } catch (e) {
-            // Silently fail
         }
     }
 
@@ -954,9 +933,7 @@
         if (!task) return;
         const meta = diffCache.state.untracked[path];
         const isTruncated = meta?.truncated && diffCache.state.files[path]?.rows.length;
-        // Already loaded and not truncated
         if (diffCache.state.files[path]?.rows.length && !isTruncated) return;
-        // Mark as loading
         diffCache.setUntrackedMeta(path, { ...(diffCache.state.untracked[path] || {}), loading: true });
         try {
             const data = await getDiffFile(task.project_id, task.id, path, { full: !!isTruncated });
@@ -989,7 +966,6 @@
 </script>
 
     <div class="task-detail-page" class:floating={floating} class:fullscreen={editorFullscreen || diffFullscreen} class:chat-fullscreen={chatMaximize.fullscreen} bind:this={detailEl} tabindex="-1" aria-label={t('task.detailAria')}>
-        <!-- Header -->
         <TaskHeader
             {workspaceDir}
             taskId={task.id}
@@ -1024,9 +1000,7 @@
         <MobileTabBar activeTab={activeTab} showCheckpointTab={checkpointDiffOpen} onTabChange={(tab: 'context' | 'chat' | 'diff' | 'checkpoint') => { activeTab = tab; onActiveTabChange?.(tab); }} />
         {/if}
 
-        <!-- 3-Column Layout -->
         <div bind:this={columnsRef} class="columns"  role="region" aria-label={t('task.detailPanelsAria')}>
-            <!-- Column 1: Board Overview -->
             <div class="column column-context" tabindex="-1" class:hidden={floating || (mobile && activeTab !== 'context')} style:width={boardWidth}>
                 <BoardOverview
                     sections={overviewSections.map(section => ({ id: section.id, label: t(section.labelKey) }))}
@@ -1052,7 +1026,6 @@
                 />
             </div>
 
-            <!-- Resize handle: Board ↔ Chat -->
             {#if !mobile}
                 <ResizeHandle
                     ariaLabel={t('task.resizeBoardAgentAria')}
@@ -1062,7 +1035,6 @@
                 />
             {/if}
 
-            <!-- Column 2: Chat / Agent Interface -->
             <div class="column column-chat" class:hidden={mobile && activeTab !== 'chat'} style:width={chatWidth}>
                 <div style="flex:1;min-height:0">
                     {#key task.id}
@@ -1103,7 +1075,6 @@
                 </div>
             </div>
 
-            <!-- Resize handle: Chat ↔ Diff -->
             {#if !mobile}
                 <ResizeHandle
                     ariaLabel={t('task.resizeAgentChangesAria')}
@@ -1113,11 +1084,9 @@
                 />
             {/if}
 
-            <!-- Column 3: Working Changes (Diff) with Checkpoint overlay -->
             <div class="column column-diff" tabindex="-1" class:hidden={floating || (mobile && (activeTab !== 'diff' && activeTab !== 'checkpoint'))} style:width={diffWidth} bind:this={diffColEl}>
                 <div class="diff-content">
                     {#if editingFile}
-                        <!-- Inline file editor (lazy-loaded) -->
                         {#if diffEditor.component}
                             {@const FileEditor = diffEditor.component}
                             <FileEditor
@@ -1168,7 +1137,6 @@
                             {/if}
                         {/if}
 
-                        <!-- Checkpoint overlay (overlays entire diff panel) -->
                         {#if checkpointDiffOpen}
                             <CheckpointOverlay
                                 files={checkpointDiffFiles}
@@ -1325,7 +1293,6 @@
         outline-offset: -2px;
     }
 
-    /* Mobile tab bar — hidden on desktop, shown on mobile via media query */
     :global(.mobile-tab-bar) {
         display: none !important;
     }
@@ -1334,7 +1301,6 @@
         :global(.mobile-tab-bar) {
             display: flex !important;
         }
-        /* On mobile: hide all columns by default, only show the non-hidden (active) one */
         .column {
             display: none;
         }
@@ -1353,7 +1319,6 @@
         }
     }
 
-    /* File editor fullscreen mode (mobile) */
     .task-detail-page.fullscreen {
         position: fixed;
         top: 0;
@@ -1383,7 +1348,6 @@
         min-width: 100% !important;
     }
 
-    /* Chat fullscreen mode */
     .task-detail-page.chat-fullscreen {
         position: fixed;
         top: 0;

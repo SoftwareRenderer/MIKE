@@ -92,7 +92,6 @@
         });
     });
 
-    // Lazy-load on scroll
     let scrollEl: HTMLElement | null = null;
     let scrollEndFired = $state(false);
 
@@ -141,7 +140,6 @@
                         onclick={() => onCommitSelected?.(commit, idx)}
                         onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onCommitSelected?.(commit, idx); } }}
                     >
-                        <!-- Timeline line -->
                         <div class="git-timeline">
                             <div
                                 class="git-dot"
@@ -150,13 +148,10 @@
                             ></div>
                         </div>
 
-                        <!-- Commit info -->
                         <div class="git-commit-info">
-                            <!-- Subject + badges on one line -->
                             <div class="git-commit-line">
                                 <span class="git-commit-subject" title={d.rowTitle ? undefined : commit.subject}>{commit.subject}</span>
 
-                                <!-- Origin tip badge — shown before branch badge -->
                                 {#if d.isOriginTip}
                                     <span class="git-badge origin-badge" title={d.rowTitle ? undefined : t('task.graph.pushedToOrigin')}>
                                         <svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -170,7 +165,6 @@
                                     </span>
                                 {/if}
 
-                                <!-- Branch badge -->
                                 {#if d.primaryBranch}
                                     <span class="git-badge branch-badge" class:current={d.isCurrentBranch} title={d.rowTitle ? undefined : t('task.graph.branchTitle')}>
                                         <svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -272,7 +266,6 @@
         font-weight: 500;
     }
 
-    /* Timeline */
     .git-timeline {
         align-self: stretch;
         display: flex;
@@ -326,7 +319,6 @@
         padding-right: 4px;
     }
 
-    /* Subject + badges on one line */
     .git-commit-line {
         display: flex;
         align-items: center;
@@ -365,7 +357,6 @@
         min-width: 0;
     }
 
-    /* Branch badge — default grey, shrinks before the subject does */
     .git-badge.branch-badge {
         color: var(--color-text-secondary);
         background: color-mix(in srgb, white 8%, transparent);
@@ -373,13 +364,11 @@
         min-width: 0;
         overflow: hidden;
     }
-    /* Branch badge — current branch is blue */
     .git-badge.branch-badge.current {
         color: var(--color-status-blue);
         background: color-mix(in srgb, var(--color-status-blue) 15%, transparent);
     }
 
-    /* Origin badge — purple with branch icon */
     .git-badge.origin-badge {
         color: var(--color-status-purple);
         background: color-mix(in srgb, var(--color-status-purple) 15%, transparent);
@@ -428,20 +417,17 @@
     /* Density degradation (data-density on .git-graph, set by ResizeObserver):
        hidden fields are carried by the row tooltip. */
 
-    /* compact: origin badge collapses to icon-only */
     .git-graph[data-density='compact'] .git-badge.origin-badge .git-badge-label,
     .git-graph[data-density='tight'] .git-badge.origin-badge .git-badge-label,
     .git-graph[data-density='tighest'] .git-badge.origin-badge .git-badge-label {
         display: none;
     }
 
-    /* tight: date hidden */
     .git-graph[data-density='tight'] .git-commit-date,
     .git-graph[data-density='tighest'] .git-commit-date {
         display: none;
     }
 
-    /* tighest: author hidden */
     .git-graph[data-density='tighest'] .git-commit-author {
         display: none;
     }

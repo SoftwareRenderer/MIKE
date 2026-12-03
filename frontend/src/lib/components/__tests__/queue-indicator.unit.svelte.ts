@@ -75,7 +75,7 @@ describe('QueueIndicator lock wait', () => {
         expect(shown).not.toMatch(/position/);
     });
 
-    // The control: without a lock wait the ladder is what it was before this line existed.
+    // The control: with no lock wait, no queue wording appears at all.
     it('falls back to the awaiting line when nothing is held against the user', () => {
         const shown = text();
         expect(shown).toContain('Awaiting');

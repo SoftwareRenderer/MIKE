@@ -2,9 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { inBox, POINTER_MARGIN } from '../hit-box';
 
 /**
- * The one hit test shared by the hover card and the scroll handler: both must
- * agree on when a tooltip is still being pointed at, or one of them dismisses
- * it while the user is reaching for it.
+ * The one hit test the hover card and the scroll handler share: both must agree on when a tooltip is
+ * still being pointed at, or one of them dismisses it while the person is reaching for it.
  */
 describe('inBox', () => {
     const box = { left: 100, right: 200, top: 50, bottom: 80 };

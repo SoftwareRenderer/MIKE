@@ -47,8 +47,8 @@ type Setting interface {
 	IsAvailable() bool
 }
 
-// RequireAvailable skips the calling test when this host has no gVisor runtime installed, which is
-// the prerequisite of a claim about what happens when the sandbox IS honoured: a sandboxed project's
+// RequireAvailable skips the calling test when this host has no gVisor runtime installed, which is the
+// prerequisite of a claim about what happens when the sandbox is honoured: a sandboxed project's
 // file request reaching the host filesystem, a container that stays stopped. The product refuses such
 // a request at its own gate before it reaches any filesystem, so the claim has no host to make on.
 //

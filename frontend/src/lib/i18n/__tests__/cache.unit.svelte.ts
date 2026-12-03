@@ -7,11 +7,11 @@ import { loadI18NFromExtensions } from '$lib/i18n/load-pack';
 import type { Extension } from '$lib/types';
 
 // The pre-paint cache exists to avoid one frame of English — nothing more. Every
-// test here is really about the same property from a different angle: the cache
+// test here measures the same property from a different angle: the cache
 // may anticipate the live extension list, never outrank it.
 //
 // `$lib/storage` is mocked to a map so the assertions are about the entries the
-// app actually writes, not about IndexedDB in jsdom (which it does not have).
+// app writes, not about IndexedDB in jsdom (which it does not have).
 
 const store = vi.hoisted(() => ({ db: new Map<string, unknown>() }));
 
@@ -146,7 +146,7 @@ describe('pre-paint catalog cache', () => {
 
     it('is corrected by the live list — a cached pack that is gone goes back to English and takes the cache with it', async () => {
         // Exactly the uninstalled-while-the-server-was-down case: boot reads a
-        // cache for a pack the live list no longer contains.
+        // cache for a pack the live list does not contain.
         seed({ source: '/extensions/tester/pack-zh', locale: 'zh-CN', messages: { 'nav.board': '看板' } });
         await applyCachedCatalog();
         expect(i18n.locale).toBe('zh-CN');

@@ -12,9 +12,9 @@ import (
 	"mike/pkg/sandboxruntime"
 )
 
-// grantCandidate returns an existing absolute directory that is NOT inside any policy root. Not
-// trivial: the policy always allows the system temp dir, and a test's own temp dir lives in it, so
-// t.TempDir() would be accepted by every variant including the ones that must refuse.
+// grantCandidate returns an existing absolute directory that is NOT inside any policy root. The
+// policy always allows the system temp dir, and a test's own temp dir lives in it, so t.TempDir()
+// would pass every variant including the ones that must refuse.
 func grantCandidate(t *testing.T) string {
 	t.Helper()
 	home, err := os.UserHomeDir()
@@ -100,8 +100,8 @@ func TestMountPolicyForExtension_GrantIsAlwaysPinnedReadOnly(t *testing.T) {
 }
 
 func TestMountPolicyForExtension_NarrowAtInstallAndSettings(t *testing.T) {
-	// The gate the plan cares about most: the validator behind install, update and
-	// PUT /api/extensions/{id} must not see anyone's grant, so a manifest cannot reach it.
+	// The validator behind install, update and PUT /api/extensions/{id} must not see anyone's
+	// grant, so a manifest cannot reach it.
 	store := testStore(t)
 	sm := NewExtensionSandboxManager(NewRegistryClient(), store, sandboxruntime.Boot{})
 	h := NewExtensionHandler(store, sm, NewRegistryClient(), &ExtensionConfig{})

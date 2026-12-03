@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// tsConfig is a manifest in the shape an extension publishes today: per-file language ids,
-// because one server serves the whole JavaScript family.
+// tsConfig is a manifest in the shape an extension publishes: per-file language ids, because
+// one server serves the whole JavaScript family.
 func tsConfig() *LSPConfig {
 	return &LSPConfig{
 		Language: "typescript",
@@ -124,8 +124,8 @@ func TestLSPConfigValidate(t *testing.T) {
 			wantErr: "declares nothing to tokenize",
 		},
 		{
-			// An author turning both shape rules off, and declaring nothing else, has asked for a
-			// grammar that styles nothing. The refusal is the answer, not a blank editor.
+			// Both shape rules off with nothing else declared gives a grammar that styles
+			// nothing; the validation refuses it.
 			name: "profile that only refuses the shape rules",
 			mutate: func(c *LSPConfig) {
 				off := false
@@ -144,8 +144,8 @@ func TestLSPConfigValidate(t *testing.T) {
 			wantErr: "needs both open and close",
 		},
 		{
-			// A quote is one character, or that character repeated (Python's triple quote). A
-			// multi-character sequence is a delimiter, not a quote, and belongs elsewhere.
+			// A quote is one character or that character repeated (Python's triple quote); a
+			// multi-character sequence is a delimiter, not a quote.
 			name:    "string quote must be one character repeated",
 			mutate:  func(c *LSPConfig) { c.Syntax["ts"] = SyntaxSpec{Strings: []StringToken{{Quote: "<|"}}} },
 			wantErr: "one character repeated",
@@ -233,8 +233,8 @@ func TestFileSuffix(t *testing.T) {
 // --- Translation packs (capabilities.i18n) -----------------------------------------------
 
 // i18nPack is a pack in the shape one publishes: a language tag, its catalog beside the manifest,
-// and a prompt overlay. Every refusal below has to name the field, because the author is reading
-// this in an install failure with nothing but the manifest open.
+// and a prompt overlay. Each refusal below names the field: the author reads it during an install
+// failure with only the manifest open.
 func i18nPack() *I18NConfig {
 	return &I18NConfig{Locale: "ja", MessagesURL: "messages.json", PromptsDir: "prompts"}
 }
@@ -268,8 +268,8 @@ func TestI18NConfigValidate(t *testing.T) {
 			wantErr: "locale \"FR\" must be lowercase",
 		},
 		{
-			// Strict, and the error says so: zh-CN and zh-TW are not the same language, and a
-			// core that silently picked one would be deciding for the reader.
+			// zh-CN and zh-TW are not the same language, so the check refuses the region form
+			// rather than pick one for the reader.
 			name:    "region form is refused, not reduced",
 			mutate:  func(c *I18NConfig) { c.Locale = "zh-CN" },
 			wantErr: "no region, script or modifier",
@@ -302,8 +302,8 @@ func TestI18NConfigValidate(t *testing.T) {
 			wantErr: "must not contain '.' or '..'",
 		},
 		{
-			// The one spelling of every pack path: the value is projected into the registry index
-			// and matched by the loader, so "./messages.json" is refused rather than normalized.
+			// The value is projected into the registry index and matched by the loader, so
+			// "./messages.json" is refused rather than normalized.
 			name:    "a redundant self-reference",
 			mutate:  func(c *I18NConfig) { c.MessagesURL = "./messages.json" },
 			wantErr: "must not contain '.' or '..'",
@@ -334,9 +334,8 @@ func TestI18NConfigValidate(t *testing.T) {
 			wantErr: "must use '/' separators",
 		},
 		{
-			// The two bounds validateAssetRelPath enforces that no other i18n row reaches: the path is
-			// concatenated into a URL by the loader, so an unbounded or unprintable one is refused here
-			// rather than fetched by the browser.
+			// The loader concatenates the path into a URL, so validateAssetRelPath refuses an
+			// unbounded or unprintable one here rather than let the browser fetch it.
 			name:    "a control character in the catalog path",
 			mutate:  func(c *I18NConfig) { c.MessagesURL = "mess\nages.json" },
 			wantErr: "contains a control character",
@@ -389,13 +388,9 @@ func TestI18NConfigValidate(t *testing.T) {
 	}
 }
 
-// TestValidateI18NIsTheOnlyCapability is the "no sandbox, no mounts, no network, no permissions"
-// rule. A pack is refused rather than stripped, for the same reason a self-granted dependency host
-// path is refused: a manifest that grants itself something has said something the user did not agree
-// to, and silently dropping it would install an extension that is not the one that was reviewed.
-// TestCSSConfigValidate holds the stylesheet declaration to the same containment the i18n pack's
-// files get. The field path in the message is part of the assertion: an author told the wrong
-// field is wrong leaves them editing the one that was never the problem.
+// TestCSSConfigValidate holds the stylesheet declaration to the containment the i18n pack's files
+// get. The field path in the message is part of the assertion: an author told the wrong field is
+// wrong edits the one that was never the problem.
 func TestCSSConfigValidate(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -406,9 +401,8 @@ func TestCSSConfigValidate(t *testing.T) {
 		{name: "a subdirectory is still inside the extension", css: &CSSConfig{CSSURL: "styles/dark.css"}, wantErr: ""},
 		{name: "no css capability declares nothing to validate", css: nil, wantErr: ""},
 		{
-			// The gap this closes: the browser concatenates this into a URL and resolves the
-			// dot segments itself, so it is an authenticated request for /api/config made by
-			// the app — and it lands in the storage the pre-paint script reads on every load.
+			// The browser concatenates this into a URL and resolves the dot segments itself, so
+			// this is an authenticated request for /api/config made by the app.
 			name:    "a stylesheet above the extension directory",
 			css:     &CSSConfig{CSSURL: "../../../../api/config"},
 			wantErr: "must not contain '.' or '..'",
@@ -429,8 +423,8 @@ func TestCSSConfigValidate(t *testing.T) {
 			wantErr: "is an external reference",
 		},
 		{
-			// A css extension with no stylesheet is an installed extension that does nothing,
-			// invisibly — the failure this package refuses rather than stores.
+			// A css extension with no stylesheet does nothing, so the declaration is refused
+			// rather than stored.
 			name:    "a css capability with no stylesheet",
 			css:     &CSSConfig{},
 			wantErr: "capabilities.css.css_url is required",
@@ -468,6 +462,9 @@ func TestCSSConfigValidate(t *testing.T) {
 	}
 }
 
+// TestValidateI18NIsTheOnlyCapability holds the "no sandbox, no mounts, no network, no
+// permissions" rule. It refuses a pack that declares a sibling capability rather than strip it: an
+// installed extension must be the one that was reviewed.
 func TestValidateI18NIsTheOnlyCapability(t *testing.T) {
 	pack := &Capabilities{I18N: i18nPack()}
 	if err := validateI18N(pack, ""); err != nil {
@@ -498,7 +495,7 @@ func TestValidateI18NIsTheOnlyCapability(t *testing.T) {
 		}
 	}
 
-	// Both names when two are declared: the author has to be told every field to delete.
+	// Both names when two are declared: the message lists every field to delete.
 	two := &Capabilities{I18N: i18nPack(), Network: &NetworkConfig{}, UI: &UIConfig{}}
 	if err := validateI18N(two, ""); err == nil ||
 		!strings.Contains(err.Error(), "network") || !strings.Contains(err.Error(), "ui") {
@@ -580,9 +577,8 @@ func TestValidateI18NFiles(t *testing.T) {
 			{"a nested object", `{"nav":{"title":"タイトル"}}`, "not a translated string"},
 			{"not json at all", `{`, "is not a message catalog"},
 			{"a bare string", `"タイトル"`, "is not a message catalog"},
-			// Unmarshalling into map[string]string would take both of these: to it a JSON null *is*
-			// the empty string, and a nested value is a type error it never reports. Neither is a
-			// translation, and both reach the UI as a blank where a label belongs.
+			// map[string]string takes a JSON null as the empty string and reports no type error
+			// for a nested value, so decoding alone catches neither of these.
 			{"a null value", `{"app.title":null}`, "app.title is null, not a translated string"},
 			{"a numeric value", `{"app.count":3}`, "app.count is 3, not a translated string"},
 		} {
@@ -602,10 +598,8 @@ func TestValidateI18NFiles(t *testing.T) {
 	})
 
 	t.Run("a plural table is a value too", func(t *testing.T) {
-		// A counted message ships as { one, other, … } because "1 task / 3 tasks" is not one
-		// string with a plural inside it. The runtime selects the form through
-		// Intl.PluralRules ($lib/i18n), so refusing one here would leave every counted
-		// string in the UI English in every language — the one thing a pack exists to fix.
+		// A counted message ships as { one, other, … }; the runtime selects the form through
+		// Intl.PluralRules ($lib/i18n), so a refusal here leaves every counted string English.
 		for _, catalog := range []string{
 			`{"card.tasks":{"one":"{count} タスク","other":"{count} タスク"}}`,
 			`{"card.tasks":{"other":"{count} task"}}`, // a single-form language needs only this
@@ -678,8 +672,8 @@ func TestValidateI18NFiles(t *testing.T) {
 	})
 
 	t.Run("an empty catalog is a catalog", func(t *testing.T) {
-		// The published packs ship `{}` while their strings are translated, and they parse. The gate
-		// is "is this a catalog", not "is it finished".
+		// The published packs ship `{}` while their strings are translated, so an empty
+		// catalog parses.
 		dir := writePack(t, map[string]string{"messages.json": `{}`, "prompts/base.tmpl": `ok`})
 		if err := validateI18N(&Capabilities{I18N: i18nPack()}, dir); err != nil {
 			t.Errorf("a pack with an empty catalog was refused: %v", err)
@@ -711,7 +705,7 @@ func TestValidateI18NFiles(t *testing.T) {
 func TestFileTypeResolution(t *testing.T) {
 	cfg := tsConfig()
 
-	// The whole point of file_types: two suffixes, one extension, two languageIds.
+	// Two suffixes, one extension, two language ids.
 	if got := cfg.LanguageIDFor("src/App.tsx"); got != "typescriptreact" {
 		t.Errorf("LanguageIDFor(.tsx) = %q, want typescriptreact", got)
 	}
@@ -729,17 +723,16 @@ func TestFileTypeResolution(t *testing.T) {
 	if ft := cfg.fileTypeFor("app.tsx"); ft == nil || ft.Label != "TypeScript JSX" {
 		t.Errorf("FileTypeFor(.tsx) = %v, want the declared label", ft)
 	}
-	// A file named after the language reaches its own server, as it did under the flat list.
+	// A file named after the language reaches its own server.
 	named := &LSPConfig{Language: "go", FileTypes: []LSPFileType{{Extension: "go", LanguageID: "go"}}}
 	if !named.MatchesFile("worktree/go") {
 		t.Error("MatchesFile(\"worktree/go\") = false, want true for a file named after the language")
 	}
 }
 
-// TestSyntaxSpecNameRulesRoundTrip exists because of how these two fields are declared: the browser
-// reads a missing key as the default (true), so an author's explicit "no" has to survive arriving here,
-// being stored, and being sent back out. A plain bool with omitempty would drop a false on the way out
-// and the refusal would reach the browser as a request.
+// TestSyntaxSpecNameRulesRoundTrip holds the pair's shape: the browser reads a missing key as the
+// default (true), so an author's explicit false survives decoding, storage and re-encoding. A plain
+// bool with omitempty drops it, and the refusal reaches the browser as a request.
 func TestSyntaxSpecNameRulesRoundTrip(t *testing.T) {
 	yes, no := true, false
 

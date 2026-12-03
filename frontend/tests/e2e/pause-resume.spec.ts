@@ -1,12 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { getProjectId, createTaskViaApi, navigateToTask, waitForChatForm, ensureTaskStarted, waitForTaskState, isolatedProject, gotoProject, cardInColumn } from './helpers';
 
-// Each test file gets its own project: see isolatedProject() in helpers.ts.
 isolatedProject();
 
 
 /**
- * PAUSE / RESUME
  *
  * Stopping an in-progress task (card ⏸ or chat ■) transitions it to a visible
  * Paused state: it stays in In Progress, shows a "Paused" badge, and offers a
@@ -29,7 +27,7 @@ const CARD_BADGE = '.badge:not(.model-badge)';
  * absolutely-positioned overlay above the title and only become interactive
  * on hover, while the title's padding-right (150ms transition) still animates
  * — until it settles, the title span intercepts the button's center. Poll the
- * real hit test (elementFromPoint) until the button is actually on top.
+ * real hit test (elementFromPoint) until the button is on top.
  */
 async function clickCardAction(page: any, card: any, button: any, taskId: string, column: string, selector: string) {
   // Retry: a board re-render (title gen, state change) can swap the element
@@ -39,7 +37,7 @@ async function clickCardAction(page: any, card: any, button: any, taskId: string
     const hitOk = await page
       .waitForFunction(({ tid, col, sel }: { tid: string; col: string; sel: string }) => {
         // Column-scoped: the fading-out copy in the source column must not be
-        // the button we hit-test.
+        // the button this hit test reads.
         const btn = document.querySelector(`.column[aria-label="${col} column"] .card[data-task-id="${tid}"] ${sel}`);
         if (!btn) return false;
         const r = btn.getBoundingClientRect();
@@ -53,7 +51,8 @@ async function clickCardAction(page: any, card: any, button: any, taskId: string
       return;
     } catch { /* intercepted or re-rendered — retry */ }
   }
-  // Last resort: dispatch the click directly (same handler, no mouse hit test).
+  // Fallback: dispatch the click directly; it runs the same handler without a
+  // mouse hit test.
   await button.dispatchEvent('click');
 }
 
@@ -74,10 +73,10 @@ test.describe('Pause / Resume', () => {
     // widening the in-flight window the stop click must land in.
     const taskId = await createTaskViaApi(page, projectId, `stop-test slow-start: pause from chat ${Date.now()}`);
     await navigateToTask(page, taskId);
-    // Clicks "Start Task" (backlog → in_progress) which starts the slow stream.
     await waitForChatForm(page);
 
-    // Wait for the LLM to be streaming (stop button visible).
+    // A stop button on screen is what streaming looks like: the awaiting
+    // indicator is absent while chunks arrive.
     await expect(page.locator('.btn-stop')).toBeVisible({ timeout: 15000 });
 
     // Stop via chat ■.
@@ -89,16 +88,13 @@ test.describe('Pause / Resume', () => {
       (t) => t?.status === 'in_progress' && t?.execution_state === 'paused',
     );
 
-    // Task view header shows the "Paused" badge.
     await expect(page.locator('.task-detail-page .header .badge')).toHaveText('Paused', { timeout: 10000 });
 
-    // Resume button is rendered over the chat input; the input is usable again.
     const resumeBtn = page.locator(CHAT_RESUME_BTN);
     await expect(resumeBtn).toBeVisible({ timeout: 10000 });
     await expect(page.locator('.btn-stop')).toBeHidden();
     await expect(page.locator('.btn-send')).toBeVisible({ timeout: 10000 });
 
-    // Resume → the last turn re-runs (slow fixture) → running again.
     await resumeBtn.click();
     await waitForTaskState(
       page, projectId, taskId,
@@ -107,7 +103,8 @@ test.describe('Pause / Resume', () => {
     await expect(page.locator('.btn-stop')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('.task-detail-page .header .badge')).toHaveText('Running');
 
-    // Cleanup: leave the task paused (no live executor, no gate slot held).
+    // Cleanup: leave the task paused, so no live executor holds a slot at the
+    // admission gate.
     await page.locator('.btn-stop').click();
     await waitForTaskState(
       page, projectId, taskId,
@@ -135,7 +132,6 @@ test.describe('Pause / Resume', () => {
     // locator to that column so the fading-out Backlog copy can never match.
     const card = cardInColumn(page, taskId, 'In Progress');
 
-    // Wait for the running state (pause button visible on the card).
     const pauseBtn = card.locator('button[aria-label="Pause task"]');
     await expect(pauseBtn).toBeVisible({ timeout: 15000 });
     await expect(card.locator(CARD_BADGE)).toHaveText('Running', { timeout: 15000 });
@@ -148,15 +144,12 @@ test.describe('Pause / Resume', () => {
       (t) => t?.status === 'in_progress' && t?.execution_state === 'paused',
     );
 
-    // Card still in the In Progress column with the "Paused" badge
-    // and a play (Resume) button.
     await expect(card).toHaveAttribute('aria-label', /Status: In Progress/, { timeout: 10000 });
     await expect(card.locator(CARD_BADGE)).toHaveText('Paused', { timeout: 10000 });
     const resumeBtn = card.locator('button[aria-label="Resume task"]');
     await expect(resumeBtn).toBeVisible();
     await expect(pauseBtn).toBeHidden();
 
-    // Resume via card play → running again.
     await clickCardAction(page, card, resumeBtn, taskId, 'In Progress', 'button[aria-label="Resume task"]');
     await waitForTaskState(
       page, projectId, taskId,
@@ -165,7 +158,8 @@ test.describe('Pause / Resume', () => {
     await expect(pauseBtn).toBeVisible({ timeout: 15000 });
     await expect(card.locator(CARD_BADGE)).toHaveText('Running');
 
-    // Cleanup: leave the task paused (no live executor, no gate slot held).
+    // Cleanup: leave the task paused, so no live executor holds a slot at the
+    // admission gate.
     await clickCardAction(page, card, pauseBtn, taskId, 'In Progress', 'button[aria-label="Pause task"]');
     await waitForTaskState(
       page, projectId, taskId,

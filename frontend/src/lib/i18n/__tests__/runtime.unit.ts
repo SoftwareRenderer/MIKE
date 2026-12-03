@@ -7,18 +7,18 @@ import type { MessageKey, MessageValue, PluralCategory, PluralTable } from '$lib
  * it stays a plain `.unit.ts` (importing the runes module is fine; using runes is not, and
  * `runtime.unit.svelte.ts` is where those live).
  *
- * Everything here is deterministic: no network, no timers, no component. The behaviours under
- * test are the ones a conversion batch cannot see and will therefore silently break — the
- * fallback ladder and its warnings, plural selection through `Intl`, and the `<html lang>`
- * attribute the runtime owns.
+ * Everything here is deterministic: no network, no timers, no component. The behaviours
+ * under test are the ones a component change cannot see and will therefore silently
+ * break — the fallback ladder and its warnings, plural selection through `Intl`, and the
+ * `<html lang>` attribute the runtime owns.
  */
 
 /**
- * Locale fixtures. Plural rules can only be exercised by a locale that actually has them, so
+ * Locale fixtures. Plural rules can only be exercised by a locale that has them, so
  * these are fixtures named for the CATEGORIES they answer with, not features: `t()` never
  * branches on a locale code, it hands the code to `Intl` and believes the answer.
- * `SINGLE_FORM` is here because it answers `other` for every count — the shape the East Asian
- * languages have — and it is provably one on this ICU (checked before writing this file).
+ * `SINGLE_FORM` is here because it answers `other` for every count — the shape a
+ * single-form language has — and this ICU answers only `other` for it.
  */
 const TWO_FORMS = 'de';        // one | other
 const MANY_FORMS = 'ru';       // one | few | many | other
@@ -36,7 +36,7 @@ function pack(entries: { [K in MessageKey]?: MessageValue }): Record<string, Mes
 
 /**
  * A plural table whose every form says which category it is (`[few:{count}]`), so a form
- * selected off-by-one is unmissable in the assertion — and the repository still contains no
+ * selected off-by-one is unmissable in the assertion — and the repository holds no
  * translated string, which is the rule for `frontend/src/`.
  */
 function forms(...categories: PluralCategory[]): PluralTable {

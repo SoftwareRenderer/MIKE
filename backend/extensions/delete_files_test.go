@@ -101,7 +101,7 @@ func TestHandleDelete_RemovesTheMaterializedDirectory(t *testing.T) {
 	}
 }
 
-// TestHandleDelete_RemovesAFlatLocalExtension covers the older layout, where an extension with no
+// TestHandleDelete_RemovesAFlatLocalExtension covers the flat layout, where an extension with no
 // author folder lives directly under the root.
 func TestHandleDelete_RemovesAFlatLocalExtension(t *testing.T) {
 	h, _, root := handlerFixture(t)

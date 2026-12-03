@@ -40,9 +40,8 @@ func baseSample() PromptData {
 	}
 }
 
-// TestRenderSystemPrompt_ShippedTemplates renders the templates as shipped: a template that
-// no longer parses or executes now fails `go test` instead of the first LLM call of a real
-// task.
+// TestRenderSystemPrompt_ShippedTemplates renders the templates as shipped, so a template that stops
+// parsing or executing fails `go test`, not the first LLM call of a real task.
 func TestRenderSystemPrompt_ShippedTemplates(t *testing.T) {
 	withRealTemplates(t)
 

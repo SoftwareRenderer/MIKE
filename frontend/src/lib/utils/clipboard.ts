@@ -1,6 +1,6 @@
 /**
- * Copy text, answering whether it landed. `navigator.clipboard` needs a secure context and this server is
- * also reached over plain HTTP, so the `execCommand` route below is not decoration.
+ * copyText copies text and answers whether it landed. `navigator.clipboard` needs a secure context and this
+ * server is also reached over plain HTTP, so the `execCommand` route below is not decoration.
  */
 export async function copyText(text: string): Promise<boolean> {
     try {

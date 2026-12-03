@@ -6,7 +6,7 @@ import {
   PENDING_TOOL_STATUS as PENDING,
 } from './helpers';
 
-// Each test file gets its own project: see isolatedProject() in helpers.ts.
+// This file starts a turn, so it owns its project: see helpers.ts.
 isolatedProject();
 
 // A mounted chat that was unread comes back to the stored rows — the same claim the tab-return reconciliation
@@ -30,8 +30,8 @@ interface Row { id: string; role: string }
 
 /**
  * The harder variant: while `__away` every frame naming this task is taken off the socket and KEPT, and
- * `__thaw` fires the return signal and then hands the batch back in one task — the ordering a woken page
- * actually produces, rows first and the turn's tokens after them.
+ * `__thaw` dispatches the return signal and then hands the batch back in one task — the ordering a
+ * woken page produces, rows first and the turn's tokens after them.
  */
 async function holdFramesWhileAway(page: Page, taskId: string): Promise<void> {
   await page.addInitScript((id) => {

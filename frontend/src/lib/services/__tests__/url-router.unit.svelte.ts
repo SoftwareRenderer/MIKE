@@ -103,7 +103,7 @@ describe('write — state as the address bar', () => {
     it('keeps a thread another component pushed since this module last looked', () => {
         at('?project=p1&task=t7');
         urlRouter.read();
-        // What Chat/TaskChat.svelte does when the user switches thread.
+        // What Chat/TaskChat.svelte does when the person switches thread.
         history.pushState({ task: 't7', thread: 'th9' }, '', '/?project=p1&task=t7&thread=th9');
         urlRouter.write({ project: 'p1', task: 't7', view: 'task-explorer' });
         expect(location.search).toBe('?project=p1&task=t7&view=task-explorer&thread=th9');

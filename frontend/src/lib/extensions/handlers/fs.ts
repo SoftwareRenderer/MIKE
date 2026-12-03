@@ -1,8 +1,8 @@
 /**
  * `fs.getBytes` — one file's bytes, for an extension that renders a format the core knows nothing about.
  *
- * The mount context names the file; `side` is all the extension chooses. The handler returns a Blob, so
- * the channel answers it outside the JSON round-trip (`ExtensionHostChannel.postBytes`).
+ * The mount context names the file; `side` is all the extension chooses. The handler returns a
+ * Blob, so the channel answers it outside the JSON round-trip (`ExtensionHostChannel.postBytes`).
  */
 import type { CapabilityDef, HostContext } from '../types';
 import { apiFetch } from '$lib/api/helpers';
@@ -35,8 +35,8 @@ async function getBytes(ctx: HostContext, args: { side: string }): Promise<Blob>
     query.set('kind', 'bytes');
     const res = await apiFetch(`/api/fs/read?${query.toString()}`);
     if (!res.ok) {
-        // Thrown, never rendered: `dispatch` posts a handler throw to the frame as an error, and the
-        // route's own sentence names the reason, so it travels verbatim.
+        // Thrown, never rendered: the channel posts a handler throw to the frame as an error,
+        // and the route's own sentence names the reason, so it travels verbatim.
         const body = await res.json().catch(() => null);
         if (body?.error) throw new Error(String(body.error));
         throw new Error(`byte read failed (${res.status})`);

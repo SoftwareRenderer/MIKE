@@ -61,24 +61,21 @@ func SetOverlay(dir, locale string) {
 	}
 }
 
-// ActiveLocale returns the active pack's locale tag, or "" when no pack is
-// enabled. It is the locale of the *rendered prompt*, which is why it is not
-// the browser's language and never guessed.
+// ActiveLocale returns the active pack's locale tag, or "" when no pack is enabled. It is the locale of
+// the rendered prompt, which is why it is not the browser's language and never guessed.
 func ActiveLocale() string { return overlay.Load().locale }
 
-// ActiveOverlay reports the installed overlay: the pack's template directory
-// ("" when it ships none) and its locale tag. It is the read side of SetOverlay —
-// nothing in the server reads it, because the caller that installs an overlay keeps
-// its own copy, so its callers are the cross-package tests that assert what the
-// setter actually installed.
+// ActiveOverlay reports the installed overlay: the pack's template directory ("" when it ships none) and
+// its locale tag. It is the read side of `SetOverlay()`. Nothing in the server reads it — the caller that
+// installs an overlay keeps its own copy — so its readers are the cross-package tests that check what the
+// setter installed.
 func ActiveOverlay() (dir, locale string) {
 	s := overlay.Load()
 	return s.dir, s.locale
 }
 
-// report logs a pack-template failure once per (dir, kind, name) and says
-// nothing after that: an overlay that cannot render says it loudly once, and
-// then gets on with answering in English.
+// report logs a pack-template failure once per (dir, kind, name) and says nothing after that: an overlay
+// that cannot render says so once and keeps answering in English.
 func report(kind, dir, name string, err error) {
 	key := dir + "\x00" + kind + "\x00" + name
 	reportMu.Lock()
@@ -136,10 +133,9 @@ func render(name string, data any) (string, error) {
 // renderSet resolves one template against a set of core files: core first, then the
 // pack's over them, and core's answer again if the pack's fails to execute.
 //
-// The execute retry re-parses core alone rather than mutating the set, so a pack
-// template that breaks on *this turn's data* (a field it invented, a range over
-// something that is not a list) costs only its own template, and the cost is one
-// extra parse on the path that is already reading every template anyway.
+// The execute retry re-parses core alone rather than mutating the set, so a pack template that breaks on
+// this turn's data (a field it invented, a range over something that is not a list) costs only its own
+// template, and the cost is one extra parse on the path that already reads every template anyway.
 func renderSet(coreNames []string, name string, data any) (string, error) {
 	state := overlay.Load()
 
@@ -155,8 +151,7 @@ func renderSet(coreNames []string, name string, data any) (string, error) {
 		return buf.String(), nil
 	}
 	if state.dir == "" {
-		// Nothing was overlaid: this is core's own failure, reported as an error
-		// exactly as it always was.
+		// Nothing was overlaid: this is core's own failure, reported as an error exactly as before.
 		return "", err
 	}
 	report("execute", state.dir, name, err)
@@ -174,7 +169,7 @@ func renderSet(coreNames []string, name string, data any) (string, error) {
 
 // coreGlob returns core's whole template set, both layers, each name once. The system prompt needs all of
 // it because base.tmpl calls the plan-mode and explore-mode sub-templates, which resolve by the name their
-// file *defines* rather than by its file name — a name a translating pack has to keep.
+// file defines rather than by its file name — a name a translating pack has to keep.
 func coreGlob() ([]string, error) {
 	return fs.Glob(coreFS(), "*.tmpl")
 }

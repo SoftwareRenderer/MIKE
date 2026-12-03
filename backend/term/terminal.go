@@ -56,9 +56,9 @@ type taskTerminal struct {
 	closed bool
 }
 
-// attach registers a connection and hands back what the shell has already printed. It
-// reports false for a closing session, which the manager can still hand out until its PTY is
-// killed, and a client registered with one would hear nothing at all.
+// attach registers a connection and returns what the shell has already printed. It reports false for a
+// closing session: the manager can still hand one out until its PTY is killed, and a client registered
+// with it would hear nothing at all.
 func (t *taskTerminal) attach(conn *websocket.Conn) (live bool, backlog [][]byte) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -71,14 +71,14 @@ func (t *taskTerminal) attach(conn *websocket.Conn) (live bool, backlog [][]byte
 	return true, backlog
 }
 
-// defaultTermSize is the fallback PTY size when no clients have reported dimensions.
+// defaultRows and defaultCols are the fallback PTY size when no client has reported dimensions.
 const (
 	defaultRows = 40
 	defaultCols = 120
 )
 
-// minSize returns the smallest rows/cols across connected clients (defaults if
-// none), so the PTY fits inside every client's viewport.
+// minSize returns the smallest rows and cols across connected clients, or the defaults when none has
+// reported any. The PTY is sized so it fits inside every client's viewport.
 func (t *taskTerminal) minSize() (rows, cols uint16) {
 	minRows, minCols := uint16(0), uint16(0)
 	for _, sz := range t.connSizes {
@@ -101,14 +101,14 @@ func (t *taskTerminal) minSize() (rows, cols uint16) {
 	return minRows, minCols
 }
 
-// clampDim bounds a client-reported dimension to 1..1000, preventing
-// malformed values from wrapping through uint16.
+// clampDim bounds a client-reported dimension to 1..1000, so a malformed value cannot wrap through
+// uint16.
 func clampDim(v int) uint16 {
 	return uint16(min(max(v, 1), 1000))
 }
 
-// applySize sets the PTY to the given rows/cols if it differs from current size. The lock is held
-// across the ioctls: close() drops the PTY under it, and an ioctl on a file another goroutine is
+// applySize sets the PTY to the given rows and cols when they differ from its current size. The lock is
+// held across the ioctls: close() drops the PTY under it, and an ioctl on a file another goroutine is
 // closing races os.File.Fd against os.File.Close.
 func (t *taskTerminal) applySize(rows, cols uint16) {
 	t.mu.Lock()
@@ -129,11 +129,10 @@ func (t *taskTerminal) applySize(rows, cols uint16) {
 	}
 }
 
-// hostShellEnv is the environment of a host terminal — the one terminal outside a container, for
-// a project with sandboxing disabled. DANGER_ZONE=1 also means "this is the operator's own shell",
-// so it gets the operator's environment, credentials included; without the flag it gets
-// SafeAgentEnv, because a project row is not a grant of
-// MIKE_ENCRYPTION_KEY to a shell.
+// hostShellEnv is the environment of a host terminal — the one terminal outside a container, for a
+// project with sandboxing disabled. DANGER_ZONE=1 also means "this is the operator's own shell", so that
+// shell gets the operator's environment, credentials included. Without the flag it gets SafeAgentEnv,
+// because a project row is not a grant of MIKE_ENCRYPTION_KEY to a shell.
 func hostShellEnv(dz sandbox.DangerZone) []string {
 	if dz.Allows() {
 		return append(os.Environ(), "TERM=xterm-256color")
@@ -141,8 +140,8 @@ func hostShellEnv(dz sandbox.DangerZone) []string {
 	return agent.SafeAgentEnv("TERM=xterm-256color")
 }
 
-// handleResize records a client's size and applies the smallest rows/cols
-// across all connected clients, so narrow devices dictate the PTY size.
+// handleResize records a client's size and applies the smallest rows and cols across all connected
+// clients, so a narrow device decides the PTY size.
 func (t *taskTerminal) handleResize(conn *websocket.Conn, rows, cols uint16) {
 	t.mu.Lock()
 	t.connSizes[conn] = connSize{rows: rows, cols: cols}
@@ -151,7 +150,7 @@ func (t *taskTerminal) handleResize(conn *websocket.Conn, rows, cols uint16) {
 	t.applySize(r, c)
 }
 
-// removeConnSize drops a client's size and re-applies the smallest among remaining clients.
+// removeConnSize drops a client's size and re-applies the smallest among the remaining clients.
 func (t *taskTerminal) removeConnSize(conn *websocket.Conn) {
 	t.mu.Lock()
 	delete(t.conns, conn)
@@ -174,8 +173,8 @@ type sandboxOps interface {
 type TerminalManager struct {
 	mu       sync.RWMutex
 	sessions map[string]*taskTerminal
-	// maxConns bounds live terminal sockets over every session. It is a field so a test can
-	// shrink it instead of opening hundreds of sockets, and no environment variable reaches it.
+	// maxConns bounds live terminal sockets over every session. It is a field so a test can shrink it
+	// rather than open hundreds of sockets, and no environment variable reaches it.
 	maxConns               int
 	store                  *store.Store
 	cfgStore               *config.ConfigStore
@@ -186,6 +185,7 @@ type TerminalManager struct {
 	onProjectPortsAssigned func(projectID string, ports []types.AssignedPort)         // callback when project-level terminal ports are assigned
 }
 
+// NewTerminalManager returns a manager holding no sessions and the default connection cap.
 func NewTerminalManager(store *store.Store, cfgStore *config.ConfigStore, sandboxMgr sandboxOps, agentRegistry *agent.AgentRegistry, dangerZone sandbox.DangerZone) *TerminalManager {
 	return &TerminalManager{
 		sessions:      make(map[string]*taskTerminal),
@@ -198,17 +198,17 @@ func NewTerminalManager(store *store.Store, cfgStore *config.ConfigStore, sandbo
 	}
 }
 
-// SetAgentRegistry sets the agent registry after creation (needed because agentRegistry is created after terminalMgr).
+// SetAgentRegistry sets the agent registry after creation, because the registry is built after the
+// terminal manager.
 func (tm *TerminalManager) SetAgentRegistry(ar *agent.AgentRegistry) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 	tm.agentRegistry = ar
 }
 
-// shellSandboxOpts is what a sandboxed shell's container is created with. It is a method rather than a
-// literal in the session setup so it is testable, and so it stays in step with the task container's own
-// options. A dependency directory granted to an LSP extension is not in it: a shell sees the host only
-// through the project's Sandbox Configuration mounts, like every other container here.
+// shellSandboxOpts is what a sandboxed shell's container is created with, kept in step with the task
+// container's own options. A dependency directory granted to an LSP extension is not in it: a shell sees
+// the host only through the project's Sandbox Configuration mounts, like every other container here.
 func (tm *TerminalManager) shellSandboxOpts(image string, proj *types.Project, agentSandbox *types.AgentSandbox) sandbox.SandboxOpts {
 	opts := sandbox.ProjectOpts(proj)
 	opts.BaseImage = image
@@ -216,7 +216,8 @@ func (tm *TerminalManager) shellSandboxOpts(image string, proj *types.Project, a
 	return opts
 }
 
-// A project-level terminal has no task, so it gets no folders.
+// agentGrantForShell is the agent sandbox a shell is given. A project-level terminal has no task, so it
+// gets no folders.
 func (tm *TerminalManager) agentGrantForShell(projectID, taskID string) *types.AgentSandbox {
 	if tm.agentRegistry == nil || sandbox.IsProjectKey(taskID) {
 		return nil
@@ -250,9 +251,9 @@ func termClosedMessage() []byte {
 	return msg
 }
 
-// imageStatusLabel names what an image-preparation event is doing, for the terminal's text channel,
-// or false when the event carries nothing the user needs (the completion marker, or a failure the
-// caller reports itself).
+// imageStatusLabel names what an image-preparation event is doing, for the terminal's text channel, or
+// reports false when the event carries nothing the reader needs, such as the completion marker or a
+// failure the caller reports itself.
 func imageStatusLabel(status types.SandboxImageStatus) (string, bool) {
 	switch status.Phase {
 	case types.SandboxImagePhaseBuilding:
@@ -295,7 +296,6 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 		return session, nil
 	}
 
-	// Check if sandbox is enabled for this project
 	sandboxEnabled := false
 	var proj *types.Project
 	if projectID != "" {
@@ -309,16 +309,16 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 
 	var sess *taskTerminal
 	if sandboxEnabled {
-		// Sandbox is required — no fallback
+		// A sandboxed project has no host fallback.
 		if tm.sandboxMgr == nil {
 			return nil, fmt.Errorf("sandbox manager not configured")
 		}
 		if !tm.sandboxMgr.IsAvailable() {
 			return nil, fmt.Errorf("gVisor (runsc) is not installed — sandbox cannot be used")
 		}
-		// The image must exist before a container can run from it. Called again here rather than
-		// passed down: this is the function that creates the container, so it cannot depend on its
-		// caller having prepared the image. This session has no stream to report progress on.
+		// The image must exist before a container runs from it. It is asked for again here rather than
+		// passed down: this is the function that creates the container, so it cannot depend on its caller
+		// having prepared the image. This session has no stream to report progress on.
 		imageToUse, imgErr := tm.sandboxMgr.EnsureImageForProject(proj, nil)
 		if imgErr != nil {
 			return nil, fmt.Errorf("sandbox not available: %w", imgErr)
@@ -326,8 +326,8 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 		agentSandbox := tm.agentGrantForShell(projectID, taskID)
 		var shell *sandbox.ShellProcess
 		var err error
-		// Creates container on demand; terminal may be opened before task starts.
-		// Only mount .git/ for task-level containers (not project-level terminals).
+		// The container is created on demand: a terminal may be opened before the task starts.
+		// Only .git/ is mounted for a task-level container, never for a project-level terminal.
 		shellProject := proj
 		if sandbox.IsProjectKey(taskID) {
 			shellProject = &types.Project{ID: proj.ID, Name: proj.Name}
@@ -337,13 +337,10 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 			logging.For(logging.Terminal).Warnf("%s sandbox shell start failed: %v", sessionKey, err)
 			return nil, fmt.Errorf("sandbox not available: %w", err)
 		}
-		// Notify caller of assigned ports
 		if len(assignedPorts) > 0 {
 			if !sandbox.IsProjectKey(taskID) && tm.onPortsAssigned != nil {
-				// Task-level terminal: broadcast via callback
 				tm.onPortsAssigned(taskID, projectID, assignedPorts)
 			} else if sandbox.IsProjectKey(taskID) && tm.onProjectPortsAssigned != nil {
-				// Project-level terminal: broadcast via callback
 				tm.onProjectPortsAssigned(projectID, assignedPorts)
 			}
 		}
@@ -387,8 +384,8 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 		delete(tm.sessions, sessionKey)
 		tm.mu.Unlock()
 		logging.For(logging.Terminal).Infof("removed session %s after shell exit", sessionKey)
-		// For project-level sandbox terminals, stop the container when the shell exits.
-		// Task-level containers are managed by the task executor lifecycle.
+		// A project-level sandbox terminal stops its container when the shell exits. A task-level
+		// container is managed by the task executor lifecycle.
 		if sandbox.IsProjectKey(sessionKey) && sandboxEnabled && tm.sandboxMgr != nil {
 			tm.sandboxMgr.Stop(sessionKey)
 		}
@@ -399,7 +396,7 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 	return sess, nil
 }
 
-// RemoveSession kills the PTY for a task (called when task is deleted).
+// RemoveSession kills the PTY for a task; the task deletion path calls it.
 func (tm *TerminalManager) RemoveSession(taskID string) {
 	tm.mu.Lock()
 	session, ok := tm.sessions[taskID]
@@ -420,8 +417,8 @@ func (tm *TerminalManager) HasSession(key string) bool {
 	return ok
 }
 
-// liveConns counts the sockets attached to any session — the count the admission cap is drawn
-// against. It takes tm.mu then a session's own lock, the only nesting of the two.
+// liveConns counts the sockets attached to any session, the count the admission cap is measured
+// against. It takes tm.mu and then a session's own lock, the only nesting of the two.
 func (tm *TerminalManager) liveConns() int {
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()
@@ -434,10 +431,10 @@ func (tm *TerminalManager) liveConns() int {
 	return conns
 }
 
-// Close terminates every live terminal session; each holds a PTY and a child shell that would
-// otherwise outlive shutdown, and Server.Shutdown calls it before sandbox cleanup so the kill
-// lands while the container can still receive it. Detach under the lock and close outside it:
-// close waits on the read loop, which calls back into RemoveSession and takes this same lock.
+// Close terminates every live terminal session. Each holds a PTY and a child shell that would otherwise
+// outlive shutdown, and Server.Shutdown calls it before sandbox cleanup so the kill lands while the
+// container can still receive it. Detach under the lock and close outside it: close waits on the read
+// loop, which calls back into RemoveSession and takes this same lock.
 func (tm *TerminalManager) Close() {
 	tm.mu.Lock()
 	sessions := make([]*taskTerminal, 0, len(tm.sessions))
@@ -455,10 +452,9 @@ func (tm *TerminalManager) Close() {
 	}
 }
 
-// RemoveProjectSessions closes all terminal sessions for every task in a project.
-// Called when project sandbox settings change. Container cleanup is handled
-// separately by the caller (StopProjectContainers) to ensure all containers
-// are stopped even if there are no active terminal sessions.
+// RemoveProjectSessions closes every terminal session of every task in a project, plus the project-level
+// one. The caller of a sandbox settings change calls it. Container cleanup is the caller's, in
+// StopProjectContainers, so containers stop even when no terminal session is live.
 func (tm *TerminalManager) RemoveProjectSessions(projectID string) {
 	tasks, _ := tm.store.GetTasksByProject(projectID)
 	for _, task := range tasks {
@@ -467,14 +463,14 @@ func (tm *TerminalManager) RemoveProjectSessions(projectID string) {
 	tm.RemoveSession(sandbox.ProjectKey(projectID))
 }
 
-// readLoop reads from the PTY, buffers all output, and broadcasts to connected clients.
-// When the shell process exits, it sends a "closed" message to all clients and cleans up.
+// readLoop reads from the PTY, buffers every output frame, and broadcasts to connected clients. When the
+// shell process exits it sends a "closed" message to every client and cleans up.
 func (t *taskTerminal) readLoop() {
 	buf := make([]byte, 32768)
 	for {
 		n, err := t.ptmx.Read(buf)
 		if err != nil {
-			// Shell process exited — notify all connected clients and clean up
+			// The shell process exited.
 			closedMsg := termClosedMessage()
 			t.mu.Lock()
 			conns := make([]*websocket.Conn, 0, len(t.conns))
@@ -513,7 +509,7 @@ func (t *taskTerminal) readLoop() {
 			ctx := context.Background()
 			for _, c := range conns {
 				if err := httputil.WriteText(ctx, c, encoded, httputil.WriteTimeout); err != nil {
-					// The deadline closed that connection. Retire it: this loop is the only
+					// The write deadline closed that connection. Retire it: this loop is the only
 					// thing draining the PTY.
 					t.removeConnSize(c)
 				}
@@ -522,14 +518,14 @@ func (t *taskTerminal) readLoop() {
 	}
 }
 
-// close kills the PTY and cleans up.
+// close kills the PTY and releases the session's clients.
 func (t *taskTerminal) close() {
 	t.mu.Lock()
 	for c := range t.conns {
 		c.Close(websocket.StatusNormalClosure, "closed")
 	}
-	// Dropping the clients here keeps the read loop's own exit pass from announcing
-	// connections that are already hung up.
+	// Dropping the clients here keeps the read loop's own exit path from announcing connections that
+	// are already hung up.
 	clear(t.conns)
 	clear(t.connSizes)
 	t.closed = true
@@ -561,7 +557,7 @@ func (tm *TerminalManager) HandleTerminal(w http.ResponseWriter, r *http.Request
 	}
 	worktreesDir := cfg.WorkspaceDir
 
-	// Resolve the worktree path from the task record
+	// The worktree path comes from the task record.
 	task, err := tm.store.GetTask(projectID, taskID)
 	if err != nil {
 		httputil.Fail(w, err, "get task", "task not found")
@@ -589,19 +585,19 @@ func (tm *TerminalManager) HandleProjectTerminal(w http.ResponseWriter, r *http.
 	tm.handleTerminalWSWithSetup(w, r, sessionKey, sessionKey, project.Path, projectID)
 }
 
-// handleTerminalWSWithSetup upgrades the WebSocket first, then creates the terminal session.
-// This allows sending status messages (e.g., pulling image) before the shell is ready.
+// handleTerminalWSWithSetup upgrades the WebSocket before it creates the terminal session, so status
+// messages such as an image pull reach the browser before the shell is ready.
 func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *http.Request, sessionKey, taskID, worktreePath, projectID string) {
 	if live := tm.liveConns(); live >= tm.maxConns {
-		// Answered before the upgrade, so the browser sees a refusal rather than a shell that
-		// never prints.
+		// The refusal is answered before the upgrade, so the browser sees a refusal rather than a shell
+		// that never prints.
 		logging.For(logging.Terminal).Warnf("refusing a terminal connection: %d already live (limit %d)", live, tm.maxConns)
 		http.Error(w, "too many live terminal connections", http.StatusServiceUnavailable)
 		return
 	}
 
-	// Origin checking lives in httputil.AcceptWS: the second lock on an endpoint that
-	// hands out a shell.
+	// Origin checking lives in httputil.AcceptWS: the second lock on an endpoint that hands out a
+	// shell.
 	conn, ok := httputil.AcceptWS(w, r, "terminal")
 	if !ok {
 		return
@@ -614,8 +610,8 @@ func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *h
 		return httputil.WriteText(ctx, conn, frame, httputil.WriteTimeout)
 	}
 
-	// This is the terminal's own progress channel: the image is prepared before the shell starts, so
-	// its output is what the user sees while the terminal is still blank.
+	// This is the terminal's own progress channel. The image is prepared before the shell starts, so its
+	// output is what the reader sees while the terminal is still blank.
 	var sandboxProject *types.Project
 	if projectID != "" {
 		if proj, err := tm.store.GetProject(projectID); err == nil && proj.SandboxEnabled {
@@ -636,7 +632,7 @@ func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *h
 		}
 	}
 
-	// Notify user before container creation (can take several seconds)
+	// Creating the container can take several seconds, so the start is announced first.
 	if sandboxEnabled {
 		statusMsg, _ := json.Marshal(types.TerminalMessage{Type: "status", Data: "Starting sandbox container..."})
 		write(statusMsg)
@@ -651,13 +647,13 @@ func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *h
 		return
 	}
 
-	// Shell is ready — switch to normal I/O relay. Status messages remain visible.
-	// Send a newline so shell output starts on a fresh line at column 0.
+	// The shell is ready, so output follows the status messages. A newline puts the first shell output
+	// at column 0.
 	newlineMsg, _ := json.Marshal(types.TerminalMessage{Type: "output", Data: "\r\n"})
 	write(newlineMsg)
 
-	// The session may already be closing, in which case this client is told the shell is gone
-	// rather than registered with it.
+	// The session may already be closing, in which case this client is told the shell is gone instead of
+	// being registered with it.
 	live, bufCopy := session.attach(conn)
 	if !live {
 		write(termClosedMessage())

@@ -1,5 +1,5 @@
 /**
- * Click-outside, for the things that close when the pointer lands somewhere else.
+ * Click-outside, for the views that close when the pointer lands somewhere else.
  *
  * The listener is added once, when the component mounts, and removed when it is destroyed — an
  * open/close cycle never re-subscribes. The container is read per event instead of being captured,
@@ -8,7 +8,7 @@
  * `event` has no default because the choices are not interchangeable:
  *   - `click` fires on the common ancestor of a drag's start and end, so a press inside a menu that
  *     is released outside closes it; `mousedown`/`pointerdown` close on the press instead, which is
- *     what a menu that would otherwise swallow the drag wants.
+ *     what a menu wants when the drag must reach its own target.
  *   - `pointerdown` with `capture: true` runs before the target's own default action, which is the
  *     only way a tap on another control dismisses the open thing in time.
  * A site that needs one of those keeps needing it, so it says so at the call.

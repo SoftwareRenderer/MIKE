@@ -54,7 +54,7 @@ type missingRow struct{ id string }
 
 func (m *missingRow) Error() string { return "no row for " + m.id }
 
-// The fake classifies a missing row as the store does, so a reader can tell gone from broken.
+// Unwrap reports the store's not-found error, so a reader tells a gone row from a broken one.
 func (m *missingRow) Unwrap() error { return errs.ErrNotFound }
 
 // devFixture lays out a development project the way the scaffold does: a repository inside the
@@ -132,7 +132,7 @@ func networkManifest(displayName string, domains ...string) string {
 }
 
 // serveNetworkManifest reaches the network from the browser instead, through a permission the install
-// dialog flags as sandbox-escaping while the manifest itself declares no domain list.
+// dialog flags as sandbox-escaping. Its manifest declares no domain list.
 func serveNetworkManifest(displayName string) string {
 	return `{"display_name":"` + displayName + `","description":"d","author":"op","version":"0.1.0",` +
 		`"capabilities":{"ui":{"injection_points":["taskCard"],"permissions":["preview.serveNetwork"]}}}`
@@ -179,7 +179,7 @@ func TestLoadingATaskServesThatTaskEverywhere(t *testing.T) {
 		"prompts/base.tmpl": "task {{ .ParentTitle }}",
 	})
 	// The mapper's worktree is the same directory shape under its own name, so both rows load the
-	// task's bytes and neither can be reading its repository by accident.
+	// task's bytes.
 	mapperWorktree := filepath.Join(t.TempDir(), "my-project", "task1")
 	writeTree(t, mapperWorktree, map[string]string{
 		"manifest.json": mapper,
@@ -584,7 +584,7 @@ func TestReloadingWhatThePersonAlreadyApprovedAsksNothing(t *testing.T) {
 		t.Fatalf("an edited display name asked again: %v", err)
 	}
 
-	// One more host in the list is exactly the thing the person said yes or no to.
+	// One more host in the list changes what the person approved, so the gate re-asks.
 	f.writeWorktree(t, "manifest.json", networkManifest("My Ext, Rebranded", "api.example.com", "evil.example"))
 	refused, err := loadDev(t, h, "dev1", "task1")
 	if refused != nil {
@@ -607,7 +607,7 @@ func TestReloadingWhatThePersonAlreadyApprovedAsksNothing(t *testing.T) {
 }
 
 // TestADangerousPermissionAndAHostFolderAreAskedForToo: the gate reads the same three conditions the
-// install dialog does, not just the network capability.
+// install dialog does, including the network capability.
 func TestADangerousPermissionAndAHostFolderAreAskedForToo(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -674,7 +674,7 @@ func TestAVersionThatAsksForNothingIsNeverHeldUp(t *testing.T) {
 		t.Errorf("a version that asks for nothing kept an acknowledgement: %q", quiet.NetworkAck)
 	}
 
-	// Bringing the identical declaration back is a fresh question, not a ride on the old one.
+	// The identical declaration back is a new question: the old acknowledgement does not answer it.
 	f.writeWorktree(t, "manifest.json", networkManifest("My Ext", "api.example.com"))
 	if _, err := loadDev(t, h, "dev1", "task1"); err == nil {
 		t.Error("the old acknowledgement carried a declaration the person had stopped being shown")

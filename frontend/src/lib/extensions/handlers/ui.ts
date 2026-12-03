@@ -1,7 +1,7 @@
 /**
- * `ui.*` — host-rendered loading/error indicators and iframe sizing.
- * The iframe is invisible (height 0) by default; the extension uses these
- * to surface status or reveal custom content.
+ * `ui.*` — host-rendered loading and error indicators, plus iframe sizing. The iframe is
+ * invisible (height 0) by default; an extension uses these to show a status or reveal custom
+ * content.
  */
 import type { CapabilityDef, HostContext } from '../types';
 import { showExtensionModal } from '../modal';
@@ -26,8 +26,8 @@ export const uiCapabilities: Record<string, CapabilityDef> = {
     [CAP_UI_MODAL]: {
         kind: 'call',
         argsSchema: { message: 'string' },
-        // Resolves when the user dismisses the modal — `extHost.modal()` is
-        // an "await the user acknowledged" primitive.
+        // Resolves when the person dismisses the modal, so `extHost.modal()` is an
+        // "await the acknowledgement" primitive.
         handler: (ctx: HostContext, args: { message: string, title?: string, confirmLabel?: string }) =>
             showExtensionModal({
                 title: args.title,

@@ -224,7 +224,7 @@ describe('app-update', () => {
     });
 
     // `update()` answering is not the new build being ready: its worker still has every asset to
-    // precache. These are the clicks that used to need a retry.
+    // precache. These are the clicks that answer only once the install has finished.
     describe('the install the check waits on', () => {
         /**
          * Open the app against a registration with nothing new, so the manual check under test runs on

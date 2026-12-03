@@ -81,13 +81,13 @@ func TestAutoSummarizeThreshold(t *testing.T) {
 	}
 }
 
-// TestUIFlagPreferences covers every *bool preference in the config in one place,
-// because they share one storage rule and its three failure modes:
+// TestUIFlagPreferences covers every *bool preference in the config in one place, because they share one
+// storage rule and its three failure modes:
 //
 //   - unset must stay nil, so /api/config OMITS the key and the client default applies;
 //   - true must round-trip;
-//   - an explicit false must come back PRESENT: collapsing it to nil would quietly restore the
-//     behaviour the user just switched off.
+//   - an explicit false must come back PRESENT: collapsing it to nil would restore the behaviour the
+//     person switched off.
 func TestUIFlagPreferences(t *testing.T) {
 	flags := []struct {
 		name string
@@ -273,7 +273,6 @@ func TestWorkspaceDirIsTheConfiguredDirectory(t *testing.T) {
 func TestIsAgentProvider(t *testing.T) {
 	cs := testConfigStore(t)
 
-	// Set up config with both LLM and agent providers
 	cfg := &types.Config{
 		Providers: []types.Provider{
 			{Name: "llm-provider", Kind: "llm", URL: "http://localhost:8080/v1", Concurrency: 1},
@@ -285,22 +284,18 @@ func TestIsAgentProvider(t *testing.T) {
 		t.Fatalf("update config: %v", err)
 	}
 
-	// LLM provider should NOT be an agent
 	if cs.IsAgentProvider("http://localhost:8080/v1") {
 		t.Error("LLM provider should not be detected as agent")
 	}
 
-	// agent:// URL should be detected as agent
 	if !cs.IsAgentProvider("agent://claude") {
 		t.Error("agent:// URL should be detected as agent")
 	}
 
-	// Other agent kind should be detected as agent
 	if !cs.IsAgentProvider("https://api.claude.com/v1") {
 		t.Error("Other agent kind should be detected as agent")
 	}
 
-	// Unknown URL should return false
 	if cs.IsAgentProvider("http://unknown/v1") {
 		t.Error("Unknown URL should not be detected as agent")
 	}
@@ -309,13 +304,12 @@ func TestIsAgentProvider(t *testing.T) {
 func TestGetAgentProvider(t *testing.T) {
 	cs := testConfigStore(t)
 
-	// No agents configured
 	if p := cs.GetAgentProvider(); p != nil {
 		t.Errorf("expected nil, got %v", p)
 	}
 
-	// Persisted agent:// rows are pruned (registry-derived) — a persisted
-	// non-agent:// agent-kind provider is still found.
+	// A persisted agent:// row is pruned as registry-derived; a persisted agent-kind provider without an
+	// agent:// URL stays findable.
 	cfg := &types.Config{
 		Providers: []types.Provider{
 			{Name: "llm", Kind: "llm", URL: "http://localhost:8080/v1", Concurrency: 1},
@@ -331,8 +325,7 @@ func TestGetAgentProvider(t *testing.T) {
 		t.Errorf("expected persisted agent-kind provider claude-https, got %v", p)
 	}
 
-	// A registry agent is returned when no persisted agent-kind row exists,
-	// and persisted rows take precedence over the registry.
+	// A persisted agent-kind row takes precedence over the registry.
 	cs.SetAgentRegistry(&mockAgentLister{
 		providers: []types.Provider{
 			{Name: "pi", Kind: "agent", DisplayName: "Pi Coding Agent", URL: "agent://pi", Concurrency: 1},
@@ -342,7 +335,7 @@ func TestGetAgentProvider(t *testing.T) {
 		t.Errorf("expected persisted provider to win over registry, got %v", p)
 	}
 
-	// Remove the persisted agent-kind row — the registry agent is returned.
+	// With no persisted agent-kind row, the registry agent answers.
 	cfg.Providers = cfg.Providers[:1]
 	if err := cs.UpdateConfig(cfg); err != nil {
 		t.Fatalf("update config: %v", err)
@@ -352,7 +345,7 @@ func TestGetAgentProvider(t *testing.T) {
 	}
 }
 
-// mockAgentLister implements AgentProviderLister for testing.
+// mockAgentLister is the AgentProviderLister a test wires in place of the agent registry.
 type mockAgentLister struct {
 	providers []types.Provider
 }
@@ -427,8 +420,7 @@ func TestBuildConfigResponseServesTheRegistryAgentSet(t *testing.T) {
 			urls := make([]string, 0, len(resp.Providers))
 			for _, p := range resp.Providers {
 				urls = append(urls, p.URL)
-				// Every provider in the response must have a non-nil Models slice so the JSON is
-				// "models": [] (not null).
+				// A non-nil Models slice serialises as "models": [], never as null.
 				if p.Models == nil {
 					t.Errorf("provider %s: Models = nil, want non-nil empty slice", p.URL)
 				}
@@ -446,8 +438,8 @@ func TestBuildConfigResponseServesTheRegistryAgentSet(t *testing.T) {
 	}
 }
 
-// seedLegacyProviderRows writes raw provider JSON directly to the config
-// store, simulating a pre-fix database that persisted agent:// rows.
+// seedLegacyProviderRows writes raw provider JSON straight to the config store, standing in for a
+// database that persisted agent:// rows.
 func seedLegacyProviderRows(t *testing.T, cs *ConfigStore, providers []types.Provider) {
 	t.Helper()
 	raw, err := json.Marshal(providers)
@@ -462,8 +454,7 @@ func seedLegacyProviderRows(t *testing.T, cs *ConfigStore, providers []types.Pro
 func TestGetConfigPrunesOrphanAgentProviders(t *testing.T) {
 	cs := testConfigStore(t)
 
-	// Legacy DB: an agent:// row persisted alongside LLM providers and a
-	// non-agent:// agent-kind provider.
+	// An agent:// row persisted beside LLM providers and a non-agent:// agent-kind provider.
 	seedLegacyProviderRows(t, cs, []types.Provider{
 		{Name: "llm", Kind: "llm", URL: "http://localhost:8080/v1", Concurrency: 1},
 		{Name: "pi", Kind: "agent", URL: "agent://pi", Concurrency: 1},
@@ -520,8 +511,8 @@ func TestAgentProviderRowsNeverReachStorage(t *testing.T) {
 				body, err := json.Marshal(map[string]any{
 					"providers": []map[string]any{
 						{"name": "llm", "kind": "llm", "url": "http://localhost:8080/v1", "models": []any{map[string]any{"name": "model-a"}}, "concurrency": 1},
-						// Agent rows carry no models; the client sends an empty list (Provider.UnmarshalJSON
-						// requires the field to be present).
+						// The client sends an empty list: Provider.UnmarshalJSON requires the field to be
+						// present.
 						{"name": "pi", "kind": "agent", "url": "agent://pi", "models": []any{}, "concurrency": 1, "display_name": "Pi Coding Agent"},
 					},
 					"worker_provider":  "llm",
@@ -581,7 +572,6 @@ func TestDisplayNameNotPersistedForLLM(t *testing.T) {
 
 	cfg := &types.Config{
 		Providers: []types.Provider{
-			// Even if a caller supplies a display name for an LLM provider, it must not be persisted.
 			{Name: "llm", Kind: "llm", DisplayName: "Stale Display", URL: "http://localhost:8080/v1", Concurrency: 1},
 		},
 	}
@@ -721,7 +711,7 @@ func TestHandleConfig_MaxRequestsPerSecondRoundTrip(t *testing.T) {
 		t.Fatalf("PUT /api/config status = %d, want 200", resp.StatusCode)
 	}
 
-	// GET: the value must round-trip via the JSON field
+	// The value round-trips through its JSON field.
 	getResp, err := http.Get(srv.URL + "/api/config")
 	if err != nil {
 		t.Fatalf("get config: %v", err)
@@ -774,19 +764,19 @@ func TestGetProviderMaxRequestsPerSecond(t *testing.T) {
 		t.Fatalf("update config: %v", err)
 	}
 
-	// Exact URL
+	// The exact URL
 	if got := cs.GetProviderMaxRequestsPerSecond("http://neptune:8010/v1"); got != 4 {
 		t.Fatalf("expected 4 for matching URL, got %d", got)
 	}
-	// Trailing-slash tolerant (like GetProviderConcurrency)
+	// A trailing slash is the same provider.
 	if got := cs.GetProviderMaxRequestsPerSecond("http://neptune:8010/v1/"); got != 4 {
 		t.Fatalf("expected 4 for trailing-slash URL, got %d", got)
 	}
-	// Unset on a known provider → 0
+	// Unset on a known provider answers 0
 	if got := cs.GetProviderMaxRequestsPerSecond("http://other:9000/v1"); got != 0 {
 		t.Fatalf("expected 0 for provider without the value set, got %d", got)
 	}
-	// Unknown URL → 0
+	// An unknown URL answers 0
 	if got := cs.GetProviderMaxRequestsPerSecond("http://unknown/v1"); got != 0 {
 		t.Fatalf("expected 0 for unknown URL, got %d", got)
 	}
@@ -827,8 +817,8 @@ func TestGetProviderStreamIdleIsNoCeilingUnlessConfigured(t *testing.T) {
 
 // TestKeyboardShortcutsWithNoBindingReadsAsNil: the row holds the shortcuts object or nothing, and both
 // ways of having no bindings read the same way — a store nobody wrote, and an object with every field nil
-// saved into one. A stored all-default object would answer "keyboard_shortcuts": {} and hand the user an
-// empty binding where they asked for the defaults.
+// saved into one. A stored all-default object would answer "keyboard_shortcuts": {} and hand the person
+// an empty binding where they asked for the defaults.
 func TestKeyboardShortcutsWithNoBindingReadsAsNil(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -860,12 +850,11 @@ func TestKeyboardShortcutsWithNoBindingReadsAsNil(t *testing.T) {
 	}
 }
 
-// TestKeyboardShortcuts_RoundTrip covers every binding through the same two states,
-// because they all ride one JSON column and share the one bug worth guarding: an explicit
-// "" (disabled) must come back as "", not as nil — nil means "unset", which would hand
-// the user back the default binding they just switched off. hide_hints is a bool and is
-// covered next; the all-nil normalization is pinned by
-// TestKeyboardShortcutsWithNoBindingReadsAsNil.
+// TestKeyboardShortcuts_RoundTrip covers every binding through the same two states, because they all
+// ride one JSON column and share one rule: an explicit "" (disabled) must come back as "", not as nil.
+// A nil means "unset", which hands the person back the default binding they switched off. The next test
+// covers hide_hints, the one bool, and
+// TestKeyboardShortcutsWithNoBindingReadsAsNil pins the all-nil normalization.
 func TestKeyboardShortcuts_RoundTrip(t *testing.T) {
 	bindings := []struct {
 		name string
@@ -909,8 +898,8 @@ func TestKeyboardShortcuts_RoundTrip(t *testing.T) {
 					t.Fatalf("get config: %v", err)
 				}
 
-				// One binding per store: a lone field must survive on its own, which is
-				// what the normalization step gets wrong.
+				// One binding per store: a lone field must survive on its own, which is what the
+				// normalization step decides.
 				ks := &types.KeyboardShortcuts{}
 				b.set(ks, ptr(mode.value))
 				cfg.KeyboardShortcuts = ks
@@ -1080,14 +1069,14 @@ func requireBinding(t *testing.T, name string, ks *types.KeyboardShortcuts, want
 	}
 }
 
-// TestHandleConfig_KeyboardShortcutsWireFormat covers what the SPA actually reads back after
-// a partial PUT, which the stored-side table above cannot see:
+// TestHandleConfig_KeyboardShortcutsWireFormat covers what the SPA reads back after a partial PUT,
+// which the stored-side table above cannot see:
 //
 //   - the bindings it sent come back by their JSON names;
 //   - a binding it did not send is OMITTED from the object (not null, not ""), so the client
 //     falls through to its own default instead of rendering an empty key;
-//   - touching keyboard_shortcuts must not clobber the rest of the config — the seeded
-//     provider and worker pair have to survive, because PUT is a partial update.
+//   - touching keyboard_shortcuts must not change the rest of the config — the seeded provider and
+//     worker pair have to survive, because PUT is a partial update.
 func TestHandleConfig_KeyboardShortcutsWireFormat(t *testing.T) {
 	cs := testConfigStore(t)
 	putConfig(t, cs,
@@ -1140,8 +1129,8 @@ func TestHandleConfig_KeyboardShortcutsResetOmittedInResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Reset (empty struct) — the response must omit the field entirely so
-	// clients see "all defaults", not a half-set binding.
+	// An empty struct is a reset: the response must omit the field so a client reads "all defaults"
+	// rather than a half-set binding.
 	req, err := http.NewRequest(http.MethodPut, srv.URL+"/api/config", strings.NewReader(`{"keyboard_shortcuts":{}}`))
 	if err != nil {
 		t.Fatalf("build PUT request: %v", err)

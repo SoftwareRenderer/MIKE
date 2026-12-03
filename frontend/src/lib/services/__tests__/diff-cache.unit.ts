@@ -102,7 +102,7 @@ describe('DiffCache', () => {
         const cache = new DiffCache(makeApis(), () => 'proj-1', () => 'task-1');
         cache.state.files = { 'a.ts': { path: 'a.ts', rows: [], added: 0, removed: 0 } };
         cache.processStats({ hash: 'new-hash', files: 1, additions: 0, deletions: 0 }, true);
-        // Should not have changed
+        // A file the new stats do not name is left where it stands.
         expect(cache.state.files['a.ts']).toBeDefined();
     });
 
@@ -250,10 +250,10 @@ describe('DiffCache', () => {
         expect(getDiffFile).toHaveBeenCalledWith('proj-1', 'task-1', 'a.ts', expect.anything());
     });
 
-    // A file fetch the cache cancelled itself (the user moved to another file) is not a failure, and
-    // logging it is how a quick switch fills the console with errors for requests nobody awaits any more.
-    // The pair is tested because silencing everything would pass the same way: a connection failure for the
-    // very same file has to stay visible.
+    // A file fetch the cache cancelled itself (the person moved to another file) is not a failure, and
+    // logging it is how a quick switch fills the console with errors for requests nobody awaits. The
+    // pair is tested because silencing everything would pass the same way: a connection failure for
+    // the same file has to stay visible.
     it('drops a cancelled file fetch silently and still logs a connection failure', async () => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const getDiffFile = vi.fn((_proj: string, _task: string, path: string) =>
@@ -296,7 +296,7 @@ describe('DiffCache', () => {
         cache.fileHashes = { 'new.txt': 'h1' };
         cache.tracker.hash = 'old-hash';
         cache.tracker.untrackedN = 1;
-        // Broadcast: new.txt is now tracked + staged and untracked count dropped to 0.
+        // The frame's answer: new.txt is tracked and staged, and the untracked count has fallen to 0.
         cache.processStats({ hash: 'new-hash', files: 1, additions: 1, deletions: 0, untracked_n: 0, file_hashes: { 'new.txt': 'h2' }, staged_paths: ['new.txt'] }, false);
         await new Promise(r => setTimeout(r, 0));
         await new Promise(r => setTimeout(r, 0));
@@ -320,7 +320,7 @@ describe('DiffCache', () => {
         });
         const cache = new DiffCache(apis, () => 'proj-1', () => 'task-1');
         await cache.loadDiff(() => {});
-        // Both files should be in the cache, including the blank one
+        // Both files are in the cache, the blank one included.
         expect(cache.state.files['empty.txt']).toBeDefined();
         expect(cache.state.files['empty.txt'].rows).toEqual([]);
         expect(cache.state.untracked['empty.txt']).toBeDefined();
@@ -466,8 +466,8 @@ describe('DiffCache', () => {
         };
         expect(await cache.expandFile('a.ts')).toBe(true);
         const file = cache.state.files['a.ts'];
-        // Regression: the entry was rebuilt from the response alone, so `staged` became
-        // undefined and the panel rendered the file under Unstaged (badge A -> M too).
+        // The expanded entry keeps what the listing already knew: rebuilt from the response alone,
+        // `staged` is undefined and the panel draws the file under Unstaged (badge A instead of M too).
         expect(file.staged).toBe(true);
         expect(file.isNewFile).toBe(true);
         expect(file.rows.length).toBe(5);

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Templates and answer shapes are processed together to ensure consistent manifest interpretation.
+// This file alone reads a tool's request templates and answer shape, so offering and running match.
 
 type FilledRequest struct {
 	Method string
@@ -19,7 +19,7 @@ type FilledRequest struct {
 	Query url.Values
 }
 
-// configuredOrigin ensures consistent validation when offering and running a tool.
+// configuredOrigin resolves the address this tool may contact, for offering and for running.
 func (t *ToolConfig) configuredOrigin(config map[string]any) (address, problem string) {
 	key := t.OriginProperty()
 	if key == "" {
@@ -64,7 +64,7 @@ func (t *ToolConfig) FillRequest(args map[string]any, config map[string]any) (*F
 		target += "?" + values.Encode()
 	}
 
-	// Verifies the final URL matches the configured origin.
+	// The composed URL is checked against the configured origin: a template may not carry a host.
 	u, err := url.Parse(target)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", t.Name, err)
@@ -159,7 +159,7 @@ func configString(v any) (string, bool) {
 	}
 }
 
-// RenderAnswer extracts manifest-defined fields from the response; rendering failures are errors to distinguish them from empty results.
+// RenderAnswer extracts the manifest-declared fields; a rendering failure is not an empty result.
 func (r ToolResponse) RenderAnswer(body []byte, isJSON bool) (string, error) {
 	if !isJSON {
 		return "", fmt.Errorf("the upstream answered with %s rather than JSON — this instance does not serve the format the extension asks for", contentTypeHint(body))

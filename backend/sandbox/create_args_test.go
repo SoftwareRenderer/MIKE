@@ -9,14 +9,12 @@ import (
 	"mike/pkg/sandboxruntime"
 )
 
-// TestCreateRefusesUnsafeSandboxAdditions is the second line of the rule the project
-// API enforces: container creation refuses the same values, because a project row can
-// predate the API check (or arrive from an older database), and its capabilities and
-// mounts are appended to the podman command line as written.
+// TestCreateRefusesUnsafeSandboxAdditions is the second half of the rule the project API enforces: container
+// creation refuses the same values, because a project row can predate the API check or arrive from an older
+// database, and its capabilities and mounts are appended to the podman command line as written.
 //
-// The refusal must come BEFORE the availability probe, so this test holds on a host
-// without gVisor: "runsc is missing" would hide the configuration error underneath it,
-// which is exactly the kind of false green this repository has been bitten by.
+// The refusal must come before the availability probe, so this test holds on a host without gVisor:
+// "runsc is missing" would hide the configuration error underneath it.
 func TestCreateRefusesUnsafeSandboxAdditions(t *testing.T) {
 	sm := NewSandboxManager(sandboxruntime.Boot{})
 	project := &types.Project{ID: "p-args", Name: "args-proj", Path: t.TempDir()}
