@@ -12,7 +12,7 @@ import (
 	"mike/backend/types"
 )
 
-// TestFSListingOffersNoGitRow: no listing carries a `.git` row — the directory of a checkout, the gitfile
+// TestFSListingOffersNoGitRow keeps a .git row out of every listing — the directory of a checkout, the gitfile
 // of a linked worktree, or a folder of that name no git made.
 func TestFSListingOffersNoGitRow(t *testing.T) {
 	s := testServer(t)
@@ -43,7 +43,7 @@ func TestFSListingOffersNoGitRow(t *testing.T) {
 		t.Fatal("git worktree add wrote a .git directory, not the pointer file this case is about")
 	}
 
-	// A folder named .git that no git ever made.
+	// A folder named .git that git did not create.
 	plain := filepath.Join(base, "plain")
 	if err := os.MkdirAll(filepath.Join(plain, ".git"), 0o755); err != nil {
 		t.Fatal(err)
@@ -64,8 +64,8 @@ func TestFSListingOffersNoGitRow(t *testing.T) {
 
 	cases := []struct {
 		name, project, dir string
-		// Rows this listing must still carry, name -> isDir: a listing that answered nothing would
-		// also answer "no .git".
+		// Rows this listing still carries, name -> isDir: a listing that answered nothing also answers
+		// "no .git".
 		want map[string]bool
 	}{
 		{"a checkout's .git directory", "fs-gitdir-repo", repo,
@@ -96,8 +96,8 @@ func TestFSListingOffersNoGitRow(t *testing.T) {
 	}
 }
 
-// TestFSWriteRefusesAGitPath keeps a save out of .git. The symlink case is what proves the check
-// uses the resolved path.
+// TestFSWriteRefusesAGitPath keeps a save out of .git. The symlink case proves the check uses the resolved
+// path.
 func TestFSWriteRefusesAGitPath(t *testing.T) {
 	s := testServer(t)
 	dir := t.TempDir()
@@ -139,8 +139,8 @@ func TestFSWriteRefusesAGitPath(t *testing.T) {
 	}
 }
 
-// TestFSUploadRefusesAGitPath is the same refusal on the upload route, which names its folder and
-// its path inside that folder as two separate fields.
+// TestFSUploadRefusesAGitPath applies the same refusal on the upload route, which names its folder and its
+// path inside that folder as two separate fields.
 func TestFSUploadRefusesAGitPath(t *testing.T) {
 	s := testServer(t)
 	dir := t.TempDir()

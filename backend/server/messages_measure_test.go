@@ -16,7 +16,7 @@ import (
 )
 
 // What one click costs, measured over a synthetic long agent session: a sticky-header jump that names the row
-// it wants must not cost more reads than walking there a page at a time.
+// it wants costs no more reads than walking there a page at a time.
 // `go test ./backend/server -run TestStickyJump -v` re-measures both shapes.
 
 // iterationBytes is what one tool call's payload costs on the wire: 6 KiB of arguments and 6 KiB of output.
@@ -102,8 +102,8 @@ func jumpToPages(t *testing.T, s *Server, path, cursor, want, floor string) jump
 	return got
 }
 
-// The cost of one sticky-header jump, both shapes. `go test ./backend/server -run TestStickyJump -v`
-// re-measures them.
+// TestStickyJumpReadsOneFlooredWindow measures the cost of one sticky-header jump, in both shapes.
+// `go test ./backend/server -run TestStickyJump -v` re-measures them.
 func TestStickyJumpReadsOneFlooredWindow(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)

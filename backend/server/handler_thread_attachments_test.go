@@ -10,8 +10,8 @@ import (
 	"mike/backend/types"
 )
 
-// forkQuestion posts the fork an edited message makes and answers the question the new thread holds.
-// A nil `attachments` is a request that says nothing about pictures; `[]` is an emptied tray.
+// forkQuestion posts the fork an edited message makes and answers the question the new thread holds. A nil
+// attachments value is a request that says nothing about pictures; [] is an emptied tray.
 func forkQuestion(t *testing.T, s *Server, projID, taskID, fromThread, fromMsg, newContent string, attachments any) *types.TaskMessage {
 	t.Helper()
 	body := map[string]any{
@@ -54,9 +54,9 @@ func mainThreadAndQuestion(t *testing.T, s *Server, projID, taskID string) (stri
 	return main, question
 }
 
-// TestForkOfAnEditedMessageCarriesItsTray: a question rewritten into a new thread keeps the pictures the
-// editor held. A fork that rewrote only the prose leaves the copied row matching neither half of the send
-// that follows it, which then appends a second copy of the question.
+// TestForkOfAnEditedMessageCarriesItsTray copies the pictures the editor held into the new thread's question. A
+// fork that rewrote only the prose leaves the copied row matching neither half of the send that follows it,
+// which then appends a second copy of the question.
 func TestForkOfAnEditedMessageCarriesItsTray(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -72,8 +72,8 @@ func TestForkOfAnEditedMessageCarriesItsTray(t *testing.T) {
 	}
 }
 
-// TestForkOfAnEditedMessageClearsItsTrayOnlyWhenToldTo: an emptied tray is a decision and is stored as no
-// tray, while a request that says nothing about pictures leaves the copied row's own.
+// TestForkOfAnEditedMessageClearsItsTrayOnlyWhenToldTo stores an emptied tray as no tray, while a request that
+// says nothing about pictures leaves the copied row's own.
 func TestForkOfAnEditedMessageClearsItsTrayOnlyWhenToldTo(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -95,8 +95,8 @@ func TestForkOfAnEditedMessageClearsItsTrayOnlyWhenToldTo(t *testing.T) {
 	}
 }
 
-// TestForkRefusesATrayThatIsNotAnArray: the tray is judged before the worktree is touched, so a refused fork
-// changes nothing.
+// TestForkRefusesATrayThatIsNotAnArray judges the tray before the worktree is touched, so a refused fork changes
+// nothing.
 func TestForkRefusesATrayThatIsNotAnArray(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)

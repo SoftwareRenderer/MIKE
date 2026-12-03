@@ -18,8 +18,8 @@ import (
 	sqlite "modernc.org/sqlite"
 )
 
-// mapSensitiveConfig transforms config values declared sensitive by the schema.
-// Result is always a copy to avoid mutating shared maps.
+// mapSensitiveConfig applies transform to every config value the schema declares sensitive. The
+// result is always a copy, so a caller never mutates a shared map.
 func mapSensitiveConfig(config map[string]any, schema *ConfigSchema, transform func(key string, value any) (any, bool)) map[string]any {
 	if schema == nil || len(schema.Properties) == 0 || config == nil {
 		return config
@@ -40,12 +40,12 @@ func mapSensitiveConfig(config map[string]any, schema *ConfigSchema, transform f
 	return result
 }
 
-// extensionKeyPurpose is the sealing purpose for sensitive config values; prevents a value
-// from being moved between extensions or keys.
+// extensionKeyPurpose is the sealing purpose of a sensitive config value, which stops one
+// extension's value opening under another extension or another key.
 const extensionKeyPurpose = "extension-config"
 
-// encryptConfigValues encrypts sensitive config values declared in the manifest.
-// Secrets are dropped if no encryption box is available.
+// encryptConfigValues seals the config values the manifest declares sensitive. With no encryption
+// box a secret is dropped rather than stored in the clear.
 func encryptConfigValues(box *crypto.Box, extID string, config map[string]any, schema *ConfigSchema) map[string]any {
 	return mapSensitiveConfig(config, schema, func(key string, v any) (any, bool) {
 		plain := fmt.Sprintf("%v", v)
@@ -69,8 +69,8 @@ func encryptConfigValues(box *crypto.Box, extID string, config map[string]any, s
 	})
 }
 
-// decryptConfigValues decrypts sensitive values declared in the manifest.
-// Non-records pass through unchanged.
+// decryptConfigValues opens the sensitive values the manifest declares. A value that is not a
+// sealed record passes through unchanged.
 func decryptConfigValues(box *crypto.Box, extID string, config map[string]any, schema *ConfigSchema) map[string]any {
 	return mapSensitiveConfig(config, schema, func(key string, v any) (any, bool) {
 		strVal, okStr := v.(string)
@@ -92,21 +92,20 @@ func decryptConfigValues(box *crypto.Box, extID string, config map[string]any, s
 	})
 }
 
-// rawSQL is the database interface for extensions. Uses raw SQL because the extensions
-// table is managed separately from the core store.
+// rawSQL is the database interface for extensions, whose table sits apart from the core store.
 type rawSQL interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	Query(query string, args ...any) (*sql.Rows, error)
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// projectPaths is all this package needs from the project table: the workspace paths an
-// extension sandbox may mount.
+// projectPaths is all this package needs from the project table: the workspace paths an extension
+// sandbox may mount.
 type projectPaths interface {
 	ListProjects() ([]types.Project, error)
 }
 
-// ExtensionStore provides access to the extensions table.
+// ExtensionStore is the extensions table: rows, and the sealing of sensitive config values.
 type ExtensionStore struct {
 	db       rawSQL
 	projects projectPaths
@@ -123,7 +122,7 @@ var (
 	_ projectPaths = (*store.Store)(nil)
 )
 
-// InitSchema creates the extensions table if it doesn't exist.
+// InitSchema creates the extension tables and adds the columns an older database file lacks.
 func (es *ExtensionStore) InitSchema() error {
 	schema := `
 CREATE TABLE IF NOT EXISTS extensions (
@@ -190,7 +189,7 @@ func (es *ExtensionStore) List() ([]Extension, error) {
 	return es.GetByType("")
 }
 
-// allProjects accesses project table for mount paths. Returns nil if project accessor is missing.
+// allProjects reads the project table for mount paths, and answers nil when no accessor is wired.
 func (es *ExtensionStore) allProjects() ([]types.Project, error) {
 	if es == nil || es.projects == nil {
 		return nil, nil
@@ -198,8 +197,8 @@ func (es *ExtensionStore) allProjects() ([]types.Project, error) {
 	return es.projects.ListProjects()
 }
 
-// ListProjectPaths returns host paths of registered projects to form the
-// extension-sandbox mount allowlist.
+// ListProjectPaths returns the host paths of registered projects, which form the extension-sandbox
+// mount allowlist.
 func (es *ExtensionStore) ListProjectPaths() ([]string, error) {
 	projects, err := es.allProjects()
 	if err != nil {
@@ -231,7 +230,7 @@ func (es *ExtensionStore) ListProjectSandboxMountPaths() ([]string, error) {
 	return paths, nil
 }
 
-// extensionColumns is the SELECT list every extensions query shares; the order must match
+// extensionColumns is the SELECT list every extensions query shares; its order must match
 // scanExtension's argument order.
 const extensionColumns = `id, name, author, version, type, manifest, config, container_config, sandbox_config, install_source, image_ref, enabled, installed_at, built_at, repo, commit_sha, subdir, project_id, task_id, loaded_dir, network_ack`
 
@@ -294,8 +293,8 @@ func (es *ExtensionStore) GetByAuthorName(author, name string) (*Extension, erro
 	return ext, nil
 }
 
-// queryOne runs single-row query. WHERE clause is a literal to prevent injection;
-// returns unwrapped sql.ErrNoRows.
+// queryOne runs a single-row query. The WHERE clause is a literal, so no caller can inject one; it
+// returns sql.ErrNoRows unwrapped.
 func (es *ExtensionStore) queryOne(where string, args ...any) (*Extension, error) {
 	ext, err := es.scanExtension(es.db.QueryRow(
 		`SELECT `+extensionColumns+` FROM extensions `+where, args...))
@@ -380,7 +379,7 @@ func (es *ExtensionStore) Create(ext *Extension) error {
 	return nil
 }
 
-// execOne runs statement for a specific extension; returns error if no rows were affected.
+// execOne runs one statement for one extension and errors when no row was affected.
 func (es *ExtensionStore) execOne(op, id, query string, args ...any) error {
 	result, err := es.db.Exec(query, args...)
 	if err != nil {
@@ -502,8 +501,8 @@ func (es *ExtensionStore) StorageList(extID, namespace, prefix string) ([]KVEntr
 	return entries, nil
 }
 
-// StorageSet writes a key in an extension's namespace; the value must be valid JSON. It returns the
-// stored entry.
+// StorageSet writes a key in an extension's namespace and returns the stored entry. The value must
+// be valid JSON.
 func (es *ExtensionStore) StorageSet(extID, namespace, key string, value jsontext.Value) (*KVEntry, error) {
 	if len(value) == 0 || !value.IsValid() {
 		return nil, fmt.Errorf("value must be valid JSON")
@@ -535,7 +534,7 @@ func (es *ExtensionStore) StorageDelete(extID, namespace, key string) error {
 	return nil
 }
 
-// StorageCountAll counts every key an extension holds, across namespaces; StorageList answers one at a time.
+// StorageCountAll counts every key an extension holds, across namespaces; StorageList does one.
 func (es *ExtensionStore) StorageCountAll(extID string) (int, error) {
 	var count int
 	if err := es.db.QueryRow(`SELECT COUNT(*) FROM extension_storage WHERE ext_id = ?`, extID).Scan(&count); err != nil {

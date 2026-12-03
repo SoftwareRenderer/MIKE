@@ -9,10 +9,9 @@ import (
 	"mike/backend/types"
 )
 
-// putConfigRaw sends one raw JSON body straight through the PUT handler and hands back the
-// recorder, because these tests assert on the status and the message as well as the outcome.
-// (putConfig in config_test.go drives a sequence and fails on any non-200, which is the wrong
-// helper when a 400 is the thing under test.)
+// putConfigRaw sends one raw JSON body through the PUT handler and returns the recorder, because these
+// tests assert on the status and the message as well as the outcome. (`putConfig` in config_test.go
+// drives a sequence and fails on any non-200, which is the wrong helper when a 400 is the subject.)
 func putConfigRaw(t *testing.T, cs *ConfigStore, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
@@ -20,20 +19,18 @@ func putConfigRaw(t *testing.T, cs *ConfigStore, body string) *httptest.Response
 	return w
 }
 
-// TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence: the config half of the same defect.
-// Four fields panicked on a wrong type and the rest were dropped with a 200; now every field answers
-// 400 and stores nothing.
+// TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence: a field of the wrong type answers 400 and
+// stores nothing. Silently dropping it would save the rest of the body and answer 200, which tells the
+// person their settings were kept.
 func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 	cases := []struct {
 		name string
 		body string
 	}{
-		// The four that panicked.
 		{"worker_provider is a number", `{"worker_provider":5}`},
 		{"worker_model is an object", `{"worker_model":{"a":1}}`},
 		{"utility_provider is a bool", `{"utility_provider":true}`},
 		{"utility_model is an array", `{"utility_model":[]}`},
-		// The ones that were dropped without a word.
 		{"default_auto_commit is a string", `{"default_auto_commit":"on"}`},
 		{"default_auto_merge is a string", `{"default_auto_merge":"yes"}`},
 		{"default_subtasks_auto_merge is a string", `{"default_subtasks_auto_merge":"1"}`},
@@ -46,11 +43,11 @@ func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 		{"loop_breaker is a string", `{"loop_breaker":"yes"}`},
 		{"default_max_failed_turns is a string", `{"default_max_failed_turns":"many"}`},
 		{"default_auto_summarize_threshold is a string", `{"default_auto_summarize_threshold":"half"}`},
-		// A default nothing dispatches on would be echoed back by the UI and ignored, so it is
-		// refused on the way in even though reading one back is coerced (see GetConfig).
+		// A default nothing dispatches on would be echoed back by the UI and ignored, so it is refused
+		// on the way in, even though reading one back is coerced; see `GetConfig`.
 		{"default_operating_mode unknown", `{"default_operating_mode":"autocomplete"}`},
 		{"default_operating_mode wrong type", `{"default_operating_mode":3}`},
-		// Shape errors the old code swallowed by re-encoding through json.Marshal.
+		// These two decode straight into their own types, not through a preference row.
 		{"providers is a string", `{"providers":"ollama"}`},
 		{"keyboard_shortcuts is a string", `{"keyboard_shortcuts":"ctrl+k"}`},
 	}
@@ -67,8 +64,8 @@ func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400 (body %s)", w.Code, w.Body.String())
 			}
-			// The message must name the field: "invalid request body" would send the user to
-			// the whole form when one control is wrong.
+			// The message must name the field: "invalid request body" would send the person to the
+			// whole form when one control is wrong.
 			if field := firstKey(t, tc.body); !strings.Contains(w.Body.String(), field) {
 				t.Errorf("error %q does not name the offending field %q", w.Body.String(), field)
 			}
@@ -84,8 +81,8 @@ func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 	}
 }
 
-// TestPUTConfig_NullMeansAbsent: a JSON null carries nothing to write, so it means "not sent" -
-// for every field, not just the providers list that had its own nil check.
+// TestPUTConfig_NullMeansAbsent: a JSON null carries nothing to write, so every field reads it as "not
+// sent".
 func TestPUTConfig_NullMeansAbsent(t *testing.T) {
 	cs, _ := testConfigStoreWithStore(t)
 	seed := `{"providers":[{"name":"llm","kind":"llm","url":"http://localhost:8080/v1","models":[{"name":"m"}],"concurrency":1}],"worker_provider":"llm","worker_model":"m","utility_provider":"llm","utility_model":"m","default_auto_commit":true}`
@@ -111,8 +108,8 @@ func TestPUTConfig_NullMeansAbsent(t *testing.T) {
 	}
 }
 
-// TestPUTConfig_PreservesStoredAPIKeysWhenNotSent: the merge rule behind mergeProviderKeys -
-// nil = preserve, "" = clear, non-empty = replace.
+// TestPUTConfig_PreservesStoredAPIKeysWhenNotSent: the merge rule `UpdateConfig` applies to api_key -
+// nil keeps, "" clears, non-empty replaces.
 func TestPUTConfig_PreservesStoredAPIKeysWhenNotSent(t *testing.T) {
 	cs, _ := testConfigStoreWithStore(t)
 	seed := `{"providers":[{"name":"llm","kind":"llm","url":"http://localhost:8080/v1","models":[{"name":"m"}],"concurrency":1,"api_key":"secret-key"}],"worker_provider":"llm","worker_model":"m","utility_provider":"llm","utility_model":"m"}`
@@ -139,11 +136,10 @@ func TestPUTConfig_PreservesStoredAPIKeysWhenNotSent(t *testing.T) {
 	}
 }
 
-// TestPUTConfig_ThresholdIsClampedNotRejected records the deliberate split: a wrong TYPE is the
-// client's mistake and gets a 400, an out-of-range number is clamped. The reader
-// (AutoSummarizeThreshold) already treats an out-of-range stored value as unset, so clamping
-// keeps what the UI displays equal to what gets stored instead of storing a value that will be
-// ignored on read.
+// TestPUTConfig_ThresholdIsClampedNotRejected records the deliberate split: a wrong type is the client's
+// mistake and gets a 400, an out-of-range number is clamped. `AutoSummarizeThreshold` already treats an
+// out-of-range stored value as unset, so clamping keeps what the UI displays equal to what gets stored
+// instead of storing a value the read ignores.
 func TestPUTConfig_ThresholdIsClampedNotRejected(t *testing.T) {
 	cs, _ := testConfigStoreWithStore(t)
 	if w := putConfigRaw(t, cs, `{"default_auto_summarize_threshold":5000}`); w.Code != http.StatusOK {
@@ -158,9 +154,9 @@ func TestPUTConfig_ThresholdIsClampedNotRejected(t *testing.T) {
 	}
 }
 
-// TestGetConfig_CoercesStoredModeOnly: reading a row this build cannot have written must not
-// fail, so an unparseable stored mode falls back to act - while the PUT handler refuses the same
-// value. Different policies for different directions, on purpose.
+// TestGetConfig_CoercesStoredModeOnly: reading a row this build cannot have written must not fail, so an
+// unparseable stored mode falls back to act, while the PUT handler refuses the same value. The two
+// directions have different policies on purpose.
 func TestGetConfig_CoercesStoredModeOnly(t *testing.T) {
 	cs, db := testConfigStoreWithStore(t)
 	if err := db.SetConfigValue("default_operating_mode", "autocomplete"); err != nil {
@@ -232,9 +228,9 @@ func firstKey(t *testing.T, body string) string {
 	return rest
 }
 
-// sameConfig compares the fields these tests touch. It is deliberately not reflect.DeepEqual:
-// the response-derived fields (version, workspace dir) are not what a rejection may move, and a
-// full compare would make the test fail for reasons unrelated to the assertion.
+// sameConfig compares the fields these tests touch. It is deliberately not reflect.DeepEqual: the
+// response-derived fields (version, workspace dir) are not what a rejection may move, and a full compare
+// would make the test fail for reasons unrelated to the assertion.
 func sameConfig(a, b *types.Config) bool {
 	return sameConfigExcept(a, b)
 }

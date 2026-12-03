@@ -53,7 +53,6 @@
                             </span>
                         </div>
                         <p class="cap-detail-desc">{info.description}</p>
-                        <!-- Network: show allowed domains -->
                         {#if capKey === 'network' && caps?.network?.allowed_domains?.length}
                             <div class="cap-detail-extra">
                                 <span class="cap-detail-label">{t('settings.extensions.allowedDomains')}</span>
@@ -64,7 +63,6 @@
                                 </div>
                             </div>
                         {/if}
-                        <!-- UI: show injection points -->
                         {#if capKey === 'ui' && caps?.ui?.injection_points?.length}
                             <div class="cap-detail-extra">
                                 <span class="cap-detail-label">{t('settings.extensions.modifies')}</span>
@@ -75,7 +73,6 @@
                                 </div>
                             </div>
                         {/if}
-                        <!-- UI: show declared permissions -->
                         {#if capKey === 'ui' && caps?.ui?.permissions?.length}
                             <div class="cap-detail-extra cap-detail-extra-block">
                                 <span class="cap-detail-label">{t('settings.extensions.permissions')}</span>
@@ -86,7 +83,6 @@
                                 </div>
                             </div>
                         {/if}
-                        <!-- LSP: show language and extensions -->
                         {#if capKey === 'lsp' && caps?.lsp}
                             <div class="cap-detail-extra">
                                 {#if caps.lsp.language}
@@ -108,7 +104,6 @@
                                 {/if}
                             </div>
                         {/if}
-                        <!-- CSS: show stylesheet URL -->
                         {#if capKey === 'css' && caps?.css?.css_url}
                             <div class="cap-detail-extra">
                                 <span class="cap-detail-label">{t('settings.extensions.stylesheet')}</span>
@@ -130,7 +125,6 @@
 </BaseModal>
 
 <style>
-    /* Capabilities modal */
     .caps-modal-body {
         display: flex;
         flex-direction: column;

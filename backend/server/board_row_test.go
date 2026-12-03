@@ -1,8 +1,8 @@
 package server
 
 // Which row the browser holds, answered over HTTP. The board is what a browser refetches on every board
-// change and caches; the read of one task is the route a program holds a token for. The two may differ in
-// one field only, and only in its value.
+// change and caches; the read of one task is the route a program holds a token for. The two answers differ
+// in one field's value and in nothing else.
 
 import (
 	"bytes"
@@ -65,9 +65,9 @@ func TestBoardRowDropsResultTextAndOneTaskReadKeepsIt(t *testing.T) {
 	}
 }
 
-// TestBoardListsEveryTaskOfTheProject is the board's completeness rule: one row per task of the
-// project, whatever the column and whatever the depth. A board that lists roots alone renders a
-// column with its subtasks missing, and the counts beside the column header come from the same rows.
+// TestBoardListsEveryTaskOfTheProject answers the board's completeness rule: one row per task of the
+// project, whatever the column and whatever the depth. A board that lists roots alone renders a column with
+// its subtasks missing, and the counts beside the column header come from the same rows.
 func TestBoardListsEveryTaskOfTheProject(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)

@@ -108,8 +108,8 @@ func TestTrimToFitCutsTheOldestResultFirst(t *testing.T) {
 	}
 }
 
-// A tool message the model never sees leaves its assistant tool_call unanswered, and the provider refuses
-// the request.
+// TestTrimToFitNeverDropsAToolMessage keeps every tool message: one the model never sees leaves its
+// assistant tool_call unanswered, and the provider refuses the request.
 func TestTrimToFitNeverDropsAToolMessage(t *testing.T) {
 	t.Parallel()
 	conv := convWith(
@@ -146,8 +146,8 @@ func TestTrimToFitNeverDropsAToolMessage(t *testing.T) {
 	}
 }
 
-// A cut result keeps the floor whatever priced it: a word count for prose, the byte count for a dump no
-// whitespace prices.
+// TestTrimToFitKeepsTheFloor keeps the floor on a cut result whatever priced it: a word count for prose,
+// the byte count for a dump no whitespace prices.
 func TestTrimToFitKeepsTheFloor(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -186,7 +186,7 @@ func TestTrimToFitKeepsTheFloor(t *testing.T) {
 	}
 }
 
-// A result cut once keeps a notice that reports what the tool actually returned.
+// TestTrimToFitCutsEachResultOnce keeps a notice that reports what the tool actually returned.
 func TestTrimToFitCutsEachResultOnce(t *testing.T) {
 	t.Parallel()
 	conv := convWith(trimRow{id: "c1", name: types.ToolReadFile, output: filler(4000, "aa")})
@@ -246,7 +246,8 @@ func TestCutToTokensStaysUnderItsBudget(t *testing.T) {
 	}
 }
 
-// A cut ends on a line break, whether the lines carry words or one dense run of base64.
+// TestCutToTokensStopsOnALineBoundary ends a cut on a line break, whether the lines carry words or one
+// dense run of base64.
 func TestCutToTokensStopsOnALineBoundary(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -280,8 +281,8 @@ func TestCutToTokensStopsOnALineBoundary(t *testing.T) {
 	}
 }
 
-// A line too dense for the target to hold a whole break has to be cut inside the line — the words inside
-// that prefix are counted back, and a rune is never split.
+// TestCutToTokensCutsInsideALineWithoutABreak cuts inside a line too dense for the target to hold a whole
+// break — the words inside that prefix are counted back, and a rune is never split.
 func TestCutToTokensCutsInsideALineWithoutABreak(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -327,7 +328,8 @@ func TestCutToTokensLeavesAShortResultAlone(t *testing.T) {
 	}
 }
 
-// A cut that saves less than its own notice costs would make the request bigger.
+// TestTrimToFitShrinksEvenATinyOverrun cuts even a small overrun: a cut that saves less than its own notice
+// costs would make the request bigger.
 func TestTrimToFitShrinksEvenATinyOverrun(t *testing.T) {
 	t.Parallel()
 	conv := convWith(trimRow{id: "c1", name: types.ToolBash, output: filler(2000, "aa")})

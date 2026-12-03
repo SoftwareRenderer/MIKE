@@ -21,14 +21,14 @@ func TestContainedRootsAreNotWidened(t *testing.T) {
 	if _, err := NewContainedRoots(dir).Stat(other); err == nil {
 		t.Fatal("a project-scoped root set was widened")
 	}
-	// NewContainedRoots has no parameter for the widening — that is the rule, not an omission — while
-	// the host jail takes it, so the refusal above is this rule rather than a check that never fires.
+	// NewContainedRoots takes no widening parameter at all: that is the rule, not an omission. The host
+	// jail does take it, so the refusal above measures this rule rather than a check that cannot fail.
 	if !NewHostRoot(true, dir).Unrestricted() {
 		t.Fatal("the host jail stopped honoring the widening it was built with")
 	}
 }
 
-// TestContainedRootsMkdirAllRefusesSymlink is the property writeContainedFile depends on.
+// TestContainedRootsMkdirAllRefusesSymlink holds the property writeContainedFile depends on.
 func TestContainedRootsMkdirAllRefusesSymlink(t *testing.T) {
 	dir := t.TempDir()
 	outside := t.TempDir()

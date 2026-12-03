@@ -1,6 +1,6 @@
 /**
- * Multi-select state manager for the Kanban board.
- * Tracks selected task IDs and provides toggle / clear / bulk-action helpers.
+ * MultiSelect holds the task ids the board's multi-select carries. Every change replaces the set, so a
+ * reader sees the new one.
  */
 export class MultiSelect {
     public selectedIds = $state<Set<string>>(new Set());
@@ -13,7 +13,6 @@ export class MultiSelect {
         return this.selectedIds.size > 0;
     }
 
-    /** Toggle a task's selection state. */
     toggle(taskId: string): void {
         const next = new Set(this.selectedIds);
         if (next.has(taskId)) {
@@ -24,36 +23,30 @@ export class MultiSelect {
         this.selectedIds = next;
     }
 
-    /** Add a task to the selection (without removing others). */
     add(taskId: string): void {
         const next = new Set(this.selectedIds);
         next.add(taskId);
         this.selectedIds = next;
     }
 
-    /** Remove a task from the selection. */
     remove(taskId: string): void {
         const next = new Set(this.selectedIds);
         next.delete(taskId);
         this.selectedIds = next;
     }
 
-    /** Check if a task is currently selected. */
     isSelected(taskId: string): boolean {
         return this.selectedIds.has(taskId);
     }
 
-    /** Clear all selections. */
     clear(): void {
         this.selectedIds = new Set();
     }
 
-    /** Select all provided task IDs. */
     selectAll(ids: Iterable<string>): void {
         this.selectedIds = new Set(ids);
     }
 
-    /** Get selected task IDs as an array. */
     toArray(): string[] {
         return [...this.selectedIds];
     }

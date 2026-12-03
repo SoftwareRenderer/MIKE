@@ -107,9 +107,9 @@ describe('extBaseURL — the served directory the server reported', () => {
     });
 
     it('fetches a flat-installed extension from where its files actually are', () => {
-        // The regression: an unpublished pack placed at extensions/<name> was
-        // fetched from /extensions/<manifest author>/<name>, which does not exist,
-        // so the pack — installed and enabled — left the UI in English.
+        // A flat-installed pack lives at extensions/<name>, not under the manifest's author: fetched
+        // from /extensions/<manifest author>/<name> it finds nothing, and the pack — installed and
+        // enabled — leaves the UI in English.
         const ext = withServed('probe-pack', 'Probe Author', '/extensions/probe-pack');
         expect(extBaseURL(ext)).toBe('/extensions/probe-pack');
         expect(resolveAssetURL(ext, 'messages.json')).toBe('/extensions/probe-pack/messages.json');
@@ -257,8 +257,8 @@ describe('resolveAssetURL', () => {
     });
 
     it('refuses an asset of an extension whose own directory is not a directory', () => {
-        // `encodeURIComponent` leaves dots alone, so a record whose name is `..` really
-        // does produce '/extensions/acme/..' as its base. There is no directory to be
+        // `encodeURIComponent` leaves dots alone, so a record whose name is `..` does
+        // produce '/extensions/acme/..' as its base. There is no directory to be
         // inside, and answering '/extensions/theme.css' — the tree root's file — is an
         // answer that belongs to nobody.
         expect(resolveAssetURL(makeExt('..', 'acme'), 'theme.css')).toBe('');

@@ -35,7 +35,7 @@ describe('StreamState', () => {
         const s = new StreamState();
         const first = s.ensureAssistantEntry(() => 'gen-1');
         const second = s.ensureAssistantEntry(() => 'gen-2');
-        // Both should refer to the same entry (same id, same content)
+        // Both name the same entry: one id, one content.
         expect(first.id).toBe(second.id);
         expect(first.id).toBe('gen-1');
         expect(s.state.entries.length).toBe(1);
@@ -45,9 +45,8 @@ describe('StreamState', () => {
     it('ensureAssistantEntry creates new entry when previous one was removed from entries', () => {
         const s = new StreamState();
         s.ensureAssistantEntry(() => 'gen-1');
-        // Simulate entry being removed (e.g., during resetStreaming)
+        // The entry is gone, as it is after resetStreaming, and currentAssistantId is still set.
         s.state.entries = [];
-        // currentAssistantId is still set but entry is gone
         const entry = s.ensureAssistantEntry(() => 'gen-2');
         expect(entry.id).toBe('gen-2');
         expect(s.state.entries.length).toBe(1);
@@ -123,7 +122,7 @@ describe('StreamState', () => {
         expect(s.state.processedToolIds.size).toBe(0);
         expect(s.state.streamTokenCount).toBe(0);
         expect(s.state.awaitingResponse).toBe(false);
-        // Entries should still exist (only streaming state is cleared)
+        // The entries stay; only the streaming state is cleared.
         expect(s.state.entries.length).toBe(1);
     });
 
@@ -240,7 +239,7 @@ describe('buildLog reactivity (proxy)', () => {
             });
         });
 
-        // Simulate ensureBuildLogEntry: assign raw entry, then re-read through the proxy.
+        // One entry is assigned raw and read back through the proxy, as ensureBuildLogEntry leaves it.
         const raw: ChatEntry = { id: 'b1', role: 'system', content: 'Building...', isStreaming: false, createdAt: new Date().toISOString(), buildLog: { title: 'Building...', lines: [] } };
         s.state.entries = [...s.state.entries, raw];
         const proxied = s.state.entries[s.state.entries.length - 1]!;

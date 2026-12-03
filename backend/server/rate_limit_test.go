@@ -65,7 +65,7 @@ func TestRateLimitMiddleware_IPBased(t *testing.T) {
 		}
 	}
 
-	// IP 1's 3rd request should be blocked
+	// IP 1's 3rd request is blocked
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/passkey/register/begin", nil)
 	req.RemoteAddr = "192.168.1.1:12345"
 	rr := httptest.NewRecorder()
@@ -74,7 +74,7 @@ func TestRateLimitMiddleware_IPBased(t *testing.T) {
 		t.Fatalf("IP1 request 3: expected 429, got %d", rr.Code)
 	}
 
-	// IP 2 should still be allowed (different bucket)
+	// IP 2 is still allowed (different bucket)
 	req2 := httptest.NewRequest(http.MethodPost, "/api/auth/passkey/register/begin", nil)
 	req2.RemoteAddr = "192.168.1.2:12345"
 	rr2 := httptest.NewRecorder()
@@ -93,7 +93,7 @@ func TestRateLimitMiddleware_WaitsAfterWindow(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// First request should succeed
+	// The first request succeeds
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/passkey/register/begin", nil)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
@@ -101,7 +101,7 @@ func TestRateLimitMiddleware_WaitsAfterWindow(t *testing.T) {
 		t.Fatalf("first request: expected 200, got %d", rr.Code)
 	}
 
-	// Second request should be blocked
+	// The second request is blocked
 	req2 := httptest.NewRequest(http.MethodPost, "/api/auth/passkey/register/begin", nil)
 	rr2 := httptest.NewRecorder()
 	handler.ServeHTTP(rr2, req2)
@@ -112,7 +112,7 @@ func TestRateLimitMiddleware_WaitsAfterWindow(t *testing.T) {
 	// Wait for window to expire
 	time.Sleep(30 * time.Millisecond)
 
-	// Third request should succeed again
+	// The third request succeeds again
 	req3 := httptest.NewRequest(http.MethodPost, "/api/auth/passkey/register/begin", nil)
 	rr3 := httptest.NewRecorder()
 	handler.ServeHTTP(rr3, req3)
@@ -121,9 +121,9 @@ func TestRateLimitMiddleware_WaitsAfterWindow(t *testing.T) {
 	}
 }
 
-// TestTheCeremonyRouteIsRateLimited: the pairing code is the one secret here a person types, so the route
-// that consumes it is the one a script brute-forces, and that route is rate limited — whatever budget the
-// operator configured, including one that cannot be read as a budget at all.
+// TestTheCeremonyRouteIsRateLimited bounds the route that consumes the pairing code. The code is the one secret
+// here a person types, so that route is the one a script brute-forces, whatever budget the operator configured,
+// including one that cannot be read as a budget at all.
 func TestTheCeremonyRouteIsRateLimited(t *testing.T) {
 	for _, budget := range []int{5, 0} {
 		name := "the configured budget"
@@ -131,7 +131,7 @@ func TestTheCeremonyRouteIsRateLimited(t *testing.T) {
 			name = "a budget that cannot disable the limiter"
 		}
 		t.Run(name, func(t *testing.T) {
-			// A tight budget for this test alone: the suite runs with an effectively unlimited one so
+			// A tight budget for this route alone: the suite runs with an effectively unlimited one so
 			// that unrelated tests can pair devices repeatedly.
 			s := testServerWith(t, func(c *startup.Config) { c.LoginRateLimit = budget })
 
@@ -169,7 +169,7 @@ func TestClientIP(t *testing.T) {
 		want       string
 	}{
 		{
-			// By default the client-supplied X-Forwarded-For header must NOT be trusted, otherwise an
+			// By default the server does not trust the client-supplied X-Forwarded-For header, otherwise an
 			// attacker can spoof it to bypass IP-based rate limiting.
 			name:       "a spoofed X-Forwarded-For is not evidence",
 			remoteAddr: "203.0.113.9:54321",
@@ -271,10 +271,10 @@ func TestRateLimitMiddleware_XFFCannotBypassTheLoginBudget(t *testing.T) {
 	}
 }
 
-// newLoginRateLimiter cannot be turned off by a caller that hands it a non-positive budget. startup
-// refuses such a value at resolution (startup.TestLoginRateLimitCannotBeDisabled); the constructor
-// falling back too is what keeps a hand-built limiter from being an unlimited one — and a real budget is
-// honoured rather than rounded to the default.
+// TestNewLoginRateLimiterBudget keeps a caller from turning newLoginRateLimiter off with a non-positive
+// budget. startup refuses such a value at resolution (startup.TestLoginRateLimitCannotBeDisabled); the
+// constructor falling back too is what keeps a hand-built limiter from being an unlimited one. A real budget
+// is honoured rather than rounded to the default.
 func TestNewLoginRateLimiterBudget(t *testing.T) {
 	cases := []struct {
 		budget int

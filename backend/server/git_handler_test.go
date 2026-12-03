@@ -74,9 +74,9 @@ func refsOn(commit map[string]any) []string {
 	return refs
 }
 
-// The full log is what the history panel draws: newest first, every field the row shows, the parents
-// the graph is drawn from, the refs decorating each commit, and the branch the checkout is on.
-// ?branch= asks for another branch's history than the one HEAD holds.
+// TestGitLogAnswersTheGraph answers the full log the history panel draws: newest first, every field the row
+// shows, the parents the graph is drawn from, the refs decorating each commit, and the branch the checkout
+// is on. ?branch= asks for the history of another branch than the one HEAD holds.
 func TestGitLogAnswersTheGraph(t *testing.T) {
 	t.Run("the checked-out branch", func(t *testing.T) {
 		s, projID, _ := gitLogRepo(t)

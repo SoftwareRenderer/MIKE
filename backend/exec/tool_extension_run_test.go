@@ -77,7 +77,8 @@ func runSearch(t *testing.T, address string, args map[string]any, fake *recorded
 		&types.Task{ID: "task-1", OperatingMode: types.ModeAct}, &executionState{}, nil)
 }
 
-// The manifest's template becomes the URL egress was called with, and the answer arrives as text.
+// TestContributedToolRunsTheDeclaredRequest: the manifest's template becomes the URL egress was
+// called with, and the answer arrives as text.
 func TestContributedToolRunsTheDeclaredRequest(t *testing.T) {
 	t.Parallel()
 	fake := &recordedEgress{result: jsonResult(searxResults(3, 41))}
@@ -120,10 +121,11 @@ func TestContributedToolRunsTheDeclaredRequest(t *testing.T) {
 	}
 }
 
-// The declaration's own request is what goes out, for either verb: the manifest templates the URL and
-// the query, the model fills the arguments, and a parameter that resolves to nothing takes the
-// declared default. The grant — the host a person typed into the `url` property — travels with the
-// call, which is what widens the address rule for loopback and nothing else.
+// TestContributedToolSendsTheDeclaredRequest: the declaration's own request is what goes out, for
+// either verb: the manifest templates the URL and the query, the model fills the arguments, and a
+// parameter that resolves to nothing takes the declared default. The grant — the host a person
+// typed into the `url` property — travels with the call, which is what widens the address rule for
+// loopback and nothing else.
 func TestContributedToolSendsTheDeclaredRequest(t *testing.T) {
 	t.Parallel()
 	postManifest := strings.Replace(searxngManifest, `"method": "GET"`, `"method": "POST"`, 1)
@@ -220,9 +222,10 @@ func TestContributedToolSendsTheDeclaredRequest(t *testing.T) {
 	}
 }
 
-// What an upstream answer becomes in the conversation: `max_results` bounds how much of it is
-// rendered and the answer says how much was left out, a declared snippet length clamps one field
-// rather than letting it pull the whole document in, and no results is an answer, not a failure.
+// TestContributedToolAnswerShape: what an upstream answer becomes in the conversation:
+// `max_results` bounds how much of it is rendered and the answer says how much was left out, a
+// declared snippet length clamps one field rather than letting it pull the whole document in, and
+// no results is an answer, not a failure.
 func TestContributedToolAnswerShape(t *testing.T) {
 	t.Parallel()
 	wide, err := json.Marshal(map[string]any{
@@ -279,7 +282,8 @@ func TestContributedToolAnswerShape(t *testing.T) {
 	}
 }
 
-// Each upstream failure names the misconfiguration a person can correct.
+// TestContributedToolFailuresSayWhatToFix: each upstream failure names the misconfiguration a
+// person can correct.
 func TestContributedToolFailuresSayWhatToFix(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -311,7 +315,8 @@ func TestContributedToolFailuresSayWhatToFix(t *testing.T) {
 	}
 }
 
-// A call that arrives with no address configured is refused, not guessed at.
+// TestContributedToolUnconfiguredRefusesTheCall: a call that arrives with no address configured is
+// refused, not guessed at.
 func TestContributedToolUnconfiguredRefusesTheCall(t *testing.T) {
 	t.Parallel()
 	fake := &recordedEgress{result: jsonResult(searxResults(1, 1))}

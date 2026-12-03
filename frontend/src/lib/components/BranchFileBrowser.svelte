@@ -20,7 +20,6 @@
         onDeleted?: (paths: string[]) => void;
     } = $props();
 
-    // Sandbox mount path for this project
     let mountPath = $derived(sandboxEnabled ? sandboxMountFromPath(projectPath) : '');
     // Everything listed, written and dropped lands under this: the mount when sandboxed, the checkout otherwise.
     let rootPath = $derived(sandboxEnabled ? mountPath : projectPath);
@@ -30,7 +29,6 @@
     // Git status map: absolute_path -> single-char status (M, A, D, ?, etc.)
     let gitStatusMap = $state(new Map<string, string>());
 
-    /** Fetch and parse git status into a Map<absolute_path, status_char>. */
     async function loadGitStatus() {
         try {
             const { status } = await getGitStatus(projectId);

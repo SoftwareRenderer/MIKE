@@ -244,7 +244,7 @@ func TestLoadWithCert_RegeneratesLeafWhenNamesChange(t *testing.T) {
 	}
 	caSerial := ca.cert.SerialNumber
 
-	// Simulate a leaf issued for an outdated name set (e.g. the host lost its LAN IP).
+	// A leaf issued for an outdated name set, as when the host loses its LAN IP.
 	certPath := filepath.Join(tlsDir, leafCertName)
 	keyPath := filepath.Join(tlsDir, leafKeyName)
 	if err := generateLeaf(certPath, keyPath, ca, []string{"stale-host"}, nil); err != nil {

@@ -22,7 +22,7 @@
     }
 
     function handleCapInputBlur() {
-        // Delay to allow click on suggestion
+        // The dropdown closes on blur, so a suggestion's click needs to arrive first
         setTimeout(() => { draft.capDropdownOpen = false; }, 150);
     }
 
@@ -108,7 +108,6 @@
         gap: 6px;
     }
 
-    /* Selected tags row */
     .caps-tags {
         display: flex;
         flex-wrap: wrap;
@@ -162,7 +161,6 @@
         gap: 6px;
     }
 
-    /* Input field */
     .caps-input-field {
         position: relative;
         flex: 1;
@@ -198,7 +196,6 @@
         cursor: not-allowed;
     }
 
-    /* Suggestions dropdown */
     .caps-dropdown {
         position: absolute;
         top: 100%;

@@ -83,8 +83,8 @@ func TestTaskDiffSnapshot_UpsertReplaces(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("upsert 1: %v", err)
 	}
-	// Simulate re-done task: new refs, new content. created_at should be
-	// replaced too (fresh snapshot), so the second row uses a different time.
+	// A re-done task brings new refs and new content. created_at is replaced too (fresh
+	// snapshot), so the second row uses a different time.
 	if err := s.UpsertTaskDiffSnapshot(&TaskDiffSnapshot{
 		TaskID: "task-1", ProjectID: "proj-1", BaseCommit: "ccc", BranchTip: "ddd",
 		StatsJSON: `{"v":2}`, DiffJSON: `{"diff":"new"}`,

@@ -13,10 +13,9 @@ import (
 	"mike/backend/testutil/testgit"
 )
 
-// uploadArgs describes one /api/fs/upload request the way the browser's drop zone
-// sends it: the target directory and the relative path are form fields, the bytes
-// are the "file" part. An empty relpath leaves the part's filename as the only
-// name, which is the shape a single-file drop arrives in.
+// uploadArgs describes one /api/fs/upload request as the browser's drop zone sends it: the target directory
+// and the relative path are form fields, the bytes are the "file" part. An empty relpath leaves the part's
+// filename as the only name, which is the shape a single-file drop arrives in.
 type uploadArgs struct {
 	projectID string
 	taskID    string
@@ -76,8 +75,8 @@ func uploadProject(t *testing.T, id string) (*Server, string) {
 	return s, dir
 }
 
-// TestFSUploadWritesFiles covers what the drop zone needs the endpoint to be:
-// binary-safe, able to create a directory tree, and unable to escape the project.
+// TestFSUploadWritesFiles covers what the drop zone needs: the endpoint is binary-safe, creates a directory
+// tree, and cannot escape the project.
 func TestFSUploadWritesFiles(t *testing.T) {
 	s, dir := uploadProject(t, "upload-basic")
 
@@ -101,8 +100,8 @@ func TestFSUploadWritesFiles(t *testing.T) {
 		}
 	})
 
-	// The reason /api/fs/write could not be reused: its `content` is a JSON string,
-	// so a PNG arriving through it is UTF-8-mangled before it is written.
+	// /api/fs/write cannot carry these bytes: its content field is a JSON string, so a PNG arriving through it
+	// is mangled by UTF-8 before it is written.
 	t.Run("binary bytes survive the transport", func(t *testing.T) {
 		raw := make([]byte, 256)
 		for i := range raw {
@@ -128,8 +127,8 @@ func TestFSUploadWritesFiles(t *testing.T) {
 		}
 	})
 
-	// A folder drop arrives as many requests; a part whose filename lost its
-	// directories (Go strips them) is the single-file case, so `relpath` is optional.
+	// A folder drop arrives as many requests; a part whose filename lost its directories (Go strips them) is
+	// the single-file case, so relpath is optional.
 	t.Run("relpath is optional and falls back to the part filename", func(t *testing.T) {
 		rr := uploadFile(t, s, uploadArgs{projectID: "upload-basic",
 			dir:       dir,
@@ -186,9 +185,8 @@ func TestFSUploadWritesFiles(t *testing.T) {
 	})
 }
 
-// TestFSUploadRejectsEscapes is the containment proof: `relpath` is the one new
-// client-supplied path component, and every way out of the project must be refused
-// before anything is created.
+// TestFSUploadRejectsEscapes holds the containment line: relpath is the one new client-supplied path
+// component, and every way out of the project is refused before anything is created.
 func TestFSUploadRejectsEscapes(t *testing.T) {
 	s, dir := uploadProject(t, "upload-escape")
 	outside := t.TempDir()
@@ -221,8 +219,7 @@ func TestFSUploadRejectsEscapes(t *testing.T) {
 		}
 	}
 
-	// The escape was aimed at a sibling temp dir: nothing may exist there, and the
-	// project must not have gained the tree either.
+	// The escape is aimed at a sibling temp dir: nothing exists there, and the project gains no tree either.
 	entries, err := os.ReadDir(outside)
 	if err != nil {
 		t.Fatal(err)
@@ -238,8 +235,8 @@ func TestFSUploadRejectsEscapes(t *testing.T) {
 	}
 }
 
-// TestFSUploadAsksBeforeOverwriting: replacing a file is the user's decision, so the
-// default answer is 409 and the client only sends overwrite after the dialog.
+// TestFSUploadAsksBeforeOverwriting answers 409 by default, because replacing a file is the user's decision;
+// the client sends overwrite only after the dialog.
 func TestFSUploadAsksBeforeOverwriting(t *testing.T) {
 	s, dir := uploadProject(t, "upload-overwrite")
 	target := filepath.Join(dir, "keep.txt")
@@ -283,8 +280,8 @@ func TestFSUploadAsksBeforeOverwriting(t *testing.T) {
 	}
 }
 
-// TestFSUploadRefusesDirectoryNames: a directory is not an overwrite candidate, and
-// replacing one would hide whatever is inside it.
+// TestFSUploadRefusesDirectoryNames refuses a directory as an overwrite candidate: replacing one hides
+// whatever is inside it.
 func TestFSUploadRefusesDirectoryNames(t *testing.T) {
 	s, dir := uploadProject(t, "upload-dir")
 	if err := os.Mkdir(filepath.Join(dir, "src"), 0755); err != nil {
@@ -309,8 +306,7 @@ func TestFSUploadRefusesDirectoryNames(t *testing.T) {
 	}
 }
 
-// TestFSUploadCapsFileSize proves the 20 MB limit is enforced on the wire rather
-// than trusted from the client's File.size.
+// TestFSUploadCapsFileSize enforces the 20 MB limit on the wire and does not trust the client's File.size.
 func TestFSUploadCapsFileSize(t *testing.T) {
 	s, dir := uploadProject(t, "upload-size")
 
@@ -340,8 +336,8 @@ func TestFSUploadCapsFileSize(t *testing.T) {
 	}
 }
 
-// TestFSUploadNeedsCSRF: the endpoint writes inside the project, so a cross-site
-// POST must not be able to plant a file there.
+// TestFSUploadNeedsCSRF requires the token: the endpoint writes inside the project, so a cross-site POST
+// cannot plant a file there.
 func TestFSUploadNeedsCSRF(t *testing.T) {
 	s, dir := uploadProject(t, "upload-csrf")
 
@@ -366,8 +362,8 @@ func TestFSUploadNeedsCSRF(t *testing.T) {
 	}
 }
 
-// TestFSUploadRejectsSymlinkEscape holds the same line /api/fs/write holds: a link
-// planted inside the project must not turn an upload into a write outside it.
+// TestFSUploadRejectsSymlinkEscape holds the same line /api/fs/write holds: a link planted inside the project
+// does not turn an upload into a write outside it.
 func TestFSUploadRejectsSymlinkEscape(t *testing.T) {
 	s, dir := uploadProject(t, "upload-symlink")
 	outside := t.TempDir()
@@ -398,10 +394,9 @@ func TestFSUploadRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
-// TestFSUploadIntoTaskWorktree is the task explorer's path: the same endpoint, the
-// `task` parameter deciding which checkout the drop lands in. The project's own
-// directory must stay untouched — a drop in a task's file list is not a change to
-// the branch the project is on.
+// TestFSUploadIntoTaskWorktree serves the task explorer: the same endpoint, with the task parameter deciding
+// which checkout the drop lands in. The project's own directory stays untouched; a drop in a task's file list
+// is not a change to the branch the project is on.
 func TestFSUploadIntoTaskWorktree(t *testing.T) {
 	s := testServer(t)
 	repo := t.TempDir()

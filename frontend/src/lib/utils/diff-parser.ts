@@ -3,11 +3,9 @@ import type { ApiDiffRow, DiffFile, DiffRow, InlineDiffSegment } from '$lib/type
 import { gitStatusColor } from '$lib/utils/git-status';
 
 /**
- * Compute a VS Code-style status badge for a diff file.
- * Uses explicit flags (isDeleted, isNewFile, origPath) instead of heuristics
- * to avoid misclassifying files with only removals as "deleted".
- *
- * Priority: Renamed (R) > Deleted (D) > Added (A) > Modified (M)
+ * getStatusBadge answers the status badge a diff file wears. It reads the parsed flags `isDeleted`,
+ * `isNewFile` and `origPath`, so a file whose rows are all removals is not called deleted. The panel
+ * takes its diff badges from here and nowhere else; a git status entry keeps its own badges.
  */
 export function getStatusBadge(file: DiffFile): { letter: string; color: string } {
     const letter = file.origPath ? 'R' : file.isDeleted ? 'D' : file.isNewFile ? 'A' : 'M';
@@ -23,10 +21,10 @@ export function getStatusBadge(file: DiffFile): { letter: string; color: string 
 const MAX_WORD_DIFF_CHARS = 2000;
 
 /**
- * Build inline word-level diff segments for a pair of removed/added lines.
- * Uses diffWordsWithSpace to find the exact changed portions within the line.
+ * buildModifiedSegments splits a removed/added pair into word-level segments.
  *
- * `null` when the pair is too large to diff inline; the caller then draws both rows as whole lines.
+ * It answers null when the pair is too large to diff inline; the caller then draws both rows as whole
+ * lines.
  */
 export function buildModifiedSegments(oldText: string, newText: string): {
     oldSegments: InlineDiffSegment[];
@@ -53,8 +51,8 @@ export function buildModifiedSegments(oldText: string, newText: string): {
 }
 
 /**
- * Post-process rows to add word-level inline diff segments for adjacent
- * removed/added blocks (e.g. rows parsed from a git patch which lack them).
+ * enrichRowsWithInlineSegments adds word-level segments to adjacent removed/added blocks, which is what
+ * rows handed over by the patch parser need: they arrive without any.
  */
 export function enrichRowsWithInlineSegments(rows: ApiDiffRow[]): DiffRow[] {
     const result: DiffRow[] = [];
@@ -68,14 +66,12 @@ export function enrichRowsWithInlineSegments(rows: ApiDiffRow[]): DiffRow[] {
             continue;
         }
 
-        // Collect contiguous removed rows
         const removedStart = index;
         while (index < rows.length && rows[index]?.variant === 'removed') {
             index++;
         }
         const removedBlock = rows.slice(removedStart, index);
 
-        // Collect contiguous added rows immediately following
         const addedStart = index;
         while (index < rows.length && rows[index]?.variant === 'added') {
             index++;
@@ -83,12 +79,10 @@ export function enrichRowsWithInlineSegments(rows: ApiDiffRow[]): DiffRow[] {
         const addedBlock = rows.slice(addedStart, index);
 
         if (addedBlock.length === 0) {
-            // Pure deletion — no pairing possible
             result.push(...removedBlock as DiffRow[]);
             continue;
         }
 
-        // Pair positionally and compute inline segments
         const pairCount = Math.min(removedBlock.length, addedBlock.length);
         for (let pi = 0; pi < pairCount; pi++) {
             const removedRow = removedBlock[pi];
@@ -108,10 +102,7 @@ export function enrichRowsWithInlineSegments(rows: ApiDiffRow[]): DiffRow[] {
     return result;
 }
 
-/**
- * Group consecutive context lines into collapsible blocks.
- * Returns an array of display items: either a single row or a collapsible block.
- */
+/** CollapsedBlock is consecutive context rows the panel folds behind one control. */
 interface CollapsedBlock {
     id: string;
     /** Where the block starts in the file's rows, so an expanded row knows its own position. */
@@ -123,8 +114,11 @@ export type DiffDisplayItem =
     | { type: 'row'; row: DiffRow; rowIndex: number }
     | { type: 'collapsed'; block: CollapsedBlock };
 
-/** The line a click on each row opens, indexed by row position. A removed row has no line in the file the
- *  editor opens, so it opens the new-side line its deletion sits against — `null` when there is no new side. */
+/**
+ * jumpTargets answers the line a click on each row opens, indexed by row position. A removed row has no
+ * line in the file the editor opens, so it opens the new-side line its deletion sits against — `null`
+ * when there is no new side.
+ */
 export function jumpTargets(rows: DiffRow[]): (number | null)[] {
     const newSide = rows.map(r => (r.variant === 'removed' ? null : r.lineNumber));
 
@@ -152,8 +146,8 @@ const MIN_COLLAPSE_LINES = 8;
 /** Number of context lines to keep visible around changes. */
 const CONTEXT_RADIUS = 3;
 
+/** buildDisplayItems folds long context runs into collapsible blocks and leaves every other row single. */
 export function buildDisplayItems(rows: DiffRow[]): DiffDisplayItem[] {
-    // Find indices of changed lines
     const changedIndices: number[] = [];
     for (let i = 0; i < rows.length; i++) {
         if (rows[i]?.variant !== 'context') {
@@ -161,7 +155,6 @@ export function buildDisplayItems(rows: DiffRow[]): DiffDisplayItem[] {
         }
     }
 
-    // Build set of context lines near changes (within CONTEXT_RADIUS)
     const nearbyContext = new Set<number>();
     for (const ci of changedIndices) {
         const start = Math.max(0, ci - CONTEXT_RADIUS);
@@ -192,7 +185,6 @@ export function buildDisplayItems(rows: DiffRow[]): DiffDisplayItem[] {
             continue;
         }
 
-        // Collect consecutive hideable lines
         const start = i;
         while (i < rows.length && shouldHide(i)) {
             i++;
@@ -200,7 +192,6 @@ export function buildDisplayItems(rows: DiffRow[]): DiffDisplayItem[] {
         const blockRows = rows.slice(start, i);
 
         if (blockRows.length < MIN_COLLAPSE_LINES) {
-            // Too small to collapse — show all
             for (let ri = start; ri < i; ri++) {
                 const row = rows[ri];
                 if (row) {
@@ -223,7 +214,7 @@ export function buildDisplayItems(rows: DiffRow[]): DiffDisplayItem[] {
     return items;
 }
 
-/** Truncate a path for display, keeping the file name (last segment) whole — the ellipsis
+/** truncatePath shortens a path for display, keeping the file name (last segment) whole — the ellipsis
  *  lands in the directory part. Only a name longer than the limit is end-truncated. */
 export function truncatePath(path: string, maxLength = 48): string {
     if (path.length <= maxLength) return path;
@@ -231,7 +222,8 @@ export function truncatePath(path: string, maxLength = 48): string {
     const filename = lastSlash < 0 ? path : path.slice(lastSlash + 1);
     const slash = lastSlash < 0 ? '' : '/';
 
-    // Name + '/' + ellipsis doesn't fit — drop the directory, end-truncate the name.
+    // When the name, the slash and the ellipsis do not fit, the label drops the directory and
+    // end-truncates the name.
     if (filename.length + slash.length + 1 > maxLength) {
         return filename.slice(0, maxLength - 1) + '…';
     }
@@ -252,7 +244,7 @@ export function truncatePath(path: string, maxLength = 48): string {
     return path.slice(0, head) + '…' + path.slice(tailStart);
 }
 
-/** A single row in a side-by-side diff view. */
+/** SideBySideRow is one row of a side-by-side diff view. */
 export interface SideBySideRow {
     leftLineNum: number | null;
     leftText: string;
@@ -263,11 +255,9 @@ export interface SideBySideRow {
 }
 
 /**
- * Convert unified diff rows into side-by-side pairs.
- * Paired removed/added lines appear on the same row (left/right).
- * Context lines appear in both columns.
- * Unpaired removed lines have an empty right side.
- * Unpaired added lines have an empty left side.
+ * buildSideBySideRows turns unified diff rows into side-by-side pairs. Paired removed/added lines appear
+ * on the same row, a context line appears in both columns, an unpaired removed line has an empty right
+ * side and an unpaired added line has an empty left side.
  */
 export function buildSideBySideRows(rows: DiffRow[]): SideBySideRow[] {
     const result: SideBySideRow[] = [];
@@ -278,7 +268,6 @@ export function buildSideBySideRows(rows: DiffRow[]): SideBySideRow[] {
         if (!row) { i++; continue; }
 
         if (row.variant === 'context') {
-            // Context line appears in both columns
             result.push({
                 leftLineNum: row.lineNumber,
                 leftText: row.text ?? '',
@@ -289,17 +278,14 @@ export function buildSideBySideRows(rows: DiffRow[]): SideBySideRow[] {
             });
             i++;
         } else if (row.variant === 'removed') {
-            // Collect contiguous removed block
             const removedStart = i;
             while (i < rows.length && rows[i]?.variant === 'removed') i++;
             const removedBlock = rows.slice(removedStart, i);
 
-            // Collect contiguous added block immediately following
             const addedStart = i;
             while (i < rows.length && rows[i]?.variant === 'added') i++;
             const addedBlock = rows.slice(addedStart, i);
 
-            // Pair positionally
             const pairCount = Math.min(removedBlock.length, addedBlock.length);
             for (let p = 0; p < pairCount; p++) {
                 const r = removedBlock[p]!;
@@ -313,7 +299,6 @@ export function buildSideBySideRows(rows: DiffRow[]): SideBySideRow[] {
                     rightVariant: 'added',
                 });
             }
-            // Unpaired removed lines
             for (let p = pairCount; p < removedBlock.length; p++) {
                 const r = removedBlock[p]!;
                 result.push({
@@ -325,7 +310,6 @@ export function buildSideBySideRows(rows: DiffRow[]): SideBySideRow[] {
                     rightVariant: '',
                 });
             }
-            // Unpaired added lines
             for (let p = pairCount; p < addedBlock.length; p++) {
                 const a = addedBlock[p]!;
                 result.push({
@@ -338,7 +322,6 @@ export function buildSideBySideRows(rows: DiffRow[]): SideBySideRow[] {
                 });
             }
         } else if (row.variant === 'added') {
-            // Standalone added line (no preceding removed block)
             result.push({
                 leftLineNum: null,
                 leftText: '',

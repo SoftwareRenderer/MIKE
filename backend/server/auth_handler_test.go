@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-// TestAuthRequestRejections is the auth endpoint's rejection matrix: one row per way a request may be
-// turned away, differing only in method, path, body and the status the caller gets back. Each row gets
-// its own server so the ceremony rate-limit budget (per IP per minute) can't be exhausted by an earlier
-// row and report a 429 as a wrong verdict.
+// TestAuthRequestRejections answers the auth endpoint's rejection matrix: one row per way a request is
+// turned away, differing only in method, path, body and the status the caller gets back. Each row gets its
+// own server, because the ceremony rate limit counts requests per IP per minute and an earlier row's
+// budget would report a 429 as a wrong verdict.
 func TestAuthRequestRejections(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -33,7 +33,7 @@ func TestAuthRequestRejections(t *testing.T) {
 			want:   http.StatusUnauthorized,
 		},
 		{
-			// The finish half has nothing to verify against until begin has run.
+			// finish has nothing to verify against until begin runs.
 			name:   "registration finish without a ticket",
 			method: http.MethodPost,
 			path:   "/api/auth/passkey/register/finish",
@@ -42,8 +42,8 @@ func TestAuthRequestRejections(t *testing.T) {
 		},
 		{
 			// Only POST is public on a ceremony route, so middleware gates GET before the handler runs.
-			// An unpaired install's sign-in answers 404, which TestMiddlewareAuthenticationGating holds: it
-			// posts the same route with the same expectation.
+			// The 404 an unpaired install answers for the same route is in
+			// TestMiddlewareAuthenticationGating().
 			name:   "GET on a ceremony endpoint",
 			method: http.MethodGet,
 			path:   "/api/auth/passkey/assert/begin",
@@ -92,10 +92,10 @@ func TestAuthRequestRejections(t *testing.T) {
 	}
 }
 
-// TestAuthSessionAnswersTheLoginFormAndNothingElse is the login form's branch and its ceiling in one
-// pass: the unpaired install, the paired install with no session, and the signed-in browser. Two
-// booleans decide which form the browser shows; a CSRF token rides only on the answer for a session
-// that exists; no credential detail rides on any of them.
+// TestAuthSessionAnswersTheLoginFormAndNothingElse answers the login form for the unpaired install, the
+// paired install with no session, and the signed-in browser. Two booleans decide which form the browser
+// shows; a CSRF token rides only on the answer for a session that exists; no credential detail rides on
+// any of them.
 func TestAuthSessionAnswersTheLoginFormAndNothingElse(t *testing.T) {
 	s := testServer(t)
 
@@ -115,8 +115,8 @@ func TestAuthSessionAnswersTheLoginFormAndNothingElse(t *testing.T) {
 	if unpaired["has_passkey"] != false {
 		t.Errorf("has_passkey = %v; want false on an unpaired install", unpaired["has_passkey"])
 	}
-	// The pairing notice offers the CA download only when this server would answer one, and this is the
-	// only answer an unauthenticated browser can get.
+	// The pairing notice offers the CA download only when this server serves one, and this is the only
+	// answer an unauthenticated browser gets.
 	if unpaired["tls_ca_available"] != true {
 		t.Errorf("tls_ca_available = %v; want true with the local CA this test server runs", unpaired["tls_ca_available"])
 	}
@@ -127,7 +127,7 @@ func TestAuthSessionAnswersTheLoginFormAndNothingElse(t *testing.T) {
 	_, cookie := registerTestPasskey(t, s)
 
 	// The gate's other branch, still with no session: the install can sign in, so the form offers the
-	// passkey rather than the code field.
+	// passkey instead of the code field.
 	paired := ask("")
 	if paired["has_passkey"] != true {
 		t.Errorf("has_passkey = %v; want true once a credential is registered", paired["has_passkey"])
@@ -156,8 +156,8 @@ func TestAuthSessionAnswersTheLoginFormAndNothingElse(t *testing.T) {
 	}
 }
 
-// TestAuthSessionNamesTheBrowserThatAsked: the form's prefilled label comes from this answer, read by the
-// function that names a row nobody named.
+// TestAuthSessionNamesTheBrowserThatAsked answers the device label the session form prefills, which the
+// answer derives from the request's User-Agent.
 func TestAuthSessionNamesTheBrowserThatAsked(t *testing.T) {
 	s := testServer(t)
 
@@ -168,7 +168,7 @@ func TestAuthSessionNamesTheBrowserThatAsked(t *testing.T) {
 		t.Errorf("device_name = %v; want the label this User-Agent reads as", body["device_name"])
 	}
 
-	// An unreadable User-Agent gets no name, not the placeholder a stored row gets.
+	// An unreadable User-Agent gets no name; a stored row's placeholder belongs to a different answer.
 	unreadable := testRequest(http.MethodGet, "/api/auth/session", nil)
 	unreadable.Header.Set("User-Agent", "Go-http-client/1.1")
 	if body := mustJSON[map[string]any](t, testResponse(t, s, unreadable).Body); body["device_name"] != nil {
@@ -176,10 +176,9 @@ func TestAuthSessionNamesTheBrowserThatAsked(t *testing.T) {
 	}
 }
 
-// TestAuthLogoutEndsTheSessionAndClearsTheCookie: the browser drops only a cookie whose attributes
-// match the one it holds, so a clearing response that lost HttpOnly or SameSite=Lax leaves the session
-// live in the jar while the screen says signed out. Both halves are the same decision: the answer to
-// the click has to end the session for the browser as well as in the store.
+// TestAuthLogoutEndsTheSessionAndClearsTheCookie ends the session in the store and in the browser's jar.
+// A browser drops only a cookie whose attributes match the one it holds, so a clearing response that lost
+// HttpOnly or SameSite=Lax leaves the session live while the screen says signed out.
 func TestAuthLogoutEndsTheSessionAndClearsTheCookie(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)

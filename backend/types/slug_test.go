@@ -141,7 +141,7 @@ func TestTaskBranchSlugPrefix(t *testing.T) {
 		}
 	})
 
-	// The contract the GC and Main-thread recovery actually rely on: a branch name built the way the
+	// The contract the GC and Main-thread recovery rely on: a branch name built the way the
 	// executor builds one parses back to exactly TaskBranchPrefix+slug+"-", the same string
 	// taskSlugPrefixSet records for the task.
 	t.Run("parses a branch the executor writes", func(t *testing.T) {

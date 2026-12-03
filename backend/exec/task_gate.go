@@ -69,17 +69,15 @@ func (te *TaskExecutor) acquireTaskSlot(setup *taskExecSetup, providerURL string
 	providerURL = strings.TrimRight(providerURL, "/")
 	concurrency := te.configStore.GetProviderConcurrency(providerURL)
 
-	// allowed Pending: queued for a slot is real pending work.
-	// Show the task as started-but-pending while waiting for a slot:
-	// In Progress column with the "Pending" badge.
+	// A task queued for a slot is real pending work, so it shows started-but-pending: the In Progress
+	// column with the "Pending" badge.
 	setup.task.Status = types.StatusInProgress
 	setup.task.ExecutionState = types.ExecStateIdle
 	te.persistTask(setup)
 	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 
-	// Queue status polling — runs while waiting for a slot, reporting this
-	// task's own position (its queue entry is handed to the poller via the
-	// onEnqueued callback as soon as it is enqueued).
+	// Queue status polling reports this task's own position while it waits; the task's queue entry is
+	// handed to the poller by the onEnqueued callback as soon as it is enqueued.
 	onEnqueued, queueDone := te.startGateQueuePoller(te.taskGate, providerURL, setup.projectID, setup.task.ID, setup.ctx)
 	defer close(queueDone)
 
@@ -98,15 +96,13 @@ func (te *TaskExecutor) acquireTaskSlot(setup *taskExecSetup, providerURL string
 
 	setup.taskSlotURL = providerURL
 
-	// Slot granted — the task is actually running now.
 	setup.task.ExecutionState = types.ExecStateRunning
 	te.persistTaskClaiming(setup)
 	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 	return true
 }
 
-// releaseTaskSlot releases the running-task slot held by this execution
-// (no-op when no slot is held).
+// releaseTaskSlot returns the running-task slot this execution holds; it does nothing when no slot is held.
 func (te *TaskExecutor) releaseTaskSlot(setup *taskExecSetup) {
 	if setup.taskSlotURL == "" {
 		return
@@ -192,11 +188,10 @@ func (te *TaskExecutor) releaseMemSlot(setup *taskExecSetup) {
 	setup.memAcquiredMB = 0
 }
 
-// syncTaskSlot ensures the execution holds a slot for wantURL: a no-op when
-// already holding it, otherwise releases any slot on another provider and
-// acquires wantURL (blocking, with queue status — the task may show as
-// Pending while the new provider is saturated). Returns false if the
-// context was cancelled while waiting.
+// syncTaskSlot ensures the execution holds a slot for wantURL: a no-op when it already holds one,
+// otherwise it releases any slot on another provider and acquires wantURL, blocking with queue status, so the
+// task may show as Pending while the new provider is saturated. It returns false when the context was
+// cancelled while waiting.
 func (te *TaskExecutor) syncTaskSlot(setup *taskExecSetup, wantURL string) bool {
 	wantURL = strings.TrimRight(wantURL, "/")
 	if setup.taskSlotURL == wantURL {

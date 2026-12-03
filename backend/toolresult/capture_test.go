@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// The capture cap exists because toolresult.Truncate is too late: by the time a result is truncated for
-// the LLM the whole output is already in memory. These pin the earlier point.
+// TestCapture* pins the cap that runs while output is still arriving; Truncate runs later, once the
+// whole result is in memory.
 
 func TestCaptureKeepsSmallOutputUntouched(t *testing.T) {
 	c := toolresult.NewCapture()
@@ -28,7 +28,7 @@ func TestCaptureKeepsSmallOutputUntouched(t *testing.T) {
 func TestCaptureBoundsAVeryLargeCommand(t *testing.T) {
 	c := toolresult.NewCapture()
 
-	// 4× the cap, in chunks the size a pipe copier actually hands over.
+	// 4× the cap, in chunks the size a pipe copier hands over.
 	const total = 4 * toolresult.MaxCaptureBytes
 	chunk := strings.Repeat("x", 32*1024)
 	wantDropped := 0
@@ -39,7 +39,7 @@ func TestCaptureBoundsAVeryLargeCommand(t *testing.T) {
 		}
 		wantDropped += len(chunk)
 	}
-	// Everything past the cap was dropped.
+	// Everything past the cap is dropped.
 	wantDropped -= toolresult.MaxCaptureBytes
 
 	got := c.String()
@@ -53,12 +53,12 @@ func TestCaptureBoundsAVeryLargeCommand(t *testing.T) {
 	if !truncated || dropped != wantDropped {
 		t.Errorf("Truncated() = (%v, %d), want (true, %d)", truncated, dropped, wantDropped)
 	}
-	// The marker names the limit and the amount dropped, so a cut never reads as an ending.
+	// The marker names the limit and the amount dropped, so a cut does not read as an ending.
 	if !strings.Contains(got, fmt.Sprint(toolresult.MaxCaptureBytes)) || !strings.Contains(got, fmt.Sprint(dropped)) {
 		t.Errorf("marker must name the cap and what was dropped: %s", got[len(got)-120:])
 	}
-	// A capture that stopped is not a command that ended: writes stay accepted (and reported
-	// in full) so the copier never aborts.
+	// A full capture is not a finished command: Write keeps accepting and reporting the full
+	// length, so the copier does not abort.
 	if n, err := io.WriteString(c, "still going"); err != nil || n != 11 {
 		t.Errorf("write after the cap = (%d, %v)", n, err)
 	}

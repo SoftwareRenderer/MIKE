@@ -28,8 +28,8 @@ type configPref interface {
 	merge(u *configUpdates, cfg *types.Config)
 }
 
-// parsePtr parses a string to a *T using parse. Returns a nil pointer if the string is empty, which is
-// how an unanswered row reads: absent, not zero.
+// parsePtr parses a string to a *T using parse. A nil pointer is the answer for an empty string, which
+// is how an unanswered row reads: absent, not zero.
 func parsePtr[T any](s string, parse func(string) (T, error)) (*T, error) {
 	if s == "" {
 		return nil, nil
@@ -41,27 +41,26 @@ func parsePtr[T any](s string, parse func(string) (T, error)) (*T, error) {
 	return &v, nil
 }
 
-// parseBoolPtr parses a string to a *bool. Returns nil pointer if the string is empty.
+// parseBoolPtr parses a string to a *bool.
 func parseBoolPtr(s string) (*bool, error) {
 	return parsePtr(s, strconv.ParseBool)
 }
 
-// parseIntPtr parses a string to a *int. Returns nil pointer if the string is empty.
+// parseIntPtr parses a string to a *int.
 func parseIntPtr(s string) (*int, error) {
 	return parsePtr(s, strconv.Atoi)
 }
 
-// decodePtr stores one row of a preference whose field is a pointer. A row that will not parse leaves the
-// field unanswered, the same as a row that was never written.
+// decodePtr stores one row of a preference whose field is a pointer. A row that does not parse leaves
+// the field unanswered, the same as a row that was never written.
 func decodePtr[T any](raw string, cfg *types.Config, parse func(string) (*T, error), set func(*types.Config, *T)) {
 	if v, err := parse(raw); err == nil && v != nil {
 		set(cfg, v)
 	}
 }
 
-// encodePtr renders one row of a preference whose field is a pointer. A nil field has no answer to store,
-// so ok is false: the key stays out of the response and the client uses its own default. format runs only
-// when the field is not nil.
+// encodePtr renders one row of a preference whose field is a pointer. A nil field has no answer to
+// store, so ok is false: the key stays out of the response and the client uses its own default.
 func encodePtr[T any](v *T, format func(T) string) (string, bool, error) {
 	if v == nil {
 		return "", false, nil
@@ -70,7 +69,8 @@ func encodePtr[T any](v *T, format func(T) string) (string, bool, error) {
 }
 
 // stringPref is a row that stores a plain string. An absent row reads as "", so the empty string is
-// both "never answered" and "cleared" — which is how the worker and utility provider/model pairs work.
+// both "never answered" and "cleared", which is how the worker and utility provider and model pairs
+// work.
 type stringPref struct {
 	key string
 	get func(*types.Config) string
@@ -145,9 +145,9 @@ func (p modePref) decode(raw string, cfg *types.Config) {
 	if raw == "" {
 		return
 	}
-	// A stored value is coerced rather than rejected: reading a row written by an older build must not
-	// fail the read, and the only thing that can be done with a mode nothing dispatches on is fall
-	// back. Writing one is a different story — see configUpdates.modeOr, which refuses it.
+	// A stored value is coerced rather than rejected: reading a row an older build wrote must not fail
+	// the read, and a mode nothing dispatches on can only fall back. A write is refused; see
+	// `configUpdates.modeOr`.
 	mode, valid := types.ParseOperatingMode(raw)
 	if !valid {
 		mode = types.ModeAct
@@ -304,10 +304,10 @@ var (
 		set: func(c *types.Config, v *types.KeyboardShortcuts) { c.KeyboardShortcuts = v },
 	}
 
-	// configPrefs is the whole table, in the order a full read asks for its rows. The write ladder and
-	// the PUT merge follow that order; every entry moves a different field, so the order decides only
-	// which row a save touches first. TestPreferenceTableCoversEveryPreference fails when a preference
-	// joins types.Config and is left out here.
+	// configPrefs is the whole table, in the order a full read asks for its rows. Every entry moves a
+	// different field, so the order decides only which row a save touches first.
+	// TestPreferenceTableCoversEveryPreference fails when a preference joins types.Config and is left
+	// out here.
 	configPrefs = []configPref{
 		prefWorkerProvider, prefWorkerModel, prefUtilityProvider, prefUtilityModel,
 		prefDefaultAutoCommit, prefDefaultAutoMerge, prefDefaultSubtasksAutoMerge,
@@ -316,8 +316,8 @@ var (
 		prefAutoMaximizeChatMobile, prefCollapseReasoning, prefReclaimIdleSandbox, prefLoopBreaker, prefShortcuts,
 	}
 
-	// configRowKeys are the rows a full config read wants, in one query. Derived from the table, so the
-	// read list cannot disagree with the write list.
+	// configRowKeys are the rows one full config read fetches in a single query. It comes from the
+	// table, so the read list cannot disagree with the write list.
 	configRowKeys = rowKeys(configPrefs)
 )
 
@@ -329,9 +329,9 @@ func rowKeys(prefs []configPref) []string {
 	return keys
 }
 
-// storedFlag reads one flag row straight from the table. A preference read that needs one value and
-// not the whole view takes its key from a table entry rather than a literal, so a row rename cannot
-// leave it behind. No row, an unreadable row and an unanswered row all read as off.
+// storedFlag reads one flag row straight from the table. A preference read that needs one value and not
+// the whole view takes its key from a table entry rather than a literal, so a row rename cannot leave it
+// behind. No row, an unreadable row and an unanswered row all read as off.
 func (cs *ConfigStore) storedFlag(p flagPref) bool {
 	raw, _ := cs.db.GetConfigValue(p.key)
 	v, err := parseBoolPtr(raw)
@@ -339,7 +339,7 @@ func (cs *ConfigStore) storedFlag(p flagPref) bool {
 }
 
 // storedInt reads one int row. ok=false covers both the absent row and the row that is not a number,
-// and what to answer with then is the caller's, not this reader's.
+// so what to answer with stays the caller's decision.
 func (cs *ConfigStore) storedInt(p intPref) (int, bool) {
 	raw, err := cs.db.GetConfigValue(p.key)
 	if err != nil {

@@ -27,8 +27,8 @@ func TestNormalizeBashTimeout(t *testing.T) {
 	}
 }
 
-// A command that never exits is stopped by the timeout argument, not pinned in the bash
-// tool until the task is stopped.
+// TestExecCommandStream_HonoursTimeout stops a command that never exits by the timeout argument, instead
+// of pinning it in the bash tool until the task is stopped.
 func TestExecCommandStream_HonoursTimeout(t *testing.T) {
 	start := time.Now()
 	out, err := execCommandStream(context.Background(), t.TempDir(), "echo working; sleep 30", 1, nil)
@@ -49,9 +49,9 @@ func TestExecCommandStream_HonoursTimeout(t *testing.T) {
 	}
 }
 
-// A command that detaches a child (`npm run dev &`) must return as soon as the
-// command itself exits: the child holds the pipe write ends, so waiting for EOF
-// would hang forever.
+// TestExecCommandStream_BackgroundChildDoesNotHang returns a command that detaches a child
+// (`npm run dev &`) as soon as the command itself exits: the child holds the pipe write ends, so waiting
+// for EOF would hang forever.
 func TestExecCommandStream_BackgroundChildDoesNotHang(t *testing.T) {
 	start := time.Now()
 	// Short sleep: the detached child would otherwise linger in the test env.
@@ -69,8 +69,9 @@ func TestExecCommandStream_BackgroundChildDoesNotHang(t *testing.T) {
 	}
 }
 
-// Killing only the direct child leaves grandchildren running with the pipes still
-// open — the exact shape of the "still running" report.
+// TestExecCommandStream_KillsProcessGroupOnTimeout kills the whole process group: stopping only the direct
+// child leaves grandchildren running with the pipes still open — the exact shape of the "still running"
+// report.
 func TestExecCommandStream_KillsProcessGroupOnTimeout(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "grandchild.pid")
@@ -136,7 +137,7 @@ func TestExecCommandStream_UsesWorktreeDir(t *testing.T) {
 	}
 }
 
-// A command whose last line has no newline must still be reported.
+// TestExecCommandStream_TrailingLineWithoutNewline reports a command whose last line has no newline.
 func TestExecCommandStream_TrailingLineWithoutNewline(t *testing.T) {
 	var streamed []string
 	out, err := execCommandStream(context.Background(), t.TempDir(), "printf 'no-newline'", 10,
@@ -152,7 +153,8 @@ func TestExecCommandStream_TrailingLineWithoutNewline(t *testing.T) {
 	}
 }
 
-// End-to-end through executeTool: the model must be told the command timed out.
+// TestExecuteTool_Bash_DirectTimeout tells the model, end to end through executeTool, that the command
+// timed out.
 func TestExecuteTool_Bash_DirectTimeout(t *testing.T) {
 	te := newBareTestExecutor(t)
 	result, ok := te.executeTool(context.Background(), "bash", map[string]any{
@@ -167,8 +169,8 @@ func TestExecuteTool_Bash_DirectTimeout(t *testing.T) {
 	}
 }
 
-// Security: host-mode tool commands are LLM-driven, so they get the allowlisted
-// environment — the server's MIKE_* secrets must never reach them, where a prompt-injected
+// TestExecCommandStream_EnvIsAllowlisted gives host-mode tool commands the allowlisted environment: they
+// are LLM-driven, so the server's MIKE_* secrets must never reach them, where a prompt-injected
 // `curl …?d=$(env)` would exfiltrate the key that decrypts the stored provider keys.
 func TestExecCommandStream_EnvIsAllowlisted(t *testing.T) {
 	t.Setenv("MIKE_ENCRYPTION_KEY", "s3cret-encryption-key")

@@ -17,11 +17,11 @@ import (
 
 // The host-root jail on the three no-project file endpoints: the picker (GET /api/fs), its mkdir,
 // and git init. A request naming a project is jailed to that project by validateFSPath instead.
-// HOME is set before the server is built, because NewServer decides the roots once.
+// HOME is set before the server is built, because NewServer() decides the roots once.
 
 // jailedHostRootServer returns a server whose home is home and whose jail is closed, plus a
 // logged-in session. outside is a second directory that is outside every root. HOME is set before the
-// server is built because NewServer decides the roots once, and the widening is refused in the
+// server is built because NewServer() decides the roots once, and the widening is refused in the
 // configuration rather than in the environment, so a developer's own shell cannot decide the outcome.
 func jailedHostRootServer(t *testing.T) (s *Server, home, outside, cookie, csrf string) {
 	t.Helper()
@@ -70,7 +70,7 @@ func TestFSBrowseIsJailedToTheHostRoots(t *testing.T) {
 		}
 	}
 
-	// A declared directory (the workspace dir NewServer passed in) is a root.
+	// A declared directory (the workspace dir NewServer() passed in) is a root.
 	ws := s.configStore.WorkspaceDir()
 	if rr := getFS(t, s, cookie, csrf, "path="+ws); rr.Code != http.StatusOK {
 		t.Errorf("listing the declared workspace dir = %d, want 200: %s", rr.Code, rr.Body.String())
@@ -111,8 +111,8 @@ func TestFSBrowseIsJailedToTheHostRoots(t *testing.T) {
 	}
 }
 
-// A listing of a directory that merely does not exist stays the 404 it always was
-// — the jail must not turn every miss into a 403.
+// TestFSBrowseStillReportsAMissingDirectoryAsNotFound keeps the 404 of a directory that merely does not
+// exist: the jail turns no miss into a 403.
 func TestFSBrowseStillReportsAMissingDirectoryAsNotFound(t *testing.T) {
 	s, home, _, cookie, csrf := jailedHostRootServer(t)
 	rr := getFS(t, s, cookie, csrf, "path="+filepath.Join(home, "nope"))
@@ -211,8 +211,8 @@ func TestFSInitGitIsJailedToTheHostRoots(t *testing.T) {
 	}
 }
 
-// The two jails are chosen by whether a project is in the request. A registered project
-// outside home must stay browsable while jailed — the jail gates adding a project, not using
+// TestProjectScopedListingIgnoresTheHostJail chooses the two jails by whether a project is in the request. A
+// registered project outside home stays browsable while jailed: the jail gates adding a project, not using
 // one that is already there.
 func TestProjectScopedListingIgnoresTheHostJail(t *testing.T) {
 	s, _, outside, cookie, csrf := jailedHostRootServer(t)
@@ -255,8 +255,8 @@ func TestHomeEndpointReportsTheHome(t *testing.T) {
 	}
 }
 
-// TestFSInitGitRefusesANamePlantedAsALink (security): a link standing at README.md is written
-// wherever it points, which can be outside every host root and is not reported anywhere else.
+// TestFSInitGitRefusesANamePlantedAsALink refuses a link standing at README.md: it is written wherever it
+// points, which can be outside every host root and is not reported anywhere else.
 func TestFSInitGitRefusesANamePlantedAsALink(t *testing.T) {
 	s, home, outside, cookie, csrf := jailedHostRootServer(t)
 	stampTestIdentity(t, "Test Author", "test@example.com")
@@ -290,8 +290,8 @@ func TestFSInitGitRefusesANamePlantedAsALink(t *testing.T) {
 	}
 }
 
-// TestFSInitGitLeavesACommittedReadme (feature): the picker's "initialize git repository" leaves a
-// repository with one commit holding README.md, not a bare `git init` and not an untracked file.
+// TestFSInitGitLeavesACommittedReadme leaves a repository with one commit holding README.md, not a bare git init
+// and not an untracked file.
 func TestFSInitGitLeavesACommittedReadme(t *testing.T) {
 	s, home, _, cookie, csrf := jailedHostRootServer(t)
 	stampTestIdentity(t, "Test Author", "test@example.com")

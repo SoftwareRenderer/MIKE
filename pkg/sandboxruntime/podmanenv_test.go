@@ -117,9 +117,9 @@ func TestPodmanCommandSetsEnvAndWaitDelay(t *testing.T) {
 }
 
 // TestPodmanCommandIsTheOnlySpawnPoint is the podman counterpart of backend/git's
-// TestNoGitSubprocessSpawnsOutsideGit. There were five podman spawn points and one of them
-// (RegistryClient.PullImage) had already drifted out of the "every podman subprocess carries
-// WaitDelay" rule; a source walk is what keeps the rule from drifting again.
+// TestNoGitSubprocessSpawnsOutsideGit. A podman spawn outside the constructor carries neither the scrubbed
+// environment nor the WaitDelay, and one call site had already drifted that way; a source walk is what
+// keeps the rule from drifting again.
 func TestPodmanCommandIsTheOnlySpawnPoint(t *testing.T) {
 	root := moduleRoot(t)
 

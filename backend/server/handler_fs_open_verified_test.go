@@ -26,7 +26,7 @@ func answeredIn(t *testing.T, within time.Duration, what string, run func() *htt
 	}
 }
 
-// mkFifo plants a FIFO — the one file whose open waits.
+// mkFifo creates a FIFO — the one file whose open waits.
 func mkFifo(t *testing.T, path string) {
 	t.Helper()
 	if err := syscall.Mkfifo(path, 0o644); err != nil {
@@ -34,8 +34,9 @@ func mkFifo(t *testing.T, path string) {
 	}
 }
 
-// TestFSReadRefusesANameThatIsNotARegularFile: the working-tree read is a host read of a project-scoped
-// request, and an irregular name is a refusal, never a request parked on the task's next write.
+// TestFSReadRefusesANameThatIsNotARegularFile refuses an irregular name on the working-tree read, a host read
+// of a project-scoped request. An irregular name is a refusal, never a request parked on the task's next
+// write.
 func TestFSReadRefusesANameThatIsNotARegularFile(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -66,8 +67,8 @@ func TestFSReadRefusesANameThatIsNotARegularFile(t *testing.T) {
 	}
 }
 
-// TestPreviewAssetRefusesANameThatIsNotARegularFile: a preview asset is streamed straight to the
-// response, and every other failure of that read is already a 404.
+// TestPreviewAssetRefusesANameThatIsNotARegularFile refuses an irregular name on a preview asset, which is
+// streamed straight to the response; every other failure of that read is already a 404.
 func TestPreviewAssetRefusesANameThatIsNotARegularFile(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)

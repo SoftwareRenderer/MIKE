@@ -79,8 +79,8 @@ function collapse(digits: string): string | null {
 }
 
 /**
- * The new color in the old token's clothes: the case kept, the shorthand kept when the color fits it, and
- * the alpha digits kept unless `alpha` brings its own — a color input answers six digits with no alpha.
+ * formatHexColor writes the new color in the token it replaces: the case kept, the shorthand kept when the
+ * color fits it, and the alpha digits kept unless `alpha` brings its own (a color input gives six digits).
  */
 export function formatHexColor(original: string, rgb: RGB, alpha?: string | null): string {
     const parsed = parseHexColor(original);

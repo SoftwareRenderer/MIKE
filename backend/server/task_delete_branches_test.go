@@ -104,9 +104,10 @@ func TestClearDoneRemovesEveryBranchAndRegistration(t *testing.T) {
 	}
 }
 
-// A fork leaves the worktree on thread/<id> and stores that branch in task.branch, so the delete hits
-// a branch the registration still holds. The inactive thread is the other half: the sweep walks every
-// thread row the task owns, not just the one on screen, or a fork nobody is looking at keeps its branch.
+// TestTaskDeleteRemovesForkThreadBranch deletes the branch the registration still holds: a fork leaves the
+// worktree on thread/<id> and stores that branch in task.branch. The inactive thread is the other half: the
+// sweep walks every thread row the task owns, not only the one on screen, or a fork nobody is looking at keeps
+// its branch.
 func TestTaskDeleteRemovesForkThreadBranch(t *testing.T) {
 	s := testServer(t)
 	projID, projDir := createTestProjectWithPath(t, s)
@@ -155,10 +156,10 @@ func TestTaskDeleteRemovesForkThreadBranch(t *testing.T) {
 	}
 }
 
-// The branch sweep that runs with a delete names exactly the refs no remaining row holds. The deleted
-// task's own branch and a task/* left by a run that died both go; a branch a live task's row still
-// names stays, which is the half a sweep keyed on the prefix alone would get wrong. The registration
-// goes with the directory, or git would refuse the branch as "used by worktree at …".
+// TestTaskDeletePrunesTheBranchesNoRowHolds names, with a delete, exactly the refs no remaining row holds. The
+// branch of the deleted task and a task/* left by a run that died both go; a branch a live task's row still
+// names stays, which is the half a sweep keyed on the prefix alone would get wrong. The registration goes with
+// the directory, or git would refuse the branch as "used by worktree at …".
 func TestTaskDeletePrunesTheBranchesNoRowHolds(t *testing.T) {
 	s := testServer(t)
 	projID, projDir := createTestProjectWithPath(t, s)

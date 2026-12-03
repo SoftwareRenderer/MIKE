@@ -23,7 +23,6 @@
     let pricingExpanded = $state(false);
     let powerExpanded = $state(false);
 
-    // Auto-expand sections that have non-zero values
     $effect(() => {
         const hasPricing = provider.input_price > 0 || provider.output_price > 0 || provider.cache_read_price > 0 || provider.cache_write_price > 0;
         const hasPower = provider.power_consumption_w > 0 || provider.electricity_cost_per_kwh > 0;
@@ -32,7 +31,6 @@
     });
 </script>
 
-<!-- Pricing Section (provider-level defaults) -->
 <div class="pricing-section">
     <button type="button" class="pricing-header" onclick={() => pricingExpanded = !pricingExpanded} aria-expanded={pricingExpanded}>
         <span class="pricing-label">{t('settings.pricing.title')}</span>
@@ -82,7 +80,6 @@
     {/if}
 </div>
 
-<!-- Power & Electricity Section (provider-level defaults) -->
 <div class="currency-section">
     <button type="button" class="currency-header" onclick={() => powerExpanded = !powerExpanded} aria-expanded={powerExpanded}>
         <span class="currency-label">{t('settings.pricing.powerTitle')}</span>

@@ -25,7 +25,7 @@
     import { t, type MessageKey } from '$lib/i18n';
     import discardIcon from '$lib/assets/icons/discard.svg?raw';
 
-    // UI extension injection point — re-render when extensions change
+    // The injection point re-renders when an extension changes.
     $effect(() => {
         const _v = uiInjector.getPointVersion(INJECTION_POINTS.TASK_CARD);
         uiInjector.refreshSlot(INJECTION_POINTS.TASK_CARD, { component: 'Card', taskId: task.id, projectId });
@@ -34,26 +34,24 @@
     let { task, columnId, projectId, childrenMap, expandedTasks, onToggleExpanded, onCreateChildTask, columnColor, inline = true, onSelect, parentSelected = false, showSubtaskBorder = false, onRefreshBoard, multiSelect, outline }: { task: Task; columnId: string; projectId?: string; childrenMap?: Map<string, Task[]>; expandedTasks?: Set<string>; onToggleExpanded?: (taskId: string) => void; onCreateChildTask?: (parentId: string) => void; columnColor?: string; inline?: boolean; onSelect?: (task: Task) => void; parentSelected?: boolean; showSubtaskBorder?: boolean; onRefreshBoard?: () => void; multiSelect?: MultiSelect | null; /** Set when this card is a row of another card's outline; a row lists no outline of its own, and carries the model its parent runs on. */
     outline?: { parentModel: { url: string; model: string } } } = $props();
 
-    // Track if this task has queued offline actions (for diagonal fade effect)
+    // Whether this task has queued offline actions, which draw the diagonal fade.
     let taskHasQueuedActions = $state(false);
     let taskIsQueuedDelete = $state(false);
 
-    // Safety net: stop title generating spinner after a timeout (in case backend
-    // broadcast is lost). Backend has a 30s timeout; we add 15s buffer.
+    // The spinner also stops on this timeout, in case the backend broadcast is lost. The backend allows
+    // 30s; the card waits 15s longer.
     const TITLE_GEN_TIMEOUT_MS = 45_000;
     let titleGenTimer: ReturnType<typeof setTimeout> | null = null;
     $effect(() => {
         if (task.title_generating) {
-            // Reset the timer whenever title_generating becomes true
             if (titleGenTimer) clearTimeout(titleGenTimer);
             titleGenTimer = setTimeout(() => {
-                // Title generation took too long — clear the flag locally
-                // so the spinner stops even if the backend broadcast was lost.
+            // Title generation took too long: the flag is cleared locally so the spinner stops even if
+            // the backend broadcast was lost.
                 task.title_generating = false;
                 updateTaskInBoard(appStore, task.id, task);
             }, TITLE_GEN_TIMEOUT_MS);
         } else {
-            // Title generation finished — clear the safety timer
             if (titleGenTimer) {
                 clearTimeout(titleGenTimer);
                 titleGenTimer = null;
@@ -72,7 +70,7 @@
     }
     let unsubscribeQueue: (() => void) | null = null;
     onMount(() => {
-        // Defer so IndexedDB queue is loaded before check
+        // Deferred so the IndexedDB queue is loaded before the check.
         queueMicrotask(checkQueuedActions);
         unsubscribeQueue = onQueueChanged(checkQueuedActions);
     });
@@ -80,7 +78,6 @@
         unsubscribeQueue?.();
     });
 
-    // Children of this task (from the map passed by Board)
     let children = $derived(childrenMap?.get(task.id) ?? []);
     let hasChildren = $derived(children.length > 0);
 
@@ -112,7 +109,7 @@
         }));
     });
 
-    /** Collect all descendant task IDs recursively from childrenMap. */
+    /** collectDescendantIds answers every descendant task id below a task. */
     function collectDescendantIds(taskId: string): string[] {
         const ids: string[] = [];
         const directChildren = childrenMap?.get(taskId) ?? [];
@@ -123,14 +120,13 @@
         return ids;
     }
 
-    /** Toggle a task's multi-select state, recursively including all descendants. */
+    /** toggleWithDescendants flips a task's multi-select state and every descendant with it. */
     function toggleWithDescendants(taskId: string) {
         if (!multiSelect) return;
         const descendantIds = collectDescendantIds(taskId);
         const willSelect = !multiSelect.isSelected(taskId);
-        // Toggle the task itself
         multiSelect.toggle(taskId);
-        // Add or remove all descendants to match
+        // Descendants are added or removed to match.
         for (const id of descendantIds) {
             if (willSelect) {
                 multiSelect.add(id);
@@ -140,10 +136,9 @@
         }
     }
 
-    // Subtask progress: counts ALL descendants regardless of column
+    // The progress bar counts every descendant, whatever column it sits in.
     let subtaskProgress = $derived.by(() => {
         if (!hasChildren) return null;
-        // Recursively count all nested descendants
         const countDescendants = (taskId: string): { total: number; done: number } => {
             const directChildren = childrenMap?.get(taskId) ?? [];
             let total = directChildren.length;
@@ -159,7 +154,7 @@
         return { done: descendants.done, total: descendants.total, pct: descendants.total > 0 ? descendants.done / descendants.total : 0 };
     });
 
-    // Whether this is a completed subtask (hide edit/move buttons)
+    // A completed subtask row hides its edit and move buttons.
     let isDoneSubtask = $derived(inline && task.parent_task_id && task.status === 'done');
 
     /** The column colour for a status. */
@@ -171,19 +166,17 @@
             : 'var(--color-text-tertiary)';
     }
 
-    // Status color for subtask indicator
     let statusColor = $derived(statusColorOf(task.status));
 
-    // Expand/collapse state (managed by Board for stability)
+    // The Board owns expand/collapse, which keeps it stable across re-renders.
     let expanded = $derived(expandedTasks?.has(task.id) ?? false);
 
-    // Check if any descendant is running (for pause button on parent)
+    // A parent offers pause while any descendant is running.
     let hasRunningDescendant = $derived.by(() => {
         const isActive = (s: string) => s === 'running' || s === 'pulling_image';
         if (children.length === 0) return isActive(task.execution_state);
         for (const child of children) {
             if (isActive(child.execution_state)) return true;
-            // Recursively check (childrenMap has all tasks, not just same-column)
             const grandChildren = childrenMap?.get(child.id) ?? [];
             for (const gc of grandChildren) {
                 if (isActive(gc.execution_state)) return true;
@@ -192,7 +185,6 @@
         return isActive(task.execution_state);
     });
 
-    // Element rendered in the last (third) action slot
     let thirdAction = $derived.by(() => {
         if (isPausable) return 'pause';
         if (isResumable) return 'resume';
@@ -290,8 +282,6 @@
     }
 
     function handleCardClick(e: MouseEvent) {
-        // If the mouse moved significantly between mousedown and click,
-        // it was a drag gesture — suppress the click to avoid opening CardDetail
         if (mouseDownPos) {
             const dx = e.clientX - mouseDownPos.x;
             const dy = e.clientY - mouseDownPos.y;
@@ -302,12 +292,11 @@
             }
         }
         mouseDownPos = null;
-        // Skip if the click originated from a child button (progress bar, action icons, etc.)
+        // A click that came from a child control (progress bar, action icons) is not a card click.
         const target = e.target as HTMLElement;
         const inner = target.closest('button, input, a, select, .card-edit-panel');
         // The card's own overlay link is the card, not inner UI: a click on it opens the task.
         if (inner && inner !== cardLinkEl) return;
-        // Skip if a long-press multi-select was triggered (mobile)
         if (longPressTriggered) {
             longPressTriggered = false;
             return;
@@ -345,7 +334,7 @@
     /**
      * The card's link overlay takes the browser's own link clicks. Ordinary clicks are
      * the app's, so their navigation is cancelled — except a modifier click the
-     * multi-select binding doesn't claim, which must survive to open a new tab.
+     * multi-select binding does not claim, which must survive to open a new tab.
      */
     function handleCardLinkClick(e: MouseEvent) {
         // The card root must not handle this click a second time.
@@ -355,8 +344,7 @@
         handleCardClick(e);
     }
 
-    // Touch handlers for mobile long-press multi-select
-    // First selection requires long-press; subsequent taps toggle without long-press
+    // Long-press multi-select for mobile: the first selection needs a long press, later taps toggle.
     function handleTouchStart(e: TouchEvent) {
         // touchmove and touchend do not check the gates below, so every touch leaves an origin behind.
         touchOrigin = touchPoint(e);
@@ -395,13 +383,13 @@
         dropLongPress();
     }
 
-    /** The browser took the gesture; nothing may select or fire after it. */
+    /** The browser took the gesture; nothing may select or run after it. */
     function handleTouchCancel() {
         touchScrolled = true;
         dropLongPress();
     }
 
-    // Mobile subtask overflow menu ("..." button)
+    // The subtask overflow menu of the mobile card (the "..." button).
     let overflowOpen = $state(false);
     let overflowRef: HTMLButtonElement | null = $state(null);
     let overflowMenuEl: HTMLDivElement | null = null;
@@ -452,7 +440,7 @@
         const menu = document.createElement('div');
         menu.className = 'card-overflow-menu';
         menu.setAttribute('role', 'menu');
-        // Inline styles to escape Svelte scoping (element is on document.body)
+        // Inline styles escape Svelte scoping: the element lives on document.body.
         menu.style.cssText = `position:fixed;z-index:${Z.overlay};background:var(--color-surface-3);border:1px solid var(--color-border);border-radius:var(--radius-md);padding:4px;width:140px;box-shadow:var(--shadow-popover);display:flex;flex-direction:column;gap:2px;`;
 
         const items: Array<{ icon: readonly IconShape[]; label: string; action: (e: MouseEvent) => void; danger?: boolean }> = [];
@@ -555,8 +543,8 @@
     // Settings → Preferences → UI: hide the model badge on board cards.
     let hideModelBadge = $derived(appStore.config?.hide_model_badge === true);
 
-    // Model badge: always "auto" behavior
-    // Model only (1 provider) or provider+model (2+)
+    /** getModelColor answers the "auto" behaviour: the model alone with one provider, provider and model
+     * with two or more. */
     function getModelColor(modelName: string): string {
         let hash = 0;
         for (let i = 0; i < modelName.length; i++) {
@@ -586,20 +574,17 @@
                 forked: mine.url !== outline.parentModel.url,
             };
         }
-        // Check if task uses an agent (e.g. Pi Coding Agent)
         if (task.llama_server_url?.startsWith(AGENT_URL_PREFIX)) {
-            // Look up the agent provider's display name from the config
             const agentProvider = providers.find(p => p.url === task.llama_server_url);
             const agentText = agentProvider ? getProviderDisplayName(agentProvider, providers) : t('board.card.codingAgent');
             return { text: agentText, provider: null, model: null, color: AGENT_BADGE_COLOR, isAgent: true, forked: false };
         }
-        // Use task model if set, otherwise fall back to the configured Worker model
+        // The task's model if it has one, otherwise the configured Worker model.
         const worker = resolveWorker(cfg);
         const activeModel = task.model_name || (worker.provider && worker.modelName ? worker.modelName : (providers[0]?.models?.length ?? 0) > 0 ? getModelName(providers[0].models[0]) : null);
         if (!activeModel) return noBadge;
-        // Find matching provider by URL
         const provider = providers.find(p => p.url === task.llama_server_url);
-        // Auto: show provider name only when 2+ providers
+        // Auto shows the provider name only with two or more providers.
         const showProvider = providers.length > 1;
         const provName = showProvider && provider ? getProviderDisplayName(provider, providers) : null;
         const displayModel = displayModelName(activeModel);
@@ -611,7 +596,6 @@
     let hasChanges = $derived(!!diffStats?.hash && ((diffStats.staged_paths?.length || 0) > 0 || !!diffStats.has_committed_changes));
 
     let isSelected = $state(false);
-    // Don't show selected highlight on parent when any descendant is selected
     let showSelected = $derived.by(() => {
         if (!isSelected) return false;
         const sel = appStore.selectedTask;
@@ -674,7 +658,7 @@
             appStore.selectedTask = task;
             uiStore.showCardDetail = true;
         }
-        // Alt+ArrowLeft/ArrowRight: move task to previous/next column
+        // Alt+ArrowLeft/ArrowRight moves the task to the previous or next column.
         if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
             e.preventDefault();
             e.stopPropagation();
@@ -696,15 +680,14 @@
         }
     }
 
-    // Pause/Resume for In Progress column
-    // Derive liveExecutionState from appStore so it updates reactively
-    // when WebSocket broadcasts a board refresh. Falls back to task prop.
+    // liveExecutionState comes off appStore, so a board refresh broadcast updates it; the task prop is the
+    // fallback.
     const STOPPED_STATES = ['paused', 'stopped', 'failed'];
     let liveExecutionState = $derived(
         appStore.board?.tasks.find(t => t.id === task.id)?.execution_state ?? task.execution_state
     );
 
-    // Pause/Resume: for parent tasks, show based on descendant state
+    // For a parent task, pause/resume is decided by the descendants' state.
     let isPausable = $derived(columnId === 'in_progress' && hasRunningDescendant);
     let isResumable = $derived(columnId === 'in_progress' && STOPPED_STATES.includes(liveExecutionState));
     let isIdle = $derived(columnId === 'in_progress' && liveExecutionState === 'idle' && !hasRunningDescendant);
@@ -714,7 +697,6 @@
         if (!projectId) return;
         try {
             const updated = await stopTask(projectId, task.id);
-            // Apply optimistic update to task object
             Object.assign(task, mergeQueuedUpdate(task, updated));
             updateTaskInBoard(appStore, task.id, task);
         } catch (err) {
@@ -759,7 +741,6 @@
                     return; // User cancelled
                 }
                 updated = await commitAndDone(thisProjectId, thisTask.id, confirmedMessage);
-                // Clear stale diff stats
                 diffStatsStore.remove(thisTask.id);
             } else {
                 updated = await moveTask(thisProjectId, thisTask.id, nextStatus);
@@ -896,7 +877,7 @@
             {/if}
             <div class="card-actions">
                 {#if isMobileSubtask}
-                    <!-- Overflow menu for mobile subtasks -->
+                    <!-- The overflow menu of a mobile subtask -->
                     <button
                         type="button"
                         class="action-icon action-overflow"
@@ -1068,7 +1049,7 @@
         --idle-slot: 36px;
         --actions-reserve: calc((var(--actions) - var(--idle, 0)) * (var(--action-size) + var(--action-gap)) + var(--idle, 0) * var(--idle-slot) + 6px);
     }
-    /* Diagonal fade overlay for tasks with queued offline actions */
+    /* The fade overlay of a task with queued offline actions */
     .card.queued::after {
         content: '';
         position: absolute;
@@ -1152,7 +1133,6 @@
     .card.selected.has-children:not(.is-subtask):not(.is-outline-row) {
         border-left-color: var(--column-color, var(--color-border));
     }
-    /* Multi-select visual state */
     .card.multi-selected {
         border-color: var(--color-accent);
         background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-2));
@@ -1370,7 +1350,6 @@
     }
 
 
-    /* Subtask progress bar (full-width) */
     .subtask-progress-bar {
         display: flex;
         align-items: center;
@@ -1437,7 +1416,6 @@
         transform: translateY(-50%) rotate(180deg);
     }
 
-    /* Subtask list (expandable) */
     .subtask-list {
         margin-top: 6px;
         display: flex;

@@ -140,7 +140,7 @@ func TestSupervisorPausesSmallestLiveChargeFirst(t *testing.T) {
 	if err := gate.Acquire(context.Background(), 800, nil); err != nil {
 		t.Fatal(err)
 	}
-	// Queue a waiter so QueueLen > 0.
+	// One waiter in the queue keeps QueueLen above zero.
 	go func() { _ = gate.Acquire(context.Background(), 300, nil) }()
 	time.Sleep(50 * time.Millisecond)
 
@@ -168,7 +168,8 @@ func TestSupervisorPausesSmallestLiveChargeFirst(t *testing.T) {
 	}
 }
 
-// With no container reading, a task is costed at its reserve, never at zero.
+// TestSupervisorFallsBackToReserveWithoutContainerCharges: with no container reading, a task is
+// costed at its reserve, never at zero.
 func TestSupervisorFallsBackToReserveWithoutContainerCharges(t *testing.T) {
 	t.Parallel()
 	s := newMemSupTestStore(t)
@@ -194,7 +195,8 @@ func TestSupervisorFallsBackToReserveWithoutContainerCharges(t *testing.T) {
 	}
 }
 
-// A host under its free-memory floor pauses tasks even with nothing queued.
+// TestSupervisorPausesOnHostMemoryFloorWithEmptyQueue: a host under its free-memory floor pauses
+// tasks even with nothing queued.
 func TestSupervisorPausesOnHostMemoryFloorWithEmptyQueue(t *testing.T) {
 	t.Parallel()
 	s := newMemSupTestStore(t)
@@ -202,8 +204,8 @@ func TestSupervisorPausesOnHostMemoryFloorWithEmptyQueue(t *testing.T) {
 
 	gate := &MemoryGate{}
 	gate.SetCapacity(900)
-	// 90 MB free of 2000 total is under the 5 % floor; nothing is queued. MIKE's own charge is well
-	// inside its ceiling, which is the point: the floor pauses on the host, not on the budget.
+	// 90 MB free of 2000 total is under the 5 % floor and nothing is queued. MIKE's own charge stays well
+	// inside its ceiling: the floor pauses on the host, not on the budget.
 	gate.SetMeasurements(500, 500, 90, 2000)
 
 	actions := &recordingSupervisorActions{}
@@ -288,10 +290,9 @@ func TestSupervisorResumesLowestPausedTask(t *testing.T) {
 	}
 }
 
-// TestSupervisorNeverResumesWhatCannotFit holds the resume guard, which is one arithmetic decision —
-// reservations plus the candidate's reserve must fit the ceiling — so a resume cannot immediately re-queue.
-// A cap nobody can hold and a budget someone else is already using are the same answer reached from either
-// side of that sum.
+// TestSupervisorNeverResumesWhatCannotFit: the resume guard is one arithmetic decision, the reservations
+// plus the candidate's reserve against the ceiling, so a resume does not immediately re-queue. A cap no task
+// can hold and a budget another task already uses are the same answer, reached from either side of that sum.
 func TestSupervisorNeverResumesWhatCannotFit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -364,8 +365,8 @@ func TestSupervisorResumesSubtaskViaStartSubtask(t *testing.T) {
 	}
 }
 
-// TestSupervisorStartAndStop: Start's ticker runs the pass. Every other supervisor test calls TickOnce,
-// so nothing else proves the wiring. Stop must be safe to call twice.
+// TestSupervisorStartAndStop: Start's ticker runs the pass, and every other supervisor test calls TickOnce,
+// so this is the only proof of the wiring. Stop is safe to call twice.
 func TestSupervisorStartAndStop(t *testing.T) {
 	t.Parallel()
 	s := newMemSupTestStore(t)
@@ -643,8 +644,6 @@ func TestMemoryTransitionNoteNeedsAThread(t *testing.T) {
 	}
 }
 
-// --- memory supervisor reclaim tests ---
-
 // memSupClock is a clock the test moves by hand, so a grace period costs no sleeping.
 type memSupClock struct{ at time.Time }
 
@@ -690,9 +689,8 @@ func seedWaitingTask(t *testing.T, s *store.Store, id string, status types.Statu
 func alwaysOn() bool { return true }
 
 // TestSupervisorReclaimsIdleContainerWhenNothingInFlight: every container belongs to a task waiting on a
-// person, so there is nothing to pause. The clock starts the first tick that sees the container, the grace
-// is measured from it, and what the tick finally takes back is the container alone — silently, leaving the
-// row exactly as it was.
+// person, so there is nothing to pause. The clock starts at the first tick that sees the container and the
+// grace is measured from it; the tick takes back the container alone and leaves the row as it was.
 func TestSupervisorReclaimsIdleContainerWhenNothingInFlight(t *testing.T) {
 	t.Parallel()
 	s := newMemSupTestStore(t)
@@ -800,7 +798,8 @@ func TestSupervisorPausesRunningBeforeReclaimingIdle(t *testing.T) {
 	}
 }
 
-// The host floor triggers the same order with nothing queued.
+// TestSupervisorReclaimsUnderHostFloorWithEmptyQueue: the host floor triggers the same order with
+// nothing queued.
 func TestSupervisorReclaimsUnderHostFloorWithEmptyQueue(t *testing.T) {
 	t.Parallel()
 	s := newMemSupTestStore(t)

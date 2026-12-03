@@ -8,9 +8,9 @@ import (
 	"mike/pkg/logging"
 )
 
-// The Done count either names the filesystem holding the worktrees root or says why it has no reading —
-// and the saying happens once, because a probe polled every few minutes must not fill the log with one
-// refusal.
+// TestTheStorageProbeReadsTheRootOrSaysWhyItCannot makes the Done count either name the filesystem holding the
+// worktrees root or say why it has no reading. The saying happens once, because a probe polled every few
+// minutes does not fill the log with one refusal.
 func TestTheStorageProbeReadsTheRootOrSaysWhyItCannot(t *testing.T) {
 	t.Run("a root it can read", func(t *testing.T) {
 		root := t.TempDir()

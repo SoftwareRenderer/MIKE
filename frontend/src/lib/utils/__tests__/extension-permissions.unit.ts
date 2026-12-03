@@ -217,9 +217,9 @@ describe('dependencyCacheDeclaration', () => {
     });
 
     it('says nothing about write access, because there is none to disclose', () => {
-        // The extension's own container reads the directory; the containers that fill it are the
-        // user's tasks and terminals. A `read_only` left in a published manifest must not come back as
-        // a permission claim, which is what an alarm over a write nobody asked for would be.
+        // The extension's own container reads the directory; the user's tasks and terminals fill it. A
+        // `read_only` left in a published manifest must not come back as a permission claim — that
+        // would be an alarm over a write nobody asked for.
         expect(
             dependencyCacheDeclaration({ lsp: { dependency_cache: { container_path: '/go/pkg/mod', env: 'GOMODCACHE', read_only: false } } }),
         ).toEqual({ container_path: '/go/pkg/mod', env: 'GOMODCACHE' });
@@ -275,7 +275,7 @@ describe('needsDependencyGrant', () => {
     it('is true for a declarer nobody has given a directory yet', () => {
         expect(needsDependencyGrant({ enabled: true, sandbox_config: { dependency_cache: DECLARED } })).toBe(true);
         expect(needsDependencyGrant({ enabled: true, sandbox_config: { dependency_cache: DECLARED, dependency_host_path: '' } })).toBe(true);
-        // Whitespace is not a directory: the endpoint trims, and a field of spaces is not a grant.
+        // Whitespace is not a directory: the endpoint trims, so a field of spaces grants nothing.
         expect(needsDependencyGrant({ enabled: true, sandbox_config: { dependency_cache: DECLARED, dependency_host_path: '   ' } })).toBe(true);
     });
 
@@ -365,7 +365,7 @@ describe('needsAgentMountGrant', () => {
 });
 
 describe('the agent mount as an install gate', () => {
-    // The agent shape the registry index carries, as written by scripts/gen-registry.py.
+    // The agent shape the registry index carries, as scripts/gen-registry.py writes it.
     const CAPS = { agent: { sandbox: { mount: [{ host_path: '~/.pi/agent', container_path: '/root/.pi/agent', mode: 'rw' }] } } };
 
     it('a declarer goes through the install review, so the mount question is asked', () => {

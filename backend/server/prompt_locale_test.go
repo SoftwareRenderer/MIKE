@@ -2,10 +2,10 @@ package server
 
 // The seam between "which pack is enabled" and "which templates render".
 //
-// The two halves are tested where they live — extensions/i18n_prompts_test.go proves the
-// resolver, prompts/overlay_test.go proves that an installed overlay changes what renders.
-// What is left, and what this file is about, is the wiring: that the server actually calls one with
-// the answer to the other, and does it again when an extension changes.
+// The two halves are tested where they live: extensions/i18n_prompts_test.go proves the resolver, and
+// prompts/overlay_test.go proves that an installed overlay changes what renders. What is left, and what this
+// file is about, is the wiring: that the server calls one with the answer to the other, and does it again when
+// an extension changes.
 
 import (
 	"os"
@@ -16,9 +16,9 @@ import (
 	"mike/backend/prompts"
 )
 
-// packWithFiles creates the on-disk half of an installed pack under the server's
-// extensions dir and returns the row to store. `templates` names the files the pack
-// ships inside its prompts_dir; pass none for a catalog-only pack.
+// packWithFiles creates the on-disk half of an installed pack under the server's extensions dir and returns the
+// row to store. templates names the files the pack ships inside its prompts_dir; pass none for a catalog-only
+// pack.
 func packWithFiles(t *testing.T, s *Server, name, locale string, enabled bool, templates ...string) *extensions.Extension {
 	t.Helper()
 	root := filepath.Join(s.extensionsDir, "testdev", name)
@@ -62,8 +62,8 @@ func packWithFiles(t *testing.T, s *Server, name, locale string, enabled bool, t
 	return ext
 }
 
-// TestRefreshPromptLocaleFollowsTheEnabledPack is the live switch: enabling a pack
-// installs its templates, disabling it returns to English, and no restart is involved.
+// TestRefreshPromptLocaleFollowsTheEnabledPack switches the live templates with the enabled pack: enabling a
+// pack installs its templates, disabling it returns to English, and no restart is involved.
 func TestRefreshPromptLocaleFollowsTheEnabledPack(t *testing.T) {
 	s := testServer(t)
 	s.extensionsDir = t.TempDir()
@@ -72,8 +72,7 @@ func TestRefreshPromptLocaleFollowsTheEnabledPack(t *testing.T) {
 
 	ext := packWithFiles(t, s, "pack-ja", "ja", false, "base.tmpl", "plan-mode.tmpl")
 
-	// Installed but disabled: a disabled pack contributes no text, in the prompts
-	// exactly as in the UI.
+	// Installed but disabled: a disabled pack contributes no text, in the prompts exactly as in the UI.
 	s.refreshPromptLocale()
 	if dir, locale := prompts.ActiveOverlay(); dir != "" || locale != "" {
 		t.Errorf("a disabled pack set the overlay to dir=%q locale=%q", dir, locale)
@@ -106,8 +105,8 @@ func TestRefreshPromptLocaleFollowsTheEnabledPack(t *testing.T) {
 	}
 }
 
-// TestRefreshPromptLocaleCatalogOnlyPack covers the pack that translates the UI and
-// ships no prompt templates: the locale is still recorded, the templates stay core's.
+// TestRefreshPromptLocaleCatalogOnlyPack records the locale of a pack that translates the UI and ships no
+// prompt templates; the templates stay core's.
 func TestRefreshPromptLocaleCatalogOnlyPack(t *testing.T) {
 	s := testServer(t)
 	s.extensionsDir = t.TempDir()
@@ -129,16 +128,15 @@ func TestRefreshPromptLocaleCatalogOnlyPack(t *testing.T) {
 	}
 }
 
-// TestRefreshPromptLocaleRefusesAnEscapingPromptsDir is the security property at the
-// seam: a manifest that names a directory outside its own pack must not get the
-// server reading templates from it.
+// TestRefreshPromptLocaleRefusesAnEscapingPromptsDir holds the security property at the seam: a manifest that
+// names a directory outside its own pack does not get the server reading templates from it.
 func TestRefreshPromptLocaleRefusesAnEscapingPromptsDir(t *testing.T) {
 	s := testServer(t)
 	s.extensionsDir = t.TempDir()
 	t.Cleanup(func() { prompts.SetOverlay("", "") })
 	prompts.SetOverlay("", "")
 
-	// Somewhere a pack must never reach: a sibling of the pack's own directory.
+	// Somewhere a pack never reaches: a sibling of the pack's own directory.
 	outside := filepath.Join(s.extensionsDir, "somebody-else", "templates")
 	if err := os.MkdirAll(outside, 0o755); err != nil {
 		t.Fatal(err)
@@ -163,8 +161,8 @@ func TestRefreshPromptLocaleRefusesAnEscapingPromptsDir(t *testing.T) {
 	}
 }
 
-// TestRefreshPromptLocalePicksTheWinningPack keeps the server on the same ordering
-// rule the browser uses: priority, then name — the two ends of one rule.
+// TestRefreshPromptLocalePicksTheWinningPack keeps the server on the ordering rule the browser uses: priority,
+// then name — the two ends of one rule.
 func TestRefreshPromptLocalePicksTheWinningPack(t *testing.T) {
 	s := testServer(t)
 	s.extensionsDir = t.TempDir()

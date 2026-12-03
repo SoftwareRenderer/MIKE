@@ -43,9 +43,10 @@ const (
 	trackerSigLS = "bash:{\"command\":\"ls\"}"
 )
 
-// The counter prices one decision: how many turns in a row asked the same thing and got the same
-// failure. Anything that breaks that identity — a success anywhere in the turn, a different call, a
-// text-only answer — restarts it at 1, and a turn that repeats one call counts once, not once per call.
+// TestFailureTracker_TurnSequences: the counter prices one decision: how many turns in a row asked
+// the same thing and got the same failure. Anything that breaks that identity — a success anywhere
+// in the turn, a different call, a text-only answer — restarts it at 1, and a turn that repeats
+// one call counts once, not once per call.
 func TestFailureTracker_TurnSequences(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -143,7 +144,8 @@ func TestFailureTracker_ResetClearsState(t *testing.T) {
 	}
 }
 
-// The loop breaker matches a row by the call itself, which is what the row stores.
+// TestFailureTracker_FailingCallNamesTheCall: the loop breaker matches a row by the call itself,
+// which is what the row stores.
 func TestFailureTracker_FailingCallNamesTheCall(t *testing.T) {
 	t.Parallel()
 	const args = `{"command":"make test"}`

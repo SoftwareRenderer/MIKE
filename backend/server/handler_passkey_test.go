@@ -87,8 +87,8 @@ func ceremonyPost(t *testing.T, path string, body any, tp ceremonyTransport) *ht
 	return tp.decorate(testRequest(http.MethodPost, "http://"+testCeremonyHost+path, body))
 }
 
-// mintPairingCode mints a code directly. A test that is testing the code asks for one this way; a test
-// that is testing something else goes through registerTestPasskey.
+// mintPairingCode mints a code directly. A test of the code asks for one this way; a test of anything else
+// goes through registerTestPasskey().
 func mintPairingCode(t *testing.T, s *Server) string {
 	t.Helper()
 	code, err := s.pairing.Mint(auth.BootPairingTTL)
@@ -257,8 +257,9 @@ func finishRegistrationWith(t *testing.T, s *Server, ticket, challenge, name str
 	}, plainCeremony))
 }
 
-// A pairing code is spent by the registration rather than by the attempt: a begin that never finished has
-// cost nothing, one code still writes one passkey, and every way a code fails to pay is one answer.
+// TestPairingCodeIsSpentByTheRegistrationNotTheAttempt spends a pairing code at the registration rather
+// than at the attempt: a begin that never finished has cost nothing, one code still writes one passkey,
+// and every way a code fails to pay is one answer.
 func TestPairingCodeIsSpentByTheRegistrationNotTheAttempt(t *testing.T) {
 	s := testServer(t)
 	code := mintPairingCode(t, s)
@@ -294,8 +295,8 @@ func TestPairingCodeIsSpentByTheRegistrationNotTheAttempt(t *testing.T) {
 	}
 }
 
-// TestPairingCodeExpires: a code whose window has passed is refused, and the minting of a code that has
-// already aged out is the only way to test the clock without waiting on it.
+// TestPairingCodeExpires refuses a code whose window has passed. Minting a code that has already aged out
+// is the only way to test the clock without waiting on it.
 func TestPairingCodeExpires(t *testing.T) {
 	s := testServer(t)
 	expired, err := s.pairing.Mint(-time.Minute)
@@ -308,8 +309,8 @@ func TestPairingCodeExpires(t *testing.T) {
 	}
 }
 
-// TestPairingCodeIsTolerantOfHowItIsTyped: the shape a person reads off a terminal is not a second way to
-// be refused.
+// TestPairingCodeIsTolerantOfHowItIsTyped accepts the shape a person reads off a terminal: the formatting
+// is not a second way to be refused.
 func TestPairingCodeIsTolerantOfHowItIsTyped(t *testing.T) {
 	s := testServer(t)
 	code := mintPairingCode(t, s)
@@ -320,8 +321,8 @@ func TestPairingCodeIsTolerantOfHowItIsTyped(t *testing.T) {
 	}
 }
 
-// TestCeremonyTicketCannotCrossPurposes: a ticket is sealed for one ceremony, so an unfinished sign-in is
-// not a registration and neither can be replayed as the other.
+// TestCeremonyTicketCannotCrossPurposes keeps a ticket sealed for one ceremony: an unfinished sign-in is
+// not a registration, and neither can be replayed as the other.
 func TestCeremonyTicketCannotCrossPurposes(t *testing.T) {
 	s := testServer(t)
 	credential, _ := registerTestPasskey(t, s)
@@ -343,8 +344,8 @@ func TestCeremonyTicketCannotCrossPurposes(t *testing.T) {
 	}
 }
 
-// TestCeremonyRefusalIsMIKEsOwnMessage: a response this server did not ask for is refused in MIKE's own
-// words — the verifier's text describes the bytes someone sent and is not for a browser to read.
+// TestCeremonyRefusalIsMIKEsOwnMessage answers a response this server did not ask for in MIKE's own words:
+// the verifier's text describes the bytes someone sent and is not for a browser to read.
 func TestCeremonyRefusalIsMIKEsOwnMessage(t *testing.T) {
 	s := testServer(t)
 	registerTestPasskey(t, s)
@@ -373,8 +374,8 @@ func TestCeremonyRefusalIsMIKEsOwnMessage(t *testing.T) {
 	}
 }
 
-// TestCeremonyAtAnAddressIsRefusedByTheServer: a credential is bound to a hostname, so the refusal has to
-// say "open MIKE by its hostname" rather than fail inside the browser's prompt.
+// TestCeremonyAtAnAddressIsRefusedByTheServer binds a credential to a hostname, so the refusal says "open
+// MIKE by its hostname" rather than failing inside the browser's prompt.
 func TestCeremonyAtAnAddressIsRefusedByTheServer(t *testing.T) {
 	s := testServer(t)
 	rr := testResponse(t, s, testRequest(http.MethodPost, "http://192.168.1.10:3000/api/auth/passkey/assert/begin", nil))
@@ -435,7 +436,7 @@ func TestPairingMintAndRevoke(t *testing.T) {
 	}
 }
 
-// TestPairingMintNamesTheDeviceBeingPaired: the name typed while minting reaches the other device through
+// TestPairingMintNamesTheDeviceBeingPaired sends the name typed while minting to the other device through
 // the link and nothing else.
 func TestPairingMintNamesTheDeviceBeingPaired(t *testing.T) {
 	s := testServer(t)
@@ -483,7 +484,7 @@ func TestPairingMintNamesTheDeviceBeingPaired(t *testing.T) {
 	}
 }
 
-// TestPairingMintRefusesHoardOfCodes: the cap is what the 409 is for, and the refusal says what to do.
+// TestPairingMintRefusesHoardOfCodes keeps the cap: the 409 exists for it, and the refusal says what to do.
 func TestPairingMintRefusesHoardOfCodes(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
@@ -528,7 +529,7 @@ func TestPasskeyListingRenameAndRevoke(t *testing.T) {
 	}
 	firstID, secondID := credentialID(first), credentialID(second)
 	// Both were minted inside one second, and the tie-break inside a created_at second is the credential
-	// id, so the only order this test can assert is "the row the person paired first is listed".
+	// id, so the only order that holds is "the row the person paired first is listed".
 	byID := map[string]map[string]any{}
 	for _, row := range rows {
 		byID[row["id"].(string)] = row
@@ -596,8 +597,8 @@ func TestPasskeyListingRenameAndRevoke(t *testing.T) {
 	}
 }
 
-// TestPasskeyStoreFaultAnswersMIKEsOwnMessage: with the store gone, the browser still gets MIKE's sentence
-// and the cause stays in the log.
+// TestPasskeyStoreFaultAnswersMIKEsOwnMessage answers the browser with MIKE's own sentence when the store
+// is gone, and keeps the cause in the log.
 func TestPasskeyStoreFaultAnswersMIKEsOwnMessage(t *testing.T) {
 	s := testServer(t)
 	code := mintPairingCode(t, s)
@@ -675,8 +676,8 @@ func TestBootPairingPrintsAPairingURLForEveryAuthorizedHost(t *testing.T) {
 	}
 }
 
-// TestBootPairingURLNamesAHostThatCanCarryACredential: the printed URL is what the device holding the new
-// passkey opens, so it must not point at an address the ceremony will refuse.
+// TestBootPairingURLNamesAHostThatCanCarryACredential prints the URL that the device holding the new
+// passkey opens, so it does not point at an address the ceremony refuses.
 func TestBootPairingURLNamesAHostThatCanCarryACredential(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

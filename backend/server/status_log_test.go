@@ -34,8 +34,8 @@ func chainDo(s *Server, req *http.Request) *httptest.ResponseRecorder {
 	return rr
 }
 
-// A stranger guessing at the pairing code the server printed at boot has to show up in the log with the
-// address that tried.
+// TestStatusLogReportsARefusedPairingCode logs a stranger guessing at the pairing code the server printed at
+// boot, with the address that tried.
 func TestStatusLogReportsARefusedPairingCode(t *testing.T) {
 	s := testServer(t)
 	buf, restore := logging.TestSink()
@@ -62,7 +62,7 @@ func TestStatusLogReportsARefusedPairingCode(t *testing.T) {
 			t.Errorf("refusal line is missing %q:\n%s", want, lines[0])
 		}
 	}
-	// The code is what a guesser is testing, so it is the one thing this line must not repeat.
+	// The code is what a guesser is testing, so it is the one thing this line does not repeat.
 	if strings.Contains(lines[0], "WRONGCODE") {
 		t.Errorf("the refused code was logged: %s", lines[0])
 	}
@@ -170,9 +170,10 @@ func TestStatusLogStaysQuietAboutAnswers(t *testing.T) {
 	}
 }
 
-// A refusal names the route and never the request: a preview path segment is a live bearer token, a
-// pairing query carries a code, and the rest of an unrouted path is nobody's business. A request that
-// matched no route is named by its first path segment, which is all of a path that is safe to repeat.
+// TestStatusLogNamesTheRouteAndNotTheRequest names the route in a refusal and never the request: a preview path
+// segment is a live bearer token, a pairing query carries a code, and the rest of an unrouted path is nobody's
+// business. A request that matched no route is named by its first path segment, which is all of a path that is
+// safe to repeat.
 func TestStatusLogNamesTheRouteAndNotTheRequest(t *testing.T) {
 	logging.SetLevel("debug")
 	defer logging.SetLevel("info")
@@ -225,8 +226,8 @@ func TestStatusLogNamesTheRouteAndNotTheRequest(t *testing.T) {
 	}
 }
 
-// A handler that takes the socket must still be able to, or every websocket and terminal upgrade fails
-// with nothing but a client-side error to show for it.
+// TestStatusLogKeepsTheSocketReachable leaves the socket usable by a handler that takes it; otherwise every
+// websocket and terminal upgrade fails with nothing but a client-side error to show for it.
 func TestStatusLogKeepsTheSocketReachable(t *testing.T) {
 	s := testServer(t)
 	cookie, _ := loginTestCSRF(t, s)

@@ -90,7 +90,6 @@
         background: var(--color-accent);
     }
 
-    /* Vertical divider (between columns) */
     .resize-handle:not([data-axis="horizontal"]) {
         width: 6px;
         margin-left: -3px;
@@ -105,7 +104,6 @@
         transform: translateX(-50%);
     }
 
-    /* Horizontal divider (between rows) */
     .resize-handle[data-axis="horizontal"] {
         height: 6px;
         margin-top: -3px;

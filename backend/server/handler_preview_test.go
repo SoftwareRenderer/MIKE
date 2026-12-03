@@ -17,9 +17,9 @@ import (
 
 // --- token minting -------------------------------------------------------------
 
-// previewTokenPattern — the only shape a preview token may ever take: 16
-// random bytes as lowercase hex. A time-derived or short token is guessable,
-// which would expose the doc plus every sibling under its asset root.
+// previewTokenPattern is the only shape a preview token may take: 16 random bytes as lowercase hex. A
+// time-derived or short token is guessable, which would expose the doc and every sibling under its asset
+// root.
 var previewTokenPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func TestPreviewToken_Minting(t *testing.T) {
@@ -47,20 +47,19 @@ func TestPreviewToken_Minting(t *testing.T) {
 	}
 }
 
-// failingReader is the previewRand test seam: an entropy source that only
-// ever fails.
+// failingReader is the previewRand test seam: an entropy source that always fails.
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("entropy source unavailable") }
 
-// L2: when the entropy source fails, minting fails the request — a weak
-// (time-derived) token must never be minted, stored, or served.
+// TestPreviewToken_MintFailureIsFatal fails the request when the entropy source fails: a time-derived
+// token is never minted, stored, or served.
 func TestPreviewToken_MintFailureIsFatal(t *testing.T) {
 	oldRand := previewRand
 	previewRand = failingReader{}
 	t.Cleanup(func() { previewRand = oldRand })
 
-	// Store level: put errors out and registers nothing.
+	// Store level: put reports an error and registers nothing.
 	ps := newPreviewStore()
 	token, err := ps.put("<html></html>", "index.html", "", "", previewNoScript)
 	if err == nil {
@@ -123,7 +122,7 @@ func servePreview(t *testing.T, s *Server, cookie, csrfToken string, body map[st
 	return res["token"].(string), res["url"].(string)
 }
 
-// getPreview: unauthenticated GET (preview iframes never send a session).
+// getPreview sends an unauthenticated GET. A preview iframe never sends a session.
 func getPreview(t *testing.T, s *Server, target string) *httptest.ResponseRecorder {
 	return getPreviewWithHeaders(t, s, target, nil)
 }
@@ -152,7 +151,7 @@ func navState(t *testing.T, s *Server, cookie, token string) map[string]any {
 	return mustJSON[map[string]any](t, rr.Body)
 }
 
-// getPreviewFollowing follows up to 3 redirects (e.g. no-trailing-slash).
+// getPreviewFollowing follows up to 3 redirects, for example a missing trailing slash.
 func getPreviewFollowing(t *testing.T, s *Server, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	rr := getPreview(t, s, target)
@@ -164,10 +163,10 @@ func getPreviewFollowing(t *testing.T, s *Server, target string) *httptest.Respo
 
 // --- auth -------------------------------------------------------------------
 
-// One preview surface, two guards, and the public half is decided by the verb rather than the prefix:
-// an opaque-origin frame cannot send a session cookie, so GET and HEAD under /api/preview/ answer on the
-// token alone — and everything else under that prefix, including its DELETE, stays session-authed, as
-// does the watchdog record that sits beside the tree.
+// TestPreviewRoutesAreGuardedByVerbAndSession guards one preview surface with two rules, and the verb
+// rather than the prefix decides the public half: an opaque-origin frame cannot send a session cookie, so
+// GET and HEAD under /api/preview/ answer on the token alone. Everything else under that prefix,
+// including its DELETE, stays session-authed, as does the watchdog record beside the tree.
 func TestPreviewRoutesAreGuardedByVerbAndSession(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -225,7 +224,7 @@ func TestPreviewServesDocWithoutSession(t *testing.T) {
 	if ct := rr.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("Content-Type = %q, want text/html…", ct)
 	}
-	// Default (no posture) → the no-script policy.
+	// With no posture asked, the doc carries the no-script policy.
 	csp := rr.Header().Get("Content-Security-Policy")
 	if csp != previewDocCSPNoScript {
 		t.Errorf("default doc must carry the no-script CSP, got:\n%s", csp)
@@ -241,10 +240,11 @@ func TestPreviewServesDocWithoutSession(t *testing.T) {
 	}
 }
 
-// Each posture answers with exactly one policy, and a posture the client invents gets the narrowest one:
-// an absent field, a stale bundle's `allow_network` and a forged string all answer the no-script policy.
-// The policy has to reach the browser as the tokens its own text promises — comparing the header with
-// the constant is what proves the `sandbox allow-scripts` survived the trip.
+// TestPreviewServe_PostureSelectsPolicy answers each posture with exactly one policy, and a posture the
+// client invents gets the narrowest one: an absent field, a stale bundle's `allow_network` and a forged
+// string all answer the no-script policy. The policy has to reach the browser as the tokens its own text
+// promises, so each check compares the header with the constant; that is what proves
+// `sandbox allow-scripts` survived the trip.
 func TestPreviewServe_PostureSelectsPolicy(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -253,8 +253,9 @@ func TestPreviewServe_PostureSelectsPolicy(t *testing.T) {
 		name string
 		body map[string]any
 		want string
-		// wantSandbox is the sandbox directive the served header must carry, spelled out rather than
-		// read back from the policy: a policy that stopped sandboxing would otherwise look compliant.
+		// wantSandbox is the sandbox directive the served header carries. It is written out instead
+		// of read back from the policy: a policy that stopped sandboxing would otherwise look
+		// compliant.
 		wantSandbox string
 	}{
 		{"default", map[string]any{"content": html}, previewDocCSPNoScript, ""},
@@ -287,10 +288,10 @@ func TestPreviewServe_PostureSelectsPolicy(t *testing.T) {
 	}
 }
 
-// INVARIANT: no policy that can run a byte leaves that byte a way out. A `*` in a load directive is a way
-// out, because the load itself carries the URL to a remote server, so every policy that runs scripts
-// confines its load directives and shuts connect-src. previewDocCSPNetwork is the exception, and it sits
-// behind the preview.serveNetwork grant.
+// TestPreviewDocCSP_NeverPairsScriptsWithEgress holds that no policy which can run a byte leaves that
+// byte a way out. A `*` in a load directive is a way out, because the load itself carries the URL to a
+// remote server, so every policy that runs scripts confines its load directives and shuts connect-src.
+// previewDocCSPNetwork is the exception, and it sits behind the preview.serveNetwork grant.
 func TestPreviewDocCSP_NeverPairsScriptsWithEgress(t *testing.T) {
 	load := []string{"default-src", "script-src", "style-src", "img-src", "font-src", "media-src", "frame-src", "worker-src", "object-src"}
 	for _, tc := range []struct {
@@ -321,8 +322,9 @@ func TestPreviewDocCSP_NeverPairsScriptsWithEgress(t *testing.T) {
 	}
 }
 
-// INVARIANT: the no-script policy runs nothing, and every directive that could reach a URL the document
-// invented is 'none'. Only the load directives a scriptless render needs stay open.
+// TestPreviewDocCSPNoScript_RendersWithoutRunningAnything runs nothing, and every directive that could
+// reach a URL the document invented is 'none'. Only the load directives a scriptless render needs stay
+// open.
 func TestPreviewDocCSPNoScript_RendersWithoutRunningAnything(t *testing.T) {
 	for _, name := range []string{"default-src", "script-src", "worker-src", "connect-src", "object-src", "base-uri", "form-action"} {
 		if got := cspDirectiveValue(previewDocCSPNoScript, name); got != "'none'" {
@@ -336,11 +338,12 @@ func TestPreviewDocCSPNoScript_RendersWithoutRunningAnything(t *testing.T) {
 	}
 }
 
-// INVARIANT: the preview document is opaque-origin because the server says so, not because the extension
-// remembered to write `sandbox` on its frame. This URL is same-origin with the application and
-// GET /api/auth/session answers any same-origin GET with the CSRF token, so a document that kept its
-// origin is one fetch away from every mutating endpoint. `allow-same-origin` would hand that back, so it
-// never appears; `allow-scripts` appears only in the two postures whose policy already permits scripts.
+// TestPreviewDocCSP_SandboxsWithoutSameOrigin makes the preview document opaque-origin because the server
+// says so, not because the extension remembered to write `sandbox` on its frame. This URL is same-origin
+// with the application and GET /api/auth/session answers any same-origin GET with the CSRF token, so a
+// document that kept its origin is one fetch away from every mutating endpoint. `allow-same-origin` would
+// hand that back, so it never appears; `allow-scripts` appears only in the two postures whose policy
+// already permits scripts.
 func TestPreviewDocCSP_SandboxsWithoutSameOrigin(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -378,7 +381,8 @@ func cspHasDirective(csp, name string) bool {
 	return false
 }
 
-// cspDirectiveValue extracts one directive's value from a CSP string ("" if absent).
+// cspDirectiveValue extracts the value of one directive from a CSP string, and answers "" when the policy
+// does not name it.
 func cspDirectiveValue(csp, name string) string {
 	for _, part := range strings.Split(csp, ";") {
 		fields := strings.Fields(part)
@@ -389,7 +393,8 @@ func cspDirectiveValue(csp, name string) string {
 	return ""
 }
 
-// Doc Content-Type follows the previewed file's extension (host-derived).
+// TestPreviewDocContentType_FollowsFileExtension answers the content type the extension of the previewed
+// file gives, and the host derives it.
 func TestPreviewDocContentType_FollowsFileExtension(t *testing.T) {
 	cases := []struct {
 		path string
@@ -423,7 +428,7 @@ func TestPreviewDocContentType_FollowsFileExtension(t *testing.T) {
 		})
 	}
 
-	// No file context at all → plain HTML document.
+	// With no file context at all the answer is a plain HTML document.
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
 	token, _ := servePreview(t, s, cookie, csrfToken, map[string]any{"content": "x"})
@@ -435,8 +440,8 @@ func TestPreviewDocContentType_FollowsFileExtension(t *testing.T) {
 
 // --- sibling assets -----------------------------------------------------------
 
-// A token opens a read of the tree under its document's root, so a sibling is served from the doc's own
-// directory and from the worktree root beside it, at whatever depth.
+// TestPreviewServesSiblingAsset opens a token on a read of the tree under its document's root, so a
+// sibling is served from the directory of the doc and from the worktree root beside it, at whatever depth.
 func TestPreviewServesSiblingAsset(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -475,15 +480,16 @@ func TestPreviewServesSiblingAsset(t *testing.T) {
 	}
 }
 
-// This list is the whole answer to what a leaked preview token can read. An unmapped name once answered
-// application/octet-stream, which made every byte under the root readable — `.env`, keys, git config.
+// TestPreviewAsset_TypeAllowList is the whole answer to what a leaked preview token can read. A name with
+// no mapping would answer application/octet-stream, which makes every byte under the root readable —
+// `.env`, keys, git config.
 func TestPreviewAsset_TypeAllowList(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
 	projectID, dir := previewTestProject(t, s)
 
 	want := map[string]int{
-		// What a page embeds: styles, scripts, media, and the HTML a link walks to.
+		// A page embeds these: styles, scripts, media, and the HTML a link walks to.
 		"rel.css":        http.StatusOK,
 		"app.js":         http.StatusOK,
 		"logo.svg":       http.StatusOK,
@@ -491,7 +497,7 @@ func TestPreviewAsset_TypeAllowList(t *testing.T) {
 		"logo.png":       http.StatusOK,
 		"font.woff2":     http.StatusOK,
 		"clip.mp3":       http.StatusOK,
-		// What only a token thief wants.
+		// These interest only a thief holding the token.
 		".env":                http.StatusNotFound,
 		".env.production":     http.StatusNotFound,
 		"id_rsa":              http.StatusNotFound,
@@ -504,11 +510,11 @@ func TestPreviewAsset_TypeAllowList(t *testing.T) {
 		"doc.pdf":             http.StatusNotFound,
 		"mod.wasm":            http.StatusNotFound,
 		"LICENSE":             http.StatusNotFound,
-		// Names the type rule would serve, so only the `.git` rule refuses them. `sub/.git/` keeps the
-		// fixture's real checkout intact.
+		// The type rule would serve these names, so only the `.git` rule refuses them. `sub/.git/` keeps
+		// the checkout of the fixture intact.
 		"sub/.git/config.html": http.StatusNotFound,
 		"sub/.git/hooks/x.js":  http.StatusNotFound,
-		// Refused by the type rule alone: no extension, so no type.
+		// The type rule alone refuses these: no extension, so no type.
 		".git/config.json": http.StatusNotFound,
 		"sub/.git/HEAD":    http.StatusNotFound,
 	}
@@ -554,8 +560,8 @@ func TestPreviewAsset_TraversalRejected(t *testing.T) {
 		"path":    "page.html",
 	})
 
-	// Encoded traversal — the mux may redirect or reject; the final answer
-	// must be 404, never the file content.
+	// An encoded traversal may be redirected or rejected by the mux; the final answer is 404 and
+	// never the file content.
 	rr := getPreviewFollowing(t, s, "/api/preview/"+token+"/%2e%2e/preview-secret.txt")
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("traversal: expected 404, got %d %s", rr.Code, rr.Body.String())
@@ -615,7 +621,7 @@ func TestPreviewAsset_DirectoryRejected(t *testing.T) {
 func TestPreviewAsset_SelfContainedDocHasNoAssets(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
-	// No project/path — a generically served doc has no base directory.
+	// With no project and no path, a generically served doc has no base directory.
 	token, _ := servePreview(t, s, cookie, csrfToken, map[string]any{"content": "<html></html>"})
 	rr := getPreview(t, s, "/api/preview/"+token+"/style.css")
 	if rr.Code != http.StatusNotFound {
@@ -641,8 +647,9 @@ func TestPreviewServe_PathOutsideProjectRejected(t *testing.T) {
 
 // --- lifecycle ----------------------------------------------------------------
 
-// Any read refreshes the idle TTL, and a read costs only the URL, so a stolen token lives as long as
-// whoever holds it keeps asking. The absolute cap is what ends that.
+// TestPreviewMaxAge_ReadsCannotRenewADoc refreshes the idle TTL on every read, and a read costs only the
+// URL, so a stolen token lives as long as whoever holds it keeps asking. The absolute cap is what ends
+// that.
 func TestPreviewMaxAge_ReadsCannotRenewADoc(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -678,7 +685,7 @@ func TestPreviewMaxAge_ReadsCannotRenewADoc(t *testing.T) {
 		t.Fatal("an idle doc survived the idle rule")
 	}
 
-	// Both now past the absolute cap. The read must not save it this time.
+	// Both are past the absolute cap, so the read does not save the doc this time.
 	s.previewStore.mu.Lock()
 	if d, ok := s.previewStore.docs[read]; ok {
 		d.createdAt = time.Now().Add(-previewMaxAge - time.Second)
@@ -690,10 +697,10 @@ func TestPreviewMaxAge_ReadsCannotRenewADoc(t *testing.T) {
 	}
 }
 
-// INVARIANT: no response under /api/preview/ grants a cross-origin read. A preview document has an opaque
-// origin, and `Access-Control-Allow-Origin: null` is the only value that would let it read the bytes it is
-// handed — and that value admits every sandboxed iframe on the internet. Nothing sets it today; this
-// pins the decision rather than the current handlers.
+// TestPreviewResponsesNeverGrantACrossOriginRead holds that no response under /api/preview/ grants a
+// cross-origin read. A preview document has an opaque origin, and `Access-Control-Allow-Origin: null` is
+// the only value that would let it read the bytes it is handed, and that value admits every sandboxed
+// iframe on the internet. Nothing sets it; this pins the decision rather than the current handlers.
 func TestPreviewResponsesNeverGrantACrossOriginRead(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -717,7 +724,7 @@ func TestPreviewResponsesNeverGrantACrossOriginRead(t *testing.T) {
 		req := secureRequest(httptest.NewRequest(http.MethodGet, "http://localhost"+target, nil))
 		req.Host = "localhost"
 		rr := httptest.NewRecorder()
-		// Served through the full middleware chain, so a header CORSMiddleware would add shows up here.
+		// Through the full middleware chain, so a header CORSMiddleware() would add shows up here.
 		s.middlewareChain(s.mux).ServeHTTP(rr, req)
 		if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "" {
 			t.Errorf("%s: Access-Control-Allow-Origin = %q — the preview document is now allowed to read this response", target, got)
@@ -725,8 +732,8 @@ func TestPreviewResponsesNeverGrantACrossOriginRead(t *testing.T) {
 	}
 }
 
-// An expired token is answered apart from one never minted, because a caller can act on the difference:
-// re-serve, or say the preview stopped.
+// TestPreviewExpiredToken_AnswersExpiredNotNotFound answers an expired token apart from one never minted,
+// because a caller can act on the difference: re-serve, or say the preview stopped.
 func TestPreviewExpiredToken_AnswersExpiredNotNotFound(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -758,7 +765,7 @@ func TestPreviewExpiredToken_AnswersExpiredNotNotFound(t *testing.T) {
 		t.Errorf("unknown token: %d %s, want 404 preview not found", rr.Code, body)
 	}
 
-	// A 404 on the stub must not renew it; the idle rule still retires it.
+	// The idle rule still retires the stub: a 404 does not renew it.
 	s.previewStore.mu.Lock()
 	s.previewStore.docs[token].lastAccess = time.Now().Add(-previewTTL - time.Second)
 	s.previewStore.mu.Unlock()
@@ -821,10 +828,10 @@ func TestPreviewServe_ContentTooLarge(t *testing.T) {
 
 // --- path resolution -------------------------------------------------------------
 
-// The asset root a preview token exposes is decided here: the project's checkout plus the worktree of the
-// task the request named, never the workspace dir. A relative path resolves against the worktree root,
-// and anything that lands outside those roots — by name or by an absolute path elsewhere on the host —
-// is refused rather than made readable.
+// TestResolveFSFilePathJailsToTheProjectAndItsWorktree decides here the asset root a preview token
+// exposes: the checkout of the project plus the worktree of the task the request named, never the
+// workspace dir. A relative path resolves against the worktree root, and anything that lands outside those
+// roots, by name or by an absolute path elsewhere on the host, is refused rather than made readable.
 func TestResolveFSFilePathJailsToTheProjectAndItsWorktree(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -889,10 +896,11 @@ func TestResolveFSFilePathJailsToTheProjectAndItsWorktree(t *testing.T) {
 	})
 }
 
-// The serve url is the doc's directory under the token root, and the routes answer around it: a root-level
-// file has the token root as its directory, a file deeper down gets that subdirectory, and the token root
-// itself is then the worktree root — the whole tree, so never a listing. Relative links must resolve
-// against the doc's own siblings and `../` must walk to the worktree root.
+// TestPreviewDocDirectoryURLAndRouting answers the routes around the serve url, which is the directory of
+// the doc under the token root: a root-level file has the token root as its directory, a file deeper down
+// gets that subdirectory, and the token root is then the worktree root, which is the whole tree and so
+// never a listing. Relative links resolve against the siblings of the doc, and `../` walks to the
+// worktree root.
 func TestPreviewDocDirectoryURLAndRouting(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -904,7 +912,7 @@ func TestPreviewDocDirectoryURLAndRouting(t *testing.T) {
 		path string // the previewed file, as the serve request names it
 		url  string // the url the serve answers, under the token
 		// rootStatus is what GET /api/preview/<token>/ answers: the doc itself for a root-level file,
-		// a 404 for a deeper one, whose directory is not the token root.
+		// and a 404 for a deeper one, whose directory is not the token root.
 		rootStatus int
 	}{
 		{"a file at the worktree root", "index.html", "/", http.StatusOK},
@@ -930,7 +938,8 @@ func TestPreviewDocDirectoryURLAndRouting(t *testing.T) {
 				t.Errorf("doc CSP = %q, want the doc's posture policy", csp)
 			}
 
-			// The directory URL without its slash, and the bare token, both redirect to the doc's dir.
+			// The directory URL without its slash, and the bare token, both redirect to the directory
+			// of the doc.
 			for _, unslashed := range []string{strings.TrimSuffix(url, "/"), "/api/preview/" + token} {
 				rr := getPreview(t, s, unslashed)
 				if rr.Code != http.StatusMovedPermanently && rr.Code != http.StatusFound {
@@ -952,12 +961,12 @@ func TestPreviewDocDirectoryURLAndRouting(t *testing.T) {
 	}
 }
 
-// TestPreviewServe_WorkspaceOnlyPathIsRefused: a path inside the workspace dir but inside neither the
-// project nor the named task's worktree is refused.
+// TestPreviewServe_WorkspaceOnlyPathIsRefused refuses a path inside the workspace dir but inside neither
+// the project nor the worktree of the named task.
 //
-// The workspace dir holds every project's task worktrees, so the asset root is the whole reach of a
-// preview token — the document itself is unauthenticated by design (an iframe cannot carry a session).
-// The project checkout plus the request's own worktree is the jail.
+// The workspace dir holds the task worktrees of every project, so the asset root is the whole reach of a
+// preview token. The document itself is unauthenticated by design, because an iframe cannot carry a
+// session. The checkout of the project plus the worktree of the request is the jail.
 func TestPreviewServe_WorkspaceOnlyPathIsRefused(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -984,8 +993,7 @@ func TestPreviewServe_WorkspaceOnlyPathIsRefused(t *testing.T) {
 		t.Fatalf("a path outside the project and its worktree was served: %s", rr.Body.String())
 	}
 
-	// The project's own checkout still serves, so this is the jail and not a broken
-	// resolver.
+	// The checkout of the project still serves, so this is the jail and not a broken resolver.
 	if err := os.WriteFile(filepath.Join(strayDir, "x"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -997,8 +1005,9 @@ func TestPreviewServe_WorkspaceOnlyPathIsRefused(t *testing.T) {
 	}
 }
 
-// Self-reference by file name → served content (possibly unsaved), not disk — for a doc at the worktree
-// root and for one deeper down, whose self name carries its directory as well.
+// TestPreviewSelfReference_ServesServedContent answers the name of the served file with the content that
+// was served, which may be unsaved, and never with the bytes on disk. It covers a doc at the worktree root
+// and one deeper down, whose self name carries its directory as well.
 func TestPreviewSelfReference_ServesServedContent(t *testing.T) {
 	s := testServer(t)
 	projectID, dir := previewTestProject(t, s)
@@ -1040,7 +1049,7 @@ func TestPreviewSelfReference_ServesServedContent(t *testing.T) {
 	}
 }
 
-// createTestProjectInDir is like createTestProject but in a caller-chosen dir.
+// createTestProjectInDir is like createTestProject, in a directory the caller chooses.
 func createTestProjectInDir(t *testing.T, s *Server, dir string) string {
 	t.Helper()
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -1060,8 +1069,8 @@ func randHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// Widened root: a subdir doc reaches BOTH its own dir's files and files at
-// the worktree root.
+// TestPreviewSubdirDoc_SiblingsResolveFromWorktreeRoot widens the root of a subdir doc: it reaches the
+// files of its own directory and the files at the worktree root.
 func TestPreviewSubdirDoc_SiblingsResolveFromWorktreeRoot(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -1089,9 +1098,9 @@ func TestPreviewSubdirDoc_SiblingsResolveFromWorktreeRoot(t *testing.T) {
 	}
 }
 
-// Sibling DOCUMENTS carry the doc's CSP, whichever posture served it — a navigated page must keep the
-// doc's egress posture, or the posture could be skipped by linking to a sibling .html. A sibling that is
-// not a document carries none.
+// TestPreviewSiblingDoc_CarriesDocCSP gives a sibling document the CSP of the doc, whichever posture
+// served it. A navigated page keeps the egress posture of the doc, or the posture could be skipped by
+// linking to a sibling .html. A sibling that is not a document carries none.
 func TestPreviewSiblingDoc_CarriesDocCSP(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -1139,9 +1148,10 @@ func TestPreviewSiblingDoc_CarriesDocCSP(t *testing.T) {
 
 var rewriteTestRoot = "/api/preview/" + strings.Repeat("a", 32) + "/"
 
-// The rewrite is the whole difference between a previewed site and a link into the application: a
-// root-relative ref must land inside the token's tree, and anything the document's author addressed
-// somewhere else — absolute, protocol-relative, merely relative — must be left exactly as written.
+// TestRewriteRootRelative is the whole difference between a previewed site and a link into the
+// application: a root-relative ref lands inside the tree of the token, and anything the author of the
+// document addressed somewhere else — absolute, protocol-relative, or merely relative — stays exactly
+// as written.
 func TestRewriteRootRelative(t *testing.T) {
 	cases := []struct {
 		name string
@@ -1180,14 +1190,14 @@ func TestRewriteRootRelative(t *testing.T) {
 	}
 }
 
-// Serve applies the rewrite to HTML-family files only (the content type is
-// host-derived from the file name).
+// TestPreviewServe_RewriteAppliesToHTMLFamilyOnly rewrites HTML-family files only; the content type comes
+// from the file name on the host.
 func TestPreviewServe_RewriteAppliesToHTMLFamilyOnly(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
 	projectID, _ := previewTestProject(t, s)
 
-	// index.html → root-rewritten.
+	// The HTML doc answers with a root-rewritten ref.
 	tokenHTML, urlHTML := servePreview(t, s, cookie, csrfToken, map[string]any{
 		"content": `<a href="/x.html"></a>`, "project": projectID, "path": "index.html",
 	})
@@ -1202,7 +1212,7 @@ func TestPreviewServe_RewriteAppliesToHTMLFamilyOnly(t *testing.T) {
 	}
 	_ = tokenHTML
 
-	// README.md → untouched.
+	// The Markdown doc answers untouched.
 	_, urlMD := servePreview(t, s, cookie, csrfToken, map[string]any{
 		"content": `<a href="/x.md"></a>`, "project": projectID, "path": "README.md",
 	})
@@ -1215,8 +1225,8 @@ func TestPreviewServe_RewriteAppliesToHTMLFamilyOnly(t *testing.T) {
 	}
 }
 
-// The size cap is enforced on the STORED (post-rewrite) content: dense
-// root-refs can push content over the cap after substitution.
+// TestPreviewStorePut_RewriteGrowthExceedsCap enforces the size cap on the stored content, after the
+// rewrite: dense root-refs can push content over the cap during substitution.
 func TestPreviewStorePut_RewriteGrowthExceedsCap(t *testing.T) {
 	ps := newPreviewStore()
 	unit := `a href="/x">` // 10 chars → ~55 after rewrite
@@ -1227,7 +1237,7 @@ func TestPreviewStorePut_RewriteGrowthExceedsCap(t *testing.T) {
 	} else if !errors.Is(err, errPreviewTooLarge) {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// Control: same size, no refs → stored fine.
+	// The control has the same size and no refs, so it stores.
 	if _, err := ps.put(strings.Repeat("x", n*len(unit)), "index.html", "", "", previewNoScript); err != nil {
 		t.Fatalf("no-ref content at the cap must store: %v", err)
 	}
@@ -1264,25 +1274,25 @@ func TestPreviewNavRecord_CommittedDocumentsBumpSequence(t *testing.T) {
 		}
 	}
 
-	// No document request yet → seq 0, no record.
+	// No document request has happened, so seq is 0 and no record exists.
 	expectNav("initial", 0, "", false, false)
 
-	// Doc GET as a top-frame load (dest=document) → seq 1, the doc itself.
+	// A doc GET as a top-frame load (dest=document) gives seq 1 and the doc itself.
 	rr := getPreviewWithHeaders(t, s, "/api/preview/"+token+"/", docNav)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("doc GET: %d", rr.Code)
 	}
 	expectNav("after doc GET (document)", 1, "", true, true)
 
-	// The preview frame is a SUBFRAME — real frame loads carry dest=iframe
-	// (empirically verified in Chromium); those must record too.
+	// The preview frame is a subframe: a real frame load carries dest=iframe, verified in Chromium, and
+	// it records too.
 	rr = getPreviewWithHeaders(t, s, "/api/preview/"+token+"/", frameNav)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("doc GET (iframe): %d", rr.Code)
 	}
 	expectNav("after doc GET (iframe)", 2, "", true, true)
 
-	// Subresource GETs (no dest / dest=image) never bump.
+	// A subresource GET, with no dest or with dest=image, never bumps.
 	rr = getPreview(t, s, "/api/preview/"+token+"/page2.html")
 	if rr.Code != http.StatusOK {
 		t.Fatalf("subresource GET: %d", rr.Code)
@@ -1294,31 +1304,30 @@ func TestPreviewNavRecord_CommittedDocumentsBumpSequence(t *testing.T) {
 	}
 	expectNav("after subresource (image)", 2, "", true, true)
 
-	// Sibling page frame navigation (dest=iframe) → in-tree, not the doc.
+	// A sibling page frame navigation (dest=iframe) is in-tree, not the doc.
 	rr = getPreviewWithHeaders(t, s, "/api/preview/"+token+"/page2.html", frameNav)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("sibling doc GET: %d", rr.Code)
 	}
 	expectNav("after sibling nav", 3, "page2.html", true, false)
 
-	// A non-HTML sibling as a document-dest request: it commits a document
-	// frame-wise, but the record tracks HTML-family documents only (a CSS
-	// "navigation" is a degenerate case the watchdog may contain).
+	// A non-HTML sibling asked as a document-dest request commits a document frame-wise, but the record
+	// tracks HTML-family documents only: a CSS navigation is a degenerate case the watchdog may contain.
 	rr = getPreviewWithHeaders(t, s, "/api/preview/"+token+"/style.css", frameNav)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("css GET: %d", rr.Code)
 	}
 	expectNav("after css nav (non-HTML)", 3, "page2.html", true, false)
 
-	// Missing in-tree file: 404 commits no document → the record stays put
-	// (the watchdog sees a stale record and contains the navigation).
+	// A missing in-tree file is a 404 and commits no document, so the record stays put; the watchdog sees
+	// a stale record and contains the navigation.
 	rr = getPreviewWithHeaders(t, s, "/api/preview/"+token+"/nope.html", frameNav)
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("missing GET: %d", rr.Code)
 	}
 	expectNav("after 404 nav", 3, "page2.html", true, false)
 
-	// Self-reference → isDoc=true (serves the stored content).
+	// A self-reference answers the stored content, so isDoc is true.
 	rr = getPreviewWithHeaders(t, s, "/api/preview/"+token+"/page.html", frameNav)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("self-ref GET: %d", rr.Code)
@@ -1337,8 +1346,9 @@ func TestPreviewNav_UnknownToken(t *testing.T) {
 	}
 }
 
-// The watchdog route sits beside /api/preview/{token}/, so no name inside a previewed tree is reserved by
-// it: a file called nav there is answered by the asset rules, not by the record.
+// TestPreviewNavName_IsAnAssetNotTheRecord leaves no name inside a previewed tree reserved by the
+// watchdog route, which sits beside /api/preview/{token}/: a file called nav there is answered by the asset
+// rules, not by the record.
 func TestPreviewNavName_IsAnAssetNotTheRecord(t *testing.T) {
 	s := testServer(t)
 	cookie, csrfToken := loginTestCSRF(t, s)
@@ -1358,7 +1368,7 @@ func TestPreviewNavName_IsAnAssetNotTheRecord(t *testing.T) {
 		t.Fatalf("an asset request must not answer with the nav record: %s", body)
 	}
 
-	// And the record is readable, for the token, at its own path.
+	// The record stays readable, for the token, at its own path.
 	rec := navState(t, s, cookie, token)
 	if rec["seq"] == nil {
 		t.Fatalf("nav record must carry a sequence: %v", rec)

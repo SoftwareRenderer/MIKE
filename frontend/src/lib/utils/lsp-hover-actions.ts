@@ -1,9 +1,9 @@
 /**
- * LSP hover card with a clickable "Go to Definition" action. Not a `hoverTooltip()` source:
- * CodeMirror dismisses a hover the moment the pointer leaves the position, which is the motion
- * needed to press the button, so open and close are ours. `hoverTime` of stillness opens the card;
- * the pointer on the identifier or inside the card keeps it; `graceMs` after the pointer leaves
- * both, a scroll from outside, or any doc change closes it.
+ * The LSP hover card with a clickable "Go to Definition" action. It is not a `hoverTooltip()`
+ * source: CodeMirror dismisses a hover the moment the pointer leaves the position, which is the
+ * motion a press on the button needs, so the plugin owns opening and closing. `hoverTime` of
+ * stillness opens the card; the pointer on the identifier or inside the card keeps it; `graceMs`
+ * after the pointer leaves both, a scroll from outside, or a document change closes it.
  */
 
 import { EditorView, ViewPlugin, showTooltip, type PluginValue, type Tooltip, type TooltipView, type ViewUpdate } from '@codemirror/view';
@@ -29,7 +29,7 @@ type HoverPhase = 'idle' | 'arming' | 'open';
 /** @knipignore The transition tests assert the state after each input. */
 export interface HoverMachineState {
     readonly phase: HoverPhase;
-    /** Identifier the card is (or will be) about. */
+    /** Identifier the card is about, or will be about once the dwell elapses. */
     readonly token: CharRange | null;
     /** True while the close-grace timer is running. */
     readonly gracePending: boolean;
@@ -71,7 +71,7 @@ function keep(state: HoverMachineState, effects: HoverEffect[] = []): HoverDecis
     return { state, effects };
 }
 
-/** Pointer is where the card wants it: drop any pending close. */
+/** settle drops a pending close, because the pointer is on the identifier or inside the card. */
 function settle(state: HoverMachineState): HoverDecision {
     return state.gracePending
         ? { state: { ...state, gracePending: false }, effects: ['cancel-grace'] }
@@ -79,12 +79,12 @@ function settle(state: HoverMachineState): HoverDecision {
 }
 
 /**
- * Start the dwell for `token`. A card already on screen is about a symbol the pointer left, so it
- * closes rather than being re-targeted.
+ * rearm starts the dwell for `token`. A card already on screen is about a symbol the pointer left,
+ * so it closes rather than being re-targeted.
  */
 function rearm(state: HoverMachineState, token: CharRange | null): HoverDecision {
     if (sameToken(state.token, token) && state.phase === 'arming') return settle(state);
-    // No grace to cancel unless a card is up: `gracePending` is only ever set on an open state.
+    // No grace to cancel unless a card is up: only an open state sets `gracePending`.
     if (state.phase !== 'open') return { state: { phase: 'arming', token, gracePending: false }, effects: ['arm'] };
     return { state: { phase: 'arming', token, gracePending: false }, effects: ['close', 'cancel-grace', 'arm'] };
 }
@@ -117,11 +117,9 @@ export function reduceHover(state: HoverMachineState, input: HoverInput): HoverD
                 }
                 return state.phase === 'idle' ? keep(state) : shutdown(state);
             }
-            // 'token' | 'other-token' — over an identifier.
             if (state.phase === 'idle') return rearm(HOVER_IDLE, token);
             if (state.phase === 'arming') return rearm(state, token);
-            // Another identifier is a different question, and this one was already left once.
-            // Dwell again.
+            // The pointer left this card's identifier once already, so another identifier dwells again.
             if (!sameToken(state.token, token)) return rearm(state, token);
             return state.gracePending ? rearm(state, token) : settle(state);
         }
@@ -132,7 +130,7 @@ export function reduceHover(state: HoverMachineState, input: HoverInput): HoverD
             if (state.phase !== 'open' || !state.gracePending) return keep(state);
             return { state: HOVER_IDLE, effects: ['close'] };
         case 'scroll':
-            // A scroll that starts inside the card is the user reading it.
+            // A scroll that starts inside the card is the reader moving through it.
             if (input.zone === 'tooltip' && state.phase === 'open') return settle(state);
             return shutdown(state);
         case 'doc-change':
@@ -141,12 +139,12 @@ export function reduceHover(state: HoverMachineState, input: HoverInput): HoverD
     }
 }
 
-// The pointer-vs-card hit test lives in `hit-box.ts`, shared with `closeHoverOnScroll` so both
-// agree on when the tooltip is being pointed at.
+// The pointer-vs-card hit test lives in `hit-box.ts`, shared with `closeHoverOnScroll()` so both
+// agree on when the pointer is on the card.
 
 // ─── Card ────────────────────────────────────────────────────────────────────
 
-/** Minimal structural view of an LSP `Hover` payload (no protocol dependency). */
+/** RawMarkup is the shape of an LSP `Hover` payload that this file reads, held locally so the file carries no protocol dependency. */
 interface RawMarkup {
     contents?: unknown;
 }
@@ -161,7 +159,7 @@ function fenced(language: string, value: string): string {
 function renderMarked(plugin: LSPPlugin, item: MarkedString): string {
     if (typeof item === 'string') return plugin.docToHTML(item, 'markdown');
     if (!item || typeof item !== 'object') return '';
-    // MarkupContent carries its own kind: plaintext must stay escaped, not be run through
+    // MarkupContent names its own kind: a plaintext body stays escaped and does not go through
     // markdown.
     if ('kind' in item && item.kind) return plugin.docToHTML(item as { kind: 'markdown' | 'plaintext'; value: string });
     if ('language' in item && item.language) {
@@ -172,8 +170,8 @@ function renderMarked(plugin: LSPPlugin, item: MarkedString): string {
 }
 
 /**
- * A language server separates doc sections with a rule the card's own layout provides; the
- * sanitizer refuses everything else by default.
+ * A language server separates documentation sections with a rule the card's own layout already
+ * provides. The sanitizer refuses every other tag by default.
  */
 const HOVER_FORBID_TAGS = ['hr'] as const;
 
@@ -236,8 +234,7 @@ export class HoverCard {
             const target = this.target;
             if (target) onJump(target);
         });
-        // The card overlaps the code; without this CodeMirror would move the caret under the
-        // button.
+        // The card overlaps the code; without this, CodeMirror moves the caret under the button.
         this.dom.addEventListener('mousedown', e => {
             e.preventDefault();
             e.stopPropagation();
@@ -266,19 +263,19 @@ export class HoverCard {
         this.row.hidden = false;
     }
 
-    /** The wait has a name. */
+    /** showWaiting puts the sentence naming what the card waits for on the status line. */
     showWaiting(text: string): void {
         if (this.destroyed) return;
         this.status.textContent = text;
         this.status.hidden = false;
     }
 
-    /** The wait ended without an answer, in a sentence that outlives the placeholder. */
+    /** showConclusion states that the wait ended without an answer, and that sentence outlives the placeholder. */
     showConclusion(text: string): void {
         this.showWaiting(text);
     }
 
-    /** Nothing to say — collapse the status line. */
+    /** clearStatus hides the status line when the card has nothing to report. */
     clearStatus(): void {
         if (this.destroyed) return;
         this.status.hidden = true;
@@ -322,11 +319,11 @@ export interface LspHoverActionOptions {
     waitingMs?: number;
     /** How long one request may take before the card says it will not be answered. Default {@link DEFAULT_HOVER_CEILING}. */
     ceilingMs?: number;
-    /** What to call the server this card is waiting for. */
+    /** serverLabel names the server this card waits for. */
     serverLabel?: () => string;
     /** Whether a definition target can be jumped to from this editor. */
     canJump?: (target: DefinitionTarget) => boolean;
-    /** Perform the jump. */
+    /** Performs the jump. */
     onJump: (target: DefinitionTarget) => void;
 }
 
@@ -372,7 +369,7 @@ export function resolveHoverTimings(
     };
 }
 
-/** The half of a card one of the wait clocks writes. */
+/** WaitStatus is the half of a card that a wait clock writes. */
 export interface WaitStatus {
     showWaiting(text: string): void;
     showConclusion(text: string): void;
@@ -403,7 +400,7 @@ export function armWaitClocks(
     };
 }
 
-/** `TextDocumentPositionParams`, shaped locally to avoid a protocol dependency. */
+/** HoverRequestParams is `TextDocumentPositionParams`, shaped locally so this file carries no protocol dependency. */
 interface HoverRequestParams {
     textDocument: { uri: string };
     position: LspPosition;
@@ -412,8 +409,8 @@ interface HoverRequestParams {
 const CACHE_LIMIT = 200;
 
 /**
- * Per-view request memos, shared by the hover card and the click path. Keys are document offsets,
- * so any edit clears them.
+ * ViewCaches holds the per-view request memos, shared by the hover card and the click path. A key
+ * is a document offset, so any edit clears every entry.
  */
 interface ViewCaches {
     docs: Map<string, Promise<string>>;
@@ -453,7 +450,6 @@ export function remember<T>(cache: Map<string, Promise<T>>, key: string, make: (
         const oldest = cache.keys().next();
         if (!oldest.done) cache.delete(oldest.value);
     }
-    // A failed request stays retryable: drop it instead of remembering "nothing".
     promise.catch(() => {
         if (cache.get(key) === promise) cache.delete(key);
     });
@@ -465,19 +461,19 @@ function tokenKey(plugin: LSPPlugin, token: CharRange): string {
 }
 
 /**
- * Capability probe. `hasCapability` is missing from @codemirror/lsp-client 6.2.5's declarations,
- * so read the public record: a capability that has not arrived must not block a request, a known
- * absence must.
+ * supported answers whether the server advertised one capability. `hasCapability` is missing from
+ * @codemirror/lsp-client 6.2.5's declarations, so this reads the public record: a capability that
+ * has not arrived must not block a request, and a known absence must.
  */
 function supported(plugin: LSPPlugin, cap: 'hoverProvider' | 'definitionProvider'): boolean {
     const caps = plugin.client.serverCapabilities;
     return caps ? !!caps[cap] : true;
 }
 
-/** Hover documentation, HTML-escaped/sanitized. */
+/** fetchDocs asks for the hover documentation and answers it sanitized. */
 function fetchDocs(plugin: LSPPlugin, params: HoverRequestParams): Promise<string> {
     if (!supported(plugin, 'hoverProvider')) return Promise.resolve('');
-    // Flush unsaved edits first: the server must answer about this buffer.
+    // The server answers about this buffer, so unsaved edits go to it first.
     plugin.client.sync();
     return plugin.client
         .request<HoverRequestParams, RawMarkup | null>('textDocument/hover', params)
@@ -493,8 +489,8 @@ function fetchDefinition(plugin: LSPPlugin, params: HoverRequestParams): Promise
 }
 
 /**
- * One request's params. Hover and definition need separate objects: `cancelRequest` picks the
- * request to cancel by the identity of the params it was sent with.
+ * requestParams builds one request's params. Hover and definition need separate objects:
+ * `cancelRequest` picks the request to cancel by the identity of the params the client sent.
  */
 function requestParams(plugin: LSPPlugin, doc: Text, token: CharRange): HoverRequestParams {
     return { textDocument: { uri: plugin.uri }, position: toLspPosition(doc, token.from) };
@@ -502,7 +498,7 @@ function requestParams(plugin: LSPPlugin, doc: Text, token: CharRange): HoverReq
 
 // ─── View plugin ─────────────────────────────────────────────────────────────
 
-/** Options with the two timings resolved to their defaults. */
+/** ResolvedHoverOptions is the options record with every timing resolved to its default. */
 type ResolvedHoverOptions = LspHoverActionOptions & ReturnType<typeof resolveHoverTimings>;
 
 class LspHoverValue implements PluginValue {
@@ -517,7 +513,7 @@ class LspHoverValue implements PluginValue {
     /** Stops the two clocks the card on screen runs, if it is still waiting. */
     private stopWaits: (() => void) | null = null;
     private lastPlugin: LSPPlugin | null = null;
-    /** Last pointer position, used to classify a scroll. */
+    /** pointer is the position the card last saw, which classifies a scroll. */
     private pointer: { x: number; y: number } | null = null;
     /**
      * `EditorView.update` throws if a plugin dispatches while it runs, so a close asked for inside
@@ -539,7 +535,6 @@ class LspHoverValue implements PluginValue {
         this.inUpdate = true;
         try {
             if (update.docChanged) {
-                // Cache keys are document offsets, so an edit makes every one stale.
                 clearCaches(update.view);
                 this.feed({ type: 'doc-change' });
             }
@@ -574,7 +569,7 @@ class LspHoverValue implements PluginValue {
     };
 
     private readonly onMouseLeave = (event: MouseEvent): void => {
-        // The card lives inside view.dom, so only a truly departed pointer reaches this branch.
+        // The card lives inside view.dom, so only a pointer that left the editor reaches this branch.
         if (this.card && !this.card.isDestroyed && this.card.dom.contains(event.relatedTarget as Node | null)) return;
         this.pointer = null;
         this.feed({ type: 'pointermove', zone: 'outside', token: null });
@@ -587,7 +582,7 @@ class LspHoverValue implements PluginValue {
         this.feed({ type: 'scroll', zone: inCard ? 'tooltip' : 'outside' });
     };
 
-    /** Classify a pointer position against the card and the identifier. */
+    /** zoneAt classifies a pointer position against the card and the identifier. */
     private zoneAt(x: number, y: number): { zone: HoverZone; token: CharRange | null } {
         const card = this.card;
         if (card && !card.isDestroyed && inBox(card.dom.getBoundingClientRect(), x, y)) {
@@ -645,7 +640,6 @@ class LspHoverValue implements PluginValue {
         this.stopWaitClocks();
     }
 
-    /** The clocks for the card being opened now; the card before it had its own stopped already. */
     private startWaitClocks(card: HoverCard, seq: number): void {
         this.stopWaitClocks();
         this.stopWaits = armWaitClocks(
@@ -661,7 +655,7 @@ class LspHoverValue implements PluginValue {
         this.stopWaits = null;
     }
 
-    /** The name the server introduced itself by. */
+    /** serverLabel answers with the name the server introduced itself by. */
     private serverLabel(): string {
         const label = this.opts.serverLabel?.() ?? '';
         return label.trim() === '' ? t('lsp.hoverServerUnknown') : label;
@@ -670,8 +664,8 @@ class LspHoverValue implements PluginValue {
     private noAnswerText = (): string => t('lsp.hoverNoAnswer', { server: this.serverLabel() });
 
     /**
-     * Tell the server to stop computing answers this card will never show. A server that ignores the
-     * notification loses nothing.
+     * cancelWaits tells the server to stop computing answers this card will never show. A server
+     * that ignores the notification loses nothing.
      */
     private cancelWaits(): void {
         const waiting = this.waits;
@@ -692,7 +686,7 @@ class LspHoverValue implements PluginValue {
             this.feed({ type: 'dismiss' });
             return;
         }
-        // Anything on screen when a dwell elapses is destroyed here, not left as a second tooltip.
+        // A dwell elapse destroys a card still on screen rather than leaving a second tooltip.
         this.card?.destroy();
         this.cancelWaits();
         this.stopWaitClocks();
@@ -711,7 +705,7 @@ class LspHoverValue implements PluginValue {
         this.fill(plugin, token, card, seq);
     }
 
-    /** Whether this card is still the one on screen for the current dwell. */
+    /** live answers whether this card is still the one on screen for the current dwell. */
     private live(card: HoverCard, seq: number): boolean {
         return !this.destroyed && !card.isDestroyed && seq === this.seq && this.machine.phase === 'open';
     }
@@ -721,7 +715,6 @@ class LspHoverValue implements PluginValue {
         this.card = null;
         this.stopWaitClocks();
         this.cancelWaits();
-        // A doc change may already have dropped the card.
         if (!this.view.state.field(hoverCardField)) return;
         if (this.inUpdate) {
             setTimeout(() => this.removeCard(), 0);
@@ -731,14 +724,14 @@ class LspHoverValue implements PluginValue {
     }
 
     private removeCard(): void {
-        // A doc change may have dropped the card, and a deferred close may find the view gone.
+        // A document change may have dropped the card, and a deferred close may find the view gone.
         if (this.destroyed || !this.view.state.field(hoverCardField)) return;
         this.view.dispatch({ effects: setHoverCard.of(null) });
     }
 
     /**
-     * Asks about one identifier and fills the card as the answers come. Each half paints on its own
-     * clock: documentation must not wait on a definition still being computed.
+     * fill asks about one identifier and fills the card as the answers come. Each half paints on
+     * its own clock: documentation must not wait on a definition still being computed.
      */
     private fill(plugin: LSPPlugin, token: CharRange, card: HoverCard, seq: number): void {
         const state = { docs: false, definition: false, failed: false, shown: false };
@@ -749,10 +742,10 @@ class LspHoverValue implements PluginValue {
                 card.clearStatus();
                 return;
             }
-            // One half is still out there and may still have something to say.
+            // The other half has not answered and may still have something to show.
             if (!state.docs || !state.definition) return;
             if (state.failed) card.showConclusion(this.noAnswerText());
-            // Nothing to say — do not park an empty box on it.
+            // Neither half has anything to show, so the card closes rather than holding an empty box.
             else this.feed({ type: 'dismiss' });
         };
         this.requestDocs(plugin, token).then(
@@ -788,7 +781,7 @@ class LspHoverValue implements PluginValue {
         );
     }
 
-    /** Per-token memo, so a repeat hover over the same symbol is free and the machine never refires. */
+    /** requestDocs reads the per-token memo, so a repeat hover over the same symbol asks nothing and the machine never refires. */
     private requestDocs(plugin: LSPPlugin, token: CharRange): Promise<string> {
         const caches = cachesFor(this.view);
         const params = requestParams(plugin, this.view.state.doc, token);
@@ -806,8 +799,8 @@ class LspHoverValue implements PluginValue {
     }
 
     /**
-     * Runs one request while the card waits on it, so abandoning the card can name it. A request
-     * leaves the list as soon as it settles.
+     * track runs one request while the card waits on it, so abandoning the card can name it. A
+     * request leaves the list as soon as it settles.
      */
     private track<T>(client: LSPPlugin['client'], params: HoverRequestParams, make: () => Promise<T>): Promise<T> {
         const wait = { client, params };
@@ -863,8 +856,8 @@ const hoverCardTheme = EditorView.baseTheme({
 // ─── Extension ───────────────────────────────────────────────────────────────
 
 /**
- * Hover card for the file's language server. It finds the connection through `LSPPlugin`, so it
- * survives a reconnect.
+ * lspHoverActions builds the hover card for the file's language server. It finds the connection
+ * through `LSPPlugin`, so it survives a reconnect.
  */
 function lspHoverActions(options: LspHoverActionOptions): Extension {
     const resolved: ResolvedHoverOptions = {
@@ -877,8 +870,9 @@ function lspHoverActions(options: LspHoverActionOptions): Extension {
 // ─── Click path ──────────────────────────────────────────────────────────────
 
 /**
- * Definition of the identifier at `pos`, sharing the hover card's cache. Null when there is no
- * identifier, no connection, or nothing to say — a jump is never attempted on a guess.
+ * definitionAt answers the definition of the identifier at `pos`, sharing the hover card's cache.
+ * It answers null when there is no identifier, no connection, or nothing to say: a jump is never
+ * attempted on a guess.
  */
 function definitionAt(view: EditorView, pos: number): Promise<DefinitionTarget | null> {
     const plugin = LSPPlugin.get(view);
@@ -904,8 +898,8 @@ export function isJumpModifier(event: { ctrlKey: boolean; metaKey: boolean; shif
 }
 
 /**
- * Ctrl/Cmd+Click jumps to the definition of the identifier under the pointer. The click is left
- * uncancelled, so the caret still lands where it was clicked.
+ * lspDefinitionClick makes Ctrl/Cmd+Click jump to the definition of the identifier under the
+ * pointer. It leaves the click uncancelled, so the caret still lands where the pointer clicked.
  */
 function lspDefinitionClick(options: LspHoverActionOptions): Extension {
     return [
@@ -917,7 +911,7 @@ function lspDefinitionClick(options: LspHoverActionOptions): Extension {
                 const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
                 if (pos == null) return false;
                 // No `canJump` gate here: the jump explains why a target outside this workspace
-                // cannot be opened, where a silent no-op explains nothing.
+                // cannot be opened, where a silent refusal explains nothing.
                 void definitionAt(view, pos).then(target => {
                     if (target) options.onJump(target);
                 });
@@ -929,8 +923,8 @@ function lspDefinitionClick(options: LspHoverActionOptions): Extension {
 }
 
 /**
- * Toggles `.cm-lsp-jump-ready` while Ctrl/Cmd is held. Modifier state is tracked on the window,
- * which is the only place that reports a release outside the editor.
+ * JumpModifierValue toggles `.cm-lsp-jump-ready` while the reader holds Ctrl/Cmd. It reads modifier
+ * state on the window, which is the only place that reports a release outside the editor.
  */
 class JumpModifierValue implements PluginValue {
     private held = false;
@@ -969,8 +963,8 @@ const jumpModifierHint = [
 ];
 
 /**
- * Everything go-to-definition needs: the hover card and Ctrl/Cmd+Click, both reaching the server
- * through the editor's `LSPPlugin`.
+ * lspDefinitionActions contributes everything go-to-definition needs: the hover card and
+ * Ctrl/Cmd+Click, both reaching the server through the editor's `LSPPlugin`.
  */
 export function lspDefinitionActions(options: LspHoverActionOptions): Extension {
     return [lspHoverActions(options), lspDefinitionClick(options)];

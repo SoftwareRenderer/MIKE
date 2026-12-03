@@ -29,9 +29,9 @@ func issueTokenThroughAPI(t *testing.T, s *Server, label string) map[string]any 
 	return body
 }
 
-// One token's life through the Settings surface, and the two shapes its two views must keep: the
-// plaintext appears in the create answer and nowhere else — a listing that carried it, or its digest,
-// would make Settings → About a credential dump for anyone who can open the tab — and a revoked row
+// TestAPITokenCreateListRevoke follows one token through the Settings surface and pins the two shapes its two
+// views keep: the plaintext appears in the create answer and nowhere else. A listing that carried it, or
+// its digest, would make Settings → About a credential dump for anyone who can open the tab. A revoked row
 // leaves the listing rather than going stale in it.
 func TestAPITokenCreateListRevoke(t *testing.T) {
 	s := testServer(t)

@@ -2,9 +2,9 @@ package stream
 
 import "mike/backend/types"
 
-// TaskForBrowser returns a copy of the task row with Output cleared.
-// The field is cleared rather than dropped to preserve the key set.
-// The token-scoped read of one task still answers in full (docs/api.md).
+// TaskForBrowser returns a copy of the task row with Output cleared. The field is cleared rather than
+// dropped, so the key set stays the same. The token-scoped read of one task still answers in full
+// (docs/api.md).
 func TaskForBrowser(task *types.Task) *types.Task {
 	if task == nil {
 		return nil

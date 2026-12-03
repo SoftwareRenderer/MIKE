@@ -11,8 +11,8 @@ import (
 	"mike/backend/types"
 )
 
-// TestFSWriteAtomic: a save renames a temporary file into place, so a caller never
-// sees a half-written file — and never sees the temporary either.
+// TestFSWriteAtomic saves through a temporary file renamed into place, so a caller never sees a
+// half-written file and never sees the temporary either.
 func TestFSWriteAtomic(t *testing.T) {
 	s := testServer(t)
 	tmpDir := t.TempDir()
@@ -21,8 +21,7 @@ func TestFSWriteAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A leftover temporary would also be a watcher bug: its name is what the
-	// watchers filter on.
+	// A leftover temporary is also a watcher bug: the watchers filter on that name.
 	assertNoTempFiles := func(dir string) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -52,7 +51,7 @@ func TestFSWriteAtomic(t *testing.T) {
 	})
 
 	t.Run("a failed write answers 500 and leaves the target untouched", func(t *testing.T) {
-		// A directory at the target fails the rename; what was there must survive.
+		// A directory at the target fails the rename, and what was there survives.
 		path := filepath.Join(tmpDir, "occupied")
 		if err := os.Mkdir(path, 0755); err != nil {
 			t.Fatal(err)
@@ -84,7 +83,7 @@ func TestFSWriteAtomic(t *testing.T) {
 	})
 }
 
-// saveFile posts a file save the way the editor does.
+// saveFile posts a file save as the editor does.
 func saveFile(t *testing.T, s *Server, projectID, path, content string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := testRequest(http.MethodPost, "/api/fs/write?project="+projectID, map[string]string{

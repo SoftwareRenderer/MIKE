@@ -21,9 +21,9 @@ import (
 	"mike/pkg/logging"
 )
 
-// errStaleClient marks a bridge connection that outlived its process. The
-// handler drops the workspace entry on seeing it so the next request reconnects - match it
-// with errors.Is, since matching the text lets a reword disable the recovery.
+// errStaleClient marks a bridge connection that outlived its process. The handler drops the workspace
+// entry when it sees this, so the next request reconnects. Match it with errors.Is: matching the text
+// lets a reword disable the recovery.
 var errStaleClient = errors.New("stale")
 
 // ServerConfig holds the configuration for a single language server. The argv is not part of it:
@@ -40,8 +40,8 @@ type ServerConfig struct {
 	ChatDiagnostics bool
 }
 
-// LanguageIDFor returns the per-file ID for document notifications, not the routing
-// language; tsserver keeps the first verdict it hears for a URI.
+// LanguageIDFor returns the per-file id for document notifications, not the routing language.
+// tsserver keeps the first verdict it hears for a URI.
 func (c *ServerConfig) LanguageIDFor(name string) string {
 	if c == nil {
 		return ""
@@ -49,79 +49,77 @@ func (c *ServerConfig) LanguageIDFor(name string) string {
 	return (&extensions.LSPConfig{Language: c.Language, FileTypes: c.FileTypes}).LanguageIDFor(name)
 }
 
-// lspStartTimeout bounds `lsp_start`. The bridge answers once the server is spawned,
-// so this only waits on a dead bridge; cold sandboxes start in under a second.
+// lspStartTimeout bounds `lsp_start`. The bridge answers once the server is spawned, so this waits only
+// on a dead bridge; a cold sandbox starts in under a second.
 const lspStartTimeout = 8 * time.Second
 
-// lspRequestTimeout ceilings one LSP tool request. Derived from the caller's context
-// so stopping a task releases the worktree lock.
+// lspRequestTimeout bounds one LSP tool request. It derives from the caller's context, so stopping a task
+// releases the worktree lock.
 const lspRequestTimeout = 15 * time.Second
 
-// lspSendTimeout ceilings one bridge round trip. Derived from the caller's context
-// so the caller's deadline wins.
+// lspSendTimeout bounds one bridge round trip. It derives from the caller's context, so the caller's
+// deadline wins.
 const lspSendTimeout = 30 * time.Second
 
-// lspInitReplyTimeout bounds the initialize response. A server that never initializes
-// must not appear merely slow.
+// lspInitReplyTimeout bounds the initialize response. A server that never initializes must not appear
+// merely slow.
 const lspInitReplyTimeout = 5 * time.Second
 
-// ExtensionLSPManager manages LSP connections in extension sandboxes, discovered
-// via the extension system.
+// ExtensionLSPManager holds the LSP connections running in extension sandboxes, which the extension
+// system discovers.
 type ExtensionLSPManager struct {
 	extStore   *extensions.ExtensionStore
 	extSandbox *extensions.ExtensionSandboxManager
 	projects   projectPaths
 	mu         sync.Mutex
 	clients    map[string]*sandboxClient // workspaceKey → client state
-	// serverCh receives messages from all LSP servers. Sends wait for room to avoid
-	// dropping answers for waiting browsers.
+	// serverCh receives messages from every LSP server. A send waits for room rather than dropping an
+	// answer a waiting browser needs.
 	serverCh chan jsontext.Value
 	// done closes at Close to stop blocked deliverToRouter calls.
 	done      chan struct{}
 	closeOnce sync.Once
-	// subscribers receive a copy of all LSP server messages (for filtered listening)
+	// subscribers receive a copy of every LSP server message, for filtered listening.
 	subscribers []chan jsontext.Value
 	subMu       sync.Mutex
 }
 
-// sandboxClient tracks the state of a single LSP connection in a sandbox.
+// sandboxClient holds the state of one LSP connection inside a sandbox.
 type sandboxClient struct {
 	bridgeClient *bridge.Client
 	workspace    string // host workspace path
 	language     string
 	extensionID  string
-	// projectMounts maps host project paths to container mount paths (/mnt/<project-dirname>)
-	// for URI translation.
+	// projectMounts maps host project paths to container mount paths (/mnt/<project-dirname>) for URI
+	// translation.
 	projectMounts map[string]string
-	// initMu serializes the handshake; `initialized` is shared by all callers so the
-	// handshake only happens once.
+	// initMu serializes the handshake. `initialized` is shared by all callers, so the handshake happens
+	// once.
 	initMu      sync.Mutex
 	initialized bool
 	openedFiles map[string]bool
-	// tracks content sent per URI to sync on-disk changes via didChange;
-	// tsserver and gopls do not watch the filesystem.
+	// openedFileContents is the content last sent for a URI, so an on-disk change can go out as
+	// didChange; tsserver and gopls do not watch the filesystem.
 	openedFileContents map[string]string
 	openedFileVersions map[string]int
-	// counts holders (editor WebSocket, diagnostics pass). Tool calls are not counted
-	// to avoid pinning servers forever.
+	// refs counts the holders (the editor WebSocket, a diagnostics pass). A tool call is not counted,
+	// because a tool call must not pin a server forever.
 	refs int
-	// set when the server exits. The bridge connection outlives the server; this flag
-	// prevents handing out dead connections.
+	// dead is set when the server exits. The bridge connection outlives the server, so this flag stops
+	// the manager from handing out a dead connection.
 	dead atomic.Bool
-	// the extension record used for this connection; its manifest declares which
-	// file changes trigger a project re-read.
+	// extension is the record used for this connection; its manifest declares which file changes trigger
+	// a project re-read. The dependency directory is not here: it is a container-level `-e` (see
+	// extensions.DependencyMount), never a per-connection setting.
 	extension *extensions.Extension
-	// The dependency directory is a container-level `-e` (see extensions.DependencyMount),
-	// never a per-connection setting.
 }
 
-// usable reports if requests can go through: both the bridge and the server must be alive.
+// usable reports whether requests can go through: the bridge and the server are both alive.
 func (sc *sandboxClient) usable() bool {
 	return sc != nil && sc.bridgeClient != nil && sc.bridgeClient.IsAlive() && !sc.dead.Load()
 }
 
-// newSandboxClient builds a sandboxClient with initialized sync maps to prevent panics.
-// New clients have no holders.
+// newSandboxClient builds a sandboxClient with its maps ready. A new client has no holders.
 func newSandboxClient(bridgeClient *bridge.Client, workspace, language, extensionID string, projectMounts map[string]string) *sandboxClient {
 	return &sandboxClient{
 		bridgeClient:       bridgeClient,
@@ -135,7 +133,7 @@ func newSandboxClient(bridgeClient *bridge.Client, workspace, language, extensio
 	}
 }
 
-// swapPrefix replaces a path's leading root and reports if it was found.
+// swapPrefix replaces a path's leading root and reports whether it was found.
 func swapPrefix(path, from, to string) (string, bool) {
 	if rest, ok := strings.CutPrefix(path, from); ok {
 		return to + rest, true
@@ -188,8 +186,8 @@ func translateURIs(val any, workspacePath string, projectMounts map[string]strin
 	}
 }
 
-// translateURIsMsg translates URIs in a JSON message; returns original if JSON is
-// invalid or marshal fails.
+// translateURIsMsg translates the file URIs in a JSON message. It returns the message unchanged when the
+// JSON is invalid or the marshal fails.
 func translateURIsMsg(msg jsontext.Value, workspacePath string, projectMounts map[string]string, toContainer bool) jsontext.Value {
 	var data any
 	if err := json.Unmarshal(msg, &data); err != nil {
@@ -212,12 +210,12 @@ func translateURIsToHost(msg jsontext.Value, workspacePath string, projectMounts
 	return translateURIsMsg(msg, workspacePath, projectMounts, false)
 }
 
-// NewExtensionLSPManager creates a new ExtensionLSPManager.
-// projectPaths provides registered workspace paths to bound language server mounts.
+// projectPaths lists the registered projects, whose paths bound what a language server may mount.
 type projectPaths interface {
 	ListProjects() ([]types.Project, error)
 }
 
+// NewExtensionLSPManager returns a manager with no connections and its message channel ready.
 func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *extensions.ExtensionSandboxManager, projects projectPaths) *ExtensionLSPManager {
 	return &ExtensionLSPManager{
 		extStore:    extStore,
@@ -230,8 +228,8 @@ func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *ext
 	}
 }
 
-// deliverToRouter hands a message to the router, waiting for room. Safe because
-// the router never blocks on a browser.
+// deliverToRouter hands a message to the router, waiting for room. That is safe because the router never
+// blocks on a browser.
 func (m *ExtensionLSPManager) deliverToRouter(msg jsontext.Value) {
 	select {
 	case m.serverCh <- msg:
@@ -239,8 +237,8 @@ func (m *ExtensionLSPManager) deliverToRouter(msg jsontext.Value) {
 	}
 }
 
-// SandboxMemory returns memory usage of the sandbox running the language server for the
-// given workspace and file. Returns zero stats if nothing is running.
+// SandboxMemory returns the memory usage of the sandbox running the language server for a workspace and
+// file. It returns zero stats when nothing is running.
 func (m *ExtensionLSPManager) SandboxMemory(workspacePath, filePath string) *types.SandboxMemoryStats {
 	cfg := m.GetRegistry().Lookup(filePath)
 	if cfg == nil {
@@ -264,7 +262,7 @@ func (m *ExtensionLSPManager) SandboxMemory(workspacePath, filePath string) *typ
 	return m.extSandbox.GetMemoryStats(extensionID)
 }
 
-// Close retires every connection to avoid leaving stranded processes or sandbox references.
+// Close retires every connection, so no process or sandbox reference is left stranded.
 func (m *ExtensionLSPManager) Close() {
 	m.closeOnce.Do(func() { close(m.done) })
 	m.mu.Lock()
@@ -280,12 +278,13 @@ func (m *ExtensionLSPManager) Close() {
 	}
 }
 
+// GetRegistry returns the registry backed by this manager's extension store.
 func (m *ExtensionLSPManager) GetRegistry() *ExtensionRegistry {
 	return &ExtensionRegistry{extStore: m.extStore}
 }
 
-// GetOrCreate returns the connection and takes a reference; Release hands it back.
-// Connection dies with the last holder.
+// GetOrCreate returns the connection and takes a reference; Release hands it back. The connection dies
+// with the last holder.
 func (m *ExtensionLSPManager) GetOrCreate(ctx context.Context, workspacePath, language string) (*LSPProcess, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -313,8 +312,8 @@ func (m *ExtensionLSPManager) GetOrCreate(ctx context.Context, workspacePath, la
 	}, nil
 }
 
-// startSession gives a workspace its own server on a dedicated bridge (servers have one root).
-// Cold attaches that lose the race join the winner.
+// startSession gives a workspace its own server on a dedicated bridge, because a server has one root. A
+// cold attach that loses the race joins the winner.
 func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.Extension, workspacePath, language string, refs int) (*sandboxClient, error) {
 	workspaceKey := processKey(workspacePath, language)
 	lspConfig := ext.Manifest.Capabilities.GetLSP()
@@ -330,8 +329,8 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 	if err != nil {
 		return nil, fmt.Errorf("start bridge session: %w", err)
 	}
-	// Until it is installed, this attempt owns a bridge it must close: otherwise its
-	// `podman exec` and its language server are left with no holder that can reach them.
+	// Until it is installed, this attempt owns a bridge it must close: otherwise its `podman exec` and its
+	// language server are left with no holder that can reach them.
 	adopted := false
 	defer func() {
 		if !adopted {
@@ -345,30 +344,31 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 
 	startCtx, cancelStart := context.WithTimeout(ctx, lspStartTimeout)
 	defer cancelStart()
-	// No environment of its own: the container it runs in already carries the extension's declared
-	// envs and, when the user granted one, the dependency directory assignment.
+	// No environment of its own: the container it runs in already carries the extension's declared envs
+	// and, when the person granted one, the dependency directory assignment.
 	if err := bridgeClient.LSPStart(startCtx, lspConfig.Command, lspConfig.Args); err != nil {
 		return nil, fmt.Errorf("start LSP server in sandbox: %w", err)
 	}
 
-	// Forward this session's notifications (e.g. publishDiagnostics), host paths back in.
+	// This goroutine forwards the session's notifications, such as publishDiagnostics, with host paths
+	// put back.
 	go func() {
 		for notif := range bridgeClient.LSPNotificationCh() {
 			translated := translateURIsToHost(notif, workspacePath, projectMounts)
 			m.deliverToRouter(translated)
 			m.broadcastToSubscribers(translated)
 		}
-		// The channel closes only when this connection's language server is gone, so the
-		// connection is retired rather than left in the map looking alive. retire matches on
-		// identity, so a losing racer whose own bridge closed is a no-op here.
+		// The channel closes only when this connection's language server is gone, so the connection is
+		// retired rather than left in the map looking alive. retire() matches on identity, so a losing
+		// racer whose own bridge closed is a no-op here.
 		client.dead.Store(true)
 		m.retire(workspaceKey, client)
 	}()
 
 	m.mu.Lock()
 	if installed, exists := m.clients[workspaceKey]; exists && installed.usable() {
-		// Join the winner, and hold it only if this caller can hand the reference back: a tool
-		// call that never releases one would pin the connection and the sandbox forever.
+		// Join the winner, and hold it only if this caller can hand the reference back: a tool call that
+		// never releases one would pin the connection and the sandbox forever.
 		if refs > 0 {
 			installed.refs++
 		}
@@ -377,8 +377,8 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 		return installed, nil
 	}
 	if client.dead.Load() {
-		// It died between starting and installing; installing it would leave every later caller
-		// with a connection that only answers `lsp server died`.
+		// It died between starting and installing; installing it would leave every later caller with a
+		// connection that only answers `lsp server died`.
 		m.mu.Unlock()
 		return nil, fmt.Errorf("start LSP server in sandbox: the language server exited before it was put to work")
 	}
@@ -390,8 +390,8 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 	return client, nil
 }
 
-// liveClient returns the usable connection or nil; unusable connections are retired
-// immediately. hold takes a reference to prevent retirement during use.
+// liveClient returns the usable connection or nil, and retires an unusable one at once. hold takes a
+// reference so the connection is not retired during use.
 func (m *ExtensionLSPManager) liveClient(workspaceKey string, hold bool) *sandboxClient {
 	m.mu.Lock()
 	sc := m.clients[workspaceKey]
@@ -410,12 +410,12 @@ func (m *ExtensionLSPManager) liveClient(workspaceKey string, hold bool) *sandbo
 	return nil
 }
 
-// retire drops an unusable connection and releases its sandbox reference.
-// All deletions go through here to avoid leaking containers.
+// retire drops an unusable connection and releases its sandbox reference. Every deletion goes through
+// here, so no container leaks.
 func (m *ExtensionLSPManager) retire(workspaceKey string, sc *sandboxClient) {
 	if sc == nil {
-		// Nothing to retire. The test below compares identity, so a nil would match the live
-		// connection at this key, delete it, and hand back a reference we never held.
+		// Nothing to retire. The test below compares identity, so a nil would match the live connection
+		// at this key, delete it, and hand back a reference the manager never held.
 		return
 	}
 	m.mu.Lock()
@@ -429,9 +429,9 @@ func (m *ExtensionLSPManager) retire(workspaceKey string, sc *sandboxClient) {
 	m.closeConnection(workspaceKey, sc)
 }
 
-// closeConnection ends one connection and hands back its sandbox reference without consulting
-// the map, so it also works for an already-unregistered connection. See the orphan rule in
-// ExtensionSandboxManager.ReleaseSession.
+// closeConnection ends one connection and hands back its sandbox reference without consulting the map, so
+// it also works for an already-unregistered connection. See the orphan rule in
+// ExtensionSandboxManager.ReleaseSession().
 func (m *ExtensionLSPManager) closeConnection(workspaceKey string, sc *sandboxClient) {
 	if m.extSandbox == nil || !m.extSandbox.ReleaseSession(sc.extensionID, sc.bridgeClient) {
 		logging.For(logging.LSP).Infof("retired dead connection for %s (its sandbox is already gone)", workspaceKey)
@@ -440,10 +440,10 @@ func (m *ExtensionLSPManager) closeConnection(workspaceKey string, sc *sandboxCl
 	logging.For(logging.LSP).Infof("retired connection for %s and handed back sandbox %s", workspaceKey, sc.extensionID)
 }
 
-// reloadNeeded reports whether a changed file means the language server has to re-read the
-// project. A declared entry matches itself (`go.mod`) or any file of that name below the
-// workspace (`internal/foo/go.mod`), because a nested module changing is exactly the same event
-// for the server — and because a server watching nothing, it only learns what it is told.
+// reloadNeeded reports whether a changed file means the language server has to re-read the project. A
+// declared entry matches itself (`go.mod`) or any file of that name below the workspace
+// (`internal/foo/go.mod`), because a nested module changing is the same event for the server, and because
+// a server watches nothing: it only learns what it is told.
 func reloadNeeded(reloadFiles []string, changed string) bool {
 	if len(reloadFiles) == 0 {
 		return false
@@ -490,8 +490,8 @@ func (m *ExtensionLSPManager) FilesChanged(workspacePath string, changed []strin
 	m.mu.Unlock()
 
 	for _, v := range targets {
-		// Marked dead first: a holder still attached (the editor's WebSocket) must find the
-		// connection unusable and re-attach, rather than write into a bridge on its way out.
+		// Marked dead first: a holder still attached (the editor's WebSocket) must find the connection
+		// unusable and re-attach, rather than write into a bridge on its way out.
 		v.sc.dead.Store(true)
 		m.retire(v.key, v.sc)
 		logging.For(logging.LSP).Infof("recycled the language server for workspace=%s lang=%s (re-reads the project)", v.sc.workspace, v.sc.language)
@@ -499,8 +499,8 @@ func (m *ExtensionLSPManager) FilesChanged(workspacePath string, changed []strin
 	return len(targets) > 0
 }
 
-// Release hands back one holder's reference; the connection dies with the last one out, so no
-// holder can take the server away from another.
+// Release hands back one holder's reference. The connection dies with the last one out, so no holder can
+// take the server away from another.
 func (m *ExtensionLSPManager) Release(workspacePath, language string) {
 	workspaceKey := processKey(workspacePath, language)
 
@@ -521,16 +521,16 @@ func (m *ExtensionLSPManager) Release(workspacePath, language string) {
 	m.retire(workspaceKey, sc)
 }
 
-// ensureSandbox makes sure the extension's container exists with the mounts this workspace
-// needs, recreating it when the mount set changed. It hands out no connection — consumers get
-// their own from ExtensionSandboxManager.StartSession.
+// ensureSandbox makes sure the extension's container exists with the mounts this workspace needs,
+// recreating it when the mount set changed. It hands out no connection: consumers get their own from
+// ExtensionSandboxManager.StartSession().
 func (m *ExtensionLSPManager) ensureSandbox(ext *extensions.Extension, workspacePath string, projectMounts map[string]string) error {
-	// Build the mounts a create would use, so an existing sandbox can be compared against them.
+	// The mounts a create would use are built first, so an existing sandbox can be compared against them.
 	wsContainer := containerWorkspacePath(workspacePath, projectMounts)
 	createMounts, compareMounts, compareEnvs := m.sandboxMountPlan(ext, workspacePath, projectMounts, wsContainer)
 	if m.extSandbox.IsRunning(ext.ID) {
-		// The reason comes back because three causes share this one decision:
-		// project set, mounts, and the extension's envs.
+		// The reason comes back because three causes share this one decision: the project set, the
+		// mounts, and the extension's envs.
 		if ok, why := m.extSandbox.MountsCompatible(ext.ID, projectMounts, compareMounts, compareEnvs); ok {
 			logging.For(logging.LSP).Infof("reusing existing sandbox for extension %s", ext.ID)
 			return nil
@@ -552,9 +552,8 @@ func (m *ExtensionLSPManager) ensureSandbox(ext *extensions.Extension, workspace
 }
 
 // sandboxMountPlan returns the two mount lists this workspace implies. They are two because Create
-// appends the granted dependency directory itself: passing it in the create list would record it
-// twice, a snapshot no comparison can ever match, and the sandbox would restart on every file the
-// user opens.
+// appends the granted dependency directory itself: passing it in the create list would record it twice, a
+// snapshot no comparison can ever match, and the sandbox would restart on every file the person opens.
 //
 //   - createMounts: what the container is created with, without the dependency directory.
 //   - compareMounts/compareEnvs: the snapshot to compare against, with what Create will have recorded.
@@ -587,15 +586,15 @@ func (m *ExtensionLSPManager) sandboxMountPlan(ext *extensions.Extension, worksp
 	return createMounts, compareMounts, compareEnvs
 }
 
-// SendToServer sends a JSON-RPC message to the server and waits for the response, translating
-// file URIs host → container. The caller's deadline always wins over lspSendTimeout.
+// SendToServer sends a JSON-RPC message to the server and waits for the answer, translating file URIs
+// host → container. The caller's deadline always wins over lspSendTimeout.
 func (m *ExtensionLSPManager) SendToServer(ctx context.Context, process *LSPProcess, msg jsontext.Value) error {
 	workspaceKey := processKey(process.Workspace, process.Language)
 
 	sc := m.liveClient(workspaceKey, false)
 	if sc == nil {
-		// Stale or dead — liveClient has retired it, giving the sandbox reference back, and the
-		// caller reconnects through GetOrCreate.
+		// Stale or dead. liveClient() has retired it, giving the sandbox reference back, and the caller
+		// reconnects through GetOrCreate().
 		return fmt.Errorf("sandbox client %w for workspace=%s lang=%s", errStaleClient, process.Workspace, process.Language)
 	}
 
@@ -606,7 +605,8 @@ func (m *ExtensionLSPManager) SendToServer(ctx context.Context, process *LSPProc
 
 	response, err := sc.bridgeClient.LSPSend(sendCtx, translated)
 	if err != nil {
-		// Connection died — retire it so the next call reconnects with a fresh sandbox reference.
+		// The connection died, so retire it and let the next call reconnect with a fresh sandbox
+		// reference.
 		m.retire(workspaceKey, sc)
 		return fmt.Errorf("send to LSP server: %w", err)
 	}
@@ -628,8 +628,8 @@ func (m *ExtensionLSPManager) ServerMessageCh() <-chan jsontext.Value {
 	return m.serverCh
 }
 
-// Subscribe returns a channel that receives a copy of every server message; call Unsubscribe
-// when done. It is bidirectional so Unsubscribe can close it.
+// Subscribe returns a channel that receives a copy of every server message; call Unsubscribe when done.
+// It is bidirectional so Unsubscribe can close it.
 func (m *ExtensionLSPManager) Subscribe() chan jsontext.Value {
 	m.subMu.Lock()
 	defer m.subMu.Unlock()
@@ -692,8 +692,8 @@ func (m *ExtensionLSPManager) collectProjectMounts(workspacePath string) map[str
 	return mounts
 }
 
-// findProjectForWorkspace returns the registered project that owns the given
-// workspace path (worktree or main project directory).
+// findProjectForWorkspace returns the registered project that owns a workspace path, a worktree or the
+// main project directory.
 func (m *ExtensionLSPManager) findProjectForWorkspace(workspacePath string) (*types.Project, error) {
 	if m.projects == nil {
 		return nil, fmt.Errorf("no project store")
@@ -706,9 +706,9 @@ func (m *ExtensionLSPManager) findProjectForWorkspace(workspacePath string) (*ty
 	if err != nil {
 		return nil, err
 	}
-	// Find the longest matching project path prefix. The separator is part of the test:
-	// /home/u/proj-evil is not inside the project at /home/u/proj, and attributing it there
-	// would apply that project's sandbox configuration to a directory it does not own.
+	// The longest matching project path prefix wins. The separator is part of the test:
+	// /home/u/proj-evil is not inside the project at /home/u/proj, and attributing it there would apply
+	// that project's sandbox configuration to a directory it does not own.
 	var bestPath string
 	var bestProject *types.Project
 	for i := range projects {
@@ -728,10 +728,10 @@ func (m *ExtensionLSPManager) findProjectForWorkspace(workspacePath string) (*ty
 	return bestProject, nil
 }
 
-// adaptProjectMounts rewrites the project's Sandbox Configuration mounts for the LSP sandbox: paths
-// under the task project root are remapped onto the LSP workspace path, global paths pass through,
-// everything is forced read-only, and anything shadowing the dependency mount or the server's own state
-// is dropped (two -v specs on one container path make podman refuse the create).
+// adaptProjectMounts rewrites the project's Sandbox Configuration mounts for the LSP sandbox: a path
+// under the task project root is remapped onto the LSP workspace path, a global path passes through,
+// everything is forced read-only, and anything shadowing the dependency mount or the server's own state is
+// dropped, because two -v specs on one container path make podman refuse the create.
 func (m *ExtensionLSPManager) adaptProjectMounts(workspacePath, wsContainerPath string, reserved []types.SandboxMount) []types.SandboxMount {
 	project, err := m.findProjectForWorkspace(workspacePath)
 	if err != nil {
@@ -769,9 +769,8 @@ func (m *ExtensionLSPManager) adaptProjectMounts(workspacePath, wsContainerPath 
 	return adapted
 }
 
-// LSPRequest makes a synchronous JSON-RPC request to the server that handles the given file
-// and returns the raw JSON response. ctx bounds every step: a stopped task must not keep
-// talking to the server.
+// LSPRequest makes a synchronous JSON-RPC request to the server that handles a file and returns the raw
+// JSON answer. ctx bounds every step: a stopped task must not keep talking to the server.
 func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, filePath, method string, params any) (jsontext.Value, error) {
 	ext, err := m.lookupExtensionByFile(filePath)
 	if err != nil {
@@ -783,16 +782,16 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 	}
 	language := lspCfg.Language
 
-	// One ServerConfig for the whole call: it is the shape the diagnostics pass gets too, so
-	// the handshake and the process key cannot disagree about which server a file belongs to.
+	// One ServerConfig for the whole call: it is the shape the diagnostics pass gets too, so the
+	// handshake and the process key cannot disagree about which server a file belongs to.
 	cfg := m.GetRegistry().toServerConfig(ext)
 	if cfg == nil {
 		return nil, fmt.Errorf("no server config for language %q", language)
 	}
 
-	// Attach to this workspace's connection, starting one if nothing holds it yet. A tool call
-	// takes no reference: it has no lifetime to release one at, and holding one would keep every
-	// workspace's server alive forever.
+	// Attach to this workspace's connection, starting one if nothing holds it yet. A tool call takes no
+	// reference: it has no lifetime to release one at, and holding one would keep every workspace's
+	// server alive forever.
 	workspaceKey := processKey(workspacePath, language)
 	sc := m.liveClient(workspaceKey, false)
 	if sc == nil {
@@ -803,8 +802,8 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 		}
 	}
 
-	// One handshake per connection, not per request: initialize costs about a second of
-	// server time (gopls, cold start).
+	// One handshake per connection, not per request: initialize costs about a second of server time
+	// (gopls, cold start).
 	if err := m.EnsureInitialized(ctx, workspacePath, cfg); err != nil {
 		return nil, err
 	}
@@ -838,7 +837,7 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 
 	response, err := sc.bridgeClient.LSPSend(reqCtx, translated)
 	if err != nil {
-		// Retired, not just dropped: see retire for the sandbox reference this holds.
+		// Retired, not just dropped: see retire() for the sandbox reference this holds.
 		m.retire(workspaceKey, sc)
 		return nil, fmt.Errorf("LSP request failed: %w", err)
 	}
@@ -849,12 +848,11 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 	return translateURIsToHost(response, sc.workspace, sc.projectMounts), nil
 }
 
-// EnsureInitialized performs the initialize handshake on an existing connection, at most once:
-// the flag lives on the connection, which is what every holder shares and what costs real work
-// to initialize.
+// EnsureInitialized performs the initialize handshake on an existing connection, at most once: the flag
+// lives on the connection, which is what every holder shares and what costs real work to initialize.
 //
-// The caller hands in the ServerConfig it resolved, not a language string: `language` is
-// optional in a manifest, while the config names the connection and carries the init-params.
+// The caller hands in the ServerConfig it resolved, not a language string: `language` is optional in a
+// manifest, while the config names the connection and carries the init-params.
 func (m *ExtensionLSPManager) EnsureInitialized(ctx context.Context, workspacePath string, cfg *ServerConfig) error {
 	if cfg == nil {
 		return fmt.Errorf("no server config for workspace=%s", workspacePath)
@@ -877,12 +875,12 @@ func (m *ExtensionLSPManager) EnsureInitialized(ctx context.Context, workspacePa
 	return nil
 }
 
-// SyncDocument brings the server's copy of a document in line with the file on disk — didOpen,
-// didChange, or nothing — because tsserver and gopls do not watch the filesystem and the agent
-// edits behind their backs.
+// SyncDocument brings the server's copy of a document in line with the file on disk — didOpen, didChange,
+// or nothing — because tsserver and gopls do not watch the filesystem and the agent edits behind their
+// backs.
 //
-// It returns the URI the server was told about (the string publishDiagnostics will name) and
-// whether anything was sent, which is how a caller knows no notification is coming.
+// It returns the URI the server was told about (the string publishDiagnostics will name) and whether
+// anything was sent, which is how a caller knows no notification is coming.
 func (m *ExtensionLSPManager) SyncDocument(ctx context.Context, workspacePath, filePath string, cfg *ServerConfig) (string, bool, error) {
 	if cfg == nil {
 		return "", false, fmt.Errorf("no server config for workspace=%s", workspacePath)
@@ -940,7 +938,7 @@ func (m *ExtensionLSPManager) lspInitialize(ctx context.Context, sc *sandboxClie
 		return err
 	}
 
-	// LSPSend only reports transport failure. A refusal of these parameters arrives as an ordinary
+	// LSPSend reports only a transport failure. A refusal of these parameters arrives as an ordinary
 	// payload holding a JSON-RPC error, which would otherwise read as a completed handshake.
 	var reply struct {
 		Error *struct {
@@ -963,15 +961,15 @@ func (m *ExtensionLSPManager) lspInitialize(ctx context.Context, sc *sandboxClie
 	return nil
 }
 
-// docSyncAction describes what ensureDocSync must send to keep the server's
-// document copy in sync with the on-disk file.
+// docSyncAction says what ensureDocSync must send to keep the server's document copy in sync with the
+// on-disk file.
 type docSyncAction struct {
 	kind    string // "" (no sync), "open" (didOpen), or "change" (didChange)
 	version int    // LSP document version to send (for open/change)
 }
 
-// decideDocSync is the pure sync decision: didOpen when the server has never seen the file,
-// didChange when the on-disk content diverged, nothing otherwise.
+// decideDocSync is the pure sync decision: didOpen when the server has never seen the file, didChange when
+// the on-disk content diverged, nothing otherwise.
 func decideDocSync(opened bool, lastSent, onDisk string, lastVersion int) docSyncAction {
 	if !opened {
 		return docSyncAction{kind: "open", version: 1}
@@ -982,9 +980,9 @@ func decideDocSync(opened bool, lastSent, onDisk string, lastVersion int) docSyn
 	return docSyncAction{}
 }
 
-// docSyncPath resolves the file a document sync is about to read against its workspace.
-// filePath is a tool argument joined to the workspace, and the read is the server's own —
-// hostGuard refuses the sandboxed task's, which leaves this one.
+// docSyncPath resolves the file a document sync is about to read against its workspace. filePath is a tool
+// argument joined to the workspace, and the read is the server's own: hostGuard refuses the sandboxed
+// task's, which leaves this one.
 func docSyncPath(workspacePath, filePath string) (string, error) {
 	return fsutil.Contained(filepath.Join(workspacePath, filePath), []string{workspacePath})
 }
@@ -1008,9 +1006,9 @@ func readDocForSync(workspacePath, filePath string) (string, error) {
 	return string(content), nil
 }
 
-// ensureDocSync sends didOpen or didChange so the server never works from stale content, and
-// reports whether it sent anything: a server that already holds this exact text will not
-// republish it, so a caller waiting for a notification needs to know none is coming.
+// ensureDocSync sends didOpen or didChange so the server never works from stale content, and reports
+// whether it sent anything: a server that already holds this exact text will not republish it, so a caller
+// waiting for a notification needs to know none is coming.
 func (m *ExtensionLSPManager) ensureDocSync(ctx context.Context, sc *sandboxClient, uri, workspacePath, filePath string, cfg *ServerConfig) (bool, error) {
 	content, err := readDocForSync(workspacePath, filePath)
 	if err != nil {
@@ -1037,9 +1035,9 @@ func (m *ExtensionLSPManager) ensureDocSync(ctx context.Context, sc *sandboxClie
 	return true, nil
 }
 
-// lspDidOpen sends a textDocument/didOpen notification. The declared languageId matters for
-// tsserver, which turns it into a ScriptKind whose first answer sticks; other servers take the
-// language from the file name.
+// lspDidOpen sends a textDocument/didOpen notification. The declared languageId matters for tsserver,
+// which turns it into a ScriptKind whose first answer sticks; other servers take the language from the
+// file name.
 func (m *ExtensionLSPManager) lspDidOpen(ctx context.Context, sc *sandboxClient, uri, language, content string, version int) error {
 	notify := map[string]any{
 		"jsonrpc": "2.0",
@@ -1056,9 +1054,9 @@ func (m *ExtensionLSPManager) lspDidOpen(ctx context.Context, sc *sandboxClient,
 	return m.lspNotify(ctx, sc, notify)
 }
 
-// lspDidChange sends a textDocument/didChange notification with a full-text
-// sync (no range) to the LSP server. It carries no languageId: the document's language was
-// fixed when it was opened, which is exactly why didOpen has to get it right.
+// lspDidChange sends a textDocument/didChange notification with full-text sync (no range). It carries no
+// languageId: the document's language was fixed when it was opened, which is exactly why didOpen has to
+// get it right.
 func (m *ExtensionLSPManager) lspDidChange(ctx context.Context, sc *sandboxClient, uri, content string, version int) error {
 	notify := map[string]any{
 		"jsonrpc": "2.0",
@@ -1074,17 +1072,17 @@ func (m *ExtensionLSPManager) lspDidChange(ctx context.Context, sc *sandboxClien
 	return m.lspNotify(ctx, sc, notify)
 }
 
-// lspNotify marshals a JSON-RPC notification, translates its URIs to
-// container paths, and sends it to the LSP server via the bridge.
+// lspNotify marshals a JSON-RPC notification, translates its URIs to container paths, and sends it to the
+// LSP server over the bridge.
 func (m *ExtensionLSPManager) lspNotify(ctx context.Context, sc *sandboxClient, notify map[string]any) error {
 	notifyBytes, _ := json.Marshal(notify)
 	translated := translateURIsToContainer(notifyBytes, sc.workspace, sc.projectMounts)
 	return sc.bridgeClient.LSPNotify(ctx, translated)
 }
 
-// firstEnabledLSP walks the enabled LSP extensions in store order and returns the first one pick
-// answers true for, or nil when none does. It is the only place that reads the store to find a
-// language server, so "enabled" and "declares an LSP capability" are decided once for every caller.
+// firstEnabledLSP walks the enabled LSP extensions in store order and returns the first one pick answers
+// true for, or nil when none does. It is the only place that reads the store to find a language server, so
+// "enabled" and "declares an LSP capability" are decided once for every caller.
 func firstEnabledLSP(extStore *extensions.ExtensionStore, pick func(*extensions.Extension, *extensions.LSPConfig) bool) (*extensions.Extension, error) {
 	items, err := extStore.GetByType(extensions.ExtensionTypeLSP)
 	if err != nil {
@@ -1106,11 +1104,11 @@ func firstEnabledLSP(extStore *extensions.ExtensionStore, pick func(*extensions.
 	return nil, nil
 }
 
-// lookupExtensionByFile finds the matching LSP extension for a given file path.
+// lookupExtensionByFile returns the LSP extension that serves a file path.
 func (m *ExtensionLSPManager) lookupExtensionByFile(filePath string) (*extensions.Extension, error) {
 	ext, err := firstEnabledLSP(m.extStore, func(_ *extensions.Extension, lspCfg *extensions.LSPConfig) bool {
-		// One matcher for every caller: the extension's own file-type declaration decides, and
-		// it also answers the case of an extensionless file named after its language.
+		// One matcher for every caller: the extension's own file-type declaration decides, and it also
+		// answers the case of an extensionless file named after its language.
 		return lspCfg.MatchesFile(filePath)
 	})
 	if err != nil {
@@ -1122,8 +1120,8 @@ func (m *ExtensionLSPManager) lookupExtensionByFile(filePath string) (*extension
 	return ext, nil
 }
 
-// IsToolCallsEnabledForFile reports whether the LSP extension handling the given file has tool
-// calls enabled; false when no extension handles it.
+// IsToolCallsEnabledForFile reports whether the LSP extension serving a file has tool calls enabled; false
+// when no extension serves it.
 func (m *ExtensionLSPManager) IsToolCallsEnabledForFile(filePath string) bool {
 	ext, err := m.lookupExtensionByFile(filePath)
 	if err != nil {
@@ -1136,14 +1134,14 @@ func (m *ExtensionLSPManager) IsToolCallsEnabledForFile(filePath string) bool {
 	return lspCfg.IsToolCallsEnabled()
 }
 
-// lookupExtension finds the LSP extension that answers for a language name.
+// lookupExtension returns the LSP extension that answers for a language name.
 func (m *ExtensionLSPManager) lookupExtension(language string) (*extensions.Extension, error) {
 	ext, err := firstEnabledLSP(m.extStore, func(_ *extensions.Extension, lspCfg *extensions.LSPConfig) bool {
 		if lspCfg.Language == language {
 			return true
 		}
-		// A caller may name a file type instead ("ts", "javascriptreact"); both are answers the
-		// extension declared, not strings this function knows.
+		// A caller may name a file type instead ("ts", "javascriptreact"); both are answers the extension
+		// declared, not strings this function knows.
 		for _, ft := range lspCfg.FileTypes {
 			if ft.LanguageID == language || ft.Extension == language {
 				return true
@@ -1160,22 +1158,23 @@ func (m *ExtensionLSPManager) lookupExtension(language string) (*extensions.Exte
 	return ext, nil
 }
 
-// ExtensionRegistry provides language server configuration from installed extensions.
-// It implements the lspRegistry interface used by the LSP handler.
+// ExtensionRegistry answers language server configuration from the installed extensions. It implements the
+// lspRegistry interface the LSP handler uses.
 type ExtensionRegistry struct {
 	extStore *extensions.ExtensionStore
 }
 
+// NewExtensionRegistry returns a registry reading that extension store.
 func NewExtensionRegistry(extStore *extensions.ExtensionStore) *ExtensionRegistry {
 	return &ExtensionRegistry{extStore: extStore}
 }
 
-// Lookup finds the ServerConfig for a file path or workspace, by the extension's own
-// declared file pattern.
+// Lookup returns the ServerConfig for a file path or a workspace, judged by the extension's own declared
+// file pattern.
 func (r *ExtensionRegistry) Lookup(fileOrPath string) *ServerConfig {
 	ext, err := firstEnabledLSP(r.extStore, func(_ *extensions.Extension, lspCfg *extensions.LSPConfig) bool {
-		// A workspace path with no suffix still resolves when its directory name names the
-		// language; extensions.LSPConfig.fileTypeFor owns that rule and MatchesFile answers it.
+		// A workspace path with no suffix still resolves when its directory name names the language;
+		// extensions.LSPConfig.fileTypeFor owns that rule and MatchesFile answers it.
 		return lspCfg.MatchesFile(fileOrPath)
 	})
 	if err != nil || ext == nil {
@@ -1184,8 +1183,8 @@ func (r *ExtensionRegistry) Lookup(fileOrPath string) *ServerConfig {
 	return r.toServerConfig(ext)
 }
 
-// HasAnyLSPToolCallsExtension reports whether any enabled LSP extension has tool calls
-// enabled, which decides whether the agent gets LSP tools at all.
+// HasAnyLSPToolCallsExtension reports whether any enabled LSP extension has tool calls enabled, which
+// decides whether the agent gets LSP tools at all.
 func (r *ExtensionRegistry) HasAnyLSPToolCallsExtension() bool {
 	ext, err := firstEnabledLSP(r.extStore, func(_ *extensions.Extension, lspCfg *extensions.LSPConfig) bool {
 		return lspCfg.IsToolCallsEnabled()

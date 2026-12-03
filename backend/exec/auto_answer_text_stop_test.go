@@ -117,13 +117,13 @@ type textStopRun struct {
 }
 
 // startTextStopRun builds the same hand-built setup as the turn-outcome tests (a real store and
-// worktree, no prepareTaskExecution) and starts the run. mutate is the test's only say in the
-// subtask's row, so provenance and merge flags stay explicit at each call site.
+// worktree, no prepareTaskExecution) and starts the run. mutate is the test's only say in the subtask's
+// row, so provenance and merge flags stay visible.
 func startTextStopRun(t *testing.T, m *textStopMock, mutate func(*types.Task)) *textStopRun {
 	t.Helper()
 
-	// automatedAnswers renders prompts/answer_question.tmpl from the CWD; the callers are serial for
-	// the reason at chdirRepoRoot.
+	// automatedAnswers renders prompts/answer_question.tmpl from the working directory; the callers are
+	// serial for the reason at chdirRepoRoot.
 	_, thisFile, _, _ := runtime.Caller(0)
 	repoRoot := filepath.Join(filepath.Dir(thisFile), "..", "..")
 	oldwd, err := os.Getwd()
@@ -265,9 +265,9 @@ func gitRevParse(t *testing.T, dir, ref string) string {
 	return testgit.GitOutput(t, dir, "rev-parse", ref)
 }
 
-// TestAutoAnswer_TextStopContinuesFromParentContext is the feature itself: a subtask run that no
-// one started answers its own text-only stop and goes straight back to the LLM. Nothing is ever
-// sent on the user-message channel, so the second streaming call can only come from the answer.
+// TestAutoAnswer_TextStopContinuesFromParentContext: a subtask run nobody started answers its own
+// text-only stop and goes straight back to the LLM. Nothing is sent on the user-message channel, so the
+// second streaming call can only come from the answer.
 func TestAutoAnswer_TextStopContinuesFromParentContext(t *testing.T) {
 	m := newTextStopMock(true)
 	defer m.srv.Close()
@@ -312,10 +312,9 @@ func TestAutoAnswer_TextStopContinuesFromParentContext(t *testing.T) {
 	}
 }
 
-// TestAutoAnswer_TextStopIsNotAnsweredWhenNobodyIsWatching pins both halves of the eligibility
-// gate: a run begun by a click on this very task is a run somebody is watching, and in plan mode a
-// text answer is the deliverable. Either way the stop settles in review unanswered, and the run waits
-// for the user.
+// TestAutoAnswer_TextStopIsNotAnsweredWhenNobodyIsWatching: both halves of the eligibility gate. A run
+// begun by a click on this very task is a run somebody is watching, and in plan mode a text answer is the
+// deliverable. Either way the stop settles in review unanswered and the run waits for the user.
 func TestAutoAnswer_TextStopIsNotAnsweredWhenNobodyIsWatching(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -346,9 +345,9 @@ func TestAutoAnswer_TextStopIsNotAnsweredWhenNobodyIsWatching(t *testing.T) {
 	}
 }
 
-// TestAutoAnswer_AnsweredStopDoesNotMerge pins that the automated answer does not reach the merge
-// path: with auto_commit on and auto_merge off, the run goes on to request_review, commits its own
-// branch, and waits in review with the parent's branch untouched.
+// TestAutoAnswer_AnsweredStopDoesNotMerge: the automated answer does not reach the merge path — with
+// auto_commit on and auto_merge off, the run goes on to request_review, commits its own branch, and waits
+// in review with the parent's branch untouched.
 func TestAutoAnswer_AnsweredStopDoesNotMerge(t *testing.T) {
 	m := newTextStopMock(false)
 	defer m.srv.Close()

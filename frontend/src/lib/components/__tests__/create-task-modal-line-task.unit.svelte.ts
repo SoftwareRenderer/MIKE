@@ -39,7 +39,7 @@ describe('CreateTaskModal — line-task variant (gutter line selection)', () => 
             props: { ...baseProps, lineTask: true, initialPrompt: LINE_PROMPT },
         });
         expect(getByRole('button', { name: /^Create/ })).toBeTruthy();
-        // The old two-button variant must be gone
+        // Neither split-create button is offered.
         expect(queryByRole('button', { name: /Create in background/ })).toBeNull();
         expect(queryByRole('button', { name: /Create and Open Task/ })).toBeNull();
         // One primary button, labelled "Create Task" (same label as the default flow)
@@ -96,7 +96,7 @@ describe('CreateTaskModal — line-task variant (gutter line selection)', () => 
         toggle.click();
         await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
         // Clicking the text also toggles exactly once (no <label> activation
-        // forwarding, and the switch stops propagation so it can't double-toggle)
+        // forwarding, and the switch stops propagation so it cannot double-toggle)
         container.querySelector('.auto-start-label')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
         toggle.click();

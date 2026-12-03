@@ -382,7 +382,6 @@ func TestGarbageCollect_DropsStaleSyncMergeAndAutoMergeStashes(t *testing.T) {
 	runGit(t, repoDir, "add", "changed.txt")
 	runGit(t, repoDir, "stash", "push", "-u", "-m", StashMessageForSyncMerge(taskID))
 
-	// Verify all stashes exist
 	listOut := runGitOutput(t, repoDir, "stash", "list", "--format=%s")
 	if !strings.Contains(listOut, "mike-sync-merge-"+staleTaskID) {
 		t.Errorf("expected stale sync-merge stash, got:\n%s", listOut)
@@ -394,12 +393,10 @@ func TestGarbageCollect_DropsStaleSyncMergeAndAutoMergeStashes(t *testing.T) {
 		t.Errorf("expected active sync-merge stash, got:\n%s", listOut)
 	}
 
-	// Run GC
 	if _, err := wm.GarbageCollect(false); err != nil {
 		t.Fatalf("GarbageCollect: %v", err)
 	}
 
-	// Verify stale stashes are gone but active stash remains
 	listOut = runGitOutput(t, repoDir, "stash", "list", "--format=%s")
 	if strings.Contains(listOut, staleTaskID) {
 		t.Errorf("stale stashes for %s should be gone, got:\n%s", staleTaskID, listOut)

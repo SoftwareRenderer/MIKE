@@ -32,8 +32,9 @@ func assertNoAtomicTemps(t *testing.T, dirs ...string) {
 	}
 }
 
-// A tool call can be interrupted while its write is in flight, so the write is visible in one step:
-// a refused or half-finished write must leave the bytes that were there, never a truncated file.
+// TestHostWrite_RefusedWriteKeepsTheFileBytes: a tool call can be interrupted while its write is
+// in flight, so the write is visible in one step: a refused or half-finished write must leave the
+// bytes that were there, never a truncated file.
 func TestHostWrite_RefusedWriteKeepsTheFileBytes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -97,8 +98,9 @@ func TestHostWrite_LeavesNoTempAndMakesParents(t *testing.T) {
 	assertNoAtomicTemps(t, dir, filepath.Join(dir, "nested"), filepath.Join(dir, "nested", "deep"))
 }
 
-// edit_file builds its whole result before writing, so an interrupted edit leaves the file as the
-// read found it; only the write itself needs the atomic step.
+// TestHostEdit_RefusedReplacementKeepsTheFileBytes: edit_file builds its whole result before
+// writing, so an interrupted edit leaves the file as the read found it; only the write itself
+// needs the atomic step.
 func TestHostEdit_RefusedReplacementKeepsTheFileBytes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

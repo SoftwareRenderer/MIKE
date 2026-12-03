@@ -31,10 +31,10 @@ func TestProjectCreate(t *testing.T) {
 	}
 }
 
-// The name a project is created or renamed with reaches an image ref, a container mount path and a
-// worktree directory, so neither door stores one its validator refuses. The character rule itself
-// belongs to sandboxruntime.ValidateProjectName (pkg/sandboxruntime/runtime_test.go); what is proven
-// here is that both doors call it before anything is written.
+// TestProjectNameIsRefusedAtBothDoors refuses, at creation and at rename, a name its validator refuses. The
+// name reaches an image ref, a container mount path and a worktree directory. The character rule itself
+// belongs to sandboxruntime.ValidateProjectName() (pkg/sandboxruntime/runtime_test.go); what is proven here is
+// that both doors call it before anything is written.
 func TestProjectNameIsRefusedAtBothDoors(t *testing.T) {
 	s := testServer(t)
 	dir := t.TempDir()
@@ -95,8 +95,8 @@ func TestProjectNameIsRefusedAtBothDoors(t *testing.T) {
 	}
 }
 
-// An omitted name is derived from the checkout's directory, which is the one thing about the project
-// the person did not type — so it is the value a wrong fallback would get wrong.
+// TestProjectCreateDerivesTheNameFromThePath derives an omitted name from the directory of the checkout, the
+// one thing about the project the person did not type, so it is the value a wrong fallback would get wrong.
 func TestProjectCreateDerivesTheNameFromThePath(t *testing.T) {
 	s := testServer(t)
 	dir := t.TempDir()
@@ -114,8 +114,9 @@ func TestProjectCreateDerivesTheNameFromThePath(t *testing.T) {
 	}
 }
 
-// sandbox_enabled is half a decision: the network-isolation half has to be spelled, because a task
-// either reaches the network or does not, and an omitted key would let the create answer for it.
+// TestProjectCreateSandboxEnabledNeedsTheIsolationDecision asks for the network-isolation half beside
+// sandbox_enabled, because a task either reaches the network or does not, and an omitted key would let the
+// create answer for it.
 func TestProjectCreateSandboxEnabledNeedsTheIsolationDecision(t *testing.T) {
 	t.Run("with_the_isolation_spelled", func(t *testing.T) {
 		s := testServer(t)
@@ -189,7 +190,7 @@ func TestProjectCreateDuplicatePath(t *testing.T) {
 	})
 	testResponseAuth(t, s, req)
 
-	// Create second project with same path — should fail (500 for UNIQUE constraint violation)
+	// A second project with the same path fails: 500 for the UNIQUE constraint violation
 	req = testRequest("POST", "/api/projects", map[string]any{
 		"name": "Project B",
 		"path": dir,
@@ -224,7 +225,7 @@ func TestProjectList(t *testing.T) {
 	if len(projects) != 2 {
 		t.Fatalf("expected 2 projects, got %d", len(projects))
 	}
-	// Should be sorted by name
+	// Sorted by name
 	if projects[0]["name"] != "Project A" || projects[1]["name"] != "Project B" {
 		t.Fatalf("unexpected order: %v, %v", projects[0]["name"], projects[1]["name"])
 	}
@@ -307,9 +308,10 @@ func TestProjectUpdateSandboxNetworkIsolation(t *testing.T) {
 	}
 }
 
-// What blocks a project's container settings from changing is the work that already owns a container,
-// not the rows on its board. DANGER_ZONE is what lets this fixture switch a project to unsandboxed at
-// all; the refusal without it is pinned in server_test.go, and the api suite pins the widening refusal.
+// TestProjectSandboxChangeBlockedOnlyByRunningWork blocks a change to the container settings of a project only
+// for the work that already owns a container, not for the rows on its board. DANGER_ZONE is what lets this
+// fixture switch a project to unsandboxed at all; the refusal without it is pinned in server_test.go, and the
+// api suite pins the widening refusal.
 func TestProjectSandboxChangeBlockedOnlyByRunningWork(t *testing.T) {
 	t.Run("backlog_tasks_do_not_block", func(t *testing.T) {
 		s := testServer(t)
@@ -442,9 +444,9 @@ func TestClearDone(t *testing.T) {
 	}
 }
 
-// The memory limit is what the admission gate charges a container for, so it is worth pinning at both
-// doors: the default a project gets when it says nothing, the value it asks for, and the two values
-// that mean "no limit" — zero and a negative one, which is never stored as a negative.
+// TestProjectSandboxMemoryLimit pins the memory limit the admission gate charges a container for at both
+// doors: the default a project gets when it says nothing, the value it asks for, and the two values that mean
+// "no limit" — zero and a negative one, which is never stored as a negative.
 func TestProjectSandboxMemoryLimit(t *testing.T) {
 	newProject := func(t *testing.T, body map[string]any) (*Server, string) {
 		t.Helper()
@@ -501,9 +503,9 @@ func TestProjectSandboxMemoryLimit(t *testing.T) {
 	})
 }
 
-// Each sandbox list is sent under its sandbox_* request key and read back under the name the row
-// stores; clearing one answers an empty list, which is what the settings screen reads as "nothing
-// configured". Three fields, one mapping — so one table.
+// TestProjectSandboxListSettingsRoundTrip sends each sandbox list under its sandbox_* request key and reads it
+// back under the name the row stores; clearing one answers an empty list, which is what the settings screen
+// reads as "nothing configured". Three fields, one mapping, so one table.
 func TestProjectSandboxListSettingsRoundTrip(t *testing.T) {
 	rows := []struct {
 		name        string

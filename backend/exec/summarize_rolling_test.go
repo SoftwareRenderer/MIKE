@@ -2,14 +2,10 @@ package exec
 
 // Rolling-summarization tests.
 //
-// The contract: a summary folds the *previous* summary together with the messages
-// that came after it — never the whole conversation. The full list is what the loop
-// holds (lc.messages only grows; compression happens per call in buildLLMContext), so
-// summarizeContext must compress before rendering. Passing the raw list made every
-// pass re-read every message ever, which (a) grew the summarizer's prompt with the
-// conversation, (b) made summarization the one call whose input was never compressed,
-// and (c) guaranteed failure on a utility model with a smaller window — including the
-// manual /summarize path, leaving the task unsummarizable.
+// A summary folds the previous summary together with the messages that came after it, never the whole
+// conversation. lc.messages only grows and compression happens per call in buildLLMContext, so
+// summarizeContext compresses before rendering: a pass that reads the raw list re-reads every message the
+// previous summary folded away, which a utility model with a smaller window cannot price.
 
 import (
 	"context"
@@ -153,18 +149,16 @@ func TestSummarizeContext_UsesCompressedHistoryOnly(t *testing.T) {
 	mustContain(t, body, "summarization input", "SECOND-REQUEST-UNIQUETOKEN", "SECOND-WORK-UNIQUETOKEN", "PREVIOUS-SUMMARY-UNIQUETOKEN")
 	mustNotContain(t, body, "summarization input", "FIRST-REQUEST-UNIQUETOKEN", "FIRST-WORK-UNIQUETOKEN", "SYSTEM PROMPT TEXT")
 
-	// The previous summary arrives in its own section and the marker row is dropped by
-	// buildLLMContext, so it must appear exactly once (never both inline and as the
-	// summary of a prior pass).
+	// The previous summary arrives in its own section and buildLLMContext drops the marker row, so it
+	// appears exactly once.
 	if n := strings.Count(body, "PREVIOUS-SUMMARY-UNIQUETOKEN"); n != 1 {
 		t.Errorf("previous summary sent %d times, want exactly 1", n)
 	}
 }
 
-// TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail is the end-to-end version:
-// two auto-summarizations in one run. The second must summarize "previous summary +
-// messages since the previous summary", never the whole conversation, and the summary it
-// installs must be the only one either read still carries.
+// TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail runs two auto-summarizations in one run. The
+// second folds the previous summary plus the messages after it, never the whole conversation, and the
+// summary it installs is the only one either read carries.
 func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 	chdirRepoRoot(t)
 	llm := newSummaryLLM()
@@ -184,7 +178,6 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 		t.Fatalf("expected one summarization call, got %d", len(llm.requests()))
 	}
 
-	// The summary reached the system prompt, and the conversation kept growing.
 	if !strings.Contains(lc.messages[0].Content, "GENERATED-SUMMARY-1") {
 		t.Fatalf("system prompt does not carry the first summary:\n%.300s", lc.messages[0].Content)
 	}
@@ -193,8 +186,8 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 		types.ChatMessage{Role: "assistant", Content: "ROUND-TWO-WORK-UNIQUETOKEN"},
 	)
 
-	// Requirement 1, before the second pass: the model gets the summary plus every
-	// message that came after it — nothing older, and no marker row.
+	// Before the second pass the model gets the summary plus every message after it, nothing older and
+	// no marker row.
 	between := buildLLMContext(lc.messages)
 	if !strings.Contains(between[0].Content, "GENERATED-SUMMARY-1") {
 		t.Fatalf("system message must carry the newest summary: %.200s", between[0].Content)
@@ -207,7 +200,7 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 			t.Errorf("pre-summary message survived into the LLM context: %.80s", m.Content)
 		}
 	}
-	// The one place the dropped turns may still be read is the reproduction of the cut point.
+	// The reproduction of the cut point is the one place the dropped turns are still read.
 	if !slices.ContainsFunc(between, func(m types.ChatMessage) bool {
 		return m.Role == "advisory" && strings.Contains(m.Content, "ROUND-ONE-WORK-UNIQUETOKEN")
 	}) {
@@ -235,10 +228,9 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 	)
 	mustNotContain(t, second, "second pass", "ROUND-ONE-REQUEST-UNIQUETOKEN", "ROUND-ONE-WORK-UNIQUETOKEN")
 
-	// The newest summary now replaces what it folded away, and the tail restarts: the continuation
-	// from the first pass, and the reproduction of the turns this pass dropped. The superseded summary
-	// is gone from both reads — a model told about two summaries has no way to tell which one its
-	// conversation is.
+	// The newest summary replaces what it folded away and the tail restarts: the continuation from the
+	// first pass, and the reproduction of the turns this pass dropped. A read that holds two summaries
+	// cannot tell which one its conversation is.
 	if got := extractPrevSummary(lc.messages); got != "GENERATED-SUMMARY-2" {
 		t.Fatalf("the summary in effect = %q, want the one this pass installed", got)
 	}
@@ -262,16 +254,11 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 	}
 }
 
-// TestFormatChatHistory_AdvisoryIsNotSummarized pins the decision that an advisory —
-// the turn-boundary LSP note — is NOT folded into the summarization input. The model saw
-// it in the turn it belonged to, and the next turn may not report it at all: a
-// diagnostics advisory is the one message whose content is deliberately temporary. In a
-// *rolling* summary that matters more than usual, because whatever is carried once is
-// re-told by every later pass.
-//
-// "Not summarized" is not "forgotten": the row keeps its own role and is rebuilt into the
-// live context after a restart (see toAPIMessage), which is what the merge-conflict
-// instructions depend on.
+// TestFormatChatHistory_AdvisoryIsNotSummarized: an advisory, the turn-boundary LSP note, stays out of the
+// summarization input. The model saw it in the turn it belonged to, a diagnostics advisory is temporary by
+// design, and a rolling pass re-tells whatever it folds once. Exclusion from the summary is not deletion:
+// the row keeps its own role and rebuilds into the live context after a restart (see toAPIMessage), which
+// the merge-conflict instructions depend on.
 func TestFormatChatHistory_AdvisoryIsNotSummarized(t *testing.T) {
 	t.Parallel()
 	note := "LSP diagnostics for this turn's changes (1 file with findings):\n\n" +
@@ -290,6 +277,6 @@ func TestFormatChatHistory_AdvisoryIsNotSummarized(t *testing.T) {
 	if strings.Contains(hist, "Environment note") {
 		t.Errorf("advisory rendered under any label:\n%s", hist)
 	}
-	// Skipping one role must not skip the conversation around it.
+	// Excluding one role leaves the rest of the conversation intact.
 	mustContain(t, hist, "conversation around the advisory", "wire it up", "fixed it")
 }

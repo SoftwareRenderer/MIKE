@@ -32,8 +32,8 @@ describe('enrichRowsWithInlineSegments', () => {
 
     it('pairs a removed row with the added row under it', () => {
         // Which rows get segments is this function's decision; what the segments say is
-        // `buildModifiedSegments`'s claim, proved there on this same pair. What belongs here is that
-        // each row is handed its OWN side — painting the new text over the removed row is the bug.
+        // `buildModifiedSegments()`'s claim, proved there on this same pair. What belongs here is that
+        // each row is handed its own side: painting the new text over the removed row is the failure.
         const rows = [row('removed', 'hello world'), row('added', 'hello there')];
         const result = enrichRowsWithInlineSegments(rows);
         expect(result).toHaveLength(2);
@@ -66,7 +66,7 @@ describe('enrichRowsWithInlineSegments', () => {
             { lineNumber: 2, variant: 'added' as const, text: 'new' },
         ];
         const result = enrichRowsWithInlineSegments(rows);
-        // Should not overwrite existing segments
+        // A row that already carries segments keeps them.
         expect(result[0].segments).toBe(rows[0].segments);
     });
 
@@ -223,7 +223,7 @@ describe('jumpTargets', () => {
     });
 
     it('opens a removed row at the new-side line the deletion landed on', () => {
-        // The old file's 31-32 sit against the new file's 31, so the deletion happened just above it.
+        // The removed 31-32 sit against the new file's line 31, so the deletion happened above them.
         const rows = [row(30, 'context'), row(31, 'removed'), row(32, 'removed'), row(31, 'context'), row(32, 'context')];
         expect(jumpTargets(rows)).toEqual([30, 31, 31, 31, 32]);
     });

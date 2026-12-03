@@ -17,7 +17,8 @@ import (
 // to believe: everything else running in the process only ever adds to the counter.
 const baselineRounds = 9
 
-// The figures behind the file routes' memory claims, measured by a command rather than by an argument.
+// TestFSReadAllocationBaseline prints the figures behind the memory claims of the file routes, measured by a
+// command rather than by an argument.
 //
 // It asserts nothing about the numbers. A threshold this machine cannot meet under load is a flake, and
 // docs/testing.md → Tests that fail only under load says what that costs. What it pins is that each read
@@ -30,8 +31,8 @@ const baselineRounds = 9
 //   - The bodies are two corpora, because one is not a measurement. `source` has the redundancy of real
 //     code and `base64` has the entropy of an attachment's bytes, which is the worst case a text read
 //     can be handed. A compressor's cost moves with its window and only a little with the bytes, so the
-//     two rows for one size should sit near each other; a ratio claim made on one corpus alone has been
-//     wrong here once already.
+//     two rows for one size sit near each other; a ratio claim made on one corpus alone is not a
+//     measurement.
 //   - The `br` rows ask for what a browser asks for. Without Accept-Encoding the server never builds a
 //     compressor, and that omission hides the single largest allocation on the path.
 //
@@ -96,7 +97,7 @@ func TestFSReadAllocationBaseline(t *testing.T) {
 			// answered into httptest.ResponseRecorder, which accumulates whatever it is handed, so its growth is
 			// the harness and not the route; here the figure is what a socket costs the server. Three of these,
 			// because one figure of this kind is not a measurement — and the committed name is the reading a
-			// board-level diff panel makes, the one a regression would hold in memory again.
+			// board-level diff panel makes, where a buffered read would hold every byte in memory.
 			for _, row := range []struct {
 				name  string
 				query url.Values

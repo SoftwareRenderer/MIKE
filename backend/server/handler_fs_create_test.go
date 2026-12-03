@@ -11,10 +11,9 @@ import (
 	"mike/backend/types"
 )
 
-// TestFSWriteExclusive holds the difference between creating a file and saving one: the listing's New
-// file row writes empty content, so a name the listing had not heard about would be emptied by the
-// click. A create is refused with "path already exists"; a request that asks for nothing keeps
-// overwriting, which is what the editor's save is.
+// TestFSWriteExclusive separates creating a file from saving one. The listing's New file row writes empty
+// content, so a name the listing did not know would be emptied by the click. A create answers
+// "path already exists"; a request that asks for nothing keeps overwriting, which is the editor's save.
 func TestFSWriteExclusive(t *testing.T) {
 	s := testServer(t)
 	tmpDir := t.TempDir()
@@ -96,8 +95,8 @@ func TestFSWriteExclusive(t *testing.T) {
 	})
 }
 
-// createFile posts a new file the way the listing's New file row does: empty content, and a name that
-// must be free.
+// createFile posts a new file as the listing's New file row does: empty content, and a name that must be
+// free.
 func createFile(t *testing.T, s *Server, projectID, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := testRequest(http.MethodPost, "/api/fs/write?project="+projectID, map[string]any{

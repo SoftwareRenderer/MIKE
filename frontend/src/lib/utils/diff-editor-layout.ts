@@ -1,6 +1,5 @@
 /**
- * How wide the Task View diff column has to be for the inline file editor to be
- * worth showing inside it. Extracted from CardDetail.svelte for unit tests.
+ * How wide the Task View diff column has to be for the inline file editor to be worth showing inside it.
  */
 
 /**
@@ -11,15 +10,14 @@
 export const DIFF_EDITOR_FULLSCREEN_MAX_WIDTH = 900;
 
 /**
- * Should a diff line click maximize the editor it opens?
+ * shouldAutoFullscreenDiffEditor answers whether a click on a diff line maximizes the editor it opens.
  *
- * `enabled` is this browser's "Auto maximize code viewer" preference. It is read on the click
- * that opens a file, so turning it off affects the next file, not one already open.
+ * `enabled` is this browser's "Auto maximize code viewer" preference. The click that opens a file reads
+ * it, so turning it off affects the next file, not one already open.
  *
- * `widthPx` is the rendered diff column, so the Context/Chat resize handles
- * count, not just the window. Mobile never maximizes: its tabs already give the
- * panel the whole window. A hidden column measures 0 — width unknown, so leave
- * the editor inline.
+ * `widthPx` is the rendered diff column, so the Context/Chat resize handles count, not only the window.
+ * Mobile never maximizes: its tabs already give the panel the whole window. A hidden column measures 0,
+ * which says the width is unknown, so the editor stays inline.
  */
 export function shouldAutoFullscreenDiffEditor(widthPx: number, isMobile: boolean, enabled: boolean): boolean {
     if (!enabled) return false;

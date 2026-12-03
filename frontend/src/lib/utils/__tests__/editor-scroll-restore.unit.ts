@@ -47,9 +47,9 @@ describe('restoreScrollTop', () => {
         restoreScrollTop(() => el, 2000);
         await frames(4);
         expect(state.scrollTop).toBe(0);
-        expect(state.writes).toBe(0); // nothing written while the pane could not hold the offset
+        expect(state.writes).toBe(0); // nothing written while the pane cannot hold the offset
 
-        state.clientHeight = 600; // the tab became the active one
+        state.clientHeight = 600; // the tab becomes the active one
         state.scrollHeight = 8000;
         await frames(4);
 
@@ -74,9 +74,9 @@ describe('restoreScrollTop', () => {
 
         restoreScrollTop(() => el, 2000);
         await frames(2);
-        expect(state.scrollTop).toBe(1200); // clamped to what it could reach
+        expect(state.scrollTop).toBe(1200); // clamped to what the pane can reach
 
-        state.scrollHeight = 8000; // the lines above the target realized their height
+        state.scrollHeight = 8000; // the lines above the target realize their height
         await frames(4);
 
         expect(state.scrollTop).toBe(2000);

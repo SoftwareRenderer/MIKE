@@ -4,8 +4,8 @@
  *
  * Two failures are worth a test each. A value that drifts between the halves puts a component in a
  * rank the scale does not describe, which is invisible until something paints under something else.
- * And a numeric literal that survives in a component outranks its own tier silently: the grep that
- * used to be the review step is here instead, along with the ordering the whole scale assumes.
+ * And a numeric literal that survives in a component outranks its own tier silently, so the grep
+ * that reviews it is here, beside the ordering the whole scale assumes.
  */
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'fs';

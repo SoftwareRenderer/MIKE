@@ -48,7 +48,7 @@ func (g *MemoryGate) SetMeasurements(mikeMB, heldMB, availableMB, totalMB int64)
 	g.mu.Unlock()
 }
 
-// HostMemoryTight reports if the host has less free RAM than the floor allows. Unmeasured hosts are not tight.
+// HostMemoryTight reports whether the host has less free RAM than the floor allows. Unmeasured hosts are not tight.
 func (g *MemoryGate) HostMemoryTight() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -66,7 +66,7 @@ func (g *MemoryGate) pressureLocked() int64 {
 	return g.mikeMB
 }
 
-// roomLocked reports if amountMB fits under the ceiling; caller holds mu. Zero-size candidates
+// roomLocked reports whether amountMB fits under the ceiling; caller holds mu. Zero-size candidates
 // are admitted if the budget is under the ceiling.
 func (g *MemoryGate) roomLocked(amountMB int64) bool {
 	if g.capacity == 0 {

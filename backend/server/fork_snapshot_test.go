@@ -1,7 +1,7 @@
 package server
 
-// A fork's files and its copied conversation have to come from the same point: inherit the chat without
-// the checkpoint it was cut at and the history describes files the fork no longer has.
+// A fork's files and its copied conversation come from the same point: inherit the chat without the checkpoint
+// it was cut at and the history describes files the fork does not have.
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ import (
 	"mike/backend/types"
 )
 
-// forkFixture: a Main thread with one completed turn (a file change plus its checkpoint), a later user
+// forkFixture is a Main thread with one completed turn (a file change plus its checkpoint), a later user
 // message, and a fork cut at that message.
 type forkFixture struct {
 	projID, taskID, worktreePath, mainThreadID, forkID, checkpoint, fileContent string
@@ -107,9 +107,9 @@ func forkFrom(t *testing.T, s *Server, fx forkFixture, fromThreadID, fromMessage
 	return mustJSON[map[string]any](t, rr.Body)["id"].(string)
 }
 
-// TestForkInsideForkKeepsTheCheckpointItInherited: a fork's file state is the last checkpoint before the
-// cut, in its own thread. When the copy stripped the checkpoint hash that lookup found nothing and fell
-// back to the task's starting commit, rewinding a fork's files behind its own conversation.
+// TestForkInsideForkKeepsTheCheckpointItInherited keeps a fork's file state at the last checkpoint before the
+// cut, in its own thread. The copy that stripped the checkpoint hash found nothing and fell back to the task's
+// starting commit, rewinding a fork's files behind its own conversation.
 func TestForkInsideForkKeepsTheCheckpointItInherited(t *testing.T) {
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "fork-of-fork")
@@ -181,8 +181,8 @@ func TestForkInsideForkKeepsTheCheckpointItInherited(t *testing.T) {
 	}
 }
 
-// Deleting a turn rewinds the files to the last state the remaining conversation recorded — inside a
-// fork, that is the state it inherited.
+// TestDeletingMessagesInAForkRollsBackToTheSurvivingCheckpoint rewinds the files to the last state the
+// remaining conversation recorded. Inside a fork, that is the state it inherited.
 func TestDeletingMessagesInAForkRollsBackToTheSurvivingCheckpoint(t *testing.T) {
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "fork-rollback")
@@ -215,7 +215,7 @@ func TestDeletingMessagesInAForkRollsBackToTheSurvivingCheckpoint(t *testing.T) 
 	}
 	verifyWorktreeContent(t, fx.worktreePath, "file.txt", fx.fileContent, "after deleting the fork's turn")
 
-	// The deleted turn's snapshot must stop being pinned; anything with a surviving row keeps its pin.
+	// The deleted turn's snapshot stops being pinned; anything with a surviving row keeps its pin.
 	if refExists(t, fx.worktreePath, git.SnapshotRef(fx.taskID, assistant.ID)) {
 		t.Errorf("%s outlived the message that named it", git.SnapshotRef(fx.taskID, assistant.ID))
 	}
@@ -224,7 +224,8 @@ func TestDeletingMessagesInAForkRollsBackToTheSurvivingCheckpoint(t *testing.T) 
 	}
 }
 
-// delete_single is the same case in miniature: the row and the snapshot it named leave together.
+// TestDeleteSingleMessageReleasesItsSnapshot is the same case in miniature: the row and the snapshot it
+// named leave together.
 func TestDeleteSingleMessageReleasesItsSnapshot(t *testing.T) {
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "dismiss-error")
@@ -243,9 +244,9 @@ func TestDeleteSingleMessageReleasesItsSnapshot(t *testing.T) {
 	}
 }
 
-// Deleting the active thread: the worktree is standing on its branch, so the handler must move it to the
-// replacement's branch first — for Main, a branch that has to be resolved, since Main has no git_branch.
-// Git will not delete a checked-out branch.
+// TestDeletingActiveThreadDeletesItsBranch moves the worktree to the branch of the replacement before the
+// delete: the worktree stands on the branch of the active thread, and git will not delete a checked-out
+// branch. For Main the replacement branch has to be resolved, since Main has no git_branch.
 func TestDeletingActiveThreadDeletesItsBranch(t *testing.T) {
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "delete-active-thread")

@@ -7,9 +7,9 @@ import (
 	"mike/backend/types"
 )
 
-// The rule this holds is the one an agent cannot tell you it got wrong: what its first message is. A
-// resumed session already contains the conversation, so sending the transcript again pays for it twice;
-// a fresh subprocess with no session has nothing, so the transcript is the only memory it gets.
+// TestAgentInitialPromptSendsEachThingOnce holds the rule an agent cannot report: what its first message
+// is. A resumed session already contains the conversation, so sending the transcript again pays for it
+// twice; a fresh subprocess with no session has nothing, so the transcript is the only memory it gets.
 func TestAgentInitialPromptSendsEachThingOnce(t *testing.T) {
 	t.Parallel()
 	const prompt = "the task prompt"

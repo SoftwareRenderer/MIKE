@@ -112,9 +112,10 @@ func TestCheckpointPinsItsSnapshot(t *testing.T) {
 	}
 }
 
-// A new non-image binary is unstaged after the capture so it never joins the commit index — but the capture
-// has to happen first. `git stash create` has no -u, so anything untracked at capture time is absent from the
-// snapshot's tree, and the restore that reads that tree ends in `clean -fd`, which deletes the file.
+// TestCheckpointCapturesANewBinaryFile captures a new non-image binary before unstaging it, so it never
+// joins the commit index. `git stash create` has no -u, so anything untracked at capture time is absent
+// from the snapshot's tree, and the restore that reads that tree ends in `clean -fd`, which deletes the
+// file.
 func TestCheckpointCapturesANewBinaryFile(t *testing.T) {
 	t.Parallel()
 	te, repoDir, projectID, _ := setupExecutorWithGit(t)

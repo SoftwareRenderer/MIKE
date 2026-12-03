@@ -17,7 +17,7 @@ func readKindGet(t *testing.T, s *Server, kind string, query url.Values) *httpte
 	return testResponseAuth(t, s, readKindRequest(kind, query))
 }
 
-// readKindRequest is readKindGet before it is answered, for a test that must set a request header first.
+// readKindRequest is readKindGet before it is answered, for a test that sets a request header first.
 func readKindRequest(kind string, query url.Values) *http.Request {
 	query.Set("kind", kind)
 	return testRequest(http.MethodGet, "/api/fs/read?"+query.Encode(), nil)
@@ -45,9 +45,9 @@ func fsReadGetEncoded(t *testing.T, s *Server, projectID, absPath, ref, encoding
 	return testResponseAuth(t, s, req)
 }
 
-// The parameter picks a policy and never widens one, so a name outside the three is a refusal about the
-// request rather than a read of some kind, and an absent parameter keeps the meaning the editor's call had
-// before it existed.
+// TestFSReadKindNamesAPolicy lets the parameter pick a policy and never widen one, so a name outside the
+// three is a refusal about the request rather than a read of some kind. An absent parameter keeps the policy
+// the call of the editor uses.
 func TestFSReadKindNamesAPolicy(t *testing.T) {
 	s := testServer(t)
 	id, _ := committedProject(t, s, "p1", map[string][]byte{"notes.md": []byte("# caf\u00E9\n")})
@@ -71,9 +71,9 @@ func TestFSReadKindNamesAPolicy(t *testing.T) {
 	}
 }
 
-// A file whose bytes are not text is refused, not answered: this route fills the editor's buffer, and bytes
-// repaired on the way in are bytes a save writes back altered. The bytes themselves belong to
-// `kind=image` and `kind=bytes`.
+// TestFSReadRefusesBytesThatAreNotText refuses a file whose bytes are not text instead of answering it: this
+// route fills the buffer of the editor, and bytes repaired on the way in are bytes a save writes back
+// altered. The bytes themselves belong to `kind=image` and `kind=bytes`.
 func TestFSReadRefusesBytesThatAreNotText(t *testing.T) {
 	s := testServer(t)
 	id, _ := committedProject(t, s, "p1", map[string][]byte{
@@ -114,8 +114,9 @@ func TestFSReadRefusesBytesThatAreNotText(t *testing.T) {
 	}
 }
 
-// The size cap outranks the text rule, which is the point of the cap: a request for a huge file costs one
-// stat, not the read that would be needed to learn it is also binary.
+// TestFSReadAnOversizedFileIsRefusedBySizeFirst ranks the size cap above the text rule, which is the point of
+// the cap: a request for a huge file costs one stat, not the read that would be needed to learn it is also
+// binary.
 func TestFSReadAnOversizedFileIsRefusedBySizeFirst(t *testing.T) {
 	s := testServer(t)
 	id, repo := committedProject(t, s, "p1", map[string][]byte{"logo.png": pngFixture})
@@ -143,7 +144,8 @@ func TestFSReadAnOversizedFileIsRefusedBySizeFirst(t *testing.T) {
 	}
 }
 
-// An empty file is text: the editor has to open the file someone has just created.
+// TestFSReadServesAnEmptyFile treats an empty file as text: the editor has to open the file someone has just
+// created.
 func TestFSReadServesAnEmptyFile(t *testing.T) {
 	s := testServer(t)
 	id, _ := committedProject(t, s, "p1", map[string][]byte{"empty.txt": {}})
@@ -153,9 +155,9 @@ func TestFSReadServesAnEmptyFile(t *testing.T) {
 	}
 }
 
-// TestFSReadRefusesAFileInsideGit: the editor's buffer comes from the same reader as the picture and the
-// extension bytes, so the repository's own directory is refused for text too. The jail would hand it over
-// — .git sits under the project root — and a saved buffer writes it back.
+// TestFSReadRefusesAFileInsideGit refuses the repository's own directory for text too. The editor's buffer comes
+// from the same reader as the picture and the extension bytes. The jail would hand it over — .git sits under the
+// project root — and a saved buffer writes it back.
 func TestFSReadRefusesAFileInsideGit(t *testing.T) {
 	s := testServer(t)
 	id, repo := committedProject(t, s, "p1", map[string][]byte{"notes.md": []byte("# notes\n")})

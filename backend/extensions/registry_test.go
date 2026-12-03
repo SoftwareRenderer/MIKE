@@ -96,8 +96,8 @@ func TestFetchIndex_FeaturedFlag(t *testing.T) {
 	}
 }
 
-// An index that cannot be read or parsed is an error, never the empty list the Browse panel would
-// render as "nothing published" — which invites reinstalling extensions that are already installed.
+// TestFetchIndexRefusesAnUnusableAnswer keeps an unreadable or unparsable index an error: the Browse
+// panel renders the empty list as "nothing published", which invites reinstalling what is installed.
 func TestFetchIndexRefusesAnUnusableAnswer(t *testing.T) {
 	notFound := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -127,8 +127,8 @@ func TestFetchIndexRefusesAnUnusableAnswer(t *testing.T) {
 	}
 }
 
-// The Dockerfile a registry names reaches `podman build` as the bytes it published, on both
-// transports: a rewrite of them changes what the image installs.
+// TestFetchDockerfileReturnsTheBytesAsIs keeps the bytes the registry published: they reach
+// `podman build` on both transports, and a rewrite changes what the image installs.
 func TestFetchDockerfileReturnsTheBytesAsIs(t *testing.T) {
 	rc := NewRegistryClient()
 
@@ -166,11 +166,11 @@ func TestFetchDockerfileReturnsTheBytesAsIs(t *testing.T) {
 	}
 }
 
-// TestRegistryIndexDecodesAPublishedEntry reads the registry text an install really fetches
-// (../MIKE-extensions/registry.json) through the decoder: a json tag that drifted from the published
-// field yields an entry with no repo, no commit and no subdir, so the checkout cannot be verified and
-// the row can never be updated. The prose of an entry is the generator's business
-// (`python3 scripts/gen-registry.py --check`); these tags are this package's.
+// TestRegistryIndexDecodesAPublishedEntry reads the registry text an install fetches
+// (../MIKE-extensions/registry.json) through the decoder. A json tag that drifted from the
+// published field yields an entry with no repo, no commit and no subdir, so the checkout cannot be
+// verified. The prose of an entry is the generator's business (`python3 scripts/gen-registry.py
+// --check`); these tags are this package's.
 func TestRegistryIndexDecodesAPublishedEntry(t *testing.T) {
 	path, err := filepath.Abs(filepath.Join("..", "..", "..", "MIKE-extensions", "registry.json"))
 	if err != nil {
@@ -247,8 +247,8 @@ func TestNewEgressHosts(t *testing.T) {
 }
 
 // TestCompareVersions pins the ordering and the one decision taken from it: only a strictly newer
-// remote version is an update. A non-semver pair falls back to lexicographic, which is why
-// "1.0.0-alpha" outranks "1.0.0" — the answer an author gets when a pre-release looks newer.
+// remote version is an update. A non-semver pair falls back to lexicographic order, which is why
+// "1.0.0-alpha" outranks "1.0.0".
 func TestCompareVersions(t *testing.T) {
 	tests := []struct {
 		a, b   string
@@ -284,7 +284,6 @@ func TestCompareVersions(t *testing.T) {
 func TestFetchIndex_FileURL(t *testing.T) {
 	rc := NewRegistryClient()
 
-	// Create a temp file with valid registry JSON
 	tmp := t.TempDir()
 	indexPath := tmp + "/registry.json"
 	data := `[{"name":"test-ext","version":"1.0.0","type":"lsp","display_name":"Test"}]`
@@ -304,7 +303,7 @@ func TestFetchIndex_FileURL(t *testing.T) {
 	}
 }
 
-// A locally built image lives under "localhost/", and only a qualified name keeps later
+// TestExtensionImageRef qualifies the name: only a "localhost/" prefix keeps a later
 // exists/pull/create out of short-name resolution.
 func TestExtensionImageRef(t *testing.T) {
 	ref := ExtensionImageRef("gopls", "1.0.0")
@@ -319,7 +318,8 @@ func TestExtensionImageRef(t *testing.T) {
 	}
 }
 
-// A registry entry's image must name its registry — it is pulled headless.
+// TestRegistryClientValidateImage accepts only an image that names its registry: a registry entry's
+// image is pulled headless.
 func TestRegistryClientValidateImage(t *testing.T) {
 	rc := NewRegistryClient()
 	for _, ok := range []string{"", "docker.io/library/ubuntu:latest", "localhost/x:1", "localhost:5000/o/r"} {
@@ -573,8 +573,7 @@ func TestResolveURL(t *testing.T) {
 }
 
 func TestRegistryClient_DoesNotFollowRedirects(t *testing.T) {
-	// The registry client must not follow a redirect from the registry URL to
-	// an arbitrary internal host (SSRF via redirect).
+	// The registry client must not follow a redirect from the registry URL to an internal host.
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`[{"name":"internal"}]`))
 	}))
@@ -663,11 +662,10 @@ func TestFetchChangelog_Missing(t *testing.T) {
 
 // --- Extension checkout: clone-source hardening ------------------------------
 //
-// The extension checkout clones registry content with the host's git, and the
-// clone's output goes into the install error. Without the shared clone gate, a
-// hostile index entry (`repo: "ext::sh -c 'env >&2'"`) would run a shell as the
-// server user — with MIKE_ENCRYPTION_KEY in its
-// environment — and echo it back to the client.
+// The checkout clones registry content with the host's git, and the clone's output goes into the
+// install error. A hostile index entry (`repo: "ext::sh -c 'env >&2'"`) runs a shell as the server
+// user, whose environment holds MIKE_ENCRYPTION_KEY, and echoes it back to the client, so every
+// source passes the shared clone gate.
 
 func TestValidateGitSourceRejectsHostileRepos(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"

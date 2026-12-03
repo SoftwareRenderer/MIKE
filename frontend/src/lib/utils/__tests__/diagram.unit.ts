@@ -5,7 +5,7 @@ import { renderDiagram, drawnDiagram } from '../diagram';
 // The real renderer runs here, so these tests are about what the app is willing to put on screen: the
 // shape of the answer, what a directive may not change, and what a failed render leaves behind.
 
-// The first render pays for the lazy renderer chunk; here rather than in one test's budget.
+// The first render loads the lazy renderer chunk, so this test pays that cost.
 beforeAll(async () => {
     stubSvgMeasurement();
     await renderDiagram('flowchart TD\n  A[warm up] --> B[the renderer]');

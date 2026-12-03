@@ -35,9 +35,10 @@ func newToolTestExecutorWithMgr(t *testing.T, worktreePath string, exts ...*exte
 	})
 }
 
-// Every LSP tool asks the same questions before it asks a language server anything, so every one of
-// them must refuse alone: no manager, a missing argument, or a file type whose tool calls are off is
-// an answer, never a request and never a panic over a nil manager.
+// TestLSPTools_RefusedBeforeTheLanguageServer: every LSP tool asks the same questions before it
+// asks a language server anything, so every one of them must refuse alone: no manager, a missing
+// argument, or a file type whose tool calls are off is an answer, never a request and never a
+// panic over a nil manager.
 func TestLSPTools_RefusedBeforeTheLanguageServer(t *testing.T) {
 	t.Parallel()
 	const notAvailable = "LSP manager not available"
@@ -150,9 +151,9 @@ func TestLSPTools_RefusedBeforeTheLanguageServer(t *testing.T) {
 	})
 }
 
-// The answer the model gets for each wire shape a language server sends back: the file is named
-// relative to the workspace it was asked in, positions are 1-indexed for the reader, and an error
-// envelope keeps its code and its sentence.
+// TestFormatLSPResponse: the answer the model gets for each wire shape a language server sends
+// back: the file is named relative to the workspace it was asked in, positions are 1-indexed for
+// the reader, and an error envelope keeps its code and its sentence.
 func TestFormatLSPResponse(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

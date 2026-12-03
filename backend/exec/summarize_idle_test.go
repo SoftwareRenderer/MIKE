@@ -187,7 +187,7 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 	te, setup := summarizeIdleSetup(t, "proj-sum-idle", "Sum Idle", "sum-idle-task", server.URL)
 	taskID := setup.task.ID
 
-	// Wait for the first (streaming) LLM call, then for the task to reach review/idle.
+	// The first (streaming) LLM call arrives, then the task reaches review/idle.
 	select {
 	case <-firstChat:
 	case <-time.After(10 * time.Second):
@@ -214,12 +214,12 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 		t.Fatalf("timed out waiting for summarization to complete")
 	}
 
-	// ...and the task must NOT start a fresh LLM call — there is no queued message.
+	// The task starts no fresh LLM call: there is no queued message.
 	if waitForCondition(700*time.Millisecond, func() bool { return streamCalls.Load() >= 2 }) {
 		t.Fatalf("task started a new LLM call after summarization with no queued message (streamCalls=%d)", streamCalls.Load())
 	}
 
-	// Task must still be review/idle.
+	// The task stays review/idle.
 	got, err := te.store.GetTaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
@@ -242,7 +242,7 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 	if summarizeCalls.Load() == 0 {
 		t.Fatal("expected the summarization endpoint to be called")
 	}
-	// Manual summarization must NOT inject a "Proceed" user message.
+	// Manual summarization injects no "Proceed" user message.
 	for _, m := range msgs {
 		if m.Role == "user" && m.Content == "Proceed" {
 			t.Fatal("manual summarization must not inject a 'Proceed' user message")
@@ -250,9 +250,8 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 	}
 }
 
-// TestExecuteTask_ManualSummarize_StartsWithQueuedMessage verifies the intended
-// behavior that the previous test protects: when a user message IS queued while
-// the task is in review, summarizing must still start the task (a new LLM call).
+// TestExecuteTask_ManualSummarize_StartsWithQueuedMessage starts the task when a user message is queued
+// while the task sits in review: summarizing must still make a new LLM call.
 func TestExecuteTask_ManualSummarize_StartsWithQueuedMessage(t *testing.T) {
 	chdirRepoRoot(t)
 
