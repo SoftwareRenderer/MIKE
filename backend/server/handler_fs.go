@@ -1169,16 +1169,26 @@ func (s *Server) hostRefused(w http.ResponseWriter, err error) bool {
 	return false
 }
 
-func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
+// decodeTrimmedPath reads the `path` field of a JSON body, trims it, and answers the request when
+// nothing is left. ok is false after the response is written.
+func decodeTrimmedPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 	var req struct {
 		Path string `json:"path"`
 	}
 	if !httputil.DecodeJSON(w, r, &req) {
-		return
+		return "", false
 	}
 	req.Path = strings.TrimSpace(req.Path)
 	if req.Path == "" {
 		JSONError(w, http.StatusBadRequest, "path is required")
+		return "", false
+	}
+	return req.Path, true
+}
+
+func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
+	reqPath, ok := decodeTrimmedPath(w, r)
+	if !ok {
 		return
 	}
 
@@ -1191,21 +1201,21 @@ func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
 	// jail decides.
 	stat := s.hostStat(project)
 	if project != nil {
-		resolved, err := s.validateFSPath(project, "", req.Path)
+		resolved, err := s.validateFSPath(project, "", reqPath)
 		if err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		req.Path = resolved
+		reqPath = resolved
 	}
 
 	if !s.requireSandboxAvailable(w, project) {
 		return
 	}
-	if _, ok := s.fsContainerScope(w, project, "", req.Path); !ok {
+	if _, scopeOK := s.fsContainerScope(w, project, "", reqPath); !scopeOK {
 		return
 	}
-	info, err := stat(req.Path)
+	info, err := stat(reqPath)
 	if s.hostRefused(w, err) {
 		return
 	}
@@ -1217,7 +1227,7 @@ func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusBadRequest, "path is not a directory")
 		return
 	}
-	if git.IsGitRepo(req.Path) {
+	if git.IsGitRepo(reqPath) {
 		JSONError(w, http.StatusBadRequest, "path is already a git repository")
 		return
 	}
@@ -1232,7 +1242,7 @@ func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cmd := git.Command("", "-C", req.Path, "init")
+	cmd := git.Command("", "-C", reqPath, "init")
 	if _, err := cmd.CombinedOutput(); err != nil {
 		Fault(w, "git init", err)
 		return
@@ -1240,13 +1250,13 @@ func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
 
 	// This directory belongs to the person rather than to the server, so the write goes through the
 	// atomic writer, which refuses a symlink standing at the name.
-	readmePath := filepath.Join(req.Path, "README.md")
-	if err := fsutil.WriteFileAtomic(readmePath, []byte("# "+filepath.Base(req.Path)+"\n")); err != nil {
+	readmePath := filepath.Join(reqPath, "README.md")
+	if err := fsutil.WriteFileAtomic(readmePath, []byte("# "+filepath.Base(reqPath)+"\n")); err != nil {
 		Fault(w, "create README.md", err)
 		return
 	}
 
-	cmd = git.Command("", "-C", req.Path, "add", "README.md")
+	cmd = git.Command("", "-C", reqPath, "add", "README.md")
 	if _, err := cmd.CombinedOutput(); err != nil {
 		Fault(w, "git add", err)
 		return
@@ -1254,24 +1264,17 @@ func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
 	// The pair the check above insisted on goes to both places git reads an identity from, which is
 	// `git.RunWithIdentity()`'s job rather than this call site's.
 	if _, err := git.RunWithIdentity("", git.Identity{Name: name, Email: email},
-		"-C", req.Path, "commit", "-m", "Initial commit"); err != nil {
+		"-C", reqPath, "commit", "-m", "Initial commit"); err != nil {
 		Fault(w, "git commit", err)
 		return
 	}
 
-	JSONResponse(w, http.StatusOK, map[string]string{"status": "ok", "path": req.Path})
+	JSONResponse(w, http.StatusOK, map[string]string{"status": "ok", "path": reqPath})
 }
 
 func (s *Server) handleFSMkdir(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Path string `json:"path"`
-	}
-	if !httputil.DecodeJSON(w, r, &req) {
-		return
-	}
-	req.Path = strings.TrimSpace(req.Path)
-	if req.Path == "" {
-		JSONError(w, http.StatusBadRequest, "path is required")
+	reqPath, ok := decodeTrimmedPath(w, r)
+	if !ok {
 		return
 	}
 
@@ -1294,16 +1297,16 @@ func (s *Server) handleFSMkdir(w http.ResponseWriter, r *http.Request) {
 	stat := s.hostStat(project)
 	var mkdir func(string) error
 	if project != nil {
-		resolved, err := s.validateFSPath(project, worktreePath, req.Path)
+		resolved, err := s.validateFSPath(project, worktreePath, reqPath)
 		if err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		req.Path = resolved
-		if _, ok := s.fsContainerScope(w, project, worktreePath, req.Path); !ok {
+		reqPath = resolved
+		if _, scopeOK := s.fsContainerScope(w, project, worktreePath, reqPath); !scopeOK {
 			return
 		}
-		if err := gitSegmentRefusal(req.Path); err != nil {
+		if err := gitSegmentRefusal(reqPath); err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -1314,11 +1317,11 @@ func (s *Server) handleFSMkdir(w http.ResponseWriter, r *http.Request) {
 	} else {
 		mkdir = func(p string) error { return s.hostRoot.MkdirAll(p, 0755) }
 		// Stat the requested path before its parent so a jail refusal is not blamed on the parent.
-		if _, err := stat(req.Path); s.hostRefused(w, err) {
+		if _, err := stat(reqPath); s.hostRefused(w, err) {
 			return
 		}
 	}
-	parent := filepath.Dir(req.Path)
+	parent := filepath.Dir(reqPath)
 	info, err := stat(parent)
 	if s.hostRefused(w, err) {
 		return
@@ -1328,12 +1331,12 @@ func (s *Server) handleFSMkdir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := stat(req.Path); err == nil {
+	if _, err := stat(reqPath); err == nil {
 		JSONError(w, http.StatusBadRequest, "path already exists")
 		return
 	}
 
-	if err := mkdir(req.Path); err != nil {
+	if err := mkdir(reqPath); err != nil {
 		if s.hostRefused(w, err) {
 			return
 		}
@@ -1341,7 +1344,7 @@ func (s *Server) handleFSMkdir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	JSONResponse(w, http.StatusOK, map[string]string{"status": "ok", "path": req.Path})
+	JSONResponse(w, http.StatusOK, map[string]string{"status": "ok", "path": reqPath})
 }
 
 // searchResult is one matching file, or one matching line of one file when the search reads contents.
