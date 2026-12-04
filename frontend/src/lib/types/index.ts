@@ -292,6 +292,9 @@ export interface Config {
     hide_model_badge?: boolean; // hide the model badge on task cards
     // A turn's reasoning stays off the wire while it streams; the chat shows its rate instead. Default off.
     collapse_reasoning?: boolean;
+    // A turn's tool calls and reasoning fold into one line. The bytes still arrive, which is what separates
+    // it from collapse_reasoning. Default off.
+    focus_on_messages?: boolean;
     // Whether the server may ask the release manifest for a newer version. Absent means never asked — off,
     // and still owed the first-run question. MIKE_DISABLE_UPDATES outranks it.
     update_check_enabled?: boolean;

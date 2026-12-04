@@ -126,6 +126,12 @@ func TestUIFlagPreferences(t *testing.T) {
 			accessor: func(cs *ConfigStore) bool { return cs.GetCollapseReasoning() },
 		},
 		{
+			// The conversation reads as its messages until a person asks for the folded turn.
+			name: "focus_on_messages",
+			set:  func(c *types.Config, v *bool) { c.FocusOnMessages = v },
+			get:  func(c *types.Config) *bool { return c.FocusOnMessages },
+		},
+		{
 			// Off until a person turns it on.
 			name:     "reclaim_idle_sandbox",
 			set:      func(c *types.Config, v *bool) { c.ReclaimIdleSandbox = v },

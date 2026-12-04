@@ -4,12 +4,14 @@
     import MarkdownBody from './MarkdownBody.svelte';
     import EditForm from './EditForm.svelte';
     import ReasoningBlock from './ReasoningBlock.svelte';
+    import TurnFold from './TurnFold.svelte';
     import MessageStats from './MessageStats.svelte';
     import { tick } from 'svelte';
     import { formatTimestamp } from '$lib/utils/format-time';
     import { escapeHtml } from '$lib/utils/format';
     import { copyText } from '$lib/utils/clipboard';
     import { computeInterleavedLayout } from '$lib/utils/chat-layout';
+    import { turnFold, foldReasoningChars } from '$lib/utils/chat-fold';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
     import { imageSrc } from '$lib/utils/attachments';
     import { systemNoteText, editSubmitAction } from '$lib/utils/chat-entries';
@@ -57,9 +59,14 @@
         onReasoningResolved?: (content: string) => void;
         /** The prop of the same name on ReasoningBlock. */
         collapseReasoning?: boolean;
+        /** `focus_on_messages`: the turn's tool calls and reasoning fold into one line. */
+        focusOnMessages?: boolean;
+        /** Whether this row's fold is open, kept by the conversation so a remount does not shut it. */
+        focusExpanded?: boolean;
+        onFocusToggle?: () => void;
     }
 
-    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false }: Props = $props();
+    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false, focusOnMessages = false, focusExpanded = false, onFocusToggle = () => {} }: Props = $props();
 
     let isEditing = $state(false);
     let isSubmitting = $state(false);
@@ -82,6 +89,10 @@
     let resolvedReasoningContent = $state<string | undefined>();
     let effectiveReasoning = $derived(resolvedReasoningContent ?? reasoningContent);
     let interleavedLayout = $derived(computeInterleavedLayout(toolCalls, effectiveReasoning, content));
+
+    // Null when there is nothing to fold, and the row renders as it always did.
+    let fold = $derived(focusOnMessages ? turnFold({ isStreaming, content, hasReasoning, reasoningContent: effectiveReasoning, toolCalls }) : null);
+    let foldReasoning = $derived(foldReasoningChars({ reasoningPending, reasoningContent: effectiveReasoning }));
 
     function toggleArgs(toolId: string) {
         const next = new Set(expandedArgs);
@@ -227,7 +238,18 @@
         {#if isEditing && !isMobileCtx.isMobile}
             {@render editForm(onEditSummary ? 'save' : 'auto')}
         {:else}
-            {#if interleavedLayout}
+            {#if fold}
+                {#if focusExpanded}
+                    <TurnFold count={fold.count} {toolCalls} reasoningChars={foldReasoning} {content} working={fold.working} expanded={true} onToggle={onFocusToggle} />
+                    {#if interleavedLayout}
+                        {@render interleavedContent()}
+                    {:else}
+                        {@render standardContent()}
+                    {/if}
+                {:else}
+                    {@render foldedContent()}
+                {/if}
+            {:else if interleavedLayout}
                 {@render interleavedContent()}
             {:else}
                 {@render standardContent()}
@@ -251,6 +273,17 @@
                 />
             {/if}
         {/if}
+    </div>
+{/snippet}
+
+{#snippet assistantBubble(text: string)}
+    <div class="message-bubble assistant-bubble">
+        <div class="message-text" class:streaming={isStreaming}>
+            <MarkdownBody content={text} />
+            {#if isStreaming}
+                <span class="cursor-blink"></span>
+            {/if}
+        </div>
     </div>
 {/snippet}
 
@@ -282,14 +315,7 @@
         </div>
     {/if}
     {#if interleavedLayout!.trailingContent}
-        <div class="message-bubble assistant-bubble">
-            <div class="message-text" class:streaming={isStreaming}>
-                <MarkdownBody content={interleavedLayout!.trailingContent} />
-                {#if isStreaming}
-                    <span class="cursor-blink"></span>
-                {/if}
-            </div>
-        </div>
+        {@render assistantBubble(interleavedLayout!.trailingContent)}
     {/if}
     {#if interleavedLayout!.trailingTools && interleavedLayout!.trailingTools.length > 0}
         {#each interleavedLayout!.trailingTools as tc (tc.toolId)}
@@ -316,20 +342,23 @@
         onReasoningResolved={onReasoningResolved}
     />
     {#if content}
-        <div class="message-bubble assistant-bubble">
-            <div class="message-text" class:streaming={isStreaming}>
-                <MarkdownBody {content} />
-                {#if isStreaming}
-                    <span class="cursor-blink"></span>
-                {/if}
-            </div>
-        </div>
+        {@render assistantBubble(content)}
     {/if}
     {#if toolCalls && toolCalls.length > 0}
         {#each toolCalls as tc (tc.toolId)}
             <ToolCall toolCall={tc} {expandedArgs} onToggleArgs={toggleArgs} {editDiffOverrides} onToggleEditDiff={onToggleEditDiff} {onNavigateTask} {projectId} taskId={msgTaskId} />
         {/each}
     {/if}
+{/snippet}
+
+{#snippet foldedContent()}
+    {#if content}
+        {@render assistantBubble(content)}
+    {/if}
+    <TurnFold count={fold!.count} {toolCalls} reasoningChars={foldReasoning} {content} working={fold!.working} expanded={false} onToggle={onFocusToggle} />
+    {#each fold!.shown as tc (tc.toolId)}
+        <ToolCall toolCall={tc} {expandedArgs} onToggleArgs={toggleArgs} {editDiffOverrides} onToggleEditDiff={onToggleEditDiff} {onNavigateTask} {projectId} taskId={msgTaskId} />
+    {/each}
 {/snippet}
 
 {#snippet systemMessage()}

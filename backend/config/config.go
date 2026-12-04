@@ -420,6 +420,7 @@ type configResponse struct {
 	SortOldestFirst               *bool                    `json:"sort_oldest_first,omitzero"`
 	AutoMaximizeChatMobile        *bool                    `json:"auto_maximize_chat_mobile,omitzero"`
 	CollapseReasoning             *bool                    `json:"collapse_reasoning,omitzero"`
+	FocusOnMessages               *bool                    `json:"focus_on_messages,omitzero"`
 	ReclaimIdleSandbox            *bool                    `json:"reclaim_idle_sandbox,omitzero"`
 	LoopBreaker                   *bool                    `json:"loop_breaker,omitzero"`
 	KeyboardShortcuts             *types.KeyboardShortcuts `json:"keyboard_shortcuts,omitzero"`
@@ -548,6 +549,7 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 		SortOldestFirst:               cfg.SortOldestFirst,
 		AutoMaximizeChatMobile:        cfg.AutoMaximizeChatMobile,
 		CollapseReasoning:             cfg.CollapseReasoning,
+		FocusOnMessages:               cfg.FocusOnMessages,
 		ReclaimIdleSandbox:            cfg.ReclaimIdleSandbox,
 		LoopBreaker:                   cfg.LoopBreaker,
 		KeyboardShortcuts:             normalizeKeyboardShortcuts(cfg.KeyboardShortcuts),
