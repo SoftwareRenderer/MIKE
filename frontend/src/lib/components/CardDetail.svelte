@@ -927,42 +927,6 @@
         } catch (e) {
         }
     }
-
-    /** Load content for a single untracked file on-demand. */
-    async function loadUntrackedFile(path: string) {
-        if (!task) return;
-        const meta = diffCache.state.untracked[path];
-        const isTruncated = meta?.truncated && diffCache.state.files[path]?.rows.length;
-        if (diffCache.state.files[path]?.rows.length && !isTruncated) return;
-        diffCache.setUntrackedMeta(path, { ...(diffCache.state.untracked[path] || {}), loading: true });
-        try {
-            const data = await getDiffFile(task.project_id, task.id, path, { full: !!isTruncated });
-            if (data.lines?.length) {
-                diffCache.patchFile(path, {
-                    rows: data.lines.map((line, i) => ({ lineNumber: i + 1, variant: 'added' as const, text: line })),
-                    added: data.lines.length,
-                    removed: 0,
-                    truncated: !!data.truncated,
-                    origAdded: data.origAdded,
-                    hasWorking: true,
-                });
-            } else if (data.isBinary || data.fileSize) {
-                diffCache.patchFile(path, {
-                    rows: [],
-                    added: 0,
-                    removed: 0,
-                    fileSize: data.fileSize,
-                    isBinary: data.isBinary,
-                    truncated: false,
-                    hasWorking: true,
-                });
-            }
-            diffCache.setUntrackedMeta(path, { ...(diffCache.state.untracked[path] || {}), loading: false, truncated: !!data?.truncated, fileSize: data.fileSize ?? meta?.fileSize });
-        } catch (e) {
-            diffCache.setUntrackedMeta(path, { ...(diffCache.state.untracked[path] || {}), loading: false });
-        }
-    }
-
 </script>
 
     <div class="task-detail-page" class:floating={floating} class:fullscreen={editorFullscreen || diffFullscreen} class:chat-fullscreen={chatMaximize.fullscreen} bind:this={detailEl} tabindex="-1" aria-label={t('task.detailAria')}>
@@ -1053,8 +1017,7 @@
                             onMessageSent={handleChatMessageSent}
                             onRefreshDiff={(data) => {
                                 // Skip update while loadDiff() is in progress to prevent
-                                // WS diff_changed events from overwriting the cache with
-                                // empty rows before fetchChangedFiles() completes.
+                                // WS diff_changed events from overwriting the cache mid-read.
                                 if (!diffLoading) diffCache.updateDiff(data);
                             }}
                             onMoveTask={handleMove}
@@ -1128,7 +1091,7 @@
                                 />
                                 {#if diffViewer.component}
                                     {@const DiffViewer = diffViewer.component}
-                                    <DiffViewer committedFiles={committedFiles} stagedFiles={stagedFiles} unstagedFiles={unstagedFiles} stagedUntracked={stagedUntracked} unstagedUntracked={unstagedUntracked} loading={diffLoading} pendingPaths={pendingPaths} busySection={busySection} busyLabel={stageBusyLabel} mergedLabel={isDoneTask ? t('task.diff.merged') : hasMergedSubtasks ? t('task.diff.mergedFromSubtasks') : t('task.diff.committedInTask')} onExpandFile={handleExpandDiff} onExpandUntracked={loadUntrackedFile} onLineClick={handleDiffLineClick} onStageFile={handleStageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} imageSource={diffImageSource} />
+                                    <DiffViewer committedFiles={committedFiles} stagedFiles={stagedFiles} unstagedFiles={unstagedFiles} stagedUntracked={stagedUntracked} unstagedUntracked={unstagedUntracked} loading={diffLoading} pendingPaths={pendingPaths} busySection={busySection} busyLabel={stageBusyLabel} mergedLabel={isDoneTask ? t('task.diff.merged') : hasMergedSubtasks ? t('task.diff.mergedFromSubtasks') : t('task.diff.committedInTask')} onExpandFile={handleExpandDiff} onExpandUntracked={(path) => { void diffCache.loadUntrackedFile(path); }} onEnsureRows={(path, retry) => { void diffCache.ensureRows(path, retry); }} onLineClick={handleDiffLineClick} onStageFile={handleStageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} imageSource={diffImageSource} />
                                 {:else}
                                     <div class="diff-viewer-loading">{t('task.loadingDiffViewer')}</div>
                                 {/if}

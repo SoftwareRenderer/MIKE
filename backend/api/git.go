@@ -1063,12 +1063,17 @@ func (h *GitHandler) HandleTaskDiffFile(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if f, ok := taskDiff.Tracked[filePath]; ok {
-		if fullFile && f.Truncated {
-			// Recomputed the way the panel's manifest was, so its rows match the list above.
-			if fullDiff, _, err := h.currentTaskDiff(task, true); err == nil {
-				if ff, ok := fullDiff.Tracked[filePath]; ok {
-					f = ff
-				}
+		if fullFile && f.Truncated && h.worktreeMgr != nil {
+			// Un-truncated rows for this path alone, computed the way the panel's manifest was so the rows
+			// still match the list above. The path is a key of the cached comparison rather than free text,
+			// and the whole-tree recompute this replaces charged every file the reader was not looking at.
+			// A fault or an answer with nothing in it leaves the truncated rows standing, which keeps the
+			// expand control where the reader can click it again.
+			full, err := h.worktreeMgr.TaskDiffFile(task.ID, h.worktreeMgr.TaskDiffBaseline(task), filePath, f.OrigPath)
+			if err != nil {
+				logging.For(logging.Git).With(logging.TaskID, task.ID).Warnf("full diff of %s: %v", filePath, err)
+			} else if full != nil {
+				f = full
 			}
 		}
 		httputil.JSONResponse(w, http.StatusOK, trackedFileResponse(f))

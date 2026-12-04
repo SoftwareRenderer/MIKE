@@ -2067,6 +2067,7 @@ const catalog = {
 
     // ── Shared across the three diff surfaces ──
     'diff.shared.loading': 'Loading...',
+    'diff.shared.retry': 'Retry',
     'diff.shared.file': { one: '{count} file', other: '{count} files' },
     'diff.viewImage': 'View image',
     'diff.imageUnavailable': 'Image not available',

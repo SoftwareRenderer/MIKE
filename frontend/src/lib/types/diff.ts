@@ -174,4 +174,9 @@ export interface DiffFile {
     hasWorking?: boolean;
     /** The branch changed this file since the base. */
     hasCommitted?: boolean;
+    /** What `rows` holds for this entry. Absent means the rows arrived with it, so an empty `rows` is the
+     *  truth — the case for every producer except the working-tree manifest. `pending` and `loading` say
+     *  the opposite: the file is listed and unread, so an empty `rows` is not an empty file. `failed`
+     *  stops the asking, and the panel answers it with the control that asks again. */
+    rowsState?: 'pending' | 'loading' | 'loaded' | 'failed';
 }

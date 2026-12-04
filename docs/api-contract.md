@@ -774,6 +774,38 @@ is gone is diffed from the project repo, and that fallback calls `git.WorktreeMa
 as well, so no path can answer with patch text alone. Tests:
 `backend/stream/done_snapshot_test.go`, `backend/api/git_diff_parsed_test.go`.
 
+**A manifest lists every changed path; rows come for the files on screen.** The working-tree `/diff`
+answer is a manifest: counts, badges, size and binary flags for every path git calls changed. Rows are
+the expensive half, and `DiffCache` holds them only for the sections the reader has reached.
+
+`DiffViewer`'s reveal action (`$lib/composables/use-reveal-on-view.ts`) reports each file section
+crossing into view. One effect asks for the open ones holding no rows. `DiffCache.ensureRows` is the only
+reader of `/diff/file` for a path nobody has scrolled to, so a task with thousands of changes costs one
+request per visible file. Its in-flight reads are bounded by one number, in `DiffCache`.
+
+**No rows is not an empty file.** A reader would call that a bug, and `DiffFile.rowsState` is what
+separates the two. `pending` and `loading` draw a spinner. A read that failed draws the control that
+asks again, which is what keeps a refusing route from being driven by a file the reader never left. An
+absent state means the rows arrived with the entry, which is how a done task's snapshot and a ref
+comparison arrive — both untouched.
+
+A stats frame naming a file whose rows are on screen re-reads it now. Naming a file nobody reached marks
+it pending and asks for nothing: re-reading a file nobody is looking at answers no question. The counts a
+file wears stay the manifest's — git's numbers for the whole file, taken before truncation — so its
+`+a -d` does not move when its rows arrive under them. Tests:
+`frontend/src/lib/services/__tests__/diff-cache.unit.ts`,
+`frontend/src/lib/components/__tests__/diff-viewer-lazy-rows.unit.svelte.ts`.
+
+**Un-truncating one path re-reads one path.** `?full=1` on `/diff/file` asks for a file's rows past the
+change-line budget. `git.WorktreeManager.TaskDiffFile` answers it with a pathspec instead of recomputing
+the task, because the whole-tree walk charges every file the reader is not looking at.
+`defaultMaxChangeLines` is low enough that an expand click is an ordinary thing to do.
+
+The path is a key of the cached comparison rather than free text, and both names of a rename go into the
+spec. A spec naming only the new side pairs no rename: the file arrives as an addition over a deletion.
+The answer must equal what the whole-task diff says of that path. Tests:
+`backend/api/git_diff_file_per_path_test.go`, `backend/api/git_diff_identity_test.go`.
+
 **The badge a diff row wears comes from the parsed file.** `getStatusBadge` (`$lib/utils/diff-parser.ts`) is
 the only source: it reads the parsed status. `GitStatusPanel.svelte` keeps its own badge for a git status
 entry, which is a different grammar with different inputs. Tests:
