@@ -237,6 +237,81 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 	}, nil
 }
 
+// diffRun runs one `git diff` and keeps the patch git printed on exit 1, which is how git says "there are
+// changes" while printing them: a non-zero exit there is the answer, not a fault.
+func diffRun(dir string, args ...string) (string, error) {
+	out, err := Run(dir, args...)
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return out, nil
+	}
+	return out, err
+}
+
+// literalPathspec asks git to treat one pathspec as a path and nothing else, so a checkout holding a file
+// named like a pathspec magic — `:(exclude)foo` is a legal file name — is read as that file.
+func literalPathspec(path string) string {
+	return ":(literal)" + path
+}
+
+// TaskDiffFile answers one path's un-truncated diff, computed the way GetTaskDiff computes that path's
+// entry: the same working-tree comparison against HEAD, the same binary and size filter, and the
+// baseRef..HEAD half only when the working tree is one of the two trees being compared. It exists because
+// un-truncating one file by recomputing the whole task charges every file the reader is not looking at for
+// the one they clicked; the truncated rows of a path still come from the cached comparison.
+//
+// origPath is the a/ side of a rename and joins the pathspec: a pathspec naming only the new name pairs no
+// rename, and the entry arrives as an addition over a deletion instead of one moved file.
+func (wm *WorktreeManager) TaskDiffFile(taskID, baseRef, path, origPath string) (*TrackedDiffFile, error) {
+	worktreePath, err := wm.taskWorktree(taskID)
+	if err != nil {
+		return nil, err
+	}
+	// A baseRef read back from git can be git's own error text, which names no ref.
+	if strings.HasPrefix(baseRef, "fatal:") {
+		baseRef = ""
+	}
+
+	specs := []string{literalPathspec(path)}
+	if origPath != "" && origPath != path {
+		specs = append(specs, literalPathspec(origPath))
+	}
+
+	working, err := diffRun(worktreePath, append([]string{"diff", "HEAD", "--"}, specs...)...)
+	if err != nil {
+		return nil, fmt.Errorf("git diff: %w", err)
+	}
+	working, annotations := wm.filterLargeBinaryDiffs(worktreePath, working)
+	tracked := parseUnifiedDiffToFiles(working, nil, nil, annotations)
+	key := path
+	entry := tracked[path]
+	if entry == nil {
+		entry = tracked[origPath]
+		key = origPath
+	}
+	if entry != nil {
+		entry.HasWorking = true
+	}
+
+	// The committed half belongs to the working-tree comparison, where HEAD is one of the two trees —
+	// the same rule GetTaskDiff applies, so the two answers agree on what this file's rows are.
+	if baseRef != "" && entry != nil {
+		committed, err := diffRun(worktreePath, append([]string{"diff", baseRef + "..HEAD", "--"}, specs...)...)
+		if err == nil && committed != "" {
+			committed, committedAnnotations := wm.filterLargeBinaryDiffs(worktreePath, committed)
+			if cf, ok := parseUnifiedDiffToFiles(committed, nil, nil, committedAnnotations)[key]; ok {
+				entry.CommittedRows = cf.Rows
+				entry.HasCommitted = true
+			}
+		}
+	}
+
+	if entry == nil {
+		return nil, nil
+	}
+	return entry, nil
+}
+
 // parseUnifiedDiffToFiles parses a unified diff into per-file entries, using annotations for binary or large
 // files.
 func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map[string]FileChangeStats, annotations map[string]*fileAnnotation) map[string]*TrackedDiffFile {

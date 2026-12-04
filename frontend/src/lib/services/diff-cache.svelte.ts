@@ -88,6 +88,7 @@ export class DiffCache {
             truncated: !!data.truncated,
             origAdded: data.origAdded ?? existing.origAdded,
             origRemoved: data.origRemoved ?? existing.origRemoved,
+            rowsState: 'loaded',
         });
         return true;
     }
@@ -220,7 +221,7 @@ export class DiffCache {
                 this.fetchFullManifest(oldHashes);
             } else if (!diffLoading) {
                 const stagedSet = stagedPaths ? new Set(stagedPaths) : undefined;
-                this.fetchDeltaFiles(fileHashes, oldHashes, stagedSet);
+                this.reconcileRows(Object.keys(fileHashes), stagedSet);
             }
         } else if (stagedChanged) {
             this.applyStagedPaths(stagedPaths);
@@ -237,7 +238,6 @@ export class DiffCache {
         if (this.state.loading) return; // a full load is already under way and answers the same question
         this.refDiff = !!(options?.headRef || options?.baseRef);
         const gen = this.loadGen;
-        const oldHashes = { ...this.fileHashes };
         this.state.loading = true;
         try {
             const result = await this._apis.getTaskDiff(this._getProjectId(), this._getTaskId(), { ...options, parsed: true });
@@ -247,7 +247,6 @@ export class DiffCache {
                 return;
             }
             this.updateDiff(result);
-            if (result.files) await this.fetchChangedFiles(result.files, oldHashes);
         } finally {
             if (gen === this.loadGen) this.state.loading = false;
         }
@@ -273,11 +272,15 @@ export class DiffCache {
 
         for (const [path, entry] of Object.entries(data.files)) {
             if (isVimSwapFile(path) && entry.type === 'untracked') continue;
+            // Rows survive a manifest re-read only while the file's own hash stands still: a moved hash
+            // means the file was written again, and the held rows would show work that is no longer there.
+            const unchanged = this.fileHashes[path] === entry.hash;
+            const keptRows = unchanged && this.state.files[path]?.rowsState === 'loaded' ? this.state.files[path].rows : [];
             if (entry.type === 'tracked') {
-                const existing = this.state.files[path];
                 newCache[path] = {
                     path,
-                    rows: existing?.rows || [],
+                    rows: keptRows,
+                    rowsState: keptRows.length > 0 ? 'loaded' : 'pending',
                     added: entry.added ?? 0,
                     removed: entry.removed ?? 0,
                     fileSize: entry.file_size,
@@ -292,7 +295,6 @@ export class DiffCache {
                     hasCommitted: entry.hasCommitted,
                 };
             } else if (entry.type === 'untracked') {
-                const existing = this.state.files[path];
                 newUntracked[path] = {
                     fileSize: entry.file_size,
                     isBinary: entry.is_binary,
@@ -302,7 +304,8 @@ export class DiffCache {
                 };
                 newCache[path] = {
                     path,
-                    rows: existing?.rows || [],
+                    rows: keptRows,
+                    rowsState: keptRows.length > 0 ? 'loaded' : 'pending',
                     added: entry.line_count ?? 0,
                     removed: 0,
                     staged: false,
@@ -367,11 +370,7 @@ export class DiffCache {
                 const files = toDiffFiles(result.parsed_files ?? []);
                 this.updateDiffFromFiles(files);
             } else {
-                const oldHashes = { ...this.fileHashes };
                 this.updateDiff(result);
-                if (result.files) {
-                    await this.fetchChangedFiles(result.files, oldHashes);
-                }
             }
         } catch (e) {
             this.state.files = {};
@@ -382,141 +381,200 @@ export class DiffCache {
         }
     }
 
-    private async fetchChangedFiles(
-        manifest: Record<string, { hash: string; type: string; added?: number; removed?: number; line_count?: number; file_size?: number; is_binary?: boolean; isNew?: boolean; isDeleted?: boolean; staged?: boolean; truncated?: boolean; origAdded?: number; origRemoved?: number; hasWorking?: boolean; hasCommitted?: boolean }>,
-        oldHashes?: Record<string, string>,
-    ) {
-        const updatedDiff: Record<string, DiffFile> = {};
-        const updatedUntracked: Record<string, boolean> = {};
-        const removedUntracked = new Set<string>();
-        const fetches: Promise<void>[] = [];
+    /** MAX_PARALLEL_ROW_READS bounds how many `/diff/file` reads one panel has in flight. The browser
+     * serialises what it is handed, so reads for the files on screen must not queue behind ones nobody
+     * has reached. No call site raises it. */
+    private static readonly MAX_PARALLEL_ROW_READS = 8;
 
-        for (const [path, entry] of Object.entries(manifest)) {
-            const cachedEntry = this.state.files[path];
-            const stagedMatch = cachedEntry?.staged === (entry.staged ?? false);
-            if (oldHashes && oldHashes[path] === entry.hash && cachedEntry?.rows && cachedEntry.rows.length > 0 && stagedMatch) continue;
+    private readsInFlight = 0;
+    private readWaiters: Array<() => void> = [];
 
-            // A file that turns tracked keeps its cached rows when every row is an addition and the
-            // count matches what git reports.
-            if (entry.type === 'tracked' && this.state.untracked[path] && cachedEntry?.rows && cachedEntry.rows.length > 0) {
-                const cachedRows = cachedEntry.rows;
-                if (cachedRows.length === (entry.added ?? 0) && cachedRows.every((r: DiffRow) => r.variant === 'added')) {
-                    updatedDiff[path] = { ...cachedEntry, added: entry.added ?? 0, removed: entry.removed ?? 0, truncated: !!entry.truncated, origAdded: entry.origAdded, origRemoved: entry.origRemoved, staged: entry.staged };
-                    removedUntracked.add(path);
-                    continue;
-                }
-            }
-
-            fetches.push((async () => {
-                try {
-                    const data = await this._apis.getDiffFile(this._getProjectId(), this._getTaskId(), path);
-                    if (data.rows?.length) {
-                        updatedDiff[path] = { path, rows: this._apis.enrichRows(data.rows), committedRows: this.committedHalf(data), added: entry.added ?? 0, removed: entry.removed ?? 0, truncated: data.truncated, origAdded: data.origAdded, origRemoved: data.origRemoved, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, staged: entry.staged, ...this.sidesOf(data, 'working') };
-                    } else if (data.lines?.length) {
-                        updatedDiff[path] = { path, rows: data.lines.map((line, i) => ({ lineNumber: i + 1, variant: 'added' as const, text: line })), added: data.lines.length, removed: 0, truncated: !!data.truncated, origAdded: data.origAdded, isNewFile: data.isNew ?? entry.isNew, staged: entry.staged ?? false };
-                        updatedUntracked[path] = true;
-                    } else if (data.committedRows?.length) {
-                        // A file with only committed rows has no working-tree change.
-                        updatedDiff[path] = { path, rows: [], committedRows: this._apis.enrichRows(data.committedRows), added: entry.added ?? 0, removed: entry.removed ?? 0, truncated: false, origAdded: data.origAdded, origRemoved: data.origRemoved, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, staged: false, ...this.sidesOf(data, 'committed') };
-                    } else if (data.isBinary || data.fileSize) {
-                        updatedDiff[path] = { path, rows: [], added: entry.added ?? 0, removed: entry.removed ?? 0, fileSize: data.fileSize ?? entry.file_size, isBinary: data.isBinary ?? entry.is_binary, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, truncated: false, staged: entry.staged, ...this.sidesOf(data, 'working') };
-                        if (entry.type === 'untracked') updatedUntracked[path] = true;
-                    }
-                } catch (e) {
-                    console.error(`[diff] Failed to fetch file ${path}:`, e);
-                }
-            })());
+    /** acquireRowRead waits for a slot rather than dropping the read: a row the reader is looking at is
+     * never answered with nothing. */
+    private async acquireRowRead(): Promise<void> {
+        if (this.readsInFlight < DiffCache.MAX_PARALLEL_ROW_READS) {
+            this.readsInFlight++;
+            return;
         }
-
-        await Promise.all(fetches);
-        const mergedFiles = { ...this.state.files, ...updatedDiff };
-        this.state.files = mergedFiles;
-        const mergedUntracked = { ...this.state.untracked };
-        for (const path of removedUntracked) delete mergedUntracked[path];
-        for (const path of Object.keys(updatedUntracked)) {
-            mergedUntracked[path] = { ...(mergedUntracked[path] || {}), loading: false };
-        }
-        this.state.untracked = mergedUntracked;
+        await new Promise<void>(resolve => this.readWaiters.push(resolve));
     }
 
-    /** fetchDeltaFiles fetches the paths whose hash moved, with no manifest read. */
-    async fetchDeltaFiles(changedHashes: Record<string, string>, oldHashes?: Record<string, string>, stagedSet?: Set<string>) {
+    private releaseRowRead(): void {
+        const next = this.readWaiters.shift();
+        if (next) next();
+        else this.readsInFlight--;
+    }
+
+    /**
+     * ensureRows fills one file's rows when the panel is about to draw them. The manifest says which paths
+     * changed; only the files being drawn are read. A repeat costs no request: the reveal action fires
+     * again on every scroll into view.
+     */
+    async ensureRows(path: string, retry = false): Promise<boolean> {
+        const file = this.state.files[path];
+        if (!file) return false;
+        if (file.rowsState === 'loading' || file.rowsState === 'loaded') return false;
+        if (file.rowsState === 'failed' && !retry) return false;
+        return this.state.untracked[path] ? this.loadUntrackedFile(path) : this.fetchRows(path);
+    }
+
+    /**
+     * reconcileRows applies the per-file hashes of one stats frame. A file the reader is looking at is
+     * re-read now; one nobody has reached is only marked pending, so the next reveal reads the new answer.
+     */
+    private reconcileRows(changedPaths: string[], stagedSet?: Set<string>): void {
+        for (const path of changedPaths) {
+            const file = this.state.files[path];
+            if (!file || this.state.untracked[path]) continue;
+            const wasLoaded = file.rowsState === 'loaded';
+            this.patchFile(path, { rowsState: 'pending' });
+            if (wasLoaded) void this.fetchRows(path, stagedSet?.has(path));
+        }
+    }
+
+    /**
+     * stillListed says whether the manifest on screen holds the path a read was started for. A re-read
+     * replaces the whole cache, so a delete landing mid-read leaves `patchFile` drawing a dropped row back
+     * from nothing — and the fs_event that dropped it is the only frame that announces a create and its
+     * delete inside one watcher throttle, so nothing later corrects it.
+     */
+    private stillListed(path: string): boolean {
+        return path in this.state.files || path in this.state.untracked;
+    }
+
+    /** fetchRows reads one tracked file's rows through the panel's bound. */
+    private async fetchRows(path: string, staged?: boolean): Promise<boolean> {
         const gen = this.loadGen;
-        const updatedDiff: Record<string, DiffFile> = {};
-        const updatedUntracked: Record<string, UntrackedMeta> = {};
-        const removedUntracked = new Set<string>();
-        const fetches: Promise<void>[] = [];
-
-        for (const path of Object.keys(changedHashes)) {
-            if (oldHashes && oldHashes[path] === changedHashes[path] && this.state.files[path]?.rows && this.state.files[path].rows.length > 0) continue;
-
-            if (this.state.untracked[path] && this.state.files[path]?.rows && this.state.files[path].rows.length > 0) {
-                const cachedRows = this.state.files[path].rows;
-                if (cachedRows.every((r: DiffRow) => r.variant === 'added')) {
-                    const existing = this.state.files[path];
-                    updatedDiff[path] = { ...existing, staged: existing?.staged };
-                    removedUntracked.add(path);
-                    continue;
-                }
-            }
-
-            if (this.abortControllers[path]) {
-                this.abortControllers[path].abort();
-            }
-            const controller = new AbortController();
-            this.abortControllers[path] = controller;
-
-            fetches.push((async () => {
-                try {
-                    const existing = this.state.files[path];
-                    const data = await this._apis.getDiffFile(this._getProjectId(), this._getTaskId(), path, { signal: controller.signal });
-                    const isStaged = stagedSet?.has(path) ?? existing?.staged ?? false;
-                    if (data.rows?.length) {
-                        const rows = this._apis.enrichRows(data.rows);
-                        updatedDiff[path] = { path, rows, committedRows: this.committedHalf(data), added: rows.filter((r: DiffRow) => r.variant === 'added').length, removed: rows.filter((r: DiffRow) => r.variant === 'removed').length, truncated: data.truncated, origAdded: data.origAdded, origRemoved: data.origRemoved, isNewFile: data.isNew, isDeleted: data.isDeleted, staged: isStaged, ...this.sidesOf(data, 'working') };
-                    } else if (data.lines?.length) {
-                        updatedDiff[path] = { path, rows: data.lines.map((line: string, i: number) => ({ lineNumber: i + 1, variant: 'added' as const, text: line })), added: data.lines.length, removed: 0, truncated: !!data.truncated, origAdded: data.origAdded, isNewFile: data.isNew, staged: isStaged };
-                        updatedUntracked[path] = { ...(this.state.untracked[path] || {}), loading: false };
-                    } else if (data.committedRows?.length) {
-                        const cr = this._apis.enrichRows(data.committedRows);
-                        updatedDiff[path] = { path, rows: [], committedRows: cr, added: cr.filter((r: DiffRow) => r.variant === 'added').length, removed: cr.filter((r: DiffRow) => r.variant === 'removed').length, truncated: false, isNewFile: data.isNew, isDeleted: data.isDeleted, staged: false, ...this.sidesOf(data, 'committed') };
-                    } else if (data.isBinary || data.fileSize) {
-                        updatedDiff[path] = { path, rows: [], added: existing?.added ?? 0, removed: existing?.removed ?? 0, fileSize: data.fileSize, isBinary: data.isBinary, isNewFile: data.isNew, isDeleted: data.isDeleted, truncated: false, staged: isStaged, ...this.sidesOf(data, 'working') };
-                        if (this.state.untracked[path]) {
-                            updatedUntracked[path] = { ...(this.state.untracked[path] || {}), loading: false, fileSize: data.fileSize };
-                        }
-                    }
-                } catch (e) {
-                    if (isAborted(e)) return;
-                    console.error(`[diff] Failed to fetch file ${path}:`, e);
-                }
-            })());
+        this.patchFile(path, { rowsState: 'loading' });
+        await this.acquireRowRead();
+        if (gen !== this.loadGen || !this.stillListed(path)) {
+            this.releaseRowRead();
+            return false;
         }
-
-        await Promise.all(fetches);
-        if (gen !== this.loadGen) return;
-
-        const currentStaged = new Map(Object.entries(this.state.files).map(([p, f]) => [p, f.staged]));
-        const mergedFiles = { ...this.state.files };
-        for (const [path, file] of Object.entries(updatedDiff)) {
-            const staged = currentStaged.get(path);
-            mergedFiles[path] = staged !== undefined ? { ...file, staged } : file;
+        const controller = new AbortController();
+        this.abortControllers[path] = controller;
+        try {
+            const data = await this._apis.getDiffFile(this._getProjectId(), this._getTaskId(), path, { signal: controller.signal });
+            if (gen !== this.loadGen || !this.stillListed(path)) return false;
+            this.applyFileRows(path, data, staged);
+            return true;
+        } catch (e) {
+            if (isAborted(e)) return false;
+            console.error(`[diff] Failed to fetch file ${path}:`, e);
+            // 'failed' rather than 'pending': the panel's effect asks again the moment the state settles,
+            // so a route that keeps refusing would be hammered by a file the reader never left.
+            if (gen === this.loadGen && this.stillListed(path)) this.patchFile(path, { rowsState: 'failed' });
+            return false;
+        } finally {
+            this.releaseRowRead();
+            if (this.abortControllers[path] === controller) delete this.abortControllers[path];
         }
-        this.state.files = mergedFiles;
-
-        for (const path of Object.keys(changedHashes)) {
-            delete this.abortControllers[path];
-        }
-        const mergedUntracked = { ...this.state.untracked };
-        for (const path of removedUntracked) delete mergedUntracked[path];
-        for (const [path, meta] of Object.entries(updatedUntracked)) {
-            mergedUntracked[path] = meta;
-        }
-        this.state.untracked = mergedUntracked;
     }
 
-    /** fetchFullManifest re-reads the whole manifest, which is how a new or removed untracked file is
-     * discovered. */
+    /**
+     * applyFileRows writes one `/diff/file` answer over the manifest entry it belongs to. The endpoint
+     * answers with one of four shapes, each recognised by length and never truthiness: an absent half
+     * arrives as an empty array. The added and removed counts stay the manifest's — git's counts for the
+     * whole file — so they do not move when the rows arrive under them.
+     */
+    private applyFileRows(path: string, data: DiffFileResponse, staged?: boolean): void {
+        const existing = this.state.files[path];
+        const stagedValue = staged ?? existing?.staged ?? false;
+        const common = {
+            isNewFile: data.isNew ?? existing?.isNewFile,
+            isDeleted: data.isDeleted ?? existing?.isDeleted,
+            origAdded: data.origAdded ?? existing?.origAdded,
+            origRemoved: data.origRemoved ?? existing?.origRemoved,
+            rowsState: 'loaded' as const,
+        };
+        if (data.rows?.length) {
+            this.patchFile(path, {
+                ...common,
+                rows: this._apis.enrichRows(data.rows),
+                committedRows: this.committedHalf(data),
+                truncated: !!data.truncated,
+                staged: stagedValue,
+                ...this.sidesOf(data, 'working'),
+            });
+            return;
+        }
+        if (data.lines?.length) {
+            this.patchFile(path, {
+                ...common,
+                rows: data.lines.map((line: string, i: number) => ({ lineNumber: i + 1, variant: 'added' as const, text: line })),
+                truncated: !!data.truncated,
+                staged: stagedValue,
+                hasWorking: true,
+            });
+            return;
+        }
+        if (data.committedRows?.length) {
+            this.patchFile(path, {
+                ...common,
+                rows: [],
+                committedRows: this._apis.enrichRows(data.committedRows),
+                truncated: false,
+                ...this.sidesOf(data, 'committed'),
+            });
+            return;
+        }
+        // A binary or oversized file: the notice the panel draws comes from isBinary and fileSize, and the
+        // manifest carries both. The answer is still an answer, so the file stops asking.
+        this.patchFile(path, {
+            ...common,
+            rows: [],
+            fileSize: data.fileSize ?? existing?.fileSize,
+            isBinary: data.isBinary ?? existing?.isBinary,
+            ...this.sidesOf(data, 'working'),
+        });
+    }
+
+    /**
+     * loadUntrackedFile reads one untracked file's lines. There is no patch to read, so its lines are the
+     * file's own bytes and the endpoint's `full` is what lifts the line budget the manifest applied.
+     */
+    async loadUntrackedFile(path: string): Promise<boolean> {
+        const meta = this.state.untracked[path];
+        if (!meta) return false;
+        const existing = this.state.files[path];
+        const isTruncated = !!meta.truncated && !!existing?.rows.length;
+        if (existing?.rows.length && !isTruncated) return false;
+        const gen = this.loadGen;
+        this.patchFile(path, { rowsState: 'loading' });
+        this.setUntrackedMeta(path, { ...meta, loading: true });
+        await this.acquireRowRead();
+        if (gen !== this.loadGen) {
+            this.releaseRowRead();
+            return false;
+        }
+        try {
+            const data = await this._apis.getDiffFile(this._getProjectId(), this._getTaskId(), path, { full: !!isTruncated });
+            if (gen !== this.loadGen || !this.stillListed(path)) return false;
+            this.applyFileRows(path, data);
+            this.setUntrackedMeta(path, {
+                ...(this.state.untracked[path] || {}),
+                loading: false,
+                truncated: !!data.truncated,
+                fileSize: data.fileSize ?? meta.fileSize,
+            });
+            return true;
+        } catch (e) {
+            if (isAborted(e)) return false;
+            console.error(`[diff] Failed to fetch untracked ${path}:`, e);
+            if (gen !== this.loadGen || !this.stillListed(path)) return false;
+            this.patchFile(path, { rowsState: 'failed' });
+            this.setUntrackedMeta(path, { ...(this.state.untracked[path] || {}), loading: false });
+            return false;
+        } finally {
+            this.releaseRowRead();
+        }
+    }
+
+    /**
+     * fetchFullManifest re-reads the whole manifest, which is how a new or removed untracked file is
+     * discovered. Rows are not this call's business: a moved hash is marked pending and the next reveal
+     * reads it.
+     */
     private async fetchFullManifest(oldHashes: Record<string, string>) {
         const gen = this.loadGen;
         try {
@@ -528,81 +586,10 @@ export class DiffCache {
                 this.fileHashes = {};
                 return;
             }
-            // The manifest is merged with delta semantics: a tracked file whose hash did not move keeps
-            // its rows, and an untracked file is always processed because it may be new.
-            const updatedDiff: Record<string, DiffFile> = {};
-            const updatedUntracked: Record<string, UntrackedMeta> = {};
-            const manifestPaths = new Set(Object.keys(result.files));
-            const fetches: Promise<void>[] = [];
-
-            for (const [path, entry] of Object.entries(result.files)) {
-                if (entry.type === 'tracked' && oldHashes[path] === entry.hash) {
-                    const cached = this.state.files[path];
-                    if (cached?.rows && cached.rows.length > 0 && cached.staged === (entry.staged ?? false)) {
-                        continue;
-                    }
-                }
-
-
-                fetches.push((async () => {
-                    try {
-                        const data = await this._apis.getDiffFile(this._getProjectId(), this._getTaskId(), path);
-                        const isStaged = entry.staged ?? false;
-                        if (data.rows?.length) {
-                            const rows = this._apis.enrichRows(data.rows);
-                            updatedDiff[path] = { path, rows, committedRows: this.committedHalf(data), added: entry.added ?? 0, removed: entry.removed ?? 0, truncated: data.truncated, origAdded: entry.origAdded, origRemoved: entry.origRemoved, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, staged: isStaged, ...this.sidesOf(data, 'working') };
-                        } else if (data.lines?.length) {
-                            updatedDiff[path] = { path, rows: data.lines.map((line: string, i: number) => ({ lineNumber: i + 1, variant: 'added' as const, text: line })), added: data.lines.length, removed: 0, truncated: !!data.truncated, origAdded: entry.origAdded, isNewFile: data.isNew ?? entry.isNew, staged: isStaged };
-                            updatedUntracked[path] = { fileSize: entry.file_size, isBinary: entry.is_binary, truncated: !!entry.truncated, origAdded: entry.origAdded ?? entry.line_count, loading: false };
-                        } else if (data.committedRows?.length) {
-                            updatedDiff[path] = { path, rows: [], committedRows: this._apis.enrichRows(data.committedRows), added: entry.added ?? 0, removed: entry.removed ?? 0, truncated: false, origAdded: entry.origAdded, origRemoved: entry.origRemoved, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, staged: false, ...this.sidesOf(data, 'committed') };
-                        } else if (data.isBinary || data.fileSize) {
-                            updatedDiff[path] = { path, rows: [], added: entry.added ?? 0, removed: entry.removed ?? 0, fileSize: data.fileSize ?? entry.file_size, isBinary: data.isBinary ?? entry.is_binary, isNewFile: data.isNew ?? entry.isNew, isDeleted: data.isDeleted ?? entry.isDeleted, truncated: false, staged: isStaged, ...this.sidesOf(data, 'working') };
-                            if (entry.type === 'untracked') {
-                                updatedUntracked[path] = { fileSize: data.fileSize ?? entry.file_size, isBinary: data.isBinary ?? entry.is_binary, truncated: false, origAdded: 0, loading: false };
-                            }
-                        }
-                    } catch (e) {
-                        console.error(`[diff] Failed to fetch file ${path}:`, e);
-                    }
-                })());
-            }
-
-            await Promise.all(fetches);
-            if (gen !== this.loadGen) return;
-
-            const mergedFiles = { ...this.state.files };
-            for (const path of Object.keys(mergedFiles)) {
-                if (!manifestPaths.has(path) && !this.state.untracked[path]) {
-                    delete mergedFiles[path];
-                }
-            }
-            for (const [path, file] of Object.entries(updatedDiff)) {
-                mergedFiles[path] = file;
-            }
-            this.state.files = mergedFiles;
-
-            // An untracked record goes when its file is gone or has turned tracked, so a staged
-            // untracked file does not stay in the Unstaged section after a diff_stats broadcast.
-            const mergedUntracked = { ...this.state.untracked };
-            for (const path of Object.keys(mergedUntracked)) {
-                const entry = result.files[path];
-                if (!entry || entry.type !== 'untracked') {
-                    delete mergedUntracked[path];
-                }
-            }
-            for (const [path, meta] of Object.entries(updatedUntracked)) {
-                mergedUntracked[path] = meta;
-            }
-            this.state.untracked = mergedUntracked;
-
-            const newHashes = { ...this.fileHashes };
-            for (const [path, entry] of Object.entries(result.files)) {
-                if (entry.type === 'tracked') {
-                    newHashes[path] = entry.hash;
-                }
-            }
-            this.fileHashes = newHashes;
+            const moved = Object.keys(result.files).filter(path => oldHashes[path] !== result.files![path].hash);
+            const staged = Object.entries(result.files).filter(([, entry]) => entry.staged).map(([path]) => path);
+            this.updateDiff(result);
+            this.reconcileRows(moved, staged.length > 0 ? new Set(staged) : undefined);
         } catch (e) {
             console.error('[diff] Failed to fetch full manifest:', e);
         }
@@ -650,6 +637,9 @@ export class DiffCache {
         this.state.baseRef = '';
         this.fileHashes = {};
         this.refDiff = false;
+        // Wake queued reads rather than dropping them: a dropped waiter never returns its slot.
+        for (const wake of this.readWaiters) wake();
+        this.readWaiters = [];
     }
 
 }

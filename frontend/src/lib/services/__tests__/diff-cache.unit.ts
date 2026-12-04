@@ -238,16 +238,38 @@ describe('DiffCache', () => {
         expect(getTaskDiff).toHaveBeenCalled();
     });
 
-    it('processStats fetches delta files on hash change with file_hashes', async () => {
+    it('processStats re-reads the rows a reader is looking at', async () => {
         const getDiffFile = vi.fn(async () => ({ rows: [] }));
         const cache = new DiffCache(makeApis({ getDiffFile }), () => 'proj-1', () => 'task-1');
         cache.fileHashes = { 'a.ts': 'h-old' };
-        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'x' }], added: 1, removed: 0 } };
+        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'x' }], added: 1, removed: 0, rowsState: 'loaded' } };
         cache.tracker.hash = 'old-hash';
         cache.processStats({ hash: 'new-hash', files: 1, additions: 0, deletions: 0, file_hashes: { 'a.ts': 'h-new' } }, false);
         await Promise.resolve();
         await Promise.resolve();
         expect(getDiffFile).toHaveBeenCalledWith('proj-1', 'task-1', 'a.ts', expect.anything());
+    });
+
+    // The panel holds metadata for every changed path and rows for the files it draws. A frame naming a file
+    // nobody has scrolled to marks it and asks for nothing: fetching it would be the manifest walk this
+    // panel no longer runs.
+    it('processStats marks a file nobody reached without reading it', async () => {
+        const getDiffFile = vi.fn(async (_proj: string, _task: string, _path: string) => ({ rows: [] }));
+        const cache = new DiffCache(makeApis({ getDiffFile }), () => 'proj-1', () => 'task-1');
+        cache.fileHashes = { 'a.ts': 'h-old' };
+        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'x' }], added: 1, removed: 0, rowsState: 'loaded' } };
+        cache.state.files['b.ts'] = { path: 'b.ts', rows: [], added: 1, removed: 0, rowsState: 'pending' };
+        cache.tracker.hash = 'old-hash';
+        cache.processStats({
+            hash: 'new-hash', files: 2, additions: 0, deletions: 0,
+            file_hashes: { 'a.ts': 'h-new', 'b.ts': 'h-new' },
+        }, false);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        const paths = getDiffFile.mock.calls.map(call => call[2]);
+        expect(paths).toEqual(['a.ts']);
+        expect(cache.state.files['b.ts'].rowsState).toBe('pending');
     });
 
     // A file fetch the cache cancelled itself (the person moved to another file) is not a failure, and
@@ -264,8 +286,8 @@ describe('DiffCache', () => {
         const cache = new DiffCache(makeApis({ getDiffFile }), () => 'proj-1', () => 'task-1');
         cache.fileHashes = { 'a.ts': 'h-old', 'b.ts': 'h-old' };
         cache.state.files = {
-            'a.ts': { path: 'a.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'x' }], added: 1, removed: 0 },
-            'b.ts': { path: 'b.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'y' }], added: 1, removed: 0 },
+            'a.ts': { path: 'a.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'x' }], added: 1, removed: 0, rowsState: 'loaded' },
+            'b.ts': { path: 'b.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'y' }], added: 1, removed: 0, rowsState: 'loaded' },
         };
         cache.tracker.hash = 'old-hash';
 
@@ -320,12 +342,17 @@ describe('DiffCache', () => {
         });
         const cache = new DiffCache(apis, () => 'proj-1', () => 'task-1');
         await cache.loadDiff(() => {});
-        // Both files are in the cache, the blank one included.
+        // Both files are in the cache, the blank one included, before either is read.
         expect(cache.state.files['empty.txt']).toBeDefined();
         expect(cache.state.files['empty.txt'].rows).toEqual([]);
         expect(cache.state.untracked['empty.txt']).toBeDefined();
         expect(cache.state.files['has-content.txt']).toBeDefined();
+
+        await cache.ensureRows('empty.txt');
+        await cache.ensureRows('has-content.txt');
         expect(cache.state.files['has-content.txt'].rows.length).toBe(3);
+        expect(cache.state.files['empty.txt'].rows).toEqual([]);
+        expect(cache.state.files['empty.txt'].rowsState).toBe('loaded');
     });
 
     it('stageAll names every unstaged tracked file in one request', async () => {
@@ -524,7 +551,7 @@ describe('DiffCache', () => {
         const cache = new DiffCache(apis, () => 'proj-1', () => 'task-1');
         await cache.loadDiff(() => {}, { headRef: 'a'.repeat(40) });
         await cache.loadDiff(() => {});
-        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [], added: 0, removed: 0 } };
+        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [], added: 0, removed: 0, rowsState: 'loaded' } };
         cache.fileHashes = { 'a.ts': 'h-old' };
         cache.processStats({ hash: 'new-hash', files: 1, additions: 0, deletions: 0, file_hashes: { 'a.ts': 'h-new' } }, false);
         await Promise.resolve();
@@ -536,7 +563,7 @@ describe('DiffCache', () => {
         const getDiffFile = vi.fn(async () => ({ rows: [{ lineNumber: 1, variant: 'added', text: 'x' }] }));
         const cache = new DiffCache(makeApis({ getDiffFile }), () => 'proj-1', () => 'task-1');
         cache.state.files = {
-            'a.ts': { path: 'a.ts', rows: [], added: 0, removed: 0, committedRows: [{ lineNumber: 1, variant: 'added', text: 'stale' }] },
+            'a.ts': { path: 'a.ts', rows: [], added: 0, removed: 0, committedRows: [{ lineNumber: 1, variant: 'added', text: 'stale' }], rowsState: 'loaded' },
         };
         cache.fileHashes = { 'a.ts': 'h-old' };
         cache.tracker.hash = 'old-hash';
@@ -559,6 +586,7 @@ describe('DiffCache', () => {
             getDiffFile,
         }), () => 'proj-1', () => 'task-1');
         await cache.loadDiff(() => {});
+        await cache.ensureRows('a.ts');
         cache.processStats({ hash: 'new-hash', files: 1, additions: 1, deletions: 0, file_hashes: { 'a.ts': 'h-new' } }, false);
         await vi.waitFor(() => expect(getDiffFile).toHaveBeenCalledTimes(2));
 
@@ -645,8 +673,196 @@ describe('DiffCache', () => {
                 })),
             }), () => 'proj-1', () => 'task-1');
             await cache.loadDiff(() => {});
+            await cache.ensureRows('notes.txt');
 
             expect(cache.state.files['notes.txt'].committedRows).toBeUndefined();
+        });
+    });
+
+    // The panel lists every changed path and reads rows for the files it draws, so a task with thousands of
+    // changes costs one request per file on screen rather than one per file in the diff.
+    describe('rows a reader reaches', () => {
+        it('reads a manifest-listed file once, and never again while its rows stand', async () => {
+            const getDiffFile = vi.fn(async () => ({ rows: [{ lineNumber: 1, variant: 'added' as const, text: 'one' }] }));
+            const cache = new DiffCache(makeApis({
+                getTaskDiff: vi.fn(async () => ({ files: { 'a.ts': { hash: 'h1', type: 'tracked' as const, added: 1 } } })),
+                getDiffFile,
+            }), () => 'proj-1', () => 'task-1');
+            await cache.loadDiff(() => {});
+            expect(cache.state.files['a.ts'].rowsState).toBe('pending');
+
+            await cache.ensureRows('a.ts');
+            await cache.ensureRows('a.ts');
+
+            expect(getDiffFile).toHaveBeenCalledTimes(1);
+            expect(cache.state.files['a.ts'].rows.map(r => r.text)).toEqual(['one']);
+            expect(cache.state.files['a.ts'].rowsState).toBe('loaded');
+        });
+
+        it('keeps the manifest counts when the rows arrive under them', async () => {
+            // git counted the whole file; the rows are the truncated patch, so the numbers beside it must
+            // not fall to what the patch happened to carry.
+            const cache = new DiffCache(makeApis({
+                getTaskDiff: vi.fn(async () => ({
+                    files: { 'a.ts': { hash: 'h1', type: 'tracked' as const, added: 500, removed: 12, truncated: true } },
+                })),
+                getDiffFile: vi.fn(async () => ({
+                    rows: Array.from({ length: 60 }, (_, i) => ({ lineNumber: i + 1, variant: 'added' as const, text: `line ${i}` })),
+                    truncated: true,
+                })),
+            }), () => 'proj-1', () => 'task-1');
+            await cache.loadDiff(() => {});
+            await cache.ensureRows('a.ts');
+
+            const file = cache.state.files['a.ts'];
+            expect(file.added).toBe(500);
+            expect(file.removed).toBe(12);
+            expect(file.truncated).toBe(true);
+        });
+
+        it('stops asking after a read failed, until the reader asks again', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const getDiffFile = vi.fn(async () => { throw new ConnectionFailure({ cause: new TypeError('Failed to fetch') }); });
+            const cache = new DiffCache(makeApis({
+                getTaskDiff: vi.fn(async () => ({ files: { 'a.ts': { hash: 'h1', type: 'tracked' as const, added: 1 } } })),
+                getDiffFile,
+            }), () => 'proj-1', () => 'task-1');
+            await cache.loadDiff(() => {});
+
+            expect(await cache.ensureRows('a.ts')).toBe(false);
+            expect(cache.state.files['a.ts'].rowsState).toBe('failed');
+
+            // The panel's effect asks on every settle, so a refusing route must not be driven by it.
+            await cache.ensureRows('a.ts');
+            await cache.ensureRows('a.ts');
+            expect(getDiffFile).toHaveBeenCalledTimes(1);
+
+            expect(await cache.ensureRows('a.ts', true)).toBe(false);
+            expect(getDiffFile).toHaveBeenCalledTimes(2);
+            errorSpy.mockRestore();
+        });
+
+        it('asks for nothing about a path the manifest does not list', async () => {
+            const getDiffFile = vi.fn(async () => ({ rows: [] }));
+            const cache = new DiffCache(makeApis({ getDiffFile }), () => 'proj-1', () => 'task-1');
+            expect(await cache.ensureRows('unlisted.ts')).toBe(false);
+            expect(getDiffFile).not.toHaveBeenCalled();
+        });
+
+        // Reads handed over at once are serialised anyway, so a panel that asked for all of them got the
+        // slowest answer while the visible files queued behind ones nobody had reached.
+        it('holds no more than the panel\u2019s bound of row reads in flight', async () => {
+            let inFlight = 0;
+            let peak = 0;
+            const getDiffFile = vi.fn(async () => {
+                inFlight++;
+                peak = Math.max(peak, inFlight);
+                await new Promise(resolve => setTimeout(resolve, 1));
+                inFlight--;
+                return { rows: [{ lineNumber: 1, variant: 'added' as const, text: 'one' }] };
+            });
+            const files = Object.fromEntries(
+                Array.from({ length: 40 }, (_, i) => [`f${i}.ts`, { hash: `h${i}`, type: 'tracked' as const, added: 1 }]),
+            );
+            const cache = new DiffCache(makeApis({
+                getTaskDiff: vi.fn(async () => ({ files })),
+                getDiffFile,
+            }), () => 'proj-1', () => 'task-1');
+            await cache.loadDiff(() => {});
+
+            await Promise.all(Object.keys(files).map(path => cache.ensureRows(path)));
+
+            expect(getDiffFile).toHaveBeenCalledTimes(40);
+            expect(peak).toBeLessThanOrEqual(8);
+            expect(peak).toBeGreaterThan(1);
+        });
+
+        it('routes an untracked path to its lines rather than to a patch', async () => {
+            const getDiffFile = vi.fn(async () => ({ lines: ['one', 'two'] }));
+            const cache = new DiffCache(makeApis({
+                getTaskDiff: vi.fn(async () => ({
+                    files: { 'fresh.txt': { hash: 'h1', type: 'untracked' as const, line_count: 2, added: 2 } },
+                })),
+                getDiffFile,
+            }), () => 'proj-1', () => 'task-1');
+            await cache.loadDiff(() => {});
+
+            await cache.ensureRows('fresh.txt');
+
+            expect(getDiffFile).toHaveBeenCalledWith('proj-1', 'task-1', 'fresh.txt', { full: false });
+            expect(cache.state.files['fresh.txt'].rows.map(r => r.text)).toEqual(['one', 'two']);
+            expect(cache.state.untracked['fresh.txt'].loading).toBe(false);
+        });
+
+        // A delete fs_event can land while the deleted file's own read is still out: its manifest re-read
+        // replaces the whole cache, and patchFile would draw the dropped row back from nothing. Nothing
+        // later corrects it — that fs_event is the only frame naming a create and its delete in one throttle.
+        it('does not draw back a row the manifest dropped while its read was in flight', async () => {
+            let release: (data: unknown) => void = () => {};
+            const getDiffFile = vi.fn(() => new Promise(resolve => { release = resolve; }));
+            const manifests: TaskDiff[] = [
+                { files: { 'gone.ts': { hash: 'h1', type: 'tracked' as const, added: 1 } } },
+                { files: {} },
+            ];
+            const cache = new DiffCache(makeApis({
+                getTaskDiff: vi.fn(async () => manifests.shift()!),
+                getDiffFile: getDiffFile as unknown as DiffCacheApis['getDiffFile'],
+            }), () => 'proj-1', () => 'task-1');
+            await cache.loadDiff(() => {});
+
+            void cache.ensureRows('gone.ts');
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await cache.refreshManifest();
+            release({ rows: [{ lineNumber: 1, variant: 'added', text: 'one' }] });
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(getDiffFile).toHaveBeenCalledTimes(1);
+            expect(cache.state.files).toEqual({});
+            expect(cache.state.untracked).toEqual({});
+        });
+
+        it('does not ask twice for one untracked file whose read is still out', async () => {
+            let release: (data: unknown) => void = () => {};
+            const getDiffFile = vi.fn(() => new Promise(resolve => { release = resolve; }));
+            const cache = new DiffCache(makeApis({
+                getTaskDiff: vi.fn(async () => ({
+                    files: { 'fresh.txt': { hash: 'h1', type: 'untracked' as const, line_count: 1 } },
+                })),
+                getDiffFile: getDiffFile as unknown as DiffCacheApis['getDiffFile'],
+            }), () => 'proj-1', () => 'task-1');
+            await cache.loadDiff(() => {});
+
+            const first = cache.ensureRows('fresh.txt');
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const second = cache.ensureRows('fresh.txt');
+            expect(getDiffFile).toHaveBeenCalledTimes(1);
+
+            release({ lines: ['one'] });
+            await Promise.all([first, second]);
+            expect(cache.state.files['fresh.txt'].rowsState).toBe('loaded');
+        });
+
+        it('stops asking for an untracked file whose read failed, until the reader asks again', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const getDiffFile = vi.fn(async () => { throw new ConnectionFailure({ cause: new TypeError('Failed to fetch') }); });
+            const cache = new DiffCache(makeApis({
+                getTaskDiff: vi.fn(async () => ({
+                    files: { 'fresh.txt': { hash: 'h1', type: 'untracked' as const, line_count: 2 } },
+                })),
+                getDiffFile,
+            }), () => 'proj-1', () => 'task-1');
+            await cache.loadDiff(() => {});
+
+            expect(await cache.ensureRows('fresh.txt')).toBe(false);
+            expect(cache.state.files['fresh.txt'].rowsState).toBe('failed');
+            expect(cache.state.untracked['fresh.txt'].loading).toBe(false);
+
+            await cache.ensureRows('fresh.txt');
+            expect(getDiffFile).toHaveBeenCalledTimes(1);
+
+            await cache.ensureRows('fresh.txt', true);
+            expect(getDiffFile).toHaveBeenCalledTimes(2);
+            errorSpy.mockRestore();
         });
     });
 });

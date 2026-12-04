@@ -160,6 +160,9 @@ make test-podman-state                                   # the image entrypoint'
 - **An archive is listed by the server and never unpacked** — the bytes decide the format, and a member is
   read by exactly the name its row shows. `docs/api-contract.md → Archive listing`.
 - **`?parsed=1` is a contract every diff path must honour**; `git.ParseUnifiedDiff` is the only diff grammar.
+- **The diff panel lists the whole manifest and reads rows for the files on screen** — a listed file with no
+  rows yet is a file being read, never an empty one, and un-truncating one path re-reads one path.
+  `docs/api-contract.md → Diffs`.
 - **A server fault answers with MIKE's own message and the cause goes to the log.** `httputil.Fail` is the
   only place a status code is chosen.
 - Frame shapes, route exemptions, headers, the error vocabulary and endpoint ownership:

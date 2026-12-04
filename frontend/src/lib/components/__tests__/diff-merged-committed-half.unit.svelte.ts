@@ -120,6 +120,7 @@ describe('the Merged section', () => {
             enrichRows: (rows) => rows as DiffRow[],
         }, () => 'p', () => 't');
         await cache.loadDiff(() => {});
+        await cache.ensureRows('shared.go');
         cache.processStats({
             hash: 'after-merge', files: 1, additions: 5, deletions: 4,
             file_hashes: { 'shared.go': 'h2' },

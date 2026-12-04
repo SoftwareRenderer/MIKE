@@ -17,6 +17,7 @@
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
     import ArchiveModal from './ArchiveModal.svelte';
     import { loadCollapsedDiffFiles, saveCollapsedDiffFiles } from '$lib/storage';
+    import { revealOnView } from '$lib/composables/use-reveal-on-view';
 import { slide } from 'svelte/transition';
     import '$lib/styles/diff-viewer.css';
     // The colors of the highlighted rows, kept apart from the viewer's own layout because CommitDiffOverlay
@@ -40,6 +41,9 @@ import { slide } from 'svelte/transition';
         busyLabel?: string;
         onExpandFile?: (path: string) => void;
         onExpandUntracked?: (path: string) => void;
+        /** Ask for one file's rows because the reader is about to look at it, or is asking again after a
+         *  read that failed (`retry`). */
+        onEnsureRows?: (path: string, retry?: boolean) => void;
         onLineClick?: (filePath: string, lineNumber: number) => void;
         onStageFile?: (path: string, stage: boolean) => void;
         onStageAll?: () => void;
@@ -57,7 +61,7 @@ import { slide } from 'svelte/transition';
         collapseScope?: string;
     }
 
-    let { committedFiles = [], stagedFiles = [], unstagedFiles = [], stagedUntracked = [], unstagedUntracked = [], loading = false, pendingPaths = new Set<string>(), busySection = null, busyLabel = '', onExpandFile, onExpandUntracked, onLineClick, onStageFile, onStageAll, onUnstageAll, selectedPath, mergedLabel = t('task.diff.mergedFromSubtasks'), imageSource, unstagedTitle = t('diff.unstaged'), emptyTitle = t('diff.noChanges'), collapseScope = 'working' }: Props = $props();
+    let { committedFiles = [], stagedFiles = [], unstagedFiles = [], stagedUntracked = [], unstagedUntracked = [], loading = false, pendingPaths = new Set<string>(), busySection = null, busyLabel = '', onExpandFile, onExpandUntracked, onEnsureRows, onLineClick, onStageFile, onStageAll, onUnstageAll, selectedPath, mergedLabel = t('task.diff.mergedFromSubtasks'), imageSource, unstagedTitle = t('diff.unstaged'), emptyTitle = t('diff.noChanges'), collapseScope = 'working' }: Props = $props();
     const busyId = 'diff-stage-busy';
     let hasContent = $derived(committedFiles.length > 0 || stagedFiles.length > 0 || unstagedFiles.length > 0 || stagedUntracked.length > 0 || unstagedUntracked.length > 0);
 
@@ -86,6 +90,8 @@ import { slide } from 'svelte/transition';
         if (!el) return;
         if (collapsedFiles.has(path)) {
             toggleFile(path);
+        } else {
+            onEnsureRows?.(path);
         }
         const file = [...sortedStagedFiles, ...sortedUnstagedFiles, ...sortedStagedUntracked, ...sortedUnstagedUntracked].find(f => (f as any).path === path);
         if (file) {
@@ -104,6 +110,32 @@ import { slide } from 'svelte/transition';
     });
 
     let expandedBlocks = $state<Record<string, boolean>>({});
+
+    /** Paths the reader has scrolled into view and has not left. Rows are read for the open ones and for
+     * nothing else; the set is what re-reads a file that moved while it was off screen, which the reveal
+     * event alone would not report again for a section already in place. */
+    let revealedPaths = $state<Record<string, boolean>>({});
+
+    function revealFile(path: string, visible: boolean) {
+        if (!!revealedPaths[path] === visible) return;
+        const next = { ...revealedPaths };
+        if (visible) next[path] = true;
+        else delete next[path];
+        revealedPaths = next;
+    }
+
+    // One home for "which listed file is open, on screen, and holding no rows yet". Reading the rows state
+    // here is what re-asks when a stats frame marks a file the reader is looking at pending again.
+    $effect(() => {
+        const waiting: string[] = [];
+        const tracked = [...sortedStagedFiles, ...sortedUnstagedFiles, ...sortedCommittedFiles];
+        const untracked = [...sortedStagedUntracked, ...sortedUnstagedUntracked].map(e => e.file);
+        for (const file of [...tracked, ...untracked]) {
+            if (!revealedPaths[file.path] || collapsedFiles.has(file.path)) continue;
+            if (file.rowsState === 'pending') waiting.push(file.path);
+        }
+        for (const path of waiting) onEnsureRows?.(path);
+    });
 
     // The expanded file sections (file headers) are persisted through storage.ts, so the collapsed state
     // survives a refresh. One global key holds them, and the $effect below cleans up stale paths.
@@ -290,6 +322,9 @@ import { slide } from 'svelte/transition';
         const next = new Set(collapsedFiles);
         if (next.has(path)) {
             next.delete(path);
+            // Opening a file by click brings its rows with it: the section was already on screen, so no
+            // reveal fires.
+            onEnsureRows?.(path);
         } else {
             next.add(path);
         }
@@ -543,7 +578,8 @@ import { slide } from 'svelte/transition';
     {@const image = imageRequest(file.path, file, section)}
     {@const archive = archiveRequest(file.path, file, section)}
     {@const preview = previewRequest(file.path, file, section)}
-    <section class="diff-file-section diff-file-enter" use:registerFileSection={file.path}>
+    <section class="diff-file-section diff-file-enter" use:registerFileSection={file.path}
+             use:revealOnView={visible => revealFile(file.path, visible)}>
         <div class="diff-file-header-row">
             <button
                 type="button"
@@ -603,6 +639,28 @@ import { slide } from 'svelte/transition';
                         </div>
                     </div>
                 </div>
+            {:else if file.rows.length === 0 && (file.rowsState === 'pending' || file.rowsState === 'loading')}
+                <div class="diff-file-content">
+                    <div class="diff-line-scroll">
+                        <div class="diff-line-content-wrapper">
+                            <div class="diff-loading">
+                                <Spinner decorative />
+                                <span>{t('diff.shared.loading')}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {:else if file.rows.length === 0 && file.rowsState === 'failed'}
+                <div class="diff-file-content">
+                    <div class="diff-line-scroll">
+                        <div class="diff-line-content-wrapper">
+                            <button type="button" class="diff-expand-btn diff-expand-center"
+                                    onclick={() => onEnsureRows?.(file.path, true)}>
+                                {t('diff.shared.retry')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             {:else if file.rows.length === 0}
                 <div class="diff-file-content">
                     <div class="diff-line-scroll">
@@ -635,7 +693,8 @@ import { slide } from 'svelte/transition';
     {@const image = isBin ? imageRequest(entry.path, { isNewFile: true }, 'working') : null}
     {@const archive = isBin ? archiveRequest(entry.path, {}, 'working') : null}
     {@const preview = isBin ? previewRequest(entry.path, { isNewFile: true }, 'working') : null}
-    <section class="diff-file-section diff-file-section-untracked diff-file-enter" use:registerFileSection={entry.path}>
+    <section class="diff-file-section diff-file-section-untracked diff-file-enter" use:registerFileSection={entry.path}
+             use:revealOnView={visible => revealFile(entry.path, visible)}>
         <div class="diff-file-header-row">
             <button
                 type="button"
