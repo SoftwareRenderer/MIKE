@@ -6,17 +6,19 @@ import (
 	"fmt"
 	"strings"
 
+	"mike/backend/prompts"
 	"mike/backend/types"
 	"mike/pkg/logging"
 )
 
-const commitMessagePrompt = "You are a commit message generator. Given the conversation that led to the changes, generate a concise commit message. Simple changes only need a title. Titles must not have more than 80 characters. Explain key decisions ONLY IF changes include complex logic."
-
-func buildCommitMessages(turnText string) []types.ChatMessage {
-	return []types.ChatMessage{
-		{Role: "system", Content: commitMessagePrompt},
-		{Role: "user", Content: fmt.Sprintf("Conversation context:\n\n%s", turnText)},
+// buildCommitMessages renders prompts/commit_message.tmpl and its user half into the two messages the
+// generator is sent.
+func buildCommitMessages(turnText string) ([]types.ChatMessage, error) {
+	systemPrompt, userPrompt, err := prompts.RenderCommitMessagePrompt(prompts.CommitMessageData{Conversation: turnText})
+	if err != nil {
+		return nil, err
 	}
+	return []types.ChatMessage{{Role: "system", Content: systemPrompt}, {Role: "user", Content: userPrompt}}, nil
 }
 
 // checkpointLabelPrompt is the system prompt for short git stash checkpoint labels.

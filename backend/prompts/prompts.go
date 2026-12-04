@@ -341,6 +341,17 @@ func RenderAnswerQuestionPrompt(data AnswerQuestionData) (string, string, error)
 	return renderPair("answer_question.tmpl", "answer_question_user.tmpl", data)
 }
 
+// CommitMessageData is the input for the commit-message prompt.
+type CommitMessageData struct {
+	Conversation string // the turns the message is written from, already rendered as text
+}
+
+// RenderCommitMessagePrompt renders the commit-message prompt pair: the system prompt (what a message
+// the model writes must look like) and the user message (the conversation).
+func RenderCommitMessagePrompt(data CommitMessageData) (string, string, error) {
+	return renderPair("commit_message.tmpl", "commit_message_user.tmpl", data)
+}
+
 // renderPair renders a prompt's two halves: the system template, and the user message that carries
 // what the system message may not hold on its own.
 func renderPair(systemFile, userFile string, data any) (string, string, error) {
