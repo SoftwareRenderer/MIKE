@@ -677,6 +677,25 @@ row they were reading. `frontend/tests/e2e/chat-scroll-jitter.spec.ts` answers t
 wheel spec cannot: it tags every `scrollTop` write so an app write is distinguishable from the browser's
 kinetic scroll and anchoring, and asserts the settle leaves a fling alone and a still reader on their row.
 
+## A folded turn is one line
+
+`focus_on_messages` (Settings → Preferences → Chat, `docs/adding-a-preference.md`) is a display decision the
+server stores and never acts on: every byte a turn produced still reaches the browser, which is what separates
+it from `collapse_reasoning`. `turnFold` (`frontend/src/lib/utils/chat-fold.ts`) is the whole rule and
+`Chat/TurnFold.svelte` the only thing that draws it.
+
+The fold hides a call's reasoning and every tool card except the calls carrying what the person must answer —
+`ask_question` and `request_review` are `TURN_ENDING_TOOLS` (`chat-layout.ts`), and folding one would put a
+question behind a count. A turn holding only such a call gets no line at all.
+
+The line names what it hides (`5 tools used`). While the turn produces what the line hides — no plain text of
+its own on screen yet — the line also shows the spinner and the averaged rate, so a reader who cannot see the
+text is not left with silence. Opening the line restores the normal layout, interleaved reasoning included;
+which rows are open is held by `ChatEntries.svelte`.
+
+Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
+that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
+
 ## The image a provider is shown
 
 An attached image is decided once, in the browser, before a byte of it is stored. The tray's thumbnail, the

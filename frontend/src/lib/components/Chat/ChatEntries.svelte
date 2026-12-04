@@ -136,14 +136,17 @@
         return /^[a-z0-9]{8}$/.test(id);
     }
 
-    /** The thinking a row may be owed, from one place: which branch draws an entry is about cards and
-     * layout, not about whether it can show reasoning, so the three branches must not decide that alone. */
+    /** What a row may be owed to read at all, from one place: which branch draws an entry is about cards and
+     * layout, not about what that row shows, so the three branches must not decide it alone. */
     function reasoningProps(entry: ChatEntry) {
         return {
             reasoningContent: entry.reasoningContent,
             hasReasoning: entry.hasReasoning,
             reasoningPending: entry.reasoningPending,
             collapseReasoning: appStore.config?.collapse_reasoning === true,
+            focusOnMessages: appStore.config?.focus_on_messages === true,
+            focusExpanded: focusExpandedOverrides[entry.id] === true,
+            onFocusToggle: () => handleFocusToggle(entry.id),
         };
     }
 
@@ -211,6 +214,8 @@
 
     // Which reasoning blocks the reader opened; survives the unmount and remount a scroll causes.
     let reasoningExpandedOverrides = $state<Record<string, boolean>>({});
+    // Which folded turns the reader opened, kept for the same reason.
+    let focusExpandedOverrides = $state<Record<string, boolean>>({});
     // The full reasoning text once fetched, kept for the same reason.
     let resolvedReasoningOverrides = $state<Record<string, string>>({});
 
@@ -224,6 +229,10 @@
 
     function handleReasoningResolved(messageId: string, content: string) {
         resolvedReasoningOverrides = { ...resolvedReasoningOverrides, [messageId]: content };
+    }
+
+    function handleFocusToggle(messageId: string) {
+        focusExpandedOverrides = { ...focusExpandedOverrides, [messageId]: focusExpandedOverrides[messageId] !== true };
     }
 
     let computedStickyMessage = $state('');
