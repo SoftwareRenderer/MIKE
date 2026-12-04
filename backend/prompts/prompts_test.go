@@ -212,6 +212,29 @@ func TestRenderHelpers_ShippedTemplates(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("commit message pair", func(t *testing.T) {
+		system, user, err := RenderCommitMessagePrompt(CommitMessageData{
+			Conversation: "user: fix the sidebar\nassistant: pinned the count",
+		})
+		if err != nil {
+			t.Fatalf("RenderCommitMessagePrompt: %v", err)
+		}
+		if system == "" {
+			t.Error("commit-message system prompt is empty")
+		}
+		// The message rules live in prompt text, so a template edit can drop one without failing anything else.
+		for _, want := range []string{"imperative", "80 characters", "Output ONLY the commit message"} {
+			if !strings.Contains(system, want) {
+				t.Errorf("commit-message system prompt is missing %q", want)
+			}
+		}
+		for _, want := range []string{"fix the sidebar", "pinned the count"} {
+			if !strings.Contains(user, want) {
+				t.Errorf("commit-message user message is missing %q", want)
+			}
+		}
+	})
 }
 
 func writeSkillDir(t *testing.T, root, dirName, body string) {
