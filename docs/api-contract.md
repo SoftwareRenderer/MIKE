@@ -802,6 +802,12 @@ crossing into view. One effect asks for the open ones holding no rows. `DiffCach
 reader of `/diff/file` for a path nobody has scrolled to, so a task with thousands of changes costs one
 request per visible file. Its in-flight reads are bounded by one number, in `DiffCache`.
 
+**The manifest is read whether or not the panel is drawn.** A phone shows one column at a time, so
+`CardDetail` imports the viewer's chunk when the column that draws it is on screen. The `/diff` read itself
+still goes out at open. It fills the server's per-task diff cache that `/diff/file` reads, and
+`HandleTaskDiffFile` answers 404 "open the Changes panel first" without it. Gating the fetch on the panel
+being visible is the mistake this rule forbids.
+
 **No rows is not an empty file.** A reader would call that a bug, and `DiffFile.rowsState` is what
 separates the two. `pending` and `loading` draw a spinner. A read that failed draws the control that
 asks again, which is what keeps a refusing route from being driven by a file the reader never left. An

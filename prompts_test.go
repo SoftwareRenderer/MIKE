@@ -111,4 +111,14 @@ func TestEveryPromptRendersFromTheBinaryAlone(t *testing.T) {
 	if answerSystem == "" || !strings.Contains(answerUser, "Which view should own the count?") {
 		t.Errorf("the answer prompt lost the question: system=%.60q user=%.60q", answerSystem, answerUser)
 	}
+
+	commitSystem, commitUser, err := prompts.RenderCommitMessagePrompt(prompts.CommitMessageData{
+		Conversation: "user: fix the sidebar\nassistant: pinned the count",
+	})
+	if err != nil {
+		t.Fatalf("RenderCommitMessagePrompt: %v", err)
+	}
+	if commitSystem == "" || !strings.Contains(commitUser, "pinned the count") {
+		t.Errorf("the commit-message prompt lost its halves: system=%.60q user=%.60q", commitSystem, commitUser)
+	}
 }

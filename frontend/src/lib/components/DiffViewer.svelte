@@ -41,8 +41,7 @@ import { slide } from 'svelte/transition';
         busyLabel?: string;
         onExpandFile?: (path: string) => void;
         onExpandUntracked?: (path: string) => void;
-        /** Ask for one file's rows because the reader is about to look at it, or is asking again after a
-         *  read that failed (`retry`). */
+        /** Request one file's rows: when it scrolls into view, or again after a failed read (`retry`). */
         onEnsureRows?: (path: string, retry?: boolean) => void;
         onLineClick?: (filePath: string, lineNumber: number) => void;
         onStageFile?: (path: string, stage: boolean) => void;
@@ -111,9 +110,8 @@ import { slide } from 'svelte/transition';
 
     let expandedBlocks = $state<Record<string, boolean>>({});
 
-    /** Paths the reader has scrolled into view and has not left. Rows are read for the open ones and for
-     * nothing else; the set is what re-reads a file that moved while it was off screen, which the reveal
-     * event alone would not report again for a section already in place. */
+    /** Paths currently in view; rows are read only for these. The set, not the reveal event alone, is what
+     * re-reads a file that changed while it was off screen. */
     let revealedPaths = $state<Record<string, boolean>>({});
 
     function revealFile(path: string, visible: boolean) {
@@ -124,8 +122,8 @@ import { slide } from 'svelte/transition';
         revealedPaths = next;
     }
 
-    // One home for "which listed file is open, on screen, and holding no rows yet". Reading the rows state
-    // here is what re-asks when a stats frame marks a file the reader is looking at pending again.
+    // Reading the rows state here is what re-requests a file a stats frame marked pending while it was on
+    // screen.
     $effect(() => {
         const waiting: string[] = [];
         const tracked = [...sortedStagedFiles, ...sortedUnstagedFiles, ...sortedCommittedFiles];
@@ -322,8 +320,7 @@ import { slide } from 'svelte/transition';
         const next = new Set(collapsedFiles);
         if (next.has(path)) {
             next.delete(path);
-            // Opening a file by click brings its rows with it: the section was already on screen, so no
-            // reveal fires.
+            // The section is already in view, so no reveal event fires.
             onEnsureRows?.(path);
         } else {
             next.add(path);
