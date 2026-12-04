@@ -32,6 +32,8 @@
 /* File section */
 .diff-file-section {
     margin-bottom: 8px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 36px;
 }
 
 .diff-file-header {
