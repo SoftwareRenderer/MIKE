@@ -250,6 +250,45 @@ describe('DiffCache', () => {
         expect(getDiffFile).toHaveBeenCalledWith('proj-1', 'task-1', 'a.ts', expect.anything());
     });
 
+    // `untracked_n: 0` is what leaves this frame as the only notice: rows come on demand, and a count
+    // that did not move reports nothing.
+    it('processStats re-reads the manifest when the frame names a path the list does not hold', async () => {
+        const getTaskDiff = vi.fn(async () => ({
+            files: {
+                'a.ts': { hash: 'h1', type: 'tracked', added: 1, removed: 0, staged: false, hasWorking: true },
+                'new.txt': { hash: 'h2', type: 'tracked', added: 1, removed: 0, staged: true, hasWorking: true },
+            },
+        }));
+        const cache = new DiffCache(makeApis({ getTaskDiff }), () => 'proj-1', () => 'task-1');
+        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [], added: 1, removed: 0 } };
+        cache.fileHashes = { 'a.ts': 'h1' };
+        cache.tracker.hash = 'old-hash';
+        cache.processStats({
+            hash: 'new-hash', files: 2, additions: 2, deletions: 0, untracked_n: 0,
+            file_hashes: { 'new.txt': 'h2' }, staged_paths: ['new.txt'],
+        }, false);
+
+        await vi.waitFor(() => expect(cache.state.files['new.txt']?.staged).toBe(true));
+        expect(cache.state.files['new.txt']?.hasWorking).toBe(true);
+    });
+
+    // A vim swap file is dropped from every manifest, so a read asked for one could never answer.
+    it('a frame naming a vim swap file does not ask for a manifest that cannot list it', async () => {
+        const getTaskDiff = vi.fn(async () => ({ files: {} }));
+        const cache = new DiffCache(makeApis({ getTaskDiff }), () => 'proj-1', () => 'task-1');
+        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [], added: 1, removed: 0 } };
+        cache.fileHashes = { 'a.ts': 'h-old' };
+        cache.tracker.hash = 'old-hash';
+        cache.processStats({
+            hash: 'new-hash', files: 2, additions: 0, deletions: 0,
+            file_hashes: { 'a.ts': 'h-new', 'dir/.notes.txt.swp': 'h-swp' },
+        }, false);
+
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(getTaskDiff).not.toHaveBeenCalled();
+    });
+
     // The panel holds metadata for every changed path and rows for the files it draws. A frame naming a file
     // nobody has scrolled to marks it and asks for nothing: fetching it would be the manifest walk this
     // panel no longer runs.

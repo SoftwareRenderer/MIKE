@@ -855,6 +855,19 @@ still goes out at open. It fills the server's per-task diff cache that `/diff/fi
 `HandleTaskDiffFile` answers 404 "open the Changes panel first" without it. Gating the fetch on the panel
 being visible is the mistake this rule forbids.
 
+**…and it is read once per change, not once per settle.** The read that follows the open is keyed on what
+the last one answered — status, branch, whether the worktree exists. The viewer chunk is not part of that
+key. On a phone the chunk waits for the column that draws it, so a gate on it never closes. A manifest
+with a read in flight holds nothing, and the Review bar chooses "Commit and move to Done" or "Move to
+Done" from that cache. Tests:
+`frontend/tests/e2e/mobile-review-commit-button.spec.ts`.
+
+**A frame naming a path the list does not hold re-reads the list.** Rows come on demand, so nothing else
+notices a file the manifest never carried. A staged file the list omits is a commit button the bar never
+offers. A vim swap file is the one path a frame may name that no manifest will ever list, so it is not
+counted as missing. Test: `processStats re-reads the manifest when the frame names a path the list does not
+hold` in `frontend/src/lib/services/__tests__/diff-cache.unit.ts`.
+
 **No rows is not an empty file.** A reader would call that a bug, and `DiffFile.rowsState` is what
 separates the two. `pending` and `loading` draw a spinner. A read that failed draws the control that
 asks again, which is what keeps a refusing route from being driven by a file the reader never left. An
