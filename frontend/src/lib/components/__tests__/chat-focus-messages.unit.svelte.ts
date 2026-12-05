@@ -199,16 +199,33 @@ describe('a folded turn', () => {
 
         const fold = () => container.querySelector('.turn-fold') as HTMLButtonElement;
         expect(fold().getAttribute('aria-expanded')).toBe('false');
+        expect(fold().textContent?.trim()).toBe('5 tools used');
         await fireEvent.click(fold());
         await flush();
 
         expect(fold().getAttribute('aria-expanded')).toBe('true');
+        // Open, the line names the click that shuts it, and counts only what a card was folded away for.
+        expect(fold().textContent?.trim()).toBe('Hide 5 tool results');
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(6);
         expect(container.querySelector('.reasoning-content')?.textContent).toBe('A long thought');
 
         await fireEvent.click(fold());
         await flush();
+        expect(fold().textContent?.trim()).toBe('5 tools used');
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(1);
+    });
+
+    it('names one result in the singular', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderAssistant({ toolCalls: [call('tc-1', 'bash')] });
+        await flush();
+
+        const fold = () => container.querySelector('.turn-fold') as HTMLButtonElement;
+        expect(fold().textContent?.trim()).toBe('1 tool used');
+
+        await fireEvent.click(fold());
+        await flush();
+        expect(fold().textContent?.trim()).toBe('Hide 1 tool result');
     });
 
     it('keeps the question card out of the fold', async () => {
@@ -309,6 +326,7 @@ describe('a run of activity rows', () => {
 
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(3);
         expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('Hide 3 tool results');
         expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(0);
     });
 });
