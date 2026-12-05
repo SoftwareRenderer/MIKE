@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"mike/backend/types"
 )
@@ -353,6 +354,43 @@ func TestCommitContextText(t *testing.T) {
 				t.Errorf("commit context =\n%q\nwant\n%q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestCommitWindowStartsAtTheLastCommit: the rows a commit already described are out of the next message,
+// and an empty window is answered without a provider. The comparison is exact to the nanosecond, because a
+// second holds many message rows.
+func TestCommitWindowStartsAtTheLastCommit(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 3, 4, 5, 6, 7, 123456789, time.UTC)
+	rows := []types.TaskMessage{
+		{ID: "before", Role: "user", Content: "Add the retry loop", CreatedAt: at.Add(-time.Nanosecond)},
+		{ID: "at", Role: "assistant", Content: "Retry is in place", CreatedAt: at},
+		{ID: "after", Role: "user", Content: "Make the ceiling per-provider", CreatedAt: at.Add(time.Nanosecond)},
+		{ID: "unstamped", Role: "assistant", Content: "a row with no instant of its own"},
+	}
+
+	kept := sinceLastCommit(rows, &at)
+	if len(kept) != 1 || kept[0].ID != "after" {
+		t.Errorf("sinceLastCommit kept %+v, want only the row written after the commit", kept)
+	}
+	if got := sinceLastCommit(rows, nil); len(got) != len(rows) {
+		t.Errorf("a task nobody has committed kept %d of %d rows", len(got), len(rows))
+	}
+
+	for _, tc := range []struct {
+		name     string
+		window   commitWindow
+		turnText string
+		want     bool
+	}{
+		{"a committed window with no text", commitWindow{committed: &at}, "  \n", true},
+		{"a committed window with text", commitWindow{committed: &at}, "Make the ceiling per-provider", false},
+		{"a task nobody has ever committed", commitWindow{}, "", false},
+	} {
+		if got := tc.window.blank(tc.turnText); got != tc.want {
+			t.Errorf("%s: blank = %t, want %t", tc.name, got, tc.want)
+		}
 	}
 }
 

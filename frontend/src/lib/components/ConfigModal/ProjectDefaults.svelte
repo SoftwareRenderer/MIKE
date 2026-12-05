@@ -77,7 +77,6 @@
 
     <div class="identity-block">
         <span class="toggle-label">{t('settings.project.gitAuthor')}</span>
-        <span id="project-git-author-desc" class="toggle-desc">{t('settings.project.gitAuthorDesc')}</span>
         <label class="identity-field">
             <span class="identity-label">{t('settings.project.gitAuthorName')}</span>
             <input
@@ -88,7 +87,6 @@
                 placeholder={effectiveName || t('settings.project.gitAuthorUnset')}
                 autocomplete="off"
                 spellcheck="false"
-                aria-describedby="project-git-author-desc"
                 oninput={() => onDirty?.()}
             />
         </label>
@@ -102,7 +100,6 @@
                 placeholder={effectiveEmail || t('settings.project.gitAuthorUnset')}
                 autocomplete="off"
                 spellcheck="false"
-                aria-describedby="project-git-author-desc"
                 oninput={() => onDirty?.()}
             />
         </label>

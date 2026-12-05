@@ -31,6 +31,11 @@ export interface FoldRow {
     reasoningChars: number;
     /** The run is producing what the line hides. */
     working: boolean;
+    /** True while a folded call of the run still waits for its answer. Its card sits behind the line, so nothing
+     *  else reports the turn as running. A call that keeps a card shows its own spinner instead. */
+    waiting: boolean;
+    /** When the oldest open call began. Null when no open call reports one. */
+    waitedSince: number | null;
 }
 
 /** OwnFold is one row's fold before runs are formed. */
@@ -38,6 +43,8 @@ interface OwnFold {
     count: number;
     shown: ToolCallInfo[];
     working: boolean;
+    waiting: boolean;
+    waitedSince: number | null;
     /** The row would show nothing but what the line hides. */
     activity: boolean;
 }
@@ -77,7 +84,8 @@ export function foldRows(entries: FoldEntry[], runIsOpen: (headId: string) => bo
         closeRun(i);
         rows[i] = {
             headId: entries[i].id, drawsLine: true, hidden: false, shown: fold.shown, count: fold.count,
-            toolCalls: entries[i].toolCalls ?? [], reasoningChars: foldReasoningChars(entries[i]), working: fold.working,
+            toolCalls: entries[i].toolCalls ?? [], reasoningChars: foldReasoningChars(entries[i]),
+            working: fold.working, waiting: fold.waiting, waitedSince: fold.waitedSince,
         };
     }
     closeRun(entries.length);
@@ -90,27 +98,39 @@ function runHead(entries: FoldEntry[], own: (OwnFold | null)[], start: number, e
     let count = 0;
     let reasoningChars = 0;
     let working = false;
+    let waiting = false;
+    let waitedSince: number | null = null;
     for (let i = start; i < end; i++) {
+        const row = own[i]!;
         toolCalls.push(...(entries[i].toolCalls ?? []));
-        count += own[i]!.count;
+        count += row.count;
         reasoningChars += foldReasoningChars(entries[i]);
-        working = working || own[i]!.working;
+        working = working || row.working;
+        waiting = waiting || row.waiting;
+        if (row.waitedSince !== null && (waitedSince === null || row.waitedSince < waitedSince)) waitedSince = row.waitedSince;
     }
-    return { headId: entries[start].id, drawsLine: true, hidden: false, shown: [], count, toolCalls, reasoningChars, working };
+    return {
+        headId: entries[start].id, drawsLine: true, hidden: false, shown: [], count, toolCalls, reasoningChars,
+        working, waiting, waitedSince,
+    };
 }
 
 /**
- * workingRunForFooter returns the run whose producing row the line under the conversation shows, or null. One
- * place for that row means it never moves while a turn runs.
+ * busyRunForFooter returns the run the line under the conversation reports as busy, or null. The row has one
+ * place, so it never moves while a turn runs.
  *
- * The run is the newest one that draws its own line, is producing, is shut, and has a count. Two runs keep the
- * row inside their own line, because there the row is the way back: a line with no count holds nothing else, and
- * an open run shows the cards the row belongs beside.
+ * The run is the newest row that draws its own line, is shut, and has a count. It either produces what the line
+ * hides or holds a call with no answer yet. Two cases report the row inside their own line instead: a line with
+ * no count holds nothing else, and an open run shows the card of every call it waits on, each with its own
+ * spinner.
+ *
+ * busyRunForFooter does not choose which state the row names. It returns both flags, and the caller that draws
+ * the row decides which one to report.
  */
-export function workingRunForFooter(rows: (FoldRow | null)[], runIsOpen: (headId: string) => boolean): FoldRow | null {
+export function busyRunForFooter(rows: (FoldRow | null)[], runIsOpen: (headId: string) => boolean): FoldRow | null {
     for (let i = rows.length - 1; i >= 0; i--) {
         const row = rows[i];
-        if (!row?.drawsLine || !row.working || row.count === 0) continue;
+        if (!row?.drawsLine || row.count === 0 || (!row.working && !row.waiting)) continue;
         if (runIsOpen(row.headId)) continue;
         return row;
     }
@@ -119,7 +139,10 @@ export function workingRunForFooter(rows: (FoldRow | null)[], runIsOpen: (headId
 
 /** behindLine builds a row that another row's line hides. */
 function behindLine(headId: string, hidden: boolean): FoldRow {
-    return { headId, drawsLine: false, hidden, shown: [], count: 0, toolCalls: [], reasoningChars: 0, working: false };
+    return {
+        headId, drawsLine: false, hidden, shown: [], count: 0, toolCalls: [], reasoningChars: 0,
+        working: false, waiting: false, waitedSince: null,
+    };
 }
 
 /**
@@ -130,10 +153,33 @@ function ownFold(entry: FoldEntry): OwnFold | null {
     if (entry.role !== 'assistant') return null;
     const all = entry.toolCalls ?? [];
     const shown = all.filter(tc => TURN_ENDING_TOOLS.has(tc.toolName));
-    const count = all.length - shown.length;
+    const folded = all.filter(tc => !TURN_ENDING_TOOLS.has(tc.toolName));
+    const count = folded.length;
     const working = foldIsWorking(entry, count);
     if (count === 0 && !working) return null;
-    return { count, shown, working, activity: !(entry.content || '').trim() && shown.length === 0 };
+    const open = openWait(folded);
+    return {
+        count, shown, working, activity: !(entry.content || '').trim() && shown.length === 0,
+        waiting: open.waiting, waitedSince: open.waitedSince,
+    };
+}
+
+/**
+ * openWait reports the folded calls that have no answer yet: whether one is running, and when the oldest of them
+ * began.
+ *
+ * An open call is the only condition the busy row checks. `mergeLoadedHistory()` drops a call no run will answer
+ * (`everyPendingCallId()`), so a call that reaches these entries belongs to a turn that is still running.
+ */
+function openWait(calls: ToolCallInfo[]): { waiting: boolean; waitedSince: number | null } {
+    let waiting = false;
+    let waitedSince: number | null = null;
+    for (const tc of calls) {
+        if (!tc.isPending) continue;
+        waiting = true;
+        if (tc.startedAt !== undefined && (waitedSince === null || tc.startedAt < waitedSince)) waitedSince = tc.startedAt;
+    }
+    return { waiting, waitedSince };
 }
 
 /**
