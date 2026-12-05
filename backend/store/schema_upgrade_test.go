@@ -158,6 +158,7 @@ func TestEveryColumnCanBeGivenToAnOlderDatabase(t *testing.T) {
 		"projects.git_author_name":       true,
 		"projects.git_author_email":      true,
 		"tasks.base_ref":                 true, "tasks.base_commit": true, "tasks.branch_tip": true,
+		"tasks.committed_at":     true,
 		"tasks.reasoning_effort": true, "tasks.parent_task_id": true, "tasks.current_thread_id": true,
 		"tasks.assigned_ports":          true,
 		"task_threads.parent_thread_id": true, "task_threads.git_branch": true,
@@ -227,7 +228,7 @@ func TestSchemaUpgradesAnOlderTableInPlace(t *testing.T) {
 	s := openStore(t, path)
 
 	have := tableColumns(t, s.db, "tasks")
-	for _, want := range []string{"title_llm", "execution_state", "operating_mode", "memory_alert_acked"} {
+	for _, want := range []string{"title_llm", "execution_state", "operating_mode", "memory_alert_acked", "committed_at"} {
 		if !slices.Contains(have, want) {
 			t.Errorf("the upgrade left %s off tasks: %v", want, have)
 		}
@@ -251,6 +252,10 @@ func TestSchemaUpgradesAnOlderTableInPlace(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].Title != "written before this release" {
 		t.Fatalf("the row this file arrived with is not on the board: %+v", tasks)
 	}
+	// The column arrived NULL for the row that predates it; scanTask() reads that as never committed.
+	if tasks[0].CommittedAt != nil {
+		t.Errorf("a row from before the column read back committed at %v, want never committed", *tasks[0].CommittedAt)
+	}
 
 	// The indexes arrive as well, because they run after the columns they name.
 	var indexes int
@@ -258,8 +263,8 @@ func TestSchemaUpgradesAnOlderTableInPlace(t *testing.T) {
 		t.Errorf("idx_tasks_project did not arrive: count=%d err=%v", indexes, err)
 	}
 
-	if out := logs.String(); !strings.Contains(out, "tasks.title_llm") {
-		t.Errorf("a boot that changed the file said nothing about it:\n%s", out)
+	if out := logs.String(); !strings.Contains(out, "tasks.title_llm") || !strings.Contains(out, "tasks.committed_at") {
+		t.Errorf("a boot that changed the file did not name what it added:\n%s", out)
 	}
 
 	// A second boot changes nothing and says nothing: the upgrade is one pass, not a re-run every start.
