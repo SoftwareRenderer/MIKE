@@ -2,7 +2,7 @@
 
 Read this before touching `backend/server/routes.go` (the `/extensions` tree),
 `frontend/public/host-client.js`, `frontend/src/lib/services/extension-manager.svelte.ts` or
-`ui-injector.svelte.ts`. The hard rules live in `AGENTS.md → Extensions`.
+`ui-injector.svelte.ts`. The general rules live in `AGENTS.md → Security`.
 
 ## Module Shape
 

@@ -1372,7 +1372,7 @@ func (h *TaskHandler) respondScheduleOutcome(w http.ResponseWriter, projectID, t
 }
 
 // markRowInProgress writes the clicked row as started-but-pending and tells the board. Which rows
-// qualify stays with the route (AGENTS.md → Subtask Schedule).
+// qualify stays with the route (AGENTS.md → Subtasks).
 func (h *TaskHandler) markRowInProgress(w http.ResponseWriter, projectID string, task *types.Task) bool {
 	task.Status = types.StatusInProgress
 	task.UpdatedAt = time.Now().UTC()

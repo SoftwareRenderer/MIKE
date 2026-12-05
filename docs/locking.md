@@ -1,6 +1,6 @@
 # Locking
 
-The primary rules are in `AGENTS.md → Concurrency`. This document describes the implementation details, table shapes, and the reasoning behind timeouts.
+The general rules are in `AGENTS.md → Code Style`. This document describes the implementation details, table shapes, and the reasoning behind timeouts.
 
 ## Keyed Locks (`pkg/keylock`)
 

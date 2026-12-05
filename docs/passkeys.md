@@ -23,6 +23,12 @@ A **pairing code** authorizes a one-time registration. It does not authenticate 
 - **Credential Updates**: The stored credential record is updated by every assertion (e.g., signature counter).
 - **Privilege**: Pairing and passkey management require session authentication and CSRF protection; they are excluded from `tokenScope`.
 
+- A pairing code authorizes one registration and authenticates nothing. `MIKE_ALLOW_PAIRING_LOGIN=1` is
+  the one exception, and it spends the code on the session instead of on a credential.
+- `--reset-passkeys` deletes passkeys *and* sessions. It refuses a data directory a running server holds,
+  so a reset cannot race a live process.
+
+
 ## Implementation Details
 
 ### Ceremonies (`backend/auth/passkey.go`)

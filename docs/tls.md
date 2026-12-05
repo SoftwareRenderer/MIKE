@@ -2,7 +2,7 @@
 
 Read this before touching `backend/tls/`, the listen/Host-header logic, or anything that
 decides whether a peer may reach the server. The invariant list that must survive any edit
-lives in `AGENTS.md → Server Management`.
+lives in `AGENTS.md → Security`.
 
 ## Certificates on disk
 
