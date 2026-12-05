@@ -700,12 +700,24 @@ The line is a button, never a label: it is the only way back to the cards and re
 names what it hides (`5 tools used`); open, it names the click that shuts it (`Hide 5 tool results`) — and
 counts only the calls a card was folded away for, never the reasoning. The chip both it and the reasoning
 toggle wear is `.chip-btn` (`styles/shared.css`), where a control's colour lives and a component adds only
-where the chip sits. While the turn produces what the line hides — no plain text of its own on screen
-yet — a second row of the same button carries the spinner and the averaged rate. A reader who cannot see
-the text is then not left with silence. That row is separate because the count is what the reader watches: one line with
-both would slide the count sideways twice per turn. A row whose every byte sits behind a line shows no model
-stats, no timestamp and no delete. The conversation keeps its regenerate button, and opening the line restores
-the normal layout, interleaved reasoning included.
+where the chip sits. While the turn produces what the line hides — no plain text of its own on screen yet —
+the spinner and the averaged rate say so, so a reader who cannot see the text is not left with silence.
+
+That row is `Chat/TurnWorking.svelte`, and one shut run at a time shows it. `workingRunForFooter`
+(`frontend/src/lib/utils/chat-fold.ts`) names which, and `ChatEntries.svelte` hands it to
+`Chat/QueueIndicator.svelte`, the line under the conversation. It shows there rather than in the line because the
+two states alternate: the wait is raised the moment the last tool call is answered, and dropped by the frame that
+follows it. One place for the indicator keeps the conversation still. Two runs keep the row inside the line. The
+run the reader opened shows the cards it hides, so its wait belongs beside them. A run whose line carries no count
+has nothing else in that button: the row is its only way back. The rate averages the stretch of producing the
+reader has been shown, so it restarts when that stretch ends.
+
+The count and the wait are two rows of the same button because the count is what the reader watches: one row
+with both would slide the count sideways twice per turn. A lock wait and the producing row answer different
+questions — one says why the turn is held, the other that it is still producing — so the footer block stacks the
+wait above the producing row, never one in place of the other. A row whose every byte sits behind a line shows no
+model stats, no timestamp and no delete. The conversation keeps its regenerate button, and opening the line
+restores the normal layout, interleaved reasoning included.
 
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
 that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.

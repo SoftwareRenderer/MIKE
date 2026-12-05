@@ -19,6 +19,7 @@ beforeEach(() => {
 // One line, several possible reasons, most specific wins — and {seconds} comes out filled in.
 
 const base = {
+    showWait: true,
     queuePosition: 0,
     queueEstimatedWait: 0,
     promptProgress: 0,
@@ -86,6 +87,23 @@ describe('QueueIndicator lock wait', () => {
 // The button that asks to go first. Whether the wait is the one this offers is decided upstream
 // (`$lib/utils/queue-priority.ts`); what lives here is that it shows only when told to, and what its
 // answer looks like while the request is out, after a yes, and after a no.
+describe('QueueIndicator producing line', () => {
+    const working = { toolCalls: [], reasoningChars: 4000, content: '' };
+
+    it('draws nothing when neither a wait nor a producing run is due', () => {
+        const { container } = render(QueueIndicator, { ...base, showWait: false, working: null });
+        expect(container.querySelector('.awaiting-llm')).toBeNull();
+    });
+
+    it('puts the wait line above the producing line when both are due', () => {
+        const { container } = render(QueueIndicator, { ...base, lockWait: { domain: 'worktree', seconds: 12 }, working });
+        const lines = Array.from(container.querySelectorAll('.awaiting-llm')).map(el => el.textContent);
+        expect(lines).toHaveLength(2);
+        expect(lines[0]).toContain('this task is still working');
+        expect(lines[1]).toContain('Processing');
+    });
+});
+
 describe('QueueIndicator prioritize button', () => {
     const queued = { queuePosition: 3, queueEstimatedWait: 20, canPrioritize: true, projectId: 'p1', taskId: 't1' };
     const LABEL = 'Prioritize this task';

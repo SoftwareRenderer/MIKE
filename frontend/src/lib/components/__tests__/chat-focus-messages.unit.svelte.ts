@@ -59,7 +59,7 @@ function renderAssistant(entry: Record<string, unknown>) {
     return renderRows([entry]);
 }
 
-function renderRows(rows: Record<string, unknown>[]) {
+function renderRows(rows: Record<string, unknown>[], props: Record<string, unknown> = {}) {
     const entries = rows.map((row, i) => ({
         id: `row-${i}`,
         role: 'assistant',
@@ -69,6 +69,7 @@ function renderRows(rows: Record<string, unknown>[]) {
     }));
     const { container } = render(ChatEntries, {
         ...baseProps,
+        ...props,
         entries,
         entryMetas: entries.map(() => ({ ...meta[0] })),
         lastEntryIdx: entries.length - 1,
@@ -114,7 +115,7 @@ describe('a folded turn', () => {
         expect(container.querySelector('.reasoning-toggle')).toBeNull();
     });
 
-    it('shows the spinner and the rate while the turn has no text of its own', async () => {
+    it('shows the spinner and the rate under the conversation while the line holds the count', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1_000_000);
         appStore.config = { focus_on_messages: true } as Config;
@@ -128,14 +129,16 @@ describe('a folded turn', () => {
         vi.advanceTimersByTime(2000);
         await tick();
 
-        const text = container.querySelector('.turn-fold')?.textContent ?? '';
-        expect(text).toContain('Processing');
-        expect(text).toContain('1 tool used');
-        expect(text).toContain('tok/s');
-        expect(container.querySelector('.spinner')).toBeTruthy();
+        // The line keeps the count. The row under the conversation carries the wait, where the awaiting line
+        // says it too.
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('1 tool used');
+        const wait = container.querySelector('.awaiting-llm')?.textContent ?? '';
+        expect(wait).toContain('Processing');
+        expect(wait).toContain('tok/s');
+        expect(container.querySelector('.awaiting-llm .spinner')).toBeTruthy();
     });
 
-    it('puts the wait on its own row below the count', async () => {
+    it('keeps the wait on its own row below the count while the reader has the run open', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const container = renderAssistant({
             isStreaming: true,
@@ -144,15 +147,31 @@ describe('a folded turn', () => {
             toolCalls: [call('tc-1', 'bash', { isPending: true, startedAt: 1_000_000 })],
         });
         await flush();
+        await fireEvent.click(container.querySelector('.turn-fold') as HTMLButtonElement);
+        await flush();
 
-        // The count is the anchor: the spinner row comes and goes beside it, never inside it.
+        // An open run shows the cards its line hides, so the wait returns beside them: two rows of one button,
+        // the count first, the transient row below.
         const rows = Array.from(container.querySelectorAll('.turn-fold-row'));
         expect(rows).toHaveLength(2);
         expect(rows[0].classList.contains('turn-fold-count')).toBe(true);
-        expect(rows[0].textContent?.trim()).toBe('1 tool used');
+        expect(rows[0].textContent?.trim()).toBe('Hide 1 tool result');
         expect(rows[1].classList.contains('turn-fold-working')).toBe(true);
         expect(rows[1].textContent).toContain('Processing');
         expect(rows[1].querySelector('.spinner')).toBeTruthy();
+        expect(container.querySelector('.awaiting-llm')).toBeNull();
+    });
+
+    it('keeps the wait inline when it is the only thing the line has to click', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderAssistant({ isStreaming: true, hasReasoning: true, reasoningPending: { chars: 4000 } });
+        await flush();
+
+        // No call sits behind it, so this row is the whole line and the only way back to the reasoning.
+        const line = container.querySelector('.turn-fold') as HTMLButtonElement;
+        expect(line.textContent).toContain('Processing');
+        expect(line.querySelector('.spinner')).toBeTruthy();
+        expect(container.querySelector('.awaiting-llm')).toBeNull();
     });
 
     it('stops spinning once the answer is on screen', async () => {
@@ -331,6 +350,34 @@ describe('a run of activity rows', () => {
     });
 });
 
+describe('the line under the conversation', () => {
+    it('stacks the wait line above the producing line when a lock holds the turn', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows(
+            [activity(2, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true }), call('c2', 'bash', { isPending: true })] })],
+            { lockWait: { domain: 'worktree', seconds: 12 } },
+        );
+        await flush();
+
+        // The running tool holds the worktree lock, so a click elsewhere waits on it. The two lines answer
+        // different questions, so neither is dropped.
+        const lines = Array.from(container.querySelectorAll('.awaiting-llm')).map(el => el.textContent);
+        expect(lines).toHaveLength(2);
+        expect(lines[0]).toContain('this task is still working');
+        expect(lines[0]).toContain('12s');
+        expect(lines[1]).toContain('Processing');
+    });
+
+    it('says nothing under the conversation when neither a wait nor a producing run is due', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(2)]);
+        await flush();
+
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
+        expect(container.querySelector('.awaiting-llm')).toBeNull();
+    });
+});
+
 describe('what a folded row leaves off the screen', () => {
     const DELETE = 'button[aria-label="Delete message and all following messages"]';
 
@@ -385,5 +432,19 @@ describe('the same turn with the preference off', () => {
 
         expect(container.querySelector('.turn-fold')).toBeNull();
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(6);
+    });
+
+    it('shows no producing line under the conversation', async () => {
+        const container = renderAssistant({
+            isStreaming: true,
+            hasReasoning: true,
+            reasoningContent: 'thinking',
+            toolCalls: [call('tc-1', 'bash', { isPending: true })],
+        });
+        await flush();
+
+        // Nothing is folded, so the tool card is on screen and no row speaks below the conversation.
+        expect(container.querySelector('.turn-fold')).toBeNull();
+        expect(container.querySelector('.awaiting-llm')).toBeNull();
     });
 });
