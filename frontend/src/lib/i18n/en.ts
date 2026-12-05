@@ -1679,9 +1679,6 @@ const catalog = {
     'chat.reasoning.processing': 'Processing',
     'chat.reasoning.rate': '{rate} tok/s',
 
-    // ── Chat/TurnFold.svelte — the one line a folded turn leaves behind ──
-    // "Processing" here says the turn is producing what the line hides, not that the model is thinking, so a
-    // pack may translate it apart from `chat.reasoning.processing`. The rate beside it is `chat.reasoning.rate`.
     'chat.fold.processing': 'Processing',
     // The count sits inside the phrase, so the plural table lives here.
     'chat.fold.toolsUsed': { one: '{count} tool used', other: '{count} tools used' },

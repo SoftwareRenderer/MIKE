@@ -90,7 +90,7 @@ describe('MessageActions — aria-labels the specs click on', () => {
 });
 
 describe('QueueIndicator — awaiting line', () => {
-    const props = { promptProgress: 0, retryCount: 0, retryError: '', queueEstimatedWait: 0, isAgentSelected: () => false };
+    const props = { showWait: true, promptProgress: 0, retryCount: 0, retryError: '', queueEstimatedWait: 0, isAgentSelected: () => false };
     // The line lives in its own span next to the spinner; reading it beats trimming markup
     // whitespace out of the whole container.
     const line = (container: HTMLElement) =>
