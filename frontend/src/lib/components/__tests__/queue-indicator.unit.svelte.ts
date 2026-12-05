@@ -87,20 +87,38 @@ describe('QueueIndicator lock wait', () => {
 // The button that asks to go first. Whether the wait is the one this offers is decided upstream
 // (`$lib/utils/queue-priority.ts`); what lives here is that it shows only when told to, and what its
 // answer looks like while the request is out, after a yes, and after a no.
-describe('QueueIndicator producing line', () => {
-    const working = { toolCalls: [], reasoningChars: 4000, content: '' };
+describe('QueueIndicator busy line', () => {
+    const busy = { toolCalls: [], reasoningChars: 4000, content: '', waiting: false, waitedSince: null };
 
-    it('draws nothing when neither a wait nor a producing run is due', () => {
-        const { container } = render(QueueIndicator, { ...base, showWait: false, working: null });
+    it('draws nothing when neither a wait nor a busy run is due', () => {
+        const { container } = render(QueueIndicator, { ...base, showWait: false, busy: null });
         expect(container.querySelector('.awaiting-llm')).toBeNull();
     });
 
-    it('puts the wait line above the producing line when both are due', () => {
-        const { container } = render(QueueIndicator, { ...base, lockWait: { domain: 'worktree', seconds: 12 }, working });
+    it('puts the wait line above the busy line when both are due', () => {
+        const { container } = render(QueueIndicator, { ...base, lockWait: { domain: 'worktree', seconds: 12 }, busy });
         const lines = Array.from(container.querySelectorAll('.awaiting-llm')).map(el => el.textContent);
         expect(lines).toHaveLength(2);
         expect(lines[0]).toContain('this task is still working');
         expect(lines[1]).toContain('Processing');
+    });
+
+    // The other state the row reports: the run stopped generating and waits on a tool of its own.
+    it('says the run waits for its tool calls, timed from the oldest open one', () => {
+        const { container } = render(QueueIndicator, { ...base, showWait: false, busy: { ...busy, waiting: true, waitedSince: Date.now() - 65_000 } });
+        const lines = Array.from(container.querySelectorAll('.awaiting-llm')).map(el => el.textContent);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('Waiting for tool calls to complete');
+        expect(lines[0]).toContain('1m 5s');
+        // The rate prices arriving text, and none arrives while a tool runs.
+        expect(lines[0]).not.toContain('tok/s');
+        expect(container.querySelector('.awaiting-llm .spinner')).toBeTruthy();
+    });
+
+    it('keeps the tool sentence off the producing row', () => {
+        const { container } = render(QueueIndicator, { ...base, showWait: false, busy });
+        expect(container.textContent).toContain('Processing');
+        expect(container.textContent).not.toContain('Waiting for tool calls');
     });
 });
 

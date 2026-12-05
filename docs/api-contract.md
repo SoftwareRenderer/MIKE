@@ -724,7 +724,7 @@ toggle wear is `.chip-btn` (`styles/shared.css`), where a control's colour lives
 where the chip sits. While the turn produces what the line hides — no plain text of its own on screen yet —
 the spinner and the averaged rate say so, so a reader who cannot see the text is not left with silence.
 
-That row is `Chat/TurnWorking.svelte`, and one shut run at a time shows it. `workingRunForFooter`
+That row is `Chat/TurnWorking.svelte`, and one shut run at a time shows it. `busyRunForFooter`
 (`frontend/src/lib/utils/chat-fold.ts`) names which, and `ChatEntries.svelte` hands it to
 `Chat/QueueIndicator.svelte`, the line under the conversation. It shows there rather than in the line because the
 two states alternate: the wait is raised the moment the last tool call is answered, and dropped by the frame that
@@ -733,10 +733,26 @@ run the reader opened shows the cards it hides, so its wait belongs beside them.
 has nothing else in that button: the row is its only way back. The rate averages the stretch of producing the
 reader has been shown, so it restarts when that stretch ends.
 
+The row reports one of two states, never both, and the number that ticks beside either is `aria-hidden` as the
+rate is. `chat.fold.processing` with the averaged rate reports the run generating what the line hides.
+`chat.fold.waitingForTools` with the time the oldest open call has been open reports the run waiting on a tool of
+its own: the generating stopped and the answer has not arrived. Without that second state a folded call leaves no
+sign the turn runs: the bubble above it blinks when it has one, and a row read back mid-turn shows no cursor. The
+caller reports producing over the wait, because the fold keeps `working` and `waiting` as separate facts.
+
+Only a call behind the line is waited on. A turn-ending call keeps a card, and that card carries its own spinner
+and elapsed time, so a run waiting on `ask_question` reports nothing here, and an opened run reports nothing for
+any call it uncovers.
+
+The open call is the only gate, so the row never asks the task whether it runs: `mergeLoadedHistory()` drops a call
+no run will answer (`everyPendingCallId()`), so one that reaches these entries belongs to a turn still running.
+The wait is timed from that call's own `startedAt`, or from the moment the row was shown when the call reports
+none.
+
 The count and the wait are two rows of the same button because the count is what the reader watches: one row
-with both would slide the count sideways twice per turn. A lock wait and the producing row answer different
-questions — one says why the turn is held, the other that it is still producing — so the footer block stacks the
-wait above the producing row, never one in place of the other. A row whose every byte sits behind a line shows no
+with both would slide the count sideways twice per turn. A lock wait and the busy row answer different
+questions — one names why the turn is held, the other that it is still working — so the footer block stacks the
+wait above the busy row, never one in place of the other. A row whose every byte sits behind a line shows no
 model stats, no timestamp and no delete. The conversation keeps its regenerate button, and opening the line
 restores the normal layout, interleaved reasoning included.
 
