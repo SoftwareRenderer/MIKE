@@ -111,6 +111,11 @@ describe('QueueIndicator — awaiting line', () => {
         expect(line(container)).toBe('Awaiting agent...');
     });
 
+    it('names only the prompt while the provider processes it', () => {
+        const { container } = render(QueueIndicator, { props: { ...props, queuePosition: 0, promptProgress: 45 } });
+        expect(line(container)).toBe('Processing Prompt: 45%');
+    });
+
     it('keeps the retry line when only an error is known', () => {
         const { container } = render(QueueIndicator, {
             props: { ...props, queuePosition: 0, retryCount: 1, retryError: 'EOF' },

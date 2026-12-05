@@ -46,6 +46,12 @@ export const SUSPENDED_GAP_MS = 10_000;
  * failure doubles it, up to `RECONNECT_MAX_DELAY_MS`. */
 export const QUEUE_RETRY_BASE_DELAY_MS = 1_000;
 
+/** RECOVERY_READ_TIMEOUT_MS is how long a reconciliation read may go unanswered before `apiFetchWithin` ends
+ * it as no answer. The value prices SQLite's one serialisation point, where a board read queues behind a long
+ * write transaction. It does not price a slow server.
+ * `docs/reconnection.md → Which reads are bounded, and which are not`. */
+export const RECOVERY_READ_TIMEOUT_MS = 15_000;
+
 /** First wait (ms) before a file save that got no answer is written again; each failure doubles it, up to
  * `SAVE_RETRY_MAX_DELAY_MS`. */
 export const SAVE_RETRY_BASE_DELAY_MS = 2_000;

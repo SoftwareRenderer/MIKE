@@ -3,10 +3,8 @@
     import { t } from '$lib/i18n';
     import Spinner from '$lib/components/Spinner.svelte';
     import { formatReasoningRate, generatedChars } from '$lib/utils/reasoning-rate';
+    import { useOutputRate } from '$lib/composables/use-output-rate.svelte';
     import type { ToolCallInfo } from '$lib/types';
-
-    /** The figure is an average over the whole wait, so half a second is finer than it moves. */
-    const PENDING_RATE_TICK_MS = 500;
 
     interface Props {
         reasoningContent?: string;
@@ -22,7 +20,7 @@
         resolvedReasoningOverride?: string;
         onReasoningResolved?: (content: string) => void;
         /** How much of this reasoning the server counted and never sent, while it is still arriving. */
-        reasoningPending?: { chars: number; startedAt: number };
+        reasoningPending?: { chars: number };
         /** `collapse_reasoning`: the reasoning text is meant to be read on demand, so no row opens by
          * itself. */
         collapseReasoning?: boolean;
@@ -44,34 +42,14 @@
     /** Thinking that is arriving but not shown: the count says what is happening and how fast. */
     let pending = $derived(isStreaming && withheld && !!reasoningPending && reasoningPending.chars > 0);
 
-    let pendingElapsed = $state(0);
-    // Non-reactive timerRef: state would loop this effect on itself.
-    let timerRef: ReturnType<typeof setInterval> | null = null;
+    // Priced on a tick rather than on the count frame: see `formatReasoningRate`. The sample is taken when the
+    // count first arrives, so an entry that spans calls prices only this one.
+    const thinking = useOutputRate(
+        () => (pending ? 'thinking' : null),
+        () => generatedChars({ reasoningChars: reasoningPending?.chars ?? 0, content, toolCalls }),
+    );
 
-    // Why the figure is priced on a tick rather than on the count frame: see `formatReasoningRate`.
-    $effect(() => {
-        const wait = reasoningPending;
-        const stop = () => {
-            if (timerRef !== null) {
-                clearInterval(timerRef);
-                timerRef = null;
-            }
-        };
-        if (!pending || !wait) {
-            stop();
-            return;
-        }
-        const startedAt = wait.startedAt;
-        pendingElapsed = Date.now() - startedAt;
-        if (timerRef === null) {
-            timerRef = setInterval(() => {
-                pendingElapsed = Date.now() - startedAt;
-            }, PENDING_RATE_TICK_MS);
-        }
-        return stop;
-    });
-
-    let pendingRate = $derived(pending ? formatReasoningRate(generatedChars({ reasoningChars: reasoningPending!.chars, content, toolCalls }), pendingElapsed) : '');
+    let pendingRate = $derived(pending ? formatReasoningRate(thinking.priced, thinking.waited) : '');
 
     // Withheld text opens on a click, never on its own. The heuristic belongs to the uncollapsed wire, where
     // the text was sent unasked: there it opens what reads at a glance.

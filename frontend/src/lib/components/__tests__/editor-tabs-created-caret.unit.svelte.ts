@@ -94,7 +94,9 @@ describe('the caret a created file asked for', () => {
     it('lands in the asked-for tab once its view exists', async () => {
         const { container } = renderTabs({ focusRequest: { path: CREATED, nonce: 1 } });
 
-        await waitFor(() => expect(contentOf(container, CREATED)).toBeTruthy());
+        // The editor arrives through a dynamic import, so this wait pays for CodeMirror's chunk as well
+        // as for the view. The caret wait below keeps the default budget: the chunk is loaded by then.
+        await waitFor(() => expect(contentOf(container, CREATED)).toBeTruthy(), { timeout: 5000 });
         await waitFor(() => expect(document.activeElement).toBe(contentOf(container, CREATED)));
     });
 

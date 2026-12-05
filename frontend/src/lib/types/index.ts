@@ -226,10 +226,10 @@ export interface ChatEntry {
     reasoningContent?: string;
     hasReasoning?: boolean;
     /**
-     * What a collapsed turn has instead of `reasoningContent`: how much the call has reasoned and when the
-     * reader started seeing it. The chat renders a rate from it; it is dropped with `isStreaming`.
+     * What a collapsed turn has instead of `reasoningContent`: how much the call has reasoned. The chat
+     * prices that count into a rate; it is dropped with `isStreaming`.
      */
-    reasoningPending?: { chars: number; startedAt: number };
+    reasoningPending?: { chars: number };
     isStreaming?: boolean;
     threadId?: string;
     buildLog?: {

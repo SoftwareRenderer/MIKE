@@ -43,11 +43,12 @@ export function generatedChars(parts: {
 
 /**
  * formatReasoningRate returns the average tokens per second over the measured wait, so a pause reads as a
- * slower average rather than a stall. One fraction digit below 10, none above; a wait under
- * `MIN_RATE_WINDOW_MS` answers `''`. The formatter is built per call: one at module scope caches a language.
+ * slower average rather than a stall. One fraction digit below 10, none above. It answers `''` where the wait
+ * has nothing to average — too short, or nothing produced — since `0 tok/s` would be a claim about a source
+ * that said nothing. The formatter is built per call: one at module scope caches a language.
  */
 export function formatReasoningRate(chars: number, elapsedMs: number): string {
-    if (elapsedMs < MIN_RATE_WINDOW_MS) return '';
+    if (chars <= 0 || elapsedMs < MIN_RATE_WINDOW_MS) return '';
     const seconds = elapsedMs / 1000;
     const rate = estimatedTokens(chars) / seconds;
     const digits = rate > 0 && rate < 10 ? 1 : 0;
