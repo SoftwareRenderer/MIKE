@@ -438,7 +438,6 @@ const catalog = {
     'settings.project.assistedByDesc': 'Prefill "Assisted-by: MIKE:<model>" in draft commit messages',
     'settings.project.assistedByAria': 'Assisted-by line in commit messages',
     'settings.project.gitAuthor': 'Git user name and email',
-    'settings.project.gitAuthorDesc': 'Who every commit in this project is authored as. A half left blank falls back to the server identity, then to the git config of the repository.',
     'settings.project.gitAuthorName': 'Name',
     'settings.project.gitAuthorEmail': 'Email address',
     // The placeholder when nothing names an identity anywhere.
