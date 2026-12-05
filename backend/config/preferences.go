@@ -288,6 +288,11 @@ var (
 		get: func(c *types.Config) *bool { return c.CollapseReasoning },
 		set: func(c *types.Config, v *bool) { c.CollapseReasoning = v },
 	}
+	prefFocusOnMessages = flagPref{
+		key: "focus_on_messages",
+		get: func(c *types.Config) *bool { return c.FocusOnMessages },
+		set: func(c *types.Config, v *bool) { c.FocusOnMessages = v },
+	}
 	prefReclaimIdleSandbox = flagPref{
 		key: "reclaim_idle_sandbox",
 		get: func(c *types.Config) *bool { return c.ReclaimIdleSandbox },
@@ -313,7 +318,7 @@ var (
 		prefDefaultAutoCommit, prefDefaultAutoMerge, prefDefaultSubtasksAutoMerge,
 		prefDefaultOperatingMode, prefDefaultMaxFailedTurns, prefDefaultAutoSummarizeThreshold,
 		prefHideModelBadge, prefUpdateCheckEnabled, prefRunSiblingsParallel, prefSortOldestFirst,
-		prefAutoMaximizeChatMobile, prefCollapseReasoning, prefReclaimIdleSandbox, prefLoopBreaker, prefShortcuts,
+		prefAutoMaximizeChatMobile, prefCollapseReasoning, prefFocusOnMessages, prefReclaimIdleSandbox, prefLoopBreaker, prefShortcuts,
 	}
 
 	// configRowKeys are the rows one full config read fetches in a single query. It comes from the

@@ -1,11 +1,17 @@
 <script lang="ts">
     import { t, type MessageKey } from '$lib/i18n';
-    import type { LockWait } from '$lib/types';
+    import type { LockWait, ToolCallInfo } from '$lib/types';
     import { prioritizeTask } from '$lib/api';
     import { formatQueueWait } from '$lib/utils/queue-wait';
     import Spinner from '$lib/components/Spinner.svelte';
+    import TurnWorking from './TurnWorking.svelte';
 
     interface Props {
+        /** showWait says the conversation has a wait of its own to name. The caller owns that gate because it
+         *  needs the task's status and execution state. */
+        showWait: boolean;
+        /** working is the run `workingRunForFooter()` picked. Its producing row shows here, under the wait row. */
+        working?: { toolCalls: ToolCallInfo[]; reasoningChars: number; content: string } | null;
         queuePosition: number;
         queueEstimatedWait: number;
         promptProgress: number;
@@ -21,6 +27,8 @@
     }
 
     let {
+        showWait,
+        working = null,
         queuePosition,
         queueEstimatedWait,
         promptProgress,
@@ -91,19 +99,26 @@
     }
 </script>
 
-<div class="awaiting-llm" class:retry={variant() === 'retry'}>
-    <Spinner size={12} decorative />
-    <span>{label()}</span>
-    {#if canPrioritize && projectId && taskId}
-        {#if asked}
-            <span class="prioritized" role="status">{t('chat.queue.prioritized')}</span>
-        {:else}
-            <button type="button" class="prioritize" onclick={prioritize} disabled={sending}>
-                {t('chat.queue.prioritize')}
-            </button>
+{#if showWait}
+    <div class="awaiting-llm" class:retry={variant() === 'retry'}>
+        <Spinner size={12} decorative />
+        <span>{label()}</span>
+        {#if canPrioritize && projectId && taskId}
+            {#if asked}
+                <span class="prioritized" role="status">{t('chat.queue.prioritized')}</span>
+            {:else}
+                <button type="button" class="prioritize" onclick={prioritize} disabled={sending}>
+                    {t('chat.queue.prioritize')}
+                </button>
+            {/if}
         {/if}
-    {/if}
-</div>
+    </div>
+{/if}
+{#if working}
+    <div class="awaiting-llm">
+        <TurnWorking toolCalls={working.toolCalls} reasoningChars={working.reasoningChars} content={working.content} />
+    </div>
+{/if}
 
 <style>
     .awaiting-llm {

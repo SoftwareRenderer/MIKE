@@ -19,6 +19,7 @@
     import { sandboxMountPath, taskWorktreeRoot } from '$lib/utils/path';
     import { isVimSwapFile } from '$lib/utils/file-suffix';
     import { isAnyModalOpen } from '$lib/utils/modal-state';
+    import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
     import { clearHighlightCache } from '$lib/utils/highlight-cache';
     import { createTabReturn } from '$lib/composables/use-tab-return';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
@@ -447,6 +448,14 @@
     // Floating mode reuses the mobile single-column layout.
     const mobile = $derived(floating || isMobileCtx.isMobile);
 
+    /** The chunk waits for the column that draws it; the `/diff` fetch does not — it fills the server's
+     * per-task diff cache that `/diff/file` reads. */
+    $effect(() => {
+        if (mobile && !floating && activeTab !== 'diff' && activeTab !== 'checkpoint') return;
+        if (!task || (task.status === 'backlog' && !worktreeExists)) return;
+        diffViewer.load();
+    });
+
     // The floating window floats over the board, so it keeps its own size even though
     // it shares the mobile layout.
     const chatAutoMaximizeRules = $derived<ChatAutoMaximizeRules>({
@@ -592,7 +601,7 @@
                 } else if (multiSelect.hasSelection) {
                     multiSelect.clear();
                 } else {
-                    onClose();
+                    void requestClose();
                 }
                 return;
             }
@@ -761,6 +770,14 @@
         }
     }
 
+    /** requestClose closes the task view, which takes the chat with it, so an open editor is asked about
+     *  first. A close that follows a finished action (deleted, moved to Done) does not ask: the screen the
+     *  click wanted has already moved. */
+    async function requestClose(status?: string): Promise<void> {
+        if (!await confirmDiscardUnsavedEdits()) return;
+        onClose(status);
+    }
+
     function closeOnDone(): void {
         onClose('done');
     }
@@ -815,8 +832,6 @@
         clearHighlightCache();
         diffLoading = true;
         diffReloadQueued = false;
-        // Preload the diff viewer chunk while fetching diff data
-        diffViewer.load();
         try {
             // For done tasks, fetch the diff of committed changes: branch_tip (captured at commit time) if
             // there is one, else the branch. `diffHeadRef` owns that rule, and the return path compares
@@ -936,7 +951,7 @@
             {sandboxEnabled}
             {badge}
             {task}
-            {onClose}
+            onClose={requestClose}
             onOpenTerminal={onOpenTerminal}
             onOpenExplorer={onOpenExplorer}
             onOpenTask={onOpenTask}
