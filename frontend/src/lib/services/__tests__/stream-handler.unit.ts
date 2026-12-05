@@ -1532,7 +1532,6 @@ describe('a collapsed turn announces its reasoning size, never its text', () => 
         expect(entry.hasReasoning).toBe(true);
         expect(entry.reasoningContent).toBeUndefined();
         expect(entry.reasoningPending?.chars).toBe(200);
-        expect(entry.reasoningPending?.startedAt).toBeTypeOf('number');
     });
 
     it('keeps the rate honest across a reconnect, where the replayed state frame is the newest total', () => {

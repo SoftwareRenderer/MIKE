@@ -26,7 +26,12 @@ describe('the rate of a collapsed turn', () => {
 
     it('keeps the fraction while the rate is a trickle, so a warming-up model is not zero', () => {
         expect(formatReasoningRate(40, 20000)).toBe('0.5 tok/s');
-        expect(formatReasoningRate(0, 2000)).toBe('0 tok/s');
+    });
+
+    // The row already says it is processing; `0 tok/s` would be a claim about a source that said nothing.
+    it('prices a wait over which the source produced nothing', () => {
+        expect(formatReasoningRate(0, 2000)).toBe('');
+        expect(formatReasoningRate(-40, 20_000)).toBe('');
     });
 
     it('says nothing about speed until the window is long enough to average', () => {

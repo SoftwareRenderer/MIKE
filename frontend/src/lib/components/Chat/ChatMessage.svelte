@@ -27,8 +27,7 @@
         content: string;
         reasoningContent?: string;
         hasReasoning?: boolean;
-        /** The reasoning of a collapsed turn, counted and not sent: it buys a rate, not text. */
-        reasoningPending?: { chars: number; startedAt: number };
+        reasoningPending?: { chars: number };
         isStreaming?: boolean;
         isOptimistic?: boolean;
         timestamp?: string;

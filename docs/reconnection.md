@@ -276,11 +276,10 @@ To ensure the UI correctly reflects whether a task is running, paused, or stoppe
 
 `TaskChat` reads the task row at mount to decide if it should show a "running" indicator or a "paused" bar, regardless of what the board thinks.
 
-
+- **A status is never the answer to "is it still running".** `taskIsInFlight`
   (`$lib/utils/task-utils.ts`) is, from the execution state and the turn's own markers. Its server-side
   mirror, `terminalTurnStates`, must keep agreeing with it: the two decide the same question from two
   stores, and a screen and a supervisor that disagree leave a card waiting on a turn nobody is running.
-
 
 ### A row reading the board's copy cannot be ordered against
 
