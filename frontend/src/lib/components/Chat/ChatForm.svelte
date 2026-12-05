@@ -11,7 +11,6 @@
     import { useImageAttachments } from '$lib/composables/use-image-attachments.svelte';
     import { imageSrc } from '$lib/utils/attachments';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
-    import { tick } from 'svelte';
     import { t } from '$lib/i18n';
     import Icon from '../Icon.svelte';
     import closeIcon from '$lib/assets/icons/close.svg?raw';
@@ -101,25 +100,10 @@
         textareaEl?.focus();
     }
 
-    /** Hand the draft back after a send failed for good: the submit cleared it. The box grows to fit what
-     * comes back, which is what typing does. */
+    /** restoreDraft fills the box after a send failed for good. The submit emptied it. */
     export function restoreDraft(text: string, images: Array<{ mimeType: string; data: string }> = []) {
         value = text;
         if (images.length) attachments = images as DraftAttachment[];
-        void tick().then(autoResize);
-    }
-
-    function resetHeight() {
-        if (textareaEl) {
-            textareaEl.style.height = 'auto';
-        }
-    }
-
-    function autoResize() {
-        if (textareaEl) {
-            textareaEl.style.height = 'auto';
-            textareaEl.style.height = Math.min(textareaEl.scrollHeight, 160) + 'px';
-        }
     }
 
     function handleInputFocus() {
@@ -168,7 +152,6 @@
         addImages: (accepted) => { attachments = [...attachments, ...accepted]; },
         uploadFile: (file) => uploadTaskFile(projectId, taskId, file),
         hasTask: () => !!projectId && !!taskId,
-        onChanged: autoResize,
     });
     function removeAttachment(index: number) {
         attachments = attachments.filter((_, i) => i !== index);
@@ -181,7 +164,6 @@
 
         value = '';
         attachments = [];
-        resetHeight();
         // The draft clears before onSubmit, because the component may unmount right after the submit.
         onClearDraft?.();
         onSubmit?.(msg, imageAttachments.length > 0 ? imageAttachments : undefined);
@@ -193,10 +175,6 @@
         onStop?.();
         setTimeout(() => focus(), 10);
     }
-
-    $effect(() => {
-        autoResize();
-    });
 
     $effect(() => {
         const _val = value;
@@ -252,7 +230,7 @@
             rows="1"
             onkeydown={handleKeydown}
             onpaste={intake.handlePaste}
-            oninput={() => { autoResize(); mention.handleInput(); }}
+            oninput={() => mention.handleInput()}
             onfocus={handleInputFocus}
             onblur={handleInputBlur}
         ></textarea>
@@ -375,8 +353,11 @@
     .file-input-hidden {
         display: none;
     }
+    /* The box grows to its content. The draft reaches it after this component mounts, so a height measured
+       here is the height of the empty box. `rows="1"` sizes the box where this property is unknown. */
     textarea {
         flex: 1;
+        field-sizing: content;
         min-height: 24px;
         max-height: 160px;
         resize: none;

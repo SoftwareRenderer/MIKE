@@ -227,6 +227,15 @@ images went with the message, or the task went. `chat-draft-persistence.spec.ts`
 `chat-draft-attachments-stay-deleted.spec.ts` hold each half, the text one also with a case that deletes
 while a re-read is provably in flight.
 
+### The box the draft comes back into is sized by CSS
+
+The composer's height is the stylesheet's: `field-sizing: content` on the textarea of
+`frontend/src/lib/components/Chat/ChatForm.svelte`. The component measures nothing. The text reaches the box
+after it mounted, so a height taken at mount is the height of an empty box, and the person comes back to one
+line they must scroll inside. Where `field-sizing` is unknown, the box's `rows="1"` sizes it: one line, which
+no operator has reported. `chat-form-sizing.unit.svelte.ts` fails if the component writes a height again, and
+`chat-draft-persistence.spec.ts` fails if the draft that came back leaves scrollback in its own box.
+
 ## An Unsaved Message Edit Is Not Left Silently
 
 Editing a message writes nothing until the person saves it. The new text lives only in
