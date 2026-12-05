@@ -3,6 +3,8 @@
     import { dialogStore } from '$lib/stores';
     import BaseModal from '../BaseModal.svelte';
     import Spinner from '$lib/components/Spinner.svelte';
+    import Icon from '$lib/components/Icon.svelte';
+    import refreshIcon from '$lib/assets/icons/refresh.svg?raw';
     import { t } from '$lib/i18n';
     import { streamCommitPreview } from '$lib/api/tasks';
     import { isAborted } from '$lib/api/helpers';
@@ -22,6 +24,10 @@
     let authorName = $state('');
     let authorEmail = $state('');
     let mergeTarget = $state('');
+    // The task this dialog streams its message for. The regenerate click asks the model from these
+    // after the request leaves the slot. A commit with no task has no message to generate.
+    let projectId = $state('');
+    let taskId = $state('');
     let promptProgress = $state(0);
     let resolveFn: ((value: string | null) => void) | null = $state(null);
     let textareaRef: HTMLTextAreaElement | null = $state(null);
@@ -58,6 +64,18 @@
             e.preventDefault();
             handleConfirm();
         }
+    }
+
+    let canRegenerate = $derived(!streaming && projectId !== '' && taskId !== '');
+
+    function handleRegenerate() {
+        if (!canRegenerate) return;
+        // An un-aborted stream keeps writing into the field the new one fills.
+        if (abortController) {
+            abortController.abort();
+            abortController = null;
+        }
+        startPreview(projectId, taskId);
     }
 
     function handleMessageChange() {
@@ -132,6 +150,8 @@
         if (value) {
             // Initialization happens on the first run only; a re-run would wipe the streamed tokens.
             if (streamState.count === 0) {
+                projectId = value.projectId || '';
+                taskId = value.taskId || '';
                 message = value.message || '';
                 editedMessage = value.message || '';
                 confirmOverride = value.confirmText ?? null;
@@ -225,6 +245,18 @@
                     <span class="progress-text">{t('chat.commit.generatingShort')}</span>
                 {/if}
             </div>
+        {:else if canRegenerate}
+            <div class="commit-tools">
+                <button
+                    type="button"
+                    class="regenerate-btn"
+                    onclick={handleRegenerate}
+                    aria-label={t('chat.commit.regenerate')}
+                    title={t('chat.commit.regenerate')}
+                >
+                    <Icon src={refreshIcon} width={14} height={14} />
+                </button>
+            </div>
         {/if}
 
         {#if authorName || authorEmail}
@@ -285,6 +317,46 @@
 
     .progress-text {
         flex: 1;
+    }
+
+    .commit-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+    }
+
+    .regenerate-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 28px;
+        min-height: 28px;
+        padding: 4px 6px;
+        border: none;
+        border-radius: var(--radius-sm);
+        background: none;
+        color: var(--color-text-tertiary);
+        cursor: pointer;
+        transition: background var(--dur-base) ease, color var(--dur-base) ease;
+    }
+
+    .regenerate-btn:hover {
+        background: var(--color-surface-3);
+        color: var(--color-text-primary);
+    }
+
+    .regenerate-btn:focus-visible {
+        outline: none;
+        box-shadow: var(--focus-halo);
+    }
+
+    /* On a phone the dialog is full-width, and this control is a thumb target. */
+    @media (max-width: 768px) {
+        .regenerate-btn {
+            min-width: 44px;
+            min-height: 44px;
+        }
     }
 
     .commit-meta {

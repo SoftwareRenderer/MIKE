@@ -206,9 +206,13 @@ make test-podman-state                                   # the image entrypoint'
 - Chat never disguises a system message as a user message, shows the streaming cursor only during an active
   response, and formats stats as `X tokens · Ys · Z tok/s`.
 - **Focus on messages folds a run of tool work into one counted line, and never a tool that speaks to the
-  person** — the line is the only way back to what it hides, so it is a button, not a label. A row behind the
-  line says nothing else: no model stats, no timestamp, no delete.
+  person** — the line is the only way back to what it hides, so it is a button, not a label. Its wait row opens the
+  run when pressed, and that opening is the screen's own: leaving the task folds it back. A row behind the line says
+  nothing else: no model stats, no timestamp, no delete.
   `docs/api-contract.md → A folded turn is one line`.
+- **The composer's box grows by CSS, never by a height the component measured** — the draft reaches the box
+  after it mounted, so a measured height is the height of an empty one.
+  `docs/reconnection.md → The box the draft comes back into is sized by CSS`.
 - **An unsaved message edit is never left silently** — every navigation that removes the chat asks first, and
   a control that already says discard (the form's Cancel, Escape with the caret in the field) discards
   quietly. `docs/reconnection.md → An Unsaved Message Edit Is Not Left Silently`.
