@@ -37,7 +37,6 @@ export interface ImageAttachmentsOptions {
      * canvas.
      */
     decode?: DecodeImage;
-    onChanged?: () => void;
 }
 
 export function useImageAttachments(options: ImageAttachmentsOptions) {
@@ -108,7 +107,6 @@ export function useImageAttachments(options: ImageAttachmentsOptions) {
         if (buckets.texts.length > 0) await takeTexts(buckets.texts);
         const files = [...buckets.files, ...fallback];
         if (files.length > 0) await takeFiles(files);
-        options.onChanged?.();
     }
 
     function handlePaste(e: ClipboardEvent) {
