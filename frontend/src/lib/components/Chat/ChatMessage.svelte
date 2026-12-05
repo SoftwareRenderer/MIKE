@@ -94,9 +94,8 @@
     let interleavedLayout = $derived(computeInterleavedLayout(toolCalls, effectiveReasoning, content));
 
     // True when this row would show nothing but the fold: no text, no card of its own, and the line closed.
+    // What it then leaves off the screen is the row's own decision; hiding it is the entry's.
     let foldedIntoLine = $derived(!!fold && !fold.expanded && !(content || '').trim() && fold.shown.length === 0);
-    // True when another row's line hides everything of this row, so it must take no room between the messages.
-    let behindLine = $derived(foldedIntoLine && !!fold && !fold.drawsLine);
 
     function toggleArgs(toolId: string) {
         const next = new Set(expandedArgs);
@@ -154,14 +153,15 @@
     class:user={role === 'user'}
     class:assistant={role === 'assistant'}
     class:system={role === 'system'}
-    class:behind-line={behindLine}
     data-message-id={messageId}
 >
     {@render getMessageContent()}
 </div>
 
 {#if isMobileCtx.isMobile && isEditing}
-    <dialog class="edit-dialog" bind:this={mobileEditDialog}>
+    <!-- Escape closes a native dialog by itself. cancelEdit also clears isEditing; without it the form stays
+         mounted out of sight and still reports unsaved text. -->
+    <dialog class="edit-dialog" bind:this={mobileEditDialog} oncancel={cancelEdit}>
         <div class="edit-modal">
             <div class="edit-modal-header">
                 <h3>{t('chat.message.editTitle')}</h3>
@@ -406,10 +406,6 @@
 
     .chat-message {
         padding: 12px 0;
-    }
-    /* A row another row's line hides: nothing of it shows, so it keeps no room of its own. */
-    .chat-message.behind-line {
-        display: none;
     }
     .message-wrapper {
         display: flex;

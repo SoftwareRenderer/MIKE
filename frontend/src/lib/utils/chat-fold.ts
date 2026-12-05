@@ -21,6 +21,8 @@ export interface FoldEntry {
 export interface FoldRow {
     headId: string;
     drawsLine: boolean;
+    /** Nothing of this row shows: the run's line is shut and another row draws it. */
+    hidden: boolean;
     /** The calls of this row that keep a card — see TURN_ENDING_TOOLS. */
     shown: ToolCallInfo[];
     count: number;
@@ -43,18 +45,20 @@ interface OwnFold {
 /**
  * foldRows returns what each row shows, or null where there is nothing to fold. Consecutive activity rows —
  * tool calls and reasoning with no message of their own — share one line, and the first of them draws it: five
- * calls in a row read `5 tools used` once. The head stays the first row while the run grows, so the line's
- * rate keeps averaging one wait.
+ * calls in a row read `5 tools used` once. The head stays the first row while the run grows, so the line's rate
+ * keeps averaging one wait. `runIsOpen` answers whether the reader opened that run, the only reason a row
+ * behind the line shows at all.
  */
-export function foldRows(entries: FoldEntry[]): (FoldRow | null)[] {
+export function foldRows(entries: FoldEntry[], runIsOpen: (headId: string) => boolean): (FoldRow | null)[] {
     const own = entries.map(ownFold);
     const rows: (FoldRow | null)[] = entries.map(() => null);
     let start = -1;
     const closeRun = (end: number) => {
         if (start < 0) return;
         const headId = entries[start].id;
+        const hidden = !runIsOpen(headId);
         for (let i = start; i < end; i++) {
-            rows[i] = i === start ? runHead(entries, own, start, end) : behindLine(headId);
+            rows[i] = i === start ? runHead(entries, own, start, end) : behindLine(headId, hidden);
         }
         start = -1;
     };
@@ -72,7 +76,7 @@ export function foldRows(entries: FoldEntry[]): (FoldRow | null)[] {
         // A bubble or a question card is content: this row draws its own line.
         closeRun(i);
         rows[i] = {
-            headId: entries[i].id, drawsLine: true, shown: fold.shown, count: fold.count,
+            headId: entries[i].id, drawsLine: true, hidden: false, shown: fold.shown, count: fold.count,
             toolCalls: entries[i].toolCalls ?? [], reasoningChars: foldReasoningChars(entries[i]), working: fold.working,
         };
     }
@@ -92,12 +96,30 @@ function runHead(entries: FoldEntry[], own: (OwnFold | null)[], start: number, e
         reasoningChars += foldReasoningChars(entries[i]);
         working = working || own[i]!.working;
     }
-    return { headId: entries[start].id, drawsLine: true, shown: [], count, toolCalls, reasoningChars, working };
+    return { headId: entries[start].id, drawsLine: true, hidden: false, shown: [], count, toolCalls, reasoningChars, working };
+}
+
+/**
+ * workingRunForFooter returns the run whose producing row the line under the conversation shows, or null. One
+ * place for that row means it never moves while a turn runs.
+ *
+ * The run is the newest one that draws its own line, is producing, is shut, and has a count. Two runs keep the
+ * row inside their own line, because there the row is the way back: a line with no count holds nothing else, and
+ * an open run shows the cards the row belongs beside.
+ */
+export function workingRunForFooter(rows: (FoldRow | null)[], runIsOpen: (headId: string) => boolean): FoldRow | null {
+    for (let i = rows.length - 1; i >= 0; i--) {
+        const row = rows[i];
+        if (!row?.drawsLine || !row.working || row.count === 0) continue;
+        if (runIsOpen(row.headId)) continue;
+        return row;
+    }
+    return null;
 }
 
 /** behindLine builds a row that another row's line hides. */
-function behindLine(headId: string): FoldRow {
-    return { headId, drawsLine: false, shown: [], count: 0, toolCalls: [], reasoningChars: 0, working: false };
+function behindLine(headId: string, hidden: boolean): FoldRow {
+    return { headId, drawsLine: false, hidden, shown: [], count: 0, toolCalls: [], reasoningChars: 0, working: false };
 }
 
 /**

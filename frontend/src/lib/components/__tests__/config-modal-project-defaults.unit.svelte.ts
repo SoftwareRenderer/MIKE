@@ -15,9 +15,9 @@ const TRAILER_TOGGLE = 'button[aria-label="Assisted-by line in commit messages"]
 // The project's tab is named after the open project, so this is both the fixture name and the
 // text the tab shows.
 const PROJECT_TAB = 'Atlas';
-// The two identity answers share one explanation, so the type is what tells them apart.
-const NAME_INPUT = 'input[type="text"][aria-describedby="project-git-author-desc"]';
-const EMAIL_INPUT = 'input[type="email"][aria-describedby="project-git-author-desc"]';
+// The two identity answers sit side by side in one block, so the field type is what tells them apart.
+const NAME_INPUT = '.identity-field input[type="text"]';
+const EMAIL_INPUT = '.identity-field input[type="email"]';
 
 beforeEach(() => {
     // Polyfill matchMedia (useIsMobile) for jsdom — desktop: never matches.

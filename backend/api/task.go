@@ -795,6 +795,9 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 
 	// Serialize commit-and-done per project to prevent git race conditions
 	h.boardStreamMgr.BroadcastCommitStatus(projectID, taskID, "queued")
+	// A click made on a board card, in a second browser or replayed from the offline queue has no request
+	// that finishes, so only this handler can free the project's commit slot.
+	defer h.boardStreamMgr.BroadcastCommitStatus(projectID, taskID, "released")
 	release := h.commitQueue.Acquire(projectID)
 	defer release()
 	h.boardStreamMgr.BroadcastCommitStatus(projectID, taskID, "processing")

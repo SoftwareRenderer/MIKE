@@ -763,7 +763,10 @@ func (asm *AppStreamManager) broadcastStorageUsage() {
 	}
 }
 
-// BroadcastCommitStatus sends a commit_status event to all clients of a project.
+// BroadcastCommitStatus sends a commit_status event to all clients of a project. `status` is `queued`,
+// `processing` or `released`. Only `released` empties a client's commit slot, so the operation that fills
+// one sends it from every path out.
+// docs/api-contract.md → The commit slot is released by the server, not by the click.
 func (asm *AppStreamManager) BroadcastCommitStatus(projectID, taskID, status string) {
 	asm.sendBoardPayload(projectID, appFrame(types.WSTypeCommitStatus, map[string]any{
 		"task_id": taskID,
