@@ -1,5 +1,6 @@
 import type { Board, CloneFailureInfo, Project, ProjectCounts, ProjectStats, ProjectUpdates } from '../types';
-import { API_BASE, apiFetch, apiError, csrfHeaders, readEventStream } from './helpers';
+import { API_BASE, apiFetch, apiFetchWithin, apiError, csrfHeaders, readEventStream } from './helpers';
+import { RECOVERY_READ_TIMEOUT_MS } from '$lib/constants';
 import {
     getOfflineStatus,
     enqueueAction,
@@ -236,7 +237,7 @@ export async function deleteProject(id: string, deletion?: ProjectDeletion): Pro
  *  always tries the network first: a read is what releases the queue (`api/queue.ts`). */
 export async function getBoard(projectId: string): Promise<Board> {
     try {
-        const res = await apiFetch(`${API_BASE}/projects/${projectId}/board`);
+        const res = await apiFetchWithin(RECOVERY_READ_TIMEOUT_MS, `${API_BASE}/projects/${projectId}/board`);
         if (!res.ok) throw await apiError(res, t('api.fetchBoard'));
         const data = await res.json();
         // The mirror is written for later; a write that fails costs this read nothing.

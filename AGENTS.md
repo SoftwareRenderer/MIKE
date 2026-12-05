@@ -505,7 +505,9 @@ Types: `lsp`, `ui`, `css`, `i18n`, `agent`, `llm`, `tool`.
 ## Reconnection & Offline
 
 The client distinguishes a cancellation from a lost connection and treats neither as a deadline: an abort
-never marks the app offline, and nothing in the product puts a deadline on a wait for this server.
+never marks the app offline. A wait the person started is never timed out; a read a screen reconciles with
+is, because a hung one leaves the guard it runs behind set forever.
+`docs/reconnection.md → Which reads are bounded, and which are not`.
 
 - **The reconnecting banner waits a grace period before it is painted** — a socket that comes back inside it
   is neither drawn nor announced, and the connection flag still reports the outage to everything else.
@@ -513,6 +515,9 @@ never marks the app offline, and nothing in the product puts a deadline on a wai
 - **A write queues while offline, and so does a write that got no answer** — `writeOrQueue` decides that at
   the api layer. A request carrying a plaintext secret is refused rather than queued, because the queue is
   persisted.
+- **Nothing waits on the queue without an alarm** — the pace after a send that failed arms its own retry, and
+  a replay claim ends with the page, a freeze into the back-forward cache included, because no age times a
+  claim out. `docs/reconnection.md → The Offline Queue`.
 - **An unsaved file draft carries the bytes it diverged from**, so a file that moved under it is merged on the
   way back in. A region both sides changed is painted into the buffer for the person to resolve, never
   dropped. `docs/reconnection.md → The Editor Buffer Across a Browser Being Away`.

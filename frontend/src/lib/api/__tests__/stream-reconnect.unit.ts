@@ -90,6 +90,48 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+describe('an attempt that cannot be made at all', () => {
+    it('tries again when constructing the socket throws', () => {
+        // Without a retry here the page never connects again. `reconnectNow()` cannot help either, because
+        // the socket it would replace is already `CLOSED`.
+        class RefusingSocket {
+            static OPEN = 1;
+            static CLOSED = 3;
+            static attempts = 0;
+            constructor() {
+                RefusingSocket.attempts++;
+                throw new Error('too many sockets');
+            }
+        }
+        (globalThis as any).WebSocket = RefusingSocket;
+
+        stream = createAppStream({ onReconnectScheduled: (at) => waits.push(at - Date.now()) });
+
+        expect(RefusingSocket.attempts).toBe(1);
+        expect(waits).toEqual([1000]);
+
+        // The scheduled retry makes a socket once the wait elapses.
+        (globalThis as any).WebSocket = FakeSocket;
+        vi.advanceTimersByTime(1000);
+        expect(sockets()).toBe(1);
+    });
+
+    it('retires an opened socket whose open handler threw, instead of keeping one subscribed to nothing', () => {
+        stream = createAppStream({
+            onReconnectScheduled: (at) => waits.push(at - Date.now()),
+            onConnected: (connected: boolean) => { if (connected) throw new Error('a handler that broke'); },
+        });
+        const opened = last();
+
+        opened.open();                                  // the throw happens inside `onopen`
+
+        expect(opened.closed).toBe(true);               // retired, not kept as healthy
+        expect(waits).toEqual([1000]);                  // the ladder owns the connection again
+        vi.advanceTimersByTime(1000);
+        expect(sockets()).toBe(2);
+    });
+});
+
 describe('the retry ladder', () => {
     it('doubles while the page is running, up to the ceiling', () => {
         start();
@@ -150,6 +192,18 @@ describe('an attempt asked for by evidence', () => {
         stream!.reconnectNow();
         stream!.reconnectNow();
         expect(sockets()).toBe(before);
+    });
+
+    it('replaces a socket that is closed but has not reported it yet', () => {
+        start();
+        const before = sockets();
+        // The browser reaches `CLOSED` before its handler runs, and `dropIfSilent` declines a socket that is
+        // already closed. The banner's Connect would otherwise do nothing.
+        last().readyState = FakeSocket.CLOSED;
+
+        stream!.reconnectNow();
+
+        expect(sockets()).toBe(before + 1);
     });
 
     it('replaces an attempt that never completed its handshake', () => {

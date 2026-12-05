@@ -1,5 +1,6 @@
 import type { ChatTurn, MemoryAlertAckPayload, Task, TaskMessage, TaskSyncDigest } from '../types';
-import { API_BASE, apiFetch, apiError, generateId, readEventStream } from './helpers';
+import { API_BASE, apiFetch, apiFetchWithin, apiError, generateId, readEventStream } from './helpers';
+import { RECOVERY_READ_TIMEOUT_MS } from '$lib/constants';
 import { setBoardCache, getBoardCache, messagesCacheKey, messageFullCacheKey } from '../storage';
 import { mergeCachedRows } from '../utils/chat-window';
 import { markCached } from './cache';
@@ -47,7 +48,7 @@ export async function createTask(projectId: string, task: Partial<Task>, clientT
 }
 
 export async function getTask(projectId: string, taskId: string): Promise<Task> {
-    const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}`);
+    const res = await apiFetchWithin(RECOVERY_READ_TIMEOUT_MS, `${API_BASE}/projects/${projectId}/tasks/${taskId}`);
     if (!res.ok) throw await apiError(res, t('api.taskNotFound'));
     return res.json();
 }
@@ -57,7 +58,7 @@ export async function getTask(projectId: string, taskId: string): Promise<Task> 
  * offline mirror: a stored digest would turn "could not ask" into "nothing moved".
  */
 export async function getTaskSync(projectId: string, taskId: string): Promise<TaskSyncDigest> {
-    const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/sync`);
+    const res = await apiFetchWithin(RECOVERY_READ_TIMEOUT_MS, `${API_BASE}/projects/${projectId}/tasks/${taskId}/sync`);
     if (!res.ok) throw await apiError(res, t('api.fetchTaskSync'));
     return res.json();
 }
@@ -274,7 +275,8 @@ export async function getTaskMessages(
     // An older page is a slice of the thread: its bytes say nothing about the rows above it.
     const ifNoneMatch = before ? '' : knownRevision;
     try {
-        const res = await apiFetch(
+        const res = await apiFetchWithin(
+            RECOVERY_READ_TIMEOUT_MS,
             `${API_BASE}/projects/${projectId}/tasks/${taskId}/messages${suffix}`,
             ifNoneMatch ? { headers: { 'If-None-Match': ifNoneMatch } } : undefined,
         );
