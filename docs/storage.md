@@ -167,6 +167,10 @@ A range over `task_messages.created_at` therefore never takes its floor from tha
 a floor captures the instant at the moment it decides, and
 `TestSummarizationRedatesNothingThatPredatesIt` is what catches a floor read back instead.
 
+`tasks.committed_at` is such a floor: the commit message is written from the thread rows after it
+(docs/commit-and-done.md), so the column is stored through `formatMessageTime` rather than `ptrTime`, and
+`backend/store/tasks_committed_at_test.go` pins that text.
+
 ## A conversation is read in the order it was written
 
 `idx_task_messages_thread_time(thread_id, created_at)` and `idx_task_messages_task_time(task_id, created_at)`

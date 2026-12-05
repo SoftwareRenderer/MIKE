@@ -329,13 +329,12 @@ func (m *mergeOrchestrator) ResolveMergeTarget(projectID string, task *types.Tas
 	return project.OriginBranch
 }
 
-// GenerateCommitMessage writes the task's commit message from the conversation. Each contributing model gets
-// an Assisted-by line when the project enables it.
+// GenerateCommitMessage writes the task's commit message from the rows commitWindow() picks. Each
+// contributing model gets an Assisted-by line when the project enables it.
 func (m *mergeOrchestrator) GenerateCommitMessage(ctx context.Context, task *types.Task) string {
 	assistedBy := m.assistedByEnabled(task.ProjectID)
-	taskMsgs, _ := m.store.GetTaskMessages(task.ID, task.CurrentThreadID)
-	conversation := BuildConversationFromTaskMessages(taskMsgs)
-	commitMsg := m.generateCommitMessageLLM(ctx, task, commitContextText(conversation), assistedBy)
+	window := m.commitWindow(task)
+	commitMsg := m.generateCommitMessageLLM(ctx, task, window, assistedBy)
 	// The LLM's generic answer when it could not run; the title says more.
 	if commitMsg == "file changes" && task.Title != "" {
 		commitMsg = task.Title
@@ -343,7 +342,7 @@ func (m *mergeOrchestrator) GenerateCommitMessage(ctx context.Context, task *typ
 
 	var models []string
 	if assistedBy {
-		models = collectUniqueModels(taskMsgs)
+		models = collectUniqueModels(window.rows)
 		if len(models) == 0 {
 			if task.ModelName != "" {
 				models = []string{task.ModelName}
@@ -354,6 +353,18 @@ func (m *mergeOrchestrator) GenerateCommitMessage(ctx context.Context, task *typ
 	}
 
 	return buildCommitMessageWithAssistedBy(commitMsg, models)
+}
+
+// commitWindow reads the window from the store. It takes the boundary from the stored row, not the
+// caller's copy, which a run can hold from before a click committed. A task that cannot be read keeps its
+// whole window.
+func (m *mergeOrchestrator) commitWindow(task *types.Task) commitWindow {
+	rows, _ := m.store.GetTaskMessages(task.ID, task.CurrentThreadID)
+	stored, err := m.store.GetTaskByID(task.ID)
+	if err != nil || stored == nil {
+		return commitWindow{rows: rows}
+	}
+	return commitWindow{rows: sinceLastCommit(rows, stored.CommittedAt), committed: stored.CommittedAt}
 }
 
 // assistedByEnabled reads the project's Assisted-by trailer preference.
@@ -375,17 +386,21 @@ func (m *mergeOrchestrator) authorIdentity(projectID string) git.Identity {
 	return git.ProjectIdentity(name, email)
 }
 
-// generateCommitMessageLLM asks the model for the message, and falls back to the task's title, with
-// Assisted-by when enabled, when the prompt will not render or the call fails: a title-only commit is
-// still worth making.
-func (m *mergeOrchestrator) generateCommitMessageLLM(ctx context.Context, task *types.Task, turnText string, assistedBy bool) string {
+// generateCommitMessageLLM asks the model for the message. It falls back to the task's title, with
+// Assisted-by when enabled, when the prompt will not render, when the call fails, or when the window has
+// nothing to describe. A title-only commit is still worth making.
+func (m *mergeOrchestrator) generateCommitMessageLLM(ctx context.Context, task *types.Task, window commitWindow, assistedBy bool) string {
+	turnText := window.text()
 	serverURL, modelName, _ := m.utilityTarget(task)
-	if serverURL == "" || modelName == "" {
-		return "file changes"
-	}
 	fallback := task.Title
 	if assistedBy {
 		fallback = buildCommitMessageWithAssistedBy(task.Title, []string{modelName})
+	}
+	if serverURL == "" || modelName == "" {
+		return "file changes"
+	}
+	if window.blank(turnText) {
+		return fallback
 	}
 
 	labelMessages, err := buildCommitMessages(turnText)
@@ -421,22 +436,27 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 		return
 	}
 
-	taskMsgs, _ := m.store.GetTaskMessages(taskID, task.CurrentThreadID)
-	conversation := BuildConversationFromTaskMessages(taskMsgs)
-	turnText := commitContextText(conversation)
+	window := m.commitWindow(task)
+	turnText := window.text()
+
+	var models []string
+	if m.assistedByEnabled(task.ProjectID) {
+		models = collectUniqueModels(window.rows)
+		if len(models) == 0 {
+			models = []string{task.ModelName}
+		}
+	}
+
+	if window.blank(turnText) {
+		_ = s.Event("done", fmt.Sprintf("{\"content\":%q}", buildCommitMessageWithAssistedBy(fallback, models)))
+		return
+	}
+
 	labelMessages, err := buildCommitMessages(turnText)
 	if err != nil {
 		logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("commit message prompt: %v", err)
 		_ = s.Event("done", fmt.Sprintf("{\"content\":%q}", fallback))
 		return
-	}
-
-	var models []string
-	if m.assistedByEnabled(task.ProjectID) {
-		models = collectUniqueModels(taskMsgs)
-		if len(models) == 0 {
-			models = []string{task.ModelName}
-		}
 	}
 
 	var sb strings.Builder

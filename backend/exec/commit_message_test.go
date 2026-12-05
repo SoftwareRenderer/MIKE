@@ -3,11 +3,14 @@ package exec
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"mike/backend/httputil"
 	"mike/backend/types"
 )
 
@@ -276,5 +279,142 @@ func TestGenerateCommitMessage_SendsTheRenderedTemplate(t *testing.T) {
 	}
 	if !strings.Contains(sent[1].Content, "Pinned the flush window in the writer.") {
 		t.Errorf("user message lost the transcript: %.120q", sent[1].Content)
+	}
+}
+
+// seedReviewedTurn writes one turn into the thread at the given instant: the instruction, the assistant's
+// answer, and the request_review call that summarizes it.
+func seedReviewedTurn(t *testing.T, te *TaskExecutor, taskID string, at time.Time, instruction, summary string) {
+	t.Helper()
+	assistantID := "a-" + instruction
+	rows := []types.TaskMessage{
+		{ID: "u-" + instruction, TaskID: taskID, Role: "user", Content: instruction, CreatedAt: at},
+		{ID: assistantID, TaskID: taskID, Role: "assistant", Content: "worked on it", CreatedAt: at.Add(time.Second)},
+		{
+			ID:             "c-" + instruction,
+			TaskID:         taskID,
+			Role:           "tool_call",
+			AssistantMsgID: assistantID,
+			ToolCalls:      fmt.Sprintf(`{"tool_id":%q,"tool_name":"request_review","raw_args":%q}`, "c-"+instruction, fmt.Sprintf(`{"summary":%q}`, summary)),
+			ToolResult:     `{"output":"review requested","success":true}`,
+			CreatedAt:      at.Add(time.Second),
+		},
+	}
+	for _, row := range rows {
+		if err := te.store.CreateTaskMessage(&row); err != nil {
+			t.Fatalf("seed %s row: %v", row.Role, err)
+		}
+	}
+}
+
+// TestGenerateCommitMessage_ReadsTheWorkAfterTheLastCommit: a reopened task's message comes from the turns
+// after its commit. The opening instruction and the committed work's review summary are both out: repeating
+// them would describe work the branch already holds.
+func TestGenerateCommitMessage_ReadsTheWorkAfterTheLastCommit(t *testing.T) {
+	te, task := commitTrailerExecutor(t, nil, "Make the ceiling per-provider", nil)
+	before := time.Now().UTC().Add(-time.Hour)
+	after := time.Now().UTC().Add(-time.Minute)
+	seedReviewedTurn(t, te, task.ID, before, "Add the retry loop", "Added bounded retry with backoff")
+	seedReviewedTurn(t, te, task.ID, after, "Now make the ceiling per-provider", "Made the ceiling per-provider")
+	committed := before.Add(30 * time.Minute)
+	if err := te.store.SetTaskCommittedAt(task.ID, task.ProjectID, committed); err != nil {
+		t.Fatalf("stamp the commit: %v", err)
+	}
+
+	var sent []types.ChatMessage
+	te.merge.chatCompletion = func(_ context.Context, _, _ string, msgs []types.ChatMessage, _ *ChatCompletionOpts) (*types.ChatUsage, string, error) {
+		sent = msgs
+		return nil, "Make the ceiling per-provider", nil
+	}
+
+	if got := te.merge.GenerateCommitMessage(context.Background(), task); got != "Make the ceiling per-provider" {
+		t.Fatalf("commit message %q", got)
+	}
+	if len(sent) != 2 {
+		t.Fatalf("the generator was sent %d messages, want 2", len(sent))
+	}
+	transcript := sent[1].Content
+	for _, want := range []string{"Now make the ceiling per-provider", "Made the ceiling per-provider"} {
+		if !strings.Contains(transcript, want) {
+			t.Errorf("the transcript lost the post-commit %q:\n%s", want, transcript)
+		}
+	}
+	for _, gone := range []string{"Add the retry loop", "Added bounded retry with backoff"} {
+		if strings.Contains(transcript, gone) {
+			t.Errorf("the transcript still carries %q, which the previous commit already named:\n%s", gone, transcript)
+		}
+	}
+}
+
+// TestGenerateCommitMessage_BlankWindowAfterTheCommitIsTheTitle: a reopened task asks for a message with no
+// turn after its commit. The title answers, no provider is called, and the project's Assisted-by line still
+// applies.
+func TestGenerateCommitMessage_BlankWindowAfterTheCommitIsTheTitle(t *testing.T) {
+	on, off := true, false
+	for _, tc := range []struct {
+		name        string
+		assistedBy  *bool
+		wantTrailer bool
+	}{
+		{"without the trailer it is the bare title", &off, false},
+		{"with the trailer the contributing model is named", &on, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			te, task := commitTrailerExecutor(t, tc.assistedBy, "a label from a provider that should not run", nil)
+			seedReviewedTurn(t, te, task.ID, time.Now().UTC().Add(-time.Hour), "Add the retry loop", "Added bounded retry with backoff")
+			if err := te.store.SetTaskCommittedAt(task.ID, task.ProjectID, time.Now().UTC()); err != nil {
+				t.Fatalf("stamp the commit: %v", err)
+			}
+
+			asked := false
+			te.merge.chatCompletion = func(context.Context, string, string, []types.ChatMessage, *ChatCompletionOpts) (*types.ChatUsage, string, error) {
+				asked = true
+				return nil, "a label from a provider that should not run", nil
+			}
+
+			got := te.merge.GenerateCommitMessage(context.Background(), task)
+			if asked {
+				t.Error("a window with nothing after the commit still asked the provider")
+			}
+			if !strings.HasPrefix(got, "Fix the parser") {
+				t.Errorf("commit message %q, want the task's title", got)
+			}
+			if strings.Contains(got, "Assisted-by") != tc.wantTrailer {
+				t.Errorf("commit message %q, want the trailer: %t", got, tc.wantTrailer)
+			}
+		})
+	}
+}
+
+// TestStreamCommitMessage_BlankWindowAfterTheCommitIsTheTitle: the preview stream reads the same window as
+// the commit itself, so a row that predates the commit never reaches the provider.
+func TestStreamCommitMessage_BlankWindowAfterTheCommitIsTheTitle(t *testing.T) {
+	te, task := commitTrailerExecutor(t, nil, "a label from a provider that should not run", nil)
+	seedReviewedTurn(t, te, task.ID, time.Now().UTC().Add(-time.Hour), "Add the retry loop", "Added bounded retry with backoff")
+	if err := te.store.SetTaskCommittedAt(task.ID, task.ProjectID, time.Now().UTC()); err != nil {
+		t.Fatalf("stamp the commit: %v", err)
+	}
+
+	asked := false
+	te.merge.streamCompletion = func(context.Context, string, string, []types.ChatMessage, types.StreamCallback, types.PromptProgressCallback) (*types.ChatUsage, error) {
+		asked = true
+		return nil, nil
+	}
+
+	rr := httptest.NewRecorder()
+	sse, ok := httputil.NewSSE(rr)
+	if !ok {
+		t.Fatal("the recorder cannot carry an SSE stream")
+	}
+	te.merge.StreamCommitMessage(sse, task.ID, task)
+
+	if asked {
+		t.Error("the preview stream asked the provider about a window with nothing after the commit")
+	}
+	if !strings.Contains(rr.Body.String(), "Fix the parser") {
+		t.Errorf("the stream ended without the task's title: %s", rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "Added bounded retry") {
+		t.Errorf("the stream carried the pre-commit transcript: %s", rr.Body.String())
 	}
 }

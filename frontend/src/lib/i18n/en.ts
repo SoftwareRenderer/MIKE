@@ -438,7 +438,6 @@ const catalog = {
     'settings.project.assistedByDesc': 'Prefill "Assisted-by: MIKE:<model>" in draft commit messages',
     'settings.project.assistedByAria': 'Assisted-by line in commit messages',
     'settings.project.gitAuthor': 'Git user name and email',
-    'settings.project.gitAuthorDesc': 'Who every commit in this project is authored as. A half left blank falls back to the server identity, then to the git config of the repository.',
     'settings.project.gitAuthorName': 'Name',
     'settings.project.gitAuthorEmail': 'Email address',
     // The placeholder when nothing names an identity anywhere.
@@ -1102,6 +1101,12 @@ const catalog = {
     'app.sidebar.openProjectTitle': 'Open project: {name}',
     'app.sidebar.openProjectSandboxedTitle': 'Open project: {name} (sandboxed)',
 
+    // ── App/TopBar.svelte ──
+    'app.topbar.reviewBadge': {
+        one: '{count} task waiting in Review',
+        other: '{count} tasks waiting in Review',
+    },
+
     // ── LoginModal.svelte ──
     // Pre-auth, so this comes from the bundled en catalog: no fetch, no extension load.
     'app.login.signIn': 'Sign in',
@@ -1679,8 +1684,9 @@ const catalog = {
     'chat.reasoning.processing': 'Processing',
     'chat.reasoning.rate': '{rate} tok/s',
 
-    // ── Chat/TurnWorking.svelte — the spinner row a producing run shows ──
+    // ── Chat/TurnWorking.svelte — the row a busy folded run shows ──
     'chat.fold.processing': 'Processing',
+    'chat.fold.waitingForTools': 'Waiting for tool calls to complete',
 
     // ── Chat/TurnFold.svelte — the one line a folded turn leaves behind ──
     // The count sits inside the phrase, so the plural table lives here.
@@ -1723,6 +1729,11 @@ const catalog = {
     // ── Chat/EditForm.svelte ──
     'chat.edit.contentAria': 'Edit message content',
     'chat.edit.cancelEditing': 'Cancel editing',
+
+    // ── services/unsaved-edits.ts — the question asked before a navigation removes an open editor. Its
+    // buttons are `app.discard` and `app.keepEditing`. ──
+    'chat.edit.unsavedTitle': 'Discard this edit?',
+    'chat.edit.unsavedMessage': 'This message has an unsaved edit. Leaving now discards it.',
 
     // ── Chat/ChatForm.svelte ──
     /** Shown only when the caller passes no placeholder. */

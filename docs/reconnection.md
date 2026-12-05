@@ -227,6 +227,38 @@ images went with the message, or the task went. `chat-draft-persistence.spec.ts`
 `chat-draft-attachments-stay-deleted.spec.ts` hold each half, the text one also with a case that deletes
 while a re-read is provably in flight.
 
+## An Unsaved Message Edit Is Not Left Silently
+
+Editing a message writes nothing until the person saves it. The new text lives only in
+`frontend/src/lib/components/Chat/EditForm.svelte`, so a navigation that removes the chat removes that text
+with it. Every such navigation asks one question first, in one dialog: discard the edit, or keep it.
+
+- **Asks:** closing the task view (its close button, Escape, browser Back), opening another task, opening
+  that task's explorer, switching thread, and a reload or a closed tab.
+- **Does not ask:** a control that already says discard — the form's Cancel button, and Escape with the caret
+  in the field. A close that follows a finished action (deleted, moved to Done) does not ask either: the
+  screen the click wanted has already moved.
+
+`frontend/src/lib/services/unsaved-edits.ts` holds the question. The editor registers a predicate while its
+text or its tray differs from the stored row's, and `messageEditIsDirty`
+(`frontend/src/lib/utils/chat-entries.ts`) is the only home of that reading. A navigation that finds no
+editor registered proceeds without asking. A discarded edit is not kept: the warning is the whole service,
+and no draft store holds the text.
+
+A reload or a closed tab is the one navigation the app does not run. It answers with the browser's own
+prompt, so the catalog holds no copy for it. A Back has already happened before the app sees it, so the app
+answers it instead of blocking it: a refusal writes the previous address back and keeps the chat, and an
+acceptance applies the new address like any other navigation. `handleThreadSwitch`
+(`frontend/src/lib/components/Chat/TaskChat.svelte`) asks about a thread switch instead, so a Back that moves
+only the `thread` param is asked about once.
+
+Tests: `frontend/src/lib/services/__tests__/unsaved-edits.unit.ts`,
+`frontend/src/lib/components/__tests__/chat-message-edit-guard.unit.svelte.ts` and the `messageEditIsDirty`
+cases of `frontend/src/lib/utils/__tests__/chat-entries.unit.ts`; `make test-frontend` runs all three. The
+navigations themselves — the close button, the Escape that closes the view, a refused Back — are browser
+behaviour: `frontend/tests/e2e/chat-edit-unsaved-guard.spec.ts` holds them, and
+`make test-e2e SPECS=chat-edit-unsaved-guard` runs them.
+
 ## Execution State Sync
 
 To ensure the UI correctly reflects whether a task is running, paused, or stopped, the app uses a hierarchy of truth:
@@ -279,9 +311,11 @@ The server does not time out slow clients. Instead:
 
 `make test-frontend` runs the unit files below; `make test-e2e SPECS=ws-stale-reconnect` runs the specs.
 
-- **E2E Tests**: `ws-stale-reconnect.spec.ts` (the banner, the wake-up refresh, and the board and chat holding what the server wrote while the window was away), `away-and-back.spec.ts`, `away-window-chat.spec.ts`, `return-transcript-order.spec.ts`, `sync-return-freshness.spec.ts`, `focus-return-review.spec.ts`, `offline-mode-cached-board.spec.ts`, `offline-send-queue.spec.ts`, `editor-external-change.spec.ts`, `chat-draft-persistence.spec.ts` and `chat-draft-attachments-stay-deleted.spec.ts`.
+- **E2E Tests**: `ws-stale-reconnect.spec.ts` (the banner, the wake-up refresh, and the board and chat holding what the server wrote while the window was away), `away-and-back.spec.ts`, `away-window-chat.spec.ts`, `return-transcript-order.spec.ts`, `sync-return-freshness.spec.ts`, `focus-return-review.spec.ts`, `offline-mode-cached-board.spec.ts`, `offline-send-queue.spec.ts`, `editor-external-change.spec.ts`, `chat-draft-persistence.spec.ts`, `chat-draft-attachments-stay-deleted.spec.ts` and
+  `chat-edit-unsaved-guard.spec.ts`.
 - **Unit Tests**: `connection-restored.unit.svelte.ts`, `reconnect-banner.unit.svelte.ts`,
-  `task-events-delivery.unit.svelte.ts`, `stream-subscription.unit.ts`, `chat-history-merge.unit.ts`, `session-boot.unit.svelte.ts`, and for the editor buffer `editor-merge.unit.ts`, `editor-conflict.unit.ts`, `editor-draft-merge-on-open.unit.svelte.ts`, `editor-buffer-persistence.unit.svelte.ts`, `storage-editor-draft.unit.ts`, and for the chat draft `chat-draft.unit.ts`.
+  `task-events-delivery.unit.svelte.ts`, `stream-subscription.unit.ts`, `chat-history-merge.unit.ts`, `session-boot.unit.svelte.ts`, and for the editor buffer `editor-merge.unit.ts`, `editor-conflict.unit.ts`, `editor-draft-merge-on-open.unit.svelte.ts`, `editor-buffer-persistence.unit.svelte.ts`, `storage-editor-draft.unit.ts`, and for the chat draft `chat-draft.unit.ts`, and for an unsaved message edit
+  `unsaved-edits.unit.ts` and `chat-message-edit-guard.unit.svelte.ts`.
 - **Unit Tests for what an explorer remembers**: `storage-explorer-records.unit.ts`,
   `explorer-records.unit.ts` and `explorer-core.unit.svelte.ts`. `make test-e2e SPECS=editor-tabs` runs
   `editor-tabs.spec.ts`, whose last two specs keep two task records and the project's apart across a switch,

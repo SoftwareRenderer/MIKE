@@ -1,6 +1,7 @@
 import type { ChatEntry, Thread, ToolCallInfo } from '$lib/types';
 import { t } from '$lib/i18n';
 import { PENDING_SEND_ID_PREFIX } from './pending-sends';
+import { sameAttachments } from './chat-draft';
 
 /** Checkpoint state for a single entry.
  *
@@ -65,6 +66,18 @@ export function editSubmitAction(args: {
     if (args.taskStatus === 'backlog') return 'save';
     if (!args.isFirstUserMessage && args.isLastUserMessage) return 'send';
     return 'fork';
+}
+
+/** messageEditIsDirty reports whether an open editor holds a change: text differing from the stored row after
+ *  the trim a submit applies, or a tray differing from the row's own. */
+export function messageEditIsDirty(args: {
+    originalContent: string;
+    content: string;
+    originalAttachments?: Array<{ mimeType: string; data: string }>;
+    attachments: Array<{ mimeType: string; data: string }>;
+}): boolean {
+    if (args.content.trim() !== args.originalContent.trim()) return true;
+    return !sameAttachments(args.originalAttachments ?? [], args.attachments);
 }
 
 /** The entry a `user_message` echo renames to its row id: the optimistic id while it is still on screen, else
