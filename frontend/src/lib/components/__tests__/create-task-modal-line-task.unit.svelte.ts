@@ -103,13 +103,13 @@ describe('CreateTaskModal — line-task variant (gutter line selection)', () => 
         await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
     });
 
-    it('keeps the single Create Task button and no auto-start toggle in the default variant', async () => {
+    it('keeps the single Create Task button in the default variant', async () => {
         const { container, queryByRole } = render(CreateTaskModal, {
             props: { ...baseProps, initialPrompt: LINE_PROMPT },
         });
         expect(queryByRole('button', { name: /Create in background/ })).toBeNull();
         expect(queryByRole('button', { name: /Create and Open Task/ })).toBeNull();
         expect(container.querySelector('.modal-footer .btn-primary')?.textContent).toContain('Create Task');
-        expect(autoStartToggle(container)).toBeNull();
+        // create-task-modal-auto-start.unit.svelte.ts owns the toggle; this case owns the button shape.
     });
 });
