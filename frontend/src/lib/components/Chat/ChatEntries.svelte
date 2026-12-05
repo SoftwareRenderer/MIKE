@@ -166,13 +166,18 @@
     }
 
     // The fold is decided over the whole conversation: consecutive activity rows share one line, so no row
-    // can decide alone whether it draws one.
+    // can decide alone whether it draws one, or whether another row's line hides it.
     function foldViewsFor(list: ChatEntry[]): (FoldRow | null)[] {
         if (appStore.config?.focus_on_messages !== true) return list.map(() => null);
-        return foldRows(list.map(foldInput));
+        return foldRows(list.map(foldInput), headId => focusExpandedOverrides[headId] === true);
     }
 
     const foldViews = $derived(foldViewsFor(entries));
+
+    /** Whether another row's line hides this one, so its entry must take no room at all. */
+    function entryHidden(entryIdx: number): boolean {
+        return foldViews[entryIdx]?.hidden === true;
+    }
 
     // canPrioritize() owns the rule: only the queue a click reorders is a wait this line can speak about.
     const prioritizable = $derived(canPrioritize({ queuePosition, lockWait, taskStatus, taskExecutionState }));
@@ -510,7 +515,7 @@
                     <!-- The gap is said in words: a spacer guessing at the height of unread rows would move the reader. -->
                     <p class="history-notice" role="status">{t('chat.entries.loadingEarlierRows')}</p>
                 {/if}
-                <div class="chat-entry" data-entry-id={entry.id}>
+                <div class="chat-entry" class:behind-line={entryHidden(entryIdx)} data-entry-id={entry.id}>
                 {#if entry.role === 'user'}
                     {#if meta.cpThread || meta.cpState}
                         <div>
@@ -719,6 +724,11 @@
     .chat-entry {
         content-visibility: auto;
         contain-intrinsic-size: auto 64px;
+    }
+    /* A row another row's line hides takes no room: display:none is the only hide that `contain-intrinsic-size`
+       above does not turn into reserved blank space. */
+    .chat-entry.behind-line {
+        display: none;
     }
     .chat-sticky-header {
         position: absolute;

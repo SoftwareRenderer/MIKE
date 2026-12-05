@@ -135,6 +135,26 @@ describe('a folded turn', () => {
         expect(container.querySelector('.spinner')).toBeTruthy();
     });
 
+    it('puts the wait on its own row below the count', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderAssistant({
+            isStreaming: true,
+            hasReasoning: true,
+            reasoningContent: 'x'.repeat(4000),
+            toolCalls: [call('tc-1', 'bash', { isPending: true, startedAt: 1_000_000 })],
+        });
+        await flush();
+
+        // The count is the anchor: the spinner row comes and goes beside it, never inside it.
+        const rows = Array.from(container.querySelectorAll('.turn-fold-row'));
+        expect(rows).toHaveLength(2);
+        expect(rows[0].classList.contains('turn-fold-count')).toBe(true);
+        expect(rows[0].textContent?.trim()).toBe('1 tool used');
+        expect(rows[1].classList.contains('turn-fold-working')).toBe(true);
+        expect(rows[1].textContent).toContain('Processing');
+        expect(rows[1].querySelector('.spinner')).toBeTruthy();
+    });
+
     it('stops spinning once the answer is on screen', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const container = renderAssistant({
@@ -149,6 +169,7 @@ describe('a folded turn', () => {
         const fold = container.querySelector('.turn-fold');
         expect(fold?.textContent?.trim()).toBe('5 tools used');
         expect(fold?.querySelector('.spinner')).toBeNull();
+        expect(container.querySelectorAll('.turn-fold-row')).toHaveLength(1);
     });
 
     it('draws the line under the message it stands for', async () => {
@@ -234,10 +255,13 @@ describe('a run of activity rows', () => {
         const container = renderRows([activity(1), activity(2)]);
         await flush();
 
-        const rows = Array.from(container.querySelectorAll<HTMLElement>('.chat-message'));
-        expect(rows.map(row => row.classList.contains('behind-line'))).toEqual([false, true]);
-        // The hidden row stays mounted, so opening the line shows it without a rebuild.
-        expect(Array.from(container.querySelectorAll('.chat-entry'))).toHaveLength(2);
+        // The entry, not the message, carries the hide: `.chat-entry` reserves its last size once the browser
+        // skips it, so a row hidden from inside it would leave a block of blank space behind.
+        const entries = Array.from(container.querySelectorAll<HTMLElement>('.chat-entry'));
+        expect(entries.map(entry => entry.classList.contains('behind-line'))).toEqual([false, true]);
+        expect(container.querySelectorAll('.chat-message.behind-line')).toHaveLength(0);
+        // Still mounted, so opening the line shows the row without a rebuild.
+        expect(entries.map(entry => entry.dataset.entryId)).toEqual(['row-0', 'row-1']);
     });
 
     it('splits the run where a question card is shown', async () => {
@@ -252,6 +276,18 @@ describe('a run of activity rows', () => {
         const texts = Array.from(container.querySelectorAll('.turn-fold')).map(el => el.textContent?.trim());
         expect(texts).toEqual(['2 tools used', '1 tool used', '3 tools used']);
         expect(container.querySelector('.tool-result-question')?.textContent).toContain('Which one?');
+    });
+
+    it('hides a long chain without leaving blank space', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const chain = Array.from({ length: 30 }, (_, i) => activity(1, { toolCalls: [call(`c${i}`, 'bash')] }));
+        const container = renderRows(chain);
+        await flush();
+
+        // One line for the chain, and no entry left laid out but empty: that is what a 30-call run reads as.
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
+        expect(container.querySelectorAll('.turn-fold-count')?.[0].textContent?.trim()).toBe('30 tools used');
+        expect(container.querySelectorAll('.chat-entry:not(.behind-line)')).toHaveLength(1);
     });
 
     it('breaks the run at a message of its own', async () => {
@@ -273,7 +309,7 @@ describe('a run of activity rows', () => {
 
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(3);
         expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
-        expect(container.querySelectorAll('.chat-message.behind-line')).toHaveLength(0);
+        expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(0);
     });
 });
 

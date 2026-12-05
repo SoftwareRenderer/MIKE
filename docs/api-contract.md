@@ -690,16 +690,19 @@ question behind a count. A turn holding only such a call gets no line at all.
 
 Consecutive assistant rows carrying nothing but tool work are one wait, so they share one line. The first of
 them draws it and carries the summed count, the calls and the reasoning characters. The rows behind it are
-hidden, not unmounted, so expanding reads them back instead of rebuilding them. A row with a message of its own,
-or a question card, is not part of a run and draws its own line. The open state is keyed by the row that draws
-the line, and `ChatEntries.svelte` holds it, so a scroll-driven remount does not shut the run.
+hidden, not unmounted, so expanding reads them back instead of rebuilding them. The hide belongs to the row's
+entry, never to its message: an entry the browser skips reserves its last size, so a chain hidden from inside
+leaves a column of blank space where the pinned reader sits. A row with a message of its own, or a question
+card, is not part of a run and draws its own line. The open state is keyed by the row that draws the line, and
+`ChatEntries.svelte` holds it, so a scroll-driven remount does not shut the run.
 
 The line names what it hides (`5 tools used`) and is a button, never a label: it is the only way back to the
 cards and reasoning behind it. While the turn produces what the line hides — no plain text of its own on screen
-yet — the line also shows the spinner and the averaged rate, so a reader who cannot see the text is not left
-with silence. A row whose every byte sits behind a line shows no model stats, no timestamp and no delete. The
-conversation keeps its regenerate button, and opening the line restores the normal layout, interleaved
-reasoning included.
+yet — a second row of the same button carries the spinner and the averaged rate. A reader who cannot see
+the text is then not left with silence. That row is separate because the count is what the reader watches: one line with
+both would slide the count sideways twice per turn. A row whose every byte sits behind a line shows no model
+stats, no timestamp and no delete. The conversation keeps its regenerate button, and opening the line restores
+the normal layout, interleaved reasoning included.
 
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
 that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
