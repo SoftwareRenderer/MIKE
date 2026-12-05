@@ -32,7 +32,7 @@
     import { useBoardArrowNav } from '$lib/composables/use-board-arrow-nav';
     import { createTabReturn } from '$lib/composables/use-tab-return';
     import mikeIcon from '$lib/assets/icons/mike.svg';
-    import type { Project, Task, StreamEvent, SandboxMemoryStats, DiffStatsEntry, Board as BoardData } from '$lib/types';
+    import type { Project, Task, StreamEvent, SandboxMemoryStats, DiffStatsEntry, CommitQueueStatus, Board as BoardData } from '$lib/types';
     import CardDetail from './CardDetail.svelte';
     import { setAppStreamRef } from '$lib/stream-ref';
     import { extensionManager } from '$lib/services/extension-manager.svelte';
@@ -499,12 +499,12 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                     }
                 }
             },
-            onCommitStatus: (task_id: string, status: 'queued' | 'processing') => {
+            onCommitStatus: (task_id: string, status: CommitQueueStatus) => {
                 const project = appStore.selectedProject;
                 // The frame names no project, so the board on screen decides whether the task belongs to
                 // it — the slot is one per project, and another project's task would occupy it.
                 if (project && appStore.tasks.some(t => t.id === task_id)) {
-                    commitQueueStore.set(project.id, { taskID: task_id, status });
+                    commitQueueStore.report(project.id, task_id, status);
                 }
             },
             onTaskEvent: (task_id: string, event: StreamEvent) => {
