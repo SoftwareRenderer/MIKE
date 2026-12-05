@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"strings"
+	"time"
 
 	"mike/backend/prompts"
 	"mike/backend/types"
@@ -659,6 +660,43 @@ func FormatConversationTurns(messages []types.ChatMessage) string {
 // commitContextText builds the context the commit message generator reads.
 func commitContextText(conversation []types.ChatMessage) string {
 	return formatTurns(ExtractCommitContext(conversation), true)
+}
+
+// commitWindow is what a commit message is written from: the thread rows written after the task's last
+// commit, and that commit's instant. A task with no instant was never committed, so its whole thread is
+// the window.
+type commitWindow struct {
+	rows      []types.TaskMessage
+	committed *time.Time
+}
+
+// text renders the window as the transcript the generator is sent.
+func (w commitWindow) text() string {
+	return commitContextText(BuildConversationFromTaskMessages(w.rows))
+}
+
+// blank reports that the task has a commit and its rendered text, turnText, holds nothing to describe:
+// a reopened task with no turn since that commit. The caller answers with the task's title and asks no
+// model.
+func (w commitWindow) blank(turnText string) bool {
+	return w.committed != nil && strings.TrimSpace(turnText) == ""
+}
+
+// sinceLastCommit keeps the thread rows written after the task's last commit, so a reopened task's next
+// message covers the new work and not the work that commit already named. A nil since keeps every row; a
+// row with no instant of its own goes, because it cannot be placed after the commit. The click that
+// commits holds the task's worktree lock, so it does not land inside a tool call.
+func sinceLastCommit(rows []types.TaskMessage, since *time.Time) []types.TaskMessage {
+	if since == nil {
+		return rows
+	}
+	var kept []types.TaskMessage
+	for _, r := range rows {
+		if r.CreatedAt.After(*since) {
+			kept = append(kept, r)
+		}
+	}
+	return kept
 }
 
 // formatTurns renders messages as prompt text.

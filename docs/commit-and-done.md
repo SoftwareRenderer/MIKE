@@ -15,6 +15,7 @@ What the click does, how merge conflicts are handled, and which files are exclud
 - **Interruptions defer the commit.** If a turn is interrupted (e.g., by `request_review`), the commit and merge are deferred until the turn that finishes the work.
 - **Assisted-by trailer.** The `Assisted-by` line in commit messages is added only if `AssistedByEnabled` (`backend/types/domain.go`) is true and the project has a configured answer in its settings. Each contributing model gets its own line, named as it is configured — `buildAssistedBy` (`backend/exec/context.go`) keeps a `prefix/model` id whole, because the prefix is what tells two provider models apart.
 - **The commit message is written from the thread's review summaries.** `ExtractCommitContext` (`backend/exec/context.go`) hands the generator the first user message plus every `request_review` turn. The working turns between them are not sent. A thread with no review has no summary, so its whole text is sent instead: every user and assistant message, and no tool call.
+- **That window opens at the task's last commit.** `commitWindow` (`backend/exec/merge.go`) reads the thread and `sinceLastCommit` (`backend/exec/context.go`) keeps only the rows written after `tasks.committed_at`. Only this click stamps that column, and only when its commit landed. A reopened task's next message therefore names the work that followed the commit, never the bytes the branch already holds. A task nobody has committed keeps its whole thread; a committed task whose window says nothing gets its title and no provider call. The boundary is read from the stored row, not the caller's task copy, which a run can hold from before a click that committed mid-turn.
 - **The generator's instructions are templates.** `prompts/commit_message.tmpl` says what a message must look like and `commit_message_user.tmpl` wraps the transcript; `buildCommitMessages` (`backend/exec/context.go`) renders the pair through `RenderCommitMessagePrompt` (`backend/prompts/prompts.go`), so an edited file beside the binary, or a translation pack, changes it. Neither call site fails a commit when the render fails: the task's title is the fallback.
 
 - **A merge the person's own checkout blocks is answered 409, in words they can act on.** The click's merge
@@ -31,7 +32,7 @@ What the click does, how merge conflicts are handled, and which files are exclud
 - **A refused restore leaves the task out of Done.** The merge landed, but the person's copy of a file is
   still only in the stash. The click names the stranded work, and the task waits in Review.
 
-**Tests:** `task_test.go`, `backend/exec/merge_restore_test.go`, `backend/exec/merge_classification_test.go`, `merge_conflict_resolution_test.go`, `commit_and_done_test.go`, `backend/git/worktree_test.go`, `backend/git/push_stash_test.go`, and e2e `commit-and-done-unstaged.spec.ts`.
+**Tests:** `task_test.go`, `backend/exec/merge_restore_test.go`, `backend/exec/merge_classification_test.go`, `merge_conflict_resolution_test.go`, `commit_and_done_test.go`, `backend/exec/commit_message_test.go`, `backend/store/tasks_committed_at_test.go`, `backend/git/worktree_test.go`, `backend/git/push_stash_test.go`, and e2e `commit-and-done-unstaged.spec.ts`.
 
 ### Where the work lands — the base branch
 

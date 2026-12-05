@@ -46,6 +46,10 @@ type Task struct {
 	Autostarted bool      `json:"-"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// CommittedAt is when the commit-and-done click's commit landed. The commit message is written from
+	// the thread rows after it, so a reopened task's next message covers only the new work. Nil means the
+	// task was never committed.
+	CommittedAt *time.Time `json:"-"`
 	// MovedAt is when the task last changed column; the board orders by it, newest first.
 	MovedAt       time.Time      `json:"moved_at"`
 	AssignedPorts []AssignedPort `json:"assigned_ports,omitempty"`

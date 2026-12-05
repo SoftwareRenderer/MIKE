@@ -26,6 +26,7 @@
     import { urlRouter } from '$lib/services/url-router.svelte';
     import { reviewNotifier } from '$lib/services/review-notifications.svelte';
     import { explorerRecords } from '$lib/services/explorer-records';
+    import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
     import { getBoardCache, getBoardCacheEntry, boardCacheKey, doneStatsCacheKey, setBoardCache, removeBoardCache, loadAppSetting, saveAppSetting } from '$lib/storage';
     import { flushBoardMirror, mirrorBoard } from '$lib/services/board-mirror';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
@@ -284,7 +285,22 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     urlRouter.declareFileRoots(explorerRootsFor);
 
     async function handlePopState() {
+        // The address the screen is showing. urlRouter.read() overwrites those fields, so they are taken
+        // first: a refused traversal writes this address back.
+        const shown = {
+            project: urlRouter.project, task: urlRouter.task,
+            view: urlRouter.view, file: urlRouter.file,
+        };
         const url = urlRouter.read();
+        // A traversal cannot be cancelled, so it is answered after the fact: a refusal writes the previous
+        // address back and keeps the chat, and an acceptance falls through to the restore below, which removes
+        // it. A thread change is excluded — TaskChat's handleThreadSwitch asks about those.
+        if (uiStore.showCardDetail && appStore.selectedTask
+            && (url.project !== shown.project || url.task !== shown.task || url.view !== shown.view)
+            && !await confirmDiscardUnsavedEdits()) {
+            urlRouter.write(shown, true, true);
+            return;
+        }
         const projectId = url.project;
         const taskId = url.task;
         urlRouter.acceptFile(url.file, explorerRootsFor(projectId, taskId) ?? []);
@@ -1287,7 +1303,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             isMobile={isMobileCtx.isMobile}
             {mobileMenuOpen}
             {getProjectAbbr}
-            onSelectProject={(p) => { clearTaskDetail(); selectProject(p); if (isMobileCtx.isMobile) mobileMenuOpen = false; }}
+            onSelectProject={async (p) => { if (!await confirmDiscardUnsavedEdits()) return; clearTaskDetail(); selectProject(p); if (isMobileCtx.isMobile) mobileMenuOpen = false; }}
             onRemoveProject={removeProject}
             onToggleSidebar={toggleSidebar}
             onShowStats={() => { uiStore.showStats = true; if (isMobileCtx.isMobile) mobileMenuOpen = false; }}
@@ -1373,13 +1389,18 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                         appStore.selectedTask = null;
                         fsEventQueue = [];
                         urlRouter.write({ project: appStore.selectedProject?.id }, true, true);
-                    }} onSelectTask={(t: Task) => {
+                    }} onSelectTask={async (t: Task) => {
+                        if (!await confirmDiscardUnsavedEdits()) return;
                         // The URL is pushed first, so the subscription sees the updated address and
                         // skips replaceState.
                         urlRouter.write({ project: appStore.selectedProject?.id, task: t.id }, true, true);
                         if (isMobileCtx.isMobile) cardDetailActiveTab = 'chat';
                         appStore.selectedTask = t;
-                    }} onRefreshBoard={() => refreshBoard()} onOpenTerminal={openTerminal} onOpenExplorer={openTaskExplorer} />
+                    }} onRefreshBoard={() => refreshBoard()} onOpenTerminal={openTerminal} onOpenExplorer={async () => {
+                        // The explorer replaces the chat; the terminal panel only covers it.
+                        if (!await confirmDiscardUnsavedEdits()) return;
+                        openTaskExplorer();
+                    }} />
                 {:else}
                     <Board
                         tasks={appStore.tasks}
@@ -1434,12 +1455,13 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                 fsEventQueue={fsEventQueue}
                 activeTab="chat"
                 floating
-                onClose={() => { uiStore.floatingTask = null; }}
-                onSelectTask={(t: Task) => { uiStore.floatingTask = { projectId: appStore.selectedProject?.id as string, taskId: t.id, task: t }; }}
+                onClose={async () => { if (!await confirmDiscardUnsavedEdits()) return; uiStore.floatingTask = null; }}
+                onSelectTask={async (t: Task) => { if (!await confirmDiscardUnsavedEdits()) return; uiStore.floatingTask = { projectId: appStore.selectedProject?.id as string, taskId: t.id, task: t }; }}
                 onRefreshBoard={() => refreshBoard()}
-                onOpenTask={() => {
+                onOpenTask={async () => {
                     const ft = uiStore.floatingTask;
                     if (!ft) return;
+                    if (!await confirmDiscardUnsavedEdits()) return;
                     uiStore.floatingTask = null;
                     const task = appStore.tasks.find((t) => t.id === ft.taskId) ?? ft.task;
                     appStore.selectedTask = task;
