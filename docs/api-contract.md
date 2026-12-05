@@ -352,6 +352,27 @@ Tests: `stream-handler.unit.ts` (the kept card, the dropped one, the cancelled f
 `TestRunningToolCallNamesItsRowWhileItRuns` (`backend/exec/interrupt_tool_call_test.go`), which reads the
 wire while a command runs.
 
+### The commit slot is released by the server, not by the click
+
+`commit_status` is a flat frame — `task_id` and `status` beside `type` — that `BroadcastCommitStatus`
+(`backend/stream/app_stream.go`) sends to every client of a project. `status` is one of `queued`,
+`processing` and `released`. The first two fill the receiving browser's one slot per project
+(`CommitQueueStore`, which is what the review bar's "Committing…" ring and its queue badge read); `released`
+is the only thing that empties one. `App.svelte` applies a frame through `CommitQueueStore.report`, and a
+release naming another task clears nothing — the badge belongs to whichever task holds the slot.
+
+The release is written by a `defer` in `HandleCommitAndDone` (`backend/api/task.go`), not by the browser
+that clicked. The click is not always the browser showing the badge: the board card's move control, a second
+browser on the same project, and a write replayed from the offline queue each fill a slot no request of
+theirs ever finishes. `TaskChat` still releases its own slot when its call returns, which covers a socket
+that was down when the release went out.
+
+Tests: `TestCommitAndDoneAnnouncesTheCommitSlotReleased` and
+`TestCommitAndDoneReleasesTheSlotWhenGitRefusesTheCommit` (`backend/api/commit_status_test.go`) read the
+wire across the whole click and across a refused commit. `per-task-records.unit.svelte.ts` holds the release
+that empties a slot, and the one that spares another task's badge. `commit-status-released.spec.ts` commits
+on the board and then reads the review bar.
+
 ## Provider routing
 
 `PUT /api/config` is a partial update with two required pairs:

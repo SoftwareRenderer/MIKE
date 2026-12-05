@@ -1318,7 +1318,8 @@
             dialogStore.showToast(String(e));
         } finally {
             isCommitting = false;
-            commitQueueStore.remove(thisProjectId);
+            // The fallback for a socket that was down when the server's `released` frame went out.
+            commitQueueStore.release(thisProjectId, thisTaskId);
         }
     }
 

@@ -300,10 +300,10 @@ func TestBroadcastFramesAreFlat(t *testing.T) {
 	})
 
 	t.Run("commit_status", func(t *testing.T) {
-		asm.BroadcastCommitStatus(projectID, taskID, "committed")
+		asm.BroadcastCommitStatus(projectID, taskID, "released")
 		frame := c.awaitFrame(t, 5*time.Second, isType("commit_status"), "commit_status frame")
-		if frame["task_id"] != taskID || frame["status"] != "committed" {
-			t.Errorf("commit_status = task_id:%v status:%v, want %s/committed", frame["task_id"], frame["status"], taskID)
+		if frame["task_id"] != taskID || frame["status"] != "released" {
+			t.Errorf("commit_status = task_id:%v status:%v, want %s/released", frame["task_id"], frame["status"], taskID)
 		}
 	})
 
