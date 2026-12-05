@@ -97,7 +97,11 @@ export async function commitAndDone(projectId: string, taskId: string, commitMes
     );
 }
 
-/** CommitPreviewFrame is one frame of the commit-message preview stream, with the fields that event carries. */
+/**
+ * CommitPreviewFrame is one frame of the commit-message preview stream, with the fields that event carries.
+ *
+ * @knipignore The commit-dialog tests script the frames a generation sends.
+ */
 export type CommitPreviewFrame =
     | { event: 'metadata'; authorName: string; authorEmail: string; mergeTarget: string }
     | { event: 'token'; content: string }

@@ -1101,6 +1101,12 @@ const catalog = {
     'app.sidebar.openProjectTitle': 'Open project: {name}',
     'app.sidebar.openProjectSandboxedTitle': 'Open project: {name} (sandboxed)',
 
+    // ── App/TopBar.svelte ──
+    'app.topbar.reviewBadge': {
+        one: '{count} task waiting in Review',
+        other: '{count} tasks waiting in Review',
+    },
+
     // ── LoginModal.svelte ──
     // Pre-auth, so this comes from the bundled en catalog: no fetch, no extension load.
     'app.login.signIn': 'Sign in',
@@ -1678,8 +1684,9 @@ const catalog = {
     'chat.reasoning.processing': 'Processing',
     'chat.reasoning.rate': '{rate} tok/s',
 
-    // ── Chat/TurnWorking.svelte — the spinner row a producing run shows ──
+    // ── Chat/TurnWorking.svelte — the row a busy folded run shows ──
     'chat.fold.processing': 'Processing',
+    'chat.fold.waitingForTools': 'Waiting for tool calls to complete',
 
     // ── Chat/TurnFold.svelte — the one line a folded turn leaves behind ──
     // The count sits inside the phrase, so the plural table lives here.
@@ -1791,6 +1798,7 @@ const catalog = {
     'chat.commit.placeholder': 'Enter commit message...',
     'chat.commit.generating': 'Generating commit message...',
     'chat.commit.generatingShort': 'Generating...',
+    'chat.commit.regenerate': 'Regenerate commit message',
     'chat.commit.promptProgress': 'Processing prompt: {percent}%',
     'chat.commit.committingAs': 'Committing as:',
     'chat.commit.mergeInto': 'Merge into:',
