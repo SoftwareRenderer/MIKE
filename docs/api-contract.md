@@ -635,6 +635,10 @@ answering "what is above the screen". The transcript draws a read ahead of the e
 a read that answers alone puts the newest answers above the older pages. The bottom of the list stops being
 the newest content, and the jump-to-latest button lands on an old row. A window that opens nowhere inside the
 rows held cannot be joined: another thread's read, or a truncation that cut the overlap away, answers alone.
+A window **may open past the prompt that opened the turn**, because a page is cut at an answer boundary, not at
+a turn's. A folded transcript is the one case the client goes and fetches that prompt itself: a screen of nothing
+but counted lines reads as an empty one. See *A folded turn is one line → The line is never the whole
+transcript*.
 **Paging has two starters**, and each names what it wants. The list edge is the passive one: it fires a
 request a viewport and a half before the reader gets there (`atTopOfList` and its `EARLIER_EDGE_VIEWPORTS`,
 in `frontend/src/lib/utils/chat-window.ts`), so the page lands while they are still reading toward it. The
@@ -761,8 +765,27 @@ wait above the busy row, never one in place of the other. A row whose every byte
 model stats, no timestamp and no delete. The conversation keeps its regenerate button, and opening the line
 restores the normal layout, interleaved reasoning included.
 
+### The line is never the whole transcript
+
+A counted line is what a turn's tool work reads as **under a message**. With nothing above it, the fold leaves a
+panel with a chip in it and nothing to read — what a task opened mid-run looks like. The window answers the newest
+five answers, and one turn is routinely more answers than that. The prompt that opened the turn is then older than
+every row held, and a reader who never navigated away has it already, so the two screens must be made of the same
+rows. `nothingButLines` (`chat-fold.ts`) says when every row is the line or behind one. An open run answers false:
+what the reader opened is not something they cannot see. `ChatEntries.svelte` then asks for the rows the read left
+behind, through `onFetchTurnRows`.
+
+The prompt to walk to comes from `promptAboveRows` (`chat-window.ts`), and it must be older than every row held. A
+prompt newer than the rows is a send no read has answered, not context, and flooring a walk at it asks a page for
+rows it cannot both keep and reach. The walk is the one the sticky bubble performs, at the ordinary older page
+rather than the widest one. It is bounded at `CONTEXT_PAGES_FOR_LINE` pages, because it starts itself and a thread
+that never wrote a message would otherwise pull all of it down; past the bound the reader's own scroll and the
+sticky bubble's click take over. One prompt is asked for once. A walk that answered nothing has nothing to bring
+back on the next change either, so peeking at the run and shutting it starts no second walk.
+
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
-that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
+that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages` — and
+`frontend/src/lib/utils/__tests__/chat-window.unit.ts` for the prompt the walk names and the bound it walks to.
 
 ## The image a provider is shown
 

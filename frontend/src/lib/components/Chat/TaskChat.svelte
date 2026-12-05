@@ -865,6 +865,24 @@
         return true;
     }
 
+    const CONTEXT_PAGES_FOR_LINE = 5;
+
+    /**
+     * fetchTurnRows fills in the rows of the prompt a newest-window read opened past, so a chain of tool work reads
+     * under its message instead of alone. Each page is the ordinary older page, floored at the prompt. The walk is
+     * bounded at CONTEXT_PAGES_FOR_LINE pages — the 25 answers one deliberate jump asks for — because it starts
+     * itself, and a thread that never wrote a message would otherwise pull all of it down.
+     */
+    async function fetchTurnRows(entryId: string): Promise<boolean> {
+        return pageUntilRowLands(
+            entryId,
+            turnRowOnScreen,
+            from => loadEarlierMessages({ from }),
+            jumpFloor(chatTurns, entryId),
+            CONTEXT_PAGES_FOR_LINE,
+        );
+    }
+
     /**
      * walkToFirstMessage reads the conversation's opening page and hands it back for the caller to land: one
      * read whether the thread holds fifty rows or five thousand. The rows between here and the window fill
@@ -1875,6 +1893,7 @@
         turnsHasMore={turnsHasMore}
         onJumpToTurn={jumpToTurn}
         onJumpToFirst={walkToFirstMessage}
+        onFetchTurnRows={fetchTurnRows}
     />
     {#if showStartButton}
         <StartPanel

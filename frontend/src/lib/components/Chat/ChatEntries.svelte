@@ -2,11 +2,11 @@
     import { tick } from 'svelte';
     import type { Thread, ChatEntry, LockWait, ChatTurn } from '$lib/types';
     import { advisoryLabel, type EntryMeta } from '$lib/utils/chat-entries';
-    import { foldRows, busyRunForFooter, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
+    import { foldRows, busyRunForFooter, nothingButLines, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
     import { computeStickyHeader, turnLabel, type StickyTurn } from '$lib/utils/chat-sticky-header';
     import { scrollToLine } from '$lib/utils/settle-scroll';
     import { isAtBottom, type ChatFollow } from '$lib/composables/use-chat-follow.svelte';
-    import { atTopOfList, type WindowReadNotice } from '$lib/utils/chat-window';
+    import { atTopOfList, promptAboveRows, type WindowReadNotice } from '$lib/utils/chat-window';
     import { canPrioritize } from '$lib/utils/queue-priority';
     import ChatMessage from './ChatMessage.svelte';
     import CheckpointDivider from './CheckpointDivider.svelte';
@@ -65,6 +65,7 @@
         turns = [],
         turnsHasMore = false,
         onJumpToTurn,
+        onFetchTurnRows,
     }: {
         entries: ChatEntry[];
         entryMetas: EntryMeta[];
@@ -126,6 +127,9 @@
         onJumpToTurn?: (entryId: string) => Promise<boolean>;
         /** Fetch every older window, so the conversation's first message can be landed. */
         onJumpToFirst?: () => Promise<void>;
+        /** Fetch the older rows of the prompt the newest-window read opened past. True once that prompt's row is
+         * on screen. */
+        onFetchTurnRows?: (entryId: string) => Promise<boolean>;
     } = $props();
 
     /** Whether the Changes panel is showing this checkpoint, so its band reads as the open one. */
@@ -450,6 +454,21 @@
         }
     }
 
+    // One prompt is asked for once: a walk that answered nothing has nothing to bring back when the list changes
+    // again. One walk runs at a time, so a prompt that moves while pages are landing waits for the walk in flight.
+    let contextAskedFor = '';
+    let contextWalking = false;
+
+    function bringMessageUnderTheLine() {
+        if (!onFetchTurnRows || !hasEarlier || contextWalking) return;
+        if (!nothingButLines(foldViews, runIsOpen)) return;
+        const promptId = promptAboveRows(entries, turns);
+        if (promptId === '' || promptId === contextAskedFor) return;
+        contextAskedFor = promptId;
+        contextWalking = true;
+        void onFetchTurnRows(promptId).finally(() => { contextWalking = false; });
+    }
+
     // Recompute the sticky header when entries change, and keep the viewport pinned while the reader is being
     // followed (pin() is a no-op once they scroll up).
     $effect(() => {
@@ -460,6 +479,7 @@
         tapped = null;
         computeStickyFromScroll();
         follow.pin();
+        bringMessageUnderTheLine();
     });
 
     /**

@@ -177,6 +177,45 @@ export interface TurnCursor {
     cursor?: string;
 }
 
+/** A row, with the instant the read answered it. */
+export interface RowStamp {
+    id: string;
+    createdAt?: string;
+}
+
+/** A prompt, with the instant its row carries — the wire names it `created_at`. */
+export interface PromptStamp {
+    id: string;
+    created_at?: string;
+}
+
+/**
+ * promptAboveRows returns the newest prompt the prompt read names that is older than every row on screen: the
+ * prompt a newest-window read opened past, which is the row a walk has to reach to put a message above the rows.
+ * `turns` is oldest first, as the read answers it. '' means there is nothing to fetch, because the screen holds a
+ * prompt of its own or the read names none older than the rows.
+ *
+ * A prompt newer than the rows is not the answer: it is a send no read has answered yet, and flooring a walk at it
+ * asks a page for rows it cannot both keep and reach.
+ */
+export function promptAboveRows(held: RowStamp[], turns: PromptStamp[]): string {
+    if (held.length === 0) return '';
+    const heldIds = new Set(held.map(row => row.id));
+    let oldest = NaN;
+    for (const row of held) {
+        const at = row.createdAt ? new Date(row.createdAt).getTime() : NaN;
+        if (!Number.isNaN(at) && (Number.isNaN(oldest) || at < oldest)) oldest = at;
+    }
+    if (Number.isNaN(oldest)) return '';
+    for (let i = turns.length - 1; i >= 0; i--) {
+        const turn = turns[i];
+        if (heldIds.has(turn.id)) return '';
+        const at = turn.created_at ? new Date(turn.created_at).getTime() : NaN;
+        if (!Number.isNaN(at) && at < oldest) return turn.id;
+    }
+    return '';
+}
+
 /** The floor a jump to one prompt names, or '' when no prompt read carried it. Then the caller walks, the
  * only way to fetch the rows in between. */
 export function jumpFloor(turns: TurnCursor[], entryId: string): string {
@@ -186,15 +225,20 @@ export function jumpFloor(turns: TurnCursor[], entryId: string): string {
 /**
  * Pages older until the row a jump named is on screen. The floor rides every page, and a page that answers
  * nothing ends the walk — a nearby row is not the row the caller named.
+ *
+ * `maxPages` bounds a walk the caller started itself; a reader who clicked to reach the row waits as long as it
+ * takes.
  */
 export async function pageUntilRowLands(
     entryId: string,
     rowOnScreen: (id: string) => boolean,
     loadPage: (floor: string) => Promise<boolean>,
     floor: string,
+    maxPages = Infinity,
 ): Promise<boolean> {
-    for (;;) {
+    for (let pages = 0; pages < maxPages; pages++) {
         if (rowOnScreen(entryId)) return true;
         if (!(await loadPage(floor))) return false;
     }
+    return rowOnScreen(entryId);
 }
