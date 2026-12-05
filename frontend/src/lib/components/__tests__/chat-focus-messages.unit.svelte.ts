@@ -627,3 +627,114 @@ describe('the same turn with the preference off', () => {
         expect(container.querySelector('.tool-call-entry .spinner')).toBeTruthy();
     });
 });
+
+// A task opened deep in tool work gets the newest answers, and one turn is routinely more answers than that, so
+// the prompt that opened the turn is older than every row on screen. Folded, the counted line is then the whole
+// transcript, and the screen asks for the rows the read left behind.
+describe('a line that is the whole transcript', () => {
+    // A prompt the window opened past is older than every row on screen, and the rows are stamped with now.
+    const turnAt = (id: string, at = Date.now() - 60_000) => ({
+        id, created_at: new Date(at).toISOString(), text: 'Fix the flaky test', cursor: `cur-${id}`,
+    });
+    const PROMPT = turnAt('prompt-1');
+
+    /** Nothing but tool work, and a prompt read naming a prompt none of these rows carries. */
+    function renderChain(props: Record<string, unknown> = {}) {
+        return renderRows([activity(1), activity(2)], {
+            turns: [PROMPT],
+            hasEarlier: true,
+            ...props,
+        });
+    }
+
+    it('asks for the prompt the window opened past', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        renderChain({ onFetchTurnRows });
+        await flush();
+
+        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
+        expect(onFetchTurnRows).toHaveBeenCalledWith(PROMPT.id);
+    });
+
+    it('asks once, and not again for a prompt it could not land', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(false);
+        const container = renderChain({ onFetchTurnRows });
+        await flush();
+        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
+
+        // Peeking at the run and shutting it leaves the screen exactly as it was: a walk that answered nothing
+        // is not retried by every later change, or the reader's own click would start another one.
+        await fireEvent.click(container.querySelector('.turn-fold-count') as HTMLButtonElement);
+        await flush();
+        await fireEvent.click(container.querySelector('.turn-fold-count') as HTMLButtonElement);
+        await flush();
+
+        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for nothing while a message of its own is on screen', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        renderRows([activity(1), activity(2), { role: 'user', content: 'the prompt below the chain' }], {
+            turns: [PROMPT], hasEarlier: true, onFetchTurnRows,
+        });
+        await flush();
+
+        expect(onFetchTurnRows).not.toHaveBeenCalled();
+    });
+
+    it('asks for nothing while the reader has the run open', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        const container = renderChain({ onFetchTurnRows });
+        await flush();
+        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
+
+        // What the reader opened is not a transcript they cannot read.
+        await fireEvent.click(container.querySelector('.turn-fold-count') as HTMLButtonElement);
+        await flush();
+        expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(0);
+        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for nothing when the prompt read names a prompt newer than the rows', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        renderChain({ turns: [turnAt('prompt-new', Date.now() + 60_000)], onFetchTurnRows });
+        await flush();
+
+        // A prompt newer than the rows is a send no read has answered yet, not context to walk back to.
+        expect(onFetchTurnRows).not.toHaveBeenCalled();
+    });
+
+    it('asks for nothing when no older row exists', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        renderChain({ hasEarlier: false, onFetchTurnRows });
+        await flush();
+
+        expect(onFetchTurnRows).not.toHaveBeenCalled();
+    });
+
+    it('asks for nothing when the prompts the read names are the rows on screen', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        renderChain({ turns: [{ ...PROMPT, id: 'row-0' }, { ...PROMPT, id: 'row-1' }], onFetchTurnRows });
+        await flush();
+
+        expect(onFetchTurnRows).not.toHaveBeenCalled();
+    });
+
+    it('asks for nothing with the preference off', async () => {
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        const container = renderChain({ onFetchTurnRows });
+        await flush();
+
+        // Unfolded, the chain is already on screen, so there is nothing to go and fetch.
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(0);
+        expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(0);
+        expect(onFetchTurnRows).not.toHaveBeenCalled();
+    });
+});
