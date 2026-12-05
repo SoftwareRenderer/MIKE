@@ -2,7 +2,7 @@
     import { tick } from 'svelte';
     import type { Thread, ChatEntry, LockWait, ChatTurn } from '$lib/types';
     import { advisoryLabel, type EntryMeta } from '$lib/utils/chat-entries';
-    import { foldRows, workingRunForFooter, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
+    import { foldRows, busyRunForFooter, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
     import { computeStickyHeader, turnLabel, type StickyTurn } from '$lib/utils/chat-sticky-header';
     import { scrollToLine } from '$lib/utils/settle-scroll';
     import { isAtBottom, type ChatFollow } from '$lib/composables/use-chat-follow.svelte';
@@ -196,23 +196,26 @@
             (startingTurn || taskExecutionState === 'running' || (taskStatus === 'in_progress' && taskExecutionState === 'idle'))),
     );
 
-    // footerWorking is the run the line under the conversation reports as producing. `workingRunForFooter()` owns
-    // that rule, including the two runs that keep the row inside their own line.
-    const footerWorking = $derived.by(() => {
-        const row = workingRunForFooter(foldViews, runIsOpen);
+    // footerBusy is the run the line under the conversation reports as busy, and the state it names.
+    // `busyRunForFooter()` chooses the run, including the two cases that report the row inside their own line.
+    // Producing is reported first: while text arrives, the rate is the exact answer.
+    const footerBusy = $derived.by(() => {
+        const row = busyRunForFooter(foldViews, runIsOpen);
         if (!row) return null;
         return {
             headId: row.headId,
             toolCalls: row.toolCalls,
             reasoningChars: row.reasoningChars,
             content: entries.find(e => e.id === row.headId)?.content ?? '',
+            waiting: !row.working && row.waiting,
+            waitedSince: row.waitedSince,
         };
     });
 
-    /** speaksBelow says the line under the conversation reports this run as producing, so its own line must not
-     *  say it too. */
+    /** speaksBelow answers whether the line under the conversation reports this run as busy, so the run's own
+     *  line must not report it again. */
     function speaksBelow(row: FoldRow): boolean {
-        return footerWorking?.headId === row.headId;
+        return footerBusy?.headId === row.headId;
     }
 
     // Only one summary is worth editing: a rolling summarization appends a row and the model reads the
@@ -709,12 +712,12 @@
             </div>
         {/if}
 
-        <!-- The wait line, and the producing row a folded run shows here so its indicator keeps one place. The
-             gate for each is at `waitLine` and `footerWorking`. -->
-        {#if waitLine || footerWorking}
+        <!-- The wait line, and the busy row a folded run shows here so its indicator keeps one place. The
+             gate for each is at `waitLine` and `footerBusy`. -->
+        {#if waitLine || footerBusy}
             <QueueIndicator
                 showWait={waitLine}
-                working={footerWorking}
+                busy={footerBusy}
                 {lockWait}
                 {queuePosition}
                 {queueEstimatedWait}

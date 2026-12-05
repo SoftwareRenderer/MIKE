@@ -1680,6 +1680,7 @@ const catalog = {
     'chat.reasoning.rate': '{rate} tok/s',
 
     'chat.fold.processing': 'Processing',
+    'chat.fold.waitingForTools': 'Waiting for tool calls to complete',
     // The count sits inside the phrase, so the plural table lives here.
     'chat.fold.toolsUsed': { one: '{count} tool used', other: '{count} tools used' },
     'chat.fold.show': 'Show tool calls and reasoning',
