@@ -1,6 +1,6 @@
 # LSP Transport — Mechanism
 
-Read this before modifying `backend/lsp/handler.go`, `backend/lsp/extension_manager.go`, `frontend/src/lib/utils/lsp-connection-manager.ts`, or the browser's wait logic in `frontend/src/lib/utils/lsp-hover-actions.ts`. Hard rules are in `AGENTS.md → Extensions` and `AGENTS.md → Frontend`.
+Read this before modifying `backend/lsp/handler.go`, `backend/lsp/extension_manager.go`, `frontend/src/lib/utils/lsp-connection-manager.ts`, or the browser's wait logic in `frontend/src/lib/utils/lsp-hover-actions.ts`. Hard rules are in `AGENTS.md → Security` and `AGENTS.md → Frontend`.
 
 ## Overview
 

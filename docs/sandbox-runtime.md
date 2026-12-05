@@ -1,7 +1,15 @@
 # Sandbox runtime: boot, containers, podman arguments
 
-The rules are in `AGENTS.md → Sandboxing`. This is how the runtime implements them, and what was
+The general rules that reach this subsystem are in `AGENTS.md → Security`. This is how the runtime implements them, and what was
 measured on a real host.
+
+## Where a task runs is one column
+
+`project.sandbox_enabled` is the only record of where a task runs, and nothing re-checks it later. A
+sandboxed task whose bridge is missing is answered with an error; it never falls back to the host. That
+refusal is the whole boundary, so a fallback is the bug that removes it. `DANGER_ZONE=1` permits
+*disabling* sandboxing for a project. It never gates execution.
+
 
 ## Boot configuration is a single injected value
 
@@ -39,7 +47,7 @@ measured on a real host.
 - `staleContainerNames` does not remove containers that are **running**: the sweep removes leftovers,
   never a live sandbox. If a container survives after its task row is gone, it survives a restart, which is why
   task and project deletion are the primary ways to stop containers (`docs/storage.md`,
-  `AGENTS.md → Deletion`).
+  `AGENTS.md → Security`).
 - `backend/sandbox`'s `TestMain` calls its own `cleanupStaleTestContainers`, which uses `podman rm -f` on every
   `kanban-sandbox-*` on the host, whether running or not — so a live server's task and project sandboxes are
   deleted by `go test ./backend/sandbox/` even when it runs no test at all. Running this package's tests
@@ -194,19 +202,21 @@ Configuration.
 - `ExtensionSandboxManager.MountPolicy()` adds the host paths every project declares
   (`ListProjectSandboxMountPaths`) as roots and pins anything under them — plus the workspace dir and
   every registered project path — to `ro`. `withExtraRoots` carries those pins, so widening the root set
-  for one handler cannot un-pin another root. `MountPolicyForExtension` adds a grant only for its own
-  extension, so an extension cannot self-grant one, and the policy that install and `PUT` validate
-  against never contains anyone's grant (but does contain the borrowed roots, which is why the read-only
-  pin, not the root list, is what stops a manifest turning one into a write). `adaptProjectMounts`
+  for one handler cannot un-pin another root.
+- `MountPolicyForExtension` adds a grant only for its own extension, so an extension cannot self-grant one.
+  The policy that install and `PUT` validate against never contains anyone's grant, but it does contain the
+  borrowed roots: the read-only pin, not the root list, is what stops a manifest turning one into a write.
+  `adaptProjectMounts`
   mirrors the *union* over projects (global paths like `/go` for everyone, task-root-relative ones only
   for their owning workspace), so a new project changes the mount set once instead of on every switch.
 - An agent extension's mounts come from the grant a person saved for it (`docs/agent-extensions.md`),
   never from its manifest and never from a project's Sandbox Configuration, so `sandbox.Create` runs each
   of them through `types.ValidateSandboxMount` beside the project's declared mounts, before the
-  availability probe. An entry with one end missing is skipped: it builds no mount. A granted directory
-  that does not exist yet is created here (0755, the same as a project's own mount), which is what makes
-  an `rw` grant writable inside the guest — no `:U` option and no userns mapping is involved, and the
-  directory ends up owned by the server's user, which is what a rootless container's root maps to.
+  availability probe. An entry with one end missing is skipped: it builds no mount.
+- A granted directory that does not exist yet is created here (0755, the same as a project's own mount),
+  which is what makes an `rw` grant writable inside the guest. No `:U` option and no userns mapping is
+  involved, and the directory ends up owned by the server's user, which is what a rootless container's
+  root maps to.
 - Tests: `backend/extensions/mount_read_only_test.go`, `backend/sandbox/create_args_test.go`.
 
 ## Podman subprocesses
@@ -483,11 +493,12 @@ This section is the mechanism.
   `paused (frees 2048 MB)` line readable when the container behind it holds 25 MB.
 - **The reservation a task acquires lives only across the container's creation.** `acquireMemSlot` reserves
   the project's configured limit — the cap the container is about to get, never a mean of other tasks'
-  history — and `confirmMemReservation` spends it once `Create` has registered the container. **A
-  non-sandboxed run books the same number and keeps it to the end of the run**: its agent CLI is memory MIKE
-  started with no cgroup to measure. An uncapped project reserves 0 and is admitted only while the budget is
-  *under* the ceiling. `GetRunningSandboxedTasks` lists only sandbox-enabled projects, so a host run's
-  reservation is one the supervisor cannot give back — it returns when the run ends, and only then.
+  history — and `confirmMemReservation` spends it once `Create` has registered the container.
+- **A non-sandboxed run books the same number and keeps it to the end of the run**, because its agent CLI is
+  memory MIKE started with no cgroup to measure. An uncapped project reserves 0 and is admitted only while
+  the budget is *under* the ceiling.
+- `GetRunningSandboxedTasks` lists only sandbox-enabled projects, so a host run's reservation is one the
+  supervisor cannot give back — it returns when the run ends, and only then.
 - **An unread host is never read as an empty one.** If `MemTotal` or `MemAvailable` is missing, the tick
   reports "not measured" and the gate admits on its reservation ledger rather than admitting everything.
 - **Pause is the last resort and picks the cheapest victim**, one per tick; a task with no live container is
@@ -536,10 +547,11 @@ This section is the mechanism.
 - **Both transitions write to the task's own history, because the paused row cannot say it.**
   `noteMemoryPause` / `noteMemoryResume` (`backend/exec/memory_supervisor.go`) record a `system` note on the
   current thread through `systemNote`, whose rule lives with the role: a system row is display-only, since
-  `groupTaskMessages` drops it when it rebuilds the conversation. The row's `kind` (`memory_pressure` /
-  `memory_resumed`) is what the card is worded and coloured by — `systemNoteText` renders the sentence from
-  `en.ts` and `severity: "warning"` selects the yellow card, so the kind strings and `chat-entries.ts` must
-  agree case for case; the stored `content` stays English because an API client reads it. **Order is the
+  `groupTaskMessages` drops it when it rebuilds the conversation.
+  The row's `kind` (`memory_pressure` / `memory_resumed`) is what the card is worded and coloured by:
+  `systemNoteText` renders the sentence from `en.ts` and `severity: "warning"` selects the yellow card, so
+  the kind strings and `chat-entries.ts` must agree case for case. The stored `content` stays English because
+  an API client reads it. **Order is the
   rule:** the pause note goes *after* `SetMemorySupervisorPaused`, because it promises the auto-resume that
   flag arms, and a failed stop or start records nothing. The same note corrects `tasks.output` through
   `SetMemoryPressurePausedOutput`, one guarded statement whose guard is

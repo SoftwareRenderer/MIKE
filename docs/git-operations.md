@@ -1,6 +1,6 @@
 # Git: argument construction, stash identity, transport
 
-The rules are in `AGENTS.md → Git`. This is the mechanism behind each fence.
+The general rules that reach this subsystem are in `AGENTS.md → Security`. This is the mechanism behind each fence.
 
 ## One command constructor, and repo content never executes
 

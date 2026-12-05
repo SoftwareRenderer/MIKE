@@ -1,7 +1,7 @@
 # Authoring a custom extension
 
 Read this before touching `backend/extensions/dev.go`, `dev_load.go`, `scaffold.go`, the
-`/api/extensions/{id}/reload` route, or `templates/extension/`. The rules are in `AGENTS.md → Extensions`;
+`/api/extensions/{id}/reload` route, or `templates/extension/`. The general rules that reach this subsystem are in `AGENTS.md → Security`;
 this file is the mechanism.
 
 A person gives a **name** and one sentence about what the extension should do. They never choose a

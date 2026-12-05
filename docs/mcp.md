@@ -20,6 +20,12 @@ The address rules and sandbox warnings for MCP servers are detailed in `docs/con
 - **Resource Bounds**: All incoming data is capped (e.g., `httputil.MaxUpstreamBodyBytes` for SSE and `toolresult.MaxCaptureBytes` for tool results).
 - **Wait Times**: Only a context deadline bounds a wait. A timeout of `0` means a call runs until it answers or the task is stopped.
 
+- The era is one constant: `Era = "2026-07-28"` in `backend/mcp/client.go`. A server answering another
+  version is refused by name, never negotiated down to.
+- One attempt per tool call. A tool is not idempotent, so nothing retries it, and only the session's
+  context bounds the wait.
+
+
 ## Routing and Registry
 
 - **Project Opt-in**: Projects opt into specific MCP servers. The offer (to the model) and the lookup (at dispatch) share a single path (`toolsForProject`) to ensure consistency.
