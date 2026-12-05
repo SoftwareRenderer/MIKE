@@ -1,6 +1,6 @@
 # Sessions — Endpoint and UI Detail
 
-This document describes the session management system. Security invariants are in `AGENTS.md → Sessions & Auth`.
+This document describes the session management system. Security invariants are in `AGENTS.md → Security`.
 
 ## Storage Shape
 

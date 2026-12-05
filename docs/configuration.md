@@ -1,6 +1,6 @@
 # Configuration: flags, environment, startup resolution
 
-The rules are in `AGENTS.md → Configuration`. This is the reference for every variable, flag, and the resolution process.
+The general rules that reach this subsystem are in `AGENTS.md → Code Style`. This is the reference for every variable, flag, and the resolution process.
 
 ## Resolution
 

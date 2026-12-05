@@ -77,12 +77,9 @@ afterEach(() => {
 
 describe('a collapsed call as the ordinary entry branch draws it', () => {
     it('says it is thinking, at this rate, instead of offering the reasoning it cannot show', async () => {
-        const container = renderAssistant({
-            isStreaming: true,
-            hasReasoning: true,
-            reasoningPending: { chars: 800, startedAt: Date.now() - 2000 },
-        });
-        await flush();
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+        const container = await renderFed([count(800), count(8800)], 2000);
 
         const pending = container.querySelector('.reasoning-pending');
         expect(pending?.textContent).toContain('Processing');
@@ -163,6 +160,32 @@ const grew = (toolId: string, toolName: string, rawArgsDelta: string): StreamEve
     data: { tool_id: toolId, tool_name: toolName, args: {}, raw_args_delta: rawArgsDelta },
 });
 
+/**
+ * renderFed draws the conversation first and then streams the frames into it, `everyMs` apart. A figure that
+ * prices what the row watched arrive cannot be staged any other way: `renderFrames` delivers every frame
+ * before the row exists, leaving it nothing to have watched.
+ */
+async function renderFed(frames: StreamEvent[], everyMs: number) {
+    const stream = new StreamState();
+    const handleEvent = createStreamHandler(stream, streamCallbacks());
+    // Fresh identities per reading: the handler grows an entry in place, which the live screen sees through the
+    // store's proxy and a re-render of a plain array would not.
+    const view = () => ({
+        entries: stream.state.entries.map((e) => ({ ...e, toolCalls: e.toolCalls?.map((tc) => ({ ...tc })) })),
+        entryMetas: stream.state.entries.map((_, i) => ({ ...meta[0], isLastUserMessage: i === stream.state.entries.length - 1 })),
+        lastEntryIdx: Math.max(0, stream.state.entries.length - 1),
+    });
+    const { container, rerender } = render(ChatEntries, { ...baseProps, ...view(), follow: createChatFollow() });
+    await flush();
+    for (const frame of frames) {
+        await vi.advanceTimersByTimeAsync(everyMs);
+        handleEvent(frame, false);
+        await rerender(view());
+        await flush();
+    }
+    return container;
+}
+
 describe('what the frames leave on screen once the run is stopped', () => {
     it('turns nothing after the stop that ended the run', async () => {
         const container = await renderFrames([count(400), count(900), status('paused', 'Task paused by user')]);
@@ -192,24 +215,25 @@ describe('what the frames price into the figure', () => {
         vi.useFakeTimers();
         vi.setSystemTime(0);
 
-        const container = await renderFrames([
+        // Eleven seconds between each frame: the file is written at a pace a provider keeps, not all at once.
+        const container = await renderFed([
             count(4000),
             announced('tc-1', 'edit_file', 'x'.repeat(24000)),
             grew('tc-1', 'edit_file', 'x'.repeat(20000)),
-        ], 2000);
+        ], 11_000);
 
-        // A thousand tokens of thought over the two seconds it took to say them, plus the eleven thousand of
-        // file the same call went on to write.
-        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('6,000 tok/s');
+        // Eleven thousand estimated tokens over the twenty-two seconds it took. The thought the first count
+        // already carried prices nothing: the row was not watching when it arrived.
+        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('500 tok/s');
     });
 
     it('prices only the thought of a call that asked for nothing', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(0);
 
-        const container = await renderFrames([count(4000)], 2000);
+        const container = await renderFed([count(400), count(4400)], 8000);
 
-        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('500 tok/s');
+        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('125 tok/s');
     });
 });
 

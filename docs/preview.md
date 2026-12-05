@@ -1,6 +1,6 @@
 # Preview Capability — Full Detail
 
-This document describes the mechanism for UI extensions to render files in a preview window (e.g., the `html-preview` extension for HTML/SVG files). Invariants are in `AGENTS.md → Extensions`.
+This document describes the mechanism for UI extensions to render files in a preview window (e.g., the `html-preview` extension for HTML/SVG files). Invariants are in `AGENTS.md → Security`.
 
 ## Overview
 

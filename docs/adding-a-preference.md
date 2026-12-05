@@ -62,8 +62,13 @@ Example: `hide_model_badge` gates `.model-badge` in `Card.svelte` (`appStore.con
 
 Choices that only the current browser can act on (e.g., notification permissions) must be stored locally to avoid syncing across accounts. Use the `app-settings` store via `$lib/storage` and mirror it to a reactive store field (e.g., `uiStore.notifyOnReview` in `docs/notifications.md`).
 
-- **UI**: Row lives in `PreferencesTab.svelte`.
-- **Lifecycle**: `ConfigModal.svelte` hydrates it on open and writes to the local store on `save()`. `clearAll()` at sign-out removes it.
+- **UI**: Row lives in `PreferencesTab.svelte`, unless the choice belongs to the screen that asks it. The
+  Create Task modal's Auto start toggle is such a choice: key `create-task-auto-start`, field
+  `uiStore.createTaskAutoStart`. Only the board's create remembers it. The editor's line-selection create
+  opens with it on every time and never writes the key; a subtask create has no toggle, because the
+  scheduler starts a subtask.
+- **Lifecycle**: `ConfigModal.svelte` hydrates it on open and writes to the local store on `save()`; a choice
+  a modal owns is written as its control is flipped. `clearAll()` at sign-out removes it.
 - **Tests**: Store round-trip with `$lib/storage` mocked (`stores/__tests__/ui-preference-persist.unit.svelte.ts` — one data-driven suite over every browser preference, each row naming its key, its default and what a stored value that is not a boolean means).
 
 ## Verification

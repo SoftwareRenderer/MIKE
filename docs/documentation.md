@@ -5,10 +5,11 @@ the test for every sentence here: does it tell someone what to do, or what to av
 
 ## The three homes
 
-- `AGENTS.md` — the rule, in the imperative, one line where one line does it. It is read on every task, so
-  it holds the decision and nothing else.
-- `docs/<subsystem>.md` — the guideline: what the subsystem owns, the invariants that must stay true, the
-  mechanism that holds them, and the command that would catch a lie.
+- `AGENTS.md` — the general guidance, in the imperative, one line where one line does it: what this is, the
+  commands, the style, the testing rules, the security rules, and the index to the rest. It is read on every
+  task, so it holds nothing a single subsystem owns.
+- `docs/<subsystem>.md` — that subsystem's rules and its guideline: what it owns, the invariants that must
+  stay true, the mechanism that holds them, and the command that would catch a lie.
 - `docs/adr/` — the decision, with its alternatives and its evidence. Proof lives here and nowhere else.
 
 A rule file that has started arguing is a rule file with a record missing. The same rule holds inside

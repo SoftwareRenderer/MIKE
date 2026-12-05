@@ -3,6 +3,7 @@ import { loadAppSetting, saveAppSetting } from '$lib/storage';
 /** IndexedDB app-settings key holding this browser's Review-notification choice. */
 const NOTIFY_ON_REVIEW_KEY = 'notify-on-review';
 const AUTO_MAXIMIZE_CODE_VIEWER_KEY = 'auto-maximize-code-viewer';
+const CREATE_TASK_AUTO_START_KEY = 'create-task-auto-start';
 
 // ─── UI Visibility State ───
 
@@ -34,6 +35,9 @@ export class UiStore {
     /** autoMaximizeCodeViewer says whether a narrow diff column may maximize the code viewer it opens
      *  from a diff line. On until this browser stores a different answer. */
     public autoMaximizeCodeViewer = $state(true);
+    /** createTaskAutoStart is the board's last Auto start choice. It starts off, and only a board create
+     *  writes it: the editor's line-selection create always opens with auto start on. */
+    public createTaskAutoStart = $state(false);
 
     /** openSettings opens Settings, optionally on a named tab; the update dot names 'about'. */
     public openSettings(tab: string | null = null): void {
@@ -48,6 +52,9 @@ export class UiStore {
         loadAppSetting(AUTO_MAXIMIZE_CODE_VIEWER_KEY, true).then((v: unknown) => {
             this.autoMaximizeCodeViewer = v !== false;
         }).catch(() => {});
+        loadAppSetting(CREATE_TASK_AUTO_START_KEY, false).then((v: unknown) => {
+            this.createTaskAutoStart = v === true;
+        }).catch(() => {});
     }
 
     /** persistNotifyOnReview writes this browser's choice back to its own storage. */
@@ -57,5 +64,9 @@ export class UiStore {
 
     persistAutoMaximizeCodeViewer(): void {
         saveAppSetting(AUTO_MAXIMIZE_CODE_VIEWER_KEY, this.autoMaximizeCodeViewer).catch(() => {});
+    }
+
+    persistCreateTaskAutoStart(): void {
+        saveAppSetting(CREATE_TASK_AUTO_START_KEY, this.createTaskAutoStart).catch(() => {});
     }
 }

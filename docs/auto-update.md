@@ -75,6 +75,11 @@ Verification steps:
 
 The identity of the manifest publisher is not verified beyond TLS and the SHA-256 digest. Users can manually verify digests via a second channel. Future versions may include `minisign` for cryptographic verification.
 
+The check never applies itself. It is opt-in at every rung, and an approval is recorded as a decision
+rather than inferred from a version being newer. An install that is not an unpacked release directory is
+refused: a tarball, a symlink farm and a checkout are all refused even when their bytes verify.
+
+
 ## Who decided: the ladder
 
 The `update_check_enabled` configuration has three states:

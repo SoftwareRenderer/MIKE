@@ -2,8 +2,8 @@
 
 Use this guide when controlling MIKE from outside the browser, such as with a script, CI job, or another agent.
 It covers token provisioning, available routes, and their functions. `docs/api-contract.md` is the internal
-contract (frame shapes, route-table exemptions, error vocabulary) and `AGENTS.md → API` the rules; a route
-change edits that file and re-checks the scope table here.
+contract (frame shapes, route-table exemptions, error vocabulary) and `AGENTS.md → Security` the rules that
+reach a token; a route change edits that file and re-checks the scope table here.
 
 ## Provisioning a token
 
