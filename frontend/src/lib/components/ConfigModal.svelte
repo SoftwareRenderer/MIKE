@@ -82,6 +82,7 @@
     let autoMaximizeChat = $state(true);
     let autoMaximizeCodeViewer = $state(true);
     let collapseReasoning = $state(false);
+    let focusOnMessages = $state(false);
     let notifyOnReview = $state(false);
     // The open project's answer to the "Assisted-by" commit trailer; absent means off.
     let commitAssistedBy = $state(false);
@@ -244,6 +245,7 @@
             sortOldestFirst = config.sort_oldest_first === true;
             autoMaximizeChat = config.auto_maximize_chat_mobile !== false;
             collapseReasoning = config.collapse_reasoning === true;
+            focusOnMessages = config.focus_on_messages === true;
             notifyOnReview = uiStore.notifyOnReview;
             autoMaximizeCodeViewer = uiStore.autoMaximizeCodeViewer;
             commitAssistedBy = appStore.selectedProject?.commit_assisted_by === true;
@@ -724,6 +726,7 @@
                 sort_oldest_first: sortOldestFirst,
                 auto_maximize_chat_mobile: autoMaximizeChat,
                 collapse_reasoning: collapseReasoning,
+                focus_on_messages: focusOnMessages,
                 keyboard_shortcuts: { create_task: keyboardCreateTask, create_task_submit: keyboardCreateTaskSubmit, open_terminal: keyboardOpenTerminal, start_task: keyboardStartTask, toggle_fullscreen: keyboardToggleFullscreen, multi_select_click: keyboardMultiSelectClick, hide_hints: keyboardHideHints },
                 // The whole registry on every save: a server missing from this body is a deleted one. Under
                 // the operator's lock nothing is sent, so nothing is claimed.
@@ -1011,7 +1014,7 @@
         {/if}
 
         {#if activeTab === 'preferences'}
-            <PreferencesTab bind:createTaskKey={keyboardCreateTask} bind:createTaskSubmitKey={keyboardCreateTaskSubmit} bind:openTerminalKey={keyboardOpenTerminal} bind:startTaskKey={keyboardStartTask} bind:toggleFullscreenKey={keyboardToggleFullscreen} bind:multiSelectClickKey={keyboardMultiSelectClick} bind:hideHints={keyboardHideHints} bind:hideModelBadge={hideModelBadge} bind:sortOldestFirst={sortOldestFirst} bind:autoMaximizeChat={autoMaximizeChat} bind:autoMaximizeCodeViewer={autoMaximizeCodeViewer} bind:collapseReasoning={collapseReasoning} bind:notifyOnReview={notifyOnReview} onDirty={markDirty} />
+            <PreferencesTab bind:createTaskKey={keyboardCreateTask} bind:createTaskSubmitKey={keyboardCreateTaskSubmit} bind:openTerminalKey={keyboardOpenTerminal} bind:startTaskKey={keyboardStartTask} bind:toggleFullscreenKey={keyboardToggleFullscreen} bind:multiSelectClickKey={keyboardMultiSelectClick} bind:hideHints={keyboardHideHints} bind:hideModelBadge={hideModelBadge} bind:sortOldestFirst={sortOldestFirst} bind:autoMaximizeChat={autoMaximizeChat} bind:autoMaximizeCodeViewer={autoMaximizeCodeViewer} bind:collapseReasoning={collapseReasoning} bind:focusOnMessages={focusOnMessages} bind:notifyOnReview={notifyOnReview} onDirty={markDirty} />
         {/if}
 
         {#if activeTab === 'extensions'}

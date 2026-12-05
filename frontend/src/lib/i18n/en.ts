@@ -391,6 +391,7 @@ const catalog = {
     'settings.preferences.invalidClick': 'Invalid combo — hold Ctrl, Cmd, Shift or Alt and click.',
     'settings.preferences.invalidKey': 'Invalid key — use a letter or a modifier combo.',
     'settings.preferences.ui': 'UI',
+    'settings.preferences.chat': 'Chat',
     'settings.preferences.hideModelBadge': 'Hide model badge',
     'settings.preferences.hideModelBadgeDesc': 'Hide the model badge shown on task cards',
     'settings.preferences.oldestFirst': 'Oldest Task on top',
@@ -400,6 +401,8 @@ const catalog = {
     'settings.preferences.autoMaximizeCodeViewer': 'Auto maximize code viewer',
     'settings.preferences.collapseReasoning': 'Collapse reasoning text',
     'settings.preferences.collapseReasoningDesc': 'Show a spinner instead of streaming reasoning text, which uses less bandwidth. Reasoning text will still be available.',
+    'settings.preferences.focusOnMessages': 'Focus on messages',
+    'settings.preferences.focusOnMessagesDesc': 'Fold a turn\'s tool calls and reasoning between messages.',
     'settings.preferences.autoMaximizeCodeViewerDesc': 'When clicking on a line of code in the diff panel, maximize the view if the column is narrow',
     'settings.preferences.notifyOnReview': 'Notify when a task enters Review',
     'settings.preferences.notifyOnReviewDesc': 'Send a browser notification when a task starts waiting for you while you are looking elsewhere',
@@ -1675,6 +1678,16 @@ const catalog = {
     'chat.reasoning.processing': 'Processing',
     'chat.reasoning.rate': '{rate} tok/s',
 
+    // ── Chat/TurnWorking.svelte — the spinner row a producing run shows ──
+    'chat.fold.processing': 'Processing',
+
+    // ── Chat/TurnFold.svelte — the one line a folded turn leaves behind ──
+    // The count sits inside the phrase, so the plural table lives here.
+    'chat.fold.toolsUsed': { one: '{count} tool used', other: '{count} tools used' },
+    'chat.fold.hideResults': { one: 'Hide {count} tool result', other: 'Hide {count} tool results' },
+    'chat.fold.show': 'Show tool calls and reasoning',
+    'chat.fold.hide': 'Hide tool calls and reasoning',
+
     // ── Chat/CheckpointDivider.svelte ──
     'chat.checkpoint.label': 'Checkpoint',
     'chat.checkpoint.viewChanges': 'View changes up to this checkpoint',
@@ -1709,6 +1722,11 @@ const catalog = {
     // ── Chat/EditForm.svelte ──
     'chat.edit.contentAria': 'Edit message content',
     'chat.edit.cancelEditing': 'Cancel editing',
+
+    // ── services/unsaved-edits.ts — the question asked before a navigation removes an open editor. Its
+    // buttons are `app.discard` and `app.keepEditing`. ──
+    'chat.edit.unsavedTitle': 'Discard this edit?',
+    'chat.edit.unsavedMessage': 'This message has an unsaved edit. Leaving now discards it.',
 
     // ── Chat/ChatForm.svelte ──
     /** Shown only when the caller passes no placeholder. */

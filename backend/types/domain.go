@@ -124,6 +124,9 @@ type Config struct {
 	// CollapseReasoning keeps a turn's reasoning text off the wire while it streams; the chat shows its rate
 	// instead. Nil = off. docs/llm-streaming.md.
 	CollapseReasoning *bool `json:"collapse_reasoning,omitzero"`
+	// FocusOnMessages folds a turn's tool calls and reasoning into one line. It changes only what the chat
+	// draws; every byte still reaches the browser. Nil = off. docs/api-contract.md.
+	FocusOnMessages *bool `json:"focus_on_messages,omitzero"`
 	// ReclaimIdleSandbox lets the memory supervisor release the container of a task idle past the
 	// reclaim grace. Nil = off. docs/sandbox-runtime.md.
 	ReclaimIdleSandbox *bool `json:"reclaim_idle_sandbox,omitzero"`

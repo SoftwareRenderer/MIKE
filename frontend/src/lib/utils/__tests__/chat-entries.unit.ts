@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findLastUserMessageBefore, trimEntriesForRegenerate, buildCheckpointStateMap, mergeToolCallsIntoAssistant, computeLastUserMessageIds, getCheckpointThreads, buildEntriesFromMessages, advisoryLabel, systemNoteText, pendingToolIds, endsOnReviewResult, editSubmitAction, takeEchoMatch, buildEntryMetas, removeFailedSend, removeDismissedError, applyMessageEdit } from '$lib/utils/chat-entries';
+import { findLastUserMessageBefore, trimEntriesForRegenerate, buildCheckpointStateMap, mergeToolCallsIntoAssistant, computeLastUserMessageIds, getCheckpointThreads, buildEntriesFromMessages, advisoryLabel, systemNoteText, pendingToolIds, endsOnReviewResult, editSubmitAction, takeEchoMatch, buildEntryMetas, removeFailedSend, removeDismissedError, applyMessageEdit, messageEditIsDirty } from '$lib/utils/chat-entries';
 import type { WindowRow } from '$lib/utils/chat-entries';
 import type { ChatEntry, Thread } from '$lib/types';
 import { PENDING_SEND_ID_PREFIX } from '$lib/utils/pending-sends';
@@ -679,6 +679,57 @@ describe('applyMessageEdit', () => {
         const after = applyMessageEdit(before, 'asked again', [picture]);
         expect(after.id).toBe(before.id);
         expect(after.threadId).toBe('th-1');
+    });
+});
+
+describe('messageEditIsDirty', () => {
+    // The check a navigation asks before it removes an open editor. A wrong answer either interrupts a click
+    // that loses nothing or discards text without asking.
+    const picture = { mimeType: 'image/png', data: 'aGVsbG8=' };
+    const jpeg = { mimeType: 'image/jpeg', data: 'aGVsbG8=' };
+    const untouched = { originalContent: 'the original question', content: 'the original question', attachments: [] };
+
+    it('is false of an untouched editor', () => {
+        expect(messageEditIsDirty(untouched)).toBe(false);
+    });
+
+    it('is false of text a submit would write identically', () => {
+        expect(messageEditIsDirty({ ...untouched, content: '  the original question  \n' })).toBe(false);
+    });
+
+    it('is true of typed text', () => {
+        expect(messageEditIsDirty({ ...untouched, content: 'the original question, reworded' })).toBe(true);
+    });
+
+    it('is true of an emptied field, which is the deletion a save would write', () => {
+        expect(messageEditIsDirty({ ...untouched, content: '' })).toBe(true);
+    });
+
+    it('is true of an image removed from the tray', () => {
+        expect(messageEditIsDirty({
+            originalContent: 'question', content: 'question', originalAttachments: [picture], attachments: [],
+        })).toBe(true);
+    });
+
+    it('is true of an image added to the tray', () => {
+        expect(messageEditIsDirty({ ...untouched, attachments: [picture] })).toBe(true);
+    });
+
+    it('is true of an image swapped for another at the same count', () => {
+        expect(messageEditIsDirty({
+            originalContent: 'question', content: 'question', originalAttachments: [picture], attachments: [jpeg],
+        })).toBe(true);
+    });
+
+    it('is false of the row reading back its own tray', () => {
+        expect(messageEditIsDirty({
+            originalContent: 'question', content: 'question',
+            originalAttachments: [picture, jpeg], attachments: [picture, jpeg],
+        })).toBe(false);
+    });
+
+    it('is false when neither side has a tray', () => {
+        expect(messageEditIsDirty({ originalContent: 'question', content: 'question', attachments: [] })).toBe(false);
     });
 });
 
