@@ -99,6 +99,24 @@ function runHead(entries: FoldEntry[], own: (OwnFold | null)[], start: number, e
     return { headId: entries[start].id, drawsLine: true, hidden: false, shown: [], count, toolCalls, reasoningChars, working };
 }
 
+/**
+ * workingRunForFooter returns the run whose producing row the line under the conversation shows, or null. One
+ * place for that row means it never moves while a turn runs.
+ *
+ * The run is the newest one that draws its own line, is producing, is shut, and has a count. Two runs keep the
+ * row inside their own line, because there the row is the way back: a line with no count holds nothing else, and
+ * an open run shows the cards the row belongs beside.
+ */
+export function workingRunForFooter(rows: (FoldRow | null)[], runIsOpen: (headId: string) => boolean): FoldRow | null {
+    for (let i = rows.length - 1; i >= 0; i--) {
+        const row = rows[i];
+        if (!row?.drawsLine || !row.working || row.count === 0) continue;
+        if (runIsOpen(row.headId)) continue;
+        return row;
+    }
+    return null;
+}
+
 /** behindLine builds a row that another row's line hides. */
 function behindLine(headId: string, hidden: boolean): FoldRow {
     return { headId, drawsLine: false, hidden, shown: [], count: 0, toolCalls: [], reasoningChars: 0, working: false };

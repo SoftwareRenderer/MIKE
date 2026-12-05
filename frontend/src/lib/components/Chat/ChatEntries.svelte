@@ -2,7 +2,7 @@
     import { tick } from 'svelte';
     import type { Thread, ChatEntry, LockWait, ChatTurn } from '$lib/types';
     import { advisoryLabel, type EntryMeta } from '$lib/utils/chat-entries';
-    import { foldRows, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
+    import { foldRows, workingRunForFooter, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
     import { computeStickyHeader, turnLabel, type StickyTurn } from '$lib/utils/chat-sticky-header';
     import { scrollToLine } from '$lib/utils/settle-scroll';
     import { isAtBottom, type ChatFollow } from '$lib/composables/use-chat-follow.svelte';
@@ -146,7 +146,7 @@
             hasReasoning: entry.hasReasoning,
             reasoningPending: entry.reasoningPending,
             collapseReasoning: appStore.config?.collapse_reasoning === true,
-            fold: row && { ...row, expanded: focusExpandedOverrides[row.headId] === true },
+            fold: row && { ...row, expanded: focusExpandedOverrides[row.headId] === true, working: row.working && !speaksBelow(row) },
             onFocusToggle: row ? () => handleFocusToggle(row.headId) : undefined,
         };
     }
@@ -165,11 +165,16 @@
         };
     }
 
+    /** runIsOpen says whether the reader has opened the run whose line `headId` draws. */
+    function runIsOpen(headId: string): boolean {
+        return focusExpandedOverrides[headId] === true;
+    }
+
     // The fold is decided over the whole conversation: consecutive activity rows share one line, so no row
     // can decide alone whether it draws one, or whether another row's line hides it.
     function foldViewsFor(list: ChatEntry[]): (FoldRow | null)[] {
         if (appStore.config?.focus_on_messages !== true) return list.map(() => null);
-        return foldRows(list.map(foldInput), headId => focusExpandedOverrides[headId] === true);
+        return foldRows(list.map(foldInput), runIsOpen);
     }
 
     const foldViews = $derived(foldViewsFor(entries));
@@ -181,6 +186,34 @@
 
     // canPrioritize() owns the rule: only the queue a click reorders is a wait this line can speak about.
     const prioritizable = $derived(canPrioritize({ queuePosition, lockWait, taskStatus, taskExecutionState }));
+
+    // The wait line's own gate. Without a lock wait it shows on the provider's request/task slots, which is what
+    // awaitingResponse means; a lock wait shows on its own, since nothing of ours is in flight. A starting turn
+    // counts too: the row still reads review, but an answer is on its way.
+    const waitLine = $derived(
+        !!lockWait ||
+        (awaitingResponse &&
+            (startingTurn || taskExecutionState === 'running' || (taskStatus === 'in_progress' && taskExecutionState === 'idle'))),
+    );
+
+    // footerWorking is the run the line under the conversation reports as producing. `workingRunForFooter()` owns
+    // that rule, including the two runs that keep the row inside their own line.
+    const footerWorking = $derived.by(() => {
+        const row = workingRunForFooter(foldViews, runIsOpen);
+        if (!row) return null;
+        return {
+            headId: row.headId,
+            toolCalls: row.toolCalls,
+            reasoningChars: row.reasoningChars,
+            content: entries.find(e => e.id === row.headId)?.content ?? '',
+        };
+    });
+
+    /** speaksBelow says the line under the conversation reports this run as producing, so its own line must not
+     *  say it too. */
+    function speaksBelow(row: FoldRow): boolean {
+        return footerWorking?.headId === row.headId;
+    }
 
     // Only one summary is worth editing: a rolling summarization appends a row and the model reads the
     // newest one, so anything older is history. An entry with an optimistic id is not a row at all —
@@ -676,11 +709,12 @@
             </div>
         {/if}
 
-        <!-- The wait line. Without a lock wait it shows on the provider's request/task slots, which is what
-             awaitingResponse means; a lock wait shows on its own, since nothing of ours is in flight. A
-             starting turn counts too: the row still reads review, but an answer is on its way. -->
-        {#if lockWait || (awaitingResponse && (startingTurn || taskExecutionState === 'running' || (taskStatus === 'in_progress' && taskExecutionState === 'idle')))}
+        <!-- The wait line, and the producing row a folded run shows here so its indicator keeps one place. The
+             gate for each is at `waitLine` and `footerWorking`. -->
+        {#if waitLine || footerWorking}
             <QueueIndicator
+                showWait={waitLine}
+                working={footerWorking}
                 {lockWait}
                 {queuePosition}
                 {queueEstimatedWait}
