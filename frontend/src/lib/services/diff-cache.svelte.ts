@@ -217,7 +217,7 @@ export class DiffCache {
                 return;
             }
 
-            if (untrackedChanged) {
+            if (untrackedChanged || !this.listsEveryPath(fileHashes, stagedPaths)) {
                 this.fetchFullManifest(oldHashes);
             } else if (!diffLoading) {
                 const stagedSet = stagedPaths ? new Set(stagedPaths) : undefined;
@@ -429,6 +429,16 @@ export class DiffCache {
      * entry the manifest removed. */
     private stillListed(path: string): boolean {
         return path in this.state.files || path in this.state.untracked;
+    }
+
+    /** listsEveryPath says whether the manifest on screen names every path a frame does. Rows come on
+     * demand, so a path the list never carried is the only notice that the manifest is behind. A vim swap
+     * file is in no manifest, so it never counts as missing. */
+    private listsEveryPath(fileHashes: Record<string, string>, stagedPaths?: string[]): boolean {
+        for (const path of [...Object.keys(fileHashes), ...(stagedPaths || [])]) {
+            if (!this.stillListed(path) && !isVimSwapFile(path)) return false;
+        }
+        return true;
     }
 
     /** fetchRows reads one tracked file's rows through the panel's bound. */

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
+    import { onMount, onDestroy, untrack } from 'svelte';
     import type { Task, TaskCommit } from '$lib/types';
     import type { DiffFile, DiffImageSource } from '$lib/types/diff';
     import { appStore, uiStore, dialogStore, updateTaskInBoard, updateTaskAndSelection, removeTaskFromBoard } from '$lib/stores';
@@ -418,13 +418,17 @@
         previousTaskId = taskId;
     });
 
-    // Load diff when task transitions from backlog to active (e.g., user starts the task)
+    /** What the last manifest read answered for. A backlog task with no worktree has nothing to read, and
+     * the viewer chunk is not part of the key: on a phone the chunk waits for the column that draws it,
+     * and a manifest with a read in flight holds nothing. The first run reads nothing — `onMount` did. */
+    let diffReadKey = $state<string | null>(null);
     $effect(() => {
-        const status = task.status;
-        const branch = task.branch;
-        if (status !== 'backlog' && branch && !diffViewer.component && !diffViewer.loading) {
-            loadDiff();
-        }
+        const key = `${task.status}|${task.branch}|${worktreeExists}`;
+        const was = diffReadKey;
+        diffReadKey = key;
+        if (was === null || was === key) return;
+        if (task.status === 'backlog' && !worktreeExists) return;
+        void untrack(() => loadDiff());
     });
 
     let badge = $derived.by(() => {
