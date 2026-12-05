@@ -55,19 +55,30 @@ const baseProps = {
 
 const meta = [{ cpState: null, cpThread: null, isLastUserMessage: false, isFirstUserMessage: false }];
 
-function renderAssistant(entry: Record<string, unknown>) {
-    return renderRows([entry]);
-}
-
-function renderRows(rows: Record<string, unknown>[], props: Record<string, unknown> = {}) {
-    const entries = rows.map((row, i) => ({
+/** asEntries fills in what every assistant row carries, so a test states only what decides its case. */
+function asEntries(rows: Record<string, unknown>[]) {
+    return rows.map((row, i) => ({
         id: `row-${i}`,
         role: 'assistant',
         content: '',
         createdAt: new Date().toISOString(),
         ...row,
     }));
-    const { container } = render(ChatEntries, {
+}
+
+function renderAssistant(entry: Record<string, unknown>) {
+    return renderRows([entry]);
+}
+
+function renderRows(rows: Record<string, unknown>[], props: Record<string, unknown> = {}) {
+    return renderLive(rows, props).container;
+}
+
+/** renderLive is `renderRows` with the means to grow the rows afterwards — the only way to price what arrives
+ *  after a row was shown. */
+function renderLive(rows: Record<string, unknown>[], props: Record<string, unknown> = {}) {
+    const entries = asEntries(rows);
+    const utils = render(ChatEntries, {
         ...baseProps,
         ...props,
         entries,
@@ -75,7 +86,7 @@ function renderRows(rows: Record<string, unknown>[], props: Record<string, unkno
         lastEntryIdx: entries.length - 1,
         follow: createChatFollow(),
     });
-    return container;
+    return { container: utils.container, rerender: utils.rerender };
 }
 
 const call = (toolId: string, toolName: string, extra: Record<string, unknown> = {}) => ({
@@ -115,27 +126,38 @@ describe('a folded turn', () => {
         expect(container.querySelector('.reasoning-toggle')).toBeNull();
     });
 
-    it('shows the spinner and the rate under the conversation while the line holds the count', async () => {
+    it('prices the line under the conversation on what arrives while it is up', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1_000_000);
         appStore.config = { focus_on_messages: true } as Config;
-        const container = renderAssistant({
+        const writing = (args: number) => ({
             isStreaming: true,
             hasReasoning: true,
-            reasoningContent: 'x'.repeat(4000),
-            toolCalls: [call('tc-1', 'bash', { isPending: true, startedAt: 1_000_000 })],
+            reasoningContent: 'x'.repeat(40_000),
+            toolCalls: [call('tc-1', 'edit_file', { raw_args: 'x'.repeat(args) })],
         });
+
+        // A minute of thinking the line never watched: the line cannot appear until the run holds a count.
+        await vi.advanceTimersByTimeAsync(60_000);
+        const { container, rerender } = renderLive([writing(4000)]);
         await flush();
-        vi.advanceTimersByTime(2000);
+        await vi.advanceTimersByTimeAsync(2000);
         await tick();
 
-        // The line keeps the count. The row under the conversation carries the wait, where the awaiting line
-        // says it too.
+        // The line keeps the count; the wait belongs to the row under the conversation.
+        const line = () => container.querySelector('.awaiting-llm')?.textContent?.trim() ?? '';
         expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('1 tool used');
-        const wait = container.querySelector('.awaiting-llm')?.textContent ?? '';
-        expect(wait).toContain('Processing');
-        expect(wait).toContain('tok/s');
         expect(container.querySelector('.awaiting-llm .spinner')).toBeTruthy();
+        // Nothing arrived while it watched, so it claims no speed.
+        expect(line()).toBe('Processing');
+
+        // The file the call writes next is the line's to price: eleven thousand estimated tokens over the
+        // twenty-two seconds it took.
+        await rerender({ entries: asEntries([writing(48_000)]) });
+        await vi.advanceTimersByTimeAsync(20_000);
+        await tick();
+
+        expect(line()).toContain('500 tok/s');
     });
 
     it('keeps the wait on its own row below the count while the reader has the run open', async () => {
