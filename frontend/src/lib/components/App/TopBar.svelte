@@ -5,6 +5,7 @@
     import shieldIcon from '$lib/assets/icons/shield.svg?raw';
     import shieldOffIcon from '$lib/assets/icons/shield-off.svg?raw';
     import { toHomeRelative } from '$lib/utils/path';
+    import { reviewBadgeText } from '$lib/utils/review-badge';
     import { t } from '$lib/i18n';
     import { projectTerminalHref } from '$lib/utils/app-link';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
@@ -21,7 +22,7 @@
         onOpenTerminal,
         onShowStats,
         onShowConfig,
-        hasReview = false,
+        reviewCount = 0,
     }: {
         currentProject: Project;
         currentBranch: string;
@@ -31,7 +32,7 @@
         onOpenTerminal: () => void;
         onShowStats: () => void;
         onShowConfig: () => void;
-        hasReview?: boolean;
+        reviewCount?: number;
     } = $props();
 
     let isMainBranch = $derived(currentBranch === 'main' || currentBranch === 'master');
@@ -52,19 +53,26 @@
     // The same link `updateUrl` in App.svelte writes, so a tab opened from here shows what a click shows.
     const explorerHref = $derived(`${location.pathname}?project=${encodeURIComponent(currentProject.id)}&view=explorer`);
     const terminalHref = $derived(projectTerminalHref(currentProject.id));
+
+    // The name counts every waiting task. The drawn figure can be capped.
+    const reviewLabel = $derived(t('app.topbar.reviewBadge', { count: reviewCount }));
 </script>
 
 <header class="top-bar">
-    <button class="icon-btn btn hamburger" onclick={onOpenMenu} aria-label={t('app.sidebar.openMenuAria')} title={t('app.sidebar.openMenuAria')}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <line x1="3" y1="12" x2="21" y2="12"/>
-            <line x1="3" y1="18" x2="21" y2="18"/>
-        </svg>
-        {#if hasReview}
-            <span class="review-dot" aria-hidden="true"></span>
+    <span class="menu-button">
+        <button class="icon-btn btn" onclick={onOpenMenu} aria-label={t('app.sidebar.openMenuAria')} title={t('app.sidebar.openMenuAria')}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="3" y1="6" x2="21" y2="6"/>
+                <line x1="3" y1="12" x2="21" y2="12"/>
+                <line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+        </button>
+        {#if reviewCount > 0}
+            <span class="review-badge" role="img" aria-label={reviewLabel} title={reviewLabel}>
+                {reviewBadgeText(reviewCount)}
+            </span>
         {/if}
-    </button>
+    </span>
     <button class="icon-btn btn sandbox-config-btn" onclick={onOpenSandboxConfig} aria-label={t('sandbox.title')} title={t('sandbox.title')}>
         {#if currentProject.sandbox_enabled}
             <Icon src={shieldIcon} width={14} height={14} />
@@ -215,18 +223,31 @@
         /* Anchors take the global link colour; buttons do not. */
         color: inherit;
     }
-    .hamburger {
-        display: flex;
+    /* The badge sits beside the button, not inside it. A button's aria-label is its whole accessible name,
+       so a label inside the button is not read. */
+    .menu-button {
+        display: inline-flex;
         position: relative;
     }
-    .review-dot {
+    /* The circle has one size, so the figure is capped instead of the circle widening. The size is the
+       measured width of the capped figure at --text-3xs. */
+    .review-badge {
         position: absolute;
-        top: 4px;
-        right: 4px;
-        width: 8px;
-        height: 8px;
+        top: -6px;
+        right: -4px;
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
         border-radius: 50%;
         background: var(--color-status-orange);
+        color: var(--color-text-inverse);
+        font-size: var(--text-3xs);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.03em;
+        line-height: 1;
+        box-shadow: 0 0 0 2px var(--color-surface-1);
         pointer-events: none;
     }
 
@@ -260,7 +281,7 @@
     }
 
     @media (min-width: 769px) {
-        .hamburger {
+        .menu-button {
             display: none;
         }
         .explorer-btn {

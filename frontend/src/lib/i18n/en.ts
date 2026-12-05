@@ -1102,6 +1102,12 @@ const catalog = {
     'app.sidebar.openProjectTitle': 'Open project: {name}',
     'app.sidebar.openProjectSandboxedTitle': 'Open project: {name} (sandboxed)',
 
+    // ── App/TopBar.svelte ──
+    'app.topbar.reviewBadge': {
+        one: '{count} task waiting in Review',
+        other: '{count} tasks waiting in Review',
+    },
+
     // ── LoginModal.svelte ──
     // Pre-auth, so this comes from the bundled en catalog: no fetch, no extension load.
     'app.login.signIn': 'Sign in',
