@@ -128,6 +128,24 @@ describe('the commit queue badge is the slot holder\'s alone', () => {
         expect(store.statusOf('p1', 'other')).toBeNull();
         expect(store.statusOf('p2', 't1')).toBeNull();
     });
+
+    it('fills the slot from a frame and empties it from the release that names its holder', () => {
+        store.report('p1', 't1', 'queued');
+        expect(store.statusOf('p1', 't1')).toBe('queued');
+
+        store.report('p1', 't1', 'processing');
+        store.report('p1', 't1', 'released');
+
+        expect(store.statusOf('p1', 't1')).toBeNull();
+    });
+
+    it('leaves a waiting task\'s badge alone when the release names another task', () => {
+        store.report('p1', 't1', 'processing');
+
+        store.report('p1', 't2', 'released');
+
+        expect(store.statusOf('p1', 't1')).toBe('processing');
+    });
 });
 
 describe('the diff-stats mirror', () => {

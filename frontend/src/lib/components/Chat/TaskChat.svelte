@@ -22,6 +22,7 @@
     import { mergeQueuedUpdate, taskIsInFlight } from '$lib/utils/task-utils';
     import { effectiveStartTaskKey, matchShortcut } from '$lib/utils/keyboard';
     import { isAnyModalOpen } from '$lib/utils/modal-state';
+    import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
     import { trustedExecutionState, isTaskPaused } from '$lib/utils/execution-state';
     import { offersResume } from '$lib/utils/review-bar';
     import { reselectProvider, getProviderDisplayName } from '$lib/utils/providers';
@@ -968,6 +969,8 @@
         if (threadId === activeThreadId) return;
         // One switch runs at a time; a second click is dropped.
         if (threadSwitching) return;
+        // The switch replaces the rows on screen, so it removes any open editor with them.
+        if (!await confirmDiscardUnsavedEdits()) return;
         threadSwitching = true;
         try {
             const switched = await switchTaskThread(projectId, taskId, threadId);
@@ -1318,7 +1321,8 @@
             dialogStore.showToast(String(e));
         } finally {
             isCommitting = false;
-            commitQueueStore.remove(thisProjectId);
+            // The fallback for a socket that was down when the server's `released` frame went out.
+            commitQueueStore.release(thisProjectId, thisTaskId);
         }
     }
 

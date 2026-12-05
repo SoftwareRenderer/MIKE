@@ -9,6 +9,7 @@ What the click does, how merge conflicts are handled, and which files are exclud
 - **Conflict resolution uses `git add -u`.** The commit that resolves a merge conflict (`commitConflictResolution` in `backend/exec/merge.go`) stages tracked files only, not untracked files.
 - **Conflicts interrupt, but do not cancel, the click.** If a merge conflict occurs, the process pauses. Once resolved, the system merges into the target branch regardless of the `auto_merge` setting.
 - **Click state is tracked in memory.** The server uses `ArmCommitAndDone` (`backend/exec/merge.go`) to remember that a merge was triggered by a user click. A task is marked Done only if it successfully reaches the target branch.
+- **The queue badge the review bar spins on is the server's to clear.** The click fills the project's commit slot with a `commit_status` frame, and the handler's `defer` empties it. A commit made on a board card, in a second browser or replayed from the offline queue therefore cannot leave that bar spinning over a task nobody is committing. `docs/api-contract.md → The commit slot is released by the server, not by the click`; `commit-status-released.spec.ts` fails when the release is dropped.
 - **Worktree exclusion.** If the worktrees directory is inside the project, `CreateWorktree` (`backend/git/worktree.go`) adds it to `.git/info/exclude` so it does not appear in `git status` or `git stash -u`.
 - **Successful merges mark the task Done.** If the merge succeeds, the task is marked Done even if restoring the project's uncommitted work later causes conflicts. In this case, the system issues a warning, but the task remains Done.
 - **Interruptions defer the commit.** If a turn is interrupted (e.g., by `request_review`), the commit and merge are deferred until the turn that finishes the work.
@@ -47,3 +48,4 @@ What the click does, how merge conflicts are handled, and which files are exclud
 - `go test ./backend/exec/` verifies the arming rule, the Done conditions, and which turns the commit message is written from.
 - `go test ./backend/types/ ./backend/api/` verifies base branch ownership.
 - `cd frontend && npx playwright test commit-and-done-unstaged` tests the UI interaction.
+- `cd frontend && npx playwright test commit-status-released` tests that a click on the board leaves the review bar's commit button idle.

@@ -130,10 +130,12 @@
     color: var(--color-text-secondary);
     font-family: var(--font-sans);
     font-size: var(--text-2xs);
+    transition: border-color var(--dur-base), color var(--dur-base);
 }
 /* `opacity: 1` cancels `app.css`'s hover dim, for the reason it states: this control answers the pointer
-   with its own colour. */
-.chip-btn:hover {
+   with its own colour — and only while it is live, which is the disabled rule stated above. A chip loading
+   its own result stays dim. */
+.chip-btn:hover:not(:disabled) {
     opacity: 1;
     border-color: var(--color-accent);
     color: var(--color-accent);

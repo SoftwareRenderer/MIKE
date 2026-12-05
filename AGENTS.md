@@ -209,6 +209,9 @@ make test-podman-state                                   # the image entrypoint'
   person** — the line is the only way back to what it hides, so it is a button, not a label. A row behind the
   line says nothing else: no model stats, no timestamp, no delete.
   `docs/api-contract.md → A folded turn is one line`.
+- **An unsaved message edit is never left silently** — every navigation that removes the chat asks first, and
+  a control that already says discard (the form's Cancel, Escape with the caret in the field) discards
+  quietly. `docs/reconnection.md → An Unsaved Message Edit Is Not Left Silently`.
 - **The image a provider is shown is downscaled in the browser before anything is stored** — one intake cap
   in bytes (the upload cap) and one in pixels, the format kept, and what cannot be downscaled attached as a
   file instead. `docs/api-contract.md → The image a provider is shown`.
