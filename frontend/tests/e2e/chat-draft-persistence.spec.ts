@@ -133,6 +133,23 @@ async function sendBoardFrame(page: Page, projectId: string, taskId: string): Pr
   });
 }
 
+/** boxMeasure answers the box's own height and the height of the text inside it, as Chromium lays them out. */
+function boxMeasure(page: Page): Promise<{ box: number; content: number }> {
+  return page.evaluate(() => {
+    const el = document.querySelector<HTMLTextAreaElement>('.chat-form textarea')!;
+    return { box: el.clientHeight, content: el.scrollHeight };
+  });
+}
+
+/** LONG_DRAFT is several lines, and short of the ceiling the stylesheet puts on the box. `fill` puts it in,
+ * because Enter would send it. */
+const LONG_DRAFT = [
+  'the first line of a message left unsent,',
+  'the second line,',
+  'the third line,',
+  'and the fourth.',
+].join('\n');
+
 test.describe('Chat draft text and the drafts store', () => {
   test.beforeEach(async ({ page }) => {
     await gotoProject(page);
@@ -204,6 +221,40 @@ test.describe('Chat draft text and the drafts store', () => {
     await clickCard(page, taskIdB);
     await expect(page.locator('.chat-form textarea'), 'the reopened box holds text nobody deleted')
         .toHaveValue('');
+  });
+
+  test('a draft that comes back grows the box it comes back into', async ({ page }) => {
+    const projectId = await getProjectId(page);
+    const textareaA = await openTask(page, projectId, 'draft-grown');
+    const taskIdA = openTaskId(page);
+    await idleBox(page, projectId, taskIdA);
+
+    await textareaA.click();
+    await textareaA.fill(LONG_DRAFT);
+    await expect(textareaA).toHaveValue(LONG_DRAFT);
+    await expect.poll(() => storedDraft(page, taskIdA),
+        { message: 'the long draft reaches the drafts store' }).toBe(LONG_DRAFT);
+
+    // Away to a second task and back, over the board's card click. The reopened box is a new component; only
+    // the drafts store still holds the text.
+    const taskIdB = await createTaskViaApi(page, projectId, `draft-grown-b-${Date.now()} llm-fixture:text`);
+    await ensureTaskStarted(page, projectId, taskIdB);
+    await gotoProject(page);
+    await clickCard(page, taskIdB);
+    await expect(page.locator('.chat-form textarea'), 'task B opened holding task A\'s text').toHaveValue('');
+    // The empty box is the one line the report saw, measured on this screen and in this font.
+    const oneLine = (await boxMeasure(page)).box;
+
+    await gotoProject(page);
+    await clickCard(page, taskIdA);
+    const boxA = page.locator('.chat-form textarea');
+    await expect(boxA, 'the reopened box lost the text it was left with').toHaveValue(LONG_DRAFT);
+
+    const grown = await boxMeasure(page);
+    expect(grown.box, 'the box that holds the draft is no taller than the empty one')
+        .toBeGreaterThan(oneLine);
+    expect(grown.content, 'the box shows the draft without scrolling inside itself')
+        .toBeLessThanOrEqual(grown.box + 1);
   });
 
   test('deleted text does not come back into the box while the agent answers', async ({ page }) => {
