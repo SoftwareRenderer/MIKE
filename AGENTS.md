@@ -205,6 +205,9 @@ make test-podman-state                                   # the image entrypoint'
   `frontend/tests/e2e/sandbox-config-form.spec.ts` is what fails when it stops holding.
 - Chat never disguises a system message as a user message, shows the streaming cursor only during an active
   response, and formats stats as `X tokens · Ys · Z tok/s`.
+- **An unsaved message edit is never left silently** — every navigation that removes the chat asks first, and
+  a control that already says discard (the form's Cancel, Escape with the caret in the field) discards
+  quietly. `docs/reconnection.md → An Unsaved Message Edit Is Not Left Silently`.
 - **The image a provider is shown is downscaled in the browser before anything is stored** — one intake cap
   in bytes (the upload cap) and one in pixels, the format kept, and what cannot be downscaled attached as a
   file instead. `docs/api-contract.md → The image a provider is shown`.

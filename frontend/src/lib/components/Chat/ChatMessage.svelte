@@ -145,7 +145,9 @@
 </div>
 
 {#if isMobileCtx.isMobile && isEditing}
-    <dialog class="edit-dialog" bind:this={mobileEditDialog}>
+    <!-- Escape closes a native dialog by itself. cancelEdit also clears isEditing; without it the form stays
+         mounted out of sight and still reports unsaved text. -->
+    <dialog class="edit-dialog" bind:this={mobileEditDialog} oncancel={cancelEdit}>
         <div class="edit-modal">
             <div class="edit-modal-header">
                 <h3>{t('chat.message.editTitle')}</h3>

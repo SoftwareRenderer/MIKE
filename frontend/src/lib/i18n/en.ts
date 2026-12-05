@@ -1711,6 +1711,11 @@ const catalog = {
     'chat.edit.contentAria': 'Edit message content',
     'chat.edit.cancelEditing': 'Cancel editing',
 
+    // ── services/unsaved-edits.ts — the question asked before a navigation removes an open editor. Its
+    // buttons are `app.discard` and `app.keepEditing`. ──
+    'chat.edit.unsavedTitle': 'Discard this edit?',
+    'chat.edit.unsavedMessage': 'This message has an unsaved edit. Leaving now discards it.',
+
     // ── Chat/ChatForm.svelte ──
     /** Shown only when the caller passes no placeholder. */
     'chat.form.placeholder': 'Type a message...',
