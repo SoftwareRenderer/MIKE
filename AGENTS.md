@@ -205,8 +205,9 @@ make test-podman-state                                   # the image entrypoint'
   `frontend/tests/e2e/sandbox-config-form.spec.ts` is what fails when it stops holding.
 - Chat never disguises a system message as a user message, shows the streaming cursor only during an active
   response, and formats stats as `X tokens · Ys · Z tok/s`.
-- **Focus on messages folds a turn's tool calls and reasoning into one counted line, and never a tool that
-  speaks to the person** — the line is the only way back to what it hides, so it is a button, not a label.
+- **Focus on messages folds a run of tool work into one counted line, and never a tool that speaks to the
+  person** — the line is the only way back to what it hides, so it is a button, not a label. A row behind the
+  line says nothing else: no model stats, no timestamp, no delete.
   `docs/api-contract.md → A folded turn is one line`.
 - **The image a provider is shown is downscaled in the browser before anything is stored** — one intake cap
   in bytes (the upload cap) and one in pixels, the format kept, and what cannot be downscaled attached as a

@@ -1,27 +1,29 @@
 <!--
-    The one line that replaces a folded turn: the tool cards and reasoning the reader is not looking at,
-    counted, with a spinner while they are still being produced. It is the only way back to them, so it
-    opens on a click.
+    The one line that replaces a folded turn: the counted tool cards and reasoning the reader is not looking
+    at, with a spinner while they are still being produced. The line is the only way back to them, so it opens
+    on a click.
 
-    `chat.fold.processing` means the turn is producing what the line hides, not that the model is thinking.
+    `chat.fold.processing` says the turn is producing what the line hides. It does not say the model is thinking.
 -->
 <script lang="ts">
     import { t } from '$lib/i18n';
     import Spinner from '$lib/components/Spinner.svelte';
+    import Icon from '$lib/components/Icon.svelte';
+    import gearIcon from '$lib/assets/icons/gear.svg?raw';
     import { formatReasoningRate, generatedChars } from '$lib/utils/reasoning-rate';
     import type { ToolCallInfo } from '$lib/types';
 
-    /** The figure is an average over the whole wait, so half a second is finer than it moves. */
+    /** The rate averages the whole wait, so it cannot move within half a second. */
     const RATE_TICK_MS = 500;
 
     interface Props {
         count: number;
-        /** Every call of the turn, including the ones with a card of their own: the rate prices the
-         *  argument text of all of them. */
+        /** The run's FoldRow.toolCalls: calls with a card of their own included, because their argument
+         *  text was generated too. */
         toolCalls?: ToolCallInfo[];
         reasoningChars?: number;
         content?: string;
-        /** The turn is producing what this line hides. */
+        /** The run's FoldRow.working. */
         working: boolean;
         expanded: boolean;
         onToggle: () => void;
@@ -30,12 +32,12 @@
     let { count, toolCalls = [], reasoningChars = 0, content = '', working, expanded, onToggle }: Props = $props();
 
     let elapsed = $state(0);
-    // Non-reactive: an effect that reads the clock it writes would loop on itself.
+    // Not $state: an effect that reads the clock it writes would re-run itself.
     let startedAt: number | null = null;
     let timerRef: ReturnType<typeof setInterval> | null = null;
 
-    // The line times its own wait: nothing says when the turn began producing what the line hides, and the
-    // rate averages over the wait the reader has seen.
+    // The line times its own wait. Nothing reports when the run began producing what the line hides, and the
+    // rate must average the wait the reader has seen.
     $effect(() => {
         const stop = () => {
             if (timerRef !== null) {
@@ -69,7 +71,7 @@
         <span class="turn-fold-part">{t('chat.fold.processing')}</span>
     {/if}
     {#if count > 0}
-        <span class="turn-fold-part">{t('chat.fold.toolsUsed', { count })}</span>
+        <span class="turn-fold-part turn-fold-count"><Icon src={gearIcon} width={12} height={12} />{t('chat.fold.toolsUsed', { count })}</span>
     {/if}
     {#if rate}
         <span class="turn-fold-part" aria-hidden="true">{rate}</span>
@@ -99,5 +101,10 @@
     .turn-fold-part + .turn-fold-part::before {
         content: '·';
         margin-right: 6px;
+    }
+    .turn-fold-count {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
     }
 </style>

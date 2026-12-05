@@ -2,6 +2,7 @@
     import { tick } from 'svelte';
     import type { Thread, ChatEntry, LockWait, ChatTurn } from '$lib/types';
     import { advisoryLabel, type EntryMeta } from '$lib/utils/chat-entries';
+    import { foldRows, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
     import { computeStickyHeader, turnLabel, type StickyTurn } from '$lib/utils/chat-sticky-header';
     import { scrollToLine } from '$lib/utils/settle-scroll';
     import { isAtBottom, type ChatFollow } from '$lib/composables/use-chat-follow.svelte';
@@ -138,17 +139,40 @@
 
     /** What a row may be owed to read at all, from one place: which branch draws an entry is about cards and
      * layout, not about what that row shows, so the three branches must not decide it alone. */
-    function reasoningProps(entry: ChatEntry) {
+    function reasoningProps(entry: ChatEntry, entryIdx: number) {
+        const row = foldViews[entryIdx];
         return {
             reasoningContent: entry.reasoningContent,
             hasReasoning: entry.hasReasoning,
             reasoningPending: entry.reasoningPending,
             collapseReasoning: appStore.config?.collapse_reasoning === true,
-            focusOnMessages: appStore.config?.focus_on_messages === true,
-            focusExpanded: focusExpandedOverrides[entry.id] === true,
-            onFocusToggle: () => handleFocusToggle(entry.id),
+            fold: row && { ...row, expanded: focusExpandedOverrides[row.headId] === true },
+            onFocusToggle: row ? () => handleFocusToggle(row.headId) : undefined,
         };
     }
+
+    // The line counts the reasoning this browser has fetched, not only what the row still holds.
+    function foldInput(entry: ChatEntry): FoldEntry {
+        return {
+            id: entry.id,
+            role: entry.role,
+            isStreaming: entry.isStreaming,
+            content: entry.content,
+            hasReasoning: entry.hasReasoning,
+            reasoningContent: resolvedReasoningOverrides[entry.id] ?? entry.reasoningContent,
+            reasoningPending: entry.reasoningPending,
+            toolCalls: entry.toolCalls,
+        };
+    }
+
+    // The fold is decided over the whole conversation: consecutive activity rows share one line, so no row
+    // can decide alone whether it draws one.
+    function foldViewsFor(list: ChatEntry[]): (FoldRow | null)[] {
+        if (appStore.config?.focus_on_messages !== true) return list.map(() => null);
+        return foldRows(list.map(foldInput));
+    }
+
+    const foldViews = $derived(foldViewsFor(entries));
 
     // canPrioritize() owns the rule: only the queue a click reorders is a wait this line can speak about.
     const prioritizable = $derived(canPrioritize({ queuePosition, lockWait, taskStatus, taskExecutionState }));
@@ -214,7 +238,7 @@
 
     // Which reasoning blocks the reader opened; survives the unmount and remount a scroll causes.
     let reasoningExpandedOverrides = $state<Record<string, boolean>>({});
-    // Which folded turns the reader opened, kept for the same reason.
+    // Which folded runs the reader opened, keyed by the row that draws the line, kept for the same reason.
     let focusExpandedOverrides = $state<Record<string, boolean>>({});
     // The full reasoning text once fetched, kept for the same reason.
     let resolvedReasoningOverrides = $state<Record<string, string>>({});
@@ -231,8 +255,9 @@
         resolvedReasoningOverrides = { ...resolvedReasoningOverrides, [messageId]: content };
     }
 
-    function handleFocusToggle(messageId: string) {
-        focusExpandedOverrides = { ...focusExpandedOverrides, [messageId]: focusExpandedOverrides[messageId] !== true };
+    /** handleFocusToggle opens or closes one run, named by the row that draws its line. */
+    function handleFocusToggle(headId: string) {
+        focusExpandedOverrides = { ...focusExpandedOverrides, [headId]: focusExpandedOverrides[headId] !== true };
     }
 
     let computedStickyMessage = $state('');
@@ -540,7 +565,7 @@
                             </div>
                             <div class="divider-line"></div>
                         </div>
-                        <ChatMessage role="assistant" content={entry.content} {...reasoningProps(entry)} isStreaming={entry.isStreaming || false} isOptimistic={isOptimisticId(entry.id)} timestamp={entry.createdAt} messageId={entry.id} attachments={entry.attachments} stats={entry.stats} toolCalls={entry.toolCalls || []} onDelete={() => onMsgDelete(entry)} isLastUserMessage={false} isFirstUserMessage={false} taskStatus={taskStatus} onNavigateTask={onNavigateTask} queued={entry.queued || false} {editDiffOverrides} onToggleEditDiff={handleEditDiffToggle} projectId={projectId} taskId={taskId} reasoningExpandedOverride={reasoningExpandedOverrides[entry.id]} onReasoningToggle={(exp) => handleReasoningToggle(entry.id, exp)} resolvedReasoningOverride={resolvedReasoningOverrides[entry.id]} onReasoningResolved={(content) => handleReasoningResolved(entry.id, content)} onEditSummary={entry.id === editableSummaryId ? (newContent) => editSummary(entry.id, newContent) : undefined} />
+                        <ChatMessage role="assistant" content={entry.content} {...reasoningProps(entry, entryIdx)} isStreaming={entry.isStreaming || false} isOptimistic={isOptimisticId(entry.id)} timestamp={entry.createdAt} messageId={entry.id} attachments={entry.attachments} stats={entry.stats} toolCalls={entry.toolCalls || []} onDelete={() => onMsgDelete(entry)} isLastUserMessage={false} isFirstUserMessage={false} taskStatus={taskStatus} onNavigateTask={onNavigateTask} queued={entry.queued || false} {editDiffOverrides} onToggleEditDiff={handleEditDiffToggle} projectId={projectId} taskId={taskId} reasoningExpandedOverride={reasoningExpandedOverrides[entry.id]} onReasoningToggle={(exp) => handleReasoningToggle(entry.id, exp)} resolvedReasoningOverride={resolvedReasoningOverrides[entry.id]} onReasoningResolved={(content) => handleReasoningResolved(entry.id, content)} onEditSummary={entry.id === editableSummaryId ? (newContent) => editSummary(entry.id, newContent) : undefined} />
                     </div>
                 {:else if entry.role === 'advisory'}
                     <div class="advisory-entry">
@@ -579,7 +604,7 @@
                     </div>
                 {:else if entry.role === 'user'}
                     <div class="sticky-user-message" data-entry-idx={entryIdx} data-entry-id={entry.id} data-user-msg-first-line={turnLabel(entry.content)}>
-                        <ChatMessage role={entry.role} content={entry.content} {...reasoningProps(entry)} isStreaming={entry.isStreaming || false} isOptimistic={isOptimisticId(entry.id)} timestamp={entry.createdAt} messageId={entry.id} attachments={entry.attachments} stats={entry.stats} toolCalls={entry.toolCalls || []} onDelete={() => onMsgDelete(entry)} onFork={onMsgFork} onSend={onMsgSend} isLastUserMessage={meta.isLastUserMessage} isFirstUserMessage={meta.isFirstUserMessage} turnInFlight={turnInFlight} taskStatus={taskStatus} onRegenerate={entryIdx === lastEntryIdx ? () => onRegenerate(entry.id) : undefined} onNavigateTask={onNavigateTask} queued={entry.queued || false} {editDiffOverrides} onToggleEditDiff={handleEditDiffToggle} projectId={projectId} taskId={taskId} reasoningExpandedOverride={reasoningExpandedOverrides[entry.id]} onReasoningToggle={(exp) => handleReasoningToggle(entry.id, exp)} resolvedReasoningOverride={resolvedReasoningOverrides[entry.id]} onReasoningResolved={(content) => handleReasoningResolved(entry.id, content)} />
+                        <ChatMessage role={entry.role} content={entry.content} {...reasoningProps(entry, entryIdx)} isStreaming={entry.isStreaming || false} isOptimistic={isOptimisticId(entry.id)} timestamp={entry.createdAt} messageId={entry.id} attachments={entry.attachments} stats={entry.stats} toolCalls={entry.toolCalls || []} onDelete={() => onMsgDelete(entry)} onFork={onMsgFork} onSend={onMsgSend} isLastUserMessage={meta.isLastUserMessage} isFirstUserMessage={meta.isFirstUserMessage} turnInFlight={turnInFlight} taskStatus={taskStatus} onRegenerate={entryIdx === lastEntryIdx ? () => onRegenerate(entry.id) : undefined} onNavigateTask={onNavigateTask} queued={entry.queued || false} {editDiffOverrides} onToggleEditDiff={handleEditDiffToggle} projectId={projectId} taskId={taskId} reasoningExpandedOverride={reasoningExpandedOverrides[entry.id]} onReasoningToggle={(exp) => handleReasoningToggle(entry.id, exp)} resolvedReasoningOverride={resolvedReasoningOverrides[entry.id]} onReasoningResolved={(content) => handleReasoningResolved(entry.id, content)} />
                     </div>
                 {:else if entry.buildLog}
                     <div class="build-box">
@@ -614,7 +639,7 @@
                     </div>
                 {:else}
                     <div>
-                        <ChatMessage role={entry.role} severity={entry.severity} kind={entry.kind} content={entry.content} {...reasoningProps(entry)} isStreaming={entry.isStreaming || false} isOptimistic={isOptimisticId(entry.id)} timestamp={entry.createdAt} messageId={entry.id} attachments={entry.attachments} stats={entry.stats} toolCalls={entry.toolCalls || []} onDelete={entry.role === 'system' ? () => onDismissError(entry.id) : () => onMsgDelete(entry)} onFork={onMsgFork} onSend={onMsgSend} isLastUserMessage={meta.isLastUserMessage} isFirstUserMessage={meta.isFirstUserMessage} turnInFlight={turnInFlight} taskStatus={taskStatus} onRegenerate={entryIdx === lastEntryIdx ? () => onRegenerate(entry.id) : undefined} onNavigateTask={onNavigateTask} queued={entry.queued || false} {editDiffOverrides} onToggleEditDiff={handleEditDiffToggle} projectId={projectId} taskId={taskId} reasoningExpandedOverride={reasoningExpandedOverrides[entry.id]} onReasoningToggle={(exp) => handleReasoningToggle(entry.id, exp)} resolvedReasoningOverride={resolvedReasoningOverrides[entry.id]} onReasoningResolved={(content) => handleReasoningResolved(entry.id, content)} />
+                        <ChatMessage role={entry.role} severity={entry.severity} kind={entry.kind} content={entry.content} {...reasoningProps(entry, entryIdx)} isStreaming={entry.isStreaming || false} isOptimistic={isOptimisticId(entry.id)} timestamp={entry.createdAt} messageId={entry.id} attachments={entry.attachments} stats={entry.stats} toolCalls={entry.toolCalls || []} onDelete={entry.role === 'system' ? () => onDismissError(entry.id) : () => onMsgDelete(entry)} onFork={onMsgFork} onSend={onMsgSend} isLastUserMessage={meta.isLastUserMessage} isFirstUserMessage={meta.isFirstUserMessage} turnInFlight={turnInFlight} taskStatus={taskStatus} onRegenerate={entryIdx === lastEntryIdx ? () => onRegenerate(entry.id) : undefined} onNavigateTask={onNavigateTask} queued={entry.queued || false} {editDiffOverrides} onToggleEditDiff={handleEditDiffToggle} projectId={projectId} taskId={taskId} reasoningExpandedOverride={reasoningExpandedOverrides[entry.id]} onReasoningToggle={(exp) => handleReasoningToggle(entry.id, exp)} resolvedReasoningOverride={resolvedReasoningOverrides[entry.id]} onReasoningResolved={(content) => handleReasoningResolved(entry.id, content)} />
                     </div>
                 {/if}
                 </div>
