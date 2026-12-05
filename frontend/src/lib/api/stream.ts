@@ -254,7 +254,15 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
         callbacks.onConnectAttempt?.();
         // No sync parameter: what a reconnect catches up on is its own subscriptions and the
         // HTTP refetch they trigger, not a backlog the server kept for the socket it lost.
-        const ws = new WebSocket(`${window.location.origin}${API_BASE}/stream`);
+        let ws: WebSocket;
+        try {
+            ws = new WebSocket(`${window.location.origin}${API_BASE}/stream`);
+        } catch {
+            // A construction that threw fires no `close`. The heartbeat is stopped and the old socket's
+            // `onclose` reads itself stale, so the ladder is the only thing left that retries.
+            scheduleReconnect();
+            return;
+        }
         currentWs = ws;
         // An attempt that never completes has no frame to start the silence clock, so it starts here.
         lastActivityAt = Date.now();
@@ -263,8 +271,16 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
         ws.onopen = () => {
             if (gen !== connectGen) return; // stale
             reconnectAttempts = 0;
-            callbacks.onConnected?.(true);
-            flushSubscriptions();
+            try {
+                callbacks.onConnected?.(true);
+                flushSubscriptions();
+            } catch {
+                // The socket is open and subscribed to nothing. It keeps receiving the server's keepalive
+                // frames, so the watchdog never retires it: that retires a socket only for missing frames.
+                // Closing it puts the connection back in front of the ladder.
+                currentWs = null;
+                ws.close();
+            }
         };
 
         ws.onmessage = (e) => {
@@ -360,7 +376,8 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
 
             reconnectAttempts = 0;
             // connect() closes whatever it finds, so replacing a stalled attempt starts one socket, not two.
-            if (!currentWs || dropIfSilent(WAKE_FRAME_GAP_MS)) connect();
+            // A `CLOSED` socket is not a stalled attempt. `dropIfSilent` declines it, so it is replaced here.
+            if (!currentWs || currentWs.readyState === WebSocket.CLOSED || dropIfSilent(WAKE_FRAME_GAP_MS)) connect();
         },
         msSinceFrame: () => Date.now() - lastActivityAt,
         msSinceUnpainted: () => (lastUnpaintedAt === 0 ? null : Date.now() - lastUnpaintedAt),
