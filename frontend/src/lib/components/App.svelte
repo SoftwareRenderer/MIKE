@@ -4,6 +4,7 @@
     import { appStore, uiStore, dialogStore, updateTaskInBoard, removeTaskFromBoard, applyResolvedTasksToBoard } from '$lib/stores';
     import { errorText } from '$lib/utils/error-text';
     import { addInProgress } from '$lib/utils/board-pending';
+    import { reviewTotal } from '$lib/utils/review-badge';
     import { t } from '$lib/i18n';
     import Spinner from './Spinner.svelte';
     import EmptyState from './EmptyState.svelte';
@@ -253,10 +254,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
 
     let hasProviders = $derived(!!appStore.config?.providers?.length);
     let pageTitle = $derived(computePageTitle());
-    let hasReview = $derived.by(() => {
-        const project = appStore.selectedProject;
-        return !!project && (projectCounts[project.id]?.review ?? 0) > 0;
-    });
+    let reviewCount = $derived(reviewTotal(projectCounts));
 
     const isMobileCtx = useIsMobile();
 
@@ -1327,7 +1325,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             <TopBar
                 currentProject={appStore.selectedProject}
                 {currentBranch}
-                {hasReview}
+                {reviewCount}
                 onOpenMenu={() => mobileMenuOpen = true}
                 onOpenSandboxConfig={() => appStore.selectedProject && openSandboxConfig(appStore.selectedProject)}
                 onOpenExplorerView={() => urlRouter.openProjectExplorer(appStore.selectedProject?.id ?? '')}
