@@ -27,7 +27,7 @@ func marshalAssignedPorts(ports []types.AssignedPort) string {
 // (and for CreateTask's INSERT). The mapping is positional, so a column added to
 // the schema but not to this list — or listed in a different order than scanTask
 // expects — breaks at scan time rather than at compile time.
-const taskColumns = `id, project_id, title, prompt, status, session_id, branch, base_ref, base_commit, branch_tip, output, execution_state, has_merge_conflict, llama_server_url, model_name, reasoning_effort, max_consecutive_failed_turns, auto_commit, auto_merge, subtasks_auto_merge, operating_mode, parent_task_id, autostarted, title_generating, title_llm, summarizing, current_thread_id, created_at, updated_at, moved_at, assigned_ports, session_cost, sandbox_memory_peak_mb, sandbox_oom_kills, memory_supervisor_paused, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`
+const taskColumns = `id, project_id, title, prompt, status, session_id, branch, base_ref, base_commit, branch_tip, committed_at, output, execution_state, has_merge_conflict, llama_server_url, model_name, reasoning_effort, max_consecutive_failed_turns, auto_commit, auto_merge, subtasks_auto_merge, operating_mode, parent_task_id, autostarted, title_generating, title_llm, summarizing, current_thread_id, created_at, updated_at, moved_at, assigned_ports, session_cost, sandbox_memory_peak_mb, sandbox_oom_kills, memory_supervisor_paused, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`
 
 func aliasedColumns(columns, alias string) string {
 	names := strings.Split(columns, ",")
@@ -55,14 +55,14 @@ func (s *Store) CreateTask(t *types.Task) error {
 		movedAt = t.CreatedAt
 	}
 	args := []any{
-		t.ID, t.ProjectID, t.Title, t.Prompt, t.Status, t.SessionID, t.Branch, ptrStr(t.BaseRef), ptrStr(t.BaseCommit), ptrStr(t.BranchTip), t.Output, t.ExecutionState, B2I(t.HasMergeConflict),
+		t.ID, t.ProjectID, t.Title, t.Prompt, t.Status, t.SessionID, t.Branch, ptrStr(t.BaseRef), ptrStr(t.BaseCommit), ptrStr(t.BranchTip), ptrMessageTime(t.CommittedAt), t.Output, t.ExecutionState, B2I(t.HasMergeConflict),
 		t.LlamaServerURL, t.ModelName, ptrStr(t.ReasoningEffort), t.MaxConsecutiveFailedTurns, B2I(t.AutoCommit), B2I(t.AutoMerge), B2I(t.SubtasksAutoMerge), t.OperatingMode,
 		ptrStr(t.ParentTaskID), B2I(t.Autostarted), B2I(t.TitleGenerating), B2I(t.TitleLLM), B2I(t.Summarizing), ptrStr(t.CurrentThreadID), t.CreatedAt.Format(time.RFC3339), t.UpdatedAt.Format(time.RFC3339), movedAt.UTC().Format(time.RFC3339), assignedPortsJSON, t.SessionCost, t.SandboxMemoryPeakMB, t.SandboxOOMKills, B2I(t.MemorySupervisorPaused),
 	}
 	args = append(args, ackValues(t.MemoryAlertAck)...)
 	_, err := s.db.Exec(
 		`INSERT INTO tasks (`+taskColumns+`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		args...,
 	)
 	return err
@@ -418,6 +418,12 @@ func (s *Store) SetTaskBranch(taskID, projectID, branch string) error {
 // SetTaskMergeConflict sets or clears the merge conflict flag on a task.
 func (s *Store) SetTaskMergeConflict(taskID, projectID string, hasConflict bool) error {
 	return s.updateTaskColumn(taskID, projectID, "has_merge_conflict", B2I(hasConflict))
+}
+
+// SetTaskCommittedAt records when a commit of the task's work landed. It is the column's only writer:
+// UpdateTask() does not write it, so a task copy taken before the commit cannot clear it.
+func (s *Store) SetTaskCommittedAt(taskID, projectID string, at time.Time) error {
+	return s.updateTaskColumn(taskID, projectID, "committed_at", formatMessageTime(at))
 }
 
 // DeleteTask removes a task.

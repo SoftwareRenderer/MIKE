@@ -259,6 +259,18 @@ func ptrTime(t *time.Time) *string {
 	return &s
 }
 
+// ptrMessageTime is ptrTime() at message precision. Use it for an instant that a range over
+// task_messages.created_at takes as its floor: both sides of that comparison must carry the same
+// precision. A floor stored at whole seconds drops the rows that share its second. A nil or zero instant
+// stores NULL.
+func ptrMessageTime(t *time.Time) *string {
+	if t == nil || t.IsZero() {
+		return nil
+	}
+	s := formatMessageTime(*t)
+	return &s
+}
+
 // scanTime scans a TEXT column (RFC3339) into a time.Time.
 func scanTime(s string) time.Time {
 	t, err := time.Parse(time.RFC3339Nano, s)
@@ -277,9 +289,9 @@ func scanTask(s scanner, t *types.Task) error {
 	var memAlertAcked int
 	var ackPeakMB, ackOOMKills, ackLimitMB int64
 	var createdAt, updatedAt, movedAt string
-	var parentTaskID, currentThreadID, reasoningEffort, baseRef, baseCommit, branchTip, assignedPortsJSON sql.NullString
+	var parentTaskID, currentThreadID, reasoningEffort, baseRef, baseCommit, branchTip, committedAt, assignedPortsJSON sql.NullString
 	err := s.Scan(&t.ID, &t.ProjectID, &t.Title, &t.Prompt, &t.Status,
-		&t.SessionID, &t.Branch, &baseRef, &baseCommit, &branchTip, &t.Output, &t.ExecutionState, &hasMergeConflict,
+		&t.SessionID, &t.Branch, &baseRef, &baseCommit, &branchTip, &committedAt, &t.Output, &t.ExecutionState, &hasMergeConflict,
 		&t.LlamaServerURL, &t.ModelName, &reasoningEffort, &t.MaxConsecutiveFailedTurns,
 		&autoCommit, &autoMerge, &subtasksAutoMerge, &t.OperatingMode, &parentTaskID, &autostarted, &titleGenerating, &titleLLM, &summarizing, &currentThreadID, &createdAt, &updatedAt, &movedAt, &assignedPortsJSON, &t.SessionCost, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &memSupPaused,
 		&memAlertAcked, &ackPeakMB, &ackOOMKills, &ackLimitMB)
@@ -302,6 +314,11 @@ func scanTask(s scanner, t *types.Task) error {
 	t.BaseRef = baseRef.String
 	t.BaseCommit = baseCommit.String
 	t.BranchTip = branchTip.String
+	if committedAt.Valid {
+		if at := scanTime(committedAt.String); !at.IsZero() {
+			t.CommittedAt = &at
+		}
+	}
 	t.CreatedAt = scanTime(createdAt)
 	t.UpdatedAt = scanTime(updatedAt)
 	// A row with no moved_at keeps created_at as its board position, so it never sorts as the epoch.

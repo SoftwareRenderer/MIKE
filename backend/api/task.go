@@ -860,6 +860,17 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// The commit names the whole thread up to here, so the next message starts from the rows after it. A
+	// missing boundary only costs a repeated message later, so it does not fail this click.
+	if worktreeExists {
+		committed := time.Now().UTC()
+		if err := h.store.SetTaskCommittedAt(taskID, projectID, committed); err != nil {
+			logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("commit boundary not recorded: %v", err)
+		} else {
+			task.CommittedAt = &committed
+		}
+	}
+
 	if task.Branch != "" && projectErr == nil {
 		c := git.Command("", "-C", project.Path, "rev-parse", task.Branch)
 		if out, err := c.CombinedOutput(); err == nil {
