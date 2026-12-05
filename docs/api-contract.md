@@ -725,7 +725,7 @@ leaves a column of blank space where the pinned reader sits. A row with a messag
 card, is not part of a run and draws its own line. The open state is keyed by the row that draws the line, and
 `ChatEntries.svelte` holds it, so a scroll-driven remount does not shut the run.
 
-The line is a button, never a label: it is the only way back to the cards and reasoning behind it. Shut, it
+The line is a control, never a label: it is the only way back to the cards and reasoning behind it. Shut, it
 names what it hides (`5 tools used`); open, it names the click that shuts it (`Hide 5 tool results`) — and
 counts only the calls a card was folded away for, never the reasoning. The chip both it and the reasoning
 toggle wear is `.chip-btn` (`styles/shared.css`), where a control's colour lives and a component adds only
@@ -738,7 +738,7 @@ That row is `Chat/TurnWorking.svelte`, and one shut run at a time shows it. `bus
 two states alternate: the wait is raised the moment the last tool call is answered, and dropped by the frame that
 follows it. One place for the indicator keeps the conversation still. Two runs keep the row inside the line. The
 run the reader opened shows the cards it hides, so its wait belongs beside them. A run whose line carries no count
-has nothing else in that button: the row is its only way back. The rate averages the stretch of producing the
+has nothing else in that line: the row is its only way back. The rate averages the stretch of producing the
 reader has been shown. `useOutputRate` (`frontend/src/lib/composables/use-output-rate.svelte.ts`) samples the
 run's generated text when a stretch opens and prices only what arrives after that, so the figure restarts when
 the stretch ends. A run that reasoned for a minute before it asked for its first call is not read as one second of
@@ -760,8 +760,13 @@ no run will answer (`everyPendingCallId()`), so one that reaches these entries b
 The wait is timed from that call's own `startedAt`, or from the moment the row was shown when the call reports
 none.
 
-The count and the wait are two rows of the same button because the count is what the reader watches: one row
-with both would slide the count sideways twice per turn. A lock wait and the busy row answer different
+The count and the wait are two rows, each its own button, stacked because the count is what the reader watches:
+one row with both would slide the count sideways twice per turn. Both answer the one click, `handleFocusToggle` on
+the row that draws the line, so the wait is never a chip that does nothing: pressing it puts every card and the
+reasoning the line hides on screen. The row under the conversation offers the same press for the run it reports —
+`busyRunForFooter` names only a shut run with a count, so that run always has something behind its line. The
+opening belongs to the screen: `ChatEntries.svelte` keeps it in its own state, which the task view destroys, so
+leaving the task and coming back folds the run again. A lock wait and the busy row answer different
 questions — one names why the turn is held, the other that it is still working — so the footer block stacks the
 wait above the busy row, never one in place of the other. A row whose every byte sits behind a line shows no
 model stats, no timestamp and no delete. The conversation keeps its regenerate button, and opening the line

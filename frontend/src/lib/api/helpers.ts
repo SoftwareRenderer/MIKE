@@ -152,21 +152,19 @@ function needsCsrf(method: string | undefined): boolean {
 /**
  * apiFetch is fetch with credentials, and with the CSRF token for a method the middleware guards.
  *
- * It sets no deadline of its own. A bound here would end the work rather than the queue: a big
- * task's diff, a merge on commit-and-done, or a clone replayed from the offline queue would fail
- * at the bound while the server carried on with it, and the abort would read as going offline. A
- * caller that has something to cancel passes `init.signal` — the component's lifetime, or a Stop
- * button. `ensureCsrfToken` keeps its 5 s bound because it is best-effort and reports no failure.
+ * It sets no deadline. A server that accepts a request and never answers leaves it waiting, and that is what
+ * the person asked for by starting the operation. A bound would end the work, not the queue: a big task's
+ * diff, a merge on commit-and-done, or a clone replayed from the offline queue would fail at the bound while
+ * the server carried on with it. The server reports its own stalls (`subproc.Watch`, the lock slow-wait
+ * reports). A caller that has something to cancel passes `init.signal` — the component's lifetime, or a Stop
+ * button. `ensureCsrfToken` keeps its 5 s bound because it is best-effort and reports no failure. The bounded
+ * reads are in `apiFetchWithin`.
  *
  * Three outcomes are reported, and they are not the same:
  *
  *   - aborted → `RequestAborted`, and neither offline reason is touched;
  *   - no connection → `ConnectionFailure` and the HTTP reason goes up, which is what the queue wants;
  *   - answered, whatever the status → the HTTP reason goes down, because a `404` is still a server.
-
- * apiFetch bounds no wait: a server that accepts a request and never answers leaves it waiting, which is what the person
- * asked for by starting the operation. The server reports its own stalls (`subproc.Watch`, the
- * lock slow-wait reports) rather than the client guessing at them.
  */
 export async function apiFetch(url: string, init?: RequestInit & { signal?: AbortSignal }): Promise<Response> {
     const headers = new Headers(init?.headers);
@@ -188,6 +186,47 @@ export async function apiFetch(url: string, init?: RequestInit & { signal?: Abor
         }
         _setHttpReachable?.(false);
         throw new ConnectionFailure({ cause: e });
+    }
+}
+
+/**
+ * apiFetchWithin is `apiFetch` for the reads a screen reconciles with. It ends the request when `timeoutMs`
+ * passes with no answer.
+ *
+ * Those reads have an answer for "no answer": the mirror, or "nothing moved". Writes have none, so they keep
+ * no deadline. A read that never settles is the one failure that answer cannot reach. The guard the read runs
+ * behind is cleared after the `await`, so a hung read leaves it set for the life of the screen.
+ * `docs/reconnection.md → Which reads are bounded, and which are not`.
+ *
+ * A timeout reports `ConnectionFailure` and raises the HTTP reason, as a request that never connected does.
+ * This app ended the request, but the fact it states is that the server did not answer, and that is what the
+ * offline queue reads. An abort through the caller's own signal stays a cancellation.
+ */
+export async function apiFetchWithin(
+    timeoutMs: number,
+    url: string,
+    init?: RequestInit & { signal?: AbortSignal },
+): Promise<Response> {
+    const controller = new AbortController();
+    const callerSignal = init?.signal;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, timeoutMs);
+    const passThroughAbort = () => controller.abort();
+    callerSignal?.addEventListener('abort', passThroughAbort);
+    try {
+        return await apiFetch(url, { ...init, signal: controller.signal });
+    } catch (e) {
+        if (timedOut && isAborted(e)) {
+            _setHttpReachable?.(false);
+            throw new ConnectionFailure({ cause: e });
+        }
+        throw e;
+    } finally {
+        clearTimeout(timer);
+        callerSignal?.removeEventListener('abort', passThroughAbort);
     }
 }
 

@@ -284,6 +284,28 @@ So the disagreement is what asks the server. `TaskChat` runs the reconciliation 
 
 `frontend/tests/e2e/missed-turn-end.spec.ts` holds a task row read's bytes until that turn has ended, then expects the Stop button to go. It is red when the hierarchy above is left to decide alone.
 
+## Which reads are bounded, and which are not
+
+`apiFetch` bounds nothing: a server that accepts a request and never answers leaves it waiting, and a write
+must not be cut off — a clone, a merge on commit-and-done and a big diff outlast any client guess.
+`fetch-failure.unit.ts → does not abort a request on its own clock` is what keeps that true.
+
+The reads a screen *reconciles with* are the exception, and `apiFetchWithin` is the only place a client-side
+deadline exists. `getBoard`, `getTask`, `getTaskSync` and `getTaskMessages` end at
+`RECOVERY_READ_TIMEOUT_MS`, and a timeout is reported as no answer rather than as a cancellation, so the
+caller takes the same path a `TypeError` takes — for these reads, the mirror, or "nothing moved".
+
+The bound is not about slow servers. It is about what a pending promise cannot do. A refresh guard, a digest
+cache and a reconciliation are each cleared *after* the `await`, so a read that neither answers nor fails
+leaves them set. What follows is then short-circuited by the state that hung read left behind:
+`boardRefreshPending` (`App.svelte`), `reconcileRun` (`TaskChat.svelte`), and the shared `inFlight` entry in
+`services/task-sync.ts`. That entry outlives the view which hung, and answers for every screen that
+reconciles the task. `bounded-read.unit.ts` and `task-sync.unit.ts` are what fail when a recovery read grows
+a deadline-free path again.
+
+Writes, projects, config and the progress streams stay open-ended: nothing hangs a flag behind them, and a
+boot that cannot read is a loading screen on screen rather than a silent freeze.
+
 ## Offline Mode & Mirroring
 
 ### The Offline Mirror
@@ -305,6 +327,26 @@ Writes performed while offline are stored in the `offline-queue`.
 - **Flushing**: The queue is flushed immediately upon reconnection.
 - **A read the queue is about to change waits for it.** `waitForFlush()` guards `refreshBoard()`, `silentRefresh()` and the board read in `selectProject()`, which is how boot lands on a project. The replay's answer is the newer row, so a board fetched before that answer paints a value the server has already replaced. Nothing repairs the paint: the action has left the queue, so `applyQueuedActionsToBoard` does not re-derive it. `offline-send-queue.spec.ts` holds both halves of that ordering open to pin it.
 - **Persistence**: Queue entries are stored locally; those containing secrets (e.g., API keys) are refused and never persisted.
+- **The pace after a failed send is a wait with an alarm.** `stopAtFirstTransientError` doubles
+  `replayRetryDelayMs` and arms `replayWake` at `replayHeldUntil`. The attempt that alarm makes is made
+  *by the queue itself*: the reason it would otherwise obey, `httpUnreachable`, is the one that failed send
+  raised, and only an answered request clears it — and an idle tab answers nothing. The socket's own reason
+  still holds, because that one is released by the socket reconnecting. `queue-replay-alarm.unit.ts` is red
+  when the retry goes back to waiting for some other request.
+
+### One window replays the queue, and one record holds it
+
+`utils/queue-ownership.ts` decides which window sends and which only reads, because two senders send every
+write twice. The newest window takes the replay; a closing owner hands it back.
+
+- **The claim ends with the page, a freeze included.** `pagehide` hands the record back even when
+  `event.persisted` says the page is only frozen: a frozen page sends nothing, may never be restored, and
+  nothing times a claim out. Coming out of the cache is the newest-window move again — `pageshow` with
+  `persisted` re-reads the record, takes the replay and attempts. A renderer that dies without firing
+  `pagehide` still leaves its name on the record. No liveness probe closes that: answering one is a thing a
+  busy main thread can fail to do, and stealing the claim from a live sender would send a delete twice. The
+  surviving window recovers when it next loads. `queue-two-windows.unit.ts` holds both halves
+  of the freeze.
 
 ### Signing out empties both halves
 Signing out leaves this browser holding nothing, because the stores hold this user's messages, diffs, drafts and queued writes. `signOut()` (`frontend/src/lib/services/session-boot.svelte.ts`) runs `clearQueue()` **then** `clearAll()`, in that order: a queue left in memory is written back into the emptied database by the next enqueue.
@@ -325,6 +367,9 @@ The server does not time out slow clients. Instead:
 - **Unit Tests**: `connection-restored.unit.svelte.ts`, `reconnect-banner.unit.svelte.ts`,
   `task-events-delivery.unit.svelte.ts`, `stream-subscription.unit.ts`, `chat-history-merge.unit.ts`, `session-boot.unit.svelte.ts`, and for the editor buffer `editor-merge.unit.ts`, `editor-conflict.unit.ts`, `editor-draft-merge-on-open.unit.svelte.ts`, `editor-buffer-persistence.unit.svelte.ts`, `storage-editor-draft.unit.ts`, and for the chat draft `chat-draft.unit.ts`, and for an unsaved message edit
   `unsaved-edits.unit.ts` and `chat-message-edit-guard.unit.svelte.ts`.
+- **Unit Tests for the recovery reads and the queue's own retry**: `bounded-read.unit.ts`,
+  `task-sync.unit.ts` and `queue-replay-alarm.unit.ts`. The first two hold the deadline on the reads a screen
+  reconciles with; the third sends a failed write again with nothing else happening in the tab.
 - **Unit Tests for what an explorer remembers**: `storage-explorer-records.unit.ts`,
   `explorer-records.unit.ts` and `explorer-core.unit.svelte.ts`. `make test-e2e SPECS=editor-tabs` runs
   `editor-tabs.spec.ts`, whose last two specs keep two task records and the project's apart across a switch,

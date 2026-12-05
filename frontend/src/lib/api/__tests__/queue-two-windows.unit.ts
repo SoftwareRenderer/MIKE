@@ -137,4 +137,47 @@ describe('two windows on one queue', () => {
         expect(repaints).toBeGreaterThan(0);
         expect(repaints).toBeLessThan(queued);
     });
+
+    it('hands the queue to the surviving window when its owner is frozen into the back-forward cache', async () => {
+        restoreIndexedDB = installFakeIndexedDB(createFakeIndexedDB());
+        const writer = await openWindow();
+        const owner = await openWindow();     // the newest window takes the replay
+        owner.setOfflineStatus(true);         // the only sender holds: its own sends are not going out
+        await writer.enqueueAction(sendFor('t-frozen'));
+        expect(sendsOf(sent, 't-frozen')).toEqual([]);
+
+        // The owner is frozen, not closed. It sends nothing while frozen, it may never be restored, and
+        // nothing times a claim out, so a claim kept through the freeze leaves a write nobody sends.
+        window.dispatchEvent(persisted('pagehide'));
+
+        await vi.waitFor(() => {
+            expect(sendsOf(sent, 't-frozen')).toEqual([sendUrl('t-frozen')]);
+        });
+    });
+
+    it('takes the claim back when the frozen window is restored', async () => {
+        restoreIndexedDB = installFakeIndexedDB(createFakeIndexedDB());
+        await openWindow();
+        await openWindow();                   // the owner
+        const { claimQueue } = await import('$lib/storage');
+        const asksAnew = () => claimQueue({ windowId: 'a-window-that-did-not-open', takenAt: Date.now() });
+
+        window.dispatchEvent(persisted('pagehide'));
+        // The hand-back is a write the page starts and never awaits, so let it land before asking the record.
+        // A question asked across it reads back stale.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        // Handed back. Whoever asks next is free to send.
+        expect(await asksAnew()).toBe(true);
+
+        window.dispatchEvent(persisted('pageshow'));
+        await vi.waitFor(async () => {
+            // Restored, it is the newest window again, and the sender's name is back on the record.
+            expect(await asksAnew()).toBe(false);
+        });
+    });
 });
+
+/** persisted builds a `pagehide` into, or a `pageshow` out of, the back-forward cache. */
+function persisted(type: 'pagehide' | 'pageshow'): PageTransitionEvent {
+    return Object.assign(new Event(type), { persisted: true });
+}
