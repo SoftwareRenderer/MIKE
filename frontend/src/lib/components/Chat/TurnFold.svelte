@@ -1,7 +1,9 @@
 <!--
     The one line that replaces a folded turn: the counted tool cards and reasoning the reader is not looking
-    at, with a spinner while they are still being produced. The line is the only way back to them, so it opens
-    on a click.
+    at. The line is the only way back to them, so it opens on a click.
+
+    The count is the anchor and the spinner row is the transient one, so they are separate rows of the same
+    button: the count keeps its place while the wait is announced and forgotten.
 
     `chat.fold.processing` says the turn is producing what the line hides. It does not say the model is thinking.
 -->
@@ -66,23 +68,26 @@
 </script>
 
 <button type="button" class="turn-fold" onclick={onToggle} aria-expanded={expanded} title={expanded ? t('chat.fold.hide') : t('chat.fold.show')}>
-    {#if working}
-        <Spinner size={12} decorative />
-        <span class="turn-fold-part">{t('chat.fold.processing')}</span>
-    {/if}
     {#if count > 0}
-        <span class="turn-fold-part turn-fold-count"><Icon src={gearIcon} width={12} height={12} />{t('chat.fold.toolsUsed', { count })}</span>
+        <span class="turn-fold-row turn-fold-count"><Icon src={gearIcon} width={12} height={12} />{t('chat.fold.toolsUsed', { count })}</span>
     {/if}
-    {#if rate}
-        <span class="turn-fold-part" aria-hidden="true">{rate}</span>
+    {#if working}
+        <span class="turn-fold-row turn-fold-working">
+            <Spinner size={12} decorative />
+            <span class="turn-fold-part">{t('chat.fold.processing')}</span>
+            {#if rate}
+                <span class="turn-fold-part" aria-hidden="true">{rate}</span>
+            {/if}
+        </span>
     {/if}
 </button>
 
 <style>
     .turn-fold {
         display: flex;
-        align-items: center;
-        gap: 6px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
         margin: 2px 0 6px;
         padding: 2px 6px;
         border: none;
@@ -98,13 +103,17 @@
         background: var(--color-surface-3);
         color: var(--color-text-primary);
     }
+    /* Each row stands alone, so appearing or disappearing never moves the other one. */
+    .turn-fold-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
     .turn-fold-part + .turn-fold-part::before {
         content: '·';
         margin-right: 6px;
     }
     .turn-fold-count {
-        display: inline-flex;
-        align-items: center;
         gap: 4px;
     }
 </style>
