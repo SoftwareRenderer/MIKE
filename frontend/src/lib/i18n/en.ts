@@ -1787,6 +1787,7 @@ const catalog = {
     'chat.commit.placeholder': 'Enter commit message...',
     'chat.commit.generating': 'Generating commit message...',
     'chat.commit.generatingShort': 'Generating...',
+    'chat.commit.regenerate': 'Regenerate commit message',
     'chat.commit.promptProgress': 'Processing prompt: {percent}%',
     'chat.commit.committingAs': 'Committing as:',
     'chat.commit.mergeInto': 'Merge into:',
