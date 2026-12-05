@@ -185,9 +185,11 @@ func TestBuildCommitMessageWithAssistedBy(t *testing.T) {
 }
 
 // commitTrailerExecutor builds an executor whose utility model answers with the given label (or fails),
-// over a project with the given answer to the Assisted-by line.
+// over a project with the given answer to the Assisted-by line. It chdirs for the reason at
+// chdirRepoRoot: the generator renders prompts/commit_message.tmpl.
 func commitTrailerExecutor(t *testing.T, commitAssistedBy *bool, label string, callErr error) (*TaskExecutor, *types.Task) {
 	t.Helper()
+	chdirRepoRoot(t)
 	te, s := newTestExecutorWithStore(t)
 	now := time.Now().UTC()
 	project := &types.Project{ID: "proj-trailer", Name: "trailer", Path: t.TempDir(), CreatedAt: now, UpdatedAt: now, CommitAssistedBy: commitAssistedBy}
@@ -238,5 +240,41 @@ func TestGenerateCommitMessage_AssistedByFollowsTheProject(t *testing.T) {
 				t.Errorf("commit message %q, want the utility model named", got)
 			}
 		})
+	}
+}
+
+// TestGenerateCommitMessage_SendsTheRenderedTemplate: the instructions come from
+// prompts/commit_message.tmpl and the transcript from its user half. "Output ONLY the commit message"
+// exists in no Go file, so a prompt rebuilt in Go fails here.
+func TestGenerateCommitMessage_SendsTheRenderedTemplate(t *testing.T) {
+	te, task := commitTrailerExecutor(t, nil, "Fix the parser flush", nil)
+	for _, seed := range []struct{ id, role, content string }{
+		{"msg-user", "user", "Fix the parser flush bug"},
+		{"msg-assistant", "assistant", "Pinned the flush window in the writer."},
+	} {
+		if err := te.store.CreateTaskMessage(&types.TaskMessage{
+			ID: seed.id, TaskID: task.ID, Role: seed.role, Content: seed.content, CreatedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("create message: %v", err)
+		}
+	}
+
+	var sent []types.ChatMessage
+	te.merge.chatCompletion = func(_ context.Context, _, _ string, msgs []types.ChatMessage, _ *ChatCompletionOpts) (*types.ChatUsage, string, error) {
+		sent = msgs
+		return nil, "Fix the parser flush", nil
+	}
+
+	if got := te.merge.GenerateCommitMessage(context.Background(), task); got != "Fix the parser flush" {
+		t.Fatalf("commit message %q", got)
+	}
+	if len(sent) != 2 || sent[0].Role != "system" || sent[1].Role != "user" {
+		t.Fatalf("the generator was sent %d messages: %+v", len(sent), sent)
+	}
+	if !strings.Contains(sent[0].Content, "Output ONLY the commit message") {
+		t.Errorf("system prompt is not the template's text: %.120q", sent[0].Content)
+	}
+	if !strings.Contains(sent[1].Content, "Pinned the flush window in the writer.") {
+		t.Errorf("user message lost the transcript: %.120q", sent[1].Content)
 	}
 }

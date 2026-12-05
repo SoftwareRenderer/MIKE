@@ -1,4 +1,4 @@
-import type { ProjectCounts, Task, StreamEvent, StorageUsage, TaskSpaceFigure } from '$lib/types';
+import type { ProjectCounts, Task, StreamEvent, StorageUsage, TaskSpaceFigure, CommitQueueStatus } from '$lib/types';
 import type { AppStreamFrame } from './events';
 import { isKeepaliveFrame, storageUsageFromFrame, taskSpaceFromFrame } from './events';
 import { API_BASE, parseStreamFrame } from './helpers';
@@ -24,7 +24,7 @@ export interface AppStreamCallbacks {
     onFsEvent?: (op: 'create' | 'delete', path: string) => void;
     onTaskUpdated?: (task: Task) => void;
     onTaskDeleted?: (task_id: string) => void;
-    onCommitStatus?: (task_id: string, status: 'queued' | 'processing') => void;
+    onCommitStatus?: (task_id: string, status: CommitQueueStatus) => void;
     onTaskEvent?: (task_id: string, event: StreamEvent) => void; // task-scoped events (tokens, tool calls, etc.)
     onProjectPorts?: (ports: Array<{ host_port: number; container_port: number }>) => void; // project-level terminal port mappings
     onExtensionChange?: () => void; // extension enabled/disabled/installed/removed

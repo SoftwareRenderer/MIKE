@@ -17,6 +17,7 @@
         autoMaximizeChat = $bindable(true),
         autoMaximizeCodeViewer = $bindable(true),
         collapseReasoning = $bindable(false),
+        focusOnMessages = $bindable(false),
         notifyOnReview = $bindable(false),
         onDirty,
     }: {
@@ -32,6 +33,7 @@
         autoMaximizeChat?: boolean;
         autoMaximizeCodeViewer?: boolean;
         collapseReasoning?: boolean;
+        focusOnMessages?: boolean;
         notifyOnReview?: boolean;
         onDirty?: () => void;
     } = $props();
@@ -222,29 +224,11 @@
     </div>
     <div class="shortcut-row">
         <div class="shortcut-info">
-            <span class="shortcut-name">{t('settings.preferences.autoMaximizeChat')}</span>
-            <span id="auto-maximize-chat-desc" class="shortcut-desc">{t('settings.preferences.autoMaximizeChatDesc')}</span>
-        </div>
-        <div class="shortcut-controls">
-            <ToggleSwitch bind:checked={autoMaximizeChat} ariaLabel={t('settings.preferences.autoMaximizeChat')} ariaDescribedby="auto-maximize-chat-desc" onChange={() => onDirty?.()} />
-        </div>
-    </div>
-    <div class="shortcut-row">
-        <div class="shortcut-info">
             <span class="shortcut-name">{t('settings.preferences.autoMaximizeCodeViewer')}</span>
             <span id="auto-maximize-code-viewer-desc" class="shortcut-desc">{t('settings.preferences.autoMaximizeCodeViewerDesc')}</span>
         </div>
         <div class="shortcut-controls">
             <ToggleSwitch bind:checked={autoMaximizeCodeViewer} ariaLabel={t('settings.preferences.autoMaximizeCodeViewer')} ariaDescribedby="auto-maximize-code-viewer-desc" onChange={() => onDirty?.()} />
-        </div>
-    </div>
-    <div class="shortcut-row">
-        <div class="shortcut-info">
-            <span class="shortcut-name">{t('settings.preferences.collapseReasoning')}</span>
-            <span id="collapse-reasoning-desc" class="shortcut-desc">{t('settings.preferences.collapseReasoningDesc')}</span>
-        </div>
-        <div class="shortcut-controls">
-            <ToggleSwitch bind:checked={collapseReasoning} ariaLabel={t('settings.preferences.collapseReasoning')} ariaDescribedby="collapse-reasoning-desc" onChange={() => onDirty?.()} />
         </div>
     </div>
     <div class="shortcut-row">
@@ -260,6 +244,39 @@
         </div>
         <div class="shortcut-controls">
             <ToggleSwitch bind:checked={notifyOnReview} ariaLabel={t('settings.preferences.notifyOnReview')} ariaDescribedby="notify-on-review-desc" onChange={() => void onNotifyChange()} />
+        </div>
+    </div>
+</section>
+
+<section class="settings-section">
+    <div class="section-header">
+        <h3 class="settings-section-title">{t('settings.preferences.chat')}</h3>
+    </div>
+    <div class="shortcut-row">
+        <div class="shortcut-info">
+            <span class="shortcut-name">{t('settings.preferences.autoMaximizeChat')}</span>
+            <span id="auto-maximize-chat-desc" class="shortcut-desc">{t('settings.preferences.autoMaximizeChatDesc')}</span>
+        </div>
+        <div class="shortcut-controls">
+            <ToggleSwitch bind:checked={autoMaximizeChat} ariaLabel={t('settings.preferences.autoMaximizeChat')} ariaDescribedby="auto-maximize-chat-desc" onChange={() => onDirty?.()} />
+        </div>
+    </div>
+    <div class="shortcut-row">
+        <div class="shortcut-info">
+            <span class="shortcut-name">{t('settings.preferences.collapseReasoning')}</span>
+            <span id="collapse-reasoning-desc" class="shortcut-desc">{t('settings.preferences.collapseReasoningDesc')}</span>
+        </div>
+        <div class="shortcut-controls">
+            <ToggleSwitch bind:checked={collapseReasoning} ariaLabel={t('settings.preferences.collapseReasoning')} ariaDescribedby="collapse-reasoning-desc" onChange={() => onDirty?.()} />
+        </div>
+    </div>
+    <div class="shortcut-row">
+        <div class="shortcut-info">
+            <span class="shortcut-name">{t('settings.preferences.focusOnMessages')}</span>
+            <span id="focus-on-messages-desc" class="shortcut-desc">{t('settings.preferences.focusOnMessagesDesc')}</span>
+        </div>
+        <div class="shortcut-controls">
+            <ToggleSwitch bind:checked={focusOnMessages} ariaLabel={t('settings.preferences.focusOnMessages')} ariaDescribedby="focus-on-messages-desc" onChange={() => onDirty?.()} />
         </div>
     </div>
 </section>

@@ -1,10 +1,10 @@
-import type { CommitQueueEntry } from '$lib/types';
+import type { CommitQueueEntry, CommitQueueStatus } from '$lib/types';
 
 /**
  * CommitQueueStore holds the server's commit queue, one slot per project: project id → the task occupying
- * it. The frame that fills it names no project, so `App.svelte` decides which board
- * owns the task before writing; `TaskChat` clears its own project's slot when its
- * commit-and-done call returns.
+ * it. `report` applies a `commit_status` frame. The frame names no project, so `App.svelte` decides which
+ * board owns the task before writing. `TaskChat` releases the slot of its own click, which covers a socket
+ * that was down when the server sent the release.
  *
  * @knipignore The tests build their own instance.
  */
@@ -24,6 +24,23 @@ export class CommitQueueStore {
         const next = { ...this.slots };
         delete next[projectId];
         this.slots = next;
+    }
+
+    /** report applies one `commit_status` frame: `queued` and `processing` fill the project's slot,
+     * `released` empties it. */
+    report(projectId: string, taskID: string, status: CommitQueueStatus): void {
+        if (status === 'released') {
+            this.release(projectId, taskID);
+            return;
+        }
+        this.set(projectId, { taskID, status });
+    }
+
+    /** release empties the project's slot while that task holds it. A release naming another task belongs
+     * to a commit that ended elsewhere, and it does not change this badge. */
+    release(projectId: string, taskID: string): void {
+        if (this.slots[projectId]?.taskID !== taskID) return;
+        this.remove(projectId);
     }
 
     /** The queue badge for one task: a status only while that task holds its project's slot. */

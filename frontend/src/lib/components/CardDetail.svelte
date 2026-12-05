@@ -448,6 +448,14 @@
     // Floating mode reuses the mobile single-column layout.
     const mobile = $derived(floating || isMobileCtx.isMobile);
 
+    /** The chunk waits for the column that draws it; the `/diff` fetch does not — it fills the server's
+     * per-task diff cache that `/diff/file` reads. */
+    $effect(() => {
+        if (mobile && !floating && activeTab !== 'diff' && activeTab !== 'checkpoint') return;
+        if (!task || (task.status === 'backlog' && !worktreeExists)) return;
+        diffViewer.load();
+    });
+
     // The floating window floats over the board, so it keeps its own size even though
     // it shares the mobile layout.
     const chatAutoMaximizeRules = $derived<ChatAutoMaximizeRules>({
@@ -824,8 +832,6 @@
         clearHighlightCache();
         diffLoading = true;
         diffReloadQueued = false;
-        // Preload the diff viewer chunk while fetching diff data
-        diffViewer.load();
         try {
             // For done tasks, fetch the diff of committed changes: branch_tip (captured at commit time) if
             // there is one, else the branch. `diffHeadRef` owns that rule, and the return path compares

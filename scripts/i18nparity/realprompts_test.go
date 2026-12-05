@@ -55,7 +55,7 @@ func TestRealRepoPromptsSelfCompareIsClean(t *testing.T) {
 	if len(f.Errors) != 0 {
 		t.Fatalf("self-comparison produced errors:\n%s", errText(f))
 	}
-	if stats.ENFiles != 8 {
-		t.Fatalf("expected the eight English templates, got %+v", stats)
+	if stats.ENFiles != 10 {
+		t.Fatalf("expected the ten English templates, got %+v", stats)
 	}
 }

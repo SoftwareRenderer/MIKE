@@ -1321,7 +1321,8 @@
             dialogStore.showToast(String(e));
         } finally {
             isCommitting = false;
-            commitQueueStore.remove(thisProjectId);
+            // The fallback for a socket that was down when the server's `released` frame went out.
+            commitQueueStore.release(thisProjectId, thisTaskId);
         }
     }
 
@@ -1576,6 +1577,9 @@
             // The open's three reads, asked in the same breath: the thread list, the task's own row, and the
             // newest window — which names no thread, so it waits on neither of the other two. What still
             // orders the *apply* is written where it is applied.
+            // Before the reads, not before the apply: until the window returns the transcript is unread,
+            // and the empty state says the task has no conversation.
+            historyLoading = true;
             const threadsRead = loadThreads();
             const rowRead = readTaskRow();
             let windowRead = issueWindowRead();
@@ -1637,7 +1641,6 @@
             // Draw the window the open asked for (merges with buffer entries via ID-based dedup). It waits
             // for the row above because whether an unanswered tool call is work or a leftover is that
             // reading's to say.
-            historyLoading = true;
             try {
                 await loadHistory(false, knownExecutionState, '', windowRead);
             } finally {
