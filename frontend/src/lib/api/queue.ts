@@ -57,10 +57,12 @@ let declaredOffline = false;
 let httpUnreachable = false;
 /** replaying says a replay is in flight: writes go out with it instead of queueing behind it, and a reason raised now wins. */
 let replaying = false;
-// replayRetryDelayMs is how soon a queue replays after one of its own sends failed. An answered request says the server is
-// reachable, not that this action will land, and every replay end provokes a read that answers.
+// replayRetryDelayMs is the pace between two attempts of a queue whose own send failed. Each failure doubles
+// it, up to `RECONNECT_MAX_DELAY_MS`, and a replay that applied everything starts at the base again.
+// replayWake is that pace's alarm. An idle tab answers no request, so nothing else would end the hold.
 let replayRetryDelayMs = 0;
 let replayHeldUntil = 0;
+let replayWake: ReturnType<typeof setTimeout> | null = null;
 let actionQueue: QueuedAction[] = [];
 let flushPromise: Promise<void> | null = null;
 
@@ -79,9 +81,9 @@ function announce(notice: QueueNotice): void {
     queueChannel?.postMessage({ notice, windowId });
 }
 
-/** takeReplayAtBoot takes the replay at boot, from whoever held it: the newest window sends. Two windows booting together both
- * write, so the read back decides, and until the other notices, one action can go out twice. */
-async function takeReplayAtBoot(): Promise<void> {
+/** takeReplay takes the replay from whoever holds it. The newest window sends. Two windows taking it at once
+ * both write, so the read back decides, and until the other notices, one action can go out twice. */
+async function takeReplay(): Promise<void> {
     ownsReplay = await seizeQueue({ windowId, takenAt: Date.now() });
     announce('claimed');
 }
@@ -135,14 +137,29 @@ function rereadAfterNotice(): Promise<void> {
     return pass;
 }
 
-// An owner that vanished would leave the queue unsent, so it hands the record back on the way out. A page in the
-// back-forward cache is frozen rather than gone, so it keeps the claim.
+// An owner that vanished would leave the queue unsent, so it hands the record back on the way out. A page
+// frozen into the back-forward cache counts as gone: it sends nothing, and nothing times a claim out.
+// `docs/reconnection.md → One window replays the queue, and one record holds it`.
 if (typeof window !== 'undefined') {
-    window.addEventListener('pagehide', (event: PageTransitionEvent) => {
-        if (!ownsReplay || event.persisted) return;
+    window.addEventListener('pagehide', () => {
+        if (!ownsReplay) return;
         ownsReplay = false;
         void releaseQueue(windowId).then(() => announce('released'));
     });
+    window.addEventListener('pageshow', (event: PageTransitionEvent) => {
+        // Only a restore is a return. A plain `pageshow` follows a load, and a load boots this window.
+        if (!event.persisted) return;
+        void returnFromCache();
+    });
+}
+
+/** returnFromCache re-reads the record, then takes the replay back as the newest window. The re-read is needed:
+ *  a replay sends what this window holds in memory, and other windows wrote into the record while it was
+ *  frozen. */
+async function returnFromCache(): Promise<void> {
+    await adoptQueue();
+    await takeReplay();
+    sendQueueIfReachable();
 }
 // droppedActions are the actions the server refused outright (404, 403, …) during the most recent flush. They are out of
 // the queue, so "is this task still queued?" answers no for them exactly as for an applied action.
@@ -179,24 +196,31 @@ function setHttpReachable(reachable: boolean) {
     sendQueueIfReachable();
 }
 
-/** sendQueueIfReachable sends the queue when no reason holds it and its pace is spent. The cheap checks come first because a
- * window that only reads still answers this on every reachability flip. */
-function sendQueueIfReachable() {
+/** sendQueueIfReachable sends the queue when no reason holds it and its pace is spent. The cheap checks come
+ * first because a window that only reads still answers this on every reachability flip. */
+function sendQueueIfReachable(probe = false) {
     if (!shouldReplay({
         hasWork: queueLength() > 0,
-        held: getOfflineStatus(),
+        held: heldForReplay(probe),
         heldUntil: replayHeldUntil,
         now: Date.now(),
     })) return;
-    void startReplay();
+    void startReplay(probe);
+}
+
+/** heldForReplay says whether a reason holds the queue. `probe` is the attempt the alarm makes. A probe
+ *  ignores the HTTP reason: the failed send itself raised that reason, and only another send shows whether it
+ *  still holds. The socket's reason holds, because only the socket releases it. */
+function heldForReplay(probe: boolean): boolean {
+    return probe ? declaredOffline : getOfflineStatus();
 }
 
 /** startReplay runs the one replay this window may run. The handle and the in-flight flag are taken before the record is read, so
  * a caller waiting for the queue to settle waits for that read too. */
-function startReplay(): Promise<void> {
+function startReplay(probe = false): Promise<void> {
     if (!flushPromise) {
         replaying = true;
-        flushPromise = replayIfOwned().finally(() => {
+        flushPromise = replayIfOwned(probe).finally(() => {
             replaying = false;
             flushPromise = null;
         });
@@ -205,10 +229,10 @@ function startReplay(): Promise<void> {
 }
 
 /** replayIfOwned takes the replay if the record allows it; a reader waits for the owner. */
-async function replayIfOwned(): Promise<void> {
+async function replayIfOwned(probe: boolean): Promise<void> {
     try {
         if (!(await checkReplay())) return;
-        if (getOfflineStatus() || queueLength() === 0) return;
+        if (heldForReplay(probe) || queueLength() === 0) return;
         const resolvedTasks = await doFlush(stopAtFirstTransientError);
         notifyQueueFlushed([], resolvedTasks);
     } finally {
@@ -250,7 +274,7 @@ function notifyQueueFlushed(optimisticTaskIds: string[], resolvedTasks: Map<stri
 export async function loadQueue(): Promise<QueuedAction[]> {
     const loaded = await loadQueueFromStorage();
     actionQueue = Array.isArray(loaded) ? loaded : [];
-    await takeReplayAtBoot();
+    await takeReplay();
     return actionQueue;
 }
 
@@ -452,7 +476,25 @@ function stopAtFirstTransientError() {
         ? QUEUE_RETRY_BASE_DELAY_MS
         : Math.min(replayRetryDelayMs * 2, RECONNECT_MAX_DELAY_MS);
     replayHeldUntil = Date.now() + replayRetryDelayMs;
+    armReplayWake(replayHeldUntil);
     return true;
+}
+
+/** armReplayWake sets the one timer that ends a pace hold. A hold that only the next answered request happens
+ *  to lift leaves the queue waiting on unrelated traffic. */
+function armReplayWake(at: number): void {
+    if (replayWake) clearTimeout(replayWake);
+    replayWake = setTimeout(wakeReplay, Math.max(0, at - Date.now()));
+}
+
+/** wakeReplay is the alarm's end. The pace is spent, so the queue is attempted again under the reasons that
+ *  still hold. */
+function wakeReplay(): void {
+    replayWake = null;
+    // The timer can fire early. Clearing the hold stops an early fire from declining the attempt and leaving
+    // no alarm behind.
+    replayHeldUntil = 0;
+    sendQueueIfReachable(true);
 }
 
 /** noteReplayDrained puts a replay that applied everything back at the base pace. */
@@ -460,6 +502,10 @@ function noteReplayDrained() {
     if (queueLength() > 0) return;
     replayRetryDelayMs = 0;
     replayHeldUntil = 0;
+    if (replayWake) {
+        clearTimeout(replayWake);
+        replayWake = null;
+    }
 }
 
 // The board cache mirrors server state, so the replay below lays the pending actions over it

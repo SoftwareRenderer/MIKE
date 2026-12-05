@@ -216,17 +216,24 @@ the wire while it is being written. What replaces every `reasoning` frame of tha
 shows, and never estimates one from a partial text, because no text arrives.
 
 The figure beside that count is `formatReasoningRate`'s (`frontend/src/lib/utils/reasoning-rate.ts`) average
-over the wait, so the corner re-reads its own clock while it is up: a provider gone quiet must read as a
-slower average, not as the rate from before the pause. A wait under a second prices nothing and the corner
-says `Processing` alone, because the first count frame already carries what the flusher buffered before it.
+over the stretch `useOutputRate` (`frontend/src/lib/composables/use-output-rate.svelte.ts`) has been watching.
+The corner re-reads its own clock while it is up, so a provider gone quiet reads as a slower average rather than
+as the rate from before the pause. A stretch prices nothing until it is a second old, and nothing until
+something arrived inside it; the corner then says `Processing` alone. The first count frame already carries what
+the flusher buffered before it, and bytes the row never saw have no pace to report.
 
-Its numerator is every token the call has generated, which `generatedChars`
-(`frontend/src/lib/utils/reasoning-rate.ts`) sums from the entry's own strings: the counted reasoning, the
-answer text and each tool call's argument text. The count stops moving the moment the model leaves its
-thinking phase and the frame that closes it waits for the row, so an `edit_file` call would otherwise stream
-its whole new file against a frozen numerator. What the model did not write earns nothing — a tool's own
-output and the `[HIDDEN]` a redacted read leaves where the reasoning was are not priced — and reading current
-strings rather than accumulating is what makes a replayed `tool_call` frame unable to inflate the total.
+Its numerator is every token the stretch watched arrive, which `generatedChars`
+(`frontend/src/lib/utils/reasoning-rate.ts`) sums from the entry's own strings — the counted reasoning, the
+answer text and each tool call's argument text — over the sample the stretch took when it opened. The count
+stops moving the moment the model leaves its thinking phase and the frame that closes it waits for the row, so
+an `edit_file` call would otherwise stream its whole new file against a frozen numerator. What the model did not
+write earns nothing — a tool's own output and the `[HIDDEN]` a redacted read leaves where the reasoning was are
+not priced — and reading current strings rather than accumulating is what makes a replayed `tool_call` frame
+unable to inflate the total.
+
+The figure divides only what the row witnessed, so a backlog handed over in one beat — a reconnect's replay —
+still reads fast for a few seconds, until its own average pulls it down. Nothing caps it: a ceiling would be a
+guess about the provider, and the number is the reader's clue that the wire really sent that much at once.
 
 `chars` is cumulative for one LLM call and resets with it — the boundary that resets `newStreamFlusher`
 (`backend/exec/loop.go`) — because the client accumulates per assistant entry and an entry is one call. It is
@@ -276,6 +283,7 @@ while the call's own tool runs, stays down over a stopped turn, and keeps a whol
 the reader clicks), and its figure is `reasoning-rate.unit.ts`
 and `reasoning-block.unit.svelte.ts`. Both lanes are clicked through in
 `frontend/tests/e2e/collapsed-reasoning.spec.ts` and `frontend/tests/e2e/stop-thinking-notice.spec.ts`.
+The measurement both rows share is `frontend/src/lib/composables/__tests__/output-rate.unit.svelte.ts`.
 That the buffer's newest count is always a closed one is
 `go test ./backend/exec -run 'TestAFreshSubscriberOverARunningToolCall'`.
 
@@ -731,7 +739,10 @@ two states alternate: the wait is raised the moment the last tool call is answer
 follows it. One place for the indicator keeps the conversation still. Two runs keep the row inside the line. The
 run the reader opened shows the cards it hides, so its wait belongs beside them. A run whose line carries no count
 has nothing else in that line: the row is its only way back. The rate averages the stretch of producing the
-reader has been shown, so it restarts when that stretch ends.
+reader has been shown. `useOutputRate` (`frontend/src/lib/composables/use-output-rate.svelte.ts`) samples the
+run's generated text when a stretch opens and prices only what arrives after that, so the figure restarts when
+the stretch ends. A run that reasoned for a minute before it asked for its first call is not read as one second of
+that minute.
 
 The row reports one of two states, never both, and the number that ticks beside either is `aria-hidden` as the
 rate is. `chat.fold.processing` with the averaged rate reports the run generating what the line hides.
@@ -762,7 +773,8 @@ model stats, no timestamp and no delete. The conversation keeps its regenerate b
 restores the normal layout, interleaved reasoning included.
 
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
-that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
+that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages` — and
+`frontend/src/lib/composables/__tests__/output-rate.unit.svelte.ts` for the measurement the two rows share.
 
 ## The image a provider is shown
 

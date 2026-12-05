@@ -7,7 +7,8 @@
 /** QueueOwner is what the `queue-owner` record holds. */
 export interface QueueOwner {
     windowId: string;
-    /** When this window took the record, ms. Nothing times a claim out: it ends when the window closes. */
+    /** takenAt is when this window took the record, in ms. No age ends a claim; the owner handing it back
+     *  does. `docs/reconnection.md → One window replays the queue`. */
     takenAt: number;
 }
 

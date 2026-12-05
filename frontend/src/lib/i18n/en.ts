@@ -1641,7 +1641,7 @@ const catalog = {
     'chat.queue.prioritized': 'Moved to the front of the queue',
     'chat.queue.errorParen': ' ({error})',
     'chat.queue.connectionIssue': 'Connection issue{errPart} — retrying',
-    'chat.queue.promptProgress': 'Awaiting {target}... Processing Prompt: {percent}%',
+    'chat.queue.promptProgress': 'Processing Prompt: {percent}%',
     'chat.queue.awaiting': 'Awaiting {target}...',
     'chat.queue.lockWorktree': 'Waiting — this task is still working ({seconds}s)...',
     'chat.queue.lockStash': 'Waiting — another git operation has this project open ({seconds}s)...',
