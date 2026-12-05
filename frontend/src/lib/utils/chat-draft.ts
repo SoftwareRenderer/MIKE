@@ -45,7 +45,9 @@ export function draftAttachmentsMayPaint(tray: DraftAttachment[], wroteSinceRead
     return !wroteSinceRead && tray.length === 0;
 }
 
-function sameAttachments(a: DraftAttachment[], b: DraftAttachment[]): boolean {
+/** sameAttachments reports whether two trays hold the same images in the same order. A different order is a
+ *  different tray, because the order is what the screen shows and what the row stores. */
+export function sameAttachments(a: DraftAttachment[], b: DraftAttachment[]): boolean {
     return a.length === b.length
         && a.every((att, i) => att.mimeType === b[i].mimeType && att.data === b[i].data);
 }

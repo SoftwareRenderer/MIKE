@@ -10,8 +10,9 @@
         /** showWait says the conversation has a wait of its own to name. The caller owns that gate because it
          *  needs the task's status and execution state. */
         showWait: boolean;
-        /** working is the run `workingRunForFooter()` picked. Its producing row shows here, under the wait row. */
-        working?: { toolCalls: ToolCallInfo[]; reasoningChars: number; content: string } | null;
+        /** busy is the run `busyRunForFooter()` selects. `waiting` names the state it reports: an open call of
+         *  the run is still running, and the row times that wait from `waitedSince`. */
+        busy?: { toolCalls: ToolCallInfo[]; reasoningChars: number; content: string; waiting: boolean; waitedSince: number | null } | null;
         queuePosition: number;
         queueEstimatedWait: number;
         promptProgress: number;
@@ -28,7 +29,7 @@
 
     let {
         showWait,
-        working = null,
+        busy = null,
         queuePosition,
         queueEstimatedWait,
         promptProgress,
@@ -114,9 +115,9 @@
         {/if}
     </div>
 {/if}
-{#if working}
+{#if busy}
     <div class="awaiting-llm">
-        <TurnWorking toolCalls={working.toolCalls} reasoningChars={working.reasoningChars} content={working.content} />
+        <TurnWorking toolCalls={busy.toolCalls} reasoningChars={busy.reasoningChars} content={busy.content} waiting={busy.waiting} waitedSince={busy.waitedSince} />
     </div>
 {/if}
 

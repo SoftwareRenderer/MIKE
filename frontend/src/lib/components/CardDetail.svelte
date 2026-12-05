@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
+    import { onMount, onDestroy, untrack } from 'svelte';
     import type { Task, TaskCommit } from '$lib/types';
     import type { DiffFile, DiffImageSource } from '$lib/types/diff';
     import { appStore, uiStore, dialogStore, updateTaskInBoard, updateTaskAndSelection, removeTaskFromBoard } from '$lib/stores';
@@ -19,6 +19,7 @@
     import { sandboxMountPath, taskWorktreeRoot } from '$lib/utils/path';
     import { isVimSwapFile } from '$lib/utils/file-suffix';
     import { isAnyModalOpen } from '$lib/utils/modal-state';
+    import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
     import { clearHighlightCache } from '$lib/utils/highlight-cache';
     import { createTabReturn } from '$lib/composables/use-tab-return';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
@@ -417,13 +418,17 @@
         previousTaskId = taskId;
     });
 
-    // Load diff when task transitions from backlog to active (e.g., user starts the task)
+    /** What the last manifest read answered for. A backlog task with no worktree has nothing to read, and
+     * the viewer chunk is not part of the key: on a phone the chunk waits for the column that draws it,
+     * and a manifest with a read in flight holds nothing. The first run reads nothing — `onMount` did. */
+    let diffReadKey = $state<string | null>(null);
     $effect(() => {
-        const status = task.status;
-        const branch = task.branch;
-        if (status !== 'backlog' && branch && !diffViewer.component && !diffViewer.loading) {
-            loadDiff();
-        }
+        const key = `${task.status}|${task.branch}|${worktreeExists}`;
+        const was = diffReadKey;
+        diffReadKey = key;
+        if (was === null || was === key) return;
+        if (task.status === 'backlog' && !worktreeExists) return;
+        void untrack(() => loadDiff());
     });
 
     let badge = $derived.by(() => {
@@ -600,7 +605,7 @@
                 } else if (multiSelect.hasSelection) {
                     multiSelect.clear();
                 } else {
-                    onClose();
+                    void requestClose();
                 }
                 return;
             }
@@ -767,6 +772,14 @@
         } catch (e) {
             dialogStore.showToast(t('task.toast.moveFailed', { error: String(e) }), 'error');
         }
+    }
+
+    /** requestClose closes the task view, which takes the chat with it, so an open editor is asked about
+     *  first. A close that follows a finished action (deleted, moved to Done) does not ask: the screen the
+     *  click wanted has already moved. */
+    async function requestClose(status?: string): Promise<void> {
+        if (!await confirmDiscardUnsavedEdits()) return;
+        onClose(status);
     }
 
     function closeOnDone(): void {
@@ -942,7 +955,7 @@
             {sandboxEnabled}
             {badge}
             {task}
-            {onClose}
+            onClose={requestClose}
             onOpenTerminal={onOpenTerminal}
             onOpenExplorer={onOpenExplorer}
             onOpenTask={onOpenTask}
