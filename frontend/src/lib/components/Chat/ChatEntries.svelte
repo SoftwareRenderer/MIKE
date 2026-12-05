@@ -218,6 +218,11 @@
         return footerBusy?.headId === row.headId;
     }
 
+    /** revealFooterRun opens the run the row under the conversation reports, as the run's own line does. */
+    function revealFooterRun() {
+        if (footerBusy) handleFocusToggle(footerBusy.headId);
+    }
+
     // Only one summary is worth editing: a rolling summarization appends a row and the model reads the
     // newest one, so anything older is history. An entry with an optimistic id is not a row at all —
     // agent-mode compaction hands the summary straight to the client — so it has nothing to rewrite.
@@ -718,6 +723,7 @@
             <QueueIndicator
                 showWait={waitLine}
                 busy={footerBusy}
+                onBusyReveal={revealFooterRun}
                 {lockWait}
                 {queuePosition}
                 {queueEstimatedWait}
