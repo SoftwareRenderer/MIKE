@@ -26,6 +26,7 @@ const base = {
     retryCount: 0,
     retryError: '',
     isAgentSelected: () => false,
+    onBusyReveal: vi.fn(),
 };
 
 function text(props: Record<string, unknown> = {}): string {
@@ -93,6 +94,16 @@ describe('QueueIndicator busy line', () => {
     it('draws nothing when neither a wait nor a busy run is due', () => {
         const { container } = render(QueueIndicator, { ...base, showWait: false, busy: null });
         expect(container.querySelector('.awaiting-llm')).toBeNull();
+    });
+
+    it('reveals the run when the busy row is pressed', async () => {
+        const onBusyReveal = vi.fn();
+        const { container } = render(QueueIndicator, { ...base, showWait: false, busy, onBusyReveal });
+        const row = container.querySelector('.awaiting-llm button.busy-reveal') as HTMLButtonElement;
+        expect(row.textContent).toContain('Processing');
+
+        await fireEvent.click(row);
+        expect(onBusyReveal).toHaveBeenCalledTimes(1);
     });
 
     it('puts the wait line above the busy line when both are due', () => {

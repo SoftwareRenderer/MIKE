@@ -122,7 +122,8 @@
 /* The chip a notice offers its action with, whichever action it is. Here rather than in `diff-viewer.css`:
    the editor's byte notice wants the same chip and never loads that sheet. A call site adds where the chip
    sits in its row, never a colour, and never the cursor or background `app.css` already answers for every
-   button — a class-level `cursor: pointer` would outrank the `not-allowed` a disabled chip must keep. */
+   button — a class-level `cursor: pointer` would outrank the `not-allowed` a disabled chip must keep. Its type
+   is the chip's own, so a call site that sits in a line of another size overrides the two `font` lines. */
 .chip-btn {
     padding: 2px 8px;
     border: 1px solid var(--color-border);
