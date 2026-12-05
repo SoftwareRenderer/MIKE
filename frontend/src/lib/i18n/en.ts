@@ -1685,6 +1685,7 @@ const catalog = {
     'chat.fold.processing': 'Processing',
     // The count sits inside the phrase, so the plural table lives here.
     'chat.fold.toolsUsed': { one: '{count} tool used', other: '{count} tools used' },
+    'chat.fold.hideResults': { one: 'Hide {count} tool result', other: 'Hide {count} tool results' },
     'chat.fold.show': 'Show tool calls and reasoning',
     'chat.fold.hide': 'Hide tool calls and reasoning',
 
