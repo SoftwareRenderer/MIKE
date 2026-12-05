@@ -272,8 +272,8 @@ export class DiffCache {
 
         for (const [path, entry] of Object.entries(data.files)) {
             if (isVimSwapFile(path) && entry.type === 'untracked') continue;
-            // Rows survive a manifest re-read only while the file's own hash stands still: a moved hash
-            // means the file was written again, and the held rows would show work that is no longer there.
+            // Rows are kept across a manifest re-read only while the file's hash is unchanged: rows read
+            // before a write would show work that is no longer there.
             const unchanged = this.fileHashes[path] === entry.hash;
             const keptRows = unchanged && this.state.files[path]?.rowsState === 'loaded' ? this.state.files[path].rows : [];
             if (entry.type === 'tracked') {
@@ -382,15 +382,14 @@ export class DiffCache {
     }
 
     /** MAX_PARALLEL_ROW_READS bounds how many `/diff/file` reads one panel has in flight. The browser
-     * serialises what it is handed, so reads for the files on screen must not queue behind ones nobody
-     * has reached. No call site raises it. */
+     * serialises requests to one host, so files on screen must not queue behind files that are not. */
     private static readonly MAX_PARALLEL_ROW_READS = 8;
 
     private readsInFlight = 0;
     private readWaiters: Array<() => void> = [];
 
-    /** acquireRowRead waits for a slot rather than dropping the read: a row the reader is looking at is
-     * never answered with nothing. */
+    /** A read waits for a slot rather than being dropped: a file the panel asked for is still owed an
+     * answer. */
     private async acquireRowRead(): Promise<void> {
         if (this.readsInFlight < DiffCache.MAX_PARALLEL_ROW_READS) {
             this.readsInFlight++;
@@ -405,11 +404,7 @@ export class DiffCache {
         else this.readsInFlight--;
     }
 
-    /**
-     * ensureRows fills one file's rows when the panel is about to draw them. The manifest says which paths
-     * changed; only the files being drawn are read. A repeat costs no request: the reveal action fires
-     * again on every scroll into view.
-     */
+    /** A repeat call costs no request: the reveal action fires on every scroll into view. */
     async ensureRows(path: string, retry = false): Promise<boolean> {
         const file = this.state.files[path];
         if (!file) return false;
@@ -418,10 +413,8 @@ export class DiffCache {
         return this.state.untracked[path] ? this.loadUntrackedFile(path) : this.fetchRows(path);
     }
 
-    /**
-     * reconcileRows applies the per-file hashes of one stats frame. A file the reader is looking at is
-     * re-read now; one nobody has reached is only marked pending, so the next reveal reads the new answer.
-     */
+    /** One stats frame's changed paths are re-read when they are on screen and marked pending when they
+     * are not. */
     private reconcileRows(changedPaths: string[], stagedSet?: Set<string>): void {
         for (const path of changedPaths) {
             const file = this.state.files[path];
@@ -432,12 +425,8 @@ export class DiffCache {
         }
     }
 
-    /**
-     * stillListed says whether the manifest on screen holds the path a read was started for. A re-read
-     * replaces the whole cache, so a delete landing mid-read leaves `patchFile` drawing a dropped row back
-     * from nothing — and the fs_event that dropped it is the only frame that announces a create and its
-     * delete inside one watcher throttle, so nothing later corrects it.
-     */
+    /** A manifest re-read replaces the whole cache, so a read that finishes afterwards would recreate an
+     * entry the manifest removed. */
     private stillListed(path: string): boolean {
         return path in this.state.files || path in this.state.untracked;
     }
@@ -461,8 +450,8 @@ export class DiffCache {
         } catch (e) {
             if (isAborted(e)) return false;
             console.error(`[diff] Failed to fetch file ${path}:`, e);
-            // 'failed' rather than 'pending': the panel's effect asks again the moment the state settles,
-            // so a route that keeps refusing would be hammered by a file the reader never left.
+            // 'failed', not 'pending': the panel's effect re-requests pending files whenever state settles,
+            // so a file that stays in view would retry a failing route in a loop.
             if (gen === this.loadGen && this.stillListed(path)) this.patchFile(path, { rowsState: 'failed' });
             return false;
         } finally {
@@ -472,10 +461,9 @@ export class DiffCache {
     }
 
     /**
-     * applyFileRows writes one `/diff/file` answer over the manifest entry it belongs to. The endpoint
-     * answers with one of four shapes, each recognised by length and never truthiness: an absent half
-     * arrives as an empty array. The added and removed counts stay the manifest's — git's counts for the
-     * whole file — so they do not move when the rows arrive under them.
+     * applyFileRows writes one `/diff/file` answer over the manifest entry it belongs to. The endpoint's
+     * four shapes are recognised by length, never truthiness: an absent half arrives as an empty array.
+     * The added and removed counts stay the manifest's, git's counts for the whole file.
      */
     private applyFileRows(path: string, data: DiffFileResponse, staged?: boolean): void {
         const existing = this.state.files[path];
@@ -529,10 +517,8 @@ export class DiffCache {
         });
     }
 
-    /**
-     * loadUntrackedFile reads one untracked file's lines. There is no patch to read, so its lines are the
-     * file's own bytes and the endpoint's `full` is what lifts the line budget the manifest applied.
-     */
+    /** An untracked file has no patch: its lines are its own bytes, and `full` lifts the line budget the
+     * manifest applied. */
     async loadUntrackedFile(path: string): Promise<boolean> {
         const meta = this.state.untracked[path];
         if (!meta) return false;
@@ -570,11 +556,7 @@ export class DiffCache {
         }
     }
 
-    /**
-     * fetchFullManifest re-reads the whole manifest, which is how a new or removed untracked file is
-     * discovered. Rows are not this call's business: a moved hash is marked pending and the next reveal
-     * reads it.
-     */
+    /** The whole manifest is re-read only here, which is how a new or removed untracked file is found. */
     private async fetchFullManifest(oldHashes: Record<string, string>) {
         const gen = this.loadGen;
         try {
@@ -637,7 +619,7 @@ export class DiffCache {
         this.state.baseRef = '';
         this.fileHashes = {};
         this.refDiff = false;
-        // Wake queued reads rather than dropping them: a dropped waiter never returns its slot.
+        // Wake queued reads; a waiter that is dropped never releases its slot.
         for (const wake of this.readWaiters) wake();
         this.readWaiters = [];
     }

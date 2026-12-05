@@ -143,6 +143,20 @@ func TestNoOverlayRendersCoreBytesForEveryEntryPoint(t *testing.T) {
 			t.Errorf("no-pack answer user prompt differs from a plain core render")
 		}
 	})
+
+	t.Run("commit message pair", func(t *testing.T) {
+		data := CommitMessageData{Conversation: "user: fix the sidebar"}
+		sys, user, err := RenderCommitMessagePrompt(data)
+		if err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		if want := coreRendered(t, []string{filepath.Join(dir, "commit_message.tmpl")}, "commit_message.tmpl", data); sys != want {
+			t.Errorf("no-pack commit-message system prompt differs from a plain core render")
+		}
+		if want := coreRendered(t, []string{filepath.Join(dir, "commit_message_user.tmpl")}, "commit_message_user.tmpl", data); user != want {
+			t.Errorf("no-pack commit-message user prompt differs from a plain core render")
+		}
+	})
 }
 
 // TestNoOverlayCarriesNoDirective pins that core holds no language instruction at
@@ -379,6 +393,8 @@ func TestPackTemplateCanUseFuncMapFunctions(t *testing.T) {
 		"summarize.tmpl":            "also={{inc 1}}",
 		"answer_question.tmpl":      "again={{inc 0}}",
 		"answer_question_user.tmpl": "once more={{inc 2}}",
+		"commit_message.tmpl":       "subject={{inc 9}}",
+		"commit_message_user.tmpl":  "transcript={{inc 3}}",
 	})
 	SetOverlay(pack, "it")
 
@@ -392,6 +408,10 @@ func TestPackTemplateCanUseFuncMapFunctions(t *testing.T) {
 	qs, qu, err := RenderAnswerQuestionPrompt(AnswerQuestionData{})
 	if err != nil || qs != "again=1" || qu != "once more=3" {
 		t.Errorf("answer overlay: %q/%q err=%v", qs, qu, err)
+	}
+	cs, cu, err := RenderCommitMessagePrompt(CommitMessageData{})
+	if err != nil || cs != "subject=10" || cu != "transcript=4" {
+		t.Errorf("commit-message overlay: %q/%q err=%v", cs, cu, err)
 	}
 }
 

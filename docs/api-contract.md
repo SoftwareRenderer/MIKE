@@ -698,6 +698,51 @@ row they were reading. `frontend/tests/e2e/chat-scroll-jitter.spec.ts` answers t
 wheel spec cannot: it tags every `scrollTop` write so an app write is distinguishable from the browser's
 kinetic scroll and anchoring, and asserts the settle leaves a fling alone and a still reader on their row.
 
+## A folded turn is one line
+
+`focus_on_messages` (Settings → Preferences → Chat, `docs/adding-a-preference.md`) is a display decision the
+server stores and never acts on: every byte a turn produced still reaches the browser, which is what separates
+it from `collapse_reasoning`. `foldRows` (`frontend/src/lib/utils/chat-fold.ts`) holds the whole rule and
+returns what each row shows. `Chat/TurnFold.svelte` is the only thing that draws a line.
+
+The fold hides a call's reasoning and every tool card except the calls carrying what the person must answer —
+`ask_question` and `request_review` are `TURN_ENDING_TOOLS` (`chat-layout.ts`), and folding one would put a
+question behind a count. A turn holding only such a call gets no line at all.
+
+Consecutive assistant rows carrying nothing but tool work are one wait, so they share one line. The first of
+them draws it and carries the summed count, the calls and the reasoning characters. The rows behind it are
+hidden, not unmounted, so expanding reads them back instead of rebuilding them. The hide belongs to the row's
+entry, never to its message: an entry the browser skips reserves its last size, so a chain hidden from inside
+leaves a column of blank space where the pinned reader sits. A row with a message of its own, or a question
+card, is not part of a run and draws its own line. The open state is keyed by the row that draws the line, and
+`ChatEntries.svelte` holds it, so a scroll-driven remount does not shut the run.
+
+The line is a button, never a label: it is the only way back to the cards and reasoning behind it. Shut, it
+names what it hides (`5 tools used`); open, it names the click that shuts it (`Hide 5 tool results`) — and
+counts only the calls a card was folded away for, never the reasoning. The chip both it and the reasoning
+toggle wear is `.chip-btn` (`styles/shared.css`), where a control's colour lives and a component adds only
+where the chip sits. While the turn produces what the line hides — no plain text of its own on screen yet —
+the spinner and the averaged rate say so, so a reader who cannot see the text is not left with silence.
+
+That row is `Chat/TurnWorking.svelte`, and one shut run at a time shows it. `workingRunForFooter`
+(`frontend/src/lib/utils/chat-fold.ts`) names which, and `ChatEntries.svelte` hands it to
+`Chat/QueueIndicator.svelte`, the line under the conversation. It shows there rather than in the line because the
+two states alternate: the wait is raised the moment the last tool call is answered, and dropped by the frame that
+follows it. One place for the indicator keeps the conversation still. Two runs keep the row inside the line. The
+run the reader opened shows the cards it hides, so its wait belongs beside them. A run whose line carries no count
+has nothing else in that button: the row is its only way back. The rate averages the stretch of producing the
+reader has been shown, so it restarts when that stretch ends.
+
+The count and the wait are two rows of the same button because the count is what the reader watches: one row
+with both would slide the count sideways twice per turn. A lock wait and the producing row answer different
+questions — one says why the turn is held, the other that it is still producing — so the footer block stacks the
+wait above the producing row, never one in place of the other. A row whose every byte sits behind a line shows no
+model stats, no timestamp and no delete. The conversation keeps its regenerate button, and opening the line
+restores the normal layout, interleaved reasoning included.
+
+Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
+that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
+
 ## The image a provider is shown
 
 An attached image is decided once, in the browser, before a byte of it is stored. The tray's thumbnail, the
@@ -803,6 +848,12 @@ the expensive half, and `DiffCache` holds them only for the sections the reader 
 crossing into view. One effect asks for the open ones holding no rows. `DiffCache.ensureRows` is the only
 reader of `/diff/file` for a path nobody has scrolled to, so a task with thousands of changes costs one
 request per visible file. Its in-flight reads are bounded by one number, in `DiffCache`.
+
+**The manifest is read whether or not the panel is drawn.** A phone shows one column at a time, so
+`CardDetail` imports the viewer's chunk when the column that draws it is on screen. The `/diff` read itself
+still goes out at open. It fills the server's per-task diff cache that `/diff/file` reads, and
+`HandleTaskDiffFile` answers 404 "open the Changes panel first" without it. Gating the fetch on the panel
+being visible is the mistake this rule forbids.
 
 **No rows is not an empty file.** A reader would call that a bug, and `DiffFile.rowsState` is what
 separates the two. `pending` and `loading` draw a spinner. A read that failed draws the control that

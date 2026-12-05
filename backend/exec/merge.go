@@ -376,7 +376,8 @@ func (m *mergeOrchestrator) authorIdentity(projectID string) git.Identity {
 }
 
 // generateCommitMessageLLM asks the model for the message, and falls back to the task's title, with
-// Assisted-by when enabled, on error.
+// Assisted-by when enabled, when the prompt will not render or the call fails: a title-only commit is
+// still worth making.
 func (m *mergeOrchestrator) generateCommitMessageLLM(ctx context.Context, task *types.Task, turnText string, assistedBy bool) string {
 	serverURL, modelName, _ := m.utilityTarget(task)
 	if serverURL == "" || modelName == "" {
@@ -387,7 +388,11 @@ func (m *mergeOrchestrator) generateCommitMessageLLM(ctx context.Context, task *
 		fallback = buildCommitMessageWithAssistedBy(task.Title, []string{modelName})
 	}
 
-	labelMessages := buildCommitMessages(turnText)
+	labelMessages, err := buildCommitMessages(turnText)
+	if err != nil {
+		logging.For(logging.Generate).With(logging.TaskID, task.ID).Warnf("commit message prompt: %v", err)
+		return fallback
+	}
 
 	maxTokens := 128
 	_, label, err := m.chatCompletion(ctx, serverURL, modelName, labelMessages, &ChatCompletionOpts{MaxTokens: &maxTokens, ReasoningEffort: "off"})
@@ -405,12 +410,13 @@ func (m *mergeOrchestrator) generateCommitMessageLLM(ctx context.Context, task *
 
 // StreamCommitMessage streams the message as SSE events.
 func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, task *types.Task) {
+	fallback := task.Title
+	if fallback == "" {
+		fallback = "file changes"
+	}
+
 	serverURL, modelName, _ := m.utilityTarget(task)
 	if serverURL == "" || modelName == "" {
-		fallback := task.Title
-		if fallback == "" {
-			fallback = "file changes"
-		}
 		_ = s.Event("done", fmt.Sprintf("{\"content\":%q}", fallback))
 		return
 	}
@@ -418,7 +424,12 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 	taskMsgs, _ := m.store.GetTaskMessages(taskID, task.CurrentThreadID)
 	conversation := BuildConversationFromTaskMessages(taskMsgs)
 	turnText := commitContextText(conversation)
-	labelMessages := buildCommitMessages(turnText)
+	labelMessages, err := buildCommitMessages(turnText)
+	if err != nil {
+		logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("commit message prompt: %v", err)
+		_ = s.Event("done", fmt.Sprintf("{\"content\":%q}", fallback))
+		return
+	}
 
 	var models []string
 	if m.assistedByEnabled(task.ProjectID) {
@@ -438,7 +449,7 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 		}
 	}
 
-	_, err := m.streamCompletion(ctx, serverURL, modelName, labelMessages,
+	_, err = m.streamCompletion(ctx, serverURL, modelName, labelMessages,
 		func(choice types.ChatChoice) {
 			if choice.Delta.Content != nil && *choice.Delta.Content != "" {
 				token := *choice.Delta.Content
@@ -448,10 +459,7 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 			if choice.FinishReason != "" {
 				content := strings.TrimSpace(sb.String())
 				if content == "" {
-					content = task.Title
-					if content == "" {
-						content = "file changes"
-					}
+					content = fallback
 				}
 				content = buildCommitMessageWithAssistedBy(content, models)
 				writeSSE("done", fmt.Sprintf("{\"content\":%q}", content))
@@ -470,10 +478,7 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 		logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("LLM stream failed: %v", err)
 		content := strings.TrimSpace(sb.String())
 		if content == "" {
-			content = task.Title
-			if content == "" {
-				content = "file changes"
-			}
+			content = fallback
 		}
 		content = buildCommitMessageWithAssistedBy(content, models)
 		writeSSE("done", fmt.Sprintf("{\"content\":%q}", content))
