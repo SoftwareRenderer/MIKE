@@ -681,17 +681,25 @@ kinetic scroll and anchoring, and asserts the settle leaves a fling alone and a 
 
 `focus_on_messages` (Settings → Preferences → Chat, `docs/adding-a-preference.md`) is a display decision the
 server stores and never acts on: every byte a turn produced still reaches the browser, which is what separates
-it from `collapse_reasoning`. `turnFold` (`frontend/src/lib/utils/chat-fold.ts`) is the whole rule and
-`Chat/TurnFold.svelte` the only thing that draws it.
+it from `collapse_reasoning`. `foldRows` (`frontend/src/lib/utils/chat-fold.ts`) holds the whole rule and
+returns what each row shows. `Chat/TurnFold.svelte` is the only thing that draws a line.
 
 The fold hides a call's reasoning and every tool card except the calls carrying what the person must answer —
 `ask_question` and `request_review` are `TURN_ENDING_TOOLS` (`chat-layout.ts`), and folding one would put a
 question behind a count. A turn holding only such a call gets no line at all.
 
-The line names what it hides (`5 tools used`). While the turn produces what the line hides — no plain text of
-its own on screen yet — the line also shows the spinner and the averaged rate, so a reader who cannot see the
-text is not left with silence. Opening the line restores the normal layout, interleaved reasoning included;
-which rows are open is held by `ChatEntries.svelte`.
+Consecutive assistant rows carrying nothing but tool work are one wait, so they share one line. The first of
+them draws it and carries the summed count, the calls and the reasoning characters. The rows behind it are
+hidden, not unmounted, so expanding reads them back instead of rebuilding them. A row with a message of its own,
+or a question card, is not part of a run and draws its own line. The open state is keyed by the row that draws
+the line, and `ChatEntries.svelte` holds it, so a scroll-driven remount does not shut the run.
+
+The line names what it hides (`5 tools used`) and is a button, never a label: it is the only way back to the
+cards and reasoning behind it. While the turn produces what the line hides — no plain text of its own on screen
+yet — the line also shows the spinner and the averaged rate, so a reader who cannot see the text is not left
+with silence. A row whose every byte sits behind a line shows no model stats, no timestamp and no delete. The
+conversation keeps its regenerate button, and opening the line restores the normal layout, interleaved
+reasoning included.
 
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
 that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.

@@ -11,7 +11,7 @@
     import { escapeHtml } from '$lib/utils/format';
     import { copyText } from '$lib/utils/clipboard';
     import { computeInterleavedLayout } from '$lib/utils/chat-layout';
-    import { turnFold, foldReasoningChars } from '$lib/utils/chat-fold';
+    import type { FoldRow } from '$lib/utils/chat-fold';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
     import { imageSrc } from '$lib/utils/attachments';
     import { systemNoteText, editSubmitAction } from '$lib/utils/chat-entries';
@@ -59,14 +59,17 @@
         onReasoningResolved?: (content: string) => void;
         /** The prop of the same name on ReasoningBlock. */
         collapseReasoning?: boolean;
-        /** `focus_on_messages`: the turn's tool calls and reasoning fold into one line. */
-        focusOnMessages?: boolean;
-        /** Whether this row's fold is open, kept by the conversation so a remount does not shut it. */
-        focusExpanded?: boolean;
+        /** How the conversation wants this row's fold drawn, or null when the row has nothing to fold. The
+         *  figures belong to the whole run, not to this row: consecutive activity rows share one line. */
+        fold?: FoldView | null;
+        /** Opens or closes the run this row belongs to. */
         onFocusToggle?: () => void;
     }
 
-    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false, focusOnMessages = false, focusExpanded = false, onFocusToggle = () => {} }: Props = $props();
+    /** FoldView is a row's FoldRow with its run's open state, which the conversation reads by head id. */
+    type FoldView = FoldRow & { expanded: boolean };
+
+    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false, fold = null, onFocusToggle = () => {} }: Props = $props();
 
     let isEditing = $state(false);
     let isSubmitting = $state(false);
@@ -90,9 +93,10 @@
     let effectiveReasoning = $derived(resolvedReasoningContent ?? reasoningContent);
     let interleavedLayout = $derived(computeInterleavedLayout(toolCalls, effectiveReasoning, content));
 
-    // Null when there is nothing to fold, and the row renders as it always did.
-    let fold = $derived(focusOnMessages ? turnFold({ isStreaming, content, hasReasoning, reasoningContent: effectiveReasoning, toolCalls }) : null);
-    let foldReasoning = $derived(foldReasoningChars({ reasoningPending, reasoningContent: effectiveReasoning }));
+    // True when this row would show nothing but the fold: no text, no card of its own, and the line closed.
+    let foldedIntoLine = $derived(!!fold && !fold.expanded && !(content || '').trim() && fold.shown.length === 0);
+    // True when another row's line hides everything of this row, so it must take no room between the messages.
+    let behindLine = $derived(foldedIntoLine && !!fold && !fold.drawsLine);
 
     function toggleArgs(toolId: string) {
         const next = new Set(expandedArgs);
@@ -150,6 +154,7 @@
     class:user={role === 'user'}
     class:assistant={role === 'assistant'}
     class:system={role === 'system'}
+    class:behind-line={behindLine}
     data-message-id={messageId}
 >
     {@render getMessageContent()}
@@ -239,8 +244,10 @@
             {@render editForm(onEditSummary ? 'save' : 'auto')}
         {:else}
             {#if fold}
-                {#if focusExpanded}
-                    <TurnFold count={fold.count} {toolCalls} reasoningChars={foldReasoning} {content} working={fold.working} expanded={true} onToggle={onFocusToggle} />
+                {#if fold.expanded}
+                    {#if fold.drawsLine}
+                        <TurnFold count={fold.count} toolCalls={fold.toolCalls} reasoningChars={fold.reasoningChars} {content} working={fold.working} expanded={true} onToggle={onFocusToggle} />
+                    {/if}
                     {#if interleavedLayout}
                         {@render interleavedContent()}
                     {:else}
@@ -254,13 +261,13 @@
             {:else}
                 {@render standardContent()}
             {/if}
-            {#if stats}
+            {#if stats && !foldedIntoLine}
                 <MessageStats {stats} />
             {/if}
             {#if content || hasReasoning || reasoningContent}
                 <MessageActions
                     variant="assistant"
-                    timestampDisplay={timestampInfo.display}
+                    timestampDisplay={foldedIntoLine ? '' : timestampInfo.display}
                     timestampTooltip={timestampInfo.tooltip}
                     hasContent={!!content}
                     {isStreaming}
@@ -268,7 +275,7 @@
                     onCopy={handleCopy}
                     onRegenerate={onRegenerate}
                     onEdit={onEditSummary ? startEdit : undefined}
-                    onDelete={onDelete}
+                    onDelete={foldedIntoLine ? undefined : onDelete}
                     {copied}
                 />
             {/if}
@@ -355,7 +362,9 @@
     {#if content}
         {@render assistantBubble(content)}
     {/if}
-    <TurnFold count={fold!.count} {toolCalls} reasoningChars={foldReasoning} {content} working={fold!.working} expanded={false} onToggle={onFocusToggle} />
+    {#if fold!.drawsLine}
+        <TurnFold count={fold!.count} toolCalls={fold!.toolCalls} reasoningChars={fold!.reasoningChars} {content} working={fold!.working} expanded={false} onToggle={onFocusToggle} />
+    {/if}
     {#each fold!.shown as tc (tc.toolId)}
         <ToolCall toolCall={tc} {expandedArgs} onToggleArgs={toggleArgs} {editDiffOverrides} onToggleEditDiff={onToggleEditDiff} {onNavigateTask} {projectId} taskId={msgTaskId} />
     {/each}
@@ -397,6 +406,10 @@
 
     .chat-message {
         padding: 12px 0;
+    }
+    /* A row another row's line hides: nothing of it shows, so it keeps no room of its own. */
+    .chat-message.behind-line {
+        display: none;
     }
     .message-wrapper {
         display: flex;

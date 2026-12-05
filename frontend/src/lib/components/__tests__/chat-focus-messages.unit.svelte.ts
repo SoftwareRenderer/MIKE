@@ -2,9 +2,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import { tick } from 'svelte';
 
-// "Focus on messages" is a display decision, not a wire one: every byte a turn produced is on screen or one
-// click away. What is tested here is which of them the screen keeps, what the one line says about the rest,
-// and that opening it gives the turn back — including the tool a person has to answer, which no fold hides.
+// "Focus on messages" changes what the screen shows, not what the server sends: every byte a turn produced is
+// on screen or one click away. These tests name which bytes stay visible, what the one line says about the
+// rest, and what opening the line gives back — the tool a person must answer included, which no fold hides.
 
 window.matchMedia = vi.fn().mockImplementation((query: string) => ({
     matches: false,
@@ -56,12 +56,22 @@ const baseProps = {
 const meta = [{ cpState: null, cpThread: null, isLastUserMessage: false, isFirstUserMessage: false }];
 
 function renderAssistant(entry: Record<string, unknown>) {
-    const entries = [{ id: 'assistant-row', role: 'assistant', content: '', createdAt: new Date().toISOString(), ...entry }];
+    return renderRows([entry]);
+}
+
+function renderRows(rows: Record<string, unknown>[]) {
+    const entries = rows.map((row, i) => ({
+        id: `row-${i}`,
+        role: 'assistant',
+        content: '',
+        createdAt: new Date().toISOString(),
+        ...row,
+    }));
     const { container } = render(ChatEntries, {
         ...baseProps,
         entries,
-        entryMetas: meta,
-        lastEntryIdx: 0,
+        entryMetas: entries.map(() => ({ ...meta[0] })),
+        lastEntryIdx: entries.length - 1,
         follow: createChatFollow(),
     });
     return container;
@@ -74,6 +84,16 @@ const call = (toolId: string, toolName: string, extra: Record<string, unknown> =
 const REVIEW = call('tc-review', 'request_review', { args: { summary: 'Everything is done.' } });
 const QUESTION = call('tc-question', 'ask_question', { args: { question: 'Which one?' } });
 const BASHES = ['a', 'b', 'c', 'd', 'e'].map((id, i) => call(`tc-${id}`, 'bash', { args: { command: `cmd-${i}` } }));
+
+/** activity builds one assistant row of nothing but tool work: reasoning and n calls, no message of its own. */
+const activity = (n: number, extra: Record<string, unknown> = {}) => ({
+    hasReasoning: true,
+    reasoningContent: 'thinking',
+    toolCalls: Array.from({ length: n }, (_, i) => call(`t${n}-${i}`, 'bash')),
+    ...extra,
+});
+
+const STATS = { model_name: 'm', prompt_tokens: 10, predicted_tokens: 20, prompt_ms: 100, predicted_ms: 200, duration: 300 };
 
 afterEach(() => {
     cleanup();
@@ -88,13 +108,13 @@ describe('a folded turn', () => {
         await flush();
 
         expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('5 tools used');
-        // Only the review summary keeps its card; the reasoning stays off screen too.
+        // The review card stays; the reasoning is hidden with the five calls.
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(1);
         expect(container.querySelector('.reasoning-content')).toBeNull();
         expect(container.querySelector('.reasoning-toggle')).toBeNull();
     });
 
-    it('spins and rates while the turn has no text of its own', async () => {
+    it('shows the spinner and the rate while the turn has no text of its own', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1_000_000);
         appStore.config = { focus_on_messages: true } as Config;
@@ -141,6 +161,16 @@ describe('a folded turn', () => {
         expect(bubble.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    it('draws the gear beside the count and adds no text', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderAssistant({ toolCalls: BASHES });
+        await flush();
+
+        const count = container.querySelector('.turn-fold-count')!;
+        expect(count.querySelector('.icon svg')).toBeTruthy();
+        expect(count.textContent?.trim()).toBe('5 tools used');
+    });
+
     it('opens to the whole turn and folds back', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const container = renderAssistant({ hasReasoning: true, reasoningContent: 'A long thought', toolCalls: [...BASHES, REVIEW] });
@@ -185,6 +215,112 @@ describe('a folded turn', () => {
 
         expect(container.querySelector('.turn-fold')).toBeNull();
         expect(container.querySelector('.message-text')?.textContent).toContain('Just the answer');
+    });
+});
+
+describe('a run of activity rows', () => {
+    it('draws one line carrying the total', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(1), activity(1), activity(1), activity(1), activity(1)]);
+        await flush();
+
+        const lines = Array.from(container.querySelectorAll('.turn-fold'));
+        expect(lines).toHaveLength(1);
+        expect(lines[0].textContent?.trim()).toBe('5 tools used');
+    });
+
+    it('hides the rows behind the line without unmounting them', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(1), activity(2)]);
+        await flush();
+
+        const rows = Array.from(container.querySelectorAll<HTMLElement>('.chat-message'));
+        expect(rows.map(row => row.classList.contains('behind-line'))).toEqual([false, true]);
+        // The hidden row stays mounted, so opening the line shows it without a rebuild.
+        expect(Array.from(container.querySelectorAll('.chat-entry'))).toHaveLength(2);
+    });
+
+    it('splits the run where a question card is shown', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([
+            activity(2),
+            activity(1, { toolCalls: [call('q', 'ask_question', { args: { question: 'Which one?' } }), call('b', 'bash')] }),
+            activity(3),
+        ]);
+        await flush();
+
+        const texts = Array.from(container.querySelectorAll('.turn-fold')).map(el => el.textContent?.trim());
+        expect(texts).toEqual(['2 tools used', '1 tool used', '3 tools used']);
+        expect(container.querySelector('.tool-result-question')?.textContent).toContain('Which one?');
+    });
+
+    it('breaks the run at a message of its own', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(2), activity(3, { content: 'The answer' })]);
+        await flush();
+
+        const texts = Array.from(container.querySelectorAll('.turn-fold')).map(el => el.textContent?.trim());
+        expect(texts).toEqual(['2 tools used', '3 tools used']);
+    });
+
+    it('opens every row of the run from its one line', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(1), activity(2)]);
+        await flush();
+
+        await fireEvent.click(container.querySelector('.turn-fold') as HTMLButtonElement);
+        await flush();
+
+        expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(3);
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
+        expect(container.querySelectorAll('.chat-message.behind-line')).toHaveLength(0);
+    });
+});
+
+describe('what a folded row leaves off the screen', () => {
+    const DELETE = 'button[aria-label="Delete message and all following messages"]';
+
+    it('drops the stats, the time and the delete from a row of nothing but activity', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(1, { stats: STATS }), activity(1, { stats: STATS })]);
+        await flush();
+
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
+        expect(container.querySelectorAll('.message-stats')).toHaveLength(0);
+        expect(container.querySelectorAll('.message-timestamp')).toHaveLength(0);
+        expect(container.querySelectorAll(DELETE)).toHaveLength(0);
+    });
+
+    it('keeps them on a row that has a message of its own', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(2, { content: 'The answer', stats: STATS })]);
+        await flush();
+
+        expect(container.querySelector('.message-stats')?.textContent).toContain('m');
+        expect(container.querySelectorAll('.message-timestamp')).toHaveLength(1);
+        expect(container.querySelectorAll(DELETE)).toHaveLength(1);
+    });
+
+    it('brings them back with the run', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(1, { stats: STATS }), activity(1, { stats: STATS })]);
+        await flush();
+        await fireEvent.click(container.querySelector('.turn-fold') as HTMLButtonElement);
+        await flush();
+
+        expect(container.querySelectorAll('.message-stats')).toHaveLength(2);
+        expect(container.querySelectorAll(DELETE)).toHaveLength(2);
+        expect(container.querySelectorAll('.message-timestamp')).toHaveLength(2);
+    });
+
+    it('keeps regenerate where it drops delete', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(1), activity(1)]);
+        await flush();
+
+        // Regenerate acts on the turn, and only the conversation's last row is offered one.
+        expect(container.querySelectorAll('button[aria-label="Regenerate response"]')).toHaveLength(1);
+        expect(container.querySelectorAll(DELETE)).toHaveLength(0);
     });
 });
 

@@ -126,7 +126,7 @@ func TestUIFlagPreferences(t *testing.T) {
 			accessor: func(cs *ConfigStore) bool { return cs.GetCollapseReasoning() },
 		},
 		{
-			// The conversation reads as its messages until a person asks for the folded turn.
+			// The chat shows a turn's tool work until a person asks for the folded line.
 			name: "focus_on_messages",
 			set:  func(c *types.Config, v *bool) { c.FocusOnMessages = v },
 			get:  func(c *types.Config) *bool { return c.FocusOnMessages },
