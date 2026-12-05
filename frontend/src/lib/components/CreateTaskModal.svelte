@@ -46,8 +46,25 @@
         }
     });
     let autoCommit = $state(false);
-    // The line-task variant starts the task straight after creating it.
-    let autoStart = $state(true);
+    // Captured at mount: the modal is built fresh on every open, like the line-selection prefill above.
+    const initialAutoStart = () => (lineTask ? true : uiStore.createTaskAutoStart);
+    let autoStart = $state(initialAutoStart());
+    // The scheduler starts a subtask, so a subtask create offers no auto start.
+    const showAutoStart = $derived(lineTask || !parentId);
+
+    /** rememberAutoStart stores the board's choice so the next create opens on it. */
+    function rememberAutoStart() {
+        if (lineTask) return;
+        uiStore.createTaskAutoStart = autoStart;
+        uiStore.persistCreateTaskAutoStart();
+    }
+
+    /** flipAutoStart handles the wrapper's own click and key. The switch stops its click, so it reports
+     *  through onChange instead. */
+    function flipAutoStart() {
+        autoStart = !autoStart;
+        rememberAutoStart();
+    }
 
     let operatingMode = $state('act'); // "act", "plan", or "explore"
     let modeChangedByUser = $state(false);
@@ -209,9 +226,10 @@
         updateTaskInBoard(appStore, id, realTask);
     }
 
-    /** startLineTask starts the line-task variant without waiting for it, and reports a failure by toast. */
-    function startTaskIfEnabled(taskProjectId: string, taskId: string) {
-        if (!lineTask || !autoStart) return;
+    /** startTaskIfEnabled starts the task the create returned and does not wait for it. It reports a
+     *  failed start by toast. */
+    function startTaskIfEnabled(taskProjectId: string, taskId: string, startWhenCreated: boolean) {
+        if (!startWhenCreated) return;
         startTask(taskProjectId, taskId).catch(() => {
             dialogStore.showToast(t('app.task.autoStartFailed'), 'error');
         });
@@ -219,6 +237,9 @@
 
     async function handleSubmit() {
         const lineTaskFlow = lineTask;
+        // Read once. The toggle stays clickable while the create is in flight, and the Create press
+        // decides.
+        const startWhenCreated = autoStart;
         if (!projectId || !prompt.trim()) return;
         loading = true;
         const taskData: Record<string, unknown> = {
@@ -251,7 +272,7 @@
         const optimisticTask = { ...taskDataWithId, execution_state: subtaskExecutionStateFor(parentStatus), created_at: new Date().toISOString(), queued: true } as any;
 
         const queueStartIfEnabled = async () => {
-            if (lineTaskFlow && autoStart) {
+            if (startWhenCreated) {
                 await enqueueAction({ type: 'startTask', params: { projectId, taskId: id } });
             }
         };
@@ -267,7 +288,9 @@
         loading = false;
 
         if (isOfflineNow) {
-            if (lineTaskFlow) {
+            // The line-task flow always announces the queue; the board announces only when a start is
+            // queued with the create.
+            if (lineTaskFlow || startWhenCreated) {
                 dialogStore.showToast(t('app.task.queuedOffline'));
             }
             return;
@@ -295,7 +318,7 @@
             try {
                 const realTask = await createTask(projectId, taskData, id);
                 replaceOptimisticTask(id, realTask);
-                startTaskIfEnabled(projectId, realTask.id);
+                startTaskIfEnabled(projectId, realTask.id, startWhenCreated);
                 onOpenTask?.(realTask);
             } catch (err) {
                 await handleCreateFailure(err, true);
@@ -308,8 +331,8 @@
         // already holds it.
         createTask(projectId, taskData, id).then((realTask) => {
             replaceOptimisticTask(id, realTask);
-            startTaskIfEnabled(projectId, realTask.id);
-        }).catch((err) => handleCreateFailure(err, false));
+            startTaskIfEnabled(projectId, realTask.id, startWhenCreated);
+        }).catch((err) => handleCreateFailure(err, startWhenCreated));
     }
 
     /**
@@ -341,10 +364,10 @@
 
 {#snippet footer()}
     <button type="button" class="btn" onclick={handleCancel}>{t('app.cancel')}</button>
-    {#if lineTask}
-        <span class="auto-start-option" role="button" tabindex="-1" title={t('app.task.autoStartTitle')} onclick={() => { autoStart = !autoStart; }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); autoStart = !autoStart; } }}>
+    {#if showAutoStart}
+        <span class="auto-start-option" role="button" tabindex="-1" title={t('app.task.autoStartTitle')} onclick={flipAutoStart} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flipAutoStart(); } }}>
             <span class="auto-start-label">{t('app.task.autoStart')}</span>
-            <ToggleSwitch bind:checked={autoStart} ariaLabel={t('app.task.autoStartAria')} />
+            <ToggleSwitch bind:checked={autoStart} ariaLabel={t('app.task.autoStartAria')} onChange={() => rememberAutoStart()} />
         </span>
     {/if}
     <button type="button" class="btn btn-primary" disabled={!canSubmit} onclick={() => handleSubmit()} title={submitHintLabel ? t('app.task.createTitleWithShortcut', { shortcut: submitHintLabel }) : t('app.task.createTitle')}>

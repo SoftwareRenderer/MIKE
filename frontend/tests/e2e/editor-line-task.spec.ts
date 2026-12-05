@@ -534,7 +534,7 @@ test.describe('Editor gutter line selection → Create Task', () => {
     await expect(page.locator('.task-detail-page.floating')).toBeHidden({ timeout: 5000 });
   });
 
-  test('the default create-task flow is unchanged (single Create Task button, dimmed modal)', async ({ page }) => {
+  test('the default create-task flow offers Auto start off, one Create button, and a dimmed modal', async ({ page }) => {
     await openProjectExplorer(page);
     // Open the modal the usual way (C shortcut is board-scoped; close the explorer first)
     await page.locator('.explorer-view .close-btn').click();
@@ -547,7 +547,10 @@ test.describe('Editor gutter line selection → Create Task', () => {
     ).toBeVisible();
     await expect(page.getByRole('button', { name: /Create in background/ })).toBeHidden();
     await expect(page.getByRole('button', { name: /Create and Open Task/ })).toBeHidden();
-    await expect(page.locator('.toggle-switch[aria-label="Auto start after creating"]')).toBeHidden();
+    // The board offers Auto start and leaves it off; the editor's flow opens with it on.
+    const toggle = page.locator('.toggle-switch[aria-label="Auto start after creating"]');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
     // A default modal is not floating: the dimmed overlay stays.
     const overlay = page.locator('.overlay');
     const style = await overlay.evaluate((el) => getComputedStyle(el).backgroundColor);
