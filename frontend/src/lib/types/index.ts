@@ -599,6 +599,8 @@ export type DiffStatsEntry = {
 };
 
 export type CommitQueueEntry = { taskID: string; status: 'queued' | 'processing' };
+/** What a `commit_status` frame carries: a status a slot holds, or `released`, which empties it. */
+export type CommitQueueStatus = CommitQueueEntry['status'] | 'released';
 
 export type TaskEventData = { task_id: string; type: string; data: any };
 

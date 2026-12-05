@@ -6,7 +6,8 @@
     import { uploadTaskFile } from '$lib/api';
     import { imageSrc } from '$lib/utils/attachments';
     import type { DraftAttachment } from '$lib/storage';
-    import { editSubmitAction } from '$lib/utils/chat-entries';
+    import { editSubmitAction, messageEditIsDirty } from '$lib/utils/chat-entries';
+    import { registerUnsavedEdit } from '$lib/services/unsaved-edits';
     import { t } from '$lib/i18n';
 
     interface Props {
@@ -37,6 +38,19 @@
     $effect(() => { editAttachments = attachments ? [...attachments] : []; });
     let editFileInput: HTMLInputElement | null = $state(null);
     let canSubmit = $derived(editContent.trim().length > 0 || editAttachments.length > 0);
+
+    // Registers while the field differs from the stored row, so a navigation that removes this form asks
+    // first. The cleanup unregisters, so restoring the text, saving, or closing the form each stops the asking.
+    $effect(() => {
+        const held = messageEditIsDirty({
+            originalContent: content,
+            content: editContent,
+            originalAttachments: attachments,
+            attachments: editAttachments,
+        });
+        if (!held) return;
+        return registerUnsavedEdit(() => true);
+    });
 
     // The @ file mention state machine lives in use-file-mention.svelte.
     const mention = useFileMention({

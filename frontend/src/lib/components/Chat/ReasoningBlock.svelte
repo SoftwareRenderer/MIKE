@@ -109,7 +109,7 @@
     </div>
 {:else if showReasoningToggle}
     <div class="reasoning-block" class:expanded={reasoningExpanded}>
-        <button class="reasoning-toggle" onclick={handleReasoningToggle} aria-expanded={reasoningExpanded} title={reasoningExpanded ? t('chat.reasoning.hide') : t('chat.reasoning.show')} disabled={reasoningLoading}>
+        <button class="reasoning-toggle chip-btn" onclick={handleReasoningToggle} aria-expanded={reasoningExpanded} title={reasoningExpanded ? t('chat.reasoning.hide') : t('chat.reasoning.show')} disabled={reasoningLoading}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z"/>
             </svg>
@@ -139,22 +139,12 @@
         color: var(--color-text-tertiary);
         font-size: var(--text-xs);
     }
+    /* The chip it wears is `.chip-btn` in `styles/shared.css`; this is how the toggle sits and its size. */
     .reasoning-toggle {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        background: none;
-        border: none;
-        color: var(--color-text-tertiary);
         font-size: var(--text-xs);
-        padding: 2px 6px;
-        border-radius: var(--radius-sm);
-        transition: all var(--dur-base) ease;
-    }
-    .reasoning-toggle:hover {
-        opacity: 1;
-        background: var(--color-surface-3);
-        color: var(--color-text-primary);
     }
     /* Disabled while its own reasoning is loading, so the cursor says wait, not the global not-allowed. */
     .reasoning-toggle:disabled {

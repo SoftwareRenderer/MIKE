@@ -169,7 +169,7 @@ function ownFold(entry: FoldEntry): OwnFold | null {
  * began.
  *
  * An open call is the only condition the busy row checks. `mergeLoadedHistory()` drops a call no run will answer
- * (`everyPendingCallIds()`), so a call that reaches these entries belongs to a turn that is still running.
+ * (`everyPendingCallId()`), so a call that reaches these entries belongs to a turn that is still running.
  */
 function openWait(calls: ToolCallInfo[]): { waiting: boolean; waitedSince: number | null } {
     let waiting = false;
