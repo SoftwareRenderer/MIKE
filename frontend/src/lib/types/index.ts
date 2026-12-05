@@ -292,6 +292,9 @@ export interface Config {
     hide_model_badge?: boolean; // hide the model badge on task cards
     // A turn's reasoning stays off the wire while it streams; the chat shows its rate instead. Default off.
     collapse_reasoning?: boolean;
+    // A turn's tool calls and reasoning fold into one line in the chat. The bytes still arrive, unlike with
+    // collapse_reasoning. Default off.
+    focus_on_messages?: boolean;
     // Whether the server may ask the release manifest for a newer version. Absent means never asked — off,
     // and still owed the first-run question. MIKE_DISABLE_UPDATES outranks it.
     update_check_enabled?: boolean;
@@ -596,6 +599,8 @@ export type DiffStatsEntry = {
 };
 
 export type CommitQueueEntry = { taskID: string; status: 'queued' | 'processing' };
+/** What a `commit_status` frame carries: a status a slot holds, or `released`, which empties it. */
+export type CommitQueueStatus = CommitQueueEntry['status'] | 'released';
 
 export type TaskEventData = { task_id: string; type: string; data: any };
 
