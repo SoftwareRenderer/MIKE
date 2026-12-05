@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     base_ref                     TEXT DEFAULT NULL,
     base_commit                  TEXT DEFAULT NULL,
     branch_tip                   TEXT DEFAULT NULL,
+    -- The instant the commit-and-done click's commit landed. SetTaskCommittedAt() is the only writer.
+    committed_at                 TEXT DEFAULT NULL,
     output                       TEXT NOT NULL DEFAULT '',
     execution_state              TEXT NOT NULL DEFAULT 'idle',
     has_merge_conflict           INTEGER NOT NULL DEFAULT 0,

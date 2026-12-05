@@ -1664,3 +1664,67 @@ func TestGitAuthorOfReadsTheProjectsOwnRepository(t *testing.T) {
 		t.Errorf("nothing configured: got %q <%q>, want the empty pair", name, email)
 	}
 }
+
+// TestHandleCommitAndDone_BoundsTheNextCommitMessage: the click's commit is the boundary the next message
+// is written from, so the row must carry its instant. A click whose commit git refused claims nothing: the
+// work never landed, so it has nothing to describe.
+func TestHandleCommitAndDone_BoundsTheNextCommitMessage(t *testing.T) {
+	t.Run("a landed commit stamps the row", func(t *testing.T) {
+		h, s, projID := newTaskHandlerWithExecutor(t)
+		h.commitQueue = exec.NewCommitQueue()
+		proj, err := s.GetProject(projID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent, _ := parentWithStagedWork(t, h, projID, proj.Path, "parent-stamped")
+		before := time.Now().UTC().Add(-time.Second)
+
+		rr := postCommitAndDone(t, h, projID, parent.ID)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("commit-and-done status = %d, body=%s", rr.Code, rr.Body.String())
+		}
+
+		updated, err := s.GetTask(projID, parent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.CommittedAt == nil {
+			t.Fatal("a click that committed left no boundary for the next commit message")
+		}
+		if updated.CommittedAt.Before(before) {
+			t.Errorf("committed_at = %v, want the instant of this click's commit", *updated.CommittedAt)
+		}
+	})
+
+	t.Run("a refused commit stamps nothing", func(t *testing.T) {
+		h, s, projID := newTaskHandlerWithExecutor(t)
+		h.commitQueue = exec.NewCommitQueue()
+		proj, err := s.GetProject(projID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent, _ := parentWithStagedWork(t, h, projID, proj.Path, "parent-unstamped")
+		wtPath, err := h.worktreeMgr.WorktreePath(parent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wtName := filepath.Base(strings.TrimSpace(testgit.GitOutput(t, wtPath, "rev-parse", "--git-dir")))
+		lock := filepath.Join(proj.Path, ".git", "worktrees", wtName, "index.lock")
+		if err := os.WriteFile(lock, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(lock) })
+
+		rr := postCommitAndDone(t, h, projID, parent.ID)
+		if rr.Code == http.StatusOK {
+			t.Fatal("a refused commit answered OK")
+		}
+		updated, err := s.GetTask(projID, parent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.CommittedAt != nil {
+			t.Errorf("committed_at = %v on a commit that never happened", *updated.CommittedAt)
+		}
+	})
+}
