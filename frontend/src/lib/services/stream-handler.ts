@@ -211,7 +211,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     entry.reasoningPending = undefined;
                     adoptRowId(s, entry, data.message_id);
                 } else {
-                    entry.reasoningPending = { chars: total, startedAt: entry.reasoningPending?.startedAt ?? Date.now() };
+                    entry.reasoningPending = { chars: total };
                 }
                 scheduleScroll();
                 break;
