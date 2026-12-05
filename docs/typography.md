@@ -11,10 +11,11 @@ have their own.
   it is unreachable. `--font-sans-latin` stops before the generic family, and each CJK chain ends with
   its own generic fallback.
 - **CJK faces come FIRST, before the Latin base.** A Latin alias (`Arial`, `Helvetica`) resolves through
-  fontconfig to something that already covers the CJK run, so the platform answers the missing script
-  from its own language fallback and never reads further down the list — a CJK face written after the
-  Latin base is decorative. Accepted cost: Latin in a CJK locale renders with the CJK face's own Latin
-  glyphs, which is what a Chinese or Japanese site does anyway.
+  fontconfig to something that already covers the CJK run, so the platform answers the missing script from
+  its own language fallback and never reads further down the list. A CJK face written after the Latin base
+  is decorative.
+  Accepted cost: Latin in a CJK locale renders with the CJK face's own Latin glyphs, which is what a
+  Chinese or Japanese site does anyway.
 - **`html:lang(…)` selects the font and overrides the `--font-sans` variable** (not `font-family`). This
   ensures that components reading the variable directly (StatsModal, SandboxConfigModal) still use the
   CJK chain, and the higher specificity prevents themes from accidentally dropping the CJK fallback.

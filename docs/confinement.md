@@ -1,6 +1,6 @@
 # Confinement: paths, environments, sizes
 
-The rules are in `AGENTS.md → Confinement`. These are the mechanisms, and they hold for **non-sandboxed**
+The general rules that reach this subsystem are in `AGENTS.md → Security`. These are the mechanisms, and they hold for **non-sandboxed**
 projects too because the server process enforces them.
 
 ## Where a task runs is decided by a single setting
@@ -149,12 +149,13 @@ projects too because the server process enforces them.
   own actions can plant a symlink at that name, and writes `0600` into a `0700` directory.
   `docs/sandbox-bridge.md`.
 - **The file jail is two halves so a batch can share one of them.** `fsRequestScope` settles what the
-  *request* decides (`fsWorktreeRoot` → `requireSandboxAvailable`), `fsScopeTarget` settles what one
-  *path* needs (`ContainerToHost` → `validateFSPath`), and `fsWriteTarget` is the two in order for a write
-  with a single path. `POST /api/fs/delete|copy|move|rename` (`handler_fs_ops.go`) resolves **every** path of
-  the batch against the one `fsScope` before anything is removed or written, so a selection whose last row is
-  outside the project moves nothing, and no path can be checked against a tree other than the one the request
-  named. These four run on the host filesystem for a sandboxed project too — the bind mount's bytes are there,
+  *request* decides (`fsWorktreeRoot` → `requireSandboxAvailable`), `fsScopeTarget` settles what one *path*
+  needs (`ContainerToHost` → `validateFSPath`), and `fsWriteTarget` is the two in order for a write with a
+  single path.
+  `POST /api/fs/delete|copy|move|rename` (`handler_fs_ops.go`) resolves **every** path of the batch against
+  the one `fsScope` before anything is removed or written, so a selection whose last row is outside the
+  project moves nothing. No path can be checked against a tree other than the one the request named.
+  These four run on the host filesystem for a sandboxed project too — the bind mount's bytes are there,
   exactly as `POST /api/fs/write` — which is why the translation, not the request body, decides the host path.
 - **Two refusals live inside the jail and are still refused.** One is any `.git` component
   (`fsutil.ErrGitPath` — including a worktree's `.git` *file*, whose removal no in-worktree command can undo).
@@ -225,10 +226,10 @@ path with `MIKE_ALLOW_ROOT_FS=1`.
   the first half a `..`-escaping `path` on an LSP tool call or a diagnostics pass reads any file the
   server user can open. Without the second half, the text sent to a language server inside the task's own
   container is whatever the task put at the name afterwards.
-- A project's `sandbox_dockerfile_path` is read at build time the same way and is checked **where it is
-  accepted** (`checkHostPath` on create and `PUT`), against the jail the Dockerfile picker browses, for
-  the same reason as `types.ValidateCommitHash`: the stored value is what the later read trusts and never
-  re-checks.
+- A project's `sandbox_dockerfile_path` is read at build time the same way, and it is checked **where it is
+  accepted** (`checkHostPath` on create and `PUT`), against the jail the Dockerfile picker browses. The
+  reason is the one `types.ValidateCommitHash` gives: the stored value is what the later read trusts and
+  never re-checks.
 - Tests: `backend/lsp/docsync_test.go`, `backend/api/project_dockerfile_jail_test.go`.
 
 ## The git side's two working-tree reads

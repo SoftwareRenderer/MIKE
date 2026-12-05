@@ -1,6 +1,6 @@
 # Keyboard Navigation — Board and Task View
 
-Read this before touching arrow-key handling in `App.svelte`, `App/Sidebar.svelte`, `CardDetail.svelte`, or the resolver modules. Rules live in `AGENTS.md → Frontend`.
+Read this before touching arrow-key handling in `App.svelte`, `App/Sidebar.svelte`, `CardDetail.svelte`, or the resolver modules. Rules live in `AGENTS.md → Code Style`.
 
 ## Board Overview
 

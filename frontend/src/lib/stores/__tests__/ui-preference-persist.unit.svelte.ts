@@ -1,14 +1,13 @@
 /**
- * The three preferences that belong to a browser rather than to an account
+ * The four preferences that belong to a browser rather than to an account
  * (`docs/adding-a-preference.md → When the preference belongs to a browser`).
  *
- * One rule with three rows: the choice is read from its own `app-settings` key with its
- * own default, a read that is refused leaves the field at that default, and a stored
- * value that is not the shape the field means is decided per preference — not by
- * truthiness. `notifyOnReview` and `autoMaximizeCodeViewer` accept exactly a boolean
- * (so a stored `'false'` is not a yes dressed as a string), while `sidebarCollapsed`
- * still honours the `'true'` an older build wrote. Each row also writes its own key on
- * persist, because Settings' Save flow is what calls it.
+ * One rule, four rows: each choice is read from its own `app-settings` key with its own default, a refused
+ * read leaves the field at that default, and a stored value that is not the shape the field means is
+ * decided per preference, not by truthiness. `notifyOnReview`, `autoMaximizeCodeViewer` and
+ * `createTaskAutoStart` accept exactly a boolean, so a stored `'false'` is not a yes dressed as a string;
+ * `sidebarCollapsed` still honours the `'true'` an older build wrote. Each row writes its own key on
+ * persist, whichever screen's control flipped it.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { UiStore } from '$lib/stores/ui.svelte';
@@ -51,6 +50,15 @@ const PREFERENCES: Preference[] = [
         persist: (store) => store.persistAutoMaximizeCodeViewer(),
         defaultValue: true,
         stored: [[true, true], [false, false], ['true', true], ['false', true], [undefined, true], [0, true]],
+    },
+    {
+        key: 'create-task-auto-start',
+        make: () => new UiStore(),
+        field: 'createTaskAutoStart',
+        // The Create Task modal's toggle calls this, not Settings' Save flow.
+        persist: (store) => store.persistCreateTaskAutoStart(),
+        defaultValue: false,
+        stored: [[true, true], [false, false], ['true', false], ['false', false], [undefined, false], [1, false]],
     },
     {
         key: 'kanban-sidebar-collapsed',

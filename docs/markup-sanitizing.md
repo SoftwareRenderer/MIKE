@@ -1,6 +1,6 @@
 # Untrusted Markup in the Browser
 
-The core rule is in `AGENTS.md → Frontend`. This document describes how the app sanitizes untrusted markup, why certain defaults are overridden, and how the audit system ensures no unsanitized sinks are introduced.
+The general rule is in `AGENTS.md → Security`. This document describes how the app sanitizes untrusted markup, why certain defaults are overridden, and how the audit system ensures no unsanitized sinks are introduced.
 
 ## The Sanitizer (`$lib/utils/sanitize`)
 

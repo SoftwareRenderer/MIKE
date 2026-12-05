@@ -1,6 +1,6 @@
 # Contributed tools: an extension that gives the agent a tool
 
-The rules are in `AGENTS.md → Extensions`. This file holds the declaration grammar, where the permission
+The general rules that reach this subsystem are in `AGENTS.md → Security`. This file holds the declaration grammar, where the permission
 comes from, and what core may never learn. Egress mechanics stay in `docs/extension-lifecycle.md`; the
 address rule lives in `docs/confinement.md` and `backend/httputil/client.go`.
 
@@ -11,10 +11,10 @@ name in `backend/`, and no language or endpoint knowledge to keep in step with s
 
 ## What the declaration looks like
 
-`capabilities.tools` beside `capabilities.network`; the extension's type is inferred as `tool`
-(`inferExtensionType`), and a manifest pairing tools with another executing capability (`lsp`, `ui`,
-`css`, `agent`, `llm`, `i18n`) is refused at install — the row is stored under one type and the other's
-lookup would miss it.
+`capabilities.tools` beside `capabilities.network`, and the extension's type is inferred as `tool`
+(`inferExtensionType`). A manifest pairing tools with another executing capability (`lsp`, `ui`, `css`,
+`agent`, `llm`, `i18n`) is refused at install: the row is stored under one type and the other's lookup
+would miss it.
 
 ```jsonc
 "capabilities": {
@@ -32,11 +32,12 @@ lookup would miss it.
 }
 ```
 
-`backend/extensions/tool_manifest.go` refuses anything it cannot execute — where the manifest is stored,
-never worked around at call time: name shape and core-name collision, `parameters.type == "object"`,
-method in {GET, POST}, every placeholder naming something declared, `max_results` and snippet length
-within bounds, at most `MaxToolsPerExtension` tools (every definition rides on every request to the
-provider). `Extension.UsableContributedTools()` re-applies the same rules when a **stored** row is read,
+`backend/extensions/tool_manifest.go` refuses anything it cannot execute, and it refuses it where the
+manifest is stored rather than working around it at call time: name shape and core-name collision,
+`parameters.type == "object"`, method in {GET, POST}, every placeholder naming something declared,
+`max_results` and snippet length within bounds, and at most `MaxToolsPerExtension` tools (every
+definition rides on every request to the provider).
+`Extension.UsableContributedTools()` re-applies the same rules when a **stored** row is read,
 so a row that predates a rule loses that tool and reports it by name rather than sending an unchecked
 template out of the process.
 
@@ -135,10 +136,11 @@ dials only the addresses the extension's own tools would send to. Tests: `tool_p
 
 ## What core may never learn
 
-No provider name, no endpoint knowledge, no field names of an upstream answer, no remediation text that
-names another program's configuration keys. The instance-side fixes (a search endpoint that has to be
-told to serve JSON, a limiter to turn off, a bind address that a container's loopback cannot reach) belong
-to the extension's own README, which is where a person who installed it will look for them.
+No provider name, no endpoint knowledge, no field names of an upstream answer, and no remediation text that
+names another program's configuration keys.
+The instance-side fixes (a search endpoint that has to be told to serve JSON, a limiter to turn off, a bind
+address that a container's loopback cannot reach) belong to the extension's own README, which is where a
+person who installed it will look for them.
 
 The declaration surface can grow `"impl": "wasm"` later — a module under the existing wazero pattern with
 a `fetch` host import — without changing the tool contract or the dispatch path.

@@ -16,36 +16,46 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-function renderBlock(props: Record<string, unknown> = {}) {
-    const utils = render(ReasoningBlock, {
-        props: {
-            reasoningContent: '',
-            hasReasoning: false,
-            isStreaming: false,
-            content: '',
-            toolCalls: [],
-            ...props,
-        },
-    });
+function renderBlock(over: Record<string, unknown> = {}) {
+    const props = {
+        reasoningContent: '',
+        hasReasoning: false,
+        isStreaming: false,
+        content: '',
+        toolCalls: [],
+        ...over,
+    };
+    const utils = render(ReasoningBlock, { props });
     return {
-        container: utils.container,
         pending: () => utils.container.querySelector('.reasoning-pending'),
         pendingText: () => utils.container.querySelector('.reasoning-pending')?.textContent ?? '',
         spinner: () => utils.container.querySelector('.reasoning-pending .spinner'),
         toggle: () => utils.container.querySelector('button.reasoning-toggle'),
         text: () => utils.container.querySelector('.reasoning-content'),
+        /** change is the next frame: the same props, with what just arrived added to them. */
+        async change(next: Record<string, unknown>) {
+            await utils.rerender({ ...props, ...next });
+            await tick();
+        },
     };
 }
 
 describe('a collapsed turn waiting on its reasoning', () => {
-    const pending = { chars: 4000, startedAt: Date.now() - 2000 };
+    /** counted is what a collapsed call's wire carries: how far the reasoning has reached. */
+    const counted = (chars: number) => ({ chars });
+    const pending = counted(4000);
 
-    it('says it is processing and at what rate, without a word of the reasoning', () => {
-        const block = renderBlock({ hasReasoning: true, isStreaming: true, reasoningPending: pending });
+    it('says it is processing and at what rate, without a word of the reasoning', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+        const block = renderBlock({ hasReasoning: true, isStreaming: true, reasoningPending: counted(400) });
+        await tick();
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await block.change({ reasoningPending: counted(8400) });
 
         expect(block.pending()).toBeTruthy();
         expect(block.pendingText()).toContain('Processing');
-        // The figure is `formatReasoningRate`'s business; this corner owes a rate being there at all.
         expect(block.pendingText()).toMatch(/\d+(\.\d+)? tok\/s/);
         expect(block.text()).toBeNull();
     });
@@ -58,8 +68,15 @@ describe('a collapsed turn waiting on its reasoning', () => {
         expect(block.spinner()?.getAttribute('aria-hidden')).toBe('true');
     });
 
-    it('announces the state and not the figure it keeps renumbering', () => {
-        const block = renderBlock({ hasReasoning: true, isStreaming: true, reasoningPending: pending });
+    it('announces the state and not the figure it keeps renumbering', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(0);
+        const block = renderBlock({ hasReasoning: true, isStreaming: true, reasoningPending: counted(400) });
+        await tick();
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await block.change({ reasoningPending: counted(8400) });
+
         const label = block.pending()?.querySelector('.reasoning-pending-label');
 
         expect(label?.textContent).toContain('Processing');
@@ -68,10 +85,7 @@ describe('a collapsed turn waiting on its reasoning', () => {
 
     // The count arrives before there is a window worth dividing by.
     it('says it is processing and promises no rate the first frame cannot support', () => {
-        const block = renderBlock({
-            hasReasoning: true, isStreaming: true,
-            reasoningPending: { chars: 4000, startedAt: Date.now() },
-        });
+        const block = renderBlock({ hasReasoning: true, isStreaming: true, reasoningPending: counted(4000) });
 
         expect(block.pending()).toBeTruthy();
         expect(block.pendingText().trim()).toBe('Processing');
@@ -80,36 +94,38 @@ describe('a collapsed turn waiting on its reasoning', () => {
     it('re-averages the wait while the provider says nothing new', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(0);
-        const block = renderBlock({
-            hasReasoning: true, isStreaming: true,
-            reasoningPending: { chars: 4000, startedAt: 0 },
-        });
-
-        expect(block.pendingText()).not.toMatch(/tok\/s/);
-
-        await vi.advanceTimersByTimeAsync(8000);
+        const block = renderBlock({ hasReasoning: true, isStreaming: true, reasoningPending: counted(400) });
         await tick();
 
-        // 4000 counted characters is a thousand estimated tokens over the eight seconds waited.
+        await vi.advanceTimersByTimeAsync(2000);
+        await block.change({ reasoningPending: counted(4400) });
+        expect(block.pendingText()).toContain('500 tok/s');
+
+        // A thousand tokens said, then silence for six more seconds.
+        await vi.advanceTimersByTimeAsync(6000);
+        await tick();
+
         expect(block.pendingText()).toContain('125 tok/s');
     });
 
-    // The model is generating at full speed and its reasoning count has stopped moving: an edit's whole new
-    // file arrives as the call's argument text, which the server never sends as reasoning.
+    // The server sends an edit's whole new file as argument text, never as reasoning: priced on the count
+    // alone, the figure fell toward zero over a big file.
     it('keeps the figure at the writing rate while the call streams its arguments', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(0);
+        const body = (bytes: number) => [{ toolId: 'tc-1', toolName: 'edit_file', args: {}, raw_args: 'x'.repeat(bytes), isPending: true }];
         const block = renderBlock({
             hasReasoning: true, isStreaming: true,
-            reasoningPending: { chars: 4000, startedAt: 0 },
-            toolCalls: [{ toolId: 'tc-1', toolName: 'edit_file', args: {}, raw_args: 'x'.repeat(44000), isPending: true }],
+            reasoningPending: counted(4000), toolCalls: body(0),
         });
-
-        await vi.advanceTimersByTimeAsync(2000);
         await tick();
 
-        // A thousand tokens of thought plus eleven thousand of file over the two seconds waited.
-        expect(block.pendingText()).toContain('6,000 tok/s');
+        await block.change({ toolCalls: body(32_000) });
+        await vi.advanceTimersByTimeAsync(16_000);
+        await tick();
+
+        // Eight thousand estimated tokens over the sixteen seconds the call took to write them.
+        expect(block.pendingText()).toContain('500 tok/s');
     });
 
     it('offers nothing to open while there is nothing stored to open', () => {
@@ -157,7 +173,7 @@ describe('a collapsed turn waiting on its reasoning', () => {
     });
 
     it('says nothing at all about a turn that reasoned about nothing', () => {
-        const block = renderBlock({ isStreaming: true, reasoningPending: { chars: 0, startedAt: Date.now() } });
+        const block = renderBlock({ isStreaming: true, reasoningPending: counted(0) });
 
         expect(block.pending()).toBeNull();
         expect(block.toggle()).toBeNull();

@@ -1,7 +1,15 @@
 # HTTP and WebSocket contract
 
-The rules are in `AGENTS.md → API`. This is who owns an endpoint, the shape of the frames, the route
+The general rules that reach this subsystem are in `AGENTS.md → Code Style`. This is who owns an endpoint, the shape of the frames, the route
 table's exemptions, and the error vocabulary.
+
+## Who may talk to whom
+
+The frontend talks only to the Go server. No request from a browser reaches a model provider: every LLM
+call is proxied by the server, and realtime is one WebSocket through Go. A screen that called a provider
+directly would hand that host the conversation, the model's URL and any key beside it — a host the
+operator never approved.
+
 
 ## Which package owns an endpoint
 
@@ -94,9 +102,10 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
 
 ## Frames
 
-- Inbound WebSocket frames use the `stream.AppStreamMessage` structure (`Data` is a `jsontext.Value`). **Outbound** frames are
-  sent as flat maps built where they're broadcast (no shared envelope struct in Go) — a `task_event` carries
-  `task_id`/`event` beside `data`, so the client reads `msg.task_id`, **not** `msg.data.task_id`.
+- Inbound WebSocket frames use the `stream.AppStreamMessage` structure (`Data` is a `jsontext.Value`).
+- **Outbound** frames are sent as flat maps built where they're broadcast, with no shared envelope struct in
+  Go. A `task_event` carries `task_id`/`event` beside `data`, so the client reads `msg.task_id`, **not**
+  `msg.data.task_id`.
 - `subscribe_task` carries `no_rows`: this connection holds no conversation rows of its own, so the task's
   replay buffer is kept whole for it. `docs/reconnection.md → The Replay Buffer` owns that
   rule and what clears the claim.
@@ -216,17 +225,25 @@ the wire while it is being written. What replaces every `reasoning` frame of tha
 shows, and never estimates one from a partial text, because no text arrives.
 
 The figure beside that count is `formatReasoningRate`'s (`frontend/src/lib/utils/reasoning-rate.ts`) average
-over the wait, so the corner re-reads its own clock while it is up: a provider gone quiet must read as a
-slower average, not as the rate from before the pause. A wait under a second prices nothing and the corner
-says `Processing` alone, because the first count frame already carries what the flusher buffered before it.
+over the stretch `useOutputRate` (`frontend/src/lib/composables/use-output-rate.svelte.ts`) has been watching.
+The corner re-reads its own clock while it is up, so a provider gone quiet reads as a slower average rather than
+as the rate from before the pause. A stretch prices nothing until it is a second old, and nothing until
+something arrived inside it; the corner then says `Processing` alone. The first count frame already carries what
+the flusher buffered before it, and bytes the row never saw have no pace to report.
 
-Its numerator is every token the call has generated, which `generatedChars`
-(`frontend/src/lib/utils/reasoning-rate.ts`) sums from the entry's own strings: the counted reasoning, the
-answer text and each tool call's argument text. The count stops moving the moment the model leaves its
-thinking phase and the frame that closes it waits for the row, so an `edit_file` call would otherwise stream
-its whole new file against a frozen numerator. What the model did not write earns nothing — a tool's own
-output and the `[HIDDEN]` a redacted read leaves where the reasoning was are not priced — and reading current
-strings rather than accumulating is what makes a replayed `tool_call` frame unable to inflate the total.
+Its numerator is every token the stretch watched arrive. The measure behind it is `generatedChars`
+(`frontend/src/lib/utils/reasoning-rate.ts`), which sums what one LLM call has generated from the entry's own
+strings: the counted reasoning, the answer text and each tool call's argument text. The stretch takes that
+reading when it opens and prices only what arrives afterwards, so the numerator is the stretch's, not the whole
+call's. The count stops moving the moment the model leaves its thinking phase and the frame that closes it
+waits for the row, so an `edit_file` call would otherwise stream its whole new file against a frozen numerator.
+What the model did not write earns nothing: a tool's own output and the `[HIDDEN]` a redacted read leaves where
+the reasoning was are not priced. Reading current strings rather than accumulating is what makes a replayed
+`tool_call` frame unable to inflate the total.
+
+The figure divides only what the row witnessed, so a backlog handed over in one beat — a reconnect's replay —
+still reads fast for a few seconds, until its own average pulls it down. Nothing caps it: a ceiling would be a
+guess about the provider, and the number is the reader's clue that the wire really sent that much at once.
 
 `chars` is cumulative for one LLM call and resets with it — the boundary that resets `newStreamFlusher`
 (`backend/exec/loop.go`) — because the client accumulates per assistant entry and an entry is one call. It is
@@ -276,6 +293,7 @@ while the call's own tool runs, stays down over a stopped turn, and keeps a whol
 the reader clicks), and its figure is `reasoning-rate.unit.ts`
 and `reasoning-block.unit.svelte.ts`. Both lanes are clicked through in
 `frontend/tests/e2e/collapsed-reasoning.spec.ts` and `frontend/tests/e2e/stop-thinking-notice.spec.ts`.
+The measurement both rows share is `frontend/src/lib/composables/__tests__/output-rate.unit.svelte.ts`.
 That the buffer's newest count is always a closed one is
 `go test ./backend/exec -run 'TestAFreshSubscriberOverARunningToolCall'`.
 
@@ -735,7 +753,10 @@ two states alternate: the wait is raised the moment the last tool call is answer
 follows it. One place for the indicator keeps the conversation still. Two runs keep the row inside the line. The
 run the reader opened shows the cards it hides, so its wait belongs beside them. A run whose line carries no count
 has nothing else in that line: the row is its only way back. The rate averages the stretch of producing the
-reader has been shown, so it restarts when that stretch ends.
+reader has been shown. `useOutputRate` (`frontend/src/lib/composables/use-output-rate.svelte.ts`) samples the
+run's generated text when a stretch opens and prices only what arrives after that, so the figure restarts when
+the stretch ends. A run that reasoned for a minute before it asked for its first call is not read as one second of
+that minute.
 
 The row reports one of two states, never both, and the number that ticks beside either is `aria-hidden` as the
 rate is. `chat.fold.processing` with the averaged rate reports the run generating what the line hides.
@@ -784,8 +805,10 @@ sticky bubble's click take over. One prompt is asked for once. A walk that answe
 back on the next change either, so peeking at the run and shutting it starts no second walk.
 
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
-that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages` — and
-`frontend/src/lib/utils/__tests__/chat-window.unit.ts` for the prompt the walk names and the bound it walks to.
+that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
+The prompt the walk names and the bound it walks to are `frontend/src/lib/utils/__tests__/chat-window.unit.ts`.
+The measurement the two rows share is
+`frontend/src/lib/composables/__tests__/output-rate.unit.svelte.ts`.
 
 ## The image a provider is shown
 
@@ -1490,7 +1513,7 @@ Tests: `backend/api/project_submodules_test.go`,
 
 A server fault answers MIKE's own sentence; the cause goes to the log. `errs.Operation(operation, cause)`
 + `httputil.Fault(w, operation, err)` is that classification, and `httputil.Fail` is the only place a
-status code is chosen. Echoing `err.Error()` hands the browser git's stderr, a driver message or an
+status code is chosen *from an error*. Echoing `err.Error()` hands the browser git's stderr, a driver message or an
 absolute worktree path, and logs nothing.
 
 - An `Operation` does **not** unwrap its cause: `IsNotFound` must not inherit from a failed lookup, or a
@@ -1504,9 +1527,10 @@ absolute worktree path, and logs nothing.
   `docs/commit-and-done.md → Commit and Move to Done`.
 - `httputil.Fail` maps `context.Canceled` to 499 at debug — no fault to report, and an operator's log is
   not a transcript of every closed tab — and everything else to 500 at error.
-- An **admission refusal** is not a server fault and reaches neither `Fail` nor `Fault`: a socket over its
-  connection cap is answered where the count is read — `http.Error` 503, naming what is refused and never
-  a cause — while the live count and the limit go to the log at `Warn`. Same for a subscription a single
+- An **admission refusal** is not a server fault, and it reaches neither `Fail` nor `Fault`.
+  A socket over its connection cap is answered where the count is read — `http.Error` 503, naming what is
+  refused and never a cause — while the live count and the limit go to the log at `Warn`.
+  Same for a subscription a single
   connection asks for past its own cap: the refusal is logged, the connection keeps running and keeps
   every key it already held. See *Every upgrade is admitted by a count, never a deadline*.
 - Every answer of 400 or above is logged once, by `StatusLogMiddleware`, at the level its status class
@@ -1533,6 +1557,10 @@ absolute worktree path, and logs nothing.
 Tests: `backend/errs/errs_test.go`, `backend/httputil/httputil_test.go`, and
 `backend/server/status_log_test.go` (which level each refusal reaches, and that the route is named while
 the path and the query are not).
+
+- `httputil.JSONError` carries a status its caller already chose. That is the shape of a validation
+  refusal: the handler knew the answer was a 400 before it looked at any error.
+
 
 ## Response headers
 
@@ -1595,9 +1623,10 @@ against those printed figures.
 ## WebSocket upgrades
 
 The terminal WebSocket verifies `Origin` in `httputil.AcceptWS` (`backend/httputil/ws.go`), which every
-WebSocket route in this server upgrades through, so the rule is stated once and is not inherited from
-`coder/websocket`'s `authenticateOrigin` (that one answers "allowed" the moment the header is empty, so
-"the library checks Origin" is really "a browser always sends one"). `SameSite=Lax` blocks the cross-site
+WebSocket route in this server upgrades through, so the rule is stated once. It is not inherited from
+`coder/websocket`'s `authenticateOrigin`, which answers "allowed" the moment the header is empty — so
+"the library checks Origin" is really "a browser always sends one".
+`SameSite=Lax` blocks the cross-site
 request first; this is the second lock on an endpoint that hands out a shell. A request with **no** Origin
 is still accepted: only a non-browser client omits it, and that client can set the session cookie by hand
 anyway. Test: `backend/httputil/ws_origin_test.go`.
@@ -1628,10 +1657,10 @@ Terminal counts connections rather than PTYs because a session is per task or pr
 it shares one shell, so connections are what a client can multiply.
 
 A pre-upgrade count is an offer, not a decision: handshakes arrive during the gap between reading it and
-registering the socket. `/api/stream` is the one endpoint that closes the gap — counting and joining
-`clients` are one decision under `asm.mu`, and a connection that turned out to be over the bound is
-closed after its upgrade with `StatusTryAgainLater`, which the client already reads as "reconnect and
-try again" (`docs/reconnection.md`). The other three read the count before the upgrade and register
+registering the socket. `/api/stream` is the one endpoint that closes the gap: counting and joining
+`clients` are one decision under `asm.mu`. A connection that turned out to be over the bound is closed
+after its upgrade with `StatusTryAgainLater`, which the client already reads as "reconnect and try again"
+(`docs/reconnection.md`). The other three read the count before the upgrade and register
 after it, so a burst can land a few sockets past the bound: a bound that stops one browser from making
 the server hold thousands, not an exact admission control. Tests: `backend/stream/app_stream_bounds_test.go`,
 `backend/lsp/handler_bounds_test.go`, `backend/term/terminal_bounds_test.go`.
@@ -1641,21 +1670,22 @@ the server hold thousands, not an exact admission control. Tests: `backend/strea
 Every upgraded connection is kept alive by `httputil.Keepalive` (`backend/httputil/ws.go`), whose control
 ping runs every 27 s (`KeepaliveInterval`) — under the 30–60 s idle timeout a proxy or VPN enforces.
 Control frames are invisible to JavaScript, so they never fire `onmessage` and never reset a browser's
-own silence timer; the app-level frame `{"type":"ping"}` (`KeepaliveFrame`) rides beside the control ping
+own silence timer. The app-level frame `{"type":"ping"}` (`KeepaliveFrame`) rides beside the control ping
 on **`/api/stream` only**, because that client stamps `lastActivityAt` from `onmessage` and retires a
-silent socket at `STALE_THRESHOLD_MS` (60 s, calibrated against the 27 s tick). `/api/lsp` speaks JSON-RPC
+silent socket at `STALE_THRESHOLD_MS` (60 s, calibrated against the 27 s tick).
+`/api/lsp` speaks JSON-RPC
 and the terminal speaks `types.TerminalMessage`, so both get the control ping alone: the frame is opt-in
 (`httputil.WithAppFrame()`) rather than something the shared helper always sends. Nothing has to ignore
 a frame it never receives.
 
 Two rules keep a **busy** connection from being read as a dead one, and both are about `writeMu`, which the
 pinger holds so a ping cannot interleave with the frames of the one endpoint that passes it — `/api/stream`.
-`/api/lsp` and the terminals pass nil: there a frame is written by whichever goroutine produced it —
-the session's own writer for `/api/lsp`, the connection's read loop for a terminal — each under its own
-`WriteTimeout`. The pinger therefore has no lock of ours to refuse to wait behind. The ping's deadline
-is built *after* the lock is taken, so `KeepaliveTimeout`
-bounds the ping and never the queue in front of it, and the lock is taken with `TryLock`, because a lock
-another writer holds is a frame on its way out — liveness evidence — so that tick is skipped. Queuing
+`/api/lsp` and the terminals pass nil: there a frame is written by whichever goroutine produced it, the
+session's own writer for `/api/lsp` and the connection's read loop for a terminal, each under its own
+`WriteTimeout`. The pinger therefore has no lock of ours to refuse to wait behind.
+The ping's deadline is built *after* the lock is taken, so `KeepaliveTimeout` bounds the ping and never the
+queue in front of it. The lock is taken with `TryLock`, because a lock another writer holds is a frame on
+its way out — liveness evidence — so that tick is skipped. Queuing
 instead was measurable: holding `writeMu` longer than the ping timeout lets a queued tick's deadline expire
 in the queue, and `coder/websocket` closes the socket for an expired write context even when it wrote
 nothing. The shape that made it measurable was a reconnecting client holding the lock across a whole replay
@@ -1667,17 +1697,17 @@ at 60 s. Tests: `backend/httputil/ws_test.go`.
 ### Who writes an app-stream connection
 
 One goroutine per connection (`runSender`) is the only writer to its socket besides that connection's
-pinger. Everything else — a turn's `SendTaskEvent`, the board broadcasts, a task's replay and the
-sandbox-stats frame that extends it, a project's initial diff data — hands the frame to that
-connection's bounded queue (`sendQueue`) and returns, so the goroutine producing a frame never waits
-on a browser. The queue is bounded by frame count and bytes (`DefaultBufferSize`, `DefaultBufferBytes`)
+pinger. Everything else hands its frame to that connection's bounded queue (`sendQueue`) and returns, so
+the goroutine producing a frame never waits on a browser. That covers a turn's `SendTaskEvent`, the board
+broadcasts, a task's replay and the sandbox-stats frame that extends it, and a project's initial diff data.
+The queue is bounded by frame count and bytes (`DefaultBufferSize`, `DefaultBufferBytes`)
 and overflows by dropping **the oldest** frames, never the newest: a client that stopped reading is
 caught up on the tail.
 
-A connection that missed frames is ended once its queue has drained — see *What a reconnect brings
-back* in `docs/reconnection.md` for why the close is the resync and not a new frame type, and
-`backend/stream/app_stream_sender_test.go` with it. A replay goes in behind any replay already
-queued and ahead of every live frame, which is the ordering the client can see: `subscribe_task` for
-two tasks in a row replays one and then the other, the `sandbox_stats` frame lands at the end of the
-replay it extends, and a live frame never lands inside either. Beyond that one rule the queue makes no
-ordering promise between two producers.
+A connection that missed frames is ended once its queue has drained. See *What a reconnect brings back* in
+`docs/reconnection.md` for why the close is the resync and not a new frame type, and
+`backend/stream/app_stream_sender_test.go` with it.
+A replay goes in behind any replay already queued and ahead of every live frame, which is the ordering the
+client can see: `subscribe_task` for two tasks in a row replays one and then the other, the `sandbox_stats`
+frame lands at the end of the replay it extends, and a live frame never lands inside either. Beyond that one
+rule the queue makes no ordering promise between two producers.
