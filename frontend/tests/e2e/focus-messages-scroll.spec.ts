@@ -137,19 +137,21 @@ function floatPlacement(page: Page) {
         const overlap = (a: Record<string, number>, b: Record<string, number>) =>
             a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         const controls = rects('.awaiting-llm .busy-reveal, .awaiting-llm .prioritize');
-        const insets = Array.from(document.querySelectorAll<HTMLElement>(
-            '.awaiting-llm .busy-reveal, .awaiting-llm .prioritize, .awaiting-llm .chat-jump-latest, .awaiting-llm .chat-pending',
-        )).filter(el => el.getBoundingClientRect().height > 0).map(el => {
-            const cs = getComputedStyle(el);
-            return `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft} / ${cs.borderTopLeftRadius}`;
-        });
+        // The box a float wears, so the same control can be compared where it sits at rest.
+        const look = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel))
+            .filter(el => el.getBoundingClientRect().height > 0)
+            .map(el => {
+                const cs = getComputedStyle(el);
+                return `${Math.round(el.getBoundingClientRect().height)} ${cs.paddingTop} ${cs.paddingRight}`
+                    + ` ${cs.paddingBottom} ${cs.paddingLeft} ${cs.borderTopWidth} ${cs.borderTopLeftRadius}`;
+            });
         const band = rects('.status-band');
         const floats = rects('.chat-jump-latest, .chat-pending');
         return {
             floats: floats.length,
             overControl: floats.reduce((n, f) => n + controls.filter(c => overlap(f, c)).length, 0),
             inBand: floats.filter(f => band.some(b => overlap(f, b))).length,
-            insets,
+            latest: look('.chat-jump-latest'),
             detail: { floats, controls, band },
         };
     });
@@ -327,9 +329,7 @@ test.describe('the band under a folded turn', () => {
         expect(floats.inBand,
             `a float hangs below the band instead of joining its row: ${JSON.stringify(floats.detail)}`)
             .toBe(floats.floats);
-        // One set of controls: whatever the band wears in its row shares one inset and one radius.
-        expect(floats.insets.length, 'too few band controls were on screen to compare').toBeGreaterThan(1);
-        expect([...new Set(floats.insets)], 'the band controls do not share one inset').toEqual([floats.insets[0]]);
+        expect(floats.latest.length, 'the Latest pill never came up to be measured').toBe(1);
 
         // The band is no panel: the turn's status is words over the conversation, and the chip is the only
         // thing in the row with a surface. It is polled because the chip is up for part of the call only.
@@ -347,5 +347,13 @@ test.describe('the band under a folded turn', () => {
         await expect.poll(async () => (await bandMeasure(page)).rows.length, {
             timeout: 10_000, message: 'the band kept its room after the turn ended',
         }).toBe(0);
+
+        // At rest the same pill owns the corner instead of the row. One control in two places is one box, so the
+        // band never resizes it.
+        await wheelUp(page);
+        const atRest = await floatPlacement(page);
+        expect(atRest.latest.length, 'the Latest pill never came up at rest to compare against').toBe(1);
+        expect(atRest.latest, `the Latest pill is not the box it wears at the corner — band: ${JSON.stringify(floats.latest)}, corner: ${JSON.stringify(atRest.latest)}`)
+            .toEqual(floats.latest);
     });
 });

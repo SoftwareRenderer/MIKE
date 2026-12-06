@@ -1198,9 +1198,10 @@
     }
     @keyframes chat-pending-in { from { opacity: 0; } to { opacity: 1; } }
 
-    /* The two floats inside the band's last row. There they are content the sentence yields to rather than an
-       overlay over it, and both come down to what one row holds — the row clips rather than grows. Their entry
-       animation goes with the absolute position: a slide inside a fixed-height row would be clipped. */
+    /* The two floats inside the band's row. There they are content the sentence yields to rather than an
+       overlay over it, and each keeps the box it has at its corner: a control is never resized by where it
+       sits, and `--chat-status-row-h` is the height of the tallest of them. Their entry animation goes with the
+       absolute position — a slide inside a fixed-height row would be clipped. */
     .band-trailing {
         margin-left: auto;
         display: flex;
@@ -1208,16 +1209,13 @@
         gap: 8px;
         flex-shrink: 0;
     }
-    /* Every control the band wears — the run's chip, Prioritize, and these two — takes `.chip-btn`'s one inset
-       and one radius, so they read as one set of controls and their text starts on one line. */
     .band-trailing .chat-jump-latest,
     .band-trailing .chat-pending {
         position: static;
-        min-height: 0;
-        box-shadow: none;
         animation: none;
-        padding: 2px 8px;
-        border-radius: var(--radius-sm);
+        /* The row clips to its height, so a shadow would be cut at both edges; the band's other controls are
+           flat too. The box itself — inset, border, radius, min-height — stays what the corner wears. */
+        box-shadow: none;
     }
 
     /* Same shape as the build log in the Sandbox config modal. */
