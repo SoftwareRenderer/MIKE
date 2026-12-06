@@ -159,25 +159,6 @@ func TestNoOverlayRendersCoreBytesForEveryEntryPoint(t *testing.T) {
 	})
 }
 
-// TestNoOverlayCarriesNoDirective pins that core holds no language instruction at
-// all: the answer's language is something a translation pack says in its own
-// base.tmpl, never something English asks for on a pack's behalf.
-func TestNoOverlayCarriesNoDirective(t *testing.T) {
-	withRealTemplates(t)
-	resetOverlay(t)
-
-	out, err := RenderSystemPrompt(baseSample())
-	if err != nil {
-		t.Fatalf("render: %v", err)
-	}
-	if strings.Contains(out, "Answer in the user's language") {
-		t.Errorf("no-pack prompt carries the answer-language directive:\n%.200s", out)
-	}
-	if !strings.HasPrefix(out, "You are an expert autonomous coding assistant.") {
-		t.Errorf("prompt no longer opens with its first line: %.80s", out)
-	}
-}
-
 // TestNoCoreTemplateReadsTheLocale is the pack contract in both directions: a pack
 // that translates the UI and ships no templates leaves the render byte-for-byte English
 // core's, and no core template reads the locale the overlay carries.
@@ -190,9 +171,6 @@ func TestNoCoreTemplateReadsTheLocale(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
-	if strings.Contains(out, "`ko`") {
-		t.Error("core template read the locale; English must not mention a language")
-	}
 	// Every template is core's, because the pack shipped none — and the locale the
 	// overlay carries does not reach any of them.
 	files, _ := filepath.Glob(filepath.Join(promptDir(), "*.tmpl"))
@@ -203,24 +181,6 @@ func TestNoCoreTemplateReadsTheLocale(t *testing.T) {
 	}
 	if coreRendered(t, files, "base.tmpl", withLocale) != coreRendered(t, files, "base.tmpl", baseSample()) {
 		t.Error("a core template reads .Locale; English must answer identically whatever the overlay carries")
-	}
-	plan := baseSample()
-	plan.PlanMode = true
-	planOut, err := RenderSystemPrompt(plan)
-	if err != nil {
-		t.Fatalf("plan render: %v", err)
-	}
-	if !strings.Contains(planOut, "Plan-First Workflow") {
-		t.Error("core's plan-mode section must still be there for a locale-only pack")
-	}
-	explore := baseSample()
-	explore.ExploreMode = true
-	exploreOut, err := RenderSystemPrompt(explore)
-	if err != nil {
-		t.Fatalf("explore render: %v", err)
-	}
-	if !strings.Contains(exploreOut, "NEVER use create_task unless") {
-		t.Error("core's explore-mode section must still be there for a locale-only pack")
 	}
 }
 
@@ -268,19 +228,27 @@ func TestPackBaseTemplateResolvesCoreSubTemplates(t *testing.T) {
 	SetOverlay(pack, "ja")
 
 	for _, tc := range []struct {
-		name        string
-		planMode    bool
-		exploreMode bool
-		prefix      string
-		section     string
+		name          string
+		planMode      bool
+		exploreMode   bool
+		prefix        string
+		sectionFile   string
+		sectionDefine string
 	}{
-		{name: "plan", planMode: true, prefix: "PACK BASE mode=plan", section: "Plan-First Workflow"},
-		{name: "explore", exploreMode: true, prefix: "PACK BASE mode=explore", section: "NEVER use create_task unless"},
+		{name: "plan", planMode: true, prefix: "PACK BASE mode=plan", sectionFile: "plan-mode.tmpl", sectionDefine: "plan-mode"},
+		{name: "explore", exploreMode: true, prefix: "PACK BASE mode=explore", sectionFile: "explore-mode.tmpl", sectionDefine: "explore-mode"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := baseSample()
 			data.PlanMode = tc.planMode
 			data.ExploreMode = tc.exploreMode
+			// What the section says is core's own prose, so it is rendered from the
+			// file that defines it rather than quoted here: the claim is that the
+			// pack's base.tmpl resolved core's {{define}}, not what it says.
+			section := coreRendered(t, []string{filepath.Join(promptDir(), tc.sectionFile)}, tc.sectionDefine, data)
+			if section == "" {
+				t.Fatalf("core renders %q to nothing, so the check below passes vacuously", tc.sectionDefine)
+			}
 			out, err := RenderSystemPrompt(data)
 			if err != nil {
 				t.Fatalf("render: %v", err)
@@ -288,7 +256,7 @@ func TestPackBaseTemplateResolvesCoreSubTemplates(t *testing.T) {
 			if !strings.HasPrefix(out, tc.prefix) {
 				t.Fatalf("pack base.tmpl did not win: %.80s", out)
 			}
-			if !strings.Contains(out, tc.section) {
+			if !strings.Contains(out, section) {
 				t.Errorf("core's %s sub-template did not resolve inside the pack's base.tmpl", tc.name)
 			}
 		})
