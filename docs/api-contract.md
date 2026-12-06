@@ -792,8 +792,9 @@ opening belongs to the screen: `ChatEntries.svelte` keeps it in its own state, w
 leaving the task and coming back folds the run again. A lock wait and the busy row answer different
 questions — one names why the turn is held, the other that it is still working — so the footer block stacks the
 wait above the busy row, never one in place of the other. A row whose every byte sits behind a line shows no
-model stats, no timestamp and no delete. The conversation keeps its regenerate button, and opening the line
-restores the normal layout, interleaved reasoning included.
+model stats, no timestamp, no delete and no regenerate, and mounts no actions strip: the screen offers no click
+over what the reader cannot see. Opening the line restores the normal layout, interleaved reasoning
+included.
 
 ### The line is never the whole transcript
 
