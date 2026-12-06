@@ -6,7 +6,7 @@
     import { computeStickyHeader, turnLabel, type StickyTurn } from '$lib/utils/chat-sticky-header';
     import { scrollToLine } from '$lib/utils/settle-scroll';
     import { isAtBottom, type ChatFollow } from '$lib/composables/use-chat-follow.svelte';
-    import { atTopOfList, promptAboveRows, type WindowReadNotice } from '$lib/utils/chat-window';
+    import { atTopOfList, promptAboveRows, tallEnoughToScroll, type WindowReadNotice } from '$lib/utils/chat-window';
     import { canPrioritize } from '$lib/utils/queue-priority';
     import ChatMessage from './ChatMessage.svelte';
     import CheckpointDivider from './CheckpointDivider.svelte';
@@ -469,6 +469,42 @@
         void onFetchTurnRows(promptId).finally(() => { contextWalking = false; });
     }
 
+    /** True while the fold is hiding rows, so the transcript's height is not the conversation's. */
+    const folding = $derived(foldViews.some(row => row !== null));
+
+    /** Pages one unscrollable transcript fetches on its own; past this they are the reader's to ask for. */
+    const FOLD_FILL_PAGES = 5;
+    let olderFillPages = 0;
+    /** Guards the count, not the fetch: `loadEarlierMessages()` answers a second call with the read in flight. */
+    let olderFillRunning = false;
+
+    /**
+     * Ask for the older rows when there is nothing to scroll to them by.
+     *
+     * Only the top edge asks, and the fold can hide enough of the conversation that the transcript is no
+     * taller than its own scroller — then no scroll event ever reaches the edge and no reader can ask.
+     * Without this the fold takes the older conversation away with the rows it hides.
+     */
+    function askForOlderRowsWhenNothingScrolls() {
+        const el = chatScrollEl;
+        if (!el || !onLoadEarlier || !hasEarlier || loadingEarlier || historyLoading) return;
+        if (!folding || olderFillRunning) return;
+        if (tallEnoughToScroll(el.scrollHeight, el.clientHeight)) { olderFillPages = 0; return; }
+        if (olderFillPages >= FOLD_FILL_PAGES) return;
+        olderFillPages++;
+        olderFillRunning = true;
+        void onLoadEarlier().finally(() => { olderFillRunning = false; });
+    }
+
+    // State trigger: a page landing, the fold changing, the flags moving. The ResizeObserver below covers
+    // layout, which can make the transcript shorter than its scroller without changing state.
+    $effect(() => {
+        entries.length;
+        void hasEarlier;
+        void loadingEarlier;
+        askForOlderRowsWhenNothingScrolls();
+    });
+
     // Recompute the sticky header when entries change, and keep the viewport pinned while the reader is being
     // followed (pin() is a no-op once they scroll up).
     $effect(() => {
@@ -484,8 +520,9 @@
 
     /**
      * Layout moves what is above the line without a scroll event: the keyboard or auto-maximize resizing the
-     * column, a tab switch, entries reaching their real height. The follow tracker watches these nodes too, but
-     * for who owns `scrollTop`.
+     * column, a tab switch, entries reaching their real height. It also covers the older-row fill, which no
+     * scroll event can trigger once the fold makes the transcript shorter than its scroller. The follow
+     * tracker watches these nodes too, but for who owns `scrollTop`.
      */
     $effect(() => {
         const nodes = [chatScrollEl, chatContentEl, stickyHeaderEl];
@@ -494,7 +531,11 @@
         const observer = new ResizeObserver(() => {
             // A landing page of entries resizes on every row that realizes.
             if (frame) return;
-            frame = requestAnimationFrame(() => { frame = 0; computeStickyFromScroll(); });
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                computeStickyFromScroll();
+                askForOlderRowsWhenNothingScrolls();
+            });
         });
         for (const node of nodes) if (node) observer.observe(node);
         return () => {
@@ -783,10 +824,12 @@
         outline-offset: -2px;
     }
     /* Every entry stays in the DOM; the browser skips painting ones far off-screen. `auto` keeps each
-       entry's last size so scroll height stays stable, and 64px is the estimate before that. */
+       entry's last size; the estimate below serves a row never realized. A row that realizes above the
+       reader moves the content under them, so the estimate is worth measuring: real rows are 98-239px,
+       median 220px. Each row estimated short carries the reader ~150px back down. */
     .chat-entry {
         content-visibility: auto;
-        contain-intrinsic-size: auto 64px;
+        contain-intrinsic-size: auto 220px;
     }
     /* A row another row's line hides takes no room: display:none is the only hide that `contain-intrinsic-size`
        above does not turn into reserved blank space. */

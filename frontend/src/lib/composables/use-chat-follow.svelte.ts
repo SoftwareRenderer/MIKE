@@ -207,8 +207,12 @@ export function createChatFollow(): ChatFollow {
     const ABOVE_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
 
     /** An upward wheel ends following at once: its scroll event arrives a frame later, after a pin
-     * frame has already moved the viewport. */
+     * frame has already moved the viewport.
+     *
+     * Any wheel counts as intent, whichever way it went: the loops that write `scrollTop` watch this count,
+     * and a fling can leave the position unchanged between two looks at it. */
     function onWheel(e: Event): void {
+        intentSeq++;
         if ((e as WheelEvent).deltaY < 0 && hasAbove()) stopFollowing();
     }
 

@@ -935,14 +935,19 @@
 
     /** settleOnRow keeps the row the reader is on under the top edge while the prepended rows find their real
      * heights — entries are `content-visibility: auto`, so a page that lands is placeholder-sized at first. A
-     * scroll stops it: the reader is driving. */
+     * scroll stops it: the reader is driving.
+     *
+     * The position proves that only while nothing else moves it. Rows landing above push `scrollTop` down
+     * while a fling pushes it up, and the two can cancel out, so `follow.intent` decides as well. */
     async function settleOnRow(el: HTMLElement, anchor: ScrollAnchor): Promise<void> {
         let written = el.scrollTop;
         let steady = 0;
+        const intentAtStart = follow.intent;
         for (let frame = 0; frame < ANCHOR_SETTLE_FRAMES && steady < 2; frame++) {
             await new Promise(resolve => requestAnimationFrame(resolve));
 
             if (readerScrolledUp(written, el.scrollTop)) return;
+            if (follow.intent !== intentAtStart) return;
             const node = el.querySelector<HTMLElement>(`[data-entry-id="${anchor.id}"]`);
             if (!node) return;
             const delta = anchorScrollDelta(anchor, node.getBoundingClientRect().top - el.getBoundingClientRect().top);

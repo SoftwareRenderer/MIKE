@@ -133,6 +133,20 @@ function enrichTimings(chunk) {
 }
 
 /**
+ * One bash tool call in the shape the tool-call fixtures carry, so a probe can name the command it wants
+ * run. Distinct commands keep the executor's loop detector quiet about a chain of calls.
+ */
+function bashCallChunks(command, id) {
+    return [
+        { choices: [{ delta: { tool_calls: [{ id, function: { name: 'bash', arguments: JSON.stringify({ command, timeout: 60 }) }, type: 'function' }] }, finish_reason: 'tool_calls' }] },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 55, completion_tokens: 12, total_tokens: 67, prompt_tokens_details: { cached_tokens: 0 } }, timings: { prompt_ms: 400, predicted_ms: 250, prompt_per_token_ms: 0, predicted_per_second: 0 } },
+    ];
+}
+
+/** How many short calls the folded-run probe chains before the one that runs long. */
+const FOLDED_RUN_CALLS = 12;
+
+/**
  * Select fixture based on request body content.
  * Returns { chunks, chunkDelay } where chunkDelay is ms between SSE frames.
  */
@@ -247,6 +261,20 @@ function selectResponse(parsed) {
         return hasToolResults
             ? { chunks: toolCallComplete, chunkDelay: 1 }
             : { chunks: toolCallLongRunning, chunkDelay: 1 };
+    }
+
+    // Folded-run probe: a chain of bash calls with no text between them — what a tool-heavy turn really
+    // leaves in the transcript — and one call that runs 20s, so a reader who opens the chat mid-turn opens
+    // it onto a conversation with nothing to read. Follow-up past the last call: plain text ends the turn.
+    if (hasTools && /folded-run-probe/i.test(lastUserMsg)) {
+        const calls = toolResultsThisTurn(messages);
+        if (calls > FOLDED_RUN_CALLS) {
+            return { chunks: toolCallComplete, chunkDelay: 1 };
+        }
+        if (calls === FOLDED_RUN_CALLS) {
+            return { chunks: bashCallChunks('sleep 20; echo FOLDED-RUN-PROBE-LAST', 'call_folded_run_last'), chunkDelay: 1 };
+        }
+        return { chunks: bashCallChunks(`sleep 1; echo FOLDED-RUN-PROBE-${calls}`, `call_folded_run_${calls}`), chunkDelay: 1 };
     }
 
     // Sandbox memory e2e probes (keyword-gated to the probe tasks' prompts).
