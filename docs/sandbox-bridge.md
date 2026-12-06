@@ -1,6 +1,6 @@
 # Sandbox Bridge — Design & Architecture
 
-This document describes the `sandbox-bridge`, the utility that runs inside sandbox containers to facilitate communication between the host and the containerized tools. Invariants are in `AGENTS.md → Sandboxing`.
+This document describes the `sandbox-bridge`, the utility that runs inside sandbox containers to facilitate communication between the host and the containerized tools. Invariants are in `AGENTS.md → Security`.
 
 ## Architecture
 

@@ -4,7 +4,7 @@
   "longsent": 0
  },
  "_global": {
-  "longsent": 64
+  "longsent": 24
  },
  "docs/adding-a-preference.md": {
   "history": 0,
@@ -28,7 +28,7 @@
  },
  "docs/api-contract.md": {
   "history": 1,
-  "longsent": 10
+  "longsent": 0
  },
  "docs/api.md": {
   "history": 0,
@@ -52,7 +52,7 @@
  },
  "docs/confinement.md": {
   "history": 0,
-  "longsent": 5
+  "longsent": 1
  },
  "docs/context-window.md": {
   "history": 0,
@@ -76,27 +76,31 @@
  },
  "docs/extension-lifecycle.md": {
   "history": 0,
-  "longsent": 7
+  "longsent": 3
  },
  "docs/extension-tools.md": {
   "history": 0,
-  "longsent": 4
+  "longsent": 3
  },
  "docs/frontend-updates.md": {
   "history": 1,
-  "longsent": 6
+  "longsent": 3
  },
  "docs/git-operations.md": {
   "history": 1,
   "longsent": 0
  },
  "docs/i18n.md": {
-  "history": 2,
-  "longsent": 15
+  "history": 1,
+  "longsent": 5
  },
  "docs/languages.md": {
   "history": 0,
   "longsent": 1
+ },
+ "docs/licensing.md": {
+  "history": 0,
+  "longsent": 0
  },
  "docs/lifecycle.md": {
   "history": 0,
@@ -104,13 +108,17 @@
  },
  "docs/link-rows.md": {
   "history": 0,
-  "longsent": 3
+  "longsent": 1
  },
  "docs/llm-streaming.md": {
   "history": 0,
   "longsent": 0
  },
  "docs/locking.md": {
+  "history": 0,
+  "longsent": 0
+ },
+ "docs/logging.md": {
   "history": 0,
   "longsent": 0
  },
@@ -152,7 +160,7 @@
  },
  "docs/sandbox-runtime.md": {
   "history": 0,
-  "longsent": 5
+  "longsent": 1
  },
  "docs/sessions.md": {
   "history": 0,
@@ -164,19 +172,23 @@
  },
  "docs/storage.md": {
   "history": 0,
-  "longsent": 1
+  "longsent": 0
  },
  "docs/subtask-outline.md": {
   "history": 0,
   "longsent": 0
  },
+ "docs/subtask-schedule.md": {
+  "history": 0,
+  "longsent": 0
+ },
  "docs/testing.md": {
   "history": 2,
-  "longsent": 2
+  "longsent": 0
  },
  "docs/threads-checkpoints.md": {
   "history": 1,
-  "longsent": 5
+  "longsent": 2
  },
  "docs/tls.md": {
   "history": 0,

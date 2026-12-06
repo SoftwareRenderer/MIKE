@@ -23,6 +23,8 @@ export interface FoldRow {
     drawsLine: boolean;
     /** Nothing of this row shows: the run's line is shut and another row draws it. */
     hidden: boolean;
+    /** The row shows something of its own besides the line: a message, or a card the person must answer. */
+    speaks: boolean;
     /** The calls of this row that keep a card — see TURN_ENDING_TOOLS. */
     shown: ToolCallInfo[];
     count: number;
@@ -83,7 +85,7 @@ export function foldRows(entries: FoldEntry[], runIsOpen: (headId: string) => bo
         // A bubble or a question card is content: this row draws its own line.
         closeRun(i);
         rows[i] = {
-            headId: entries[i].id, drawsLine: true, hidden: false, shown: fold.shown, count: fold.count,
+            headId: entries[i].id, drawsLine: true, hidden: false, speaks: true, shown: fold.shown, count: fold.count,
             toolCalls: entries[i].toolCalls ?? [], reasoningChars: foldReasoningChars(entries[i]),
             working: fold.working, waiting: fold.waiting, waitedSince: fold.waitedSince,
         };
@@ -110,7 +112,7 @@ function runHead(entries: FoldEntry[], own: (OwnFold | null)[], start: number, e
         if (row.waitedSince !== null && (waitedSince === null || row.waitedSince < waitedSince)) waitedSince = row.waitedSince;
     }
     return {
-        headId: entries[start].id, drawsLine: true, hidden: false, shown: [], count, toolCalls, reasoningChars,
+        headId: entries[start].id, drawsLine: true, hidden: false, speaks: false, shown: [], count, toolCalls, reasoningChars,
         working, waiting, waitedSince,
     };
 }
@@ -137,10 +139,21 @@ export function busyRunForFooter(rows: (FoldRow | null)[], runIsOpen: (headId: s
     return null;
 }
 
+/**
+ * nothingButLines reports whether the fold leaves the reader nothing of the conversation to read: every row is the
+ * counted line or behind one. An empty list answers false, and so does a run the reader opened, because what they
+ * opened they can see. A run is asked by id rather than by flags, because a run of one row hides nothing.
+ */
+export function nothingButLines(rows: (FoldRow | null)[], runIsOpen: (headId: string) => boolean): boolean {
+    if (rows.length === 0) return false;
+    return rows.every(row => row !== null && !runIsOpen(row.headId)
+        && (row.hidden || (row.drawsLine && !row.speaks)));
+}
+
 /** behindLine builds a row that another row's line hides. */
 function behindLine(headId: string, hidden: boolean): FoldRow {
     return {
-        headId, drawsLine: false, hidden, shown: [], count: 0, toolCalls: [], reasoningChars: 0,
+        headId, drawsLine: false, hidden, speaks: false, shown: [], count: 0, toolCalls: [], reasoningChars: 0,
         working: false, waiting: false, waitedSince: null,
     };
 }

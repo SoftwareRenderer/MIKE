@@ -3,7 +3,7 @@
 Read this before modifying `App/Sidebar.svelte`, `Card.svelte`, `App/TopBar.svelte`,
 `CardDetail/TaskHeader.svelte`, `ExplorerHeader.svelte`, `$lib/utils/app-link.ts`,
 `$lib/services/url-router.svelte.ts`, or the click routing in `use-board-arrow-nav.ts` / `keyboard.ts`.
-The hard rules are in `AGENTS.md → Frontend`.
+The general rules are in `AGENTS.md → Code Style`.
 
 Sidebar project rows, task cards, both Explorer buttons and all four Terminal buttons are real links, so
 the browser's own link actions work on them: right-click → *Open Link in New Tab/Window*, middle click,
@@ -144,8 +144,8 @@ belongs to a task. That file owns the param names, the href shape and `asksForTe
 anchor shape and click routing are the Explorer buttons' too.
 
 **The link is a screen, the click is a panel.** A plain click still opens the panel over the current
-screen (`uiStore.showTerminal`, which the URL never carries, so nothing goes stale when the panel closes);
-opening the link renders `view=terminal` — the terminal alone, with no sidebar, top bar, board or task
+screen (`uiStore.showTerminal`, which the URL never carries, so nothing goes stale when the panel closes).
+Opening the link renders `view=terminal` — the terminal alone, with no sidebar, top bar, board or task
 detail. `urlRouter.terminalOnly` is the router's; `restoreTaskFromUrl` and `handlePopState` restore it
 through `applyView()`. `selectProject` must name `terminal` in the `view` it writes back, which is what
 `currentView()` answers: that call *is* the launch rewrite, and a `view` it does not name is stripped from
@@ -153,13 +153,13 @@ the URL before the board arrives.
 
 That screen renders `TerminalPanel` with `standalone`: permanent fullscreen, minus the chrome that only
 makes sense for a panel over the board — the dimming overlay, the height handle, the close button, the
-fullscreen toggle, the focus trap, the saved height, and the shortcut that closes the panel. Nothing on the
-screen can open a second terminal or a task, so `boardShortcutsEnabled()` and `terminalShortcutEnabled()`
-are both false there, and the document title is `app.title.terminal`.
+fullscreen toggle, the focus trap, the saved height, and the shortcut that closes the panel.
+Nothing on the screen can open a second terminal or a task, so `boardShortcutsEnabled()` and
+`terminalShortcutEnabled()` are both false there, and the document title is `app.title.terminal`.
 
 The screen renders nothing until its target exists, because `TerminalPanel` chooses task vs project from
-`appStore.selectedTask` at mount: it waits for the project (and for the URL's task, when it names one),
-then creates the worktree with `initTask` — what `openTerminal()` does before it opens the panel — and
+`appStore.selectedTask` at mount. It waits for the project, and for the URL's task when the URL names one.
+It then creates the worktree with `initTask` — what `openTerminal()` does before it opens the panel — and
 shows the loading screen meanwhile, or the failure sentence when the worktree cannot be created.
 
 ## Explorer file rows

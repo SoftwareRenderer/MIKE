@@ -92,9 +92,9 @@
     let effectiveReasoning = $derived(resolvedReasoningContent ?? reasoningContent);
     let interleavedLayout = $derived(computeInterleavedLayout(toolCalls, effectiveReasoning, content));
 
-    // True when this row would show nothing but the fold: no text, no card of its own, and the line closed.
-    // What it then leaves off the screen is the row's own decision; hiding it is the entry's.
-    let foldedIntoLine = $derived(!!fold && !fold.expanded && !(content || '').trim() && fold.shown.length === 0);
+    // True when the shut line is all this row shows. What it then leaves off the screen is the row's own
+    // decision; hiding it is the entry's.
+    let foldedIntoLine = $derived(!!fold && !fold.expanded && !fold.speaks);
 
     function toggleArgs(toolId: string) {
         const next = new Set(expandedArgs);
