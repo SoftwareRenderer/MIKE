@@ -24,8 +24,7 @@ func extractPathFromArgs(args string) string {
 			return p
 		}
 	}
-	var inner string
-	if err := json.Unmarshal([]byte(args), &inner); err == nil && inner != "" {
+	if inner, ok := doubleEncodedText(args); ok {
 		matches2 := pathRegex.FindStringSubmatch(inner)
 		if len(matches2) > 1 {
 			return matches2[1]

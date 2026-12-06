@@ -73,7 +73,7 @@ func DoOutboundWith(ctx context.Context, client *http.Client, r OutboundRequest)
 
 	body, err := ReadUpstream(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 	return &OutboundAnswer{StatusCode: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: body}, nil
 }

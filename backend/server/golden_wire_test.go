@@ -192,9 +192,8 @@ func getAuth(t *testing.T, s *Server, path string) []byte {
 func setupGoldenFixture(t *testing.T) (tmpRoots []string, s *Server) {
 	t.Helper()
 	// Set before the server is built: the config store derives its AES key at construction, and a
-	// stored provider key is what makes the golden pin the masked-key response and
-	// encryption_enabled: true. Self-contained rather than inherited from the shell, so the golden
-	// means the same thing on a machine that exports nothing.
+	// stored provider key is what makes the golden pin the masked-key response. The literal, not the
+	// shell's value, so the golden means the same thing on a machine that exports nothing.
 	t.Setenv("MIKE_ENCRYPTION_KEY", "golden-wire-test-key")
 	s = testServer(t)
 
