@@ -186,7 +186,10 @@ rivals the added code, the change has too many comments.
   speaks to the operator** — the line is the only way back to what it hides, so it is a button,
   not a label. Its wait row opens the run when pressed, and that opening is the screen's own:
   leaving the task folds it back. A row behind the line says nothing else: no model stats, no
-  timestamp, no delete, no regenerate. `docs/api-contract.md → A folded turn is one line`.
+  timestamp, no delete, no regenerate. The band under the conversation belongs to the turn: it
+  reserves no room at rest, and while a turn runs it is one row that no frame of the turn
+  resizes, floating over the pad the transcript keeps for it.
+  `docs/api-contract.md → A folded turn is one line`.
 - **All client-side storage goes through `frontend/src/lib/storage.ts`**; never touch IndexedDB from
   a component. `docs/reconnection.md`.
 - **Formatting follows the active locale; sorting never does.** Never cache a locale-derived value

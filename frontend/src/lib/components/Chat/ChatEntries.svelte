@@ -1,8 +1,9 @@
 <script lang="ts">
-    import { tick } from 'svelte';
-    import type { Thread, ChatEntry, LockWait, ChatTurn } from '$lib/types';
+    import { onDestroy, tick } from 'svelte';
+    import type { Thread, ChatEntry, ChatTurn } from '$lib/types';
+    import type { TranscriptStream } from '$lib/services/stream-state.svelte';
     import { advisoryLabel, type EntryMeta } from '$lib/utils/chat-entries';
-    import { foldRows, busyRunForFooter, nothingButLines, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
+    import { foldRows, busyRunForFooter, nothingButLines, type FoldRow } from '$lib/utils/chat-fold';
     import { computeStickyHeader, turnLabel, type StickyTurn } from '$lib/utils/chat-sticky-header';
     import { scrollToLine } from '$lib/utils/settle-scroll';
     import { isAtBottom, type ChatFollow } from '$lib/composables/use-chat-follow.svelte';
@@ -26,13 +27,7 @@
         entryMetas,
         lastEntryIdx,
         threads,
-        awaitingResponse,
-        lockWait = null,
-        queuePosition,
-        queueEstimatedWait,
-        promptProgress,
-        retryCount,
-        retryError,
+        stream,
         isAgentSelected,
         taskStatus,
         taskExecutionState,
@@ -71,13 +66,8 @@
         entryMetas: EntryMeta[];
         lastEntryIdx: number;
         threads: Thread[];
-        awaitingResponse: boolean;
-        lockWait?: LockWait | null;
-        queuePosition: number;
-        queueEstimatedWait: number;
-        promptProgress: number;
-        retryCount: number;
-        retryError: string;
+        /** stream is this task's stream. The rows read the state they show from it. */
+        stream: TranscriptStream;
         isAgentSelected: () => boolean;
         taskStatus: string;
         taskExecutionState: string;
@@ -132,6 +122,15 @@
         onFetchTurnRows?: (entryId: string) => Promise<boolean>;
     } = $props();
 
+    // The stream fields the rows read, taken from the stream here rather than passed in one by one.
+    const awaitingResponse = $derived(stream.state.awaitingResponse);
+    const lockWait = $derived(stream.state.lockWait);
+    const queuePosition = $derived(stream.state.queuePosition);
+    const queueEstimatedWait = $derived(stream.state.queueEstimatedWait);
+    const promptProgress = $derived(stream.state.promptProgress);
+    const retryCount = $derived(stream.state.retryCount);
+    const retryError = $derived(stream.state.retryError);
+
     /** Whether the Changes panel is showing this checkpoint, so its band reads as the open one. */
     function changesOpen(commitHash?: string): boolean {
         return !!commitHash && commitHash === openCheckpointHash;
@@ -156,20 +155,6 @@
         };
     }
 
-    // The line counts the reasoning this browser has fetched, not only what the row still holds.
-    function foldInput(entry: ChatEntry): FoldEntry {
-        return {
-            id: entry.id,
-            role: entry.role,
-            isStreaming: entry.isStreaming,
-            content: entry.content,
-            hasReasoning: entry.hasReasoning,
-            reasoningContent: resolvedReasoningOverrides[entry.id] ?? entry.reasoningContent,
-            reasoningPending: entry.reasoningPending,
-            toolCalls: entry.toolCalls,
-        };
-    }
-
     /** runIsOpen says whether the reader has opened the run whose line `headId` draws. */
     function runIsOpen(headId: string): boolean {
         return focusExpandedOverrides[headId] === true;
@@ -179,7 +164,8 @@
     // can decide alone whether it draws one, or whether another row's line hides it.
     function foldViewsFor(list: ChatEntry[]): (FoldRow | null)[] {
         if (appStore.config?.focus_on_messages !== true) return list.map(() => null);
-        return foldRows(list.map(foldInput), runIsOpen);
+        // The rows go in as they are; only the reasoning this screen fetched itself is added.
+        return foldRows(list, runIsOpen, (entry) => resolvedReasoningOverrides[entry.id] ?? entry.reasoningContent);
     }
 
     const foldViews = $derived(foldViewsFor(entries));
@@ -216,6 +202,17 @@
             waitedSince: row.waitedSince,
         };
     });
+
+    /** bandInPlay is whether the band under the conversation has any work to report, and so whether it takes
+     *  any room. Two answers it holds together: a task at rest says nothing here and reserves nothing, and
+     *  within a turn the gate does not move — `awaitingResponse` and a folded run's own state come and go per
+     *  frame, and a band that resized with them would move the rows a followed reader is on. The first two
+     *  terms are what either row can say right now, so the band is never mounted without a fact and never
+     *  unmounted while it holds one; the rest hold for a whole turn. */
+    const bandInPlay = $derived(
+        waitLine || !!footerBusy || turnInFlight || startingTurn || !!lockWait ||
+        entries.some(e => e.isStreaming),
+    );
 
     /** speaksBelow answers whether the line under the conversation reports this run as busy, so the run's own
      *  line must not report it again. */
@@ -446,14 +443,32 @@
         computeStickyFromScroll();
     }
 
-    /** handleCombinedScroll runs both jobs from one scroll listener: follow state and sticky header. */
+    /** handleCombinedScroll runs both jobs of the scroll listener. Follow reads the position the event
+     * reports, so it runs here. The sticky header measures prompt rows' boxes, and a scroll arrives faster
+     * than layout can answer, so its pass is coalesced to one per frame. A move this view wrote itself is
+     * still measured synchronously: nothing else reports that position. */
     function handleCombinedScroll() {
         follow.handleScroll();
-        computeStickyFromScroll();
+        scheduleStickyMeasure();
         if (chatScrollEl && hasEarlier && !loadingEarlier && atTopOfList(chatScrollEl.scrollTop, chatScrollEl.clientHeight)) {
             void onLoadEarlier?.();
         }
     }
+
+    let stickyFrame = 0;
+
+    function scheduleStickyMeasure() {
+        if (stickyFrame) return;
+        stickyFrame = requestAnimationFrame(() => {
+            stickyFrame = 0;
+            computeStickyFromScroll();
+        });
+    }
+
+    onDestroy(() => {
+        if (stickyFrame) cancelAnimationFrame(stickyFrame);
+        stickyFrame = 0;
+    });
 
     // One prompt is asked for once: a walk that answered nothing has nothing to bring back when the list changes
     // again. One walk runs at a time, so a prompt that moves while pages are landing waits for the walk in flight.
@@ -551,7 +566,7 @@
     }
 </script>
 
-<div class="chat-messages-wrapper" style={!follow.ready ? 'opacity: 0;' : ''}>
+<div class="chat-messages-wrapper" class:band-up={bandInPlay} style={!follow.ready ? 'opacity: 0;' : ''}>
     {#if entries.length > 0}
         <!-- Mounted whenever there are entries and hidden by class: the sticky line is this element's
              measured bottom edge. -->
@@ -755,7 +770,7 @@
           </div>
         </div>
 
-        {#if !follow.atBottom && entries.length > 0}
+        {#snippet latestFloat()}
             <button
                 class="chat-jump-latest"
                 onclick={handleJumpLatest}
@@ -767,21 +782,33 @@
                 </svg>
                 <span class="chat-jump-latest-label">{t('chat.entries.latest')}</span>
             </button>
-        {/if}
+        {/snippet}
 
-        {#if historyNotice === 'pending'}
+        {#snippet pendingFloat()}
             <!-- The rows on screen are this browser's own copy and the read that replaces them is still out.
-                 Out of the scroll region's flow, and only its opacity animates: a row must not move because
-                 this appeared or went. It floats at the opposite corner from the jump button, so a reader who
-                 scrolls away while the read is out gets both. -->
+                 It sits at the opposite corner from the jump button, so a reader who scrolls away while the read
+                 is out gets both. -->
             <div class="chat-pending" role="status" aria-label={t('chat.entries.loading')}>
                 <Spinner decorative />
             </div>
-        {/if}
+        {/snippet}
 
-        <!-- The wait line, and the busy row a folded run shows here so its indicator keeps one place. The
-             gate for each is at `waitLine` and `footerBusy`. -->
-        {#if waitLine || footerBusy}
+        <!-- Both floats out of the transcript's flow: a row must not move because one appeared or went. With the
+             band down they float over the transcript's bottom edge; with it up they join the band's last row,
+             where the sentence yields to them instead of running under them. -->
+        {#snippet floats()}
+            {#if historyNotice === 'pending'}
+                {@render pendingFloat()}
+            {/if}
+            {#if !follow.atBottom && entries.length > 0}
+                {@render latestFloat()}
+            {/if}
+        {/snippet}
+
+        <!-- The status band: why the turn is held, and that it still works, in one row. It is mounted with the
+             turn rather than with a state of it, so no frame of a turn resizes the transcript — see
+             `bandInPlay` and `--chat-status-row-h`. What the row says is `waitLine` and `footerBusy`. -->
+        {#if bandInPlay}
             <QueueIndicator
                 showWait={waitLine}
                 busy={footerBusy}
@@ -796,7 +823,13 @@
                 {projectId}
                 {taskId}
                 canPrioritize={prioritizable}
-            />
+            >
+                {#snippet trailing()}
+                    <div class="band-trailing">{@render floats()}</div>
+                {/snippet}
+            </QueueIndicator>
+        {:else}
+            {@render floats()}
         {/if}
     {/if}
 </div>
@@ -808,6 +841,13 @@
         display: flex;
         flex-direction: column;
         min-height: 0;
+        /* The pad the transcript leaves at its bottom edge for the band and the two floats, so neither takes a
+           place in the flow: nothing at rest, one line of `--chat-status-row-h` above the floats' inset while a
+           turn runs. `QueueIndicator.svelte` floats the band over exactly this height. */
+        --chat-status-band-h: 0px;
+    }
+    .chat-messages-wrapper.band-up {
+        --chat-status-band-h: calc(var(--chat-status-row-h) + var(--chat-float-inset));
     }
     .chat-messages {
         flex: 1;
@@ -819,6 +859,9 @@
        catch growth that fires no scroll event. */
     .chat-content {
         display: block;
+        /* Where the band and the two floats live, so a turn's status never takes height from the rows above it.
+           It is the turn's to occupy and not a frame's — see `bandInPlay`. */
+        padding-bottom: var(--chat-status-band-h);
     }
     /* The inset ring, because the 2px offset of the global ring is clipped here. */
     .chat-messages:focus-visible {
@@ -1100,12 +1143,13 @@
         white-space: pre-wrap;
     }
 
-    /* Jump to latest button. It and `.chat-pending` share the content rank and own opposite bottom
-       corners, so which one wins a tie is never visible. */
+    /* Jump to latest button. It and `.chat-pending` share the content rank and own opposite bottom corners,
+       so which one wins a tie is never visible. Over the transcript's bottom edge while the band is down;
+       `.band-trailing` is where they go while it is up. */
     .chat-jump-latest {
         position: absolute;
-        bottom: 12px;
-        right: 12px;
+        bottom: var(--chat-float-inset);
+        right: var(--chat-float-inset);
         z-index: var(--z-content);
         display: flex;
         align-items: center;
@@ -1144,8 +1188,8 @@
        reader has scrolled away from the bottom this paint pins to. */
     .chat-pending {
         position: absolute;
-        bottom: 12px;
-        left: 12px;
+        bottom: var(--chat-float-inset);
+        left: var(--chat-float-inset);
         z-index: var(--z-content);
         display: flex;
         padding: 7px 9px;
@@ -1158,6 +1202,25 @@
         animation: chat-pending-in var(--dur-md) ease-out;
     }
     @keyframes chat-pending-in { from { opacity: 0; } to { opacity: 1; } }
+
+    /* The two floats inside the band's row. There they are content the sentence yields to rather than an
+       overlay over it, and everything else about them is what they are at their corner — box, shadow, entry
+       animation, and `--chat-float-inset` off the edge below them — so the same control never reads as two.
+       Only the position is the row's: an absolute float in a row is a float over it. `--chat-status-row-h` is
+       the height of the tallest of them, so nothing is resized to fit. */
+    .band-trailing {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+        /* The row's own 16px inset would sit the pill 4px further from the edge than the corner does. */
+        margin-right: -4px;
+    }
+    .band-trailing .chat-jump-latest,
+    .band-trailing .chat-pending {
+        position: static;
+    }
 
     /* Same shape as the build log in the Sandbox config modal. */
     .build-box {

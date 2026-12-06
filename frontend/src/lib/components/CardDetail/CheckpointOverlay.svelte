@@ -67,7 +67,6 @@
                 <DiffViewer
                     stagedFiles={[]}
                     unstagedFiles={files}
-                    stagedUntracked={[]}
                     unstagedUntracked={[]}
                     unstagedTitle={t('task.checkpoint.filesSection')}
                     emptyTitle={t('task.checkpoint.noChanges')}

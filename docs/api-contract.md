@@ -800,11 +800,42 @@ reasoning the line hides on screen. The row under the conversation offers the sa
 `busyRunForFooter` names only a shut run with a count, so that run always has something behind its line. The
 opening belongs to the screen: `ChatEntries.svelte` keeps it in its own state, which the task view destroys, so
 leaving the task and coming back folds the run again. A lock wait and the busy row answer different
-questions — one names why the turn is held, the other that it is still working — so the footer block stacks the
-wait above the busy row, never one in place of the other. A row whose every byte sits behind a line shows no
+questions — one names why the turn is held, the other that it is still working — so the band under the
+conversation says both, never one in place of the other. A row whose every byte sits behind a line shows no
 model stats, no timestamp, no delete and no regenerate, and mounts no actions strip: the screen offers no click
 over what the reader cannot see. Opening the line restores the normal layout, interleaved reasoning
 included.
+
+The band under the conversation belongs to the turn, not to the task. It is mounted while the task has work to
+report (`bandInPlay` in `ChatEntries.svelte`) and takes no room at rest. Its one line is `--chat-status-row-h`
+(`frontend/src/app.css`), an overlay rather than a row of the layout. Below that line the band's box carries
+`--chat-float-inset`, so the band reaches the transcript's bottom edge while its controls keep the inset they are
+born with. The transcript keeps a pad at that edge (`--chat-status-band-h` on `.chat-content`) exactly as tall as
+the band's box, so nothing the turn does changes the scroller's box. A pad that came and went per tool cycle would
+move the rows under a reader the follow tracker is pinning
+(`frontend/src/lib/composables/use-chat-follow.svelte.ts`); a task at rest has no followed reader, so it keeps no
+pad.
+
+The row holds both answers. The wait for the model and the run's own work are never up in the same frame, and the
+pair that is — a lock wait beside the run's chip — fits beside it. What is not said is simply not rendered, so a
+row with nothing to report holds no button and says nothing to a reader of the a11y tree. The sentence clips to an
+ellipsis and keeps its whole text in `title` (`.wait-label`); the spinner and the controls never yield to it, and
+the chip yields its own words rather than pushing the row wider.
+
+The two floats over the transcript's bottom edge — Jump to latest, and the wait for a window read — live in that
+pad as well. With the band down they float at the corners as they always did; with it up they are content at the
+end of the row, so the words yield to them and a float never lies over a control the band mounts. Only their
+position is the row's: the box, the shadow, the entry animation and the `--chat-float-inset` off the edge below
+them are the corner's, so one control never reads as two. The row's own box is what holds that inset, which is why
+it clips nothing of a float and still holds one height.
+
+`frontend/tests/e2e/focus-messages-scroll.spec.ts` measures the scroller's height across a folded turn, and that
+the band stays one line of the token's height above the floats' inset. It also measures that the band paints
+nothing but its chip, and that a float never covers a control of the band. The same float is then measured in both
+of its places — the box, the shadow, the entry animation and the inset from the edge below and beside it must be
+one control's. And the band is gone once the turn ends.
+`provider-task-concurrency.spec.ts` measures that the longest sentence stays on its row.
+`make test-e2e SPECS=focus-messages-scroll` runs the first two.
 
 ### The line is never the whole transcript
 
@@ -827,7 +858,7 @@ back on the next change either, so peeking at the run and shutting it starts no 
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
 that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
 The prompt the walk names and the bound it walks to are `frontend/src/lib/utils/__tests__/chat-window.unit.ts`.
-The measurement the two rows share is
+The rate `TurnWorking.svelte` reports — in the line and in the band — is measured by
 `frontend/src/lib/composables/__tests__/output-rate.unit.svelte.ts`.
 
 ### A fold may not take the older pages away with the rows it hides
@@ -840,6 +871,17 @@ frame the sticky header recomputes on — and answers a fold that is hiding some
 row) with a page of `onLoadEarlier`. It is bounded at `FOLD_FILL_PAGES`, reset once there is something to scroll,
 because a thread of nothing but tool rows never grows tall enough to end the asking by itself. The reader's own
 scroll stays the ordinary way to a page; this is only the case where scrolling is impossible.
+
+**What one streamed token costs the fold is the rows' tool calls, not their text.** `ChatEntries.svelte` derives
+`foldViews` over the whole conversation, so every row's fields are read through the reactive store on every token.
+Measured over the real `foldRows` with 220 rows on screen, one token costs 1.6 ms. Keeping the row's text out of
+the read path leaves that unchanged, and reading the same fields untracked barely moves it; keeping the rows'
+*tool calls* out of it brings it to 0.4 ms. The cost is materialising `entry.toolCalls` and each call's fields,
+not scanning messages, and `untrack` cannot buy it back because the read itself is the price. A task opened
+normally sits far inside the figure — a window is 25 answers (`MESSAGE_JUMP_LIMIT`) — and the reader reaches it by
+paging back through roughly nine windows. Taking the 4× means keeping each call's count, its card-carrying calls
+and its open wait where the calls are written, beside `activeToolCalls` in
+`frontend/src/lib/services/stream-state.svelte.ts`, instead of deriving them from the rows each time.
 
 Tests: `frontend/src/lib/components/__tests__/chat-entries-folded-fill.unit.svelte.ts` for when the layout asks, and
 `make test-e2e SPECS=focus-messages-scroll` for the fold, the scroller's height and the wheel together — the spec

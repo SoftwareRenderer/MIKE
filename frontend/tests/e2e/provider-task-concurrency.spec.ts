@@ -84,6 +84,35 @@ async function countAssistantMessages(page: Page, projectId: string, taskId: str
 }
 
 /**
+ * The status band as laid out: its height, the scroller's height above it, and the declarations that keep a long
+ * wait sentence on its one row. A browser resolves the stylesheet, so these are computed values.
+ */
+async function bandShape(page: Page) {
+  return page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>('.awaiting-llm');
+    const label = row?.querySelector<HTMLElement>('.wait-label');
+    const button = row?.querySelector<HTMLElement>('.prioritize');
+    const scroller = document.querySelector('.chat-messages') as HTMLElement;
+    const style = (el: HTMLElement | null | undefined, props: string[]) => Object.fromEntries(
+      props.map(p => [p, el ? (getComputedStyle(el) as unknown as Record<string, string>)[p] : '']),
+    );
+    return {
+      viewport: scroller.clientHeight,
+      rowHeight: row ? Math.round(row.getBoundingClientRect().height) : 0,
+      rowToken: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-status-row-h'))),
+      inset: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-float-inset'))),
+      // Where the sentence sits inside its row. `focus-messages-scroll.spec.ts` pins the same edge for the
+      // folded run's row.
+      textEdge: label
+        ? Math.round(label.getBoundingClientRect().left - row!.getBoundingClientRect().left)
+        : 0,
+      label: style(label, ['whiteSpace', 'overflow', 'textOverflow', 'minWidth']),
+      buttonFlex: style(button, ['flexShrink']).flexShrink,
+    };
+  });
+}
+
+/**
  * Send a message via the chat UI and verify it was persisted server-side.
  * (The shared sendMessage helper counts user messages in the DOM, which is
  * racy here: the task chat already contains a user-role loop-hint message,
@@ -149,6 +178,18 @@ test.describe.serial('Provider Task Concurrency', () => {
     await navigateToTask(page, task2);
     await expect(page.locator('.awaiting-llm')).toContainText(/position \d+ in queue/, { timeout: 15000 });
 
+    // The longest sentence the band says, and its button, on one line of one height above the floats' inset. A
+    // sentence that wrapped, or a control squeezed by the sentence instead of yielding to it, takes height from
+    // the transcript above the band.
+    const queued = await bandShape(page);
+    expect(queued.rowHeight, 'the queue row is not exactly one band row').toBe(queued.rowToken + queued.inset);
+    expect(queued.label, 'the wait sentence may wrap, or is not clipped where it overflows').toEqual({
+        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: '0px',
+    });
+    expect(queued.buttonFlex, 'the prioritize button can be squeezed by the sentence').toBe('0');
+    // 16px row padding + the 12px ring + the 8px gap.
+    expect(queued.textEdge, 'the wait sentence does not start one ring-and-gap past the row edge').toBe(36);
+
     // ── Task 1's turn completes → slot hands off to task 2 ─────────────
     await waitTaskState(page, projectId, task1,
       (t) => t.status === 'review' && t.execution_state === 'idle', 30000);
@@ -156,6 +197,11 @@ test.describe.serial('Provider Task Concurrency', () => {
       (t) => t.status === 'in_progress' && t.execution_state === 'running', 15000);
     await expect(page.locator(`.card[data-task-id="${task2}"] .badge`, { hasText: 'Running' }))
       .toBeVisible({ timeout: 10000 });
+
+    // The queue wait is over and its line has nothing left to say. The row stays laid out, so the scroller never
+    // resized under a reader watching the handoff.
+    const handedOff = await bandShape(page);
+    expect(handedOff.viewport, 'the band going quiet resized the transcript').toBe(queued.viewport);
 
     // Task 3 is still queued behind task 2 (task 2 holds the slot ~5s).
     const t3 = await getTaskData(page, projectId, task3);

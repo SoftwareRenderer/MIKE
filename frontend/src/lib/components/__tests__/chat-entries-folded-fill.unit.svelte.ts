@@ -1,3 +1,4 @@
+import { transcriptStream } from './chat-entries-stream';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
 
@@ -38,12 +39,7 @@ beforeAll(() => {
 
 const baseProps = {
     threads: [],
-    awaitingResponse: false,
-    queuePosition: 0,
-    queueEstimatedWait: 0,
-    promptProgress: 0,
-    retryCount: 0,
-    retryError: '',
+    stream: transcriptStream(),
     isAgentSelected: () => false,
     taskStatus: 'in_progress',
     taskExecutionState: '',
