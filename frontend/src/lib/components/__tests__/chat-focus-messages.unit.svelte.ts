@@ -27,6 +27,16 @@ async function flush() {
     for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
+/**
+ * The status band's rows that have something to say. A laid-out row with nothing to report is an empty box, not
+ * a line.
+ */
+function bandLines(container: HTMLElement): string[] {
+    return Array.from(container.querySelectorAll<HTMLElement>('.awaiting-llm'))
+        .map(el => (el.textContent ?? '').trim())
+        .filter(text => text !== '');
+}
+
 const baseProps = {
     lastEntryIdx: 0,
     activeThreadId: 'main',
@@ -145,7 +155,7 @@ describe('a folded turn', () => {
         await tick();
 
         // The line keeps the count; the wait belongs to the row under the conversation.
-        const line = () => container.querySelector('.awaiting-llm')?.textContent?.trim() ?? '';
+        const line = () => bandLines(container)[0] ?? '';
         expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('1 tool used');
         expect(container.querySelector('.awaiting-llm .spinner')).toBeTruthy();
         // Nothing arrived while it watched, so it claims no speed.
@@ -180,7 +190,7 @@ describe('a folded turn', () => {
         expect(rows[1].classList.contains('turn-fold-working')).toBe(true);
         expect(rows[1].textContent).toContain('Processing');
         expect(rows[1].querySelector('.spinner')).toBeTruthy();
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(bandLines(container)).toEqual([]);
     });
 
     it('keeps the wait inline when it is the only thing the line has to click', async () => {
@@ -192,7 +202,7 @@ describe('a folded turn', () => {
         const line = container.querySelector('.turn-fold') as HTMLButtonElement;
         expect(line.textContent).toContain('Processing');
         expect(line.querySelector('.spinner')).toBeTruthy();
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(bandLines(container)).toEqual([]);
     });
 
     it('stops spinning once the answer is on screen', async () => {
@@ -382,7 +392,7 @@ describe('the line under the conversation', () => {
 
         // The running tool holds the worktree lock, so a click elsewhere waits on it. The two lines answer
         // different questions, so neither is dropped.
-        const lines = Array.from(container.querySelectorAll('.awaiting-llm')).map(el => el.textContent);
+        const lines = bandLines(container);
         expect(lines).toHaveLength(2);
         expect(lines[0]).toContain('this task is still working');
         expect(lines[0]).toContain('12s');
@@ -395,7 +405,44 @@ describe('the line under the conversation', () => {
         await flush();
 
         expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(bandLines(container)).toEqual([]);
+    });
+
+    // A box that appeared or went took height from the rows above it, so the boxes belong to the transcript's
+    // mount, not to the state that fills one.
+    it('keeps the rows it reserves laid out, and empty ones unreachable', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const { container, rerender } = renderLive([activity(2)]);
+        await flush();
+
+        // Folded, the band holds the wait line and the folded run's row.
+        const before = Array.from(container.querySelectorAll<HTMLElement>('.awaiting-llm'));
+        expect(before).toHaveLength(2);
+        for (const row of before) {
+            expect(row.textContent?.trim()).toBe('');
+            expect(row.querySelector('button, .spinner')).toBeNull();
+        }
+
+        await rerender({ entries: asEntries([activity(1, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true, startedAt: Date.now() })] })]) });
+        await flush();
+
+        const after = Array.from(container.querySelectorAll<HTMLElement>('.awaiting-llm'));
+        expect(after).toHaveLength(2);
+        // The same two nodes, not two replacements: nothing entered or left the layout between the two states.
+        expect(after[0]).toBe(before[0]);
+        expect(after[1]).toBe(before[1]);
+        expect(bandLines(container)).toHaveLength(1);
+        expect(bandLines(container)[0]).toContain('Processing');
+    });
+
+    // Unfolded there is no run to report, so the band never claims the second row's height either.
+    it('reserves only the wait line when the fold is off', async () => {
+        appStore.config = {} as Config;
+        const container = renderRows([activity(1, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true, startedAt: Date.now() })] })]);
+        await flush();
+
+        expect(container.querySelectorAll('.awaiting-llm')).toHaveLength(1);
+        expect(bandLines(container)).toEqual([]);
     });
 });
 
@@ -413,7 +460,7 @@ describe('a folded call still running', () => {
         await flush();
 
         expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('1 tool used');
-        const lines = Array.from(container.querySelectorAll('.awaiting-llm')).map(el => el.textContent);
+        const lines = bandLines(container);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toContain('Waiting for tool calls to complete');
         expect(lines[0]).toContain('1m 5s');
@@ -429,8 +476,8 @@ describe('a folded call still running', () => {
 
         // No streaming cursor anywhere: this line is the only sign the turn runs.
         expect(container.querySelector('.cursor-blink')).toBeNull();
-        expect(container.querySelector('.awaiting-llm')?.textContent).toContain('Waiting for tool calls to complete');
-        expect(container.querySelector('.awaiting-llm')?.textContent).toContain('1m 5s');
+        expect(bandLines(container)[0]).toContain('Waiting for tool calls to complete');
+        expect(bandLines(container)[0]).toContain('1m 5s');
     });
 
     // The first row of a run draws its one line, so the wait must reach it from the row that holds the open call.
@@ -443,8 +490,8 @@ describe('a folded call still running', () => {
 
         expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
         expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
-        expect(container.querySelector('.awaiting-llm')?.textContent).toContain('Waiting for tool calls to complete');
-        expect(container.querySelector('.awaiting-llm')?.textContent).toContain('1m 5s');
+        expect(bandLines(container)[0]).toContain('Waiting for tool calls to complete');
+        expect(bandLines(container)[0]).toContain('1m 5s');
     });
 
     it('keeps the rate on the row while the run produces', async () => {
@@ -455,7 +502,7 @@ describe('a folded call still running', () => {
         await flush();
 
         // Text is arriving, so the row reports producing and not the tool wait.
-        const wait = container.querySelector('.awaiting-llm')?.textContent ?? '';
+        const wait = bandLines(container)[0] ?? '';
         expect(wait).toContain('Processing');
         expect(wait).not.toContain('Waiting for tool calls');
     });
@@ -466,7 +513,7 @@ describe('a folded call still running', () => {
         appStore.config = { focus_on_messages: true } as Config;
         const container = renderAssistant({ content: 'I will run the tests', toolCalls: [OPEN_BASH] });
         await flush();
-        expect(container.querySelector('.awaiting-llm')?.textContent).toContain('Waiting for tool calls to complete');
+        expect(bandLines(container)[0]).toContain('Waiting for tool calls to complete');
 
         await fireEvent.click(container.querySelector('.turn-fold-count') as HTMLButtonElement);
         await flush();
@@ -474,7 +521,7 @@ describe('a folded call still running', () => {
         // The open call shows its own card and spinner, so no line under the conversation is needed.
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(1);
         expect(container.querySelector('.tool-call-entry .spinner')).toBeTruthy();
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(bandLines(container)).toEqual([]);
     });
 
     it('says nothing while the only open call is a question the reader answers', async () => {
@@ -486,7 +533,7 @@ describe('a folded call still running', () => {
 
         expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('1 tool used');
         expect(container.querySelector('.tool-result-question')?.textContent).toContain('Which one?');
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(bandLines(container)).toEqual([]);
     });
 });
 
@@ -506,7 +553,7 @@ describe('pressing the wait row opens the run', () => {
         ]);
         await flush();
 
-        expect(container.querySelectorAll('.awaiting-llm')).toHaveLength(1);
+        expect(bandLines(container)).toHaveLength(1);
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(0);
         const waits = Array.from(container.querySelectorAll('.turn-fold-working'));
         expect(waits).toHaveLength(1);
@@ -545,7 +592,7 @@ describe('pressing the wait row opens the run', () => {
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(1);
         expect(container.querySelector('.reasoning-content')?.textContent).toBe('a long thought');
         // An open run reports its wait inside its own line, so the row under the conversation goes.
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(bandLines(container)).toEqual([]);
     });
 
     it('folds again when the screen comes back', async () => {
@@ -647,7 +694,7 @@ describe('the same turn with the preference off', () => {
 
         // Nothing is folded, so the tool card is on screen and no row speaks below the conversation.
         expect(container.querySelector('.turn-fold')).toBeNull();
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(bandLines(container)).toEqual([]);
     });
 
     it('shows no waiting line under the conversation either', async () => {
@@ -658,7 +705,7 @@ describe('the same turn with the preference off', () => {
 
         // These are the rows that needed the line when the fold is on. The card itself reports the call as running.
         expect(container.querySelector('.turn-fold')).toBeNull();
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(bandLines(container)).toEqual([]);
         expect(container.querySelector('.tool-call-entry .spinner')).toBeTruthy();
     });
 });

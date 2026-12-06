@@ -469,6 +469,10 @@
         void onFetchTurnRows(promptId).finally(() => { contextWalking = false; });
     }
 
+    /** True while the reader's mode folds a turn into one line. Read from the preference and never from the
+     *  fold's own output: the band's height holds still while a turn runs. */
+    const foldMode = $derived(appStore.config?.focus_on_messages === true);
+
     /** True while the fold is hiding rows, so the transcript's height is not the conversation's. */
     const folding = $derived(foldViews.some(row => row !== null));
 
@@ -550,7 +554,7 @@
     }
 </script>
 
-<div class="chat-messages-wrapper" style={!follow.ready ? 'opacity: 0;' : ''}>
+<div class="chat-messages-wrapper" class:folded-band={foldMode} style={!follow.ready ? 'opacity: 0;' : ''}>
     {#if entries.length > 0}
         <!-- Mounted whenever there are entries and hidden by class: the sticky line is this element's
              measured bottom edge. -->
@@ -778,25 +782,25 @@
             </div>
         {/if}
 
-        <!-- The wait line, and the busy row a folded run shows here so its indicator keeps one place. The
-             gate for each is at `waitLine` and `footerBusy`. -->
-        {#if waitLine || footerBusy}
-            <QueueIndicator
-                showWait={waitLine}
-                busy={footerBusy}
-                onBusyReveal={revealFooterRun}
-                {lockWait}
-                {queuePosition}
-                {queueEstimatedWait}
-                {promptProgress}
-                {retryCount}
-                {retryError}
-                {isAgentSelected}
-                {projectId}
-                {taskId}
-                canPrioritize={prioritizable}
-            />
-        {/if}
+        <!-- The status band: the wait line, and the row a folded run shows while it is busy. It is mounted with
+             the transcript, not when a state appears — see `--chat-status-row-h`. The gate for each row's content
+             is `waitLine` and `footerBusy`; the preference decides how many rows the band holds. -->
+        <QueueIndicator
+            showWait={waitLine}
+            busy={footerBusy}
+            reserveBusyRow={foldMode}
+            onBusyReveal={revealFooterRun}
+            {lockWait}
+            {queuePosition}
+            {queueEstimatedWait}
+            {promptProgress}
+            {retryCount}
+            {retryError}
+            {isAgentSelected}
+            {projectId}
+            {taskId}
+            canPrioritize={prioritizable}
+        />
     {/if}
 </div>
 
@@ -807,6 +811,12 @@
         display: flex;
         flex-direction: column;
         min-height: 0;
+        /* What the band holds, so the two floats over the transcript clear it by the same measurement. */
+        --chat-status-band-h: var(--chat-status-row-h);
+    }
+    /* Folded, the band also holds a folded run's row — `QueueIndicator`'s `reserveBusyRow`. */
+    .chat-messages-wrapper.folded-band {
+        --chat-status-band-h: calc(2 * var(--chat-status-row-h));
     }
     .chat-messages {
         flex: 1;
@@ -1103,7 +1113,7 @@
        corners, so which one wins a tie is never visible. */
     .chat-jump-latest {
         position: absolute;
-        bottom: 12px;
+        bottom: calc(12px + var(--chat-status-band-h));
         right: 12px;
         z-index: var(--z-content);
         display: flex;
@@ -1143,7 +1153,7 @@
        reader has scrolled away from the bottom this paint pins to. */
     .chat-pending {
         position: absolute;
-        bottom: 12px;
+        bottom: calc(12px + var(--chat-status-band-h));
         left: 12px;
         z-index: var(--z-content);
         display: flex;

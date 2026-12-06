@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
   isolatedProject, clearTasksAfterEach, ownProjectId, csrfFetch, seedChatRows, navigateToTask,
-  waitForChatForm, apiPutConfig, waitForConfig, apiGetJson,
+  waitForChatForm, apiPutConfig, waitForConfig, apiGetJson, waitForTaskState, notInFlight,
 } from './helpers';
 
 // "Focus on messages" decides what the reader sees of a turn; it must not decide what they can reach. The
@@ -69,6 +69,36 @@ async function wheelUp(page: Page): Promise<void> {
         await page.mouse.wheel(0, -400);
         await page.waitForTimeout(60);
     }
+}
+
+/**
+ * What the band costs the transcript, and what each of its rows costs. `says` marks the rows with something to
+ * report; the rows laid out beyond those are the band's reserve.
+ */
+function bandMeasure(page: Page) {
+    return page.evaluate(() => {
+        const scroller = document.querySelector('.chat-messages') as HTMLElement;
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('.awaiting-llm')).map(el => {
+            // The ring is not measured: it rotates, so its bounding box is not its layout box.
+            const text = el.querySelector<HTMLElement>('.wait-label, .turn-working-part');
+            return {
+                height: Math.round(el.getBoundingClientRect().height),
+                // Where the row says its text starts, and where the words it draws land. A control that shifts
+                // its own text shows up here as the two disagreeing.
+                pad: Math.round(parseFloat(getComputedStyle(el).paddingLeft)),
+                text: text ? Math.round(text.getBoundingClientRect().left - el.getBoundingClientRect().left) : null,
+                says: (el.textContent || '').trim() !== '',
+                shown: getComputedStyle(el).visibility !== 'hidden',
+            };
+        });
+        return {
+            viewport: scroller.clientHeight,
+            height: scroller.scrollHeight,
+            top: scroller.scrollTop,
+            rows,
+            rowToken: getComputedStyle(scroller).getPropertyValue('--chat-status-row-h').trim(),
+        };
+    });
 }
 
 test.describe('a chat opened onto a tool call that is still running', () => {
@@ -140,5 +170,100 @@ test.describe('a chat opened onto a tool call that is still running', () => {
             stayed.fromBottom,
             `the reader was pulled back to ${stayed.fromBottom}px above the bottom while the tool call ran`,
         ).toBeGreaterThan(BOTTOM_BAND);
+
+        // The turn is this spec's to leave finished: a turn still running when the file ends is a turn the lane
+        // server owes the next spec, and that queue is what makes a neighbouring spec's staging red
+        // (`docs/testing.md → Tests that fail only under load`). The probe answers its last call in 20s.
+        await waitForTaskState(page, projectId, taskId, notInFlight, 120_000);
+    });
+});
+
+// The band under the conversation carries the turn's two states — why it is held, and that it still works. A row
+// that mounted and unmounted took height from the transcript above it, which re-pinned a followed reader. The
+// rows belong to the transcript's mount and only their contents come and go; only a browser settles that.
+test.describe('the band under a folded turn', () => {
+    test.afterEach(async ({ page }) => {
+        await apiPutConfig(page, { focus_on_messages: false });
+        await waitForConfig(page, (c) => c.focus_on_messages !== true);
+    });
+
+    test('its states never resize the transcript', async ({ page }) => {
+        test.setTimeout(180_000);
+        await apiPutConfig(page, { focus_on_messages: true });
+        await waitForConfig(page, (c) => c.focus_on_messages === true);
+
+        const label = `folded-band-${Date.now()}`;
+        const projectId = ownProjectId();
+        const created = await csrfFetch(page, `/api/projects/${projectId}/tasks`, {
+            method: 'POST',
+            body: { title: label, prompt: `${label} fixture`, status: 'in_progress' },
+        });
+        expect(created.ok, `create task: ${JSON.stringify(created.data)}`).toBe(true);
+        const taskId: string = created.data.id;
+        const sent = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/send`, {
+            method: 'POST', body: { content: `${label} ${FOLDED_RUN_PROMPT}` },
+        });
+        expect(sent.ok, `send: ${JSON.stringify(sent.data)}`).toBe(true);
+
+        await navigateToTask(page, taskId, projectId);
+        await waitForChatForm(page);
+        await expect(page.locator('.chat-messages .chat-entry').first()).toBeVisible({ timeout: 15000 });
+
+        // The band has a run to report before anything is measured, so this measures the turn's shape and not
+        // the moment before it. Which row speaks is the turn's business — the wait line and the run's row
+        // alternate (`docs/api-contract.md → A folded turn is one line`) — so the claim below covers every row
+        // that does speak, and these samples count towards it.
+        const edges = new Set<number>();
+        const record = (sample: Awaited<ReturnType<typeof bandMeasure>>) => {
+            for (const row of sample.rows) if (row.text !== null) edges.add(row.text);
+        };
+
+        await expect.poll(async () => {
+            const sample = await bandMeasure(page);
+            record(sample);
+            return sample.rows.filter(r => r.says).length;
+        }, {
+            timeout: 90_000, message: 'the band never reported the folded run',
+        }).toBeGreaterThan(0);
+
+        // ── The long call runs: the transcript is static, so any move is the band's doing ────────
+        await expect.poll(async () => {
+            const rows = await serverRows(page, projectId, taskId);
+            return (rows ?? []).some(r => r.role === 'tool_call' && !r.tool_result
+                && (r.tool_calls || '').includes(RUNNING_MARKER));
+        }, { timeout: 120_000, message: 'the probe never reached its long-running call' }).toBe(true);
+
+        // The band's own states may come and go through this window; none of them may reach the transcript.
+        const opened = await bandMeasure(page);
+        expect(opened.rows, 'the folded band laid out neither row').toHaveLength(2);
+        expect(opened.rowToken).toBe('40px');
+        let measured = 0;
+        for (let sample = 0; sample < 20; sample++) {
+            const now = await bandMeasure(page);
+            record(now);
+            expect(now.rows, `the band lost a row at sample ${sample}`).toHaveLength(2);
+            now.rows.forEach((row, i) => {
+                expect(row.height, `band row ${i} changed height at sample ${sample}`).toBe(40);
+                // What is hidden is exactly what has nothing to say, and a hidden row still costs its 40px.
+                expect(row.shown,
+                    `band row ${i} was hidden with something to say, or shown with nothing: ${JSON.stringify(row)}`)
+                    .toBe(row.says);
+                expect(row.pad, `band row ${i} does not start its text at the band's edge: ${JSON.stringify(row)}`).toBe(16);
+                if (row.text !== null) measured++;
+            });
+            expect(now.viewport, `the transcript's viewport changed height at sample ${sample}`).toBe(opened.viewport);
+            expect(now.height, `the transcript grew under the band at sample ${sample}`).toBe(opened.height);
+            expect(now.top, `the reader was written a new position at sample ${sample}`).toBe(opened.top);
+            await page.waitForTimeout(200);
+        }
+        // One block of status: the words sit one ring-and-gap past the row's edge — 16px padding + the 12px ring
+        // + the 8px gap. Only this run's row is seen here: the wait line is raised and dropped within a frame
+        // while a folded run produces (`docs/api-contract.md → A folded turn is one line`), and
+        // `provider-task-concurrency.spec.ts` pins the same edge for the wait line.
+        expect(measured, 'the band never drew its words during the call, so nothing was measured').toBeGreaterThan(0);
+        expect([...edges], 'the band does not put its words one ring-and-gap past the row edge').toEqual([36]);
+
+        // Released the same way as the fold test's turn above.
+        await waitForTaskState(page, projectId, taskId, notInFlight, 120_000);
     });
 });

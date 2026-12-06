@@ -34,6 +34,14 @@ function text(props: Record<string, unknown> = {}): string {
     return container.textContent ?? '';
 }
 
+/** What the band says. A laid-out row with nothing to report is an empty box, not a line. Layout itself is
+ *  measured in the e2e lane — jsdom resolves no stylesheet. */
+function said(container: HTMLElement): string[] {
+    return Array.from(container.querySelectorAll<HTMLElement>('.awaiting-llm'))
+        .map(el => (el.textContent ?? '').trim())
+        .filter(line => line !== '');
+}
+
 describe('QueueIndicator lock wait', () => {
     it('says the task itself is still working, with the elapsed time filled in', () => {
         const shown = text({ lockWait: { domain: 'worktree', seconds: 12 } });
@@ -91,9 +99,11 @@ describe('QueueIndicator lock wait', () => {
 describe('QueueIndicator busy line', () => {
     const busy = { toolCalls: [], reasoningChars: 4000, content: '', waiting: false, waitedSince: null };
 
-    it('draws nothing when neither a wait nor a busy run is due', () => {
+    it('says nothing when neither a wait nor a busy run is due', () => {
         const { container } = render(QueueIndicator, { ...base, showWait: false, busy: null });
-        expect(container.querySelector('.awaiting-llm')).toBeNull();
+        expect(said(container)).toEqual([]);
+        // The reserved box is not a control: nothing to tab into and nothing to announce.
+        expect(container.querySelector('.awaiting-llm button, .awaiting-llm .spinner')).toBeNull();
     });
 
     it('reveals the run when the busy row is pressed', async () => {
@@ -108,7 +118,7 @@ describe('QueueIndicator busy line', () => {
 
     it('puts the wait line above the busy line when both are due', () => {
         const { container } = render(QueueIndicator, { ...base, lockWait: { domain: 'worktree', seconds: 12 }, busy });
-        const lines = Array.from(container.querySelectorAll('.awaiting-llm')).map(el => el.textContent);
+        const lines = said(container);
         expect(lines).toHaveLength(2);
         expect(lines[0]).toContain('this task is still working');
         expect(lines[1]).toContain('Processing');
@@ -117,7 +127,7 @@ describe('QueueIndicator busy line', () => {
     // The other state the row reports: the run stopped generating and waits on a tool of its own.
     it('says the run waits for its tool calls, timed from the oldest open one', () => {
         const { container } = render(QueueIndicator, { ...base, showWait: false, busy: { ...busy, waiting: true, waitedSince: Date.now() - 65_000 } });
-        const lines = Array.from(container.querySelectorAll('.awaiting-llm')).map(el => el.textContent);
+        const lines = said(container);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toContain('Waiting for tool calls to complete');
         expect(lines[0]).toContain('1m 5s');

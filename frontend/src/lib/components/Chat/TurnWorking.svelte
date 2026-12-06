@@ -61,6 +61,13 @@
 {/if}
 
 <style>
+    /* The row of the status band these sit in has a fixed height, so a part clips rather than wrapping. */
+    .turn-working-part {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
     .turn-working-part + .turn-working-part::before {
         content: '·';
         margin-right: 6px;
