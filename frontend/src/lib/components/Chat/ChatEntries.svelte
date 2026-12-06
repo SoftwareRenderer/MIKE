@@ -1199,23 +1199,23 @@
     @keyframes chat-pending-in { from { opacity: 0; } to { opacity: 1; } }
 
     /* The two floats inside the band's row. There they are content the sentence yields to rather than an
-       overlay over it, and each keeps the box it has at its corner: a control is never resized by where it
-       sits, and `--chat-status-row-h` is the height of the tallest of them. Their entry animation goes with the
-       absolute position — a slide inside a fixed-height row would be clipped. */
+       overlay over it, and everything else about them is what they are at their corner — box, shadow, entry
+       animation, distance from the edge — so the same control never reads as two. Only the position is the
+       row's: an absolute float in a row is a float over it. `--chat-status-row-h` is the height of the tallest
+       of them, so nothing is resized to fit; the row's lower edge cuts what of the shadow and the entry slide
+       would reach past the transcript. */
     .band-trailing {
         margin-left: auto;
         display: flex;
         align-items: center;
         gap: 8px;
         flex-shrink: 0;
+        /* The row's own 16px inset would sit the pill 4px further from the edge than the corner does. */
+        margin-right: -4px;
     }
     .band-trailing .chat-jump-latest,
     .band-trailing .chat-pending {
         position: static;
-        animation: none;
-        /* The row clips to its height, so a shadow would be cut at both edges; the band's other controls are
-           flat too. The box itself — inset, border, radius, min-height — stays what the corner wears. */
-        box-shadow: none;
     }
 
     /* Same shape as the build log in the Sandbox config modal. */
