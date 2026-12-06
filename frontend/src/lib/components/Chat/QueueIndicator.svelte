@@ -149,17 +149,14 @@
 </div>
 
 <style>
-    /* The band's own box: an overlay over the pad the transcript leaves for it, painted like the sticky line
-       at the other edge so it never reads as text laid over a row. The divider is a shadow, not a border, so
-       the box stays exactly the rows tall the pad reserves. */
+    /* The band's own box: an overlay over the pad the transcript leaves for it, painted by nothing at all — a
+       turn's status is not a panel, and the rows carry no surface of their own. */
     .status-band {
         position: absolute;
         left: 0;
         right: 0;
         bottom: 0;
         z-index: var(--z-sticky);
-        background: var(--color-surface-1);
-        box-shadow: 0 -1px 0 var(--color-border);
     }
     .awaiting-llm {
         display: flex;
