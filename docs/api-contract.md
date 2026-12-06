@@ -796,20 +796,30 @@ model stats, no timestamp, no delete and no regenerate, and mounts no actions st
 over what the reader cannot see. Opening the line restores the normal layout, interleaved reasoning
 included.
 
-The band under the conversation keeps one height. It is mounted with the transcript, not when a state appears, and
-each row is laid out at `--chat-status-row-h` (`frontend/src/app.css`) whether or not it has anything to report;
-only its contents come and go. A row with nothing to say is an empty box — it holds no button, so nothing in the
-band can be tabbed into or read out while the band is quiet.
+The band under the conversation belongs to the turn, not to the task. It is mounted while the task has work to
+report (`bandInPlay` in `ChatEntries.svelte`) and takes no room at rest. It is an overlay rather than a row of the
+layout: the transcript keeps a pad at its bottom edge (`--chat-status-band-h` on `.chat-content`) exactly as tall
+as the band, so the band's own states never change the scroller's box. A row it holds is laid out at
+`--chat-status-row-h` (`frontend/src/app.css`) whether or not it has anything to report; only its contents come
+and go. A row with nothing to say is an empty box — it holds no button, so nothing in the band can be tabbed
+into or read out while the band is quiet.
 
 How many rows the band holds is the preference's to decide, never a frame of the turn's: unfolded it is the wait
 line alone, folded it also holds a folded run's row (`QueueIndicator.svelte`'s `reserveBusyRow`). Both are up for
-most of a folded turn, because `awaitingResponse` is raised whenever no tool call is in flight. Transient state
-sizing the band would resize the transcript once per tool, and the follow tracker re-pins a scroller that resized
-(`frontend/src/lib/composables/use-chat-follow.svelte.ts`), which moves the reader's rows. Each row is one line:
-the wait sentence clips to an ellipsis and keeps its whole text in `title` (`.wait-label`), and the spinner and
-the controls never yield to it. `frontend/tests/e2e/focus-messages-scroll.spec.ts` measures the scroller's height
-across a folded turn, and `provider-task-concurrency.spec.ts` that the longest sentence stays on its row;
-`make test-e2e SPECS=focus-messages-scroll` runs the first.
+most of a folded turn, because `awaitingResponse` is raised whenever no tool call is in flight. The pad follows
+the same rule: a pad that came and went per tool cycle would move the rows under a reader the follow tracker is
+pinning (`frontend/src/lib/composables/use-chat-follow.svelte.ts`). A task at rest has no followed reader, so it
+keeps no pad. Each row is one line: the wait sentence clips to an ellipsis and keeps its whole text in `title`
+(`.wait-label`), and the spinner and the controls never yield to it.
+
+The two floats over the transcript's bottom edge — Jump to latest, and the wait for a window read — live in that
+pad as well. With the band down they float at the corners as they always did; with it up they are content at the
+end of the band's last row, so the sentence yields to them and a float never lies over a control the band mounts.
+
+`frontend/tests/e2e/focus-messages-scroll.spec.ts` measures the scroller's height across a folded turn, that a
+float never covers a control of the band, and that the band is gone once the turn ends;
+`provider-task-concurrency.spec.ts` that the longest sentence stays on its row.
+`make test-e2e SPECS=focus-messages-scroll` runs the first two.
 
 ### The line is never the whole transcript
 
