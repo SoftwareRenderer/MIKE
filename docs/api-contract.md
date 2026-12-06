@@ -272,6 +272,15 @@ reasoning still arriving. The client draws its thinking notice from any count ne
 flight. A call that reasoned nothing sends no frame: nothing was announced to close, and a row named over an
 empty reasoning is a toggle over nothing.
 
+The count is never an address. `ReasoningBlock` (`frontend/src/lib/components/Chat/ReasoningBlock.svelte`)
+offers its toggle over text the browser already holds, or over the row a closer named — kept as
+`ChatEntry.reasoningRowId` (`frontend/src/lib/types/index.ts`), because the entry's own id is what `complete`
+renames. A view that never saw the closer has a count and nothing to ask, so it draws no button. `readFrom` is
+where the block decides both, and the read is made against that row alone. A `?full=1` answer carrying no
+reasoning text ends the offer: no button stays open over a corner that shows nothing. The same rule keeps the
+fold honest — with `focus_on_messages` hiding a row's cards and its text, an unopenable toggle is the only
+thing left on the row.
+
 The client also closes the counts the buffer never closed, once it is told the **run** is over. A `status` frame
 naming one of the five `terminalTurnStates` (`backend/stream/app_stream.go`) is that instruction.
 `StreamState.endOpenTurn()` (`frontend/src/lib/services/stream-state.svelte.ts`) is its one implementation: the
@@ -287,7 +296,8 @@ notice over a paused task, and re-marking the task puts the card's `Running` bad
 Both rules are `StreamState`'s; the handler only asks it.
 Tests: `backend/exec/loop_reasoning_test.go` for what the run sends, and `stream-handler.unit.ts` for each
 terminal state closing the count, a late count after `paused` drawing nothing and marking nothing streaming,
-and a resumed turn never being muted. The notice's own drawing is
+and a resumed turn never being muted. That a count no closer answered offers no toggle, and the row the
+closer named does, is the same pair of files. The notice's own drawing is
 `chat-entries-collapsed-reasoning.unit.svelte.ts` (it survives whichever branch draws the entry, stays down
 while the call's own tool runs, stays down over a stopped turn, and keeps a whole-answer reasoning shut until
 the reader clicks), and its figure is `reasoning-rate.unit.ts`

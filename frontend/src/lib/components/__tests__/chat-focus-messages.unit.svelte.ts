@@ -603,6 +603,32 @@ describe('what a folded row leaves off the screen', () => {
         expect(container.querySelectorAll('.message-actions')).toHaveLength(0);
     });
 
+    // The fold hides the row's cards and its text, so an unopenable reasoning toggle would be all that row
+    // shows under the counted line.
+    it('offers no reasoning toggle over a count no closer answered', async () => {
+        appStore.config = { focus_on_messages: true, collapse_reasoning: true } as Config;
+        const container = renderRows([
+            activity(2),
+            { hasReasoning: true, reasoningPending: { chars: 900 } },
+        ]);
+        await flush();
+
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
+        expect(container.querySelectorAll('.reasoning-toggle')).toHaveLength(0);
+    });
+
+    it('keeps the toggle on the row the closer named', async () => {
+        appStore.config = { focus_on_messages: true, collapse_reasoning: true } as Config;
+        const container = renderRows([
+            activity(2),
+            { hasReasoning: true, reasoningContent: '[HIDDEN]', reasoningRowId: 'row-9' },
+        ]);
+        await flush();
+
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
+        expect(container.querySelectorAll('.reasoning-toggle')).toHaveLength(1);
+    });
+
     it('keeps them on a row that has a message of its own', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const container = renderRows([activity(2, { content: 'The answer', stats: STATS })]);

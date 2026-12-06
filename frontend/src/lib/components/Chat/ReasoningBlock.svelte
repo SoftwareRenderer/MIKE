@@ -9,7 +9,8 @@
     interface Props {
         reasoningContent?: string;
         hasReasoning?: boolean;
-        messageId?: string;
+        /** The prop of the same name on ChatEntry. */
+        reasoningRowId?: string;
         projectId?: string;
         taskId?: string;
         isStreaming?: boolean;
@@ -26,7 +27,7 @@
         collapseReasoning?: boolean;
     }
 
-    let { reasoningContent, hasReasoning = false, messageId, projectId, taskId, isStreaming = false, toolCalls = [], content = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, reasoningPending, collapseReasoning = false }: Props = $props();
+    let { reasoningContent, hasReasoning = false, reasoningRowId, projectId, taskId, isStreaming = false, toolCalls = [], content = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, reasoningPending, collapseReasoning = false }: Props = $props();
 
     // The text the server withheld is being fetched.
     let reasoningLoading = $state(false);
@@ -37,7 +38,17 @@
     /** The row reasoned and nothing was sent — redacted by the read, or held back by the collapse. */
     let withheld = $derived(!effectiveReasoning || effectiveReasoning === '[HIDDEN]');
 
-    let showReasoningToggle = $derived(hasReasoning || !!reasoningContent);
+    /** readFrom is where a withheld row's text is read back from, or null when nothing can answer for it.
+     * It is the row the frames named, never the entry id this browser made. */
+    let readFrom = $derived(
+        reasoningRowId && projectId && taskId ? { projectId, taskId, rowId: reasoningRowId } : null
+    );
+
+    /** showReasoningToggle is whether a click has anything to show: text in hand, or a row to read back. A
+     * read already made is the last word, so one that answered with no text retires the toggle. */
+    let showReasoningToggle = $derived(
+        !withheld || (hasReasoning && !!readFrom && resolvedReasoningOverride === undefined)
+    );
 
     /** Thinking that is arriving but not shown: the count says what is happening and how fast. */
     let pending = $derived(isStreaming && withheld && !!reasoningPending && reasoningPending.chars > 0);
@@ -66,10 +77,10 @@
         if (!nextExpanded) {
             return;
         }
-        if (withheld && messageId && projectId && taskId && !resolvedReasoningOverride) {
+        if (withheld && readFrom && !resolvedReasoningOverride) {
             reasoningLoading = true;
             try {
-                const fullMsg = await getTaskMessageFull(projectId, taskId, messageId);
+                const fullMsg = await getTaskMessageFull(readFrom.projectId, readFrom.taskId, readFrom.rowId);
                 if (onReasoningResolved) onReasoningResolved(fullMsg.reasoning_content || '');
             } catch (e) {
                 console.error('Failed to fetch full reasoning:', e);
