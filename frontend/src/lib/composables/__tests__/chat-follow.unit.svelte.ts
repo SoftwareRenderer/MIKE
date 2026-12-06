@@ -442,6 +442,24 @@ describe('createChatFollow — who moved the viewport', () => {
         follow.destroy();
     });
 
+    it('says the reader owns the viewport on a wheel, whichever way it went', () => {
+        // The anchoring loop stops on this count. The position cannot carry the rule alone: rows landing
+        // above push `scrollTop` down while a reader flings up, and the two can cancel out.
+        for (const deltaY of [-120, 120]) {
+            const follow = createChatFollow();
+            const { el, fire } = makeScroller(2000, 500);
+            follow.attach(el, null);
+            pinFrames();
+
+            const asked = follow.intent;
+            fire('wheel', { deltaY } as never);
+
+            expect(follow.intent, `a wheel of ${deltaY} left the other loops free to write over the reader`)
+                .toBeGreaterThan(asked);
+            follow.destroy();
+        }
+    });
+
     it('treats an upward move nothing explains as a takeover, with nobody holding the viewport', () => {
         const follow = createChatFollow();
         const { el, state } = makeScroller(2000, 500);

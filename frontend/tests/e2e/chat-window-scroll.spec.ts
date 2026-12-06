@@ -44,8 +44,10 @@ function renderedIds(page: Page): Promise<string[]> {
 }
 
 /**
- * One wheel notch. Entries render lazily, so their real heights appear as the reader approaches and the
- * browser re-anchors them — a small net loss per notch that a short one never overtakes.
+ * One wheel notch. A reader never gets away from the distance older rows are fetched from: every page that
+ * arrives above them holds their row in place, so a notch is spent on rows the fetch only just brought, and
+ * a short one never gets past that distance. Measured: 150px notches walk 60 of themselves and stop 556px
+ * short of the edge; 1500px notches reach it.
  */
 const WHEEL_NOTCH = 1500;
 
@@ -208,6 +210,148 @@ test.describe('Chat history window', () => {
 
     const afterIds = await renderedIds(page);
     expect(new Set(afterIds).size, 'a row on two pages is rendered twice').toBe(afterIds.length);
+  });
+
+  /** One notch, deliberately not a row's height or a divisor of one: sampled positions then land inside a
+   *  row rather than always on its edge, which is what separates the reader's travel from a slide. */
+  const FLING_NOTCH = 137;
+  const FLING_NOTCHES = 26;
+
+  /** Instruments the list for one fling: how often the app wrote `scrollTop`, how many older pages arrived,
+   *  where the row under the top edge sat on every frame, and when each wheel went. */
+  async function armFling(page: Page): Promise<void> {
+    await page.evaluate(() => {
+      const list = document.querySelector('.chat-messages') as HTMLElement;
+      const w = window as unknown as { __fling: FlingState };
+      const state: FlingState = { writes: 0, pages: 0, wheels: [], frames: [], releasedAt: 0 };
+      w.__fling = state;
+
+      const scrollTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!;
+      Object.defineProperty(list, 'scrollTop', {
+        configurable: true,
+        get() { return scrollTop.get!.call(this); },
+        set(value: number) { state.writes++; scrollTop.set!.call(this, value); },
+      });
+      list.addEventListener('wheel', (e) => { state.wheels.push({ at: performance.now(), deltaY: e.deltaY }); }, { passive: true });
+      const fetch = window.fetch.bind(window);
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes('/messages') && url.includes('before=')) state.pages++;
+        return fetch(input, init);
+      };
+
+      const sample = () => {
+        const top = list.getBoundingClientRect().top;
+        for (const node of Array.from(list.querySelectorAll<HTMLElement>('.chat-entry[data-entry-id]'))) {
+          const box = node.getBoundingClientRect();
+          if (box.bottom > top) {
+            state.frames.push({ at: performance.now(), id: node.dataset.entryId!, top: box.top - top });
+            break;
+          }
+        }
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+  }
+
+  interface FlingState {
+    writes: number;
+    pages: number;
+    wheels: { at: number; deltaY: number }[];
+    frames: { at: number; id: string; top: number }[];
+    releasedAt: number;
+  }
+
+  /** markReleased says when the held page was let go, so the report reads only the travel into it. */
+  async function markReleased(page: Page): Promise<void> {
+    await page.evaluate(() => { (window as unknown as { __fling: FlingState }).__fling.releasedAt = performance.now(); });
+  }
+
+  /** What the fling measured. A frame is a slide when the row under the top edge moved with no wheel in it:
+   *  the reader asked for nothing. A frame with a wheel in it is not evidence — an insertion landing in the
+   *  same frame can absorb the wheel, which is the browser composing the two, not the app. */
+  async function flingReport(page: Page): Promise<{ writes: number; pages: number; slidePx: number; measured: number; slid: string[] }> {
+    const state = await page.evaluate(() => (window as unknown as { __fling: FlingState }).__fling);
+    let slidePx = 0;
+    let measured = 0;
+    const slid: string[] = [];
+    for (let i = 1; i < state.frames.length; i++) {
+      const a = state.frames[i - 1];
+      const b = state.frames[i];
+      if (a.id !== b.id) continue;
+      const wheelled = state.wheels.filter(x => x.at > a.at && x.at <= b.at).reduce((s, x) => s - x.deltaY, 0);
+      measured++;
+      if (wheelled !== 0) continue;
+      if (state.releasedAt && a.at < state.releasedAt) continue;   // only the travel into the page counts
+      const moved = Math.round(b.top - a.top);
+      if (Math.abs(moved) > 2) {
+        slidePx += Math.abs(moved);
+        slid.push(`${a.id.slice(-4)} ${Math.round(a.top)}→${Math.round(b.top)} with no input`);
+      }
+    }
+    return { writes: state.writes, pages: state.pages, slidePx, measured, slid: slid.slice(0, 6) };
+  }
+
+  test('a page landing while the reader flings upward leaves them exactly where they flung', async ({ page }) => {
+    test.setTimeout(120000);
+    // 120 rather than the file's 200: this test holds the older-page read open while a neighbour on the same
+    // lane server measures pixels. Enough rows for the window and the pages below it to differ.
+    await openConversation(page, 120);
+
+    // A transcript tall enough to travel. The walk to the fetch edge is not allowed to come to rest: the jank
+    // belongs to a reader still travelling while a page is on its way in.
+    await wheelToTopEdge(page);
+    await parkOnList(page);
+    await page.mouse.wheel(0, 600);
+
+    // Older pages are held in a queue and released a page at a time during the fling, so the transcript grows
+    // over the reader as fast as they travel into it. Those rows are placeholders until the reader nears them,
+    // and each one that finds its real height above the reader moves the transcript under them.
+    const queued: (() => void)[] = [];
+    let released = 0;
+    await page.route(url => url.searchParams.has('before'), async route => {
+      await new Promise<void>(resolve => { queued.push(resolve); });
+      released++;
+      if (released === 1) await markReleased(page);
+      await route.continue();
+    });
+
+    const start = await viewportAnchor(page);
+    expect(start, 'no row under the top edge to start from').not.toBeNull();
+    const idsAtStart = await renderedIds(page);
+    const startFromEnd = idsAtStart.length - 1 - idsAtStart.indexOf(start!.id);
+    const rowsAtStart = idsAtStart.length;
+
+    await armFling(page);
+    // No pauses: a fling is one gesture, and the pages must be free to land in the middle of it. The first
+    // page is held while the reader travels past the edge and dropped mid-travel, where the anchoring loop
+    // wants to return them to the row they left.
+    for (let notch = 0; notch < FLING_NOTCHES; notch++) {
+      await page.mouse.wheel(0, -FLING_NOTCH);
+      if (queued.length && ((notch >= 16 && released === 0) || (released > 0 && notch % 3 === 2))) queued.shift()?.();
+    }
+    for (let drain = 0; drain < 8; drain++) {
+      queued.shift()?.();
+      await page.waitForTimeout(40);
+    }
+
+    const report = await flingReport(page);
+    // The staging, or the claims below pass on an empty list and on a reader who never moved.
+    expect(report.pages, 'no older page arrived during the fling, so this staged nothing').toBeGreaterThan(0);
+    expect((await renderedIds(page)).length, 'the pages that were released brought no rows').toBeGreaterThan(rowsAtStart);
+    expect(report.measured, 'the fling left too few frames in the middle of the content to read').toBeGreaterThanOrEqual(10);
+    // The follow tracker and the anchoring loop are the only writers; both answer to a reader who is driving.
+    expect(report.writes, `the app wrote scrollTop ${report.writes} times while the reader was flinging`).toBe(0);
+    expect(report.slidePx, `the transcript moved ${report.slidePx}px under a reader who asked for nothing: ${report.slid.join(' | ')}`).toBe(0);
+
+    // And the fling went somewhere: the reader ended on a row older than the one they started on.
+    const ids = await renderedIds(page);
+    const end = await viewportAnchor(page);
+    expect(end, 'the list ended with nothing under the top edge').not.toBeNull();
+    const endFromEnd = ids.length - 1 - ids.indexOf(end!.id);
+    expect(endFromEnd, `the reader flung ${FLING_NOTCHES} notches and ended on the row they started on (${end!.id})`)
+      .toBeGreaterThan(startFromEnd);
   });
 
   /** The control's whole job — the conversation's first message, on screen and readable — answered before a

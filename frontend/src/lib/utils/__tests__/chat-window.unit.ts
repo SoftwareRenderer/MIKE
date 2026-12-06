@@ -9,6 +9,7 @@ import {
     anchorScrollDelta,
     readerScrolledUp,
     atTopOfList,
+    tallEnoughToScroll,
     mergeCachedRows,
     noticeForWindowRead,
     replayBufferOwed,
@@ -185,6 +186,21 @@ describe('atTopOfList', () => {
         expect(atTopOfList(601, 400)).toBe(false);
         expect(atTopOfList(1350, 900)).toBe(true);
         expect(atTopOfList(1351, 900)).toBe(false);
+    });
+});
+
+describe('tallEnoughToScroll', () => {
+    it('is false while the content sits inside its own viewport', () => {
+        // Nothing to travel to: the top edge is where the reader already is, and no scroll event arrives.
+        expect(tallEnoughToScroll(300, 300)).toBe(false);
+        expect(tallEnoughToScroll(200, 300)).toBe(false);
+        // Fractional layout leaves a pixel or two; that is not content to scroll to.
+        expect(tallEnoughToScroll(303, 300)).toBe(false);
+    });
+
+    it('is true once the content is a reader\'s worth taller than the viewport', () => {
+        expect(tallEnoughToScroll(305, 300)).toBe(true);
+        expect(tallEnoughToScroll(3000, 300)).toBe(true);
     });
 });
 

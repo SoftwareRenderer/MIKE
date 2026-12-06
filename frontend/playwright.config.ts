@@ -27,6 +27,9 @@ const ISOLATED_SPECS = [
   // Installs the local CSS fixture so the Installed list and the injected <link> have something real to
   // read — an install is server state every other extension spec reads, so it cannot share the lane.
   'extensions-tab',
+  // Writes the `focus_on_messages` preference every chat spec reads, and opens a chat onto a turn the
+  // executor is still answering.
+  'focus-messages-scroll',
   'mode-select',
   'preferences-keyboard',
   'provider-task-concurrency',

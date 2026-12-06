@@ -683,13 +683,19 @@ Tests: `backend/store/messages_head_test.go`, `backend/server/handler_message_he
 The scroll
 position is preserved by re-finding the entry under the top edge of the viewport (`data-entry-id`), never
 by a pixel guess, and re-applied over the frames after the insert. Entries are `content-visibility: auto`,
-so the rows above report placeholder heights when a page lands and grow after it. Measured, one landing
-slid the reader 156 px off their row before this settled. The reader's own scroll **ends the settling**, and
-it is read off the position, not off a gesture event: a kinetic scroll fires no `wheel`, `touchstart` or
-`keydown` once the finger leaves the screen. On touch the listeners cannot see it, so the settle writes
-against the fling (measured on a phone viewport: 28 writes in 91 frames). `readerScrolledUp` is the rule —
-an upward move the loop did not write is the reader's — and a move downward is not, because scroll
-anchoring writes that direction too.
+so the rows above report placeholder heights when a page lands and grow after it. That placeholder is worth
+measuring: a row is 98-239 px with the median at 220 px, which is what `contain-intrinsic-size` is set to.
+An estimate far under that grows while the reader travels into it, and the anchoring chases each stage.
+Measured, one landing slid the reader 156 px off their row before this settled. The reader's own scroll
+**ends the settling**, read from two places. The follow tracker counts a wheel, a touch, a key or a drag as
+intent, and the loop stops when that count moves; a wheel is the reader whichever way it went. The position
+is the backstop for the gestures that send no event: a scrollbar thumb dragged, or a kinetic scroll coasting
+after the finger left the screen. There `readerScrolledUp` is the rule — an upward move the loop did not
+write is the reader's, and a move downward is not, because scroll anchoring writes that direction too. The
+position alone says too little: rows landing above push `scrollTop` down while a fling pushes it up, and the
+sum can read as nobody being there (measured: 11 app writes across one 26-notch fling). On touch the
+listeners cannot see the coast at all, so the settle once wrote against the fling (measured on a phone
+viewport: 28 writes in 91 frames).
 The offline cache holds **the newest window plus the rows this browser already saw directly above it**,
 bounded by `CACHED_ROWS_FLOOR`. A window of five answers is fewer rows than an earlier open may have read, and
 an offline reload opens on the bigger of the two. Rows a window leapt past are dropped, not kept: a page is
@@ -716,7 +722,10 @@ Tests:
 `frontend/src/lib/utils/__tests__/chat-window.unit.ts` (the page-up dedup and the join a newest-window read
 makes). `frontend/tests/e2e/chat-window-scroll.spec.ts` answers what only a browser can: nothing is rendered asking
 the reader to fetch a page, reaching the top edge fetches it unasked, and the page leaves the reader on the
-row they were reading. `frontend/tests/e2e/chat-scroll-jitter.spec.ts` answers the touch half, which the
+row they were reading. A page landing mid-fling moves them nowhere: no app write, and no frame where the row
+under the top edge shifts with no wheel behind it. `frontend/tests/e2e/chat-scroll-follow.spec.ts` holds the
+same rule for a position change no gesture explains.
+`frontend/tests/e2e/chat-scroll-jitter.spec.ts` answers the touch half, which the
 wheel spec cannot: it tags every `scrollTop` write so an app write is distinguishable from the browser's
 kinetic scroll and anchoring, and asserts the settle leaves a fling alone and a still reader on their row.
 
@@ -809,6 +818,21 @@ that fails when this stops being true — `cd frontend && npx vitest run chat-fo
 The prompt the walk names and the bound it walks to are `frontend/src/lib/utils/__tests__/chat-window.unit.ts`.
 The measurement the two rows share is
 `frontend/src/lib/composables/__tests__/output-rate.unit.svelte.ts`.
+
+### A fold may not take the older pages away with the rows it hides
+
+The older pages are reached by travelling to the top edge — `atTopOfList` (`chat-window.ts`), fed by the scroller's
+own scroll event. Hidden rows take no room, so the fold can leave the transcript no taller than its own scroller:
+`scrollTop` sits at 0, the wheel moves nothing, and the scroll event that asks never arrives. `tallEnoughToScroll`
+(`chat-window.ts`) is that question. `ChatEntries.svelte` asks it of the layout — when the rows change, and on the
+frame the sticky header recomputes on — and answers a fold that is hiding something (`foldViews` holds a non-null
+row) with a page of `onLoadEarlier`. It is bounded at `FOLD_FILL_PAGES`, reset once there is something to scroll,
+because a thread of nothing but tool rows never grows tall enough to end the asking by itself. The reader's own
+scroll stays the ordinary way to a page; this is only the case where scrolling is impossible.
+
+Tests: `frontend/src/lib/components/__tests__/chat-entries-folded-fill.unit.svelte.ts` for when the layout asks, and
+`make test-e2e SPECS=focus-messages-scroll` for the fold, the scroller's height and the wheel together — the spec
+opens a real task mid-tool-call, which is the condition no fixture stages.
 
 ## The image a provider is shown
 

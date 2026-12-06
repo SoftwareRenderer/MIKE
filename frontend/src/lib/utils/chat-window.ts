@@ -171,6 +171,18 @@ export function atTopOfList(scrollTop: number, viewportHeight: number): boolean 
     return scrollTop <= Math.round(EARLIER_EDGE_VIEWPORTS * viewportHeight);
 }
 
+/** Fractional layout: a scaled row can leave the content a pixel or two short of the viewport. */
+const SCROLLABLE_SLOP = 4;
+
+/**
+ * Whether the list has anything to scroll at all. The top edge is the only thing that asks for older rows,
+ * and a list no taller than its viewport has no edge to reach: `scrollTop` is already 0 and the wheel moves
+ * nothing. Taking rows out of the layout — the "Focus on messages" fold — can leave a reader there.
+ */
+export function tallEnoughToScroll(scrollHeight: number, clientHeight: number): boolean {
+    return scrollHeight > clientHeight + SCROLLABLE_SLOP;
+}
+
 /** A prompt's position, as the prompt read answered it. */
 export interface TurnCursor {
     id: string;
