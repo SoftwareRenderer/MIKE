@@ -422,9 +422,13 @@ function selectResponse(parsed) {
     }
 
     // Slow response: for stop button test and cancel-during-streaming test (needs streaming to be visible)
-    // Also slow for commit preview messages so cancel-on-type tests can intercept the stream
+    // Also slow for the commit-message preview, so cancel-on-type tests can intercept the stream. That
+    // request is the one stream the product sends without tools (an executor turn always sends them), so
+    // the shape is its key: the sentence its user message opens with belongs to
+    // prompts/commit_message_user.tmpl, which an operator or a translation pack rewrites.
     if (/stop button|stop-test|cancel-test|interrupt-test/i.test(lastUserMsg) ||
-        /Conversation context:|Git diff/i.test(lastUserMsg)) {
+        (parsed.stream === true && !hasTools) ||
+        /Git diff/i.test(lastUserMsg)) {
         return { chunks: textResponseSlow, chunkDelay: 100 };
     }
 
