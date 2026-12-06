@@ -408,14 +408,14 @@ describe('the line under the conversation', () => {
         expect(bandLines(container)).toEqual([]);
     });
 
-    // A box that appeared or went took height from the rows above it, so the boxes belong to the transcript's
-    // mount, not to the state that fills one.
+    // Within a turn the band's boxes never come and go: a box that appeared or went took height from the rows
+    // above it. They belong to the turn's mount, not to the state that fills one.
     it('keeps the rows it reserves laid out, and empty ones unreachable', async () => {
         appStore.config = { focus_on_messages: true } as Config;
-        const { container, rerender } = renderLive([activity(2)]);
+        const { container, rerender } = renderLive([activity(2)], { turnInFlight: true });
         await flush();
 
-        // Folded, the band holds the wait line and the folded run's row.
+        // Folded and running, the band holds the wait line and the folded run's row.
         const before = Array.from(container.querySelectorAll<HTMLElement>('.awaiting-llm'));
         expect(before).toHaveLength(2);
         for (const row of before) {
@@ -443,6 +443,17 @@ describe('the line under the conversation', () => {
 
         expect(container.querySelectorAll('.awaiting-llm')).toHaveLength(1);
         expect(bandLines(container)).toEqual([]);
+    });
+
+    // Nothing runs and nothing waits, so the band is no part of the screen — the room it would take is the
+    // reader's. The class is what the two floats over the transcript read.
+    it('takes no room while the task is at rest', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(2)]);
+        await flush();
+
+        expect(container.querySelectorAll('.awaiting-llm')).toHaveLength(0);
+        expect(container.querySelector('.chat-messages-wrapper')?.classList.contains('band-up')).toBe(false);
     });
 });
 

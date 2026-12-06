@@ -206,10 +206,11 @@ input[type="number"] {
     --dur-md: 0.2s;
     --dur-slow: 0.3s;
 
-    /* Chat status band — the lines under the transcript (`Chat/QueueIndicator.svelte`). A row keeps this height
-       whether or not it has anything to say: the band's height is height the transcript's scroller loses, and a
-       scroller that resizes moves the rows a reader is following. */
-    --chat-status-row-h: 40px;
+    /* Chat status band — the lines under the transcript (`Chat/QueueIndicator.svelte`). The band is mounted
+       only while the task has work to report, and a row it holds keeps this height whether or not it has
+       anything to say: the band's height is height the transcript's scroller loses, and a scroller that
+       resizes mid-turn moves the rows a reader is following. */
+    --chat-status-row-h: 30px;
 
     /* Radii */
     --radius-xs: 2px;

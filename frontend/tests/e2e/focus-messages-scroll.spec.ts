@@ -96,7 +96,32 @@ function bandMeasure(page: Page) {
             height: scroller.scrollHeight,
             top: scroller.scrollTop,
             rows,
-            rowToken: getComputedStyle(scroller).getPropertyValue('--chat-status-row-h').trim(),
+            rowH: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-status-row-h'))),
+        };
+    });
+}
+
+/**
+ * Where each float sits, and what it would cover. A float over the band's row is only ever over the blank end
+ * of it: nothing the reader can click may lie under a float, and no float may sit outside the band while the
+ * band is up — that gap under the button is what the band's pad is for.
+ */
+function floatPlacement(page: Page) {
+    return page.evaluate(() => {
+        const rects = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).map(el => {
+            const r = el.getBoundingClientRect();
+            return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        });
+        const overlap = (a: Record<string, number>, b: Record<string, number>) =>
+            a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const controls = rects('.awaiting-llm .busy-reveal, .awaiting-llm .prioritize');
+        const band = rects('.status-band');
+        const floats = rects('.chat-jump-latest, .chat-pending');
+        return {
+            floats: floats.length,
+            overControl: floats.reduce((n, f) => n + controls.filter(c => overlap(f, c)).length, 0),
+            inBand: floats.filter(f => band.some(b => overlap(f, b))).length,
+            detail: { floats, controls, band },
         };
     });
 }
@@ -200,6 +225,8 @@ test.describe('the band under a folded turn', () => {
         });
         expect(created.ok, `create task: ${JSON.stringify(created.data)}`).toBe(true);
         const taskId: string = created.data.id;
+        // Rows behind the turn, so the reader has somewhere to go when the floats are measured from up there.
+        await seedChatRows(page, projectId, taskId, SEED_ROWS, `${label}-q`);
         const sent = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/send`, {
             method: 'POST', body: { content: `${label} ${FOLDED_RUN_PROMPT}` },
         });
@@ -236,15 +263,15 @@ test.describe('the band under a folded turn', () => {
         // The band's own states may come and go through this window; none of them may reach the transcript.
         const opened = await bandMeasure(page);
         expect(opened.rows, 'the folded band laid out neither row').toHaveLength(2);
-        expect(opened.rowToken).toBe('40px');
+        expect(opened.rowH, 'the band holds a row of no height').toBeGreaterThan(0);
         let measured = 0;
         for (let sample = 0; sample < 20; sample++) {
             const now = await bandMeasure(page);
             record(now);
             expect(now.rows, `the band lost a row at sample ${sample}`).toHaveLength(2);
             now.rows.forEach((row, i) => {
-                expect(row.height, `band row ${i} changed height at sample ${sample}`).toBe(40);
-                // What is hidden is exactly what has nothing to say, and a hidden row still costs its 40px.
+                expect(row.height, `band row ${i} changed height at sample ${sample}`).toBe(now.rowH);
+                // What is hidden is exactly what has nothing to say, and a hidden row still costs its height.
                 expect(row.shown,
                     `band row ${i} was hidden with something to say, or shown with nothing: ${JSON.stringify(row)}`)
                     .toBe(row.says);
@@ -263,7 +290,22 @@ test.describe('the band under a folded turn', () => {
         expect(measured, 'the band never drew its words during the call, so nothing was measured').toBeGreaterThan(0);
         expect([...edges], 'the band does not put its words one ring-and-gap past the row edge').toEqual([36]);
 
-        // Released the same way as the fold test's turn above.
+        // The reader goes up, which is when the floats are up too. They belong to the band's row, not over it:
+        // the wait line's controls and the run's chip both stay clickable.
+        await wheelUp(page);
+        const floats = await floatPlacement(page);
+        expect(floats.floats, 'no float came up, so nothing was measured').toBeGreaterThan(0);
+        expect(floats.overControl,
+            `a float covers something the reader can click in the band: ${JSON.stringify(floats.detail)}`).toBe(0);
+        expect(floats.inBand,
+            `a float hangs below the band instead of joining its row: ${JSON.stringify(floats.detail)}`)
+            .toBe(floats.floats);
+
+        // Released the same way as the fold test's turn above, and at rest the band is gone: the room it held
+        // while the turn ran is the reader's again.
         await waitForTaskState(page, projectId, taskId, notInFlight, 120_000);
+        await expect.poll(async () => (await bandMeasure(page)).rows.length, {
+            timeout: 10_000, message: 'the band kept its room after the turn ended',
+        }).toBe(0);
     });
 });

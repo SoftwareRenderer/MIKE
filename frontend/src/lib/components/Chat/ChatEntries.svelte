@@ -216,6 +216,17 @@
         };
     });
 
+    /** bandInPlay is whether the band under the conversation has any work to report, and so whether it takes
+     *  any room. Two answers it holds together: a task at rest says nothing here and reserves nothing, and
+     *  within a turn the gate does not move — `awaitingResponse` and a folded run's own state come and go per
+     *  frame, and a band that resized with them would move the rows a followed reader is on. The first two
+     *  terms are what either row can say right now, so the band is never mounted without a fact and never
+     *  unmounted while it holds one; the rest hold for a whole turn. */
+    const bandInPlay = $derived(
+        waitLine || !!footerBusy || turnInFlight || startingTurn || !!lockWait ||
+        entries.some(e => e.isStreaming),
+    );
+
     /** speaksBelow answers whether the line under the conversation reports this run as busy, so the run's own
      *  line must not report it again. */
     function speaksBelow(row: FoldRow): boolean {
@@ -554,7 +565,7 @@
     }
 </script>
 
-<div class="chat-messages-wrapper" class:folded-band={foldMode} style={!follow.ready ? 'opacity: 0;' : ''}>
+<div class="chat-messages-wrapper" class:band-up={bandInPlay} class:folded-band={foldMode} style={!follow.ready ? 'opacity: 0;' : ''}>
     {#if entries.length > 0}
         <!-- Mounted whenever there are entries and hidden by class: the sticky line is this element's
              measured bottom edge. -->
@@ -758,7 +769,7 @@
           </div>
         </div>
 
-        {#if !follow.atBottom && entries.length > 0}
+        {#snippet latestFloat()}
             <button
                 class="chat-jump-latest"
                 onclick={handleJumpLatest}
@@ -770,37 +781,57 @@
                 </svg>
                 <span class="chat-jump-latest-label">{t('chat.entries.latest')}</span>
             </button>
-        {/if}
+        {/snippet}
 
-        {#if historyNotice === 'pending'}
+        {#snippet pendingFloat()}
             <!-- The rows on screen are this browser's own copy and the read that replaces them is still out.
-                 Out of the scroll region's flow, and only its opacity animates: a row must not move because
-                 this appeared or went. It floats at the opposite corner from the jump button, so a reader who
-                 scrolls away while the read is out gets both. -->
+                 It sits at the opposite corner from the jump button, so a reader who scrolls away while the read
+                 is out gets both. -->
             <div class="chat-pending" role="status" aria-label={t('chat.entries.loading')}>
                 <Spinner decorative />
             </div>
-        {/if}
+        {/snippet}
+
+        <!-- Both floats out of the transcript's flow: a row must not move because one appeared or went. With the
+             band down they float over the transcript's bottom edge; with it up they join the band's last row,
+             where the sentence yields to them instead of running under them. -->
+        {#snippet floats()}
+            {#if historyNotice === 'pending'}
+                {@render pendingFloat()}
+            {/if}
+            {#if !follow.atBottom && entries.length > 0}
+                {@render latestFloat()}
+            {/if}
+        {/snippet}
 
         <!-- The status band: the wait line, and the row a folded run shows while it is busy. It is mounted with
-             the transcript, not when a state appears — see `--chat-status-row-h`. The gate for each row's content
-             is `waitLine` and `footerBusy`; the preference decides how many rows the band holds. -->
-        <QueueIndicator
-            showWait={waitLine}
-            busy={footerBusy}
-            reserveBusyRow={foldMode}
-            onBusyReveal={revealFooterRun}
-            {lockWait}
-            {queuePosition}
-            {queueEstimatedWait}
-            {promptProgress}
-            {retryCount}
-            {retryError}
-            {isAgentSelected}
-            {projectId}
-            {taskId}
-            canPrioritize={prioritizable}
-        />
+             the turn rather than with a state of it, so no frame of a turn resizes the transcript — see
+             `bandInPlay` and `--chat-status-row-h`. The gate for each row's content is `waitLine` and
+             `footerBusy`; the preference decides how many rows the band holds. -->
+        {#if bandInPlay}
+            <QueueIndicator
+                showWait={waitLine}
+                busy={footerBusy}
+                reserveBusyRow={foldMode}
+                onBusyReveal={revealFooterRun}
+                {lockWait}
+                {queuePosition}
+                {queueEstimatedWait}
+                {promptProgress}
+                {retryCount}
+                {retryError}
+                {isAgentSelected}
+                {projectId}
+                {taskId}
+                canPrioritize={prioritizable}
+            >
+                {#snippet trailing()}
+                    <div class="band-trailing">{@render floats()}</div>
+                {/snippet}
+            </QueueIndicator>
+        {:else}
+            {@render floats()}
+        {/if}
     {/if}
 </div>
 
@@ -811,11 +842,16 @@
         display: flex;
         flex-direction: column;
         min-height: 0;
-        /* What the band holds, so the two floats over the transcript clear it by the same measurement. */
+        /* The pad the transcript leaves at its bottom edge for the band and the two floats, so neither takes a
+           place in the flow: nothing at rest, one row while a turn runs, and a folded turn also holds the
+           folded run's row. `QueueIndicator.svelte` paints the band over exactly this height. */
+        --chat-status-band-h: 0px;
+    }
+    .chat-messages-wrapper.band-up {
         --chat-status-band-h: var(--chat-status-row-h);
     }
     /* Folded, the band also holds a folded run's row — `QueueIndicator`'s `reserveBusyRow`. */
-    .chat-messages-wrapper.folded-band {
+    .chat-messages-wrapper.band-up.folded-band {
         --chat-status-band-h: calc(2 * var(--chat-status-row-h));
     }
     .chat-messages {
@@ -828,6 +864,9 @@
        catch growth that fires no scroll event. */
     .chat-content {
         display: block;
+        /* Where the band and the two floats live, so a turn's status never takes height from the rows above it.
+           It is the turn's to occupy and not a frame's — see `bandInPlay`. */
+        padding-bottom: var(--chat-status-band-h);
     }
     /* The inset ring, because the 2px offset of the global ring is clipped here. */
     .chat-messages:focus-visible {
@@ -1109,11 +1148,12 @@
         white-space: pre-wrap;
     }
 
-    /* Jump to latest button. It and `.chat-pending` share the content rank and own opposite bottom
-       corners, so which one wins a tie is never visible. */
+    /* Jump to latest button. It and `.chat-pending` share the content rank and own opposite bottom corners,
+       so which one wins a tie is never visible. Over the transcript's bottom edge while the band is down;
+       `.band-trailing` is where they go while it is up. */
     .chat-jump-latest {
         position: absolute;
-        bottom: calc(12px + var(--chat-status-band-h));
+        bottom: 12px;
         right: 12px;
         z-index: var(--z-content);
         display: flex;
@@ -1153,7 +1193,7 @@
        reader has scrolled away from the bottom this paint pins to. */
     .chat-pending {
         position: absolute;
-        bottom: calc(12px + var(--chat-status-band-h));
+        bottom: 12px;
         left: 12px;
         z-index: var(--z-content);
         display: flex;
@@ -1167,6 +1207,30 @@
         animation: chat-pending-in var(--dur-md) ease-out;
     }
     @keyframes chat-pending-in { from { opacity: 0; } to { opacity: 1; } }
+
+    /* The two floats inside the band's last row. There they are content the sentence yields to rather than an
+       overlay over it, and both come down to what one row holds — the row clips rather than grows. Their entry
+       animation goes with the absolute position: a slide inside a fixed-height row would be clipped. */
+    .band-trailing {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+    .band-trailing .chat-jump-latest,
+    .band-trailing .chat-pending {
+        position: static;
+        min-height: 0;
+        box-shadow: none;
+        animation: none;
+    }
+    .band-trailing .chat-jump-latest {
+        padding: 2px 8px;
+    }
+    .band-trailing .chat-pending {
+        padding: 2px 6px;
+    }
 
     /* Same shape as the build log in the Sandbox config modal. */
     .build-box {

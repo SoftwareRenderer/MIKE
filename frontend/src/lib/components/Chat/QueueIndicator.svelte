@@ -1,4 +1,5 @@
 <script lang="ts">
+    import type { Snippet } from 'svelte';
     import { t, type MessageKey } from '$lib/i18n';
     import type { LockWait, ToolCallInfo } from '$lib/types';
     import { prioritizeTask } from '$lib/api';
@@ -18,6 +19,10 @@
         reserveBusyRow?: boolean;
         /** onBusyReveal opens the run this row reports. */
         onBusyReveal: () => void;
+        /** trailing sits at the end of the band's last row. The caller's floats (Jump to latest, the wait for a
+         *  window read) come here rather than over the band: in the row they are content the sentence yields to,
+         *  and never a lid on a control this band mounts. */
+        trailing?: Snippet;
         queuePosition: number;
         queueEstimatedWait: number;
         promptProgress: number;
@@ -37,6 +42,7 @@
         busy = null,
         reserveBusyRow = false,
         onBusyReveal,
+        trailing,
         queuePosition,
         queueEstimatedWait,
         promptProgress,
@@ -82,6 +88,9 @@
         return 'default';
     });
 
+    // Whether the run's row is laid out, and so whether the floats join that row or the wait line's.
+    let busyRow = $derived(reserveBusyRow || !!busy);
+
     let asked = $state(false);
     let sending = $state(false);
 
@@ -108,38 +117,54 @@
 </script>
 
 <!-- Both rows stay laid out while the band is mounted; only their contents come and go, per
-     `--chat-status-row-h`. A row handed something to report is laid out whether or not it was reserved. -->
-<div class="awaiting-llm" class:retry={variant() === 'retry'} class:quiet={!showWait}>
-    {#if showWait}
-        <Spinner size={12} decorative />
-        <span class="wait-label" title={label()}>{label()}</span>
-        {#if canPrioritize && projectId && taskId}
-            {#if asked}
-                <span class="prioritized" role="status">{t('chat.queue.prioritized')}</span>
-            {:else}
-                <button type="button" class="prioritize" onclick={prioritize} disabled={sending}>
-                    {t('chat.queue.prioritize')}
-                </button>
+     `--chat-status-row-h`. A row handed something to report is laid out whether or not it was reserved, and the
+     caller's floats close whichever row is last. -->
+<div class="status-band">
+    <div class="awaiting-llm" class:retry={variant() === 'retry'} class:quiet={!showWait}>
+        {#if showWait}
+            <Spinner size={12} decorative />
+            <span class="wait-label" title={label()}>{label()}</span>
+            {#if canPrioritize && projectId && taskId}
+                {#if asked}
+                    <span class="prioritized" role="status">{t('chat.queue.prioritized')}</span>
+                {:else}
+                    <button type="button" class="prioritize" onclick={prioritize} disabled={sending}>
+                        {t('chat.queue.prioritize')}
+                    </button>
+                {/if}
             {/if}
         {/if}
+        {#if !busyRow}{@render trailing?.()}{/if}
+    </div>
+    {#if busyRow}
+        <div class="awaiting-llm" class:quiet={!busy}>
+            {#if busy}
+                <button type="button" class="busy-reveal chip-btn" onclick={onBusyReveal} title={t('chat.fold.show')}>
+                    <TurnWorking toolCalls={busy.toolCalls} reasoningChars={busy.reasoningChars} content={busy.content} waiting={busy.waiting} waitedSince={busy.waitedSince} />
+                </button>
+            {/if}
+            {@render trailing?.()}
+        </div>
     {/if}
 </div>
-{#if reserveBusyRow || busy}
-    <div class="awaiting-llm" class:quiet={!busy}>
-        {#if busy}
-            <button type="button" class="busy-reveal chip-btn" onclick={onBusyReveal} title={t('chat.fold.show')}>
-                <TurnWorking toolCalls={busy.toolCalls} reasoningChars={busy.reasoningChars} content={busy.content} waiting={busy.waiting} waitedSince={busy.waitedSince} />
-            </button>
-        {/if}
-    </div>
-{/if}
 
 <style>
+    /* The band's own box: an overlay over the pad the transcript leaves for it, painted like the sticky line
+       at the other edge so it never reads as text laid over a row. The divider is a shadow, not a border, so
+       the box stays exactly the rows tall the pad reserves. */
+    .status-band {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: var(--z-sticky);
+        background: var(--color-surface-1);
+        box-shadow: 0 -1px 0 var(--color-border);
+    }
     .awaiting-llm {
         display: flex;
         align-items: center;
         gap: 8px;
-        flex: 0 0 auto;
         height: var(--chat-status-row-h);
         overflow: hidden;
         padding: 0 16px;
@@ -168,7 +193,8 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        flex-shrink: 0;
+        /* The chip yields its text to a float at the row's end rather than pushing it out. */
+        min-width: 0;
         margin-left: -9px;
         font-size: var(--text-sm);
     }
