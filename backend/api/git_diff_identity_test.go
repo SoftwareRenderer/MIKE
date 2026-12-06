@@ -28,8 +28,6 @@ type taskDiffFixture struct {
 	wtPath   string
 	// base is the project commit every task in these tests started from.
 	base string
-	// targetBranch is the branch the task records as its base; other work moves it forward.
-	targetBranch string
 }
 
 // newTaskDiffFixture builds a project, a task on its own branch, and a real worktree for it.
@@ -54,7 +52,7 @@ func newTaskDiffFixture(t *testing.T, suffix, taskBranch string) *taskDiffFixtur
 
 	return &taskDiffFixture{
 		h: h, mux: taskDiffMux(h), store: s, task: task, projID: projID, taskID: taskID,
-		projPath: projPath, wtPath: wtPath, targetBranch: targetBranch,
+		projPath: projPath, wtPath: wtPath,
 		base: strings.TrimSpace(mustOut(t, projPath, "git", "rev-parse", "HEAD")),
 	}
 }

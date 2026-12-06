@@ -1,6 +1,9 @@
 package exec
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 // TestCountEditLines counts what an edit_file call added and removed for the loop hint's wording. The
 // partial-JSON row is the reason it is tolerant: a streamed call is scored before its array is complete,
@@ -139,6 +142,30 @@ func TestAsksInLastParagraph(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := asksInLastParagraph(tc.text); got != tc.want {
 				t.Errorf("asksInLastParagraph(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestExtractPathFromArgs reads the path out of argument text scored while a call is still arriving.
+// A double-encoded call hides the path behind a string's escapes, where a raw pattern cannot reach it.
+func TestExtractPathFromArgs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args string
+		want string
+	}{
+		{name: "arriving text", args: `{"path":"a.go","offset":`, want: "a.go"},
+		{name: "complete object", args: `{"path":"b.go"}`, want: "b.go"},
+		{name: "encoded once more", args: strconv.Quote(`{"path":"c.go","limit":5}`), want: "c.go"},
+		{name: "encoded once more and still arriving", args: strconv.Quote(`{"path":"d.go"`), want: "d.go"},
+		{name: "no path named", args: `{"command":"ls"}`, want: ""},
+		{name: "empty", args: ``, want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := extractPathFromArgs(tc.args); got != tc.want {
+				t.Errorf("extractPathFromArgs(%q) = %q, want %q", tc.args, got, tc.want)
 			}
 		})
 	}

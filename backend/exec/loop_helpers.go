@@ -67,12 +67,7 @@ func (te *TaskExecutor) recreateTaskSandbox(setup *taskExecSetup, state *executi
 		}
 	})
 
-	// Persist and broadcast assigned ports if the recreation changed any.
-	if len(assignedPorts) > 0 {
-		setup.task.AssignedPorts = assignedPorts
-		te.persistTask(setup)
-		te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
-	}
+	te.recordAssignedPorts(setup, assignedPorts)
 	return nil
 }
 
@@ -108,6 +103,20 @@ func (te *TaskExecutor) storeTaskWith(task *types.Task, projectID string, claim 
 // persistTask is storeTask for the executor's task copy.
 func (te *TaskExecutor) persistTask(setup *taskExecSetup) {
 	te.storeTask(setup.task, setup.projectID)
+}
+
+// recordAssignedPorts writes the task's assigned_ports column and broadcasts the row. A full-row write
+// here would undo a status change that landed while the container was being created.
+func (te *TaskExecutor) recordAssignedPorts(setup *taskExecSetup, ports []types.AssignedPort) {
+	if len(ports) == 0 {
+		return
+	}
+	setup.task.AssignedPorts = ports
+	if err := te.store.SetTaskAssignedPorts(setup.task.ID, setup.projectID, ports); err != nil {
+		logging.For(logging.Sandbox).With(logging.TaskID, setup.task.ID).Warnf("failed to store port assignment: %v", err)
+		return
+	}
+	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 }
 
 // persistTaskClaiming is persistTask for when the loop starts or resumes a run.
@@ -688,12 +697,7 @@ func (te *TaskExecutor) setupSandbox(setup *taskExecSetup) (string, *bridge.Clie
 			return "", nil, fmt.Errorf("failed to create sandbox: %w", createErr)
 		}
 		logging.For(logging.Sandbox).With(logging.TaskID, task.ID).Infof("sandbox created with image %s", imageToUse)
-		// Store and broadcast assigned ports (carried on the task object)
-		if len(assignedPorts) > 0 {
-			task.AssignedPorts = assignedPorts
-			te.storeTask(task, setup.projectID)
-			te.appStreamMgr.BroadcastTaskUpdated(projectID, task)
-		}
+		te.recordAssignedPorts(setup, assignedPorts)
 		te.appStreamMgr.SendTaskEvent(projectID, task.ID, types.TurnStatusEvent("running", "Sandbox container started"))
 	} else {
 		logging.For(logging.Sandbox).With(logging.TaskID, task.ID).Infof("reusing existing sandbox container")

@@ -795,14 +795,6 @@ type ShellProcess struct {
 	Ptmx *os.File
 }
 
-// StartShell starts an interactive shell, creating the sandbox container when none exists. It is for
-// the project-level terminal, which has no task lifecycle to manage the container. The caller owns
-// Close() on the ShellProcess and Stop() on the container. It returns the shell, the ports it
-// published, and an error.
-func (sm *SandboxManager) StartShell(taskID, worktreePath string, project *types.Project, opts SandboxOpts) (*ShellProcess, []types.AssignedPort, error) {
-	return sm.startShell(taskID, worktreePath, project, opts)
-}
-
 // ExecProject runs one command inside the project's sandbox container, creating that container when
 // none exists. It is for the project-level filesystem operations, and returns the combined
 // stdout/stderr.
@@ -879,7 +871,10 @@ func (sm *SandboxManager) ExecTask(taskID, worktreePath string, project *types.P
 	return sm.Exec(taskID, command)
 }
 
-func (sm *SandboxManager) startShell(taskID, worktreePath string, project *types.Project, opts SandboxOpts) (*ShellProcess, []types.AssignedPort, error) {
+// StartShell starts an interactive shell, creating the sandbox container when none exists. It is for
+// the project-level terminal, which has no task lifecycle to manage the container. The caller owns
+// Close() on the ShellProcess and Stop() on the container.
+func (sm *SandboxManager) StartShell(taskID, worktreePath string, project *types.Project, opts SandboxOpts) (*ShellProcess, []types.AssignedPort, error) {
 	sm.mu.Lock()
 	containerName, ok := sm.active[taskID]
 	mountPath := sm.mountPaths[taskID]

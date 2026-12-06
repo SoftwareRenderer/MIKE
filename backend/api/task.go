@@ -344,9 +344,7 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 		}
 		types.ClearSubtaskBaseBranch(task)
 		task.UpdatedAt = time.Now()
-		if task.AutoMerge {
-			task.AutoCommit = true
-		}
+		types.EnforceAutoMergePrerequisite(task)
 		if err := h.store.UpdateTask(task); err != nil {
 			httputil.Fail(w, err, "update task", "task not found")
 			return
@@ -667,9 +665,7 @@ func (h *TaskHandler) propagateSubtasksAutoMerge(taskID string, enabled bool) {
 			return false // already matches
 		}
 		d.AutoMerge = enabled
-		if enabled {
-			d.AutoCommit = true // prerequisite for auto_merge
-		}
+		types.EnforceAutoMergePrerequisite(d)
 		d.UpdatedAt = time.Now().UTC()
 		return true
 	})

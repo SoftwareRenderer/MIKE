@@ -67,7 +67,8 @@ func (te *TaskExecutor) recoverBridgeForTask(mgr bridgeSandboxManager, setup *ta
 		logging.For(logging.Bridge).With(logging.TaskID, setup.task.ID).Warnf("not recreating the sandbox: %v", optsErr)
 		return false
 	}
-	if _, createErr := mgr.Create(setup.task.ID, setup.worktreePath, setup.project, opts); createErr != nil {
+	assignedPorts, createErr := mgr.Create(setup.task.ID, setup.worktreePath, setup.project, opts)
+	if createErr != nil {
 		logging.For(logging.Bridge).With(logging.TaskID, setup.task.ID).Warnf("failed to recreate sandbox: %v", createErr)
 		return false
 	}
@@ -85,6 +86,8 @@ func (te *TaskExecutor) recoverBridgeForTask(mgr bridgeSandboxManager, setup *ta
 	state.setSandbox(func(sb *sandboxState) {
 		sb.exec, sb.execStream, sb.read, sb.write, sb.edit = makeSandboxCallbacks(setup.task.ID, newClient)
 	})
+	// The recreated container gets new ephemeral host ports, so the row's ports are stale.
+	te.recordAssignedPorts(setup, assignedPorts)
 	te.resetBridgeRecoveryAttempts(state)
 	if onRecovered != nil {
 		onRecovered()
