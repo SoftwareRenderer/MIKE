@@ -22,6 +22,25 @@ clearTasksAfterEach();
 const LONG_RUNNING_OUTPUT = 'LONG-RUNNING-PROBE-DONE';
 const RESULT = '.tool-result';
 
+// The held read is `getTaskMessages`, which ends at READ_BOUND_MS and reports a timeout as no answer, so it must
+// be released inside that bound: a body fulfilled later lands on nothing. PROBE_MS is the fixture's `sleep 20`
+// (mock-llm.js, long-running-probe); READ_BOUND_MS repeats `RECOVERY_READ_TIMEOUT_MS` from `$lib/constants`,
+// which no spec imports; READ_MARGIN_MS is kept spare for the answer to arrive and be proved.
+const PROBE_MS = 20_000;
+const READ_BOUND_MS = 15_000;
+const READ_MARGIN_MS = 6_000;
+const RETURN_AT_MS = PROBE_MS - (READ_BOUND_MS - READ_MARGIN_MS); // when to arrange the return
+
+/** How long the probe's call has been open, or -1 while its row is not written yet. Read out of band, since the
+ *  chat's own reads may be held. */
+async function toolCallAgeMs(page: Page, projectId: string, taskId: string): Promise<number> {
+  const res = await page.request.get(`/api/projects/${projectId}/tasks/${taskId}/messages`);
+  if (!res.ok()) return -1;
+  const rows = (await res.json()) as Array<{ role: string; created_at?: string }>;
+  const call = rows.find(r => r.role === 'tool_call');
+  return call?.created_at ? Date.now() - new Date(call.created_at).getTime() : -1;
+}
+
 /** The card whose result holds the probe's output — the answered reading of the call. */
 const answeredCard = (page: Page) => page
   .locator(CARD)
@@ -72,13 +91,11 @@ async function digestStopsAnswering(page: Page, projectId: string, taskId: strin
     route => route.abort('failed'));
 }
 
-/** The call's row, written when the tool starts. Read out of band, since the chat's own reads may be held. */
+/** Wait for the call's row, which is written when the tool starts. */
 async function waitForToolRow(page: Page, projectId: string, taskId: string): Promise<void> {
-  await expect.poll(async () => {
-    const res = await page.request.get(`/api/projects/${projectId}/tasks/${taskId}/messages`);
-    if (!res.ok()) return false;
-    return ((await res.json()) as Array<{ role: string }>).some(r => r.role === 'tool_call');
-  }, { timeout: 60_000, message: 'the probe turn never reached its tool call' }).toBe(true);
+  await expect.poll(() => toolCallAgeMs(page, projectId, taskId),
+    { timeout: 60_000, message: 'the probe turn never reached its tool call' })
+    .toBeGreaterThanOrEqual(0);
 }
 
 test.describe('A returning window reads a call its socket already answered', () => {
@@ -101,6 +118,11 @@ test.describe('A returning window reads a call its socket already answered', () 
     await page.evaluate(() => { (window as any).__unfocused = true; });
     await page.waitForTimeout(3000);
     await digestStopsAnswering(page, projectId, taskId);
+    await expect.poll(() => toolCallAgeMs(page, projectId, taskId), {
+      timeout: 30_000,
+      message: 'the probe call never grew old enough to hold a read inside its bound',
+    }).toBeGreaterThanOrEqual(RETURN_AT_MS);
+
     const marker = `lagging-window read ${Date.now()}`;
     const readsServed: string[] = [];
     const releaseRead = await serveWindowFromBeforeTheAnswer(page, projectId, taskId, marker, readsServed);

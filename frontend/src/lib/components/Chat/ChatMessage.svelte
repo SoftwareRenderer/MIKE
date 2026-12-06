@@ -92,9 +92,9 @@
     let effectiveReasoning = $derived(resolvedReasoningContent ?? reasoningContent);
     let interleavedLayout = $derived(computeInterleavedLayout(toolCalls, effectiveReasoning, content));
 
-    // True when this row would show nothing but the fold: no text, no card of its own, and the line closed.
-    // What it then leaves off the screen is the row's own decision; hiding it is the entry's.
-    let foldedIntoLine = $derived(!!fold && !fold.expanded && !(content || '').trim() && fold.shown.length === 0);
+    // True when the shut line is all this row shows. What it then leaves off the screen is the row's own
+    // decision; hiding it is the entry's.
+    let foldedIntoLine = $derived(!!fold && !fold.expanded && !fold.speaks);
 
     function toggleArgs(toolId: string) {
         const next = new Set(expandedArgs);
@@ -260,23 +260,25 @@
             {:else}
                 {@render standardContent()}
             {/if}
-            {#if stats && !foldedIntoLine}
-                <MessageStats {stats} />
-            {/if}
-            {#if content || hasReasoning || reasoningContent}
-                <MessageActions
-                    variant="assistant"
-                    timestampDisplay={foldedIntoLine ? '' : timestampInfo.display}
-                    timestampTooltip={timestampInfo.tooltip}
-                    hasContent={!!content}
-                    {isStreaming}
-                    isOptimistic={isOptimistic}
-                    onCopy={handleCopy}
-                    onRegenerate={onRegenerate}
-                    onEdit={onEditSummary ? startEdit : undefined}
-                    onDelete={foldedIntoLine ? undefined : onDelete}
-                    {copied}
-                />
+            {#if !foldedIntoLine}
+                {#if stats}
+                    <MessageStats {stats} />
+                {/if}
+                {#if content || hasReasoning || reasoningContent}
+                    <MessageActions
+                        variant="assistant"
+                        timestampDisplay={timestampInfo.display}
+                        timestampTooltip={timestampInfo.tooltip}
+                        hasContent={!!content}
+                        {isStreaming}
+                        isOptimistic={isOptimistic}
+                        onCopy={handleCopy}
+                        onRegenerate={onRegenerate}
+                        onEdit={onEditSummary ? startEdit : undefined}
+                        onDelete={onDelete}
+                        {copied}
+                    />
+                {/if}
             {/if}
         {/if}
     </div>

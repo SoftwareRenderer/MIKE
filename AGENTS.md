@@ -182,6 +182,11 @@ rivals the added code, the change has too many comments.
 - **A screen never holds a state the server can answer better.** A clone's row, a folded turn, a
   conversation window and an unanswered tool call are each read back from the server or the store.
   `docs/link-rows.md`, `docs/api-contract.md`, `docs/reconnection.md`.
+- **Focus on messages folds a run of tool work into one counted line, and never a tool that
+  speaks to the operator** — the line is the only way back to what it hides, so it is a button,
+  not a label. Its wait row opens the run when pressed, and that opening is the screen's own:
+  leaving the task folds it back. A row behind the line says nothing else: no model stats, no
+  timestamp, no delete, no regenerate. `docs/api-contract.md → A folded turn is one line`.
 - **All client-side storage goes through `frontend/src/lib/storage.ts`**; never touch IndexedDB from
   a component. `docs/reconnection.md`.
 - **Formatting follows the active locale; sorting never does.** Never cache a locale-derived value
