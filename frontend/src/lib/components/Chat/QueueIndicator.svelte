@@ -14,14 +14,11 @@
         /** busy is the run `busyRunForFooter()` selects. `waiting` names the state it reports: an open call of
          *  the run is still running, and the row times that wait from `waitedSince`. */
         busy?: { toolCalls: ToolCallInfo[]; reasoningChars: number; content: string; waiting: boolean; waitedSince: number | null } | null;
-        /** reserveBusyRow lays out the run's row before a folded run exists. The caller decides it from the
-         *  preference, never from a frame of the turn: the band's height has to hold still while the turn runs. */
-        reserveBusyRow?: boolean;
         /** onBusyReveal opens the run this row reports. */
         onBusyReveal: () => void;
-        /** trailing sits at the end of the band's last row. The caller's floats (Jump to latest, the wait for a
-         *  window read) come here rather than over the band: in the row they are content the sentence yields to,
-         *  and never a lid on a control this band mounts. */
+        /** trailing sits at the end of the row. The caller's floats (Jump to latest, the wait for a window read)
+         *  come here rather than over the band: in the row they are content the sentences yield to, and never a
+         *  lid on a control this band mounts. */
         trailing?: Snippet;
         queuePosition: number;
         queueEstimatedWait: number;
@@ -40,7 +37,6 @@
     let {
         showWait,
         busy = null,
-        reserveBusyRow = false,
         onBusyReveal,
         trailing,
         queuePosition,
@@ -88,9 +84,6 @@
         return 'default';
     });
 
-    // Whether the run's row is laid out, and so whether the floats join that row or the wait line's.
-    let busyRow = $derived(reserveBusyRow || !!busy);
-
     let asked = $state(false);
     let sending = $state(false);
 
@@ -116,11 +109,12 @@
     }
 </script>
 
-<!-- Both rows stay laid out while the band is mounted; only their contents come and go, per
-     `--chat-status-row-h`. A row handed something to report is laid out whether or not it was reserved, and the
-     caller's floats close whichever row is last. -->
+<!-- One row, whatever the turn has to say. The wait for the model and the run's own work are never up in the
+     same frame, and the one pair that is — a lock wait beside the run's chip — fits: the sentences clip before
+     the caller's floats do. The row keeps one height while the band is mounted, per `--chat-status-row-h`, so
+     no state of the turn resizes the transcript. -->
 <div class="status-band">
-    <div class="awaiting-llm" class:retry={variant() === 'retry'} class:quiet={!showWait}>
+    <div class="awaiting-llm" class:retry={variant() === 'retry'}>
         {#if showWait}
             <Spinner size={12} decorative />
             <span class="wait-label" title={label()}>{label()}</span>
@@ -134,18 +128,13 @@
                 {/if}
             {/if}
         {/if}
-        {#if !busyRow}{@render trailing?.()}{/if}
+        {#if busy}
+            <button type="button" class="busy-reveal chip-btn" onclick={onBusyReveal} title={t('chat.fold.show')}>
+                <TurnWorking toolCalls={busy.toolCalls} reasoningChars={busy.reasoningChars} content={busy.content} waiting={busy.waiting} waitedSince={busy.waitedSince} />
+            </button>
+        {/if}
+        {@render trailing?.()}
     </div>
-    {#if busyRow}
-        <div class="awaiting-llm" class:quiet={!busy}>
-            {#if busy}
-                <button type="button" class="busy-reveal chip-btn" onclick={onBusyReveal} title={t('chat.fold.show')}>
-                    <TurnWorking toolCalls={busy.toolCalls} reasoningChars={busy.reasoningChars} content={busy.content} waiting={busy.waiting} waitedSince={busy.waitedSince} />
-                </button>
-            {/if}
-            {@render trailing?.()}
-        </div>
-    {/if}
 </div>
 
 <style>
@@ -169,10 +158,6 @@
         color: var(--color-text-secondary);
         font-size: var(--text-sm);
     }
-    /* Hidden, not removed: the row keeps its height and leaves the a11y tree. */
-    .awaiting-llm.quiet {
-        visibility: hidden;
-    }
     /* The sentence yields to a narrow column; the spinner and the controls do not. */
     .wait-label {
         min-width: 0;
@@ -190,6 +175,9 @@
         display: flex;
         align-items: center;
         gap: 8px;
+        /* The chip is the one thing in the band with a surface of its own: it sits over the transcript, and a
+           control a reader must read and click cannot be text laid over their rows. */
+        background: var(--color-surface-1);
         /* The chip yields its text to a float at the row's end rather than pushing it out. */
         min-width: 0;
         margin-left: -9px;

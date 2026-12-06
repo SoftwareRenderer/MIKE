@@ -480,10 +480,6 @@
         void onFetchTurnRows(promptId).finally(() => { contextWalking = false; });
     }
 
-    /** True while the reader's mode folds a turn into one line. Read from the preference and never from the
-     *  fold's own output: the band's height holds still while a turn runs. */
-    const foldMode = $derived(appStore.config?.focus_on_messages === true);
-
     /** True while the fold is hiding rows, so the transcript's height is not the conversation's. */
     const folding = $derived(foldViews.some(row => row !== null));
 
@@ -565,7 +561,7 @@
     }
 </script>
 
-<div class="chat-messages-wrapper" class:band-up={bandInPlay} class:folded-band={foldMode} style={!follow.ready ? 'opacity: 0;' : ''}>
+<div class="chat-messages-wrapper" class:band-up={bandInPlay} style={!follow.ready ? 'opacity: 0;' : ''}>
     {#if entries.length > 0}
         <!-- Mounted whenever there are entries and hidden by class: the sticky line is this element's
              measured bottom edge. -->
@@ -804,15 +800,13 @@
             {/if}
         {/snippet}
 
-        <!-- The status band: the wait line, and the row a folded run shows while it is busy. It is mounted with
-             the turn rather than with a state of it, so no frame of a turn resizes the transcript — see
-             `bandInPlay` and `--chat-status-row-h`. The gate for each row's content is `waitLine` and
-             `footerBusy`; the preference decides how many rows the band holds. -->
+        <!-- The status band: why the turn is held, and that it still works, in one row. It is mounted with the
+             turn rather than with a state of it, so no frame of a turn resizes the transcript — see
+             `bandInPlay` and `--chat-status-row-h`. What the row says is `waitLine` and `footerBusy`. -->
         {#if bandInPlay}
             <QueueIndicator
                 showWait={waitLine}
                 busy={footerBusy}
-                reserveBusyRow={foldMode}
                 onBusyReveal={revealFooterRun}
                 {lockWait}
                 {queuePosition}
@@ -843,16 +837,12 @@
         flex-direction: column;
         min-height: 0;
         /* The pad the transcript leaves at its bottom edge for the band and the two floats, so neither takes a
-           place in the flow: nothing at rest, one row while a turn runs, and a folded turn also holds the
-           folded run's row. `QueueIndicator.svelte` paints the band over exactly this height. */
+           place in the flow: nothing at rest, one row while a turn runs. `QueueIndicator.svelte` floats the
+           band over exactly this height. */
         --chat-status-band-h: 0px;
     }
     .chat-messages-wrapper.band-up {
         --chat-status-band-h: var(--chat-status-row-h);
-    }
-    /* Folded, the band also holds a folded run's row — `QueueIndicator`'s `reserveBusyRow`. */
-    .chat-messages-wrapper.band-up.folded-band {
-        --chat-status-band-h: calc(2 * var(--chat-status-row-h));
     }
     .chat-messages {
         flex: 1;
@@ -1218,18 +1208,16 @@
         gap: 8px;
         flex-shrink: 0;
     }
+    /* Every control the band wears — the run's chip, Prioritize, and these two — takes `.chip-btn`'s one inset
+       and one radius, so they read as one set of controls and their text starts on one line. */
     .band-trailing .chat-jump-latest,
     .band-trailing .chat-pending {
         position: static;
         min-height: 0;
         box-shadow: none;
         animation: none;
-    }
-    .band-trailing .chat-jump-latest {
         padding: 2px 8px;
-    }
-    .band-trailing .chat-pending {
-        padding: 2px 6px;
+        border-radius: var(--radius-sm);
     }
 
     /* Same shape as the build log in the Sandbox config modal. */
