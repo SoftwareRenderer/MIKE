@@ -837,12 +837,12 @@
         flex-direction: column;
         min-height: 0;
         /* The pad the transcript leaves at its bottom edge for the band and the two floats, so neither takes a
-           place in the flow: nothing at rest, one row while a turn runs. `QueueIndicator.svelte` floats the
-           band over exactly this height. */
+           place in the flow: nothing at rest, one line of `--chat-status-row-h` above the floats' inset while a
+           turn runs. `QueueIndicator.svelte` floats the band over exactly this height. */
         --chat-status-band-h: 0px;
     }
     .chat-messages-wrapper.band-up {
-        --chat-status-band-h: var(--chat-status-row-h);
+        --chat-status-band-h: calc(var(--chat-status-row-h) + var(--chat-float-inset));
     }
     .chat-messages {
         flex: 1;
@@ -1143,8 +1143,8 @@
        `.band-trailing` is where they go while it is up. */
     .chat-jump-latest {
         position: absolute;
-        bottom: 12px;
-        right: 12px;
+        bottom: var(--chat-float-inset);
+        right: var(--chat-float-inset);
         z-index: var(--z-content);
         display: flex;
         align-items: center;
@@ -1183,8 +1183,8 @@
        reader has scrolled away from the bottom this paint pins to. */
     .chat-pending {
         position: absolute;
-        bottom: 12px;
-        left: 12px;
+        bottom: var(--chat-float-inset);
+        left: var(--chat-float-inset);
         z-index: var(--z-content);
         display: flex;
         padding: 7px 9px;
@@ -1200,10 +1200,9 @@
 
     /* The two floats inside the band's row. There they are content the sentence yields to rather than an
        overlay over it, and everything else about them is what they are at their corner — box, shadow, entry
-       animation, distance from the edge — so the same control never reads as two. Only the position is the
-       row's: an absolute float in a row is a float over it. `--chat-status-row-h` is the height of the tallest
-       of them, so nothing is resized to fit; the row's lower edge cuts what of the shadow and the entry slide
-       would reach past the transcript. */
+       animation, and `--chat-float-inset` off the edge below them — so the same control never reads as two.
+       Only the position is the row's: an absolute float in a row is a float over it. `--chat-status-row-h` is
+       the height of the tallest of them, so nothing is resized to fit. */
     .band-trailing {
         margin-left: auto;
         display: flex;

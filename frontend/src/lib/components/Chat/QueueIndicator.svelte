@@ -151,13 +151,14 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        height: var(--chat-status-row-h);
-        /* The row clips. What sits in it clips itself too — the sentence and the chip's words take an ellipsis,
-           the controls never shrink — so this edge is not what holds the height; it is where the two floats in
-           the row are cut off from the composer below them. Their shadow's last pixels and the bottom of the
-           entry slide fall here, at the transcript's own edge. */
+        /* The line is `--chat-status-row-h` and it sits on top of the floats' inset, so the band's box reaches
+           to the transcript's bottom edge while the Latest button inside it stays the 12px off that edge it is
+           at its corner — and its shadow and entry slide land inside this box rather than on its edge. The
+           clip stays because it is the height that must hold still, and what has to yield yields itself: the
+           sentence and the chip's words take an ellipsis, the controls never shrink. */
+        height: calc(var(--chat-status-row-h) + var(--chat-float-inset));
+        padding: 0 16px var(--chat-float-inset);
         overflow: hidden;
-        padding: 0 16px;
         background: transparent;
         color: var(--color-text-secondary);
         font-size: var(--text-sm);
