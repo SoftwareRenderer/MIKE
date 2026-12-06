@@ -796,6 +796,21 @@ model stats, no timestamp, no delete and no regenerate, and mounts no actions st
 over what the reader cannot see. Opening the line restores the normal layout, interleaved reasoning
 included.
 
+The band under the conversation keeps one height. It is mounted with the transcript, not when a state appears, and
+each row is laid out at `--chat-status-row-h` (`frontend/src/app.css`) whether or not it has anything to report;
+only its contents come and go. A row with nothing to say is an empty box — it holds no button, so nothing in the
+band can be tabbed into or read out while the band is quiet.
+
+How many rows the band holds is the preference's to decide, never a frame of the turn's: unfolded it is the wait
+line alone, folded it also holds a folded run's row (`QueueIndicator.svelte`'s `reserveBusyRow`). Both are up for
+most of a folded turn, because `awaitingResponse` is raised whenever no tool call is in flight. Transient state
+sizing the band would resize the transcript once per tool, and the follow tracker re-pins a scroller that resized
+(`frontend/src/lib/composables/use-chat-follow.svelte.ts`), which moves the reader's rows. Each row is one line:
+the wait sentence clips to an ellipsis and keeps its whole text in `title` (`.wait-label`), and the spinner and
+the controls never yield to it. `frontend/tests/e2e/focus-messages-scroll.spec.ts` measures the scroller's height
+across a folded turn, and `provider-task-concurrency.spec.ts` that the longest sentence stays on its row;
+`make test-e2e SPECS=focus-messages-scroll` runs the first.
+
 ### The line is never the whole transcript
 
 A counted line is what a turn's tool work reads as **under a message**. With nothing above it, the fold leaves a

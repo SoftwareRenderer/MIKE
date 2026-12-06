@@ -13,8 +13,10 @@
         /** busy is the run `busyRunForFooter()` selects. `waiting` names the state it reports: an open call of
          *  the run is still running, and the row times that wait from `waitedSince`. */
         busy?: { toolCalls: ToolCallInfo[]; reasoningChars: number; content: string; waiting: boolean; waitedSince: number | null } | null;
-        /** onBusyReveal opens the run this row reports, so a reader who presses the wait sees what the line
-         *  hides. */
+        /** reserveBusyRow lays out the run's row before a folded run exists. The caller decides it from the
+         *  preference, never from a frame of the turn: the band's height has to hold still while the turn runs. */
+        reserveBusyRow?: boolean;
+        /** onBusyReveal opens the run this row reports. */
         onBusyReveal: () => void;
         queuePosition: number;
         queueEstimatedWait: number;
@@ -33,6 +35,7 @@
     let {
         showWait,
         busy = null,
+        reserveBusyRow = false,
         onBusyReveal,
         queuePosition,
         queueEstimatedWait,
@@ -104,10 +107,12 @@
     }
 </script>
 
-{#if showWait}
-    <div class="awaiting-llm" class:retry={variant() === 'retry'}>
+<!-- Both rows stay laid out while the band is mounted; only their contents come and go, per
+     `--chat-status-row-h`. A row handed something to report is laid out whether or not it was reserved. -->
+<div class="awaiting-llm" class:retry={variant() === 'retry'} class:quiet={!showWait}>
+    {#if showWait}
         <Spinner size={12} decorative />
-        <span>{label()}</span>
+        <span class="wait-label" title={label()}>{label()}</span>
         {#if canPrioritize && projectId && taskId}
             {#if asked}
                 <span class="prioritized" role="status">{t('chat.queue.prioritized')}</span>
@@ -117,13 +122,15 @@
                 </button>
             {/if}
         {/if}
-    </div>
-{/if}
-{#if busy}
-    <div class="awaiting-llm">
-        <button type="button" class="busy-reveal chip-btn" onclick={onBusyReveal} title={t('chat.fold.show')}>
-            <TurnWorking toolCalls={busy.toolCalls} reasoningChars={busy.reasoningChars} content={busy.content} waiting={busy.waiting} waitedSince={busy.waitedSince} />
-        </button>
+    {/if}
+</div>
+{#if reserveBusyRow || busy}
+    <div class="awaiting-llm" class:quiet={!busy}>
+        {#if busy}
+            <button type="button" class="busy-reveal chip-btn" onclick={onBusyReveal} title={t('chat.fold.show')}>
+                <TurnWorking toolCalls={busy.toolCalls} reasoningChars={busy.reasoningChars} content={busy.content} waiting={busy.waiting} waitedSince={busy.waitedSince} />
+            </button>
+        {/if}
     </div>
 {/if}
 
@@ -132,21 +139,41 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 10px 16px;
+        flex: 0 0 auto;
+        height: var(--chat-status-row-h);
+        overflow: hidden;
+        padding: 0 16px;
         background: transparent;
         color: var(--color-text-secondary);
         font-size: var(--text-sm);
     }
+    /* Hidden, not removed: the row keeps its height and leaves the a11y tree. */
+    .awaiting-llm.quiet {
+        visibility: hidden;
+    }
+    /* The sentence yields to a narrow column; the spinner and the controls do not. */
+    .wait-label {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
     .awaiting-llm.retry {
         color: var(--color-warning);
     }
-    .busy-reveal {
+    /* The chip is `styles/shared.css`'s control. Two of its values are stated here: the type size, because a
+       same-element tie with `.chip-btn` is settled by injection order, and the inset, cancelled by its own
+       arithmetic (8px padding + 1px border) so this row's text starts where the wait line's starts. */
+    .awaiting-llm .busy-reveal {
         display: flex;
         align-items: center;
-        gap: 6px;
-        font: inherit;
+        gap: 8px;
+        flex-shrink: 0;
+        margin-left: -9px;
+        font-size: var(--text-sm);
     }
     .prioritize {
+        flex-shrink: 0;
         padding: 2px 8px;
         border: 1px solid var(--color-border);
         border-radius: var(--radius-sm);
@@ -164,6 +191,7 @@
         opacity: var(--opacity-disabled);
     }
     .prioritized {
+        flex-shrink: 0;
         color: var(--color-text-tertiary);
         font-size: var(--text-xs);
     }
