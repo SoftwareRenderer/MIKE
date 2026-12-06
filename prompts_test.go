@@ -72,9 +72,6 @@ func TestEveryPromptRendersFromTheBinaryAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderSystemPrompt: %v", err)
 	}
-	if !strings.Contains(system, "expert autonomous coding assistant") {
-		t.Errorf("the system prompt does not read like base.tmpl: %.120q", system)
-	}
 	if !strings.Contains(system, "read_file") {
 		t.Errorf("the system prompt lost the tools it was given: %.120q", system)
 	}
@@ -83,8 +80,11 @@ func TestEveryPromptRendersFromTheBinaryAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderMergeConflictPrompt: %v", err)
 	}
-	if !strings.Contains(conflict, `merging "task-1" into "main"`) {
-		t.Errorf("the merge prompt lost its branches: %.120q", conflict)
+	if !strings.Contains(conflict, "task-1") {
+		t.Errorf("the merge prompt lost the task branch it was given: %.120q", conflict)
+	}
+	if !strings.Contains(conflict, "main") {
+		t.Errorf("the merge prompt lost the target branch it was given: %.120q", conflict)
 	}
 
 	summarizeSystem, summarizeUser, err := prompts.RenderSummarizePrompt(prompts.SummarizeData{

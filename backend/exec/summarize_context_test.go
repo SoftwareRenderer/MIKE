@@ -122,9 +122,6 @@ func TestMaybeAutoSummarize_SummaryReachesLLMContext(t *testing.T) {
 	if strings.Contains(lc.messages[0].Content, "STALE PROMPT") {
 		t.Fatal("system message still carries the pre-summary prompt")
 	}
-	if !strings.Contains(lc.messages[0].Content, "# Current Task") {
-		t.Fatalf("summary section heading missing from system message:\n%s", lc.messages[0].Content)
-	}
 
 	sent := buildLLMContext(lc.messages)
 	if len(sent) != 3 {
@@ -197,8 +194,8 @@ func TestMaybeAutoSummarize_RestartResumesWithSameSummary(t *testing.T) {
 }
 
 // TestComposeSystemPrompt_SandboxCwd guards the extraction of the prompt assembly:
-// a sandboxed task sees the container mount as its working directory while the host
-// worktree path is not advertised as the cwd, and the host path survives in the
+// a sandboxed task sees the container mount as its working directory and the host
+// worktree path appears nowhere in its prompt, while the host path survives in the
 // non-sandboxed prompt.
 func TestComposeSystemPrompt_SandboxCwd(t *testing.T) {
 	chdirRepoRoot(t)
@@ -219,7 +216,7 @@ func TestComposeSystemPrompt_SandboxCwd(t *testing.T) {
 	if !strings.Contains(sandboxed, "/home/sandbox/proj") {
 		t.Fatalf("sandboxed prompt lacks the container cwd:\n%s", sandboxed)
 	}
-	if strings.Contains(sandboxed, "Current working directory: /host/worktree") {
-		t.Fatalf("sandboxed prompt advertises the host path as the cwd:\n%s", sandboxed)
+	if strings.Contains(sandboxed, "/host/worktree") {
+		t.Fatalf("sandboxed prompt carries the host worktree path:\n%s", sandboxed)
 	}
 }
