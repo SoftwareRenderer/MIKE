@@ -51,14 +51,20 @@ interface OwnFold {
     activity: boolean;
 }
 
+export type ReasoningFor = (entry: FoldEntry) => string | undefined;
+
+// ownReasoning is the reasoning a row carries itself.
+const ownReasoning: ReasoningFor = (entry) => entry.reasoningContent;
+
 /**
  * foldRows returns what each row shows, or null where there is nothing to fold. Consecutive activity rows —
- * tool calls and reasoning with no message of their own — share one line, and the first of them draws it: five
- * calls in a row read `5 tools used` once. The head stays the first row while the run grows, so the line's rate
- * keeps averaging one wait. `runIsOpen` answers whether the reader opened that run, the only reason a row
- * behind the line shows at all.
+ * tool calls and reasoning with no message of their own — share one line, and the first of them draws it:
+ * five calls in a row read `5 tools used` once. The head stays the first row while the run grows, so the
+ * line's rate keeps averaging one wait. `runIsOpen` answers whether the reader opened that run, the only
+ * reason a row behind the line shows at all. `reasoningFor` answers what reasoning a row holds, because a
+ * screen that reads rows it did not load knows the fetched text and the row does not.
  */
-export function foldRows(entries: FoldEntry[], runIsOpen: (headId: string) => boolean): (FoldRow | null)[] {
+export function foldRows(entries: FoldEntry[], runIsOpen: (headId: string) => boolean, reasoningFor: ReasoningFor = ownReasoning): (FoldRow | null)[] {
     const own = entries.map(ownFold);
     const rows: (FoldRow | null)[] = entries.map(() => null);
     let start = -1;
@@ -67,7 +73,7 @@ export function foldRows(entries: FoldEntry[], runIsOpen: (headId: string) => bo
         const headId = entries[start].id;
         const hidden = !runIsOpen(headId);
         for (let i = start; i < end; i++) {
-            rows[i] = i === start ? runHead(entries, own, start, end) : behindLine(headId, hidden);
+            rows[i] = i === start ? runHead(entries, own, start, end, reasoningFor) : behindLine(headId, hidden);
         }
         start = -1;
     };
@@ -86,7 +92,7 @@ export function foldRows(entries: FoldEntry[], runIsOpen: (headId: string) => bo
         closeRun(i);
         rows[i] = {
             headId: entries[i].id, drawsLine: true, hidden: false, speaks: true, shown: fold.shown, count: fold.count,
-            toolCalls: entries[i].toolCalls ?? [], reasoningChars: foldReasoningChars(entries[i]),
+            toolCalls: entries[i].toolCalls ?? [], reasoningChars: foldReasoningChars(entries[i], reasoningFor),
             working: fold.working, waiting: fold.waiting, waitedSince: fold.waitedSince,
         };
     }
@@ -95,7 +101,7 @@ export function foldRows(entries: FoldEntry[], runIsOpen: (headId: string) => bo
 }
 
 /** runHead builds the row that draws the line for a run: it holds every call and reasoning character behind it. */
-function runHead(entries: FoldEntry[], own: (OwnFold | null)[], start: number, end: number): FoldRow {
+function runHead(entries: FoldEntry[], own: (OwnFold | null)[], start: number, end: number, reasoningFor: ReasoningFor): FoldRow {
     const toolCalls: ToolCallInfo[] = [];
     let count = 0;
     let reasoningChars = 0;
@@ -106,7 +112,7 @@ function runHead(entries: FoldEntry[], own: (OwnFold | null)[], start: number, e
         const row = own[i]!;
         toolCalls.push(...(entries[i].toolCalls ?? []));
         count += row.count;
-        reasoningChars += foldReasoningChars(entries[i]);
+        reasoningChars += foldReasoningChars(entries[i], reasoningFor);
         working = working || row.working;
         waiting = waiting || row.waiting;
         if (row.waitedSince !== null && (waitedSince === null || row.waitedSince < waitedSince)) waitedSince = row.waitedSince;
@@ -209,8 +215,8 @@ function foldIsWorking(entry: FoldEntry, foldedCount: number): boolean {
  * foldReasoningChars counts the reasoning characters behind the line: the server's count when it withheld the
  * text, otherwise the text itself. A redacted read writes `[HIDDEN]`, which is not generated text.
  */
-function foldReasoningChars(entry: FoldEntry): number {
+function foldReasoningChars(entry: FoldEntry, reasoningFor: ReasoningFor): number {
     if (entry.reasoningPending) return Math.max(0, entry.reasoningPending.chars);
-    const text = entry.reasoningContent || '';
+    const text = reasoningFor(entry) || '';
     return text === '[HIDDEN]' ? 0 : Math.max(0, text.length);
 }

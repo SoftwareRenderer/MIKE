@@ -1,8 +1,9 @@
 <script lang="ts">
-    import { tick } from 'svelte';
-    import type { Thread, ChatEntry, LockWait, ChatTurn } from '$lib/types';
+    import { onDestroy, tick } from 'svelte';
+    import type { Thread, ChatEntry, ChatTurn } from '$lib/types';
+    import type { TranscriptStream } from '$lib/services/stream-state.svelte';
     import { advisoryLabel, type EntryMeta } from '$lib/utils/chat-entries';
-    import { foldRows, busyRunForFooter, nothingButLines, type FoldEntry, type FoldRow } from '$lib/utils/chat-fold';
+    import { foldRows, busyRunForFooter, nothingButLines, type FoldRow } from '$lib/utils/chat-fold';
     import { computeStickyHeader, turnLabel, type StickyTurn } from '$lib/utils/chat-sticky-header';
     import { scrollToLine } from '$lib/utils/settle-scroll';
     import { isAtBottom, type ChatFollow } from '$lib/composables/use-chat-follow.svelte';
@@ -26,13 +27,7 @@
         entryMetas,
         lastEntryIdx,
         threads,
-        awaitingResponse,
-        lockWait = null,
-        queuePosition,
-        queueEstimatedWait,
-        promptProgress,
-        retryCount,
-        retryError,
+        stream,
         isAgentSelected,
         taskStatus,
         taskExecutionState,
@@ -71,13 +66,8 @@
         entryMetas: EntryMeta[];
         lastEntryIdx: number;
         threads: Thread[];
-        awaitingResponse: boolean;
-        lockWait?: LockWait | null;
-        queuePosition: number;
-        queueEstimatedWait: number;
-        promptProgress: number;
-        retryCount: number;
-        retryError: string;
+        /** stream is this task's stream. The rows read the state they show from it. */
+        stream: TranscriptStream;
         isAgentSelected: () => boolean;
         taskStatus: string;
         taskExecutionState: string;
@@ -132,6 +122,15 @@
         onFetchTurnRows?: (entryId: string) => Promise<boolean>;
     } = $props();
 
+    // The stream fields the rows read, taken from the stream here rather than passed in one by one.
+    const awaitingResponse = $derived(stream.state.awaitingResponse);
+    const lockWait = $derived(stream.state.lockWait);
+    const queuePosition = $derived(stream.state.queuePosition);
+    const queueEstimatedWait = $derived(stream.state.queueEstimatedWait);
+    const promptProgress = $derived(stream.state.promptProgress);
+    const retryCount = $derived(stream.state.retryCount);
+    const retryError = $derived(stream.state.retryError);
+
     /** Whether the Changes panel is showing this checkpoint, so its band reads as the open one. */
     function changesOpen(commitHash?: string): boolean {
         return !!commitHash && commitHash === openCheckpointHash;
@@ -155,20 +154,6 @@
         };
     }
 
-    // The line counts the reasoning this browser has fetched, not only what the row still holds.
-    function foldInput(entry: ChatEntry): FoldEntry {
-        return {
-            id: entry.id,
-            role: entry.role,
-            isStreaming: entry.isStreaming,
-            content: entry.content,
-            hasReasoning: entry.hasReasoning,
-            reasoningContent: resolvedReasoningOverrides[entry.id] ?? entry.reasoningContent,
-            reasoningPending: entry.reasoningPending,
-            toolCalls: entry.toolCalls,
-        };
-    }
-
     /** runIsOpen says whether the reader has opened the run whose line `headId` draws. */
     function runIsOpen(headId: string): boolean {
         return focusExpandedOverrides[headId] === true;
@@ -178,7 +163,8 @@
     // can decide alone whether it draws one, or whether another row's line hides it.
     function foldViewsFor(list: ChatEntry[]): (FoldRow | null)[] {
         if (appStore.config?.focus_on_messages !== true) return list.map(() => null);
-        return foldRows(list.map(foldInput), runIsOpen);
+        // The rows go in as they are; only the reasoning this screen fetched itself is added.
+        return foldRows(list, runIsOpen, (entry) => resolvedReasoningOverrides[entry.id] ?? entry.reasoningContent);
     }
 
     const foldViews = $derived(foldViewsFor(entries));
@@ -456,14 +442,32 @@
         computeStickyFromScroll();
     }
 
-    /** handleCombinedScroll runs both jobs from one scroll listener: follow state and sticky header. */
+    /** handleCombinedScroll runs both jobs of the scroll listener. Follow reads the position the event
+     * reports, so it runs here. The sticky header measures prompt rows' boxes, and a scroll arrives faster
+     * than layout can answer, so its pass is coalesced to one per frame. A move this view wrote itself is
+     * still measured synchronously: nothing else reports that position. */
     function handleCombinedScroll() {
         follow.handleScroll();
-        computeStickyFromScroll();
+        scheduleStickyMeasure();
         if (chatScrollEl && hasEarlier && !loadingEarlier && atTopOfList(chatScrollEl.scrollTop, chatScrollEl.clientHeight)) {
             void onLoadEarlier?.();
         }
     }
+
+    let stickyFrame = 0;
+
+    function scheduleStickyMeasure() {
+        if (stickyFrame) return;
+        stickyFrame = requestAnimationFrame(() => {
+            stickyFrame = 0;
+            computeStickyFromScroll();
+        });
+    }
+
+    onDestroy(() => {
+        if (stickyFrame) cancelAnimationFrame(stickyFrame);
+        stickyFrame = 0;
+    });
 
     // One prompt is asked for once: a walk that answered nothing has nothing to bring back when the list changes
     // again. One walk runs at a time, so a prompt that moves while pages are landing waits for the walk in flight.

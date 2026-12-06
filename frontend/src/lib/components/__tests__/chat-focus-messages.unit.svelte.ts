@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import { tick } from 'svelte';
+import { transcriptStream } from './chat-entries-stream';
 
 // "Focus on messages" changes what the screen shows, not what the server sends: every byte a turn produced is
 // on screen or one click away. These tests name which bytes stay visible, what the one line says about the
@@ -39,22 +40,14 @@ function bandLines(container: HTMLElement): string[] {
 
 const baseProps = {
     lastEntryIdx: 0,
-    activeThreadId: 'main',
     threads: [],
-    awaitingResponse: false,
-    connected: true,
-    queuePosition: 0,
-    queueEstimatedWait: 0,
-    promptProgress: 0,
-    retryCount: 0,
-    retryError: '',
+    stream: transcriptStream(),
     isAgentSelected: () => false,
     taskStatus: 'in_progress',
     taskExecutionState: '',
     projectId: 'test-project',
     taskId: 'test-task',
     onDismissError: vi.fn(),
-    onRetryConnect: vi.fn(),
     onThreadSwitch: vi.fn(),
     onMsgDelete: vi.fn(),
     onMsgFork: vi.fn(),
@@ -386,7 +379,7 @@ describe('the line under the conversation', () => {
         appStore.config = { focus_on_messages: true } as Config;
         const container = renderRows(
             [activity(2, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true }), call('c2', 'bash', { isPending: true })] })],
-            { lockWait: { domain: 'worktree', seconds: 12 } },
+            { stream: transcriptStream({ lockWait: { domain: 'worktree', seconds: 12 } }) },
         );
         await flush();
 
@@ -437,7 +430,7 @@ describe('the line under the conversation', () => {
         appStore.config = {} as Config;
         const container = renderRows(
             [activity(1, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true })] })],
-            { awaitingResponse: true, taskExecutionState: 'running' },
+            { stream: transcriptStream({ awaitingResponse: true }), taskExecutionState: 'running' },
         );
         await flush();
 

@@ -862,6 +862,17 @@ row) with a page of `onLoadEarlier`. It is bounded at `FOLD_FILL_PAGES`, reset o
 because a thread of nothing but tool rows never grows tall enough to end the asking by itself. The reader's own
 scroll stays the ordinary way to a page; this is only the case where scrolling is impossible.
 
+**What one streamed token costs the fold is the rows' tool calls, not their text.** `ChatEntries.svelte` derives
+`foldViews` over the whole conversation, so every row's fields are read through the reactive store on every token.
+Measured over the real `foldRows` with 220 rows on screen, one token costs 1.6 ms. Keeping the row's text out of
+the read path leaves that unchanged, and reading the same fields untracked barely moves it; keeping the rows'
+*tool calls* out of it brings it to 0.4 ms. The cost is materialising `entry.toolCalls` and each call's fields,
+not scanning messages, and `untrack` cannot buy it back because the read itself is the price. A task opened
+normally sits far inside the figure — a window is 25 answers (`MESSAGE_JUMP_LIMIT`) — and the reader reaches it by
+paging back through roughly nine windows. Taking the 4× means keeping each call's count, its card-carrying calls
+and its open wait where the calls are written, beside `activeToolCalls` in
+`frontend/src/lib/services/stream-state.svelte.ts`, instead of deriving them from the rows each time.
+
 Tests: `frontend/src/lib/components/__tests__/chat-entries-folded-fill.unit.svelte.ts` for when the layout asks, and
 `make test-e2e SPECS=focus-messages-scroll` for the fold, the scroller's height and the wheel together — the spec
 opens a real task mid-tool-call, which is the condition no fixture stages.

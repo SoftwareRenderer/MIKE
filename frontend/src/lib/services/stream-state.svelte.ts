@@ -1,6 +1,28 @@
 import type { ChatEntry, LockWait, ToolCallInfo } from '$lib/types';
 import { findToolCall } from '$lib/utils/tool-call-lookup';
 
+/**
+ * TranscriptStreamState is what the transcript reads from the stream: the wait line, the queue and the retry
+ * notice. A shape rather than the class, because the transcript reads these and nothing else — forwarding each
+ * field as its own prop is a list someone has to keep in step with the row that wants it.
+ *
+ * @knipignore The transcript's test helper builds one; the screen names only `TranscriptStream`.
+ */
+export interface TranscriptStreamState {
+    readonly awaitingResponse: boolean;
+    readonly lockWait: LockWait | null;
+    readonly queuePosition: number;
+    readonly queueEstimatedWait: number;
+    readonly promptProgress: number;
+    readonly retryCount: number;
+    readonly retryError: string;
+}
+
+/** TranscriptStream is the stream as the transcript holds it: one object carrying that state. */
+export interface TranscriptStream {
+    readonly state: TranscriptStreamState;
+}
+
 /** StreamState holds every piece of stream-processing state, read directly as `stream.state` in templates. */
 export class StreamState {
     state = $state({
