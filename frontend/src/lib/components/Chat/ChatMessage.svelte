@@ -260,23 +260,25 @@
             {:else}
                 {@render standardContent()}
             {/if}
-            {#if stats && !foldedIntoLine}
-                <MessageStats {stats} />
-            {/if}
-            {#if content || hasReasoning || reasoningContent}
-                <MessageActions
-                    variant="assistant"
-                    timestampDisplay={foldedIntoLine ? '' : timestampInfo.display}
-                    timestampTooltip={timestampInfo.tooltip}
-                    hasContent={!!content}
-                    {isStreaming}
-                    isOptimistic={isOptimistic}
-                    onCopy={handleCopy}
-                    onRegenerate={onRegenerate}
-                    onEdit={onEditSummary ? startEdit : undefined}
-                    onDelete={foldedIntoLine ? undefined : onDelete}
-                    {copied}
-                />
+            {#if !foldedIntoLine}
+                {#if stats}
+                    <MessageStats {stats} />
+                {/if}
+                {#if content || hasReasoning || reasoningContent}
+                    <MessageActions
+                        variant="assistant"
+                        timestampDisplay={timestampInfo.display}
+                        timestampTooltip={timestampInfo.tooltip}
+                        hasContent={!!content}
+                        {isStreaming}
+                        isOptimistic={isOptimistic}
+                        onCopy={handleCopy}
+                        onRegenerate={onRegenerate}
+                        onEdit={onEditSummary ? startEdit : undefined}
+                        onDelete={onDelete}
+                        {copied}
+                    />
+                {/if}
             {/if}
         {/if}
     </div>

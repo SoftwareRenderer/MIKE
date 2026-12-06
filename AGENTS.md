@@ -208,7 +208,7 @@ make test-podman-state                                   # the image entrypoint'
 - **Focus on messages folds a run of tool work into one counted line, and never a tool that speaks to the
   person** — the line is the only way back to what it hides, so it is a button, not a label. Its wait row opens the
   run when pressed, and that opening is the screen's own: leaving the task folds it back. A row behind the line says
-  nothing else: no model stats, no timestamp, no delete.
+  nothing else: no model stats, no timestamp, no delete, no regenerate.
   `docs/api-contract.md → A folded turn is one line`.
 - **The composer's box grows by CSS, never by a height the component measured** — the draft reaches the box
   after it mounted, so a measured height is the height of an empty one.
