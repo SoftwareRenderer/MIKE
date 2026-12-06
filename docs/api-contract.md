@@ -812,12 +812,16 @@ the chip yields its own words rather than pushing the row wider.
 
 The two floats over the transcript's bottom edge — Jump to latest, and the wait for a window read — live in that
 pad as well. With the band down they float at the corners as they always did; with it up they are content at the
-end of the row, so the words yield to them and a float never lies over a control the band mounts.
+end of the row, so the words yield to them and a float never lies over a control the band mounts. Only their
+position is the row's: the box, the shadow, the entry animation and the distance from the edge are the corner's,
+so one control never reads as two. The row's own lower edge is the clip — its height is stated, so it cannot grow,
+and what of a shadow or the entry slide reaches past that edge is where the transcript ends.
 
 `frontend/tests/e2e/focus-messages-scroll.spec.ts` measures the scroller's height across a folded turn, and that
-the band stays one row of the token's height. It also measures that the band paints nothing but its chip, that a
-float never covers a control of the band and keeps the box it wears at the corner, and that the band is gone once
-the turn ends.
+the band stays one row of the token's height. It also measures that the band paints nothing but its chip, and that
+a float never covers a control of the band. The same float is then measured in both of its places — the box, the
+shadow, the entry animation and the inset from the edge must be one control's. And the band is gone once the turn
+ends.
 `provider-task-concurrency.spec.ts` measures that the longest sentence stays on its row.
 `make test-e2e SPECS=focus-messages-scroll` runs the first two.
 

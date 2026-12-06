@@ -137,13 +137,17 @@ function floatPlacement(page: Page) {
         const overlap = (a: Record<string, number>, b: Record<string, number>) =>
             a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         const controls = rects('.awaiting-llm .busy-reveal, .awaiting-llm .prioritize');
-        // The box a float wears, so the same control can be compared where it sits at rest.
+        // The box, the paint and the motion a float wears, plus how far it sits from the transcript's right
+        // edge — so the same control can be compared where it sits at rest.
+        const host = document.querySelector('.chat-messages-wrapper')!.getBoundingClientRect();
         const look = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel))
             .filter(el => el.getBoundingClientRect().height > 0)
             .map(el => {
                 const cs = getComputedStyle(el);
                 return `${Math.round(el.getBoundingClientRect().height)} ${cs.paddingTop} ${cs.paddingRight}`
-                    + ` ${cs.paddingBottom} ${cs.paddingLeft} ${cs.borderTopWidth} ${cs.borderTopLeftRadius}`;
+                    + ` ${cs.paddingBottom} ${cs.paddingLeft} ${cs.borderTopWidth} ${cs.borderTopLeftRadius}`
+                    + ` ${cs.boxShadow} ${cs.animationName} ${cs.animationDuration} ${cs.transitionProperty}`
+                    + ` edge:${Math.round(host.right - el.getBoundingClientRect().right)}px`;
             });
         const band = rects('.status-band');
         const floats = rects('.chat-jump-latest, .chat-pending');
@@ -353,7 +357,7 @@ test.describe('the band under a folded turn', () => {
         await wheelUp(page);
         const atRest = await floatPlacement(page);
         expect(atRest.latest.length, 'the Latest pill never came up at rest to compare against').toBe(1);
-        expect(atRest.latest, `the Latest pill is not the box it wears at the corner — band: ${JSON.stringify(floats.latest)}, corner: ${JSON.stringify(atRest.latest)}`)
+        expect(atRest.latest, `the Latest pill is not the control it is at the corner — band: ${JSON.stringify(floats.latest)}, corner: ${JSON.stringify(atRest.latest)}`)
             .toEqual(floats.latest);
     });
 });

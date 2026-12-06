@@ -152,6 +152,10 @@
         align-items: center;
         gap: 8px;
         height: var(--chat-status-row-h);
+        /* The row clips. What sits in it clips itself too — the sentence and the chip's words take an ellipsis,
+           the controls never shrink — so this edge is not what holds the height; it is where the two floats in
+           the row are cut off from the composer below them. Their shadow's last pixels and the bottom of the
+           entry slide fall here, at the transcript's own edge. */
         overflow: hidden;
         padding: 0 16px;
         background: transparent;
