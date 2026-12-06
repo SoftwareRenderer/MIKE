@@ -157,6 +157,16 @@ func (te *TaskExecutor) executeTool(ctx context.Context, name string, args map[s
 	return result, ok
 }
 
+// doubleEncodedText returns the text a JSON string holds: some agents send their argument object
+// encoded once more. ok is false when s is not a non-empty JSON string.
+func doubleEncodedText(s string) (string, bool) {
+	var inner string
+	if err := json.Unmarshal([]byte(s), &inner); err != nil || inner == "" {
+		return "", false
+	}
+	return inner, true
+}
+
 // parseToolArgs turns a call's argument text into the map the tool runs on. Nothing a rejected decode
 // wrote is handed on: the reader fills its destination as it goes, so a text that fails part way
 // leaves a map holding the members it reached, and a tool must not run on those.
@@ -171,10 +181,9 @@ func parseToolArgs(s string) map[string]any {
 		return result
 	}
 	result = make(map[string]any)
-	var innerStr string
-	if err2 := json.Unmarshal([]byte(s), &innerStr); err2 == nil && innerStr != "" {
+	if inner, ok := doubleEncodedText(s); ok {
 		var unwrapped map[string]any
-		if err3 := json.Unmarshal([]byte(innerStr), &unwrapped); err3 == nil {
+		if err3 := json.Unmarshal([]byte(inner), &unwrapped); err3 == nil {
 			return unwrapped
 		}
 	}

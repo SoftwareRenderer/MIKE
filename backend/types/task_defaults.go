@@ -1,9 +1,7 @@
 package types
 
-// ApplyTaskCreationDefaults sets auto_commit, auto_merge and subtasks_auto_merge on a new task
-// from the config defaults and, when a parent is given, from that parent. The order is config
-// defaults, then parent inheritance, then the prerequisite guard: a task that auto-merges also
-// auto-commits.
+// ApplyTaskCreationDefaults sets auto_commit, auto_merge and subtasks_auto_merge on a new task from
+// the config defaults, then from the parent when one is given, then EnforceAutoMergePrerequisite().
 //
 // A field named in skipFields is not overwritten, which is how a caller keeps the value the client
 // sent. A nil skipFields applies every default.
@@ -35,6 +33,12 @@ func ApplyTaskCreationDefaults(task *Task, cfg *Config, parent *Task, skipFields
 		}
 	}
 
+	EnforceAutoMergePrerequisite(task)
+}
+
+// EnforceAutoMergePrerequisite makes an auto-merging task auto-commit: a merge of an uncommitted
+// worktree would merge nothing. Every writer of AutoMerge ends here.
+func EnforceAutoMergePrerequisite(task *Task) {
 	if task.AutoMerge {
 		task.AutoCommit = true
 	}
