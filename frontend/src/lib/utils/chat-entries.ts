@@ -436,6 +436,7 @@ export function buildEntriesFromMessages(
             severity: m.severity,
             kind: m.kind,
             reasoningContent: m.reasoning_content, hasReasoning: m.has_reasoning,
+            reasoningRowId: m.reasoning_content ? m.id : undefined,
             attachments: parsedAttachments, isStreaming: false, createdAt: m.created_at,
         };
 
@@ -524,7 +525,7 @@ export function mergeLoadedHistory(
             const shared = new Set(calls.map(tc => tc.toolId));
             const host = merged.findIndex(x => x.toolCalls?.some(tc => shared.has(tc.toolId)));
             if (host === -1) {
-                merged.push({ ...e, toolCalls: missing, content: '', reasoningContent: undefined, hasReasoning: false, stats: undefined });
+                merged.push({ ...e, toolCalls: missing, content: '', reasoningContent: undefined, hasReasoning: false, reasoningRowId: undefined, stats: undefined });
             } else {
                 merged[host] = { ...merged[host]!, toolCalls: [...merged[host]!.toolCalls!, ...missing] };
             }

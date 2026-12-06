@@ -148,6 +148,7 @@
         return {
             reasoningContent: entry.reasoningContent,
             hasReasoning: entry.hasReasoning,
+            reasoningRowId: entry.reasoningRowId,
             reasoningPending: entry.reasoningPending,
             collapseReasoning: appStore.config?.collapse_reasoning === true,
             fold: row && { ...row, expanded: focusExpandedOverrides[row.headId] === true, working: row.working && !speaksBelow(row) },

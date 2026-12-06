@@ -27,6 +27,8 @@
         content: string;
         reasoningContent?: string;
         hasReasoning?: boolean;
+        /** The prop of the same name on ReasoningBlock. */
+        reasoningRowId?: string;
         reasoningPending?: { chars: number };
         isStreaming?: boolean;
         isOptimistic?: boolean;
@@ -68,7 +70,7 @@
     /** FoldView is a row's FoldRow with its run's open state, which the conversation reads by head id. */
     type FoldView = FoldRow & { expanded: boolean };
 
-    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false, fold = null, onFocusToggle = () => {} }: Props = $props();
+    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningRowId, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false, fold = null, onFocusToggle = () => {} }: Props = $props();
 
     let isEditing = $state(false);
     let isSubmitting = $state(false);
@@ -301,8 +303,8 @@
             <ReasoningBlock
                 reasoningContent={reasoningContent}
                 {hasReasoning}
+                {reasoningRowId}
                 {reasoningPending}
-                {messageId}
                 {projectId}
                 taskId={msgTaskId}
                 {isStreaming}
@@ -336,8 +338,8 @@
     <ReasoningBlock
         reasoningContent={reasoningContent}
         {hasReasoning}
+        {reasoningRowId}
         {reasoningPending}
-        {messageId}
         {projectId}
         taskId={msgTaskId}
         {isStreaming}

@@ -230,6 +230,9 @@ export interface ChatEntry {
      * prices that count into a rate; it is dropped with `isStreaming`.
      */
     reasoningPending?: { chars: number };
+    /** ReasoningRowId is the stored row whose full read holds this row's withheld reasoning. The frame that
+     * closes a collapsed call names it; a row read from the server is its own. */
+    reasoningRowId?: string;
     isStreaming?: boolean;
     threadId?: string;
     buildLog?: {
