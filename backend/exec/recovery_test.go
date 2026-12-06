@@ -80,6 +80,7 @@ type fakeSandboxMgr struct {
 	allStops    []func()
 	createErr   error
 	createCalls int
+	createPorts []types.AssignedPort
 	stopCalls   int
 	getCalls    int
 }
@@ -140,7 +141,7 @@ func (f *fakeSandboxMgr) Create(taskID, worktreePath string, project *types.Proj
 		return nil, f.createErr
 	}
 	f.spawnLocked()
-	return nil, nil
+	return f.createPorts, nil
 }
 
 // cleanup tears down every mock agent goroutine spawned during the test.
@@ -277,6 +278,62 @@ func TestRecoverBridgeForTask_Tier2RecreateRunningContainer(t *testing.T) {
 	}
 	if !strings.Contains(out, "hello") {
 		t.Errorf("bash output = %q, want %q", out, "hello\n")
+	}
+}
+
+// The row and its broadcast must carry the host ports of the container recovery just created. The
+// fixture therefore hands back a different port on each Create.
+func TestRecoverBridgeForTaskRecordsTheRecreatedContainersPorts(t *testing.T) {
+	t.Parallel()
+	te, s := newTestExecutorWithStore(t)
+	f := newFakeSandboxMgr("task-recover-ports")
+	defer f.cleanup()
+	setup, state := recoveryTestSetup(t, "task-recover-ports")
+	const projID = "recover-ports-proj"
+	setup.projectID = projID
+	setup.task.ProjectID = projID
+	setup.task.Status = types.StatusInProgress
+	if err := s.CreateProject(&types.Project{ID: projID, Name: projID, Path: setup.project.Path}); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	if err := s.CreateTask(setup.task); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+
+	f.mu.Lock()
+	f.createPorts = []types.AssignedPort{{HostPort: 41000, ContainerPort: 8080, HostIP: "127.0.0.1"}}
+	f.mu.Unlock()
+	if _, err := f.Create(setup.task.ID, setup.worktreePath, setup.project, sandbox.SandboxOpts{}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	client0, err := f.GetClient(setup.task.ID)
+	if err != nil {
+		t.Fatalf("GetClient: %v", err)
+	}
+	state.sandboxExec, state.sandboxExecStream, state.sandboxRead, state.sandboxWrite, state.sandboxEdit = makeSandboxCallbacks(setup.task.ID, client0)
+
+	// The agent is gone, so recovery recreates the container and its host ports.
+	if err := client0.Close(); err != nil {
+		t.Fatalf("close client: %v", err)
+	}
+	f.mu.Lock()
+	f.agentAlive = false
+	f.createPorts = []types.AssignedPort{{HostPort: 41123, ContainerPort: 8080, HostIP: "127.0.0.1"}}
+	f.mu.Unlock()
+
+	if !te.recoverBridgeForTask(f, setup, state, "img", nil) {
+		t.Fatal("expected recovery to succeed")
+	}
+
+	row, err := s.GetTask(projID, setup.task.ID)
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	if len(row.AssignedPorts) != 1 || row.AssignedPorts[0].HostPort != 41123 {
+		t.Errorf("stored assigned_ports = %+v, want the recreated container's port 41123", row.AssignedPorts)
+	}
+	if len(setup.task.AssignedPorts) != 1 || setup.task.AssignedPorts[0].HostPort != 41123 {
+		t.Errorf("the row the board is sent = %+v, want port 41123", setup.task.AssignedPorts)
 	}
 }
 

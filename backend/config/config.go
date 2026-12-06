@@ -433,7 +433,6 @@ type configResponse struct {
 	// StatsResetRestricted is MIKE_RESTRICT_STAT_RESET: Settings hides the reset because the server
 	// refuses it.
 	StatsResetRestricted bool `json:"stats_reset_restricted"`
-	EncryptionEnabled    bool `json:"encryption_enabled"`
 	// TLSCAAvailable tells the UI to offer the CA download (GET /api/tls/ca). The CA's path is not
 	// published: the route already knows where it lives.
 	TLSCAAvailable bool `json:"tls_ca_available"`
@@ -553,7 +552,6 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 		ReclaimIdleSandbox:            cfg.ReclaimIdleSandbox,
 		LoopBreaker:                   cfg.LoopBreaker,
 		KeyboardShortcuts:             normalizeKeyboardShortcuts(cfg.KeyboardShortcuts),
-		EncryptionEnabled:             cs.box != nil,
 		TLSCAAvailable:                cs.tlsCAAvailable,
 		FileSizeLimitMB:               cs.fileSizeLimitMB,
 		MemoryBudgetMB:                cs.memoryBudgetMB,

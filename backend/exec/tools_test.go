@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1180,5 +1182,32 @@ func TestExecuteTool_RecoveryReturnsFalse(t *testing.T) {
 	}
 	if result != "Error: broken pipe" {
 		t.Errorf("unexpected error: %q", result)
+	}
+}
+
+// TestParseToolArgs covers the shapes a call's argument text arrives in, including the double-encoded
+// object an agent may send.
+func TestParseToolArgs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args string
+		want map[string]any
+	}{
+		{name: "object", args: `{"path":"a.go"}`, want: map[string]any{"path": "a.go"}},
+		{name: "no arguments", args: `{}`, want: map[string]any{}},
+		{name: "empty", args: ``, want: map[string]any{}},
+		{name: "encoded once more", args: strconv.Quote(`{"path":"b.go"}`), want: map[string]any{"path": "b.go"}},
+		{name: "doubled opening brace", args: `{{"path":"c.go"}`, want: map[string]any{"path": "c.go"}},
+		{name: "still arriving", args: `{"path":"d.go"`, want: map[string]any{}},
+		{name: "encoded once more and still arriving", args: strconv.Quote(`{"path":"e.go"`),
+			want: map[string]any{"raw": strconv.Quote(`{"path":"e.go"`)}},
+		{name: "not arguments", args: `plain prose`, want: map[string]any{"raw": "plain prose"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseToolArgs(tc.args); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("parseToolArgs(%q) = %#v, want %#v", tc.args, got, tc.want)
+			}
+		})
 	}
 }
