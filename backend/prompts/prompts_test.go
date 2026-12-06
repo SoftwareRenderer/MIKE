@@ -88,11 +88,21 @@ func TestRenderSystemPrompt_ShippedTemplates(t *testing.T) {
 
 			// The mode branch is the reason base.tmpl is rendered by name:
 			// Execute() would run the alphabetically-first file instead and a
-			// new template could hijack the system prompt.
-			if got := strings.Contains(out, "Plan-First Workflow"); got != tc.planMode {
+			// new template could hijack the system prompt. A section is matched
+			// against itself rendered from the core file that defines it, so a
+			// rewording of the prose is not a regression; the empty guard and the
+			// act-mode case keep the match from passing by rendering nothing.
+			dir := promptDir()
+			planSection := coreRendered(t, []string{filepath.Join(dir, "plan-mode.tmpl")}, "plan-mode", data)
+			exploreSection := coreRendered(t, []string{filepath.Join(dir, "explore-mode.tmpl")}, "explore-mode", data)
+			if planSection == "" || exploreSection == "" {
+				t.Fatalf("a core mode section rendered empty (plan=%d bytes, explore=%d bytes), so the presence checks below prove nothing",
+					len(planSection), len(exploreSection))
+			}
+			if got := strings.Contains(out, planSection); got != tc.planMode {
 				t.Errorf("plan-mode section present = %v, want %v", got, tc.planMode)
 			}
-			if got := strings.Contains(out, "NEVER use create_task unless"); got != tc.exploreMode {
+			if got := strings.Contains(out, exploreSection); got != tc.exploreMode {
 				t.Errorf("explore-mode section present = %v, want %v", got, tc.exploreMode)
 			}
 		})
