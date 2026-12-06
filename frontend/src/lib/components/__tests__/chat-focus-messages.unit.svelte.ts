@@ -569,6 +569,8 @@ describe('pressing the wait row opens the run', () => {
 
 describe('what a folded row leaves off the screen', () => {
     const DELETE = 'button[aria-label="Delete message and all following messages"]';
+    // Only the conversation's last row is offered a regenerate.
+    const REGENERATE = 'button[aria-label="Regenerate response"]';
 
     it('drops the stats, the time and the delete from a row of nothing but activity', async () => {
         appStore.config = { focus_on_messages: true } as Config;
@@ -579,6 +581,26 @@ describe('what a folded row leaves off the screen', () => {
         expect(container.querySelectorAll('.message-stats')).toHaveLength(0);
         expect(container.querySelectorAll('.message-timestamp')).toHaveLength(0);
         expect(container.querySelectorAll(DELETE)).toHaveLength(0);
+    });
+
+    it('offers no click whose content sits behind the line, and no strip to hold one', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        // Reasoning alone keeps an actions strip mounted on a row with no text, so the strip is a second claim.
+        const container = renderRows([activity(1)]);
+        await flush();
+
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
+        expect(container.querySelectorAll(REGENERATE)).toHaveLength(0);
+        expect(container.querySelectorAll('.message-actions')).toHaveLength(0);
+    });
+
+    it('offers none on a row another row’s line hides', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const container = renderRows([activity(1), activity(1)]);
+        await flush();
+
+        expect(container.querySelectorAll(REGENERATE)).toHaveLength(0);
+        expect(container.querySelectorAll('.message-actions')).toHaveLength(0);
     });
 
     it('keeps them on a row that has a message of its own', async () => {
@@ -601,16 +623,7 @@ describe('what a folded row leaves off the screen', () => {
         expect(container.querySelectorAll('.message-stats')).toHaveLength(2);
         expect(container.querySelectorAll(DELETE)).toHaveLength(2);
         expect(container.querySelectorAll('.message-timestamp')).toHaveLength(2);
-    });
-
-    it('keeps regenerate where it drops delete', async () => {
-        appStore.config = { focus_on_messages: true } as Config;
-        const container = renderRows([activity(1), activity(1)]);
-        await flush();
-
-        // Regenerate acts on the turn, and only the conversation's last row is offered one.
-        expect(container.querySelectorAll('button[aria-label="Regenerate response"]')).toHaveLength(1);
-        expect(container.querySelectorAll(DELETE)).toHaveLength(0);
+        expect(container.querySelectorAll(REGENERATE)).toHaveLength(1);
     });
 });
 

@@ -1053,6 +1053,10 @@ func conflictTask(t *testing.T, name string, autoMerge bool) (*Server, string, s
 		t.Fatalf("create task: %d %s", taskRR.Code, taskRR.Body.String())
 	}
 	taskID := mustJSON[map[string]any](t, taskRR.Body)["id"].(string)
+	// A commit on a conflicted task hands the task to the executor, so this fixture leaves a turn running.
+	// StopTask waits for its goroutine: that turn's git work writes under the repo in t.TempDir, and a
+	// removal that races it fails with "directory not empty".
+	t.Cleanup(func() { _ = s.executor.StopTask(taskID) })
 	// The conflict path reports these settings back, so the fixture has to have set them.
 	if got := getTask(t, s, projID, taskID)["auto_merge"]; got != autoMerge {
 		t.Fatalf("the fixture stored auto_merge=%v, want %v", got, autoMerge)

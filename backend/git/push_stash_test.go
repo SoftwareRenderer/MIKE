@@ -6,8 +6,6 @@ package git
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -71,24 +69,28 @@ func TestPushStashWithNothingToStashNamesNoEntry(t *testing.T) {
 }
 
 // Why git refused has to survive into the error: it is what the user is shown when a switch or a fork is
-// refused. A lock held by another git process is the ordinary way this happens.
+// refused. The injection must be a refusal git states in its own words: `git stash push` swallows the output of
+// its children, so an index lock is refused in silence, while a blocked stash ref is refused by `stash` proper.
 func TestPushStashCarriesGitReason(t *testing.T) {
 	repoDir, _, _, _, _, wm := setupStashTest(t)
 	writeFile(t, repoDir, "task.txt", "in-flight work\n")
+	release := blockStashRef(t, repoDir)
+	defer release()
 
-	gitDir := strings.TrimSpace(runGitOutput(t, repoDir, "rev-parse", "--absolute-git-dir"))
-	lock := filepath.Join(gitDir, "index.lock")
-	if err := os.WriteFile(lock, nil, 0o644); err != nil {
-		t.Fatalf("block git: %v", err)
+	// Read the reason off git rather than quoting it: the claim is that MIKE carries what git said, not that
+	// git says this particular sentence.
+	raw, _ := Command(repoDir, "stash", "push", "-u", "-m", "mike-switch-task").CombinedOutput()
+	reason := strings.TrimSpace(string(raw))
+	if reason == "" {
+		t.Fatal("git refused the blocked stash ref without saying why, so there is no reason to carry")
 	}
+
 	_, err := wm.PushStash(repoDir, "mike-switch-task")
-	_ = os.Remove(lock)
-
 	if err == nil {
-		t.Fatal("PushStash succeeded with the index locked")
+		t.Fatal("PushStash succeeded with the stash ref blocked")
 	}
-	if !strings.Contains(err.Error(), "index.lock") {
-		t.Errorf("error %q does not say why git refused", err)
+	if !strings.Contains(err.Error(), reason) {
+		t.Errorf("error %q does not say why git refused (%q)", err, reason)
 	}
 }
 
