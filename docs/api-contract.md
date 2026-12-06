@@ -816,7 +816,8 @@ end of the row, so the words yield to them and a float never lies over a control
 
 `frontend/tests/e2e/focus-messages-scroll.spec.ts` measures the scroller's height across a folded turn, and that
 the band stays one row of the token's height. It also measures that the band paints nothing but its chip, that a
-float never covers a control of the band, and that the band is gone once the turn ends.
+float never covers a control of the band and keeps the box it wears at the corner, and that the band is gone once
+the turn ends.
 `provider-task-concurrency.spec.ts` measures that the longest sentence stays on its row.
 `make test-e2e SPECS=focus-messages-scroll` runs the first two.
 

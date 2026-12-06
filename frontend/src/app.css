@@ -209,8 +209,9 @@ input[type="number"] {
     /* Chat status band — the lines under the transcript (`Chat/QueueIndicator.svelte`). The band is mounted
        only while the task has work to report, and a row it holds keeps this height whether or not it has
        anything to say: the band's height is height the transcript's scroller loses, and a scroller that
-       resizes mid-turn moves the rows a reader is following. */
-    --chat-status-row-h: 30px;
+       resizes mid-turn moves the rows a reader is following. It is the 32px of the tallest control the row
+       holds — Jump to latest, which is one size wherever it sits — so no control is clipped to fit. */
+    --chat-status-row-h: 32px;
 
     /* Radii */
     --radius-xs: 2px;
