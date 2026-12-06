@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"mike/backend/httputil"
+	"mike/backend/prompts"
 	"mike/backend/types"
 )
 
@@ -247,8 +248,11 @@ func TestGenerateCommitMessage_AssistedByFollowsTheProject(t *testing.T) {
 }
 
 // TestGenerateCommitMessage_SendsTheRenderedTemplate: the instructions come from
-// prompts/commit_message.tmpl and the transcript from its user half. "Output ONLY the commit message"
-// exists in no Go file, so a prompt rebuilt in Go fails here.
+// prompts/commit_message.tmpl and the transcript from its user half. The system half is compared with the
+// renderer's own output — the template reads no field of CommitMessageData, so its whole render is the
+// system prompt whatever the transcript holds — so a prompt rebuilt in Go fails here. Pinning one sentence
+// of it would not: the only Go-built prompt sharing that wording, checkpointLabelPrompt in
+// backend/exec/context.go, differs from it by its noun alone.
 func TestGenerateCommitMessage_SendsTheRenderedTemplate(t *testing.T) {
 	te, task := commitTrailerExecutor(t, nil, "Fix the parser flush", nil)
 	for _, seed := range []struct{ id, role, content string }{
@@ -274,8 +278,12 @@ func TestGenerateCommitMessage_SendsTheRenderedTemplate(t *testing.T) {
 	if len(sent) != 2 || sent[0].Role != "system" || sent[1].Role != "user" {
 		t.Fatalf("the generator was sent %d messages: %+v", len(sent), sent)
 	}
-	if !strings.Contains(sent[0].Content, "Output ONLY the commit message") {
-		t.Errorf("system prompt is not the template's text: %.120q", sent[0].Content)
+	wantSystem, _, err := prompts.RenderCommitMessagePrompt(prompts.CommitMessageData{})
+	if err != nil {
+		t.Fatalf("render the commit-message template: %v", err)
+	}
+	if sent[0].Content != wantSystem {
+		t.Errorf("system prompt is not the template's whole render:\ngot:\n%s\nwant:\n%s", sent[0].Content, wantSystem)
 	}
 	if !strings.Contains(sent[1].Content, "Pinned the flush window in the writer.") {
 		t.Errorf("user message lost the transcript: %.120q", sent[1].Content)
