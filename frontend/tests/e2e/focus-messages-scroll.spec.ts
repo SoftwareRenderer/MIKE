@@ -98,6 +98,7 @@ function bandMeasure(page: Page) {
             top: scroller.scrollTop,
             rows,
             rowH: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-status-row-h'))),
+            inset: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-float-inset'))),
         };
     });
 }
@@ -144,10 +145,12 @@ function floatPlacement(page: Page) {
             .filter(el => el.getBoundingClientRect().height > 0)
             .map(el => {
                 const cs = getComputedStyle(el);
-                return `${Math.round(el.getBoundingClientRect().height)} ${cs.paddingTop} ${cs.paddingRight}`
+                const r = el.getBoundingClientRect();
+                return `${Math.round(r.height)} ${cs.paddingTop} ${cs.paddingRight}`
                     + ` ${cs.paddingBottom} ${cs.paddingLeft} ${cs.borderTopWidth} ${cs.borderTopLeftRadius}`
                     + ` ${cs.boxShadow} ${cs.animationName} ${cs.animationDuration} ${cs.transitionProperty}`
-                    + ` edge:${Math.round(host.right - el.getBoundingClientRect().right)}px`;
+                    + ` edge:${Math.round(host.right - r.right)}px`
+                    + ` bottom:${Math.round(host.bottom - r.bottom)}px`;
             });
         const band = rects('.status-band');
         const floats = rects('.chat-jump-latest, .chat-pending');
@@ -305,7 +308,8 @@ test.describe('the band under a folded turn', () => {
             record(now);
             expect(now.rows, `the band lost its row at sample ${sample}`).toHaveLength(1);
             now.rows.forEach((row, i) => {
-                expect(row.height, `the band's row changed height at sample ${sample}`).toBe(now.rowH);
+                expect(row.height, `the band's row changed height at sample ${sample}`)
+                    .toBe(now.rowH + now.inset);
                 expect(row.pad, `the band does not start its row at its own edge: ${JSON.stringify(row)}`).toBe(16);
                 if (!row.says) {
                     expect(row.controls, `the band left something to click with nothing to say`).toBe(0);

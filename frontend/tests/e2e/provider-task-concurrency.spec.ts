@@ -100,6 +100,7 @@ async function bandShape(page: Page) {
       viewport: scroller.clientHeight,
       rowHeight: row ? Math.round(row.getBoundingClientRect().height) : 0,
       rowToken: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-status-row-h'))),
+      inset: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-float-inset'))),
       // Where the sentence sits inside its row. `focus-messages-scroll.spec.ts` pins the same edge for the
       // folded run's row.
       textEdge: label
@@ -177,10 +178,11 @@ test.describe.serial('Provider Task Concurrency', () => {
     await navigateToTask(page, task2);
     await expect(page.locator('.awaiting-llm')).toContainText(/position \d+ in queue/, { timeout: 15000 });
 
-    // The longest sentence the band says, and its button, on one row of one height. A sentence that wrapped, or a
-    // control squeezed by the sentence instead of yielding to it, takes height from the transcript above the band.
+    // The longest sentence the band says, and its button, on one line of one height above the floats' inset. A
+    // sentence that wrapped, or a control squeezed by the sentence instead of yielding to it, takes height from
+    // the transcript above the band.
     const queued = await bandShape(page);
-    expect(queued.rowHeight, 'the queue row is not exactly one band row').toBe(queued.rowToken);
+    expect(queued.rowHeight, 'the queue row is not exactly one band row').toBe(queued.rowToken + queued.inset);
     expect(queued.label, 'the wait sentence may wrap, or is not clipped where it overflows').toEqual({
         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: '0px',
     });

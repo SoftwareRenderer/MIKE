@@ -213,6 +213,10 @@ input[type="number"] {
        holds — Jump to latest, which is one size wherever it sits — so no control is clipped to fit. */
     --chat-status-row-h: 32px;
 
+    /* How far the band's controls and the two floats over the transcript sit from the edge they belong to.
+       One measurement, so the Latest button is 12px off the bottom wherever it is mounted. */
+    --chat-float-inset: 12px;
+
     /* Radii */
     --radius-xs: 2px;
     --radius-sm: 4px;

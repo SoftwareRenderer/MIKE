@@ -797,12 +797,14 @@ over what the reader cannot see. Opening the line restores the normal layout, in
 included.
 
 The band under the conversation belongs to the turn, not to the task. It is mounted while the task has work to
-report (`bandInPlay` in `ChatEntries.svelte`) and takes no room at rest. It is one row at `--chat-status-row-h`
-(`frontend/src/app.css`), an overlay rather than a row of the layout. The transcript keeps a pad at its bottom
-edge (`--chat-status-band-h` on `.chat-content`) exactly as tall as the row, so nothing the turn does changes the
-scroller's box. A pad that came and went per tool cycle would move the rows under a reader the follow tracker is
-pinning (`frontend/src/lib/composables/use-chat-follow.svelte.ts`); a task at rest has no followed reader, so it
-keeps no pad.
+report (`bandInPlay` in `ChatEntries.svelte`) and takes no room at rest. Its one line is `--chat-status-row-h`
+(`frontend/src/app.css`), an overlay rather than a row of the layout. Below that line the band's box carries
+`--chat-float-inset`, so the band reaches the transcript's bottom edge while its controls keep the inset they are
+born with. The transcript keeps a pad at that edge (`--chat-status-band-h` on `.chat-content`) exactly as tall as
+the band's box, so nothing the turn does changes the scroller's box. A pad that came and went per tool cycle would
+move the rows under a reader the follow tracker is pinning
+(`frontend/src/lib/composables/use-chat-follow.svelte.ts`); a task at rest has no followed reader, so it keeps no
+pad.
 
 The row holds both answers. The wait for the model and the run's own work are never up in the same frame, and the
 pair that is — a lock wait beside the run's chip — fits beside it. What is not said is simply not rendered, so a
@@ -813,15 +815,15 @@ the chip yields its own words rather than pushing the row wider.
 The two floats over the transcript's bottom edge — Jump to latest, and the wait for a window read — live in that
 pad as well. With the band down they float at the corners as they always did; with it up they are content at the
 end of the row, so the words yield to them and a float never lies over a control the band mounts. Only their
-position is the row's: the box, the shadow, the entry animation and the distance from the edge are the corner's,
-so one control never reads as two. The row's own lower edge is the clip — its height is stated, so it cannot grow,
-and what of a shadow or the entry slide reaches past that edge is where the transcript ends.
+position is the row's: the box, the shadow, the entry animation and the `--chat-float-inset` off the edge below
+them are the corner's, so one control never reads as two. The row's own box is what holds that inset, which is why
+it clips nothing of a float and still holds one height.
 
 `frontend/tests/e2e/focus-messages-scroll.spec.ts` measures the scroller's height across a folded turn, and that
-the band stays one row of the token's height. It also measures that the band paints nothing but its chip, and that
-a float never covers a control of the band. The same float is then measured in both of its places — the box, the
-shadow, the entry animation and the inset from the edge must be one control's. And the band is gone once the turn
-ends.
+the band stays one line of the token's height above the floats' inset. It also measures that the band paints
+nothing but its chip, and that a float never covers a control of the band. The same float is then measured in both
+of its places — the box, the shadow, the entry animation and the inset from the edge below and beside it must be
+one control's. And the band is gone once the turn ends.
 `provider-task-concurrency.spec.ts` measures that the longest sentence stays on its row.
 `make test-e2e SPECS=focus-messages-scroll` runs the first two.
 
