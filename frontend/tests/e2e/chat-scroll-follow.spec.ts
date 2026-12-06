@@ -379,7 +379,7 @@ test.describe('Following a streamed answer', () => {
         // pin lands, or the pin lands over it and reads as the answer re-pinning a reader who left. The indicator
         // is "request sent, nothing back yet", and `slow-start` holds the first chunk for 3s, so this is a
         // window in seconds rather than the milliseconds a 1ms fixture would leave.
-        await expect(page.locator('.awaiting-llm'), 'the turn is in flight').toBeVisible({ timeout: 60000 });
+        await expect(page.locator('.awaiting-llm .wait-label'), 'the turn is in flight').toBeVisible({ timeout: 60000 });
 
         // The reader leaves the bottom while tokens are arriving. The wheel follows the pointer, not the
         // selector, so the pointer goes where the recorder measured the scroller; three strokes of -300 clear the

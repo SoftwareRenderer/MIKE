@@ -102,7 +102,7 @@ describe('QueueIndicator busy line', () => {
     it('says nothing when neither a wait nor a busy run is due', () => {
         const { container } = render(QueueIndicator, { ...base, showWait: false, busy: null });
         expect(said(container)).toEqual([]);
-        // The reserved box is not a control: nothing to tab into and nothing to announce.
+        // The empty row is not a control: nothing to tab into and nothing to announce.
         expect(container.querySelector('.awaiting-llm button, .awaiting-llm .spinner')).toBeNull();
     });
 
@@ -116,12 +116,14 @@ describe('QueueIndicator busy line', () => {
         expect(onBusyReveal).toHaveBeenCalledTimes(1);
     });
 
-    it('puts the wait line above the busy line when both are due', () => {
+    it('puts the wait and the run in the one row when both are due', () => {
         const { container } = render(QueueIndicator, { ...base, lockWait: { domain: 'worktree', seconds: 12 }, busy });
         const lines = said(container);
-        expect(lines).toHaveLength(2);
+        expect(lines).toHaveLength(1);
+        // The order the reader takes them in: why the turn is held, then that it works.
+        expect(lines[0].indexOf('this task is still working')).toBeLessThan(lines[0].indexOf('Processing'));
         expect(lines[0]).toContain('this task is still working');
-        expect(lines[1]).toContain('Processing');
+        expect(lines[0]).toContain('Processing');
     });
 
     // The other state the row reports: the run stopped generating and waits on a tool of its own.

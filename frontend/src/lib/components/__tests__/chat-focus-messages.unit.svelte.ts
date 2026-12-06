@@ -382,7 +382,7 @@ describe('a run of activity rows', () => {
 });
 
 describe('the line under the conversation', () => {
-    it('stacks the wait line above the producing line when a lock holds the turn', async () => {
+    it('says why the turn is held and that it still works, in the one row', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const container = renderRows(
             [activity(2, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true }), call('c2', 'bash', { isPending: true })] })],
@@ -390,13 +390,13 @@ describe('the line under the conversation', () => {
         );
         await flush();
 
-        // The running tool holds the worktree lock, so a click elsewhere waits on it. The two lines answer
-        // different questions, so neither is dropped.
+        // The running tool holds the worktree lock, so a click elsewhere waits on it. The two answers name
+        // different things, so neither is dropped, and the row holds both.
         const lines = bandLines(container);
-        expect(lines).toHaveLength(2);
+        expect(lines).toHaveLength(1);
         expect(lines[0]).toContain('this task is still working');
         expect(lines[0]).toContain('12s');
-        expect(lines[1]).toContain('Processing');
+        expect(lines[0]).toContain('Processing');
     });
 
     it('says nothing under the conversation when neither a wait nor a producing run is due', async () => {
@@ -409,40 +409,40 @@ describe('the line under the conversation', () => {
     });
 
     // Within a turn the band's boxes never come and go: a box that appeared or went took height from the rows
-    // above it. They belong to the turn's mount, not to the state that fills one.
-    it('keeps the rows it reserves laid out, and empty ones unreachable', async () => {
+    // above it. It belongs to the turn's mount, not to the state that fills it.
+    it('keeps one row through a turn, and nothing at rest', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const { container, rerender } = renderLive([activity(2)], { turnInFlight: true });
         await flush();
 
-        // Folded and running, the band holds the wait line and the folded run's row.
+        // Running with nothing to report yet: the row stands, empty, holding nothing to click.
         const before = Array.from(container.querySelectorAll<HTMLElement>('.awaiting-llm'));
-        expect(before).toHaveLength(2);
-        for (const row of before) {
-            expect(row.textContent?.trim()).toBe('');
-            expect(row.querySelector('button, .spinner')).toBeNull();
-        }
+        expect(before).toHaveLength(1);
+        expect(before[0].textContent?.trim()).toBe('');
+        expect(before[0].querySelector('button, .spinner')).toBeNull();
 
         await rerender({ entries: asEntries([activity(1, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true, startedAt: Date.now() })] })]) });
         await flush();
 
         const after = Array.from(container.querySelectorAll<HTMLElement>('.awaiting-llm'));
-        expect(after).toHaveLength(2);
-        // The same two nodes, not two replacements: nothing entered or left the layout between the two states.
+        expect(after).toHaveLength(1);
+        // The same node, not a replacement: nothing entered or left the layout between the two states.
         expect(after[0]).toBe(before[0]);
-        expect(after[1]).toBe(before[1]);
         expect(bandLines(container)).toHaveLength(1);
         expect(bandLines(container)[0]).toContain('Processing');
     });
 
-    // Unfolded there is no run to report, so the band never claims the second row's height either.
-    it('reserves only the wait line when the fold is off', async () => {
+    // The row is the turn's, not the fold's: the preference changes what the transcript shows, never this.
+    it('is one row with the fold off too', async () => {
         appStore.config = {} as Config;
-        const container = renderRows([activity(1, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true, startedAt: Date.now() })] })]);
+        const container = renderRows(
+            [activity(1, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true })] })],
+            { awaitingResponse: true, taskExecutionState: 'running' },
+        );
         await flush();
 
         expect(container.querySelectorAll('.awaiting-llm')).toHaveLength(1);
-        expect(bandLines(container)).toEqual([]);
+        expect(bandLines(container)).toHaveLength(1);
     });
 
     // Nothing runs and nothing waits, so the band is no part of the screen — the room it would take is the

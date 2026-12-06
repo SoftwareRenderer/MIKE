@@ -72,8 +72,8 @@ async function wheelUp(page: Page): Promise<void> {
 }
 
 /**
- * What the band costs the transcript, and what each of its rows costs. `says` marks the rows with something to
- * report; the rows laid out beyond those are the band's reserve.
+ * What the band costs the transcript, and what its one row costs. `says` marks a row with something to report,
+ * and `controls` counts the buttons the row wears itself — a row with nothing to say holds nothing to click.
  */
 function bandMeasure(page: Page) {
     return page.evaluate(() => {
@@ -81,14 +81,15 @@ function bandMeasure(page: Page) {
         const rows = Array.from(document.querySelectorAll<HTMLElement>('.awaiting-llm')).map(el => {
             // The ring is not measured: it rotates, so its bounding box is not its layout box.
             const text = el.querySelector<HTMLElement>('.wait-label, .turn-working-part');
+            const status = Array.from(el.querySelectorAll<HTMLElement>(':scope > .wait-label, :scope > .busy-reveal'));
             return {
                 height: Math.round(el.getBoundingClientRect().height),
                 // Where the row says its text starts, and where the words it draws land. A control that shifts
                 // its own text shows up here as the two disagreeing.
                 pad: Math.round(parseFloat(getComputedStyle(el).paddingLeft)),
                 text: text ? Math.round(text.getBoundingClientRect().left - el.getBoundingClientRect().left) : null,
-                says: (el.textContent || '').trim() !== '',
-                shown: getComputedStyle(el).visibility !== 'hidden',
+                says: status.some(p => (p.textContent || '').trim() !== ''),
+                controls: el.querySelectorAll(':scope > button').length,
             };
         });
         return {
@@ -97,6 +98,27 @@ function bandMeasure(page: Page) {
             top: scroller.scrollTop,
             rows,
             rowH: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-status-row-h'))),
+        };
+    });
+}
+
+/**
+ * What the band paints. The band and its row paint nothing at all; the run's chip is the one surface in the
+ * row, because a control read and clicked over someone's conversation cannot be bare text. A selector with
+ * nothing laid out under it reports null.
+ */
+function bandPaint(page: Page) {
+    return page.evaluate(() => {
+        const paint = (sel: string): string | null => {
+            const el = document.querySelector<HTMLElement>(sel);
+            if (!el || el.getBoundingClientRect().height === 0) return null;
+            const cs = getComputedStyle(el);
+            return `${cs.backgroundColor}/${cs.boxShadow}`;
+        };
+        return {
+            band: paint('.status-band'),
+            row: paint('.awaiting-llm'),
+            chip: paint('.awaiting-llm .busy-reveal'),
         };
     });
 }
@@ -115,12 +137,19 @@ function floatPlacement(page: Page) {
         const overlap = (a: Record<string, number>, b: Record<string, number>) =>
             a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         const controls = rects('.awaiting-llm .busy-reveal, .awaiting-llm .prioritize');
+        const insets = Array.from(document.querySelectorAll<HTMLElement>(
+            '.awaiting-llm .busy-reveal, .awaiting-llm .prioritize, .awaiting-llm .chat-jump-latest, .awaiting-llm .chat-pending',
+        )).filter(el => el.getBoundingClientRect().height > 0).map(el => {
+            const cs = getComputedStyle(el);
+            return `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft} / ${cs.borderTopLeftRadius}`;
+        });
         const band = rects('.status-band');
         const floats = rects('.chat-jump-latest, .chat-pending');
         return {
             floats: floats.length,
             overControl: floats.reduce((n, f) => n + controls.filter(c => overlap(f, c)).length, 0),
             inBand: floats.filter(f => band.some(b => overlap(f, b))).length,
+            insets,
             detail: { floats, controls, band },
         };
     });
@@ -237,9 +266,9 @@ test.describe('the band under a folded turn', () => {
         await expect(page.locator('.chat-messages .chat-entry').first()).toBeVisible({ timeout: 15000 });
 
         // The band has a run to report before anything is measured, so this measures the turn's shape and not
-        // the moment before it. Which row speaks is the turn's business — the wait line and the run's row
-        // alternate (`docs/api-contract.md → A folded turn is one line`) — so the claim below covers every row
-        // that does speak, and these samples count towards it.
+        // the moment before it. Either half of the row may be up — the wait for the model or the run's own work
+        // (`docs/api-contract.md → A folded turn is one line`) — so the claim below covers whichever words the
+        // row draws, and these samples count towards it.
         const edges = new Set<number>();
         const record = (sample: Awaited<ReturnType<typeof bandMeasure>>) => {
             for (const row of sample.rows) if (row.text !== null) edges.add(row.text);
@@ -262,20 +291,19 @@ test.describe('the band under a folded turn', () => {
 
         // The band's own states may come and go through this window; none of them may reach the transcript.
         const opened = await bandMeasure(page);
-        expect(opened.rows, 'the folded band laid out neither row').toHaveLength(2);
+        expect(opened.rows, 'the band laid out no row for the folded turn').toHaveLength(1);
         expect(opened.rowH, 'the band holds a row of no height').toBeGreaterThan(0);
         let measured = 0;
         for (let sample = 0; sample < 20; sample++) {
             const now = await bandMeasure(page);
             record(now);
-            expect(now.rows, `the band lost a row at sample ${sample}`).toHaveLength(2);
+            expect(now.rows, `the band lost its row at sample ${sample}`).toHaveLength(1);
             now.rows.forEach((row, i) => {
-                expect(row.height, `band row ${i} changed height at sample ${sample}`).toBe(now.rowH);
-                // What is hidden is exactly what has nothing to say, and a hidden row still costs its height.
-                expect(row.shown,
-                    `band row ${i} was hidden with something to say, or shown with nothing: ${JSON.stringify(row)}`)
-                    .toBe(row.says);
-                expect(row.pad, `band row ${i} does not start its text at the band's edge: ${JSON.stringify(row)}`).toBe(16);
+                expect(row.height, `the band's row changed height at sample ${sample}`).toBe(now.rowH);
+                expect(row.pad, `the band does not start its row at its own edge: ${JSON.stringify(row)}`).toBe(16);
+                if (!row.says) {
+                    expect(row.controls, `the band left something to click with nothing to say`).toBe(0);
+                }
                 if (row.text !== null) measured++;
             });
             expect(now.viewport, `the transcript's viewport changed height at sample ${sample}`).toBe(opened.viewport);
@@ -283,10 +311,9 @@ test.describe('the band under a folded turn', () => {
             expect(now.top, `the reader was written a new position at sample ${sample}`).toBe(opened.top);
             await page.waitForTimeout(200);
         }
-        // One block of status: the words sit one ring-and-gap past the row's edge — 16px padding + the 12px ring
-        // + the 8px gap. Only this run's row is seen here: the wait line is raised and dropped within a frame
-        // while a folded run produces (`docs/api-contract.md → A folded turn is one line`), and
-        // `provider-task-concurrency.spec.ts` pins the same edge for the wait line.
+        // One block of status, whichever half of the row is speaking: the words sit one ring-and-gap past the
+        // row's edge — 16px padding + the 12px ring + the 8px gap. `provider-task-concurrency.spec.ts` pins the
+        // same edge for the wait sentence, which stays on screen there for seconds.
         expect(measured, 'the band never drew its words during the call, so nothing was measured').toBeGreaterThan(0);
         expect([...edges], 'the band does not put its words one ring-and-gap past the row edge').toEqual([36]);
 
@@ -300,6 +327,19 @@ test.describe('the band under a folded turn', () => {
         expect(floats.inBand,
             `a float hangs below the band instead of joining its row: ${JSON.stringify(floats.detail)}`)
             .toBe(floats.floats);
+        // One set of controls: whatever the band wears in its row shares one inset and one radius.
+        expect(floats.insets.length, 'too few band controls were on screen to compare').toBeGreaterThan(1);
+        expect([...new Set(floats.insets)], 'the band controls do not share one inset').toEqual([floats.insets[0]]);
+
+        // The band is no panel: the turn's status is words over the conversation, and the chip is the only
+        // thing in the row with a surface. It is polled because the chip is up for part of the call only.
+        const bare = 'rgba(0, 0, 0, 0)/none';
+        await expect.poll(async () => {
+            const p = await bandPaint(page);
+            if (p.band !== bare || p.row !== bare) return `the band paints ${JSON.stringify(p)}`;
+            if (p.chip === null) return 'the chip is not up yet';
+            return p.chip === bare ? 'the chip is bare text' : 'ok';
+        }, { timeout: 60_000, message: 'the band paints a panel, or its chip paints nothing' }).toBe('ok');
 
         // Released the same way as the fold test's turn above, and at rest the band is gone: the room it held
         // while the turn ran is the reader's again.
