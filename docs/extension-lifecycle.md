@@ -1,6 +1,6 @@
 # Extension lifecycle: install, image, delete, repair
 
-The rules are in `AGENTS.md → Extensions`. Dependency-cache grants have their own file:
+The general rules that reach this subsystem are in `AGENTS.md → Security`. Dependency-cache grants have their own file:
 `docs/extension-dependency-cache.md`.
 
 ## Install is atomic and answers as a stream
@@ -20,14 +20,14 @@ The rules are in `AGENTS.md → Extensions`. Dependency-cache grants have their 
   as **SSE** streams (`streamOperation`). There is **no** build-progress route: build/update output
   reaches the browser as `build_progress` **task WebSocket** events (`types.WSTypeBuildProgress`, from
   `exec/loop_helpers.go`).
-- `streamOperation` **keeps draining the operation's channel after the client goes away**: the work runs
-  in its own goroutine, so a reader that stops reading strands it mid-flight — no row is ever written and
+- `streamOperation` **keeps draining the operation's channel after the client goes away**, because the work
+  runs in its own goroutine. A reader that stops reading strands it mid-flight: no row is ever written, and
   the name stays claimed in `inFlightOps`, which answers "install already in progress" to every later
   attempt with nothing in the UI able to say why. Test: `stream_client_gone_test.go`.
 - `installInBackground` emits its **terminal event last**, after the rollback of its own checkout and
-  after `inFlightOps.end`, because a client told "install failed" immediately re-lists or retries: with
-  the event first, `GET /api/extensions/local` offers the ghost folder the rollback has not deleted yet
-  and the retry is refused as already in progress. Test: `install_report_order_test.go` (20 rounds — one
+  after `inFlightOps.end`, because a client told "install failed" immediately re-lists or retries.
+  With the event first, `GET /api/extensions/local` offers the ghost folder the rollback has not deleted
+  yet and the retry is refused as already in progress. Test: `install_report_order_test.go` (20 rounds — one
   round passes whenever the removal happens to win).
 - Tests: `backend/extensions/image_build_test.go`, `local_install_image_test.go`, `fake_podman_test.go`.
 
@@ -77,9 +77,9 @@ load from it, and `GET /api/extensions/local` lists it as installable.
   inside the extensions root, and again with symlinks resolved (an `extensions/<author>` that links
   elsewhere must not delete what it points at).
 - Because every reader derives the directory that way, `install-local` **refuses** a folder it cannot read
-  back: a local install is materialized in place while the record stores the *slugged* author, so an
-  author folder that is not its own slug would install "successfully" and then 404 every asset it serves
-  (a translation catalog, a stylesheet, a UI module) with the extension installed and enabled. An emptied
+  back. A local install is materialized in place while the record stores the *slugged* author, so an author
+  folder that is not its own slug would install "successfully" and then 404 every asset it serves (a
+  translation catalog, a stylesheet, a UI module) with the extension installed and enabled. An emptied
   author folder goes too.
 - Removal runs **after** the row delete, so an unremovable directory cannot make an extension
   undeletable; a failure is reported as `leftover` in the response (rendered by `ExtensionsTab`) and a
@@ -98,10 +98,11 @@ extension's iframe 404s, so its document never boots or registers what it exists
 `GET /api/extensions` still reports it installed and enabled.
 
 `RepairMissingFiles` (`backend/extensions/repair.go`) runs once at startup from `main.go` (off the boot
-path, never joined to shutdown), derives each directory through the same `extensionDir`, reads "no
+path, never joined to shutdown). It derives each directory through the same `extensionDir`, reads "no
 readable `manifest.json`" as missing (a half-written checkout has a directory), and re-checks out **the
 record's** pinned commit via `CheckoutExtensionContext` — never a newer one, which is an update the user
-asks for. A row with no `repo`+`commit` (`local` installs are materialized in place, so their files *were*
+asks for.
+A row with no `repo`+`commit` (`local` installs are materialized in place, so their files *were*
 the install) or a name that is not a directory name is logged, not fetched. Detection is startup-only, so
 files deleted while the server runs stay broken until the next start. Test:
 `backend/extensions/repair_test.go`.
@@ -164,11 +165,13 @@ sharing a published name is listed as updatable and the update it invites is ref
 
 - `POST /{id}/proxy` is the egress path an **extension's own script** calls; a contributed tool and the
   pre-save probe reach the network through the same policy in `extensions.Egress`
-  (`backend/extensions/egress.go`), which enforces the manifest's domain allowlist beside the operator's
-  configured address, resolves the manifest's header templates, refuses redirects, caps the response and
-  never echoes the upstream's `Content-Type` — `proxyContentType` keeps `application/json` because that is
-  what the client branches on and answers `text/plain` for everything else, since the bytes are served from
-  MIKE's own origin. The proxy route passes **no address grants**: loopback is reachable only for an address
+  (`backend/extensions/egress.go`). That policy enforces the manifest's domain allowlist beside the
+  operator's configured address, resolves the manifest's header templates, refuses redirects and caps the
+  response.
+- **The proxy never echoes the upstream's `Content-Type`.** `proxyContentType` keeps `application/json`
+  because that is what the client branches on, and answers `text/plain` for everything else, since the bytes
+  are served from MIKE's own origin.
+- The proxy route passes **no address grants**: loopback is reachable only for an address
   a person typed, which is `docs/extension-tools.md`.
 - `POST /{id}/test-url` is a probe of an address a person is about to save: same policy, and it writes
   nothing, so it is classified as a request-scoped read (`server/sideeffects.go`).

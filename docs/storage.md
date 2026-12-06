@@ -1,6 +1,6 @@
 # Storage: transactions, schema, files
 
-The rules are in `AGENTS.md → Storage`. This is the list of what is inside `tx`, what is deliberately
+The general rules that reach this subsystem are in `AGENTS.md → Code Style`. This is the list of what is inside `tx`, what is deliberately
 outside it, how the schema is created, and how an older database is completed by it.
 
 SQLite, one connection (`SetMaxOpenConns(1)`) so the `PRAGMA`s apply everywhere; `store.Store.mu` is the
@@ -174,11 +174,12 @@ a floor captures the instant at the moment it decides, and
 ## A conversation is read in the order it was written
 
 `idx_task_messages_thread_time(thread_id, created_at)` and `idx_task_messages_task_time(task_id, created_at)`
-are what every `ORDER BY created_at, rowid` on `task_messages` reads through. A single-column index on
-`thread_id` or `task_id` satisfies the `WHERE` and leaves SQLite to sort
-the whole thread — every content column of it — in a temp B-tree, so the read costs the thread before it
-returns a row; the windowed read (`GetTaskMessagePage`, `docs/api-contract.md → The conversation is a
-window`) is bounded by its window only because these two carry the order. A composite index covers what a
+are what every `ORDER BY created_at, rowid` on `task_messages` reads through.
+A single-column index on `thread_id` or `task_id` satisfies the `WHERE` and leaves SQLite to sort the whole
+thread — every content column of it — in a temp B-tree, so the read costs the thread before it returns a row.
+The windowed read (`GetTaskMessagePage`, `docs/api-contract.md → The conversation is a window`) is bounded by
+its window only because these two carry the order.
+A composite index covers what a
 single-column one covers, so the DDL declares the composite alone and no insert pays for a second copy.
 `EXPLAIN QUERY PLAN` is asserted, not assumed: `backend/store/messages_window_test.go`.
 

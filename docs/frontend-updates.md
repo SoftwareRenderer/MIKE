@@ -28,9 +28,9 @@ the join, and writes the first 12 hex characters into `<meta name="app-build" co
   tag's shape (`assetBuildIDPattern`). A second implementation of the digest would be a second claim about
   what a build is, and the two would eventually disagree about a build both can name.
 * No document, an unreadable document, a document over `indexHTMLLimit`, or a tag that is not 12 lowercase
-  hex characters → `"assets": ""` with a 200. **A client must read an empty identity as "cannot tell",
-  never as "you are up to date"** — that is what distinguishes an old install from a current one when
-  the stamp did not exist yet.
+  hex characters → `"assets": ""` with a 200.
+* **A client must read an empty identity as "cannot tell", never as "you are up to date".** That is what
+  distinguishes an old install from a current one when the stamp did not exist yet.
 
 The binary's `version` is beside it and is not a substitute: a development build reads a `dist` that
 changes under it, so `assets` is the only answer that says what the browser is running. In a `-tags
@@ -68,11 +68,11 @@ prompt-mode and a new install sits in `waiting` until someone releases it. The p
 cannot be fetched.
 
 With `autoUpdate` the worker would take control whenever the browser felt like it, including in the
-middle of a sentence. The trade goes the other way too, and is the reason the reload is not deferred
-indefinitely: once the new worker activates, `cleanupOutdatedCaches` deletes the previous precache, so
-a stale document that lazily imports a chunk it has not fetched yet (CodeMirror, xterm, diff — see
-`manualChunks`) can be fetching a URL that no longer exists. A stale document that is kept is not a
-safe document.
+middle of a sentence.
+The trade goes the other way too, and it is the reason the reload is not deferred indefinitely: once the
+new worker activates, `cleanupOutdatedCaches` deletes the previous precache. A stale document that lazily
+imports a chunk it has not fetched yet (CodeMirror, xterm, diff — see `manualChunks`) can then be fetching a
+URL that no longer exists. A stale document that is kept is not a safe document.
 
 A `waiting` worker that appears on the browser's own initiative (its check on navigation, its 24-hour
 one) is **left waiting**. Only two things reload this page: the open-time check, and a chunk that cannot
@@ -183,9 +183,10 @@ three cases, including `unknown`.
   `grep -o '/assets/[^"]*\.\(js\|css\)' dist/index.html | sort > /tmp/u; printf '%s' "$(cat /tmp/u)" | sha256sum | cut -c1-12`.
 
 The browser half was verified by hand rather than by a committed spec (a spec exists only if it needs a
-browser, and this needed one for one afternoon): a fresh context loads and does **not** reload itself,
-and a page that the worker controls sees `registration.waiting` appear when `dist/sw.js` changes and
-reloads when `SKIP_WAITING` is posted to it. Re-running that by hand means editing `dist/sw.js` (append
+browser, and this needed one for one afternoon). A fresh context loads and does **not** reload itself, and a
+page that the worker controls sees `registration.waiting` appear when `dist/sw.js` changes and reloads when
+`SKIP_WAITING` is posted to it.
+Re-running that by hand means editing `dist/sw.js` (append
 a comment) and reloading the page once first so the worker controls the document — without that reload
 nothing ever queues behind anything, which reads exactly like the feature being broken.
 ## Checking this

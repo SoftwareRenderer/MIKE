@@ -15,6 +15,7 @@ import {
     windowIsReading,
     jumpFloor,
     pageUntilRowLands,
+    promptAboveRows,
     CACHED_ROWS_FLOOR,
     type MeasuredEntry,
 } from '../chat-window';
@@ -406,5 +407,50 @@ describe('pageUntilRowLands', () => {
     it('says the row did not land once a page brings nothing, rather than landing near it', async () => {
         const landed = await pageUntilRowLands('u-1', () => false, async () => false, '');
         expect(landed).toBe(false);
+    });
+
+    it('asks for no more pages than it was given, and says the row did not land', async () => {
+        let pages = 0;
+        const loadPage = vi.fn(async () => { pages++; return true; });
+        const landed = await pageUntilRowLands('u-1', () => false, loadPage, 'cur-1', 5);
+        expect(landed).toBe(false);
+        expect(pages).toBe(5);
+    });
+
+    it('counts the page that landed the row inside the bound', async () => {
+        let pages = 0;
+        const landed = await pageUntilRowLands('u-1', () => pages >= 5, async () => { pages++; return true; }, 'cur-1', 5);
+        expect(landed).toBe(true);
+        expect(pages).toBe(5);
+    });
+});
+
+// The prompt a folded transcript walks back to, chosen by instant as well as by id.
+const T0 = Date.parse('2026-12-05T09:00:00Z');
+const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
+const stampedRows = (...ids: string[]) => ids.map((id, i) => ({ id, createdAt: at(10 + i) }));
+const stampedTurns = (...spec: Array<[string, number]>) => spec.map(([id, minutes]) => ({ id, created_at: at(minutes) }));
+
+describe('promptAboveRows', () => {
+    it('names the newest prompt older than every row held', () => {
+        const held = stampedRows('tool-1', 'tool-2');
+        const turns = stampedTurns(['p-old', 1], ['p-mid', 5], ['p-new', 8]);
+        expect(promptAboveRows(held, turns)).toBe('p-new');
+    });
+
+    it('passes a prompt newer than the rows by: it is a send no read has answered, not context', () => {
+        const held = stampedRows('tool-1');
+        expect(promptAboveRows(held, stampedTurns(['p-old', 1], ['p-after', 99]))).toBe('p-old');
+        expect(promptAboveRows(held, stampedTurns(['p-after', 99]))).toBe('');
+    });
+
+    it('names nothing while the screen holds the newest prompt', () => {
+        const held = [{ id: 'p-held', createdAt: at(1) }, ...stampedRows('tool-1')];
+        expect(promptAboveRows(held, stampedTurns(['p-older', 0], ['p-held', 1]))).toBe('');
+    });
+
+    it('names nothing with no row on screen to be older than', () => {
+        expect(promptAboveRows([], stampedTurns(['p-old', 1]))).toBe('');
+        expect(promptAboveRows([{ id: 'tool-1' }], stampedTurns(['p-old', 1]))).toBe('');
     });
 });

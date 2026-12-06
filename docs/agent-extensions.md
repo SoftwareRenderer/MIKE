@@ -1,7 +1,7 @@
 # Agent Extensions — Adapter & WASM Detail
 
 Read this before writing or changing a WASM adapter, `backend/agent/`, or `backend/exec/loop_agent.go`.
-Rules are defined in `AGENTS.md → Extensions`. Reference implementation:
+Rules are defined in `AGENTS.md → Security`. Reference implementation:
 `../MIKE-extensions/agent/pi/`, which speaks Pi's RPC JSONL (its unit tests live there too and are
 **not** part of `go test ./backend/... ./pkg/...`). `../MIKE-extensions/agent/claude-code/` is a
 second adapter over a different wire — Claude Code's stream-json transport, where a turn ends on a

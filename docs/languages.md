@@ -1,6 +1,6 @@
 # Language Knowledge in Extensions — Design Detail
 
-Read this before modifying extension manifests, `backend/extensions/manifest_validate.go`, `frontend/src/lib/syntax/`, `frontend/src/lib/utils/editor-language.ts`, or `highlighter.ts`. The hard rules are in `AGENTS.md → Extensions`.
+Read this before modifying extension manifests, `backend/extensions/manifest_validate.go`, `frontend/src/lib/syntax/`, `frontend/src/lib/utils/editor-language.ts`, or `highlighter.ts`. The general rules are in `AGENTS.md → Security`.
 
 This document records the refactor that moved language knowledge out of the core (grammar maps, templates, and label maps) and into LSP extension manifests. The core now provides a generic engine with documented fallbacks.
 
@@ -26,6 +26,11 @@ To avoid running arbitrary JavaScript from extensions in the app's realm, syntax
 - **Indentation**: An `indentService`.
 - **Editing**: `commentTokens` and `closeBrackets` data for auto-close and Ctrl-/.
 - **Styling**: Bracket pair colorization based on `pairs`.
+
+- **The core holds no language knowledge at all.** No language names, no keyword lists, no bracket tables,
+  no format table. It parses nothing. Every one of those lives in an extension's manifest, and a core that
+  grew one would be a core that ships a stale list.
+
 
 ## Token Coloring and Brackets
 
