@@ -30,7 +30,6 @@ function open(props: Record<string, unknown> = {}) {
         props: {
             stagedFiles: [file('kept.ts', true)],
             unstagedFiles: [file('pending.ts'), file('other.ts')],
-            stagedUntracked: [],
             unstagedUntracked: [],
             onStageFile: vi.fn(),
             onStageAll: vi.fn(),

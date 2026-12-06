@@ -100,9 +100,9 @@ test.describe('Chat Core', () => {
 
   // ─── The wait for a first chunk, and the send that lands during a turn ────
 
-  // The full lifecycle of `.awaiting-llm` in one turn, and the absorbed send inside it: hidden while idle,
-  // shown while the request waits for its first chunk, absent while chunks arrive, and never re-entered by a
-  // send that interrupts a live stream.
+  // The full lifecycle of the wait line (`.awaiting-llm .wait-label`) in one turn, and the absorbed send inside
+  // it: no band at all while the task is idle, shown while the request waits for its first chunk, hidden while
+  // chunks arrive, and never re-entered by a send that interrupts a live stream.
   test('the queue indicator marks the wait for a first chunk, and a send during a turn is absorbed', async ({ page }) => {
     test.setTimeout(120000);
     const taskId = await createTaskViaApi(page, projectId, `queue-indicator-${Date.now()}`);
@@ -113,7 +113,7 @@ test.describe('Chat Core', () => {
     // initial turn is running when the view opens, and a message sent into that turn queues
     // behind it — every window this test measures then lands somewhere unschedulable.
     await expect(page.locator('.btn-send'), 'the task is idle before the first send').toBeVisible({ timeout: 60000 });
-    const queueIndicator = page.locator('.awaiting-llm');
+    const queueIndicator = page.locator('.awaiting-llm .wait-label');
     expect(await queueIndicator.isVisible(), 'the indicator is up on an idle task').toBe(false);
 
     const chatTextarea = page.locator('textarea[placeholder*="message"]');
@@ -139,13 +139,13 @@ test.describe('Chat Core', () => {
       .catch(() => false);
     expect(indicatorAppeared, 'the indicator does not appear while the turn waits for its first chunk').toBe(true);
 
-    // Wait until the first turn is streaming, not merely in flight. Measured against the app,
-    // `.awaiting-llm` means "request sent, nothing back yet" and is absent while chunks arrive, so
+    // Wait until the first turn is streaming, not merely in flight. Measured against the app, the wait line
+    // means "request sent, nothing back yet" and is hidden while chunks arrive, so
     // streaming is exactly "stop button up, indicator gone" - and a second message sent during the
     // warm-up gap leaves no indicator window to assert on.
     await expect(async () => {
       expect(await page.locator('.btn-stop').isVisible(), 'turn is in flight').toBe(true);
-      expect(await page.locator('.awaiting-llm').isVisible(), 'chunks are arriving').toBe(false);
+      expect(await page.locator('.awaiting-llm .wait-label').isVisible(), 'chunks are arriving').toBe(false);
     }).toPass({ timeout: 15000 });
 
     // The second message goes mid-turn: absorbed, not rejected, and it starts a turn of its own.

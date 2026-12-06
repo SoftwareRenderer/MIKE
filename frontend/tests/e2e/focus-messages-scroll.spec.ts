@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
   isolatedProject, clearTasksAfterEach, ownProjectId, csrfFetch, seedChatRows, navigateToTask,
-  waitForChatForm, apiPutConfig, waitForConfig, apiGetJson,
+  waitForChatForm, apiPutConfig, waitForConfig, apiGetJson, waitForTaskState, notInFlight,
 } from './helpers';
 
 // "Focus on messages" decides what the reader sees of a turn; it must not decide what they can reach. The
@@ -69,6 +69,99 @@ async function wheelUp(page: Page): Promise<void> {
         await page.mouse.wheel(0, -400);
         await page.waitForTimeout(60);
     }
+}
+
+/**
+ * What the band costs the transcript, and what its one row costs. `says` marks a row with something to report,
+ * and `controls` counts the buttons the row wears itself — a row with nothing to say holds nothing to click.
+ */
+function bandMeasure(page: Page) {
+    return page.evaluate(() => {
+        const scroller = document.querySelector('.chat-messages') as HTMLElement;
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('.awaiting-llm')).map(el => {
+            // The ring is not measured: it rotates, so its bounding box is not its layout box.
+            const text = el.querySelector<HTMLElement>('.wait-label, .turn-working-part');
+            const status = Array.from(el.querySelectorAll<HTMLElement>(':scope > .wait-label, :scope > .busy-reveal'));
+            return {
+                height: Math.round(el.getBoundingClientRect().height),
+                // Where the row says its text starts, and where the words it draws land. A control that shifts
+                // its own text shows up here as the two disagreeing.
+                pad: Math.round(parseFloat(getComputedStyle(el).paddingLeft)),
+                text: text ? Math.round(text.getBoundingClientRect().left - el.getBoundingClientRect().left) : null,
+                says: status.some(p => (p.textContent || '').trim() !== ''),
+                controls: el.querySelectorAll(':scope > button').length,
+            };
+        });
+        return {
+            viewport: scroller.clientHeight,
+            height: scroller.scrollHeight,
+            top: scroller.scrollTop,
+            rows,
+            rowH: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-status-row-h'))),
+            inset: Math.round(parseFloat(getComputedStyle(scroller).getPropertyValue('--chat-float-inset'))),
+        };
+    });
+}
+
+/**
+ * What the band paints. The band and its row paint nothing at all; the run's chip is the one surface in the
+ * row, because a control read and clicked over someone's conversation cannot be bare text. A selector with
+ * nothing laid out under it reports null.
+ */
+function bandPaint(page: Page) {
+    return page.evaluate(() => {
+        const paint = (sel: string): string | null => {
+            const el = document.querySelector<HTMLElement>(sel);
+            if (!el || el.getBoundingClientRect().height === 0) return null;
+            const cs = getComputedStyle(el);
+            return `${cs.backgroundColor}/${cs.boxShadow}`;
+        };
+        return {
+            band: paint('.status-band'),
+            row: paint('.awaiting-llm'),
+            chip: paint('.awaiting-llm .busy-reveal'),
+        };
+    });
+}
+
+/**
+ * Where each float sits, and what it would cover. A float over the band's row is only ever over the blank end
+ * of it: nothing the reader can click may lie under a float, and no float may sit outside the band while the
+ * band is up — that gap under the button is what the band's pad is for.
+ */
+function floatPlacement(page: Page) {
+    return page.evaluate(() => {
+        const rects = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).map(el => {
+            const r = el.getBoundingClientRect();
+            return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        });
+        const overlap = (a: Record<string, number>, b: Record<string, number>) =>
+            a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const controls = rects('.awaiting-llm .busy-reveal, .awaiting-llm .prioritize');
+        // The box, the paint and the motion a float wears, plus how far it sits from the transcript's right
+        // edge — so the same control can be compared where it sits at rest.
+        const host = document.querySelector('.chat-messages-wrapper')!.getBoundingClientRect();
+        const look = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel))
+            .filter(el => el.getBoundingClientRect().height > 0)
+            .map(el => {
+                const cs = getComputedStyle(el);
+                const r = el.getBoundingClientRect();
+                return `${Math.round(r.height)} ${cs.paddingTop} ${cs.paddingRight}`
+                    + ` ${cs.paddingBottom} ${cs.paddingLeft} ${cs.borderTopWidth} ${cs.borderTopLeftRadius}`
+                    + ` ${cs.boxShadow} ${cs.animationName} ${cs.animationDuration} ${cs.transitionProperty}`
+                    + ` edge:${Math.round(host.right - r.right)}px`
+                    + ` bottom:${Math.round(host.bottom - r.bottom)}px`;
+            });
+        const band = rects('.status-band');
+        const floats = rects('.chat-jump-latest, .chat-pending');
+        return {
+            floats: floats.length,
+            overControl: floats.reduce((n, f) => n + controls.filter(c => overlap(f, c)).length, 0),
+            inBand: floats.filter(f => band.some(b => overlap(f, b))).length,
+            latest: look('.chat-jump-latest'),
+            detail: { floats, controls, band },
+        };
+    });
 }
 
 test.describe('a chat opened onto a tool call that is still running', () => {
@@ -140,5 +233,135 @@ test.describe('a chat opened onto a tool call that is still running', () => {
             stayed.fromBottom,
             `the reader was pulled back to ${stayed.fromBottom}px above the bottom while the tool call ran`,
         ).toBeGreaterThan(BOTTOM_BAND);
+
+        // The turn is this spec's to leave finished: a turn still running when the file ends is a turn the lane
+        // server owes the next spec, and that queue is what makes a neighbouring spec's staging red
+        // (`docs/testing.md → Tests that fail only under load`). The probe answers its last call in 20s.
+        await waitForTaskState(page, projectId, taskId, notInFlight, 120_000);
+    });
+});
+
+// The band under the conversation carries the turn's two states — why it is held, and that it still works. A row
+// that mounted and unmounted took height from the transcript above it, which re-pinned a followed reader. The
+// rows belong to the transcript's mount and only their contents come and go; only a browser settles that.
+test.describe('the band under a folded turn', () => {
+    test.afterEach(async ({ page }) => {
+        await apiPutConfig(page, { focus_on_messages: false });
+        await waitForConfig(page, (c) => c.focus_on_messages !== true);
+    });
+
+    test('its states never resize the transcript', async ({ page }) => {
+        test.setTimeout(180_000);
+        await apiPutConfig(page, { focus_on_messages: true });
+        await waitForConfig(page, (c) => c.focus_on_messages === true);
+
+        const label = `folded-band-${Date.now()}`;
+        const projectId = ownProjectId();
+        const created = await csrfFetch(page, `/api/projects/${projectId}/tasks`, {
+            method: 'POST',
+            body: { title: label, prompt: `${label} fixture`, status: 'in_progress' },
+        });
+        expect(created.ok, `create task: ${JSON.stringify(created.data)}`).toBe(true);
+        const taskId: string = created.data.id;
+        // Rows behind the turn, so the reader has somewhere to go when the floats are measured from up there.
+        await seedChatRows(page, projectId, taskId, SEED_ROWS, `${label}-q`);
+        const sent = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/send`, {
+            method: 'POST', body: { content: `${label} ${FOLDED_RUN_PROMPT}` },
+        });
+        expect(sent.ok, `send: ${JSON.stringify(sent.data)}`).toBe(true);
+
+        await navigateToTask(page, taskId, projectId);
+        await waitForChatForm(page);
+        await expect(page.locator('.chat-messages .chat-entry').first()).toBeVisible({ timeout: 15000 });
+
+        // The band has a run to report before anything is measured, so this measures the turn's shape and not
+        // the moment before it. Either half of the row may be up — the wait for the model or the run's own work
+        // (`docs/api-contract.md → A folded turn is one line`) — so the claim below covers whichever words the
+        // row draws, and these samples count towards it.
+        const edges = new Set<number>();
+        const record = (sample: Awaited<ReturnType<typeof bandMeasure>>) => {
+            for (const row of sample.rows) if (row.text !== null) edges.add(row.text);
+        };
+
+        await expect.poll(async () => {
+            const sample = await bandMeasure(page);
+            record(sample);
+            return sample.rows.filter(r => r.says).length;
+        }, {
+            timeout: 90_000, message: 'the band never reported the folded run',
+        }).toBeGreaterThan(0);
+
+        // ── The long call runs: the transcript is static, so any move is the band's doing ────────
+        await expect.poll(async () => {
+            const rows = await serverRows(page, projectId, taskId);
+            return (rows ?? []).some(r => r.role === 'tool_call' && !r.tool_result
+                && (r.tool_calls || '').includes(RUNNING_MARKER));
+        }, { timeout: 120_000, message: 'the probe never reached its long-running call' }).toBe(true);
+
+        // The band's own states may come and go through this window; none of them may reach the transcript.
+        const opened = await bandMeasure(page);
+        expect(opened.rows, 'the band laid out no row for the folded turn').toHaveLength(1);
+        expect(opened.rowH, 'the band holds a row of no height').toBeGreaterThan(0);
+        let measured = 0;
+        for (let sample = 0; sample < 20; sample++) {
+            const now = await bandMeasure(page);
+            record(now);
+            expect(now.rows, `the band lost its row at sample ${sample}`).toHaveLength(1);
+            now.rows.forEach((row, i) => {
+                expect(row.height, `the band's row changed height at sample ${sample}`)
+                    .toBe(now.rowH + now.inset);
+                expect(row.pad, `the band does not start its row at its own edge: ${JSON.stringify(row)}`).toBe(16);
+                if (!row.says) {
+                    expect(row.controls, `the band left something to click with nothing to say`).toBe(0);
+                }
+                if (row.text !== null) measured++;
+            });
+            expect(now.viewport, `the transcript's viewport changed height at sample ${sample}`).toBe(opened.viewport);
+            expect(now.height, `the transcript grew under the band at sample ${sample}`).toBe(opened.height);
+            expect(now.top, `the reader was written a new position at sample ${sample}`).toBe(opened.top);
+            await page.waitForTimeout(200);
+        }
+        // One block of status, whichever half of the row is speaking: the words sit one ring-and-gap past the
+        // row's edge — 16px padding + the 12px ring + the 8px gap. `provider-task-concurrency.spec.ts` pins the
+        // same edge for the wait sentence, which stays on screen there for seconds.
+        expect(measured, 'the band never drew its words during the call, so nothing was measured').toBeGreaterThan(0);
+        expect([...edges], 'the band does not put its words one ring-and-gap past the row edge').toEqual([36]);
+
+        // The reader goes up, which is when the floats are up too. They belong to the band's row, not over it:
+        // the wait line's controls and the run's chip both stay clickable.
+        await wheelUp(page);
+        const floats = await floatPlacement(page);
+        expect(floats.floats, 'no float came up, so nothing was measured').toBeGreaterThan(0);
+        expect(floats.overControl,
+            `a float covers something the reader can click in the band: ${JSON.stringify(floats.detail)}`).toBe(0);
+        expect(floats.inBand,
+            `a float hangs below the band instead of joining its row: ${JSON.stringify(floats.detail)}`)
+            .toBe(floats.floats);
+        expect(floats.latest.length, 'the Latest pill never came up to be measured').toBe(1);
+
+        // The band is no panel: the turn's status is words over the conversation, and the chip is the only
+        // thing in the row with a surface. It is polled because the chip is up for part of the call only.
+        const bare = 'rgba(0, 0, 0, 0)/none';
+        await expect.poll(async () => {
+            const p = await bandPaint(page);
+            if (p.band !== bare || p.row !== bare) return `the band paints ${JSON.stringify(p)}`;
+            if (p.chip === null) return 'the chip is not up yet';
+            return p.chip === bare ? 'the chip is bare text' : 'ok';
+        }, { timeout: 60_000, message: 'the band paints a panel, or its chip paints nothing' }).toBe('ok');
+
+        // Released the same way as the fold test's turn above, and at rest the band is gone: the room it held
+        // while the turn ran is the reader's again.
+        await waitForTaskState(page, projectId, taskId, notInFlight, 120_000);
+        await expect.poll(async () => (await bandMeasure(page)).rows.length, {
+            timeout: 10_000, message: 'the band kept its room after the turn ended',
+        }).toBe(0);
+
+        // At rest the same pill owns the corner instead of the row. One control in two places is one box, so the
+        // band never resizes it.
+        await wheelUp(page);
+        const atRest = await floatPlacement(page);
+        expect(atRest.latest.length, 'the Latest pill never came up at rest to compare against').toBe(1);
+        expect(atRest.latest, `the Latest pill is not the control it is at the corner — band: ${JSON.stringify(floats.latest)}, corner: ${JSON.stringify(atRest.latest)}`)
+            .toEqual(floats.latest);
     });
 });

@@ -1,3 +1,4 @@
+import { transcriptStream } from './chat-entries-stream';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
 
@@ -141,10 +142,10 @@ describe('ContextUsage — donut tooltip', () => {
 
 describe('ChatEntries — list chrome', () => {
     const baseProps = {
-        entries: [] as never[], entryMetas: [], lastEntryIdx: -1, activeThreadId: 'main', threads: [],
-        awaitingResponse: false, connected: true, queuePosition: 0, queueEstimatedWait: 0, promptProgress: 0,
-        retryCount: 0, retryError: '', isAgentSelected: () => false, taskStatus: 'backlog', taskExecutionState: '',
-        projectId: 'p', taskId: 't', onDismissError: vi.fn(), onRetryConnect: vi.fn(), onThreadSwitch: vi.fn(),
+        entries: [] as never[], entryMetas: [], lastEntryIdx: -1, threads: [],
+        stream: transcriptStream(),
+        isAgentSelected: () => false, taskStatus: 'backlog', taskExecutionState: '',
+        projectId: 'p', taskId: 't', onDismissError: vi.fn(), onThreadSwitch: vi.fn(),
         onMsgDelete: vi.fn(), onMsgFork: vi.fn(), onMsgSend: vi.fn(), onRegenerate: vi.fn(), onNavigateTask: vi.fn(),
     };
 

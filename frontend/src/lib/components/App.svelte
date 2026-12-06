@@ -1383,7 +1383,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                         onClose={closeTaskExplorer}
                     />
                 {:else if uiStore.showCardDetail && appStore.selectedTask}
-                    <CardDetail task={appStore.selectedTask} tasks={appStore.tasks} projectPath={appStore.selectedProject?.path} projectName={appStore.selectedProject?.name} workspaceDir={appStore.config?.workspace_dir} sandboxEnabled={appStore.selectedProject?.sandbox_enabled} fsEventQueue={fsEventQueue} activeTab={cardDetailActiveTab} onActiveTabChange={(tab: 'context' | 'chat' | 'diff' | 'checkpoint') => cardDetailActiveTab = tab} onClose={(status?: string) => {
+                    <CardDetail task={appStore.selectedTask} tasks={appStore.tasks} projectPath={appStore.selectedProject?.path} projectName={appStore.selectedProject?.name} workspaceDir={appStore.config?.workspace_dir} sandboxEnabled={appStore.selectedProject?.sandbox_enabled} fsEventQueue={fsEventQueue} bind:activeTab={cardDetailActiveTab} onClose={(status?: string) => {
                         if (status) scrollToColumn = resolveClosedTaskColumn(status, appStore.tasks, appStore.selectedTask?.id ?? '');
                         uiStore.showCardDetail = false;
                         appStore.selectedTask = null;
@@ -1453,7 +1453,6 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                 workspaceDir={appStore.config?.workspace_dir}
                 sandboxEnabled={appStore.selectedProject?.sandbox_enabled}
                 fsEventQueue={fsEventQueue}
-                activeTab="chat"
                 floating
                 onClose={async () => { if (!await confirmDiscardUnsavedEdits()) return; uiStore.floatingTask = null; }}
                 onSelectTask={async (t: Task) => { if (!await confirmDiscardUnsavedEdits()) return; uiStore.floatingTask = { projectId: appStore.selectedProject?.id as string, taskId: t.id, task: t }; }}

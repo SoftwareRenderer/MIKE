@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/svelte';
+import { transcriptStream } from './chat-entries-stream';
 
 vi.mock('$lib/components/Chat/ChatMessage.svelte', () => ({
     default: () => '<div class="mock-chat-message"></div>',
@@ -47,12 +48,7 @@ const meta = { cpState: null, cpThread: null, isLastUserMessage: false, isFirstU
 const baseProps = {
     lastEntryIdx: 0,
     threads: [],
-    awaitingResponse: false,
-    queuePosition: 0,
-    queueEstimatedWait: 0,
-    promptProgress: 0,
-    retryCount: 0,
-    retryError: '',
+    stream: transcriptStream(),
     isAgentSelected: () => false,
     taskStatus: 'in_progress',
     taskExecutionState: '',

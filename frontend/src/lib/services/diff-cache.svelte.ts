@@ -23,6 +23,24 @@ interface DiffCacheApis {
 }
 
 /**
+ * diffFilesFromManifest reads a ref comparison out of a manifest response: the rows the server already
+ * parsed, without the editor's swap files, with the truncation and the pre-truncation counts the manifest
+ * named beside them. A comparison drawn outside the panel — a checkpoint's tree — is the same read.
+ */
+export function diffFilesFromManifest(result: TaskDiff): DiffFile[] {
+    const truncated = new Set(result.truncated_files ?? []);
+    const origStats = result.original_file_stats ?? {};
+    return toDiffFiles(result.parsed_files ?? [])
+        .filter(f => !isVimSwapFile(f.path))
+        .map(f => ({
+            ...f,
+            truncated: truncated.has(f.path),
+            origAdded: origStats[f.path]?.added,
+            origRemoved: origStats[f.path]?.removed,
+        }));
+}
+
+/**
  * DiffCache holds the diff panel's rows, the content hash each was fetched at, and the load
  * generation, so a stats frame re-fetches only the files whose hash moved.
  */

@@ -38,7 +38,7 @@ function untracked(props: Record<string, unknown> = {}) {
 
 function viewer(props: Record<string, unknown>) {
     return render(DiffViewer, {
-        props: { stagedFiles: [], unstagedFiles: [], stagedUntracked: [], unstagedUntracked: [], ...props },
+        props: { stagedFiles: [], unstagedFiles: [], unstagedUntracked: [], ...props },
     });
 }
 
