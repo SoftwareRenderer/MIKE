@@ -1,3 +1,4 @@
+import { transcriptStream } from './chat-entries-stream';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 
@@ -43,12 +44,7 @@ function entry(id: string, role: string, content: string) {
 const entriesBaseProps = {
     lastEntryIdx: 0,
     threads: [],
-    awaitingResponse: false,
-    queuePosition: 0,
-    queueEstimatedWait: 0,
-    promptProgress: 0,
-    retryCount: 0,
-    retryError: '',
+    stream: transcriptStream(),
     isAgentSelected: () => false,
     taskStatus: 'in_progress',
     taskExecutionState: '',

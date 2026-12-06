@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { DiffCache } from '$lib/services/diff-cache.svelte';
+import { DiffCache, diffFilesFromManifest } from '$lib/services/diff-cache.svelte';
 import { hasCommittedChanges, hasWorkingChanges } from '$lib/utils/diff-base';
 import type { GitBatchResult, TaskDiff } from '$lib/api';
 import type { DiffRow } from '$lib/types/diff';
@@ -903,5 +903,27 @@ describe('DiffCache', () => {
             expect(getDiffFile).toHaveBeenCalledTimes(2);
             errorSpy.mockRestore();
         });
+    });
+});
+
+describe('diffFilesFromManifest — the read a comparison outside the panel takes', () => {
+    it('drops the editor swap file and carries the truncation and pre-truncation counts the manifest named', () => {
+        const files = diffFilesFromManifest({
+            parsed_files: [
+                { path: 'a.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'one' }], added: 1, removed: 0 },
+                { path: 'dir/.big.ts.swp', rows: [], added: 0, removed: 0 },
+            ],
+            truncated_files: ['a.ts'],
+            original_file_stats: { 'a.ts': { added: 12, removed: 3 } },
+        } as unknown as TaskDiff);
+        expect(files.map(f => f.path)).toEqual(['a.ts']);
+        expect(files[0]).toMatchObject({ truncated: true, origAdded: 12, origRemoved: 3 });
+    });
+
+    it('a file the manifest says nothing about is not truncated and carries no counts', () => {
+        const files = diffFilesFromManifest({
+            parsed_files: [{ path: 'b.ts', rows: [{ lineNumber: 1, variant: 'added', text: 'two' }], added: 1, removed: 0 }],
+        } as unknown as TaskDiff);
+        expect(files[0]).toMatchObject({ truncated: false, origAdded: undefined, origRemoved: undefined });
     });
 });

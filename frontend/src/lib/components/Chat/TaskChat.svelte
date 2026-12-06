@@ -3,7 +3,7 @@
     import type { StreamEvent, StreamEventType, Provider, Thread, ChatEntry, TaskMessage, Task, ChatTurn } from '$lib/types';
     import type { DiffManifest } from '$lib/types/diff';
     import { AGENT_URL_PREFIX, isAgentProvider } from '$lib/types';
-    import { sendTaskMessage, getTaskMessages, getTaskMessageHead, readCachedWindow, type MessageWindow, MESSAGE_JUMP_LIMIT, getTaskTurns, deleteTaskMessagesAfter, deleteTaskMessage, updateTaskMessage, stopTask, updateTask, moveTask, getTaskThreads, switchTaskThread, forkTaskThread, checkMessageDelete, commitAndDone, summarizeTask, compactTask, getOfflineStatus, onQueueChanged, onQueueFlushed, getQueuedTaskIds, getQueuedSends, getRefusedSends, getDroppedTaskIds, getTask, isFromCache, type AppStream, type SendResult } from '$lib/api';
+    import { sendTaskMessage, getTaskMessages, getTaskMessageHead, readCachedWindow, type MessageWindow, MESSAGE_JUMP_LIMIT, getTaskTurns, deleteTaskMessagesAfter, deleteTaskMessage, updateTaskMessage, updateTask, moveTask, getTaskThreads, switchTaskThread, forkTaskThread, checkMessageDelete, getOfflineStatus, onQueueChanged, onQueueFlushed, getQueuedTaskIds, getQueuedSends, getRefusedSends, getDroppedTaskIds, getTask, isFromCache, type AppStream, type SendResult } from '$lib/api';
     import { PENDING_SEND_ID_PREFIX, pendingSendEntries } from '$lib/utils/pending-sends';
     import { appStore, dialogStore, updateTaskInBoard, updateTaskAndSelection } from '$lib/stores';
     import { streamingTaskStore } from '$lib/stores/streaming-tasks.svelte';
@@ -17,8 +17,6 @@
         const _v = uiInjector.getPointVersion(INJECTION_POINTS.TASK_CHAT);
         uiInjector.refreshSlot(INJECTION_POINTS.TASK_CHAT, { component: 'TaskChat', taskId, projectId });
     });
-    import { DRAFT_SAVE_DEBOUNCE_MS } from '$lib/constants';
-    import { draftMayPaint, draftNeedsSave, draftAttachmentsMayPaint, draftAttachmentsNeedSave, rememberedAttachments, type StoredDraft, type StoredDraftAttachments } from '$lib/utils/chat-draft';
     import { mergeQueuedUpdate, taskIsInFlight } from '$lib/utils/task-utils';
     import { effectiveStartTaskKey, matchShortcut } from '$lib/utils/keyboard';
     import { isAnyModalOpen } from '$lib/utils/modal-state';
@@ -30,7 +28,8 @@
     import { getAppStreamRef } from '$lib/stream-ref';
     import { useConnectionRestored } from '$lib/composables/use-connection-restored.svelte';
     import { useTaskEvents } from '$lib/composables/use-task-events.svelte';
-    import { getDraftText, setDraftText, loadDraftAttachments, saveDraftAttachments, clearDraftAttachments, type DraftAttachment } from '$lib/storage';
+    import { useChatDrafts } from '$lib/composables/use-chat-drafts.svelte';
+    import { useTaskRunActions } from '$lib/composables/use-task-run-actions.svelte';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
     import { t } from '$lib/i18n';
     import { createChatFollow } from '$lib/composables/use-chat-follow.svelte';
@@ -85,121 +84,11 @@
     let chatTurns = $state<ChatTurn[]>([]);
     let turnsCursor = '';
     let turnsHasMore = $state(false);
-    // The composer's draft, text and images; `utils/chat-draft` owns the rule.
-    let inputValue = $state('');
-    let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
-    let draftAttachments = $state<DraftAttachment[]>([]);
-
-    /** This tab's belief about one draft store: what it holds (`null` until the opening read answers) and
-     * how many writes this tab made, so a read can tell whether one overtook it. */
-    interface DraftBelief<T> {
-        task: string | null;
-        stored: T;
-        writes: number;
-    }
-
-    const textDraft: DraftBelief<StoredDraft> = { task: null, stored: null, writes: 0 };
-    const trayDraft: DraftBelief<StoredDraftAttachments> = { task: null, stored: null, writes: 0 };
-    let draftReadSeq = 0;
-    let attachmentsReadSeq = 0;
-
-    /** Opens a draft read and returns the write count it must still find unchanged to be allowed to paint.
-     * The belief survives a re-run and resets only on another task: a board frame re-runs these reads, and a
-     * belief forgotten mid-flight turns the next deletion into one nobody sent. */
-    function openDraftRead<T>(draft: DraftBelief<T | null>, task: string): number {
-        if (task !== draft.task) {
-            draft.task = task;
-            draft.stored = null;
-            draft.writes = 0;
-        }
-        return draft.writes;
-    }
-
-    function cancelDraftSaveTimer() {
-        if (draftSaveTimer) {
-            clearTimeout(draftSaveTimer);
-            draftSaveTimer = null;
-        }
-    }
-
-    /** The only writer, so the belief stays true. `''` removes the draft. */
-    function writeDraftText(text: string) {
-        cancelDraftSaveTimer();
-        textDraft.stored = text;
-        textDraft.writes++;
-        setDraftText(taskId, text).catch(() => {});
-    }
-
-    $effect(() => {
-        const task = taskId;
-        const seq = ++draftReadSeq;
-        const writesAtReadStart = openDraftRead(textDraft, task);
-        const believed = textDraft.stored;
-        getDraftText(task).then(saved => {
-            if (destroyed || seq !== draftReadSeq) return;
-            if (!draftMayPaint(inputValue, believed, textDraft.writes !== writesAtReadStart)) return;
-            const stored = saved ?? '';
-            inputValue = stored;
-            textDraft.stored = stored;
-        }).catch(() => {});
-    });
-
-    $effect(() => {
-        const task = taskId;
-        const seq = ++attachmentsReadSeq;
-        const writesAtReadStart = openDraftRead(trayDraft, task);
-        loadDraftAttachments(task).then(atts => {
-            if (destroyed || seq !== attachmentsReadSeq) return;
-            const kept = atts.filter(a => a && a.mimeType && a.data);
-            if (!draftAttachmentsMayPaint(draftAttachments, trayDraft.writes !== writesAtReadStart)) return;
-            draftAttachments = kept;
-            trayDraft.stored = rememberedAttachments(kept);
-        }).catch(() => {});
-    });
-
-    /** The tray as the form binds it, so no write can skip the path that keeps the store in step. */
-    const tray = {
-        get attachments() { return draftAttachments; },
-        set attachments(atts: DraftAttachment[]) { writeDraftAttachments(atts); },
-    };
-
-    /** The tray's only writer besides a read's answer. */
-    function writeDraftAttachments(atts: DraftAttachment[]) {
-        draftAttachments = atts;
-        if (!draftAttachmentsNeedSave(trayDraft.stored, atts)) return;
-        trayDraft.stored = rememberedAttachments(atts);
-        trayDraft.writes++;
-        saveDraftAttachments(taskId, atts).catch(() => {});
-    }
-
-    /** Empties the tray and deletes its draft whatever the belief says: the send took the images, or the
-     * task did. */
-    function dropDraftAttachments() {
-        draftAttachments = [];
-        trayDraft.stored = [];
-        trayDraft.writes++;
-        clearDraftAttachments(taskId).catch(() => {});
-    }
-
-    function flushDraftText() {
-        if (draftNeedsSave(textDraft.stored, inputValue)) writeDraftText(inputValue);
-    }
-
-    // One write per pause in typing rather than one per keystroke.
-    function handleInputSave(val: string) {
-        cancelDraftSaveTimer();
-        if (!draftNeedsSave(textDraft.stored, val)) return;
-        draftSaveTimer = setTimeout(() => {
-            draftSaveTimer = null;
-            writeDraftText(val);
-        }, DRAFT_SAVE_DEBOUNCE_MS);
-    }
-
-    // handleClearDraft empties the text and the tray. ChatForm calls it synchronously before the send.
-    function handleClearDraft() {
-        writeDraftText('');
-        dropDraftAttachments();
-    }
+    // The composer's draft. useChatDrafts holds what this tab believes the store holds, and owns every write
+    // to it.
+    const drafts = useChatDrafts(() => taskId, () => !destroyed);
+    // The unload listener needs one reference to add and remove.
+    const flushDraft = () => drafts.flush();
 
     let providers: Provider[] = $state([]);
     let selectedModel = $state('');
@@ -232,17 +121,36 @@
     let checkpointCommitHashes = $derived(stream.state.checkpointCommitHashes);
     let checkpointHashesVersion = $derived(stream.state.checkpointHashesVersion);
     let awaitingResponse = $derived(stream.state.awaitingResponse);
-    let lockWait = $derived(stream.state.lockWait);
+    // The queue position gates the Restart bar here; the transcript reads the rest of the stream itself.
     let queuePosition = $derived(stream.state.queuePosition);
-    let queueEstimatedWait = $derived(stream.state.queueEstimatedWait);
-    let promptProgress = $derived(stream.state.promptProgress);
-    let retryCount = $derived(stream.state.retryCount);
-    let retryError = $derived(stream.state.retryError);
 
     let lastSentMessage: string | null = $state(null);
     let lastSentEntryId: string | null = $state(null); // temp ID of last optimistic entry
-    let isStarting = $state(false);
-    let isCommitting = $state(false);
+
+    const runActions = useTaskRunActions({
+        projectId: () => projectId,
+        taskId: () => taskId,
+        prompt: () => taskPrompt,
+        stream,
+        executionState: () => knownExecutionState,
+        running: () => taskIsStreaming,
+        readAgainst: () => taskExecutionState,
+        model: () => selectedModel,
+        providerUrl: () => selectedUrl,
+        providerName: () => selectedProviderName,
+        isAgent: () => isAgentSelected(),
+        isSummarizing: () => isSummarizing,
+        markNotStreaming,
+        lastAnswer: () => lastNonErrorEntry,
+        newEntryId: genId,
+        reload: (executionState) => loadHistory(false, executionState),
+        mergeIntoBoard: mergeTaskIntoBoard,
+        noteRow: noteTaskRow,
+        claimSent: (prompt) => { lastSentMessage = prompt; },
+        scroll,
+        onDone: () => onTaskDone?.(),
+    });
+
 
     let threadSwitching = $state(false); // true while a thread switch is in-flight
     /** True from a "New Thread" click until its fork lands and its send goes out: the transcript holds a
@@ -303,11 +211,12 @@
     let threads: Thread[] = $state([]);
     let activeThreadId = $state('');
 
-    let stopping = $state(false);
     let isSummarizing = $derived(taskSummarizing);
     // True while this task holds a streaming call or its row says it runs. After a page refresh
-    // streamingTaskStore is empty and knownExecutionState carries the running state.
-    let isLoading = $derived(!stopping && (streamingTaskStore.has(taskId) || knownExecutionState === 'running'));
+    // streamingTaskStore is empty and knownExecutionState carries the running state. The Stop flag clears on
+    // the same answer, so the composable is told it rather than re-deriving it.
+    let taskIsStreaming = $derived(streamingTaskStore.has(taskId) || knownExecutionState === 'running');
+    let isLoading = $derived(!runActions.stopping && taskIsStreaming);
 
     /** Text from this turn is still arriving on this screen. `isLoading` cannot answer that: a Stop clears it
      * so the input comes back, while the cancelled call is still sending what it had buffered. */
@@ -687,8 +596,7 @@
             if (isStaleHistoryRead(destroyed, seq, historyReadSeq)) return 'failed';
             // The task may have been deleted, and the draft it holds goes with it.
             if (e instanceof Error && (e.message.includes('Not found') || e.message.includes('404'))) {
-                writeDraftText('');
-                dropDraftAttachments();
+                drafts.clear();
                 return 'failed';
             }
             // Anything else: what is on screen may be the last thing read, so say so.
@@ -1130,59 +1038,6 @@
         }
     }
 
-    let summarizeController: AbortController | null = null;
-
-    async function handleSummarize() {
-        // The getters stay live, so the donut and the stats of the dialog keep updating while the task
-        // streams.
-        const confirmed = await dialogStore.showCompressContextDialog({
-            used: () => stream.state.contextState.used,
-            limit: () => stream.state.contextState.limit,
-            sessionCost: () => stream.state.sessionCost,
-            confirmText: t('chat.compress.confirm'),
-            cancelText: t('app.cancel'),
-        });
-        if (!confirmed) return;
-        try {
-            if (isAgentSelected()) {
-                // An agent compacts through its own RPC, which only works while the task runs.
-                const result = await compactTask(projectId, taskId);
-                stream.state.entries = [...stream.state.entries, {
-                    id: genId(),
-                    role: 'summarization',
-                    content: result.summary || t('chat.stream.summarized'),
-                    isStreaming: false,
-                    createdAt: new Date().toISOString(),
-                    stats: { model_name: selectedModel || selectedProviderName, prompt_tokens: 0, predicted_tokens: 0, prompt_ms: 0, predicted_ms: 0, duration: 0 },
-                }];
-            } else {
-                // A plain model summarizes in the background; the result arrives over the WebSocket.
-                summarizeController = new AbortController();
-                await summarizeTask(projectId, taskId, summarizeController.signal);
-            }
-        } catch (e: any) {
-            if (e?.name === 'AbortError') return;
-            console.error('Failed to compress context:', e);
-            dialogStore.showToast(e?.message || t('chat.task.compressFailed'), 'error');
-        } finally {
-            summarizeController = null;
-        }
-    }
-
-    // The queued flags clear when task.summarizing goes false.
-    let wasSummarizing = $state(false);
-    $effect(() => {
-        if (wasSummarizing && !isSummarizing) {
-            stream.state.entries = stream.state.entries.map(e => e.queued ? { ...e, queued: false } : e);
-        }
-        wasSummarizing = isSummarizing;
-    });
-
-    function handleSummarizeCancel() {
-        // The same request again asks the backend to cancel.
-        summarizeTask(projectId, taskId).catch(() => {});
-    }
-
     async function handleRegenerate(entryId: string) {
         if (isLoading) return;
         const idx = entries.findIndex(e => e.id === entryId);
@@ -1211,48 +1066,6 @@
         scroll(true);
     }
 
-    async function handleStartTask() {
-        if (isStarting) return;
-        // The model is written to the task row before the task starts, because the turn reads it from there.
-        if (selectedModel || selectedUrl) {
-            try {
-                await updateTask(projectId, taskId, {
-                    model_name: selectedModel,
-                    llama_server_url: selectedUrl,
-                });
-            } catch (e) {
-                console.error('Failed to update task model before start:', e);
-            }
-        }
-        // When the last real message came from the assistant, moving the column is enough. A client-side
-        // notice is not a real message.
-        const lastEntry = lastNonErrorEntry;
-        if (lastEntry && lastEntry.role === 'assistant') {
-            try {
-                const updated = await moveTask(projectId, taskId, 'in_progress');
-                mergeTaskIntoBoard(updated);
-            } catch (e) {
-                dialogStore.showToast(String(e), 'error');
-            }
-            return;
-        }
-        isStarting = true;
-        // The prompt is already on screen, and the first token or tool_call event creates the assistant entry.
-        lastSentMessage = taskPrompt;
-        stream.state.awaitingResponse = true;
-        scroll();
-        try {
-            const updated = await moveTask(projectId, taskId, 'in_progress');
-            mergeTaskIntoBoard(updated);
-        } catch (e) {
-            dialogStore.showToast(String(e), 'error');
-            isStarting = false;
-            stream.state.awaitingResponse = false;
-            return;
-        }
-        isStarting = false;
-    }
-
     $effect(() => {
         function handleKeydown(e: KeyboardEvent) {
             if (e.defaultPrevented || e.repeat) return;
@@ -1261,48 +1074,11 @@
             const key = effectiveStartTaskKey(appStore.config);
             if (key && matchShortcut(key, e)) {
                 e.preventDefault();
-                void handleStartTask();
+                void runActions.start();
             }
         }
         window.addEventListener('keydown', handleKeydown);
         return () => window.removeEventListener('keydown', handleKeydown);
-    });
-
-    async function handleStop() {
-        stopping = true;
-        markNotStreaming();
-        stream.state.awaitingResponse = false;
-        const streamingId = currentAssistantId;
-        stream.closeCurrentAssistant();
-        // A stop answers every open call now, rather than waiting for the transition the effect above reads.
-        stream.dropUnresolvedToolCalls();
-        stream.state.entries = stream.state.entries.filter(e => e.id !== streamingId);
-        stream.state.processedToolIds = new Set();
-        // The row the stop returns is the newest answer, so the rebuild does not wait for the board.
-        let stoppedState = 'paused';
-        const readAgainst = taskExecutionState;
-        try {
-            const stopped = await stopTask(projectId, taskId);
-            stoppedState = stopped?.execution_state || 'paused';
-        } catch (e) {
-            console.error('Failed to stop task:', e);
-        }
-        noteTaskRow(stoppedState, readAgainst);
-        // The transcript is re-read so a streaming row that never persisted does not come back as a
-        // duplicate.
-        await loadHistory(false, stoppedState);
-        // The provider keeps talking during the stop request, and the read above keeps what that window
-        // opened, so the ended-state teardown runs again here. It is gated on the row, so a stop that never
-        // reached the server cannot mute a turn that is still running.
-        if (!taskIsInFlight(knownExecutionState)) stream.endOpenTurn();
-        stopping = false;
-    }
-
-    // The effect clears stopping once the task is out of the streaming set.
-    $effect(() => {
-        if (!(streamingTaskStore.has(taskId) || knownExecutionState === 'running')) {
-            stopping = false;
-        }
     });
 
     let diffStats = $derived(diffStatsStore.get(taskId));
@@ -1311,59 +1087,6 @@
     let hasStagedChanges = $derived(
         hasStagedChangesProp ?? ((diffStats?.staged_paths || []).length > 0 || (!!diffStats?.has_committed_changes && !diffStats?.already_merged))
     );
-
-    async function handleCommitAndDone() {
-        if (isCommitting) return;
-
-        const thisProjectId = projectId;
-        const thisTaskId = taskId;
-        isCommitting = true;
-        try {
-            // The commit message streams from the backend into the dialog.
-            const confirmedMessage = await dialogStore.showCommitDialog({
-                streaming: true,
-                message: '',
-                confirmText: t('chat.review.commitAndDone'),
-                cancelText: t('app.cancel'),
-                projectId: thisProjectId,
-                taskId: thisTaskId,
-            });
-            if (!confirmedMessage) {
-                return; // User cancelled
-            }
-            const updated = await commitAndDone(thisProjectId, thisTaskId, confirmedMessage);
-            mergeTaskIntoBoard(updated);
-
-            if (updated?.status === 'in_progress') {
-                stream.state.awaitingResponse = true;
-            }
-            // The history is re-read to show the system messages merge conflict resolution wrote.
-            await loadHistory(false, updated?.execution_state || knownExecutionState);
-            if (updated) onTaskDone?.();
-        } catch (e) {
-            dialogStore.showToast(String(e));
-        } finally {
-            isCommitting = false;
-            // The fallback for a socket that was down when the server's `released` frame went out.
-            commitQueueStore.release(thisProjectId, thisTaskId);
-        }
-    }
-
-    async function handleMoveToDone() {
-        if (isCommitting) return;
-        isCommitting = true;
-        try {
-            const updated = await moveTask(projectId, taskId, 'done');
-            mergeTaskIntoBoard(updated);
-            await loadHistory(false, updated?.execution_state || knownExecutionState);
-            if (updated) onTaskDone?.();
-        } catch (e) {
-            dialogStore.showToast(String(e));
-        } finally {
-            isCommitting = false;
-        }
-    }
-
 
     /** handleDeleteRequest asks what this deletion takes with it beyond the thread — a fork branch — then
      *  shows the dialog. No row count is claimed: what goes is every row after this one in the thread, which
@@ -1595,6 +1318,8 @@
         window.addEventListener('urlchanged', handleUrlChange);
         // Providers come from the $effect on appStore.config above — it runs at mount too.
         unsubViewport = setupViewportListener();
+        // The unload safety net for the destroy flush: an IndexedDB write started this late is best-effort.
+        window.addEventListener('beforeunload', flushDraft);
 
         (async () => {
             // The open's three reads, asked in the same breath: the thread list, the task's own row, and the
@@ -1711,6 +1436,7 @@
 
         return () => {
             window.removeEventListener('urlchanged', handleUrlChange);
+            window.removeEventListener('beforeunload', flushDraft);
             unsubViewport?.();
             returnWatcher.destroy();
             // Release on the stream that was asked to hold it, not on whatever is current now.
@@ -1729,15 +1455,8 @@
         markNotStreaming();
         unsubQueue?.();
         unsubFlushed?.();
-        window.removeEventListener('beforeunload', handleBeforeUnload);
-        flushDraftText();
+        flushDraft();
     });
-
-    /** The unload safety net for the destroy flush: an IndexedDB write started this late is best-effort. */
-    function handleBeforeUnload() {
-        flushDraftText();
-    }
-    window.addEventListener('beforeunload', handleBeforeUnload);
 
     let unsubQueue: (() => void) | null = null;
     let unsubFlushed: (() => void) | null = null;
@@ -1859,13 +1578,7 @@
         {entryMetas}
         {lastEntryIdx}
         {threads}
-        {awaitingResponse}
-        {lockWait}
-        {queuePosition}
-        {queueEstimatedWait}
-        {promptProgress}
-        {retryCount}
-        {retryError}
+        {stream}
         {isAgentSelected}
         {taskStatus}
         taskExecutionState={knownExecutionState}
@@ -1907,11 +1620,11 @@
             {selectedUrl}
             {selectedReasoningEffort}
             {operatingMode}
-            {isStarting}
+            isStarting={runActions.starting}
             {isAgentSelected}
             onModelSelect={handleModelSelect}
             onOperatingModeToggle={handleOperatingModeToggle}
-            onStartTask={handleStartTask}
+            onStartTask={runActions.start}
         />
     {:else}
         <div class="chat-form-wrapper" style="padding-bottom: {keyboardOffset}px;">
@@ -1922,8 +1635,8 @@
             generating={generatingContent}
             {startingTurn}
             {showRestartButton}
-            {isStarting}
-            {isCommitting}
+            isStarting={runActions.starting}
+            isCommitting={runActions.committing}
             hasStagedChanges={hasStagedChanges}
             {queueStatus}
             {providers}
@@ -1931,9 +1644,9 @@
             {selectedUrl}
             {selectedReasoningEffort}
             {onMoveTask}
-            onStartTask={handleStartTask}
-            onCommitAndDone={handleCommitAndDone}
-            onMoveToDone={handleMoveToDone}
+            onStartTask={runActions.start}
+            onCommitAndDone={runActions.commit}
+            onMoveToDone={runActions.moveToDone}
             onModelSelect={handleModelSelect}
             devExtension={devRow}
             onTryExtension={devRow ? handleTryExtension : undefined}
@@ -1943,8 +1656,8 @@
         {#if !showRestartButton}
         <ChatForm
             bind:this={chatFormComp}
-            bind:value={inputValue}
-            bind:attachments={tray.attachments}
+            bind:value={drafts.text}
+            bind:attachments={drafts.tray.attachments}
             isLoading={isLoading}
             placeholder={t('chat.form.taskPlaceholder')}
             providers={providers}
@@ -1957,16 +1670,16 @@
             operatingMode={operatingMode}
             projectId={projectId}
             taskId={taskId}
-            onInput={handleInputSave}
+            onInput={drafts.saveOnPause}
             onInputFocus={onChatInputFocus}
             onInputBlur={onChatInputBlur}
-            onClearDraft={handleClearDraft}
+            onClearDraft={drafts.clear}
             onSubmit={handleSend}
-            onStop={handleStop}
+            onStop={runActions.stop}
             onModelSelect={handleModelSelect}
             onOperatingModeToggle={handleOperatingModeToggle}
-            onSummarize={handleSummarize}
-            onSummarizeCancel={handleSummarizeCancel}
+            onSummarize={runActions.summarize}
+            onSummarizeCancel={runActions.cancelSummarize}
             isSummarizing={isSummarizing}
         />
         {/if}

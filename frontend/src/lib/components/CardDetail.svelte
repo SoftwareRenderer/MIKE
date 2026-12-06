@@ -5,7 +5,7 @@
     import { appStore, uiStore, dialogStore, updateTaskInBoard, updateTaskAndSelection, removeTaskFromBoard } from '$lib/stores';
     import { streamingTaskStore } from '$lib/stores/streaming-tasks.svelte';
     import { diffStatsStore } from '$lib/stores/diff-stats.svelte';
-    import { moveTask, deleteTask, getTaskDiff, getTaskCommits, getDiffFile, clearDoneTasks, stageTaskPaths, toDiffFiles, getTask, startTask, startSubtask, updateTask } from '$lib/api';
+    import { moveTask, deleteTask, getTaskDiff, getTaskCommits, getDiffFile, clearDoneTasks, stageTaskPaths, getTask, startTask, startSubtask, updateTask } from '$lib/api';
     import type { GitBatchResult } from '$lib/api';
     import { fetchTaskSync } from '$lib/services/task-sync';
     import { resyncPlan, type HeldRow } from '$lib/utils/task-sync';
@@ -17,19 +17,16 @@
     import { createStatusLabel } from '$lib/utils/subtask-status';
     import { createBulkTaskActions } from '$lib/utils/bulk-task-actions';
     import { sandboxMountPath, taskWorktreeRoot } from '$lib/utils/path';
-    import { isVimSwapFile } from '$lib/utils/file-suffix';
-    import { isAnyModalOpen } from '$lib/utils/modal-state';
-    import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
+            import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
     import { clearHighlightCache } from '$lib/utils/highlight-cache';
     import { createTabReturn } from '$lib/composables/use-tab-return';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
     import { loadAppSetting, saveAppSetting, loadCollapsedSections, saveCollapsedSections } from '$lib/storage';
     import { useBoardDnd } from '$lib/composables/use-board-dnd.svelte';
     import { useSubtaskHierarchy } from '$lib/composables/use-subtask-hierarchy.svelte';
-    import { resolveOverviewArrowTarget } from '$lib/composables/use-board-arrow-nav';
-    import { asChatScrollKey, canSwitchDetailColumn, chatScrollDelta, resolveDetailColumn, resolveDiffFileTarget, type DetailColumnId } from '$lib/composables/use-task-detail-column-nav';
-    import { effectiveToggleFullscreenKey, isEditableTarget, matchShortcut } from '$lib/utils/keyboard';
-    import { DiffCache } from '$lib/services/diff-cache.svelte';
+    import { attachTaskDetailKeys } from '$lib/composables/use-task-detail-keys';
+    import { effectiveToggleFullscreenKey } from '$lib/utils/keyboard';
+    import { DiffCache, diffFilesFromManifest } from '$lib/services/diff-cache.svelte';
     import { t, type MessageKey } from '$lib/i18n';
     import TaskChat from './Chat/TaskChat.svelte';
     import ResizeHandle from './ResizeHandle.svelte';
@@ -48,7 +45,7 @@
     const diffViewer = useLazyComponent(() => import('./DiffViewer.svelte'));
     const diffEditor = useLazyComponent(() => import('./FileEditor.svelte'));
 
-    let { task, tasks, projectPath, projectName, workspaceDir, sandboxEnabled, fsEventQueue, onClose, onSelectTask, onRefreshBoard, onOpenTerminal, onOpenExplorer, onOpenTask, activeTab: activeTabProp = 'chat', onActiveTabChange, floating = false }: { task: Task; tasks?: Task[]; projectPath?: string; projectName?: string; workspaceDir?: string; sandboxEnabled?: boolean; fsEventQueue?: { op: 'create' | 'delete'; path: string }[]; onClose: (status?: string) => void; onSelectTask?: (task: Task) => void; onRefreshBoard?: () => void; onOpenTerminal?: () => void; onOpenExplorer?: () => void; onOpenTask?: () => void; activeTab?: 'context' | 'chat' | 'diff' | 'checkpoint'; onActiveTabChange?: (tab: 'context' | 'chat' | 'diff' | 'checkpoint') => void; /** Floating task view: narrow mobile-style window (Chat only) fixed at
+    let { task, tasks, projectPath, projectName, workspaceDir, sandboxEnabled, fsEventQueue, onClose, onSelectTask, onRefreshBoard, onOpenTerminal, onOpenExplorer, onOpenTask, activeTab = $bindable('chat'), floating = false }: { task: Task; tasks?: Task[]; projectPath?: string; projectName?: string; workspaceDir?: string; sandboxEnabled?: boolean; fsEventQueue?: { op: 'create' | 'delete'; path: string }[]; onClose: (status?: string) => void; onSelectTask?: (task: Task) => void; onRefreshBoard?: () => void; onOpenTerminal?: () => void; onOpenExplorer?: () => void; onOpenTask?: () => void; activeTab?: 'context' | 'chat' | 'diff' | 'checkpoint'; /** Floating task view: narrow mobile-style window (Chat only) fixed at
      *  bottom-right over the current view — no navigation, app stays behind. */
     floating?: boolean } = $props();
 
@@ -117,6 +114,10 @@
     /** The column's label in the active language. */
     const statusLabel = createStatusLabel(overviewSections);
 
+    /** The section labels as the overview names them. Built once per language, not once per render: a fresh
+     * array per render is a new prop identity for every card in the overview. */
+    const sectionLabels = $derived(overviewSections.map(section => ({ id: section.id, label: t(section.labelKey) })));
+
     let diffCache = new DiffCache({
         getTaskDiff,
         getDiffFile,
@@ -138,7 +139,6 @@
         const alreadyMerged = diffStatsStore.get(task.id)?.already_merged ?? false;
         return stagedFiles.length > 0 || (!alreadyMerged && committedFiles.length > 0);
     });
-    let stagedUntracked = $derived([] as { path: string; fileSize?: number; isBinary?: boolean; truncated?: boolean; origAdded?: number; loading?: boolean; file: DiffFile }[]);
     let unstagedUntracked = $derived(isDoneTask ? [] : Object.entries(diffCache.state.untracked).map(([path, meta]) => ({
         path,
         ...meta,
@@ -329,14 +329,7 @@
         try {
             const result = await getTaskDiff(task.project_id, task.id, { headRef: commitHash || undefined, parsed: true });
             checkpointDiffBaseRef = result.base_ref || '';
-            const truncatedSet = new Set(result.truncated_files || []);
-            const origStats = result.original_file_stats || {};
-            checkpointDiffFiles = toDiffFiles(result.parsed_files ?? []).filter(f => !isVimSwapFile(f.path)).map(f => ({
-                ...f,
-                truncated: truncatedSet.has(f.path),
-                origAdded: origStats[f.path]?.added,
-                origRemoved: origStats[f.path]?.removed,
-            }));
+            checkpointDiffFiles = diffFilesFromManifest(result);
         } catch (e) {
             // A snapshot that will not read is not a checkpoint with no changes: say which of the two this is.
             checkpointDiffError = String(e);
@@ -346,7 +339,7 @@
     }
 
     async function handleViewChanges(commitHash: string, commitLabel?: string) {
-        if (mobile) { activeTab = 'checkpoint'; onActiveTabChange?.('checkpoint'); }
+        if (mobile) activeTab = 'checkpoint';
         if (checkpointDiffOpen && checkpointDiffHash === commitHash) {
             closeCheckpointDiff();
             return;
@@ -395,39 +388,28 @@
 
     function closeCheckpointDiff() {
         resetCheckpointDiff();
-        if (mobile && activeTab === 'checkpoint') {
-            activeTab = 'diff';
-            onActiveTabChange?.('diff');
-        }
+        if (mobile && activeTab === 'checkpoint') activeTab = 'diff';
     }
 
-    // Reload diff when task changes (switching tasks via task view keeps CardDetail mounted)
-    let previousTaskId = $state<string | null>(null);
+    // The task view keeps CardDetail mounted across a task switch, so one effect owns every re-read. The
+    // diff is read again when what it answers for moves: the task, and the comparison its columns name.
+    let lastDiffReadKey = '';
     $effect(() => {
-        const taskId = task.id;
-        if (previousTaskId && taskId !== previousTaskId) {
-            // Task changed — reload diff and reset state
+        const key = `${task.id}|${task.status}|${task.branch}|${worktreeExists}`;
+        const was = lastDiffReadKey;
+        lastDiffReadKey = key;
+        // The first read is onMount's; a comparison that has not moved needs no second one.
+        if (!was || was === key) return;
+        // A different task is a different comparison: the panel starts over rather than carrying another
+        // task's rows, commits and chosen base into it.
+        if (!was.startsWith(`${task.id}|`)) {
             diffCache.reset();
             commits = [];
             baseCommit = null;
             diffFrom = '';
             diffTo = 'working';
             clearHighlightCache();
-            loadDiff();
         }
-        previousTaskId = taskId;
-    });
-
-    /** What the last manifest read answered for. A backlog task with no worktree has nothing to read, and
-     * the viewer chunk is not part of the key: on a phone the chunk waits for the column that draws it,
-     * and a manifest with a read in flight holds nothing. The first run reads nothing — `onMount` did. */
-    let diffReadKey = $state<string | null>(null);
-    $effect(() => {
-        const key = `${task.status}|${task.branch}|${worktreeExists}`;
-        const was = diffReadKey;
-        diffReadKey = key;
-        if (was === null || was === key) return;
-        if (task.status === 'backlog' && !worktreeExists) return;
         void untrack(() => loadDiff());
     });
 
@@ -442,20 +424,21 @@
         return { text: t('board.card.idle'), color: 'var(--color-text-tertiary)' };
     });
 
-    // Mobile tab — synced with prop from App.svelte
-    let activeTab = $state<'context' | 'chat' | 'diff' | 'checkpoint'>('chat');
-
-    $effect(() => {
-        activeTab = activeTabProp;
-    });
     const isMobileCtx = useIsMobile();
     // Floating mode reuses the mobile single-column layout.
     const mobile = $derived(floating || isMobileCtx.isMobile);
 
+    /** Whether the layout can show a pane at all. A column hidden with `class:hidden` still renders what it
+     * holds, so the panes a screen cannot reach are gated here: the floating window is chat only, and a phone
+     * shows one column at a time. The `/diff` read is not gated — the chat's Commit button counts staged
+     * files through it. */
+    const contextShown = $derived(!floating && (!mobile || activeTab === 'context'));
+    const diffShown = $derived(!floating && (!mobile || activeTab === 'diff' || activeTab === 'checkpoint'));
+
     /** The chunk waits for the column that draws it; the `/diff` fetch does not — it fills the server's
      * per-task diff cache that `/diff/file` reads. */
     $effect(() => {
-        if (mobile && !floating && activeTab !== 'diff' && activeTab !== 'checkpoint') return;
+        if (!diffShown) return;
         if (!task || (task.status === 'backlog' && !worktreeExists)) return;
         diffViewer.load();
     });
@@ -588,144 +571,30 @@
 
         loadDiff();
 
-        function handleKey(e: KeyboardEvent) {
-            if (e.key === 'Escape') {
-                // The floating task view owns Escape while it is open: a background full task view must
-                // not close at the same time.
-                if (!floating && uiStore.floatingTask) return;
-                // A click in an input or textarea is not a close.
-                const tag = (document.activeElement as HTMLElement)?.tagName.toLowerCase();
-                if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-                if (diffFullscreen) {
-                    diffFullscreen = false;
-                } else if (chatMaximize.fullscreen) {
-                    chatMaximize = chatCollapseState();
-                } else if (checkpointDiffOpen) {
-                    closeCheckpointDiff();
-                } else if (multiSelect.hasSelection) {
-                    multiSelect.clear();
-                } else {
-                    void requestClose();
-                }
-                return;
-            }
-            // Toggle maximize/minimize (default Ctrl+Up) for the focused column:
-            // chat -> chat fullscreen; diff -> editor while a file is being
-            // edited, else diff. No maximize button in the checkpoint overlay
-            // or no-branch/worktree state -> no-op.
-            if (e.key === 'ArrowUp' && !e.repeat && !e.defaultPrevented) {
-                const key = effectiveToggleFullscreenKey(appStore.config);
-                if (key && matchShortcut(key, e)) {
-                    const active = document.activeElement;
-                    if (active instanceof HTMLElement && detailEl) {
-                        const chatCol = detailEl.querySelector<HTMLElement>('.column-chat');
-                        if (chatCol?.contains(active)) {
-                            e.preventDefault();
-                            toggleChatFullscreen();
-                            return;
-                        }
-                        const diffCol = detailEl.querySelector<HTMLElement>('.column-diff');
-                        if (diffCol?.contains(active)) {
-                            if (editingFile) {
-                                e.preventDefault();
-                                toggleEditorFullscreen();
-                            } else if (!checkpointDiffOpen && (worktreeExists || task.branch)) {
-                                e.preventDefault();
-                                toggleDiffFullscreen();
-                            }
-                        }
-                    }
-                    return;
-                }
-            }
-            const scrollKey = asChatScrollKey(e.key);
-            if (scrollKey) {
-                // Column-aware navigation: Chat -> page-scroll the messages, Diff ->
-                // diff file headers, Board -> overview cards. Focus outside all columns
-                // anchors to the board overview.
-                if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                const active = document.activeElement;
-                if (active instanceof HTMLElement && isEditableTarget(active)) return;
-                if (isAnyModalOpen()) return;
-                if (mobile && activeTab !== 'context') return;
-                if (!detailEl) return;
-                const chatCol = detailEl.querySelector<HTMLElement>('.column-chat');
-                if (active instanceof HTMLElement && chatCol?.contains(active)) {
-                    const scroller = chatCol.querySelector<HTMLElement>('.chat-messages');
-                    if (!scroller) return;
-                    e.preventDefault();
-                    scroller.scrollBy({ top: chatScrollDelta(scrollKey, scroller.clientHeight), behavior: 'smooth' });
-                    return;
-                }
-                // The other two columns are a ring of focusable rows: a page is not a step on it.
-                if (scrollKey === 'PageDown' || scrollKey === 'PageUp') return;
-                const diffCol = detailEl.querySelector<HTMLElement>('.column-diff');
-                if (!editingFile && active instanceof HTMLElement && diffCol?.contains(active)) {
-                    const sections = Array.from(diffCol.querySelectorAll<HTMLElement>('.diff-file-section'));
-                    const headers = sections
-                        .map(s => s.querySelector<HTMLElement>('button.diff-file-header'))
-                        .filter((h): h is HTMLElement => !!h);
-                    const target = resolveDiffFileTarget({ sections, headers, activeElement: active, key: scrollKey });
-                    if (!target) return;
-                    e.preventDefault();
-                    target.focus();
-                    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                    return;
-                }
-                const cards = Array.from(detailEl.querySelectorAll<HTMLElement>('.task-list .task-wrapper > .card'));
-                const target = resolveOverviewArrowTarget({ cards, activeElement: active, key: scrollKey });
-                if (!target) return;
-                e.preventDefault();
-                target.focus();
-                target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-            }
-            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                // Cyclic column focus switching: Board -> Chat -> Diff -> Board.
-                // Plain arrows keep native text-cursor movement in editable
-                // focus (incl. the chat input); Ctrl+Alt+arrows switch columns
-                // from any focus
-                const active = document.activeElement;
-                if (!canSwitchDetailColumn({
-                    ctrlKey: e.ctrlKey,
-                    altKey: e.altKey,
-                    metaKey: e.metaKey,
-                    shiftKey: e.shiftKey,
-                    defaultPrevented: e.defaultPrevented,
-                    isMobile: mobile,
-                    blocked: isAnyModalOpen(),
-                    editingFile: !!editingFile,
-                    diffFullscreen,
-                    chatFullscreen: chatMaximize.fullscreen,
-                    isEditable: active instanceof HTMLElement && isEditableTarget(active),
-                })) return;
-                if (!detailEl) return;
-                const boardCol = detailEl.querySelector<HTMLElement>('.column-context');
-                const chatCol: HTMLElement | null = detailEl.querySelector('.column-chat');
-                const diffCol = detailEl.querySelector<HTMLElement>('.column-diff');
-                const current: DetailColumnId | null = active instanceof HTMLElement
-                    ? (boardCol?.contains(active) ? 'board' : chatCol?.contains(active) ? 'chat' : diffCol?.contains(active) ? 'diff' : null)
-                    : null;
-                const next = resolveDetailColumn(['board', 'chat', 'diff'], current, e.key);
-                if (!next) return;
-                let target: HTMLElement | null = null;
-                if (next === 'board') {
-                    // Current card, else first overview card, else the column container.
-                    target =
-                        (active instanceof HTMLElement && boardCol?.contains(active) ? (active.closest('.task-list .task-wrapper > .card') as HTMLElement | null) : null) ||
-                        detailEl.querySelector<HTMLElement>('.task-list .task-wrapper > .card') ||
-                        boardCol;
-                } else if (next === 'chat') {
-                    target = chatCol?.querySelector<HTMLElement>('textarea') || chatCol?.querySelector<HTMLElement>('.chat-messages') || chatCol;
-                } else {
-                    target = diffCol?.querySelector<HTMLElement>('button.diff-file-header') || diffCol;
-                }
-                if (!target) return;
-                e.preventDefault();
-                target.focus();
-                target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-            }
-        }
-        window.addEventListener('keydown', handleKey);
+        // Escape's ladder, the maximize shortcut and the column navigation live with the DOM they walk;
+        // the decisions themselves are the pure resolvers they call.
+        const detachKeys = attachTaskDetailKeys({
+            root: () => detailEl,
+            isFloating: () => floating,
+            backgroundTaskOpen: () => !!uiStore.floatingTask,
+            isMobile: () => mobile,
+            activeTab: () => activeTab,
+            isEditingFile: () => !!editingFile,
+            hasComparison: () => worktreeExists || !!task.branch,
+            isCheckpointOpen: () => checkpointDiffOpen,
+            isDiffFullscreen: () => diffFullscreen,
+            isChatFullscreen: () => chatMaximize.fullscreen,
+            hasSelection: () => multiSelect.hasSelection,
+            toggleFullscreenKey: () => effectiveToggleFullscreenKey(appStore.config) ?? '',
+            collapseDiffFullscreen: () => { diffFullscreen = false; },
+            collapseChatFullscreen: () => { chatMaximize = chatCollapseState(); },
+            closeCheckpoint: () => closeCheckpointDiff(),
+            clearSelection: () => multiSelect.clear(),
+            requestClose: () => { void requestClose(); },
+            toggleChatFullscreen,
+            toggleEditorFullscreen,
+            toggleDiffFullscreen,
+        });
 
         // `task_diff_stats` mirrors the diff only while this window keeps running and reading, so a return
         // asks the server what moved.
@@ -737,7 +606,7 @@
         return () => {
             unsubsMultiSelect();
             returnWatcher.destroy();
-            window.removeEventListener('keydown', handleKey);
+            detachKeys();
         };
     });
 
@@ -923,14 +792,8 @@
                 await expandTruncatedFile(path);
                 return;
             }
-            // For a done task the diff is always taken against branch_tip (the committed diff), never the
-            // working tree.
-            let headRef: string | undefined;
-            if (task.status === 'done') {
-                headRef = task.branch_tip || task.branch || undefined;
-            } else {
-                headRef = diffTo === 'working' ? undefined : diffTo;
-            }
+            // A done task's diff is the committed one, never the working tree; `diffHeadRef` owns that rule.
+            const headRef = diffHeadRef(task) || (diffTo === 'working' ? undefined : diffTo) || undefined;
             const baseRef = diffFrom || undefined;
             const result = await getTaskDiff(task.project_id, task.id, { headRef, baseRef, full: true });
             diffCache.updateDiff(result);
@@ -980,13 +843,14 @@
         <!-- Mobile Tab Bar (visibility controlled by CSS media query; omitted in
              the floating view — it is chat-only, no column switching) -->
         {#if !floating}
-        <MobileTabBar activeTab={activeTab} showCheckpointTab={checkpointDiffOpen} onTabChange={(tab: 'context' | 'chat' | 'diff' | 'checkpoint') => { activeTab = tab; onActiveTabChange?.(tab); }} />
+        <MobileTabBar activeTab={activeTab} showCheckpointTab={checkpointDiffOpen} onTabChange={(tab: 'context' | 'chat' | 'diff' | 'checkpoint') => { activeTab = tab; }} />
         {/if}
 
         <div bind:this={columnsRef} class="columns"  role="region" aria-label={t('task.detailPanelsAria')}>
             <div class="column column-context" tabindex="-1" class:hidden={floating || (mobile && activeTab !== 'context')} style:width={boardWidth}>
+                {#if contextShown}
                 <BoardOverview
-                    sections={overviewSections.map(section => ({ id: section.id, label: t(section.labelKey) }))}
+                    sections={sectionLabels}
                     {allTasks}
                     consolidatedSubtaskIds={hierarchy.consolidatedSubtaskIds}
                     sectionDragState={dnd.sectionDragState}
@@ -1007,6 +871,7 @@
                     getColumnColor={getSectionColor}
                     {multiSelect}
                 />
+                {/if}
             </div>
 
             {#if !mobile}
@@ -1067,6 +932,7 @@
             {/if}
 
             <div class="column column-diff" tabindex="-1" class:hidden={floating || (mobile && (activeTab !== 'diff' && activeTab !== 'checkpoint'))} style:width={diffWidth} bind:this={diffColEl}>
+                {#if diffShown}
                 <div class="diff-content">
                     {#if editingFile}
                         {#if diffEditor.component}
@@ -1110,7 +976,7 @@
                                 />
                                 {#if diffViewer.component}
                                     {@const DiffViewer = diffViewer.component}
-                                    <DiffViewer committedFiles={committedFiles} stagedFiles={stagedFiles} unstagedFiles={unstagedFiles} stagedUntracked={stagedUntracked} unstagedUntracked={unstagedUntracked} loading={diffLoading} pendingPaths={pendingPaths} busySection={busySection} busyLabel={stageBusyLabel} mergedLabel={isDoneTask ? t('task.diff.merged') : hasMergedSubtasks ? t('task.diff.mergedFromSubtasks') : t('task.diff.committedInTask')} onExpandFile={handleExpandDiff} onExpandUntracked={(path) => { void diffCache.loadUntrackedFile(path); }} onEnsureRows={(path, retry) => { void diffCache.ensureRows(path, retry); }} onLineClick={handleDiffLineClick} onStageFile={handleStageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} imageSource={diffImageSource} />
+                                    <DiffViewer committedFiles={committedFiles} stagedFiles={stagedFiles} unstagedFiles={unstagedFiles} unstagedUntracked={unstagedUntracked} loading={diffLoading} pendingPaths={pendingPaths} busySection={busySection} busyLabel={stageBusyLabel} mergedLabel={isDoneTask ? t('task.diff.merged') : hasMergedSubtasks ? t('task.diff.mergedFromSubtasks') : t('task.diff.committedInTask')} onExpandFile={handleExpandDiff} onExpandUntracked={(path) => { void diffCache.loadUntrackedFile(path); }} onEnsureRows={(path, retry) => { void diffCache.ensureRows(path, retry); }} onLineClick={handleDiffLineClick} onStageFile={handleStageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} imageSource={diffImageSource} />
                                 {:else}
                                     <div class="diff-viewer-loading">{t('task.loadingDiffViewer')}</div>
                                 {/if}
@@ -1134,6 +1000,7 @@
                         {/if}
                     {/if}
                 </div>
+                {/if}
             </div>
         </div>
 

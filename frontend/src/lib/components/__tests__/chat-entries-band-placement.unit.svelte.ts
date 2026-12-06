@@ -4,6 +4,7 @@
  * band that does draw has to say whether the Changes panel is showing it, because clicking it again is what
  * closes the panel.
  */
+import { transcriptStream } from './chat-entries-stream';
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/svelte';
 
@@ -34,22 +35,14 @@ const meta = (cpState: CheckpointState | null = null) =>
 const saved = (commitHash: string): CheckpointState => ({ isPending: false, commitHash });
 
 const baseProps = {
-    activeThreadId: 'main',
     threads: [],
-    awaitingResponse: false,
-    connected: true,
-    queuePosition: 0,
-    queueEstimatedWait: 0,
-    promptProgress: 0,
-    retryCount: 0,
-    retryError: '',
+    stream: transcriptStream(),
     isAgentSelected: () => false,
     taskStatus: 'in_progress',
     taskExecutionState: '',
     projectId: 'test-project',
     taskId: 'test-task',
     onDismissError: vi.fn(),
-    onRetryConnect: vi.fn(),
     onThreadSwitch: vi.fn(),
     onMsgDelete: vi.fn(),
     onMsgFork: vi.fn(),

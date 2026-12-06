@@ -29,7 +29,8 @@ import { slide } from 'svelte/transition';
         committedFiles?: DiffFile[];
         stagedFiles: DiffFile[];
         unstagedFiles: DiffFile[];
-        stagedUntracked?: UntrackedEntry[];
+        /** Files the index does not hold. There is no staged twin of this: `git status --porcelain` prints
+         * `?? ` only for a path the index does not hold. */
         unstagedUntracked?: UntrackedEntry[];
         loading?: boolean;
         /** Paths whose stage write has not been answered. Their button shows a spinner and does nothing. */
@@ -60,15 +61,14 @@ import { slide } from 'svelte/transition';
         collapseScope?: string;
     }
 
-    let { committedFiles = [], stagedFiles = [], unstagedFiles = [], stagedUntracked = [], unstagedUntracked = [], loading = false, pendingPaths = new Set<string>(), busySection = null, busyLabel = '', onExpandFile, onExpandUntracked, onEnsureRows, onLineClick, onStageFile, onStageAll, onUnstageAll, selectedPath, mergedLabel = t('task.diff.mergedFromSubtasks'), imageSource, unstagedTitle = t('diff.unstaged'), emptyTitle = t('diff.noChanges'), collapseScope = 'working' }: Props = $props();
+    let { committedFiles = [], stagedFiles = [], unstagedFiles = [], unstagedUntracked = [], loading = false, pendingPaths = new Set<string>(), busySection = null, busyLabel = '', onExpandFile, onExpandUntracked, onEnsureRows, onLineClick, onStageFile, onStageAll, onUnstageAll, selectedPath, mergedLabel = t('task.diff.mergedFromSubtasks'), imageSource, unstagedTitle = t('diff.unstaged'), emptyTitle = t('diff.noChanges'), collapseScope = 'working' }: Props = $props();
     const busyId = 'diff-stage-busy';
-    let hasContent = $derived(committedFiles.length > 0 || stagedFiles.length > 0 || unstagedFiles.length > 0 || stagedUntracked.length > 0 || unstagedUntracked.length > 0);
+    let hasContent = $derived(committedFiles.length > 0 || stagedFiles.length > 0 || unstagedFiles.length > 0 || unstagedUntracked.length > 0);
 
     // A tracked file ranks by change status first and an untracked one by path alone; both end at the same
     // path rule ($lib/utils/sort-paths).
     let sortedStagedFiles = $derived(sortFilesByPath(stagedFiles));
     let sortedUnstagedFiles = $derived(sortFilesByPath(unstagedFiles));
-    let sortedStagedUntracked = $derived(sortPathsRootLast(stagedUntracked));
     let sortedCommittedFiles = $derived(sortFilesByPath(committedFiles));
     let sortedUnstagedUntracked = $derived(sortPathsRootLast(unstagedUntracked));
 
@@ -92,9 +92,9 @@ import { slide } from 'svelte/transition';
         } else {
             onEnsureRows?.(path);
         }
-        const file = [...sortedStagedFiles, ...sortedUnstagedFiles, ...sortedStagedUntracked, ...sortedUnstagedUntracked].find(f => (f as any).path === path);
+        const file = [...sortedStagedFiles, ...sortedUnstagedFiles, ...sortedUnstagedUntracked].find(f => (f as any).path === path);
         if (file) {
-            const isStaged = sortedStagedFiles.includes(file as any) || sortedStagedUntracked.includes(file as any);
+            const isStaged = sortedStagedFiles.includes(file as any);
             const sectionId = isStaged ? 'staged' : 'unstaged';
             if (isSectionCollapsed(sectionId)) {
                 toggleSection(sectionId);
@@ -127,7 +127,7 @@ import { slide } from 'svelte/transition';
     $effect(() => {
         const waiting: string[] = [];
         const tracked = [...sortedStagedFiles, ...sortedUnstagedFiles, ...sortedCommittedFiles];
-        const untracked = [...sortedStagedUntracked, ...sortedUnstagedUntracked].map(e => e.file);
+        const untracked = [...sortedUnstagedUntracked].map(e => e.file);
         for (const file of [...tracked, ...untracked]) {
             if (!revealedPaths[file.path] || collapsedFiles.has(file.path)) continue;
             if (file.rowsState === 'pending') waiting.push(file.path);
@@ -149,7 +149,6 @@ import { slide } from 'svelte/transition';
         if (id === 'staged') {
             const paths: string[] = [];
             for (const f of sortedStagedFiles) paths.push(f.path);
-            for (const u of sortedStagedUntracked) paths.push(u.path);
             return paths;
         }
         if (id === 'unstaged') {
@@ -188,9 +187,9 @@ import { slide } from 'svelte/transition';
         saveCollapsedFiles(nextFiles).catch(() => {});
     }
 
-    let stagedCount = $derived(sortedStagedFiles.length + sortedStagedUntracked.length);
+    let stagedCount = $derived(sortedStagedFiles.length);
     let unstagedCount = $derived(sortedUnstagedFiles.length + sortedUnstagedUntracked.length);
-    let stagedAdditions = $derived(sortedStagedFiles.reduce((s: number, f: DiffFile) => s + (f.origAdded ?? f.added ?? 0), 0) + sortedStagedUntracked.reduce((s: number, e: UntrackedEntry) => s + (e.file.origAdded ?? e.file.added ?? 0), 0));
+    let stagedAdditions = $derived(sortedStagedFiles.reduce((s: number, f: DiffFile) => s + (f.origAdded ?? f.added ?? 0), 0));
     let stagedDeletions = $derived(sortedStagedFiles.reduce((s: number, f: DiffFile) => s + (f.origRemoved ?? f.removed ?? 0), 0));
     let unstagedAdditions = $derived(sortedUnstagedFiles.reduce((s: number, f: DiffFile) => s + (f.origAdded ?? f.added ?? 0), 0) + sortedUnstagedUntracked.reduce((s: number, e: UntrackedEntry) => s + (e.file.origAdded ?? e.file.added ?? 0), 0));
     let unstagedDeletions = $derived(sortedUnstagedFiles.reduce((s: number, f: DiffFile) => s + (f.origRemoved ?? f.removed ?? 0), 0));
@@ -213,11 +212,10 @@ import { slide } from 'svelte/transition';
         const _committedFiles = committedFiles;
         const _stagedFiles = stagedFiles;
         const _unstagedFiles = unstagedFiles;
-        const _stagedUntracked = stagedUntracked;
         const _unstagedUntracked = unstagedUntracked;
         const currentPaths = new Set<string>();
         for (const f of [..._committedFiles, ..._stagedFiles, ..._unstagedFiles]) currentPaths.add(f.path);
-        for (const u of [..._stagedUntracked, ..._unstagedUntracked]) currentPaths.add(u.path);
+        for (const u of _unstagedUntracked) currentPaths.add(u.path);
 
         let changed = false;
         const next = new Set<string>();
@@ -245,7 +243,6 @@ import { slide } from 'svelte/transition';
     $effect(() => {
         const _stagedFiles = stagedFiles;
         const _unstagedFiles = unstagedFiles;
-        const _stagedUntracked = stagedUntracked;
         const _unstagedUntracked = unstagedUntracked;
         hoveredRowKey = '';
     });
@@ -302,7 +299,7 @@ import { slide } from 'svelte/transition';
         for (const f of [...sortedStagedFiles, ...sortedUnstagedFiles]) {
             if (f.fileSize === undefined && isFileOpen(f.path)) open.push({ path: f.path, rows: f.rows });
         }
-        for (const u of [...sortedStagedUntracked, ...sortedUnstagedUntracked]) {
+        for (const u of sortedUnstagedUntracked) {
             if (u.fileSize === undefined && isFileOpen(u.path)) open.push({ path: u.path, rows: u.file.rows });
         }
         for (const { path, rows } of open) {
