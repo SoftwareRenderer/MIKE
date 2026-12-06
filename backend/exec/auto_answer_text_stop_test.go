@@ -46,6 +46,16 @@ func newTextStopMock(park bool) *textStopMock {
 
 const textStopAnswer = "Yes — the docs are in scope, finish them and call request_review."
 
+// The parent row's own text, spelled once so the mock below routes on the same strings the fixture
+// seeds. The answering call is the only non-streaming call that carries them: the checkpoint label and
+// the summarizer speak only about the subtask's own work. Routing on a sentence of
+// prompts/answer_question.tmpl instead would let an operator's rewording (or a translation pack) move
+// answerCalls without any test noticing.
+const (
+	parentTitle  = "Ship the parser"
+	parentPrompt = "The parser must accept both shapes, docs included."
+)
+
 func (m *textStopMock) handle(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/models" {
 		w.Header().Set("Content-Type", "application/json")
@@ -62,17 +72,15 @@ func (m *textStopMock) handle(w http.ResponseWriter, r *http.Request) {
 	_ = json.UnmarshalRead(r.Body, &body)
 
 	if !body.Stream {
-		// One endpoint serves every non-streaming call the turn makes. Only the answering call
-		// is counted: answer_question.tmpl opens with a sentence no utility prompt uses, and the
-		// rest (the commit message, say) get their own kind of answer.
-		system := ""
+		// One endpoint serves every non-streaming call the turn makes. Only the answering call is
+		// counted — the one that carries the parent's context, which this fixture seeds itself — and
+		// the rest (the checkpoint label, say) get their own kind of answer.
+		all := ""
 		for _, msg := range body.Messages {
-			if msg.Role == "system" {
-				system += msg.Content
-			}
+			all += msg.Content
 		}
 		content := "chore: accept both parser shapes"
-		if strings.Contains(system, "coordinating task completion") {
+		if strings.Contains(all, parentPrompt) {
 			m.answerCalls.Add(1)
 			content = textStopAnswer
 		}
@@ -143,8 +151,8 @@ func startTextStopRun(t *testing.T, m *textStopMock, mutate func(*types.Task)) *
 	parent := &types.Task{
 		ID:              "parent-text-stop",
 		ProjectID:       projectID,
-		Title:           "Ship the parser",
-		Prompt:          "The parser must accept both shapes, docs included.",
+		Title:           parentTitle,
+		Prompt:          parentPrompt,
 		Status:          types.StatusInProgress,
 		ExecutionState:  types.ExecStateIdle,
 		LlamaServerURL:  srvURL,
