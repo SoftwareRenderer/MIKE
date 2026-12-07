@@ -624,9 +624,11 @@ test.describe.serial('Editor go-to-definition hover + Ctrl/Cmd+Click', () => {
         expect(geometry.signatureToBody).toBeLessThanOrEqual(4);
         expect(geometry.paragraphGap).toBeLessThanOrEqual(4);
 
+        // `auto` is what `overflow-y` answers here; the catalog's `auto` is a model choice, not this.
+        const OVERFLOW_AUTO = 'auto';
         // The documentation scrolls …
         expect(geometry.bodyOverflows).toBeGreaterThan(0);
-        expect(geometry.bodyOverflowY).toBe('auto');
+        expect(geometry.bodyOverflowY).toBe(OVERFLOW_AUTO);
         // … the card never does, or the button leaves with it.
         expect(geometry.cardOverflowY).toBe('hidden');
         expect(geometry.cardScrolled).toBe(0);

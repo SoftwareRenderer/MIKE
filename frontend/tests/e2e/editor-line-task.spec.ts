@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { join } from 'path';
-import { csrfFetch, createTaskViaApi, navigateToTask, selectProject, signedInPage } from './helpers';
+import { csrfFetch, createTaskViaApi, enText, navigateToTask, selectProject, signedInPage } from './helpers';
 
 // Gutter line selection in the Explorer code editor. A click on a line number opens the Create Task modal
 // as an interactive floating window: no dim, the app behind stays usable, and the selected lines are
@@ -184,7 +184,7 @@ test.describe('Editor gutter line selection → Create Task', () => {
       bubble: getComputedStyle(el, '::after').backgroundImage.includes('svg'),
       title: el.querySelector('[data-line]')?.getAttribute('title') ?? null,
     }));
-    expect(hover).toEqual({ numHidden: true, bubble: true, title: 'Create a task from selected lines' });
+    expect(hover).toEqual({ numHidden: true, bubble: true, title: enText('editor.createTaskFromLines') });
   }
 
   /** gutterStates reports the gutter row state of each line: number hidden, connector shown, bubble. */

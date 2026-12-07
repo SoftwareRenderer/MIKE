@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getProjectId, selectProject } from './helpers';
+import { getProjectId, readStored, selectProject } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -57,6 +57,10 @@ test.describe('Sidebar persistence', () => {
 
         await toggleBtn.click();
         await expect(page.locator('#sidebar')).toHaveClass(/collapsed/);
+        // The write has to be in the store before the navigation can mean anything by it: asked of the page
+        // in the same breath, it leaves the transaction unstarted and the reload reads the old value back.
+        await expect.poll(() => readStored<boolean>(page, 'app-settings', 'kanban-sidebar-collapsed'),
+            { message: 'the collapse reaches the client store before the reload is asked of it' }).toBe(true);
 
         await page.reload();
         await page.waitForSelector('.project-item, .empty-state', { timeout: 10000 });
@@ -64,6 +68,8 @@ test.describe('Sidebar persistence', () => {
 
         await toggleBtn.click();
         await expect(page.locator('#sidebar')).not.toHaveClass(/collapsed/);
+        await expect.poll(() => readStored<boolean>(page, 'app-settings', 'kanban-sidebar-collapsed'),
+            { message: 'the expansion reaches the client store before the reload is asked of it' }).toBe(false);
 
         await page.reload();
         await page.waitForSelector('.project-item, .empty-state', { timeout: 10000 });

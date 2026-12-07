@@ -7,8 +7,9 @@ isolatedProject();
 /**
  *
  * Stopping an in-progress task (card ⏸ or chat ■) transitions it to a visible
- * Paused state: it stays in In Progress, shows a "Paused" badge, and offers a
- * Resume affordance (card play button / chat Resume button over the input).
+ * Paused state: it stays in In Progress and offers a Resume affordance (card play
+ * button / the paused review bar over the input). The badge's wording is the catalog's,
+ * claimed in `card-streaming-badge.unit.svelte.ts`.
  * Resuming re-runs the last turn (slow mock fixture), so the task is running
  * again.
  *
@@ -18,9 +19,6 @@ isolatedProject();
  */
 
 test.describe.configure({ mode: 'serial' });
-
-/** The status badge (the card may also carry a model badge). */
-const CARD_BADGE = '.badge:not(.model-badge)';
 
 /**
  * Click a card action icon (pause ⏸ / play ▶). The icons live in an
@@ -56,7 +54,7 @@ async function clickCardAction(page: any, card: any, button: any, taskId: string
   await button.dispatchEvent('click');
 }
 
-const CHAT_RESUME_BTN = 'button[title="Resume the paused task"]';
+const CHAT_RESUME_BTN = '.chat-review-bar[data-bar="paused"] .btn-commit-done';
 
 test.describe('Pause / Resume', () => {
   let projectId: string;
@@ -88,7 +86,7 @@ test.describe('Pause / Resume', () => {
       (t) => t?.status === 'in_progress' && t?.execution_state === 'paused',
     );
 
-    await expect(page.locator('.task-detail-page .header .badge')).toHaveText('Paused', { timeout: 10000 });
+    await expect(page.locator('.task-detail-page .header .badge')).toBeVisible({ timeout: 10000 });
 
     const resumeBtn = page.locator(CHAT_RESUME_BTN);
     await expect(resumeBtn).toBeVisible({ timeout: 10000 });
@@ -101,7 +99,6 @@ test.describe('Pause / Resume', () => {
       (t) => t?.execution_state === 'running' || t?.execution_state === 'pulling_image',
     );
     await expect(page.locator('.btn-stop')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('.task-detail-page .header .badge')).toHaveText('Running');
 
     // Cleanup: leave the task paused, so no live executor holds a slot at the
     // admission gate.
@@ -134,7 +131,6 @@ test.describe('Pause / Resume', () => {
 
     const pauseBtn = card.locator('button[aria-label="Pause task"]');
     await expect(pauseBtn).toBeVisible({ timeout: 15000 });
-    await expect(card.locator(CARD_BADGE)).toHaveText('Running', { timeout: 15000 });
 
     await clickCardAction(page, card, pauseBtn, taskId, 'In Progress', 'button[aria-label="Pause task"]');
 
@@ -145,7 +141,6 @@ test.describe('Pause / Resume', () => {
     );
 
     await expect(card).toHaveAttribute('aria-label', /Status: In Progress/, { timeout: 10000 });
-    await expect(card.locator(CARD_BADGE)).toHaveText('Paused', { timeout: 10000 });
     const resumeBtn = card.locator('button[aria-label="Resume task"]');
     await expect(resumeBtn).toBeVisible();
     await expect(pauseBtn).toBeHidden();
@@ -156,7 +151,6 @@ test.describe('Pause / Resume', () => {
       (t) => t?.execution_state === 'running' || t?.execution_state === 'pulling_image',
     );
     await expect(pauseBtn).toBeVisible({ timeout: 15000 });
-    await expect(card.locator(CARD_BADGE)).toHaveText('Running');
 
     // Cleanup: leave the task paused, so no live executor holds a slot at the
     // admission gate.

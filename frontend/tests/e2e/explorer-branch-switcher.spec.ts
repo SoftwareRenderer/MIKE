@@ -31,9 +31,9 @@ test.describe('Explorer branch switcher', { tag: '@explorer-branch' }, () => {
 
             const names = await page.locator('.explorer-dropdown-name').allTextContents();
             expect(names, 'git refuses this checkout, so it is not a choice').not.toContain(HELD_BRANCH);
-            // The short list is accounted for.
-            await expect(page.locator('.explorer-dropdown-note'))
-                .toContainText('1 branch is checked out in another worktree');
+            // The short list is accounted for; how the note words the count is the catalog's, claimed in
+            // `explorer-header-branch-list.unit.svelte.ts`.
+            await expect(page.locator('.explorer-dropdown-note')).toBeVisible();
             // No task owns this ref, so nothing promises a row to find by typing.
             await expect(page.locator('.explorer-dropdown-hint')).toHaveCount(0);
         } finally {
@@ -65,7 +65,7 @@ test.describe('Explorer branch switcher', { tag: '@explorer-branch' }, () => {
             await expect(toast).toBeVisible({ timeout: 15_000 });
             const notice = (await toast.textContent()) ?? '';
             expect(notice).toContain('refuse-me');
-            expect(notice.toLowerCase(), 'the reason is the useful half').toContain('untracked');
+            expect(notice.toLowerCase(), 'the reason is the useful half').toContain('would be overwritten by checkout');
         } finally {
             execSync(`git -C ${repo} checkout -q master`, { stdio: 'ignore' });
             execSync(`git -C ${repo} branch -q -D refuse-me`, { stdio: 'ignore' });

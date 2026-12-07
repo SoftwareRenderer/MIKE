@@ -57,30 +57,16 @@ test.describe.serial('Dangerous permission warnings in Extensions tab', () => {
     await card.locator('.cap-badge').first().click();
     await expect(page.locator('.caps-list')).toBeVisible({ timeout: 5000 });
 
-    // The two sandbox-escaping permissions sort to the top, each with a
-    // warning icon right after its label; the safe permissions follow in
-    // manifest order without an icon. (The icon's <title> text is part of the
-    // rendered text content, so normalize before comparing.)
-    const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
+    // Which capabilities count as dangerous is `isDangerousPermission`'s claim, made in
+    // `extension-permissions.unit.ts`; what this screen owes the reader is the order and the mark — the
+    // sandbox-escaping rows on top, and the icon on those rows and on no other.
     const names = page.locator('.cap-permission-name');
     await expect(names).toHaveCount(6);
-    const labels = (await names.allTextContents()).map(norm);
-    expect(labels[0]).toContain('Run scripts in the preview');
-    expect(labels[0]).toContain('Potentially dangerous');
-    expect(labels[1]).toContain('Send/receive data in the preview');
-    expect(labels[1]).toContain('Potentially dangerous');
-    expect(labels.slice(2)).toEqual([
-      'Add a button to the editor',
-      'Replace the editor view',
-      'Read the open file',
-      'Show a modal',
-    ]);
-    for (let i = 0; i < 2; i++) {
-      expect(await names.nth(i).locator('svg.perm-danger-icon').count()).toBe(1);
+    const marked: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      marked.push(await names.nth(i).locator('svg.perm-danger-icon').count());
     }
-    for (let i = 2; i < 6; i++) {
-      expect(await names.nth(i).locator('svg.perm-danger-icon').count()).toBe(0);
-    }
+    expect(marked, 'the dangerous rows are the first two, and the only iconed ones').toEqual([1, 1, 0, 0, 0, 0]);
   });
 
   // No afterAll uninstall. Deleting a row deletes its directory (`docs/extension-lifecycle.md`), and this

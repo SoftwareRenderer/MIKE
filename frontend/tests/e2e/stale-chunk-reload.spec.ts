@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enText } from './helpers';
 
 // A chunk URL the open document asks for can be gone; the click that hits one reloads the page.
 
@@ -60,7 +61,7 @@ test.describe('A lazy part of the app the browser cannot fetch', () => {
 
         // It said what it was doing, and never asked the person to reload by hand.
         const toasts = await readSession(page, 'e2e-toasts');
-        expect(toasts).toContain('Updating the app ...');
+        expect(toasts).toContain(enText('app.chunkUpdating'));
         expect(toasts).not.toMatch(/\berror\b/);
 
         // The reload is what the panel needed; nothing latched it shut.
