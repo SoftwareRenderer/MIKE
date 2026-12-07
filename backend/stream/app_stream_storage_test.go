@@ -79,7 +79,7 @@ func TestNothingToSaySendsNoFilesystemFrame(t *testing.T) {
 			asm := NewAppStreamManager(writeTestStore(t), nil)
 			wire(asm)
 			fs := dialStream(t, asm)
-			// project_counts is broadcast at connect, so seeing it proves the socket carries frames.
+			// The connecting client is given project_counts, so seeing it proves the socket carries frames.
 			fs.await(t, 5*time.Second, func(frame map[string]any) bool {
 				return frame["type"] == string(types.WSTypeProjectCounts)
 			}, 1, "the connection's first frame")
@@ -299,6 +299,33 @@ func TestTheTaskFigureReachesOnlyTheBoardThatAsked(t *testing.T) {
 	if got := probe.callsFor("p3"); got != 0 {
 		t.Fatalf("p3's tree was walked %d times with no board open, want never", got)
 	}
+}
+
+// A second browser connecting is not a change to the counts. The arriving connection is greeted with them;
+// an open board is not handed them again.
+func TestASecondBrowserDoesNotRecountForTheOpenBoard(t *testing.T) {
+	s := writeTestStore(t)
+	for _, id := range []string{"p1", "p2"} {
+		if err := s.CreateProject(&types.Project{ID: id, Name: id, Path: "/tmp/" + id}); err != nil {
+			t.Fatal(err)
+		}
+		task := types.Task{ID: "task-" + id, ProjectID: id, Title: "a task", Status: types.StatusBacklog}
+		if err := s.CreateTask(&task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asm := NewAppStreamManager(s, nil)
+	wsURL := serveStream(t, asm)
+
+	first := dialFrameStream(t, wsURL)
+	subscribeBoard(t, first, "p1")
+	first.await(t, 5*time.Second, isType("project_counts"), 1, "the first board's own greeting")
+
+	second := dialFrameStream(t, wsURL)
+	subscribeBoard(t, second, "p2")
+	second.await(t, 5*time.Second, isType("project_counts"), 1, "the second board's own greeting")
+
+	first.quietWindow(t, 500*time.Millisecond, isType("project_counts"), "a recount for the board that already has one")
 }
 
 // A board opened after the measurement is greeted with the figure, the same way the filesystem reading

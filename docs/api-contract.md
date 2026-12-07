@@ -1659,14 +1659,17 @@ extension lists decide `Cache-Control: no-cache` — "keep a copy, ask before sh
 Browse can paint from a stored index only after this server agreed it has not moved
 (`HandleList`, `HandleRegistryIndex`, `HandleLocalExtensions`). `handleTaskMessages` decides the same
 lifetime: reopening a task asks the same question, and a thread that has not moved answers `304` with no
-body. `TaskHandler.HandleSync` (`GET …/tasks/{taskID}/sync`) decides it for the same reason in the other
+body. `BoardHandler.HandleBoard` (`GET …/board`) decides it the same way: its body is every task row the
+project holds, so a project reopened onto an unchanged board answers `304` instead of resending them.
+`TaskHandler.HandleSync` (`GET …/tasks/{taskID}/sync`) decides it for the same reason in the other
 direction: a returning window asks whether anything moved, and a kept digest *is* the stale answer it called
 to replace. The route is therefore `no-cache`, and its 304 carries the header back. It is a task route, so it lives
 in `backend/api`. The handler sits in `task.go`: the `http` archgate rule counts a domain package's files that
 import `net/http` and refuses a new one. `syncDigest` (`task_sync.go`) builds the answer and imports nothing of
 the transport. It reads the hub for the conversation revision, which the one-way
 `server → api` edge permits because `api` already holds the manager. Tests:
-`backend/server/handler_message_window_test.go` (the 304 round trip and the `no-cache` on both answers),
+`backend/server/handler_message_window_test.go` (the 304 round trip and the `no-cache` on both answers, for
+the message window, the sync digest and the board),
 `backend/api/task_sync_test.go` (the body). An answer holding arbitrary extension data is not worth storing
 anywhere, so `GET /api/extensions/{id}/storage` declares no lifetime at all.
 SSE and `GET /api/fs/read`'s two byte answers are passed through unbuffered. The byte answers are
