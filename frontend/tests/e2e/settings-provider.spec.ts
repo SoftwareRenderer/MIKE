@@ -1,5 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
-import { apiPutConfig, apiGetConfig, waitForConfig, createTaskViaApi, navigateToTask, waitForChatForm, getTaskData, waitForSendButton, openSettingsTab } from './helpers';
+import { apiPutConfig, apiGetConfig, waitForConfig, createTaskViaApi, enText, navigateToTask, waitForChatForm, getTaskData, waitForSendButton, openSettingsTab } from './helpers';
+
+/** The reasoning field's own value for no override — the string the form submits, not the label the
+ *  catalog gives that choice. */
+const EFFORT_DEFAULT_VALUE = 'default';
 
 /**
  * Seeds the providers and then sets the worker and utility refs by the server-assigned
@@ -265,11 +269,16 @@ test.describe.serial('Reasoning effort setting', () => {
             await expect(optionList).toBeVisible({ timeout: 5000 });
             const options = page.locator('.reasoning-effort-list .reasoning-effort-option');
             const labels = await options.evaluateAll(opts => opts.map(o => o.textContent || ''));
-            expect(labels).toEqual(['Default', 'None', 'Low', 'Medium', 'High']);
+            // The five efforts, in order: named by key, so a rewording cannot be mistaken for the picker
+            // losing an arm.
+            expect(labels).toEqual([
+                enText('sandbox.default'), enText('settings.preferences.none'),
+                enText('effort.low'), enText('effort.medium'), enText('effort.high'),
+            ]);
 
             await reasoningInputs.first().fill('med');
             const filtered = await options.evaluateAll(opts => opts.map(o => o.textContent || ''));
-            expect(filtered).toEqual(['Medium']);
+            expect(filtered).toEqual([enText('effort.medium')]);
 
             await reasoningInputs.first().fill('default');
             await page.keyboard.press('Escape');
@@ -298,7 +307,7 @@ test.describe.serial('Reasoning effort setting', () => {
         const allInputs = page.locator('.reasoning-effort-input');
         const lastInput = allInputs.last();
         const defaultValue = await lastInput.inputValue();
-        expect(defaultValue).toBe('default');
+        expect(defaultValue).toBe(EFFORT_DEFAULT_VALUE);
 
         // Editing a model marks the Settings form dirty, so Cancel opens a discard dialog.
         await page.click('button:has-text("Cancel")');
@@ -347,7 +356,7 @@ test.describe.serial('Reasoning effort setting', () => {
         await providerHeader.click();
         await expect(page.locator('.provider-details')).toBeVisible({ timeout: 3000 });
         const finalValue = await page.locator('.reasoning-effort-input').first().inputValue();
-        expect(finalValue).toBe('default');
+        expect(finalValue).toBe(EFFORT_DEFAULT_VALUE);
 
         await page.click('button:has-text("Cancel")');
         const discardBtn = page.getByRole('button', { name: 'Discard' });

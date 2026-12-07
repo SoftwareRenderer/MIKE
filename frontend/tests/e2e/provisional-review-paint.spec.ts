@@ -213,7 +213,9 @@ test.describe('A Review result read out of the browser while the server is still
     const rows = await entryIds(page);
     annotate(`failed read after a provisional paint: band="${band.trim()}" rows=${rows.length} `
       + `spinner=${await page.locator(PENDING).count()}`);
-    expect(band.trim(), 'the fault notice arrived without its way out').toContain('Retry');
+    // The notice's way out is its retry control, not the word it puts on it.
+    await expect(page.locator(BAND).locator('.history-notice-retry'))
+        .toHaveCount(1, { message: 'the fault notice arrived without its way out' });
     expect(await page.locator(PENDING).count(), 'the pending indicator outlived its own answer').toBe(0);
     expect(rows.length, 'the escalation left the reader no transcript at all').toBeGreaterThan(0);
   });

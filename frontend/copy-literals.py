@@ -30,9 +30,12 @@ Only the *expected* side of an assertion is read for copy. The received side, an
 rendered name is a technique, not a claim about wording. `aria-label` and `title` are read on the
 expected side like any other value — they are catalog text too.
 
-Scope is test files: `*.unit.ts`, `*.unit.svelte.ts`, and anything under a `__tests__/` directory.
-Core is covered by the stricter claim in `i18n-gate.py`, which forbids translated strings in core
-at all.
+Scope is test files: `*.unit.ts`, `*.unit.svelte.ts`, anything under a `__tests__/` directory, and the
+Playwright specs `tests/e2e/*.spec.ts` — a spec holds more of this copy than a unit file did, because it
+reaches a control by its rendered name and then, too often, asserted that name back. An e2e spec has no
+`t()` to name a key with (the runtime is a Svelte module the Playwright process cannot load), so it names
+one through `enText('a.b')` from `tests/e2e/helpers.ts`, which is masked exactly as `t()` is. Core is
+covered by the stricter claim in `i18n-gate.py`, which forbids translated strings in core at all.
 """
 
 import re
@@ -41,6 +44,7 @@ from pathlib import Path
 
 FRONTEND = Path(__file__).parent
 SRC = FRONTEND / "src"
+TESTS = FRONTEND / "tests"
 CATALOG = SRC / "lib" / "i18n" / "en.ts"
 
 PLURAL_ARMS = ("zero", "one", "two", "few", "many", "other")
@@ -294,20 +298,20 @@ def literals_in(argument: str):
         yield unescape(m.group("v"))
 
 
-T_CALL = re.compile(r"(?<![A-Za-z0-9_$.])t\s*\(")
+TRANSLATION_CALL = re.compile(r"(?<![A-Za-z0-9_$.])(?:t|enText)\s*\(")
 
 
 def mask_translations(argument: str) -> str:
-    """Blank every `t(...)` call in an expectation argument.
+    """Blank every `t(...)` or `enText(...)` call in an expectation argument.
 
-    The words a test composes *out of* the catalog are its expectation, so `t()` and the placeholder
-    values it is handed are inputs, not asserted copy — `toBe(t('a.b', { label: 'Save' }))` names a
-    key and a value the component was given. What the gate reads is the rest of the argument.
+    The words a test composes *out of* the catalog are its expectation, so a translation call and the
+    placeholder values it is handed are inputs, not asserted copy — `toBe(t('a.b', { label: 'Save' }))`
+    names a key and a value the component was given. What the gate reads is the rest of the argument.
     """
     chars = list(argument)
     i = 0
     while True:
-        m = T_CALL.search(argument, i)
+        m = TRANSLATION_CALL.search(argument, i)
         if not m:
             return "".join(chars)
         end = match_paren(argument, argument.index("(", m.start()))
@@ -324,6 +328,8 @@ def collapse(text: str) -> str:
 def is_test(rel: Path) -> bool:
     parts = rel.parts
     name = rel.name
+    if "e2e" in parts and name.endswith(".spec.ts"):
+        return True
     return "__tests__" in parts or name.endswith(".unit.ts") or name.endswith(".unit.svelte.ts")
 
 
@@ -349,7 +355,7 @@ def scan_tautologies(path: Path) -> list[tuple[int, str]]:
     code = strip_comments(path.read_text(encoding="utf-8"))
     hits = []
     for offset, received, expected, negated in expectations(code):
-        if negated or not T_CALL.search(received):
+        if negated or not TRANSLATION_CALL.search(received):
             continue
         shape = collapse(received)
         if shape and shape == collapse(expected):
@@ -368,7 +374,7 @@ def main(argv: list[str]) -> int:
 
     show_keys = "--keys" in argv
     total = 0
-    for path in sorted(SRC.rglob("*")):
+    for path in sorted(p for root in (SRC, TESTS) for p in root.rglob("*")):
         if not path.is_file() or path.suffix not in (".ts", ".svelte.ts", ".svelte", ".js"):
             continue
         rel = path.relative_to(FRONTEND)

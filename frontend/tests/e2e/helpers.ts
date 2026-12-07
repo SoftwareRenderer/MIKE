@@ -5,6 +5,7 @@ import { dirname, join } from 'path';
 import https from 'node:https';
 import { laneRequestOptions } from '../lane-tls';
 import { readSandboxVerdict } from '../sandbox-verdict';
+import { en } from '../../src/lib/i18n/en';
 
 /**
  * requireSandbox skips the calling test unless this host can start a gVisor container. Only a spec that
@@ -345,6 +346,18 @@ export const writeStored = (page: Page, store: string, key: string, value: unkno
 /** deleteStored drops a key: the cleanup a spec owes the next one after it filled a draft store. */
 export const deleteStored = (page: Page, store: string, key: string) =>
   storageOp(page, 'delete', store, key);
+
+/**
+ * enText answers with one English catalog value, named by its key. A spec that has to recognise what the
+ * app said names the key rather than the sentence (`docs/testing.md → A test names the catalog key, never
+ * the words`), and the runtime that renders it is a Svelte module this Node process cannot load, so the
+ * catalog itself is read. A plural table has no single answer, so it is refused here.
+ */
+export function enText(key: string): string {
+  const value = en[key];
+  if (typeof value !== 'string') throw new Error(`the en catalog holds no string at '${key}'`);
+  return value;
+}
 
 // --- Settings ---
 

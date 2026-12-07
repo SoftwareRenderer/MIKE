@@ -59,8 +59,9 @@ test('a phone offers the commit from the chat, without the Changes panel ever be
 
   await clickCard(page, taskId);
   await expect(reviewBar(page)).toBeVisible({ timeout: 20000 });
-  // The chunk's placeholder is still on screen: the bar must answer with the panel undrawn.
-  await expect(page.locator('.column-diff .diff-viewer-loading')).toHaveCount(1);
+  // The Changes panel is the thing that must stay undrawn: `CardDetail` gates its content on `diffShown`,
+  // so on a phone reading the chat the panel holds nothing at all while the bar already answers.
+  await expect(page.locator('.column-diff .diff-content')).toHaveCount(0);
   await expect(commitButton(page)).toBeVisible({ timeout: 20000 });
   // One read per change, not one per settle: a manifest with a read in flight holds nothing.
   expect(manifestReads, `the task view read the whole manifest ${manifestReads} times while open`).toBeLessThan(10);

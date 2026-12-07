@@ -42,9 +42,9 @@ test.describe('Passkey login', () => {
     test('a signed-out browser is asked for a passkey', async ({ page }) => {
         await signOut(page);
         await expect(loginDialog(page)).toBeVisible({ timeout: 10000 });
-        await expect(loginDialog(page).locator('h2')).toHaveText('Sign in');
-        await expect(loginDialog(page).locator('.login-btn')).toHaveText('Sign in with a passkey');
-        await expect(loginDialog(page).getByText('I have a pairing code')).toBeVisible();
+        // Asked for by markup, not by wording: the gate offers a sign-in control and the pairing way in.
+        await expect(loginDialog(page).locator('.login-btn')).toBeVisible();
+        await expect(loginDialog(page).locator('button.login-link')).toBeVisible();
         await expect(page.locator('.sidebar')).not.toBeVisible();
     });
 

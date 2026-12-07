@@ -12,9 +12,10 @@ isolatedProject();
 // Ids, never counts: the messages route answers a bounded window (see messageRows in helpers.ts), so a
 // count read at two moments cannot show growth. A row is there, absent, or there twice.
 
-/** The delete confirmation, told apart from every other dialog on a task view by what it says. */
+/** The delete confirmation. The dialog store answers one pending request at a time, and its shell is the
+ *  only open `[role="dialog"]` on a task view with a `.btn-confirm` footer. */
 function deleteDialog(page: import('@playwright/test').Page) {
-  return page.locator('[role="dialog"]').filter({ hasText: 'This deletes this message and every message after it' });
+  return page.locator('[role="dialog"]').filter({ has: page.locator('.btn-confirm') });
 }
 
 test.describe.serial('Chat Message Actions', () => {

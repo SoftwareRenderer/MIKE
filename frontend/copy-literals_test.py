@@ -159,9 +159,19 @@ not_tautological("expect(t('test.hello')).not.toBe(t('test.hello'));",
 not_tautological("expect(store.get('test.hello')).toBe(store.get('test.hello'));",
                  'a self-comparison with no translation in it — another bug, another gate')
 
+# ── The spec-side catalog reader is a key reference, like `t()` ─────────────────────────────
+ignores("expect(note.textContent).toBe(enText('test.hello'));",
+        'a catalog value named by key through the spec-side reader')
+ignores("expect(note.textContent).toBe(enText('test.hello', { count: 3 }));",
+        'and its placeholder values are inputs too')
+tautological("expect(enText('test.hello')).toBe(enText('test.hello'));",
+             'a self-comparison read through the spec-side reader')
+
 # ── Scope: only test files are scanned, and the parser reads what it claims to ──────────────
 expect('is_test accepts a unit file', cl.is_test(cl.Path('src/lib/a.unit.ts')))
 expect('is_test accepts a __tests__ file', cl.is_test(cl.Path('src/lib/__tests__/a.svelte.ts')))
+expect('is_test accepts an e2e spec', cl.is_test(cl.Path('tests/e2e/board.spec.ts')))
+expect('is_test rejects the spec harness', not cl.is_test(cl.Path('tests/e2e/helpers.ts')))
 expect('is_test rejects core source', not cl.is_test(cl.Path('src/lib/components/Thing.svelte')))
 expect('a flat value is parsed', catalog.exact.get('Hello there, operator') == ['test.hello'])
 expect('a plural table folds into its base key',
