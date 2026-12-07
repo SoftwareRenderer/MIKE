@@ -85,6 +85,8 @@ describe('a collapsed call as the ordinary entry branch draws it', () => {
             isStreaming: false,
             hasReasoning: true,
             reasoningContent: '[HIDDEN]',
+            // The closer named this row, so its read holds the withheld text.
+            reasoningRowId: 'assistant-row',
         });
         await flush();
 
@@ -99,6 +101,7 @@ describe('a collapsed call as the ordinary entry branch draws it', () => {
             isStreaming: true,
             hasReasoning: true,
             reasoningContent: '[HIDDEN]',
+            reasoningRowId: 'assistant-row',
             toolCalls: [{ toolId: 'tc-1', toolName: 'bash', args: { command: 'ls' }, isPending: true, startedAt: Date.now() }],
         });
         await flush();
@@ -142,8 +145,12 @@ async function renderFrames(frames: StreamEvent[], atMs = 0) {
     return container;
 }
 
-const count = (chars: number): StreamEvent => ({ type: 'reasoning_progress', data: { chars } });
+const count = (chars: number, message_id?: string): StreamEvent => ({ type: 'reasoning_progress', data: { chars, message_id } });
 const status = (state: string, activity?: string): StreamEvent => ({ type: 'status', data: { state, activity } });
+const runEnded = (): StreamEvent => ({
+    type: 'complete',
+    data: { state: 'idle', model_name: 'm', prompt_tokens: 10, predicted_tokens: 20, prompt_ms: 100, predicted_ms: 200, duration: 300 },
+});
 const announced = (toolId: string, toolName: string, rawArgs: string): StreamEvent => ({
     type: 'tool_call',
     data: { tool_id: toolId, tool_name: toolName, args: {}, raw_args: rawArgs },
@@ -259,5 +266,30 @@ describe('a whole-answer reasoning under the collapse preference', () => {
 
         expect(container.querySelector('.reasoning-content')?.textContent).toBe('A short thought');
         expect(getTaskMessageFull).not.toHaveBeenCalled();
+    });
+});
+
+// A count is not an address. Only the closer — the same frame with `message_id` — says which row stores the
+// reasoning, so a view that never saw it has nothing to ask.
+describe('the count a closer never answered', () => {
+    it('offers no toggle over reasoning this screen cannot read back', async () => {
+        const container = await renderFrames([count(900), runEnded()]);
+
+        expect(container.querySelector('.reasoning-pending')).toBeNull();
+        expect(container.querySelector('.reasoning-toggle')).toBeNull();
+    });
+
+    it('offers the toggle over the row the closer named, and reads that row back', async () => {
+        vi.mocked(getTaskMessageFull).mockResolvedValue({ reasoning_content: 'What it thought' } as never);
+        const container = await renderFrames([count(900), count(900, 'row-9')]);
+
+        const toggle = container.querySelector('button.reasoning-toggle');
+        expect(toggle).toBeTruthy();
+
+        await fireEvent.click(toggle!);
+        await flush();
+
+        expect(getTaskMessageFull).toHaveBeenCalledWith('test-project', 'test-task', 'row-9');
+        expect(container.querySelector('.reasoning-content')?.textContent).toBe('What it thought');
     });
 });

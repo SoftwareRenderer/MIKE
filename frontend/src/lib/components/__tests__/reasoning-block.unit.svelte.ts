@@ -134,8 +134,20 @@ describe('a collapsed turn waiting on its reasoning', () => {
         expect(block.toggle()).toBeNull();
     });
 
-    it('hands the corner back to the toggle once the call has stopped streaming', () => {
+    // A count no closer closed leaves this screen nothing to ask, so the corner stays empty.
+    it('offers nothing to open for a count this screen holds no row for', () => {
         const block = renderBlock({ hasReasoning: true, isStreaming: false, reasoningPending: pending });
+
+        expect(block.pending()).toBeNull();
+        expect(block.toggle()).toBeNull();
+        expect(block.text()).toBeNull();
+    });
+
+    it('hands the corner back to the toggle once the call has stopped streaming', () => {
+        const block = renderBlock({
+            hasReasoning: true, isStreaming: false, reasoningPending: pending,
+            projectId: 'proj-1', taskId: 'task-1', reasoningRowId: 'row-1',
+        });
 
         expect(block.pending()).toBeNull();
         expect(block.toggle()).toBeTruthy();
@@ -146,9 +158,9 @@ describe('a collapsed turn waiting on its reasoning', () => {
         const block = renderBlock({
             hasReasoning: true,
             isStreaming: false,
-            messageId: 'row-1',
             projectId: 'proj-1',
             taskId: 'task-1',
+            reasoningRowId: 'row-1',
             reasoningPending: pending,
             onReasoningResolved,
         });
@@ -158,6 +170,17 @@ describe('a collapsed turn waiting on its reasoning', () => {
 
         await waitFor(() => expect(onReasoningResolved).toHaveBeenCalledWith('What it actually thought'));
         expect(getTaskMessageFull).toHaveBeenCalledWith('proj-1', 'task-1', 'row-1');
+    });
+
+    // The read is the last word on what the row holds, so no button stays up over a corner with nothing in it.
+    it('offers no toggle once the read has answered that the row holds no reasoning', () => {
+        const block = renderBlock({
+            hasReasoning: true, isStreaming: false, projectId: 'proj-1', taskId: 'task-1',
+            reasoningRowId: 'row-1', resolvedReasoningOverride: '',
+        });
+
+        expect(block.toggle()).toBeNull();
+        expect(block.text()).toBeNull();
     });
 
     it('shows the text the server did send instead of a rate', () => {
@@ -223,7 +246,7 @@ describe('a row the preference keeps shut', () => {
         const onReasoningToggle = vi.fn();
         const block = renderBlock({
             ...wholeAnswer,
-            messageId: 'row-1',
+            reasoningRowId: 'row-1',
             projectId: 'proj-1',
             taskId: 'task-1',
             onReasoningToggle,
