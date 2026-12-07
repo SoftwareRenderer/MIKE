@@ -115,7 +115,6 @@
 
     let stream = new StreamState();
     let entries = $derived(stream.state.entries);
-    let currentAssistantId = $derived(stream.state.currentAssistantId);
     let pendingCheckpoints = $derived(stream.state.pendingCheckpoints);
     let checkpointLabels = $derived(stream.state.checkpointLabels);
     let checkpointCommitHashes = $derived(stream.state.checkpointCommitHashes);
@@ -1580,6 +1579,8 @@
         {threads}
         {stream}
         {isAgentSelected}
+        {selectedModel}
+        {selectedProviderName}
         {taskStatus}
         taskExecutionState={knownExecutionState}
         turnInFlight={isLoading}

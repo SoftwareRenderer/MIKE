@@ -257,13 +257,12 @@ export interface ChatEntry {
         code: string;
         message: string;
     };
+    /** What a turn's model reported. The row prints only model_name; the token counts stay because the
+     *  context donut is recounted from the last assistant row after a history read or a model switch. */
     stats?: {
         model_name: string;
         prompt_tokens: number;
         predicted_tokens: number;
-        prompt_ms: number;
-        predicted_ms: number;
-        duration: number;
     };
     createdAt?: string;
     queued?: boolean;

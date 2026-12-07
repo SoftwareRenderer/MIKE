@@ -458,9 +458,9 @@ describe('createStreamHandler', () => {
     it('complete event closes assistant and sets stats', () => {
         const { cb, stream, handleEvent } = setup();
         handleEvent({ type: 'token', data: { text: 'Hi' } }, false);
-        handleEvent({ type: 'complete', data: { state: 'idle', model_name: 'gpt-4', prompt_tokens: 100, predicted_tokens: 10, prompt_ms: 200, predicted_ms: 100, duration: 300, assistant_message_id: 'backend-id' } }, false);
+        handleEvent({ type: 'complete', data: { state: 'idle', model_name: 'gpt-4', prompt_tokens: 100, predicted_tokens: 10, assistant_message_id: 'backend-id' } }, false);
         expect(stream.state.entries[0].isStreaming).toBe(false);
-        expect(stream.state.entries[0].stats).toBeDefined();
+        expect(stream.state.entries[0].stats).toEqual({ model_name: 'gpt-4', prompt_tokens: 100, predicted_tokens: 10 });
         expect(cb.markNotStreaming).toHaveBeenCalled();
     });
 
@@ -555,7 +555,7 @@ describe('createStreamHandler', () => {
 
     it('stats event updates token count', () => {
         const { stream, handleEvent } = setup();
-        handleEvent({ type: 'stats', data: { model_name: 'gpt-4', prompt_tokens: 500, predicted_tokens: 50, predicted_ms: 200 } }, false);
+        handleEvent({ type: 'stats', data: { model_name: 'gpt-4', prompt_tokens: 500, predicted_tokens: 50 } }, false);
         expect(stream.state.streamTokenCount).toBe(50);
         expect(stream.state.lastPromptTokens).toBe(500);
     });
@@ -566,7 +566,7 @@ describe('createStreamHandler', () => {
         handleEvent({ type: 'token', data: { text: 'Hello world this is a batched token event' } }, false);
         const estimated = stream.state.streamTokenCount;
         // Stats event overrides with the real count from the LLM
-        handleEvent({ type: 'stats', data: { model_name: 'gpt-4', prompt_tokens: 500, predicted_tokens: 15, predicted_ms: 200 } }, false);
+        handleEvent({ type: 'stats', data: { model_name: 'gpt-4', prompt_tokens: 500, predicted_tokens: 15 } }, false);
         expect(stream.state.streamTokenCount).toBe(15);
         // The estimate (11 from 43 chars) differs from the actual LLM count (15)
         expect(estimated).toBe(11);
@@ -1638,7 +1638,7 @@ describe('the entry complete names', () => {
 
     const complete = (assistant_message_id: string): StreamEvent => ({
         type: 'complete',
-        data: { state: 'idle', model_name: 'm', prompt_tokens: 1, predicted_tokens: 2, prompt_ms: 3, predicted_ms: 4, duration: 5, assistant_message_id },
+        data: { state: 'idle', model_name: 'm', prompt_tokens: 1, predicted_tokens: 2, assistant_message_id },
     });
 
     it('renames the entry a steering hint closed mid-run', () => {

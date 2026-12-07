@@ -388,14 +388,12 @@ describe('buildEntriesFromMessages', () => {
         expect(entries[0].attachments).toEqual([{ mimeType: 'image/png', data: 'base64data' }]);
     });
 
-    it('includes stats when model_name is present', () => {
+    it('carries the model name and the token counts, never the stored timings', () => {
         const messages = [
             { id: 'a1', role: 'assistant', content: 'hi', created_at: '2025-01-01T00:00:00Z', model_name: 'gpt-4', prompt_tokens: 100, predicted_tokens: 10, prompt_ms: 200, predicted_ms: 50, duration: 300 },
         ];
         const { entries } = buildEntriesFromMessages(messages);
-        expect(entries[0].stats).toBeDefined();
-        expect(entries[0].stats!.model_name).toBe('gpt-4');
-        expect(entries[0].stats!.prompt_tokens).toBe(100);
+        expect(entries[0].stats).toEqual({ model_name: 'gpt-4', prompt_tokens: 100, predicted_tokens: 10 });
     });
 
     it('carries severity on system entries', () => {

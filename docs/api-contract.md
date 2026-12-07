@@ -739,6 +739,34 @@ same rule for a position change no gesture explains.
 wheel spec cannot: it tags every `scrollTop` write so an app write is distinguishable from the browser's
 kinetic scroll and anchoring, and asserts the settle leaves a fling alone and a still reader on their row.
 
+## A row names its model only when that is news
+
+The line under an assistant row carries the model its turn ran on, and nothing else — no token count, no
+seconds. It is printed only when it says more than the model selector says. `modelNamesToDraw`
+(`frontend/src/lib/utils/chat-model-name.ts`) returns the names to print, and `ChatEntries.svelte` gives each
+row its `modelName` from that set. An empty name mounts nothing. While every loaded row names the current
+selection the set is empty. Once one row names something else, every row prints its own, so a model switched
+mid-task is visible where it was switched.
+
+Two decisions the code cannot state on its own:
+
+- The selection is a pair: `selectedModel` and the selected provider's display name. An agent with no static
+  model list is labelled by that display name, and an agent's compaction row names its provider, not a model.
+  One name would label every row after a single compaction.
+- The set is read from the rows the window holds (this file's *The conversation is a window, not the thread*).
+  A model used outside the window joins it when that turn is scrolled in, and the rows on screen then agree
+  with one another.
+
+What the row lost, the donut and the export keep. The token counts ride the `complete`, `stats` and
+`summarization` frames, because `lastPromptTokens`, `contextState.used` and `cost` are read off them
+(`frontend/src/lib/services/stream-handler.ts`). `ChatEntry.stats` holds the two per-row counts for the same
+reason: the donut is recounted from the last assistant row after a history read and after a model switch. No
+timing figure crosses the WebSocket. `prompt_ms`, `predicted_ms` and `duration` live in `task_messages` and
+`project_token_stats`, which a usage export reads.
+
+Check: `frontend/src/lib/utils/__tests__/chat-model-name.unit.ts` for the rule, and
+`backend/exec/turn_stats_test.go` for the `complete` frame's key list.
+
 ## A folded turn is one line
 
 `focus_on_messages` (Settings → Preferences → Chat, `docs/adding-a-preference.md`) is a display decision the

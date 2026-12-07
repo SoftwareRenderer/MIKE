@@ -245,7 +245,7 @@ describe('active locale', () => {
         expect(timeAgo(other, { scale: 'calendar' })).toContain(String(other.getFullYear()));
     });
 
-    it('leaves the unit-abbreviation durations alone — the chat stats line is pinned', () => {
+    it('leaves the unit-abbreviation durations alone — the tool card timer and the working row are pinned', () => {
         setLocale('ja');
         expect(formatElapsed(65_000)).toBe('1m 5s');
         expect(formatDuration(1200)).toBe('1.2s');
