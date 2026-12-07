@@ -4,6 +4,7 @@ import {
     formatAgeAndTooltip, formatTimestamp, timeAgo, dataAgeText,
 } from '$lib/utils/format-time';
 import { registerCatalog, setLocale } from '$lib/i18n/runtime.svelte';
+import { t } from '$lib/i18n';
 
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 const WEEK = 7 * DAY, MONTH = 30 * DAY, YEAR = 365 * DAY;
@@ -11,28 +12,28 @@ const ago = (ms: number) => new Date(Date.now() - ms);
 
 describe('timeAgo', () => {
     it('answers "just now" below a minute', () => {
-        expect(timeAgo(ago(30_000))).toBe('just now');
+        expect(timeAgo(ago(30_000))).toBe(t('time.justNow'));
     });
 
     it('counts minutes, then hours, then days', () => {
-        expect(timeAgo(ago(5 * MIN))).toBe('5m ago');
-        expect(timeAgo(ago(3 * HOUR))).toBe('3h ago');
-        expect(timeAgo(ago(2 * DAY))).toBe('2d ago');
+        expect(timeAgo(ago(5 * MIN))).toBe(t('time.minuteAgo', { n: '5' }));
+        expect(timeAgo(ago(3 * HOUR))).toBe(t('time.hourAgo', { n: '3' }));
+        expect(timeAgo(ago(2 * DAY))).toBe(t('time.dayAgo', { n: '2' }));
     });
 
     it('accepts an epoch number, an ISO string and a Date alike', () => {
         const when = ago(10 * MIN);
-        expect(timeAgo(when.getTime())).toBe('10m ago');
-        expect(timeAgo(when.toISOString())).toBe('10m ago');
-        expect(timeAgo(when)).toBe('10m ago');
+        expect(timeAgo(when.getTime())).toBe(t('time.minuteAgo', { n: '10' }));
+        expect(timeAgo(when.toISOString())).toBe(t('time.minuteAgo', { n: '10' }));
+        expect(timeAgo(when)).toBe(t('time.minuteAgo', { n: '10' }));
     });
 
     it('keeps counting in weeks, months and years on the compact scale', () => {
-        expect(timeAgo(ago(3 * WEEK), { scale: 'compact' })).toBe('3w ago');
-        expect(timeAgo(ago(4 * WEEK))).toBe('4w ago');
-        expect(timeAgo(ago(6 * WEEK))).toBe('1mo ago');
-        expect(timeAgo(ago(3 * MONTH))).toBe('3mo ago');
-        expect(timeAgo(ago(2 * YEAR))).toBe('2y ago');
+        expect(timeAgo(ago(3 * WEEK), { scale: 'compact' })).toBe(t('time.weekAgo', { n: '3' }));
+        expect(timeAgo(ago(4 * WEEK))).toBe(t('time.weekAgo', { n: '4' }));
+        expect(timeAgo(ago(6 * WEEK))).toBe(t('time.monthAgo', { n: '1' }));
+        expect(timeAgo(ago(3 * MONTH))).toBe(t('time.monthAgo', { n: '3' }));
+        expect(timeAgo(ago(2 * YEAR))).toBe(t('time.yearAgo', { n: '2' }));
     });
 
     it('switches to the date itself on the calendar scale', () => {
@@ -47,8 +48,10 @@ describe('timeAgo', () => {
     });
 
     it('wraps every rung in the template, including "just now"', () => {
-        expect(timeAgo(ago(30_000), { template: 'time.built' })).toBe('Built just now');
-        expect(timeAgo(ago(5 * MIN), { template: 'time.built' })).toBe('Built 5m ago');
+        expect(timeAgo(ago(30_000), { template: 'time.built' }))
+            .toBe(t('time.built', { when: t('time.justNow') }));
+        expect(timeAgo(ago(5 * MIN), { template: 'time.built' }))
+            .toBe(t('time.built', { when: t('time.minuteAgo', { n: '5' }) }));
     });
 
     it('answers an empty string for a moment it cannot read, template or none', () => {
@@ -71,9 +74,9 @@ describe('dataAgeText', () => {
     });
 
     it('ages a board that landed a while ago instead of holding it at "just now"', () => {
-        expect(dataAgeText(Date.now() - 30_000)).toBe('just now');
-        expect(dataAgeText(Date.now() - 3 * HOUR)).toBe('3h ago');
-        expect(dataAgeText(ago(2 * DAY).getTime())).toBe('2d ago');
+        expect(dataAgeText(Date.now() - 30_000)).toBe(t('time.justNow'));
+        expect(dataAgeText(Date.now() - 3 * HOUR)).toBe(t('time.hourAgo', { n: '3' }));
+        expect(dataAgeText(ago(2 * DAY).getTime())).toBe(t('time.dayAgo', { n: '2' }));
     });
 });
 
@@ -91,7 +94,7 @@ describe('formatAgeAndTooltip', () => {
     it('counts age in the label and carries the moment in the tooltip', () => {
         const when = ago(3 * HOUR).toISOString();
         const { display, tooltip } = formatAgeAndTooltip(when, 'never used');
-        expect(display).toBe('3h ago');
+        expect(display).toBe(t('time.hourAgo', { n: '3' }));
         expect(tooltip).toBe(formatDateTime(when));
     });
 

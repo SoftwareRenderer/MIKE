@@ -51,6 +51,7 @@ import FileEditor from '$lib/components/FileEditor.svelte';
 import { FsReadRefused } from '$lib/api';
 import { uiInjector } from '$lib/services/ui-injector.svelte';
 import type { Extension } from '$lib/types';
+import { t } from '$lib/i18n';
 
 const PROJECT = '/repo';
 
@@ -151,7 +152,7 @@ describe('a file whose bytes the editor will not hold', () => {
 
         expect(previewButton(el)).toBeNull();
         // The notice is still the right answer, with the size the stat measured.
-        expect(el.textContent).toContain('Binary file');
+        expect(el.textContent).toContain(t('diff.binaryFile'));
         expect(el.textContent).toContain('8.0 KB');
     });
 

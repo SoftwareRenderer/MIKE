@@ -20,6 +20,7 @@ vi.mock('$lib/api', () => ({ getTaskMessageFull: vi.fn() }));
 import ChatMessage from '$lib/components/Chat/ChatMessage.svelte';
 import ToolCall from '$lib/components/Chat/ToolCall.svelte';
 import { htmlHazards } from '$lib/utils/__tests__/html-hazards';
+import { t } from '$lib/i18n';
 
 afterEach(cleanup);
 
@@ -36,7 +37,7 @@ describe('a markdown block in a rendered message', () => {
     it('reaches the assistant bubble as markup', () => {
         const { container } = render(ChatMessage, { role: 'assistant', content: BLOCK });
         const text = container.querySelector('.assistant-bubble .message-text') as Element;
-        expect(text.querySelector('h1')?.textContent).toBe('Plan');
+        expect(text.querySelector('h1')?.textContent).toBe(t('chat.mode.plan'));
         expect(text.querySelector('strong')?.textContent).toBe('do');
         // The block is part of the message, not a code island beside it.
         expect(text.querySelector('pre')).toBeNull();
@@ -86,7 +87,7 @@ describe('a markdown block in a rendered message', () => {
             },
         });
         const summary = container.querySelector('.tool-result-summary') as Element;
-        expect(summary.querySelector('h1')?.textContent).toBe('Plan');
+        expect(summary.querySelector('h1')?.textContent).toBe(t('chat.mode.plan'));
         expect(summary.querySelector('pre')).toBeNull();
     });
 });

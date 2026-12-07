@@ -7,6 +7,7 @@ import type { Config } from '$lib/types';
 import { DEFAULT_FILE_SIZE_LIMIT_BYTES } from '$lib/utils/file-drop';
 import { MAX_IMAGES, MAX_INLINE_TEXT, type DecodeImage } from '$lib/utils/attachments';
 import { useImageAttachments } from '../use-image-attachments.svelte';
+import { t } from '$lib/i18n';
 
 function pasteOf(files: File[], text: string | null = null) {
     const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
@@ -219,7 +220,7 @@ describe('image caps', () => {
 
         await vi.waitFor(() => expect(h.uploaded).toEqual(['huge.png']));
         expect(h.images).toHaveLength(0);
-        expect(h.toasts.mock.calls.flat().join(' ')).toContain('attached as a file');
+        expect(h.toasts.mock.calls.flat().join(' ')).toContain(t('attachments.sentAsFilesOversize', { count: 1, limit: '20' }));
     });
 
     it('keeps an image the built-in cap would refuse but this server’s own limit allows', async () => {
@@ -241,7 +242,7 @@ describe('image caps', () => {
         h.intake.handlePaste(pasteOf([png('broken.png')]));
 
         await vi.waitFor(() => expect(h.uploaded).toEqual(['broken.png']));
-        expect(h.toasts.mock.calls.flat().join(' ')).toContain('could not be scaled down');
+        expect(h.toasts.mock.calls.flat().join(' ')).toContain(t('attachments.sentAsFilesUnresizable', { count: 1 }));
     });
 
     it('scales an image over the pixel ceiling down rather than refusing it', async () => {
@@ -264,8 +265,8 @@ describe('image caps', () => {
 
         await vi.waitFor(() => expect(h.toasts).toHaveBeenCalled());
         const said = h.toasts.mock.calls.flat().join(' ');
-        expect(said).toContain('needs a running task');
-        expect(said).not.toContain('attached as a file');
+        expect(said).toContain(t('attachments.fileNeedsTask', { count: 1 }));
+        expect(said).not.toContain(t('attachments.sentAsFilesOversize', { count: 1, limit: '20' }));
     });
 
     it('counts what the field already holds, so two gestures cannot exceed the cap', async () => {

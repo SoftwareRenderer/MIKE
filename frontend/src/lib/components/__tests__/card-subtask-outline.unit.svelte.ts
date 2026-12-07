@@ -34,6 +34,7 @@ vi.mock('$lib/stores', () => ({
 import Card from '$lib/components/Card.svelte';
 import { diffStatsStore } from '$lib/stores/diff-stats.svelte';
 import type { Task } from '$lib/types';
+import { t } from '$lib/i18n';
 
 beforeAll(() => {
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -172,8 +173,8 @@ describe('Card subtask outline', () => {
     });
 
     it('drops a collapsed branch rows and leaves its siblings where they were', () => {
-        const t = tree();
-        const { container } = renderOutline({ ...t, expanded: new Set(['root', 'a']) });
+        const rows = tree();
+        const { container } = renderOutline({ ...rows, expanded: new Set(['root', 'a']) });
         expect(rowIds(container)).toEqual(['a1', 'a', 'b']);
     });
 
@@ -181,7 +182,7 @@ describe('Card subtask outline', () => {
         const { container } = renderOutline(tree());
         const bar = container.querySelector('.card > .subtask-progress-bar');
         expect(bar).toBeTruthy();
-        expect(bar?.textContent).toContain('4 subtasks');
+        expect(bar?.textContent).toContain(t('board.card.subtaskCount', { count: 4 }));
         for (const id of rowIds(container)) {
             expect(rowWrapper(container, id).querySelector('.subtask-progress-bar')).toBeNull();
         }
@@ -197,19 +198,19 @@ describe('Card subtask outline', () => {
     it('holds the status word on the title line and what the row did under it', () => {
         // The reserve that keeps a row clear of its action buttons is paid by the one line the status word
         // shares with the title. The second line is the row's own: the file count and the model it ran on.
-        const t = tree();
-        t.tasks.a.model_name = 'beta';
-        t.tasks.a.execution_state = 'paused';
+        const rows = tree();
+        rows.tasks.a.model_name = 'beta';
+        rows.tasks.a.execution_state = 'paused';
         diffStatsStore.set('a', { hash: 'deadbeef', files: 2, additions: 4, deletions: 1, staged_paths: ['x.ts', 'y.ts'] });
         try {
-            const { container } = renderOutline(t);
+            const { container } = renderOutline(rows);
             const listing = container.querySelector('.card')!;
             const row = rowWrapper(container, 'a').querySelector(':scope > .card')!;
             const title = row.querySelector('.card-title')!;
             const second = row.querySelector(':scope > .diff-stats-row')!;
-            expect(title.querySelector('.badges-row.is-inline')?.textContent).toContain('Paused');
+            expect(title.querySelector('.badges-row.is-inline')?.textContent).toContain(t('board.badge.paused'));
             expect(title.querySelector('.model-badge')).toBeNull();
-            expect(second.querySelector('.diff-files')?.textContent).toBe('2 files');
+            expect(second.querySelector('.diff-files')?.textContent).toBe(t('board.card.fileCount', { count: 2 }));
             expect(second.querySelector('.model-badge')?.textContent).toContain('beta');
             // The card that lists the rows keeps no second line of its own under their indent.
             expect(listing.querySelector(':scope > .diff-stats-row')).toBeNull();

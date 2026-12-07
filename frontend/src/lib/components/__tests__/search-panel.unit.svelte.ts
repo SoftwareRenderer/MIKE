@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import CustomSearchPanel from '../CustomSearchPanel.svelte';
+import { t } from '$lib/i18n';
 
 /**
  * The find/replace panel over a fake CodeMirror view. Everything here is asserted
@@ -40,7 +41,7 @@ describe('CustomSearchPanel structure', () => {
 
         const nav = [...container.querySelectorAll('.nav-btn')];
         expect(nav.map(b => b.getAttribute('aria-label'))).toEqual(
-            expect.arrayContaining(['Previous match', 'Next match', 'Close search']));
+            expect.arrayContaining([t('editor.prevMatchAria'), t('editor.nextMatchAria'), t('editor.closeSearchAria')]));
     });
 
     it('counts matches in the document as the query is typed', async () => {
@@ -48,13 +49,13 @@ describe('CustomSearchPanel structure', () => {
         const input = container.querySelector<HTMLInputElement>('input[placeholder="Find"]')!;
 
         await fireEvent.input(input, { target: { value: 'o' } });
-        expect(container.querySelector('.match-count')?.textContent).toBe('2 matches');
+        expect(container.querySelector('.match-count')?.textContent).toBe(t('editor.matches', { count: 2 }));
 
         await fireEvent.input(input, { target: { value: 'world' } });
-        expect(container.querySelector('.match-count')?.textContent).toBe('1 match');
+        expect(container.querySelector('.match-count')?.textContent).toBe(t('editor.matches', { count: 1 }));
 
         await fireEvent.input(input, { target: { value: 'zzz' } });
-        expect(container.querySelector('.match-count')?.textContent).toBe('0 matches');
+        expect(container.querySelector('.match-count')?.textContent).toBe(t('editor.matches', { count: 0 }));
     });
 
     it('closes on Escape and from the close button', async () => {

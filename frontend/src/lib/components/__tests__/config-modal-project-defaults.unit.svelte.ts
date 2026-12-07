@@ -4,6 +4,7 @@ import ConfigModal from '$lib/components/ConfigModal.svelte';
 import type { Config, Project } from '$lib/types';
 import { updateConfig, updateProject, getProjectGitAuthor } from '$lib/api';
 import { appStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 // Stub only the two writes and the identity preview; the rest of $lib/api keeps its behaviour.
 vi.mock('$lib/api', async (importOriginal) => {
@@ -209,8 +210,8 @@ describe('Settings project tab', () => {
         await openProjectTab(container);
 
         await waitFor(() => expect(getProjectGitAuthor).toHaveBeenCalledWith('proj-1'), { timeout: 1000 });
-        expect((container.querySelector(NAME_INPUT) as HTMLInputElement).placeholder).toBe('No identity configured');
-        expect((container.querySelector(EMAIL_INPUT) as HTMLInputElement).placeholder).toBe('No identity configured');
+        expect((container.querySelector(NAME_INPUT) as HTMLInputElement).placeholder).toBe(t('settings.project.gitAuthorUnset'));
+        expect((container.querySelector(EMAIL_INPUT) as HTMLInputElement).placeholder).toBe(t('settings.project.gitAuthorUnset'));
     });
 
     it('re-reads the preview once a Save has moved an identity half', async () => {

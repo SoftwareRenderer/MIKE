@@ -3,6 +3,7 @@ import { render, cleanup } from '@testing-library/svelte';
 import ProviderCard from '$lib/components/ConfigModal/ProviderCard.svelte';
 import { extensionManager } from '$lib/services/extension-manager.svelte';
 import type { Extension } from '$lib/types';
+import { t } from '$lib/i18n';
 
 // Mock svelte transitions (not available in jsdom)
 vi.mock('svelte/transition', () => ({
@@ -126,7 +127,7 @@ describe('ProviderCard — agent providers', () => {
         const note = container.querySelector('.agent-managed-note');
         expect(note).toBeTruthy();
         expect(note!.textContent).toContain('Pi Coding Agent');
-        expect(note!.textContent).toContain('Settings → Extensions');
+        expect(note!.textContent).toContain(t('settings.agent.managedAfter'));
     });
 
     it('shows the missing-extension state when the agent extension is not installed', () => {

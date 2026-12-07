@@ -47,6 +47,7 @@ import {
     api, openPanel, openMenuOn, holdUnstaged, seedPanel, rowEl, selectedPaths, menu, menuLabels,
     menuItem, list, sectionAction, signPath, stageBtn, discardRowBtn, barDiscardBtn,
 } from './git-panel-harness';
+import { t } from '$lib/i18n';
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -61,7 +62,7 @@ describe('the changes list context menu', () => {
 
         await openMenuOn(container, 'modified.ts');
 
-        expect(menuLabels(container)).toEqual(['Stage', 'Unstage', 'Discard']);
+        expect(menuLabels(container)).toEqual([t('git.stage'), t('git.unstage'), t('explorer.shared.discard')]);
         expect(menuItem(container, 'Stage').disabled).toBe(false);
         // An unstaged row has nothing in the index to take back out of it.
         expect(menuItem(container, 'Unstage').disabled).toBe(true);
@@ -102,7 +103,7 @@ describe('the changes list context menu', () => {
         await fireEvent.keyDown(rowEl(container, 'staged-b.ts')!, { key: 'ContextMenu' });
 
         await waitFor(() => expect(menu(container)).not.toBeNull());
-        expect(menuLabels(container)).toEqual(['Stage', 'Unstage', 'Discard']);
+        expect(menuLabels(container)).toEqual([t('git.stage'), t('git.unstage'), t('explorer.shared.discard')]);
         expect(selectedPaths(container)).toEqual(['staged-b.ts']);
     });
 
@@ -113,7 +114,7 @@ describe('the changes list context menu', () => {
         await fireEvent.contextMenu(list(container), { clientX: 40, clientY: 200 });
         await waitFor(() => expect(menu(container)).not.toBeNull());
 
-        expect(menuLabels(container)).toEqual(['Unstage all', 'Stage all']);
+        expect(menuLabels(container)).toEqual([t('git.unstageAll'), t('git.stageAll')]);
 
         fireEvent.click(menuItem(container, 'Stage all'));
         await waitFor(() => expect(api.stageProjectPaths).toHaveBeenCalledWith('p1', ['modified.ts', 'scratch.ts'], true));
@@ -134,8 +135,8 @@ describe('the changes list context menu', () => {
         await fireEvent.contextMenu(list(container), { clientX: 40, clientY: 200 });
         await waitFor(() => expect(menu(container)).not.toBeNull());
 
-        expect(signPath(menuItem(container, 'Stage all'))).toBe(signPath(sectionAction(container, 'Stage all')));
-        expect(signPath(menuItem(container, 'Unstage all'))).toBe(signPath(sectionAction(container, 'Unstage all')));
+        expect(signPath(menuItem(container, 'Stage all'))).toBe(signPath(sectionAction(container, t('git.stageAll'))));
+        expect(signPath(menuItem(container, 'Unstage all'))).toBe(signPath(sectionAction(container, t('git.unstageAll'))));
     });
 
     // A discard restores and a delete removes. Drawn alike, only a name tells the two menu rows apart.
@@ -223,8 +224,8 @@ describe('the changes list batch actions', () => {
 
         await waitFor(() => expect(api.showConfirm).toHaveBeenCalled());
         expect(api.showConfirm.mock.calls[0][0]).toMatchObject({
-            title: 'Discard changes?',
-            message: 'Every file goes back to its last commit, and a file no commit holds is deleted from disk. Neither can be undone.',
+            title: t('git.discardTitle'),
+            message: t('git.discardBatchMessage'),
             items: ['modified.ts', 'scratch.ts'],
             variant: 'destructive',
         });

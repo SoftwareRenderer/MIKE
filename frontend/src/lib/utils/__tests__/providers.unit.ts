@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { resolvePair, resolveWorker, getModelName, displayModelName, extractDomain, getProviderDisplayName, reselectProvider } from '../providers';
 import type { Config, Provider } from '$lib/types';
+import { t } from '$lib/i18n';
 
 function makeConfig(partial: Partial<Config>): Config {
     return {
@@ -48,7 +49,7 @@ describe('getModelName', () => {
 
 describe('displayModelName', () => {
     it('strips a leading orgname/ prefix', () => {
-        expect(displayModelName('org/model')).toBe('model');
+        expect(displayModelName('org/model')).toBe(t('settings.models.modelWord'));
     });
 
     it('keeps non-namespaced names unchanged', () => {

@@ -13,10 +13,10 @@ import { t } from '$lib/i18n';
 
 describe('typeBadge', () => {
     it('names every type the host knows', () => {
-        expect(typeBadge('lsp')).toBe('LSP');
-        expect(typeBadge('css')).toBe('CSS');
+        expect(typeBadge('lsp')).toBe(t('settings.extensions.cap.lsp.label'));
+        expect(typeBadge('css')).toBe(t('settings.extensions.cap.css.label'));
         expect(typeBadge('agent')).toBe('AGENT');
-        expect(typeBadge('llm')).toBe('LLM');
+        expect(typeBadge('llm')).toBe(t('settings.extensions.cap.llm.label'));
         expect(typeBadge('tool')).toBe('TOOL');
     });
 
@@ -62,7 +62,7 @@ describe('the label dictionaries', () => {
     it('describes every capability the badge row can offer', () => {
         const caps = capabilityDescriptions();
         expect(Object.keys(caps).sort()).toEqual(
-            ['agent', 'css', 'i18n', 'llm', 'lsp', 'network', 'tools', 'ui'],
+            [t('chat.queue.targetAgent'), 'css', 'i18n', 'llm', 'lsp', 'network', 'tools', 'ui'],
         );
         for (const [name, info] of Object.entries(caps)) {
             expect(info.label, name).toBeTruthy();

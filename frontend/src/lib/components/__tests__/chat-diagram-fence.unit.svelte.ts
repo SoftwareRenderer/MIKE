@@ -19,6 +19,7 @@ vi.mock('$lib/api', () => ({ getTaskMessageFull: vi.fn() }));
 import { stubSvgMeasurement } from '$lib/utils/__tests__/svg-measurement';
 import { renderDiagram } from '$lib/utils/diagram';
 import ChatMessage from '$lib/components/Chat/ChatMessage.svelte';
+import { t } from '$lib/i18n';
 
 // The first diagram of a run pays for the lazy renderer chunk, so the waits below are not timeouts
 // tuned to a warm-up.
@@ -106,7 +107,7 @@ describe('a fenced diagram in an assistant message', () => {
             content: '```mermaid\nthis is not a diagram at all\n```',
         });
         await waitFor(() =>
-            expect(bubble(container).querySelector('.note')?.textContent).toContain('could not be rendered'));
+            expect(bubble(container).querySelector('.note')?.textContent).toContain(t('chat.diagram.failed')));
         expect(image(bubble(container))).toBeNull();
         expect(tabs(bubble(container))).toEqual([]);
         expect(source(bubble(container))?.textContent).toContain('this is not a diagram at all');

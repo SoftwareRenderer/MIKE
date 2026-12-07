@@ -3,6 +3,7 @@ import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import ExtensionsTab from '$lib/components/ConfigModal/ExtensionsTab.svelte';
 import { DOCKER_DEFAULT_CAPABILITIES } from '$lib/components/SandboxConfigModal/capabilities';
 import type { Project, Task } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /**
  * The Create extension dialog: a valid form stops at the recommendation instead of creating, what the
@@ -138,8 +139,8 @@ describe('the create extension recommendation', () => {
 
         await waitFor(() => expect(opened).toHaveLength(1));
         expect(h.scaffolds).toEqual([{
-            name: 'Sidebar clock',
-            description: 'Show how long each task has been sitting in Review.',
+            name: t('settings.extensions.createNamePlaceholder'),
+            description: t('settings.extensions.createDescriptionPlaceholder'),
             sandbox_network_isolation: false,
             sandbox_capabilities: [...DOCKER_DEFAULT_CAPABILITIES],
         }]);
@@ -197,6 +198,6 @@ describe('the create extension recommendation', () => {
         await waitForElement(container, 'input[name="name"]');
         expect(h.scaffolds).toEqual([]);
         expect((container.querySelector('input[name="name"]') as HTMLInputElement).value)
-            .toBe('Sidebar clock');
+            .toBe(t('settings.extensions.createNamePlaceholder'));
     });
 });

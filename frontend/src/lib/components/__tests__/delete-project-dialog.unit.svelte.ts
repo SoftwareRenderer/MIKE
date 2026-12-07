@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/svelte';
 import DeleteProjectDialog from '$lib/components/DeleteProjectDialog.svelte';
 import { dialogStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 // Svelte 5 effects flush on the microtask queue, so give them a few ticks after a store write.
 async function flush() {
@@ -32,7 +33,7 @@ describe('DeleteProjectDialog', () => {
         await flush();
 
         expect(container.querySelector('input[type="checkbox"]')).toBeNull();
-        expect(container.textContent).toContain('The project folder itself will NOT be deleted.');
+        expect(container.textContent).toContain(t('app.project.removeMessage', { name: 'Existing' }));
 
         await fireEvent.click(footerButton(container, 'Remove'));
         await flush();

@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import ExtensionsTab from '$lib/components/ConfigModal/ExtensionsTab.svelte';
 import type { Extension, ExtensionType, RegistryEntry } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /**
  * The category badges under the search input narrow the list the text query already matched. They are a
@@ -138,9 +139,9 @@ describe('the category row', () => {
     it('offers one badge per category the list holds, with its count, in the fixed order', async () => {
         const { container } = await renderTab();
         expect(badges(container)).toEqual([
-            'Show only LSP extensions (2)',
-            'Show only AGENT extensions (1)',
-            'Show only CSS extensions (1)',
+            t('settings.extensions.categoryAria', { label: 'LSP', count: 2 }),
+            t('settings.extensions.categoryAria', { label: 'AGENT', count: 1 }),
+            t('settings.extensions.categoryAria', { label: 'CSS', count: 1 }),
         ]);
         expect(container.querySelector('.category-clear')).toBeNull();
     });
@@ -148,7 +149,7 @@ describe('the category row', () => {
     it('writes the category alone on the badge, so the number stays in the accessible name', async () => {
         const { container } = await renderTab();
         expect([...container.querySelectorAll('.category-badge')]
-            .map((b) => b.textContent?.trim())).toEqual(['LSP', 'AGENT', 'CSS']);
+            .map((b) => b.textContent?.trim())).toEqual([t('settings.extensions.cap.lsp.label'), 'AGENT', t('settings.extensions.cap.css.label')]);
     });
 
     it('narrows the installed list to the clicked category and marks the badge pressed', async () => {
@@ -157,7 +158,7 @@ describe('the category row', () => {
         expect(cardNames(container)).toEqual(['gopls', 'rust-analyzer']);
         expect(badgeOf(container, 'LSP').getAttribute('aria-pressed')).toBe('true');
         // The others keep their counts: they say what clicking them would add.
-        expect(badges(container)).toContain('Show only CSS extensions (1)');
+        expect(badges(container)).toContain(t('settings.extensions.categoryAria', { label: 'CSS', count: 1 }));
     });
 
     it('restores the whole list when the same badge is clicked again', async () => {
@@ -189,8 +190,8 @@ describe('the category row', () => {
         await typeQuery(container, 'r');
         // rust-analyzer and dark-theme: the query runs first, so the counts count only what it left.
         expect(badges(container)).toEqual([
-            'Show only LSP extensions (1)',
-            'Show only CSS extensions (1)',
+            t('settings.extensions.categoryAria', { label: 'LSP', count: 1 }),
+            t('settings.extensions.categoryAria', { label: 'CSS', count: 1 }),
         ]);
         await clickBadge(container, 'LSP');
         expect(cardNames(container)).toEqual(['rust-analyzer']);
@@ -204,9 +205,9 @@ describe('the same selection under Browse', () => {
         await openBrowse(container);
         expect(cardNames(container)).toEqual(['pylsp', 'ruff']);
         expect(badges(container)).toEqual([
-            'Show only LSP extensions (2)',
-            'Show only UI extensions (1)',
-            'Show only I18N extensions (1)',
+            t('settings.extensions.categoryAria', { label: 'LSP', count: 2 }),
+            t('settings.extensions.categoryAria', { label: 'UI', count: 1 }),
+            t('settings.extensions.categoryAria', { label: 'I18N', count: 1 }),
         ]);
     });
 
@@ -220,7 +221,7 @@ describe('the same selection under Browse', () => {
         // gone with its count. Clear is what remains, and it remains reachable.
         expect(cardNames(container)).toHaveLength(0);
         expect(container.querySelector('.empty-state')).toBeTruthy();
-        expect(badges(container)).toEqual(['Show only LSP extensions (1)']);
+        expect(badges(container)).toEqual([t('settings.extensions.categoryAria', { label: 'LSP', count: 1 })]);
         await fireEvent.click(clearButton(container));
         expect(cardNames(container)).toEqual(['ruff']);
     });

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import ToolCall from '$lib/components/Chat/ToolCall.svelte';
+import { t } from '$lib/i18n';
 
 vi.mock('$lib/components/Icon.svelte', () => ({
     default: () => '',
@@ -71,7 +72,7 @@ describe('ToolCall - pending status text', () => {
                 isPending: true,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Editing: src/file.go');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.editingPath', { path: 'src/file.go' }));
     });
 
     it('names the edited file the tool event carries when the arguments do not', () => {
@@ -85,7 +86,7 @@ describe('ToolCall - pending status text', () => {
             }),
         });
         expect(container.querySelector('.tool-args')?.textContent).toBe('');
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Editing: src/file.go');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.editingPath', { path: 'src/file.go' }));
     });
 
     it('shows "Editing..." for a pending edit_file while no source names a file', () => {
@@ -98,7 +99,7 @@ describe('ToolCall - pending status text', () => {
                 isPending: true,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Editing...');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.editing'));
     });
 
     it('shows "Writing..." for a pending write_file with no filename yet', () => {
@@ -110,7 +111,7 @@ describe('ToolCall - pending status text', () => {
                 isPending: true,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Writing...');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.writingFile'));
     });
 
     it('names the file in the header alone while its content is still generating', () => {
@@ -124,7 +125,7 @@ describe('ToolCall - pending status text', () => {
             }),
         });
         expect(container.querySelector('.tool-args')?.textContent).toBe('./src/file.go');
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Writing...');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.writingFile'));
     });
 
     it('names the file from the tool event when the arguments do not carry it yet', () => {
@@ -139,7 +140,7 @@ describe('ToolCall - pending status text', () => {
             }),
         });
         expect(container.querySelector('.tool-args')?.textContent).toBe('');
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Writing: src/file.go');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.writingPath', { path: 'src/file.go' }));
     });
 
     it('shows "Preparing: path" for pending read_file', () => {
@@ -152,7 +153,7 @@ describe('ToolCall - pending status text', () => {
                 isPending: true,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Preparing: src/file.go');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.preparingPath', { path: 'src/file.go' }));
     });
 
     it('shows "Running" for executing bash', () => {
@@ -164,7 +165,7 @@ describe('ToolCall - pending status text', () => {
                 isPending: true,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Running');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.running'));
     });
 
     it('shows "Writing Summary" for pending request_review', () => {
@@ -176,7 +177,7 @@ describe('ToolCall - pending status text', () => {
                 isPending: true,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Writing Summary');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.writingSummary'));
     });
 
     it('shows "Writing Question" for pending ask_question', () => {
@@ -188,7 +189,7 @@ describe('ToolCall - pending status text', () => {
                 isPending: true,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Writing Question');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.writingQuestion'));
     });
 
     it('shows elapsed time when running longer than 5s', () => {
@@ -218,7 +219,7 @@ describe('ToolCall - pending status text', () => {
                 startedAt,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Writing...');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.writingFile'));
     });
 
     it('holds the elapsed time back, and the filename with it, while the edit is still generating', () => {
@@ -233,7 +234,7 @@ describe('ToolCall - pending status text', () => {
                 startedAt,
             }),
         });
-        expect(container.querySelector('.progress-text')?.textContent).toBe('Editing: src/file.go');
+        expect(container.querySelector('.progress-text')?.textContent).toBe(t('chat.tool.editingPath', { path: 'src/file.go' }));
     });
 
     it('shows elapsed time for an edit whose arguments have arrived and is now running', () => {
@@ -280,7 +281,7 @@ describe('ToolCall - completed status', () => {
             }),
         });
         const status = container.querySelector('.tool-status.success');
-        expect(status?.textContent).toBe('Completed');
+        expect(status?.textContent).toBe(t('chat.tool.completed'));
     });
 
     it('shows "Failed" for failed tool calls', () => {
@@ -294,7 +295,7 @@ describe('ToolCall - completed status', () => {
             }),
         });
         const status = container.querySelector('.tool-status.error');
-        expect(status?.textContent).toBe('Failed');
+        expect(status?.textContent).toBe(t('chat.tool.failed'));
     });
 });
 
@@ -408,7 +409,7 @@ describe('ToolCall - write_file result', () => {
                 isPending: false,
             }),
         });
-        expect(container.querySelector('.write-result-text')?.textContent).toBe('Wrote 2.0 KB to:');
+        expect(container.querySelector('.write-result-text')?.textContent).toBe(t('chat.tool.wroteTo', { bytes: '2.0 KB' }));
         expect(container.querySelector('.write-result-path')?.textContent).toBe('src/file.go');
     });
 
@@ -482,7 +483,7 @@ describe('ToolCall - write_file result', () => {
             }),
         });
         expect(container.querySelector('button.write-result-path')).toBeFalsy();
-        expect(container.querySelector('span.write-result-path')?.textContent).toBe('(unknown)');
+        expect(container.querySelector('span.write-result-path')?.textContent).toBe(t('chat.tool.unknownPath'));
     });
 
     it('is not a jump while the write is still streaming', () => {

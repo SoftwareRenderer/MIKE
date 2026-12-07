@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/svelte';
 import CreateTaskModal from '$lib/components/CreateTaskModal.svelte';
 import { appStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 vi.mock('svelte/transition', () => ({
     slide: vi.fn(),
@@ -43,11 +44,11 @@ describe('CreateTaskModal — line-task variant (gutter line selection)', () => 
         expect(queryByRole('button', { name: /Create in background/ })).toBeNull();
         expect(queryByRole('button', { name: /Create and Open Task/ })).toBeNull();
         // One primary button, labelled "Create Task" (same label as the default flow)
-        expect(container.querySelector('.modal-footer .btn-primary')?.textContent).toContain('Create Task');
+        expect(container.querySelector('.modal-footer .btn-primary')?.textContent).toContain(t('app.task.create'));
         expect(container.querySelectorAll('.modal-footer .btn-primary')).toHaveLength(1);
         const toggle = await waitFor(() => {
-            const t = autoStartToggle(container);
-            if (t) return t;
+            const found = autoStartToggle(container);
+            if (found) return found;
             throw new Error('auto-start toggle not rendered');
         });
         expect(toggle.getAttribute('aria-checked')).toBe('true');
@@ -89,8 +90,8 @@ describe('CreateTaskModal — line-task variant (gutter line selection)', () => 
             props: { ...baseProps, lineTask: true, initialPrompt: LINE_PROMPT },
         });
         const toggle = await waitFor(() => {
-            const t = autoStartToggle(container);
-            if (t) return t;
+            const found = autoStartToggle(container);
+            if (found) return found;
             throw new Error('auto-start toggle not rendered');
         });
         toggle.click();
@@ -109,7 +110,7 @@ describe('CreateTaskModal — line-task variant (gutter line selection)', () => 
         });
         expect(queryByRole('button', { name: /Create in background/ })).toBeNull();
         expect(queryByRole('button', { name: /Create and Open Task/ })).toBeNull();
-        expect(container.querySelector('.modal-footer .btn-primary')?.textContent).toContain('Create Task');
+        expect(container.querySelector('.modal-footer .btn-primary')?.textContent).toContain(t('app.task.create'));
         // create-task-modal-auto-start.unit.svelte.ts owns the toggle; this case owns the button shape.
     });
 });

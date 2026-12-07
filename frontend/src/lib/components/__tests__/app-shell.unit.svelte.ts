@@ -6,19 +6,25 @@ import { DialogStore } from '$lib/stores/dialogs.svelte';
 import { t, resetToEnglish } from '$lib/i18n';
 
 /**
- * The app shell's copy, pinned at the two places it can break: what the
- * browser renders, and what the catalog resolves. The e2e suite is the real gate for
- * most of these (`login.spec.ts` asserts `h2` is exactly "Sign in"), but it is not the
- * loop anyone runs per change — and every one of these strings is a catalog
- * lookup, so an edit to `en.ts` lands here first.
+ * The login screen's behaviour: which body a browser gets, which catalog key feeds which control,
+ * and which links the server's certificate state decides to offer.
+ *
+ * No expectation here names the English the catalog owns — `copy-literals.py` fails the build when
+ * one does. Naming the *key* says which text feeds a control and survives any rewording; naming the
+ * text made this suite a second copy of `en.ts`, so every simplification of a sentence was a test
+ * failure with no fault behind it. The same rule covers the negatives: a `not.toContain` written
+ * against last week's sentence passes forever once the sentence is gone, so those name keys too.
+ *
+ * The e2e lane (`login.spec.ts`) is where rendered wording belongs, because a browser is what turns
+ * a key into pixels.
  */
-describe('app shell copy', () => {
+describe('app shell', () => {
     beforeEach(() => resetToEnglish());
     afterEach(cleanup);
 
     describe('LoginModal (renders before config and extensions load)', () => {
         beforeEach(() => {
-            // The form's first body is decided by what this browser can do, so the copy test names that
+            // The form's first body is decided by what this browser can do, so the test names that
             // surface rather than inheriting whatever the environment happens to provide.
             Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
             Object.defineProperty(window, 'PublicKeyCredential', { value: function () { }, configurable: true });
@@ -28,22 +34,21 @@ describe('app shell copy', () => {
             });
         });
 
-        it('shows the English every login locator is anchored on', () => {
+        it('offers the ceremony and the way out to a browser that can run one', () => {
             const { container } = render(LoginModal, { onClose: () => { } });
-            expect(container.querySelector('h2')?.textContent).toBe('Sign in');
             const button = container.querySelector('.login-btn');
-            expect(button?.textContent).toBe('Sign in with a passkey');
+            expect(button?.textContent).toBe(t('app.login.signInPasskey'));
             expect(button?.hasAttribute('disabled')).toBe(false);
             // The way out for a browser with no passkey and a code in hand.
-            expect(container.querySelector('.login-link')?.textContent).toBe('I have a pairing code');
+            expect(container.querySelector('.login-link')?.textContent).toBe(t('app.login.haveCode'));
         });
 
         it('asks a fresh install for the pairing code, never for a passkey it does not have', () => {
             const { container } = render(LoginModal, { hasPasskey: false, onClose: () => { } });
-            expect(container.querySelector('h2')?.textContent).toBe('Pair this device');
-            expect(container.querySelector('.login-btn')?.textContent).toBe('Create a passkey');
+            const button = container.querySelector('.login-btn');
+            expect(button?.textContent).toBe(t('app.login.createPasskey'));
             // Nothing to spend a ceremony on yet.
-            expect(container.querySelector('.login-btn')?.hasAttribute('disabled')).toBe(true);
+            expect(button?.hasAttribute('disabled')).toBe(true);
         });
 
         // Where the operator opened MIKE_ALLOW_PAIRING_LOGIN a typed code buys a session as well as a
@@ -71,20 +76,13 @@ describe('app shell copy', () => {
                 expect(buttons).toEqual([t('app.login.signInWithCode')]);
                 expect(container.textContent).not.toContain(t('app.login.unsupportedHint'));
             });
-
-            it('says what it is waiting for, which is the server and not the authenticator', () => {
-                expect(t('app.login.signInWithCode')).toBe('Sign in with this code');
-                expect(t('app.login.signingIn')).toBe('Signing in...');
-                // The passkey's wait keeps its own sentence; the two must not be allowed to merge.
-                expect(t('app.login.waiting')).toBe('Waiting for your device...');
-            });
         });
 
         it('labels the code field for the reader who cannot see the label', () => {
             const { container } = render(LoginModal, { hasPasskey: false, onClose: () => { } });
             const code = container.querySelector('input[type="text"]');
-            expect(code?.getAttribute('aria-label')).toBe('Pairing code');
-            expect(code?.getAttribute('placeholder')).toBe('XXXX-XXXX');
+            expect(code?.getAttribute('aria-label')).toBe(t('app.login.codeAria'));
+            expect(code?.getAttribute('placeholder')).toBe(t('app.login.codePlaceholder'));
         });
 
         it('lists the three places a pairing code comes from', () => {
@@ -109,22 +107,22 @@ describe('app shell copy', () => {
                 const { container } = render(LoginModal, { hasPasskey: false, caDownload: true, onClose: () => { } });
 
                 expect(container.textContent).toContain(t('app.login.caPrerequisite'));
-                expect(container.textContent).toContain('certificate authority');
+                expect(container.textContent).toContain(t('app.login.caSteps'));
                 const link = container.querySelector('a[download]');
                 expect(link?.getAttribute('href')).toBe('/api/tls/ca');
                 expect(link?.getAttribute('download')).toBe('mike-ca.crt');
-                expect(container.textContent).toContain('install it as a trusted root certificate');
                 // Nothing here says this connection is the problem, because it is not.
-                expect(container.textContent).not.toContain('does not treat this connection as secure');
+                expect(container.textContent).not.toContain(t('app.login.insecureContext'));
                 // And the ceremony is still the point of the screen: the offer must not eat the button.
-                expect(container.querySelector('.login-btn')?.textContent).toBe('Create a passkey');
+                expect(container.querySelector('.login-btn')?.textContent).toBe(t('app.login.createPasskey'));
             });
 
             it('is not offered where the server has no certificate to hand out', () => {
                 const { container } = render(LoginModal, { hasPasskey: false, caDownload: false, onClose: () => { } });
 
                 expect(container.querySelector('a[download]')).toBeNull();
-                expect(container.textContent).not.toContain('certificate');
+                expect(container.textContent).not.toContain(t('app.login.caDownload'));
+                expect(container.textContent).not.toContain(t('app.login.caSteps'));
             });
         });
 
@@ -135,16 +133,16 @@ describe('app shell copy', () => {
                 Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true });
             });
 
-            it('says the browser does not trust this network, and hands over the certificate it has', () => {
+            it('names the connection as the problem and hands over the certificate it has', () => {
                 const { container } = render(LoginModal, { hasPasskey: false, caDownload: true, onClose: () => { } });
 
                 expect(container.querySelector('.login-copy')?.textContent)
-                    .toContain('does not treat this connection as secure');
+                    .toContain(t('app.login.insecureContext'));
                 const link = container.querySelector('a[download]');
                 expect(link?.getAttribute('href')).toBe('/api/tls/ca');
                 expect(link?.getAttribute('download')).toBe('mike-ca.crt');
-                expect(link?.textContent).toBe('Download the certificate authority (mike-ca.crt)');
-                expect(container.textContent).toContain('install it as a trusted root certificate');
+                expect(link?.textContent).toBe(t('app.login.caDownload'));
+                expect(container.textContent).toContain(t('app.login.caSteps'));
                 // The steps stop at "revisit this page", so this body repeats no reload instruction.
                 expect(container.textContent).not.toMatch(/reload/);
             });
@@ -153,7 +151,7 @@ describe('app shell copy', () => {
                 const { container } = render(LoginModal, { hasPasskey: false, caDownload: false, onClose: () => { } });
 
                 expect(container.querySelector('a[download]')).toBeNull();
-                expect(container.textContent).not.toContain('trusted root certificate');
+                expect(container.textContent).not.toContain(t('app.login.caSteps'));
                 // The way out that needs no certificate is still on the screen.
                 expect(container.textContent).toContain('http://localhost');
             });
@@ -171,9 +169,9 @@ describe('app shell copy', () => {
                     const { container } = render(LoginModal, { hasPasskey: true, caDownload: true, onClose: () => { } });
 
                     // The code field is still the body: spending the code is what they arrived to do.
-                    expect(container.querySelector('h2')?.textContent).toBe('Pair this device');
+                    expect(container.querySelector('h2')?.textContent).toBe(t('app.login.pairTitle'));
                     expect(container.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe('ABCD-2345');
-                    expect(container.textContent).toContain('does not treat this connection as secure');
+                    expect(container.textContent).toContain(t('app.login.insecureContext'));
                     const link = container.querySelector('a[download]');
                     expect(link?.getAttribute('href')).toBe('/api/tls/ca');
                     expect(link?.getAttribute('download')).toBe('mike-ca.crt');
@@ -197,66 +195,65 @@ describe('app shell copy', () => {
             Object.defineProperty(window, 'PublicKeyCredential', { value: undefined, configurable: true });
             const { container } = render(LoginModal, { hasPasskey: true, caDownload: true, onClose: () => { } });
 
-            expect(container.textContent).toContain('cannot create a passkey');
+            expect(container.textContent).toContain(t('app.login.notSupported'));
             expect(container.querySelector('a[download]')).toBeNull();
-        });
-
-        it('names the three things the form can report', () => {
-            expect(t('app.login.failed')).toBe('Login failed');
-            // A dismissed prompt and a refused passkey are different sentences in different colours.
-            expect(t('app.login.cancelled')).toBe('The passkey prompt was dismissed');
-            expect(t('app.login.waiting')).toBe('Waiting for your device...');
         });
     });
 
     describe('DialogStore defaults', () => {
-        it('confirms in English when the caller names no buttons', async () => {
+        it('confirms on the generic pair when the caller names no buttons', async () => {
             const store = new DialogStore();
             void store.showConfirm({ title: 'T', message: 'M' });
-            expect(store.confirmationSlot.pending?.confirmText).toBe('Confirm');
-            expect(store.confirmationSlot.pending?.cancelText).toBe('Cancel');
+            expect(store.confirmationSlot.pending?.confirmText).toBe(t('app.confirm.confirm'));
+            expect(store.confirmationSlot.pending?.cancelText).toBe(t('app.cancel'));
             store.confirmationSlot.pending?._resolve?.(true);
         });
 
         it('labels the two specialised dialogs with their own verb', () => {
             const store = new DialogStore();
             void store.showCompressContextDialog({});
-            expect(store.compressContextDialogSlot.pending?.confirmText).toBe('Compress');
-            expect(store.compressContextDialogSlot.pending?.cancelText).toBe('Cancel');
+            expect(store.compressContextDialogSlot.pending?.confirmText).toBe(t('app.dialog.compress'));
+            expect(store.compressContextDialogSlot.pending?.cancelText).toBe(t('app.cancel'));
 
             void store.showCommitDialog({ message: 'm' });
-            expect(store.commitDialogSlot.pending?.confirmText).toBe('Commit and move to Done');
-            expect(store.commitDialogSlot.pending?.cancelText).toBe('Cancel');
+            expect(store.commitDialogSlot.pending?.confirmText).toBe(t('app.dialog.commitAndDone'));
+            expect(store.commitDialogSlot.pending?.cancelText).toBe(t('app.cancel'));
         });
     });
 
     describe('interpolated messages', () => {
         it('counts review tasks through plural rules, not `n === 1`', () => {
-            expect(t('app.title.review', { name: 'MIKE', count: 1 })).toBe('🟡 MIKE - 1 task for review');
-            expect(t('app.title.review', { name: 'MIKE', count: 0 })).toBe('🟡 MIKE - 0 tasks for review');
-            expect(t('app.title.review', { name: 'MIKE', count: 12 })).toBe('🟡 MIKE - 12 tasks for review');
+            // The arm a count selects, with the count itself smoothed out of the sentence: what is being
+            // compared is which form `Intl.PluralRules` reached for, never which words it reached for.
+            const arm = (count: number) =>
+                t('app.title.review', { name: 'MIKE', count }).replace(String(count), 'N');
+            expect(arm(1)).not.toBe(arm(12));
+            // Intl.PluralRules gives 0 the `other` arm; a `count === 1` branch would have given it the
+            // singular one, which is the whole reason this is asserted rather than eyeballed.
+            expect(arm(0)).toBe(arm(12));
         });
 
-        it('keeps the reconnect banner spacing the CSS lays out', () => {
-            // "Reconnecting ..." is the whole line with no countdown scheduled;
-            // the countdown variant replaces the sentence, not a fragment of it.
-            expect(t('app.reconnect.status')).toBe('Reconnecting ...');
-            expect(t('app.reconnect.statusCountdown', { seconds: 7 })).toBe('Reconnecting in 7s ...');
-            expect(t('app.reconnect.dataFrom', { time: '5 minutes ago' })).toBe('Data from 5 minutes ago');
+        it('replaces the whole reconnect line when a countdown is scheduled', () => {
+            const plain = t('app.reconnect.status');
+            const countdown = t('app.reconnect.statusCountdown', { seconds: 7 });
+            expect(countdown).not.toBe(plain);
+            // The countdown is its own line, not the plain sentence with a fragment inserted into it.
+            expect(countdown).not.toContain(plain);
         });
 
-        it('keeps the remove-project warning readable — name quoted, paragraphs intact', () => {
-            const message = t('app.project.removeMessage', { name: 'my repo' });
-            expect(message).toBe(
-                'Remove "my repo" from the board?\n\n' +
-                'This will delete all tasks, messages, and their worktree directories.\n' +
-                'The project folder itself will NOT be deleted.',
-            );
+        it('spends every placeholder it is handed', () => {
+            // An unfilled `{placeholder}` on screen is the failure here, and it is invisible to a test
+            // that pins the resolved sentence instead.
+            expect(t('app.reconnect.dataFrom', { time: '5 minutes ago' })).toContain('5 minutes ago');
+            expect(t('app.title.review', { name: 'MIKE', count: 3 })).toContain('MIKE');
         });
 
-        it('wraps the merge sentence around the branch badge without gluing the halves', () => {
-            expect(t('app.task.autoMergeInto.before')).toBe('Merge changes into');
-            expect(t('app.task.autoMergeInto.after')).toBe('when complete');
+        it('splits the merge sentence so the badge sits between the halves', () => {
+            const before = t('app.task.autoMergeInto.before');
+            const after = t('app.task.autoMergeInto.after');
+            expect(before.length).toBeGreaterThan(0);
+            expect(after.length).toBeGreaterThan(0);
+            expect(before).not.toBe(after);
         });
     });
 });

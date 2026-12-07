@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import QueueIndicator from '$lib/components/Chat/QueueIndicator.svelte';
 import { prioritizeTask } from '$lib/api';
+import { t } from '$lib/i18n';
 
 vi.mock('$lib/api', async (importOriginal) => ({
     ...(await importOriginal<typeof import('$lib/api')>()),
@@ -45,43 +46,40 @@ function said(container: HTMLElement): string[] {
 describe('QueueIndicator lock wait', () => {
     it('says the task itself is still working, with the elapsed time filled in', () => {
         const shown = text({ lockWait: { domain: 'worktree', seconds: 12 } });
-        expect(shown).toContain('this task is still working');
-        expect(shown).toContain('12s');
+        expect(shown).toContain(t('chat.queue.lockWorktree', { seconds: 12 }));
         expect(shown).not.toContain('{seconds}');
     });
 
     it('says a git operation holds the project when the stash lock is the one held', () => {
         const shown = text({ lockWait: { domain: 'stash', seconds: 6 } });
-        expect(shown).toContain('another git operation has this project open');
-        expect(shown).toContain('6s');
+        expect(shown).toContain(t('chat.queue.lockStash', { seconds: 6 }));
     });
 
     it('still names a wait for a domain it has never seen', () => {
         const shown = text({ lockWait: { domain: 'refs', seconds: 4 } });
-        expect(shown).toContain('the project is busy');
+        expect(shown).toContain(t('chat.queue.lockOther', { seconds: 4 }));
+        // The domain's own name never reaches the reader: it is a lock table's key.
         expect(shown).not.toContain('refs');
     });
 
     it('names which kind of provider quietness it is, because they need different sentences', () => {
         const prefill = text({ lockWait: { domain: 'model', seconds: 41, phase: 'first_token' } });
-        expect(prefill).toContain('processing the prompt');
-        expect(prefill).toContain('41s');
+        expect(prefill).toContain(t('chat.queue.modelPrompt', { seconds: 41 }));
 
         const midAnswer = text({ lockWait: { domain: 'model', seconds: 76, phase: 'mid_response' } });
-        expect(midAnswer).toContain('generating quietly');
-        expect(midAnswer).toContain('76s');
+        expect(midAnswer).toContain(t('chat.queue.modelQuiet', { seconds: 76 }));
         expect(midAnswer).not.toContain('busy');
     });
 
     // The control: a provider frame without a phase says the generic thing rather than guessing.
     it('falls back to the generic wait when a model frame carries no phase', () => {
         const shown = text({ lockWait: { domain: 'model', seconds: 9 } });
-        expect(shown).toContain('the project is busy');
+        expect(shown).toContain(t('chat.queue.lockOther', { seconds: 9 }));
     });
 
     it('outranks the queue position, which is the vaguer of the two answers', () => {
         const shown = text({ lockWait: { domain: 'worktree', seconds: 12 }, queuePosition: 3, queueEstimatedWait: 40 });
-        expect(shown).toContain('this task is still working');
+        expect(shown).toContain(t('chat.queue.lockWorktree', { seconds: 12 }));
         expect(shown).not.toMatch(/position/);
     });
 
@@ -110,7 +108,7 @@ describe('QueueIndicator busy line', () => {
         const onBusyReveal = vi.fn();
         const { container } = render(QueueIndicator, { ...base, showWait: false, busy, onBusyReveal });
         const row = container.querySelector('.awaiting-llm button.busy-reveal') as HTMLButtonElement;
-        expect(row.textContent).toContain('Processing');
+        expect(row.textContent).toContain(t('chat.fold.processing'));
 
         await fireEvent.click(row);
         expect(onBusyReveal).toHaveBeenCalledTimes(1);
@@ -121,9 +119,11 @@ describe('QueueIndicator busy line', () => {
         const lines = said(container);
         expect(lines).toHaveLength(1);
         // The order the reader takes them in: why the turn is held, then that it works.
-        expect(lines[0].indexOf('this task is still working')).toBeLessThan(lines[0].indexOf('Processing'));
-        expect(lines[0]).toContain('this task is still working');
-        expect(lines[0]).toContain('Processing');
+        const held = t('chat.queue.lockWorktree', { seconds: 12 });
+        const working = t('chat.fold.processing');
+        expect(lines[0].indexOf(held)).toBeLessThan(lines[0].indexOf(working));
+        expect(lines[0]).toContain(held);
+        expect(lines[0]).toContain(working);
     });
 
     // The other state the row reports: the run stopped generating and waits on a tool of its own.
@@ -131,7 +131,7 @@ describe('QueueIndicator busy line', () => {
         const { container } = render(QueueIndicator, { ...base, showWait: false, busy: { ...busy, waiting: true, waitedSince: Date.now() - 65_000 } });
         const lines = said(container);
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toContain('Waiting for tool calls to complete');
+        expect(lines[0]).toContain(t('chat.fold.waitingForTools'));
         expect(lines[0]).toContain('1m 5s');
         // The rate prices arriving text, and none arrives while a tool runs.
         expect(lines[0]).not.toContain('tok/s');
@@ -140,8 +140,8 @@ describe('QueueIndicator busy line', () => {
 
     it('keeps the tool sentence off the producing row', () => {
         const { container } = render(QueueIndicator, { ...base, showWait: false, busy });
-        expect(container.textContent).toContain('Processing');
-        expect(container.textContent).not.toContain('Waiting for tool calls');
+        expect(container.textContent).toContain(t('chat.fold.processing'));
+        expect(container.textContent).not.toContain(t('chat.fold.waitingForTools'));
     });
 });
 
@@ -170,7 +170,7 @@ describe('QueueIndicator prioritize button', () => {
 
         fireEvent.click(getByRole('button', { name: LABEL }));
 
-        await waitFor(() => expect(container.textContent).toContain('Moved to the front of the queue'));
+        await waitFor(() => expect(container.textContent).toContain(t('chat.queue.prioritized')));
         expect(container.textContent).toContain('position 3');
         expect(container.querySelector('button')).toBeNull();
     });
@@ -182,7 +182,7 @@ describe('QueueIndicator prioritize button', () => {
         fireEvent.click(getByRole('button', { name: LABEL }));
         await waitFor(() => expect(prioritizeTask).toHaveBeenCalledWith('p1', 't1'));
 
-        expect(container.textContent).not.toContain('Moved to the front');
+        expect(container.textContent).not.toContain(t('chat.queue.prioritized'));
         expect(getByRole('button', { name: LABEL })).toBeTruthy();
     });
 
@@ -193,7 +193,7 @@ describe('QueueIndicator prioritize button', () => {
         fireEvent.click(getByRole('button', { name: LABEL }));
         await waitFor(() => expect(prioritizeTask).toHaveBeenCalled());
 
-        expect(container.textContent).not.toContain('Moved to the front');
+        expect(container.textContent).not.toContain(t('chat.queue.prioritized'));
         expect(getByRole('button', { name: LABEL })).toBeTruthy();
     });
 
@@ -202,7 +202,7 @@ describe('QueueIndicator prioritize button', () => {
         const { container, getByRole, rerender } = render(QueueIndicator, { ...base, ...queued });
 
         fireEvent.click(getByRole('button', { name: LABEL }));
-        await waitFor(() => expect(container.textContent).toContain('Moved to the front of the queue'));
+        await waitFor(() => expect(container.textContent).toContain(t('chat.queue.prioritized')));
 
         // The slot arrived, then a later turn queued this task again.
         await rerender({ ...base, ...queued, queuePosition: 0 });

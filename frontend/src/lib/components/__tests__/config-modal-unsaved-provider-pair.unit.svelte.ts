@@ -3,6 +3,7 @@ import { render, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
 import ConfigModal from '$lib/components/ConfigModal.svelte';
 import type { Config, Provider } from '$lib/types';
 import { updateConfig, fetchModels } from '$lib/api';
+import { t } from '$lib/i18n';
 
 vi.mock('$lib/api', async (importOriginal) => {
     const actual = await importOriginal<typeof import('$lib/api')>();
@@ -179,7 +180,7 @@ describe('Worker/Utility pair naming a provider that is not saved yet', () => {
         fireEvent.click(container.querySelector(SAVE)!);
         await waitFor(() => expect(updateConfig).toHaveBeenCalledTimes(2), { timeout: 2000 });
         await waitFor(() => expect(container.querySelector('#config-error')?.textContent)
-            .toContain('The Worker and Utility defaults were not saved.'));
+            .toContain(t('settings.pairSaveFailed')));
         expect(onSaved).not.toHaveBeenCalled();
 
         fireEvent.click(container.querySelector(SAVE)!);

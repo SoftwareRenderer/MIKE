@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { formatQueueWait } from '$lib/utils/queue-wait';
 import { registerCatalog, setLocale } from '$lib/i18n/runtime.svelte';
+import { t } from '$lib/i18n';
 
 describe('formatQueueWait', () => {
     afterEach(() => setLocale(null));
@@ -12,14 +13,14 @@ describe('formatQueueWait', () => {
     });
 
     it('counts a longer wait in minutes, singular at one and plural above it', () => {
-        expect(formatQueueWait(61)).toBe('~1 minute');
-        expect(formatQueueWait(120)).toBe('~2 minutes');
-        expect(formatQueueWait(180)).toBe('~3 minutes');
+        expect(formatQueueWait(61)).toBe(t('chat.queue.waitMinutes', { count: 1 }));
+        expect(formatQueueWait(120)).toBe(t('chat.queue.waitMinutes', { count: 2 }));
+        expect(formatQueueWait(180)).toBe(t('chat.queue.waitMinutes', { count: 3 }));
     });
 
     it('rounds to the nearest minute, because the estimate is an average slot duration', () => {
-        expect(formatQueueWait(90)).toBe('~2 minutes');
-        expect(formatQueueWait(89)).toBe('~1 minute');
+        expect(formatQueueWait(90)).toBe(t('chat.queue.waitMinutes', { count: 2 }));
+        expect(formatQueueWait(89)).toBe(t('chat.queue.waitMinutes', { count: 1 }));
     });
 
     it('takes the plural form from the locale, so a pack shipping `other` alone answers one too', () => {

@@ -3,6 +3,7 @@ import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import ReasoningBlock from '../Chat/ReasoningBlock.svelte';
 import { getTaskMessageFull } from '$lib/api';
+import { t } from '$lib/i18n';
 
 // The one way a withheld row's words arrive is this read, so the click that opens it is when the bandwidth
 // saved is paid back.
@@ -55,7 +56,7 @@ describe('a collapsed turn waiting on its reasoning', () => {
         await block.change({ reasoningPending: counted(8400) });
 
         expect(block.pending()).toBeTruthy();
-        expect(block.pendingText()).toContain('Processing');
+        expect(block.pendingText()).toContain(t('chat.reasoning.processing'));
         expect(block.pendingText()).toMatch(/\d+(\.\d+)? tok\/s/);
         expect(block.text()).toBeNull();
     });
@@ -79,7 +80,7 @@ describe('a collapsed turn waiting on its reasoning', () => {
 
         const label = block.pending()?.querySelector('.reasoning-pending-label');
 
-        expect(label?.textContent).toContain('Processing');
+        expect(label?.textContent).toContain(t('chat.reasoning.processing'));
         expect(label?.querySelector('[aria-hidden="true"]')?.textContent).toMatch(/\d+(\.\d+)? tok\/s/);
     });
 
@@ -88,7 +89,7 @@ describe('a collapsed turn waiting on its reasoning', () => {
         const block = renderBlock({ hasReasoning: true, isStreaming: true, reasoningPending: counted(4000) });
 
         expect(block.pending()).toBeTruthy();
-        expect(block.pendingText().trim()).toBe('Processing');
+        expect(block.pendingText().trim()).toBe(t('chat.reasoning.processing'));
     });
 
     it('re-averages the wait while the provider says nothing new', async () => {
@@ -99,13 +100,13 @@ describe('a collapsed turn waiting on its reasoning', () => {
 
         await vi.advanceTimersByTimeAsync(2000);
         await block.change({ reasoningPending: counted(4400) });
-        expect(block.pendingText()).toContain('500 tok/s');
+        expect(block.pendingText()).toContain(t('chat.reasoning.rate', { rate: '500' }));
 
         // A thousand tokens said, then silence for six more seconds.
         await vi.advanceTimersByTimeAsync(6000);
         await tick();
 
-        expect(block.pendingText()).toContain('125 tok/s');
+        expect(block.pendingText()).toContain(t('chat.reasoning.rate', { rate: '125' }));
     });
 
     // The server sends an edit's whole new file as argument text, never as reasoning: priced on the count
@@ -125,7 +126,7 @@ describe('a collapsed turn waiting on its reasoning', () => {
         await tick();
 
         // Eight thousand estimated tokens over the sixteen seconds the call took to write them.
-        expect(block.pendingText()).toContain('500 tok/s');
+        expect(block.pendingText()).toContain(t('chat.reasoning.rate', { rate: '500' }));
     });
 
     it('offers nothing to open while there is nothing stored to open', () => {

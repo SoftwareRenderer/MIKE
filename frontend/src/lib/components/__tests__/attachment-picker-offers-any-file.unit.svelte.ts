@@ -11,6 +11,7 @@ import EditForm from '$lib/components/Chat/EditForm.svelte';
 import ChatMessage from '$lib/components/Chat/ChatMessage.svelte';
 import { appStore, dialogStore } from '$lib/stores';
 import { uploadTaskFile } from '$lib/api';
+import { t } from '$lib/i18n';
 
 vi.mock('svelte/transition', () => ({ slide: vi.fn(), fade: vi.fn() }));
 vi.mock('$lib/api', async (importOriginal) => ({
@@ -65,7 +66,7 @@ describe('the chat input', () => {
             if (b) return b;
             throw new Error('the chat input renders no attach control');
         });
-        expect(button.getAttribute('aria-label')).toBe('Attach file');
+        expect(button.getAttribute('aria-label')).toBe(t('chat.common.attachFile'));
 
         const input = fileInputIn(container);
         expect(input.hasAttribute('accept')).toBe(false);
@@ -107,7 +108,7 @@ describe('the message edit form', () => {
             if (b) return b;
             throw new Error('the edit form renders no attach control');
         });
-        expect(button.getAttribute('title')).toBe('Attach file');
+        expect(button.getAttribute('title')).toBe(t('chat.common.attachFile'));
 
         const input = fileInputIn(container);
         expect(input.hasAttribute('accept')).toBe(false);
@@ -138,7 +139,7 @@ describe('the mobile message editor', () => {
             if (d) return d;
             throw new Error('the mobile editor did not open');
         });
-        expect(dialog.querySelector('button.btn-edit-attach')?.getAttribute('aria-label')).toBe('Attach file');
+        expect(dialog.querySelector('button.btn-edit-attach')?.getAttribute('aria-label')).toBe(t('chat.common.attachFile'));
 
         const input = fileInputIn(dialog);
         expect(input.hasAttribute('accept')).toBe(false);
@@ -160,6 +161,6 @@ describe('the task description', () => {
         pickInto(input, [archive()]);
 
         await waitFor(() => expect(uploadTaskFile).not.toHaveBeenCalled());
-        await waitFor(() => expect(dialogStore.toast?.message).toContain('needs a running task'));
+        await waitFor(() => expect(dialogStore.toast?.message).toContain(t('attachments.fileNeedsTask', { count: 1 })));
     });
 });

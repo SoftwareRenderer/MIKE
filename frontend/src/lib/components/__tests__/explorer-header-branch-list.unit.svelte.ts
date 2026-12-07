@@ -65,7 +65,7 @@ describe('the branch list of the explorer header', () => {
         await openList(container);
 
         const note = container.querySelector('.explorer-dropdown-note');
-        expect(note?.textContent).toContain('168 branches are checked out in other worktrees');
+        expect(note?.textContent).toContain(t('explorer.view.branchesHeldElsewhere', { count: 168 }));
         // A count with no reachable row must not promise one.
         expect(container.querySelector('.explorer-dropdown-hint')).toBeNull();
     });
@@ -79,7 +79,7 @@ describe('the branch list of the explorer header', () => {
 
         // The row is out of the default list, and the note says how to reach it.
         expect(container.querySelector('.explorer-dropdown-held')).toBeNull();
-        expect(container.querySelector('.explorer-dropdown-hint')?.textContent).toContain('type to find one');
+        expect(container.querySelector('.explorer-dropdown-hint')?.textContent).toContain(t('explorer.view.branchesHeldHint'));
 
         fireEvent.input(container.querySelector('.explorer-dropdown-filter') as HTMLElement,
             { target: { value: 'login' } });

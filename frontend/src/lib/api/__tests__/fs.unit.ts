@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { setCsrfToken } from '../helpers';
+import { t } from '$lib/i18n';
 
 /**
  * The fs routes answer one editor and three explorers, and some of their refusals are states rather than
@@ -49,7 +50,7 @@ describe('readFsFile', () => {
 
         expect(gone).toBeInstanceOf(FsReadRefused);
         expect(gone.status).toBe(404);
-        expect(gone.message).toBe('file not found');
+        expect(gone.message).toBe(t('explorer.fileInfo.missing', { count: 'file' }));
         expect(tooBig.status).toBe(413);
         expect(tooBig.message).toBe('file too large (max 1MB)');
     });
@@ -180,7 +181,7 @@ describe('statFsPaths', () => {
 
         const rows = await statFsPaths({ project: 'p1', task: 't1', paths: ['/w/src', '/w/a note.txt'] });
 
-        expect(rows).toEqual([{ name: 'a.go', path: '/w/a.go', kind: 'file' }]);
+        expect(rows).toEqual([{ name: 'a.go', path: '/w/a.go', kind: t('chat.args.fileWord') }]);
         const { url } = sent();
         expect(url.pathname).toBe('/api/fs/stat');
         expect(url.searchParams.getAll('path')).toEqual(['/w/src', '/w/a note.txt']);
@@ -273,14 +274,14 @@ describe('readFsArchiveEntry', () => {
     it('keeps "no such member" and "not text" apart', async () => {
         const { readFsArchiveEntry, FsReadRefused } = await import('$lib/api/fs');
         mockFetch.mockResolvedValueOnce(res(404, { error: 'no such file in the archive' }));
-        mockFetch.mockResolvedValueOnce(res(415, { error: 'not a text file' }));
+        mockFetch.mockResolvedValueOnce(res(415, { error: 'binary content, not text' }));
 
         const gone = await readFsArchiveEntry({ path: '/r/b.zip', project: 'p1', entry: 'nope' }).catch((e) => e);
         const binary = await readFsArchiveEntry({ path: '/r/b.zip', project: 'p1', entry: 'blob.bin' }).catch((e) => e);
 
         expect(gone).toBeInstanceOf(FsReadRefused);
         expect([gone.status, binary.status]).toEqual([404, 415]);
-        expect(binary.message).toBe('not a text file');
+        expect(binary.message).toBe('binary content, not text');
     });
 });
 

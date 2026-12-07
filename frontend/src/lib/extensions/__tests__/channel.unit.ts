@@ -25,6 +25,7 @@ import {
     CAP_EDITOR_FOOTER_CLICK,
 } from '../capabilities';
 import type { HostRequest } from '../types';
+import { t } from '$lib/i18n';
 
 function makeFakeIframe() {
     const messages: any[] = [];
@@ -85,7 +86,7 @@ describe('ExtensionHostChannel capability enforcement', () => {
         expect(init.type).toBe('init');
         // config.get, log.write, theme.get + theme.update and ui.status are implicit grants.
         expect(init.granted).toEqual([CAP_CONFIG_GET, CAP_LOG_WRITE, CAP_THEME_GET, CAP_THEME_UPDATE, CAP_UI_STATUS]);
-        expect(init.config).toEqual({ key: 'value' });
+        expect(init.config).toEqual({ key: t('sandbox.envValueInputPlaceholder') });
         channel.destroy();
     });
 
@@ -222,7 +223,7 @@ describe('ExtensionHostChannel capability enforcement', () => {
         expect(resp.type).toBe('response');
         expect(resp.id).toBe('c1');
         expect(resp.ok).toBe(true);
-        expect(resp.data).toEqual({ key: 'value' });
+        expect(resp.data).toEqual({ key: t('sandbox.envValueInputPlaceholder') });
         channel.destroy();
     });
 
@@ -520,7 +521,7 @@ describe('ExtensionHostChannel ui.modal', () => {
         arm();
         send(channel, contentWindow, {
             type: 'call', id: 'm1', cap: CAP_UI_MODAL,
-            args: { title: 'Preview stopped', message: 'The page navigated away.', confirmLabel: 'Close' },
+            args: { title: 'Preview stopped', message: 'The page navigated away.', confirmLabel: 'Got it' },
         });
         await flush();
         // App-level: rendered into document.body, not the injection anchor.
@@ -532,9 +533,9 @@ describe('ExtensionHostChannel ui.modal', () => {
         expect(dialog!.getAttribute('aria-modal')).toBe('true');
         expect(overlay!.textContent).toContain('Preview stopped');
         expect(overlay!.textContent).toContain('The page navigated away.');
-        expect(overlay!.textContent).toContain('Shown by Test');
+        expect(overlay!.textContent).toContain(t('host.shownBy', { name: 'Test' }));
         const btn = overlay!.querySelector('button') as HTMLButtonElement;
-        expect(btn.textContent).toBe('Close');
+        expect(btn.textContent).toBe('Got it');
         // No response yet — the call resolves when the person dismisses.
         expect(messages.some((m) => m.type === 'response' && m.id === 'm1')).toBe(false);
         dismissModal();

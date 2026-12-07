@@ -12,6 +12,7 @@ import {
 import { SUPPORTED_CAPABILITIES } from '../capabilities';
 import { cleanupFooterButtons, CONTENT_SET_USER_EVENT, isExtensionContentSet, MAX_FOOTER_BUTTONS_PER_INSTANCE } from '../handlers/editor';
 import type { HostRequest } from '../types';
+import { t } from '$lib/i18n';
 
 function makeFakeIframe() {
     const messages: any[] = [];
@@ -109,12 +110,12 @@ describe('editor.addFooterButton', () => {
 
     it('adds a button to the footer right after Wrap', async () => {
         const { channel, contentWindow, messages } = makeChannel([CAP_EDITOR_ADD_FOOTER_BUTTON], anchor);
-        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Preview' } });
+        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Markdown Preview' } });
         await flush();
 
         const btn = footerLeft.querySelector('button[data-ext-footer-btn="md-preview"]') as HTMLButtonElement;
         expect(btn).toBeTruthy();
-        expect(btn.textContent).toBe('Preview');
+        expect(btn.textContent).toBe('Markdown Preview');
         // Marked as a toggle (like Wrap) so it gets the enabled outline style.
         expect(btn.classList.contains('footer-toggle')).toBe(true);
         // Placed immediately after the Wrap button.
@@ -131,7 +132,7 @@ describe('editor.addFooterButton', () => {
         // capability. The click on a button the extension itself created is
         // intrinsic to addFooterButton, so the event is delivered regardless.
         const { channel, contentWindow, messages } = makeChannel([CAP_EDITOR_ADD_FOOTER_BUTTON], anchor);
-        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Preview' } });
+        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Markdown Preview' } });
         await flush();
 
         const btn = footerLeft.querySelector('button[data-ext-footer-btn="md-preview"]') as HTMLButtonElement;
@@ -146,7 +147,7 @@ describe('editor.addFooterButton', () => {
 
     it('updates active state without resetting the label', async () => {
         const { channel, contentWindow } = makeChannel([CAP_EDITOR_ADD_FOOTER_BUTTON], anchor);
-        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Preview' } });
+        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Markdown Preview' } });
         await flush();
         // Pure active-state update (no label).
         send(channel, contentWindow, { type: 'call', id: 'b2', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', active: true } });
@@ -154,7 +155,7 @@ describe('editor.addFooterButton', () => {
 
         const btn = footerLeft.querySelector('button[data-ext-footer-btn="md-preview"]') as HTMLButtonElement;
         expect(btn.classList.contains('active')).toBe(true);
-        expect(btn.textContent).toBe('Preview');
+        expect(btn.textContent).toBe('Markdown Preview');
         channel.destroy();
     });
 
@@ -187,7 +188,7 @@ describe('editor.addFooterButton', () => {
 
     it('editor.footerRemoveButton removes the button', async () => {
         const { channel, contentWindow } = makeChannel([CAP_EDITOR_ADD_FOOTER_BUTTON, CAP_EDITOR_REMOVE_FOOTER_BUTTON], anchor);
-        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Preview' } });
+        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Markdown Preview' } });
         await flush();
         expect(footerLeft.querySelector('button[data-ext-footer-btn="md-preview"]')).toBeTruthy();
 
@@ -199,7 +200,7 @@ describe('editor.addFooterButton', () => {
 
     it('channel.destroy cleans up footer buttons', async () => {
         const { channel, contentWindow } = makeChannel([CAP_EDITOR_ADD_FOOTER_BUTTON], anchor);
-        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Preview' } });
+        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Markdown Preview' } });
         await flush();
         expect(footerLeft.querySelector('button[data-ext-footer-btn="md-preview"]')).toBeTruthy();
 
@@ -210,11 +211,11 @@ describe('editor.addFooterButton', () => {
     it('rejects a button call when the footer is missing', async () => {
         const { channel, contentWindow, messages } = makeChannel([CAP_EDITOR_ADD_FOOTER_BUTTON], anchor);
         anchor.closest = () => null as any; // simulate no .file-editor ancestor
-        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Preview' } });
+        send(channel, contentWindow, { type: 'call', id: 'b1', cap: CAP_EDITOR_ADD_FOOTER_BUTTON, args: { id: 'md-preview', label: 'Markdown Preview' } });
         await flush();
         const resp = messages[messages.length - 1];
         expect(resp.ok).toBe(false);
-        expect(resp.error).toContain('editor footer not found');
+        expect(resp.error).toContain(t('explorer.fileInfo.missing', { count: 'editor footer' }));
         channel.destroy();
     });
 });
@@ -379,7 +380,7 @@ describe('editor.save', () => {
         await flush();
         const resp = messages[messages.length - 1];
         expect(resp.ok).toBe(false);
-        expect(resp.error).toContain('editor not found');
+        expect(resp.error).toContain(t('explorer.fileInfo.missing', { count: 'editor' }));
         channel.destroy();
     });
 });
@@ -410,7 +411,7 @@ describe('editor.addFooterButton budget', () => {
         await flush();
         const upd = messages.find((m) => m.id === 'fbU');
         expect(upd.ok).toBe(true);
-        expect(footerLeft.querySelector('button[data-ext-footer-btn="b0"]')!.textContent).toBe('Renamed');
+        expect(footerLeft.querySelector('button[data-ext-footer-btn="b0"]')!.textContent).toBe(t('git.status.renamed'));
         channel.destroy();
     });
 });

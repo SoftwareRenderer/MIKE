@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { setLocale } from '$lib/i18n/runtime.svelte';
 import { isStoragePressured, storageTasksSentence, storageUsageSentence } from '../storage-usage';
 import type { StorageUsage, TaskSpaceFigure } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /** A `storage_usage` reading of `used` of `total` bytes. */
 const reading = (used: number, total = 1000): StorageUsage => ({ total_bytes: total, avail_bytes: total - used });
@@ -30,16 +31,19 @@ describe('isStoragePressured', () => {
 
 describe('storageUsageSentence', () => {
     it('says what is used, of how much, and the share', () => {
-        expect(storageUsageSentence(reading(430, 1024))).toBe('430 B of 1 KB used (42%)');
+        expect(storageUsageSentence(reading(430, 1024))).toBe(t('board.column.storageUsed', { used: '430 B', total: '1 KB', percent: '42%' }));
     });
 
     it('counts a filesystem in the units it is sized in', () => {
         expect(storageUsageSentence(reading(400 * GiB, 494 * GiB)))
-            .toBe('Storage: 400 GB of 494 GB used (81%)');
+            .toBe(t('board.column.storageLow', { used: '400 GB', total: '494 GB', percent: '81%' }));
     });
 
     it('keeps the Storage prefix on the reading the warning is for', () => {
-        expect(storageUsageSentence(reading(900, 1024))).toBe('Storage: 900 B of 1 KB used (88%)');
+        // The pressure variant, because this reading is over the warning ratio; the percent arrives
+        // already formatted, which is the part this pins.
+        expect(storageUsageSentence(reading(900, 1024)))
+            .toBe(t('board.column.storageLow', { used: '900 B', total: '1 KB', percent: '88%' }));
     });
 
     it('has nothing to say without a reading', () => {
@@ -58,15 +62,15 @@ describe('storageUsageSentence', () => {
 
 describe('storageTasksSentence', () => {
     it('names the bytes and the checkouts they are spread over', () => {
-        expect(storageTasksSentence(figure(12 * GiB, 8))).toBe('Tasks: 12 GB in 8 worktrees');
+        expect(storageTasksSentence(figure(12 * GiB, 8))).toBe(t('board.column.storageTasks', { size: '12 GB', count: 8 }));
     });
 
     it('is one worktree when it is one worktree', () => {
-        expect(storageTasksSentence(figure(512, 1))).toBe('Tasks: 512 B in 1 worktree');
+        expect(storageTasksSentence(figure(512, 1))).toBe(t('board.column.storageTasks', { size: '512 B', count: 1 }));
     });
 
     it('says so in words when no task has a worktree', () => {
-        expect(storageTasksSentence(figure(0, 0))).toBe('Tasks: 0 B in 0 worktrees');
+        expect(storageTasksSentence(figure(0, 0))).toBe(t('board.column.storageTasks', { size: '0 B', count: 0 }));
     });
 
     it('has nothing to say before the worktrees have been walked', () => {

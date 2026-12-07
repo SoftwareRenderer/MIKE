@@ -26,6 +26,7 @@ import { createStreamHandler, type StreamHandlerCallbacks } from '$lib/services/
 import { getTaskMessageFull } from '$lib/api';
 import { appStore } from '$lib/stores';
 import type { Config, StreamEvent } from '$lib/types';
+import { t } from '$lib/i18n';
 
 async function flush() {
     for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -85,7 +86,7 @@ describe('a collapsed call as the ordinary entry branch draws it', () => {
         const container = await renderFed([count(800), count(8800)], 2000);
 
         const pending = container.querySelector('.reasoning-pending');
-        expect(pending?.textContent).toContain('Processing');
+        expect(pending?.textContent).toContain(t('chat.reasoning.processing'));
         expect(pending?.textContent).toContain('tok/s');
         expect(container.querySelector('.reasoning-toggle')).toBeNull();
     });
@@ -207,7 +208,7 @@ describe('what the frames leave on screen once the run is stopped', () => {
     it('still says it is thinking while that same run runs', async () => {
         const container = await renderFrames([count(900)]);
 
-        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('Processing');
+        expect(container.querySelector('.reasoning-pending')?.textContent).toContain(t('chat.reasoning.processing'));
     });
 
     // The cancelled call flushes what it buffered after the transition, and that late count is not a run.
@@ -234,7 +235,7 @@ describe('what the frames price into the figure', () => {
 
         // Eleven thousand estimated tokens over the twenty-two seconds it took. The thought the first count
         // already carried prices nothing: the row was not watching when it arrived.
-        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('500 tok/s');
+        expect(container.querySelector('.reasoning-pending')?.textContent).toContain(t('chat.reasoning.rate', { rate: '500' }));
     });
 
     it('prices only the thought of a call that asked for nothing', async () => {
@@ -243,7 +244,7 @@ describe('what the frames price into the figure', () => {
 
         const container = await renderFed([count(400), count(4400)], 8000);
 
-        expect(container.querySelector('.reasoning-pending')?.textContent).toContain('125 tok/s');
+        expect(container.querySelector('.reasoning-pending')?.textContent).toContain(t('chat.reasoning.rate', { rate: '125' }));
     });
 });
 

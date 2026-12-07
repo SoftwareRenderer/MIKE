@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { gitGutter, scrollbarMarkerRect, hasVerticalScrollbar } from '../git-gutter';
+import { t } from '$lib/i18n';
 
 /** Mount a minimal editor with the git gutter in jsdom and return its gutter rows.
  *  Extensions go into `EditorState.create`: the EditorView config takes no `extensions`
@@ -30,7 +31,7 @@ describe('gitGutter title option (gutter hover tooltip)', () => {
         cleanup = mounted.cleanup;
         expect(mounted.rows.length).toBeGreaterThan(0);
         for (const row of mounted.rows) {
-            expect(row.getAttribute('title')).toBe('Create a task from selected lines');
+            expect(row.getAttribute('title')).toBe(t('editor.createTaskFromLines'));
         }
     });
 

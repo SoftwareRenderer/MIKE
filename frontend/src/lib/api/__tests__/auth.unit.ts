@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { t } from '$lib/i18n';
 
 /**
  * The auth routes: the session check that gates first paint, the two ceremonies that open a session, and
@@ -251,7 +252,7 @@ describe('registerPasskeyWithCode', () => {
 
         const err = await registerPasskeyWithCode('ABCD-2345').then(() => null, (e: any) => e);
         expect(isPasskeyCancelled(err)).toBe(true);
-        expect(err.message).toBe('The passkey prompt was dismissed');
+        expect(err.message).toBe(t('app.login.cancelled'));
     });
 
     it('says what to do when the browser will not run the prompt, without quoting the browser', async () => {
@@ -264,7 +265,7 @@ describe('registerPasskeyWithCode', () => {
 
         const err = await registerPasskeyWithCode('ABCD-2345').then(() => null, (e: any) => e);
         expect(isPasskeyCancelled(err)).toBe(false);
-        expect(err.message).toContain('refused to run the passkey prompt');
+        expect(err.message).toBe(t('app.login.browserRefused'));
         expect(err.message).not.toContain('insecure');
         expect(err.cause).toBe(refused);
         expect(logged).toHaveBeenCalled();
@@ -278,7 +279,7 @@ describe('registerPasskeyWithCode', () => {
 
         const { registerPasskeyWithCode } = await import('$lib/api/auth');
 
-        await expect(registerPasskeyWithCode('ABCD-2345')).rejects.toThrow('does not treat this connection as secure');
+        await expect(registerPasskeyWithCode('ABCD-2345')).rejects.toThrow(t('app.login.insecureContext'));
         expect(mockFetch).not.toHaveBeenCalled();
     });
 });

@@ -3,6 +3,7 @@ import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import ModelSelector from '../Chat/ModelSelector.svelte';
 import { getProviderDisplayName } from '$lib/utils/providers';
 import type { Provider } from '$lib/types';
+import { t } from '$lib/i18n';
 
 vi.mock('svelte/transition', () => ({
     slide: vi.fn(),
@@ -68,7 +69,7 @@ describe('ModelSelector triggers', () => {
 
     it('prompts for a model when none is chosen', () => {
         const { modelTrigger } = renderSelector({ currentModel: '' });
-        expect(modelTrigger()?.textContent).toContain('Select model');
+        expect(modelTrigger()?.textContent).toContain(t('settings.selectModel'));
     });
 
     it('offers no provider trigger when one provider is the only option', () => {
@@ -96,7 +97,7 @@ describe('ModelSelector provider dropdown', () => {
             getProviderDisplayName(LLM_B, [LLM_A, LLM_B]),
         ]));
         const counts = [...list!.querySelectorAll('.model-count')].map(n => n.textContent?.trim());
-        expect(counts).toEqual(expect.arrayContaining(['2 models', '1 model']));
+        expect(counts).toEqual(expect.arrayContaining([t('chat.model.count', { count: 2 }), t('chat.model.count', { count: 1 })]));
     });
 
     it('lists an agent provider alongside the LLM ones', async () => {

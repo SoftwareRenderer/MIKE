@@ -20,6 +20,7 @@ vi.mock('$lib/api', () => ({
 import SandboxPanel from '$lib/components/SandboxPanel.svelte';
 import { getProject, dismissMemoryAlert } from '$lib/api';
 import type { Task, SandboxMemoryStats } from '$lib/types';
+import { t } from '$lib/i18n';
 
 const task = { id: 'task-1', project_id: 'p1', status: 'in_progress', title: 'T' } as unknown as Task;
 
@@ -125,7 +126,7 @@ describe('SandboxPanel memory section', () => {
         expect(tick !== null).toBe(left !== null);
         if (!tick) return;
         expect(tick.style.left).toBe(left);
-        expect(tick.title).toBe(`Held ${given.memory_peak_mb} MB at peak`);
+        expect(tick.title).toBe(t('sandbox.peakMemory', { mb: given.memory_peak_mb }));
     });
 
     it.each([
@@ -146,7 +147,7 @@ describe('SandboxPanel memory section', () => {
         const { container } = renderPanel(stats(given));
         const peak = container.querySelector('.memory-peak') as HTMLElement;
 
-        expect(peak.textContent).toContain(`Held ${given.memory_peak_mb} MB at peak`);
+        expect(peak.textContent).toContain(t('sandbox.peakMemory', { mb: given.memory_peak_mb }));
         expect(peak.classList.contains('reached')).toBe(reached);
     });
 
@@ -158,9 +159,9 @@ describe('SandboxPanel memory section', () => {
                 if (!container.querySelector('.memory-alert')) throw new Error('no alert rendered');
             });
             const text = container.querySelector('.memory-alert')!.textContent!;
-            expect(text).toContain('ran out of memory');
-            expect(text).toContain('Held 1024 MB at its peak, against a 1024 MB limit');
-            expect(text).toContain('Raise or remove the limit');
+            expect(text).toContain(t('memory.alert.title'));
+            expect(text).toContain(t('memory.alert.peakOfLimit', { peak: '1024', limit: '1024' }));
+            expect(text).toContain(t('memory.alert.action'));
         });
 
         it('keeps the alert but drops the advice when the peak stayed under the limit', async () => {
@@ -169,9 +170,9 @@ describe('SandboxPanel memory section', () => {
                 if (!container.querySelector('.memory-alert')) throw new Error('no alert rendered');
             });
             const text = container.querySelector('.memory-alert')!.textContent!;
-            expect(text).toContain('ran out of memory');
-            expect(text).toContain('5 processes were killed');
-            expect(text).not.toContain('Raise or remove the limit');
+            expect(text).toContain(t('memory.alert.title'));
+            expect(text).toContain(t('memory.alert.kills', { count: 5 }));
+            expect(text).not.toContain(t('memory.alert.action'));
         });
 
         it('keeps the alert but drops the advice when no limit is enforced', async () => {
@@ -180,8 +181,8 @@ describe('SandboxPanel memory section', () => {
                 if (!container.querySelector('.memory-alert')) throw new Error('no alert rendered');
             });
             const text = container.querySelector('.memory-alert')!.textContent!;
-            expect(text).toContain('with no limit enforced');
-            expect(text).not.toContain('Raise or remove the limit');
+            expect(text).toContain(t('memory.alert.peakNoLimit', { peak: '1776' }));
+            expect(text).not.toContain(t('memory.alert.action'));
         });
 
         it('sends the numbers the alert showed, so the dismissal lands on the server', async () => {
@@ -246,7 +247,7 @@ describe('SandboxPanel memory section', () => {
             { memory_alert_ack: ack({ peak_mb: 0, oom_kills: 1 }) },
         );
         expect(container.querySelector('.oom-warning')).not.toBeNull();
-        expect(container.querySelector('.memory-value')?.textContent).toContain('Not running');
+        expect(container.querySelector('.memory-value')?.textContent).toContain(t('memory.notRunning'));
     });
 
     it('shows the enforced limit in the settings list', async () => {
@@ -264,7 +265,7 @@ describe('SandboxPanel memory section', () => {
         } as any);
         const { container } = renderPanel(stats({ running: false, memory_current_mb: 0 }));
 
-        expect(await memoryRowValue(container)).toBe('No limit');
+        expect(await memoryRowValue(container)).toBe(t('settings.extensions.noLimit'));
     });
 
     // Once the container is gone no sandbox_stats event will ever arrive for this task again.
@@ -276,8 +277,8 @@ describe('SandboxPanel memory section', () => {
                 if (!el) throw new Error('no peak rendered');
                 return el;
             });
-            expect(peak.textContent).toContain('Held 742 MB at peak');
-            expect(container.querySelector('.memory-value')?.textContent).toContain('Not running');
+            expect(peak.textContent).toContain(t('sandbox.peakMemory', { mb: '742' }));
+            expect(container.querySelector('.memory-value')?.textContent).toContain(t('memory.notRunning'));
         });
 
         it('draws the recorded peak against the limit the settings list names', async () => {

@@ -5,6 +5,7 @@ import BaseModal from '$lib/components/BaseModal.svelte';
 import ResizeHandle from '$lib/components/ResizeHandle.svelte';
 import { i18n } from '$lib/i18n/runtime.svelte';
 import { DEFAULT_LOCALE } from '$lib/i18n/en';
+import { t } from '$lib/i18n';
 
 // An accessible name is the only copy a screen reader gets, so it moves with the catalog. These
 // pin the two shapes that can go stale: a name read at the tag, and a fallback held in a script
@@ -23,9 +24,9 @@ describe('accessible names under a translation pack', () => {
         const { container } = render(BaseModal, { title: 'Whatever', onClose: () => {} });
         const close = container.querySelector('.close-btn') as HTMLElement;
 
-        expect(close.getAttribute('aria-label')).toBe('Close');
+        expect(close.getAttribute('aria-label')).toBe(t('app.close'));
         // One key feeds both, so a pack cannot translate the name and leave the tooltip English.
-        expect(close.getAttribute('title')).toBe('Close');
+        expect(close.getAttribute('title')).toBe(t('app.close'));
 
         i18n.setCatalog('fr', { 'app.close': 'Fermer' });
         await flush();
@@ -39,7 +40,7 @@ describe('accessible names under a translation pack', () => {
         const { container } = render(ResizeHandle, { onDragStart: noop, onDragMove: noop });
         const handle = container.querySelector('[role="separator"]') as HTMLElement;
 
-        expect(handle.getAttribute('aria-label')).toBe('Resize panel');
+        expect(handle.getAttribute('aria-label')).toBe(t('app.resizePanelAria'));
 
         i18n.setCatalog('fr', { 'app.resizePanelAria': 'Redimensionner le panneau' });
         await flush();

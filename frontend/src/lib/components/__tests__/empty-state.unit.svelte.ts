@@ -35,9 +35,9 @@ describe('EmptyState', () => {
     });
 
     it('renders the call to action through the action snippet', () => {
-        const action = createRawSnippet(() => ({ render: () => '<button type="button">Browse</button>' }));
+        const action = createRawSnippet(() => ({ render: () => '<button type="button">Choose one</button>' }));
         const { container } = render(EmptyState, { props: { title: 'No extensions installed', action } });
-        expect(pane(container).querySelector('.action button')?.textContent).toBe('Browse');
+        expect(pane(container).querySelector('.action button')?.textContent).toBe('Choose one');
     });
 
     it('announces nothing, because an empty pane is not an event', () => {

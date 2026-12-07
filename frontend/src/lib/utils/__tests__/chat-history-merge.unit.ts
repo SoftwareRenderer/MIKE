@@ -3,6 +3,7 @@ import { StreamState } from '$lib/services/stream-state.svelte';
 import { createStreamHandler, type StreamHandlerCallbacks } from '$lib/services/stream-handler';
 import { buildEntriesFromMessages, entriesWithoutRows, mergeLoadedHistory } from '$lib/utils/chat-entries';
 import type { ChatEntry } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /** Both sides of the merge come from the real builders, so a change to either is felt here. */
 
@@ -397,7 +398,7 @@ describe('mergeLoadedHistory — a sandbox build box keeps the place it ran from
 
         expect(merged.map(e => e.id)).toEqual(['u1', 'live-0', 'a1']);
         expect(merged[1]!.buildLog?.done).toBe(true);
-        expect(merged[1]!.buildLog?.title).toBe('Building sandbox image from Dockerfile...');
+        expect(merged[1]!.buildLog?.title).toBe(t('chat.stream.buildingImage'));
     });
 
     it('draws a finished pull box above the turn it ran ahead of', () => {
@@ -410,7 +411,7 @@ describe('mergeLoadedHistory — a sandbox build box keeps the place it ran from
         const merged = mergeLoadedHistory(buildEntriesFromMessages(messages).entries, messages.map(m => m.id), live, true);
 
         expect(merged.map(e => e.id)).toEqual(['u1', 'live-0', 'a1']);
-        expect(merged[1]!.buildLog?.title).toBe('Pulling sandbox image...');
+        expect(merged[1]!.buildLog?.title).toBe(t('chat.stream.pullingImage', { name: 'sandbox image' }));
     });
 
     it('keeps a box that is still writing as the newest thing on screen', () => {

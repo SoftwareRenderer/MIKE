@@ -36,6 +36,7 @@ vi.mock('$lib/stores', async (importOriginal) => {
 
 import SandboxConfigModal from '$lib/components/SandboxConfigModal.svelte';
 import type { Project } from '$lib/types';
+import { t } from '$lib/i18n';
 
 const MEMORY_INPUT = 'input[aria-label="Maximum memory a task’s sandbox may hold, in MB"]';
 const ISOLATION_SWITCH = 'button[aria-label="Sandbox isolation"]';
@@ -201,7 +202,7 @@ describe('Sandbox Configuration save payload', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(updateProject).not.toHaveBeenCalled();
-        expect(one<HTMLElement>(container, '.error-message').textContent).toBe('Please select a Dockerfile before saving.');
+        expect(one<HTMLElement>(container, '.error-message').textContent).toBe(t('sandbox.dockerfileRequired'));
     });
 
     it('clears the stored image whenever the Dockerfile source is the one in use', async () => {
@@ -245,10 +246,10 @@ describe('Sandbox Configuration save payload', () => {
     it('refuses a duplicate variable name and a nameless one with the catalog sentences', async () => {
         const { container } = renderModal(projectWith({ sandbox_envs: [{ key: 'TAKEN', value: '1' }] }));
         await addEnv(container, '', 'no-name');
-        expect(one<HTMLElement>(container, '.env-error').textContent).toBe('Environment variable name is required');
+        expect(one<HTMLElement>(container, '.env-error').textContent).toBe(t('sandbox.envNameError'));
 
         await addEnv(container, 'TAKEN', 'again');
-        expect(one<HTMLElement>(container, '.env-error').textContent).toBe('Duplicate variable name: TAKEN');
+        expect(one<HTMLElement>(container, '.env-error').textContent).toBe(t('sandbox.envDuplicateError', { name: 'TAKEN' }));
         expect(one<HTMLElement>(container, '.env-list').querySelectorAll('.env-item')).toHaveLength(1);
     });
 
@@ -256,11 +257,11 @@ describe('Sandbox Configuration save payload', () => {
         const { container } = renderModal(projectWith({ sandbox_mounts: [] }));
         await expand(container, 'Toggle mount settings');
         await fireEvent.click(one<HTMLButtonElement>(container, '.btn-add-mount'));
-        expect(one<HTMLElement>(container, '.mount-error').textContent).toBe('Host path is required');
+        expect(one<HTMLElement>(container, '.mount-error').textContent).toBe(t('sandbox.mountHostPathError'));
 
         await fireEvent.input(one<HTMLInputElement>(container, '.mount-input[aria-label="Host path"]'), { target: { value: '/host' } });
         await fireEvent.click(one<HTMLButtonElement>(container, '.btn-add-mount'));
-        expect(one<HTMLElement>(container, '.mount-error').textContent).toBe('Container path is required');
+        expect(one<HTMLElement>(container, '.mount-error').textContent).toBe(t('sandbox.mountContainerPathError'));
         expect(updateProject).not.toHaveBeenCalled();
     });
 

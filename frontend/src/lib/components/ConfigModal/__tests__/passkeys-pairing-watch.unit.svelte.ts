@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, act } from '@testing-library/svelte';
 import type { PairingCode, PasskeyInfo, SessionInfo } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /**
  * The About tab's pairing watch, on both lists.
@@ -124,7 +125,7 @@ describe('the pairing panel while a code waits to be spent', () => {
 
         await settled(() => {
             expect(panel(container)).toBeNull();
-            expect(dialogStore.toast?.message).toBe('Safari on iPhone is paired');
+            expect(dialogStore.toast?.message).toBe(t('settings.passkeys.pairedToast', { name: 'Safari on iPhone' }));
             expect(reloadSessions).toHaveBeenCalledTimes(1);
         });
     });
@@ -141,7 +142,7 @@ describe('the pairing panel while a code waits to be spent', () => {
 
         await settled(() => {
             expect(panel(container)).toBeNull();
-            expect(dialogStore.toast?.message).toBe('Safari on iPhone signed in');
+            expect(dialogStore.toast?.message).toBe(t('settings.sessions.signedInToast', { name: 'Safari on iPhone' }));
             expect(reloadSessions).toHaveBeenCalledTimes(1);
         });
     });

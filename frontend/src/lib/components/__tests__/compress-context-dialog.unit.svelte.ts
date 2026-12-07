@@ -4,6 +4,7 @@ import CompressContextDialog from '$lib/components/Chat/CompressContextDialog.sv
 import { dialogStore } from '$lib/stores';
 import { i18n } from '$lib/i18n/runtime.svelte';
 import { DEFAULT_LOCALE } from '$lib/i18n/en';
+import { t } from '$lib/i18n';
 
 // Svelte 5 effects (incl. the dialog's open-effect and derived updates) flush
 // on the microtask queue, so give them a few ticks after render/mutations.
@@ -73,16 +74,16 @@ describe('CompressContextDialog real-time stats', () => {
         });
         await flush();
 
-        expect(container.textContent).not.toContain('Session cost');
+        expect(container.textContent).not.toContain(t('chat.context.sessionCost'));
 
         stats.sessionCost = 0.000175;
         await flush();
-        expect(container.textContent).toContain('Session cost');
+        expect(container.textContent).toContain(t('chat.context.sessionCost'));
         expect(statValues(container)).toContain('$0.0002');
 
         stats.sessionCost = 0;
         await flush();
-        expect(container.textContent).not.toContain('Session cost');
+        expect(container.textContent).not.toContain(t('chat.context.sessionCost'));
     });
 
     it('still renders snapshot numbers passed directly', async () => {

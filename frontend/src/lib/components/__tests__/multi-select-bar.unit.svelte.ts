@@ -147,7 +147,7 @@ describe('MultiSelectBar — the controls a selection earns', () => {
         const modelBtn = container.querySelector('.bar-btn-model');
         expect(modelBtn).toBeTruthy();
         expect(modelBtn?.textContent).toContain(t('app.model'));
-        expect(modelBtn?.getAttribute('aria-label')).toBe('Change model for 2 tasks');
+        expect(modelBtn?.getAttribute('aria-label')).toBe(t('board.multiSelect.modelAria', { count: 2 }));
     });
 
     it('hands Clear to the caller and Delete to the board', () => {
@@ -186,7 +186,7 @@ describe('MultiSelectBar — Start', () => {
             items: ['Task a', 'Task b'],
             confirmText: t('board.confirm.start'),
             cancelText: t('app.cancel'),
-            variant: 'default',
+            variant: t('settings.models.defaultPlaceholder'),
         });
         expect(started.frames).toEqual([]);
         started.stop();
@@ -246,7 +246,7 @@ describe('MultiSelectBar — Move to…', () => {
         expect(board.frames[0]).toEqual({ taskIds: ['a', 'b'], status: 'review' });
         expect(vi.mocked(dialogStore.showConfirm).mock.calls[0][0]).toMatchObject({
             confirmText: t('board.confirm.move'),
-            variant: 'default',
+            variant: t('settings.models.defaultPlaceholder'),
         });
     });
 

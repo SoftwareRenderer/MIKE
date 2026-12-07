@@ -23,6 +23,7 @@ import ChatEntries from '$lib/components/Chat/ChatEntries.svelte';
 import { createChatFollow } from '$lib/composables/use-chat-follow.svelte';
 import { appStore } from '$lib/stores';
 import type { Config } from '$lib/types';
+import { t } from '$lib/i18n';
 
 async function flush() {
     for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -123,7 +124,7 @@ describe('a folded turn', () => {
         const container = renderAssistant({ hasReasoning: true, reasoningContent: 'A long thought', toolCalls: [...BASHES, REVIEW] });
         await flush();
 
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('5 tools used');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 5 }));
         // The review card stays; the reasoning is hidden with the five calls.
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(1);
         expect(container.querySelector('.reasoning-content')).toBeNull();
@@ -150,10 +151,10 @@ describe('a folded turn', () => {
 
         // The line keeps the count; the wait belongs to the row under the conversation.
         const line = () => bandLines(container)[0] ?? '';
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('1 tool used');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 1 }));
         expect(container.querySelector('.awaiting-llm .spinner')).toBeTruthy();
         // Nothing arrived while it watched, so it claims no speed.
-        expect(line()).toBe('Processing');
+        expect(line()).toBe(t('chat.fold.processing'));
 
         // The file the call writes next is the line's to price: eleven thousand estimated tokens over the
         // twenty-two seconds it took.
@@ -161,7 +162,7 @@ describe('a folded turn', () => {
         await vi.advanceTimersByTimeAsync(20_000);
         await tick();
 
-        expect(line()).toContain('500 tok/s');
+        expect(line()).toContain(t('chat.reasoning.rate', { rate: '500' }));
     });
 
     it('keeps the wait on its own row below the count while the reader has the run open', async () => {
@@ -180,9 +181,9 @@ describe('a folded turn', () => {
         const rows = Array.from(container.querySelectorAll('.turn-fold-row'));
         expect(rows).toHaveLength(2);
         expect(rows[0].classList.contains('turn-fold-count')).toBe(true);
-        expect(rows[0].textContent?.trim()).toBe('Hide 1 tool result');
+        expect(rows[0].textContent?.trim()).toBe(t('chat.fold.hideResults', { count: 1 }));
         expect(rows[1].classList.contains('turn-fold-working')).toBe(true);
-        expect(rows[1].textContent).toContain('Processing');
+        expect(rows[1].textContent).toContain(t('chat.fold.processing'));
         expect(rows[1].querySelector('.spinner')).toBeTruthy();
         expect(bandLines(container)).toEqual([]);
     });
@@ -194,7 +195,7 @@ describe('a folded turn', () => {
 
         // No call sits behind it, so this row is the whole line and the only way back to the reasoning.
         const line = container.querySelector('.turn-fold') as HTMLButtonElement;
-        expect(line.textContent).toContain('Processing');
+        expect(line.textContent).toContain(t('chat.fold.processing'));
         expect(line.querySelector('.spinner')).toBeTruthy();
         expect(bandLines(container)).toEqual([]);
     });
@@ -211,7 +212,7 @@ describe('a folded turn', () => {
         await flush();
 
         const fold = container.querySelector('.turn-fold');
-        expect(fold?.textContent?.trim()).toBe('5 tools used');
+        expect(fold?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 5 }));
         expect(fold?.querySelector('.spinner')).toBeNull();
         expect(container.querySelectorAll('.turn-fold-row')).toHaveLength(1);
     });
@@ -233,7 +234,7 @@ describe('a folded turn', () => {
 
         const count = container.querySelector('.turn-fold-count')!;
         expect(count.querySelector('.icon svg')).toBeTruthy();
-        expect(count.textContent?.trim()).toBe('5 tools used');
+        expect(count.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 5 }));
     });
 
     it('opens to the whole turn and folds back', async () => {
@@ -244,19 +245,19 @@ describe('a folded turn', () => {
 
         const fold = () => container.querySelector('.turn-fold-count') as HTMLButtonElement;
         expect(fold().getAttribute('aria-expanded')).toBe('false');
-        expect(fold().textContent?.trim()).toBe('5 tools used');
+        expect(fold().textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 5 }));
         await fireEvent.click(fold());
         await flush();
 
         expect(fold().getAttribute('aria-expanded')).toBe('true');
         // Open, the line names the click that shuts it, and counts only what a card was folded away for.
-        expect(fold().textContent?.trim()).toBe('Hide 5 tool results');
+        expect(fold().textContent?.trim()).toBe(t('chat.fold.hideResults', { count: 5 }));
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(6);
         expect(container.querySelector('.reasoning-content')?.textContent).toBe('A long thought');
 
         await fireEvent.click(fold());
         await flush();
-        expect(fold().textContent?.trim()).toBe('5 tools used');
+        expect(fold().textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 5 }));
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(1);
     });
 
@@ -266,11 +267,11 @@ describe('a folded turn', () => {
         await flush();
 
         const fold = () => container.querySelector('.turn-fold-count') as HTMLButtonElement;
-        expect(fold().textContent?.trim()).toBe('1 tool used');
+        expect(fold().textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 1 }));
 
         await fireEvent.click(fold());
         await flush();
-        expect(fold().textContent?.trim()).toBe('Hide 1 tool result');
+        expect(fold().textContent?.trim()).toBe(t('chat.fold.hideResults', { count: 1 }));
     });
 
     it('keeps the question card out of the fold', async () => {
@@ -278,7 +279,7 @@ describe('a folded turn', () => {
         const container = renderAssistant({ toolCalls: [...BASHES, QUESTION] });
         await flush();
 
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('5 tools used');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 5 }));
         expect(container.querySelector('.tool-result-question')?.textContent).toContain('Which one?');
     });
 
@@ -309,7 +310,7 @@ describe('a run of activity rows', () => {
 
         const lines = Array.from(container.querySelectorAll('.turn-fold'));
         expect(lines).toHaveLength(1);
-        expect(lines[0].textContent?.trim()).toBe('5 tools used');
+        expect(lines[0].textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 5 }));
     });
 
     it('hides the rows behind the line without unmounting them', async () => {
@@ -336,7 +337,7 @@ describe('a run of activity rows', () => {
         await flush();
 
         const texts = Array.from(container.querySelectorAll('.turn-fold')).map(el => el.textContent?.trim());
-        expect(texts).toEqual(['2 tools used', '1 tool used', '3 tools used']);
+        expect(texts).toEqual([t('chat.fold.toolsUsed', { count: 2 }), t('chat.fold.toolsUsed', { count: 1 }), t('chat.fold.toolsUsed', { count: 3 })]);
         expect(container.querySelector('.tool-result-question')?.textContent).toContain('Which one?');
     });
 
@@ -348,7 +349,7 @@ describe('a run of activity rows', () => {
 
         // One line for the chain, and no entry left laid out but empty: that is what a 30-call run reads as.
         expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
-        expect(container.querySelectorAll('.turn-fold-count')?.[0].textContent?.trim()).toBe('30 tools used');
+        expect(container.querySelectorAll('.turn-fold-count')?.[0].textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 30 }));
         expect(container.querySelectorAll('.chat-entry:not(.behind-line)')).toHaveLength(1);
     });
 
@@ -358,7 +359,7 @@ describe('a run of activity rows', () => {
         await flush();
 
         const texts = Array.from(container.querySelectorAll('.turn-fold')).map(el => el.textContent?.trim());
-        expect(texts).toEqual(['2 tools used', '3 tools used']);
+        expect(texts).toEqual([t('chat.fold.toolsUsed', { count: 2 }), t('chat.fold.toolsUsed', { count: 3 })]);
     });
 
     it('opens every row of the run from its one line', async () => {
@@ -371,7 +372,7 @@ describe('a run of activity rows', () => {
 
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(3);
         expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('Hide 3 tool results');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.hideResults', { count: 3 }));
         expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(0);
     });
 });
@@ -389,9 +390,8 @@ describe('the line under the conversation', () => {
         // different things, so neither is dropped, and the row holds both.
         const lines = bandLines(container);
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toContain('this task is still working');
-        expect(lines[0]).toContain('12s');
-        expect(lines[0]).toContain('Processing');
+        expect(lines[0]).toContain(t('chat.queue.lockWorktree', { seconds: 12 }));
+        expect(lines[0]).toContain(t('chat.fold.processing'));
     });
 
     it('says nothing under the conversation when neither a wait nor a producing run is due', async () => {
@@ -399,7 +399,7 @@ describe('the line under the conversation', () => {
         const container = renderRows([activity(2)]);
         await flush();
 
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 2 }));
         expect(bandLines(container)).toEqual([]);
     });
 
@@ -424,7 +424,7 @@ describe('the line under the conversation', () => {
         // The same node, not a replacement: nothing entered or left the layout between the two states.
         expect(after[0]).toBe(before[0]);
         expect(bandLines(container)).toHaveLength(1);
-        expect(bandLines(container)[0]).toContain('Processing');
+        expect(bandLines(container)[0]).toContain(t('chat.fold.processing'));
     });
 
     // The row is the turn's, not the fold's: the preference changes what the transcript shows, never this.
@@ -465,10 +465,10 @@ describe('a folded call still running', () => {
         const container = renderAssistant({ content: 'I will run the tests', isStreaming: true, toolCalls: [OPEN_BASH] });
         await flush();
 
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('1 tool used');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 1 }));
         const lines = bandLines(container);
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toContain('Waiting for tool calls to complete');
+        expect(lines[0]).toContain(t('chat.fold.waitingForTools'));
         expect(lines[0]).toContain('1m 5s');
         expect(container.querySelector('.awaiting-llm .spinner')).toBeTruthy();
     });
@@ -482,7 +482,7 @@ describe('a folded call still running', () => {
 
         // No streaming cursor anywhere: this line is the only sign the turn runs.
         expect(container.querySelector('.cursor-blink')).toBeNull();
-        expect(bandLines(container)[0]).toContain('Waiting for tool calls to complete');
+        expect(bandLines(container)[0]).toContain(t('chat.fold.waitingForTools'));
         expect(bandLines(container)[0]).toContain('1m 5s');
     });
 
@@ -495,8 +495,8 @@ describe('a folded call still running', () => {
         await flush();
 
         expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
-        expect(bandLines(container)[0]).toContain('Waiting for tool calls to complete');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 2 }));
+        expect(bandLines(container)[0]).toContain(t('chat.fold.waitingForTools'));
         expect(bandLines(container)[0]).toContain('1m 5s');
     });
 
@@ -509,8 +509,8 @@ describe('a folded call still running', () => {
 
         // Text is arriving, so the row reports producing and not the tool wait.
         const wait = bandLines(container)[0] ?? '';
-        expect(wait).toContain('Processing');
-        expect(wait).not.toContain('Waiting for tool calls');
+        expect(wait).toContain(t('chat.fold.processing'));
+        expect(wait).not.toContain(t('chat.fold.waitingForTools'));
     });
 
     it('moves the wait beside the cards once the reader opens the run', async () => {
@@ -519,7 +519,7 @@ describe('a folded call still running', () => {
         appStore.config = { focus_on_messages: true } as Config;
         const container = renderAssistant({ content: 'I will run the tests', toolCalls: [OPEN_BASH] });
         await flush();
-        expect(bandLines(container)[0]).toContain('Waiting for tool calls to complete');
+        expect(bandLines(container)[0]).toContain(t('chat.fold.waitingForTools'));
 
         await fireEvent.click(container.querySelector('.turn-fold-count') as HTMLButtonElement);
         await flush();
@@ -537,7 +537,7 @@ describe('a folded call still running', () => {
         });
         await flush();
 
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('1 tool used');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 1 }));
         expect(container.querySelector('.tool-result-question')?.textContent).toContain('Which one?');
         expect(bandLines(container)).toEqual([]);
     });
@@ -590,7 +590,7 @@ describe('pressing the wait row opens the run', () => {
         expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(0);
         expect(container.querySelector('.reasoning-content')).toBeNull();
         const wait = container.querySelector('.awaiting-llm button.busy-reveal') as HTMLButtonElement;
-        expect(wait.textContent).toContain('Processing');
+        expect(wait.textContent).toContain(t('chat.fold.processing'));
 
         await fireEvent.click(wait);
         await flush();
@@ -615,7 +615,7 @@ describe('pressing the wait row opens the run', () => {
         const back = renderRows([row]);
         await flush();
 
-        expect(back.querySelector('.turn-fold-count')?.textContent?.trim()).toBe('5 tools used');
+        expect(back.querySelector('.turn-fold-count')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 5 }));
         expect(back.querySelectorAll('.tool-call-entry')).toHaveLength(0);
     });
 });
@@ -666,7 +666,7 @@ describe('what a folded row leaves off the screen', () => {
         ]);
         await flush();
 
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 2 }));
         expect(container.querySelectorAll('.reasoning-toggle')).toHaveLength(0);
     });
 
@@ -678,7 +678,7 @@ describe('what a folded row leaves off the screen', () => {
         ]);
         await flush();
 
-        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe('2 tools used');
+        expect(container.querySelector('.turn-fold')?.textContent?.trim()).toBe(t('chat.fold.toolsUsed', { count: 2 }));
         expect(container.querySelectorAll('.reasoning-toggle')).toHaveLength(1);
     });
 

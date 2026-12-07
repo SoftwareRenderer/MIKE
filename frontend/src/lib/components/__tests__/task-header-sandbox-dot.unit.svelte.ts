@@ -30,6 +30,7 @@ beforeAll(() => {
 import TaskHeader from '$lib/components/CardDetail/TaskHeader.svelte';
 import { sandboxStatsStore } from '$lib/stores/sandbox-stats.svelte';
 import type { Task, SandboxMemoryStats } from '$lib/types';
+import { t } from '$lib/i18n';
 
 function task(over: Partial<Task> = {}): Task {
     return { id: 'task-1', project_id: 'p1', status: 'in_progress', title: 'T', ...over } as unknown as Task;
@@ -90,7 +91,7 @@ describe('TaskHeader sandbox memory dot', () => {
         const { container } = renderHeader();
         sandboxStatsStore.set('task-1', stats({ memory_current_mb: 100 }));
         // Wait until the store update is reflected (title changed), then assert no dot.
-        await vi.waitFor(() => expect(titleOf(container)).toBe('Sandbox enabled · 100 / 1024 MB (click for details)'));
+        await vi.waitFor(() => expect(titleOf(container)).toBe(t('task.sandboxTip.clickForDetails', { title: 'Sandbox enabled · 100 / 1024 MB' })));
         expect(container.querySelector('.mem-dot')).toBeNull();
     });
 
@@ -126,7 +127,7 @@ describe('TaskHeader sandbox memory dot', () => {
     it('shows no dot when the peak is just below the limit and usage is healthy', async () => {
         const { container } = renderHeader();
         sandboxStatsStore.set('task-1', stats({ memory_current_mb: 100, memory_peak_mb: 1023, memory_limit_mb: 1024 }));
-        await vi.waitFor(() => expect(titleOf(container)).toBe('Sandbox enabled · 100 / 1024 MB (click for details)'));
+        await vi.waitFor(() => expect(titleOf(container)).toBe(t('task.sandboxTip.clickForDetails', { title: 'Sandbox enabled · 100 / 1024 MB' })));
         expect(container.querySelector('.mem-dot')).toBeNull();
     });
 
@@ -138,23 +139,23 @@ describe('TaskHeader sandbox memory dot', () => {
 
     it('names the live usage in the button title', async () => {
         const { container } = renderHeader();
-        expect(titleOf(container)).toBe('Sandbox enabled (click for details)');
+        expect(titleOf(container)).toBe(t('task.sandboxTip.clickForDetails', { title: 'Sandbox enabled' }));
 
         sandboxStatsStore.set('task-1', stats({ memory_current_mb: 412, memory_limit_mb: 1024 }));
-        await vi.waitFor(() => expect(titleOf(container)).toBe('Sandbox enabled · 412 / 1024 MB (click for details)'));
+        await vi.waitFor(() => expect(titleOf(container)).toBe(t('task.sandboxTip.clickForDetails', { title: 'Sandbox enabled · 412 / 1024 MB' })));
     });
 
     it('says in the title what the alert is, in the same words as the alert bar', async () => {
         const { container } = renderHeader();
         sandboxStatsStore.set('task-1', stats({ memory_current_mb: 10, memory_peak_mb: 1024, oom_kills: 2 }));
         await vi.waitFor(() => expect(titleOf(container)).toBe(
-            'Sandbox enabled · 10 / 1024 MB · Held 1024 MB at its peak, against a 1024 MB limit · 2 processes were killed (click for details)',
+            t('task.sandboxTip.clickForDetails', { title: 'Sandbox enabled · 10 / 1024 MB · Held 1024 MB at its peak, against a 1024 MB limit · 2 processes were killed' }),
         ));
     });
 
     it('appends the peak-reached clause to the button title when there is no alert to show', async () => {
         const { container } = renderHeader(task({ memory_alert_ack: ack({ peak_mb: 2048 }) }));
         sandboxStatsStore.set('task-1', stats({ memory_current_mb: 10, memory_peak_mb: 2048, memory_limit_mb: 1024 }));
-        await vi.waitFor(() => expect(titleOf(container)).toContain('its peak reached the limit'));
+        await vi.waitFor(() => expect(titleOf(container)).toContain(t('task.sandboxTip.peakReachedLimit')));
     });
 });

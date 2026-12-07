@@ -10,6 +10,7 @@ vi.mock('$lib/utils/notifications', () => ({
 }));
 
 import { reviewNotifier } from '$lib/services/review-notifications.svelte';
+import { t } from '$lib/i18n';
 
 function task(id: string, status: string, movedAt = '2026-01-01T00:00:00Z'): Task {
     return {
@@ -145,7 +146,7 @@ describe('reviewNotifier arrivals in another project', () => {
         reviewNotifier.observeCounts(counts(projectId, 2));
         await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
         const spec = show.mock.calls[0][0];
-        expect(spec.title).toBe('2 tasks waiting in Review');
+        expect(spec.title).toBe(t('notify.review.many', { count: 2 }));
         expect(spec.body).toContain('Payments');
         expect(spec.tag).toBe('mike-review-batch');
         expect(spec.url).toContain(`project=${projectId}`);
@@ -163,7 +164,7 @@ describe('reviewNotifier arrivals in another project', () => {
         reviewNotifier.observeCounts({ [ingest]: { review: 2 }, [payments]: { review: 9 } });
         await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
         const spec = show.mock.calls[0][0];
-        expect(spec.title).toBe('3 tasks waiting in Review');
+        expect(spec.title).toBe(t('notify.review.many', { count: 3 }));
         expect(spec.body).toContain('Payments');
         expect(spec.url).toContain(`project=${payments}`);
         expect(getBoard).toHaveBeenCalledTimes(2);

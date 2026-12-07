@@ -46,6 +46,7 @@ vi.mock('$lib/storage', () => ({
 import GitStatusPanel from '$lib/components/GitStatusPanel.svelte';
 import * as gitApi from '$lib/api/git';
 import { dialogStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 const getGitStatus = gitApi.getGitStatus as ReturnType<typeof vi.fn>;
 const getProjectDiffFiles = gitApi.getProjectDiffFiles as ReturnType<typeof vi.fn>;
@@ -115,7 +116,7 @@ describe('GitStatusPanel header actions', () => {
         const { container } = render(GitStatusPanel, { props: baseProps() });
         const btn = container.querySelector<HTMLButtonElement>('.panel-commit-btn');
         expect(btn).not.toBeNull();
-        expect(btn!.textContent).toContain('Commit');
+        expect(btn!.textContent).toContain(t('git.commit'));
 
         // Present from the first render (not hidden), and unchanged once the status read has landed.
         await waitFor(() => expect(getGitStatus).toHaveBeenCalled());
@@ -245,7 +246,7 @@ describe('GitStatusPanel discard', () => {
             dialogs++;
             await waitFor(() => expect(vi.mocked(dialogStore.showConfirm).mock.calls).toHaveLength(dialogs));
             expect(vi.mocked(dialogStore.showConfirm).mock.calls[dialogs - 1][0]).toMatchObject({
-                title: 'Discard changes?',
+                title: t('git.discardTitle'),
                 message: expect.stringContaining(words),
                 items: [path],
                 variant: 'destructive',

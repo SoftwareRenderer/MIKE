@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { AppStream } from '$lib/api';
 import { RECONNECT_BANNER_DELAY_MS } from '$lib/constants';
+import { t } from '$lib/i18n';
 
 const api = vi.hoisted(() => ({ setOfflineStatus: vi.fn() }));
 
@@ -81,9 +82,9 @@ describe('the connection edge', () => {
 
         reconnectBanner.onConnected(false);
         vi.advanceTimersByTime(RECONNECT_BANNER_DELAY_MS);
-        expect(reconnectBanner.notice).toBe('Reconnecting ...');
+        expect(reconnectBanner.notice).toBe(t('app.reconnect.status'));
         reconnectBanner.onConnected(true);
-        expect(reconnectBanner.notice).toBe('Connected again');
+        expect(reconnectBanner.notice).toBe(t('app.reconnect.back'));
     });
 });
 
@@ -141,7 +142,7 @@ describe('the grace period', () => {
 
         vi.advanceTimersByTime(RECONNECT_BANNER_DELAY_MS);
         expect(reconnectBanner.visible).toBe(true);
-        expect(reconnectBanner.status).toBe('Reconnecting in 4s ...');
+        expect(reconnectBanner.status).toBe(t('app.reconnect.statusCountdown', { seconds: '4' }));
         expect(reconnectBanner.staleTimeText).not.toBe('');
     });
 });
@@ -151,11 +152,11 @@ describe('the countdown', () => {
         appUnderTest();
         reconnectBanner.handlers.onReconnectScheduled(Date.now() + 5000);
         expect(reconnectBanner.countdownSeconds).toBe(5);
-        expect(reconnectBanner.status).toBe('Reconnecting in 5s ...');
+        expect(reconnectBanner.status).toBe(t('app.reconnect.statusCountdown', { seconds: '5' }));
 
         vi.advanceTimersByTime(1000);
         expect(reconnectBanner.countdownSeconds).toBe(4);
-        expect(reconnectBanner.status).toBe('Reconnecting in 4s ...');
+        expect(reconnectBanner.status).toBe(t('app.reconnect.statusCountdown', { seconds: '4' }));
     });
 
     it('stops when an attempt starts', () => {
@@ -164,7 +165,7 @@ describe('the countdown', () => {
         reconnectBanner.handlers.onConnectAttempt();
         expect(reconnectBanner.countdownSeconds).toBe(0);
         // The word without a number: an attempt is running, so nothing is being counted down.
-        expect(reconnectBanner.status).toBe('Reconnecting ...');
+        expect(reconnectBanner.status).toBe(t('app.reconnect.status'));
 
         vi.advanceTimersByTime(3000);
         expect(reconnectBanner.countdownSeconds).toBe(0);

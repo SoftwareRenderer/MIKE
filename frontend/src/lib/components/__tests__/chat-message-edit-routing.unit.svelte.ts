@@ -19,6 +19,7 @@ window.matchMedia = vi.fn().mockImplementation((query: string) => ({
 vi.mock('$lib/api', () => ({ getTaskMessageFull: vi.fn(), uploadTaskFile: vi.fn() }));
 
 import ChatMessage from '$lib/components/Chat/ChatMessage.svelte';
+import { t } from '$lib/i18n';
 
 afterEach(cleanup);
 
@@ -113,7 +114,7 @@ describe('editing a user message', () => {
         const onFork = vi.fn(async () => { });
         const { container } = renderUser({ taskStatus: 'backlog', isFirstUserMessage: false, isLastUserMessage: false, projectId: 'p1', taskId: 't1', onSend, onFork });
         const submit = await openEdit(container);
-        expect(submit.title).toBe('Save');
+        expect(submit.title).toBe(t('app.save'));
         const form = container.querySelector('.edit-form') as HTMLElement;
         await fireEvent.drop(form, {
             dataTransfer: { files: [new File(['img'], 'shot.png', { type: 'image/png' })], types: ['Files'], getData: () => '' },
@@ -134,23 +135,23 @@ describe('editing a user message', () => {
 describe('what the submit button says', () => {    it('says Send, with the send icon, for the message that can be answered again', async () => {
         const { container } = renderUser({ ...RUNNING, isFirstUserMessage: false, isLastUserMessage: true, onSend: vi.fn(async () => { }), onFork: vi.fn(async () => { }) });
         const submit = await openEdit(container);
-        expect(submit.title).toBe('Send');
-        expect(submit.textContent).toContain('Send');
+        expect(submit.title).toBe(t('chat.common.send'));
+        expect(submit.textContent).toContain(t('chat.common.send'));
         expect(submit.querySelector('svg polygon')).toBeTruthy();
     });
 
     it('says New Thread, with the fork icon, when the first message is also the last', async () => {
         const { container } = renderUser({ ...RUNNING, isFirstUserMessage: true, isLastUserMessage: true, onSend: vi.fn(async () => { }), onFork: vi.fn(async () => { }) });
         const submit = await openEdit(container);
-        expect(submit.title).toBe('New Thread');
-        expect(submit.textContent).toContain('New Thread');
+        expect(submit.title).toBe(t('chat.common.newThread'));
+        expect(submit.textContent).toContain(t('chat.common.newThread'));
         expect(submit.querySelector('svg circle')).toBeTruthy();
     });
 
     it('says New Thread for a middle message, where a rewrite would erase the turns after it', async () => {
         const { container } = renderUser({ ...RUNNING, isFirstUserMessage: false, isLastUserMessage: false, onSend: vi.fn(async () => { }), onFork: vi.fn(async () => { }) });
         const submit = await openEdit(container);
-        expect(submit.title).toBe('New Thread');
+        expect(submit.title).toBe(t('chat.common.newThread'));
     });
 });
 

@@ -3,6 +3,7 @@ import type { ChatEntry, StreamEvent } from '$lib/types';
 import { StreamState } from '$lib/services/stream-state.svelte';
 import { createStreamHandler, type StreamHandlerCallbacks } from '$lib/services/stream-handler';
 import { buildCheckpointStateMap, buildEntriesFromMessages, mergeLoadedHistory, type CheckpointState } from '$lib/utils/chat-entries';
+import { t } from '$lib/i18n';
 
 function makeCallbacks(overrides: Partial<StreamHandlerCallbacks> = {}): StreamHandlerCallbacks {
     return {
@@ -44,7 +45,7 @@ describe('tool_result interrupted flag', () => {
         const [first, second] = stream.state.entries[0].toolCalls!;
         expect(first.interrupted).toBe(true);
         expect(first.success).toBe(false);
-        expect(first.result).toBe('Interrupted');
+        expect(first.result).toBe(t('chat.tool.interrupted'));
         expect(first.isPending).toBe(false);
         expect(second.interrupted).toBe(true);
         expect(second.isPending).toBe(false);
@@ -1038,7 +1039,7 @@ describe('createStreamHandler', () => {
             const entry = stream.state.entries[0];
             expect(entry.role).toBe('system');
             expect(entry.buildLog).toBeDefined();
-            expect(entry.buildLog!.title).toBe('Building sandbox image from Dockerfile...');
+            expect(entry.buildLog!.title).toBe(t('chat.stream.buildingImage'));
             expect(entry.buildLog!.lines).toEqual([]);
         });
 
@@ -1069,8 +1070,8 @@ describe('createStreamHandler', () => {
             handleEvent({ type: 'status', data: { state: 'pulling_image', activity: 'Pulling ubuntu:24.04' } }, false);
             handleEvent({ type: 'build_progress', data: { line: 'Pulling fs layer...' } }, false);
             expect(stream.state.entries).toHaveLength(1);
-            expect(stream.state.entries[0].buildLog!.title).toBe('Pulling ubuntu:24.04...');
-            expect(stream.state.entries[0].buildLog!.lines).toEqual(['Pulling fs layer...']);
+            expect(stream.state.entries[0].buildLog!.title).toBe(t('chat.stream.pullingImage', { name: 'ubuntu:24.04' }));
+            expect(stream.state.entries[0].buildLog!.lines).toEqual([t('chat.stream.pullingImage', { name: 'fs layer' })]);
         });
 
         it('status:running marks the active buildLog entry as done', () => {
@@ -1246,7 +1247,7 @@ describe('advisory events', () => {
         const { stream, handleEvent } = setup();
         handleEvent({
             type: 'advisory',
-            data: { id: 'adv-1', kind: 'diagnostics', severity: 'error', text: 'LSP diagnostics: 3 errors in 2 files', created_at: '2026-01-01T00:00:00Z' },
+            data: { id: 'adv-1', kind: 'diagnostics', severity: 'error', text: 'LSP diagnostics: 3 errors across 2 sources', created_at: '2026-01-01T00:00:00Z' },
         }, false);
 
         expect(stream.state.entries.length).toBe(1);
@@ -1256,7 +1257,7 @@ describe('advisory events', () => {
         // kind is what the card is titled with, so it has to survive the event → entry hop
         // (and the row's kind column) or a reload silently retitles the note.
         expect(entry.kind).toBe('diagnostics');
-        expect(entry.content).toContain('3 errors in 2 files');
+        expect(entry.content).toContain('3 errors across 2 sources');
         // The row's own timestamp, not the moment the frame was handled.
         expect(entry.createdAt).toBe('2026-01-01T00:00:00Z');
         expect(entry.isStreaming).toBe(false);
