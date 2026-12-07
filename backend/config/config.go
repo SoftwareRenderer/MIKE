@@ -669,8 +669,9 @@ func (cs *ConfigStore) GetReclaimIdleSandbox() bool {
 }
 
 // GetCollapseReasoning reports whether a turn's reasoning text is kept off the wire while it streams.
+// An absent row answers on: docs/llm-streaming.md → Collapsed Reasoning.
 func (cs *ConfigStore) GetCollapseReasoning() bool {
-	return cs.storedFlag(prefCollapseReasoning)
+	return cs.storedFlagOr(prefCollapseReasoning, true)
 }
 
 // GetLoopBreaker reports whether a run that reaches its consecutive-failed-turn limit is recovered from

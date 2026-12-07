@@ -251,6 +251,10 @@ async function setup(): Promise<void> {
             worker_model: 'mock-model',
             utility_provider: 'mock',
             utility_model: 'mock-model',
+            // This lane reads tool cards and the pending band of a call still running, which "Focus on
+            // messages" hides behind one counted line (docs/api-contract.md → A folded turn is one line).
+            // The fold's own tests store it back on: the vitest fold suites, focus-messages-scroll.spec.ts.
+            focus_on_messages: false,
         }, sessionCookie, csrfToken);
         console.log(`[global-setup] Mock provider configured at ${mockUrl}`);
     }
@@ -339,6 +343,8 @@ async function setup(): Promise<void> {
             worker_model: 'mock-model',
             utility_provider: 'mock',
             utility_model: 'mock-model',
+            // The fold pin of the lane server above, so the two servers read one chat shape.
+            focus_on_messages: false,
         }, sessionCookieIso, csrfTokenIso);
         console.log(`[global-setup] Mock provider configured on isolated server`);
     }

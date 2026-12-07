@@ -149,7 +149,7 @@
             hasReasoning: entry.hasReasoning,
             reasoningRowId: entry.reasoningRowId,
             reasoningPending: entry.reasoningPending,
-            collapseReasoning: appStore.config?.collapse_reasoning === true,
+            collapseReasoning: appStore.config?.collapse_reasoning !== false,
             fold: row && { ...row, expanded: focusExpandedOverrides[row.headId] === true, working: row.working && !speaksBelow(row) },
             onFocusToggle: row ? () => handleFocusToggle(row.headId) : undefined,
         };
@@ -163,7 +163,7 @@
     // The fold is decided over the whole conversation: consecutive activity rows share one line, so no row
     // can decide alone whether it draws one, or whether another row's line hides it.
     function foldViewsFor(list: ChatEntry[]): (FoldRow | null)[] {
-        if (appStore.config?.focus_on_messages !== true) return list.map(() => null);
+        if (appStore.config?.focus_on_messages === false) return list.map(() => null);
         // The rows go in as they are; only the reasoning this screen fetched itself is added.
         return foldRows(list, runIsOpen, (entry) => resolvedReasoningOverrides[entry.id] ?? entry.reasoningContent);
     }

@@ -236,7 +236,8 @@ describe('a folded turn', () => {
     });
 
     it('opens to the whole turn and folds back', async () => {
-        appStore.config = { focus_on_messages: true } as Config;
+        // The opened turn is read down to its reasoning text, so the collapse stays off.
+        appStore.config = { focus_on_messages: true, collapse_reasoning: false } as Config;
         const container = renderAssistant({ hasReasoning: true, reasoningContent: 'A long thought', toolCalls: [...BASHES, REVIEW] });
         await flush();
 
@@ -427,7 +428,7 @@ describe('the line under the conversation', () => {
 
     // The row is the turn's, not the fold's: the preference changes what the transcript shows, never this.
     it('is one row with the fold off too', async () => {
-        appStore.config = {} as Config;
+        appStore.config = { focus_on_messages: false } as Config;
         const container = renderRows(
             [activity(1, { isStreaming: true, toolCalls: [call('c1', 'bash', { isPending: true })] })],
             { stream: transcriptStream({ awaitingResponse: true }), taskExecutionState: 'running' },
@@ -547,7 +548,7 @@ describe('pressing the wait row opens the run', () => {
     it('brings the run out from the wait inside its own line', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(NOW);
-        appStore.config = { focus_on_messages: true } as Config;
+        appStore.config = { focus_on_messages: true, collapse_reasoning: false } as Config;
         // Two busy runs: the row under the conversation reports the newest, so the older one keeps its wait in
         // its own line.
         const container = renderRows([
@@ -575,7 +576,7 @@ describe('pressing the wait row opens the run', () => {
     it('brings the run out from the wait under the conversation', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(NOW);
-        appStore.config = { focus_on_messages: true } as Config;
+        appStore.config = { focus_on_messages: true, collapse_reasoning: false } as Config;
         const container = renderAssistant({
             isStreaming: true,
             hasReasoning: true,
@@ -706,6 +707,7 @@ describe('what a folded row leaves off the screen', () => {
 
 describe('the same turn with the preference off', () => {
     it('renders every tool card', async () => {
+        appStore.config = { focus_on_messages: false } as Config;
         const container = renderAssistant({ hasReasoning: true, reasoningContent: 'A long thought', toolCalls: [...BASHES, REVIEW] });
         await flush();
 
@@ -714,6 +716,7 @@ describe('the same turn with the preference off', () => {
     });
 
     it('shows no producing line under the conversation', async () => {
+        appStore.config = { focus_on_messages: false } as Config;
         const container = renderAssistant({
             isStreaming: true,
             hasReasoning: true,
@@ -728,6 +731,7 @@ describe('the same turn with the preference off', () => {
     });
 
     it('shows no waiting line under the conversation either', async () => {
+        appStore.config = { focus_on_messages: false } as Config;
         vi.useFakeTimers();
         vi.setSystemTime(NOW);
         const container = renderAssistant({ content: 'I will run the tests', isStreaming: true, toolCalls: [OPEN_BASH] });
@@ -840,6 +844,7 @@ describe('a line that is the whole transcript', () => {
     });
 
     it('asks for nothing with the preference off', async () => {
+        appStore.config = { focus_on_messages: false } as Config;
         const onFetchTurnRows = vi.fn().mockResolvedValue(true);
         const container = renderChain({ onFetchTurnRows });
         await flush();

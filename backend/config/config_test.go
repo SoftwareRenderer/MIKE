@@ -95,6 +95,9 @@ func TestUIFlagPreferences(t *testing.T) {
 		get  func(cfg *types.Config) *bool
 		// accessor is the read path some preferences expose; nil when there is none.
 		accessor func(cs *ConfigStore) bool
+		// unset is the answer that accessor owes while the row is absent: off, unless the preference is on
+		// by default.
+		unset bool
 	}{
 		{
 			name: "hide_model_badge",
@@ -119,14 +122,15 @@ func TestUIFlagPreferences(t *testing.T) {
 			get:  func(c *types.Config) *bool { return c.AutoMaximizeChatMobile },
 		},
 		{
-			// Reasoning streams as it is written until a person asks for the collapsed chat.
+			// Reasoning stays off the wire until a person asks for the streamed text.
 			name:     "collapse_reasoning",
 			set:      func(c *types.Config, v *bool) { c.CollapseReasoning = v },
 			get:      func(c *types.Config) *bool { return c.CollapseReasoning },
 			accessor: func(cs *ConfigStore) bool { return cs.GetCollapseReasoning() },
+			unset:    true,
 		},
 		{
-			// The chat shows a turn's tool work until a person asks for the folded line.
+			// The chat folds a turn's tool work until a person asks for every row.
 			name: "focus_on_messages",
 			set:  func(c *types.Config, v *bool) { c.FocusOnMessages = v },
 			get:  func(c *types.Config) *bool { return c.FocusOnMessages },
@@ -173,8 +177,10 @@ func TestUIFlagPreferences(t *testing.T) {
 			if strings.Contains(string(b), `"`+f.name+`":`) {
 				t.Fatalf("expected %q omitted from the response when nil, got %s", f.name, b)
 			}
-			if f.accessor != nil && f.accessor(cs) {
-				t.Errorf("accessor reported true while %s is unset", f.name)
+			if f.accessor != nil {
+				if got := f.accessor(cs); got != f.unset {
+					t.Errorf("accessor = %t while %s is unset, want %t", got, f.name, f.unset)
+				}
 			}
 		})
 

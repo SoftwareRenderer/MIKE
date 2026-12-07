@@ -56,7 +56,9 @@ Sampling parameters (e.g., `temperature`, `top_p`, `seed`) are sourced exclusive
 ## Collapsed Reasoning
 
 `collapse_reasoning` (Settings → Preferences) is a bandwidth decision, because reasoning is usually the bulk
-of a turn's output. It is read once per run into `loopContext.collapsedReasoning`
+of a turn's output. It is on unless the stored row says `false`: `GetCollapseReasoning`
+(`backend/config/config.go`) answers an absent row as on, and so does the client. It is read
+once per run into `loopContext.collapsedReasoning`
 (`backend/exec/loop.go`) and once per agent run, so a turn never changes its own wire midway. The frame it
 sends is contracted in `docs/api-contract.md → A collapsed turn's reasoning rides as a count, never as text`.
 

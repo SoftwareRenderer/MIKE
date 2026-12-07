@@ -293,10 +293,11 @@ export interface Config {
     default_max_failed_turns?: number;
     default_auto_summarize_threshold?: number; // percent of context window, 1-100
     hide_model_badge?: boolean; // hide the model badge on task cards
-    // A turn's reasoning stays off the wire while it streams; the chat shows its rate instead. Default off.
+    // A turn's reasoning stays off the wire while it streams; the chat shows its rate instead. Default on,
+    // which is what GetCollapseReasoning answers for an absent row too.
     collapse_reasoning?: boolean;
     // A turn's tool calls and reasoning fold into one line in the chat. The bytes still arrive, unlike with
-    // collapse_reasoning. Default off.
+    // collapse_reasoning. Default on; a stored false unfolds.
     focus_on_messages?: boolean;
     // Whether the server may ask the release manifest for a newer version. Absent means never asked — off,
     // and still owed the first-run question. MIKE_DISABLE_UPDATES outranks it.

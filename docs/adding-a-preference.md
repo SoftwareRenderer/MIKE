@@ -54,7 +54,12 @@ Example: `hide_model_badge` gates `.model-badge` in `Card.svelte` (`appStore.con
    - Server: Use the `ConfigStore` accessor (e.g., `MemorySupervisor` check).
 6. **Cross-Layer Actions**: If the preference triggers an action in another layer, use that layer's API. For example, `loop_breaker` uses `exec.Deps.RewindConversation` rather than calling `DeleteTaskMessagesAfter` directly to keep the worktree in sync with the conversation.
 
-**Defaults**: For flags that are "on" by default (e.g., `auto_maximize_chat_mobile`), treat `nil` as `true`. The client should consume `!== false`.
+**Defaults**: A flag that is "on" by default (`collapse_reasoning`, `focus_on_messages`,
+`auto_maximize_chat_mobile`) reads `nil` as on on both sides. The Go accessor takes that answer from
+`storedFlagOr(pref…, true)` (`backend/config/preferences.go`), the client consumes `!== false`, and the
+toggle's own `$bindable` agrees. A stored `false` is the only thing that turns it off. The row is never
+seeded with that default, so an unanswered key still leaves `/api/config`; `TestUIFlagPreferences` asserts
+both directions.
 
 **Tests**: `backend/config/config_test.go`, `backend/config/preferences_test.go` (the table walk), `preferences-tab.unit.svelte.ts`, a component test for the gated widget, and the e2e Save-flow suite `preferences-keyboard.spec.ts` (its last two tests move a UI toggle, not a binding).
 

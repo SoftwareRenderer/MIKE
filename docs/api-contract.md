@@ -220,7 +220,8 @@ text with `dropAbandonedTurn()` and the retry streams the answer in its place.
 ### A collapsed turn's reasoning rides as a count, never as text
 
 `collapse_reasoning` (Settings → Preferences, `docs/adding-a-preference.md`) keeps a call's reasoning text off
-the wire while it is being written. What replaces every `reasoning` frame of that call is `reasoning_progress`:
+the wire while it is being written, on unless the stored row says `false`. What replaces every `reasoning`
+frame of that call is `reasoning_progress`:
 `{"chars": N}`, the characters this LLM call has reasoned. The client prices that count into the token rate it
 shows, and never estimates one from a partial text, because no text arrives.
 
@@ -743,7 +744,9 @@ kinetic scroll and anchoring, and asserts the settle leaves a fling alone and a 
 
 `focus_on_messages` (Settings → Preferences → Chat, `docs/adding-a-preference.md`) is a display decision the
 server stores and never acts on: every byte a turn produced still reaches the browser, which is what separates
-it from `collapse_reasoning`. `foldRows` (`frontend/src/lib/utils/chat-fold.ts`) holds the whole rule and
+it from `collapse_reasoning`. It is on unless the stored row says `false` — `foldViewsFor`
+(`Chat/ChatEntries.svelte`) reads the absent row as on, and so does the Settings toggle. The e2e lane stores it
+off, because its specs read the cards the line hides (`docs/testing.md → E2E conventions`). `foldRows` (`frontend/src/lib/utils/chat-fold.ts`) holds the whole rule and
 returns what each row shows. `Chat/TurnFold.svelte` is the only thing that draws a line.
 
 The fold hides a call's reasoning and every tool card except the calls carrying what the person must answer —
