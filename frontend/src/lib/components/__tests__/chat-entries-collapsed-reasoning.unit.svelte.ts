@@ -159,7 +159,7 @@ const count = (chars: number, message_id?: string): StreamEvent => ({ type: 'rea
 const status = (state: string, activity?: string): StreamEvent => ({ type: 'status', data: { state, activity } });
 const runEnded = (): StreamEvent => ({
     type: 'complete',
-    data: { state: 'idle', model_name: 'm', prompt_tokens: 10, predicted_tokens: 20, prompt_ms: 100, predicted_ms: 200, duration: 300 },
+    data: { state: 'idle', model_name: 'm', prompt_tokens: 10, predicted_tokens: 20 },
 });
 const announced = (toolId: string, toolName: string, rawArgs: string): StreamEvent => ({
     type: 'tool_call',

@@ -50,20 +50,11 @@ import { createChatFollow } from '$lib/composables/use-chat-follow.svelte';
 
 afterEach(cleanup);
 
-const stats = { model_name: 'gpt-test', prompt_tokens: 100, predicted_tokens: 42, prompt_ms: 10, predicted_ms: 1234, duration: 1234 };
-
-describe('MessageStats — stats row copy', () => {
-    it('keeps the "X tokens · Ys" shape and the completion-token count', () => {
-        const { container } = render(MessageStats, { props: { stats } });
-        const items = [...container.querySelectorAll('.stat-item')].map(el => el.textContent);
-        expect(items).toEqual(['42 tokens', '1.2s']);
-        expect([...container.querySelectorAll('.stat-separator')].map(el => el.textContent)).toEqual(['·', '·']);
-    });
-
-    it('shows the model fallback without inventing a token row', () => {
-        const { container } = render(MessageStats, { props: { stats: { ...stats, model_name: '', predicted_tokens: 0, duration: 0 } } });
-        expect(container.querySelector('.stats-model-name')?.textContent).toBe('model');
-        expect(container.querySelectorAll('.stat-item').length).toBe(0);
+describe('MessageStats — the one name the row prints', () => {
+    it('prints the model name alone — no token count, no elapsed time', () => {
+        const { container } = render(MessageStats, { props: { name: 'gpt-test' } });
+        expect(container.querySelector('.stats-model-name')?.textContent).toBe('gpt-test');
+        expect(container.textContent).toBe('gpt-test');
     });
 });
 

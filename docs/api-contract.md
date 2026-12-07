@@ -740,6 +740,34 @@ same rule for a position change no gesture explains.
 wheel spec cannot: it tags every `scrollTop` write so an app write is distinguishable from the browser's
 kinetic scroll and anchoring, and asserts the settle leaves a fling alone and a still reader on their row.
 
+## A row names its model only when that is news
+
+The line under an assistant row carries the model its turn ran on, and nothing else — no token count, no
+seconds. It is printed only when it says more than the model selector says. `modelNamesToDraw`
+(`frontend/src/lib/utils/chat-model-name.ts`) returns the names to print, and `ChatEntries.svelte` gives each
+row its `modelName` from that set. An empty name mounts nothing. While every loaded row names the current
+selection the set is empty. Once one row names something else, every row prints its own, so a model switched
+mid-task is visible where it was switched.
+
+Two decisions the code cannot state on its own:
+
+- The selection is a pair: `selectedModel` and the selected provider's display name. An agent with no static
+  model list is labelled by that display name, and an agent's compaction row names its provider, not a model.
+  One name would label every row after a single compaction.
+- The set is read from the rows the window holds (this file's *The conversation is a window, not the thread*).
+  A model used outside the window joins it when that turn is scrolled in, and the rows on screen then agree
+  with one another.
+
+What the row lost, the donut and the export keep. The token counts ride the `complete`, `stats` and
+`summarization` frames, because `lastPromptTokens`, `contextState.used` and `cost` are read off them
+(`frontend/src/lib/services/stream-handler.ts`). `ChatEntry.stats` holds the two per-row counts for the same
+reason: the donut is recounted from the last assistant row after a history read and after a model switch. No
+timing figure crosses the WebSocket. `prompt_ms`, `predicted_ms` and `duration` live in `task_messages` and
+`project_token_stats`, which a usage export reads.
+
+Check: `frontend/src/lib/utils/__tests__/chat-model-name.unit.ts` for the rule, and
+`backend/exec/turn_stats_test.go` for the `complete` frame's key list.
+
 ## A folded turn is one line
 
 `focus_on_messages` (Settings → Preferences → Chat, `docs/adding-a-preference.md`) is a display decision the
@@ -1672,14 +1700,17 @@ extension lists decide `Cache-Control: no-cache` — "keep a copy, ask before sh
 Browse can paint from a stored index only after this server agreed it has not moved
 (`HandleList`, `HandleRegistryIndex`, `HandleLocalExtensions`). `handleTaskMessages` decides the same
 lifetime: reopening a task asks the same question, and a thread that has not moved answers `304` with no
-body. `TaskHandler.HandleSync` (`GET …/tasks/{taskID}/sync`) decides it for the same reason in the other
+body. `BoardHandler.HandleBoard` (`GET …/board`) decides it the same way: its body is every task row the
+project holds, so a project reopened onto an unchanged board answers `304` instead of resending them.
+`TaskHandler.HandleSync` (`GET …/tasks/{taskID}/sync`) decides it for the same reason in the other
 direction: a returning window asks whether anything moved, and a kept digest *is* the stale answer it called
 to replace. The route is therefore `no-cache`, and its 304 carries the header back. It is a task route, so it lives
 in `backend/api`. The handler sits in `task.go`: the `http` archgate rule counts a domain package's files that
 import `net/http` and refuses a new one. `syncDigest` (`task_sync.go`) builds the answer and imports nothing of
 the transport. It reads the hub for the conversation revision, which the one-way
 `server → api` edge permits because `api` already holds the manager. Tests:
-`backend/server/handler_message_window_test.go` (the 304 round trip and the `no-cache` on both answers),
+`backend/server/handler_message_window_test.go` (the 304 round trip and the `no-cache` on both answers, for
+the message window, the sync digest and the board),
 `backend/api/task_sync_test.go` (the body). An answer holding arbitrary extension data is not worth storing
 anywhere, so `GET /api/extensions/{id}/storage` declares no lifetime at all.
 SSE and `GET /api/fs/read`'s two byte answers are passed through unbuffered. The byte answers are

@@ -35,7 +35,9 @@
         timestamp?: string;
         messageId?: string;
         attachments?: Array<{ mimeType: string; data: string }>;
-        stats?: { model_name: string; prompt_tokens: number; predicted_tokens: number; prompt_ms: number; predicted_ms: number; duration: number };
+        /** The model this row's turn ran on, or empty when the selector already names it. Decided by
+         *  `modelNamesToDraw`. */
+        modelName?: string;
         toolCalls?: ToolCallInfo[];
         onDelete?: () => void;
         onFork?: (messageId: string, originalContent: string, newContent: string, attachments?: Array<{ mimeType: string; data: string }>) => Promise<void>;
@@ -70,7 +72,7 @@
     /** FoldView is a row's FoldRow with its run's open state, which the conversation reads by head id. */
     type FoldView = FoldRow & { expanded: boolean };
 
-    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningRowId, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, stats, toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false, fold = null, onFocusToggle = () => {} }: Props = $props();
+    let { role, severity = '', kind = '', content, reasoningContent, hasReasoning = false, reasoningRowId, reasoningPending, isStreaming = false, isOptimistic = false, timestamp, messageId, attachments, modelName = '', toolCalls = [], onDelete, onFork, onSend, onRegenerate, onEditSummary, isLastUserMessage = false, isFirstUserMessage = false, turnInFlight = false, taskStatus = 'backlog', onNavigateTask, queued = false, editDiffOverrides = {}, onToggleEditDiff = () => {}, projectId = '', taskId: msgTaskId = '', reasoningExpandedOverride, onReasoningToggle, resolvedReasoningOverride, onReasoningResolved, collapseReasoning = false, fold = null, onFocusToggle = () => {} }: Props = $props();
 
     let isEditing = $state(false);
     let isSubmitting = $state(false);
@@ -263,8 +265,8 @@
                 {@render standardContent()}
             {/if}
             {#if !foldedIntoLine}
-                {#if stats}
-                    <MessageStats {stats} />
+                {#if modelName}
+                    <MessageStats name={modelName} />
                 {/if}
                 {#if content || hasReasoning || reasoningContent}
                     <MessageActions

@@ -356,8 +356,6 @@ func (s *summarizeOrchestrator) recordSummary(projectID, taskID, threadID, model
 		"created_at":       createdAt.Format(time.RFC3339),
 		"prompt_tokens":    res.promptTokens,
 		"predicted_tokens": res.predictedTokens,
-		"prompt_ms":        res.promptMs,
-		"predicted_ms":     res.predictedMs,
 		"model_name":       model,
 		"context_used":     contextUsed,
 	}})

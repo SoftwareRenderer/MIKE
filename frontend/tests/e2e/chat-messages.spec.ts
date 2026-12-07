@@ -116,8 +116,8 @@ test.describe.serial('Chat Message Actions', () => {
     for (const id of surviving) {
       expect(drawn.includes(id), `the row ${id} is stored but not drawn`).toBe(true);
     }
-    // A prefix compare, not equality: the stats footer (model · tokens · elapsed) renders
-    // once the turn fully settles, so the same message's textContent grows over time.
+    // A prefix compare, not equality: the tool cards and the reasoning of the turn reach the row after
+    // its text does, so the same message's textContent grows over time.
     expect((await page.locator('.chat-message.assistant').first().textContent())?.trim() || '').toContain(
       firstText.slice(0, 40),
     );

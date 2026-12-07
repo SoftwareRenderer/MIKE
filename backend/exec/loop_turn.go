@@ -352,7 +352,7 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 // The turn's usage is what the stream reported, and nothing writes it once the stream has ended, so these are
 // the numbers the assistant row was stored with.
 func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, assistantMsgID, activeModel string, hadGitCmd bool) turnOutcome {
-	promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs := computeStats(lc.usage)
+	promptTokens, predictedTokens, cacheTokens, _, _ := computeStats(lc.usage)
 	if setup.task.AutoCommit {
 		if setup.task.HasMergeConflict {
 			res := te.merge.commitConflictResolution(setup.projectID, setup.task.ID, setup.worktreePath, setup.task)
@@ -379,7 +379,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 			te.persistTask(setup)
 			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: turnStatsFrame(
 				setup.task.ExecutionState, assistantMsgID, promptTokens, predictedTokens, cacheTokens,
-				promptMs, predictedMs, activeModel, time.Since(lc.callStartTime).Milliseconds(), nil)})
+				activeModel, nil)})
 			te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 			if setup.task.ParentTaskID != "" {
 				_ = te.AutoStartNextSibling(setup.projectID, setup.task.ID, setup.task.ParentTaskID)
@@ -449,7 +449,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 	te.persistTask(setup)
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: turnStatsFrame(
 		setup.task.ExecutionState, assistantMsgID, promptTokens, predictedTokens, cacheTokens,
-		promptMs, predictedMs, activeModel, time.Since(lc.callStartTime).Milliseconds(), nil)})
+		activeModel, nil)})
 	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 	if hadGitCmd {
 		te.broadcastDiffIfGitCmd(setup.projectID, setup.task.ID, setup.task)
@@ -550,8 +550,8 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 	te.persistTask(setup)
 	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: turnStatsFrame(
-		"idle", assistantMsgID, promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs,
-		activeModel, duration, map[string]any{"summary": "Agent finished responding"})})
+		"idle", assistantMsgID, promptTokens, predictedTokens, cacheTokens,
+		activeModel, map[string]any{"summary": "Agent finished responding"})})
 
 	// Auto-summarize runs right after the message completes, without waiting for the task transition. The
 	// task goes idle here (the context is not fed back to the LLM), so no "Proceed" is injected — a queued
