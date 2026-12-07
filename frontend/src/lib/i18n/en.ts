@@ -1604,13 +1604,6 @@ const catalog = {
     // ── FileMentionDropdown.svelte — the @-mention list above the composer ──
     'chat.mention.suggestionsAria': 'File suggestions',
 
-    // ── Chat/MessageStats.svelte ──
-    // The stats row separates and orders its parts in the component, so only the
-    // labels are keys. The token count is completion tokens, not total.
-    'chat.stats.tokens': '{count} tokens',
-    'chat.stats.seconds': '{seconds}s',
-    'chat.stats.modelFallback': 'model',
-
     // ── Chat/MessageActions.svelte (aria-label and title share one message) ──
     'chat.actions.copy': 'Copy message',
     'chat.actions.forkAria': 'Start new thread from this message',

@@ -160,7 +160,6 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 				"model_name":       activeModel,
 				"prompt_tokens":    u.PromptTokens,
 				"predicted_tokens": u.CompletionTokens,
-				"predicted_ms":     u.PredictedMs,
 			}})
 		}
 	}
@@ -228,7 +227,6 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 					"model_name":       activeModel,
 					"prompt_tokens":    lc.usage.PromptTokens,
 					"predicted_tokens": lc.usage.CompletionTokens,
-					"predicted_ms":     lc.usage.PredictedMs,
 					"cost":             lc.sessionCost,
 				}})
 			}

@@ -254,7 +254,7 @@ export function useTaskRunActions(deps: TaskRunActionDeps): TaskRunActions {
                     content: result.summary || t('chat.stream.summarized'),
                     isStreaming: false,
                     createdAt: new Date().toISOString(),
-                    stats: { model_name: deps.providerName(), prompt_tokens: 0, predicted_tokens: 0, prompt_ms: 0, predicted_ms: 0, duration: 0 },
+                    stats: { model_name: deps.providerName(), prompt_tokens: 0, predicted_tokens: 0 },
                 }];
             } else {
                 // A plain model summarizes in the background; the result arrives over the WebSocket.
