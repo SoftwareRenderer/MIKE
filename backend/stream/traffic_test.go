@@ -59,8 +59,8 @@ func TestTrafficLedgerReportNamesTheBiggestSpenderFirst(t *testing.T) {
 	}
 }
 
-// TestTrafficLedgerCountsWhatTheSenderWrote: every frame this connection was written is counted, under the
-// event that produced it, at the byte length it had on the wire.
+// TestTrafficLedgerCountsWhatTheSenderWrote: the ledger counts each frame the sender wrote, under the event
+// that produced it, by the payload length it wrote.
 func TestTrafficLedgerCountsWhatTheSenderWrote(t *testing.T) {
 	asm := NewAppStreamManager(writeTestStore(t), nil)
 	t.Cleanup(asm.Close)
@@ -90,8 +90,8 @@ func TestTrafficLedgerCountsWhatTheSenderWrote(t *testing.T) {
 		1, "task_updated on the wire")
 	awaitLedger(t, client, "task_updated", func(frames, _ int) bool { return frames == 1 }, "1 frame")
 
-	// A frame the connection never received is not bandwidth. The counts frames are counted because they were
-	// written: one when the connection opened, one with the update.
+	// A frame written for another connection is not counted here. Both counts frames were written for this
+	// one: one at connect, one with the update.
 	awaitLedger(t, client, "project_counts", func(frames, _ int) bool { return frames >= 2 },
 		"the connect frame and the update's")
 	report := client.traffic.report()
