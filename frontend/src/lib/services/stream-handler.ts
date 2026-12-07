@@ -206,9 +206,11 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     updateContextUsed(s);
                 }
                 if (data.message_id) {
-                    // The call is over and its reasoning stored: the count becomes the address "Show
-                    // reasoning" reads, and nothing is left arriving to average into a rate.
+                    // The call is over and its reasoning stored: nothing is left arriving to average into a
+                    // rate. The row is the reasoning's address, kept apart from the entry id, which a later
+                    // `complete` renames to the run's last row.
                     entry.reasoningPending = undefined;
+                    entry.reasoningRowId = data.message_id;
                     adoptRowId(s, entry, data.message_id);
                 } else {
                     entry.reasoningPending = { chars: total };
