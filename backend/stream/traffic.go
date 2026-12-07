@@ -1,7 +1,7 @@
 package stream
 
-// Traffic counts the frames sent to one connection. It counts the bytes as written to the socket, which
-// is the bandwidth used, not an estimate.
+// Traffic counts the frames sent to one connection. It counts each payload's length before
+// permessage-deflate, so a compressed connection carries fewer bytes than the ledger reports.
 
 import (
 	"fmt"
@@ -52,7 +52,6 @@ func (l *trafficLedger) record(bucket string, n int) {
 	l.bytes[bucket] += n
 }
 
-// totals returns the total frames and bytes written to the connection.
 func (l *trafficLedger) totals() (frames, bytes int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -65,7 +64,6 @@ func (l *trafficLedger) totals() (frames, bytes int) {
 	return frames, bytes
 }
 
-// bucketBytes reports the bytes written for one bucket.
 func (l *trafficLedger) bucketBytes(bucket string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -103,7 +101,6 @@ func (l *trafficLedger) report() string {
 	return fmt.Sprintf("%d frames/%s written [%s]", totalFrames, formatBytes(totalBytes), strings.Join(parts, " "))
 }
 
-// formatBytes renders a byte count as a short string.
 func formatBytes(n int) string {
 	const unit = 1024
 	if n < unit {
