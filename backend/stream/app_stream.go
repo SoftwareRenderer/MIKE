@@ -481,12 +481,12 @@ func (asm *AppStreamManager) sendBoardPayload(projectID string, frame map[string
 	targets := asm.subscribers(projectSubs, projectID)
 	asm.mu.RUnlock()
 
-	msg, err := json.Marshal(frame)
+	out, err := outboundFrameOf(frame)
 	if err != nil {
 		return
 	}
 
-	asm.deliver(targets, msg, frameBucket(frame))
+	asm.deliver(targets, out.data, out.bucket)
 }
 
 // appFrame builds one app-stream frame. The "type" key and the event name are written here and nowhere else
@@ -500,6 +500,16 @@ func appFrame(event types.WSMessageType, fields map[string]any) map[string]any {
 		frame[k] = v
 	}
 	return frame
+}
+
+// outboundFrameOf encodes one app-stream frame and names its bucket from the frame's own "type", so a
+// builder states the event once.
+func outboundFrameOf(frame map[string]any) (*outboundFrame, error) {
+	msg, err := json.Marshal(frame)
+	if err != nil {
+		return nil, err
+	}
+	return &outboundFrame{data: msg, bucket: frameBucket(frame)}, nil
 }
 
 // TaskEventPayload builds the flat task_event envelope SendTaskEvent and the on-subscribe replay share, e.g.
@@ -564,7 +574,7 @@ var terminalTurnStates = map[string]bool{
 
 func (asm *AppStreamManager) sendTaskPayload(projectID, taskID string, frame map[string]any) {
 	key := projectID + ":" + taskID
-	msg, err := json.Marshal(frame)
+	out, err := outboundFrameOf(frame)
 	if err != nil {
 		return
 	}
@@ -573,18 +583,18 @@ func (asm *AppStreamManager) sendTaskPayload(projectID, taskID string, frame map
 	// toolID, because the fold would otherwise let it replace the call's own frame.
 	var toolID, settles string
 	switch {
-	case bytes.Contains(msg, toolCallMarker):
-		toolID = extractToolID(msg)
-	case bytes.Contains(msg, toolResultMarker):
-		settles = extractToolID(msg)
+	case bytes.Contains(out.data, toolCallMarker):
+		toolID = extractToolID(out.data)
+	case bytes.Contains(out.data, toolResultMarker):
+		settles = extractToolID(out.data)
 	}
 
 	// Handing the frame to the subscribers and adding it to the replay buffer are one step, as is taking
 	// the task (see subscribeTask). A frame therefore reaches a connection exactly once: it was buffered
 	// before that connection held the task, so the replay carries it, or it arrives over the socket.
 	asm.mu.Lock()
-	asm.deliver(asm.subscribers(taskSubs, key), msg, frameBucket(frame))
-	asm.bufferTaskLocked(key, msg, toolID, settles, frameBucket(frame))
+	asm.deliver(asm.subscribers(taskSubs, key), out.data, out.bucket)
+	asm.bufferTaskLocked(key, out.data, toolID, settles, out.bucket)
 	asm.mu.Unlock()
 }
 
@@ -596,14 +606,25 @@ func (asm *AppStreamManager) BroadcastAll(msg []byte, bucket string) {
 	asm.deliver(targets, msg, bucket)
 }
 
-// BroadcastProjectCounts computes and broadcasts task counts for all projects.
-func (asm *AppStreamManager) BroadcastProjectCounts() {
+// projectCountsFrame builds the task counts frame, or nil when the manager has no store.
+func (asm *AppStreamManager) projectCountsFrame() *outboundFrame {
 	if asm.store == nil {
-		return
+		return nil
 	}
 	counts := asm.store.GetAllProjectCounts()
-	msg, _ := json.Marshal(appFrame(types.WSTypeProjectCounts, map[string]any{"data": counts}))
-	asm.BroadcastAll(msg, string(types.WSTypeProjectCounts))
+	out, err := outboundFrameOf(appFrame(types.WSTypeProjectCounts, map[string]any{"data": counts}))
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// BroadcastProjectCounts pushes task counts to every client. Each sidebar shows a badge for every project,
+// so a count that moved changes what every client displays.
+func (asm *AppStreamManager) BroadcastProjectCounts() {
+	if frame := asm.projectCountsFrame(); frame != nil {
+		asm.BroadcastAll(frame.data, frame.bucket)
+	}
 }
 
 // -- One-shot event broadcasts: board, explorer, diff, extension --
@@ -713,11 +734,11 @@ func (asm *AppStreamManager) storageUsageFrame() *outboundFrame {
 		"total_bytes": usage.TotalBytes,
 		"avail_bytes": usage.AvailBytes,
 	}
-	msg, err := json.Marshal(appFrame(types.WSTypeStorageUsage, payload))
+	out, err := outboundFrameOf(appFrame(types.WSTypeStorageUsage, payload))
 	if err != nil {
 		return nil
 	}
-	return &outboundFrame{data: msg, bucket: string(types.WSTypeStorageUsage)}
+	return out
 }
 
 // projectTaskSpaceFrame builds the frame carrying one project's task figure, or nil when that project was
@@ -727,7 +748,7 @@ func (asm *AppStreamManager) projectTaskSpaceFrame(projectID string) *outboundFr
 	if space == nil {
 		return nil
 	}
-	msg, err := json.Marshal(appFrame(types.WSTypeStorageUsage, map[string]any{
+	out, err := outboundFrameOf(appFrame(types.WSTypeStorageUsage, map[string]any{
 		"project_id":  projectID,
 		"tasks_bytes": space.Bytes,
 		"tasks_count": space.Worktrees,
@@ -735,7 +756,7 @@ func (asm *AppStreamManager) projectTaskSpaceFrame(projectID string) *outboundFr
 	if err != nil {
 		return nil
 	}
-	return &outboundFrame{data: msg, bucket: string(types.WSTypeStorageUsage)}
+	return out
 }
 
 // broadcastProjectTaskSpace pushes one project's task figure to the connections holding that project. A
@@ -1260,10 +1281,13 @@ func (asm *AppStreamManager) HandleStream(w http.ResponseWriter, r *http.Request
 	httputil.Keepalive(ctx, conn, &client.writeMu, cancel, httputil.WithAppFrame())
 	go asm.runSender(ctx, client)
 
-	asm.BroadcastProjectCounts()
-	// The Done count's reading too: this connection has missed every push.
-	if frame := asm.storageUsageFrame(); frame != nil {
-		client.out.push(frame.data, frame.bucket)
+	// A new connection missed every push since the server booted. The open connections already hold those
+	// values, so these two frames go to this connection alone: the task counts, and the reading the Done
+	// column shows.
+	for _, frame := range []*outboundFrame{asm.projectCountsFrame(), asm.storageUsageFrame()} {
+		if frame != nil {
+			client.out.push(frame.data, frame.bucket)
+		}
 	}
 
 	for {

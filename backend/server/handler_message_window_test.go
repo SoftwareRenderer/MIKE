@@ -205,6 +205,12 @@ func TestARepeatingReadIsAnsweredFromARevalidatableCopy(t *testing.T) {
 			path:  func(p, taskID string) string { return "/api/projects/" + p + "/tasks/" + taskID + "/sync" },
 			write: func(t *testing.T, s *Server, p, taskID string) { s.appStreamMgr.DurableThrough(p, taskID) },
 		},
+		{
+			name: "the board",
+			path: func(p, taskID string) string { return "/api/projects/" + p + "/board" },
+			// A new row moves the board, so a stored copy no longer matches it.
+			write: func(t *testing.T, s *Server, p, taskID string) { createTestTask(t, s, p, "A row that landed") },
+		},
 	}
 
 	for _, tc := range cases {
