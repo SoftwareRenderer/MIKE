@@ -126,5 +126,5 @@ code, so no passkey can be bought with it afterwards; the other ceremony's ticke
 - `passkeys-pairing.unit.ts` holds `pairingArrival`; `passkeys-pairing-watch.unit.svelte.ts` holds the panel
   leaving and the sibling list being re-read for each way a code is spent. The sign-in half lives only in
   vitest: `MIKE_ALLOW_PAIRING_LOGIN` is read once at startup, so global setup does not open it for a spec.
-- `login-flow.unit.ts` & `app-shell-copy.unit.svelte.ts`: Verify the browser-side flow.
+- `login-flow.unit.ts` & `app-shell.unit.svelte.ts`: Verify the browser-side flow. The login suite asserts which catalog key feeds which control, never the English the catalog owns (`docs/testing.md → A test names the catalog key, never the words`).
 - `TestPairingBannerPrintsOneRowPerAuthorizedHost` and `TestBootPairingPrintsAPairingURLForEveryAuthorizedHost` hold the banner's URL rows. `TestBootPairingURLNamesAHostThatCanCarryACredential` holds which address each URL names.

@@ -9,6 +9,7 @@ import CommitDiffOverlay from '$lib/components/CommitDiffOverlay.svelte';
 import { setCsrfToken } from '$lib/api';
 import type { DiffFile } from '$lib/types/diff';
 import type { GitCommit } from '$lib/types';
+import { t } from '$lib/i18n';
 
 vi.mock('svelte/transition', () => ({ slide: vi.fn(), fade: vi.fn() }));
 
@@ -76,8 +77,8 @@ afterEach(() => {
 describe('the control a binary row wears', () => {
     it('gives the picture to the image and the list to the archive, and nothing else', () => {
         const { container } = openViewer({ unstagedFiles: everyKind() });
-        expect(pictureButtons(container).map((b) => b.textContent)).toEqual(['View image']);
-        expect(listingButtons(container).map((b) => b.textContent)).toEqual(['List contents']);
+        expect(pictureButtons(container).map((b) => b.textContent)).toEqual([t('diff.viewImage')]);
+        expect(listingButtons(container).map((b) => b.textContent)).toEqual([t('diff.listContents')]);
     });
 
     it('draws every action a binary notice offers with the one chip', () => {
@@ -98,15 +99,15 @@ describe('the control a binary row wears', () => {
             unstagedFiles: [diffFile('docs/logo.png', { fileSize: undefined, rows: [marker] })],
         });
 
-        expect(pictureButtons(container).map((b) => b.textContent)).toEqual(['View image']);
-        expect(container.querySelector('.diff-binary-notice')?.textContent).toContain('Binary file');
+        expect(pictureButtons(container).map((b) => b.textContent)).toEqual([t('diff.viewImage')]);
+        expect(container.querySelector('.diff-binary-notice')?.textContent).toContain(t('diff.binaryFile'));
         expect(container.textContent).not.toContain('Binary files a/');
     });
 
     it('gives the commit overlay the same pair, on the same rule', () => {
         const { container } = openCommit(everyKind('a/'));
-        expect(pictureButtons(container).map((b) => b.textContent)).toEqual(['View image']);
-        expect(listingButtons(container).map((b) => b.textContent)).toEqual(['List contents']);
+        expect(pictureButtons(container).map((b) => b.textContent)).toEqual([t('diff.viewImage')]);
+        expect(listingButtons(container).map((b) => b.textContent)).toEqual([t('diff.listContents')]);
     });
 
     it('offers neither control when the host has not said whose project this is', () => {
@@ -129,7 +130,7 @@ describe('the control a binary row wears', () => {
             expect(pictureButtons(container)).toHaveLength(0);
             expect(listingButtons(container)).toHaveLength(0);
         });
-        expect(container.textContent).not.toContain('View image');
+        expect(container.textContent).not.toContain(t('diff.viewImage'));
     });
 });
 

@@ -46,6 +46,7 @@ import {
     openPanel, seedPanel, rowEl, rowEls, selectedPaths, bar, list, menu, STAGED, UNSTAGED,
     holdUnstaged, sectionAction, signPath, stageBtn,
 } from './git-panel-harness';
+import { t } from '$lib/i18n';
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -79,9 +80,10 @@ describe('the changes list selection', () => {
         await fireEvent.click(rowEl(container, 'scratch.ts')!, { ctrlKey: true });
 
         expect(selectedPaths(container)).toEqual(['staged-a.ts', 'scratch.ts']);
-        expect(bar(container)?.querySelector('.selection-count')?.textContent).toBe('2 selected');
+        expect(bar(container)?.querySelector('.selection-count')?.textContent).toBe(t('explorer.shared.selectedCount', { count: 2 }));
         expect([...bar(container)!.querySelectorAll('button')].map(b => b.getAttribute('aria-label')))
-            .toEqual(['Stage', 'Unstage', 'Discard', 'Clear selection']);
+            .toEqual([t('git.stage'), t('git.unstage'), t('explorer.shared.discard'),
+                t('explorer.shared.selectionClear')]);
     });
 
     it('draws on the bar the sign each row already draws for that action', async () => {
@@ -93,8 +95,8 @@ describe('the changes list selection', () => {
 
         expect(signs.Stage).toBe(signPath(stageBtn(container, 'modified.ts')));
         expect(signs.Unstage).toBe(signPath(stageBtn(container, 'staged-a.ts')));
-        expect(signs.Stage).toBe(signPath(sectionAction(container, 'Stage all')));
-        expect(signs.Unstage).toBe(signPath(sectionAction(container, 'Unstage all')));
+        expect(signs.Stage).toBe(signPath(sectionAction(container, t('git.stageAll'))));
+        expect(signs.Unstage).toBe(signPath(sectionAction(container, t('git.unstageAll'))));
     });
 
     it('takes the range between the anchor and the row a shift-click lands on', async () => {
@@ -128,7 +130,7 @@ describe('the changes list selection', () => {
         await new Promise(r => setTimeout(r, 550)); // LONG_PRESS_MS is 450
 
         expect(selectedPaths(container)).toEqual(['modified.ts']);
-        expect(bar(container)?.querySelector('.selection-count')?.textContent).toBe('1 selected');
+        expect(bar(container)?.querySelector('.selection-count')?.textContent).toBe(t('explorer.shared.selectedCount', { count: 1 }));
 
         // The long press ends in a click, which must not move the diff the panel shows.
         await fireEvent.click(row, { pointerType: 'touch' });

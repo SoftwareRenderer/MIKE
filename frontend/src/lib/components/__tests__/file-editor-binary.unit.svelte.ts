@@ -48,6 +48,7 @@ vi.mock('$lib/utils/lsp-connection-manager', () => ({
 
 import FileEditor from '$lib/components/FileEditor.svelte';
 import { FsReadRefused } from '$lib/api';
+import { t } from '$lib/i18n';
 
 const PROJECT = '/repo';
 
@@ -124,7 +125,7 @@ describe('a file whose bytes are not text', () => {
     it('holds no buffer for it, so nothing can be saved back', async () => {
         const el = await openRefused(`${PROJECT}/assets/data.zip`);
 
-        expect(containerText(el)).toContain('Binary file');
+        expect(containerText(el)).toContain(t('diff.binaryFile'));
         expect(picture(el)).toBeNull();
         expect(el.querySelector('.cm-editor')).toBeNull();
         expect(el.querySelector('.editor-placeholder')?.textContent).toContain(`${PROJECT}/assets/data.zip`);
@@ -137,7 +138,7 @@ describe('a file whose bytes are not text', () => {
         await fireEvent.error(picture(el)!);
 
         expect(picture(el)).toBeNull();
-        expect(containerText(el)).toContain('could not be loaded');
+        expect(containerText(el)).toContain(t('editor.imageFailed'));
     });
 });
 

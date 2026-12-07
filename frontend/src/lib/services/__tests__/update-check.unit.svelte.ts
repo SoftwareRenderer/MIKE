@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { UpdateStatus } from '$lib/types';
+import { t } from '$lib/i18n';
 
 // The service touches IndexedDB, /api/updates/* and the dialog, so all three are faked: under test is
 // when it asks, what it downloads on its own, what the dot claims, and what an answer costs.
@@ -265,12 +266,12 @@ describe('the opt-in question', () => {
         api.checkForUpdates.mockResolvedValue(status());
         await updateCheck.start();
         const [asked] = dialogs.showConfirm.mock.calls[0];
-        expect(asked.title).toBe('Enable automatic updates?');
-        expect(asked.message).toBe('Would you like MIKE to automatically check for updates once per day?');
+        expect(asked.title).toBe(t('updates.consent.title'));
+        expect(asked.message).toBe(t('updates.consent.message'));
         expect(asked.cancelText).toBe('No');
-        expect(asked.confirmText).toBe('Yes');
+        expect(asked.confirmText).toBe(t('updates.consent.yes'));
         // A question, not a thing being undone, so it is not dressed in the destructive red.
-        expect(asked.variant).toBe('default');
+        expect(asked.variant).toBe(t('settings.models.defaultPlaceholder'));
     });
 });
 
@@ -306,8 +307,8 @@ describe('the install prompt', () => {
         expect(asked.title).toContain('1.4.2');
         // The destructive red is honest only because the label says what the click does: the files are
         // replaced and the server restarts onto them.
-        expect(asked.confirmText).toBe('Install and Restart');
-        expect(asked.cancelText).toBe('Later');
+        expect(asked.confirmText).toBe(t('updates.ready.install'));
+        expect(asked.cancelText).toBe(t('updates.ready.later'));
         expect(api.applyUpdate).toHaveBeenCalledTimes(1);
     });
 

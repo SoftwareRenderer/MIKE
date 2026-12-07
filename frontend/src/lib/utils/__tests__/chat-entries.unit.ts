@@ -3,6 +3,7 @@ import { findLastUserMessageBefore, trimEntriesForRegenerate, buildCheckpointSta
 import type { WindowRow } from '$lib/utils/chat-entries';
 import type { ChatEntry, Thread } from '$lib/types';
 import { PENDING_SEND_ID_PREFIX } from '$lib/utils/pending-sends';
+import { t } from '$lib/i18n';
 
 function entry(role: string, content: string): ChatEntry {
     return { id: `${role}-${content}`, role, content, isStreaming: false, createdAt: new Date().toISOString() };
@@ -376,7 +377,7 @@ describe('buildEntriesFromMessages', () => {
         const { entries } = buildEntriesFromMessages(messages);
         const byId = (id: string) => entries[0].toolCalls!.find(tc => tc.toolId === id);
         expect(byId('t1')!.interrupted).toBe(true);
-        expect(byId('t1')!.result).toBe('Interrupted');
+        expect(byId('t1')!.result).toBe(t('chat.tool.interrupted'));
         expect(byId('t2')!.interrupted).toBe(false);
     });
 
@@ -412,7 +413,7 @@ describe('buildEntriesFromMessages', () => {
             { id: 'm1', role: 'merge_resolution', content: 'Merged successfully', created_at: '2025-01-01T00:00:00Z' },
         ];
         const { entries } = buildEntriesFromMessages(messages);
-        expect(entries[0].mergeLabel).toBe('Merged');
+        expect(entries[0].mergeLabel).toBe(t('chat.merge.merged'));
     });
 
     it('handles merge failed entries', () => {
@@ -420,7 +421,7 @@ describe('buildEntriesFromMessages', () => {
             { id: 'm1', role: 'merge_resolution', content: 'Merge failed: conflict in file.ts', created_at: '2025-01-01T00:00:00Z' },
         ];
         const { entries } = buildEntriesFromMessages(messages);
-        expect(entries[0].mergeLabel).toBe('Merge failed');
+        expect(entries[0].mergeLabel).toBe(t('chat.merge.failed'));
         expect(entries[0].isError).toBe(true);
     });
 
@@ -478,15 +479,15 @@ describe('advisoryLabel', () => {
     // send severity "error", so a title read from severity calls a merge conflict
     // "Workspace diagnostics".
     it('titles each known kind', () => {
-        expect(advisoryLabel('diagnostics')).toBe('Workspace diagnostics');
-        expect(advisoryLabel('merge_conflict')).toBe('Merge conflict');
-        expect(advisoryLabel('auto_answer')).toBe('Automated answer (parent context)');
-        expect(advisoryLabel('context_cut')).toBe('Context compacted');
+        expect(advisoryLabel('diagnostics')).toBe(t('chat.advisory.diagnostics'));
+        expect(advisoryLabel('merge_conflict')).toBe(t('chat.advisory.mergeConflict'));
+        expect(advisoryLabel('auto_answer')).toBe(t('chat.advisory.autoAnswer'));
+        expect(advisoryLabel('context_cut')).toBe(t('chat.advisory.contextCut'));
     });
 
     it('falls back to the generic note for unknown or missing kinds', () => {
-        expect(advisoryLabel('something_new')).toBe('Environment note');
-        expect(advisoryLabel(undefined)).toBe('Environment note');
+        expect(advisoryLabel('something_new')).toBe(t('chat.advisory.note'));
+        expect(advisoryLabel(undefined)).toBe(t('chat.advisory.note'));
     });
 
     it('survives the history reload (kind comes off the row, not the live event)', () => {
@@ -497,23 +498,22 @@ describe('advisoryLabel', () => {
         ];
         const { entries } = buildEntriesFromMessages(messages);
         expect(entries[0].kind).toBe('merge_conflict');
-        expect(advisoryLabel(entries[0].kind)).toBe('Merge conflict');
-        expect(advisoryLabel(entries[1].kind)).toBe('Environment note');
-        expect(advisoryLabel(entries[2].kind)).toBe('Automated answer (parent context)');
+        expect(advisoryLabel(entries[0].kind)).toBe(t('chat.advisory.mergeConflict'));
+        expect(advisoryLabel(entries[1].kind)).toBe(t('chat.advisory.note'));
+        expect(advisoryLabel(entries[2].kind)).toBe(t('chat.advisory.autoAnswer'));
         // Never drawn as something a person said.
         expect(entries.every(e => e.role === 'advisory')).toBe(true);
     });
 });
 
 describe('systemNoteText', () => {
-    it('words each known system-note kind from the catalog', () => {
-        expect(systemNoteText('memory_pressure', 'server text')).toBe(
-            'Task has been temporarily paused due to memory pressure, and will automatically resume');
-        expect(systemNoteText('memory_resumed', 'server text')).toBe(
-            'Memory freed up, so the task resumed automatically');
+    it('words each known system-note kind from the catalog, not from the row', () => {
+        // The stored text is deliberately another sentence: what is claimed is that a known kind is
+        // worded by the catalog, never by what the server left on the row.
+        expect(systemNoteText('memory_pressure', 'server text')).toBe(t('chat.system.memoryPaused'));
+        expect(systemNoteText('memory_resumed', 'server text')).toBe(t('chat.system.memoryResumed'));
         // backend/exec/loop_breaker.go stores this same sentence on the row.
-        expect(systemNoteText('loop_breaker', 'server text')).toBe(
-            'Loop breaker removed the failed tool call and the turns after it, and told the agent to proceed');
+        expect(systemNoteText('loop_breaker', 'server text')).toBe(t('chat.system.loopBreaker'));
     });
 
     it('shows an unknown or missing kind its own text', () => {

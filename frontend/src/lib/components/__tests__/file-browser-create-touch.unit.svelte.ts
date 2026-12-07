@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import FileBrowserView from '$lib/components/FileBrowserView.svelte';
 import { dialogStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 /**
  * A phone's Enter key does not always arrive — the one that accepts the keyboard's own candidate reports
@@ -187,7 +188,7 @@ describe('a held row can be renamed without a right button', () => {
 
         await waitFor(() => expect(postedTo('/api/fs/rename').length).toBe(1));
         expect(postedTo('/api/fs/rename')[0].body).toEqual({ path: `${ROOT}/a.txt`, name: 'b.txt' });
-        await waitFor(() => expect(dialogStore.toast?.message).toBe('Renamed to b.txt'));
+        await waitFor(() => expect(dialogStore.toast?.message).toBe(t('explorer.shared.renamedTo', { name: 'b.txt' })));
     });
 
     it('offers no rename while a finger holds more than one row', async () => {

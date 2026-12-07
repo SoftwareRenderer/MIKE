@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { stubSvgMeasurement } from './svg-measurement';
 import { renderDiagram, drawnDiagram } from '../diagram';
+import { t } from '$lib/i18n';
 
 // The real renderer runs here, so these tests are about what the app is willing to put on screen: the
 // shape of the answer, what a directive may not change, and what a failed render leaves behind.
@@ -32,7 +33,7 @@ describe('renderDiagram', () => {
         expect(answer.ok).toBe(true);
         if (!answer.ok) return;
         const markup = decoded(answer.imageSrc);
-        expect(markup).toContain('Start');
+        expect(markup).toContain(t('board.confirm.start'));
         // A label is drawn as one `<tspan>` per wrapped line, so the word is what is asserted.
         expect(markup).toContain('Ship');
         // The copy control hands out this markup, so it must be the image's own document.
@@ -89,7 +90,7 @@ describe('renderDiagram', () => {
         expect(styles).not.toMatch(/(^|})\s*(body|html|#app)\s*\{/);
         expect(styles).not.toContain('display:none');
         // The label the payload was hiding behind is still drawn as text.
-        expect(answer.markup).toContain('Start');
+        expect(answer.markup).toContain(t('board.confirm.start'));
     });
 
     it('keeps no HTML from a diagram that asks for HTML labels through a nested key', async () => {

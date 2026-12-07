@@ -18,6 +18,7 @@ vi.mock('$lib/api', () => ({ getTaskMessageFull: vi.fn() }));
 
 import ChatMessage from '$lib/components/Chat/ChatMessage.svelte';
 import { htmlHazards } from '$lib/utils/__tests__/html-hazards';
+import { t } from '$lib/i18n';
 
 afterEach(() => {
     cleanup();
@@ -83,15 +84,15 @@ describe('a fenced block in an assistant message', () => {
         stubClipboard();
         const { container } = render(ChatMessage, { role: 'assistant', content: '```go\nx := 1\n```' });
         const [button] = buttons(bubble(container));
-        expect(button.getAttribute('aria-label')).toBe('Copy code');
+        expect(button.getAttribute('aria-label')).toBe(t('chat.code.copy'));
 
         await fireEvent.click(button);
         expect(button.classList.contains('copied')).toBe(true);
-        expect(button.getAttribute('aria-label')).toBe('Copied');
+        expect(button.getAttribute('aria-label')).toBe(t('chat.code.copied'));
 
         await vi.advanceTimersByTimeAsync(2000);
         expect(button.classList.contains('copied')).toBe(false);
-        expect(button.getAttribute('aria-label')).toBe('Copy code');
+        expect(button.getAttribute('aria-label')).toBe(t('chat.code.copy'));
     });
 
     it('says nothing when the clipboard refuses the write', async () => {
@@ -100,7 +101,7 @@ describe('a fenced block in an assistant message', () => {
         const [button] = buttons(bubble(container));
         await fireEvent.click(button);
         expect(button.classList.contains('copied')).toBe(false);
-        expect(button.getAttribute('aria-label')).toBe('Copy code');
+        expect(button.getAttribute('aria-label')).toBe(t('chat.code.copy'));
     });
 
     it('keeps the block body byte for byte, indentation and all', () => {

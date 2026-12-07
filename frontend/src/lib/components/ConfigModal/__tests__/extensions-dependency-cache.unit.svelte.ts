@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import ExtensionsTab from '$lib/components/ConfigModal/ExtensionsTab.svelte';
 import type { Extension, RegistryEntry } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /**
  * The dependency directory: the card says who still needs one (a badge and a dot on Edit, both
@@ -238,7 +239,7 @@ describe('Settings → Extensions: saying who needs a dependency directory', () 
         // the location inside the sandbox is stated because that half belongs to the manifest.
         const input = container.querySelector('#edit-dep-path') as HTMLInputElement;
         expect(input.getAttribute('aria-label') || '').toContain('gopls');
-        expect(container.querySelector('.config-fields h4')?.textContent).toBe('Dependencies');
+        expect(container.querySelector('.config-fields h4')?.textContent).toBe(t('settings.extensions.dependencies'));
         expect(container.querySelector('.field-desc')?.textContent).toContain('GOMODCACHE=/go/pkg/mod');
     });
 });
@@ -256,15 +257,15 @@ describe('Settings → Extensions: saying what an install will need afterwards',
 
         const gopls = card(container, 'gopls');
         const badge = gopls?.querySelector('.needs-setup-badge');
-        expect(badge?.textContent?.trim()).toBe('Needs setup');
+        expect(badge?.textContent?.trim()).toBe(t('settings.extensions.needsSetup'));
         // A label, not a button: nothing is installed yet, so there is no record to open.
         expect(badge?.tagName).toBe('SPAN');
         expect(badge?.getAttribute('title')).toContain('GOMODCACHE=/go/pkg/mod');
 
         const note = gopls?.querySelector('.ext-needs-setup-note');
-        expect(note?.textContent).toContain('Requires additional setup after installation');
+        expect(note?.textContent).toContain(t('settings.extensions.needsSetupNote.before'));
         expect(note?.textContent).toContain('GOMODCACHE=/go/pkg/mod');
-        expect(note?.textContent).toContain('only what its own image contains');
+        expect(note?.textContent).toContain(t('settings.extensions.needsSetupNote.after'));
 
         // An extension that declares nothing gets neither badge nor note.
         const tsserver = card(container, 'typescript');
@@ -283,7 +284,7 @@ describe('Settings → Extensions: saying what an install will need afterwards',
         await openBrowse(container);
 
         const fixture = card(container, 'dep-cache-lsp');
-        expect(fixture?.querySelector('.needs-setup-badge')?.textContent?.trim()).toBe('Needs setup');
+        expect(fixture?.querySelector('.needs-setup-badge')?.textContent?.trim()).toBe(t('settings.extensions.needsSetup'));
         expect(fixture?.querySelector('.ext-needs-setup-note')?.textContent).toContain('FAKE_CACHE=/fake/mod');
     });
 
@@ -300,8 +301,8 @@ describe('Settings → Extensions: saying what an install will need afterwards',
 
         await openBrowse(container);
         const browseCard = card(container, 'gopls');
-        expect(browseCard?.querySelector('.needs-setup-badge')?.textContent?.trim()).toBe('Needs setup');
-        expect(browseCard?.textContent).toContain('Installed');
+        expect(browseCard?.querySelector('.needs-setup-badge')?.textContent?.trim()).toBe(t('settings.extensions.needsSetup'));
+        expect(browseCard?.textContent).toContain(t('settings.extensions.installed'));
     });
 });
 

@@ -6,6 +6,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import DiffViewer from '$lib/components/DiffViewer.svelte';
 import type { DiffFile, DiffRow } from '$lib/types/diff';
+import { t } from '$lib/i18n';
 
 vi.mock('svelte/transition', () => ({ slide: vi.fn(), fade: vi.fn() }));
 vi.mock('$lib/highlighter', () => ({
@@ -73,7 +74,7 @@ describe('a listed file whose rows have not arrived', () => {
         expect(container.querySelector('.diff-empty-file-notice')).toBeNull();
         expect(container.querySelector('.diff-loading')).toBeNull();
         const button = container.querySelector('.diff-expand-btn');
-        expect(button?.textContent).toContain('Retry');
+        expect(button?.textContent).toContain(t('diff.shared.retry'));
 
         await fireEvent.click(button!);
         expect(onEnsureRows).toHaveBeenCalledWith('a.ts', true);

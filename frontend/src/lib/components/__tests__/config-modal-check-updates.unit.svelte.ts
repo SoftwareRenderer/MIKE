@@ -3,6 +3,7 @@ import { render, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
 import ConfigModal from '$lib/components/ConfigModal.svelte';
 import type { Config } from '$lib/types';
 import type { UpdateOutcome } from '$lib/services/app-update';
+import { t } from '$lib/i18n';
 
 // The manual check is the only place the outcome is spoken, so it must answer in every case.
 
@@ -83,7 +84,7 @@ describe('Settings → About → check for updates', () => {
 
         await fireEvent.click(container.querySelector(CHECK_BUTTON)!);
 
-        await waitFor(() => expect(container.querySelector(OUTCOME)?.textContent).toContain('Up to date'));
+        await waitFor(() => expect(container.querySelector(OUTCOME)?.textContent).toContain(t('settings.upToDate')));
     });
 
     it('says a reload is coming when it is', async () => {
@@ -103,10 +104,10 @@ describe('Settings → About → check for updates', () => {
 
         const outcome = await waitFor(() => {
             const node = container.querySelector(OUTCOME);
-            expect(node?.textContent).toContain('Could not determine');
+            expect(node?.textContent).toContain(t('settings.updateCheckFailed'));
             return node!;
         });
-        expect(outcome.textContent).not.toContain('Up to date');
+        expect(outcome.textContent).not.toContain(t('settings.upToDate'));
     });
 
     it('will not start a second check while one is running', async () => {

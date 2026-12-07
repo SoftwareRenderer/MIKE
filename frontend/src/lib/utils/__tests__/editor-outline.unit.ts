@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { getOutline } from '../editor-outline';
+import { t } from '$lib/i18n';
 
 /** A document stand-in: the two members `OutlineDoc` asks for, computed the way CodeMirror computes them. */
 function doc(source: string) {
@@ -32,7 +33,7 @@ describe('the markdown outline', () => {
         const source = '# Title\n\n## Section\n\n### Subsection\n\nSome body text\n';
         const symbols = getOutline('README.md', doc(source));
         expect(symbols.map((s) => ({ name: s.name, kind: s.kind, line: s.line, indent: s.indent }))).toEqual([
-            { name: 'Title', kind: 'heading', line: 1, indent: 0 },
+            { name: t('board.editTask.fieldTitle'), kind: 'heading', line: 1, indent: 0 },
             { name: 'Section', kind: 'heading', line: 3, indent: 1 },
             { name: 'Subsection', kind: 'heading', line: 5, indent: 2 },
         ]);

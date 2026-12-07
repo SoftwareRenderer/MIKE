@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { countByCategory, filterByCategory, visibleCategories } from '../extension-categories';
 import type { ExtensionType } from '../../types';
+import { t } from '$lib/i18n';
 
 function item(name: string, type: ExtensionType) {
     return { name, type };
@@ -24,7 +25,7 @@ describe('the category quick-search resolver', () => {
     });
 
     it('counts over the un-narrowed list, so a selection leaves the other numbers alone', () => {
-        expect([...countByCategory(LIST).entries()]).toEqual([['lsp', 2], ['css', 1], ['agent', 1]]);
+        expect([...countByCategory(LIST).entries()]).toEqual([['lsp', 2], ['css', 1], [t('chat.queue.targetAgent'), 1]]);
         // Narrowing then re-counting is what would collapse the badges to the selection, so the resolver
         // is only ever meant to count the list before the narrowing.
         const narrowed = filterByCategory(LIST, new Set<ExtensionType>(['lsp']));
@@ -32,7 +33,7 @@ describe('the category quick-search resolver', () => {
     });
 
     it('offers categories in the fixed order, never in the order items arrived', () => {
-        expect(visibleCategories(countByCategory(LIST))).toEqual(['lsp', 'agent', 'css']);
+        expect(visibleCategories(countByCategory(LIST))).toEqual(['lsp', t('chat.queue.targetAgent'), 'css']);
     });
 
     it('offers no empty category, so the row covers exactly the cards the list shows', () => {

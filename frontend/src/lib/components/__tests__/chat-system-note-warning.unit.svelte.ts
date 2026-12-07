@@ -15,10 +15,13 @@ window.matchMedia = vi.fn().mockImplementation((query: string) => ({
 vi.mock('$lib/api', () => ({ getTaskMessageFull: vi.fn(), uploadTaskFile: vi.fn() }));
 
 import ChatMessage from '$lib/components/Chat/ChatMessage.svelte';
+import { t } from '$lib/i18n';
 
 afterEach(cleanup);
 
-const PAUSE_SENTENCE = 'Task has been temporarily paused due to memory pressure, and will automatically resume';
+// Read from the catalog, never copied out of it: the claim is that a known kind is worded by the
+// catalog and not by the row, and a copied sentence makes every rewording a test failure.
+const PAUSE_SENTENCE = t('chat.system.memoryPaused');
 
 describe('system note — a memory pause is drawn as a warning, not an error', () => {
     it('draws a severity="warning" system row in the warning style', () => {
@@ -47,8 +50,8 @@ describe('system note — a memory pause is drawn as a warning, not an error', (
         const card = container.querySelector('.system-card') as Element;
         expect(card.classList.contains('system-info')).toBe(true);
         expect(card.classList.contains('system-warning')).toBe(false);
-        expect(container.querySelector('.system-message')?.textContent).toBe(
-            'Memory freed up, so the task resumed automatically');
+        expect(container.querySelector('.system-message')?.textContent)
+            .toBe(t('chat.system.memoryResumed'));
     });
 
     it('leaves an unlabelled system row in the default style with its own text', () => {
@@ -71,7 +74,7 @@ describe('system note — a memory pause is drawn as a warning, not an error', (
         expect(row.classList.contains('user')).toBe(false);
         expect(row.classList.contains('system')).toBe(true);
         const card = container.querySelector('.system-card') as Element;
-        expect(card.querySelector('.system-code')?.textContent).toBe('System');
+        expect(card.querySelector('.system-code')?.textContent).toBe(t('chat.message.system'));
         expect(card.querySelector('.system-message')?.textContent)
             .toBe('Connection interrupted, retrying the request.');
     });

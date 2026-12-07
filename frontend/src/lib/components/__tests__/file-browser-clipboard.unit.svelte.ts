@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import FileBrowserView from '$lib/components/FileBrowserView.svelte';
 import { dialogStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 const ROOT = '/srv/proj';
 const PROJECT = 'proj-7';
@@ -126,8 +127,8 @@ describe('the file list clipboard and rename', () => {
         await fireEvent.keyDown(listEl(container), { key: 'c', ctrlKey: true });
         await fireEvent.keyDown(listEl(container), { key: 'v', ctrlKey: true });
 
-        await waitFor(() => expect(dialogStore.confirmationSlot.pending?.title).toBe('Pasted under other names'));
-        expect(dialogStore.confirmationSlot.pending?.message).toBe('That folder already held these names:');
+        await waitFor(() => expect(dialogStore.confirmationSlot.pending?.title).toBe(t('explorer.shared.pasteRenamedTitle')));
+        expect(dialogStore.confirmationSlot.pending?.message).toBe(t('explorer.shared.pasteRenamedMessage'));
         expect(dialogStore.confirmationSlot.pending?.items).toEqual(['a.txt → a copy.txt']);
         // Nothing was destroyed, so the dialog offers one button.
         expect(dialogStore.confirmationSlot.pending?.okText).toBe('OK');
@@ -145,7 +146,7 @@ describe('the file list clipboard and rename', () => {
         await waitFor(() => expect(postedTo('/api/fs/move').length).toBe(1));
         expect(postedTo('/api/fs/move')[0]).toEqual({ paths: [`${ROOT}/a.txt`], dest: ROOT });
         await waitFor(() => expect(deleted).toEqual([[`${ROOT}/a.txt`]]));
-        await waitFor(() => expect(dialogStore.toast?.message).toBe('Pasted 1 item'));
+        await waitFor(() => expect(dialogStore.toast?.message).toBe(t('explorer.shared.pastedCount', { count: 1 })));
 
         // A second paste must not move the file again. The listing is still reloading, so this
         // paste is refused only after the first one finishes.
@@ -188,7 +189,7 @@ describe('the file list clipboard and rename', () => {
         await waitFor(() => expect(postedTo('/api/fs/rename').length).toBe(1));
         expect(postedTo('/api/fs/rename')[0]).toEqual({ path: `${ROOT}/a.txt`, name: 'notes.md' });
         await waitFor(() => expect(deleted).toEqual([[`${ROOT}/a.txt`]]));
-        await waitFor(() => expect(dialogStore.toast?.message).toBe('Renamed to notes.md'));
+        await waitFor(() => expect(dialogStore.toast?.message).toBe(t('explorer.shared.renamedTo', { name: 'notes.md' })));
     });
 
     it('writes nothing when the rename is cancelled', async () => {
@@ -226,7 +227,7 @@ describe('the file list clipboard and rename', () => {
         await fireEvent.keyDown(listEl(container), { key: 'v', ctrlKey: true });
 
         await waitFor(() => expect(dialogStore.toast?.type).toBe('error'));
-        expect(dialogStore.toast?.message).toBe('1 item was not changed: the server could not do it');
+        expect(dialogStore.toast?.message).toBe(t('explorer.shared.opsFailed', { count: 1, error: 'the server could not do it' }));
         // The renamed notice still shows behind the failure.
         await waitFor(() => expect(dialogStore.confirmationSlot.pending?.items).toEqual(['a.txt → a copy.txt']));
     });
@@ -416,7 +417,7 @@ describe('the clipboard says what it took', () => {
         await fireEvent.click(rowEl(container, `${ROOT}/b.txt`)!, { ctrlKey: true });
         await fireEvent.keyDown(listEl(container), { key: 'x', ctrlKey: true });
 
-        expect(dialogStore.toast?.message).toBe('Cut 2 items');
+        expect(dialogStore.toast?.message).toBe(t('explorer.shared.cutCount', { count: 2 }));
     });
 
     it.each([
@@ -466,12 +467,12 @@ describe('the clipboard says what it took', () => {
 
         await fireEvent.click(rowEl(container, `${ROOT}/a.txt`)!);
         await fireEvent.keyDown(listEl(container), { key: 'c', ctrlKey: true });
-        expect(dialogStore.toast?.message).toBe('Copied 1 item');
+        expect(dialogStore.toast?.message).toBe(t('explorer.shared.copiedCount', { count: 1 }));
 
         await fireEvent.keyDown(listEl(container), { key: 'v', ctrlKey: true });
-        await waitFor(() => expect(dialogStore.toast?.message).toBe('Pasted 1 item'));
+        await waitFor(() => expect(dialogStore.toast?.message).toBe(t('explorer.shared.pastedCount', { count: 1 })));
         await new Promise(r => setTimeout(r, 100));
-        expect(dialogStore.toast?.message).toBe('Pasted 1 item');
+        expect(dialogStore.toast?.message).toBe(t('explorer.shared.pastedCount', { count: 1 }));
     });
 });
 
@@ -519,7 +520,7 @@ describe('a paste that crosses trees', () => {
 
         await waitFor(() => expect(postedTo('/api/fs/copy').length).toBe(1));
         expect(postedTo('/api/fs/copy')[0]).toEqual({ paths: [`${ROOT}/a.txt`], dest: OTHER, fromProject: 'proj-a' });
-        await waitFor(() => expect(dialogStore.toast?.message).toBe('Pasted 1 item'));
+        await waitFor(() => expect(dialogStore.toast?.message).toBe(t('explorer.shared.pastedCount', { count: 1 })));
     });
 
     it('cuts a row out of another project, posting the project it leaves', async () => {

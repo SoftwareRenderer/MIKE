@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/svelte';
 import TaskDefaults from '$lib/components/ConfigModal/TaskDefaults.svelte';
+import { t } from '$lib/i18n';
 
 /**
  * The behaviour defaults the Task tab holds. Each is a switch that starts off, reads back what the
@@ -76,8 +77,8 @@ describe('the row order and the sentences beside the switches', () => {
     it('says what the released container does not keep', () => {
         const { container, toggle } = renderDefaults();
         const desc = container.querySelector('#toggle-reclaim-sandbox-desc');
-        expect(desc?.textContent).toContain('container stops after 5 idle minutes');
-        expect(desc?.textContent).toMatch(/installed inside the container/);
+        expect(desc?.textContent).toBe(t('settings.defaults.reclaimSandboxDesc'));
+        expect(desc?.textContent?.toLowerCase()).toContain('container');
         expect(toggle(RECLAIM_TOGGLE).getAttribute('aria-describedby')).toBe('toggle-reclaim-sandbox-desc');
     });
 
@@ -96,7 +97,7 @@ describe('the row order and the sentences beside the switches', () => {
         const { container, toggle } = renderDefaults();
         const desc = container.querySelector('#toggle-loop-breaker-desc');
         expect(desc?.textContent)
-            .toBe('Attempts to automatically recover from failed turns. WARNING: This can cause unbounded token generation.');
+            .toBe(t('settings.defaults.loopBreakerDesc'));
         expect(toggle(BREAKER_TOGGLE).getAttribute('aria-describedby')).toBe('toggle-loop-breaker-desc');
     });
 

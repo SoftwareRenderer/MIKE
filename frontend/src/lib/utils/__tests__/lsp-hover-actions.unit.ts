@@ -20,6 +20,7 @@ import {
 } from '../lsp-hover-actions';
 import type { DefinitionTarget } from '../lsp-definition';
 import type { LSPPlugin } from '@codemirror/lsp-client';
+import { t } from '$lib/i18n';
 
 /**
  * These transitions are why the hover card is not a plain `hoverTooltip`: CodeMirror's hover plugin
@@ -527,11 +528,11 @@ describe('HoverCard — the status line', () => {
         expect(status(card).hidden).toBe(false);
 
         card.showWaiting('Waiting for gopls…');
-        expect(status(card).textContent).toBe('Waiting for gopls…');
+        expect(status(card).textContent).toBe(t('lsp.hoverWaiting', { server: 'gopls' }));
         expect(status(card).hidden).toBe(false);
 
         card.showConclusion('gopls did not answer');
-        expect(status(card).textContent).toBe('gopls did not answer');
+        expect(status(card).textContent).toBe(t('lsp.hoverNoAnswer', { server: 'gopls' }));
         expect(status(card).hidden).toBe(false);
     });
 

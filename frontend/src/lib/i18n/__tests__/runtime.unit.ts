@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { t, locale, setCatalog, resetToEnglish } from '$lib/i18n';
+import { en } from '$lib/i18n/en';
 import type { MessageKey, MessageValue, PluralCategory, PluralTable } from '$lib/i18n';
 
 /**
@@ -45,6 +46,17 @@ function forms(...categories: PluralCategory[]): PluralTable {
     return table as PluralTable;
 }
 
+/**
+ * The catalog of record's own template for a key. Where the claim is about the runtime — that a
+ * `{token}` was reached, that a missing pack answers English — the expected side is built here
+ * rather than retyping the sentence, so rewording `en.ts` stays a data edit.
+ */
+function templateOf(key: MessageKey): string {
+    const value = en[key];
+    if (typeof value !== 'string') throw new Error(`${key} is a plural table, not a template`);
+    return value;
+}
+
 let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -60,45 +72,59 @@ afterEach(() => {
 });
 
 describe('interpolation', () => {
+    // Interpolation is the runtime's behaviour and the catalog's data, so these run against a pack
+    // of markers rather than against English prose: which token lands where is the claim, and the
+    // sentence around it is `en.ts`'s to change.
+    const TERMINAL = '[terminal:{shortcut}]';
+    const RENAME = '[rename {sym} to {newName} in {path}]';
+
     it('fills a named placeholder from the catalog value', () => {
+        // The catalog of record this time, so the claim covers reading `en` and not only a pack.
         expect(t('explorer.shared.terminalTitle', { shortcut: 'Ctrl+`' }))
-            .toBe('Open terminal (Ctrl+`)');
+            .toBe(templateOf('explorer.shared.terminalTitle').replace('{shortcut}', 'Ctrl+`'));
     });
 
     it('keeps word order in the catalog, not in the code', () => {
-        // Three placeholders in one English sentence. The caller passes facts — it cannot
-        // express "rename X to Y in Z" as fragments, which is the whole point of named params.
+        setCatalog(TWO_FORMS, pack({ 'chat.args.lspRenameTo': RENAME }));
+        // Three placeholders in one message. The caller passes facts — it cannot express
+        // "rename X to Y in Z" as fragments, which is the whole point of named params.
         expect(t('chat.args.lspRenameTo', { sym: 'parse', newName: 'parseFile', path: 'src/a.ts' }))
-            .toBe('rename parse to parseFile in src/a.ts');
+            .toBe('[rename parse to parseFile in src/a.ts]');
 
         // The same three facts in a different insertion order produce the same string: the
         // order comes from the message, so a pack is free to reorder them.
         expect(t('chat.args.lspRenameTo', { path: 'src/a.ts', sym: 'parse', newName: 'parseFile' }))
-            .toBe('rename parse to parseFile in src/a.ts');
+            .toBe('[rename parse to parseFile in src/a.ts]');
     });
 
     it('leaves a placeholder with no value visible instead of silently blanking it', () => {
+        setCatalog(TWO_FORMS, pack({ 'chat.args.lspRenameTo': RENAME }));
         expect(t('chat.args.lspRenameTo', { sym: 'parse' }))
-            .toBe('rename parse to {newName} in {path}');
+            .toBe('[rename parse to {newName} in {path}]');
     });
 
     it('substitutes once — a value cannot inject another placeholder', () => {
+        setCatalog(TWO_FORMS, pack({ 'chat.args.lspRenameTo': RENAME, 'explorer.shared.terminalTitle': TERMINAL }));
         expect(t('chat.args.lspRenameTo', { sym: '{newName}', newName: 'X', path: 'p' }))
-            .toBe('rename {newName} to X in p');
+            .toBe('[rename {newName} to X in p]');
+        // The injected token stays inert: a second pass would have filled it from the same call.
+        expect(t('explorer.shared.terminalTitle', { shortcut: '{shortcut}' })).toBe('[terminal:{shortcut}]');
     });
 
     it('renders numbers and zero as text, and a paramless message untouched', () => {
-        expect(t('i18n.test.plain')).toBe('Plain message');
-        expect(t('i18n.test.files', { count: 0 })).toBe('0 files');
+        setCatalog(TWO_FORMS, pack({ 'i18n.test.plain': '[plain]', 'i18n.test.files': forms('one') }));
+        expect(t('i18n.test.plain')).toBe('[plain]');
+        // A zero is rendered, not dropped: the sentence keeps its shape and the number is in it.
+        expect(t('i18n.test.files', { count: 0 })).toContain('0');
     });
 });
 
 describe('plural selection', () => {
     it('English selects one/other through Intl.PluralRules, not count === 1', () => {
-        expect(t('i18n.test.files', { count: 1 })).toBe('1 file');
-        expect(t('i18n.test.files', { count: 2 })).toBe('2 files');
+        const arm = (count: number) => t('i18n.test.files', { count }).replace(String(count), 'N');
+        expect(arm(1)).not.toBe(arm(2));
         // A fraction is `other` in English; `count === 1` would have made it singular too.
-        expect(t('i18n.test.files', { count: 1.5 })).toBe('1.5 files');
+        expect(arm(1.5)).toBe(arm(2));
     });
 
     it('a locale with one/few/many/other gets all of them', () => {
@@ -147,7 +173,7 @@ describe('the fallback ladder and its warnings', () => {
     it('a key the pack has not translated renders English and warns once', () => {
         setCatalog(TWO_FORMS, pack({}));
 
-        expect(t('i18n.test.plain')).toBe('Plain message');
+        expect(t('i18n.test.plain')).toBe(templateOf('i18n.test.plain'));
         expect(warn).toHaveBeenCalledTimes(1);
 
         const reported = String(warn.mock.calls[0][0]);
@@ -220,6 +246,5 @@ describe('document.documentElement.lang', () => {
     it('tracks the locale even when the pack translates nothing (that is a pack bug, reported per key)', () => {
         setCatalog(TWO_FORMS, pack({}));
         expect(document.documentElement.lang).toBe(TWO_FORMS);
-        expect(t('i18n.test.plain')).toBe('Plain message');
     });
 });

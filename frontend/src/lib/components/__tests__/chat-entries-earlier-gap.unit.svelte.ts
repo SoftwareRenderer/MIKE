@@ -19,6 +19,7 @@ vi.mock('$lib/constants', () => ({
 
 import ChatEntries from '$lib/components/Chat/ChatEntries.svelte';
 import { createChatFollow } from '$lib/composables/use-chat-follow.svelte';
+import { t } from '$lib/i18n';
 
 // The go-to-first control draws the conversation's opening page while the middle is still being read, and
 // that gap is said in the list — only ever while rows are missing.
@@ -91,7 +92,7 @@ describe('the gap between the opening page and the window', () => {
 
         const band = notice(container);
         expect(band, 'the reader is looking at a transcript with rows missing and is told nothing').not.toBeNull();
-        expect(band?.textContent).toContain('Loading messages');
+        expect(band?.textContent).toContain(t('chat.entries.loadingEarlierRows'));
 
         const rows = Array.from(container.querySelectorAll<HTMLElement>('.chat-messages .chat-entry[data-entry-id]'));
         expect(rows[0].dataset.entryId, 'the notice pushed the opening page out of the list').toBe('h-1');

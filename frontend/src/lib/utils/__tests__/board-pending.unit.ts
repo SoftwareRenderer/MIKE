@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Project } from '$lib/types';
-import { resetToEnglish } from '$lib/i18n';
+import { t, resetToEnglish } from '$lib/i18n';
 
 import { addInProgress } from '../board-pending';
 
@@ -35,7 +35,7 @@ describe('addInProgress', () => {
     });
 
     it('names the wait when the stream has said no line yet', () => {
-        expect(reading()).toEqual({ failed: false, percent: null, caption: 'Adding project…', history: [], detail: '' });
+        expect(reading()).toEqual({ failed: false, percent: null, caption: t('board.pending.adding'), history: [], detail: '' });
     });
 
     it('puts the newest line in the caption and the rest above it, in the order they were said', () => {

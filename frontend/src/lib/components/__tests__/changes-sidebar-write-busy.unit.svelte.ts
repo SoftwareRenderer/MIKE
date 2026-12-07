@@ -48,6 +48,7 @@ vi.mock('$lib/storage', () => ({
 import {
     api, openPanel, seedPanel, stageBtn, discardRowBtn, sectionAction, rings,
 } from './git-panel-harness';
+import { t } from '$lib/i18n';
 
 /** A write the test decides when to answer. */
 function heldWrite() {
@@ -95,7 +96,7 @@ describe('a stage write in flight', () => {
         await waitFor(() => expect(rings(container).length).toBeGreaterThan(0));
 
         const announced = container.querySelector('.sr-only#git-write-busy');
-        expect(announced?.textContent).toBe('Staging in progress');
+        expect(announced?.textContent).toBe(t('git.stageBusy'));
         expect(stageBtn(container, 'modified.ts')!.getAttribute('aria-describedby')).toBe('git-write-busy');
 
         held.answered();
@@ -147,7 +148,7 @@ describe('a discard write in flight', () => {
 
         expect(discardRowBtn(container, 'scratch.ts')!.querySelector('.spinner')).not.toBeNull();
         expect(stageBtn(container, 'scratch.ts')!.querySelector('.spinner')).toBeNull();
-        expect(container.querySelector('.sr-only#git-write-busy')?.textContent).toBe('Discarding in progress');
+        expect(container.querySelector('.sr-only#git-write-busy')?.textContent).toBe(t('git.discardBusy'));
 
         resolve({ status: 'ok', action: 'discarded', applied: ['scratch.ts'], failed: [] });
         await waitFor(() => expect(discardRowBtn(container, 'scratch.ts')!.querySelector('.spinner')).toBeNull());

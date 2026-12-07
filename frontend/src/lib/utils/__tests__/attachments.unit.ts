@@ -13,6 +13,7 @@ import {
     type DecodeImage,
 } from '../attachments';
 import { DEFAULT_FILE_SIZE_LIMIT_BYTES } from '../file-drop';
+import { t } from '$lib/i18n';
 
 const KB = 1024;
 const MB = 1024 * 1024;
@@ -144,7 +145,8 @@ describe('describeRejectedImages', () => {
 
     it('names the resample, not the size, for an image the browser could not draw smaller', () => {
         const asFiles = [{ file: image(), reason: 'unresizable' as const }];
-        expect(describeRejectedImages({ ...none, asFiles })).toBe('1 image could not be scaled down, attached as a file');
+        expect(describeRejectedImages({ ...none, asFiles }))
+            .toBe(t('attachments.sentAsFilesUnresizable', { count: 1 }));
     });
 
     it('says both when a pick carried both reasons', () => {
@@ -153,7 +155,7 @@ describe('describeRejectedImages', () => {
             asFiles: [{ file: oversized(), reason: 'oversize' }, { file: image('b.gif'), reason: 'unresizable' }],
         });
         expect(said).toContain('over 20 MB');
-        expect(said).toContain('could not be scaled down');
+        expect(said).toContain(t('attachments.sentAsFilesUnresizable', { count: 1 }));
     });
 
     it('names the count limit for images that had no room', () => {
@@ -163,7 +165,7 @@ describe('describeRejectedImages', () => {
 
     it('keeps the count sentence where no file can be attached, and drops the one that would lie', () => {
         const rejected = { ...none, asFiles: [{ file: oversized(), reason: 'oversize' as const }], overflow: [image()] };
-        expect(describeRejectedImages(rejected, false)).toBe(`Only ${MAX_IMAGES} images per message`);
+        expect(describeRejectedImages(rejected, false)).toBe(t('attachments.onlyN', { max: MAX_IMAGES }));
     });
 });
 

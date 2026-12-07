@@ -20,6 +20,7 @@ vi.mock('$lib/constants', () => ({
 
 import ChatEntries from '$lib/components/Chat/ChatEntries.svelte';
 import { createChatFollow } from '$lib/composables/use-chat-follow.svelte';
+import { t } from '$lib/i18n';
 
 /** A fresh follow tracker per render: one tracker attached by two components loops the effects. */
 function props(over: Record<string, unknown> = {}) {
@@ -73,9 +74,9 @@ describe('ChatEntries — what the transcript says about itself', () => {
     // holds, and the notice that names the gap between them.
     it('labels the region and shows the loading screen only over an empty transcript', () => {
         const { container } = render(ChatEntries, props({ historyLoading: true }));
-        expect(container.querySelector('.chat-messages')?.getAttribute('aria-label')).toBe('Chat messages');
+        expect(container.querySelector('.chat-messages')?.getAttribute('aria-label')).toBe(t('chat.entries.region'));
         const loading = container.querySelector('.chat-loading');
-        expect(loading?.querySelector('p')?.textContent).toBe('Loading conversation…');
+        expect(loading?.querySelector('p')?.textContent).toBe(t('chat.entries.loading'));
         expect(loading?.querySelector('.spinner')).toBeTruthy();
 
         const held = render(ChatEntries, props({ historyLoading: true, ...heldRows() }));
@@ -85,33 +86,33 @@ describe('ChatEntries — what the transcript says about itself', () => {
 
     it('shows the empty state only when the read answered with nothing', () => {
         const { container } = render(ChatEntries, props({ historyLoading: false }));
-        expect(container.querySelector('.empty-state .title')?.textContent).toBe('No messages yet');
+        expect(container.querySelector('.empty-state .title')?.textContent).toBe(t('chat.entries.empty'));
         expect(container.querySelector('.empty-state .hint')?.textContent)
-            .toBe('Send a message to start the conversation');
+            .toBe(t('chat.entries.emptyHint'));
         expect(container.querySelector('.chat-loading')).toBeNull();
     });
 
     it('says the running turn is all it has when the server still owes this client', () => {
         const { container } = render(ChatEntries, props({ historyNotice: 'owing' }));
         const line = noticeLine(container);
-        expect(line?.textContent).toContain('showing the running turn as it arrives');
+        expect(line?.textContent).toContain(t('chat.entries.historyOwing'));
         expect(line?.getAttribute('role')).toBe('status');
     });
 
     it('names the failure plainly when nothing else is on its way', () => {
         const { container } = render(ChatEntries, props({ historyNotice: 'failed' }));
         const line = noticeLine(container);
-        expect(line?.textContent).toContain('Could not read this conversation');
+        expect(line?.textContent).toContain(t('chat.entries.historyFailed'));
         // The difference between the two is that content is still arriving, so that sentence must not
         // appear here.
-        expect(line?.textContent).not.toContain('showing the running turn as it arrives');
+        expect(line?.textContent).not.toContain(t('chat.entries.historyOwing'));
     });
 
     it('says cached, not failed, when the mirror answered', () => {
         const { container } = render(ChatEntries, props({ historyNotice: 'cached' }));
         const line = noticeLine(container);
-        expect(line?.textContent).toContain('Showing cached data');
-        expect(line?.textContent).not.toContain('Could not read this conversation');
+        expect(line?.textContent).toContain(t('chat.entries.historyCached'));
+        expect(line?.textContent).not.toContain(t('chat.entries.historyFailed'));
     });
 
     it('says nothing when the read answered', () => {
@@ -132,12 +133,12 @@ describe('ChatEntries — what the transcript says about itself', () => {
         // The fact is still said, as a wait: the spinner carries the loading string as its name.
         const pending = container.querySelector('.chat-pending');
         expect(pending?.getAttribute('role')).toBe('status');
-        expect(pending?.getAttribute('aria-label')).toContain('Loading conversation');
+        expect(pending?.getAttribute('aria-label')).toContain(t('chat.entries.loading'));
     });
 
     it('gives the band back when the read a pending paint floated over does not answer', () => {
         const { container } = render(ChatEntries, props({ historyNotice: 'failed', ...heldRows() }));
         expect(container.querySelector('.chat-pending')).toBeNull();
-        expect(noticeLine(container)?.textContent).toContain('Could not read this conversation');
+        expect(noticeLine(container)?.textContent).toContain(t('chat.entries.historyFailed'));
     });
 });

@@ -130,11 +130,11 @@ test-frontend-diff: ## vitest files that import a frontend file this working tre
 
 # What each frontend gate enforces is in the doc that owns it: docs/markup-sanitizing.md (the HTML
 # sinks, the class-adoption gate), docs/i18n.md (the surface count, the catalogue), docs/testing.md (the
-# component fetch count, the colour literals, the test-only export seam, the duplicated-CSS count and the
-# turn-ownership register).
+# component fetch count, the colour literals, the test-only export seam, the duplicated-CSS count, the
+# turn-ownership register, and the copy-literal gate that keeps a test from quoting `en.ts`).
 .PHONY: test-frontend
 test-frontend: ## Run frontend unit tests + the gates (~53s: vitest 40, one type-check 8, the rest 5)
-	cd frontend && npm test && npm run check:i18n && npm run check:i18n-surface-test && npm run check:i18n-surface && npm run check:sinks-test && npm run check:sinks && npm run check:css-surface-test && npm run check:css-surface
+	cd frontend && npm test && npm run check:i18n && npm run check:i18n-surface-test && npm run check:i18n-surface && npm run check:sinks-test && npm run check:sinks && npm run check:css-surface-test && npm run check:css-surface && npm run check:copy-test && npm run check:copy
 	@echo "==> knip (unused files, exports, types, duplicates, dependencies)"
 	cd frontend && npm run check:dead
 	@echo "==> dead surface (an untagged test-only export; the duplicated-CSS count)"

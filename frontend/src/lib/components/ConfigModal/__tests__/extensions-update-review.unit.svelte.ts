@@ -9,6 +9,7 @@ vi.mock('$lib/stores', async (importOriginal) => {
 
 import ExtensionsTab from '$lib/components/ConfigModal/ExtensionsTab.svelte';
 import type { Extension } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /**
  * An update that can contact a new host is not applied until the user accepts it. `Update all` skips
@@ -139,7 +140,7 @@ describe('an update that reaches a new host', () => {
         expect(h.updates[0].id).toBe(PLAIN_ID);
         expect(h.updates[0].body).toEqual({ acknowledge_new_domains: false });
         expect(showConfirm).not.toHaveBeenCalled();
-        await waitFor(() => expect(container.textContent).toContain('Left for you to decide, not updated: web-search'));
+        await waitFor(() => expect(container.textContent).toContain(t('settings.extensions.updateAllSkipped', { names: 'web-search' })));
         // The row stays in the list: it still needs a decision.
         expect(updateRow(container, 'web-search')).toBeTruthy();
     });
@@ -153,7 +154,7 @@ describe('an update that reaches a new host', () => {
         await fireEvent.click(rowUpdateButton(updateRow(container, 'web-search')));
 
         await waitFor(() => expect(showConfirm).toHaveBeenCalled());
-        expect(showConfirm.mock.calls[0][0].title).toBe('This update reaches a new host');
+        expect(showConfirm.mock.calls[0][0].title).toBe(t('settings.extensions.updateDomainsTitle'));
         expect(h.updates).toEqual([]);
     });
 

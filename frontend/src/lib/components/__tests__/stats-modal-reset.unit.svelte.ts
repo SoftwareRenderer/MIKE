@@ -15,6 +15,7 @@ import StatsModal from '$lib/components/StatsModal.svelte';
 import ConfirmationDialog from '$lib/components/ConfirmationDialog.svelte';
 import { appStore, dialogStore } from '$lib/stores';
 import type { Config, ProjectStats } from '$lib/types';
+import { t } from '$lib/i18n';
 
 const api = vi.hoisted(() => ({ getProjectStats: vi.fn(), resetProjectStats: vi.fn() }));
 vi.mock('$lib/api', async (importOriginal) => ({
@@ -79,7 +80,7 @@ describe('StatsModal model reset', () => {
         await waitFor(() => expect(dialogStore.confirmationSlot.pending).not.toBeNull());
 
         const pending = dialogStore.confirmationSlot.pending;
-        expect(pending?.title).toBe('Reset token stats');
+        expect(pending?.title).toBe(t('settings.stats.resetTitle'));
         expect(pending?.message).toContain('gpt-test');
         expect(pending?.variant).toBe('destructive');
         expect(browserConfirm).not.toHaveBeenCalled();

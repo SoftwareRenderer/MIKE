@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { formatToolArgs, normalizeEdits, rawArgsComplete, streamedPath } from '$lib/utils/toolArgs';
+import { t } from '$lib/i18n';
 
 describe('normalizeEdits', () => {
     it('passes well-formed edits through', () => {
@@ -117,7 +118,7 @@ describe('formatToolArgs - bash', () => {
     });
 
     it('shows building command placeholder when no args', () => {
-        expect(formatToolArgs('bash', {})).toBe('$ (building command...)');
+        expect(formatToolArgs('bash', {})).toBe(t('chat.args.bashBuilding'));
     });
 });
 

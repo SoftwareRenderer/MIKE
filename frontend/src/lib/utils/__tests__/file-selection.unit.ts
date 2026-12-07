@@ -4,6 +4,7 @@ import {
     pasteTarget, pruneSelection, rowIsSelectable, CONFIRM_LIST_MAX,
     type RowOrder,
 } from '$lib/utils/file-selection';
+import { t } from '$lib/i18n';
 
 // The rows in the order they render: `..`, then folders, then files.
 const rows: RowOrder = [
@@ -201,7 +202,7 @@ describe('the names a confirmation lists', () => {
     it('counts the rest once the list is cut', () => {
         const names = Array.from({ length: CONFIRM_LIST_MAX + 3 }, (_, i) => `f${i}.ts`);
         const listed = confirmList(names, more);
-        expect(listed).toEqual([...names.slice(0, CONFIRM_LIST_MAX), '3 more']);
+        expect(listed).toEqual([...names.slice(0, CONFIRM_LIST_MAX), t('explorer.shared.deleteMore', { count: 3 })]);
     });
 
     it('cuts at the cap and says nothing about a rest that does not exist', () => {

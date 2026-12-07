@@ -57,7 +57,7 @@ describe('i18n live switch (reactive consumers)', () => {
     it('updates every consumer at once, from the one runtime', () => {
         const label = new Label();
         const footer = new Footer();
-        expect(footer.text).toBe('just now'); // English baseline for a key `en` does have
+        expect(footer.text).toBe(t('time.justNow')); // English baseline for a key `en` does have
         i18n.setCatalog('fr', { 'nav.board': 'Tableau', 'time.justNow': 'à l’instant' });
         expect(label.text).toBe('Tableau');
         expect(footer.text).toBe('à l’instant');

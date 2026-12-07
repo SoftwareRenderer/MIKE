@@ -3,6 +3,7 @@ import { render, cleanup } from '@testing-library/svelte';
 
 import ProviderCard from '$lib/components/ConfigModal/ProviderCard.svelte';
 import type { ProviderDraft } from '$lib/components/ConfigModal/drafts';
+import { t } from '$lib/i18n';
 
 afterEach(cleanup);
 
@@ -77,8 +78,8 @@ describe('ProviderCard: the two URL-dependent actions state why they are dead', 
 
         expect(fetch?.hasAttribute('disabled')).toBe(true);
         expect(test?.hasAttribute('disabled')).toBe(true);
-        expect(describedBy(container, fetch)).toBe('Enter a provider URL first');
-        expect(describedBy(container, test)).toBe('Enter a provider URL first');
+        expect(describedBy(container, fetch)).toBe(t('settings.provider.urlRequiredHint'));
+        expect(describedBy(container, test)).toBe(t('settings.provider.urlRequiredHint'));
     });
 
     it('drops the reason and the description together once a URL is there', () => {

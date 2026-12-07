@@ -7,6 +7,7 @@ import Card from '$lib/components/Card.svelte';
 import ToggleSwitch from '$lib/components/ToggleSwitch.svelte';
 import { appStore, uiStore } from '$lib/stores';
 import type { Project, Task } from '$lib/types';
+import { t } from '$lib/i18n';
 
 // Card pulls in transitions, raw SVGs and the app-level contexts App normally provides.
 vi.mock('svelte/transition', () => ({ slide: vi.fn(), fade: vi.fn() }));
@@ -194,7 +195,7 @@ describe('Accessibility (Section 508 / WCAG 2.1 AA)', () => {
             const { container } = render(ToggleSwitch, { checked: true, ariaLabel: 'Sandbox' });
             const toggle = container.querySelector('[role="switch"]')!;
             expect(toggle.getAttribute('aria-checked')).toBe('true');
-            expect(toggle.getAttribute('aria-label')).toBe('Sandbox');
+            expect(toggle.getAttribute('aria-label')).toBe(t('settings.extensions.sandbox'));
         });
 
         it('flips its state and reports the change on click', async () => {

@@ -23,6 +23,7 @@ vi.mock('$lib/api', async (importOriginal) => {
 
 import SandboxConfigModal from '$lib/components/SandboxConfigModal.svelte';
 import type { Project } from '$lib/types';
+import { t } from '$lib/i18n';
 
 const INPUT_SELECTOR = 'input[aria-label="Maximum memory a task’s sandbox may hold, in MB"]';
 
@@ -89,7 +90,7 @@ describe('SandboxConfigModal memory limit', () => {
         const input = memoryInput(container);
 
         expect(input.value).toBe('');
-        expect(input.placeholder).toBe('No limit');
+        expect(input.placeholder).toBe(t('sandbox.noLimit'));
     });
 
     it('sends nothing when a blank field is saved unchanged', async () => {

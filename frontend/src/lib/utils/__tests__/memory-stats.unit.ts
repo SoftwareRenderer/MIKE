@@ -6,6 +6,7 @@ import {
     visibleMemoryAlert,
 } from '../memory-stats';
 import type { SandboxMemoryStats } from '$lib/types';
+import { t } from '$lib/i18n';
 
 function stats(overrides: Partial<SandboxMemoryStats> = {}): SandboxMemoryStats {
     return {
@@ -55,7 +56,7 @@ describe('the alert a container earns', () => {
 
 describe('memoryAlertAction', () => {
     it('advises a higher ceiling when the peak hit the limit', () => {
-        expect(memoryAlertAction({ peakMB: 1024, oomKills: 2, limitMB: 1024 })).toContain('Raise or remove the limit');
+        expect(memoryAlertAction({ peakMB: 1024, oomKills: 2, limitMB: 1024 })).toContain(t('memory.alert.action'));
     });
 
     it('advises nothing when the peak stayed under the limit', () => {

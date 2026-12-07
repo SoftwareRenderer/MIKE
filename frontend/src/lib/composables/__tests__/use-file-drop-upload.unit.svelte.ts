@@ -8,6 +8,7 @@ import { appStore, dialogStore } from '$lib/stores';
 import type { Config } from '$lib/types';
 import { DEFAULT_FILE_SIZE_LIMIT_BYTES } from '$lib/utils/file-drop';
 import { useFileDropUpload } from '../use-file-drop-upload.svelte';
+import { t } from '$lib/i18n';
 
 /**
  * A stand-in XHR the test drives by hand: uploads are byte streams with their own
@@ -178,7 +179,7 @@ describe('useFileDropUpload', () => {
         }
         expect(FakeXHR.sent.map((xhr) => xhr.form?.get('relpath')).sort()).toEqual(['a.txt', 'b.txt']);
         expect(onUploaded).toHaveBeenCalledWith(expect.arrayContaining(['a.txt', 'b.txt']));
-        expect(toasts()).toBe('Uploaded 2 files');
+        expect(toasts()).toBe(t('explorer.shared.dropUploaded', { count: 2 }));
         expect(vi.mocked(dialogStore.showToast).mock.calls[0][1]).toBe('success');
         expect(event.preventDefault).toHaveBeenCalled();
     });
@@ -220,7 +221,7 @@ describe('useFileDropUpload', () => {
         await vi.waitFor(() => expect(dialogStore.showConfirm).toHaveBeenCalledTimes(1));
         const question = vi.mocked(dialogStore.showConfirm).mock.calls[0][0];
         expect(question.items).toEqual(['a.txt']);
-        expect(question.message).toContain('1 file is already here');
+        expect(question.message).toContain(t('explorer.shared.dropOverwriteMessage', { count: 1 }));
 
         await vi.waitFor(() => expect(drop.uploading).toBe(false));
         expect(vi.mocked(dialogStore.showConfirm)).toHaveBeenCalledTimes(1); // one question per drop
@@ -228,7 +229,7 @@ describe('useFileDropUpload', () => {
         expect(retry.map((xhr) => xhr.form?.get('relpath'))).toEqual(['a.txt']);
         expect(onUploaded).toHaveBeenCalledTimes(1);
         expect(onUploaded).toHaveBeenCalledWith(expect.arrayContaining(['a.txt', 'b.txt']));
-        expect(toasts()).toBe('Uploaded 2 files');
+        expect(toasts()).toBe(t('explorer.shared.dropUploaded', { count: 2 }));
     });
 
     it('declining the overwrite question aborts the whole drop', async () => {
@@ -246,7 +247,7 @@ describe('useFileDropUpload', () => {
         expect(FakeXHR.sent.some((xhr) => xhr.form?.get('overwrite') === '1')).toBe(false);
         // What already landed is reported as written, not silently kept.
         expect(onUploaded).toHaveBeenCalledWith(['b.txt']);
-        expect(toasts()).toContain('Upload cancelled — 1 file uploaded');
+        expect(toasts()).toContain(t('explorer.shared.dropCancelled', { count: 1 }));
         expect(vi.mocked(dialogStore.showToast).mock.calls[0][1]).toBe('error');
     });
 
@@ -267,7 +268,8 @@ describe('useFileDropUpload', () => {
         expect(FakeXHR.sent).toHaveLength(4);
         expect(FakeXHR.sent.every((xhr) => xhr.aborted)).toBe(true);
         expect(onUploaded).not.toHaveBeenCalled();
-        expect(toasts()).toContain('Upload cancelled');
+        const stem = t('explorer.shared.dropCancelled', { count: 1 }).split('—')[0].trim();
+        expect(toasts()).toContain(stem);
     });
 
     it('names the server reason when a file is refused', async () => {
@@ -276,7 +278,7 @@ describe('useFileDropUpload', () => {
         drop.handleDrop(event);
 
         await vi.waitFor(() => expect(drop.uploading).toBe(false));
-        expect(toasts()).toBe('1 file was not uploaded: write file failed');
+        expect(toasts()).toBe(t('explorer.shared.dropFailed', { count: 1, error: 'write file failed' }));
         expect(vi.mocked(dialogStore.showToast).mock.calls[0][1]).toBe('error');
         expect(onUploaded).not.toHaveBeenCalled();
         expect(drop.filesDone).toBe(0);
@@ -316,7 +318,7 @@ describe('useFileDropUpload', () => {
         // path from File.name — so these land in the directory the list shows.
         expect(FakeXHR.sent.every((xhr) => xhr.form?.get('path') === DIR)).toBe(true);
         expect(onUploaded).toHaveBeenCalledWith(expect.arrayContaining(['notes.txt', 'img.png']));
-        expect(toasts()).toBe('Uploaded 2 files');
+        expect(toasts()).toBe(t('explorer.shared.dropUploaded', { count: 2 }));
     });
 
     it('ignores a second run while one is already in flight', async () => {
@@ -345,7 +347,7 @@ describe('useFileDropUpload', () => {
         await vi.waitFor(() => expect(drop.uploading).toBe(false));
         expect(FakeXHR.sent.map((xhr) => xhr.form?.get('relpath'))).toEqual(['ok.txt']);
         expect(toasts()).toContain('over 20 MB');
-        expect(toasts()).toContain('Uploaded 1 file');
+        expect(toasts()).toContain(t('explorer.shared.dropUploaded', { count: 1 }));
     });
 
     it('leaves a drag that carries no files alone', () => {

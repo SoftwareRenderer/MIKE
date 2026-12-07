@@ -16,6 +16,7 @@ import { SandboxDraftOwner } from '$lib/components/SandboxConfigModal/draft.svel
 import { DOCKER_DEFAULT_CAPABILITIES } from '$lib/components/SandboxConfigModal/capabilities';
 import { projectChanges } from '$lib/components/SandboxConfigModal/drafts';
 import type { Project } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /**
  * The draft the Sandbox Configuration edits. Every section writes this one holder, so the rules that
@@ -136,10 +137,10 @@ describe('the sandbox draft', () => {
             const draft = draftOf(row);
 
             draft.addMount();
-            expect(draft.mountError).toBe('Host path is required');
+            expect(draft.mountError).toBe(t('sandbox.mountHostPathError'));
             draft.newMountHostPath = '/host';
             draft.addMount();
-            expect(draft.mountError).toBe('Container path is required');
+            expect(draft.mountError).toBe(t('sandbox.mountContainerPathError'));
             expect(draft.mounts).toEqual([]);
         });
 
@@ -163,7 +164,7 @@ describe('the sandbox draft', () => {
 
             draft.newContainerPort = '70000';
             draft.addPortForward();
-            expect(draft.portError).toBe('Container port must be between 1 and 65535');
+            expect(draft.portError).toBe(t('sandbox.portRangeError'));
 
             draft.newContainerPort = '80';
             draft.newHostIP = 'saturn.lan';

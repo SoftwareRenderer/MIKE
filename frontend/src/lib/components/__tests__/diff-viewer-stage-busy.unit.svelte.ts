@@ -5,6 +5,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import DiffViewer from '$lib/components/DiffViewer.svelte';
 import type { DiffFile } from '$lib/types/diff';
+import { t } from '$lib/i18n';
 
 vi.mock('svelte/transition', () => ({ slide: vi.fn(), fade: vi.fn() }));
 
@@ -77,7 +78,7 @@ describe('a stage write in flight in the diff panel', () => {
     it('names the wait once for the controls the ring replaced', () => {
         const { container } = open({ pendingPaths: new Set(['pending.ts']), busyLabel: 'Staging changes...' });
 
-        expect(container.querySelector('#diff-stage-busy')?.textContent).toBe('Staging changes...');
+        expect(container.querySelector('#diff-stage-busy')?.textContent).toBe(t('diff.stagingBusy'));
         expect(stageBtnFor(container, 'pending.ts')!.getAttribute('aria-describedby')).toBe('diff-stage-busy');
     });
 

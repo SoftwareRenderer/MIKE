@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { errorText } from '$lib/utils/error-text';
+import { t } from '$lib/i18n';
 
 /** The shape `apiFetch` throws when a request got no answer: a plain `Error` wearing `TypeError`. */
 function connectionFailure(): Error {
@@ -10,7 +11,7 @@ function connectionFailure(): Error {
 
 describe('errorText', () => {
     it('says a connection failure as its sentence, without the class name in front', () => {
-        expect(errorText(connectionFailure(), 'Failed to save')).toBe('Connection issue... Please try again');
+        expect(errorText(connectionFailure(), 'Failed to save')).toBe(t('api.noAnswer'));
     });
 
     it('keeps a server refusal sentence exactly as it arrived', () => {
@@ -20,13 +21,13 @@ describe('errorText', () => {
     });
 
     it('answers the fallback when the error carries nothing to say', () => {
-        expect(errorText(new Error(''), 'Failed to save')).toBe('Failed to save');
-        expect(errorText(new Error('   '), 'Failed to save')).toBe('Failed to save');
+        expect(errorText(new Error(''), 'Failed to save')).toBe(t('editor.saveFailed'));
+        expect(errorText(new Error('   '), 'Failed to save')).toBe(t('editor.saveFailed'));
     });
 
     it('answers the fallback for a thrown value that is not an error', () => {
-        expect(errorText(null, 'Failed to save')).toBe('Failed to save');
-        expect(errorText(undefined, 'Failed to save')).toBe('Failed to save');
+        expect(errorText(null, 'Failed to save')).toBe(t('editor.saveFailed'));
+        expect(errorText(undefined, 'Failed to save')).toBe(t('editor.saveFailed'));
         expect(errorText('disk full', 'Failed to save')).toBe('disk full');
     });
 

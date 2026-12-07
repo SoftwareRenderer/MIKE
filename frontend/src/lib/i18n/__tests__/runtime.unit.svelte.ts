@@ -17,7 +17,7 @@ import {
     setLocale,
     t,
 } from '$lib/i18n/runtime.svelte';
-import { en, DEFAULT_LOCALE, type PluralTable } from '$lib/i18n/en';
+import { en, DEFAULT_LOCALE, type MessageKey, type PluralTable } from '$lib/i18n/en';
 import type { Catalog } from '$lib/i18n/catalog';
 import LocaleProbe from './LocaleProbe.svelte';
 
@@ -36,6 +36,17 @@ import LocaleProbe from './LocaleProbe.svelte';
 
 /** Keys seeded into the module-level `en` catalog, removed again afterwards. */
 const seededEn: string[] = [];
+
+/**
+ * The catalog's own template for a key. Where a test's claim is about the runtime — which catalog
+ * answered, whether a `{token}` was reached — the expected side is built from this rather than
+ * retyping the English, so a rewording in `en.ts` stays a data edit.
+ */
+function template(key: MessageKey): string {
+    const value = en[key];
+    if (typeof value !== 'string') throw new Error(`${key} is a plural table, not a template`);
+    return value;
+}
 
 /** Locale fixtures named for the plural categories `Intl` answers with for them. */
 const TWO_FORMS = 'de';
@@ -98,7 +109,7 @@ describe('I18nRuntime (one instance per runtime)', () => {
         expect(runtime.t('nav.board')).toBe('看板');
         // The pack answers one key and not the other — a partially translated
         // pack must degrade per key, not wholesale.
-        expect(runtime.t('common.save')).toBe('Save');
+        expect(runtime.t('common.save')).toBe(t('app.save'));
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0][0]).toContain('common.save');
         expect(String(warn.mock.calls[0][0])).toContain('English');
@@ -185,17 +196,20 @@ describe('the app-wide runtime', () => {
 describe('t()', () => {
     it('answers from the English catalog of record', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        expect(t('time.justNow')).toBe('just now');
-        expect(t('time.yesterdayAt', { time: '3:45 PM' })).toBe('Yesterday at 3:45 PM');
+        expect(t('time.justNow')).toBe(template('time.justNow'));
+        expect(t('time.yesterdayAt', { time: '3:45 PM' }))
+            .toBe(template('time.yesterdayAt').replace('{time}', '3:45 PM'));
         // An empty key is a call-site bug, not a throw and not a blank string.
         expect(i18n.t('')).toBe('');
         warn.mockRestore();
     });
 
     it('interpolates {token} and leaves an unknown token alone', () => {
-        expect(t('time.built', { when: '5m ago' })).toBe('Built 5m ago');
-        expect(t('time.built')).toBe('Built {when}');
-        expect(t('time.built', { time: '3:45 PM' })).toBe('Built {when}');
+        const filled = t('time.built', { when: 'half past nine' });
+        expect(filled).toContain('half past nine');
+        expect(filled).not.toContain('{when}');
+        expect(t('time.built')).toBe(t('time.built', { when: '{when}' }));
+        expect(t('time.built', { time: '3:45 PM' })).toBe(t('time.built', { when: '{when}' }));
     });
 
 });
@@ -268,7 +282,7 @@ describe('catalog lookup', () => {
         setLocale('nb');
         expect(t('time.justNow')).toBe('nettopp');
         setLocale('sv');
-        expect(t('time.justNow')).toBe('just now');
+        expect(t('time.justNow')).toBe(template('time.justNow'));
     });
 
     it('packText() does NOT fall back to English — that is what lets Intl answer', () => {
@@ -278,11 +292,11 @@ describe('catalog lookup', () => {
         expect(packText('time.minuteAgo')).toBeUndefined();
         // …while t() keeps its English fallback, because a caller with no better
         // answer must still render something readable.
-        expect(t('time.minuteAgo', { n: 5 })).toBe('5m ago');
+        expect(t('time.minuteAgo', { n: 5 })).toBe(t('time.minuteAgo', { n: '5' }));
     });
 
     it('answers from the English catalog when no locale is chosen at all', () => {
-        expect(packText('time.justNow')).toBe('just now');
+        expect(packText('time.justNow')).toBe(t('time.justNow'));
         expect(hasKey('time.justNow')).toBe(true);
         expect(hasKey('time.nope')).toBe(false);
     });
@@ -409,7 +423,7 @@ describe('a $derived reader', () => {
     afterEach(() => warn.mockRestore());
 
     it('changes when a pack is installed for the first time', () => {
-        expect(derivedPlain).toBe('Plain message');
+        expect(derivedPlain).toBe(t('i18n.test.plain'));
         setCatalog(TWO_FORMS, { 'i18n.test.plain': '[translated]' });
         expect(derivedPlain).toBe('[translated]');
     });
@@ -423,7 +437,7 @@ describe('a $derived reader', () => {
     });
 
     it('switches plural forms with the locale, not with the catalog it read last', () => {
-        expect(derivedFiles).toBe('3 files');
+        expect(derivedFiles).toBe(t('i18n.test.files', { count: 3 }));
         setCatalog(MANY_FORMS, { 'i18n.test.files': MANY_FORM_TABLE });
         expect(derivedFiles).toBe('[few:3]');
         // The next pack declares only `other`: the same reader degrades, it does not blank.
@@ -434,10 +448,10 @@ describe('a $derived reader', () => {
     it('goes back to English when a pack is dropped, including for keys it never had', () => {
         setCatalog(TWO_FORMS, { 'i18n.test.plain': '[translated]' });
         expect(derivedPlain).toBe('[translated]');
-        expect(derivedFiles).toBe('3 files');
+        expect(derivedFiles).toBe(t('i18n.test.files', { count: 3 }));
         resetToEnglish();
-        expect(derivedPlain).toBe('Plain message');
-        expect(derivedFiles).toBe('3 files');
+        expect(derivedPlain).toBe(t('i18n.test.plain'));
+        expect(derivedFiles).toBe(t('i18n.test.files', { count: 3 }));
         expect(locale.code).toBe(DEFAULT_LOCALE);
     });
 });
@@ -448,7 +462,7 @@ describe('a rendered template', () => {
         const { container } = render(LocaleProbe, { count: 2 });
         const probe = () => container.querySelector('.probe')?.textContent;
 
-        expect(probe()).toBe('2 files');
+        expect(probe()).toBe(t('i18n.test.files', { count: 2 }));
 
         setCatalog(MANY_FORMS, { 'i18n.test.files': MANY_FORM_TABLE });
         await tick();
@@ -461,7 +475,7 @@ describe('a rendered template', () => {
 
         resetToEnglish();
         await tick();
-        expect(probe()).toBe('2 files');
+        expect(probe()).toBe(t('i18n.test.files', { count: 2 }));
         warn.mockRestore();
     });
 
@@ -472,7 +486,7 @@ describe('a rendered template', () => {
         setCatalog(TWO_FORMS, { 'i18n.test.plain': '[not the key this probe reads]' });
         await tick();
 
-        expect(container.querySelector('.probe')?.textContent).toBe('2 files');
+        expect(container.querySelector('.probe')?.textContent).toBe(t('i18n.test.files', { count: 2 }));
         expect(document.documentElement.lang).toBe(TWO_FORMS);
         warn.mockRestore();
     });

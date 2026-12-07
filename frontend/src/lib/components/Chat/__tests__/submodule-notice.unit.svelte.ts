@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
+import { t } from '$lib/i18n';
 
 /**
  * The card a run leaves behind when the person's checkout never fetched a submodule its commit names. What
@@ -60,9 +61,9 @@ describe('the notice of an unfetched submodule', () => {
         mocks.getTaskSubmodules.mockResolvedValue([]);
         const { container } = open();
 
-        await waitFor(() => expect(container.textContent).not.toContain('Reading the project'));
+        await waitFor(() => expect(container.textContent).not.toContain(t('chat.submodules.reading')));
         expect(container.querySelectorAll('.submodule-row')).toHaveLength(0);
-        expect(container.textContent).toContain('Nothing is recorded in the project');
+        expect(container.textContent).toContain(t('chat.submodules.none'));
         // The run's own sentence is the only description left when the listing has none to give.
         expect(container.textContent).toContain('has not fetched 1 submodule');
     });

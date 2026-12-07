@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/svelte';
 import BranchFileBrowser from '$lib/components/BranchFileBrowser.svelte';
+import { t } from '$lib/i18n';
 
 /**
  * The git status letter is the one thing the project explorer adds to a row, and it lives in the
@@ -65,6 +66,6 @@ describe('the project explorer colors its rows from its own git map', () => {
             return el as HTMLElement;
         });
         expect(badge.className).toContain('git-status-modified');
-        expect(badge.getAttribute('aria-label')).toBe('Git status: Modified');
+        expect(badge.getAttribute('aria-label')).toBe(t('explorer.branchFiles.gitStatusAria', { status: 'Modified' }));
     });
 });

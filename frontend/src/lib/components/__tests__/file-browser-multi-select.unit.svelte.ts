@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import FileBrowserView from '$lib/components/FileBrowserView.svelte';
+import { t } from '$lib/i18n';
 
 const ROOT = '/srv/proj';
 const PROJECT = 'proj-7';
@@ -122,9 +123,11 @@ describe('the file list selection', () => {
 
         const barEl = bar(container);
         expect(barEl, 'a selection needs the touch path into its actions').toBeTruthy();
-        expect(barEl!.querySelector('.selection-count')?.textContent).toBe('2 selected');
+        expect(barEl!.querySelector('.selection-count')?.textContent).toBe(t('explorer.shared.selectedCount', { count: 2 }));
         expect([...barEl!.querySelectorAll('button')].map(b => b.getAttribute('aria-label')))
-            .toEqual(['Cut', 'Copy', 'Download as .tar.gz', 'Delete', 'Clear selection']);
+            .toEqual([t('explorer.shared.menuCut'), t('explorer.shared.menuCopy'),
+                t('explorer.shared.menuDownloadArchive'), t('explorer.shared.menuDelete'),
+                t('explorer.shared.selectionClear')]);
     });
 
     it('takes the range between the anchor and the row a shift-click lands on', async () => {
@@ -170,7 +173,7 @@ describe('the file list selection', () => {
         await hold(row);
 
         expect(selectedTitles(container)).toEqual([`${ROOT}/b.txt`]);
-        expect(bar(container)?.querySelector('.selection-count')?.textContent).toBe('1 selected');
+        expect(bar(container)?.querySelector('.selection-count')?.textContent).toBe(t('explorer.shared.selectedCount', { count: 1 }));
 
         // The long press ends in a click, which must not open the row it selected.
         await fireEvent.click(row, { pointerType: 'touch' });

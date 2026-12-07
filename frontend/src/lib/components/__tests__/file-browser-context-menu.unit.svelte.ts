@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import FileBrowserView from '$lib/components/FileBrowserView.svelte';
 import { dialogStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 const ROOT = '/srv/proj';
 const PROJECT = 'proj-7';
@@ -121,8 +122,8 @@ describe('the file list context menu', () => {
 
         await openRowMenu(container, `${ROOT}/a.txt`);
         expect(rowEl(container, `${ROOT}/a.txt`)?.getAttribute('aria-selected')).toBe('true');
-        expect(menuLabels()).toEqual(['Open', 'Open in new window', 'Download', 'Info', 'Cut', 'Copy', 'Rename', 'Delete']);
-        expect(menuEl()?.getAttribute('aria-label')).toBe('File actions');
+        expect(menuLabels()).toEqual([t('explorer.shared.menuOpen'), t('explorer.shared.menuOpenWindow'), t('explorer.shared.menuDownload'), t('explorer.shared.menuInfo'), t('explorer.shared.menuCut'), t('explorer.shared.menuCopy'), t('explorer.shared.menuRename'), t('explorer.shared.menuDelete')]);
+        expect(menuEl()?.getAttribute('aria-label')).toBe(t('explorer.shared.menuAria'));
     });
 
     it('keeps a selection a right-click landed inside', async () => {
@@ -134,7 +135,7 @@ describe('the file list context menu', () => {
         await openRowMenu(container, `${ROOT}/a.txt`);
         expect(rowEl(container, `${ROOT}/b.txt`)?.getAttribute('aria-selected')).toBe('true');
         // A batch of two has no single name to rename, and no single file to download.
-        expect(menuLabels()).toEqual(['Open', 'Open in new window', 'Download as .tar.gz', 'Info', 'Cut', 'Copy', 'Delete']);
+        expect(menuLabels()).toEqual([t('explorer.shared.menuOpen'), t('explorer.shared.menuOpenWindow'), t('explorer.shared.menuDownloadArchive'), t('explorer.shared.menuInfo'), t('explorer.shared.menuCut'), t('explorer.shared.menuCopy'), t('explorer.shared.menuDelete')]);
     });
 
     // fireEvent returns false once the handler has prevented the default, which is what keeps the
@@ -181,13 +182,13 @@ describe('the file list context menu', () => {
 
         await fireEvent.click(rowEl(container, `${ROOT}/a.txt`)!, { ctrlKey: true });
         await openRowMenu(container, `${ROOT}/a.txt`);
-        expect(menuLabels()).toEqual(['Open', 'Open in new window', 'Download', 'Info', 'Cut', 'Copy', 'Rename', 'Delete']);
+        expect(menuLabels()).toEqual([t('explorer.shared.menuOpen'), t('explorer.shared.menuOpenWindow'), t('explorer.shared.menuDownload'), t('explorer.shared.menuInfo'), t('explorer.shared.menuCut'), t('explorer.shared.menuCopy'), t('explorer.shared.menuRename'), t('explorer.shared.menuDelete')]);
 
         menuItem('Copy')!.click();
         await waitFor(() => expect(menuEl()).toBeNull());
 
         await fireEvent.contextMenu(container.querySelector('.file-browser-list')!, { clientX: 60, clientY: 200 });
-        await waitFor(() => expect(menuLabels()).toEqual(['New file', 'New folder', 'Paste into folder']));
+        await waitFor(() => expect(menuLabels()).toEqual([t('explorer.shared.newFileTitle'), t('explorer.shared.newFolder'), t('explorer.shared.menuPaste')]));
     });
 
     it('pastes a folder row into that folder, not into the folder being listed', async () => {
@@ -219,8 +220,8 @@ describe('the file list context menu', () => {
         menuItem('Delete')!.click();
 
         await waitFor(() => expect(dialogStore.confirmationSlot.pending).toBeTruthy());
-        expect(dialogStore.confirmationSlot.pending?.title).toBe('Delete files');
-        expect(dialogStore.confirmationSlot.pending?.message).toBe('Delete these 2 items from disk?');
+        expect(dialogStore.confirmationSlot.pending?.title).toBe(t('explorer.shared.deleteTitle'));
+        expect(dialogStore.confirmationSlot.pending?.message).toBe(t('explorer.shared.deleteMessage', { count: 2 }));
         expect(dialogStore.confirmationSlot.pending?.items).toEqual(['a.txt', 'b.txt']);
         expect(dialogStore.confirmationSlot.pending?.variant).toBe('destructive');
         expect(posts, 'nothing is removed before the answer').toEqual([]);
@@ -230,7 +231,7 @@ describe('the file list context menu', () => {
         expect(posts.find(p => p.pathname === '/api/fs/delete')!.body).toEqual({
             paths: [`${ROOT}/a.txt`, `${ROOT}/b.txt`],
         });
-        await waitFor(() => expect(dialogStore.toast?.message).toBe('Deleted 2 items'));
+        await waitFor(() => expect(dialogStore.toast?.message).toBe(t('explorer.shared.deletedCount', { count: 2 })));
     });
 
     it('leaves the files alone when the confirmation is refused', async () => {
@@ -277,7 +278,7 @@ describe('the file list context menu', () => {
         await answerDialog(true);
 
         await waitFor(() => expect(dialogStore.toast?.type).toBe('error'));
-        expect(dialogStore.toast?.message).toBe('1 item was not changed: it no longer exists');
+        expect(dialogStore.toast?.message).toBe(t('explorer.shared.opsFailed', { count: 1, error: 'it no longer exists' }));
     });
 });
 
@@ -306,7 +307,7 @@ describe('adding something to the folder the file list shows', () => {
 
         await openEmptyAreaMenu(container);
 
-        expect(menuLabels()).toEqual(['New file', 'New folder']);
+        expect(menuLabels()).toEqual([t('explorer.shared.newFileTitle'), t('explorer.shared.newFolder')]);
     });
 
     it('writes the file it is named into the folder being listed', async () => {
@@ -408,10 +409,10 @@ describe('opening a row in a new window', () => {
         await enterFolder(container, `${ROOT}/src`);
 
         await openRowMenu(container, ROOT);
-        expect(menuLabels()).not.toContain('Open in new window');
-        expect(menuLabels()).not.toContain('Download');
-        expect(menuLabels()).not.toContain('Download as .tar.gz');
-        expect(menuLabels()).not.toContain('Info');
+        expect(menuLabels()).not.toContain(t('explorer.shared.menuOpenWindow'));
+        expect(menuLabels()).not.toContain(t('explorer.shared.menuDownload'));
+        expect(menuLabels()).not.toContain(t('explorer.shared.menuDownloadArchive'));
+        expect(menuLabels()).not.toContain(t('explorer.shared.menuInfo'));
 
         const press = await middlePress(rowEl(container, ROOT)!);
 

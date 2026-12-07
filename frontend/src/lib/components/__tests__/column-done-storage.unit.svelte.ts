@@ -137,7 +137,7 @@ describe('the worktree figure inside the disclosure', () => {
 
         const tip = tooltip(container);
         expect(tip?.textContent).toContain('42%');
-        expect(tip?.textContent).toContain('Tasks: 12 GB in 8 worktrees');
+        expect(tip?.textContent).toContain(t('board.column.storageTasks', { size: '12 GB', count: 8 }));
         expect(tip?.querySelectorAll('div').length).toBe(2);
     });
 
@@ -159,7 +159,7 @@ describe('the worktree figure inside the disclosure', () => {
         const { container } = renderColumn('done', 'p1');
         await fireEvent.click(count(container) as HTMLElement);
 
-        expect(tooltip(container)?.textContent).toContain('Tasks: 512 B in 1 worktree');
+        expect(tooltip(container)?.textContent).toContain(t('board.column.storageTasks', { size: '512 B', count: 1 }));
     });
 
     // The figure belongs to a project, not to the server. What another board was told is nothing to

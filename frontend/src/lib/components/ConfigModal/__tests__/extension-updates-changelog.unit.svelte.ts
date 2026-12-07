@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
+import { t } from '$lib/i18n';
 import ExtensionUpdatesPanel from '../ExtensionUpdatesPanel.svelte';
 import type { ExtensionUpdate } from '$lib/types';
 
@@ -67,7 +68,7 @@ describe('the changelog of an available update', () => {
         const changelog = row(container, 'changelog-ext').querySelector('.update-changelog') as HTMLElement;
         expect(changelog).toBeTruthy();
         expect(changelog.querySelector('.update-changelog-title')?.textContent)
-            .toBe('Changes since 1.0.0:');
+            .toBe(t('settings.extensions.changesSince', { version: '1.0.0' }));
 
         const items = [...changelog.querySelectorAll('.update-changelog-item')];
         expect(items).toHaveLength(2);

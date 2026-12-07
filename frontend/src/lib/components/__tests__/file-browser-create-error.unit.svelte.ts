@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import TaskFileBrowser from '$lib/components/TaskFileBrowser.svelte';
 import BranchFileBrowser from '$lib/components/BranchFileBrowser.svelte';
+import { t } from '$lib/i18n';
 
 /**
  * A creation that the server refuses has to be said out loud. Both browsers write the failure to
@@ -105,7 +106,7 @@ describe('a refused create names its reason in both file browsers', () => {
         const { container } = render(TaskFileBrowser, { props: taskProps });
         await create(container, 'Create new folder', 'src');
 
-        await waitFor(() => expect(errorText(container)).toContain('Failed to create folder'));
+        await waitFor(() => expect(errorText(container)).toContain(t('explorer.shared.errCreateFolder')));
         expect(calls.find(c => c.startsWith('/api/fs/mkdir'))).toContain(`task=${TASK}`);
     });
 

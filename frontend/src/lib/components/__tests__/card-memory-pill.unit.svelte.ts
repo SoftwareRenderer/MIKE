@@ -45,6 +45,7 @@ beforeAll(() => {
 
 import Card from '$lib/components/Card.svelte';
 import type { Task } from '$lib/types';
+import { t } from '$lib/i18n';
 
 const task = (over: Partial<Task> = {}): Task => ({
     id: 'card-1',
@@ -101,14 +102,14 @@ describe("the card's out-of-memory pill", () => {
     it('marks the card whose run reached the project limit', async () => {
         projectWithLimit(1024);
         const container = renderCard(task());
-        expect(container.querySelector('.oom-badge')?.textContent).toContain('Out of memory');
+        expect(container.querySelector('.oom-badge')?.textContent).toContain(t('board.badge.outOfMemory'));
     });
 
     it('says on hover what the run cost', async () => {
         projectWithLimit(1024);
         const container = renderCard(task({ sandbox_oom_kills: 2 }));
         expect((container.querySelector('.oom-badge') as HTMLElement).title)
-            .toContain('2 processes were killed');
+            .toContain(t('memory.alert.kills', { count: 2 }));
     });
 
     it('says nothing once the limit is raised above that peak', async () => {

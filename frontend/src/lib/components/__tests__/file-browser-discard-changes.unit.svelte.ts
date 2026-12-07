@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import BranchFileBrowser from '$lib/components/BranchFileBrowser.svelte';
 import { dialogStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 /**
  * The project explorer offers a discard the host decides on: the listing knows the rows, only the host knows
@@ -123,8 +124,8 @@ describe('the project explorer asks before it throws a file away', () => {
         await openRowMenu(container, 'tracked.txt');
 
         expect(menuLabels()).toEqual([
-            'Open', 'Open in new window', 'Download', 'Info',
-            'Cut', 'Copy', 'Rename', 'Discard changes', 'Delete',
+            t('explorer.shared.menuOpen'), t('explorer.shared.menuOpenWindow'), t('explorer.shared.menuDownload'), t('explorer.shared.menuInfo'),
+            t('explorer.shared.menuCut'), t('explorer.shared.menuCopy'), t('explorer.shared.menuRename'), t('explorer.shared.menuDiscard'), t('explorer.shared.menuDelete'),
         ]);
     });
 
@@ -133,7 +134,7 @@ describe('the project explorer asks before it throws a file away', () => {
 
         for (const name of ['scratch.txt', 'added.txt', 'src']) {
             await openRowMenu(container, name);
-            expect(menuLabels(), name).not.toContain('Discard changes');
+            expect(menuLabels(), name).not.toContain(t('explorer.shared.menuDiscard'));
             await fireEvent.keyDown(menuEl()!, { key: 'Escape' });
         }
         // The folder row does carry a letter, from its child — the row's shape is what refuses it.
@@ -150,9 +151,10 @@ describe('the project explorer asks before it throws a file away', () => {
         menuItem('Discard changes')!.click();
 
         await waitFor(() => expect(dialogStore.confirmationSlot.pending).toBeTruthy());
-        expect(dialogStore.confirmationSlot.pending?.title).toBe('Discard changes?');
+        // git.discardTitle, not settings.discardTitle: this is the branch browser's discard.
+        expect(dialogStore.confirmationSlot.pending?.title).toBe(t('git.discardTitle'));
         expect(dialogStore.confirmationSlot.pending?.message)
-            .toBe('Every file goes back to its last commit. Uncommitted changes in them are lost.');
+            .toBe(t('git.discardTrackedMessage'));
         expect(dialogStore.confirmationSlot.pending?.items).toEqual(['tracked.txt', 'other.txt']);
         expect(dialogStore.confirmationSlot.pending?.variant).toBe('destructive');
         expect(posts, 'nothing is written before the answer').toEqual([]);
@@ -162,7 +164,7 @@ describe('the project explorer asks before it throws a file away', () => {
         await waitFor(() => expect(posts.length).toBe(1));
         expect(posts[0].pathname).toBe(`/api/projects/${PROJECT}/git/discard`);
         expect(posts[0].body.paths).toEqual(['tracked.txt', 'other.txt']);
-        await waitFor(() => expect(dialogStore.toast?.message).toBe('2 files discarded'));
+        await waitFor(() => expect(dialogStore.toast?.message).toBe(t('git.discardedCount', { count: 2 })));
     });
 
     it('loses the letter of a row whose changes went back to HEAD', async () => {
@@ -202,7 +204,7 @@ describe('the project explorer asks before it throws a file away', () => {
         await answerDialog(true);
 
         await waitFor(() => expect(dialogStore.toast?.type).toBe('error'));
-        expect(dialogStore.toast?.message).toBe('1 file was not discarded — path is in a submodule');
+        expect(dialogStore.toast?.message).toBe(t('git.discardFailedCount', { count: 1, error: 'path is in a submodule' }));
         await waitFor(() => expect(badgeOf(container, 'tracked.txt')).toBeNull());
         expect(badgeOf(container, 'other.txt')).toBe('M');
     });
@@ -226,7 +228,7 @@ describe('the project explorer asks before it throws a file away', () => {
         await fireEvent.click(rowEl(container, 'scratch.txt')!, { ctrlKey: true });
         await openRowMenu(container, 'tracked.txt');
 
-        expect(menuLabels()).not.toContain('Discard changes');
-        expect(menuLabels()).toContain('Delete');
+        expect(menuLabels()).not.toContain(t('explorer.shared.menuDiscard'));
+        expect(menuLabels()).toContain(t('explorer.shared.menuDelete'));
     });
 });

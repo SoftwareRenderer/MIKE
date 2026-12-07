@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/svelte';
 import FileInfoModal from '$lib/components/FileInfoModal.svelte';
 import { setCsrfToken } from '$lib/api';
+import { t } from '$lib/i18n';
 
 /**
  * What the Info dialog must get right: every asked path keeps its own row even when the file is gone, a
@@ -69,15 +70,15 @@ describe('the rows', () => {
         expect(cells(0)[0]).toContain(SRC + '/main.go');
         expect(cells(0)[0]).toContain('0640');
         expect(cells(0)[0]).toContain('text/plain');
-        expect(cells(0)[1]).toBe('File');
+        expect(cells(0)[1]).toBe(t('explorer.fileInfo.kindFile'));
         expect(cells(0)[2]).toBe('2.0 KB');
         expect(cells(0)[3]).not.toBe('');
 
-        expect(cells(1)[1]).toBe('Folder');
+        expect(cells(1)[1]).toBe(t('explorer.fileInfo.kindFolder'));
         expect(cells(1)[2]).toContain('140 B');
-        expect(cells(1)[2]).toContain('3 items');
+        expect(cells(1)[2]).toContain(t('explorer.fileInfo.entries', { count: 3 }));
 
-        expect(cells(2)[1]).toBe('Not found');
+        expect(cells(2)[1]).toBe(t('explorer.fileInfo.kindMissing'));
         expect(cells(2)[2]).toBe('');
         expect(cells(2)[3]).toBe('');
         expect(getByTitle(SRC + '/main.go')).toBeTruthy();
@@ -98,10 +99,10 @@ describe('the rows', () => {
         const { summary } = await open();
 
         // 2048 + 140 bytes, one folder, one row the server could not find.
-        expect(summary()).toContain('3 items');
+        expect(summary()).toContain(t('explorer.fileInfo.entries', { count: 3 }));
         expect(summary()).toContain('2.1 KB');
-        expect(summary()).toContain('1 folder');
-        expect(summary()).toContain('1 not found');
+        expect(summary()).toContain(t('explorer.fileInfo.folders', { count: 1 }));
+        expect(summary()).toContain(t('explorer.fileInfo.missing', { count: 1 }));
     });
 
     it('marks a folder whose walk ran out as a floor, in its row and in the line above it', async () => {
@@ -109,9 +110,9 @@ describe('the rows', () => {
         const { cells, summary, nameAt } = await open({ paths: ['/w/huge'] });
 
         expect(nameAt(0)).toBe('huge');
-        expect(cells(0)[2]).toContain('at least 1.0 MB');
+        expect(cells(0)[2]).toContain(t('explorer.fileInfo.atLeast', { size: '1.0 MB' }));
         // Said twice on purpose: once about the folder, once about the selection built from it.
-        expect(summary()).toContain('at least 1.0 MB');
+        expect(summary()).toContain(t('explorer.fileInfo.atLeast', { size: '1.0 MB' }));
     });
 
     it('marks the rows git excludes, which the caller knows and this route never asks', async () => {
@@ -119,7 +120,7 @@ describe('the rows', () => {
         const { cells, nameAt } = await open({ paths: [SRC], ignored: { [SRC]: true } });
 
         expect(nameAt(0)).toBe('dist');
-        expect(cells(0)[1]).toContain('Git-ignored');
+        expect(cells(0)[1]).toContain(t('explorer.fileInfo.ignored'));
     });
 
     it('says nothing about a row the server could not state, or price as a file', async () => {
@@ -130,11 +131,11 @@ describe('the rows', () => {
         const { cells, nameAt } = await open({ paths: ['/w/wedged', '/w/pipe'] });
 
         expect(nameAt(0)).toBe('wedged');
-        expect(cells(0)[1]).toBe('Unknown');
+        expect(cells(0)[1]).toBe(t('explorer.fileInfo.kindUnknown'));
         expect(cells(0)[2]).toBe('');
         expect(cells(0)[3]).toBe('');
         expect(nameAt(1)).toBe('pipe');
-        expect(cells(1)[1]).toBe('Other');
+        expect(cells(1)[1]).toBe(t('explorer.fileInfo.kindOther'));
         expect(cells(1)[2]).toBe('');
     });
 

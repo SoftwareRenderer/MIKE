@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { apiFetch, setCsrfToken, registerSetHttpReachable, isAborted, RequestAborted, ConnectionFailure } from '../helpers';
 import { isTransientError } from '../queue';
+import { t } from '$lib/i18n';
 
 /**
  * `apiFetch` is the one reader of every API call's failure, so the two ways a request can end are decided
@@ -83,7 +84,7 @@ describe('apiFetch failure classification', () => {
 
         expect(err).toBeInstanceOf(ConnectionFailure);
         expect(isAborted(err)).toBe(false);
-        expect((err as Error).message).toContain('Connection issue');
+        expect((err as Error).message).toContain(t('api.noAnswer'));
         expect(reachabilityReports).toEqual([false]);
         // The cause survives, so the raw TypeError is still reachable in a debugger and in console output.
         expect((err as any).cause?.name).toBe('TypeError');

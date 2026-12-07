@@ -8,6 +8,7 @@ vi.mock('$lib/stores', () => ({ appStore: { config: null } }));
 
 import TopBar from '$lib/components/App/TopBar.svelte';
 import type { Project } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /**
  * THE REVIEW BADGE ON THE MENU BUTTON.
@@ -68,21 +69,21 @@ describe('the menu button’s Review badge', () => {
         const { container } = renderBar(1);
         const el = badge(container);
         expect(el?.textContent?.trim()).toBe('1');
-        expect(el?.getAttribute('aria-label')).toBe('1 task waiting in Review');
-        expect(el?.getAttribute('title')).toBe('1 task waiting in Review');
+        expect(el?.getAttribute('aria-label')).toBe(t('notify.review.many', { count: 1 }));
+        expect(el?.getAttribute('title')).toBe(t('notify.review.many', { count: 1 }));
     });
 
     it('shows the count and names it: several tasks', () => {
         const { container } = renderBar(7);
         expect(badge(container)?.textContent?.trim()).toBe('7');
-        expect(badge(container)?.getAttribute('aria-label')).toBe('7 tasks waiting in Review');
+        expect(badge(container)?.getAttribute('aria-label')).toBe(t('notify.review.many', { count: 7 }));
     });
 
     it('draws 99+ and names the true total', () => {
         const { container } = renderBar(127);
         const el = badge(container);
         expect(el?.textContent?.trim()).toBe('99+');
-        expect(el?.getAttribute('aria-label')).toBe('127 tasks waiting in Review');
+        expect(el?.getAttribute('aria-label')).toBe(t('notify.review.many', { count: 127 }));
     });
 
     it('sits beside the button, so the button’s own label does not hide it', () => {
@@ -90,6 +91,6 @@ describe('the menu button’s Review badge', () => {
         const el = badge(container);
         expect(el).not.toBeNull();
         expect(el?.closest('button')).toBeNull();
-        expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('Open menu');
+        expect(container.querySelector('button')?.getAttribute('aria-label')).toBe(t('app.sidebar.openMenuAria'));
     });
 });

@@ -9,6 +9,7 @@ import {
     formatForwardPorts,
     formatAssignedHost,
 } from '$lib/utils/sandbox-ports';
+import { t } from '$lib/i18n';
 
 // Same cases as backend/types/validate_test.go: the field means the same thing on both
 // sides, or a saved value reads differently in Settings than it publishes.
@@ -61,11 +62,11 @@ describe('portRowError', () => {
     });
     it('accepts the number a number input yields', () => {
         expect(portRowError(3000, '')).toBe('');
-        expect(portRowError(0, '')).toContain('Container port');
+        expect(portRowError(0, '')).toContain(t('sandbox.containerPort'));
     });
 
     it.each(['', '0', '65536', '-1', 'abc'])('rejects container port %j', container => {
-        expect(portRowError(container, '')).toContain('Container port');
+        expect(portRowError(container, '')).toContain(t('sandbox.containerPort'));
     });
     it('rejects an interface that is not an IP address', () => {
         expect(portRowError('3000', 'saturn.lan')).toContain('IP address');

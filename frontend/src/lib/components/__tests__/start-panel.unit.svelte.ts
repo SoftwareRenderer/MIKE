@@ -3,6 +3,7 @@ import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import StartPanel from '../Chat/StartPanel.svelte';
 import { appStore } from '$lib/stores';
 import type { Provider } from '$lib/types';
+import { t } from '$lib/i18n';
 
 const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 const WIN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
@@ -47,7 +48,7 @@ describe('StartPanel rendering', () => {
     it('offers a Start Task button', () => {
         const { button } = renderPanel();
         expect(button()).toBeTruthy();
-        expect(button()?.textContent).toContain('Start Task');
+        expect(button()?.textContent).toContain(t('chat.start.button'));
     });
 
     it('starts the task when the button is clicked', async () => {
@@ -66,11 +67,11 @@ describe('StartPanel rendering', () => {
     });
 
     it('names the current operating mode on the toggle', () => {
-        expect(renderPanel(null, { operatingMode: 'act' }).modeToggle()?.textContent).toContain('Act');
+        expect(renderPanel(null, { operatingMode: 'act' }).modeToggle()?.textContent).toContain(t('chat.mode.act'));
         cleanup();
-        expect(renderPanel(null, { operatingMode: 'plan' }).modeToggle()?.textContent).toContain('Plan');
+        expect(renderPanel(null, { operatingMode: 'plan' }).modeToggle()?.textContent).toContain(t('chat.mode.plan'));
         cleanup();
-        expect(renderPanel(null, { operatingMode: 'explore' }).modeToggle()?.textContent).toContain('Explore');
+        expect(renderPanel(null, { operatingMode: 'explore' }).modeToggle()?.textContent).toContain(t('chat.mode.explore'));
     });
 
     it('switches the operating mode from the toggle', async () => {
@@ -87,7 +88,7 @@ describe('StartPanel rendering', () => {
     it('disables the button while starting and says so', () => {
         const { button } = renderPanel(null, { isStarting: true });
         expect(button()?.disabled).toBe(true);
-        expect(button()?.textContent).toContain('Starting...');
+        expect(button()?.textContent).toContain(t('chat.start.starting'));
         expect(button()?.querySelector('.spinner')).toBeTruthy();
     });
 
@@ -104,7 +105,7 @@ describe('StartPanel start-task key hint', () => {
         vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WIN_UA);
         const { button, keyHint } = renderPanel();
         expect(keyHint()?.textContent).toBe('Ctrl+Enter');
-        expect(button()?.getAttribute('title')).toBe('Start the AI task (Ctrl+Enter)');
+        expect(button()?.getAttribute('title')).toBe(t('chat.start.titleWithShortcut', { shortcut: 'Ctrl+Enter' }));
     });
 
     it('shows the platform default keycap: Cmd+Enter on Mac', () => {
@@ -117,20 +118,20 @@ describe('StartPanel start-task key hint', () => {
         vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WIN_UA);
         const { keyHint, button } = renderPanel({ keyboard_shortcuts: { start_task: 'shift+enter' } });
         expect(keyHint()?.textContent).toBe('Shift+Enter');
-        expect(button()?.getAttribute('title')).toBe('Start the AI task (Shift+Enter)');
+        expect(button()?.getAttribute('title')).toBe(t('chat.start.titleWithShortcut', { shortcut: 'Shift+Enter' }));
     });
 
     it('hides the keycap when the user hid hints (tooltip keeps the shortcut)', () => {
         vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WIN_UA);
         const { button, keyHint } = renderPanel({ keyboard_shortcuts: { hide_hints: true } });
         expect(keyHint()).toBeNull();
-        expect(button()?.getAttribute('title')).toBe('Start the AI task (Ctrl+Enter)');
+        expect(button()?.getAttribute('title')).toBe(t('chat.start.titleWithShortcut', { shortcut: 'Ctrl+Enter' }));
     });
 
     it('shows no keycap or shortcut in the tooltip when the binding is disabled', () => {
         vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WIN_UA);
         const { button, keyHint } = renderPanel({ keyboard_shortcuts: { start_task: '' } });
         expect(keyHint()).toBeNull();
-        expect(button()?.getAttribute('title')).toBe('Start the AI task');
+        expect(button()?.getAttribute('title')).toBe(t('chat.start.title'));
     });
 });

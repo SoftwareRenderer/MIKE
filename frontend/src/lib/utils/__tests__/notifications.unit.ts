@@ -7,6 +7,7 @@ import {
     dismissBrowserNotification,
     watchNotificationClicks,
 } from '$lib/utils/notifications';
+import { t } from '$lib/i18n';
 
 afterEach(() => {
     restoreLocation?.();
@@ -128,7 +129,7 @@ describe('showBrowserNotification', () => {
         expect(showBrowserNotification({ title: 'Fix the diff', body: 'proj · waiting in Review', tag: 'mike-task:t1' })).toBe(true);
         expect(posted).toHaveLength(1);
         expect(posted[0].title).toBe('Fix the diff');
-        expect(posted[0].options.body).toBe('proj · waiting in Review');
+        expect(posted[0].options.body).toBe(t('notify.review.body', { project: 'proj' }));
         expect(posted[0].options.tag).toBe('mike-task:t1');
     });
 

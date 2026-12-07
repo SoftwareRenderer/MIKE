@@ -6,6 +6,7 @@ import ConfirmationDialog from '$lib/components/ConfirmationDialog.svelte';
 import { dialogStore } from '$lib/stores';
 import { i18n } from '$lib/i18n/runtime.svelte';
 import { DEFAULT_LOCALE } from '$lib/i18n/en';
+import { t } from '$lib/i18n';
 
 // Svelte 5 effects flush on the microtask queue.
 async function flush() {
@@ -51,7 +52,7 @@ describe('ContextUsage cancelling a running summarization', () => {
         await fireEvent.click(spinner);
         await flush();
 
-        expect(ask.textContent).toContain('Cancel Summarization');
+        expect(ask.textContent).toContain(t('chat.compress.cancelTitle'));
         expect(calls.onSummarizeCancel).not.toHaveBeenCalled();
 
         await fireEvent.click(answerButton(ask, 'Cancel summarization'));
@@ -99,7 +100,7 @@ describe('ContextUsage cancelling a running summarization', () => {
         await flush();
 
         expect(dialogStore.confirmationSlot.pending).toBeNull();
-        expect(ask.textContent).not.toContain('Cancel Summarization');
+        expect(ask.textContent).not.toContain(t('chat.compress.cancelTitle'));
     });
 
     it('still starts a summarization on a click that is not a cancellation', async () => {

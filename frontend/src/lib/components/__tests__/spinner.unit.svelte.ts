@@ -10,6 +10,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
 import Spinner from '$lib/components/Spinner.svelte';
+import { t } from '$lib/i18n';
 
 afterEach(cleanup);
 
@@ -20,7 +21,7 @@ describe('Spinner', () => {
         const { container } = render(Spinner, { props: { label: 'Loading conversation…' } });
         expect(ring(container).getAttribute('role')).toBe('status');
         expect(ring(container).hasAttribute('aria-hidden')).toBe(false);
-        expect(ring(container).querySelector('.sr-only')?.textContent).toBe('Loading conversation…');
+        expect(ring(container).querySelector('.sr-only')?.textContent).toBe(t('chat.entries.loading'));
     });
 
     it('says nothing when the text beside it already says the state', () => {

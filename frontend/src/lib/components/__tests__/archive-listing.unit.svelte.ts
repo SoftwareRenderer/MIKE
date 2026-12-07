@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import ArchiveViewer from '$lib/components/ArchiveViewer.svelte';
 import { setCsrfToken } from '$lib/api';
+import { t } from '$lib/i18n';
 
 /**
  * What the pane must get right: the three things on every row — name, size, date — that a folder row is not
@@ -59,7 +60,7 @@ describe('the listing', () => {
         expect(cells(rows[2])[1]).toBe('2.0 KB');
         expect(cells(rows[2])[2]).not.toBe('');
         // The columns are named, because a bare number in a table answers nothing.
-        expect([...container.querySelectorAll('thead th')].map(th => th.textContent)).toEqual(['Name', 'Size', 'Modified']);
+        expect([...container.querySelectorAll('thead th')].map(th => th.textContent)).toEqual([t('explorer.archive.name'), t('explorer.archive.size'), t('explorer.archive.modified')]);
     });
 
     it('asks for the task worktree it was handed', async () => {

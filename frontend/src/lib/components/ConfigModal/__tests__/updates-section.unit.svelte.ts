@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
 import type { UpdateStatus } from '$lib/types';
+import { t } from '$lib/i18n';
 
 // An install that takes its own releases gets the buttons; one whose release is managed elsewhere gets the
 // sentence naming who manages it, and nothing else. The service is real; the network and IndexedDB are not.
@@ -79,7 +80,7 @@ describe('a packaged install', () => {
         const download = container.querySelector<HTMLButtonElement>('[data-testid="update-download"]');
         expect(download).toBeTruthy();
         expect(download?.disabled).toBe(false);
-        expect(container.textContent).toContain('Release 1.4.2 is available');
+        expect(container.textContent).toContain(t('updates.available', { version: '1.4.2' }));
     });
 
     it('refuses to start a second download while the server is preparing one', () => {
@@ -91,7 +92,10 @@ describe('a packaged install', () => {
         const { container } = open({ note: 'release 1.4.2 names no archive for linux/arm64' });
         const verdict = container.querySelector('[data-testid="update-verdict"]');
         expect(verdict?.textContent).toContain('names no archive');
-        expect(verdict?.textContent).not.toContain('is the latest release');
+        // The only sentence that says there is nothing to do; its stem is read off the key rather than
+            // quoted, since the version in it is what varies.
+            const upToDate = t('updates.upToDate', { version: '0' }).split('\u2014')[0].trim();
+            expect(verdict?.textContent).not.toContain(upToDate);
     });
 
     it('says the row has no verdict until a check has produced a version', () => {
@@ -111,10 +115,11 @@ describe('a release that is downloaded and waiting', () => {
     it('says what is on disk and what installing it would touch', () => {
         const { container } = open({ prepared_version: '1.4.2', prepared_bytes: 4096, prepared_files: 12 });
         const card = container.querySelector('[data-testid="update-prepared"]');
-        expect(card?.textContent).toContain('1.4.2 is downloaded and verified');
+        expect(card?.textContent).toContain(t('updates.prepared', { version: '1.4.2' }));
         expect(card?.textContent).toContain('4.0 KB');
         expect(card?.textContent).toContain('12');
-        expect(card?.textContent).not.toContain('0 files');
+        // A release holding no files says so with the count, and shows no file line at all.
+        expect(card?.textContent).not.toContain(t('updates.preparedFiles', { files: 0 }));
     });
 
     it('offers Install as the only way the files change', async () => {
@@ -149,7 +154,7 @@ describe('staged and waiting for a restart', () => {
         const { container } = open({ staged_version: '1.4.2', backup_path: '/opt/mike/.update-backup' });
         expect(container.textContent).toContain('1.4.2 is on disk');
         expect(container.textContent).toContain('/opt/mike/.update-backup');
-        expect(container.textContent).toContain('Rolling back is manual');
+        expect(container.textContent).toContain(t('updates.rollback'));
     });
 
     it('applies it only when asked', async () => {
@@ -163,7 +168,7 @@ describe('staged and waiting for a restart', () => {
     it('says the server is going down, and stops offering the button', async () => {
         updateCheck.lastRestart = { restarting: true, applies: '1.4.2' };
         const { container } = open({ staged_version: '1.4.2' });
-        await waitFor(() => expect(container.textContent).toContain('The server is restarting'));
+        await waitFor(() => expect(container.textContent).toContain(t('updates.restarting')));
         expect(container.querySelector('[data-testid="update-restart"]')).toBeNull();
     });
 
@@ -182,7 +187,7 @@ describe('who decided', () => {
         expect(toggle?.disabled).toBe(true);
         expect(toggle?.getAttribute('aria-checked')).toBe('false');
         expect(container.querySelector('[data-testid="update-managed"]')?.textContent)
-            .toContain('Updates are managed by your administrator');
+            .toContain(t('updates.managed'));
         expect(container.querySelector('[data-testid="update-check-now"]')).toBeNull();
         expect(container.querySelector('[data-testid="update-download"]')).toBeNull();
         expect(container.querySelector('[data-testid="update-install"]')).toBeNull();

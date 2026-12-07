@@ -3,6 +3,7 @@ import { render } from '@testing-library/svelte';
 
 import Sidebar from '$lib/components/App/Sidebar.svelte';
 import type { Project } from '$lib/types';
+import { t } from '$lib/i18n';
 
 vi.mock('$lib/components/Icon.svelte', () => ({
     default: () => '',
@@ -96,8 +97,8 @@ describe('the project row’s badges', () => {
         });
 
         expect(container.querySelector('.project-item-wrapper.has-review')).toBeTruthy();
-        expect(container.querySelector('.project-item')?.getAttribute('title') ?? '')
-            .toContain('available for review');
+        expect(container.querySelector('.project-item')?.getAttribute('title'))
+            .toBe(t('app.sidebar.reviewTitle', { name: 'alpha', count: 1 }));
     });
 
     it('warns in the collapsed abbreviation what sandboxing the row declined', () => {
@@ -164,7 +165,7 @@ describe('a project row whose clone stopped', () => {
         const { container } = renderSidebar({ projects: [makeProject('clone-pending-3', 'repo', { cloning: true, cloneProgress: 0 })] });
 
         const row = container.querySelector('.project-item') as HTMLElement;
-        expect(row.getAttribute('title')).toBe('Cloning repository...');
+        expect(row.getAttribute('title')).toBe(t('app.sidebar.cloningNoPercentTitle'));
         const track = container.querySelector('.clone-progress') as HTMLElement;
         expect(track.className).toContain('indeterminate');
         expect(track.getAttribute('aria-valuenow')).toBeNull();

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({ showConfirm: vi.fn() }));
 vi.mock('$lib/stores', () => ({ dialogStore: { showConfirm: (...args: unknown[]) => mocks.showConfirm(...args) } }));
 
 import { registerUnsavedEdit, confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
+import { t } from '$lib/i18n';
 
 // The registrations of the current test. The registry is module state, so a registration left behind would
 // ask during the tests that follow.
@@ -52,8 +53,8 @@ describe('confirmDiscardUnsavedEdits', () => {
         expect(mocks.showConfirm).toHaveBeenCalledTimes(1);
         const asked = mocks.showConfirm.mock.calls[0][0] as { confirmText: string; cancelText: string };
         // Discard confirms; keeping the edit is the named cancel.
-        expect(asked.confirmText).toBe('Discard');
-        expect(asked.cancelText).toBe('Keep editing');
+        expect(asked.confirmText).toBe(t('app.discard'));
+        expect(asked.cancelText).toBe(t('app.keepEditing'));
     });
 
     it('returns the answer the dialog gave', async () => {

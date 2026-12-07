@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, fireEvent, cleanup, screen } from '@testing-library/svelte';
 import HelpIcon from '$lib/components/ConfigModal/HelpIcon.svelte';
+import { t } from '$lib/i18n';
 
 const TIP = 'Max tasks running concurrently on this provider; also caps in-flight LLM requests to this number.';
 
@@ -143,7 +144,7 @@ describe('HelpIcon — touch devices (press to show tooltip)', () => {
     it('switches back to the native title span when hover support returns', async () => {
         const stub = stubTouch(true);
         const { container } = renderIcon();
-        expect(container.querySelector('.help-icon')?.getAttribute('aria-label')).toBe('Concurrency help');
+        expect(container.querySelector('.help-icon')?.getAttribute('aria-label')).toBe(t('settings.help.aria', { label: 'Concurrency' }));
 
         stub.setTouch(false);
         await flush();

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { gitStatusLabel, gitStatusClass, gitStatusColor, gitStatusPriority, gitStatusAbsentFromHead } from '../git-status';
+import { t } from '$lib/i18n';
 
 /** vitest runs with cwd=frontend. The palette this module hands out is declared there. */
 const APP_CSS = join(process.cwd(), 'src', 'app.css');
@@ -13,13 +14,13 @@ function declaredGitTokens(): Set<string> {
 
 describe('gitStatusLabel', () => {
     it('names every letter git reports for a changed path', () => {
-        expect(gitStatusLabel('M')).toBe('Modified');
-        expect(gitStatusLabel('A')).toBe('Added');
-        expect(gitStatusLabel('D')).toBe('Deleted');
-        expect(gitStatusLabel('?')).toBe('Untracked');
-        expect(gitStatusLabel('R')).toBe('Renamed');
-        expect(gitStatusLabel('U')).toBe('Unmerged');
-        expect(gitStatusLabel('C')).toBe('Copied');
+        expect(gitStatusLabel('M')).toBe(t('git.status.modified'));
+        expect(gitStatusLabel('A')).toBe(t('git.status.added'));
+        expect(gitStatusLabel('D')).toBe(t('git.status.deleted'));
+        expect(gitStatusLabel('?')).toBe(t('git.status.untracked'));
+        expect(gitStatusLabel('R')).toBe(t('git.status.renamed'));
+        expect(gitStatusLabel('U')).toBe(t('git.status.unmerged'));
+        expect(gitStatusLabel('C')).toBe(t('git.status.copied'));
     });
 
     it('falls back to the letter itself for anything else', () => {

@@ -154,7 +154,9 @@ describe('loadI18NFromExtensions', () => {
             await loadI18NFromExtensions([makePack({ name: 'pack-zh', locale: 'zh' })]);
 
             expect(i18n.t('nav.board')).toBe('看板');
-            expect(i18n.t('common.save')).toBe('Save'); // per-key, not wholesale
+            // Read off the English catalog, not through `t()`: resolving a key the pack lacks is
+        // itself the warning this test counts, so the expectation must not spend another one.
+        expect(i18n.t('common.save')).toBe(en['app.save']); // per-key, not wholesale
             expect(warn).toHaveBeenCalledTimes(1);
             expect(String(warn.mock.calls[0][0])).toContain('common.save');
         } finally {

@@ -1,6 +1,7 @@
 import { it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
 import type { UpdateStatus } from '$lib/types';
+import { t } from '$lib/i18n';
 
 // The dot is the only thing the board says about releases, so its reason has to be in the accessible name
 // and visible without color: three states, three sentences, three classes.
@@ -60,14 +61,14 @@ it('names the newer release on a plain green dot', () => {
     const dot = renderDot({ available: true, latest: '1.4.2' });
     expect(dot?.getAttribute('data-update-dot')).toBe('update');
     expect(dot?.className).toContain('update');
-    expect(dot?.getAttribute('aria-label')).toBe('A new release is available');
+    expect(dot?.getAttribute('aria-label')).toBe(t('updates.dot.update'));
 });
 
 it('looks different and says something different once the release is on disk', () => {
     const dot = renderDot({ available: true, latest: '1.4.2', prepared_version: '1.4.2' });
     expect(dot?.getAttribute('data-update-dot')).toBe('ready');
     expect(dot?.className).toContain('ready');
-    expect(dot?.getAttribute('aria-label')).toBe('A release is downloaded and waiting to be installed');
+    expect(dot?.getAttribute('aria-label')).toBe(t('updates.dot.ready'));
 });
 
 it('reads as a question while the opt-in answer is owed', () => {

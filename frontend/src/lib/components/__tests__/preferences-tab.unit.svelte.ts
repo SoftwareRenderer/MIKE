@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, fireEvent, cleanup, within, waitFor } from '@testing-library/svelte';
 import PreferencesTab from '$lib/components/ConfigModal/PreferencesTab.svelte';
+import { t } from '$lib/i18n';
 
 const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 const WIN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
@@ -142,7 +143,7 @@ describe('PreferencesTab notify-on-review toggle', () => {
         const { getByText, desc } = renderNotifyTab();
 
         expect(getByText('Notify when a task enters Review')).toBeTruthy();
-        expect(desc()).toBe('Send a browser notification when a task starts waiting for you while you are looking elsewhere');
+        expect(desc()).toBe(t('settings.preferences.notifyOnReviewDesc'));
     });
 
     it('asks the browser once, on the click that enables it', async () => {
@@ -150,7 +151,7 @@ describe('PreferencesTab notify-on-review toggle', () => {
         const { toggle, desc } = renderNotifyTab();
         await fireEvent.click(toggle()!);
         expect(requestPermission).toHaveBeenCalledTimes(1);
-        await waitFor(() => expect(desc()).toBe('Send a browser notification when a task starts waiting for you while you are looking elsewhere'));
+        await waitFor(() => expect(desc()).toBe(t('settings.preferences.notifyOnReviewDesc')));
     });
 
     it('does not ask when the click disables it', async () => {
@@ -163,16 +164,16 @@ describe('PreferencesTab notify-on-review toggle', () => {
     it('names what to do while the browser refuses, and only while enabled', async () => {
         stubNotification('denied');
         const { toggle, desc } = renderNotifyTab();
-        expect(desc()).toBe('Send a browser notification when a task starts waiting for you while you are looking elsewhere');
+        expect(desc()).toBe(t('settings.preferences.notifyOnReviewDesc'));
         await fireEvent.click(toggle()!);
-        expect(desc()).toBe('This browser is not showing notifications for this site — allow them in its site settings');
+        expect(desc()).toBe(t('settings.preferences.notifyBlocked'));
         expect(toggle()?.getAttribute('aria-checked')).toBe('true');
     });
 
     it('says the browser has no notifications rather than blaming the user', () => {
         // No Notification stubbed at all: a plain-http origin or a webview.
         const { desc, toggle } = renderNotifyTab({ notifyOnReview: true });
-        expect(desc()).toBe('This browser has no notifications');
+        expect(desc()).toBe(t('settings.preferences.notifyUnsupported'));
         expect(toggle()?.disabled).toBe(false);
     });
 });
@@ -194,7 +195,7 @@ describe('PreferencesTab create-task row', () => {
 
     it('shows "None" and no Clear control when the shortcut is disabled', () => {
         const { create } = renderTab({ createTaskKey: '' });
-        expect(create.getByRole('button', { name: /create task shortcut/i }).textContent).toBe('None');
+        expect(create.getByRole('button', { name: /create task shortcut/i }).textContent).toBe(t('settings.preferences.none'));
         expect(create.queryByRole('button', { name: 'Clear shortcut' })).toBeNull();
         // Reset is available from the disabled state to restore the default.
         expect(create.getByRole('button', { name: 'Reset to default' })).toBeTruthy();
@@ -205,7 +206,7 @@ describe('PreferencesTab create-task row', () => {
         const chip = create.getByRole('button', { name: /create task shortcut/i });
 
         await fireEvent.click(chip);
-        expect(chip.textContent).toBe('Press a key...');
+        expect(chip.textContent).toBe(t('settings.preferences.pressKey'));
 
         await fireEvent.keyDown(window, { key: 'K', shiftKey: true });
 
@@ -217,7 +218,7 @@ describe('PreferencesTab create-task row', () => {
         const { create, onDirty } = renderTab();
         const chip = create.getByRole('button', { name: /create task shortcut/i });
         await fireEvent.click(chip);
-        expect(chip.textContent).toBe('Press a key...');
+        expect(chip.textContent).toBe(t('settings.preferences.pressKey'));
         await fireEvent.keyDown(window, { key: 'Escape' });
         expect(chip.textContent).toBe('C');
         expect(onDirty).not.toHaveBeenCalled();
@@ -246,7 +247,7 @@ describe('PreferencesTab create-task row', () => {
     it('clears the shortcut (disables it)', async () => {
         const { create, onDirty } = renderTab();
         await fireEvent.click(create.getByRole('button', { name: 'Clear shortcut' }));
-        expect(create.getByRole('button', { name: /create task shortcut/i }).textContent).toBe('None');
+        expect(create.getByRole('button', { name: /create task shortcut/i }).textContent).toBe(t('settings.preferences.none'));
         expect(onDirty).toHaveBeenCalledTimes(1);
     });
 
@@ -279,7 +280,7 @@ describe('PreferencesTab open-terminal row', () => {
         await fireEvent.click(chip);
         await fireEvent.keyDown(window, { key: 'T', ctrlKey: true });
         // Still capturing, flagged invalid, binding unchanged.
-        expect(chip.textContent).toBe('Press a key...');
+        expect(chip.textContent).toBe(t('settings.preferences.pressKey'));
         expect(getByText(/invalid/i)).toBeTruthy();
         expect(onDirty).not.toHaveBeenCalled();
     });
@@ -416,7 +417,7 @@ describe('PreferencesTab multi-select click row', () => {
         const { multiSelect, create, onDirty } = renderTab();
         const chip = chipOf(multiSelect);
         await fireEvent.click(chip);
-        expect(chip.textContent).toBe('Now modifier+click...');
+        expect(chip.textContent).toBe(t('settings.preferences.nowClick'));
         await fireEvent.mouseDown(window, { ctrlKey: true });
         expect(chip.textContent).toBe('Ctrl+Click');
         expect(onDirty).toHaveBeenCalledTimes(1);
@@ -454,7 +455,7 @@ describe('PreferencesTab multi-select click row', () => {
 
         // The hint must not change wording when the capture it belongs to ends.
         await fireEvent.keyDown(window, { key: 'Escape' });
-        expect(chip.textContent).not.toBe('Now modifier+click...');
+        expect(chip.textContent).not.toBe(t('settings.preferences.nowClick'));
         expect(queryByText(/invalid key/i)).toBeNull();
     });
 
@@ -470,7 +471,7 @@ describe('PreferencesTab multi-select click row', () => {
         const chip = chipOf(multiSelect);
         await fireEvent.click(chip);
         await fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-        expect(chip.textContent).toBe('Now modifier+click...');
+        expect(chip.textContent).toBe(t('settings.preferences.nowClick'));
         expect(getByText(/invalid combo/i)).toBeTruthy();
         expect(onDirty).not.toHaveBeenCalled();
     });
@@ -480,20 +481,20 @@ describe('PreferencesTab multi-select click row', () => {
         const chip = chipOf(multiSelect);
         await fireEvent.click(chip);
         await fireEvent.keyDown(window, { key: 'Escape' });
-        expect(chip.textContent).not.toBe('Now modifier+click...');
+        expect(chip.textContent).not.toBe(t('settings.preferences.nowClick'));
         await fireEvent.click(chip);
-        expect(chip.textContent).toBe('Now modifier+click...');
+        expect(chip.textContent).toBe(t('settings.preferences.nowClick'));
         // Clicking the chip itself while capturing cancels instead of binding.
         await fireEvent.mouseDown(chip);
         await fireEvent.click(chip);
-        expect(chip.textContent).not.toBe('Now modifier+click...');
+        expect(chip.textContent).not.toBe(t('settings.preferences.nowClick'));
     });
 
     it('clears (disables) and resets to the platform default', async () => {
         mockUserAgent(MAC_UA);
         const { multiSelect, onDirty } = renderTab({ multiSelectClickKey: 'shift+click' });
         await fireEvent.click(multiSelect.getByRole('button', { name: 'Clear shortcut' }));
-        expect(chipOf(multiSelect).textContent).toBe('None');
+        expect(chipOf(multiSelect).textContent).toBe(t('settings.preferences.none'));
         await fireEvent.click(multiSelect.getByRole('button', { name: 'Reset to default' }));
         expect(chipOf(multiSelect).textContent).toBe('Cmd+Click');
         expect(onDirty).toHaveBeenCalledTimes(2);

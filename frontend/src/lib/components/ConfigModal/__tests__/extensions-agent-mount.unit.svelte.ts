@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import ExtensionsTab from '$lib/components/ConfigModal/ExtensionsTab.svelte';
 import type { Extension, RegistryEntry } from '$lib/types';
+import { t } from '$lib/i18n';
 
 /**
  * Tests for the agent's config folder: the Browse install dialog asks the user about it, the card shows
@@ -225,7 +226,7 @@ describe('the installed card: who is still without a folder', () => {
         const pi = cardButtons(container, 'pi');
         expect(buttonByText(pi, 'Needs setup')).toBeTruthy();
         expect(pi.some((b) => b.title.startsWith('Edit') && b.querySelector('.ext-needs-dot'))).toBe(true);
-        expect(card(container, 'pi')?.textContent).toContain('No configuration folder granted');
+        expect(card(container, 'pi')?.textContent).toContain(t('settings.extensions.agentCardNone'));
 
         const bland = cardButtons(container, 'bland');
         expect(buttonByText(bland, 'Needs setup')).toBeUndefined();
@@ -240,7 +241,7 @@ describe('the installed card: who is still without a folder', () => {
 
         expect(buttonByText(cardButtons(container, 'pi'), 'Needs setup')).toBeUndefined();
         const row = card(container, 'pi')?.querySelector('.ext-agent-path');
-        expect(row?.textContent).toContain('Mounted rw');
+        expect(row?.textContent).toContain(t('settings.extensions.agentMounted', { mode: 'rw' }));
         expect(row?.querySelector('code')?.textContent).toBe('/home/tester/.pi/agent');
 
         await fireEvent.click(buttonByText(cardButtons(container, 'pi'), 'Unmount')!);
@@ -264,9 +265,9 @@ describe('Browse: the question is asked before anything is installed', () => {
 
         await fireEvent.click(buttonByText(buttonsIn(card(container, 'pi')), 'Install')!);
 
-        await waitFor(() => expect(container.textContent).toContain('Grant it a configuration folder?'));
+        await waitFor(() => expect(container.textContent).toContain(t('settings.extensions.agentMountAsk')));
         expect(container.textContent).toContain('/root/.pi/agent');
-        expect(container.textContent).toContain('Suggested: ~/.pi/agent → /root/.pi/agent (rw)');
+        expect(container.textContent).toContain(t('settings.extensions.agentMountProposal', { host: '~/.pi/agent', container: '/root/.pi/agent', mode: 'rw' }));
 
         await clickByText(container, 'Don’t mount');
         await waitFor(() => expect(h.installs).toEqual(['pi']));
@@ -282,7 +283,7 @@ describe('Browse: the question is asked before anything is installed', () => {
         const { container } = await renderTab();
         await openBrowse(container);
         await fireEvent.click(buttonByText(buttonsIn(card(container, 'pi')), 'Install')!);
-        await waitFor(() => expect(container.textContent).toContain('Grant it a configuration folder?'));
+        await waitFor(() => expect(container.textContent).toContain(t('settings.extensions.agentMountAsk')));
 
         await clickByText(container, 'Mount');
 
@@ -301,11 +302,11 @@ describe('Browse: the question is asked before anything is installed', () => {
         const { container } = await renderTab();
         await openBrowse(container);
         await fireEvent.click(buttonByText(buttonsIn(card(container, 'pi')), 'Install')!);
-        await waitFor(() => expect(container.textContent).toContain('Grant it a configuration folder?'));
+        await waitFor(() => expect(container.textContent).toContain(t('settings.extensions.agentMountAsk')));
 
         await clickByText(container, 'Cancel');
 
-        await waitFor(() => expect(container.textContent).not.toContain('Grant it a configuration folder?'));
+        await waitFor(() => expect(container.textContent).not.toContain(t('settings.extensions.agentMountAsk')));
         expect(h.installs).toEqual([]);
         expect(h.mounts).toEqual([]);
     });

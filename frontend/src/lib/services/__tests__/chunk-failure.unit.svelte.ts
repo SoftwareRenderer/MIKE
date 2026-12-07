@@ -12,6 +12,7 @@ vi.mock('$lib/services/app-update', () => ({ checkNow: mockCheckNow }));
 
 import { isChunkLoadFailure, handleChunkFailure } from '$lib/services/chunk-failure';
 import { dialogStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 const CHUNK_ERRORS = [
     'Failed to fetch dynamically imported module: https://host/assets/TerminalPanel-abc123.js',
@@ -71,7 +72,7 @@ describe('a lazy chunk the browser could not fetch', () => {
         expect(mockCheckNow).toHaveBeenCalledTimes(1);
         expect(reload).toHaveBeenCalledTimes(1);
         // Asserted literally: a missing catalog key renders the key, which also says "Updating".
-        expect(dialogStore.toast?.message).toBe('Updating the app ...');
+        expect(dialogStore.toast?.message).toBe(t('app.chunkUpdating'));
         expect(dialogStore.toast?.type).toBe('success');
     });
 

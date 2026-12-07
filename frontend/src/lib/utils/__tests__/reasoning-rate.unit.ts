@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { estimatedTokens, formatReasoningRate, generatedChars } from '$lib/utils/reasoning-rate';
 import { activeLocale } from '$lib/i18n/runtime.svelte';
 import type { ToolCallInfo } from '$lib/types';
+import { t } from '$lib/i18n';
 
 vi.mock('$lib/i18n/runtime.svelte', async (importOriginal) => {
     const real = await importOriginal<typeof import('$lib/i18n/runtime.svelte')>();
@@ -20,12 +21,12 @@ describe('the rate of a collapsed turn', () => {
     });
 
     it('averages over the whole wait', () => {
-        expect(formatReasoningRate(4000, 2000)).toBe('500 tok/s');
-        expect(formatReasoningRate(400, 2000)).toBe('50 tok/s');
+        expect(formatReasoningRate(4000, 2000)).toBe(t('chat.reasoning.rate', { rate: '500' }));
+        expect(formatReasoningRate(400, 2000)).toBe(t('chat.reasoning.rate', { rate: '50' }));
     });
 
     it('keeps the fraction while the rate is a trickle, so a warming-up model is not zero', () => {
-        expect(formatReasoningRate(40, 20000)).toBe('0.5 tok/s');
+        expect(formatReasoningRate(40, 20000)).toBe(t('chat.reasoning.rate', { rate: '0.5' }));
     });
 
     // The row already says it is processing; `0 tok/s` would be a claim about a source that said nothing.
@@ -37,12 +38,12 @@ describe('the rate of a collapsed turn', () => {
     it('says nothing about speed until the window is long enough to average', () => {
         expect(formatReasoningRate(4000, 0)).toBe('');
         expect(formatReasoningRate(4000, 999)).toBe('');
-        expect(formatReasoningRate(4000, 1000)).toBe('1,000 tok/s');
+        expect(formatReasoningRate(4000, 1000)).toBe(t('chat.reasoning.rate', { rate: '1,000' }));
     });
 
     it('renders the number in the active locale and the unit in nobody\'s', () => {
         vi.mocked(activeLocale).mockReturnValue('de');
-        expect(formatReasoningRate(40, 20000)).toBe('0,5 tok/s');
+        expect(formatReasoningRate(40, 20000)).toBe(t('chat.reasoning.rate', { rate: '0,5' }));
     });
 });
 
@@ -93,9 +94,9 @@ describe('what the rate prices', () => {
         expect(formatReasoningRate(generatedChars({
             reasoningChars: 4000,
             toolCalls: [toolCall({ raw_args: 'x'.repeat(32000) })],
-        }), 8000)).toBe('1,125 tok/s');
+        }), 8000)).toBe(t('chat.reasoning.rate', { rate: '1,125' }));
 
         // The same thought with no body to price is the thinking rate alone.
-        expect(formatReasoningRate(generatedChars({ reasoningChars: 4000 }), 8000)).toBe('125 tok/s');
+        expect(formatReasoningRate(generatedChars({ reasoningChars: 4000 }), 8000)).toBe(t('chat.reasoning.rate', { rate: '125' }));
     });
 });
