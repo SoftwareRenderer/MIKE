@@ -133,8 +133,8 @@ const catalog = {
     'explorer.shared.renamedTo': 'Renamed to {name}',
     'explorer.shared.deleteTitle': 'Delete files',
     'explorer.shared.deleteMessage': {
-        one: 'Delete "{name}" from disk? Nothing here can undo it.',
-        other: 'Delete these {count} items from disk? Nothing here can undo them.',
+        one: 'Delete "{name}" from disk?',
+        other: 'Delete these {count} items from disk?',
     },
     'explorer.shared.deleteMore': '{count} more',
     'explorer.shared.deletedCount': { one: 'Deleted {count} item', other: 'Deleted {count} items' },
