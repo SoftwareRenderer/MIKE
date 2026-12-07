@@ -69,6 +69,9 @@ export const stageBtn = (container: HTMLElement, path: string) =>
     rowEl(container, path)?.parentElement?.querySelector<HTMLElement>('.changes-stage-btn') ?? null;
 export const discardRowBtn = (container: HTMLElement, path: string) =>
     rowEl(container, path)?.parentElement?.querySelector<HTMLElement>('.changes-discard-btn') ?? null;
+/** The multi-select bar's discard control: the destructive one of its three. */
+export const barDiscardBtn = (container: HTMLElement) =>
+    bar(container)?.querySelector<HTMLElement>('.selection-btn.destructive') ?? null;
 /** A group header's whole-section action, named by what it does. */
 export const sectionAction = (container: HTMLElement, label: string) =>
     container.querySelector<HTMLElement>(`.changes-section-action[aria-label="${label}"]`);

@@ -15,9 +15,8 @@
     // The box is fixed to the viewport and clamped after measuring, so it stays on screen.
     import { onMount } from 'svelte';
     import { useClickOutside } from '$lib/composables/use-click-outside.svelte';
-    import Icon from './Icon.svelte';
     import StageSign from './StageSign.svelte';
-    import discardIcon from '$lib/assets/icons/discard.svg?raw';
+    import DiscardSign from './DiscardSign.svelte';
 
     let {
         x,
@@ -188,7 +187,7 @@
                 {:else if item.icon === 'stage' || item.icon === 'unstage'}
                     <StageSign stage={item.icon === 'stage'} size={14} />
                 {:else if item.icon === 'discard'}
-                    <Icon src={discardIcon} width={14} height={14} />
+                    <DiscardSign size={14} />
                 {/if}
             </span>
             <span class="menu-label">{item.label}</span>

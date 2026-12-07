@@ -1,7 +1,10 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { getGitStatus } from '$lib/api';
-    import { gitStatusLabel, gitStatusClass, gitStatusPriority } from '$lib/utils/git-status';
+    import { getGitStatus, discardProjectPaths } from '$lib/api';
+    import { dialogStore } from '$lib/stores';
+    import { confirmList } from '$lib/utils/file-selection';
+    import { gitStatusLabel, gitStatusClass, gitStatusPriority, gitStatusAbsentFromHead } from '$lib/utils/git-status';
+    import { discardReport } from '$lib/utils/git-discard';
     import { sandboxMountFromPath } from '$lib/utils/path';
     import FileBrowserView from '$lib/components/FileBrowserView.svelte';
     import { t } from '$lib/i18n';
@@ -88,6 +91,36 @@
     onMount(() => {
         loadGitStatus();
     });
+
+    /**
+     * isDiscardable says whether a row may be offered a discard: git named the path and HEAD holds it, so the
+     * write restores the file. The same write deletes an untracked or index-added path.
+     */
+    function isDiscardable(path: string): boolean {
+        const char = gitStatusMap.get(path);
+        return !!char && !gitStatusAbsentFromHead(char);
+    }
+
+    /** repoRelative returns the path as git status reported it, the shape the discard write takes. */
+    function repoRelative(path: string): string {
+        return path.slice(rootPath.length + 1);
+    }
+
+    /** One confirmation for the whole selection, then one request; the listing rereads itself afterwards. */
+    async function discardPaths(paths: string[]): Promise<void> {
+        const rel = paths.map(repoRelative);
+        const confirmed = await dialogStore.showConfirm({
+            title: t('git.discardTitle'),
+            message: t('git.discardTrackedMessage', { count: rel.length }),
+            items: confirmList(rel, count => t('explorer.shared.deleteMore', { count })),
+            confirmText: t('explorer.shared.discard'),
+            cancelText: t('app.cancel'),
+            variant: 'destructive',
+        });
+        if (!confirmed) return;
+        const report = discardReport(await discardProjectPaths(projectId, rel));
+        dialogStore.showToast(report.message, report.type);
+    }
 </script>
 
 <FileBrowserView
@@ -102,6 +135,7 @@
     onMutated={loadGitStatus}
     {onDeleted}
     extraEntryInfo={gitBadge}
+    discardChanges={{ isDiscardable, run: discardPaths }}
     emptyMessage={t('explorer.branchFiles.empty')}
     pendingMessage={t('explorer.branchFiles.initSandbox')}
     treeAriaLabel={t('explorer.branchFiles.treeAria')}

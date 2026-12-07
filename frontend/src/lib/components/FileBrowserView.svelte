@@ -50,6 +50,7 @@
         onFileCreated,
         onDeleted,
         extraEntryInfo,
+        discardChanges,
         listingClass = '',
         rowClass = '',
         emptyMessage,
@@ -86,6 +87,9 @@
         /** Paths that no longer exist, so the editor can close any tab open on them. */
         onDeleted?: (paths: string[]) => void;
         extraEntryInfo?: (entry: FsEntry) => EntryBadge | null;
+        /** The caller's discard of paths git says hold changes. The listing offers the menu row when every
+         *  selected row is such a file; `run` confirms, writes and reports. */
+        discardChanges?: { isDiscardable: (path: string) => boolean; run: (paths: string[]) => Promise<void> };
         /** Names the listing and its rows are addressed by outside this file. */
         listingClass?: string;
         rowClass?: string;
@@ -485,6 +489,16 @@
                 items.push({ label: t('explorer.shared.menuCut'), icon: 'cut', disabled: mutating, run: () => setClipboard('cut', paths) });
                 items.push({ label: t('explorer.shared.menuCopy'), icon: 'copy', disabled: mutating, run: () => setClipboard('copy', paths) });
                 if (paths.length === 1) items.push({ label: t('explorer.shared.menuRename'), icon: 'rename', disabled: mutating, run: () => startRename(paths[0]) });
+                // A folder would take every change under it, so the item goes only with an all-file selection.
+                if (discardChanges && paths.every(p => rowIsFile(p) && discardChanges.isDiscardable(p))) {
+                    items.push({
+                        label: t('explorer.shared.menuDiscard'),
+                        icon: 'discard',
+                        destructive: true,
+                        disabled: mutating,
+                        run: () => void runDiscard(paths),
+                    });
+                }
                 items.push({ label: t('explorer.shared.menuDelete'), icon: 'delete', destructive: true, disabled: mutating, run: () => void deletePaths(paths) });
             }
         } else {
@@ -502,6 +516,27 @@
         return items;
     });
 
+    function rowIsFile(path: string): boolean {
+        return entries.find(e => e.path === path)?.isDir === false;
+    }
+
+    /**
+     * runDiscard runs the caller's write under the `mutating` guard the other batch writes take, then rereads
+     * the listing: a row that went back to HEAD changes what the folder holds.
+     */
+    async function runDiscard(paths: string[]): Promise<void> {
+        if (mutating) return;
+        mutating = true;
+        try {
+            await discardChanges?.run(paths);
+            await afterMutation();
+        } catch (e) {
+            reportFailure(e);
+        } finally {
+            mutating = false;
+        }
+    }
+
     function showInfo(paths: string[]): void {
         infoPaths = paths;
     }
@@ -518,7 +553,7 @@
      */
     function downloadIsArchive(paths: string[]): boolean {
         if (paths.length !== 1) return true;
-        return entries.find(e => e.path === paths[0])?.isDir ?? false;
+        return !rowIsFile(paths[0]);
     }
 
     function downloadLabel(paths: string[]): string {
