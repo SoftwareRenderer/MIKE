@@ -16,8 +16,8 @@
         sortOldestFirst = $bindable(false),
         autoMaximizeChat = $bindable(true),
         autoMaximizeCodeViewer = $bindable(true),
-        collapseReasoning = $bindable(false),
-        focusOnMessages = $bindable(false),
+        collapseReasoning = $bindable(true),
+        focusOnMessages = $bindable(true),
         notifyOnReview = $bindable(false),
         onDirty,
     }: {

@@ -52,6 +52,12 @@ filter.
 - Use descriptive filenames in `frontend/tests/e2e/` and shared helpers in `helpers.ts`.
 - Use `test.describe.serial()` for tests sharing state, and unique identifiers (`Date.now()`) to prevent interference. Wait for selectors instead of using arbitrary delays (except for drag-and-drop, which is slow in headless mode).
 - **Mock LLM is the default**: tests use pre-recorded fixtures, not the real endpoint. Handle slow or unavailable LLM responses gracefully.
+- **The lane's chat is unfolded.** `global-setup` stores `focus_on_messages: false` on both lane servers, because
+  the specs here read tool cards and the pending band of a call still running, which "Focus on messages" hides
+  behind one counted line (`docs/api-contract.md → A folded turn is one line`). The folded chat stays the
+  fold's own tests: the vitest fold suites and `focus-messages-scroll.spec.ts`, which stores the preference back
+  on. `collapse_reasoning` is left at its default (on), so a spec that wants the streamed text stores `false`
+  and waits for the read-back — the way `collapsed-reasoning.spec.ts` already drives it.
 - LSP specs must not depend on a language server being installed. `editor-hover-definition.spec.ts` fakes the `/api/lsp` socket and answers `/api/extensions` internally, requiring no installation.
 - Do not gate a spec on an installed extension. The suite replaces the extension list and `global-setup` wipes the database, so such a gate answers "skip" and the spec is silently never run.
 - The gopls-gated e2e spec and the two `tsserver`-gated Go specs were removed; the remaining gap is documented. `lsp-integration.spec.ts` required `gopls` on the host and as an extension, leading to frequent skips on clean machines. One test skipped itself when no completion list appeared, meaning it couldn't fail even with gopls present. Multi-project connection is unit-tested in `$lib/utils/__tests__/lsp-connection-manager.unit.ts` (routing) and `backend/lsp` (transport). The editor's completion list currently lacks an automated check, and nothing drives a real language server end to end.

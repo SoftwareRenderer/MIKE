@@ -334,13 +334,23 @@ func rowKeys(prefs []configPref) []string {
 	return keys
 }
 
-// storedFlag reads one flag row straight from the table. A preference read that needs one value and not
-// the whole view takes its key from a table entry rather than a literal, so a row rename cannot leave it
-// behind. No row, an unreadable row and an unanswered row all read as off.
+// storedFlag reads one flag row, answering off where the row is absent, unreadable or empty. A preference
+// read that needs one value and not the whole view takes its key from a table entry rather than a literal,
+// so a row rename cannot leave it behind.
 func (cs *ConfigStore) storedFlag(p flagPref) bool {
+	return cs.storedFlagOr(p, false)
+}
+
+// storedFlagOr reads one flag row and answers def where the row is absent, unreadable or empty. A
+// preference that is on until a person turns it off names its default here, at the accessor, so server and
+// browser do not each invent one. The row stays absent, so /api/config still omits it.
+func (cs *ConfigStore) storedFlagOr(p flagPref, def bool) bool {
 	raw, _ := cs.db.GetConfigValue(p.key)
 	v, err := parseBoolPtr(raw)
-	return err == nil && v != nil && *v
+	if err != nil || v == nil {
+		return def
+	}
+	return *v
 }
 
 // storedInt reads one int row. ok=false covers both the absent row and the row that is not a number,

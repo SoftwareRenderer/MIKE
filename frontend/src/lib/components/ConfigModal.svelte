@@ -244,8 +244,8 @@
             updateCheckEnabled = config.update_check_enabled ?? null;
             sortOldestFirst = config.sort_oldest_first === true;
             autoMaximizeChat = config.auto_maximize_chat_mobile !== false;
-            collapseReasoning = config.collapse_reasoning === true;
-            focusOnMessages = config.focus_on_messages === true;
+            collapseReasoning = config.collapse_reasoning !== false;
+            focusOnMessages = config.focus_on_messages !== false;
             notifyOnReview = uiStore.notifyOnReview;
             autoMaximizeCodeViewer = uiStore.autoMaximizeCodeViewer;
             commitAssistedBy = appStore.selectedProject?.commit_assisted_by === true;

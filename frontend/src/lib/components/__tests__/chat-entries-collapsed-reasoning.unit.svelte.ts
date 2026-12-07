@@ -1,5 +1,5 @@
 import { transcriptStream } from './chat-entries-stream';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 
 // Which branch draws an entry is layout, not a verdict on what the row can show: the collapsed turn's
@@ -66,6 +66,16 @@ function renderAssistant(entry: Record<string, unknown>) {
 afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    appStore.config = null;
+});
+
+/** The shape every test here reads: reasoning withheld, and nothing folded away from the row under test. */
+function collapsedChat(over: Partial<Config> = {}): Config {
+    return { collapse_reasoning: true, focus_on_messages: false, ...over } as Config;
+}
+
+beforeEach(() => {
+    appStore.config = collapsedChat();
 });
 
 describe('a collapsed call as the ordinary entry branch draws it', () => {
@@ -241,11 +251,8 @@ describe('what the frames price into the figure', () => {
 // collapsed turn still sends the reasoning of a row whose reasoning is that row's whole answer, so the screen
 // — not the wire — is what keeps it out of the reader's way until they ask.
 describe('a whole-answer reasoning under the collapse preference', () => {
-    afterEach(() => {
-        appStore.config = null;
-    });
-
     it('opens by itself with the preference off', async () => {
+        appStore.config = collapsedChat({ collapse_reasoning: false });
         const container = renderAssistant({ hasReasoning: true, reasoningContent: 'A short thought' });
         await flush();
 
@@ -253,7 +260,6 @@ describe('a whole-answer reasoning under the collapse preference', () => {
     });
 
     it('waits for the reader with the preference on, and needs no read to oblige them', async () => {
-        appStore.config = { collapse_reasoning: true } as Config;
         const container = renderAssistant({ hasReasoning: true, reasoningContent: 'A short thought' });
         await flush();
 
