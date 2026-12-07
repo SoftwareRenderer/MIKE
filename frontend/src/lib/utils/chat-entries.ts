@@ -364,9 +364,6 @@ export function buildEntriesFromMessages(
         model_name?: string;
         prompt_tokens?: number;
         predicted_tokens?: number;
-        prompt_ms?: number;
-        predicted_ms?: number;
-        duration?: number;
         severity?: string;
         kind?: string;
     }>,
@@ -453,9 +450,6 @@ export function buildEntriesFromMessages(
                 model_name: m.model_name,
                 prompt_tokens: m.prompt_tokens ?? 0,
                 predicted_tokens: m.predicted_tokens ?? 0,
-                prompt_ms: m.prompt_ms ?? 0,
-                predicted_ms: m.predicted_ms ?? 0,
-                duration: m.duration ?? 0,
             } : undefined,
         };
     });

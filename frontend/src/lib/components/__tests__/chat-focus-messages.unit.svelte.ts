@@ -108,7 +108,8 @@ const activity = (n: number, extra: Record<string, unknown> = {}) => ({
     ...extra,
 });
 
-const STATS = { model_name: 'm', prompt_tokens: 10, predicted_tokens: 20, prompt_ms: 100, predicted_ms: 200, duration: 300 };
+const STATS = { model_name: 'm', prompt_tokens: 10, predicted_tokens: 20 };
+const OTHER_STATS = { ...STATS, model_name: 'm-other' };
 
 afterEach(() => {
     cleanup();
@@ -702,6 +703,32 @@ describe('what a folded row leaves off the screen', () => {
         expect(container.querySelectorAll(DELETE)).toHaveLength(2);
         expect(container.querySelectorAll('.message-timestamp')).toHaveLength(2);
         expect(container.querySelectorAll(REGENERATE)).toHaveLength(1);
+    });
+});
+
+describe('the model name under a row', () => {
+    const spoken = (stats: Record<string, unknown>) => activity(1, { content: 'The answer', stats });
+
+    it('prints nothing when every row names the selected model', async () => {
+        const container = renderRows([spoken(STATS), spoken(STATS)], { selectedModel: 'm' });
+        await flush();
+
+        expect(container.querySelectorAll('.message-stats')).toHaveLength(0);
+    });
+
+    it('names every row once one row names another model', async () => {
+        const container = renderRows([spoken(STATS), spoken(OTHER_STATS)], { selectedModel: 'm' });
+        await flush();
+
+        expect([...container.querySelectorAll('.stats-model-name')].map(el => el.textContent))
+            .toEqual(['m', 'm-other']);
+    });
+
+    it('counts the selected provider name as the selection', async () => {
+        const container = renderRows([spoken(STATS), spoken(STATS)], { selectedModel: 'm', selectedProviderName: 'm' });
+        await flush();
+
+        expect(container.querySelectorAll('.message-stats')).toHaveLength(0);
     });
 });
 

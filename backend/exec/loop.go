@@ -986,13 +986,13 @@ func (te *TaskExecutor) fail(task *types.Task, projectID, output, userMessage, c
 }
 
 // turnStatsFrame builds the WSTypeComplete payload a turn ends with. The frame is a flat map of these keys
-// (docs/api-contract.md); extra carries any sentence an outcome adds.
-func turnStatsFrame(state any, msgID string, promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs int, model string, durationMs int64, extra map[string]any) map[string]any {
+// (docs/api-contract.md); extra carries any sentence an outcome adds. It carries no timing: the row shows
+// none, and the stored message keeps it.
+func turnStatsFrame(state any, msgID string, promptTokens, predictedTokens, cacheTokens int, model string, extra map[string]any) map[string]any {
 	frame := map[string]any{
 		"state": state, "assistant_message_id": msgID,
 		"prompt_tokens": promptTokens, "predicted_tokens": predictedTokens,
-		"cache_tokens": cacheTokens, "prompt_ms": promptMs, "predicted_ms": predictedMs,
-		"model_name": model, "duration": durationMs,
+		"cache_tokens": cacheTokens, "model_name": model,
 	}
 	maps.Copy(frame, extra)
 	return frame

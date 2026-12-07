@@ -17,9 +17,9 @@ function minutesSeconds(totalSec: number): string {
 }
 
 /**
- * formatElapsed is elapsed milliseconds as "6s" or "1m 30s". It is not localized on purpose: those are
- * unit abbreviations, not phrases, and the chat stats line (`X tokens · Ys · Z tok/s`) is pinned to this
- * shape.
+ * formatElapsed is elapsed milliseconds as "6s" or "1m 30s". It is not localized: those are unit
+ * abbreviations, not phrases. The tool card's running-for line and the working row's waited figure are
+ * pinned to this shape.
  */
 export function formatElapsed(ms: number): string {
     const totalSec = Math.floor(ms / 1000);

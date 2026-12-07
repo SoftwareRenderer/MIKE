@@ -21,8 +21,8 @@ import (
 	"github.com/coder/websocket"
 )
 
-// writeTestStore gives BroadcastProjectCounts a store to read, which is what puts a frame
-// into a new client's replay buffer.
+// writeTestStore gives the manager a store. A subscription reads its project through it, and the counts
+// greeting and the initial board are built from it.
 func writeTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	s := teststore.StoreIn(t, filepath.Join(t.TempDir(), "delivery.db"))

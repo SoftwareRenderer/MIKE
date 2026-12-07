@@ -206,7 +206,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	}
 
 	// The turn's completion goes to the client; the token figures are per-turn sums.
-	sendAgentComplete := func(state types.ExecutionState, promptTokens, predictedTokens int, turnDuration time.Duration) {
+	sendAgentComplete := func(state types.ExecutionState, promptTokens, predictedTokens int) {
 		te.appStreamMgr.SendTaskEvent(projectID, task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: map[string]any{
 			"state":            state,
 			"summary":          "Agent finished",
@@ -214,9 +214,6 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 			"prompt_tokens":    promptTokens,
 			"predicted_tokens": predictedTokens,
 			"cache_tokens":     0,
-			"prompt_ms":        0,
-			"predicted_ms":     0,
-			"duration":         turnDuration.Milliseconds(),
 		}})
 	}
 
@@ -329,7 +326,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 					te.handleAgentTurnComplete(task, projectID, worktreePath, runner, stopReason, &agentEnded)
 					// The loop stays open for follow-ups.
 					if !agentEnded {
-						sendAgentComplete(task.ExecutionState, totalPromptTokens, totalPredictedTokens, time.Since(turnStartTime))
+						sendAgentComplete(task.ExecutionState, totalPromptTokens, totalPredictedTokens)
 					}
 				}
 
@@ -380,7 +377,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	// SessionCost() is the accumulator; get_session_stats reports cost as NaN.
 	te.accumulateAgentSessionCost(projectID, task, runner.SessionCost(), runner.ModelName(), runner.ProviderName())
 
-	sendAgentComplete(task.ExecutionState, totalPromptTokens, totalPredictedTokens, duration)
+	sendAgentComplete(task.ExecutionState, totalPromptTokens, totalPredictedTokens)
 
 	te.appStreamMgr.BroadcastTaskUpdated(projectID, task)
 

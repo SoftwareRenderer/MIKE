@@ -373,7 +373,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 markNotStreaming();
                 s.awaitingResponse = false;
                 stream.clearRetry();
-                const data = event.data as { state: string; model_name: string; prompt_tokens: number; predicted_tokens: number; prompt_ms: number; predicted_ms: number; duration: number; assistant_message_id?: string };
+                const data = event.data as { state: string; model_name: string; prompt_tokens: number; predicted_tokens: number; assistant_message_id?: string };
                 if (data.assistant_message_id) {
                     const entry = unnamedStreamingEntry(s);
                     if (entry) adoptRowId(s, entry, data.assistant_message_id);
@@ -388,7 +388,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 }
                 const lastAssistant = [...s.entries].reverse().find(e => e.role === 'assistant' && !e.toolCalls);
                 if (lastAssistant && data.predicted_tokens !== undefined) {
-                    lastAssistant.stats = { model_name: data.model_name, prompt_tokens: data.prompt_tokens, predicted_tokens: data.predicted_tokens, prompt_ms: data.prompt_ms, predicted_ms: data.predicted_ms, duration: data.duration };
+                    lastAssistant.stats = { model_name: data.model_name, prompt_tokens: data.prompt_tokens, predicted_tokens: data.predicted_tokens };
                 }
                 // The scroll is not forced: it pins to the bottom only while the reader is already
                 // there, so a reader who scrolled up keeps their position.
@@ -508,7 +508,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'stats': {
-                const data = event.data as { model_name: string; prompt_tokens: number; predicted_tokens: number; predicted_ms: number; context_used?: number; context_limit?: number; context_percent?: number; cost?: number };
+                const data = event.data as { model_name: string; prompt_tokens: number; predicted_tokens: number; context_used?: number; context_limit?: number; context_percent?: number; cost?: number };
                 if (data.prompt_tokens !== undefined && data.prompt_tokens > 0) s.lastPromptTokens = data.prompt_tokens;
                 if (data.cost !== undefined && !isNaN(data.cost)) s.sessionCost = data.cost;
                 if (data.predicted_tokens !== s.streamTokenCount) {
@@ -527,7 +527,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 if (s.currentAssistantId) {
                     const entry = s.entries.find(e => e.id === s.currentAssistantId);
                     if (entry) {
-                        entry.stats = { model_name: data.model_name, prompt_tokens: data.prompt_tokens ?? entry.stats?.prompt_tokens ?? 0, predicted_tokens: data.predicted_tokens, prompt_ms: entry.stats?.prompt_ms ?? 0, predicted_ms: data.predicted_ms, duration: entry.stats?.duration ?? 0 };
+                        entry.stats = { model_name: data.model_name, prompt_tokens: data.prompt_tokens ?? entry.stats?.prompt_tokens ?? 0, predicted_tokens: data.predicted_tokens };
                     }
                 }
                 break;
@@ -595,7 +595,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'summarization': {
-                const data = event.data as { id?: string; summary: string; created_at?: string; prompt_tokens?: number; predicted_tokens?: number; prompt_ms?: number; predicted_ms?: number; model_name?: string; context_used?: number };
+                const data = event.data as { id?: string; summary: string; created_at?: string; prompt_tokens?: number; predicted_tokens?: number; model_name?: string; context_used?: number };
                 // The same id twice is an edit of the summary, not a second one: the row keeps its place
                 // in the conversation and only its text moves.
                 if (data.id && s.entries.some(e => e.id === data.id)) {
@@ -605,7 +605,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 const summaryEntry = {
                     id: data.id || genId(), role: 'summarization' as const, content: data.summary || t('chat.stream.summarized'),
                     isStreaming: false, createdAt: data.created_at || new Date().toISOString(),
-                    stats: data.model_name ? { model_name: data.model_name, prompt_tokens: data.prompt_tokens ?? 0, predicted_tokens: data.predicted_tokens ?? 0, prompt_ms: data.prompt_ms ?? 0, predicted_ms: data.predicted_ms ?? 0, duration: (data.prompt_ms ?? 0) + (data.predicted_ms ?? 0) } : undefined,
+                    stats: data.model_name ? { model_name: data.model_name, prompt_tokens: data.prompt_tokens ?? 0, predicted_tokens: data.predicted_tokens ?? 0 } : undefined,
                 };
                 // A send made during the summarization is queued; the divider goes above it.
                 const firstQueuedIdx = s.entries.findIndex(e => e.queued);
