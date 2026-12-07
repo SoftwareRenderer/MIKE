@@ -329,8 +329,15 @@ every other Review Changes button writes to.
   staged as new; clean skips ignored files and directories another repository owns.
 - Nothing parks the work — no stash entry, no snapshot ref — so the panel's confirmation dialog is the
   whole guard, worded from the status letter (`?`, `A`, `C`, `R` are the letters HEAD holds no path under).
+- **Two surfaces offer the write, and both take the answer from the batch result.** Review Changes and the
+  project explorer's row menu each send one `discardProjectPaths` per click and report through
+  `discardReport`. The explorer's item is gated by that same letter rule (`gitStatusAbsentFromHead`), so a
+  menu row can never be an untracked file's quiet deletion.
+- **A discard is drawn as a revert, never as a trash can.** `DiscardSign.svelte` is the shape every discard
+  control draws; `discard.svg` is this app's Delete shape and stays on delete controls only.
 - Tests: `backend/api/git_discard_test.go`, the discard block of `git-status-panel.unit.svelte.ts`,
-  `review-changes-discard.spec.ts`.
+  `review-changes-discard.spec.ts`, `file-browser-discard-changes.unit.svelte.ts`, and the discard-shape
+  cases of `changes-sidebar-context-menu.unit.svelte.ts`.
 
 ## A task's diff has one baseline
 

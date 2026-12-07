@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 
 // The global setup no-ops onMount; the panel loads its data in one.
 vi.mock('svelte', async (importOriginal) => {
@@ -42,9 +42,10 @@ vi.mock('$lib/storage', () => ({
     saveCollapsedDiffFiles: vi.fn(async () => {}),
 }));
 
+import FileContextMenu from '$lib/components/FileContextMenu.svelte';
 import {
     api, openPanel, openMenuOn, holdUnstaged, seedPanel, rowEl, selectedPaths, menu, menuLabels,
-    menuItem, list, sectionAction, signPath, stageBtn,
+    menuItem, list, sectionAction, signPath, stageBtn, discardRowBtn, barDiscardBtn,
 } from './git-panel-harness';
 
 beforeEach(() => {
@@ -135,6 +136,36 @@ describe('the changes list context menu', () => {
 
         expect(signPath(menuItem(container, 'Stage all'))).toBe(signPath(sectionAction(container, 'Stage all')));
         expect(signPath(menuItem(container, 'Unstage all'))).toBe(signPath(sectionAction(container, 'Unstage all')));
+    });
+
+    // A discard restores and a delete removes. Drawn alike, only a name tells the two menu rows apart.
+    it('marks the discard items with the shape the row and the bar draw', async () => {
+        const { container } = await openPanel();
+        await holdUnstaged(container);
+        await openMenuOn(container, 'modified.ts');
+
+        const rowShape = signPath(discardRowBtn(container, 'modified.ts'));
+        expect(rowShape).toBeTruthy();
+        expect(signPath(menuItem(container, 'Discard'))).toBe(rowShape);
+        expect(signPath(barDiscardBtn(container))).toBe(rowShape);
+    });
+
+    it('draws the discard shape, not the file list’s delete shape', async () => {
+        const { container } = render(FileContextMenu, {
+            props: {
+                x: 0, y: 0, ariaLabel: 'shapes', onClose: () => {},
+                items: [
+                    { label: 'Delete', icon: 'delete', destructive: true, run: () => {} },
+                    { label: 'Discard changes', icon: 'discard', destructive: true, run: () => {} },
+                ],
+            },
+        });
+
+        const trash = signPath(menuItem(container, 'Delete'));
+        const revert = signPath(menuItem(container, 'Discard changes'));
+        expect(trash).toBeTruthy();
+        expect(revert).toBeTruthy();
+        expect(revert).not.toBe(trash);
     });
 });
 

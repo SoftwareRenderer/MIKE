@@ -2,6 +2,7 @@
     import { onMount, onDestroy } from 'svelte';
     import type { DiffFile, DiffImageSource } from '$lib/types/diff';
     import { gitStatusLabel, gitStatusAbsentFromHead, gitStatusColor } from '$lib/utils/git-status';
+    import { discardReport } from '$lib/utils/git-discard';
     import { confirmList } from '$lib/utils/file-selection';
     import { sortPathsRootLast } from '$lib/utils/sort-paths';
     import { t } from '$lib/i18n';
@@ -19,9 +20,9 @@
     import EmptyState from './EmptyState.svelte';
     import Spinner from './Spinner.svelte';
     import closeIcon from '$lib/assets/icons/close.svg?raw';
-    import discardIcon from '$lib/assets/icons/discard.svg?raw';
     import fileTextIcon from '$lib/assets/icons/file-text.svg?raw';
     import ResizeHandle from './ResizeHandle.svelte';
+    import DiscardSign from './DiscardSign.svelte';
 
     const diffViewer = useLazyComponent(() => import('./DiffViewer.svelte'));
 
@@ -765,11 +766,12 @@
     async function handleDiscardRows(targets: ChangesRow[], origin: WriteOrigin = 'row'): Promise<void> {
         if (targets.length === 0) return;
         const paths = targets.map(row => row.path);
-        const message = targets.length > 1
-            ? t('git.discardBatchMessage')
-            : gitStatusAbsentFromHead(targets[0].status)
-                ? t('git.discardUntrackedMessage')
-                : t('git.discardTrackedMessage');
+        // A batch whose every letter sits in HEAD only rewrites files, so it takes the tracked wording at any size.
+        const message = targets.every(row => !gitStatusAbsentFromHead(row.status))
+            ? t('git.discardTrackedMessage', { count: targets.length })
+            : targets.length > 1
+                ? t('git.discardBatchMessage')
+                : t('git.discardUntrackedMessage');
         const proceed = await dialogStore.showConfirm({
             title: t('git.discardTitle'),
             message,
@@ -781,24 +783,16 @@
         if (!proceed) return;
         enqueueGitWrite(async () => {
             const answer = await withWriteRing(origin, 'discard', paths, null, () => discardProjectPaths(projectId, paths));
-            const reason = answer.failed[0]?.error ?? '';
+            const report = discardReport(answer);
             if (answer.applied.length === 0) {
                 // Nothing moved, so there is nothing to reread.
-                dialogStore.showToast(paths.length === 1
-                    // One refusal: git's own words are the whole report.
-                    ? reason || t('git.discardFailed')
-                    : t('git.discardFailedCount', { count: answer.failed.length, error: reason }), 'error');
+                dialogStore.showToast(report.message, report.type);
                 return;
             }
             // The diff being shown may be one of these.
             if (paths.includes(selectedPath)) selectedPath = '';
             await refreshAfterWrite();
-            dialogStore.showToast(
-                answer.failed.length === 0
-                    ? t(paths.length === 1 ? 'git.discarded' : 'git.discardedCount', { count: answer.applied.length })
-                    : t('git.discardFailedCount', { count: answer.failed.length, error: reason }),
-                answer.failed.length === 0 ? 'success' : 'error',
-            );
+            dialogStore.showToast(report.message, report.type);
         });
     }
 
@@ -1223,7 +1217,7 @@
                                             {#if rowRings(row.path, 'discard')}
                                                 <Spinner size={12} decorative />
                                             {:else}
-                                                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                                <DiscardSign size={10} />
                                             {/if}
                                         </button>
                                     </div>
@@ -1283,7 +1277,7 @@
                                 {#if barRings('discard')}
                                     <Spinner size={14} decorative />
                                 {:else}
-                                    <Icon src={discardIcon} width={14} height={14} />
+                                    <DiscardSign size={14} />
                                 {/if}
                             </button>
                         {/snippet}

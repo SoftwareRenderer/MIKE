@@ -220,7 +220,7 @@ describe('the file list context menu', () => {
 
         await waitFor(() => expect(dialogStore.confirmationSlot.pending).toBeTruthy());
         expect(dialogStore.confirmationSlot.pending?.title).toBe('Delete files');
-        expect(dialogStore.confirmationSlot.pending?.message).toBe('Delete these 2 items from disk? Nothing here can undo them.');
+        expect(dialogStore.confirmationSlot.pending?.message).toBe('Delete these 2 items from disk?');
         expect(dialogStore.confirmationSlot.pending?.items).toEqual(['a.txt', 'b.txt']);
         expect(dialogStore.confirmationSlot.pending?.variant).toBe('destructive');
         expect(posts, 'nothing is removed before the answer').toEqual([]);
