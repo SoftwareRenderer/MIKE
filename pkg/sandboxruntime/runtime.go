@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"mike/pkg/logging"
@@ -101,11 +102,14 @@ type Boot struct {
 // Boot, so the decisions about the host are made once, where the process started.
 type Runtime struct {
 	boot Boot
+	// runscVersion caches the host's runsc release. The probe runs once per Runtime: a host's runsc does
+	// not change while the server runs, and the availability check and the About row must read one answer.
+	runscVersion func() (string, error)
 }
 
 // NewRuntimeWithBoot creates a Runtime with the boot decisions this process was started with.
 func NewRuntimeWithBoot(boot Boot) *Runtime {
-	return &Runtime{boot: boot}
+	return &Runtime{boot: boot, runscVersion: sync.OnceValues(probeRunscVersion)}
 }
 
 // Boot returns the decisions this Runtime was built with. A consumer receives the value at
@@ -228,18 +232,27 @@ func (r *Runtime) cleanOverlayMergedDir(name string) {
 // previous run. A wedged podman must never block server startup.
 const staleCleanupTimeout = 15 * time.Second
 
-// GVisorAvailable reports whether gVisor (runsc) and podman are both usable, and logs what it found
-// under logTag.
+// RunscVersion returns the installed runsc release, such as "release-20261109.0". It returns "" when no
+// runsc on PATH answers `--version`, or answers without a version line.
 //
-// It is the only gVisor availability probe: the task sandbox manager and the extension sandbox manager
-// both call here, so they cannot disagree about whether this host can run a gVisor container at all, and
-// both fail closed the same way.
-func GVisorAvailable(logTag string) bool {
-	if _, err := exec.LookPath("runsc"); err != nil {
-		logging.For(logging.Runtime).Infof("runsc not found in PATH (probe %s): %v", logTag, err)
-		return false
+// It reports presence only. runsc prints its version even when its gvisor-bin/ sidecars are missing.
+// Runtime.ProbeSandbox() answers whether a container runs.
+func (r *Runtime) RunscVersion() string {
+	version, err := r.runscVersion()
+	if err != nil {
+		return ""
 	}
-	runscCmd := exec.Command("runsc", "--version")
+	return version
+}
+
+// probeRunscVersion runs `runsc --version` once. The error names the failure that left no answer: no
+// binary on PATH, or a binary that did not print. GVisorAvailable logs it.
+func probeRunscVersion() (string, error) {
+	runscPath, err := exec.LookPath("runsc")
+	if err != nil {
+		return "", fmt.Errorf("runsc not found in PATH: %w", err)
+	}
+	runscCmd := exec.Command(runscPath, "--version")
 	// Not PodmanCommand: that constructor pins the binary to podman, and this probe must run runsc
 	// (a host with podman but no runsc is the exact case being detected). The environment is the same
 	// allowlist — it is the container-runtime CLI environment, and runsc needs none of it — and it
@@ -247,10 +260,54 @@ func GVisorAvailable(logTag string) bool {
 	subproc.Bind(runscCmd, PodmanEnv(), PodmanWaitDelay)
 	out, err := runscCmd.CombinedOutput()
 	if err != nil {
-		logging.For(logging.Runtime).Warnf("runsc version check failed (probe %s): %v (%s)", logTag, err, out)
+		return "", fmt.Errorf("runsc version check failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return parseRunscVersion(string(out)), nil
+}
+
+// runscVersionMaxBytes bounds the release token. The answer reaches the browser as a System Info row, so
+// the bound applies while parsing.
+const runscVersionMaxBytes = 64
+
+// parseRunscVersion returns the release token from `runsc --version`, which answers two lines:
+//
+//	runsc version release-20261109.0
+//	spec: 1.2.1
+//
+// It drops the `spec:` line: no decision here reads the OCI version runsc speaks. Any other first line
+// returns "", so subprocess output that is not a version line never becomes a version.
+func parseRunscVersion(out string) string {
+	const prefix = "runsc version "
+	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	if !strings.HasPrefix(line, prefix) {
+		return ""
+	}
+	version := strings.TrimSpace(strings.TrimPrefix(line, prefix))
+	if version == "" || len(version) > runscVersionMaxBytes {
+		return ""
+	}
+	// A release is one token: no whitespace, no control character.
+	for _, r := range version {
+		if r <= ' ' || r == '\x7f' {
+			return ""
+		}
+	}
+	return version
+}
+
+// GVisorAvailable reports whether gVisor (runsc) and podman are both usable, and logs what it found
+// under logTag.
+//
+// It is the only gVisor availability probe: the task sandbox manager and the extension sandbox manager
+// both call here, so they cannot disagree about whether this host can run a gVisor container at all, and
+// both fail closed the same way.
+func (r *Runtime) GVisorAvailable(logTag string) bool {
+	version, err := r.runscVersion()
+	if err != nil {
+		logging.For(logging.Runtime).Warnf("gVisor is not usable (probe %s): %v", logTag, err)
 		return false
 	}
-	logging.For(logging.Runtime).Infof("runsc version (probe %s): %s", logTag, strings.TrimSpace(string(out)))
+	logging.For(logging.Runtime).Infof("runsc version (probe %s): %s", logTag, version)
 	if _, err := exec.LookPath("podman"); err != nil {
 		logging.For(logging.Runtime).Infof("podman not found in PATH (probe %s): %v", logTag, err)
 		return false

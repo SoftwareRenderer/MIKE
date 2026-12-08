@@ -386,10 +386,94 @@ func TestGVisorAvailable(t *testing.T) {
 			}
 			t.Setenv("PATH", bin)
 
-			if got := GVisorAvailable("test"); got != tt.want {
+			if got := NewRuntimeWithBoot(Boot{}).GVisorAvailable("test"); got != tt.want {
 				t.Errorf("GVisorAvailable = %v, want %v with PATH holding %v", got, tt.want, names)
 			}
 		})
+	}
+}
+
+// TestRunscVersionParsesTheRelease holds what About prints and what it refuses: the release token out of
+// runsc's two-line answer, nothing of the `spec:` line, and "" out of any answer that is not a version
+// line.
+func TestRunscVersionParsesTheRelease(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		out  string
+		want string
+	}{
+		{"the two-line answer", "runsc version release-20261109.0\nspec: 1.2.1\n", "release-20261109.0"},
+		{"the release alone", "runsc version release-20261109.0\n", "release-20261109.0"},
+		{"indented answer", "  runsc version release-20261109.0  \n", "release-20261109.0"},
+		{"no version line", "runsc: command not found\n", ""},
+		{"a version line naming no release", "runsc version \n", ""},
+		{"a release spelled as two words", "runsc version two words\n", ""},
+		{"a release holding a tab", "runsc version re\tlease\n", ""},
+		{"an empty answer", "", ""},
+		{"an answer too long to be a release", "runsc version " + strings.Repeat("x", runscVersionMaxBytes+1), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := parseRunscVersion(tt.out); got != tt.want {
+				t.Errorf("parseRunscVersion(%q) = %q, want %q", tt.out, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestRunscVersion: the release the host's runsc answers, and "" for a host with no runsc, a runsc that
+// exits non-zero, or one that prints no version line. About prints "Not installed" for that "".
+func TestRunscVersion(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		stubs map[string]string
+		want  string
+	}{
+		{"no runsc on PATH", nil, ""},
+		{"runsc that will not answer", map[string]string{"runsc": "#!/bin/sh\nexit 1\n"}, ""},
+		{"runsc that prints no version line", map[string]string{"runsc": "#!/bin/sh\necho 'runsc: nothing to say'\n"}, ""},
+		{
+			"healthy runsc",
+			map[string]string{"runsc": "#!/bin/sh\necho 'runsc version release-20261109.0'\necho 'spec: 1.2.1'\n"},
+			"release-20261109.0",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			bin := t.TempDir()
+			for name, body := range tt.stubs {
+				writeStub(t, filepath.Join(bin, name), body)
+			}
+			t.Setenv("PATH", bin)
+
+			if got := NewRuntimeWithBoot(Boot{}).RunscVersion(); got != tt.want {
+				t.Errorf("RunscVersion() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestRunscVersionAsksOnce: a Runtime probes its host once, so the release cannot change under a running
+// server, and the availability line the same Runtime logs says the same thing.
+func TestRunscVersionAsksOnce(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("HOME", bin)
+	t.Setenv("PATH", bin)
+	// The stub counts each ask into $HOME/asks.
+	writeStub(t, filepath.Join(bin, "runsc"), "#!/bin/sh\necho asked >> \"$HOME/asks\"\necho 'runsc version release-20261109.0'\n")
+	writeStub(t, filepath.Join(bin, "podman"), "#!/bin/sh\nexit 0\n")
+
+	rt := NewRuntimeWithBoot(Boot{})
+	if got := rt.RunscVersion(); got != "release-20261109.0" {
+		t.Fatalf("RunscVersion() = %q, want the release the stub prints", got)
+	}
+	if !rt.GVisorAvailable("test") {
+		t.Fatal("GVisorAvailable = false with a runsc that answered its release")
+	}
+	asks, err := os.ReadFile(filepath.Join(bin, "asks"))
+	if err != nil {
+		t.Fatalf("read the ask count: %v", err)
+	}
+	if n := strings.Count(string(asks), "asked"); n != 1 {
+		t.Errorf("runsc was asked %d times, want 1", n)
 	}
 }
 
