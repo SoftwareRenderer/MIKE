@@ -480,6 +480,9 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	}
 
 	s.sandboxMgr = sandbox.NewSandboxManager(boot)
+	// About states the release that same probe read, so the row and the sandboxing decision describe one
+	// host.
+	cfgStore.SetGVisorVersion(s.sandboxMgr.GVisorVersion())
 	// A build's scratch root sits under the workspace root, outside every checkout and never the data directory.
 	// Sweeping before anything starts means every entry here belongs to the previous process.
 	sandbox.SetScratchRoot(worktreesDir)

@@ -68,6 +68,8 @@ type mockSandbox struct {
 	imageErr      error
 	ensureCalls   int
 	startShellErr error
+	// imageLines is what a build prints, reported as building lines the way the real build reports them.
+	imageLines []string
 	// lastOpts is what the most recent StartShell was asked to create its container with, the only way
 	// to see whether the configuration assembled for a shell is the configuration it gets.
 	lastOpts sandbox.SandboxOpts
@@ -98,17 +100,32 @@ func newMockSandbox(t *testing.T) *mockSandbox {
 
 func (m *mockSandbox) IsAvailable() bool { return m.available }
 
-// EnsureImageForProject stands in for the shared build/pull step: it reports imageErr when set, and
-// counts calls so a test can assert the image is prepared once per session.
-func (m *mockSandbox) EnsureImageForProject(project *types.Project, _ func(types.SandboxImageStatus)) (string, error) {
+// EnsureImageForProject stands in for the shared build/pull step: it reports imageErr when set, counts calls
+// so a test can assert the image is prepared once per session, and reports the lines staged in imageLines.
+func (m *mockSandbox) EnsureImageForProject(project *types.Project, onProgress func(types.SandboxImageStatus)) (string, error) {
 	m.mu.Lock()
 	m.ensureCalls++
 	err := m.imageErr
+	lines := append([]string(nil), m.imageLines...)
 	m.mu.Unlock()
+	image := sandbox.ProjectImageName(project.Name)
+	if onProgress != nil {
+		onProgress(types.SandboxImageStatus{Phase: types.SandboxImagePhaseBuilding, Image: image})
+		for _, line := range lines {
+			onProgress(types.SandboxImageStatus{Phase: types.SandboxImagePhaseBuilding, Image: image, Line: line})
+		}
+		// Exactly one of these ends a preparation. The terminal prints neither: the failure notice is the
+		// caller's.
+		if err != nil {
+			onProgress(types.SandboxImageStatus{Phase: types.SandboxImagePhaseFailed, Image: image, Error: err.Error()})
+		} else {
+			onProgress(types.SandboxImageStatus{Phase: types.SandboxImagePhaseDone, Image: image})
+		}
+	}
 	if err != nil {
 		return "", err
 	}
-	return sandbox.ProjectImageName(project.Name), nil
+	return image, nil
 }
 
 func (m *mockSandbox) StartShell(taskID, worktreePath string, project *types.Project, opts sandbox.SandboxOpts) (*sandbox.ShellProcess, []types.AssignedPort, error) {
