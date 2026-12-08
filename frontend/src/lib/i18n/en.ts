@@ -353,6 +353,8 @@ const catalog = {
     'settings.databaseHelp': "Path to the server's SQLite database",
     'settings.maxMemory': 'Maximum Sandbox Memory',
     'settings.maxMemoryHelp': 'Maximum memory usage may be configured by your administrator using the MIKE_MEMORY_BUDGET_PCT environment variable.',
+    'settings.gvisor': 'gVisor (runsc)',
+    'settings.gvisorNotInstalled': 'Not installed',
     'settings.caCert': 'CA Certificate',
     'settings.caCertDownload': 'Download CA Certificate',
     'settings.caCertHint': "Download the CA certificate that signed this server's certificate",

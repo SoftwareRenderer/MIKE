@@ -134,3 +134,28 @@ describe('the maximum sandbox memory row', () => {
         expect(container.querySelector(SYSTEM_INFO_ROW)).toBeTruthy();
     });
 });
+
+describe('the gVisor row', () => {
+    const LABEL = 'gVisor (runsc)';
+
+    it('prints the release the server read off its host', async () => {
+        const { container } = await openAbout(makeConfig({ gvisor_version: 'release-20261109.0' }));
+
+        expect(rowValue(container, LABEL)).toBe('release-20261109.0');
+    });
+
+    it('names the missing runtime instead of leaving the cell blank', async () => {
+        // "" is the server's answer when no runsc prints a version. The wording is the catalog's; this
+        // pins that the cell is not blank.
+        const { container } = await openAbout(makeConfig({ gvisor_version: '' }));
+
+        expect(rowValue(container, LABEL)).toBeTruthy();
+    });
+
+    it('says nothing when the server never asked its host', async () => {
+        const { container } = await openAbout(makeConfig());
+
+        expect(rowValue(container, LABEL)).toBeNull();
+        expect(container.querySelector(SYSTEM_INFO_ROW)).toBeTruthy();
+    });
+});

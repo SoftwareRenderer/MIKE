@@ -316,6 +316,10 @@ export interface Config {
     memory_budget_pct?: number;
     // The server's per-file ceiling in megabytes; absent means the browser's own default.
     file_size_limit_mb?: number;
+    // The runsc release installed on the server's host. undefined means the server never probed (a cached
+    // config from an older build) and the row is hidden; "" means no runsc prints a version, and the row
+    // says "Not installed".
+    gvisor_version?: string;
     keyboard_shortcuts?: KeyboardShortcuts;
     /** The extensions whose contributed tools reach the network from the server process. Read-only: a
      *  PUT naming this key writes nothing. */

@@ -6,11 +6,11 @@ package server
 // renames one, or answers a nested shape differently compiles and passes every other test, then
 // renders a blank panel.
 //
-// Volatile content is normalized rather than excluded: a temp-directory path, a wall-clock timestamp
-// and a commit object id are what change between runs, and all three are rewritten; see normalizeWire.
-// TestGoldenWire_IsStableAcrossRuns captures everything again under a different temp
-// directory, so an unnormalized path, timestamp or object id fails there. A golden that only passes in the
-// run that generated it is not an anchor.
+// Volatile content is normalized rather than excluded: a temp-directory path, a wall-clock timestamp, a
+// commit object id and the host's runsc release are what change between runs, and all four are rewritten;
+// see normalizeWire. TestGoldenWire_IsStableAcrossRuns captures everything again under a different temp
+// directory, so an unnormalized path, timestamp, object id or host fact fails there. A golden that only
+// passes in the run that generated it is not an anchor.
 //
 // Regenerate deliberately: go test ./backend/server/ -run TestGoldenWire -update
 // and read the diff. A golden update that no change asked for is a wire change nobody approved.
@@ -61,6 +61,12 @@ var volatileKeys = map[string]bool{
 // stored key, so the masked value is deterministic and pinning it is the assertion that the endpoint
 // masks: collapsing it to a marker would print the same golden for a masked key and a leaked one.
 
+// hostFacts name the fields whose value belongs to the machine the test runs on rather than to the
+// response shape. Today that is the host's runsc release. Each one collapses to a marker, so one golden
+// serves every host while the field's presence and type stay pinned. The value itself is checked in the
+// cheaper lane by TestConfigResponseReportsTheGVisorVersion.
+var hostFacts = map[string]string{"gvisor_version": "<RUNSC_VERSION>"}
+
 // goldenAPIKey is stored in the fixture config so the config golden pins the masked key shape. It
 // is also checked against the raw body in checkGoldenConfig, so the assertion does not depend on the
 // mask staying pinned.
@@ -87,6 +93,10 @@ func normalizeWire(v any, tmpRoots []string) any {
 	switch node := v.(type) {
 	case map[string]any:
 		for k, child := range node {
+			if marker, ok := hostFacts[k]; ok {
+				node[k] = marker
+				continue
+			}
 			if volatileKeys[k] {
 				node[k] = "<VOLATILE>"
 				continue

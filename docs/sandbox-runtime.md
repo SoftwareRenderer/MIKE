@@ -26,11 +26,18 @@ refusal is the whole boundary, so a fallback is the bug that removes it. `DANGER
 
 ## Two availability probes, one sweep
 
-- `sandboxruntime.GVisorAvailable(tag)` is used by both `SandboxManager.checkAvailable` and the extension
+- `Runtime.GVisorAvailable(tag)` is used by both `SandboxManager.checkAvailable` and the extension
   manager's probe — they must be consistent to ensure both task and extension sandboxes agree about whether
   the host can run gVisor. It is a **presence** probe: `runsc` in PATH, `runsc --version`, `podman` in PATH.
   Product availability stays with it, because a startup that started a container to find out would put a
   container launch on every boot.
+- `Runtime.RunscVersion()` keeps the `runsc --version` answer for the life of the `Runtime`, so the boot log
+  and the About row read one probe. It reports presence only: runsc prints its version even when the
+  `gvisor-bin/` sidecars are missing, which is why `scripts/install-gvisor.sh` looks for them and runsc does
+  not. `SandboxManager.GVisorVersion()` carries it to `/api/config` as `gvisor_version`, which Settings →
+  About → System Info prints, or "Not installed" when no runsc answers. A server that never probed sends no
+  field, and the row goes. `go test ./pkg/sandboxruntime/ -run 'TestRunscVersion|TestGVisorAvailable'` and
+  `go test ./backend/config/ -run TestConfigResponseReportsTheGVisorVersion` hold both halves.
 - `Runtime.ProbeSandbox(ctx, image)` is the second question — **did a gVisor container run?** — and answers
   it with one throwaway container: `GVisorCreateArgs`, `--network none`, no mount, no capability, `start -a`
   of `/bin/true`, removed in every path. The container is named `mike-sandbox-probe-<pid>`, outside the
