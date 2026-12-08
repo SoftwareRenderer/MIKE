@@ -1200,7 +1200,10 @@ copy of every byte. A file route never runs a command inside a container.
   made by the three things that need a running container: a task run, a terminal, and
   `POST /api/projects/{projectID}/sandbox/build`.
 - **Image-build progress belongs to whoever triggered the build** — the task card, the terminal's own
-  text, and that route's SSE stream. No frame carries it on the project channel.
+  text, and that route's SSE stream. No frame carries it on the project channel. The terminal's share is text
+  on a channel that is not a PTY, so `termStatusMessage` writes every line break as CR-LF: a lone LF moves the
+  reader down one row without returning to column 0, and the block stair-steps off the right edge.
+  `go test ./backend/term/ -run TestTerminalStatusLinesStartAtColumnZero`.
 - **`requireSandboxAvailable` is an availability gate, not the jail.** It refuses a sandboxed project
   whose runtime is down rather than answering a degraded read. `fsutil.Contained` is the boundary
   (`docs/confinement.md → File endpoints: the project plus the task the request names`).

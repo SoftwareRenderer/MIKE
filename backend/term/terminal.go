@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"mike/backend/agent"
@@ -239,10 +240,22 @@ func (tm *TerminalManager) SetOnProjectPortsAssigned(fn func(projectID string, p
 	tm.onProjectPortsAssigned = fn
 }
 
-// termStatusMessage encodes one status line for the terminal's WebSocket channel.
+// termStatusMessage encodes status text for the terminal's WebSocket channel with CR-LF line breaks, and
+// terminates it. This channel is not a PTY, so nothing applies the ONLCR the shell's own bytes get, and
+// xterm.js reads a lone LF as "down one row, same column".
 func termStatusMessage(data string) []byte {
-	msg, _ := json.Marshal(types.TerminalMessage{Type: "status", Data: data})
+	msg, _ := json.Marshal(types.TerminalMessage{Type: "status", Data: statusLines(data)})
 	return msg
+}
+
+// statusLines puts status text on whole rows. A lone CR is left as written: podman uses one to rewrite its
+// own progress line in place.
+func statusLines(s string) string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
+	if !strings.HasSuffix(s, "\r\n") {
+		s += "\r\n"
+	}
+	return s
 }
 
 // termClosedMessage tells a client its shell is gone.
@@ -258,14 +271,14 @@ func imageStatusLabel(status types.SandboxImageStatus) (string, bool) {
 	switch status.Phase {
 	case types.SandboxImagePhaseBuilding:
 		if status.Line != "" {
-			return status.Line + "\n", true
+			return status.Line, true
 		}
-		return "Building sandbox image " + status.Image + "...\n", true
+		return "Building sandbox image " + status.Image + "...", true
 	case types.SandboxImagePhasePulling:
 		if status.Line != "" {
-			return status.Line + "\n", true
+			return status.Line, true
 		}
-		return "Pulling " + status.Image + "...\n", true
+		return "Pulling " + status.Image + "...", true
 	}
 	return "", false
 }
@@ -626,7 +639,7 @@ func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *h
 			}
 		})
 		if imgErr != nil {
-			write(termStatusMessage("Failed to prepare sandbox image: " + imgErr.Error() + "\n"))
+			write(termStatusMessage("Failed to prepare sandbox image: " + imgErr.Error()))
 			write(termClosedMessage())
 			return
 		}
@@ -634,23 +647,16 @@ func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *h
 
 	// Creating the container can take several seconds, so the start is announced first.
 	if sandboxEnabled {
-		statusMsg, _ := json.Marshal(types.TerminalMessage{Type: "status", Data: "Starting sandbox container..."})
-		write(statusMsg)
+		write(termStatusMessage("Starting sandbox container..."))
 	}
 
 	session, err := tm.getOrCreate(sessionKey, taskID, worktreePath, projectID)
 	if err != nil {
 		logging.For(logging.Terminal).Warnf("terminal pty error for %s: %v", sessionKey, err)
-		errMsg, _ := json.Marshal(types.TerminalMessage{Type: "status", Data: "Failed to start terminal: " + err.Error() + "\n"})
-		write(errMsg)
+		write(termStatusMessage("Failed to start terminal: " + err.Error()))
 		write(termClosedMessage())
 		return
 	}
-
-	// The shell is ready, so output follows the status messages. A newline puts the first shell output
-	// at column 0.
-	newlineMsg, _ := json.Marshal(types.TerminalMessage{Type: "output", Data: "\r\n"})
-	write(newlineMsg)
 
 	// The session may already be closing, in which case this client is told the shell is gone instead of
 	// being registered with it.
