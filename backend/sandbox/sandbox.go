@@ -282,6 +282,9 @@ type SandboxManager struct {
 	imageOpsMu sync.Mutex
 	imageOps   map[string]*imageOp
 	available  bool
+	// gvisorVersion is the runsc release the availability probe read, recorded with `available` so the
+	// About row and the sandboxing decision come from one probe.
+	gvisorVersion string
 }
 
 // NewSandboxManager builds a manager and asks the shared probe whether this host runs gVisor.
@@ -298,6 +301,7 @@ func NewSandboxManager(boot sandboxruntime.Boot) *SandboxManager {
 		imageOps:      make(map[string]*imageOp),
 	}
 	sm.available = sm.checkAvailable()
+	sm.gvisorVersion = sm.rt.RunscVersion()
 	if sm.available {
 		logging.For(logging.Sandbox).Info("gVisor available, sandboxing enabled")
 		// The sweep is a host-wide delete, so it happens only when this process claimed that
@@ -332,10 +336,16 @@ func (sm *SandboxManager) IsAvailable() bool {
 	return sm.available
 }
 
+// GVisorVersion returns the installed runsc release, or "" when this host has none that answers. See
+// sandboxruntime.Runtime.RunscVersion().
+func (sm *SandboxManager) GVisorVersion() string {
+	return sm.gvisorVersion
+}
+
 // checkAvailable asks the one gVisor probe. The extension sandbox manager calls the same probe, so
-// the two cannot disagree about this host — see sandboxruntime.GVisorAvailable.
+// the two cannot disagree about this host — see sandboxruntime.Runtime.GVisorAvailable().
 func (sm *SandboxManager) checkAvailable() bool {
-	return sandboxruntime.GVisorAvailable("sandbox")
+	return sm.rt.GVisorAvailable("sandbox")
 }
 
 // podmanExec runs one podman command and returns its combined output.

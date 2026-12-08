@@ -11,8 +11,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// The container probe. GVisorAvailable answers "is runsc installed"; this answers "did a gVisor
-// container run", and a host can pass the first and fail the second. Boot keeps using GVisorAvailable,
+// The container probe. Runtime.GVisorAvailable() answers "is runsc installed"; this answers "did a gVisor
+// container run", and a host can pass the first and fail the second. Boot keeps using the presence probe,
 // so nothing here starts a container on the way up — see
 // `docs/sandbox-runtime.md → Two availability probes, one sweep`.
 
@@ -39,7 +39,7 @@ const (
 // A missing image counts as usable — the store answered, so the sandbox works and the absent image is
 // the caller's to report.
 func (r *Runtime) ProbeSandbox(ctx context.Context, image string) error {
-	if !GVisorAvailable("container") {
+	if !r.GVisorAvailable("container") {
 		return errors.New("runsc or podman is not installed or does not answer; the runtime log names which")
 	}
 	if err := ValidateImageRef(image); err != nil {

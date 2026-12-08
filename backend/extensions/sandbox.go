@@ -104,7 +104,7 @@ func NewExtensionSandboxManager(reg *RegistryClient, store *ExtensionStore, boot
 		mem:           sandboxruntime.NewMemoryTracker(rt),
 		registry:      reg,
 		store:         store,
-		available:     checkExtensionSandboxAvailable(),
+		available:     rt.GVisorAvailable("ext-sandbox"),
 		extensionsDir: "extensions",
 	}
 	if sm.available {
@@ -122,10 +122,6 @@ func NewExtensionSandboxManager(reg *RegistryClient, store *ExtensionStore, boot
 		SweepInterruptedTemp()
 	}
 	return sm
-}
-
-func checkExtensionSandboxAvailable() bool {
-	return sandboxruntime.GVisorAvailable("ext-sandbox")
 }
 
 // cleanupStaleContainers removes any kanban-ext-* containers left behind. The list call is

@@ -90,6 +90,9 @@ type ConfigStore struct {
 	memoryTotalMB   int64
 	memoryBudgetPct int
 	fileSizeLimitMB int64
+	// gvisorVersion is the runsc release the sandbox probe read. nil and "" answer different questions;
+	// the contract is on configResponse.GVisorVersion.
+	gvisorVersion *string
 
 	// box opens stored provider keys. It is built once at startup: a derivation costs hundreds of
 	// milliseconds, so no read path may pay one.
@@ -141,6 +144,11 @@ func (cs *ConfigStore) SetMemoryBudget(capacityMB, totalMB int64, pct int) {
 // caps what it offers a person at that size, so a pick and a refusal quote the same number.
 func (cs *ConfigStore) SetFileSizeLimitMB(megabytes int64) {
 	cs.fileSizeLimitMB = megabytes
+}
+
+// SetGVisorVersion records the runsc release the sandbox probe read, for the About tab to state.
+func (cs *ConfigStore) SetGVisorVersion(version string) {
+	cs.gvisorVersion = &version
 }
 
 // WorkspaceDir returns the worktrees directory, made absolute. `GetConfig()` carries the same value;
@@ -442,6 +450,10 @@ type configResponse struct {
 	MemoryBudgetMB  int64 `json:"memory_budget_mb"`
 	MemoryTotalMB   int64 `json:"memory_total_mb"`
 	MemoryBudgetPct int   `json:"memory_budget_pct"`
+	// GVisorVersion is the runsc release installed on this host. Its two absences read differently: nil
+	// means this build never probed (a config cached from an older server) and the UI prints no row; ""
+	// means no runsc prints a version, and the row says "Not installed".
+	GVisorVersion *string `json:"gvisor_version,omitzero"`
 	// FileSizeLimitMB is the ceiling one file moves under here, in megabytes: the figure a too-large
 	// refusal quotes. A 0 means no decision was injected.
 	FileSizeLimitMB int64 `json:"file_size_limit_mb"`
@@ -557,6 +569,7 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 		MemoryBudgetMB:                cs.memoryBudgetMB,
 		MemoryTotalMB:                 cs.memoryTotalMB,
 		MemoryBudgetPct:               cs.memoryBudgetPct,
+		GVisorVersion:                 cs.gvisorVersion,
 		ServerNetworkExtensions:       cs.serverNetworkExtensions(),
 	}
 }

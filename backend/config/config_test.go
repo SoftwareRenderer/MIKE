@@ -1199,28 +1199,30 @@ func TestGetModelReasoningEffort(t *testing.T) {
 func ptr(s string) *string { return &s }
 func ptrBool(b bool) *bool { return &b }
 
+// marshalConfigResponse is the /api/config body as the browser receives it: which keys are present, and
+// what each one says.
+func marshalConfigResponse(t *testing.T, cs *ConfigStore) map[string]any {
+	t.Helper()
+	cfg, err := cs.GetConfig()
+	if err != nil {
+		t.Fatalf("get config: %v", err)
+	}
+	raw, err := json.Marshal(cs.buildConfigResponse(cfg))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	return out
+}
+
 // About reads the ceiling the gate was started with, so the operator can see what every sandbox MIKE
 // started has to share. A store that was never told answers 0 rather than inventing a figure.
 func TestConfigResponseReportsTheMemoryBudget(t *testing.T) {
-	marshal := func(t *testing.T, cs *ConfigStore) map[string]any {
-		t.Helper()
-		cfg, err := cs.GetConfig()
-		if err != nil {
-			t.Fatalf("get config: %v", err)
-		}
-		raw, err := json.Marshal(cs.buildConfigResponse(cfg))
-		if err != nil {
-			t.Fatalf("marshal: %v", err)
-		}
-		var out map[string]any
-		if err := json.Unmarshal(raw, &out); err != nil {
-			t.Fatalf("unmarshal: %v", err)
-		}
-		return out
-	}
-
 	t.Run("unset answers zero", func(t *testing.T) {
-		out := marshal(t, testConfigStore(t))
+		out := marshalConfigResponse(t, testConfigStore(t))
 		if out["memory_budget_mb"] != float64(0) || out["memory_total_mb"] != float64(0) || out["memory_budget_pct"] != float64(0) {
 			t.Errorf("a store never told the budget reads %v/%v/%v, want 0/0/0",
 				out["memory_budget_mb"], out["memory_total_mb"], out["memory_budget_pct"])
@@ -1230,10 +1232,39 @@ func TestConfigResponseReportsTheMemoryBudget(t *testing.T) {
 	t.Run("the startup decision is reported", func(t *testing.T) {
 		cs := testConfigStore(t)
 		cs.SetMemoryBudget(13624, 15138, 90)
-		out := marshal(t, cs)
+		out := marshalConfigResponse(t, cs)
 		if out["memory_budget_mb"] != float64(13624) || out["memory_total_mb"] != float64(15138) || out["memory_budget_pct"] != float64(90) {
 			t.Errorf("budget read %v/%v/%v, want 13624/15138/90",
 				out["memory_budget_mb"], out["memory_total_mb"], out["memory_budget_pct"])
+		}
+	})
+}
+
+// TestConfigResponseReportsTheGVisorVersion keeps the two absences apart: a build that never probed
+// publishes no key, and a host with no runsc that answers publishes "", which the row prints as
+// "Not installed".
+func TestConfigResponseReportsTheGVisorVersion(t *testing.T) {
+	t.Run("a store never told publishes no key", func(t *testing.T) {
+		out := marshalConfigResponse(t, testConfigStore(t))
+		if _, ok := out["gvisor_version"]; ok {
+			t.Errorf("gvisor_version = %v, want the key absent", out["gvisor_version"])
+		}
+	})
+
+	t.Run("no runsc is answered, not hidden", func(t *testing.T) {
+		cs := testConfigStore(t)
+		cs.SetGVisorVersion("")
+		out := marshalConfigResponse(t, cs)
+		if v, ok := out["gvisor_version"]; !ok || v != "" {
+			t.Errorf("gvisor_version = %v (present %v), want the empty string", v, ok)
+		}
+	})
+
+	t.Run("the release the probe read is served", func(t *testing.T) {
+		cs := testConfigStore(t)
+		cs.SetGVisorVersion("release-20261109.0")
+		if got := marshalConfigResponse(t, cs)["gvisor_version"]; got != "release-20261109.0" {
+			t.Errorf("gvisor_version = %v, want release-20261109.0", got)
 		}
 	})
 }
