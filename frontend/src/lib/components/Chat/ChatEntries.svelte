@@ -173,15 +173,35 @@
         return focusExpandedOverrides[headId] === true;
     }
 
+    /** noFold returns a list with nothing hidden: every row draws its own cards and reasoning. */
+    function noFold(list: ChatEntry[]): (FoldRow | null)[] {
+        return list.map(() => null);
+    }
+
     // The fold is decided over the whole conversation: consecutive activity rows share one line, so no row
     // can decide alone whether it draws one, or whether another row's line hides it.
     function foldViewsFor(list: ChatEntry[]): (FoldRow | null)[] {
-        if (appStore.config?.focus_on_messages === false) return list.map(() => null);
+        if (appStore.config?.focus_on_messages === false) return noFold(list);
         // The rows go in as they are; only the reasoning this screen fetched itself is added.
         return foldRows(list, runIsOpen, (entry) => resolvedReasoningOverrides[entry.id] ?? entry.reasoningContent);
     }
 
-    const foldViews = $derived(foldViewsFor(entries));
+    /**
+     * foldedRows is the fold as it would draw, whether or not the screen may draw it. `bringMessageUnderTheLine()`
+     * reads it, so hiding the line does not cancel the read that removes the hiding.
+     */
+    const foldedRows = $derived(foldViewsFor(entries));
+
+    const lineIsTheTranscript = $derived(nothingButLines(foldedRows, runIsOpen));
+
+    /** walkSpent is true when the walk ran and did not bring its prompt down, so no message is coming. */
+    let walkSpent = $state(false);
+
+    /**
+     * foldViews is the fold the screen draws. A line over every row leaves nothing to read and a transcript too
+     * short to scroll, so once the walk has failed the rows draw unfolded until a message reaches the screen.
+     */
+    const foldViews = $derived(lineIsTheTranscript && walkSpent ? noFold(entries) : foldedRows);
 
     const drawnModelNames = $derived(modelNamesToDraw(entries, selectedModel, selectedProviderName));
 
@@ -492,12 +512,14 @@
 
     function bringMessageUnderTheLine() {
         if (!onFetchTurnRows || !hasEarlier || contextWalking) return;
-        if (!nothingButLines(foldViews, runIsOpen)) return;
+        if (!lineIsTheTranscript) return;
         const promptId = promptAboveRows(entries, turns);
         if (promptId === '' || promptId === contextAskedFor) return;
         contextAskedFor = promptId;
         contextWalking = true;
-        void onFetchTurnRows(promptId).finally(() => { contextWalking = false; });
+        void onFetchTurnRows(promptId)
+            .then(landed => { walkSpent = !landed; })
+            .finally(() => { contextWalking = false; });
     }
 
     /** True while the fold is hiding rows, so the transcript's height is not the conversation's. */

@@ -22,8 +22,12 @@ test.describe.configure({ mode: 'serial' });
 const SEED_ROWS = 40;
 /** `SCROLL_BOTTOM_THRESHOLD`: how far above the bottom still counts as at it. */
 const BOTTOM_BAND = 32;
+/** `MESSAGE_JUMP_LIMIT` (`frontend/src/lib/api/tasks.ts`): the widest window the messages route answers. */
+const WIDEST_PAGE = 25;
 /** The probe that chains bash calls with no message between them, then runs one for 20s. */
 const FOLDED_RUN_PROMPT = 'folded-run-probe';
+/** The same chain, with more answers than the walk to the prompt could ever reach in its bound. */
+const FOLDED_RUN_LONG_PROMPT = 'folded-run-long-probe';
 /** The marker the last, still-running call's command carries. */
 const RUNNING_MARKER = 'FOLDED-RUN-PROBE-LAST';
 
@@ -56,6 +60,19 @@ function rowsOnScreen(page: Page): Promise<string[]> {
                 const r = n.getBoundingClientRect();
                 return r.bottom > box.top && r.top < box.bottom;
             })
+            .map(n => (n.textContent || '').replace(/\s+/g, ' ').trim());
+    });
+}
+
+/**
+ * rowsToRead answers with the text of every row the reader could read: laid out, not one hidden behind a line. A
+ * hidden row stays in the DOM with no box, so `querySelectorAll` alone cannot tell a transcript from a blank panel.
+ */
+function rowsToRead(page: Page): Promise<string[]> {
+    return page.evaluate(() => {
+        const el = document.querySelector('.chat-messages') as HTMLElement;
+        return Array.from(el.querySelectorAll<HTMLElement>('.chat-entry[data-entry-id]'))
+            .filter(n => n.getBoundingClientRect().height > 0)
             .map(n => (n.textContent || '').replace(/\s+/g, ' ').trim());
     });
 }
@@ -238,6 +255,70 @@ test.describe('a chat opened onto a tool call that is still running', () => {
         // server owes the next spec, and that queue is what makes a neighbouring spec's staging red
         // (`docs/testing.md → Tests that fail only under load`). The probe answers its last call in 20s.
         await waitForTaskState(page, projectId, taskId, notInFlight, 120_000);
+    });
+
+    // One turn is routinely longer than the newest window, so the prompt that opened it sits above every row the
+    // read brought and the counted line is the whole transcript. The screen walks for that prompt, bounded at
+    // `CONTEXT_PAGES_FOR_LINE` pages of the widest page. Only the executor writes a turn this long, so this is the
+    // command that fails when the walk can no longer reach a long turn's message; which rows the fold hides is
+    // `chat-focus-messages.unit.svelte.ts`.
+    test('a turn longer than the walk still brings its message down', async ({ page }) => {
+        test.setTimeout(300_000);
+        await apiPutConfig(page, { focus_on_messages: true });
+        await waitForConfig(page, (c) => c.focus_on_messages === true);
+
+        const label = `folded-long-${Date.now()}`;
+        const projectId = ownProjectId();
+        const created = await csrfFetch(page, `/api/projects/${projectId}/tasks`, {
+            method: 'POST',
+            body: { title: label, prompt: `${label} fixture`, status: 'in_progress' },
+        });
+        expect(created.ok, `create task: ${JSON.stringify(created.data)}`).toBe(true);
+        const taskId: string = created.data.id;
+        const sent = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/send`, {
+            method: 'POST', body: { content: `${label} ${FOLDED_RUN_LONG_PROMPT}` },
+        });
+        expect(sent.ok, `send: ${JSON.stringify(sent.data)}`).toBe(true);
+
+        await expect.poll(async () => {
+            const rows = await serverRows(page, projectId, taskId);
+            return (rows ?? []).some(r => r.role === 'tool_call' && !r.tool_result
+                && (r.tool_calls || '').includes(RUNNING_MARKER));
+        }, { timeout: 240_000, message: 'the long probe never reached its long-running call' }).toBe(true);
+
+        // The older pages the open reads, so the width the walk asks for is measured rather than assumed.
+        const pages: string[] = [];
+        page.on('request', r => {
+            const url = new URL(r.url());
+            if (url.pathname.endsWith('/messages') && url.searchParams.has('before')) pages.push(url.search);
+        });
+
+        await navigateToTask(page, taskId, projectId);
+        await waitForChatForm(page);
+
+        // The message that opened the turn is on screen while the turn runs, the fold still hides the run behind
+        // one count, and the transcript is tall enough to travel through.
+        await expect.poll(async () => (await rowsToRead(page)).join(' '), {
+            timeout: 30_000,
+            message: `no readable row carried the prompt that opened the turn: ${JSON.stringify(await rowsToRead(page))}`,
+        }).toContain(label);
+        const opened = await scrollerState(page);
+        expect(opened.hidden, 'the fold hid no row, so this stages nothing').toBeGreaterThan(0);
+        expect(
+            opened.height - opened.viewport,
+            `the fold left a ${opened.height}px transcript in a ${opened.viewport}px scroller with nothing to scroll`,
+        ).toBeGreaterThan(0);
+
+        // It came down by the walk, and the walk asked for the widest page: a narrower page spends the bound
+        // before a turn this long reaches its prompt.
+        const walked = pages.filter(q => q.includes('from='));
+        expect(walked.length, 'the screen never walked to the prompt the window opened past').toBeGreaterThan(0);
+        expect(
+            walked.filter(q => !q.includes(`limit=${WIDEST_PAGE}`)),
+            'the walk to the line\'s prompt asked for pages narrower than the widest window',
+        ).toEqual([]);
+
+        await waitForTaskState(page, projectId, taskId, notInFlight, 240_000);
     });
 });
 

@@ -185,8 +185,10 @@ rivals the added code, the change has too many comments.
 - **Focus on messages folds a run of tool work into one counted line, and never a tool that
   speaks to the operator** — the line is the only way back to what it hides, so it is a button,
   not a label. Its wait row opens the run when pressed, and that opening is the screen's own:
-  leaving the task folds it back. A row behind the line says nothing else: no model stats, no
-  timestamp, no delete, no regenerate. The band under the conversation belongs to the turn: it
+  leaving the task folds it back. The line is never the whole transcript: when the fold would hide every row and
+  no message is on screen, the rows draw unfolded
+  (`docs/api-contract.md → The line is never the whole transcript`). A row behind the line says nothing else: no
+  model stats, no timestamp, no delete, no regenerate. The band under the conversation belongs to the turn: it
   reserves no room at rest, and while a turn runs it is one row that no frame of the turn
   resizes, floating over the pad the transcript keeps for it.
   `docs/api-contract.md → A folded turn is one line`.
