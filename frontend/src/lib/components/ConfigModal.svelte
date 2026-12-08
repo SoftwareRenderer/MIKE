@@ -1097,6 +1097,14 @@
                         <span class="field-help">{t('settings.maxMemoryHelp')}</span>
                     </div>
                 {/if}
+                {#if config?.gvisor_version !== undefined}
+                    <!-- Absent means the server never probed: no row. "" means no runsc answers, and the
+                         cell must say so rather than print nothing. -->
+                    <div class="field-label">
+                        <span class="field-label-inline">{t('settings.gvisor')}</span>
+                        <div class="readonly-value">{config?.gvisor_version || t('settings.gvisorNotInstalled')}</div>
+                    </div>
+                {/if}
                 {#if config?.tls_ca_available}
                     <!-- Only when the server signed its own certificate. A plain link,
                          not apiFetch: a certificate is a file, and the browser's own download
