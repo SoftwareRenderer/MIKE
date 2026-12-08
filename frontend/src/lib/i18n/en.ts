@@ -1197,7 +1197,7 @@ const catalog = {
     'app.project.removeMessage': "Remove \"{name}\" from the board?\n\nThis deletes all tasks, messages, and their worktree directories. The project folder itself is preserved.",
     'app.project.removeMessageCloned': "Remove \"{name}\" from the board?\n\nThis will delete all tasks, messages, and their worktree directories.",
     'app.project.deleteFolder': "Also delete the project folder \"{folder}\"",
-    'app.project.typeFolderName': "Type the folder name \"{folder}\" to delete it",
+    'app.project.typeFolderName': "Type the folder name \"{folder}\" to confirm deletion",
     'app.project.typeFolderNameAria': 'Folder name, typed to confirm deleting {folder}',
     'app.offline.title': 'Server unreachable',
     'app.offline.button': 'Offline Mode',
