@@ -790,6 +790,19 @@ describe('a line that is the whole transcript', () => {
         });
     }
 
+    /** growTo redraws the screen with a longer list, the change that would make it ask for the prompt again. */
+    async function growTo(
+        rerender: (props: Record<string, unknown>) => Promise<unknown>,
+        rows: Record<string, unknown>[],
+    ) {
+        const entries = asEntries(rows);
+        await rerender({
+            entries,
+            entryMetas: entries.map(() => ({ ...meta[0] })),
+            lastEntryIdx: entries.length - 1,
+        });
+    }
+
     it('asks for the prompt the window opened past', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const onFetchTurnRows = vi.fn().mockResolvedValue(true);
@@ -803,18 +816,53 @@ describe('a line that is the whole transcript', () => {
     it('asks once, and not again for a prompt it could not land', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const onFetchTurnRows = vi.fn().mockResolvedValue(false);
+        const { container, rerender } = renderLive([activity(1), activity(2)], {
+            turns: [PROMPT], hasEarlier: true, onFetchTurnRows,
+        });
+        await flush();
+        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
+
+        // A walk that answered nothing is not asked again when the list changes, and the rows it left without a
+        // message above them are no longer hidden.
+        await growTo(rerender, [activity(1), activity(2), activity(3)]);
+        await flush();
+
+        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(0);
+    });
+
+    it('draws the rows themselves when the walk cannot bring the prompt down', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(false);
         const container = renderChain({ onFetchTurnRows });
         await flush();
-        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
 
-        // Peeking at the run and shutting it leaves the screen exactly as it was: a walk that answered nothing
-        // is not retried by every later change, or the reader's own click would start another one.
-        await fireEvent.click(container.querySelector('.turn-fold-count') as HTMLButtonElement);
+        // The line would hide every row, and the transcript it leaves is too short to scroll for the older pages.
+        // The cards are what the reader has.
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(0);
+        expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(0);
+        expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(3);
+        // Each open card reports its own wait now, so the line under the conversation says nothing.
+        expect(bandLines(container)).toEqual([]);
+    });
+
+    it('folds again once a message reaches the screen', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(false);
+        const { container, rerender } = renderLive([activity(1), activity(2)], {
+            turns: [PROMPT], hasEarlier: true, onFetchTurnRows,
+        });
         await flush();
-        await fireEvent.click(container.querySelector('.turn-fold-count') as HTMLButtonElement);
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(0);
+
+        // The message the walk could not fetch arrives by paging, and the fold returns to it.
+        await growTo(rerender, [
+            { role: 'user', content: 'the prompt above the chain' }, activity(1), activity(2), activity(3),
+        ]);
         await flush();
 
-        expect(onFetchTurnRows).toHaveBeenCalledTimes(1);
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
+        expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(2);
     });
 
     it('asks for nothing while a message of its own is on screen', async () => {

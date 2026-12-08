@@ -776,15 +776,16 @@
 
     /**
      * fetchTurnRows fills in the rows of the prompt a newest-window read opened past, so a chain of tool work reads
-     * under its message instead of alone. Each page is the ordinary older page, floored at the prompt. The walk is
-     * bounded at CONTEXT_PAGES_FOR_LINE pages — the 25 answers one deliberate jump asks for — because it starts
-     * itself, and a thread that never wrote a message would otherwise pull all of it down.
+     * under its message instead of alone. Each page is the widest window the messages route answers, the page
+     * `jumpToTurn` takes: at the route's 5-answer default the bound is spent before a long turn reaches its prompt.
+     * The bound exists because the walk starts itself, and a thread that never wrote a message would otherwise pull
+     * all of it down. `docs/api-contract.md → The line is never the whole transcript`.
      */
     async function fetchTurnRows(entryId: string): Promise<boolean> {
         return pageUntilRowLands(
             entryId,
             turnRowOnScreen,
-            from => loadEarlierMessages({ from }),
+            from => loadEarlierMessages({ from, limit: MESSAGE_JUMP_LIMIT }),
             jumpFloor(chatTurns, entryId),
             CONTEXT_PAGES_FOR_LINE,
         );

@@ -145,6 +145,11 @@ function bashCallChunks(command, id) {
 
 /** How many short calls the folded-run probe chains before the one that runs long. */
 const FOLDED_RUN_CALLS = 12;
+/**
+ * FOLDED_RUN_LONG_CALLS is a chain longer than the walk to the prompt can reach — `CONTEXT_PAGES_FOR_LINE` pages
+ * of the widest window — which is the case where the counted line would be the whole transcript.
+ */
+const FOLDED_RUN_LONG_CALLS = 100;
 
 /**
  * Select fixture based on request body content.
@@ -195,6 +200,19 @@ const FIXTURES_BY_NAME = {
 function toolResultsThisTurn(messages) {
     const lastUser = messages.map(m => m.role).lastIndexOf('user');
     return messages.slice(lastUser + 1).filter(m => m.role === 'tool').length;
+}
+
+/**
+ * foldedRunChunks answers the folded-run probe: `calls` chained bash calls, then one that runs 20s, then plain
+ * text to end the turn. `pause` prefixes each short command, so a chain can be made to hold still.
+ */
+function foldedRunChunks(messages, calls, pause) {
+    const done = toolResultsThisTurn(messages);
+    if (done > calls) return { chunks: toolCallComplete, chunkDelay: 1 };
+    if (done === calls) {
+        return { chunks: bashCallChunks('sleep 20; echo FOLDED-RUN-PROBE-LAST', 'call_folded_run_last'), chunkDelay: 1 };
+    }
+    return { chunks: bashCallChunks(`${pause}echo FOLDED-RUN-PROBE-${done}`, `call_folded_run_${done}`), chunkDelay: 1 };
 }
 
 /** Whether a fixture streams a tool call, which is what makes the turn that received it ask again. */
@@ -266,15 +284,12 @@ function selectResponse(parsed) {
     // Folded-run probe: a chain of bash calls with no text between them — what a tool-heavy turn really
     // leaves in the transcript — and one call that runs 20s, so a reader who opens the chat mid-turn opens
     // it onto a conversation with nothing to read. Follow-up past the last call: plain text ends the turn.
+    // The long chain runs its short calls unpaused: what a spec waits for is the call that is still running.
+    if (hasTools && /folded-run-long-probe/i.test(lastUserMsg)) {
+        return foldedRunChunks(messages, FOLDED_RUN_LONG_CALLS, '');
+    }
     if (hasTools && /folded-run-probe/i.test(lastUserMsg)) {
-        const calls = toolResultsThisTurn(messages);
-        if (calls > FOLDED_RUN_CALLS) {
-            return { chunks: toolCallComplete, chunkDelay: 1 };
-        }
-        if (calls === FOLDED_RUN_CALLS) {
-            return { chunks: bashCallChunks('sleep 20; echo FOLDED-RUN-PROBE-LAST', 'call_folded_run_last'), chunkDelay: 1 };
-        }
-        return { chunks: bashCallChunks(`sleep 1; echo FOLDED-RUN-PROBE-${calls}`, `call_folded_run_${calls}`), chunkDelay: 1 };
+        return foldedRunChunks(messages, FOLDED_RUN_CALLS, 'sleep 1; ');
     }
 
     // Sandbox memory e2e probes (keyword-gated to the probe tasks' prompts).

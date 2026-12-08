@@ -880,15 +880,27 @@ behind, through `onFetchTurnRows`.
 
 The prompt to walk to comes from `promptAboveRows` (`chat-window.ts`), and it must be older than every row held. A
 prompt newer than the rows is a send no read has answered, not context, and flooring a walk at it asks a page for
-rows it cannot both keep and reach. The walk is the one the sticky bubble performs, at the ordinary older page
-rather than the widest one. It is bounded at `CONTEXT_PAGES_FOR_LINE` pages, because it starts itself and a thread
-that never wrote a message would otherwise pull all of it down; past the bound the reader's own scroll and the
-sticky bubble's click take over. One prompt is asked for once. A walk that answered nothing has nothing to bring
-back on the next change either, so peeking at the run and shutting it starts no second walk.
+rows it cannot both keep and reach. The walk is the one the sticky bubble performs, at the widest page the messages
+route answers (`MESSAGE_JUMP_LIMIT`): a page at the route's 5-answer default spends the whole bound 25 answers in,
+and a turn of any length never reaches its message. It is bounded at `CONTEXT_PAGES_FOR_LINE` pages, because it
+starts itself and a thread that never wrote a message would otherwise pull all of it down. One prompt is asked for
+once.
+
+Past that bound, or when no prompt read names one at all, the line comes off. The bound assumes the reader's own
+scroll takes over, and a fold over every row leaves a transcript shorter than its own scroller: no top edge to ask
+from, and a chip over nothing to read. So when the walk ends without landing its prompt, `ChatEntries.svelte` draws
+the rows unfolded. That is the state `focus_on_messages` off draws: each open call's card carries its own spinner
+and elapsed time, and the band's row for the run is gone with the line. A message reaching the screen brings the
+fold back, whether the reader scrolled it into place or a later walk for another prompt fetched it.
+`bringMessageUnderTheLine()` reads the fold as it *would* draw (`foldedRows`), never as the screen may draw it:
+hiding the line may not cancel the read that removes the hiding.
 
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
 that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
 The prompt the walk names and the bound it walks to are `frontend/src/lib/utils/__tests__/chat-window.unit.ts`.
+`make test-e2e SPECS=focus-messages-scroll` walks the real executor's long turn, because only the executor writes a
+turn longer than the bound: that spec is what fails when the walk asks for a narrower page, or keeps the line over
+a transcript with no message in it.
 The rate `TurnWorking.svelte` reports — in the line and in the band — is measured by
 `frontend/src/lib/composables/__tests__/output-rate.unit.svelte.ts`.
 
