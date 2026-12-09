@@ -9,32 +9,20 @@
     import { gc, editorRecordRoots } from '$lib/storage';
     import { mergeQueuedUpdate, ancestorInProgress, willConsolidateIntoParent } from '$lib/utils/task-utils';
     import { createStatusLabel } from '$lib/utils/subtask-status';
+    import { BOARD_COLUMNS } from '$lib/constants/columns';
     import type { BoardPending } from '$lib/utils/board-pending';
     import { createBulkTaskActions } from '$lib/utils/bulk-task-actions';
     import { columnInViewport, type Span } from '$lib/utils/review-notify';
     import { useMultiSelectActions } from '$lib/composables/use-multi-select-actions.svelte';
     import { useSubtaskHierarchy } from '$lib/composables/use-subtask-hierarchy.svelte';
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
-    import { t, type MessageKey } from '$lib/i18n';
-    // The injection point re-renders when an extension changes.
-    $effect(() => {
-        const _v = uiInjector.getPointVersion(INJECTION_POINTS.PROJECT_BOARD);
-        uiInjector.refreshSlot(INJECTION_POINTS.PROJECT_BOARD, { component: 'Board', projectId });
-    });
+    import { publishColumnTasks, forgetPublishedTasks } from '$lib/extensions/handlers/board';
+    import { t } from '$lib/i18n';
 
     let { tasks, projectId, onAddTask, pending, onDismissPending, onCreateChildTask, onRefreshBoard, onSelectTask, scrollToColumn, boardFocus }: { tasks: Task[]; projectId: string; onAddTask?: () => void; pending?: BoardPending | null; onDismissPending?: () => void; onCreateChildTask?: (parentId: string) => void; onRefreshBoard?: () => void; onSelectTask?: (task: Task) => void; scrollToColumn?: string | null; boardFocus?: { projectId: string; column: string } | null } = $props();
 
-    /**
-     * A column is two things at once: `id` is **data** (compared, persisted, sent to the
-     * API — never translated, and what {@link getColumnEl} finds a column by), and
-     * `labelKey` is both its visible label and the word in its accessible name.
-     */
-    const columns: { id: string; labelKey: MessageKey; color: string }[] = [
-        { id: 'backlog', labelKey: 'board.column.backlog', color: 'var(--color-column-backlog)' },
-        { id: 'in_progress', labelKey: 'board.column.inProgress', color: 'var(--color-column-in-progress)' },
-        { id: 'review', labelKey: 'board.column.review', color: 'var(--color-column-review)' },
-        { id: 'done', labelKey: 'board.column.done', color: 'var(--color-column-done)' },
-    ];
+    /** The board renders these in this order; `id` is what {@link getColumnEl} finds a column by. */
+    const columns = BOARD_COLUMNS;
 
     /** labelOf answers the visible label of a status id; the ids themselves are data (see {@link columns}). */
     const statusLabel = createStatusLabel(columns);
@@ -185,6 +173,36 @@
     // Scrolls to a column on mobile, as after a task delete or a close.
     let boardEl: HTMLDivElement | null = null;
 
+    /** Home for the board extension frame: zero-sized, and inside `.board` so a capability can find
+     *  the board it was mounted in. */
+    let extAnchorEl: HTMLDivElement | null = $state(null);
+
+    // Reading the version is what re-mounts the frames when the installed set changes; the anchor is
+    // what makes the point exist, since `renderSlot` mounts no frame without one.
+    $effect(() => {
+        const _v = uiInjector.getPointVersion(INJECTION_POINTS.PROJECT_BOARD);
+        const el = extAnchorEl;
+        if (!el) return;
+        uiInjector.refreshSlot(INJECTION_POINTS.PROJECT_BOARD, { component: 'Board', projectId }, el);
+        return () => uiInjector.teardownSlot(INJECTION_POINTS.PROJECT_BOARD, el);
+    });
+
+    // A pressed button carries the tasks its column shows, so the frame never reads a board of its own.
+    $effect(() => {
+        const byColumn = columnTasks;
+        const el = extAnchorEl;
+        if (!el) return;
+        for (const col of columns) {
+            publishColumnTasks(el, col.id, (byColumn[col.id] || []).map(task => ({
+                id: task.id,
+                title: task.title,
+                status: task.status,
+                execution_state: task.execution_state,
+            })));
+        }
+        return () => forgetPublishedTasks(el);
+    });
+
     /** getColumnEl answers the column element of a status id, e.g. 'review' gives the Review column. */
     function getColumnEl(status: string): HTMLElement | null {
         if (!boardEl || !columns.some(c => c.id === status)) return null;
@@ -299,6 +317,7 @@
         {tasks}
         onClear={() => multiSelect.clear()}
     />
+    <div class="ext-anchor" bind:this={extAnchorEl}></div>
 </div>
 
 <style>
@@ -308,6 +327,14 @@
         padding: 16px;
         height: 100%;
         overflow-x: auto;
+    }
+
+    /* Not a column: out of the flex row and out of the mobile scroll-snap. */
+    .ext-anchor {
+        position: absolute;
+        width: 0;
+        height: 0;
+        overflow: hidden;
     }
 
 

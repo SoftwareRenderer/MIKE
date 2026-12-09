@@ -154,3 +154,17 @@ describe('the anchor is dropped with its last channel', () => {
         expect(channelsMap(injector).size).toBe(0);
     });
 });
+
+describe('the posture every frame is mounted with', () => {
+    beforeEach(() => {
+        injector.registerFromExtensions([makeUIExtension('chat-export', 'chat-export', 'projectBoard')]);
+    });
+
+    it('mounts a frame that cannot save a file of its own', () => {
+        // `dialog.save` works only because this never carries `allow-downloads`.
+        const anchor = anchorDiv();
+        injector.renderSlot('projectBoard' as any, { component: 'Board', projectId: 'p1' }, anchor);
+        const frame = anchor.querySelector('iframe');
+        expect(frame?.getAttribute('sandbox')).toBe('allow-scripts');
+    });
+});

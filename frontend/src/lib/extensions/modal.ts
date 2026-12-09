@@ -2,8 +2,8 @@
  * `ui.modal` — an app-level modal for sandboxed UI extensions. An extension's own iframe is
  * invisible once it stops overlaying the editor, so anything it must show after handing
  * control back is rendered by the host (plain DOM, because capability handlers run outside
- * any component). Stacked modals close inside-out; the promise resolves when the person
- * dismisses the dialog.
+ * any component). Stacked modals close inside-out; the promise resolves true if the person pressed
+ * the confirm button, and false if the dialog closed any other way.
  */
 
 import { t } from '$lib/i18n';
@@ -14,10 +14,39 @@ export interface ExtensionModalOptions {
     title?: string;
     /** Body text (required — enforced by the capability args schema). */
     message: string;
-    /** Confirm button label. Defaults to "OK". */
+    /** Confirm button label. Defaults to "OK", or "Save" when an attachment is present. */
     confirmLabel?: string;
     /** Attributed in the footer ("Shown by <name>"). */
     extensionName?: string;
+    /**
+     * Text the host writes to a file, and only when the person presses the confirm button. An
+     * extension frame has `sandbox="allow-scripts"` with no `allow-downloads`, so this is the only
+     * way the bytes an extension computed reach the machine.
+     */
+    attachment?: ExtensionAttachment;
+}
+
+/** One file to save. `filename` is already a basename and `text` already bounded: the caller refuses
+ *  what it will not write instead of truncating it. */
+interface ExtensionAttachment {
+    filename: string;
+    text: string;
+    mime?: string;
+}
+
+/**
+ * Downloads from the host page. The object URL is revoked one task later: revoking it in the same
+ * turn can cancel the save before the browser has the bytes.
+ */
+function saveAttachment(a: ExtensionAttachment): void {
+    const url = URL.createObjectURL(new Blob([a.text], { type: a.mime || 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = a.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /**
@@ -32,7 +61,7 @@ let zCounter = 0;
 /** Open overlays in open order; the last entry is the topmost. */
 const openOverlays: HTMLDivElement[] = [];
 
-export function showExtensionModal(opts: ExtensionModalOptions): Promise<void> {
+export function showExtensionModal(opts: ExtensionModalOptions): Promise<boolean> {
     if (openOverlays.length >= MAX_OPEN_MODALS) {
         return Promise.reject(
             new Error(`too many open extension dialogs (max ${MAX_OPEN_MODALS})`)
@@ -40,7 +69,7 @@ export function showExtensionModal(opts: ExtensionModalOptions): Promise<void> {
     }
     const message = String(opts.message || '');
     const title = String(opts.title || '');
-    const confirmLabel = String(opts.confirmLabel || t('host.ok'));
+    const confirmLabel = String(opts.confirmLabel || (opts.attachment ? t('host.save') : t('host.ok')));
     const extensionName = String(opts.extensionName || '');
 
     // The stacked-dialog tier, plus one per open dialog, so a nested `ui.modal` paints over
@@ -111,9 +140,10 @@ export function showExtensionModal(opts: ExtensionModalOptions): Promise<void> {
     overlay.appendChild(dialog);
 
     // ── lifecycle ──────────────────────────────────────────────
-    let resolve: () => void = () => {};
-    const promise = new Promise<void>((r) => { resolve = r; });
+    let resolve: (confirmed: boolean) => void = () => {};
+    const promise = new Promise<boolean>((r) => { resolve = r; });
     let closed = false;
+    let confirmed = false;
     const close = () => {
         if (closed) return;
         closed = true;
@@ -121,7 +151,7 @@ export function showExtensionModal(opts: ExtensionModalOptions): Promise<void> {
         document.removeEventListener('keydown', onKeydown);
         overlay.remove();
         if (prevFocus && document.contains(prevFocus)) prevFocus.focus();
-        resolve();
+        resolve(confirmed);
     };
     const onKeydown = (e: KeyboardEvent) => {
         // Escape acts on the topmost modal only: stacked modals close inside-out.
@@ -134,7 +164,12 @@ export function showExtensionModal(opts: ExtensionModalOptions): Promise<void> {
         if (e.target === overlay && openOverlays[openOverlays.length - 1] === overlay) close();
     };
 
-    btn.addEventListener('click', close);
+    btn.addEventListener('click', () => {
+        // The only write path: Escape and an overlay click close without saving.
+        confirmed = true;
+        if (opts.attachment) saveAttachment(opts.attachment);
+        close();
+    });
     overlay.addEventListener('click', onOverlayClick);
     document.addEventListener('keydown', onKeydown);
 
