@@ -85,10 +85,7 @@ func underDevRoot(extensionsDir, path string) bool {
 // isDevSegment reports whether a path relative to the extensions root is under the reserved namespace,
 // which is what keeps a development repository out of the installable listing.
 func isDevSegment(rel string) bool {
-	slash := filepath.ToSlash(rel)
-	if i := strings.Index(slash, "/"); i >= 0 {
-		slash = slash[:i]
-	}
+	slash, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
 	return slash == DevNamespace
 }
 

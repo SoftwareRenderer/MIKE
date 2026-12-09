@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -977,8 +978,8 @@ func (h *TaskHandler) broadcastTaskDeleted(projectID, taskID string, descendants
 // cleanupTask tears down a task and its descendants.
 func (h *TaskHandler) cleanupTask(taskID string, descendants []types.Task) {
 	// Reverse of the depth-first order: subtasks before their parent.
-	for i := len(descendants) - 1; i >= 0; i-- {
-		h.cleanupSingleTask(descendants[i].ID)
+	for _, descendant := range slices.Backward(descendants) {
+		h.cleanupSingleTask(descendant.ID)
 	}
 	h.cleanupSingleTask(taskID)
 }

@@ -75,7 +75,7 @@ func TestNewStoreConvertsAFileLeftInTheDefaultMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin fixture insert: %v", err)
 	}
-	for i := 0; i < 8000; i++ {
+	for i := range 8000 {
 		if _, err := tx.Exec(`INSERT INTO scratch (v) VALUES (?)`, fmt.Sprintf("%s %d", strings.Repeat("row", 150), i)); err != nil {
 			t.Fatalf("fixture insert: %v", err)
 		}
@@ -140,7 +140,7 @@ func TestReclaimFreePagesIsFlooredAndBounded(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 	payload := strings.Repeat("the same diff text over and over, ", 30)
-	for i := 0; i < 1200; i++ {
+	for i := range 1200 {
 		if err := s.CreateTaskMessage(newMessage(fmt.Sprintf("msg-vac-%04d", i), "task-vac", "tool_call", payload)); err != nil {
 			t.Fatalf("create message %d: %v", i, err)
 		}

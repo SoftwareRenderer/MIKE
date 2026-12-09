@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,9 +98,7 @@ func TestLoadTmplSetSeesCrossFileDefine(t *testing.T) {
 
 func TestLoadTmplSetReportsParseErrorPerFile(t *testing.T) {
 	bad := map[string]string{}
-	for k, v := range enTmpl {
-		bad[k] = v
-	}
+	maps.Copy(bad, enTmpl)
 	bad["summarize.tmpl"] = "{{if .X}} unclosed"
 	dir := t.TempDir()
 	for name, body := range bad {
@@ -150,9 +149,7 @@ func TestComparePromptSetsRefusesAChangedControlStructure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mutated := map[string]string{}
-			for k, v := range zhTmpl {
-				mutated[k] = v
-			}
+			maps.Copy(mutated, zhTmpl)
 			mutated["base.tmpl"] = strings.Replace(mutated["base.tmpl"], tc.replace, tc.with, 1)
 
 			f := compareTmpl(t, enTmpl, mutated)
@@ -164,9 +161,7 @@ func TestComparePromptSetsRefusesAChangedControlStructure(t *testing.T) {
 func TestComparePromptSetsRenamedField(t *testing.T) {
 	// `{{ .WorktreePath }}` is PromptData's field; renaming it in the overlay renders nothing.
 	mutated := map[string]string{}
-	for k, v := range zhTmpl {
-		mutated[k] = v
-	}
+	maps.Copy(mutated, zhTmpl)
 	mutated["base.tmpl"] = strings.Replace(mutated["base.tmpl"], "{{ .WorktreePath }}", "{{ .WorkspacePath }}", 1)
 
 	f := compareTmpl(t, enTmpl, mutated)
@@ -175,9 +170,7 @@ func TestComparePromptSetsRenamedField(t *testing.T) {
 
 func TestComparePromptSetsRenamedDefine(t *testing.T) {
 	mutated := map[string]string{}
-	for k, v := range zhTmpl {
-		mutated[k] = v
-	}
+	maps.Copy(mutated, zhTmpl)
 	mutated["plan-mode.tmpl"] = strings.Replace(mutated["plan-mode.tmpl"], `{{define "plan-mode"}}`, `{{define "plan_mode"}}`, 1)
 
 	f := compareTmpl(t, enTmpl, mutated)
@@ -188,17 +181,13 @@ func TestComparePromptSetsRenamedDefine(t *testing.T) {
 
 func TestComparePromptSetsMissingAndExtraFile(t *testing.T) {
 	missing := map[string]string{}
-	for k, v := range zhTmpl {
-		missing[k] = v
-	}
+	maps.Copy(missing, zhTmpl)
 	delete(missing, "answer_question_user.tmpl")
 	f := compareTmpl(t, enTmpl, missing)
 	requireErrorContaining(t, f, "answer_question_user.tmpl")
 
 	extra := map[string]string{}
-	for k, v := range zhTmpl {
-		extra[k] = v
-	}
+	maps.Copy(extra, zhTmpl)
 	extra["clever-extra.tmpl"] = "Extra prose {{ .X }}"
 	f = compareTmpl(t, enTmpl, extra)
 	requireErrorContaining(t, f, "clever-extra.tmpl")
@@ -206,9 +195,7 @@ func TestComparePromptSetsMissingAndExtraFile(t *testing.T) {
 
 func TestComparePromptSetsIdenticalFileWarns(t *testing.T) {
 	copied := map[string]string{}
-	for k, v := range zhTmpl {
-		copied[k] = v
-	}
+	maps.Copy(copied, zhTmpl)
 	copied["summarize.tmpl"] = enTmpl["summarize.tmpl"]
 
 	f := compareTmpl(t, enTmpl, copied)

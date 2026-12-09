@@ -456,7 +456,7 @@ func TestTaskBufferClearedOnTaskDeleted(t *testing.T) {
 	asm := NewAppStreamManager(nil, nil)
 
 	// Accumulate a few non-terminal frames in the task buffer.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		asm.SendTaskEvent("proj-1", "task-1", types.StreamEvent{Type: types.WSTypeToken, Data: map[string]string{"text": "x"}})
 	}
 	if got := len(replayedFrames(asm, "proj-1:task-1")); got != 3 {
@@ -710,7 +710,7 @@ func TestAClientWithoutRowsIsOwedWhatATrimWouldDrop(t *testing.T) {
 func TestDurabilityTrimLeavesTheUndurableTail(t *testing.T) {
 	asm := NewAppStreamManager(nil, nil)
 	body := strings.Repeat("func example() int { return 1 }\n", (6<<10)/29)
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		call := fmt.Sprintf("call_%02d", i)
 		asm.SendTaskEvent("proj-1", "task-1", tokenEvent("thinking about the tree"))
 		asm.SendTaskEvent("proj-1", "task-1", toolCall(map[string]any{"tool_id": call, "tool_name": "edit_file", "raw_args": body}))

@@ -50,7 +50,7 @@ func TestPhraseDetector_Basic(t *testing.T) {
 	phrase := "This is a long enough phrase to be tracked by the detector. "
 
 	// Should not fire until maxPhraseRepeats (10)
-	for i := 0; i < 9; i++ {
+	for i := range 9 {
 		if det.check(phrase) {
 			t.Fatalf("phrase detector fired too early at iteration %d", i)
 		}
@@ -82,7 +82,7 @@ func TestBlockDetector_MinLength(t *testing.T) {
 	det := newBlockDetector()
 	shortBlock := "Short. "
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		if det.check(shortBlock) {
 			t.Fatalf("block detector fired for short block at iteration %d", i)
 		}
@@ -96,7 +96,7 @@ func TestLoopDetector_CheckStreamingText(t *testing.T) {
 	t.Run("PhraseLoop", func(t *testing.T) {
 		ld.reset()
 		phrase := "This is a long enough phrase to be tracked by the detector. "
-		for i := 0; i < 9; i++ {
+		for range 9 {
 			ld.checkStreamingText(phrase)
 		}
 		if ld.checkStreamingText(phrase) != LoopPhrase {

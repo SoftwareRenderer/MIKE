@@ -58,7 +58,7 @@ func TestStartSessionIssuesDistinctCredentials(t *testing.T) {
 	m := testManager(t)
 
 	seen := map[string]bool{}
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		id, token, csrfToken, err := m.StartSession(t.Context(), testIP, testUA)
 		if err != nil {
 			t.Fatalf("start session: %v", err)
@@ -237,7 +237,7 @@ func TestValidateThrottlesLastSeen(t *testing.T) {
 
 	// Inside the same minute → no further writes.
 	backdate(0)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if _, _, err := m.Validate(t.Context(), token); err != nil {
 			t.Fatalf("validate %d: %v", i, err)
 		}

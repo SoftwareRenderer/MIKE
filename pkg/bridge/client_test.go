@@ -256,7 +256,7 @@ func TestConcurrentWritesNoCorruption(t *testing.T) {
 
 	// Every writer waits on start, so the writes reach the pipe at the same time.
 	start := make(chan struct{})
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -308,7 +308,7 @@ func TestReadFileCancelDuringChunkFlood(t *testing.T) {
 	const iterations = 400
 	const chunksPerFlood = 4000
 
-	for iter := 0; iter < iterations; iter++ {
+	for range iterations {
 		agentReadPr, agentReadPw := io.Pipe()   // client → agent
 		clientReadPr, clientReadPw := io.Pipe() // agent → client
 
@@ -322,7 +322,7 @@ func TestReadFileCancelDuringChunkFlood(t *testing.T) {
 					return
 				}
 				msgID := frame.MsgID
-				for i := 0; i < chunksPerFlood; i++ {
+				for range chunksPerFlood {
 					if err := protocol.WriteFrame(clientReadPw, protocol.NewChunk(msgID, []byte("x"))); err != nil {
 						return
 					}

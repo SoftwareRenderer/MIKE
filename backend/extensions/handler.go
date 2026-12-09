@@ -2,6 +2,7 @@ package extensions
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -12,7 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -176,11 +177,8 @@ func (h *ExtensionHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Sort by priority ASC, then by name ASC (lower priority = loads first)
-	sort.Slice(extensions, func(i, j int) bool {
-		if extensions[i].Manifest.Priority != extensions[j].Manifest.Priority {
-			return extensions[i].Manifest.Priority < extensions[j].Manifest.Priority
-		}
-		return extensions[i].Name < extensions[j].Name
+	slices.SortFunc(extensions, func(a, b Extension) int {
+		return cmp.Or(cmp.Compare(a.Manifest.Priority, b.Manifest.Priority), cmp.Compare(a.Name, b.Name))
 	})
 
 	statuses := h.sandbox.ListRunning()
@@ -839,11 +837,8 @@ func scanLocalExtensions(root string) ([]localExtension, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(found, func(i, j int) bool {
-		if found[i].Author != found[j].Author {
-			return found[i].Author < found[j].Author
-		}
-		return found[i].Name < found[j].Name
+	slices.SortFunc(found, func(a, b localExtension) int {
+		return cmp.Or(cmp.Compare(a.Author, b.Author), cmp.Compare(a.Name, b.Name))
 	})
 	return found, nil
 }

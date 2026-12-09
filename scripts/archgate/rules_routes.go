@@ -6,13 +6,13 @@ package main
 // the handler wrong prints confident nonsense.
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -80,8 +80,8 @@ func loadRoutes(root string) ([]route, error) {
 			r.inline = true
 		case strings.Count(rest, ".") >= 2: // s.gitHandler.HandleCheckout
 			after := strings.TrimPrefix(rest, "s.")
-			if dot := strings.Index(after, "."); dot > 0 {
-				r.field, r.handler = after[:dot], strings.TrimSuffix(after[dot+1:], ")")
+			if field, handlerName, found := strings.Cut(after, "."); found && field != "" {
+				r.field, r.handler = field, strings.TrimSuffix(handlerName, ")")
 			}
 		case strings.HasPrefix(rest, "s."): // s.handleAuthSession
 			r.handler = strings.TrimSuffix(strings.TrimPrefix(rest, "s."), ")")
@@ -116,11 +116,11 @@ func shortType(typ string) string {
 
 // inlineStructBody returns the field list of a one-line struct declaration.
 func inlineStructBody(line string) (string, bool) {
-	i := strings.Index(line, "type Server struct{")
-	if i < 0 {
+	_, after, ok := strings.Cut(line, "type Server struct{")
+	if !ok {
 		return "", false
 	}
-	rest := strings.TrimSuffix(strings.TrimSpace(line[i+len("type Server struct{"):]), "}")
+	rest := strings.TrimSuffix(strings.TrimSpace(after), "}")
 	return rest, true
 }
 
@@ -139,7 +139,7 @@ func serverFieldTypes(root string) (map[string]string, error) {
 		// resolves a handler through the Server struct failed — loudly in this direction, which is the
 		// only reason it was noticed rather than silently resolving nothing.
 		if inline, ok := inlineStructBody(line); ok {
-			for _, field := range strings.Split(inline, ";") {
+			for field := range strings.SplitSeq(inline, ";") {
 				if m := reStructLine.FindStringSubmatch(strings.TrimSpace(field)); m != nil && m[1] != "" {
 					out[m[1]] = shortType(m[2])
 				}
@@ -604,7 +604,7 @@ func scanWSEvents(root string) ([]Finding, int, error) {
 			})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Detail < out[j].Detail })
+	slices.SortFunc(out, func(a, b Finding) int { return cmp.Compare(a.Detail, b.Detail) })
 	return out, len(events) + len(union), nil
 }
 

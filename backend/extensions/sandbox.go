@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -309,7 +308,7 @@ func buildExtensionCreateArgs(ext *Extension, containerName, image string, proje
 		mountedProjects = append(mountedProjects, hostPath)
 	}
 	// Sort for deterministic comparison
-	sort.Strings(mountedProjects)
+	slices.Sort(mountedProjects)
 
 	// Environment variables. Each one goes through types.SandboxEnvArgs, which can only produce `-e
 	// KEY=VALUE`: a bare `-e NAME` means "copy NAME out of the podman process's environment" to
@@ -775,7 +774,7 @@ func customMountSnapshot(mounts []types.SandboxMount) []string {
 	for i, m := range mounts {
 		snap[i] = m.HostPath + ":" + m.ContainerPath + ":" + m.Mode
 	}
-	sort.Strings(snap)
+	slices.Sort(snap)
 	return snap
 }
 
@@ -787,7 +786,7 @@ func envSnapshot(envs []types.SandboxEnv) []string {
 	for i, e := range envs {
 		snap[i] = e.Key + "=" + e.Value
 	}
-	sort.Strings(snap)
+	slices.Sort(snap)
 	return snap
 }
 
@@ -810,7 +809,7 @@ func (sm *ExtensionSandboxManager) MountsCompatible(extID string, desired map[st
 	for p := range desired {
 		desiredSorted = append(desiredSorted, p)
 	}
-	sort.Strings(desiredSorted)
+	slices.Sort(desiredSorted)
 	if !slices.Equal(desiredSorted, state.mountedProjects) {
 		return false, "project mounts changed"
 	}

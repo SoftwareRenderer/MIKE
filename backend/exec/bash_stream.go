@@ -89,7 +89,7 @@ func (w *streamLineWriter) emitLocked(chunk string) {
 	if w.onLine == nil {
 		return
 	}
-	for _, line := range strings.Split(strings.TrimSuffix(chunk, "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSuffix(chunk, "\n"), "\n") {
 		w.onLine(strings.TrimSuffix(line, "\r") + "\n")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -856,8 +857,8 @@ func (m *ExtensionLSPManager) adaptProjectMounts(workspacePath, wsContainerPath 
 	for _, mo := range project.SandboxMounts {
 		cp := mo.ContainerPath
 		// A path under the task's root means the same place under the LSP workspace.
-		if strings.HasPrefix(cp, taskRoot+"/") {
-			rel := strings.TrimPrefix(cp, taskRoot+"/")
+		if after, ok := strings.CutPrefix(cp, taskRoot+"/"); ok {
+			rel := after
 			cp = filepath.Join(wsContainerPath, rel)
 		}
 		if shadowsToolState(cp) {
@@ -1033,9 +1034,7 @@ func (m *ExtensionLSPManager) lspInitialize(ctx context.Context, sc *sandboxClie
 			{"uri": "file://" + absWorkspace, "name": filepath.Base(absWorkspace)},
 		},
 	}
-	for k, v := range cfg.InitParamsOverride {
-		initParams[k] = v
-	}
+	maps.Copy(initParams, cfg.InitParamsOverride)
 
 	req := map[string]any{
 		"jsonrpc": "2.0",

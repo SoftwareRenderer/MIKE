@@ -1187,16 +1187,16 @@ func parsePortBinding(line string) (types.AssignedPort, bool) {
 	if err != nil {
 		return types.AssignedPort{}, false
 	}
-	i := strings.LastIndex(right, ":")
-	if i < 0 {
+	hostText, hostPortText, hasPort := strings.CutLast(right, ":")
+	if !hasPort {
 		return types.AssignedPort{}, false
 	}
-	hostPort, err := strconv.Atoi(right[i+1:])
+	hostPort, err := strconv.Atoi(hostPortText)
 	if err != nil {
 		return types.AssignedPort{}, false
 	}
 	// A wildcard address, and "*" where podman prints it, mean every interface: "".
-	host, err := types.NormalizeSandboxHostIP(right[:i])
+	host, err := types.NormalizeSandboxHostIP(hostText)
 	if err != nil {
 		host = ""
 	}

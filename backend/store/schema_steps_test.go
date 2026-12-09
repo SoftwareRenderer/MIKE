@@ -17,7 +17,7 @@ func TestSchemaStepRunsOnceAndIsRemembered(t *testing.T) {
 		Apply: func(*Store) error { runs++; return nil },
 	}}
 
-	for boot := 0; boot < 2; boot++ {
+	for boot := range 2 {
 		if err := s.runSchemaSteps(steps); err != nil {
 			t.Fatalf("boot %d: %v", boot, err)
 		}

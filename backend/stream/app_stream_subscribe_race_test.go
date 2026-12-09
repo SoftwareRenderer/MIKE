@@ -30,7 +30,7 @@ func TestASubscribeDuringATurnNeitherLosesNorRepeatsTheFrame(t *testing.T) {
 
 	const rounds = 1200
 	var wg sync.WaitGroup
-	for i := 0; i < rounds; i++ {
+	for i := range rounds {
 		taskID := fmt.Sprintf("task-%d", i)
 		// The first frame is sent while nobody holds the task, so only the replay can bring it;
 		// the second races a subscribe for the same task.
@@ -74,7 +74,7 @@ func TestASubscribeDuringATurnNeitherLosesNorRepeatsTheFrame(t *testing.T) {
 	if missed := client.out.droppedFrames(); missed > 0 {
 		t.Fatalf("the sender dropped %d frame(s): this test outran the queue, so it shows nothing about the interleaving", missed)
 	}
-	for i := 0; i < rounds; i++ {
+	for i := range rounds {
 		for _, text := range []string{fmt.Sprintf("seeded-%d", i), fmt.Sprintf("raced-%d", i)} {
 			switch got := seen[text]; got {
 			case 1:

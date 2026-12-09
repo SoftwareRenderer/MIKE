@@ -2040,18 +2040,19 @@ func (te *TaskExecutor) formatLSPDiagnostics(filePath string, diagnostics []LSPD
 		if len(parts) > 0 {
 			tag = " [" + strings.Join(parts, " ") + "]"
 		}
-		msg := d.Message
+		var msg strings.Builder
+		msg.WriteString(d.Message)
 		// A related location says where the cause sits, e.g. " (see foo.go:10: type defined here)".
 		if len(d.RelatedInformation) > 0 {
 			for _, r := range d.RelatedInformation {
 				if r.Message != "" {
 					relLine := r.Location.Range.Start.Line + 1
 					relFile := filepath.Base(r.Location.URI)
-					msg += fmt.Sprintf(" (see %s:%d: %s)", relFile, relLine, r.Message)
+					msg.WriteString(fmt.Sprintf(" (see %s:%d: %s)", relFile, relLine, r.Message))
 				}
 			}
 		}
-		issues = append(issues, fmt.Sprintf("%d. line %d, col %d %s: %s (%s)", i+1, d.Range.Start.Line+1, d.Range.Start.Character+1, tag, msg, label))
+		issues = append(issues, fmt.Sprintf("%d. line %d, col %d %s: %s (%s)", i+1, d.Range.Start.Line+1, d.Range.Start.Character+1, tag, msg.String(), label))
 	}
 	if len(issues) == 0 {
 		return ""

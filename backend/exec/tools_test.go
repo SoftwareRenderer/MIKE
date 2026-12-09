@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -198,9 +198,9 @@ func assertTreeEquals(t *testing.T, dir string, want []string) {
 	for _, e := range entries {
 		got = append(got, e.Name())
 	}
-	sort.Strings(got)
+	slices.Sort(got)
 	sorted := append([]string(nil), want...)
-	sort.Strings(sorted)
+	slices.Sort(sorted)
 	if len(got) != len(sorted) || strings.Join(got, "\x00") != strings.Join(sorted, "\x00") {
 		t.Errorf("entries in %q = %v, want %v", dir, got, sorted)
 	}
@@ -504,7 +504,7 @@ func TestExecuteTool_CallbackFailureIsTheAnswer(t *testing.T) {
 func BenchmarkExecuteTool_EditFile(b *testing.B) {
 	const nEdits = 2000
 	var content strings.Builder
-	for i := 0; i < nEdits; i++ {
+	for i := range nEdits {
 		content.WriteString(fmt.Sprintf("some code line %d with content to pad the file\n", i))
 		content.WriteString(fmt.Sprintf("MARKER_%04d\n", i))
 	}
@@ -512,7 +512,7 @@ func BenchmarkExecuteTool_EditFile(b *testing.B) {
 	// Fixed-width markers keep every marker from being a substring of another, so each
 	// oldText is unique and the edit succeeds.
 	edits := make([]map[string]any, nEdits)
-	for j := 0; j < nEdits; j++ {
+	for j := range nEdits {
 		edits[j] = map[string]any{
 			"oldText": fmt.Sprintf("MARKER_%04d", j),
 			"newText": fmt.Sprintf("REPLACED_%04d", j),

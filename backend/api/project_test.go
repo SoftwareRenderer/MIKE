@@ -140,7 +140,7 @@ func makeCommittedRepo(t *testing.T, path string, commits int) string {
 	runGit("init")
 	runGit("config", "user.email", "test@test.com")
 	runGit("config", "user.name", "Test")
-	for i := 0; i < commits; i++ {
+	for i := range commits {
 		content := fmt.Sprintf("line %d %s", i, strings.Repeat("x", 512))
 		if err := os.WriteFile(filepath.Join(path, "data.txt"), []byte(content), 0o644); err != nil {
 			t.Fatalf("write file: %v", err)
@@ -520,7 +520,7 @@ func (r *recordingSandbox) RemoveProjectImage(projectName string) error {
 // sseDataFrames is the payload of every `data:` frame of an SSE body, in the order they were written.
 func sseDataFrames(body string) []string {
 	var frames []string
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		if value, ok := strings.CutPrefix(line, "data:"); ok {
 			frames = append(frames, strings.TrimPrefix(value, " "))
 		}

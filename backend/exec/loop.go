@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -84,8 +85,7 @@ func classifyLLMFailure(err error) llmFailure {
 			fmt.Sprintf("The model provider refused the request MIKE sent, so it was not retried: %v", err),
 		}
 	}
-	var silent *llama.ErrStreamSilent
-	if errors.As(err, &silent) {
+	if silent, ok := errors.AsType[*llama.ErrStreamSilent](err); ok {
 		return llmFailure{
 			"llm_stream_silent",
 			fmt.Sprintf("%v, which reached the quiet-stream ceiling set for this provider. "+
@@ -908,9 +908,9 @@ func (te *TaskExecutor) conversationFromDB(task *types.Task, worktreePath string
 
 // lastReportedPrompt is the prompt count the provider answered the newest assistant row with.
 func lastReportedPrompt(rows []types.TaskMessage) int {
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Role == "assistant" && rows[i].PromptTokens > 0 {
-			return rows[i].PromptTokens
+	for _, row := range slices.Backward(rows) {
+		if row.Role == "assistant" && row.PromptTokens > 0 {
+			return row.PromptTokens
 		}
 	}
 	return 0

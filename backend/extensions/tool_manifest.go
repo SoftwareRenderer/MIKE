@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -562,7 +561,7 @@ func (s *ConfigSchema) GrantedURLHosts(config map[string]any) []string {
 		seen[host] = true
 		hosts = append(hosts, host)
 	}
-	sort.Strings(hosts)
+	slices.Sort(hosts)
 	return hosts
 }
 

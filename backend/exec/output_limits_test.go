@@ -188,7 +188,7 @@ func TestBashOutputCapReportsTheDroppedBytesToTheLog(t *testing.T) {
 	}
 	dropped := 0
 	if i := strings.Index(got, "dropped "); i >= 0 {
-		for _, field := range strings.Fields(got[i:]) {
+		for field := range strings.FieldsSeq(got[i:]) {
 			if n, err := strconv.Atoi(field); err == nil {
 				dropped = n
 				break

@@ -47,7 +47,7 @@ var (
 // HasGitSegment reports whether path is or runs through .git in any spelling, its last name included: a
 // worktree's .git is a pointer file. One rule serves the file jail and a preview's assets.
 func HasGitSegment(path string) bool {
-	for _, seg := range strings.Split(filepath.ToSlash(filepath.Clean(path)), "/") {
+	for seg := range strings.SplitSeq(filepath.ToSlash(filepath.Clean(path)), "/") {
 		if strings.EqualFold(seg, GitDirName) {
 			return true
 		}

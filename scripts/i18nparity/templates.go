@@ -16,7 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"text/template"
 	"text/template/parse"
@@ -75,7 +75,7 @@ func LoadTmplSet(dir string) (*TmplSet, error) {
 	if len(matches) == 0 {
 		return nil, fmt.Errorf("no .tmpl files in %s", dir)
 	}
-	sort.Strings(matches)
+	slices.Sort(matches)
 
 	set := &TmplSet{
 		Dir:       dir,
@@ -199,7 +199,7 @@ func (s *TmplSet) DefineNames() []string {
 		}
 		out = append(out, name)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

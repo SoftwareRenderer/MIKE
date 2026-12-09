@@ -3,9 +3,10 @@ package main
 // The baseline: today's violations, frozen, so that tomorrow's are visible.
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -53,8 +54,8 @@ func Compare(findings []Finding, baseline map[string]bool) Comparison {
 			out.Stale = append(out.Stale, key)
 		}
 	}
-	sort.Slice(out.New, func(i, j int) bool { return out.New[i].Key() < out.New[j].Key() })
-	sort.Strings(out.Stale)
+	slices.SortFunc(out.New, func(a, b Finding) int { return cmp.Compare(a.Key(), b.Key()) })
+	slices.Sort(out.Stale)
 	return out
 }
 
@@ -72,7 +73,7 @@ func LoadBaseline(path string) (map[string]bool, error) {
 		return nil, err
 	}
 	out := map[string]bool{}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -96,7 +97,7 @@ func WriteBaseline(path string, findings []Finding) error {
 			keys = append(keys, f.Key())
 		}
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	var b strings.Builder
 	b.WriteString("# archgate baseline: frozen violations, regenerated with -update.\n")

@@ -6,6 +6,7 @@ package stream
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"mike/backend/git"
@@ -73,10 +74,5 @@ func TestWatcherReportsADeletedUntrackedFile(t *testing.T) {
 }
 
 func containsPath(paths []string, want string) bool {
-	for _, p := range paths {
-		if p == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(paths, want)
 }

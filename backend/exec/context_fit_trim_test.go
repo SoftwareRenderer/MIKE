@@ -19,7 +19,7 @@ type trimRow struct {
 func filler(tokens int, word string) string {
 	words := int(float64(tokens) / 1.3)
 	sb := strings.Builder{}
-	for i := 0; i < words; i++ {
+	for i := range words {
 		if i > 0 && i%10 == 0 {
 			sb.WriteString("\n")
 		}

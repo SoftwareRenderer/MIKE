@@ -221,7 +221,7 @@ func TestCompressedFileThatHoldsNoTarIsRefused(t *testing.T) {
 func TestListStopsAtTheEntryCeiling(t *testing.T) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		hdr := &tar.Header{
 			Name: string(rune('a'+i)) + ".txt", Typeflag: tar.TypeReg,
 			Size: 1, ModTime: fixtureStamp, Format: tar.FormatGNU,

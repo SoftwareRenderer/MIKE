@@ -1,7 +1,7 @@
 package main
 
 import (
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -20,7 +20,7 @@ func catalogKeys(c *Catalog) []string {
 	for k := range c.Values {
 		out = append(out, k)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

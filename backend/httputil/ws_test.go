@@ -162,8 +162,7 @@ func TestKeepaliveSendsTheAppFrameOnlyToTheSocketThatAskedForIt(t *testing.T) {
 			server, frames := wsPair(t)
 
 			dead := make(chan struct{})
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			ctx := t.Context()
 			keepalive(ctx, server, testTick, testTimeout, nil, func() { close(dead) }, tc.opts...)
 
 			if tc.wantFrame {
@@ -189,8 +188,7 @@ func TestKeepaliveSerialisesFramesBehindWriteMu(t *testing.T) {
 	server, frames := wsPair(t)
 
 	var mu sync.Mutex
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	keepalive(ctx, server, testTick, testTimeout, &mu, nil, WithAppFrame())
 
 	mu.Lock()
@@ -214,8 +212,7 @@ func TestKeepaliveDoesNotQueueBehindAWriter(t *testing.T) {
 
 	var mu sync.Mutex
 	dead := make(chan struct{})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	keepalive(ctx, server, 20*time.Millisecond, 50*time.Millisecond, &mu, func() { close(dead) })
 
 	mu.Lock()
@@ -287,8 +284,7 @@ func TestKeepaliveReportsADeadPeer(t *testing.T) {
 	}
 
 	dead := make(chan struct{})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	keepalive(ctx, server, 200*time.Millisecond, 200*time.Millisecond, nil, func() { close(dead) })
 
 	select {

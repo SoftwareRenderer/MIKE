@@ -34,7 +34,7 @@ func streamingAgent(t *testing.T, chunks, size int, pause time.Duration) (*Clien
 		if err != nil {
 			return
 		}
-		for i := 0; i < chunks; i++ {
+		for i := range chunks {
 			if pause > 0 {
 				time.Sleep(pause)
 			}

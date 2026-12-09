@@ -273,7 +273,7 @@ func TestAWaitWithNoDeadlineEndsInAcquisition(t *testing.T) {
 
 	waitForNotices(t, watched, 2)
 	holder()
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		select {
 		case <-acquired:
 		case <-time.After(5 * time.Second):

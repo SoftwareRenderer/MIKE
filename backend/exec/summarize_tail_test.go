@@ -123,7 +123,7 @@ func TestRenderRecentContextDropsTheOldestTurnFirst(t *testing.T) {
 	for _, name := range []string{"ONE", "TWO", "THREE"} {
 		var calls []types.ToolCallMsg
 		var results []types.ChatMessage
-		for i := 0; i < 12; i++ {
+		for i := range 12 {
 			id := name + string(rune('a'+i))
 			calls = append(calls, tailCall(id, types.ToolBash, filler(400, "cmd"+name)))
 			results = append(results, types.ChatMessage{Role: "tool", ToolCallID: id, Content: filler(400, "log"+name)})

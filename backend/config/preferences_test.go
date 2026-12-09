@@ -14,9 +14,8 @@ import (
 func preferenceFieldsByTag() (byTag map[string]reflect.StructField, preference map[string]bool) {
 	byTag = map[string]reflect.StructField{}
 	preference = map[string]bool{}
-	cfg := reflect.TypeOf(types.Config{})
-	for i := range cfg.NumField() {
-		f := cfg.Field(i)
+	cfg := reflect.TypeFor[types.Config]()
+	for f := range cfg.Fields() {
 		tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if tag == "" {
 			continue

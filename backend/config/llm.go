@@ -431,10 +431,7 @@ func (cs *ConfigStore) EstimateCallCost(serverURL, modelName string, usage *type
 		return 0
 	}
 	cached := usage.PromptTokensDetails.CachedTokens
-	nonCachedInput := usage.PromptTokens - cached
-	if nonCachedInput < 0 {
-		nonCachedInput = 0
-	}
+	nonCachedInput := max(usage.PromptTokens-cached, 0)
 	return (float64(nonCachedInput)*inputRate +
 		float64(cached)*cacheReadRate +
 		float64(usage.CompletionTokens)*outputRate) / 1_000_000

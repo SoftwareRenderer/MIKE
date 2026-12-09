@@ -159,7 +159,7 @@ func TestAnotherSaltIsAnotherKey(t *testing.T) {
 func TestDerivationHappensOncePerBox(t *testing.T) {
 	before := Derivations()
 	box := testBox(t)
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		sealed, err := box.Encrypt(purpose, record, "sk-secret-value")
 		if err != nil {
 			t.Fatalf("Encrypt: %v", err)

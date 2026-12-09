@@ -65,7 +65,7 @@ func GetConflictedFiles(dir string) []string {
 	if len(files) == 0 {
 		cmd = git.Command(dir, "diff", "--name-only", "-z", "--diff-filter=U")
 		if out, err := cmd.Output(); err == nil {
-			for _, name := range strings.Split(string(out), "\x00") {
+			for name := range strings.SplitSeq(string(out), "\x00") {
 				if name != "" {
 					files = addUnique(files, seen, name)
 				}

@@ -666,8 +666,7 @@ func TestAcquireRelease_CancelledAfterServeReturnsSlot(t *testing.T) {
 	t.Parallel()
 	const url = "http://rate-limited:8080/v1"
 	g := NewConcurrencyGate()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	if _, err := g.Acquire(ctx, url, 2, 1, nil); err != nil { // A
 		t.Fatalf("A acquire: %v", err)
@@ -732,13 +731,12 @@ func TestConcurrencyGate_CancellationNeverWedgesOrShrinksCapacity(t *testing.T) 
 	t.Parallel()
 	const url = "http://churn:8080/v1"
 	g := NewConcurrencyGate()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// One slot held, one waiter queued, the slot handed over and the waiter
 	// cancelled in the same instant. Every cycle must end with no goroutine
 	// waiting and the provider holding no slots.
-	for cycle := 0; cycle < 60; cycle++ {
+	for cycle := range 60 {
 		if _, err := g.Acquire(ctx, url, 1, 0, nil); err != nil {
 			t.Fatalf("cycle %d: holder acquire: %v", cycle, err)
 		}
@@ -778,14 +776,14 @@ func TestConcurrencyGate_CancellationNeverWedgesOrShrinksCapacity(t *testing.T) 
 
 	// Capacity is still the configured 3, all at the same time.
 	start := make(chan struct{}, 3)
-	for k := 0; k < 3; k++ {
+	for range 3 {
 		go func() {
 			if _, err := g.Acquire(ctx, url, 3, 0, nil); err == nil {
 				start <- struct{}{}
 			}
 		}()
 	}
-	for k := 0; k < 3; k++ {
+	for k := range 3 {
 		select {
 		case <-start:
 		case <-time.After(2 * time.Second):

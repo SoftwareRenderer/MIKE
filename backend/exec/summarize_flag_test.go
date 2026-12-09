@@ -178,7 +178,7 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 		got, err := te.store.GetTaskByID(taskID)
 		return err == nil && got != nil && !got.Summarizing
 	})
-	for i := 0; i < 60; i++ {
+	for range 60 {
 		got, err := te.store.GetTaskByID(taskID)
 		if err == nil && got != nil && got.Summarizing {
 			t.Fatalf("summarizing flag was resurrected after summarization completed (stale executor write)")

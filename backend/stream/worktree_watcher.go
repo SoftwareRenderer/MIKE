@@ -87,10 +87,7 @@ func NewWorktreeWatcher(worktreeMgr *git.WorktreeManager, broadcast diffBroadcas
 	if err != nil {
 		return nil, err
 	}
-	poolSize := runtime.NumCPU() - 1
-	if poolSize < 1 {
-		poolSize = 1
-	}
+	poolSize := max(runtime.NumCPU()-1, 1)
 	ww := &WorktreeWatcher{
 		watcher:        w,
 		worktrees:      make(map[string]worktreeInfo),
@@ -647,8 +644,8 @@ func resolveGitIndexDir(worktreePath string) string {
 	}
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "gitdir: ") {
-			return strings.TrimPrefix(line, "gitdir: ")
+		if after, ok := strings.CutPrefix(line, "gitdir: "); ok {
+			return after
 		}
 	}
 	return ""

@@ -144,8 +144,8 @@ func (d *loopDetector) resetText() {
 func asksInLastParagraph(text string) bool {
 	lines := strings.Split(text, "\n")
 	inParagraph := false
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimRight(lines[i], " \t\r")
+	for _, line := range slices.Backward(lines) {
+		line := strings.TrimRight(line, " \t\r")
 		if line == "" {
 			if inParagraph {
 				break // the blank line above the paragraph is the separator
@@ -384,10 +384,8 @@ func endsSegment(tok string) bool {
 
 // readOnlySegment judges one command: a redirect writes a file, otherwise the first word decides.
 func readOnlySegment(segment []string) bool {
-	for _, t := range segment {
-		if t == redirToken {
-			return false
-		}
+	if slices.Contains(segment, redirToken) {
+		return false
 	}
 	if len(segment) == 0 {
 		return true

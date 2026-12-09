@@ -3,7 +3,7 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -194,7 +194,7 @@ func TestSchemaReopensQuietlyAndKeepsItsRows(t *testing.T) {
 
 	logs, restore := logging.TestSink()
 	defer restore()
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		reopened, err := NewStore(path)
 		if err != nil {
 			t.Fatalf("restart %d: %v", i, err)
@@ -270,6 +270,6 @@ func notIn(a, b []string) []string {
 			out = append(out, name)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }

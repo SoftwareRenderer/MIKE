@@ -97,9 +97,7 @@ func (s *SandboxStatsSampler) run(every time.Duration, fn func()) {
 	if every <= 0 {
 		return
 	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		for {
@@ -110,7 +108,7 @@ func (s *SandboxStatsSampler) run(every time.Duration, fn func()) {
 				fn()
 			}
 		}
-	}()
+	})
 }
 
 // Stop stops both tickers and waits for their goroutines to exit. It is safe before Start.

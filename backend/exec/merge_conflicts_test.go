@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -159,7 +158,7 @@ func TestGetConflictedFiles_OptionsShapedAndQuotedNames(t *testing.T) {
 	_ = merge.Run()
 
 	got := append([]string(nil), GetConflictedFiles(tmpDir)...)
-	sort.Strings(got)
+	slices.Sort(got)
 	// The rename merged cleanly, so neither its target nor its source is conflicted.
 	if want := []string{"--force", "café.txt"}; !slices.Equal(got, want) {
 		t.Fatalf("conflicted files = %q, want %q", got, want)

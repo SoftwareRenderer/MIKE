@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -68,7 +67,7 @@ func (c *Catalog) baseKeys() []string {
 			out = append(out, base)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

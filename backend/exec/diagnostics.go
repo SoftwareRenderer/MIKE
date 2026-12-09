@@ -8,6 +8,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,10 +32,8 @@ var lspLoaderSettleGrace = 2 * time.Second
 
 // noteTouchedFile records a path a tool wrote or edited, preserving order.
 func (lc *loopContext) noteTouchedFile(path string) {
-	for _, known := range lc.touchedFiles {
-		if known == path {
-			return
-		}
+	if slices.Contains(lc.touchedFiles, path) {
+		return
 	}
 	lc.touchedFiles = append(lc.touchedFiles, path)
 }
@@ -293,10 +292,7 @@ func (p *diagnosticsPass) run(registry *lsp.ExtensionRegistry, files []string) (
 	report.stopped = p.stopped()
 	if !report.stopped {
 		// Whatever is left was never reached: the pass budget is what ended the loop.
-		report.unasked = report.asked - (report.reported + report.clean + report.unchanged + report.failed + report.unloaded + len(report.silent))
-		if report.unasked < 0 {
-			report.unasked = 0
-		}
+		report.unasked = max(report.asked-(report.reported+report.clean+report.unchanged+report.failed+report.unloaded+len(report.silent)), 0)
 	}
 	return blocks, report
 }

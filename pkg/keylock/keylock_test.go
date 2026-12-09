@@ -41,10 +41,8 @@ func TestSameKeyIsExclusive(t *testing.T) {
 	// shared counter would report every legitimate overlap.
 	var inside, overlaps int32
 	var wg sync.WaitGroup
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 50 {
+		wg.Go(func() {
 			release := tbl.Lock("shared")
 			if n := atomic.AddInt32(&inside, 1); n > 1 {
 				atomic.AddInt32(&overlaps, 1)
@@ -52,7 +50,7 @@ func TestSameKeyIsExclusive(t *testing.T) {
 			time.Sleep(time.Millisecond)
 			atomic.AddInt32(&inside, -1)
 			release()
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -97,7 +95,7 @@ func TestTimedOutWaitAcquiresNothingLater(t *testing.T) {
 	tbl := newTable(0, nil)
 	holder, _ := tbl.TryLock("k", time.Second)
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if _, ok := tbl.TryLock("k", 10*time.Millisecond); ok {
 			t.Fatal("TryLock succeeded while the key was held")
 		}
@@ -121,7 +119,7 @@ func TestTimedOutWaitAcquiresNothingLater(t *testing.T) {
 // proportional to everything this process has ever touched.
 func TestTableDoesNotGrowForever(t *testing.T) {
 	tbl := newTable(0, nil)
-	for i := 0; i < 5000; i++ {
+	for i := range 5000 {
 		key := fmt.Sprintf("key-%d", i)
 		release := tbl.Lock(key)
 		// A zero timeout answers this: the key is held, so there is nothing to wait for.
@@ -143,7 +141,7 @@ func TestAbandonedWaitsLeakNoGoroutines(t *testing.T) {
 	runtime.GC()
 	before := runtime.NumGoroutine()
 
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		if _, ok := tbl.TryLock("held", 200*time.Microsecond); ok {
 			t.Fatal("acquired a held key")
 		}
@@ -196,16 +194,14 @@ func TestTablesAreIndependentDomains(t *testing.T) {
 // arriving — the property the runtime's FIFO send queue is relied on for.
 func TestWaitersAllRun(t *testing.T) {
 	tbl := newTable(0, nil)
-	var ran int32
+	var ran atomic.Int32
 	var wg sync.WaitGroup
-	for i := 0; i < 60; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 60 {
+		wg.Go(func() {
 			release := tbl.Lock("one")
-			atomic.AddInt32(&ran, 1)
+			ran.Add(1)
 			release()
-		}()
+		})
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
@@ -213,9 +209,9 @@ func TestWaitersAllRun(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatalf("only %d of 60 waiters finished", atomic.LoadInt32(&ran))
+		t.Fatalf("only %d of 60 waiters finished", ran.Load())
 	}
-	if got := atomic.LoadInt32(&ran); got != 60 {
+	if got := ran.Load(); got != 60 {
 		t.Fatalf("%d of 60 waiters ran", got)
 	}
 }
@@ -227,9 +223,9 @@ func TestConcurrentAcquireAndDrop(t *testing.T) {
 	// Counted per key, as in `TestSameKeyIsExclusive()`: two different keys holding at once is what a
 	// keyed lock is for.
 	var inside [3]int32
-	var overlaps int32
+	var overlaps atomic.Int32
 	var wg sync.WaitGroup
-	for i := 0; i < 200; i++ {
+	for i := range 200 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -249,7 +245,7 @@ func TestConcurrentAcquireAndDrop(t *testing.T) {
 			// reports an overlap, because two keys would then share one token.
 			slot := i % 3
 			if n := atomic.AddInt32(&inside[slot], 1); n > 1 {
-				atomic.AddInt32(&overlaps, 1)
+				overlaps.Add(1)
 			}
 			time.Sleep(50 * time.Microsecond)
 			atomic.AddInt32(&inside[slot], -1)
@@ -258,7 +254,7 @@ func TestConcurrentAcquireAndDrop(t *testing.T) {
 	}
 
 	wg.Wait()
-	if got := atomic.LoadInt32(&overlaps); got != 0 {
+	if got := overlaps.Load(); got != 0 {
 		t.Errorf("%d overlapping holders across 3 keys", got)
 	}
 	if n := len(tbl.locks); n != 0 {
@@ -313,10 +309,10 @@ func TestSlowWaitIsReported(t *testing.T) {
 
 // A report on every ordinary acquisition would be noise, and noise is how a signal stops being read.
 func TestOrdinaryWaitsAreNotReported(t *testing.T) {
-	var calls int32
-	tbl := newTable(time.Hour, func(string, time.Duration) { atomic.AddInt32(&calls, 1) })
+	var calls atomic.Int32
+	tbl := newTable(time.Hour, func(string, time.Duration) { calls.Add(1) })
 
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		release := tbl.Lock("quick")
 		release()
 	}
@@ -326,7 +322,7 @@ func TestOrdinaryWaitsAreNotReported(t *testing.T) {
 	} else {
 		t.Fatal("TryLock failed on an uncontended key")
 	}
-	if got := atomic.LoadInt32(&calls); got != 0 {
+	if got := calls.Load(); got != 0 {
 		t.Errorf("%d report(s) for waits measured in microseconds", got)
 	}
 }

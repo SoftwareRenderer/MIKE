@@ -16,7 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -194,7 +194,7 @@ func validateRelativeAsset(field, v string) error {
 	if scheme, rest, ok := strings.Cut(v, "://"); ok && len(scheme) <= 8 {
 		return fmt.Errorf("%s %q must not name a scheme (%s); it would be fetched, not read from the pack", field, v, rest)
 	}
-	for _, seg := range strings.Split(v, "/") {
+	for seg := range strings.SplitSeq(v, "/") {
 		if seg == ".." {
 			return fmt.Errorf("%s %q must not escape the pack directory (\"..\" is present)", field, v)
 		}
@@ -288,7 +288,7 @@ func CheckSelfContained(dir string, f *Findings) {
 		}
 		return nil
 	})
-	sort.Strings(names)
+	slices.Sort(names)
 
 	for _, p := range names {
 		resolved, err := filepath.EvalSymlinks(p)

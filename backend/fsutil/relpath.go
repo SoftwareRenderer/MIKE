@@ -45,7 +45,7 @@ func ValidateRelPath(rel string) error {
 			return fmt.Errorf("path contains a control character")
 		}
 	}
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		switch seg {
 		case "":
 			return fmt.Errorf("path contains an empty segment")

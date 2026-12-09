@@ -12,7 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -52,7 +52,7 @@ func SubmoduleMounts(worktreePath, mountPath string, submodules []string, conten
 	for anc := range ancestors {
 		ordered = append(ordered, anc)
 	}
-	sort.Strings(ordered)
+	slices.Sort(ordered)
 
 	var args []string
 	for _, anc := range ordered {

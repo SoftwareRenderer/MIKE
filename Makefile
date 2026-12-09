@@ -250,7 +250,7 @@ test-podman-state: ## Test the entrypoint's sweep of podman's transient state (~
 # into an error carrying its install command, because a gate that passes an unrun check is the same
 # false "done" with better formatting.
 .PHONY: lint
-lint: ## gofmt + scoped vet + staticcheck (all checks) + deadcode and the selector pass
+lint: ## gofmt + scoped vet + go fix + staticcheck (all checks) + deadcode and the selector pass
 	@echo "==> gofmt"
 	@# stderr is folded in on purpose: gofmt reports an unreadable path on stderr and exits non-zero,
 	@# while the list on stdout stays empty — so a deleted or renamed entry used to leave this step
@@ -263,6 +263,17 @@ lint: ## gofmt + scoped vet + staticcheck (all checks) + deadcode and the select
 	fi
 	@echo "==> go vet"
 	@go vet $(LINT_SCOPE)
+	@echo "==> go fix -diff (the tree stays on the current idioms)"
+	@# The official fix tool, not a hand-picked subset of its fixers — `go tool fix help` names them.
+	@# Its patch's per-file ORDER varies between runs; whether it is EMPTY does not, so this step is
+	@# pass/fail and the patch is read only after it goes red. The release variant is asked separately:
+	@# a file behind `//go:build release` is invisible to a default-tag scan, and that variant ships.
+	@out=$$( { go fix -diff $(LINT_SCOPE); go fix -tags release -diff ./backend/startup/ .; } 2>/dev/null ); \
+	if [ -n "$$out" ]; then \
+		printf '%s\n' "$$out" | head -60; \
+		echo "    fix with: go fix $(LINT_SCOPE) — and again until it reports nothing, since it applies in rounds"; \
+		exit 1; \
+	fi
 	@echo "==> staticcheck -checks=all"
 	@$$(scripts/lint-tools.sh path staticcheck) -checks=all $(LINT_SCOPE)
 	@echo "==> deadcode"

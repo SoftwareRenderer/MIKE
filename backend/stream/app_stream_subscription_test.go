@@ -70,7 +70,7 @@ func TestSubscribeProjectReadsItsDataOncePerConnection(t *testing.T) {
 	const projectID = "proj-1"
 	c := dialStream(t, asm)
 	const duplicates = 5
-	for i := 0; i < duplicates; i++ {
+	for range duplicates {
 		c.sendSubscription(t, "subscribe_project", projectID, "")
 	}
 
@@ -99,7 +99,7 @@ func TestSubscribeTaskReplaysItsBufferOncePerConnection(t *testing.T) {
 
 	c := dialStream(t, asm)
 	const duplicates = 4
-	for i := 0; i < duplicates; i++ {
+	for range duplicates {
 		c.sendSubscription(t, "subscribe_task", projectID, taskID)
 	}
 	// Proven applied by a probe that follows the duplicates in the same read loop, so its

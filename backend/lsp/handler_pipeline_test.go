@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -84,12 +85,7 @@ func (m *gateManager) finishedOrder() []string {
 func (m *gateManager) hasFinished(method string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, got := range m.finished {
-		if got == method {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(m.finished, method)
 }
 
 // countOf is how many times one method reached the language server.
@@ -110,12 +106,12 @@ func (m *gateManager) lastIDOf(t *testing.T, method string) string {
 	t.Helper()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i := len(m.sent) - 1; i >= 0; i-- {
+	for _, v := range slices.Backward(m.sent) {
 		var msg struct {
 			ID     *jsontext.Value `json:"id"`
 			Method string          `json:"method"`
 		}
-		if err := json.Unmarshal(m.sent[i], &msg); err != nil {
+		if err := json.Unmarshal(v, &msg); err != nil {
 			continue
 		}
 		if msg.Method == method && msg.ID != nil {
@@ -131,14 +127,14 @@ func (m *gateManager) lastRequestNamedBy(t *testing.T, method string) string {
 	t.Helper()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i := len(m.sent) - 1; i >= 0; i-- {
+	for _, v := range slices.Backward(m.sent) {
 		var msg struct {
 			Method string `json:"method"`
 			Params struct {
 				ID *jsontext.Value `json:"id"`
 			} `json:"params"`
 		}
-		if err := json.Unmarshal(m.sent[i], &msg); err != nil || msg.Method != method {
+		if err := json.Unmarshal(v, &msg); err != nil || msg.Method != method {
 			continue
 		}
 		if msg.Params.ID == nil {
@@ -337,7 +333,7 @@ func TestRequestsStillQueuedAreAnsweredWhenTheWorkspaceIsDropped(t *testing.T) {
 	mgr.release("textDocument/didOpen")
 
 	seen := map[string]bool{}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		msg := client.receiveJSON(t)
 		if msg.Error == nil || msg.ID == nil {
 			t.Fatalf("a request left in a dropped workspace was answered as %+v", msg)
@@ -375,7 +371,7 @@ func TestAFullOutboundQueueEndsItsSessionAlone(t *testing.T) {
 	payload, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "window/logMessage", "params": map[string]any{"message": "x"}})
 	started := time.Now()
 	refused := -1
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		if !session.deliver(append(payload, byte('0'+i))) {
 			refused = i
 			break

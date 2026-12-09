@@ -519,7 +519,7 @@ func TestSetTaskBranchIfEmpty_Concurrent(t *testing.T) {
 	// Only one concurrent call succeeds
 	const goroutines = 10
 	results := make(chan bool, goroutines)
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		go func(i int) {
 			set, _ := s.SetTaskBranchIfEmpty("task-1", "proj-1", "task/branch-"+string(rune('0'+i)))
 			results <- set
@@ -527,7 +527,7 @@ func TestSetTaskBranchIfEmpty_Concurrent(t *testing.T) {
 	}
 
 	successCount := 0
-	for i := 0; i < goroutines; i++ {
+	for range goroutines {
 		if <-results {
 			successCount++
 		}

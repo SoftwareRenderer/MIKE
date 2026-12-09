@@ -188,7 +188,7 @@ func TestRequestMapsStopAtTheirBound(t *testing.T) {
 	// The oldest requests past the bound are the ones answered with a failure.
 	const evictedCount = total - 4
 	answered := map[string]bool{}
-	for i := 0; i < evictedCount; i++ {
+	for range evictedCount {
 		msg := client.receiveJSON(t)
 		if msg.Error == nil {
 			t.Fatalf("an evicted request was answered without an error: %+v", msg)
@@ -289,7 +289,7 @@ func TestQueuedInitializesStopAtTheirBound(t *testing.T) {
 	sendInitialize(t, client, 4) // over it
 
 	answered := map[string]bool{}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		msg := client.receiveJSON(t)
 		if msg.Error == nil || msg.ID == nil {
 			t.Fatalf("an initialize left behind by the bound was answered as %+v", msg)

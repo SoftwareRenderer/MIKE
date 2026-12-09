@@ -161,8 +161,8 @@ func readBranchFile(path string) string {
 	}
 	line := strings.TrimSpace(string(data))
 
-	if strings.HasPrefix(line, "ref: refs/heads/") {
-		return strings.TrimPrefix(line, "ref: refs/heads/")
+	if after, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
+		return after
 	}
 	if len(line) == 40 && isHex(line) {
 		return line[:7]

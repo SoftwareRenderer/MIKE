@@ -181,9 +181,7 @@ func TestRunDeletedKeyIsCaught(t *testing.T) {
 func TestRunInventedKeyIsCaught(t *testing.T) {
 	fx := newFixture(t)
 	invented := map[string]string{}
-	for k, v := range fixtureZH {
-		invented[k] = v
-	}
+	maps.Copy(invented, fixtureZH)
 	invented["task.does.not.exist"] = "不存在"
 	fx.setMessages(t, invented)
 
@@ -210,9 +208,7 @@ func TestRunRenamedPlaceholderIsCaught(t *testing.T) {
 func TestRunPromptDirectiveDroppedIsCaught(t *testing.T) {
 	fx := newFixture(t)
 	broken := map[string]string{}
-	for k, v := range zhTmpl {
-		broken[k] = v
-	}
+	maps.Copy(broken, zhTmpl)
 	broken["plan-mode.tmpl"] = "你处于 plan mode。不要修改文件。\n" // the define wrapper is gone
 	fx.setPrompts(t, broken)
 

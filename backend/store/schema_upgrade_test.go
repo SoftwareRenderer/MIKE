@@ -83,7 +83,7 @@ func TestEveryStatementIsRunByAPass(t *testing.T) {
 			t.Errorf("an index names %s, which the DDL declares no table for", table)
 			continue
 		}
-		for _, want := range strings.Split(on[2], ",") {
+		for want := range strings.SplitSeq(on[2], ",") {
 			name := strings.TrimSpace(want)
 			if name == "" {
 				continue

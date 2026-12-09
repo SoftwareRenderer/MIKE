@@ -1,5 +1,7 @@
 package types
 
+import "slices"
+
 // Tool names are the wire contract between three places that must agree: the definitions backend/llama
 // publishes to the provider, the dispatch table in exec.toolRunner, and the frontend that renders a tool
 // call's card. They live here because both halves of that contract read them — llama to offer a tool,
@@ -42,10 +44,5 @@ func CoreToolNames() []string {
 }
 
 func IsCoreToolName(name string) bool {
-	for _, n := range CoreToolNames() {
-		if n == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(CoreToolNames(), name)
 }

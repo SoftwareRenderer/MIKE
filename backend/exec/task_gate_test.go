@@ -24,8 +24,8 @@ import (
 // short text-only response (turn-complete). This lets tests observe tasks
 // stuck "running" (stream held) and provider slot occupancy.
 type heldLLMMock struct {
-	reqCount int32
-	releases int32
+	reqCount atomic.Int32
+	releases atomic.Int32
 	// arrivals receives the 1-based index of each chat request as it arrives.
 	arrivals chan int32
 }
@@ -34,7 +34,7 @@ func newHeldLLMMock() *heldLLMMock {
 	return &heldLLMMock{arrivals: make(chan int32, 16)}
 }
 
-func (m *heldLLMMock) Release() { atomic.AddInt32(&m.releases, 1) }
+func (m *heldLLMMock) Release() { m.releases.Add(1) }
 
 // waitForArrival blocks until request index n arrives (or timeout).
 func (m *heldLLMMock) waitForArrival(t *testing.T, n int32) {
@@ -66,11 +66,11 @@ func (m *heldLLMMock) Handler() http.HandlerFunc {
 			Stream bool `json:"stream"`
 		}
 		_ = json.UnmarshalRead(r.Body, &reqBody)
-		n := atomic.AddInt32(&m.reqCount, 1)
+		n := m.reqCount.Add(1)
 		m.arrivals <- n
 		// Hold the stream open until this request's index has been released
 		// (or the client went away - cancellation on stop/switch).
-		for atomic.LoadInt32(&m.releases) < n {
+		for m.releases.Load() < n {
 			select {
 			case <-r.Context().Done():
 				return
@@ -211,7 +211,7 @@ func TestTaskGate_SecondTaskQueues(t *testing.T) {
 	waitTaskState(t, s, "tg-queue-2", isPending)
 
 	// Task 2 must stay pending while task 1's stream is held (no LLM call yet).
-	if n := atomic.LoadInt32(&mock.reqCount); n != 1 {
+	if n := mock.reqCount.Load(); n != 1 {
 		t.Fatalf("queued task 2 must not issue an LLM call; provider saw %d requests", n)
 	}
 

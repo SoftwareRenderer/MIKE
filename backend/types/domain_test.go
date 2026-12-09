@@ -196,7 +196,7 @@ func TestKeyboardShortcutsEmptyCoversEveryField(t *testing.T) {
 		t.Error("an all-nil struct reports non-empty, want empty")
 	}
 
-	fields := reflect.VisibleFields(reflect.TypeOf(KeyboardShortcuts{}))
+	fields := reflect.VisibleFields(reflect.TypeFor[KeyboardShortcuts]())
 	if len(fields) == 0 {
 		t.Fatal("KeyboardShortcuts has no fields, so this test would prove nothing")
 	}

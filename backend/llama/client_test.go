@@ -87,8 +87,7 @@ func TestChatStream_SilenceBeforeFirstTokenIsWaitedOut(t *testing.T) {
 	if got, _ := phases.Load().(string); got != StreamPhaseFirstToken {
 		t.Errorf("announced phase = %q, want %q", got, StreamPhaseFirstToken)
 	}
-	var silent *ErrStreamSilent
-	if errors.As(err, &silent) {
+	if _, ok := errors.AsType[*ErrStreamSilent](err); ok {
 		t.Errorf("a caller-less ceiling ended the call: %v", err)
 	}
 }
@@ -138,17 +137,15 @@ func TestChatStream_TimedOutRace(t *testing.T) {
 	defer listener.Close()
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for i := 0; i < 50; i++ {
+	wg.Go(func() {
+		for range 50 {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
 			go handleRaceConn(t, conn)
 		}
-	}()
+	})
 
 	c := NewLlamaClient("http://"+listener.Addr().String(), "test-model", "off", "")
 	c.SetSilencePolicy(50*time.Millisecond, nil)
@@ -183,7 +180,7 @@ func TestHasContent(t *testing.T) {
 			name: "reasoning content",
 			choice: types.ChatChoice{
 				Delta: types.ChatChoiceDelta{
-					ReasoningContent: ptrStr("thinking..."),
+					ReasoningContent: new("thinking..."),
 				},
 			},
 			want: true,
@@ -192,7 +189,7 @@ func TestHasContent(t *testing.T) {
 			name: "text content",
 			choice: types.ChatChoice{
 				Delta: types.ChatChoiceDelta{
-					Content: ptrStr("hello"),
+					Content: new("hello"),
 				},
 			},
 			want: true,
@@ -230,7 +227,7 @@ func TestHasContent(t *testing.T) {
 			name: "empty reasoning content",
 			choice: types.ChatChoice{
 				Delta: types.ChatChoiceDelta{
-					ReasoningContent: ptrStr(""),
+					ReasoningContent: new(""),
 				},
 			},
 			want: false,
@@ -261,10 +258,6 @@ func TestHasContent(t *testing.T) {
 	}
 }
 
-func ptrStr(s string) *string {
-	return &s
-}
-
 // TestNormalizeReasoning covers the two reasoning field names. Precedence,
 // never concatenation: when both fields are set, reasoning_content wins
 // (concatenating would duplicate the text).
@@ -277,44 +270,44 @@ func TestNormalizeReasoning(t *testing.T) {
 	}{
 		{
 			name:      "vLLM delta reasoning folds into reasoning_content",
-			choice:    types.ChatChoice{Delta: types.ChatChoiceDelta{Reasoning: ptrStr("thinking")}},
+			choice:    types.ChatChoice{Delta: types.ChatChoiceDelta{Reasoning: new("thinking")}},
 			wantDelta: "thinking",
 		},
 		{
 			name:      "llama.cpp reasoning_content untouched",
-			choice:    types.ChatChoice{Delta: types.ChatChoiceDelta{ReasoningContent: ptrStr("thinking")}},
+			choice:    types.ChatChoice{Delta: types.ChatChoiceDelta{ReasoningContent: new("thinking")}},
 			wantDelta: "thinking",
 		},
 		{
 			name: "both fields: reasoning_content wins, no concatenation",
 			choice: types.ChatChoice{Delta: types.ChatChoiceDelta{
-				ReasoningContent: ptrStr("canonical"),
-				Reasoning:        ptrStr("duplicate"),
+				ReasoningContent: new("canonical"),
+				Reasoning:        new("duplicate"),
 			}},
 			wantDelta: "canonical",
 		},
 		{
 			name:      "empty reasoning_content is replaced",
-			choice:    types.ChatChoice{Delta: types.ChatChoiceDelta{ReasoningContent: ptrStr(""), Reasoning: ptrStr("thinking")}},
+			choice:    types.ChatChoice{Delta: types.ChatChoiceDelta{ReasoningContent: new(""), Reasoning: new("thinking")}},
 			wantDelta: "thinking",
 		},
 		{
 			name:      "empty reasoning is not folded",
-			choice:    types.ChatChoice{Delta: types.ChatChoiceDelta{Reasoning: ptrStr("")}},
+			choice:    types.ChatChoice{Delta: types.ChatChoiceDelta{Reasoning: new("")}},
 			wantDelta: "",
 		},
 		{
 			name:   "neither field set stays nil",
-			choice: types.ChatChoice{Delta: types.ChatChoiceDelta{Content: ptrStr("hi")}},
+			choice: types.ChatChoice{Delta: types.ChatChoiceDelta{Content: new("hi")}},
 		},
 		{
 			name:        "non-streaming message reasoning folds (vLLM)",
-			choice:      types.ChatChoice{Message: types.ChatChoiceMessage{Reasoning: ptrStr("thought")}},
+			choice:      types.ChatChoice{Message: types.ChatChoiceMessage{Reasoning: new("thought")}},
 			wantMessage: "thought",
 		},
 		{
 			name:        "non-streaming message reasoning_content folds (llama.cpp)",
-			choice:      types.ChatChoice{Message: types.ChatChoiceMessage{ReasoningContent: ptrStr("thought")}},
+			choice:      types.ChatChoice{Message: types.ChatChoiceMessage{ReasoningContent: new("thought")}},
 			wantMessage: "thought",
 		},
 	}
@@ -379,7 +372,7 @@ func TestChatStream_WallClockTimingFallback(t *testing.T) {
 
 				// Prompt processing, with no Timings block: the wall-clock split is the only source.
 				time.Sleep(100 * time.Millisecond)
-				for i := 0; i < 3; i++ {
+				for range 3 {
 					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":%s,\"finish_reason\":null}]}\n\n", tt.delta)
 					flusher.Flush()
 					time.Sleep(20 * time.Millisecond)

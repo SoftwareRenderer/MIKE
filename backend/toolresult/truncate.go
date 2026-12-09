@@ -37,10 +37,7 @@ func Truncate(output string) (preview string, originalLines int, originalBytes i
 		bytesAt1KB = i + 1
 	}
 
-	maxLines := 10
-	if bytesAt1KB < maxLines {
-		maxLines = bytesAt1KB
-	}
+	maxLines := min(bytesAt1KB, 10)
 
 	if maxLines > 1 {
 		preview = strings.Join(lines[:maxLines-1], "\n") + "\n... (truncated)"

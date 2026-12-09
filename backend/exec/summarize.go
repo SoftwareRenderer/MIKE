@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -157,8 +158,8 @@ func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, messages [
 // in the system prompt. The system message itself is always kept.
 func buildLLMContext(messages []types.ChatMessage) []types.ChatMessage {
 	lastSummaryIdx := -1
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "summarization" {
+	for i, message := range slices.Backward(messages) {
+		if message.Role == "summarization" {
 			lastSummaryIdx = i
 			break
 		}
@@ -290,9 +291,9 @@ func estimatePromptTokens(messages []types.ChatMessage) int {
 // same rule over stored rows, and the two must name the same one — that id decides which edited row is
 // worth waking a running task for.
 func extractPrevSummary(messages []types.ChatMessage) string {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "summarization" {
-			return messages[i].Content
+	for _, message := range slices.Backward(messages) {
+		if message.Role == "summarization" {
+			return message.Content
 		}
 	}
 	return ""

@@ -274,7 +274,7 @@ func (h *HostRoot) MkdirAll(p string, perm fs.FileMode) error {
 		return nil // the root itself already exists
 	}
 	cur := ""
-	for _, part := range strings.Split(rel, "/") {
+	for part := range strings.SplitSeq(rel, "/") {
 		if part == "" || part == "." {
 			continue
 		}

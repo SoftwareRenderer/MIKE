@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -83,8 +84,8 @@ func keepTail(text string, target int) string {
 // It cuts on an assistant turn, so a reproduced result never arrives without the call that asked for it.
 func recentTurnWindow(messages []types.ChatMessage) []types.ChatMessage {
 	start, seen := 0, 0
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role != "assistant" {
+	for i, message := range slices.Backward(messages) {
+		if message.Role != "assistant" {
 			continue
 		}
 		seen++

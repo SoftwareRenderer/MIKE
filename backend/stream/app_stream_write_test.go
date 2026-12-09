@@ -138,7 +138,7 @@ func TestABacklogStillWritingWhenThePeerVanishesReleasesTheWriteLock(t *testing.
 	// A backlog long enough that a frame is still being written when the peer goes, and small
 	// enough to stay inside the queue's bound — this is about the write, not about a drop.
 	frame := []byte(`{"type":"board_refresh","pad":"` + strings.Repeat("a", 200*1024) + `"}`)
-	for i := 0; i < 40; i++ {
+	for range 40 {
 		asm.BroadcastAll(frame, "board_refresh")
 	}
 
@@ -213,7 +213,7 @@ func TestConcurrentConnectionsDoNotRaceTheClientMap(t *testing.T) {
 
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
 	var wg sync.WaitGroup
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()

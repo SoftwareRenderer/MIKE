@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,7 +61,7 @@ func stagedFiles(t *testing.T, repoPath string) []string {
 		t.Fatalf("git diff --cached: %v: %s", err, out)
 	}
 	var files []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		if line != "" {
 			files = append(files, line)
 		}
@@ -634,10 +635,8 @@ func TestHandleProjectStagePaths_DashPrefixedPathIsAFileNotASwitch(t *testing.T)
 			wantApplied: []string{"-dash-file.txt"},
 			index: func(t *testing.T, staged []string) {
 				t.Helper()
-				for _, f := range staged {
-					if f == "-dash-file.txt" {
-						return
-					}
+				if slices.Contains(staged, "-dash-file.txt") {
+					return
 				}
 				t.Errorf("expected %q to be staged, got: %v", "-dash-file.txt", staged)
 			},

@@ -24,7 +24,7 @@ func searxResults(count int, total int) []byte {
 	}
 	body := map[string]any{"number_of_results": total, "query": "gVisor"}
 	items := make([]result, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		items = append(items, result{
 			Title: "Result " + string(rune('A'+i)),
 			URL:   "https://example.test/" + string(rune('a'+i)),
@@ -333,8 +333,8 @@ func TestContributedToolUnconfiguredRefusesTheCall(t *testing.T) {
 }
 
 func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
+	if before, _, ok := strings.Cut(s, "\n"); ok {
+		return before
 	}
 	return s
 }

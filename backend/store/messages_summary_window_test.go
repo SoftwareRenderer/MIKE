@@ -18,7 +18,7 @@ func seedMessages(t *testing.T, s *Store, taskID, threadID string, from, count i
 	t.Helper()
 	base := summarySeedBase
 	ids := make([]string, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		n := from + i
 		role := []string{"user", "assistant", "tool_call"}[n%3]
 		m := newMessage(fmt.Sprintf("msg-%03d", n), taskID, role, strings.Repeat("x", 32))

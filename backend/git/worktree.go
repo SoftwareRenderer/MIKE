@@ -541,8 +541,8 @@ func ParseStatusPaths(out string) []string {
 			continue
 		}
 		path := strings.TrimSpace(line[2:])
-		if idx := strings.Index(path, " -> "); idx >= 0 {
-			path = path[idx+4:] // a rename is about its destination
+		if _, dest, found := strings.Cut(path, " -> "); found {
+			path = dest // a rename is about its destination
 		}
 		path = strings.Trim(strings.ReplaceAll(path, "\\", "/"), `"`)
 		if path != "" {

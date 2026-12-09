@@ -4,8 +4,9 @@ package stream
 // permessage-deflate, so a compressed connection carries fewer bytes than the ledger reports.
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -85,12 +86,8 @@ func (l *trafficLedger) report() string {
 	}
 	l.mu.Unlock()
 
-	sort.Slice(buckets, func(i, j int) bool {
-		bi, bj := l.bucketBytes(buckets[i]), l.bucketBytes(buckets[j])
-		if bi != bj {
-			return bi > bj
-		}
-		return buckets[i] < buckets[j]
+	slices.SortFunc(buckets, func(a, b string) int {
+		return cmp.Or(cmp.Compare(l.bucketBytes(b), l.bucketBytes(a)), cmp.Compare(a, b))
 	})
 
 	totalFrames, totalBytes := l.totals()

@@ -684,8 +684,8 @@ func (sm *SandboxManager) loadBuiltImage(plan *buildPlan, result *BuildResult, e
 func sameImageID(a, b string) bool {
 	trim := func(id string) string {
 		id = strings.ToLower(strings.TrimSpace(id))
-		if i := strings.LastIndex(id, ":"); i >= 0 && strings.HasPrefix(strings.ToLower(id), "sha256:") {
-			return id[i+1:]
+		if _, digest, isDigest := strings.CutLast(id, ":"); isDigest && strings.HasPrefix(strings.ToLower(id), "sha256:") {
+			return digest
 		}
 		return id
 	}

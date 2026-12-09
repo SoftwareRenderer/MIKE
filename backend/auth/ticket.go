@@ -87,26 +87,25 @@ func (t *Tickets) Seal(purpose string, session *webauthn.SessionData, extra stri
 // it for as long as it likes, and the seal says who issued it, not when it stopped being current.
 func (t *Tickets) Open(purpose, ticket string) (*webauthn.SessionData, string, error) {
 	// base64url contains no '.', so the body's own dot and the MAC's separator cannot be confused.
-	macAt := strings.LastIndex(ticket, ".")
-	if macAt <= 0 {
+	body, mac, hasMAC := strings.CutLast(ticket, ".")
+	if !hasMAC || body == "" {
 		return nil, "", ErrTicket
 	}
-	body, mac := ticket[:macAt], ticket[macAt+1:]
-	if body == "" || len(body) > 2*base64.RawURLEncoding.EncodedLen(ticketMaxPayloadBytes)+1 {
+	if len(body) > 2*base64.RawURLEncoding.EncodedLen(ticketMaxPayloadBytes)+1 {
 		return nil, "", ErrTicket
 	}
 	if !hmac.Equal([]byte(mac), []byte(t.mac(purpose, body))) {
 		return nil, "", ErrTicket
 	}
-	extraAt := strings.Index(body, ".")
-	if extraAt < 0 {
+	before, after, ok := strings.Cut(body, ".")
+	if !ok {
 		return nil, "", ErrTicket
 	}
-	extra, err := base64.RawURLEncoding.DecodeString(body[:extraAt])
+	extra, err := base64.RawURLEncoding.DecodeString(before)
 	if err != nil {
 		return nil, "", ErrTicket
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(body[extraAt+1:])
+	payload, err := base64.RawURLEncoding.DecodeString(after)
 	if err != nil || len(payload) > ticketMaxPayloadBytes {
 		return nil, "", ErrTicket
 	}

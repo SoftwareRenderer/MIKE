@@ -838,10 +838,8 @@ func extractDiffPaths(line string) (aPath, bPath string) {
 	}
 	path := rest[2:] // strip "a/"
 	aPath = path
-	// Find " b/" separator
-	if idx := strings.Index(path, " b/"); idx >= 0 {
-		aPath = path[:idx]
-		bPath = path[idx+3:] // strip " b/"
+	if a, b, found := strings.Cut(path, " b/"); found {
+		aPath, bPath = a, b
 	} else {
 		bPath = aPath
 	}

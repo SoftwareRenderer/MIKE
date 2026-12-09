@@ -10,6 +10,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -496,9 +497,7 @@ func (asm *AppStreamManager) sendBoardPayload(projectID string, frame map[string
 func appFrame(event types.WSMessageType, fields map[string]any) map[string]any {
 	frame := make(map[string]any, len(fields)+1)
 	frame["type"] = string(event)
-	for k, v := range fields {
-		frame[k] = v
-	}
+	maps.Copy(frame, fields)
 	return frame
 }
 
@@ -1212,9 +1211,7 @@ func (asm *AppStreamManager) sendDoneTaskInitialDiff(client *clientState, projec
 	// recomputed.
 	statsFields["already_merged"] = asm.computeAlreadyMerged(projectID, task)
 	frame := appFrame(types.WSTypeTaskDiffStats, map[string]any{"task_id": task.ID})
-	for k, v := range statsFields {
-		frame[k] = v
-	}
+	maps.Copy(frame, statsFields)
 	msg, _ := json.Marshal(frame)
 	client.out.push(msg, frameBucket(frame))
 }

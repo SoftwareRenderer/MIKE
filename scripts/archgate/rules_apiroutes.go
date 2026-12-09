@@ -18,11 +18,12 @@ package main
 // before asking who reads an event.
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -98,7 +99,7 @@ func normalisePath(p string) []string {
 	p = reSubst.ReplaceAllString(p, varMark)
 
 	var out []string
-	for _, seg := range strings.Split(p, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == "" {
 			continue
 		}
@@ -125,7 +126,7 @@ func normalisePath(p string) []string {
 // the file passes bare paths to a helper that prefixes API_BASE, which is the only way a path not rooted
 // at /api reaches the server.
 func callerPathsIn(text string, indirect bool, add func(raw string)) {
-	for _, line := range strings.Split(strings.ReplaceAll(text, apiBaseToken, "/api"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, apiBaseToken, "/api"), "\n") {
 		// A hole is a segment boundary before anything is matched: matching first would keep the
 		// `${query ? ` of a templated query string in the tail, and the path would never line up with
 		// the route it calls.
@@ -238,6 +239,6 @@ func scanAPIRoutes(root string) ([]Finding, int, error) {
 				"URL is built — a route nobody calls still costs a verb, a CSRF arm, and a classification",
 		})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Detail < out[j].Detail })
+	slices.SortFunc(out, func(a, b Finding) int { return cmp.Compare(a.Detail, b.Detail) })
 	return out, len(apiRoutes), nil
 }

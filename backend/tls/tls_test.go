@@ -12,7 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,12 +62,7 @@ func leafSANsMatch(certPath string, dnsNames []string, ips []net.IP) bool {
 }
 
 func hasString(xs []string, want string) bool {
-	for _, x := range xs {
-		if x == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(xs, want)
 }
 
 func hasIP(xs []net.IP, want string) bool {
@@ -514,7 +509,7 @@ func checkReplacement(t *testing.T, dataDir string, before *x509.Certificate) {
 
 // rotationLine finds the line that reports a replaced root and reports whether it is there.
 func rotationLine(logged string) (string, bool) {
-	for _, line := range strings.Split(logged, "\n") {
+	for line := range strings.SplitSeq(logged, "\n") {
 		if strings.Contains(line, "replacing the local CA") {
 			return line, true
 		}
@@ -942,7 +937,7 @@ func TestCollectLeafNames(t *testing.T) {
 		}
 	}
 
-	if !sort.StringsAreSorted(dnsNames) {
+	if !slices.IsSorted(dnsNames) {
 		t.Errorf("DNS names are not sorted: %v", dnsNames)
 	}
 	seen := map[string]bool{}

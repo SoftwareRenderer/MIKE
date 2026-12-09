@@ -42,12 +42,12 @@ func TestGenerateTaskIDFormat(t *testing.T) {
 	taskIDPattern := regexp.MustCompile(`^[a-z]+-[a-z]+-[a-z]+$`)
 	threadIDPattern := regexp.MustCompile(`^[a-z]+-[a-z]+$`)
 
-	for i := 0; i < 500; i++ {
+	for range 500 {
 		id := GenerateTaskID()
 		if !taskIDPattern.MatchString(id) {
 			t.Fatalf("task ID %q does not match ^[a-z]+-[a-z]+-[a-z]+$", id)
 		}
-		for _, part := range strings.Split(id, "-") {
+		for part := range strings.SplitSeq(id, "-") {
 			if !slices.Contains(taskWords, part) {
 				t.Fatalf("task ID %q uses the word %q, which is not in the dictionary", id, part)
 			}
@@ -57,7 +57,7 @@ func TestGenerateTaskIDFormat(t *testing.T) {
 		if !threadIDPattern.MatchString(thread) {
 			t.Fatalf("thread ID %q does not match ^[a-z]+-[a-z]+$", thread)
 		}
-		for _, part := range strings.Split(thread, "-") {
+		for part := range strings.SplitSeq(thread, "-") {
 			if !slices.Contains(taskWords, part) {
 				t.Fatalf("thread ID %q uses the word %q, which is not in the dictionary", thread, part)
 			}
@@ -78,7 +78,7 @@ func TestGeneratedIDsAreNotDuplicated(t *testing.T) {
 		seen := make(map[string]bool, draws)
 		firstWords := make(map[string]bool, len(taskWords))
 		dup := 0
-		for i := 0; i < draws; i++ {
+		for range draws {
 			id := GenerateTaskID()
 			if seen[id] {
 				dup++
@@ -102,7 +102,7 @@ func TestGeneratedIDsAreNotDuplicated(t *testing.T) {
 		const allowedDupes = draws / 20
 		seen := make(map[string]bool, draws)
 		dup := 0
-		for i := 0; i < draws; i++ {
+		for range draws {
 			id := GenerateThreadID()
 			if seen[id] {
 				dup++

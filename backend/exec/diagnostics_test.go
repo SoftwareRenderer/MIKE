@@ -248,10 +248,6 @@ func TestPrepareMergeConflictTurn_CarriesWhatReviewWasTold(t *testing.T) {
 
 // --- diagnostics discovery -------------------------------------------------------
 
-// boolRef writes one of the manifest's gates, which are pointers because absent means the
-// extension never declared it and each gate reads that differently.
-func boolRef(v bool) *bool { return &v }
-
 // lspGoExtension opts into the post-edit pass, so the tests built on it exercise the pass
 // rather than the gate.
 func lspGoExtension() *extensions.Extension {
@@ -262,7 +258,7 @@ func lspGoExtension() *extensions.Extension {
 			Capabilities: &extensions.Capabilities{
 				LSP: &extensions.LSPConfig{Command: "gopls", Args: []string{"serve"},
 					Language: "go", FileTypes: []extensions.LSPFileType{{Extension: "go", LanguageID: "go"}},
-					ChatDiagnosticsEnabled: boolRef(true)},
+					ChatDiagnosticsEnabled: new(true)},
 			},
 		},
 	}
@@ -531,7 +527,7 @@ func installTSLSPExtension(t *testing.T, s *store.Store) *lsp.ExtensionRegistry 
 					Args:                   []string{"--stdio"},
 					FileTypes:              []extensions.LSPFileType{{Extension: "ts", LanguageID: "typescript"}},
 					Language:               "typescript",
-					ChatDiagnosticsEnabled: boolRef(true),
+					ChatDiagnosticsEnabled: new(true),
 				},
 			},
 		},

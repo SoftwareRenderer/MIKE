@@ -38,21 +38,14 @@ func IsQualifiedImageRef(image string) bool {
 		return false
 	}
 	// The tag and digest are dropped so a port-like tail cannot be mistaken for a registry.
-	name := image
-	if at := strings.Index(name, "@"); at >= 0 {
-		name = name[:at]
-	}
-	first := name
-	if slash := strings.Index(name, "/"); slash >= 0 {
-		first = name[:slash]
-	} else {
+	name, _, _ := strings.Cut(image, "@")
+	first, _, found := strings.Cut(name, "/")
+	if !found {
 		// No "/": a repository name. "sandbox-getmike.dev" looks like a host and is not one — that is the
 		// case that produced the reported error.
 		return false
 	}
-	if colon := strings.Index(first, ":"); colon >= 0 {
-		first = first[:colon]
-	}
+	first, _, _ = strings.Cut(first, ":")
 	if first == LocalImageRegistry {
 		return true
 	}
@@ -68,12 +61,12 @@ func QualifyDockerImageRef(image string) string {
 		return image
 	}
 	rest := ""
-	if at := strings.Index(image, "@"); at >= 0 {
-		rest, image = image[at:], image[:at]
+	if name, digest, found := strings.Cut(image, "@"); found {
+		rest, image = "@"+digest, name
 	}
 	tag := ""
-	if colon := strings.LastIndex(image, ":"); colon >= 0 && !strings.Contains(image[colon:], "/") {
-		tag, image = image[colon:], image[:colon]
+	if name, tail, hasTag := strings.CutLast(image, ":"); hasTag && !strings.Contains(tail, "/") {
+		tag, image = ":"+tail, name
 	}
 	prefix := DefaultImageRegistry + "/"
 	if !strings.Contains(image, "/") {

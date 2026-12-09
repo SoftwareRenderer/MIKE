@@ -19,28 +19,28 @@ func TestResolveAPIKey(t *testing.T) {
 	}{
 		{
 			name:        "a key the caller typed goes out unchanged",
-			stored:      ptr("sk-real-secret-123"),
+			stored:      new("sk-real-secret-123"),
 			serverURL:   "http://localhost:8080/v1",
 			providedKey: "sk-typed-by-user",
 			want:        "sk-typed-by-user",
 		},
 		{
 			name:        "the masked placeholder resolves the stored key",
-			stored:      ptr("sk-real-secret-123"),
+			stored:      new("sk-real-secret-123"),
 			serverURL:   "http://localhost:8080/v1",
 			providedKey: maskedAPIKey,
 			want:        "sk-real-secret-123",
 		},
 		{
 			name:        "an empty key resolves the stored key",
-			stored:      ptr("sk-real-secret-123"),
+			stored:      new("sk-real-secret-123"),
 			serverURL:   "http://localhost:8080/v1",
 			providedKey: "",
 			want:        "sk-real-secret-123",
 		},
 		{
 			name:        "a trailing slash is the same provider",
-			stored:      ptr("sk-real-secret-123"),
+			stored:      new("sk-real-secret-123"),
 			serverURL:   "http://localhost:8080/v1/",
 			providedKey: maskedAPIKey,
 			want:        "sk-real-secret-123",

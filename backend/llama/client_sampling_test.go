@@ -41,19 +41,16 @@ func bodyRecorder(t *testing.T, stream bool) (*httptest.Server, *map[string]any)
 
 func fullSampling() *types.ModelSampling {
 	return &types.ModelSampling{
-		Temperature:       ptrFloat(0.7),
-		TopP:              ptrFloat(0.9),
-		TopK:              ptrInt(40),
-		MinP:              ptrFloat(0.05),
-		FrequencyPenalty:  ptrFloat(-1.5),
-		PresencePenalty:   ptrFloat(0.25),
-		RepetitionPenalty: ptrFloat(1.1),
-		Seed:              ptrInt(1234),
+		Temperature:       new(0.7),
+		TopP:              new(0.9),
+		TopK:              new(40),
+		MinP:              new(0.05),
+		FrequencyPenalty:  new(-1.5),
+		PresencePenalty:   new(0.25),
+		RepetitionPenalty: new(1.1),
+		Seed:              new(1234),
 	}
 }
-
-func ptrFloat(v float64) *float64 { return &v }
-func ptrInt(v int) *int           { return &v }
 
 // everythingExcept is the blank half of an override set: a key nobody typed must not ride along.
 func everythingExcept(typed ...string) []string {
@@ -93,7 +90,7 @@ func TestSamplerKeysInTheBody(t *testing.T) {
 		{name: "an empty override set sends none of the keys", sampling: &types.ModelSampling{}, wantAbsent: samplerKeys},
 		{
 			name:       "a zero is a decision, not a blank",
-			sampling:   &types.ModelSampling{Temperature: ptrFloat(0), TopK: ptrInt(0)},
+			sampling:   &types.ModelSampling{Temperature: new(float64(0)), TopK: new(0)},
 			want:       map[string]float64{"temperature": 0, "top_k": 0},
 			wantAbsent: everythingExcept("temperature", "top_k"),
 		},

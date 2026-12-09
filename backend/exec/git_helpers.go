@@ -9,7 +9,7 @@ import (
 // binaryPathsFromStaged returns paths of staged binary non-image files.
 func binaryPathsFromStaged(numstatOutput string) []string {
 	var paths []string
-	for _, line := range strings.Split(numstatOutput, "\n") {
+	for line := range strings.SplitSeq(numstatOutput, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

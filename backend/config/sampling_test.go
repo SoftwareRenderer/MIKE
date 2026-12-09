@@ -11,8 +11,6 @@ import (
 )
 
 // samplingStore saves one provider whose one model carries the given overrides.
-func floatPtr(v float64) *float64 { return &v }
-
 func samplingStore(t *testing.T, sampling *types.ModelSampling) (*ConfigStore, error) {
 	t.Helper()
 	cs := testConfigStore(t)
@@ -41,29 +39,29 @@ func TestSamplerBounds_EdgeAcceptedJustOutsideRefused(t *testing.T) {
 	}{
 		{"(nothing typed)", []*types.ModelSampling{nil, {}}, nil},
 		{"temperature",
-			[]*types.ModelSampling{{Temperature: floatPtr(0)}, {Temperature: floatPtr(2)}},
-			[]*types.ModelSampling{{Temperature: floatPtr(-0.01)}, {Temperature: floatPtr(2.01)}, {Temperature: floatPtr(900)}}},
+			[]*types.ModelSampling{{Temperature: new(float64(0))}, {Temperature: new(float64(2))}},
+			[]*types.ModelSampling{{Temperature: new(-0.01)}, {Temperature: new(2.01)}, {Temperature: new(float64(900))}}},
 		{"top_p",
-			[]*types.ModelSampling{{TopP: floatPtr(0.001)}, {TopP: floatPtr(1)}},
-			[]*types.ModelSampling{{TopP: floatPtr(0)}, {TopP: floatPtr(1.5)}}},
+			[]*types.ModelSampling{{TopP: new(0.001)}, {TopP: new(float64(1))}},
+			[]*types.ModelSampling{{TopP: new(float64(0))}, {TopP: new(1.5)}}},
 		{"min_p",
-			[]*types.ModelSampling{{MinP: floatPtr(0)}, {MinP: floatPtr(1)}},
-			[]*types.ModelSampling{{MinP: floatPtr(-0.1)}, {MinP: floatPtr(1.1)}}},
+			[]*types.ModelSampling{{MinP: new(float64(0))}, {MinP: new(float64(1))}},
+			[]*types.ModelSampling{{MinP: new(-0.1)}, {MinP: new(1.1)}}},
 		{"frequency_penalty",
-			[]*types.ModelSampling{{FrequencyPenalty: floatPtr(-2)}, {FrequencyPenalty: floatPtr(0)}, {FrequencyPenalty: floatPtr(2)}},
-			[]*types.ModelSampling{{FrequencyPenalty: floatPtr(-2.5)}, {FrequencyPenalty: floatPtr(2.5)}}},
+			[]*types.ModelSampling{{FrequencyPenalty: new(float64(-2))}, {FrequencyPenalty: new(float64(0))}, {FrequencyPenalty: new(float64(2))}},
+			[]*types.ModelSampling{{FrequencyPenalty: new(-2.5)}, {FrequencyPenalty: new(2.5)}}},
 		{"presence_penalty",
-			[]*types.ModelSampling{{PresencePenalty: floatPtr(-2)}, {PresencePenalty: floatPtr(2)}},
-			[]*types.ModelSampling{{PresencePenalty: floatPtr(-2.1)}, {PresencePenalty: floatPtr(2.1)}}},
+			[]*types.ModelSampling{{PresencePenalty: new(float64(-2))}, {PresencePenalty: new(float64(2))}},
+			[]*types.ModelSampling{{PresencePenalty: new(-2.1)}, {PresencePenalty: new(2.1)}}},
 		{"repetition_penalty",
-			[]*types.ModelSampling{{RepetitionPenalty: floatPtr(0.1)}, {RepetitionPenalty: floatPtr(2)}},
-			[]*types.ModelSampling{{RepetitionPenalty: floatPtr(0)}, {RepetitionPenalty: floatPtr(2.5)}}},
+			[]*types.ModelSampling{{RepetitionPenalty: new(0.1)}, {RepetitionPenalty: new(float64(2))}},
+			[]*types.ModelSampling{{RepetitionPenalty: new(float64(0))}, {RepetitionPenalty: new(2.5)}}},
 		{"top_k",
-			[]*types.ModelSampling{{TopK: intPtr(0)}, {TopK: intPtr(40)}},
-			[]*types.ModelSampling{{TopK: intPtr(-1)}, {TopK: intPtr(-2)}}},
+			[]*types.ModelSampling{{TopK: new(0)}, {TopK: new(40)}},
+			[]*types.ModelSampling{{TopK: new(-1)}, {TopK: new(-2)}}},
 		{"seed",
-			[]*types.ModelSampling{{Seed: intPtr(0)}, {Seed: intPtr(123456789)}},
-			[]*types.ModelSampling{{Seed: intPtr(-1)}}},
+			[]*types.ModelSampling{{Seed: new(0)}, {Seed: new(123456789)}},
+			[]*types.ModelSampling{{Seed: new(-1)}}},
 	}
 
 	for _, tc := range cases {
@@ -113,7 +111,7 @@ func samplingValues(s *types.ModelSampling) string {
 // overrides and the offending row is not added beside it.
 func TestRefusedSamplerWritesNothing(t *testing.T) {
 	t.Parallel()
-	cs, err := samplingStore(t, &types.ModelSampling{Temperature: floatPtr(0.3)})
+	cs, err := samplingStore(t, &types.ModelSampling{Temperature: new(0.3)})
 	if err != nil {
 		t.Fatalf("first save: %v", err)
 	}
@@ -125,7 +123,7 @@ func TestRefusedSamplerWritesNothing(t *testing.T) {
 			URL:         "http://llm:8010/v1",
 			Concurrency: 1,
 			Models: []types.ModelConfig{
-				{Name: "model-a", ReasoningEffort: "default", Sampling: &types.ModelSampling{Temperature: floatPtr(7)}},
+				{Name: "model-a", ReasoningEffort: "default", Sampling: &types.ModelSampling{Temperature: new(float64(7))}},
 				{Name: "model-b", ReasoningEffort: "default"},
 			},
 		}},
@@ -169,7 +167,7 @@ func TestPUTConfig_SamplerOutOfRangeIs400NamingTheField(t *testing.T) {
 // answers nil.
 func TestGetModelSampling(t *testing.T) {
 	t.Parallel()
-	cs, err := samplingStore(t, &types.ModelSampling{Temperature: floatPtr(0), TopK: intPtr(40), Seed: intPtr(7)})
+	cs, err := samplingStore(t, &types.ModelSampling{Temperature: new(float64(0)), TopK: new(40), Seed: new(7)})
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
