@@ -15,6 +15,9 @@ import { editorCapabilities } from './handlers/editor';
 import { fsCapabilities } from './handlers/fs';
 import { themeCapabilities } from './handlers/theme';
 import { previewCapabilities } from './handlers/preview';
+import { boardCapabilities } from './handlers/board';
+import { dialogCapabilities } from './handlers/dialog';
+import { chatCapabilities } from './handlers/chat';
 
 export {
     CAP_CREATE_TASK_INSERT_TEXT,
@@ -59,6 +62,13 @@ export {
     CAP_PREVIEW_RELEASE,
     CAP_PREVIEW_NAV_STATE,
 } from './handlers/preview';
+export {
+    CAP_BOARD_ADD_COLUMN_BUTTON,
+    CAP_BOARD_REMOVE_COLUMN_BUTTON,
+    CAP_BOARD_COLUMN_BUTTON_CLICK,
+} from './handlers/board';
+export { CAP_DIALOG_SAVE } from './handlers/dialog';
+export { CAP_CHAT_GET_ROWS } from './handlers/chat';
 
 /** Fully-qualified capability name → definition. */
 export const SUPPORTED_CAPABILITIES: Record<string, CapabilityDef> = {
@@ -72,6 +82,9 @@ export const SUPPORTED_CAPABILITIES: Record<string, CapabilityDef> = {
     ...fsCapabilities,
     ...themeCapabilities,
     ...previewCapabilities,
+    ...boardCapabilities,
+    ...dialogCapabilities,
+    ...chatCapabilities,
 };
 
 /**

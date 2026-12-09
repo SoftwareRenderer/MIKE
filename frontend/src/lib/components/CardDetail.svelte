@@ -15,6 +15,7 @@
     import { chatBlurState, chatCollapseState, chatFocusState, chatManualToggleState, chatSendState, type ChatAutoMaximizeRules, type ChatMaximizeState } from '$lib/utils/chat-auto-maximize';
     import { willConsolidateIntoParent } from '$lib/utils/task-utils';
     import { createStatusLabel } from '$lib/utils/subtask-status';
+    import { BOARD_COLUMNS } from '$lib/constants/columns';
     import { createBulkTaskActions } from '$lib/utils/bulk-task-actions';
     import { sandboxMountPath, taskWorktreeRoot } from '$lib/utils/path';
             import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
@@ -27,7 +28,7 @@
     import { attachTaskDetailKeys } from '$lib/composables/use-task-detail-keys';
     import { effectiveToggleFullscreenKey } from '$lib/utils/keyboard';
     import { DiffCache, diffFilesFromManifest } from '$lib/services/diff-cache.svelte';
-    import { t, type MessageKey } from '$lib/i18n';
+    import { t } from '$lib/i18n';
     import TaskChat from './Chat/TaskChat.svelte';
     import ResizeHandle from './ResizeHandle.svelte';
     import CheckpointOverlay from './CardDetail/CheckpointOverlay.svelte';
@@ -57,15 +58,10 @@
     const memAlertAction = $derived(memAlert ? memoryAlertAction(memAlert.alert) : null);
 
     /**
-     * Section `id`s are status data (compared, sent to the API); `labelKey` is both the visible
-     * section label and the name in the `Expand/Collapse …` tooltip.
+     * The task view's sections are the board's columns; here the label is also the name in each
+     * section's `Expand/Collapse …` tooltip.
      */
-    const overviewSections: { id: string; labelKey: MessageKey }[] = [
-        { id: 'backlog', labelKey: 'board.column.backlog' },
-        { id: 'in_progress', labelKey: 'board.column.inProgress' },
-        { id: 'review', labelKey: 'board.column.review' },
-        { id: 'done', labelKey: 'board.column.done' },
-    ];
+    const overviewSections = BOARD_COLUMNS;
 
     let collapsedSections: Set<string> = $state(new Set());
 
@@ -102,13 +98,7 @@
     }
 
     function getSectionColor(id: string): string {
-        const colors: Record<string, string> = {
-            backlog: 'var(--color-column-backlog)',
-            in_progress: 'var(--color-column-in-progress)',
-            review: 'var(--color-column-review)',
-            done: 'var(--color-column-done)',
-        };
-        return colors[id] || 'var(--color-border)';
+        return BOARD_COLUMNS.find(c => c.id === id)?.color || 'var(--color-border)';
     }
 
     /** The column's label in the active language. */

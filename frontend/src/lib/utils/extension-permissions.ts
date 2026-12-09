@@ -283,6 +283,18 @@ export function permissionDescriptions(): Record<string, { label: string; descri
             label: t('settings.extensions.perm.editorSave.label'),
             description: t('settings.extensions.perm.editorSave.description'),
         },
+        'board.addColumnButton': {
+            label: t('settings.extensions.perm.boardAddColumnButton.label'),
+            description: t('settings.extensions.perm.boardAddColumnButton.description'),
+        },
+        'dialog.save': {
+            label: t('settings.extensions.perm.dialogSave.label'),
+            description: t('settings.extensions.perm.dialogSave.description'),
+        },
+        'chat.getRows': {
+            label: t('settings.extensions.perm.chatGetRows.label'),
+            description: t('settings.extensions.perm.chatGetRows.description'),
+        },
         'preview.serveScripts': {
             label: t('settings.extensions.perm.previewServeScripts.label'),
             description: t('settings.extensions.perm.previewServeScripts.description'),
