@@ -319,14 +319,14 @@ type StringToken struct {
 // FileSuffix normalizes a path or file name to the bare lowercase suffix file types match on.
 func FileSuffix(name string) string {
 	base := name
-	if i := strings.LastIndexByte(base, '/'); i >= 0 {
-		base = base[i+1:]
+	if _, afterDir, hasDir := strings.CutLast(name, "/"); hasDir {
+		base = afterDir
 	}
-	dot := strings.LastIndexByte(base, '.')
-	if dot <= 0 || dot == len(base)-1 {
+	stem, suffix, hasDot := strings.CutLast(base, ".")
+	if !hasDot || stem == "" || suffix == "" {
 		return ""
 	}
-	return strings.ToLower(base[dot+1:])
+	return strings.ToLower(suffix)
 }
 
 // fileTypeFor resolves the declared file type for a path.
@@ -367,8 +367,8 @@ func (c *LSPConfig) LanguageIDFor(name string) string {
 }
 
 func baseName(name string) string {
-	if i := strings.LastIndexByte(name, '/'); i >= 0 {
-		return name[i+1:]
+	if _, base, hasDir := strings.CutLast(name, "/"); hasDir {
+		return base
 	}
 	return name
 }

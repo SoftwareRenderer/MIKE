@@ -108,8 +108,8 @@ func loadRoutes(root string) ([]route, error) {
 
 func shortType(typ string) string {
 	typ = strings.TrimPrefix(typ, "*")
-	if i := strings.LastIndex(typ, "."); i >= 0 {
-		typ = typ[i+1:]
+	if _, after, hasPkg := strings.CutLast(typ, "."); hasPkg {
+		typ = after
 	}
 	return typ
 }

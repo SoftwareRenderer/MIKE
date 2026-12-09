@@ -129,7 +129,6 @@ func applyTextEdits(content string, edits []lspTextEdit) (string, error) {
 	// Apply backwards so earlier offsets remain valid.
 	out := content
 	for _, e := range slices.Backward(resolved) {
-
 		out = out[:e.start] + e.newText + out[e.end:]
 	}
 	return out, nil

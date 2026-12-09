@@ -120,9 +120,9 @@ func TestUpdateStatusReportsWhoDecided(t *testing.T) {
 		wantAnswered bool
 	}{
 		{name: "never answered", preference: nil},
-		{name: "declined", preference: ptr(false), wantAnswered: true},
-		{name: "opted in", preference: ptr(true), wantEnabled: true, wantAnswered: true},
-		{name: "disabled over an opt-in", disabled: true, preference: ptr(true), wantManaged: true, wantAnswered: true},
+		{name: "declined", preference: new(false), wantAnswered: true},
+		{name: "opted in", preference: new(true), wantEnabled: true, wantAnswered: true},
+		{name: "disabled over an opt-in", disabled: true, preference: new(true), wantManaged: true, wantAnswered: true},
 		{name: "disabled and never asked", disabled: true, wantManaged: true},
 	}
 	for _, tc := range cases {
@@ -438,5 +438,3 @@ func startRunningTask(t *testing.T, s *Server, title string) {
 		t.Fatalf("%d in-flight tasks; the refusal below would prove nothing", len(inFlight))
 	}
 }
-
-func ptr(v bool) *bool { return &v }
