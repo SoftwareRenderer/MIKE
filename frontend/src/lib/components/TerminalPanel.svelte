@@ -12,6 +12,7 @@
     import { loadAppSetting, saveAppSetting } from '$lib/storage';
     import { createFocusTrap } from '$lib/a11y';
     import { effectiveOpenTerminalKey, effectiveToggleFullscreenKey, fullscreenToggleTitle, formatShortcut, matchShortcut } from '$lib/utils/keyboard';
+    import { writableMounts, mountsThatFit, type MountChipFit } from '$lib/utils/terminal-mounts';
     import ResizeHandle from './ResizeHandle.svelte';
     import Icon from './Icon.svelte';
     import closeIcon from '$lib/assets/icons/close.svg?raw';
@@ -49,6 +50,84 @@
     let modAlt = $state(false);
     let activePorts = $state<import('$lib/types').AssignedPort[]>([]);
 
+    // The chip names the folders the container may write, which is a decision the project row holds —
+    // read off the store, so a mount edited in Sandbox Configuration reaches an open terminal with it.
+    const mounts = $derived(writableMounts(appStore.selectedProject));
+    const mountPaths = $derived(mounts.map((m) => m.container_path));
+    const mountsTitle = $derived(
+        [t('terminal.writableMounts'), ...mounts.map((m) => `${m.host_path} → ${m.container_path}`)].join('\n')
+    );
+
+    // How many of those paths the header has room for. Unmeasured draws all of them, which is what the
+    // measurement says whenever the header is wide enough, so a first frame is never the narrow answer.
+    let mountMeasured = $state<MountChipFit | null>(null);
+    const mountFit = $derived(mountMeasured ?? { count: mountPaths.length, hidden: 0 });
+
+    let headerLeftEl: HTMLElement | null = $state(null);
+    let mountChipEl: HTMLElement | null = $state(null);
+    let mountProbeEl: HTMLElement | null = $state(null);
+
+    /**
+     * measureMountChip asks the probe which of the chip's candidates the header can hold.
+     *
+     * The probe holds one candidate per count, drawn with the chip's own classes, so padding, separators
+     * and the count pill are measured rather than added up from the stylesheet. What the chip's share of
+     * the row is comes from the row itself: its content box less its other children and their gaps.
+     */
+    function measureMountChip() {
+        const row = headerLeftEl;
+        const probe = mountProbeEl;
+        if (!row || !probe || mountPaths.length === 0) return;
+        const widths = Array.from(probe.children as HTMLCollectionOf<HTMLElement>, (el) => el.offsetWidth);
+        const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+        let used = 0;
+        for (const child of Array.from(row.children) as HTMLElement[]) {
+            if (child === mountChipEl) continue;
+            used += child.offsetWidth + gap;
+        }
+        mountMeasured = mountsThatFit(widths, mountPaths.length, row.clientWidth - used);
+    }
+
+    // Anything that changes what the chip would draw, or how wide the header is, re-measures it. The
+    // answer is not read back by the probe, so writing it cannot re-trigger this.
+    $effect(() => {
+        void mountPaths;
+        void activePorts.length;
+        void fullscreen;
+        void isMobileCtx.isMobile;
+        void mountProbeEl;
+        void headerLeftEl;
+        const frame = requestAnimationFrame(measureMountChip);
+        return () => cancelAnimationFrame(frame);
+    });
+
+    // A header that changes width without any of that state moving — the window resized, the panel
+    // fullscreened — rides an observer of its own, rAF-throttled the way the terminal's own fit is.
+    $effect(() => {
+        const row = headerLeftEl;
+        if (!row || typeof ResizeObserver === 'undefined') return;
+        let frame = 0;
+        const observer = new ResizeObserver(() => {
+            if (frame) return;
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                measureMountChip();
+            });
+        });
+        observer.observe(row);
+        return () => {
+            if (frame) cancelAnimationFrame(frame);
+            observer.disconnect();
+        };
+    });
+
+    // The paths are measured in the chip's mono face. A webfont that lands late widens every one of them.
+    $effect(() => {
+        if (!document.fonts) return;
+        let live = true;
+        void document.fonts.ready.then(() => { if (live) measureMountChip(); });
+        return () => { live = false; };
+    });
 
     /** Escape sequences sent by xterm.js for each key. */
     const KEY_SEQ: Record<string, string> = {
@@ -808,6 +887,13 @@
     });
 </script>
 
+{#snippet mountIcon()}
+    <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M2 4h5l1.5 1.5H18V16H2V4z" stroke="currentColor" stroke-width="1.3" fill="none"/>
+        <path d="M10 8v6M8 10l2-2 2 2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+{/snippet}
+
 {#if !standalone}
 <button type="button" class="terminal-overlay" onclick={close} aria-label={t('terminal.close')} title={t('terminal.close')}></button>
 {/if}
@@ -822,7 +908,7 @@
             onDragEnd={onTerminalResizeEnd}
         />
         {/if}
-        <div class="header-left">
+        <div class="header-left" bind:this={headerLeftEl}>
             <span class="title">{t('terminal.title')}</span>
             {#if activePorts.length > 0}
             <span class="port-badge" title={t('terminal.activePortMappings')}>
@@ -834,6 +920,17 @@
                 {#each activePorts as port}
                     <span class="port-text">{port.host_port}<span class="port-container">:{port.container_port}</span></span>
                 {/each}
+            </span>
+            {/if}
+            {#if mountPaths.length > 0}
+            <span class="port-badge mount-badge" title={mountsTitle} bind:this={mountChipEl}>
+                {@render mountIcon()}
+                {#each mountPaths.slice(0, mountFit.count) as path}
+                    <span class="mount-path">{path}</span>
+                {/each}
+                {#if mountFit.hidden > 0}
+                    <span class="mount-more">{t('terminal.hiddenMounts', { count: mountFit.hidden })}</span>
+                {/if}
             </span>
             {/if}
         </div>
@@ -852,6 +949,23 @@
         </div>
         {/if}
     </div>
+    {#if mountPaths.length > 0}
+    <!-- One candidate per count, drawn with the chip's own classes and painted nowhere: the fit is
+         measured against the chip as it would be drawn, not against arithmetic about its padding. -->
+    <span class="mount-probe" aria-hidden="true" bind:this={mountProbeEl}>
+        {#each Array.from({ length: mountPaths.length + 1 }, (_, i) => i) as k (k)}
+            <span class="port-badge mount-badge">
+                {@render mountIcon()}
+                {#each mountPaths.slice(0, k) as path}
+                    <span class="mount-path">{path}</span>
+                {/each}
+                {#if k < mountPaths.length}
+                    <span class="mount-more">{t('terminal.hiddenMounts', { count: mountPaths.length - k })}</span>
+                {/if}
+            </span>
+        {/each}
+    </span>
+    {/if}
     <div class="terminal-container" bind:this={container}></div>
     <div class="mobile-keyboard" bind:this={kbContainer}>
         <div class="kb-row">
@@ -971,13 +1085,52 @@
         font-weight: 500;
         flex-shrink: 0;
     }
-    .port-text + .port-text::before {
+    .port-text + .port-text::before,
+    .mount-path + .mount-path::before,
+    .mount-more::before {
         content: '|';
         margin-right: 4px;
         color: var(--color-accent-light);
     }
     .port-container {
         color: var(--color-text-secondary);
+    }
+    /* A container path is far wider than a port number, so this chip is the one that gives room: it
+       shrinks and ellipsises its paths instead of pushing the header's actions away. */
+    .mount-badge {
+        flex-shrink: 1;
+        min-width: 0;
+    }
+    .mount-badge svg,
+    .mount-more {
+        flex-shrink: 0;
+    }
+    .mount-path {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    /* The candidates the fit is measured against. They keep the chip's own classes so their widths are
+       the widths that get drawn, and they neither shrink nor ellipsis: a candidate that gave up width
+       here would be measured as fitting when it does not. */
+    .mount-probe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        display: flex;
+        gap: 8px;
+        white-space: nowrap;
+        visibility: hidden;
+        pointer-events: none;
+    }
+    .mount-probe .mount-badge {
+        flex: none;
+        min-width: auto;
+    }
+    .mount-probe .mount-path {
+        overflow: visible;
+        text-overflow: clip;
     }
     .header-actions {
         display: flex;

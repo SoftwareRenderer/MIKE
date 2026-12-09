@@ -157,6 +157,18 @@ fullscreen toggle, the focus trap, the saved height, and the shortcut that close
 Nothing on the screen can open a second terminal or a task, so `boardShortcutsEnabled()` and
 `terminalShortcutEnabled()` are both false there, and the document title is `app.title.terminal`.
 
+Beside the port chip the header names the **container's writable mounts**. They come from the project
+row's `sandbox_mounts`, not from the running container, and only the rows a container gets read-write:
+a row that never chose a mode is writable, which is what `mountMode` in `backend/sandbox/sandbox.go`
+does for a custom mount. A granted agent folder, the worktree bind and any `ro` row stay off the chip,
+because it answers one question — which of my folders can this shell write. Nothing shows for a project
+that is not sandboxed, whose shell is a host shell with no mounts. It prints **every one of them that
+fits**, and counts the rest; a path is drawn whole or counted, never clipped. The widths come from a
+hidden copy of the chip, so the stylesheet keeps the arithmetic. The filter and the fitting are pure in
+`$lib/utils/terminal-mounts.ts`, where
+`frontend/src/lib/utils/__tests__/terminal-mounts.unit.ts` holds them; the room itself is measured by
+`frontend/tests/e2e/terminal-mount-chip.spec.ts`, because jsdom gives every element a width of zero.
+
 The screen renders nothing until its target exists, because `TerminalPanel` chooses task vs project from
 `appStore.selectedTask` at mount. It waits for the project, and for the URL's task when the URL names one.
 It then creates the worktree with `initTask` — what `openTerminal()` does before it opens the panel — and
