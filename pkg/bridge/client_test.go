@@ -389,28 +389,28 @@ func wedgedBridge(t *testing.T) *Client {
 	return NewClient(clientWrite, bridgeRead)
 }
 
-// TestLSPNotifyAbandonsWedgedWrite: LSPNotify honours its context, so a bridge that stops reading cannot
+// TestLSPWriteAbandonsWedgedWrite: LSPWrite honours its context, so a bridge that stops reading cannot
 // park the task's executor goroutine.
-func TestLSPNotifyAbandonsWedgedWrite(t *testing.T) {
+func TestLSPWriteAbandonsWedgedWrite(t *testing.T) {
 	withShortLSPRoundTrip(t, 50*time.Millisecond)
 	client := wedgedBridge(t)
 
 	raw := jsontext.Value(`{"jsonrpc":"2.0","method":"textDocument/didOpen"}`)
 	call := make(chan error, 1)
-	go func() { call <- client.LSPNotify(context.Background(), raw) }()
+	go func() { call <- client.LSPWrite(context.Background(), raw) }()
 
 	var err error
 	select {
 	case err = <-call:
 	case <-time.After(5 * time.Second):
-		t.Fatal("LSPNotify never returned: a wedged bridge parks the caller forever")
+		t.Fatal("LSPWrite never returned: a wedged bridge parks the caller forever")
 	}
 
 	if !errors.Is(err, ErrWriteStalled) {
-		t.Errorf("LSPNotify() error = %v, want it to wrap ErrWriteStalled", err)
+		t.Errorf("LSPWrite() error = %v, want it to wrap ErrWriteStalled", err)
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("LSPNotify() error = %v, want it to wrap context.DeadlineExceeded", err)
+		t.Errorf("LSPWrite() error = %v, want it to wrap context.DeadlineExceeded", err)
 	}
 	// It must not close itself: see `writeFrameCtx()`.
 	if !client.IsAlive() {
@@ -418,8 +418,8 @@ func TestLSPNotifyAbandonsWedgedWrite(t *testing.T) {
 	}
 }
 
-// TestLSPNotifyCancellationKeepsClientUsable: a caller walking away is not a broken bridge.
-func TestLSPNotifyCancellationKeepsClientUsable(t *testing.T) {
+// TestLSPWriteCancellationKeepsClientUsable: a caller walking away is not a broken bridge.
+func TestLSPWriteCancellationKeepsClientUsable(t *testing.T) {
 	prev := maxLSPRoundTrip
 	maxLSPRoundTrip = time.Hour // so only cancellation can end this
 	t.Cleanup(func() { maxLSPRoundTrip = prev })
@@ -427,7 +427,7 @@ func TestLSPNotifyCancellationKeepsClientUsable(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	call := make(chan error, 1)
-	go func() { call <- client.LSPNotify(ctx, jsontext.Value(`{"jsonrpc":"2.0","method":"x"}`)) }()
+	go func() { call <- client.LSPWrite(ctx, jsontext.Value(`{"jsonrpc":"2.0","method":"x"}`)) }()
 
 	time.Sleep(50 * time.Millisecond) // let the write get stuck
 	cancel()
@@ -436,11 +436,11 @@ func TestLSPNotifyCancellationKeepsClientUsable(t *testing.T) {
 	select {
 	case err = <-call:
 	case <-time.After(5 * time.Second):
-		t.Fatal("LSPNotify ignored cancellation")
+		t.Fatal("LSPWrite ignored cancellation")
 	}
 
 	if !errors.Is(err, context.Canceled) {
-		t.Errorf("LSPNotify() error = %v, want context.Canceled", err)
+		t.Errorf("LSPWrite() error = %v, want context.Canceled", err)
 	}
 	if errors.Is(err, ErrWriteStalled) {
 		t.Error("a cancelled caller was reported as ErrWriteStalled; that error means the bridge stopped reading")

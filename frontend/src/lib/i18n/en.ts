@@ -2325,7 +2325,7 @@ const catalog = {
     'lsp.symbolTimeout': 'LSP symbol request timeout',
     'lsp.goToDefinition': 'Go to Definition',
     'lsp.hoverWaiting': 'Waiting for {server}…',
-    'lsp.hoverNoAnswer': '{server} did not answer',
+    'lsp.hoverBusy': '{server}: {doing}',
     'lsp.hoverServerUnknown': 'the language server',
     'lsp.definitionOutsideTask': 'Definition is outside this task workspace',
     'lsp.definitionOutsideProject': 'Definition is outside this project workspace',

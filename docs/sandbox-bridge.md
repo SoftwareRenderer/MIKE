@@ -23,6 +23,7 @@ Language Server Protocol (LSP) sessions are bound to their own dedicated bridge 
 - **Isolation**: Every (workspace, language) pair gets its own `podman exec` session to prevent conflicting server states (e.g., different root directories).
 - **CWD**: The server's current working directory is always the workspace mount root.
 - **Persistence**: Dead sessions are not auto-restarted to avoid delivering uninitialized state as diagnostics.
+- **Idle Hold**: The last holder to leave an LSP connection does not kill its server. `ExtensionLSPManager.Release` keeps the bridge session for `lsp.LSPIdleTTL` and closes it then; a holder arriving within that window cancels the closure. The language server's build cache is container-local, so a server closed at the door makes the next file open repay the whole load — 13.3s for a cold Go package, 1.7s for one already loaded. Test: `backend/lsp/release_test.go`.
 
 ## Forwarded Ports
 
