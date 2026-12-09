@@ -82,11 +82,67 @@ This matters for the two events the host pushes itself from `FileEditor` (`edito
 `editor.jumpToLine`) rather than through an `onGrant` — `editor.contentChange` carries the whole file.
 
 The channel (`$lib/extensions/channel.ts`) also grants pairs no manifest declares: `theme.update`
-alongside the always-granted `theme.get`, and `editor.removeFooterButton` + `editor.footerButtonClick`
-with `editor.addFooterButton`. `frontend/src/lib/extensions/__tests__/capability-consent.unit.ts` is
+alongside the always-granted `theme.get`, `editor.removeFooterButton` + `editor.footerButtonClick` with
+`editor.addFooterButton`, and `board.removeColumnButton` + `board.columnButtonClick` with
+`board.addColumnButton`. `frontend/src/lib/extensions/__tests__/capability-consent.unit.ts` is
 what fails when a new capability is neither described in `permissionDescriptions()` / classified in
 `DANGEROUS_PERMISSIONS` (the two lists the install dialog reads) nor listed in the test's own
 `HOST_INTERNAL_CAPABILITIES`, so a capability has to be classified before it can be granted quietly.
+
+## Host-Rendered Controls and the Save Dialog
+
+Extension UI arrives in one of two shapes. A **frame** is content: the host mounts the extension's own
+document into an anchor element. A **control** is host DOM the extension asks for by name, and it answers
+back through the same channel.
+
+A board column header is one flex row of small icon buttons. A sandboxed frame inherits no stylesheet and
+is height-0 until `ui.setSize`, so a button there is host-rendered and never a frame. `Column.svelte`
+styles it with a `:global(.ext-column-btn)` rule, the way `EditorFooter.svelte` styles `.ext-footer-btn`.
+
+**The board mount.** `Board.svelte` mounts `projectBoard` frames into a 0×0 anchor inside `.board` and
+tears them down with the board. A board extension draws nothing in the board, so the anchor has one job:
+it gives the frame a home inside `.board`, which is how a capability finds the board it was mounted in. A
+point with no anchor mounts no frame — `renderSlot()` warns and returns — so declaring one grants nothing.
+
+**`board.addColumnButton`** puts a button in the header of the column its argument names. The name is
+checked against `$lib/constants/columns.ts`, the one table the board, the task view's section headers and
+the bulk-move menu all read. An unknown column is refused, as `types.ParseStatus` refuses a column the
+server cannot show. A button is keyed by extension, column and id. Re-declaring an id renames the button
+in place, so a rename cannot reshuffle the row.
+
+**The row belongs to the column first.** A per-extension cap and a cap across every extension
+(`handlers/board.ts`) hold the row, and `.header-right` wraps rather than clipping. Each accessible name
+reads `<label> (<extension name>)`, because two extensions' buttons in one row are otherwise identical.
+The column carries `.is-empty` while it holds no task, and an extension's button hides under it — the
+condition `.clear-btn` already follows.
+
+**A press carries what the column holds.** The board publishes each column's task summaries keyed by the
+frame's anchor, and the press posts `{ id, columnId, tasks, total }` under a row bound and a title bound.
+`total` is the column's real count, so a bounded payload is never read as the whole column.
+
+**`dialog.save` is the only way an extension's bytes reach the machine.** It opens the `ui.modal` shell
+with an attachment, and the host page performs the download when — and only when — the person presses the
+button. The answer to the call says whether they did, and the dialog counts against `MAX_OPEN_MODALS`.
+
+**No frame is given `allow-downloads`.** The session cookie is `HttpOnly` and SameSite=Lax
+(`backend/server/auth_handler.go`), and a download started inside a frame is not a top-level navigation,
+so the attribute would leak no session — `backend/server/middleware.go` states why the frame is
+cross-site. What it would buy is a file named by the extension, of a type it chooses, with no press in
+front of it. A preview frame's sandbox does vary with its capability, because there the grant names the
+thing it may reach (`docs/preview.md` → Postures); a save has no such bound to name.
+
+**`chat.getRows`** reads one task's conversation. The messages route answers 25 rows at a time
+(`store.MessageWindowMax`), so the read is a walk, bounded by rows and by bytes: past either ceiling the
+read is refused rather than handed back in pieces. The task is never a free argument. It is the task the
+mount names, or one the host handed that frame when a button it owns was pressed — the posture
+`BinaryPreviewModal.svelte` holds for a file.
+
+Tests: `frontend/src/lib/extensions/__tests__/board-column-buttons.unit.ts`,
+`frontend/src/lib/extensions/__tests__/dialog.unit.ts`,
+`frontend/src/lib/extensions/__tests__/chat-rows.unit.ts`,
+`frontend/src/lib/components/__tests__/column-extension-button-row.unit.svelte.ts` and
+`frontend/src/lib/services/__tests__/ui-injector-channels.unit.svelte.ts`. `make test-frontend-diff` is
+the command that fails when one of these rules stops being true.
 
 ## Bytes Across the Channel
 

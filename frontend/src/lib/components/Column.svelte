@@ -112,7 +112,7 @@
     }
 </script>
 
-<div class={`column${isOver ? ' is-over' : ''}${isDropRejected ? ' is-drop-rejected' : ''}`} ondragover={handleDragOver} ondragleave={handleDragLeave} ondrop={handleDrop} role="list" aria-label={t('board.columnAria', { name: label })} data-column-id={columnId}>
+<div class={`column${isOver ? ' is-over' : ''}${isDropRejected ? ' is-drop-rejected' : ''}`} class:is-empty={taskCount === 0} ondragover={handleDragOver} ondragleave={handleDragLeave} ondrop={handleDrop} role="list" aria-label={t('board.columnAria', { name: label })} data-column-id={columnId}>
     <div class="column-header" style="--col-color: {color}">
         <h3>
             {#if columnId === 'backlog'}
@@ -298,6 +298,8 @@
         display: flex;
         align-items: center;
         gap: 6px;
+        /* Several extensions' buttons share this row with the column's own controls. */
+        flex-wrap: wrap;
     }
     .add-btn {
         display: flex;
@@ -326,7 +328,8 @@
             height: 44px;
         }
     }
-    .clear-btn {
+    .clear-btn,
+    :global(.ext-column-btn) {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -346,10 +349,29 @@
         background: var(--color-status-red-dark);
         color: var(--color-btn-text);
     }
+    /* Its label decides its width, and red belongs to Delete, so its hover stays neutral. */
+    :global(.ext-column-btn) {
+        width: auto;
+        min-width: 22px;
+        padding: 0 6px;
+        font-size: var(--text-xs);
+    }
+    :global(.ext-column-btn:hover) {
+        background: var(--color-surface-4);
+        color: var(--color-text-primary);
+    }
+    /* An empty column has the column's own actions and nothing to act on. */
+    .column.is-empty :global(.ext-column-btn) {
+        display: none;
+    }
     @media (max-width: 768px) {
         .clear-btn {
             width: 44px;
             height: 44px;
+        }
+        :global(.ext-column-btn) {
+            height: 44px;
+            min-width: 44px;
         }
     }
     .card-list {

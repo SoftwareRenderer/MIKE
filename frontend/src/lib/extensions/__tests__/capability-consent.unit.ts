@@ -25,6 +25,8 @@ const HOST_INTERNAL_CAPABILITIES: ReadonlySet<string> = new Set([
     'editor.removeFooterButton',
     'editor.footerButtonClick',
     'editor.contentChange',
+    'board.removeColumnButton',
+    'board.columnButtonClick',
     'preview.serve',
     'preview.release',
     'preview.navState',
