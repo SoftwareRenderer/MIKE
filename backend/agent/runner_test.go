@@ -537,16 +537,14 @@ func newTeardownRunner() *AgentRunner {
 // must not double-close it. A panic in any of these goroutines takes the whole process down,
 // which is the failure asserted here.
 func TestCloseChannels_IdempotentUnderConcurrentTeardown(t *testing.T) {
-	for i := 0; i < 500; i++ {
+	for range 500 {
 		r := newTeardownRunner()
 
 		var wg sync.WaitGroup
-		for g := 0; g < 4; g++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		for range 4 {
+			wg.Go(func() {
 				r.closeChannels()
-			}()
+			})
 		}
 		wg.Wait()
 
@@ -575,7 +573,7 @@ func TestDispatchEventAfterCloseDoesNotPanic(t *testing.T) {
 // TestAgentRunner_CloseWhileReaderActive exercises the real lifecycle: the subprocess has output
 // in flight (so readOutput is parsing and dispatching) at the exact moment Close() runs.
 func TestAgentRunner_CloseWhileReaderActive(t *testing.T) {
-	for i := 0; i < 25; i++ {
+	for range 25 {
 		adapter := newMockAdapter()
 		adapter.SetSubprocessConfig(agent.SubprocessConfig{Binary: "echo", Args: []string{"line"}})
 		adapter.SetParseResponse("line\n", []agent.Event{

@@ -6,7 +6,7 @@ package llmadapter
 import (
 	"encoding/json/v2"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -169,7 +169,7 @@ func applyBody(rules BodyRules, body map[string]any, vars map[string]string) {
 	for p := range rules.Set {
 		paths = append(paths, p)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	for _, p := range paths {
 		val, ok := rules.Set[p].resolve(vars)
 		if !ok {
@@ -197,13 +197,7 @@ func (r SetRule) resolve(vars map[string]string) (any, bool) {
 			return nil, false
 		}
 		v := vars[from]
-		allowed := false
-		for _, w := range r.When {
-			if v == w {
-				allowed = true
-				break
-			}
-		}
+		allowed := slices.Contains(r.When, v)
 		if !allowed {
 			return nil, false
 		}

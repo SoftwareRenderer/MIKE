@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -56,11 +57,8 @@ func TestBranchWatcherLifecycle(t *testing.T) {
 	detected := false
 	for !detected {
 		mu.Lock()
-		for _, b := range branches {
-			if b == "feature-test" {
-				detected = true
-				break
-			}
+		if slices.Contains(branches, "feature-test") {
+			detected = true
 		}
 		mu.Unlock()
 		if detected {
@@ -166,11 +164,8 @@ func TestBranchWatcherDetectsDetachedHEAD(t *testing.T) {
 	detected := false
 	for !detected {
 		mu.Lock()
-		for _, b := range branches {
-			if b == shortSHA {
-				detected = true
-				break
-			}
+		if slices.Contains(branches, shortSHA) {
+			detected = true
 		}
 		mu.Unlock()
 		if detected {
@@ -215,7 +210,7 @@ func TestBranchWatcherDuplicateEvents(t *testing.T) {
 	mu.Unlock()
 
 	headPath := filepath.Join(repoDir, ".git", "HEAD")
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		err = os.WriteFile(headPath, []byte("ref: refs/heads/same-branch\n"), 0o644)
 		if err != nil {
 			t.Fatalf("write HEAD: %v", err)

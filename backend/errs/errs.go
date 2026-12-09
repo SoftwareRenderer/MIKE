@@ -78,8 +78,7 @@ func Operation(operation string, cause error) error {
 // Cause returns what `Operation()` wrapped, or nil when err carries no cause. A
 // transport logs this; a handler must not answer with it.
 func Cause(err error) error {
-	var c *classified
-	if errors.As(err, &c) {
+	if c, ok := errors.AsType[*classified](err); ok {
 		return c.cause
 	}
 	return nil
@@ -102,8 +101,7 @@ func (c *classified) Unwrap() error { return c.class }
 // /home/x/.git/index.lock: file exists") carries paths and driver text that belong
 // in the log, not the browser.
 func Message(err error) string {
-	var c *classified
-	if errors.As(err, &c) {
+	if c, ok := errors.AsType[*classified](err); ok {
 		return c.message
 	}
 	return ""

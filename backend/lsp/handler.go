@@ -12,6 +12,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"sync"
@@ -1312,9 +1313,7 @@ func mergeInitParams(msg jsontext.Value, cfg *ServerConfig) jsontext.Value {
 				// A map override replaces its own keys, not the whole map.
 				if existingMap, ok := existing.(map[string]any); ok {
 					if overrideMap, ok := v.(map[string]any); ok {
-						for ok2, ov := range overrideMap {
-							existingMap[ok2] = ov
-						}
+						maps.Copy(existingMap, overrideMap)
 						continue
 					}
 				}

@@ -144,7 +144,7 @@ func (h *GitHandler) writeFullGitLog(w http.ResponseWriter, dir, branch, path st
 	}
 
 	var commits []types.GitCommit
-	for _, block := range strings.Split(string(out), "---END---") {
+	for block := range strings.SplitSeq(string(out), "---END---") {
 		block = strings.TrimSpace(block)
 		if block == "" {
 			continue
@@ -166,8 +166,8 @@ func (h *GitHandler) writeFullGitLog(w http.ResponseWriter, dir, branch, path st
 		}
 		if len(blockLines) > 1 {
 			rest := blockLines[1]
-			if strings.HasPrefix(rest, "---BODY---\n") {
-				rest = strings.TrimPrefix(rest, "---BODY---\n")
+			if after, ok := strings.CutPrefix(rest, "---BODY---\n"); ok {
+				rest = after
 			} else if strings.HasPrefix(rest, "---BODY---") {
 				rest = ""
 			}
@@ -244,7 +244,7 @@ func (h *GitHandler) getBranchMap(path string) map[string][]string {
 		return nil
 	}
 	m := make(map[string][]string)
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
 			continue
 		}
@@ -313,7 +313,7 @@ func gitBranchRefs(dir string, args ...string) ([]branchRef, error) {
 		return nil, err
 	}
 	var refs []branchRef
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		name, holder, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		if name == "" {
 			continue
@@ -1402,7 +1402,7 @@ func headPaths(dir string, paths []string) (map[string]bool, error) {
 		return nil, gitStepError("git ls-tree", err, nil)
 	}
 	inHead := make(map[string]bool, len(paths))
-	for _, name := range strings.Split(string(out), "\x00") {
+	for name := range strings.SplitSeq(string(out), "\x00") {
 		if name != "" {
 			inHead[name] = true
 		}

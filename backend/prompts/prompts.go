@@ -5,6 +5,7 @@ package prompts
 
 import (
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -81,9 +82,7 @@ var funcs = template.FuncMap{
 // validateI18N in backend/extensions. Callers must not execute the results they parse with it.
 func FuncMap() template.FuncMap {
 	fm := make(template.FuncMap, len(funcs))
-	for name, fn := range funcs {
-		fm[name] = fn
-	}
+	maps.Copy(fm, funcs)
 	return fm
 }
 
@@ -245,20 +244,18 @@ func parseSkillFrontmatter(data []byte) (name, description string) {
 		rest = rest[1:]
 	}
 
-	idx := strings.Index(rest, "\n---")
-	if idx < 0 {
+	frontmatter, _, found := strings.Cut(rest, "\n---")
+	if !found {
 		return "", ""
 	}
 
-	frontmatter := rest[:idx]
-
-	for _, line := range strings.Split(frontmatter, "\n") {
+	for line := range strings.SplitSeq(frontmatter, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "name:") {
-			name = strings.TrimSpace(strings.TrimPrefix(line, "name:"))
+		if after, ok := strings.CutPrefix(line, "name:"); ok {
+			name = strings.TrimSpace(after)
 			name = stripQuotes(name)
-		} else if strings.HasPrefix(line, "description:") {
-			description = strings.TrimSpace(strings.TrimPrefix(line, "description:"))
+		} else if after, ok := strings.CutPrefix(line, "description:"); ok {
+			description = strings.TrimSpace(after)
 			description = stripQuotes(description)
 		}
 	}

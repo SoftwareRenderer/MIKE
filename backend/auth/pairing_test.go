@@ -36,7 +36,7 @@ func TestPairingCodeSpaceOutrunsTheGuessingBudget(t *testing.T) {
 	budget := uint64(attemptsPerMinutePerAddress) * uint64(BootPairingTTL/time.Minute)
 
 	space := uint64(1)
-	for i := 0; i < pairingCodeLength; i++ {
+	for range pairingCodeLength {
 		space *= uint64(len(pairingAlphabet))
 	}
 	if odds := space / budget; odds < 1_000_000_000 {
@@ -166,12 +166,10 @@ func TestOneCodePaysOnceWhenRegistrationsRace(t *testing.T) {
 	paid := make(chan bool, attempts)
 	var wg sync.WaitGroup
 	for range attempts {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, err := codes.spend(key)
 			paid <- err == nil
-		}()
+		})
 	}
 	wg.Wait()
 	close(paid)
@@ -256,7 +254,7 @@ func TestCodeExpires(t *testing.T) {
 func TestLiveCodesAreCapped(t *testing.T) {
 	codes := NewPairingCodes()
 	var minted []PairingCode
-	for i := 0; i < pairingMaxLive; i++ {
+	for i := range pairingMaxLive {
 		code, err := codes.Mint(DevicePairingTTL)
 		if err != nil {
 			t.Fatalf("mint %d: %v", i, err)

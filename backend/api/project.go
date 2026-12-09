@@ -886,10 +886,7 @@ func (h *ProjectHandler) applySandboxFields(id string, req types.UpdateProjectRe
 		}
 	}
 	if req.SandboxMemoryLimit != nil {
-		limit := *req.SandboxMemoryLimit
-		if limit < 0 {
-			limit = 0
-		}
+		limit := max(*req.SandboxMemoryLimit, 0)
 		if updateErr := h.store.UpdateProjectSandboxMemoryLimit(id, limit); updateErr != nil {
 			return errs.Operation("update sandbox memory limit setting", updateErr)
 		}
@@ -1064,9 +1061,8 @@ func repoNameFromGitURL(gitURL string) (string, error) {
 		return "", fmt.Errorf("git_url is required")
 	}
 	// SSH form uses ':' as the separator after the host (no scheme present).
-	if strings.Contains(s, ":") && !strings.Contains(s, "://") {
-		idx := strings.LastIndex(s, ":")
-		s = s[idx+1:]
+	if _, after, ok := strings.CutLast(s, ":"); ok && !strings.Contains(s, "://") {
+		s = after
 	}
 	s = strings.TrimSuffix(s, ".git")
 	s = strings.TrimSuffix(s, "/")

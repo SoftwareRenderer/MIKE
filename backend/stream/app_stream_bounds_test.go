@@ -27,7 +27,7 @@ func TestTaskReplayBuffersStayInsideTheirByteAndKeyLimits(t *testing.T) {
 	asm.taskBufKeys = 3
 	t.Cleanup(asm.Close)
 
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		asm.SendTaskEvent("proj", "t0", tokenEvent(strings.Repeat("y", 900)))
 	}
 	asm.taskBufMu.Lock()
@@ -64,7 +64,7 @@ func TestClosingATaskBufferTakesItsBookkeepingWithIt(t *testing.T) {
 	t.Cleanup(asm.Close)
 
 	const turns = 4 * DefaultTaskBufferKeys
-	for i := 0; i < turns; i++ {
+	for i := range turns {
 		key := fmt.Sprintf("proj:t%d", i)
 		projectID, taskID := "proj", fmt.Sprintf("t%d", i)
 		asm.SendTaskEvent(projectID, taskID, tokenEvent("x"))
@@ -167,7 +167,7 @@ func TestConcurrentHandshakesDoNotOvershootTheConnectionCap(t *testing.T) {
 	resolved := make(chan struct{}, attempts)
 	release := make(chan struct{})
 	var wg sync.WaitGroup
-	for i := 0; i < attempts; i++ {
+	for i := range attempts {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -190,7 +190,7 @@ func TestConcurrentHandshakesDoNotOvershootTheConnectionCap(t *testing.T) {
 		}(i)
 	}
 	close(start)
-	for i := 0; i < attempts; i++ {
+	for range attempts {
 		<-resolved
 	}
 

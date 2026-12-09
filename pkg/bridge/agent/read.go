@@ -37,10 +37,7 @@ func handleRead(h *handler, out io.Writer, req *protocol.Request) error {
 	buf := make([]byte, readChunkSize)
 	remaining := totalSize
 	for remaining > 0 {
-		toRead := int64(len(buf))
-		if toRead > remaining {
-			toRead = remaining
-		}
+		toRead := min(int64(len(buf)), remaining)
 		n, err := f.Read(buf[:toRead])
 		if err != nil {
 			return fmt.Errorf("read %s: %w", p.Path, err)

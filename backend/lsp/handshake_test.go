@@ -112,7 +112,7 @@ func TestEnsureInitializedHandshakesOnce(t *testing.T) {
 
 		var failed atomic.Int32
 		done := make(chan struct{})
-		for i := 0; i < 6; i++ {
+		for range 6 {
 			go func() {
 				defer func() { done <- struct{}{} }()
 				if err := m.EnsureInitialized(context.Background(), "/work/tree", goCfg()); err != nil {
@@ -120,7 +120,7 @@ func TestEnsureInitializedHandshakesOnce(t *testing.T) {
 				}
 			}()
 		}
-		for i := 0; i < 6; i++ {
+		for range 6 {
 			<-done
 		}
 

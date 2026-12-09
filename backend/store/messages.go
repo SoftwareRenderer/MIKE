@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -402,9 +403,9 @@ func (s *Store) GetUserTurnPage(taskID, threadID string, limit int, before strin
 	}
 	// A page is an array even when the conversation holds no prompt: the route answers with this slice.
 	page.Turns = make([]UserTurn, 0, len(found))
-	for i := len(found) - 1; i >= 0; i-- {
-		turn := found[i].UserTurn
-		turn.Cursor = encodeMessageCursor(found[i].key)
+	for _, f := range slices.Backward(found) {
+		turn := f.UserTurn
+		turn.Cursor = encodeMessageCursor(f.key)
 		page.Turns = append(page.Turns, turn)
 	}
 	return page, nil

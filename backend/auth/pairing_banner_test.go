@@ -16,7 +16,7 @@ var bannerWhen = time.Date(2026, 10, 4, 15, 9, 2, 0, time.UTC)
 
 func rowCount(banner, want string) int {
 	rows := 0
-	for _, line := range strings.Split(strings.TrimSuffix(banner, "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSuffix(banner, "\n"), "\n") {
 		if strings.TrimSpace(strings.Trim(line, "│")) == want {
 			rows++
 		}

@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func seedThread(t *testing.T, s *Store, taskID, threadID string, count int) []st
 	}
 	base := time.Now().UTC().Add(-time.Hour)
 	ids := make([]string, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		role := []string{"user", "assistant", "tool_call"}[i%3]
 		m := newMessage(fmt.Sprintf("msg-%03d", i), taskID, role, strings.Repeat("x", 40))
 		m.ThreadID = threadID
@@ -71,8 +72,8 @@ func TestGetTaskMessagePageWalksTheThreadOnce(t *testing.T) {
 
 	// Pages arrive newest-first and are chronological within themselves, so back-to-front is write order.
 	var walked []string
-	for p := len(pages) - 1; p >= 0; p-- {
-		walked = append(walked, pages[p]...)
+	for _, page := range slices.Backward(pages) {
+		walked = append(walked, page...)
 	}
 	if len(walked) != len(ids) {
 		t.Fatalf("walked %d rows, thread holds %d", len(walked), len(ids))
@@ -104,7 +105,7 @@ func TestGetTaskMessagePageNeverOpensOnAToolCall(t *testing.T) {
 
 	// Paging to the end keeps the rule.
 	cursor := ""
-	for page := 0; page < 12; page++ {
+	for page := range 12 {
 		got, err := s.GetTaskMessagePage("task-1", "thread-1", 4, cursor, "")
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
@@ -207,10 +208,10 @@ func TestGetTaskMessagePageCountsAnswersNotRows(t *testing.T) {
 	base := time.Now().UTC().Add(-time.Hour)
 	// One turn: a user row, then 40 answers, each carrying two tool calls.
 	turn := []*types.TaskMessage{newMessage("turn-head", "task-1", "user", "the turn's prompt")}
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		a := newMessage(fmt.Sprintf("a-%02d", i), "task-1", "assistant", fmt.Sprintf("answer %02d", i))
 		turn = append(turn, a)
-		for j := 0; j < 2; j++ {
+		for j := range 2 {
 			c := newMessage(fmt.Sprintf("c-%02d-%d", i, j), "task-1", "tool_call", "call")
 			c.AssistantMsgID = a.ID
 			turn = append(turn, c)
@@ -314,7 +315,7 @@ func TestGetTaskMessagePageCutsATurnSharedAcrossOneInstant(t *testing.T) {
 	seen := map[string]bool{}
 	cursor := ""
 	var first []types.TaskMessage
-	for page := 0; page < 8; page++ {
+	for page := range 8 {
 		got, err := s.GetTaskMessagePage("task-1", "thread-1", 2, cursor, "")
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)

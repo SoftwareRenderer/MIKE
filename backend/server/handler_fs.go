@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -409,8 +410,8 @@ func (s *Server) handleFS(w http.ResponseWriter, r *http.Request) {
 		markIgnored(result.Entries, path)
 	}
 
-	sort.SliceStable(result.Entries, func(i, j int) bool {
-		return strings.ToLower(result.Entries[i].Name) < strings.ToLower(result.Entries[j].Name)
+	slices.SortStableFunc(result.Entries, func(a, b fsEntry) int {
+		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 
 	JSONResponse(w, http.StatusOK, result)
@@ -1487,11 +1488,8 @@ func (f fsSearch) walk(ctx context.Context) ([]searchResult, bool) {
 		return nil
 	})
 
-	sort.SliceStable(results, func(i, j int) bool {
-		if results[i].Path != results[j].Path {
-			return strings.ToLower(results[i].Path) < strings.ToLower(results[j].Path)
-		}
-		return results[i].Line < results[j].Line
+	slices.SortStableFunc(results, func(a, b searchResult) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Path), strings.ToLower(b.Path)), cmp.Compare(a.Line, b.Line))
 	})
 	return results, truncated
 }

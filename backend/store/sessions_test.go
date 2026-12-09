@@ -210,7 +210,7 @@ func TestSessionLastSeenThrottle(t *testing.T) {
 
 	// Repeated validations inside the same minute must not write again —
 	// the store runs on a single connection, so per-request writes are costly.
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if _, _, _, err := s.GetSessionByToken(ctx, "seen-token"); err != nil {
 			t.Fatalf("validate %d: %v", i, err)
 		}

@@ -4,10 +4,11 @@ package prompts
 // binary. A directory holding one edited file overrides that file alone.
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
-	"sort"
+	"slices"
 	"sync/atomic"
 
 	"mike/pkg/logging"
@@ -63,7 +64,7 @@ func (l layerFS) ReadDir(name string) ([]fs.DirEntry, error) {
 			entries = append(entries, entry)
 		}
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return cmp.Compare(a.Name(), b.Name()) })
 	return entries, nil
 }
 

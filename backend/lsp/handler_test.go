@@ -503,7 +503,7 @@ func awaitSentMethodID(t *testing.T, mgr *mockProcessManager, method string) any
 // of it, and fails when the response is not the client's own id and channel, or carries no result.
 func receiveResponseFor(t *testing.T, c *testClient, wantID string, wantCh int64) JSONRPCMessage {
 	t.Helper()
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		data := c.receive(t)
 		var msg JSONRPCMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
@@ -614,12 +614,10 @@ func TestSecondInitializeDuringFirstResponseRouting(t *testing.T) {
 					writeErr <- writeInit(c, id, workspace, "main.go")
 				}(c, i+2)
 			}
-			both.Add(1)
-			go func() {
-				defer both.Done()
+			both.Go(func() {
 				<-start
 				mgr.Deliver(response)
-			}()
+			})
 			close(start)
 			both.Wait()
 			close(writeErr)

@@ -754,8 +754,7 @@ const (
 // holds the parked work. subject names whose working copy it is, because that is the directory to open. It
 // returns nil when err holds neither refusal, leaving the failure to mergeFault.
 func parkedWorkRefusal(subject, targetBranch, stashLabel string, landed bool, err error) error {
-	var push *git.PushConflictError
-	if errors.As(err, &push) {
+	if push, ok := errors.AsType[*git.PushConflictError](err); ok {
 		listed := push.Paths
 		if len(listed) > refusalPathsMax {
 			listed = listed[:refusalPathsMax]
@@ -764,8 +763,7 @@ func parkedWorkRefusal(subject, targetBranch, stashLabel string, landed bool, er
 			"%s has unresolved conflicts in %d file(s): %s — resolve them there, then click Commit and move to Done again",
 			subject, len(push.Paths), strings.Join(listed, ", ")))
 	}
-	var refused *git.RestoreRefusedError
-	if errors.As(err, &refused) {
+	if refused, ok := errors.AsType[*git.RestoreRefusedError](err); ok {
 		failure := fmt.Sprintf("%s could not take back its parked work", subject)
 		if landed {
 			failure = fmt.Sprintf("merged into %s, but %s could not take back its parked work", targetBranch, subject)
@@ -885,8 +883,8 @@ func (m *mergeOrchestrator) findWorktreeForBranch(projectID, branch string) stri
 	var currentPath, currentBranch string
 	for _, line := range worktrees {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "worktree ") {
-			currentPath = strings.TrimPrefix(line, "worktree ")
+		if after, ok := strings.CutPrefix(line, "worktree "); ok {
+			currentPath = after
 			currentBranch = ""
 		} else if strings.HasPrefix(line, "branch ") {
 			currentBranch = strings.TrimPrefix(line, "branch refs/heads/")

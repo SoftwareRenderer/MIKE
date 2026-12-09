@@ -173,7 +173,7 @@ func lspLanguageExtension(id, language, fileExt string) *extensions.Extension {
 				LSP: &extensions.LSPConfig{
 					Command: id, Args: []string{"--stdio"}, Language: language,
 					FileTypes:              []extensions.LSPFileType{{Extension: fileExt, LanguageID: language}},
-					ChatDiagnosticsEnabled: boolRef(true),
+					ChatDiagnosticsEnabled: new(true),
 				},
 			},
 		},

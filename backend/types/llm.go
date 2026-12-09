@@ -39,8 +39,8 @@ func NewImagePart(att Attachment) ContentPart {
 		mediaType = "image/png"
 	}
 	data := att.Data
-	if idx := strings.Index(data, ","); idx >= 0 {
-		data = data[idx+1:]
+	if _, after, found := strings.Cut(data, ","); found {
+		data = after
 	}
 	return ContentPart{
 		Type:        "image",

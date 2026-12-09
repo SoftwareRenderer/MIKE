@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"maps"
 	"time"
 
 	"mike/backend/store"
@@ -74,8 +75,6 @@ func (n systemNote) show(asm *stream.AppStreamManager, projectID, taskID, msgID 
 	if n.severity != "" {
 		data["severity"] = n.severity
 	}
-	for k, v := range extra {
-		data[k] = v
-	}
+	maps.Copy(data, extra)
 	asm.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeHint, Data: data})
 }

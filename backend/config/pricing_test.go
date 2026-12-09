@@ -57,7 +57,7 @@ func TestEstimateCallCost(t *testing.T) {
 			name: "the model's own rates win",
 			providers: oneProvider(types.Provider{
 				InputPrice: 1.0, OutputPrice: 2.0,
-				Models: []types.ModelConfig{{Name: "pricey", InputPrice: floatPtr(5.0), OutputPrice: floatPtr(10.0)}},
+				Models: []types.ModelConfig{{Name: "pricey", InputPrice: new(5.0), OutputPrice: new(10.0)}},
 			}),
 			url:   "http://llm:8010/v1",
 			model: "pricey",
@@ -69,7 +69,7 @@ func TestEstimateCallCost(t *testing.T) {
 			name: "another model of that provider falls back to the provider's rates",
 			providers: oneProvider(types.Provider{
 				InputPrice: 1.0, OutputPrice: 2.0,
-				Models: []types.ModelConfig{{Name: "pricey", InputPrice: floatPtr(5.0), OutputPrice: floatPtr(10.0)}},
+				Models: []types.ModelConfig{{Name: "pricey", InputPrice: new(5.0), OutputPrice: new(10.0)}},
 			}),
 			url:   "http://llm:8010/v1",
 			model: "other-model",

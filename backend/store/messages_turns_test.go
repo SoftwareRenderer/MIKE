@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func seedTurns(t *testing.T, s *Store, taskID, threadID string, turns, answers i
 	base := time.Now().UTC().Add(-time.Hour)
 	at := base
 	var prompts []string
-	for turn := 0; turn < turns; turn++ {
+	for turn := range turns {
 		at = at.Add(time.Second)
 		prompt := newMessage(fmt.Sprintf("u-%02d", turn), taskID, "user", fmt.Sprintf("prompt %02d\nsecond line", turn))
 		prompt.ThreadID, prompt.CreatedAt = threadID, at
@@ -33,7 +34,7 @@ func seedTurns(t *testing.T, s *Store, taskID, threadID string, turns, answers i
 			t.Fatalf("create prompt: %v", err)
 		}
 		prompts = append(prompts, prompt.ID)
-		for i := 0; i < answers; i++ {
+		for i := range answers {
 			answer := newMessage(fmt.Sprintf("a-%02d-%02d", turn, i), taskID, "assistant", "iteration")
 			answer.ThreadID, answer.CreatedAt = threadID, at
 			if err := s.CreateTaskMessage(answer); err != nil {
@@ -103,8 +104,8 @@ func TestGetUserTurnPageWalksPromptsWithoutRepeatingOne(t *testing.T) {
 		if len(got.Turns) == 0 && got.HasMore {
 			t.Fatalf("page %d says older prompts exist but answers none", page)
 		}
-		for i := len(got.Turns) - 1; i >= 0; i-- {
-			seen = append([]string{got.Turns[i].ID}, seen...)
+		for _, v := range slices.Backward(got.Turns) {
+			seen = append([]string{v.ID}, seen...)
 		}
 		if !got.HasMore {
 			if got.Before != "" {

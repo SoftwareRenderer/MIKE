@@ -46,7 +46,7 @@ func TestConfigReadIsOneQueryAndCached(t *testing.T) {
 		t.Fatalf("first read: %d batch and %d single-row queries, want 1 and 0", counter.batchReads, counter.singleReads)
 	}
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if _, err := cs.GetConfig(); err != nil {
 			t.Fatalf("get config: %v", err)
 		}

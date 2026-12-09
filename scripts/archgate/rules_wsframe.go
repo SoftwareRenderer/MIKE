@@ -16,11 +16,11 @@ package main
 // ignored rather than repaired.
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -164,11 +164,8 @@ func scanWSFrameLiterals(root string) ([]Finding, int, error) {
 	if checked == 0 {
 		return nil, 0, fmt.Errorf("no frame built in %v — the matcher is blind, not the tree", slices.Sorted(maps.Keys(frameHomes)))
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].File != out[j].File {
-			return out[i].File < out[j].File
-		}
-		return out[i].Line < out[j].Line
+	slices.SortFunc(out, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
 	})
 	return out, checked, nil
 }

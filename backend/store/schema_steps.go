@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"mike/pkg/logging"
@@ -205,15 +206,13 @@ func dropProjectColumn(s *Store, column string) error {
 	if err != nil {
 		return err
 	}
-	for _, c := range columns {
-		if c == column {
-			return s.tx(func(tx *sql.Tx) error {
-				if _, err := tx.Exec(fmt.Sprintf("ALTER TABLE projects DROP COLUMN %s", column)); err != nil {
-					return fmt.Errorf("drop projects.%s: %w", column, err)
-				}
-				return nil
-			})
-		}
+	if slices.Contains(columns, column) {
+		return s.tx(func(tx *sql.Tx) error {
+			if _, err := tx.Exec(fmt.Sprintf("ALTER TABLE projects DROP COLUMN %s", column)); err != nil {
+				return fmt.Errorf("drop projects.%s: %w", column, err)
+			}
+			return nil
+		})
 	}
 	return nil
 }

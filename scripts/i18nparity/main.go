@@ -25,7 +25,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -450,8 +449,8 @@ func keyDiff(a, b map[string]bool) (onlyA, onlyB []string) {
 			onlyB = append(onlyB, k)
 		}
 	}
-	sort.Strings(onlyA)
-	sort.Strings(onlyB)
+	slices.Sort(onlyA)
+	slices.Sort(onlyB)
 	return onlyA, onlyB
 }
 
@@ -668,7 +667,7 @@ func mustRepoRoot() string {
 	if err != nil {
 		return "."
 	}
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		if exists(filepath.Join(dir, "go.mod")) && exists(filepath.Join(dir, "prompts")) {
 			return dir
 		}

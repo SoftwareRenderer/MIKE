@@ -35,17 +35,17 @@ func TestDiscoverContextWindow(t *testing.T) {
 		{
 			name:         "vLLM upstream: max_model_len",
 			upstreamBody: `{"object":"list","data":[{"id":"Qwen3.8-Flash-Next","owned_by":"vllm","max_model_len":262144}]}`,
-			want:         intPtr(262144),
+			want:         new(262144),
 		},
 		{
 			name:         "llama.cpp upstream: meta.n_ctx",
 			upstreamBody: `{"object":"list","data":[{"id":"m","owned_by":"llamacpp","meta":{"n_ctx":262144,"n_vocab":248320}}]}`,
-			want:         intPtr(262144),
+			want:         new(262144),
 		},
 		{
 			name:         "runtime n_ctx wins over advertised max_model_len",
 			upstreamBody: `{"data":[{"max_model_len":8192,"meta":{"n_ctx":4096}}]}`,
-			want:         intPtr(4096),
+			want:         new(4096),
 		},
 	}
 
@@ -136,5 +136,3 @@ func TestDiscoverContextWindowInventsNoWindowWhenNothingReportsOne(t *testing.T)
 		})
 	}
 }
-
-func intPtr(n int) *int { return &n }

@@ -52,15 +52,13 @@ func repoProjectRequest(t *testing.T, path string) []byte {
 	body, err := json.Marshal(types.CreateProjectRequest{
 		Path:                    path,
 		SandboxEnabled:          true,
-		SandboxNetworkIsolation: ptr(false),
+		SandboxNetworkIsolation: new(false),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return body
 }
-
-func ptr[T any](v T) *T { return &v }
 
 func TestCreateProjectIsJailedToTheHostRoots(t *testing.T) {
 	h, s, home, outside := jailedProjectHandler(t)
@@ -115,7 +113,7 @@ func TestCloneTargetIsJailedBeforeAnyBytesMove(t *testing.T) {
 			Path:                    parent,
 			GitURL:                  src,
 			SandboxEnabled:          true,
-			SandboxNetworkIsolation: ptr(false),
+			SandboxNetworkIsolation: new(false),
 		})
 		if err != nil {
 			t.Fatal(err)

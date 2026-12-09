@@ -56,8 +56,7 @@ func allowStoreFetch(p *types.Project) bool {
 // own because the card answers it with a button rather than a retry; everything else keeps the step it came
 // from.
 func submoduleFailCode(err error) string {
-	var needInit *git.SubmodulesUninitialized
-	if errors.As(err, &needInit) {
+	if _, ok := errors.AsType[*git.SubmodulesUninitialized](err); ok {
 		return "submodules_uninitialized"
 	}
 	return "sandbox_setup_failed"

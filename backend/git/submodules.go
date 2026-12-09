@@ -463,11 +463,11 @@ func splitSubmoduleKey(key string) (name, field string, ok bool) {
 		return "", "", false
 	}
 	rest := key[len(section):]
-	i := strings.LastIndex(rest, ".")
-	if i <= 0 {
+	name, field, ok = strings.CutLast(rest, ".")
+	if !ok || name == "" {
 		return "", "", false
 	}
-	return rest[:i], rest[i+1:], true
+	return name, field, true
 }
 
 // AllowPrivateSubmoduleHostsEnv is the operator's variable widening the submodule address screen to private

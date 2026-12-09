@@ -214,8 +214,7 @@ func unparseableToolArgs(rawArgs string, parsed map[string]any) string {
 	offset := 0
 	var probe any
 	if err := json.Unmarshal([]byte(trimmed), &probe); err != nil {
-		var syn *jsontext.SyntacticError
-		if errors.As(err, &syn) {
+		if syn, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
 			offset = int(syn.ByteOffset)
 		}
 	}

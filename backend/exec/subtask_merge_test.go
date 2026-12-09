@@ -405,13 +405,10 @@ func TestMergeBranch_ConcurrentProjectMerges(t *testing.T) {
 	errs := make([]error, 2)
 	start := make(chan struct{})
 	for i, task := range []*types.Task{taskA, taskB} {
-		i, task := i, task
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			errs[i] = te.MergeBranch(projectID, task.ID, task)
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()
@@ -492,13 +489,10 @@ func TestMergeBranch_ConcurrentDifferentTargets(t *testing.T) {
 	errs := make([]error, 2)
 	start := make(chan struct{})
 	for i, task := range []*types.Task{taskA, taskB} {
-		i, task := i, task
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			errs[i] = te.MergeBranch(projectID, task.ID, task)
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

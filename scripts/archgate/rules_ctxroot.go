@@ -16,13 +16,14 @@ package main
 // context.Background() inside a function that is already classified.
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -32,7 +33,7 @@ var ctxReasons = map[string]bool{"root": true, "detached": true, "legacy": true}
 func scanContextRoots(root string) ([]Finding, int, error) {
 	classified := map[string]string{} // "<file>|<fn>" -> reason
 	if raw, err := os.ReadFile(filepath.Join(root, BaselinePath("ctxroot"))); err == nil {
-		for _, line := range strings.Split(string(raw), "\n") {
+		for line := range strings.SplitSeq(string(raw), "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
@@ -116,7 +117,7 @@ func scanContextRoots(root string) ([]Finding, int, error) {
 			findings = append(findings, Finding{File: rel, Line: at.first, Detail: detail, Why: why})
 		}
 	}
-	sort.Slice(findings, func(i, j int) bool { return findings[i].Key() < findings[j].Key() })
+	slices.SortFunc(findings, func(a, b Finding) int { return cmp.Compare(a.Key(), b.Key()) })
 	return findings, len(files), nil
 }
 

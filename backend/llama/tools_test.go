@@ -1,7 +1,7 @@
 package llama
 
 import (
-	"sort"
+	"slices"
 	"testing"
 
 	"mike/backend/types"
@@ -51,9 +51,9 @@ func TestToolSetPerMode(t *testing.T) {
 				t.Fatal("this mode offers no tools at all")
 			}
 			got := append([]string(nil), toolNames(defs)...)
-			sort.Strings(got)
+			slices.Sort(got)
 			want := append([]string(nil), set.want...)
-			sort.Strings(want)
+			slices.Sort(want)
 			if len(got) != len(want) {
 				t.Fatalf("offered %v, want %d tools %v", got, len(want), want)
 			}

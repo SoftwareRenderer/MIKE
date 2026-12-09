@@ -119,9 +119,9 @@ func TestReplayedFramesLandBeforeTheLiveFrameBehindThem(t *testing.T) {
 	c := dialStream(t, asm)
 	client := clientAlone(t, asm)
 
-	for round := 0; round < 5; round++ {
+	for round := range 5 {
 		taskID := fmt.Sprintf("task-%d", round)
-		for i := 0; i < 4; i++ {
+		for i := range 4 {
 			// Sent before the subscription exists, so these arrive as a replay.
 			asm.SendTaskEvent(projectID, taskID, tokenEvent(fmt.Sprintf("warm-%d", i)))
 		}
@@ -182,7 +182,7 @@ func TestSendQueueHoldsItsFrameAndByteBoundsByDroppingTheOldest(t *testing.T) {
 		frame[0] = byte('A' + i)
 		return frame
 	}
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		q.push(marked(i), "board_refresh")
 	}
 
@@ -299,7 +299,7 @@ func TestStatsFrameOnAFullReplayKeepsTheConnectionOpen(t *testing.T) {
 	})
 
 	const projectID, taskID = "proj-full", "task-full"
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		asm.SendTaskEvent(projectID, taskID, tokenEvent(fmt.Sprintf("warm-%d", i)))
 	}
 	asm.taskBufMu.Lock()
@@ -362,7 +362,7 @@ func TestAConnectionThatMissedFramesIsEndedSoTheClientResyncs(t *testing.T) {
 	// budget is the other decided behaviour of this pair: reported, connection kept
 	// (TestStatsFrameOnAFullReplayKeepsTheConnectionOpen). Flooding that path ends nothing.
 	awaitTaskSub(t, asm, clientAlone(t, asm), "proj-drop", "task-drop")
-	for i := 0; i < 200; i++ {
+	for i := range 200 {
 		asm.SendTaskEvent("proj-drop", "task-drop", tokenEvent(fmt.Sprintf("frame-%d", i)))
 	}
 

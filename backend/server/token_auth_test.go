@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -268,7 +268,7 @@ func TestTokenScopeIsTheApprovedSet(t *testing.T) {
 	for pattern := range tokenScope {
 		got = append(got, pattern)
 	}
-	sort.Strings(got)
+	slices.Sort(got)
 
 	if strings.Join(got, "\n") != strings.Join(approved, "\n") {
 		t.Errorf("tokenScope changed:\n got: %s\nwant: %s\n"+

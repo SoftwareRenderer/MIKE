@@ -19,7 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 )
@@ -340,7 +339,7 @@ func collectLeafNames() (dnsNames []string, ips []net.IP) {
 	for name := range nameSet {
 		dnsNames = append(dnsNames, name)
 	}
-	sort.Strings(dnsNames)
+	slices.Sort(dnsNames)
 
 	for _, ip := range ipSet {
 		ips = append(ips, ip)

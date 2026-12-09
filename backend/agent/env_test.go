@@ -2,6 +2,7 @@ package agent
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -10,12 +11,7 @@ import (
 
 // hasKV reports whether env contains the exact KEY=VALUE entry.
 func hasKV(env []string, want string) bool {
-	for _, kv := range env {
-		if kv == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(env, want)
 }
 
 // hasKey reports whether env contains any entry for the given key.

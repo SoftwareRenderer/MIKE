@@ -1,10 +1,11 @@
 package extensions
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"mike/backend/fsutil"
@@ -28,11 +29,8 @@ func CollectLLMMappings(store *ExtensionStore, extensionsDir string) ([]llmadapt
 			enabled = append(enabled, e)
 		}
 	}
-	sort.Slice(enabled, func(i, j int) bool {
-		if enabled[i].Author != enabled[j].Author {
-			return enabled[i].Author < enabled[j].Author
-		}
-		return enabled[i].Name < enabled[j].Name
+	slices.SortFunc(enabled, func(a, b Extension) int {
+		return cmp.Or(cmp.Compare(a.Author, b.Author), cmp.Compare(a.Name, b.Name))
 	})
 
 	var all []llmadapter.Mapping

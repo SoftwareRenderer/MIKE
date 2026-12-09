@@ -32,7 +32,7 @@ func seedSyncProject(t *testing.T, h *TaskHandler, s *store.Store) (string, stri
 func seedSyncRows(t *testing.T, s *store.Store, taskID string, count int) {
 	t.Helper()
 	base := time.Now().UTC()
-	for i := 0; i < count; i++ {
+	for i := range count {
 		if err := s.CreateTaskMessage(&types.TaskMessage{
 			ID: taskID + "-row-" + string(rune('a'+i)), TaskID: taskID, ThreadID: "thread-1",
 			Role: "user", Content: "row", CreatedAt: base.Add(time.Duration(i) * time.Second),

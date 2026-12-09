@@ -134,8 +134,8 @@ func Summarize(out []byte, max int) string {
 // newline-delimited line of `git clone --progress` holds every percentage it ever printed.
 func Tail(out []byte, maxLines, maxBytes int) string {
 	var lines []string
-	for _, seg := range strings.Split(string(out), "\n") {
-		for _, part := range strings.Split(seg, "\r") {
+	for seg := range strings.SplitSeq(string(out), "\n") {
+		for part := range strings.SplitSeq(seg, "\r") {
 			if text := strings.TrimSpace(part); text != "" {
 				lines = append(lines, text)
 			}

@@ -27,7 +27,7 @@ const testPhrase = "The quick brown fox jumps over the lazy dog."
 // repeatPhrase sends the same phrase to the detector often enough to reach the repeat threshold, and reports whether it detected the loop.
 func repeatPhrase(d *phraseDetector, phrase string) bool {
 	fired := false
-	for i := 0; i < maxPhraseRepeats; i++ {
+	for range maxPhraseRepeats {
 		if d.check(phrase) {
 			fired = true
 			break
@@ -298,7 +298,7 @@ func TestHandleLoopDetected_IdeationModeSuppressesHints(t *testing.T) {
 	messages := []types.ChatMessage{{Role: "system", Content: "system prompt"}}
 
 	// Explore mode injects no hint and ends no turn.
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		terminated := handleLoopDetected(e, task, proj.ID, task.ID, detector, LoopTool, "foo.go", &messages, true)
 		if terminated {
 			t.Fatalf("explore mode should never terminate (iteration %d)", i+1)
@@ -706,7 +706,7 @@ func TestLoopDetector_ResetClearsPhraseFlag(t *testing.T) {
 	d := newLoopDetector()
 
 	chunk := "Let me think about this problem carefully and analyze the full requirements. "
-	for i := 0; i < maxPhraseRepeats; i++ {
+	for range maxPhraseRepeats {
 		d.checkStreamingText(chunk)
 	}
 
@@ -722,7 +722,7 @@ func TestLoopDetector_ToolCallResetsPhraseTracker(t *testing.T) {
 
 	// One repeat below maxPhraseRepeats detects no loop.
 	chunk := "Let me think about this problem carefully and analyze the full requirements. "
-	for i := 0; i < maxPhraseRepeats-1; i++ {
+	for range maxPhraseRepeats - 1 {
 		d.checkStreamingText(chunk)
 	}
 
@@ -1772,14 +1772,14 @@ func TestModelConfig_ConcurrentAccess(t *testing.T) {
 	done := make(chan bool, 2)
 
 	go func() {
-		for i := 0; i < 100; i++ {
+		for i := range 100 {
 			mc.set("http://server/v1", fmt.Sprintf("model-%d", i))
 		}
 		done <- true
 	}()
 
 	go func() {
-		for i := 0; i < 100; i++ {
+		for range 100 {
 			_, _ = mc.get()
 		}
 		done <- true
@@ -2329,7 +2329,7 @@ func TestLoopDetector_ResetClearsStreak(t *testing.T) {
 	}
 
 	// A fresh streak needs maxLoopHints hints again before it ends the turn.
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		terminated := handleLoopDetected(te, task, proj.ID, task.ID, detector, LoopReasoningOnly, "", &messages, false)
 		if terminated {
 			t.Fatalf("hint %d should not terminate (fresh streak, %d/3)", i+1, i+2)

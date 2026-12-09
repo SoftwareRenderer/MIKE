@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -52,10 +53,10 @@ func seedLongAnswers(t *testing.T, s *Store, taskID, threadID string, turns, car
 		ids = append(ids, m.ID)
 		i++
 	}
-	for turn := 0; turn < turns; turn++ {
+	for range turns {
 		write("user")
 		write("assistant")
-		for k := 0; k < cards; k++ {
+		for range cards {
 			write("tool_call")
 		}
 		write("assistant")
@@ -143,8 +144,8 @@ func TestGetTaskMessageHeadPageAndTheWalkHandOverEveryRowOnce(t *testing.T) {
 	}
 
 	held := make([]string, 0, len(ids))
-	for p := len(pages) - 1; p >= 0; p-- {
-		held = append(held, pages[p]...)
+	for _, page := range slices.Backward(pages) {
+		held = append(held, page...)
 	}
 	seen := make(map[string]bool, len(ids))
 	merged := make([]string, 0, len(ids))

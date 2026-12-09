@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -129,7 +129,7 @@ func goFilesIncluding(root string, tests bool) ([]string, error) {
 			out = append(out, e.Name())
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	// A guard, not a statistic: every rule here scans this one list, so a walker that quietly finds
 	// nothing turns six rules green at once. The tree has hundreds of production Go files; anything
 	// under this number means the walk broke, and the run must report that, not a clean result.
@@ -368,7 +368,7 @@ func scanStatusEcho(root string) ([]Finding, int, error) {
 	checked := 0
 	for _, rel := range files {
 		lines := read(root, rel)
-		for i := 0; i < len(lines); i++ {
+		for i := range lines {
 			line := lines[i]
 			if !strings.Contains(line, "JSONError(w, http.Status") {
 				continue

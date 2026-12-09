@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -283,7 +283,7 @@ func newEgressHosts(installed, remote *Capabilities) []string {
 		current[key] = struct{}{}
 		added = append(added, key)
 	}
-	sort.Strings(added)
+	slices.Sort(added)
 	return added
 }
 

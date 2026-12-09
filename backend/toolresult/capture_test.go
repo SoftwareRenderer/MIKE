@@ -68,14 +68,12 @@ func TestCaptureIsSafeUnderTwoCopiers(t *testing.T) {
 	// The host bash path wires stdout and stderr to two pipes writing one capture.
 	c := toolresult.NewCapture()
 	var wg sync.WaitGroup
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < 200; j++ {
+	for range 2 {
+		wg.Go(func() {
+			for range 200 {
 				_, _ = c.Write([]byte(strings.Repeat("y", 4096)))
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if n := len(c.String()); n > toolresult.MaxCaptureBytes+len(toolresult.CaptureMarker(0))+64 {

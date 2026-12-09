@@ -121,7 +121,7 @@ func TestBannerWritesEveryRowWithNoPrefix(t *testing.T) {
 	Banner("")
 
 	rows := 0
-	for _, line := range strings.Split(strings.TrimRight(buf.String(), "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimRight(buf.String(), "\n"), "\n") {
 		if line == "first row" || line == "second row" {
 			rows++
 			continue
@@ -142,12 +142,10 @@ func TestSafeBufferToleratesConcurrentWriters(t *testing.T) {
 	defer restore()
 
 	var wg sync.WaitGroup
-	for i := 0; i < 32; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 32 {
+		wg.Go(func() {
 			For(Exec).With(TaskID, "t").Infof("concurrent")
-		}()
+		})
 	}
 	wg.Wait()
 	if n := len(buf.Lines()); n != 32 {

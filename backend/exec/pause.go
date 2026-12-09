@@ -3,6 +3,7 @@ package exec
 import (
 	"mike/backend/types"
 	"mike/pkg/logging"
+	"slices"
 )
 
 // A pause is stored on rows: paused on a task stops it and all descendants. The scheduler reads these
@@ -21,8 +22,8 @@ func (te *TaskExecutor) branchRows(taskID string) ([]types.Task, error) {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("reading the branch: %v", err)
 	}
 	order := make([]types.Task, 0, len(descendants)+1)
-	for i := len(descendants) - 1; i >= 0; i-- {
-		order = append(order, descendants[i])
+	for _, descendant := range slices.Backward(descendants) {
+		order = append(order, descendant)
 	}
 	return append(order, *target), nil
 }

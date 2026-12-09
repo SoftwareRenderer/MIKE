@@ -63,7 +63,7 @@ func splitDDL(ddl string, sep rune, parensHold bool) []string {
 		inLineC bool
 	)
 	runes := []rune(ddl)
-	for i := 0; i < len(runes); i++ {
+	for i := range runes {
 		c := runes[i]
 		switch {
 		case inLineC:

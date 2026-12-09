@@ -373,7 +373,7 @@ func (a *wasmAdapter) ListModels(ctx context.Context) []agent.AgentModel {
 	}
 
 	var models []agent.AgentModel
-	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(output)), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "provider") {
 			continue

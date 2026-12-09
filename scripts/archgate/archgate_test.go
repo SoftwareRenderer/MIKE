@@ -402,7 +402,7 @@ func TestRuleAPIRoutes_RefusesACollapsedCallerSet(t *testing.T) {
 	// Well short of the guard. A matcher that lost an idiom comes back this small, and an empty caller
 	// set would report every route as live — the silent half.
 	callers := "import { API_BASE } from './helpers';\n"
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		callers += "const p" + strconv.Itoa(i) + " = `" + "${API_BASE}/p" + strconv.Itoa(i) + "`;\n"
 	}
 	root := writeFixture(t, map[string]string{
@@ -424,7 +424,7 @@ func TestRuleAPIRoutes_RefusesATreeWithNoAPIRoutes(t *testing.T) {
 	// The other blindness: routes.go rewritten so the matcher parses nothing would report a clean tree
 	// whatever the callers did.
 	registrations := "package server\n\nfunc (s *Server) routes() {\n"
-	for i := 0; i < 39; i++ {
+	for i := range 39 {
 		registrations += "\ts.mux.HandleFunc(\"GET /api/r" + strconv.Itoa(i) + "\", s.h.Handle)\n"
 	}
 	registrations += "}\n"
@@ -565,7 +565,7 @@ func unionFixture(names []string) string {
 // eventNames is the padded vocabulary the fixtures use: event_a … event_(n-1).
 func eventNames(n int) []string {
 	out := make([]string, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		out = append(out, "event_"+string(rune('a'+i)))
 	}
 	return out
@@ -574,7 +574,7 @@ func eventNames(n int) []string {
 func TestRuleWSEvents_FlagsABroadcastNobodyHeard(t *testing.T) {
 	withSmallMinGoFiles(t)
 	events := "package types\n\nconst (\n"
-	for i := 0; i < 25; i++ {
+	for i := range 25 {
 		events += "\tWSTypeA" + string(rune('a'+i)) + " WSMessageType = \"event_" + string(rune('a'+i)) + "\"\n"
 	}
 	events += "\tWSTypeOrphan WSMessageType = \"orphan_event\"\n)\n"
@@ -700,7 +700,7 @@ func TestRuleWSFrame_FramesAreNamedByTheVocabularyNotByHand(t *testing.T) {
 	withSmallMinGoFiles(t)
 	// goEvents refuses a vocabulary under 20 names, so the fixture carries a real one.
 	vocab := "package types\n\nconst (\n\tWSTypeStatus WSMessageType = \"status\"\n"
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		vocab += "\tWSTypePad" + string(rune('a'+i)) + " WSMessageType = \"pad_" + string(rune('a'+i)) + "\"\n"
 	}
 	vocab += ")\n"
@@ -769,7 +769,7 @@ func c() map[string]any { return map[string]any{"type": "progress"} }
 func TestRuleWSFrame_FlagsAnEventNamedOutsideAFrameHome(t *testing.T) {
 	withSmallMinGoFiles(t)
 	vocab := "package types\n\nconst (\n\tWSTypeStatus WSMessageType = \"status\"\n"
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		vocab += "\tWSTypePad" + string(rune('a'+i)) + " WSMessageType = \"pad_" + string(rune('a'+i)) + "\"\n"
 	}
 	vocab += ")\n"

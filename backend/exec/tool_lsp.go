@@ -5,8 +5,9 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"mike/backend/git"
@@ -100,9 +101,7 @@ func (r *toolRunner) handleLSPSymbolRequest(ctx context.Context, args map[string
 	}
 
 	params := target.params
-	for k, v := range extraParams {
-		params[k] = v
-	}
+	maps.Copy(params, extraParams)
 
 	response, err := target.mgr.LSPRequest(ctx, target.absWorkspace, target.path, method, params)
 	if err != nil {
@@ -170,7 +169,7 @@ func (r *toolRunner) handleLSPRename(ctx context.Context, args map[string]any, w
 
 	// Sorted so the writes land in a fixed order. A failure aborts: files already written stay in the
 	// same checkpoint, so the diff shows the partial state.
-	sort.Strings(uris)
+	slices.Sort(uris)
 	var fileSummary []string
 	for _, uri := range uris {
 		rel := relPaths[uri]

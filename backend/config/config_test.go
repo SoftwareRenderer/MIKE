@@ -58,9 +58,9 @@ func TestAutoSummarizeThreshold(t *testing.T) {
 		want  int
 	}{
 		{name: "unset is the default", want: 90},
-		{name: "a stored value is sent as stored", store: intPtr(60), want: 60},
-		{name: "a stored value outside the range reads as unset", store: intPtr(0), want: 90},
-		{name: "a stored value above the range reads as unset", store: intPtr(101), want: 90},
+		{name: "a stored value is sent as stored", store: new(60), want: 60},
+		{name: "a stored value outside the range reads as unset", store: new(0), want: 90},
+		{name: "a stored value above the range reads as unset", store: new(101), want: 90},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cs := testConfigStore(t)
@@ -192,7 +192,7 @@ func TestUIFlagPreferences(t *testing.T) {
 				if err != nil {
 					t.Fatalf("get config: %v", err)
 				}
-				f.set(cfg, ptrBool(want))
+				f.set(cfg, new(want))
 				if err := cs.UpdateConfig(cfg); err != nil {
 					t.Fatalf("update config: %v", err)
 				}
@@ -659,7 +659,7 @@ func TestBuildConfigResponseMasksAPIKeys(t *testing.T) {
 
 	cfg := &types.Config{
 		Providers: []types.Provider{
-			{Name: "llm", Kind: "llm", URL: "http://localhost:8080/v1", Concurrency: 1, APIKey: ptr("super-secret-key")},
+			{Name: "llm", Kind: "llm", URL: "http://localhost:8080/v1", Concurrency: 1, APIKey: new("super-secret-key")},
 		},
 	}
 	if err := cs.UpdateConfig(cfg); err != nil {
@@ -913,7 +913,7 @@ func TestKeyboardShortcuts_RoundTrip(t *testing.T) {
 				// One binding per store: a lone field must survive on its own, which is what the
 				// normalization step decides.
 				ks := &types.KeyboardShortcuts{}
-				b.set(ks, ptr(mode.value))
+				b.set(ks, new(mode.value))
 				cfg.KeyboardShortcuts = ks
 				if err := cs.UpdateConfig(cfg); err != nil {
 					t.Fatalf("update config: %v", err)
@@ -948,7 +948,7 @@ func TestKeyboardShortcutsHideHints(t *testing.T) {
 		if err != nil {
 			t.Fatalf("get config: %v", err)
 		}
-		cfg.KeyboardShortcuts = &types.KeyboardShortcuts{HideHints: ptrBool(want)}
+		cfg.KeyboardShortcuts = &types.KeyboardShortcuts{HideHints: new(want)}
 		if err := cs.UpdateConfig(cfg); err != nil {
 			t.Fatalf("update config: %v", err)
 		}
@@ -1011,7 +1011,7 @@ func TestHandleConfig_KeyboardShortcutsPut(t *testing.T) {
 			name:   "custom binding is stored as sent",
 			bodies: []string{`{"keyboard_shortcuts":{"create_task":"shift+k"}}`},
 			check: func(t *testing.T, ks *types.KeyboardShortcuts) {
-				requireBinding(t, "create_task", ks, ptr("shift+k"))
+				requireBinding(t, "create_task", ks, new("shift+k"))
 			},
 		},
 		{
@@ -1021,7 +1021,7 @@ func TestHandleConfig_KeyboardShortcutsPut(t *testing.T) {
 				`{"keyboard_shortcuts":{"create_task":""}}`,
 			},
 			check: func(t *testing.T, ks *types.KeyboardShortcuts) {
-				requireBinding(t, "create_task", ks, ptr(""))
+				requireBinding(t, "create_task", ks, new(""))
 			},
 		},
 		{
@@ -1031,7 +1031,7 @@ func TestHandleConfig_KeyboardShortcutsPut(t *testing.T) {
 				`{"keyboard_shortcuts":{"create_task":"c"}}`,
 			},
 			check: func(t *testing.T, ks *types.KeyboardShortcuts) {
-				requireBinding(t, "create_task", ks, ptr("c"))
+				requireBinding(t, "create_task", ks, new("c"))
 				requireBinding(t, "create_task_submit", ks, nil)
 				requireBinding(t, "open_terminal", ks, nil)
 			},
@@ -1123,8 +1123,8 @@ func TestHandleConfig_KeyboardShortcutsWireFormat(t *testing.T) {
 	if got.KeyboardShortcuts == nil {
 		t.Fatalf("keyboard_shortcuts missing from the response: %s", body)
 	}
-	requireBinding(t, "create_task", &types.KeyboardShortcuts{CreateTask: got.KeyboardShortcuts.CreateTask}, ptr("control+k"))
-	requireBinding(t, "create_task_submit", &types.KeyboardShortcuts{CreateTaskSubmit: got.KeyboardShortcuts.CreateTaskSubmit}, ptr("meta+enter"))
+	requireBinding(t, "create_task", &types.KeyboardShortcuts{CreateTask: got.KeyboardShortcuts.CreateTask}, new("control+k"))
+	requireBinding(t, "create_task_submit", &types.KeyboardShortcuts{CreateTaskSubmit: got.KeyboardShortcuts.CreateTaskSubmit}, new("meta+enter"))
 	requireBinding(t, "start_task", &types.KeyboardShortcuts{StartTask: got.KeyboardShortcuts.StartTask}, nil)
 	if strings.Contains(string(body), `"start_task"`) {
 		t.Errorf("unset binding must be omitted from the object, not sent as null: %s", body)
@@ -1195,9 +1195,6 @@ func TestGetModelReasoningEffort(t *testing.T) {
 		t.Errorf("unknown model: got %q, want default", got)
 	}
 }
-
-func ptr(s string) *string { return &s }
-func ptrBool(b bool) *bool { return &b }
 
 // marshalConfigResponse is the /api/config body as the browser receives it: which keys are present, and
 // what each one says.

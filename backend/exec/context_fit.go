@@ -2,6 +2,7 @@ package exec
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -50,8 +51,8 @@ func classifyOverflow(requestTokens, historyTokens, budget int) overflowCause {
 // toolBatchTokens estimates the newest run of tool results: the messages after the last assistant message
 // that asked for tools, which the model has not been offered yet.
 func toolBatchTokens(messages []types.ChatMessage) int {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if len(messages[i].ToolCalls) == 0 {
+	for i, message := range slices.Backward(messages) {
+		if len(message.ToolCalls) == 0 {
 			continue
 		}
 		total := 0
@@ -98,8 +99,8 @@ func reportedConversation(lc *loopContext) int {
 		return 0
 	}
 	last := -1
-	for i := len(lc.messages) - 1; i >= 0; i-- {
-		if lc.messages[i].Role == "assistant" {
+	for i, v := range slices.Backward(lc.messages) {
+		if v.Role == "assistant" {
 			last = i
 			break
 		}
@@ -128,10 +129,7 @@ func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext
 	}
 	estimated, history := requestSplit(llmMessages)
 	// extra is the part of the conversation the provider counted and the estimate did not.
-	extra := reportedConversation(lc) - history
-	if extra < 0 {
-		extra = 0
-	}
+	extra := max(reportedConversation(lc)-history, 0)
 	cause := classifyOverflow(estimated+extra, history+extra, budget)
 	if cause == causeFits {
 		return llmMessages
@@ -188,10 +186,7 @@ func trimToFit(messages []types.ChatMessage, limit int) ([]types.ChatMessage, []
 		before := estimateTokensFromText(m.Content)
 		// The notice spends the room the cut frees, or a trimmed result would come out longer.
 		cost := estimateTokensFromText(trimMarker(name, "", m.Content))
-		room := before - over - cost
-		if room < minKeptTokens {
-			room = minKeptTokens
-		}
+		room := max(before-over-cost, minKeptTokens)
 		body := cutToTokens(m.Content, room)
 		kept[i].Content = body + trimMarker(name, body, m.Content)
 		after := estimateTokensFromText(kept[i].Content)

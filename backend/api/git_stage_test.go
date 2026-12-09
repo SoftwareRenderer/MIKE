@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,7 +42,7 @@ func postStage(t *testing.T, mux *http.ServeMux, stage bool, paths ...string) *h
 func answerPaths(t *testing.T, rec *httptest.ResponseRecorder) []string {
 	t.Helper()
 	applied := append([]string(nil), decodeBatchAnswer(t, rec).Applied...)
-	sort.Strings(applied)
+	slices.Sort(applied)
 	return applied
 }
 

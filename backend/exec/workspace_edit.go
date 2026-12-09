@@ -1,12 +1,14 @@
 package exec
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"mike/backend/fsutil"
@@ -115,11 +117,8 @@ func applyTextEdits(content string, edits []lspTextEdit) (string, error) {
 	}
 
 	// Sort by start (then end) ascending, and check for overlaps.
-	sort.Slice(resolved, func(i, j int) bool {
-		if resolved[i].start != resolved[j].start {
-			return resolved[i].start < resolved[j].start
-		}
-		return resolved[i].end < resolved[j].end
+	slices.SortFunc(resolved, func(a, b offsetEdit) int {
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.end, b.end))
 	})
 	for i := 1; i < len(resolved); i++ {
 		if resolved[i].start < resolved[i-1].end {
@@ -129,8 +128,8 @@ func applyTextEdits(content string, edits []lspTextEdit) (string, error) {
 
 	// Apply backwards so earlier offsets remain valid.
 	out := content
-	for i := len(resolved) - 1; i >= 0; i-- {
-		e := resolved[i]
+	for _, e := range slices.Backward(resolved) {
+
 		out = out[:e.start] + e.newText + out[e.end:]
 	}
 	return out, nil
@@ -167,9 +166,7 @@ func parseWorkspaceEdit(response jsontext.Value) (map[string][]lspTextEdit, erro
 
 	out := make(map[string][]lspTextEdit)
 	if len(edit.Changes) > 0 {
-		for uri, edits := range edit.Changes {
-			out[uri] = edits
-		}
+		maps.Copy(out, edit.Changes)
 		return out, nil
 	}
 	if len(edit.DocumentChanges) > 0 {

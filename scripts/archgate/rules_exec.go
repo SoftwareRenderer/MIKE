@@ -43,13 +43,14 @@ package main
 // the way.
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -128,7 +129,7 @@ func scanExecutorConstruction(root string) ([]Finding, int, error) {
 	if literals == 0 {
 		return nil, 0, fmt.Errorf("no TaskExecutor composite literal under %s — the matcher is blind, not the tree", root)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
+	slices.SortFunc(out, func(a, b Finding) int { return cmp.Compare(a.Key(), b.Key()) })
 	return out, literals, nil
 }
 
@@ -208,7 +209,7 @@ func scanExecSeam(root string) ([]Finding, int, error) {
 	if s.checked == 0 {
 		return nil, 0, fmt.Errorf("%s declares no struct fields or function parameters — the matcher is blind, not the tree", execDir)
 	}
-	sort.Slice(s.out, func(i, j int) bool { return s.out[i].Key() < s.out[j].Key() })
+	slices.SortFunc(s.out, func(a, b Finding) int { return cmp.Compare(a.Key(), b.Key()) })
 	return s.out, s.checked, nil
 }
 
@@ -442,6 +443,6 @@ func scanFunctionLength(root string) ([]Finding, int, error) {
 	if checked == 0 {
 		return nil, 0, fmt.Errorf("no function declarations under %s — the matcher is blind, not the tree", root)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
+	slices.SortFunc(out, func(a, b Finding) int { return cmp.Compare(a.Key(), b.Key()) })
 	return out, checked, nil
 }
