@@ -28,8 +28,12 @@ import {
     CAP_PREVIEW_SERVE_NETWORK,
     CAP_PREVIEW_RELEASE,
     CAP_PREVIEW_NAV_STATE,
+    CAP_BOARD_ADD_COLUMN_BUTTON,
+    CAP_BOARD_REMOVE_COLUMN_BUTTON,
+    CAP_BOARD_COLUMN_BUTTON_CLICK,
 } from './capabilities';
 import { cleanupFooterButtons } from './handlers/editor';
+import { cleanupColumnButtons } from './handlers/board';
 import { t } from '$lib/i18n';
 import { randomHex } from '$lib/utils/random';
 
@@ -106,6 +110,10 @@ export class ExtensionHostChannel {
         if (this.granted.has(CAP_EDITOR_ADD_FOOTER_BUTTON)) {
             this.granted.add(CAP_EDITOR_REMOVE_FOOTER_BUTTON);
             this.granted.add(CAP_EDITOR_FOOTER_CLICK);
+        }
+        if (this.granted.has(CAP_BOARD_ADD_COLUMN_BUTTON)) {
+            this.granted.add(CAP_BOARD_REMOVE_COLUMN_BUTTON);
+            this.granted.add(CAP_BOARD_COLUMN_BUTTON_CLICK);
         }
         if (this.granted.has(CAP_EDITOR_GET_CONTENT)) {
             this.granted.add(CAP_EDITOR_CONTENT_CHANGE);
@@ -227,6 +235,7 @@ export class ExtensionHostChannel {
         this.armed = false;
         window.removeEventListener('message', this.listener);
         cleanupFooterButtons(this.opts.extensionId, this.opts.anchor);
+        cleanupColumnButtons(this.opts.extensionId, this.opts.anchor);
         for (const fn of this.eventCleanups) {
             try { fn(); } catch {}
         }

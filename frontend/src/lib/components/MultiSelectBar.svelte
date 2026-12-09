@@ -6,7 +6,8 @@
     import ChangeModelModal from './ChangeModelModal.svelte';
     import { planBulkMove } from '$lib/utils/task-utils';
     import { createStatusLabel } from '$lib/utils/subtask-status';
-    import { t, type MessageKey } from '$lib/i18n';
+    import { BOARD_COLUMNS } from '$lib/constants/columns';
+    import { t } from '$lib/i18n';
     import Icon from './Icon.svelte';
     import closeIcon from '$lib/assets/icons/close.svg?raw';
     import { useClickOutside } from '$lib/composables/use-click-outside.svelte';
@@ -38,12 +39,7 @@
     );
 
     /** Board order and board ids; only `labelKey` is copy. */
-    const columns: { id: string; labelKey: MessageKey }[] = [
-        { id: 'backlog', labelKey: 'board.column.backlog' },
-        { id: 'in_progress', labelKey: 'board.column.inProgress' },
-        { id: 'review', labelKey: 'board.column.review' },
-        { id: 'done', labelKey: 'board.column.done' },
-    ];
+    const columns = BOARD_COLUMNS;
 
     const statusLabel = createStatusLabel(columns);
 

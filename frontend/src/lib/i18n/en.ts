@@ -788,6 +788,12 @@ const catalog = {
     'settings.extensions.perm.editorJumpToLine.description': 'Can scroll the editor to a specific line.',
     'settings.extensions.perm.editorSave.label': 'Save the open file',
     'settings.extensions.perm.editorSave.description': 'Can save the file currently open in the editor.',
+    'settings.extensions.perm.boardAddColumnButton.label': 'Add a button to a board column',
+    'settings.extensions.perm.boardAddColumnButton.description': 'Can add a button to the header of a board column to execute the extension\'s logic.',
+    'settings.extensions.perm.dialogSave.label': 'Offer a file for you to save',
+    'settings.extensions.perm.dialogSave.description': 'Can open a dialog presenting a file to save.',
+    'settings.extensions.perm.chatGetRows.label': 'Read the conversation of a task',
+    'settings.extensions.perm.chatGetRows.description': 'Can read the full chat of a task it was shown, including model reasoning and tool calls.',
     'settings.extensions.perm.previewServeScripts.label': 'Run scripts in the preview',
     'settings.extensions.perm.previewServeScripts.description': 'Can run scripts in the preview',
     'settings.extensions.perm.previewServeNetwork.label': 'Send/receive data in the preview',
@@ -2372,6 +2378,7 @@ const catalog = {
     'host.shownBy': 'Shown by {name}',
     // Core's own default confirm label, used when the extension supplies none.
     'host.ok': 'OK',
+    'host.save': 'Save',
 
 } satisfies Record<string, MessageValue>;
 
