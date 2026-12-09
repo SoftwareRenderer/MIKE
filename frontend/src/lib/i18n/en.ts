@@ -2136,6 +2136,9 @@ const catalog = {
     // ── CommitDiffOverlay ──
     'diff.loadingDiff': 'Loading diff...',
     'diff.noChangesInCommit': 'No changes in this commit',
+    // The commit panel's files have no section heading, so its bulk control names none.
+    'diff.collapseAllFiles': 'Collapse all files',
+    'diff.expandAllFiles': 'Expand all files',
     'diff.binaryFile': 'Binary file',
     'diff.deletedFile': 'Deleted file',
     'diff.showAllChanges': 'Show all changes',

@@ -1187,6 +1187,19 @@ request failed. Tests:
 `backend/api/git_diff_identity_test.go`, `backend/stream/worktree_watcher_baseline_test.go`,
 `backend/api/checkpoint_diff_test.go`.
 
+**The commit panel collapses what will not fit.** `CommitDiffOverlay.svelte` — the panel the File
+Explorer's history list opens — starts with every file collapsed when the whole commit is taller than two
+screens of its reading area, and opens everything when it fits. `diffOpensExpanded`
+(`$lib/utils/diff-fit.ts`) prices a commit from its row counts, so the verdict lands before a row is built.
+`fileRows` and the highlight pass read the set the headers read, so a collapsed commit parses nothing it
+hides. The reader's own collapse is recorded against a commit hash, so the next commit is measured again
+rather than inheriting the last verdict. The header's `+a -d N files` row is the control that collapses or
+opens everything at once, the shape `DiffViewer`'s section headers already wear. `truncatedRows` and
+`truncateIndex` live beside the model: the price has to be the rows the panel actually draws, or a commit
+that would have fit is collapsed. Tests:
+`frontend/src/lib/utils/__tests__/diff-fit.unit.ts`,
+`frontend/src/lib/components/__tests__/commit-diff-collapse-all.unit.svelte.ts`.
+
 ## The Explorer's file routes act on the host bytes
 
 Every route under `/api/fs` reads and writes the host directory. For a sandboxed project that is not a
