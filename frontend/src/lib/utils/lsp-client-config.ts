@@ -8,8 +8,9 @@ import { getGrammarForFence } from './editor-language';
 import { createLSPNotificationHandlers } from './lsp-connection-manager';
 
 /**
- * The library's per-request timer, which every request it sends runs under. Gopls can take 10-20s
- * on a cold index; the hover card gives up long before this does (DEFAULT_HOVER_CEILING).
+ * The library's per-request timer, which every request it sends runs under. It is also the only ceiling on
+ * a hover card's wait: the card waits as long as its request does. Gopls can take 10-20s on a cold index,
+ * so this stays well above that.
  */
 const LSP_REQUEST_TIMEOUT_MS = 30000;
 
@@ -25,9 +26,19 @@ interface LspClientConfigOptions {
     onMessage: (message: string) => void;
 }
 
+/**
+ * workDoneProgress asks every server to report its slow work as `$/progress` state — begin, report, end —
+ * rather than as a `window/showMessage` sentence. A server only sends those reports once the client says it
+ * takes them, and the backend answers the `window/workDoneProgress/create` that follows. The hover card
+ * reads the reports as the reason it is still waiting.
+ */
+const workDoneProgressCapability = {
+    clientCapabilities: { window: { workDoneProgress: true } },
+};
+
 export function lspClientConfig({ extensions, rootUri, getFile, onMessage }: LspClientConfigOptions): LSPClientConfig {
     return {
-        extensions,
+        extensions: [...(extensions ?? []), workDoneProgressCapability],
         rootUri,
         notificationHandlers: createLSPNotificationHandlers(onMessage),
         timeout: LSP_REQUEST_TIMEOUT_MS,

@@ -86,6 +86,9 @@ export class SharedLSPConnection {
   private channels = new Map<number, Channel>();
   private nextChannelId = 0;
   private connectPromise: Promise<WebSocket> | null = null;
+  /** busy holds what each channel's server last said about its own slow work, in its own words. */
+  private busy = new Map<number, string>();
+  private busyWatchers = new Set<() => void>();
 
   /** getCurrentWS answers the socket to write to, opening one if needed; concurrent callers share one connect. */
   private getCurrentWS(): Promise<WebSocket> {
@@ -148,6 +151,8 @@ export class SharedLSPConnection {
           for (const ch of this.channels.values()) {
             ch.subscribed = false;
           }
+          // And with it the server's reports.
+          this.clearBusy();
         }
       });
     });
@@ -214,6 +219,7 @@ export class SharedLSPConnection {
 
     const release = () => {
       this.channels.delete(channelId);
+      this.busy.delete(channelId);
       channel.handler = null;
     };
 
@@ -311,20 +317,66 @@ export class SharedLSPConnection {
 
   /** dispatchNotification routes a notification to the channels in the same workspace. */
   private dispatchNotification(parsed: any, text: string): void {
+    const targets = this.channelsFor(parsed);
+    // A progress report names no document, so it reaches every channel; a card reads only its own's.
+    if (parsed.method === '$/progress') this.reportProgress(targets, parsed);
+    for (const ch of targets) ch.handler?.(text);
+  }
+
+  /**
+   * reportProgress keeps what one `$/progress` said, for the channels it was delivered to. `begin` and
+   * `report` carry the server's own words for what it is doing; `end` says it stopped.
+   */
+  private reportProgress(targets: Channel[], parsed: any): void {
+    const value = parsed?.params?.value as { kind?: unknown; message?: unknown; title?: unknown } | undefined;
+    const said = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+    const next = said(value?.kind) === 'end' ? '' : said(value?.message) || said(value?.title);
+    let changed = false;
+    for (const ch of targets) {
+      if ((this.busy.get(ch.id) ?? '') === next) continue;
+      if (next === '') this.busy.delete(ch.id);
+      else this.busy.set(ch.id, next);
+      changed = true;
+    }
+    if (!changed) return;
+    for (const fn of [...this.busyWatchers]) fn();
+  }
+
+  private channelsFor(parsed: any): Channel[] {
     const uri = parsed?.params?.textDocument?.uri;
     if (uri && typeof uri === 'string') {
       // A notification names a document, not a channel, so the workspace path is the only match.
       const uriPath = uri.replace(/^file:\/\//, '');
-      for (const ch of this.channels.values()) {
-        if (uriPath.startsWith(ch.workspace)) {
-          ch.handler?.(text);
-        }
-      }
-      return;
+      return [...this.channels.values()].filter(ch => uriPath.startsWith(ch.workspace));
     }
 
     // Nothing names a workspace ($/progress, window/logMessage), so every channel may care.
-    for (const ch of this.channels.values()) ch.handler?.(text);
+    return [...this.channels.values()];
+  }
+
+  /**
+   * busyReport answers what the server for the workspace owning this document URI last said it was doing,
+   * or '' when it has nothing outstanding.
+   */
+  busyReport(docUri: string): string {
+    const uriPath = docUri.replace(/^file:\/\//, '');
+    for (const ch of this.channels.values()) {
+      if (uriPath.startsWith(ch.workspace)) return this.busy.get(ch.id) ?? '';
+    }
+    return '';
+  }
+
+  /** watchBusy runs fn whenever a report changes, and hands back the function that stops watching. */
+  watchBusy(fn: () => void): () => void {
+    this.busyWatchers.add(fn);
+    return () => this.busyWatchers.delete(fn);
+  }
+
+  /** clearBusy forgets every report: a socket that dropped may have missed the server's `end`. */
+  private clearBusy(): void {
+    if (this.busy.size === 0) return;
+    this.busy.clear();
+    for (const fn of [...this.busyWatchers]) fn();
   }
 
   close(): void {
@@ -334,6 +386,7 @@ export class SharedLSPConnection {
       this.ws = null;
     }
     this.channels.clear();
+    this.clearBusy();
   }
 }
 
@@ -352,6 +405,14 @@ class LSPConnectionManager {
   requestChannel(options: LSPTransportOptions): Promise<VirtualTransport> {
     return Promise.resolve(this.connection.requestChannel(options));
   }
+
+  busyReport(docUri: string): string {
+    return this.connection.busyReport(docUri);
+  }
+
+  watchBusy(fn: () => void): () => void {
+    return this.connection.watchBusy(fn);
+  }
 }
 
 /**
@@ -362,4 +423,17 @@ class LSPConnectionManager {
  */
 export function requestLSPChannel(options: LSPTransportOptions): Promise<VirtualTransport> {
   return LSPConnectionManager.getInstance().requestChannel(options);
+}
+
+/**
+ * serverBusy answers what the language server of the workspace owning `docUri` last said it was doing,
+ * from its own `$/progress` reports. '' means it reported nothing outstanding.
+ */
+export function serverBusy(docUri: string): string {
+  return LSPConnectionManager.getInstance().busyReport(docUri);
+}
+
+/** onServerBusyChange runs fn when any server's report changes; it returns the function that stops. */
+export function onServerBusyChange(fn: () => void): () => void {
+  return LSPConnectionManager.getInstance().watchBusy(fn);
 }

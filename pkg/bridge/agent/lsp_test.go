@@ -5,6 +5,7 @@ package main
 // be refused, and the connection ending must take its server along.
 
 import (
+	"encoding/binary"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -229,4 +230,36 @@ func processAlive(pid int) bool {
 	}
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+// TestLSPWrite_DeliversAReplyToAServerRequest: a reply to a request the language server made carries an
+// id, and the bridge must hand it to the server rather than wait for the response a reply never causes.
+func TestLSPWrite_DeliversAReplyToAServerRequest(t *testing.T) {
+	h, agentEnd, testEnd := lspHandler(t)
+	// A server that never speaks is the point: an echoing one would answer the reply and hide a bridge
+	// that waited for it.
+	start := lspRequest(t, h, agentEnd, testEnd, 1, protocol.LSPParams{Command: "sleep", Args: []string{"30"}})
+	if start.Type == protocol.TypeError {
+		t.Fatalf("start failed: %s", start.ErrorMsg())
+	}
+
+	raw, err := json.Marshal(protocol.LSPParams{Raw: jsontext.Value(`{"jsonrpc":"2.0","id":7,"result":null}`)})
+	if err != nil {
+		t.Fatalf("marshal params: %v", err)
+	}
+	payload := make([]byte, 2+4+len(raw))
+	payload[0] = protocol.MethodLSP
+	binary.BigEndian.PutUint32(payload[2:6], uint32(len(raw)))
+	copy(payload[6:], raw)
+
+	done := make(chan struct{})
+	go func() {
+		h.handleLSPWrite(&protocol.Frame{MsgID: 0, Type: protocol.TypeNotification, Payload: payload})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the bridge waited for a response to a message the server only had to receive")
+	}
 }

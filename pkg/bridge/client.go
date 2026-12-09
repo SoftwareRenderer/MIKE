@@ -575,10 +575,12 @@ func (c *Client) lspRoundTrip(ctx context.Context, params protocol.LSPParams) ([
 	return final.Payload, nil
 }
 
-// LSPNotify sends one raw JSON-RPC notification to the LSP server and waits for nothing back: a
-// notification carries no "id" field, as initialized and didOpen do. ctx bounds the write, the only part
-// of this that can block.
-func (c *Client) LSPNotify(ctx context.Context, raw jsontext.Value) error {
+// LSPWrite delivers one raw JSON-RPC message to the language server and waits for nothing back. Two
+// shapes arrive here: a notification (`initialized`, `didOpen`), which carries no `id`, and a reply to a
+// request the server itself made, which carries one but still owes the bridge nothing. Waiting on either
+// would hang the caller for the whole timeout, so this writes and returns. ctx bounds the write, the only
+// part of this that can block.
+func (c *Client) LSPWrite(ctx context.Context, raw jsontext.Value) error {
 	ctx, cancel := lspCallCtx(ctx)
 	defer cancel()
 

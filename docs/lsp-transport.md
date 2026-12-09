@@ -21,7 +21,16 @@ It does **not** handle:
 6. **ID Isolation**: Browser request IDs are remapped before being sent to the server to prevent ID collisions.
 7. **Channel Routing**: Every response must include a channel hint (`_ch`). `dispatchMessage` uses this hint to route the response to the correct listener.
 8. **Count-based Bounds**: Bounds in `backend/lsp` are defined as counts, not durations. Contexts handle the timing.
-9. **Hover Lifecycle**: Hover placeholders are replaced by the server's name, and eventually by the answer or a timeout. `remember` drops failed requests so the next hover triggers a fresh request.
+9. **Hover Lifecycle**: The card's status line carries one sentence at a time: the plain wait, the
+   server's own `$/progress` report while it works, or the refuser's own words when a request was refused.
+   The browser invents no deadline — a wait ends when the request settles or when the client's request timer
+   (`LSP_REQUEST_TIMEOUT_MS`) rejects it. Gopls loads a cold package in 13s, so a card that pronounced "did
+   not answer" at 8s spoke while the server was still working. `remember` drops failed requests, so the next
+   hover asks again.
+10. **The Client Answers Its Obligations**: A language server that asks something of its client waits for
+    the answer, so `window/workDoneProgress/create`, `client/registerCapability` and
+    `client/unregisterCapability` are answered `result: null` — the client advertises `window.workDoneProgress`
+    precisely so the server will report its slow work, and a server left waiting reports nothing.
 
 ## Implementation
 
@@ -29,15 +38,23 @@ It does **not** handle:
 - **Goroutines**: One goroutine per browser (`ClientSession.serve`) and one ordered writer per workspace (`serveWorkspaceWrites`) meet in `writeJob`.
 - **Request Tracking**: `nextBackendID` numbers requests; `track` records the return path. If `DefaultMaxPendingRequests` is exceeded, the oldest request is evicted and an error is sent.
 - **Initialization**: `workspaceState.decideInitialize` caches the `initialize` result per workspace and signals `$/lspReady` to the browser.
-- **Routing**: `routeServerMessage` distinguishes between answers (routed by ID to one session) and notifications (fanned out to all sessions using that workspace).
+- **Routing**: `routeServerMessage` distinguishes between answers (routed by ID to one session) and notifications (fanned out to all sessions using that workspace). A frame that is a request of the server's own is answered by `ExtensionLSPManager.answerServerRequest`, from `SendToServer` and `LSPRequest` alike. It goes out over the bridge's `LSPWrite`, which waits for nothing: a reply carries an `id`, and the bridge's `send()` would otherwise wait for a response a reply never causes.
 
 **Browser-side**:
 - **Multiplexing**: `lsp-connection-manager.ts` multiplexes all editor tabs over a single socket and manages channel bookkeeping.
-- **Wait Logic**: `lsp-hover-actions.ts` manages the user-facing wait clocks (`armWaitClocks` and `waits`). Caches are per-view and keyed by document offsets, meaning any edit clears the cache.
+- **Server Progress**: the same manager keeps each channel's last `$/progress` report (`serverBusy`, `onServerBusyChange`). A report names no document, so it reaches every channel of the socket — the rule the LSP message tooltip already follows — and a card reads only the one for the workspace owning its document.
+- **Warm-Up**: `lsp-warmth.ts` opens one channel per language the project's own top-level files use, when the explorer mounts. gopls starts loading at `initialize`, so subscribing and initializing is enough. Nothing awaits a warm-up, and the channels go back when the screen does.
+- **Wait Logic**: `lsp-hover-actions.ts` decides what the status line says. `armWaitSentence` starts the clock after which a bare placeholder looks like a stall. `statusSentence` chooses refusal > server report > wait > placeholder, and `paintStatus` is the only writer of the line. `waits` remembers what to cancel when a card is abandoned. Caches are per-view and keyed by document offsets, meaning any edit clears the cache.
+- **One Ask Per Buffer**: `FileEditor.svelte` keeps the `documentSymbol` answer it last got for a client, file and buffer, and re-extracts from that. A request that came back empty is asked again when the server reports it stopped working, and once after a wait. The browser keeps no retry timer of its own.
 
 ## Verification
 
-- `go test ./backend/lsp/`: Verifies ordering, exactly-once answering, cancel IDs, and bounds.
-- `frontend/src/lib/utils/__tests__/lsp-hover-actions.unit.ts`: Verifies hover clocks and memoization.
-- `frontend/tests/e2e/editor-hover-definition.spec.ts`: Verifies the end-to-end path with a real browser.
+- `go test ./backend/lsp/`: Verifies ordering, exactly-once answering, cancel IDs, bounds, and which server frames are answered (`server_request_test.go`). `release_test.go` holds how long a connection an idle workspace may keep.
+- `make test-e2e SPECS=editor-hover-definition`: the card's sentences on a real browser — a wait that
+  outlasts a slow server, the server's own report, a refusal in the backend's words — and the outline drawn
+  from the server's symbols, asked once per buffer.
+- `go test ./pkg/bridge/...`: Verifies that a message the server only has to receive is not waited on (`TestLSPWrite_DeliversAReplyToAServerRequest`).
+- `frontend/src/lib/utils/__tests__/lsp-hover-actions.unit.ts`: Verifies the wait sentence survives past any round trip a cold index needs, the refusal sentence, and memoization.
+- `frontend/src/lib/utils/__tests__/lsp-connection-manager.unit.ts`: Verifies the `$/progress` record a waiting card reads.
 - `make check-race`: Verifies writer goroutines.
+- `make bridge-check`: Refuses a committed `sandbox-bridge` older than `pkg/bridge`.

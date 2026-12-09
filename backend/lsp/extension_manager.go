@@ -65,6 +65,12 @@ const lspSendTimeout = 30 * time.Second
 // merely slow.
 const lspInitReplyTimeout = 5 * time.Second
 
+// LSPIdleTTL is how long a language server is kept after its last holder leaves. Killing it at the door
+// makes the next file open repay the whole cold load, and the container's build cache cannot shorten it for
+// a process that no longer exists. The container already survives this long
+// (extensions.ExtensionStopGracePeriod); the connection is what has to survive with it.
+const LSPIdleTTL = 15 * time.Minute
+
 // ExtensionLSPManager holds the LSP connections running in extension sandboxes, which the extension
 // system discovers.
 type ExtensionLSPManager struct {
@@ -82,6 +88,8 @@ type ExtensionLSPManager struct {
 	// subscribers receive a copy of every LSP server message, for filtered listening.
 	subscribers []chan jsontext.Value
 	subMu       sync.Mutex
+	// idleTTL is LSPIdleTTL, held here so a test can watch a connection retire.
+	idleTTL time.Duration
 }
 
 // sandboxClient holds the state of one LSP connection inside a sandbox.
@@ -105,6 +113,9 @@ type sandboxClient struct {
 	// refs counts the holders (the editor WebSocket, a diagnostics pass). A tool call is not counted,
 	// because a tool call must not pin a server forever.
 	refs int
+	// idle is the retirement armed when the last holder leaves; a holder coming back stops it. Guarded by
+	// the manager's mutex, which its callback takes like any other caller's.
+	idle *time.Timer
 	// dead is set when the server exits. The bridge connection outlives the server, so this flag stops
 	// the manager from handing out a dead connection.
 	dead atomic.Bool
@@ -225,6 +236,7 @@ func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *ext
 		serverCh:    make(chan jsontext.Value, 256),
 		done:        make(chan struct{}),
 		subscribers: make([]chan jsontext.Value, 0),
+		idleTTL:     LSPIdleTTL,
 	}
 }
 
@@ -269,6 +281,7 @@ func (m *ExtensionLSPManager) Close() {
 	pending := make(map[string]*sandboxClient, len(m.clients))
 	for key, sc := range m.clients {
 		delete(m.clients, key)
+		m.stopIdleLocked(sc)
 		pending[key] = sc
 	}
 	m.mu.Unlock()
@@ -398,6 +411,7 @@ func (m *ExtensionLSPManager) liveClient(workspaceKey string, hold bool) *sandbo
 	usable := sc.usable()
 	if usable && hold {
 		sc.refs++
+		m.stopIdleLocked(sc)
 	}
 	m.mu.Unlock()
 	if usable {
@@ -424,6 +438,7 @@ func (m *ExtensionLSPManager) retire(workspaceKey string, sc *sandboxClient) {
 		return
 	}
 	delete(m.clients, workspaceKey)
+	m.stopIdleLocked(sc)
 	m.mu.Unlock()
 
 	m.closeConnection(workspaceKey, sc)
@@ -499,8 +514,9 @@ func (m *ExtensionLSPManager) FilesChanged(workspacePath string, changed []strin
 	return len(targets) > 0
 }
 
-// Release hands back one holder's reference. The connection dies with the last one out, so no holder can
-// take the server away from another.
+// Release hands back one holder's reference. The last one out does not kill the server: the connection is
+// kept for LSPIdleTTL so the next file open takes the server that already loaded the project, and retires
+// itself if nobody comes back. GetOrCreate() within the TTL cancels the retirement.
 func (m *ExtensionLSPManager) Release(workspacePath, language string) {
 	workspaceKey := processKey(workspacePath, language)
 
@@ -516,14 +532,54 @@ func (m *ExtensionLSPManager) Release(workspacePath, language string) {
 		logging.For(logging.LSP).Infof("released one holder of workspace=%s lang=%s (%d still using it)", workspacePath, language, sc.refs)
 		return
 	}
+	m.armIdleLocked(workspaceKey, sc)
 	m.mu.Unlock()
+	logging.For(logging.LSP).Infof("released the last holder of workspace=%s lang=%s (kept for %v)", workspacePath, language, m.idleTTLOrDefault())
+}
 
-	m.retire(workspaceKey, sc)
+// idleTTLOrDefault is the hold applied when the last holder leaves. A manager built without the
+// constructor (a test) gets the production hold rather than an instant retirement.
+func (m *ExtensionLSPManager) idleTTLOrDefault() time.Duration {
+	if m.idleTTL > 0 {
+		return m.idleTTL
+	}
+	return LSPIdleTTL
+}
+
+// armIdleLocked retires the connection when nobody has come back for it. Called with m.mu held; the timer's
+// callback takes m.mu like any other caller's, so no lock is held across it.
+func (m *ExtensionLSPManager) armIdleLocked(workspaceKey string, sc *sandboxClient) {
+	m.stopIdleLocked(sc)
+	sc.idle = time.AfterFunc(m.idleTTLOrDefault(), func() {
+		m.mu.Lock()
+		if m.clients[workspaceKey] != sc || sc.refs > 0 {
+			// A holder came back, or another connection took this key.
+			m.mu.Unlock()
+			return
+		}
+		sc.idle = nil
+		m.mu.Unlock()
+		m.retire(workspaceKey, sc)
+		logging.For(logging.LSP).Infof("retired the idle language server for workspace=%s lang=%s", sc.workspace, sc.language)
+	})
+}
+
+// stopIdleLocked cancels a pending retirement. Called with m.mu held.
+func (m *ExtensionLSPManager) stopIdleLocked(sc *sandboxClient) {
+	if sc.idle == nil {
+		return
+	}
+	sc.idle.Stop()
+	sc.idle = nil
 }
 
 // ensureSandbox makes sure the extension's container exists with the mounts this workspace needs,
 // recreating it when the mount set changed. It hands out no connection: consumers get their own from
 // ExtensionSandboxManager.StartSession().
+//
+// A recreation costs more than a container: the language server's build cache lives in that container
+// (GOCACHE and XDG_CACHE_HOME are container paths, never a host bind), so a needless recreation repays the
+// whole cold load the idle hold exists to avoid. Hence the comparison against the exact set a create records.
 func (m *ExtensionLSPManager) ensureSandbox(ext *extensions.Extension, workspacePath string, projectMounts map[string]string) error {
 	// The mounts a create would use are built first, so an existing sandbox can be compared against them.
 	wsContainer := containerWorkspacePath(workspacePath, projectMounts)
@@ -615,12 +671,66 @@ func (m *ExtensionLSPManager) SendToServer(ctx context.Context, process *LSPProc
 		return nil
 	}
 
+	if m.answerServerRequest(ctx, sc, response) {
+		return nil
+	}
+
 	response = translateURIsToHost(response, sc.workspace, sc.projectMounts)
 
 	m.deliverToRouter(response)
 	m.broadcastToSubscribers(response)
 
 	return nil
+}
+
+// serverRequestMethods are the requests a language server makes of its client. Each is answered
+// `result: null` and nothing is done with it: answering is what LSP asks of a client, and a server left
+// waiting reports nothing at all.
+var serverRequestMethods = map[string]bool{
+	"window/workDoneProgress/create": true,
+	"client/registerCapability":      true,
+	"client/unregisterCapability":    true,
+}
+
+// serverRequestReply is the answer a frame from the server owes, and whether it is a request at all. A
+// message with an id and a method is the server asking something of its client; an answer carries an id
+// and no method, so the two cannot be confused.
+func serverRequestReply(msg jsontext.Value) (jsontext.Value, bool) {
+	var req struct {
+		ID     *jsontext.Value `json:"id,omitzero"`
+		Method string          `json:"method,omitempty"`
+	}
+	if err := json.Unmarshal(msg, &req); err != nil || req.ID == nil || !serverRequestMethods[req.Method] {
+		return nil, false
+	}
+	reply, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      req.ID,
+		"result":  nil,
+	})
+	if err != nil {
+		return nil, false
+	}
+	return reply, true
+}
+
+// answerServerRequest replies to a request the language server itself sent, and reports whether the frame
+// was one it answers. Both consumers of a server's output call it, so a server request can never be
+// handed to a caller as the answer it was waiting for.
+func (m *ExtensionLSPManager) answerServerRequest(ctx context.Context, sc *sandboxClient, msg jsontext.Value) bool {
+	reply, ok := serverRequestReply(msg)
+	if !ok {
+		return false
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, lspSendTimeout)
+	defer cancel()
+	if err := sc.bridgeClient.LSPWrite(writeCtx, reply); err != nil {
+		logging.For(logging.LSP).Warnf("workspace=%s: the language server's request was not answered: %v",
+			sc.workspace, err)
+		return true
+	}
+	logging.For(logging.LSP).Debugf("workspace=%s: answered the language server's request", sc.workspace)
+	return true
 }
 
 // ServerMessageCh returns a channel that receives messages from LSP servers.
@@ -844,6 +954,11 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 	if len(response) == 0 {
 		return nil, fmt.Errorf("empty LSP response")
 	}
+	// The bridge hands back one frame, and a frame of the server's own choosing is not this call's
+	// answer. It is answered rather than swallowed, then reported: the caller's answer is gone.
+	if m.answerServerRequest(ctx, sc, response) {
+		return nil, fmt.Errorf("%s: the language server sent a request of its own instead of answering; ask again", method)
+	}
 
 	return translateURIsToHost(response, sc.workspace, sc.projectMounts), nil
 }
@@ -956,7 +1071,7 @@ func (m *ExtensionLSPManager) lspInitialize(ctx context.Context, sc *sandboxClie
 		"params":  map[string]any{},
 	}
 	notifyBytes, _ := json.Marshal(notify)
-	_ = sc.bridgeClient.LSPNotify(ctx, notifyBytes)
+	_ = sc.bridgeClient.LSPWrite(ctx, notifyBytes)
 
 	return nil
 }
@@ -1077,7 +1192,7 @@ func (m *ExtensionLSPManager) lspDidChange(ctx context.Context, sc *sandboxClien
 func (m *ExtensionLSPManager) lspNotify(ctx context.Context, sc *sandboxClient, notify map[string]any) error {
 	notifyBytes, _ := json.Marshal(notify)
 	translated := translateURIsToContainer(notifyBytes, sc.workspace, sc.projectMounts)
-	return sc.bridgeClient.LSPNotify(ctx, translated)
+	return sc.bridgeClient.LSPWrite(ctx, translated)
 }
 
 // firstEnabledLSP walks the enabled LSP extensions in store order and returns the first one pick answers
