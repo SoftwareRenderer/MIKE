@@ -10,8 +10,10 @@ import { EditorView, ViewPlugin, showTooltip, type PluginValue, type Tooltip, ty
 import { t } from '$lib/i18n';
 import { StateEffect, StateField, type Extension, type Text } from '@codemirror/state';
 import { sanitizeHTML } from '$lib/utils/sanitize';
+import { errorText } from '$lib/utils/error-text';
 import { LSPPlugin } from '@codemirror/lsp-client';
 import { inBox } from './hit-box';
+import { onServerBusyChange, serverBusy } from './lsp-connection-manager';
 import { identifierRange, pickDefinitionTarget, toLspPosition, type CharRange, type DefinitionTarget, type LspPosition } from './lsp-definition';
 
 // ─── Pure state machine ──────────────────────────────────────────────────────
@@ -144,6 +146,9 @@ export function reduceHover(state: HoverMachineState, input: HoverInput): HoverD
 
 // ─── Card ────────────────────────────────────────────────────────────────────
 
+/** HOVER_PLACEHOLDER is the status line before anything has been said about the wait — a glyph, so it is no catalog entry. */
+const HOVER_PLACEHOLDER = '…';
+
 /** RawMarkup is the shape of an LSP `Hover` payload that this file reads, held locally so the file carries no protocol dependency. */
 interface RawMarkup {
     contents?: unknown;
@@ -215,7 +220,7 @@ export class HoverCard {
         body.className = 'cm-lsp-action-card-body';
         this.status = document.createElement('div');
         this.status.className = 'cm-lsp-action-status';
-        this.status.textContent = '…';
+        this.status.textContent = HOVER_PLACEHOLDER;
         this.docs = document.createElement('div');
         this.docs.className = 'cm-lsp-action-docs cm-lsp-documentation';
         this.docs.hidden = true;
@@ -270,11 +275,6 @@ export class HoverCard {
         this.status.hidden = false;
     }
 
-    /** showConclusion states that the wait ended without an answer, and that sentence outlives the placeholder. */
-    showConclusion(text: string): void {
-        this.showWaiting(text);
-    }
-
     /** clearStatus hides the status line when the card has nothing to report. */
     clearStatus(): void {
         if (this.destroyed) return;
@@ -317,8 +317,6 @@ export interface LspHoverActionOptions {
     graceMs?: number;
     /** How long the bare placeholder is allowed to stand before it names the server. Default {@link DEFAULT_HOVER_WAITING}. */
     waitingMs?: number;
-    /** How long one request may take before the card says it will not be answered. Default {@link DEFAULT_HOVER_CEILING}. */
-    ceilingMs?: number;
     /** serverLabel names the server this card waits for. */
     serverLabel?: () => string;
     /** Whether a definition target can be jumped to from this editor. */
@@ -342,62 +340,86 @@ export const DEFAULT_HOVER_TIME = 500;
 export const DEFAULT_HOVER_GRACE = 500;
 
 /**
- * How long the placeholder waits alone before it says which server it is waiting for. It must speak
- * before the round trip's ceiling.
+ * How long the bare placeholder is allowed to stand before it says which server it is waiting for.
+ * Nothing else bounds the wait: the request's own timer does, and the card waits as long as it.
  *
- * @knipignore That it stays under the ceiling is asserted here, where both are visible.
+ * @knipignore The default and its fallback are asserted here, where the timing is visible.
  */
 export const DEFAULT_HOVER_WAITING = 700;
 
-/**
- * How long one hover/definition round trip may take before the card stops waiting on it. Under the
- * library's request timer and the bridge's, over the seconds a cold index needs.
- *
- * @knipignore That ordering is asserted here; only this file knows both ends.
- */
-export const DEFAULT_HOVER_CEILING = 8000;
-
 /** @knipignore The plugin reads one resolved record; the fallback per timing is asserted here. */
 export function resolveHoverTimings(
-    options: Pick<LspHoverActionOptions, 'hoverTime' | 'graceMs' | 'waitingMs' | 'ceilingMs'>,
-): { hoverTime: number; graceMs: number; waitingMs: number; ceilingMs: number } {
+    options: Pick<LspHoverActionOptions, 'hoverTime' | 'graceMs' | 'waitingMs'>,
+): { hoverTime: number; graceMs: number; waitingMs: number } {
     return {
         hoverTime: options.hoverTime ?? DEFAULT_HOVER_TIME,
         graceMs: options.graceMs ?? DEFAULT_HOVER_GRACE,
         waitingMs: options.waitingMs ?? DEFAULT_HOVER_WAITING,
-        ceilingMs: options.ceilingMs ?? DEFAULT_HOVER_CEILING,
     };
 }
 
-/** WaitStatus is the half of a card that a wait clock writes. */
 export interface WaitStatus {
     showWaiting(text: string): void;
-    showConclusion(text: string): void;
 }
 
 /**
- * Starts the two clocks a waiting card runs and returns the function that stops both. `live`
- * rejects a clock that fires for a card the pointer has left; the sentences are read when the
- * clock fires, so a server that introduces itself mid-hover is named by the name it gave.
+ * What a card's status line has earned to say: why nothing came, what the server says it is doing, and
+ * whether the plain wait has spoken.
  *
- * @knipignore The two clocks and their cancellation run under fake timers.
+ * @knipignore The unit lane states a card's whole wait in one of these.
  */
-export function armWaitClocks(
+export interface ReportedWait {
+    refusal: string;
+    busy: string;
+    waited: boolean;
+}
+
+/**
+ * statusSentence answers the one line a waiting card owes, newest reason first: the refuser's own words for
+ * why nothing came, then what the server says it is doing, then the plain wait. Nothing to say returns the
+ * placeholder rather than hiding the line, so a report that ended cannot leave a stale sentence behind.
+ *
+ * @knipignore The order of the three reasons is asserted directly.
+ */
+export function statusSentence(reported: ReportedWait, server: string): string {
+    if (reported.refusal !== '') return reported.refusal;
+    if (reported.busy !== '') return t('lsp.hoverBusy', { server, doing: reported.busy });
+    if (reported.waited) return t('lsp.hoverWaiting', { server });
+    return HOVER_PLACEHOLDER;
+}
+
+/**
+ * Starts the one clock a waiting card runs and returns the function that stops it. `live` rejects a clock
+ * that fired for a card the pointer left, and the sentence is read when the clock fires, so a server that
+ * introduces itself mid-hover is named by the name it gave.
+ *
+ * @knipignore The clock and its cancellation run under fake timers.
+ */
+export function armWaitSentence(
     card: WaitStatus,
-    timings: { waitingMs: number; ceilingMs: number },
-    sentences: { waiting: () => string; noAnswer: () => string },
+    waitingMs: number,
+    waiting: () => string,
     live: () => boolean,
 ): () => void {
-    const waiting = setTimeout(() => {
-        if (live()) card.showWaiting(sentences.waiting());
-    }, timings.waitingMs);
-    const ceiling = setTimeout(() => {
-        if (live()) card.showConclusion(sentences.noAnswer());
-    }, timings.ceilingMs);
-    return () => {
-        clearTimeout(waiting);
-        clearTimeout(ceiling);
-    };
+    const timer = setTimeout(() => {
+        if (live()) card.showWaiting(waiting());
+    }, waitingMs);
+    return () => clearTimeout(timer);
+}
+
+/**
+ * failureSentence is why a request ended with no answer, in the words of whoever refused it. A JSON-RPC
+ * error frame carries `message` on a plain object, which `String` would print as `[object Object]`. The
+ * empty string means nobody gave a cause, so the card closes instead of guessing one.
+ *
+ * @knipignore The three shapes and the empty answer are asserted directly.
+ */
+export function failureSentence(e: unknown): string {
+    if (e && typeof e === 'object' && !(e instanceof Error)) {
+        const message = (e as { message?: unknown }).message;
+        return typeof message === 'string' ? message.trim() : '';
+    }
+    return errorText(e).trim();
 }
 
 /** HoverRequestParams is `TextDocumentPositionParams`, shaped locally so this file carries no protocol dependency. */
@@ -510,8 +532,10 @@ class LspHoverValue implements PluginValue {
     private seq = 0;
     /** Requests the current card is still waiting on, so abandoning it can tell the server. */
     private waits: { client: LSPPlugin['client']; params: HoverRequestParams }[] = [];
-    /** Stops the two clocks the card on screen runs, if it is still waiting. */
-    private stopWaits: (() => void) | null = null;
+    private stopWait: (() => void) | null = null;
+    private busyWatch: (() => void) | null = null;
+    /** Why the card on screen is still waiting. */
+    private reported: ReportedWait = { refusal: '', busy: '', waited: false };
     private lastPlugin: LSPPlugin | null = null;
     /** pointer is the position the card last saw, which classifies a scroll. */
     private pointer: { x: number; y: number } | null = null;
@@ -553,6 +577,7 @@ class LspHoverValue implements PluginValue {
         this.destroyed = true;
         this.clearTimers();
         this.cancelWaits();
+        this.stopBusyWatch();
         this.view.dom.removeEventListener('mousemove', this.onMouseMove);
         this.view.dom.removeEventListener('mouseleave', this.onMouseLeave);
         this.view.scrollDOM.removeEventListener('scroll', this.onScroll);
@@ -637,22 +662,48 @@ class LspHoverValue implements PluginValue {
     private clearTimers(): void {
         this.clearTimer('arm');
         this.clearTimer('grace');
-        this.stopWaitClocks();
+        this.stopWaitSentence();
     }
 
-    private startWaitClocks(card: HoverCard, seq: number): void {
-        this.stopWaitClocks();
-        this.stopWaits = armWaitClocks(
+    private startWaitSentence(card: HoverCard, seq: number): void {
+        this.stopWaitSentence();
+        this.stopWait = armWaitSentence(
             card,
-            this.opts,
-            { waiting: () => t('lsp.hoverWaiting', { server: this.serverLabel() }), noAnswer: this.noAnswerText },
+            this.opts.waitingMs,
+            () => {
+                this.reported.waited = true;
+                return t('lsp.hoverWaiting', { server: this.serverLabel() });
+            },
             () => this.live(card, seq),
         );
     }
 
-    private stopWaitClocks(): void {
-        this.stopWaits?.();
-        this.stopWaits = null;
+    /** A server loading a big package answers late, not never, and its own report is the line to show. */
+    private watchBusy(card: HoverCard, seq: number, docUri: string): void {
+        this.stopBusyWatch();
+        this.reported.busy = serverBusy(docUri);
+        this.busyWatch = onServerBusyChange(() => {
+            if (!this.live(card, seq)) return;
+            const next = serverBusy(docUri);
+            if (next === this.reported.busy) return;
+            this.reported.busy = next;
+            this.paintStatus(card);
+        });
+    }
+
+    private stopBusyWatch(): void {
+        this.busyWatch?.();
+        this.busyWatch = null;
+    }
+
+    /** paintStatus is the only writer of the status line, and the sentence is always `statusSentence`'s. */
+    private paintStatus(card: HoverCard): void {
+        card.showWaiting(statusSentence(this.reported, this.serverLabel()));
+    }
+
+    private stopWaitSentence(): void {
+        this.stopWait?.();
+        this.stopWait = null;
     }
 
     /** serverLabel answers with the name the server introduced itself by. */
@@ -660,8 +711,6 @@ class LspHoverValue implements PluginValue {
         const label = this.opts.serverLabel?.() ?? '';
         return label.trim() === '' ? t('lsp.hoverServerUnknown') : label;
     }
-
-    private noAnswerText = (): string => t('lsp.hoverNoAnswer', { server: this.serverLabel() });
 
     /**
      * cancelWaits tells the server to stop computing answers this card will never show. A server
@@ -689,10 +738,11 @@ class LspHoverValue implements PluginValue {
         // A dwell elapse destroys a card still on screen rather than leaving a second tooltip.
         this.card?.destroy();
         this.cancelWaits();
-        this.stopWaitClocks();
+        this.stopWaitSentence();
         const card = new HoverCard(target => this.opts.onJump(target));
         this.card = card;
         this.seq++;
+        this.reported = { refusal: '', busy: '', waited: false };
         const seq = this.seq;
         const tooltip: Tooltip = {
             pos: token.from,
@@ -701,7 +751,9 @@ class LspHoverValue implements PluginValue {
             create: () => card.asTooltipView(),
         };
         this.view.dispatch({ effects: setHoverCard.of(tooltip) });
-        this.startWaitClocks(card, seq);
+        this.startWaitSentence(card, seq);
+        this.watchBusy(card, seq, plugin.uri);
+        this.paintStatus(card);
         this.fill(plugin, token, card, seq);
     }
 
@@ -713,7 +765,8 @@ class LspHoverValue implements PluginValue {
     private closeCard(): void {
         this.card?.destroy();
         this.card = null;
-        this.stopWaitClocks();
+        this.stopWaitSentence();
+        this.stopBusyWatch();
         this.cancelWaits();
         if (!this.view.state.field(hoverCardField)) return;
         if (this.inUpdate) {
@@ -730,23 +783,48 @@ class LspHoverValue implements PluginValue {
     }
 
     /**
-     * fill asks about one identifier and fills the card as the answers come. Each half paints on
-     * its own clock: documentation must not wait on a definition still being computed.
+     * fill asks about one identifier and fills the card as the answers come: each half paints on its own
+     * clock, and documentation never waits on a definition. The definition is asked only once the
+     * documentation has settled — a server still loading its project answers neither, and one request in its
+     * queue loads faster than two.
      */
     private fill(plugin: LSPPlugin, token: CharRange, card: HoverCard, seq: number): void {
-        const state = { docs: false, definition: false, failed: false, shown: false };
+        const state = { docs: false, definition: false, shown: false };
         const finish = (): void => {
             if (!this.live(card, seq)) return;
-            this.stopWaitClocks();
+            this.stopWaitSentence();
             if (state.shown) {
                 card.clearStatus();
                 return;
             }
             // The other half has not answered and may still have something to show.
             if (!state.docs || !state.definition) return;
-            if (state.failed) card.showConclusion(this.noAnswerText());
-            // Neither half has anything to show, so the card closes rather than holding an empty box.
+            // With nothing said by either half the card closes rather than holding an empty box.
+            if (this.reported.refusal !== '') this.paintStatus(card);
             else this.feed({ type: 'dismiss' });
+        };
+        /** The sentence is the refuser's, and the first refusal wins: it is the one the reader saw first. */
+        const refuse = (e: unknown): void => {
+            if (!this.reported.refusal) this.reported.refusal = failureSentence(e);
+            finish();
+        };
+        const askDefinition = (): void => {
+            if (!this.live(card, seq)) return;
+            this.requestDefinition(plugin, token).then(
+                target => {
+                    state.definition = true;
+                    const jumpable = !!target && (this.opts.canJump ? this.opts.canJump(target) : true);
+                    if (jumpable && target && this.live(card, seq)) {
+                        state.shown = true;
+                        card.showAction(target);
+                    }
+                    finish();
+                },
+                e => {
+                    state.definition = true;
+                    refuse(e);
+                },
+            );
         };
         this.requestDocs(plugin, token).then(
             html => {
@@ -756,27 +834,12 @@ class LspHoverValue implements PluginValue {
                     card.showDocs(html);
                 }
                 finish();
+                askDefinition();
             },
-            () => {
+            e => {
                 state.docs = true;
-                state.failed = true;
-                finish();
-            },
-        );
-        this.requestDefinition(plugin, token).then(
-            target => {
-                state.definition = true;
-                const jumpable = !!target && (this.opts.canJump ? this.opts.canJump(target) : true);
-                if (jumpable && target && this.live(card, seq)) {
-                    state.shown = true;
-                    card.showAction(target);
-                }
-                finish();
-            },
-            () => {
-                state.definition = true;
-                state.failed = true;
-                finish();
+                refuse(e);
+                askDefinition();
             },
         );
     }

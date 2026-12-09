@@ -226,6 +226,18 @@ func (s *lspSession) send(ctx context.Context, raw jsontext.Value) ([]byte, erro
 	}
 }
 
+// write delivers one JSON-RPC message to the language server's stdin and waits for nothing. The
+// notification path needs this rather than send(): a reply to a request the server made carries an `id`,
+// and send() would register it as a pending request and wait for a response that a reply never causes.
+func (s *lspSession) write(raw jsontext.Value) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return fmt.Errorf("lsp session closed")
+	}
+	return sendJSONRPC(s.stdin, raw)
+}
+
 // close stops the language server process of this session.
 func (s *lspSession) close() {
 	s.mu.Lock()
@@ -336,9 +348,9 @@ func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
 	_ = h.writeFrame(out, result)
 }
 
-// handleLSPNotify forwards one LSP notification frame to the language server. No response is
-// expected.
-func (h *handler) handleLSPNotify(frame *protocol.Frame) {
+// handleLSPWrite forwards one LSP message frame to the language server and answers nothing: the frame is
+// a notification, or a reply to a request the server made itself.
+func (h *handler) handleLSPWrite(frame *protocol.Frame) {
 	defer h.recoverPanic(nil, 0)
 	// The payload layout is [method:1][reserved:1][jsonLen:4][json:params].
 	if len(frame.Payload) < 6 {
@@ -372,7 +384,7 @@ func (h *handler) handleLSPNotify(frame *protocol.Frame) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_, _ = lsp.session.send(ctx, p.Raw) // send() handles notifications correctly
+	if err := lsp.session.write(p.Raw); err != nil {
+		logging.For(logging.Bridge).Infof("lsp: write dropped: %v", err)
+	}
 }

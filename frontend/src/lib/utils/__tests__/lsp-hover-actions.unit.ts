@@ -6,17 +6,19 @@ import {
     hoverDocsHTML,
     isJumpModifier,
     resolveHoverTimings,
-    armWaitClocks,
+    armWaitSentence,
+    failureSentence,
     remember,
+    statusSentence,
     DEFAULT_HOVER_TIME,
     DEFAULT_HOVER_GRACE,
     DEFAULT_HOVER_WAITING,
-    DEFAULT_HOVER_CEILING,
     HoverCard,
     type HoverEffect,
     type HoverInput,
     type HoverMachineState,
     type HoverZone,
+    type ReportedWait,
 } from '../lsp-hover-actions';
 import type { DefinitionTarget } from '../lsp-definition';
 import type { LSPPlugin } from '@codemirror/lsp-client';
@@ -391,7 +393,6 @@ describe('resolveHoverTimings', () => {
             hoverTime: DEFAULT_HOVER_TIME,
             graceMs: DEFAULT_HOVER_GRACE,
             waitingMs: DEFAULT_HOVER_WAITING,
-            ceilingMs: DEFAULT_HOVER_CEILING,
         });
     });
 
@@ -400,35 +401,32 @@ describe('resolveHoverTimings', () => {
             hoverTime: 0,
             graceMs: 120,
             waitingMs: DEFAULT_HOVER_WAITING,
-            ceilingMs: DEFAULT_HOVER_CEILING,
         });
     });
 
-    it('puts the ceiling under the library\'s own request timer', () => {
-        // The card's ceiling is the shorter timer, so the card answers before the library's request
-        // timer does.
-        expect(DEFAULT_HOVER_WAITING).toBeLessThan(DEFAULT_HOVER_CEILING);
-        expect(DEFAULT_HOVER_CEILING).toBeLessThan(30000);
+    it('runs no deadline of its own, so the request timer is the only one', () => {
+        // A timing this file invents ends a wait the language server is still winning: gopls loads a cold
+        // package in 13s and answers the hover right after.
+        expect(Object.keys(resolveHoverTimings({}))).toEqual(['hoverTime', 'graceMs', 'waitingMs']);
+        expect(DEFAULT_HOVER_WAITING).toBeLessThan(30000);
     });
 });
 
-describe('armWaitClocks — the card never stands on a bare placeholder', () => {
-    /** fakeCard is the card as the clocks see it: two sentences, no DOM. */
+describe('armWaitSentence — the card never stands on a bare placeholder', () => {
+    /** fakeCard is the card as the wait sees it: one sentence, no DOM. */
     function fakeCard() {
         const said: string[] = [];
         return {
             said,
             showWaiting: (text: string) => said.push(`waiting:${text}`),
-            showConclusion: (text: string) => said.push(`conclusion:${text}`),
         };
     }
-    const sentences = { waiting: () => 'waiting', noAnswer: () => 'no-answer' };
 
     it('names the server once the placeholder has been up long enough to look like a stall', () => {
         vi.useFakeTimers();
         try {
             const card = fakeCard();
-            armWaitClocks(card, { waitingMs: 700, ceilingMs: 8000 }, sentences, () => true);
+            armWaitSentence(card, 700, () => 'waiting', () => true);
             vi.advanceTimersByTime(699);
             expect(card.said).toEqual([]);
             vi.advanceTimersByTime(1);
@@ -438,59 +436,81 @@ describe('armWaitClocks — the card never stands on a bare placeholder', () => 
         }
     });
 
-    it('says the answer is not coming at the ceiling', () => {
+    it('keeps waiting past any round trip a cold index needs', () => {
+        // Nothing the card decides ends a wait: only the request settling does, and gopls takes 13s to
+        // load a cold package before it answers at all.
         vi.useFakeTimers();
         try {
             const card = fakeCard();
-            armWaitClocks(card, { waitingMs: 700, ceilingMs: 8000 }, sentences, () => true);
-            vi.advanceTimersByTime(8000);
-            expect(card.said).toEqual(['waiting:waiting', 'conclusion:no-answer']);
+            armWaitSentence(card, 700, () => 'waiting', () => true);
+            vi.advanceTimersByTime(60_000);
+            expect(card.said).toEqual(['waiting:waiting']);
         } finally {
             vi.useRealTimers();
         }
     });
 
-    it('says nothing about a card the pointer has left', () => {
+    it('says nothing to a card the pointer has left', () => {
         vi.useFakeTimers();
         try {
             const card = fakeCard();
-            let live = true;
-            armWaitClocks(card, { waitingMs: 700, ceilingMs: 8000 }, sentences, () => live);
-            live = false;
-            vi.advanceTimersByTime(8000);
+            const live = false;
+            armWaitSentence(card, 700, () => 'waiting', () => live);
+            vi.advanceTimersByTime(60_000);
             expect(card.said).toEqual([]);
         } finally {
             vi.useRealTimers();
         }
     });
 
-    it('stops both clocks when the returned function is called', () => {
+    it('stops the clock when the returned function is called', () => {
         vi.useFakeTimers();
         try {
             const card = fakeCard();
-            const stop = armWaitClocks(card, { waitingMs: 700, ceilingMs: 8000 }, sentences, () => true);
+            const stop = armWaitSentence(card, 700, () => 'waiting', () => true);
             vi.advanceTimersByTime(699);
             stop();
-            vi.advanceTimersByTime(8000);
+            vi.advanceTimersByTime(60_000);
             expect(card.said).toEqual([]);
         } finally {
             vi.useRealTimers();
         }
     });
 
-    it('reads the sentences when a clock fires, not when it is armed', () => {
+    it('reads the sentence when the clock fires, not when it is armed', () => {
         // A server that introduces itself after the pointer arrives is named by the name it gave.
         vi.useFakeTimers();
         try {
             let name = 'the language server';
             const card = fakeCard();
-            armWaitClocks(card, { waitingMs: 700, ceilingMs: 8000 }, { waiting: () => name, noAnswer: () => name }, () => true);
+            armWaitSentence(card, 700, () => name, () => true);
             name = 'gopls';
-            vi.advanceTimersByTime(8000);
-            expect(card.said).toEqual(['waiting:gopls', 'conclusion:gopls']);
+            vi.advanceTimersByTime(700);
+            expect(card.said).toEqual(['waiting:gopls']);
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe('failureSentence — a refusal is said in the refuser\'s words', () => {
+    it('reads the message off a JSON-RPC error frame', () => {
+        // The library rejects with the frame's error object; String() of it would print [object Object].
+        expect(failureSentence({ code: -32000, message: 'the language server stopped' })).toBe(
+            'the language server stopped',
+        );
+    });
+
+    it('reads the message off a thrown Error', () => {
+        expect(failureSentence(new Error('Client not connected'))).toBe('Client not connected');
+    });
+
+    it('says nothing when the refusal said nothing', () => {
+        // An empty sentence means the card has no cause to show, so it closes instead. A blank message is
+        // blank: the card would otherwise paint the spaces and look like an answer arrived.
+        expect(failureSentence({ code: 1 })).toBe('');
+        expect(failureSentence({ code: 1, message: '   ' })).toBe('');
+        expect(failureSentence(null)).toBe('');
     });
 });
 
@@ -519,6 +539,33 @@ describe('remember — one token\'s request is retryable after it fails', () => 
     });
 });
 
+describe('statusSentence — the one line a waiting card owes', () => {
+    const idle: ReportedWait = { refusal: '', busy: '', waited: false };
+
+    it('is the bare placeholder until the wait has earned a sentence', () => {
+        expect(statusSentence(idle, 'gopls')).toBe('…');
+    });
+
+    it('quotes what the server said it was doing, in its words', () => {
+        // gopls says "Loading packages..." over `$/progress` while a cold project loads; the card repeats it.
+        expect(statusSentence({ ...idle, busy: 'Loading packages...', waited: true }, 'gopls')).toBe(
+            t('lsp.hoverBusy', { server: 'gopls', doing: 'Loading packages...' }),
+        );
+    });
+
+    it('returns to the plain wait once the server stops reporting', () => {
+        expect(statusSentence({ ...idle, busy: '', waited: true }, 'gopls')).toBe(
+            t('lsp.hoverWaiting', { server: 'gopls' }),
+        );
+    });
+
+    it('prefers why nothing came over what the server is doing', () => {
+        expect(
+            statusSentence({ refusal: 'the language server stopped', busy: 'Loading packages...', waited: true }, 'gopls'),
+        ).toBe('the language server stopped');
+    });
+});
+
 describe('HoverCard — the status line', () => {
     const status = (card: HoverCard) => card.dom.querySelector('.cm-lsp-action-status') as HTMLElement;
 
@@ -530,11 +577,10 @@ describe('HoverCard — the status line', () => {
         card.showWaiting('Waiting for gopls…');
         expect(status(card).textContent).toBe(t('lsp.hoverWaiting', { server: 'gopls' }));
         expect(status(card).hidden).toBe(false);
-
-        card.showConclusion('gopls did not answer');
-        expect(status(card).textContent).toBe(t('lsp.hoverNoAnswer', { server: 'gopls' }));
-        expect(status(card).hidden).toBe(false);
     });
+
+    // Which sentence the line earns is `statusSentence`'s and `failureSentence`'s test above; the card only
+    // writes what it is handed.
 
     it('collapses the status line once documentation arrives', () => {
         const card = new HoverCard(() => {});

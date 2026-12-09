@@ -2140,6 +2140,9 @@ const catalog = {
     // ── CommitDiffOverlay ──
     'diff.loadingDiff': 'Loading diff...',
     'diff.noChangesInCommit': 'No changes in this commit',
+    // The commit panel's files have no section heading, so its bulk control names none.
+    'diff.collapseAllFiles': 'Collapse all files',
+    'diff.expandAllFiles': 'Expand all files',
     'diff.binaryFile': 'Binary file',
     'diff.deletedFile': 'Deleted file',
     'diff.showAllChanges': 'Show all changes',
@@ -2335,7 +2338,7 @@ const catalog = {
     'lsp.symbolTimeout': 'LSP symbol request timeout',
     'lsp.goToDefinition': 'Go to Definition',
     'lsp.hoverWaiting': 'Waiting for {server}…',
-    'lsp.hoverNoAnswer': '{server} did not answer',
+    'lsp.hoverBusy': '{server}: {doing}',
     'lsp.hoverServerUnknown': 'the language server',
     'lsp.definitionOutsideTask': 'Definition is outside this task workspace',
     'lsp.definitionOutsideProject': 'Definition is outside this project workspace',

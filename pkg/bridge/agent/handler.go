@@ -156,9 +156,10 @@ func (h *handler) handleConn(in io.Reader, out io.Writer) error {
 
 		switch frame.Type {
 		case protocol.TypeNotification:
-			// A notification carries no request to answer, for example an LSP initialized or didOpen.
+			// A notification carries no request to answer, for example an LSP initialized or didOpen,
+			// or a reply to a request the language server made.
 			if method == protocol.MethodLSP {
-				go h.handleLSPNotify(frame)
+				go h.handleLSPWrite(frame)
 			}
 			continue
 
