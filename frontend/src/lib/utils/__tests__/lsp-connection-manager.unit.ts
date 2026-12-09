@@ -413,3 +413,78 @@ describe('LSP connection manager — message routing', () => {
     });
   });
 });
+
+/**
+ * progressFeed drives the recording in one `SharedLSPConnection` and answers for it: the sentence a
+ * waiting card would read for a file, and the two events that change it.
+ */
+function progressFeed(workspaces: string[]) {
+  const mgr = new SharedLSPConnection();
+  const internals = mgr as unknown as {
+    channels: Map<number, Channel>;
+    dispatchMessage(data: unknown): void;
+  };
+  internals.channels = new Map(
+    workspaces.map((workspace, i) => [i + 1, { id: i + 1, workspace, handler: null }] as [number, Channel]),
+  );
+  return {
+    report(value: unknown): void {
+      internals.dispatchMessage(JSON.stringify({ jsonrpc: '2.0', method: '$/progress', params: { token: 'tok1', value } }));
+    },
+    /** What a card over this file would be told. */
+    sentenceFor: (file: string): string => mgr.busyReport(`file://${file}`),
+    /** The socket falling over, which is how a report goes missing without an `end`. */
+    dropSocket(): void {
+      mgr.close();
+    },
+    watch: (fn: () => void): (() => void) => mgr.watchBusy(fn),
+  };
+}
+
+describe('the server report a waiting card reads', () => {
+  it('quotes the server while it works', () => {
+    const feed = progressFeed(['/tmp/project']);
+    feed.report({ kind: 'begin', title: 'Packages', message: 'Loading packages...' });
+    expect(feed.sentenceFor('/tmp/project/main.go')).toBe('Loading packages...');
+  });
+
+  it('takes the title when the message is blank', () => {
+    const feed = progressFeed(['/tmp/project']);
+    feed.report({ kind: 'report', title: 'Indexing', message: '   ' });
+    expect(feed.sentenceFor('/tmp/project/main.go')).toBe('Indexing');
+  });
+
+  it('has nothing to say once the server says it ended', () => {
+    const feed = progressFeed(['/tmp/project']);
+    feed.report({ kind: 'begin', message: 'Loading packages...' });
+    feed.report({ kind: 'end' });
+    expect(feed.sentenceFor('/tmp/project/main.go')).toBe('');
+  });
+
+  it('has nothing to say after a socket drop, which may have missed the end', () => {
+    const feed = progressFeed(['/tmp/project']);
+    feed.report({ kind: 'begin', message: 'Loading packages...' });
+    feed.dropSocket();
+    expect(feed.sentenceFor('/tmp/project/main.go')).toBe('');
+  });
+
+  it('has nothing to say about a document no channel of this socket owns', () => {
+    const feed = progressFeed(['/tmp/project']);
+    feed.report({ kind: 'begin', message: 'Loading packages...' });
+    expect(feed.sentenceFor('/tmp/other/main.go')).toBe('');
+  });
+
+  it('wakes a watcher only when the sentence changes', () => {
+    const feed = progressFeed(['/tmp/project']);
+    let wakes = 0;
+    const stop = feed.watch(() => wakes++);
+    feed.report({ kind: 'begin', message: 'Loading packages...' });
+    feed.report({ kind: 'report', message: 'Loading packages...' });
+    expect(wakes).toBe(1);
+    feed.report({ kind: 'end' });
+    expect(wakes).toBe(2);
+    stop();
+    feed.report({ kind: 'begin', message: 'Loading packages...' });
+    expect(wakes).toBe(2);
+  });
+});

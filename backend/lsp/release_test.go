@@ -2,8 +2,10 @@ package lsp
 
 import (
 	"testing"
+	"time"
 
 	"mike/backend/extensions"
+	"mike/pkg/bridge"
 
 	"github.com/coder/websocket"
 
@@ -13,12 +15,12 @@ import (
 // TestReleaseHandsTheConnectionBackOnlyToTheLastHolder guards the rule that keeps a turn's
 // diagnostics pass from cutting the editor's language server out from under it: there is one
 // connection per (workspace, language), every holder that can outlive a call takes a reference,
-// and only the last one to hand it back gets to destroy it.
+// and only the last one to hand it back starts its retirement.
 //
 // GetOrCreate does the counting on the live path; setting refs directly here stands in for the
 // extension sandbox a real GetOrCreate would have to start.
 func TestReleaseHandsTheConnectionBackOnlyToTheLastHolder(t *testing.T) {
-	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}}
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: time.Hour}
 	key := processKey("/work/tree", "go")
 	m.clients[key] = newSandboxClient(nil, "/work/tree", "go", "gopls", nil)
 
@@ -27,13 +29,93 @@ func TestReleaseHandsTheConnectionBackOnlyToTheLastHolder(t *testing.T) {
 	m.mu.Unlock()
 
 	m.Release("/work/tree", "go")
-	if _, ok := m.clients[key]; !ok {
+	m.mu.Lock()
+	_, ok := m.clients[key]
+	refs := m.clients[key].refs
+	m.mu.Unlock()
+	if !ok {
 		t.Fatal("Release destroyed a connection another holder was still reading")
 	}
+	if refs != 1 {
+		t.Errorf("refs = %d after one holder handed back, want 1", refs)
+	}
+
+	// The last one out starts the idle clock rather than destroying the server: the next file open takes
+	// the one that already loaded the project.
+	m.Release("/work/tree", "go")
+	m.mu.Lock()
+	kept := m.clients[key] != nil
+	m.mu.Unlock()
+	if !kept {
+		t.Error("the last holder's Release destroyed the server the next file open would have taken")
+	}
+}
+
+// TestIdleTTLRetiresTheServerNobodyHolds: the last holder leaves the language server up so the next open
+// does not repay a cold start, and a server nobody comes back for still goes away, sandbox reference and
+// all.
+func TestIdleTTLRetiresTheServerNobodyHolds(t *testing.T) {
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
+	key := processKey("/work/tree", "go")
+	m.clients[key] = newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 
 	m.Release("/work/tree", "go")
-	if _, ok := m.clients[key]; ok {
-		t.Error("the last holder's Release left the connection in place: nobody uses it, and the extension sandbox is owed back")
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		m.mu.Lock()
+		_, ok := m.clients[key]
+		m.mu.Unlock()
+		if !ok {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Error("the connection nobody holds was never retired: its sandbox reference is stranded")
+}
+
+// TestIdleTTLIsCancelledByAHolder: a file reopened within the TTL takes the server that already loaded the
+// project, and must not find it gone a moment later.
+func TestIdleTTLIsCancelledByAHolder(t *testing.T) {
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
+	key := processKey("/work/tree", "go")
+	installed := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
+	m.clients[key] = installed
+
+	m.Release("/work/tree", "go") // the last holder out: retirement armed
+	if m.liveClient(key, true) == nil {
+		t.Fatal("the reopened file found no server to take")
+	}
+
+	time.Sleep(200 * time.Millisecond)
+	m.mu.Lock()
+	_, ok := m.clients[key]
+	refs := installed.refs
+	m.mu.Unlock()
+	if !ok {
+		t.Error("a holder that came back within the TTL lost the server anyway")
+	}
+	if refs != 1 {
+		t.Errorf("refs = %d, want the one holder that came back", refs)
+	}
+}
+
+// TestCloseStopsPendingIdleRetirements: Close retires every connection itself, so a retirement still armed
+// at that moment would fire at a connection the manager had already handed back.
+func TestCloseStopsPendingIdleRetirements(t *testing.T) {
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, done: make(chan struct{}), idleTTL: time.Hour}
+	key := processKey("/work/tree", "go")
+	sc := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
+	m.clients[key] = sc
+
+	m.Release("/work/tree", "go")
+	m.Close()
+
+	m.mu.Lock()
+	idle := sc.idle
+	m.mu.Unlock()
+	if idle != nil {
+		t.Error("Close left an idle retirement armed for a connection it had already retired")
 	}
 }
 

@@ -42,6 +42,27 @@
         if (core.diffCommit) commitDiff.load();
     });
 
+    // Starts the language servers this project's own files need, in the background; the rules are in
+    // $lib/services/lsp-warmth.ts. The import is dynamic: statically this screen reaches CodeMirror through
+    // the LSP client, and scripts/boot-graph.ts refuses that in an entry chunk.
+    $effect(() => {
+        const id = projectId;
+        const path = projectPath;
+        if (!id || !path) return;
+        let release: (() => void) | null = null;
+        let cancelled = false;
+        import('$lib/services/lsp-warmth')
+            .then(warmth => {
+                if (cancelled) return;
+                release = warmth.warmWorkspace({ projectId: id, taskId, projectPath: path, containerPath });
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+            release?.();
+        };
+    });
+
 </script>
 
 {#if isMobile && !changesOpen && !core.editorFullscreen}

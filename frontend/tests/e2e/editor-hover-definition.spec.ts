@@ -29,8 +29,8 @@ const CALLER = 'caller.go';
 const TARGET = 'target.go';
 
 // caller.go: `Helper` is defined in this file and `Alpha` in target.go. `Documented` is the symbol the
-// fake gives long, rule-filled documentation, `Stalled` the one the fake never answers, and `LateDoc` the
-// one it answers late.
+// fake gives long, rule-filled documentation, `Stalled` the one the fake never answers, `LateDoc` the one it
+// answers late, and `Loading` the one it reports itself busy over before answering it late.
 //   1 package hover
 //   2
 //   3 func Helper() int { return 2 }
@@ -44,6 +44,8 @@ const TARGET = 'target.go';
 //  11 func Stalled() int { return 4 }
 //  12
 //  13 func LateDoc() int { return 5 }
+//  14
+//  15 func Loading() int { return 6 }
 const CALLER_SRC = `package hover
 
 func Helper() int { return 2 }
@@ -57,6 +59,8 @@ func Documented() int { return 3 }
 func Stalled() int { return 4 }
 
 func LateDoc() int { return 5 }
+
+func Loading() int { return 6 }
 `;
 
 const TARGET_SRC = `package hover
@@ -103,6 +107,14 @@ const FAKE_LSP_INIT = (targetPath: string) => {
      */
     const LATE_DOC_MS = 2500;
     const LATE_DEF_MS = 6000;
+
+    /**
+     * `Loading` reports itself busy the moment its documentation is asked for, ends that report after
+     * PROGRESS_END_MS and answers after PROGRESS_ANSWER_MS, so the card has to walk through the server's own
+     * sentence, back to the plain wait, and into the answer.
+     */
+    const PROGRESS_END_MS = 2500;
+    const PROGRESS_ANSWER_MS = 3200;
 
     class FakeSocket extends EventTarget {
         /** Only `readyState`, `send`, `close`, `onmessage` and the event target are used — that is the whole
@@ -155,6 +167,13 @@ const FAKE_LSP_INIT = (targetPath: string) => {
             this.post({ jsonrpc: '2.0', method, params, ...(ch != null ? { _ch: ch } : {}) });
         }
 
+        /** progress is the shape gopls uses to say what it is doing: a token, and a value that begins, reports or ends. */
+        private progress(ch: number | undefined, message: string, endAfterMs: number): void {
+            const token = 'progress-' + Math.random().toString(36).slice(2);
+            this.notify('$/progress', { token, value: { kind: 'begin', title: 'Setting up workspace', message } }, ch);
+            setTimeout(() => this.notify('$/progress', { token, value: { kind: 'end' } }, ch), endAfterMs);
+        }
+
         /** wordAt gives the identifier at an LSP position, the way a server reads it. */
         private wordAt(uri: string, line: number, character: number): string {
             const text = this.docs.get(uri);
@@ -202,11 +221,17 @@ const FAKE_LSP_INIT = (targetPath: string) => {
                     const { line, character } = params.position;
                     const word = this.wordAt(params.textDocument.uri, line, character);
                     if (word === 'Stalled') {
-                        // Nothing answers it; only the card's own ceiling ends the wait.
+                        // Nothing answers it, and nothing ends the wait but the client's own request timer.
                         return;
                     }
                     if (word === 'LateDoc') {
                         setTimeout(() => this.reply(msg, { contents: { kind: 'markdown', value: '```go\nfunc LateDoc() int\n```\n\nThe documentation arrived while the definition was still being computed.' } }), LATE_DOC_MS);
+                        return;
+                    }
+                    if (word === 'Loading') {
+                        // The card quotes this report instead of naming a wait of its own.
+                        this.progress(msg._ch, 'Loading packages...', PROGRESS_END_MS);
+                        setTimeout(() => this.reply(msg, { contents: { kind: 'markdown', value: '```go\nfunc Loading() int\n```\n\nThe answer came after the server said it had stopped.' } }), PROGRESS_ANSWER_MS);
                         return;
                     }
                     if (word === 'Documented') {
@@ -228,7 +253,8 @@ const FAKE_LSP_INIT = (targetPath: string) => {
                     const uri = params.textDocument.uri;
                     const word = this.wordAt(uri, line, character);
                     if (word === 'Stalled') {
-                        // Neither half is answered, so an abandoned hover has two requests to cancel.
+                        // The card asks for the definition only once the documentation has settled, so an
+                        // abandoned hover has the one request to cancel.
                         return;
                     }
                     if (word === 'LateDoc') {
@@ -251,6 +277,12 @@ const FAKE_LSP_INIT = (targetPath: string) => {
                     return;
                 }
                 case 'textDocument/documentSymbol':
+                    // One symbol only the server knows. The outline listing it is the proof the outline's
+                    // source is the server's answer and not the editor's own parse.
+                    if (String(params.textDocument.uri).endsWith('caller.go')) {
+                        this.reply(msg, [{ name: 'ServerOnlyDeclaration', kind: 12, range: { start: { line: 14, character: 0 }, end: { line: 14, character: 30 } }, selectionRange: { start: { line: 14, character: 5 }, end: { line: 14, character: 26 } } }]);
+                        return;
+                    }
                     this.reply(msg, []);
                     return;
                 default:
@@ -529,7 +561,7 @@ test.describe.serial('Editor go-to-definition hover + Ctrl/Cmd+Click', () => {
 
     // ── What the card does while it waits ────────────────────────────────────
 
-    test('a request the server never answers ends on a sentence, never on a placeholder', async ({ page }) => {
+    test('a request the server never answers keeps waiting, and keeps saying so', async ({ page }) => {
         await openCaller(page);
 
         const spot = await coordsOf(page, 'Stalled()');
@@ -537,10 +569,12 @@ test.describe.serial('Editor go-to-definition hover + Ctrl/Cmd+Click', () => {
         await expect(page.locator(CARD)).toBeVisible({ timeout: 10000 });
         const status = page.locator('.cm-lsp-action-status');
 
-        // The placeholder is a moment: the wait gets a name, and the non-answer gets a sentence.
-        await expect(status).toContainText('Waiting for fakegopls', { timeout: 5000 });
-        // The ceiling speaks: a request is allowed to end after 8s, inside the 12s wait.
-        await expect(status).toHaveText('fakegopls did not answer', { timeout: 12000 });
+        // The placeholder is a moment: the wait gets a name, and keeps it.
+        await expect(status).toHaveText('Waiting for fakegopls…', { timeout: 5000 });
+        // A server loading a cold project answers in 13s, so a request is allowed to be this slow. The only
+        // sentence the card owes is the wait itself: no verdict MIKE invented appears on it.
+        await page.waitForTimeout(9000);
+        await expect(status).toHaveText('Waiting for fakegopls…');
         await expect(page.locator(CARD)).toBeVisible();
 
         // Moving away is what tells the server to stop.
@@ -558,6 +592,25 @@ test.describe.serial('Editor go-to-definition hover + Ctrl/Cmd+Click', () => {
                 { timeout: 5000 },
             )
             .toBeGreaterThan(0);
+    });
+
+    test('the server\u2019s own progress report is the sentence the card shows while it waits', async ({ page }) => {
+        await openCaller(page);
+
+        const spot = await coordsOf(page, 'Loading()');
+        await page.mouse.move(spot.x, spot.y);
+        await expect(page.locator(CARD)).toBeVisible({ timeout: 10000 });
+        const status = page.locator('.cm-lsp-action-status');
+
+        // The server said what it was doing, so the card quotes it instead of naming the wait.
+        await expect(status).toHaveText('fakegopls: Loading packages...', { timeout: 5000 });
+        // The report ended, and the request is still outstanding, so the plain wait returns.
+        await expect(status).toHaveText('Waiting for fakegopls…', { timeout: 8000 });
+        // The answer lands, and with it the reason for a status line goes away.
+        await expect(page.locator('.cm-lsp-action-docs')).toContainText('the server said it had stopped', {
+            timeout: 8000,
+        });
+        await expect(status).toBeHidden();
     });
 
     test('each half of the answer lands on the card as it arrives', async ({ page }) => {
@@ -579,6 +632,38 @@ test.describe.serial('Editor go-to-definition hover + Ctrl/Cmd+Click', () => {
         // card and its row stays hidden until a target lands, so this is a check on visibility.
         await expect(page.locator(CARD_BUTTON)).toBeHidden();
         await expect(page.locator(CARD_BUTTON)).toBeVisible({ timeout: 10000 });
+    });
+
+    test('the outline is the server’s answer, and an unchanged buffer asks for nothing more', async ({ page }) => {
+        await openCaller(page);
+
+        // The name exists only in the fake's symbol answer, so the panel proves where the outline came from.
+        await expect(page.locator('.symbol-name', { hasText: 'ServerOnlyDeclaration' }).first()).toBeVisible({
+            timeout: 15000,
+        });
+
+        const asked = () =>
+            page.evaluate(
+                () =>
+                    ((window as any).__fakeLSP.log as { method?: string }[]).filter(
+                        m => m.method === 'textDocument/documentSymbol',
+                    ).length,
+            );
+        const before = await asked();
+
+        // The file on disk says what the buffer says. The event re-extracts, and the answer it already gave
+        // for these bytes is the answer it gets again.
+        writeFileSync(join(HOVER_REPO, CALLER), CALLER_SRC);
+        await page.waitForTimeout(2500);
+        expect(await asked()).toBe(before);
+        await expect(page.locator('.symbol-name', { hasText: 'ServerOnlyDeclaration' }).first()).toBeVisible();
+
+        // And the same route with different bytes does ask: without this, the line above would pass on a
+        // watcher that never fired.
+        writeFileSync(join(HOVER_REPO, CALLER), CALLER_SRC + '\n// changed on disk\n');
+        await expect.poll(asked, { timeout: 15000 }).toBeGreaterThan(before);
+        // The suite's other tests read this fixture, and serial order means they read what this one left.
+        writeFileSync(join(HOVER_REPO, CALLER), CALLER_SRC);
     });
 
     test('long documentation scrolls beneath the pinned button, without its rules', async ({ page }) => {

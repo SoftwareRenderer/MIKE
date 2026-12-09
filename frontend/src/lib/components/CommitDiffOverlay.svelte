@@ -1,8 +1,9 @@
 <script lang="ts">
     import type { GitCommit } from '$lib/types';
-    import type { DiffFile, DiffRow, DiffImageRequest, DiffArchiveRequest } from '$lib/types/diff';
+    import type { DiffFile, DiffImageRequest, DiffArchiveRequest } from '$lib/types/diff';
     import { buildSideBySideRows, truncatePath } from '$lib/utils/diff-parser';
     import type { SideBySideRow } from '$lib/utils/diff-parser';
+    import { diffOpensExpanded, isTruncated, truncatedRows, truncateIndex } from '$lib/utils/diff-fit';
     import { isDisplayableImage, imageSides } from '$lib/utils/diff-image';
     import { isArchiveViewPath } from '$lib/utils/archive-file';
     import ImageDiffModal from './ImageDiffModal.svelte';
@@ -76,12 +77,27 @@
      * language packages are loaded lazily. */
     let highlightMap = $state<Record<string, Map<string, string>>>({});
 
+    // Only open files are highlighted: a collapsed section shows no line, so a commit that starts
+    // collapsed pays for no parse. A path is highlighted once per commit, so reopening it is a lookup.
+    // The run token drops a pass whose commit has moved on, which would otherwise answer for rows it
+    // never read.
+    let highlightRun = 0;
+    let highlightedCommit = '';
     $effect(() => {
-        const _files = diffFiles;
-        const _commitHash = commit.hash;
+        const files = diffFiles;
+        const hash = commit.hash;
+        if (hash !== highlightedCommit) {
+            highlightedCommit = hash;
+            highlightRun++;
+            highlightMap = {};
+        }
+        const pending = files.filter((f) => !isFileCollapsed(f.path) && !(formatPath(f.path) in highlightMap));
+        // An empty pass must not write: a new object here would re-run this effect forever.
+        if (pending.length === 0) return;
+        const run = highlightRun;
         (async () => {
-            const result: Record<string, Map<string, string>> = {};
-            for (const file of _files) {
+            const added: Record<string, Map<string, string>> = {};
+            for (const file of pending) {
                 const cleanPath = formatPath(file.path);
                 // Collect old lines (removed + context in order)
                 const oldLines: string[] = [];
@@ -100,9 +116,10 @@
                 for (let i = 0; i < newLines.length; i++) {
                     if (newHtmls[i]) map.set(newLines[i], newHtmls[i]);
                 }
-                result[cleanPath] = map;
+                added[cleanPath] = map;
             }
-            highlightMap = result;
+            if (run !== highlightRun) return;
+            highlightMap = { ...highlightMap, ...added };
         })();
     });
 
@@ -111,50 +128,16 @@
         return highlightMap[formatPath(path)]?.get(text) || '';
     }
 
-    /** TRUNCATE_AFTER is the number of change lines a file shows before it is truncated. */
-    const TRUNCATE_AFTER = 60;
-
-    /** buildSideBySideRows builds the side-by-side rows of a file, truncated to the first N change lines
-     * when asked. */
-    function buildRowsForFile(rows: DiffRow[], expanded: boolean): SideBySideRow[] {
-        if (expanded) return buildSideBySideRows(rows);
-        // Rows are kept until TRUNCATE_AFTER change lines have been seen.
-        const truncated: DiffRow[] = [];
-        let changeCount = 0;
-        for (const row of rows) {
-            if (row.variant === 'added' || row.variant === 'removed') {
-                changeCount++;
-                if (changeCount > TRUNCATE_AFTER) break;
-            }
-            truncated.push(row);
-        }
-        return buildSideBySideRows(truncated);
-    }
-
+    // Only an open file's rows are built: the collapsed branch reads none of them.
     let fileRows = $derived.by(() => {
         const result: Record<string, SideBySideRow[]> = {};
         for (const file of diffFiles) {
-            result[file.path] = buildRowsForFile(file.rows, isExpanded(file.path));
+            if (isFileCollapsed(file.path)) continue;
+            const rows = isExpanded(file.path) ? file.rows : truncatedRows(file.rows);
+            result[file.path] = buildSideBySideRows(rows);
         }
         return result;
     });
-
-    /** fileIsTruncated says whether a file has more change lines than the threshold. */
-    function isTruncated(rows: DiffRow[]): boolean {
-        return rows.filter(r => r.variant === 'added' || r.variant === 'removed').length > TRUNCATE_AFTER;
-    }
-
-    /** unifiedSlice answers the index to slice the rows at for the unified view's truncation. */
-    function getUnifiedTruncateIndex(rows: DiffRow[]): number {
-        let changeCount = 0;
-        for (let i = 0; i < rows.length; i++) {
-            if (rows[i]!.variant === 'added' || rows[i]!.variant === 'removed') {
-                changeCount++;
-                if (changeCount > TRUNCATE_AFTER) return i;
-            }
-        }
-        return rows.length;
-    }
 
     // Which truncated files are fully expanded.
     let expandedFiles = $state<Set<string>>(new Set());
@@ -173,7 +156,28 @@
         return expandedFiles.has(path);
     }
 
-    let collapsedFiles = $state<Set<string>>(new Set());
+    /** filesScroll is the reading area the starting state is measured against. */
+    let filesScroll = $state<HTMLDivElement | null>(null);
+
+    /** collapseOverride is the reader's own choice, recorded against the commit they were reading.
+     *  null means they have not touched the panel, so its size still decides. */
+    let collapseOverride = $state<{ hash: string; paths: Set<string> } | null>(null);
+
+    // The starting state is derived, not an effect that seeds a store: the row builder, the highlight
+    // pass and the file headers all read it, and one answer must hold from the first render. The height
+    // is read, not watched, so resizing the pane cannot collapse what the reader opened.
+    let collapsedFiles = $derived.by(() => {
+        if (collapseOverride && collapseOverride.hash === commit.hash) return collapseOverride.paths;
+        if (diffOpensExpanded(diffFiles, filesScroll?.clientHeight ?? 0, !useUnifiedView)) return new Set<string>();
+        return new Set(diffFiles.map((f) => f.path));
+    });
+
+    /** allCollapsed is false while any file is open, so one press collapses what is left. */
+    let allCollapsed = $derived(diffFiles.length > 0 && diffFiles.every((f) => collapsedFiles.has(f.path)));
+
+    function setAllCollapsed(collapsed: boolean) {
+        collapseOverride = { hash: commit.hash, paths: collapsed ? new Set(diffFiles.map((f) => f.path)) : new Set<string>() };
+    }
 
     function toggleFile(path: string) {
         const next = new Set(collapsedFiles);
@@ -182,7 +186,7 @@
         } else {
             next.add(path);
         }
-        collapsedFiles = next;
+        collapseOverride = { hash: commit.hash, paths: next };
     }
 
     function isFileCollapsed(path: string): boolean {
@@ -341,7 +345,16 @@
                 {/if}
             </div>
             {#if hasContent}
-                <div class="diff-summary">
+                <button
+                    type="button"
+                    class="diff-summary"
+                    aria-expanded={!allCollapsed}
+                    title={allCollapsed ? t('diff.expandAllFiles') : t('diff.collapseAllFiles')}
+                    onclick={() => setAllCollapsed(!allCollapsed)}
+                >
+                    <svg class="diff-section-chevron" class:expanded={!allCollapsed} width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
                     {#if totalAdded > 0}
                         <span class="diff-stat-added">+{totalAdded}</span>
                     {/if}
@@ -349,7 +362,7 @@
                         <span class="diff-stat-removed">-{totalRemoved}</span>
                     {/if}
                     <span class="diff-file-count">{t('diff.shared.file', { count: diffFiles.length })}</span>
-                </div>
+                </button>
             {/if}
         </div>
         {#if !isMobile}
@@ -376,7 +389,7 @@
         {:else if !hasContent}
             <div class="diff-empty-center">{t('diff.noChangesInCommit')}</div>
         {:else}
-            <div class="diff-files-scroll">
+            <div class="diff-files-scroll" bind:this={filesScroll}>
                 {#each diffFiles as file}
                     {@const collapsed = isFileCollapsed(file.path)}
                     {@const cleanPath = formatPath(file.path)}
@@ -432,7 +445,7 @@
                                     </div>
                                 {/if}
                             {:else if useUnifiedView}
-                                {@const unifiedRows = isExpanded(file.path) ? file.rows : file.rows.slice(0, getUnifiedTruncateIndex(file.rows))}
+                                {@const unifiedRows = isExpanded(file.path) ? file.rows : file.rows.slice(0, truncateIndex(file.rows))}
                                 <div class="diff-unified-body">
                                     <div class="diff-unified-scroll" role="button" tabindex="0" onclick={() => handleFileClick(file.path)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleFileClick(file.path); } }}>
                                         {#each unifiedRows as row}
@@ -715,6 +728,8 @@
         flex-shrink: 0;
         font-size: var(--text-xs);
         font-weight: 500;
+        padding: 2px 4px;
+        border-radius: var(--radius-sm);
     }
     .diff-stat-added {
         color: var(--color-status-green);
@@ -978,14 +993,20 @@
         cursor: pointer;
         border-radius: var(--radius-sm);
         flex-shrink: 0;
+    }
+    /* The header's two buttons share one hover and focus answer. */
+    .diff-mode-toggle,
+    .diff-summary {
         transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
     }
-    .diff-mode-toggle:hover {
+    .diff-mode-toggle:hover,
+    .diff-summary:hover {
         opacity: 1;
         background: var(--color-surface-3);
         color: var(--color-text-primary);
     }
-    .diff-mode-toggle:focus-visible {
+    .diff-mode-toggle:focus-visible,
+    .diff-summary:focus-visible {
         outline: 2px solid var(--color-accent);
         outline-offset: -2px;
     }

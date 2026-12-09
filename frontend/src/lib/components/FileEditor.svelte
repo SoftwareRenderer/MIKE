@@ -5,7 +5,7 @@
     import { readFsFile, writeFsFile, imageFileURL, FsReadRefused, isTransientError, statFsPaths } from '$lib/api';
     import { isDisplayableImage } from '$lib/utils/diff-image';
     import { getEditorDraft, setEditorDraft, clearEditorDraft, loadEditorHistory, saveEditorHistory, loadAppSetting, saveAppSetting } from '$lib/storage';
-    import { EditorState, Transaction, Compartment, StateField, StateEffect, RangeSet, Range, type Extension } from '@codemirror/state';
+    import { EditorState, Transaction, Compartment, StateField, StateEffect, RangeSet, Range, type Extension, type Text } from '@codemirror/state';
     import { EditorView, keymap } from '@codemirror/view';
     import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from '@codemirror/commands';
     import { bracketMatching, foldGutter, indentOnInput, foldKeymap, defaultHighlightStyle, syntaxHighlighting, indentUnit } from '@codemirror/language';
@@ -15,7 +15,7 @@
     import { isInsideWorkspace, relativeToRoot, type DefinitionTarget } from '$lib/utils/lsp-definition';
     import { requestLSPChannel, type LSPTransportOptions, type VirtualTransport } from '$lib/utils/lsp-connection-manager';
     import { lspClientConfig } from '$lib/utils/lsp-client-config';
-    import { isLSPAvailable } from '$lib/utils/lsp-connection-manager';
+    import { isLSPAvailable, onServerBusyChange, serverBusy } from '$lib/utils/lsp-connection-manager';
     import { SaveController, EDITOR_SAVE_SETTLED, saveRetryDelayMs } from '$lib/utils/save-state';
     import { errorText } from '$lib/utils/error-text';
     import { restoreScrollTop, restoresSavedOffset } from '$lib/utils/editor-scroll';
@@ -376,26 +376,56 @@
     let editorReady = $state(false);
     /** The color token the pointer chose, and where it is; the card opens on it and nothing else. */
     let colorCard = $state<ColorTarget | null>(null);
-    // LSP symbol extraction retries with backoff: headers are re-extracted only on load, save and
-    // external change, so one failed request — gopls still warming up after a cold sandbox start —
-    // would otherwise leave the sticky bar empty until the next file event.
-    let lspRetryTimer: ReturnType<typeof setTimeout> | null = null;
-    let lspRetryCount = 0;
-    function scheduleLspRetry() {
-        if (lspRetryTimer || lspRetryCount >= 8) return; // ~60 s of retries, then stop
-        lspRetryCount++;
-        const delay = Math.min(1500 * 2 ** (lspRetryCount - 1), 10000);
-        lspRetryTimer = setTimeout(() => {
-            lspRetryTimer = null;
-            extractSymbols();
-        }, delay);
-    }
-    function resetLspRetry() {
-        if (lspRetryTimer) {
-            clearTimeout(lspRetryTimer);
-            lspRetryTimer = null;
+    // A `documentSymbol` request that got no answer is usually the server still loading a cold project, so
+    // asking again is armed by what the server says about itself, not by a timer of ours: gopls ends its
+    // "Loading packages…" report when the load is done, and the same request answers then. The wait and the
+    // cap are for a server that says nothing at all.
+    const SYMBOL_LOAD_RETRIES = 3;
+    const SYMBOL_LOAD_WAIT_MS = 20000;
+    let symbolRetryWatch: (() => void) | null = null;
+    let symbolRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    let symbolRetries = 0;
+    /** The buffer the server last answered symbols for, with the client that answered it: another client is
+     *  another server, and it has answered nothing yet. */
+    let symbolsAnsweredFor: { uri: string; doc: Text; client: LSPClient; symbols: LSPSymbol[] } | null = null;
+
+    function clearSymbolRetry() {
+        symbolRetryWatch?.();
+        symbolRetryWatch = null;
+        if (symbolRetryTimer) {
+            clearTimeout(symbolRetryTimer);
+            symbolRetryTimer = null;
         }
-        lspRetryCount = 0;
+    }
+
+    /** armSymbolRetry asks the server once more once it reports it has stopped working, or, if it never
+     *  says anything, after a wait longer than a cold project takes to load. */
+    function armSymbolRetry() {
+        if (symbolRetryWatch || symbolRetries >= SYMBOL_LOAD_RETRIES) return;
+        symbolRetries++;
+        // A report from another workspace's server is not this one's news, so this waits for the document's
+        // own server to say it began and then stopped.
+        let said = serverBusy(fileUri ?? '') !== '';
+        symbolRetryWatch = onServerBusyChange(() => {
+            if (serverBusy(fileUri ?? '') !== '') {
+                said = true;
+                return;
+            }
+            if (!said) return;
+            clearSymbolRetry();
+            extractSymbols();
+        });
+        symbolRetryTimer = setTimeout(() => {
+            symbolRetryTimer = null;
+            clearSymbolRetry();
+            extractSymbols();
+        }, SYMBOL_LOAD_WAIT_MS);
+    }
+
+    function resetSymbolRetry() {
+        clearSymbolRetry();
+        symbolRetries = 0;
+        symbolsAnsweredFor = null;
     }
     let searchApp: any = null;
     // svelte-ignore non_reactive_update — focus callback registered by CustomSearchPanel
@@ -405,11 +435,21 @@
 
     async function extractSymbols() {
         if (!view) return;
-        // The outline holds on to what it shows until this answers; see `onSymbolsPending`.
-        onSymbolsPending();
+        // The outline and the sticky headers read one answer, so a re-extract of bytes the server already
+        // answered (a save, a view reconfigure) reuses it. CodeMirror's Text is persistent, so one instance
+        // of it is one content.
+        const last = symbolsAnsweredFor;
+        const reuse = !!last && last.client === lspClient && last.uri === fileUri && last.doc === view.state.doc;
+        // `onSymbolsPending` puts the panel back to waiting; an answer already held needs no waiting.
+        if (!reuse) onSymbolsPending();
         // LSP document symbols are the primary source for both the outline panel and the sticky-scroll headers.
-        const lspSymbols = await requestLSPSymbols(lspClient, lspFilePath);
-        if (lspSymbols !== null) resetLspRetry();
+        const lspSymbols = reuse ? last.symbols : await requestLSPSymbols(lspClient, lspFilePath);
+        if (lspSymbols !== null) {
+            clearSymbolRetry();
+            symbolRetries = 0;
+            symbolsAnsweredFor =
+                lspClient && fileUri ? { uri: fileUri, doc: view.state.doc, client: lspClient, symbols: lspSymbols } : null;
+        }
         // Outline panel: LSP symbols, falling back to Lezer tree analysis
         // when LSP is unavailable for this file or a request failed —
         // the panel must still refresh after edits, and a fresh heuristic
@@ -437,7 +477,7 @@
                     /* ignore — the retry below covers it */
                 }
             }
-            scheduleLspRetry();
+            armSymbolRetry();
             return;
         }
 
@@ -795,7 +835,7 @@
     async function loadFile() {
         // The load records its own path, so an overlapping load cannot mark this instance loaded.
         const requestPath = filePath;
-        resetLspRetry();
+        resetSymbolRetry();
         // Close the current document on the LSP server BEFORE dropping the
         // client: the sandboxed server outlives this client, and a document
         // it keeps holding with stale content makes the next didOpen for the
@@ -1727,6 +1767,7 @@
     onDestroy(() => {
         clearUnrelatedEventTimer();
         cancelSaveRetry();
+        clearSymbolRetry();
         if (searchApp) {
             unmount(searchApp);
             searchApp = null;
