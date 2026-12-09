@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -395,9 +396,7 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 			if ext.Manifest.Capabilities.LSP.InitParamsOverride == nil {
 				ext.Manifest.Capabilities.LSP.InitParamsOverride = make(map[string]any)
 			}
-			for k, v := range req.Manifest.Capabilities.LSP.InitParamsOverride {
-				ext.Manifest.Capabilities.LSP.InitParamsOverride[k] = v
-			}
+			maps.Copy(ext.Manifest.Capabilities.LSP.InitParamsOverride, req.Manifest.Capabilities.LSP.InitParamsOverride)
 		}
 		if req.Manifest.Capabilities.LSP.EditorEnabled != nil {
 			ext.Manifest.Capabilities.LSP.EditorEnabled = req.Manifest.Capabilities.LSP.EditorEnabled

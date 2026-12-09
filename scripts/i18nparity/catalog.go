@@ -74,9 +74,10 @@ func (c *Catalog) baseKeys() []string {
 // baseOf maps a flattened key to the message it belongs to: `board.card.fileCount.one` is the
 // `one` form of `board.card.fileCount`, and every other key is its own message.
 func (c *Catalog) baseOf(key string) string {
-	if i := strings.LastIndex(key, "."); i > 0 {
-		if _, isForm := c.Tables[key[:i]]; isForm {
-			return key[:i]
+	before, _, hasForm := strings.CutLast(key, ".")
+	if hasForm && before != "" {
+		if _, isForm := c.Tables[before]; isForm {
+			return before
 		}
 	}
 	return key

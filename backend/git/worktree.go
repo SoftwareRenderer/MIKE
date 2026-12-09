@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -201,11 +202,7 @@ var ignoredDirs = map[string]struct{}{
 // IgnoredDirs returns a copy of the always-skipped directory names. Handing out the live map would let
 // one caller change what every other caller, the worktree watcher included, ignores.
 func IgnoredDirs() map[string]struct{} {
-	out := make(map[string]struct{}, len(ignoredDirs))
-	for k, v := range ignoredDirs {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(ignoredDirs)
 }
 
 // ShouldIgnorePath reports whether any path component names an ignored directory. A component must

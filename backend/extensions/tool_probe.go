@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -151,10 +152,8 @@ func (e *Extension) withOverlayConfig(values map[string]any) *Extension {
 		return nil
 	}
 	copied := *e
-	copied.Config = map[string]any{}
-	for k, v := range e.Config {
-		copied.Config[k] = v
-	}
+	copied.Config = make(map[string]any, len(e.Config))
+	maps.Copy(copied.Config, e.Config)
 	for k, v := range values {
 		if e.Manifest.ConfigSchema.GetProperty(k) == nil {
 			continue
