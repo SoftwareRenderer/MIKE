@@ -1530,6 +1530,10 @@ const catalog = {
     // The hint translates; the aria-label and the on-screen key names do not.
     'terminal.closeWithShortcut': 'Close terminal ({shortcut})',
     'terminal.activePortMappings': 'Active port mappings (Host : Container)',
+    // The chip's tooltip names each folder the container may write; the count line is what the chip
+    // prints once the paths exceed what the header has room for.
+    'terminal.writableMounts': 'Writable mounts (host → container)',
+    'terminal.hiddenMounts': '+{count} more',
     'terminal.paste': 'Paste',
     'terminal.noProject': 'No project selected',
     'boardDnd.cannotMoveToBacklog': 'Cannot move to Backlog: parent task is In Progress',
