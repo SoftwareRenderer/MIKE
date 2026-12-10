@@ -23,7 +23,6 @@ type DiffStatsEvent struct {
 	ProjectID           string
 	TaskID              string
 	DiffHash            string
-	ShortStat           string // full diff shortstat (for logging); do NOT use for card display
 	FilesN              int
 	UntrackedN          int
 	UntrackedLines      int // additions living in untracked files, never folded into TrackedAdd

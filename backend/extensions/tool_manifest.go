@@ -119,7 +119,7 @@ func (t *ToolConfig) Validate(schema *ConfigSchema) error {
 	if len(t.DisplayName) > maxToolDisplayNameLen {
 		return fmt.Errorf("display_name is longer than %d characters", maxToolDisplayNameLen)
 	}
-	if err := checkProse("description", t.Description, maxToolDescriptionLen); err != nil {
+	if err := checkDescription(t.Description); err != nil {
 		return err
 	}
 	params, err := t.declaredParameters()
@@ -607,12 +607,12 @@ func sortedToolKeys(m map[string]string) []string {
 	return slices.Sorted(maps.Keys(m))
 }
 
-func checkProse(where, value string, maxLen int) error {
+func checkDescription(value string) error {
 	if strings.TrimSpace(value) == "" {
-		return fmt.Errorf("%s is empty", where)
+		return fmt.Errorf("description is empty")
 	}
-	if len(value) > maxLen {
-		return fmt.Errorf("%s is longer than %d characters", where, maxLen)
+	if len(value) > maxToolDescriptionLen {
+		return fmt.Errorf("description is longer than %d characters", maxToolDescriptionLen)
 	}
 	return checkNoControl(value)
 }

@@ -866,21 +866,6 @@ func (sm *SandboxManager) ExecProjectWithInput(project *types.Project, command s
 	return sm.ExecWithInput(taskID, command, stdin)
 }
 
-// ExecTask runs one command inside a task's sandbox container, creating that container when none
-// exists. It is for the task-level filesystem operations of the diff view editor, and returns the
-// combined stdout/stderr.
-func (sm *SandboxManager) ExecTask(taskID, worktreePath string, project *types.Project, command string, opts SandboxOpts) (string, error) {
-	sm.mu.Lock()
-	_, exists := sm.active[taskID]
-	sm.mu.Unlock()
-	if !exists {
-		if _, err := sm.Create(taskID, worktreePath, project, opts); err != nil {
-			return "", fmt.Errorf("create sandbox container: %w", err)
-		}
-	}
-	return sm.Exec(taskID, command)
-}
-
 // StartShell starts an interactive shell, creating the sandbox container when none exists. It is for
 // the project-level terminal, which has no task lifecycle to manage the container. The caller owns
 // Close() on the ShellProcess and Stop() on the container.

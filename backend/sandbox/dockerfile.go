@@ -86,7 +86,7 @@ func ParseBuildFile(content string) (*BuildFile, error) {
 			}
 			// `FROM x AS name` defines a stage, and a later `FROM name` or `--from=name` is that stage, not
 			// an image the host owes the build.
-			if i := buildArgIndex(instr.Args, "AS"); i >= 0 && i+1 < len(instr.Args) {
+			if i := asKeywordIndex(instr.Args); i >= 0 && i+1 < len(instr.Args) {
 				stages[strings.ToLower(instr.Args[i+1])] = true
 			}
 			stageOrder = append(stageOrder, ref)
@@ -338,10 +338,10 @@ func readBuildFlags(instr *buildInstruction, rest string) string {
 	return rest
 }
 
-// buildArgIndex finds a bare keyword among the arguments, case-insensitively (`AS`, and nothing else today).
-func buildArgIndex(args []string, keyword string) int {
+// asKeywordIndex finds the bare `AS` that names a stage among a FROM line's arguments, case-insensitively.
+func asKeywordIndex(args []string) int {
 	for i, a := range args {
-		if strings.EqualFold(a, keyword) {
+		if strings.EqualFold(a, "AS") {
 			return i
 		}
 	}

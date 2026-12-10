@@ -416,6 +416,9 @@ func within(root, target string) bool {
 	return err == nil && fsutil.RelInsideRoot(rel)
 }
 
+// copyFile is the release staging's own copy, not fsutil's: this tree is bytes this server already
+// verified, so it carries no copy jail, and it must answer to cancellation and to a 0600 mode rather
+// than to the archive's own permission bits.
 func copyFile(ctx context.Context, src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {

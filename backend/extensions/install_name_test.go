@@ -115,7 +115,7 @@ func TestInstallRefusesLocalDockerfileURL(t *testing.T) {
 		{"https", "https://registry.example/good/Dockerfile", true},
 		{"http", "http://registry.example/good/Dockerfile", true},
 	} {
-		err := validateRemoteAssetURL("dockerfile_url", tc.url)
+		err := validateRemoteAssetURL(tc.url)
 		if tc.ok && err != nil {
 			t.Errorf("%s: refused a legal URL: %v", tc.name, err)
 		}

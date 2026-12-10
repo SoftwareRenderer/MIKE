@@ -16,7 +16,7 @@ func refuseUninstallable(entry *RegistryEntry) error {
 		return fmt.Errorf("registry entry %s", reason)
 	}
 	if entry.DockerfileURL != "" {
-		if err := validateRemoteAssetURL("dockerfile_url", entry.DockerfileURL); err != nil {
+		if err := validateRemoteAssetURL(entry.DockerfileURL); err != nil {
 			return err
 		}
 	}
@@ -25,19 +25,19 @@ func refuseUninstallable(entry *RegistryEntry) error {
 
 // validateRemoteAssetURL requires http(s) and refuses an absolute path: a registry base may
 // legitimately be file://, and ResolveURL turns "/etc/shadow" against it into a host read.
-func validateRemoteAssetURL(field, raw string) error {
+func validateRemoteAssetURL(raw string) error {
 	if !strings.Contains(raw, "://") {
 		if strings.HasPrefix(raw, "/") || filepath.VolumeName(raw) != "" {
-			return fmt.Errorf("registry entry %s must be a path inside the registry, not an absolute path (%q)", field, raw)
+			return fmt.Errorf("registry entry dockerfile_url must be a path inside the registry, not an absolute path (%q)", raw)
 		}
 		return nil
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("registry entry %s is not a URL: %w", field, err)
+		return fmt.Errorf("registry entry dockerfile_url is not a URL: %w", err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Errorf("registry entry %s must be an http(s) URL, not %q", field, u.Scheme)
+		return fmt.Errorf("registry entry dockerfile_url must be an http(s) URL, not %q", u.Scheme)
 	}
 	return nil
 }

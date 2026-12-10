@@ -814,14 +814,17 @@ func TestExecEntryPointsCarryTheWholeSandboxConfig(t *testing.T) {
 			want: []string{"stdin-data", "works"},
 		},
 		{
-			name: "ExecTask carries the envs of a task container",
+			name: "a task container carries the envs its Create was given",
 			run: func(t *testing.T, sm *SandboxManager) (string, string, error) {
 				const taskID = "test-exectask-fullcfg"
 				opts := SandboxOpts{
 					MemoryLimit: 128,
 					SandboxEnvs: []types.SandboxEnv{{Key: "TASK_TEST_VAR", Value: "task-value"}},
 				}
-				out, err := sm.ExecTask(taskID, taskWorktreeDir(t), &types.Project{Name: "test-exectask"}, "echo $TASK_TEST_VAR", opts)
+				if _, err := sm.Create(taskID, taskWorktreeDir(t), &types.Project{Name: "test-exectask"}, opts); err != nil {
+					return "", taskID, err
+				}
+				out, err := sm.Exec(taskID, "echo $TASK_TEST_VAR")
 				return out, taskID, err
 			},
 			want: []string{"task-value"},

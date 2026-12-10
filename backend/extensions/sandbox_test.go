@@ -214,7 +214,7 @@ func TestGracePeriod_CancelledOnReconnect(t *testing.T) {
 		done <- struct{}{}
 	})
 	// What StartSession does when a connection arrives during the grace period.
-	sm.cancelStopLocked(extID, sm.states[extID], "session connected")
+	sm.cancelStopLocked(extID, sm.states[extID])
 	sm.mu.Unlock()
 
 	select {

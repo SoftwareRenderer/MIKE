@@ -512,7 +512,7 @@ func (sm *ExtensionSandboxManager) StartSession(extID string) (*bridge.Client, e
 	}
 	state.sessions[client] = agentCmd
 	sm.refs[extID]++
-	sm.cancelStopLocked(extID, state, "session connected")
+	sm.cancelStopLocked(extID, state)
 
 	logging.For(logging.Sandbox).Infof("ext=%s started a bridge session in container %s (%d live)", extID, state.containerName, len(state.sessions))
 	return client, nil
@@ -549,13 +549,13 @@ func startBridgeLocked(containerName string) (*exec.Cmd, *bridge.Client, error) 
 	return agentCmd, bridge.NewClient(stdin, stdout), nil
 }
 
-func (sm *ExtensionSandboxManager) cancelStopLocked(extID string, state *extensionSandboxState, reason string) {
+func (sm *ExtensionSandboxManager) cancelStopLocked(extID string, state *extensionSandboxState) {
 	if state == nil || state.stopTimer == nil {
 		return
 	}
 	state.stopTimer.Stop()
 	state.stopTimer = nil
-	logging.For(logging.Sandbox).Infof("ext=%s grace period cancelled (%s)", extID, reason)
+	logging.For(logging.Sandbox).Infof("ext=%s grace period cancelled: a bridge session connected", extID)
 }
 
 // ReleaseSession closes one bridge connection and hands back the reference that came with it;

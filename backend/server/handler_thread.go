@@ -193,7 +193,7 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 
 	// Switch stashes the outgoing thread's work, then checks out the target's branch. The run is stopped first,
 	// and the task comes back as the lock found it.
-	quieted, wasRunning, unlockWorktree := s.quietWorktree(r.Context(), w, projectID, taskID, "switched")
+	quieted, wasRunning, unlockWorktree := s.quietWorktree(r.Context(), w, projectID, taskID)
 	if quieted == nil {
 		return
 	}
@@ -239,7 +239,7 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 			if err := s.executor.WorktreeMgr().ResetWorktreeTo(taskID, thread.WorktreeStashHash); err != nil {
 				logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("thread=%s could not restore its saved worktree (%.12s): %v", req.ThreadID, thread.WorktreeStashHash, err)
 			}
-		} else if last := s.getLastCommitHashInThread(req.ThreadID); last != "" && s.executor.WorktreeMgr().IsAncestor(taskID, "HEAD", last) {
+		} else if last := s.getLastCommitHashInThread(req.ThreadID); last != "" && s.executor.WorktreeMgr().IsHeadAncestor(taskID, last) {
 			// Uncommitted work not yet on the branch, still sitting on top of HEAD.
 			s.resetWorktreeToCommit(taskID, last)
 		}
@@ -552,13 +552,13 @@ var errTurnStartedInGap = errors.New("a turn started for this task while this wa
 // task as the lock found it, whether a stop happened, and the release (a nil task means this answered already).
 // The stop goes outside the lock because StopTask waits for the run whose tool call holds it, and a turn that
 // starts in the gap is stopped and tried once more before the request is refused with nothing modified.
-func (s *Server) quietWorktree(ctx context.Context, w http.ResponseWriter, projectID, taskID, done string) (*types.Task, bool, func()) {
-	return s.quietWorktreeFrom(ctx, w, projectID, taskID, done, s.taskInPath)
+func (s *Server) quietWorktree(ctx context.Context, w http.ResponseWriter, projectID, taskID string) (*types.Task, bool, func()) {
+	return s.quietWorktreeFrom(ctx, w, projectID, taskID, s.taskInPath)
 }
 
 // quietWorktreeFrom is quietWorktree with the read of the task handed in, so a test can say when a turn
 // started in the gap. Production reads it the way the route does, which also answers a task that went away.
-func (s *Server) quietWorktreeFrom(ctx context.Context, w http.ResponseWriter, projectID, taskID, done string,
+func (s *Server) quietWorktreeFrom(ctx context.Context, w http.ResponseWriter, projectID, taskID string,
 	read func(http.ResponseWriter, string, string) (*types.Task, bool)) (*types.Task, bool, func()) {
 	const attempts = 2
 	stopped := false
@@ -588,7 +588,8 @@ func (s *Server) quietWorktreeFrom(ctx context.Context, w http.ResponseWriter, p
 		}
 		unlock()
 		if attempt == attempts {
-			s.refuseUnsavedWork(w, projectID, task, done, errTurnStartedInGap, stopped)
+			// This path is the thread switch; a fork refuses through refuseUnsavedWork directly.
+			s.refuseUnsavedWork(w, projectID, task, "switched", errTurnStartedInGap, stopped)
 			return nil, stopped, nil
 		}
 	}
@@ -702,7 +703,7 @@ func (s *Server) generateCheckpointLabelForFork(taskID, projectID, fromMessageID
 	}
 	taskMsgs, _ := s.store.GetTaskMessages(taskID, task.CurrentThreadID)
 	conversation := exec.BuildConversationFromTaskMessages(taskMsgs)
-	turnText := exec.FormatConversationTurns(exec.ExtractLastTurns(conversation, 3))
+	turnText := exec.FormatConversationTurns(exec.ExtractLastTurns(conversation))
 
 	ctx, cancel := s.Detached()
 	go func() {
