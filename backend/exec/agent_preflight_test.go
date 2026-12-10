@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"mike/backend/agent"
@@ -17,11 +18,16 @@ const otherAgentBinary = "codelint-cli"
 
 // stubAdapter is the adapter an agent extension ships. The field that matters is the binary its
 // SubprocessConfig names — the only place in the product that name exists. panicInConfig makes the run die
-// inside the adapter, which is how a test reaches the executor's own recover.
+// inside the adapter, which is how a test reaches the executor's own recover. encodes is whether the adapter
+// encodes a command at all, and every command it was asked about stays in commands.
 type stubAdapter struct {
 	binary        string
 	closed        bool
 	panicInConfig bool
+	encodes       bool
+
+	mu       sync.Mutex
+	commands []string
 }
 
 var _ pkgagent.AgentAdapter = (*stubAdapter)(nil)
@@ -33,11 +39,26 @@ func (s *stubAdapter) SubprocessConfig(context.Context) pkgagent.SubprocessConfi
 	}
 	return pkgagent.SubprocessConfig{Binary: s.binary}
 }
-func (s *stubAdapter) EncodeCommand(context.Context, string, []byte) []byte   { return nil }
+func (s *stubAdapter) EncodeCommand(_ context.Context, cmd string, _ []byte) []byte {
+	s.mu.Lock()
+	s.commands = append(s.commands, cmd)
+	s.mu.Unlock()
+	if !s.encodes {
+		return nil
+	}
+	return []byte(`{"type":"` + cmd + "}\n")
+}
 func (s *stubAdapter) ParseOutput(context.Context, []byte) []pkgagent.Event   { return nil }
 func (s *stubAdapter) HandleUIRequest(context.Context, string, string) []byte { return nil }
 func (s *stubAdapter) ListModels(context.Context) []pkgagent.AgentModel       { return nil }
 func (s *stubAdapter) Close()                                                 { s.closed = true }
+
+// encodedCommands is every command the run asked this adapter to encode, in the order it asked.
+func (s *stubAdapter) encodedCommands() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.commands...)
+}
 
 // recordingProber answers the container question and keeps every name it was asked about.
 type recordingProber struct {
