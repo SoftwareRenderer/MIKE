@@ -55,33 +55,23 @@
 
     // How long a pending tool call has been running; the timer refreshes it every second.
     let elapsedMs = $state(0);
-    // timerRef is not state: an effect that reads and writes the same state would loop on itself.
-    let timerRef: ReturnType<typeof setInterval> | null = null;
 
-    $effect(() => {
-        const pending = tc.isPending;
-        if (pending && tc.startedAt) {
-            const startedAt = tc.startedAt;
-            elapsedMs = Date.now() - startedAt;
-            if (timerRef === null) {
-                timerRef = setInterval(() => {
-                    elapsedMs = Date.now() - startedAt;
-                }, 1000);
-            }
-        } else {
-            if (timerRef !== null) {
-                clearInterval(timerRef);
-                timerRef = null;
-            }
+    /**
+     * tickElapsed runs the clock of the card's elapsed label: the tick is started when the tool starts
+     * running and goes when it stops, because the tick and the card it labels appear and disappear
+     * together. Reading `tc.isPending` and `tc.startedAt` here is what re-attaches the tick as the tool
+     * starts and stops.
+     */
+    function tickElapsed() {
+        const startedAt = tc.isPending ? tc.startedAt : undefined;
+        if (!startedAt) {
             elapsedMs = 0;
+            return;
         }
-        return () => {
-            if (timerRef !== null) {
-                clearInterval(timerRef);
-                timerRef = null;
-            }
-        };
-    });
+        elapsedMs = Date.now() - startedAt;
+        const id = setInterval(() => { elapsedMs = Date.now() - startedAt; }, 1000);
+        return () => clearInterval(id);
+    }
 
     let elapsedText = $derived(
         tc.isPending && tc.startedAt && elapsedMs > 5000
@@ -424,7 +414,7 @@
 </script>
 
 <div class="tool-call-entry">
-    <div class="tool-call-card" style="border-left-color: {tc.isPending ? 'var(--color-accent)' : tc.interrupted ? 'var(--color-status-yellow)' : (tc.success ? 'var(--color-status-green)' : 'var(--color-status-red)')}">
+    <div class="tool-call-card" {@attach tickElapsed} style="border-left-color: {tc.isPending ? 'var(--color-accent)' : tc.interrupted ? 'var(--color-status-yellow)' : (tc.success ? 'var(--color-status-green)' : 'var(--color-status-red)')}">
         <div class="tool-call-header">
             {#if tc.sandbox}
                 <Icon class="tool-sandbox-icon" src={shieldGreenIcon} color="var(--color-status-green)" width={14} height={14} title={t('chat.tool.sandboxed')} />

@@ -22,7 +22,8 @@ export class ExpandedTasksStore extends IdSet {
 
     /** replace makes the set exactly `next`. */
     replace(next: Set<string>): void {
-        this.ids = new Set(next);
+        this.ids.clear();
+        for (const id of next) this.ids.add(id);
     }
 
     /** load starts from what this browser left: drop the stored entries whose task is gone

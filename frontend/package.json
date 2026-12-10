@@ -25,6 +25,7 @@
     "check:css-surface-test": "python3 css-surface_test.py",
     "check:copy": "python3 copy-literals.py",
     "check:copy-test": "python3 copy-literals_test.py",
+    "check:effects": "python3 effects-count.py",
     "test": "vitest run",
     "test:related": "vitest related --run",
     "test:watch": "vitest"

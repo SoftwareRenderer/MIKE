@@ -145,6 +145,7 @@
         }
     }
 
+    // Component-scoped — the dialog store hands out the pending dialog; the abort belongs to the dialog.
     $effect(() => {
         const value = dialogStore.commitDialogSlot.pending;
         if (value) {
@@ -186,6 +187,7 @@
         }
     });
 
+    // Component-scoped — Escape is answered wherever focus is.
     $effect(() => {
         window.addEventListener('keydown', handleKeydown);
         return () => window.removeEventListener('keydown', handleKeydown);

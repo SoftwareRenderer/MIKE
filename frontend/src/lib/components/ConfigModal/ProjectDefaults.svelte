@@ -46,6 +46,7 @@
     let effectiveName = $state('');
     let effectiveEmail = $state('');
 
+    // Component-scoped — a read of the project's author identity; `live` only refuses to land the answer.
     $effect(() => {
         const id = projectId;
         // A Save that moved a half changes the fallback; nothing else wakes this read.

@@ -62,6 +62,8 @@
     let userTouchedAutoMerge = $state(false);
     let userTouchedSubtasksAutoMerge = $state(false);
 
+    // Seed-on-change: each draft below starts as the prop and is typed into afterwards, so it is a state
+    // that is re-seeded, not a value to derive.
     $effect(() => { titleDraft = taskTitle; });
     $effect(() => { modelDraft = editModel; });
     $effect(() => { urlDraft = editUrl; });

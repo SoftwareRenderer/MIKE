@@ -451,7 +451,7 @@
     // registry entries, then the not-yet-installed translation pack for the
     // browser's language, then the remaining registry entries. See
     // orderBrowseEntries in $lib/composables/use-browse-order.
-    let browseMatches = $derived.by(() =>
+    let browseMatches = $derived(
         orderBrowseEntries(
             unpublished,
             registryEntries,

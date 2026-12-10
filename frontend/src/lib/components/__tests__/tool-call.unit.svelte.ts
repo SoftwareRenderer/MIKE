@@ -207,6 +207,31 @@ describe('ToolCall - pending status text', () => {
         expect(text).toContain('Running for');
     });
 
+    // The tick is an `{@attach}` on the card, so a cleanup returned as the attachment itself freezes this
+    // clock while the first reading still looks right. No other test here advances the clock.
+    it('keeps the elapsed clock ticking while the tool runs', async () => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(100_000);
+            const { container } = render(ToolCall, {
+                ...baseProps,
+                toolCall: makeToolCall({
+                    toolName: 'bash',
+                    args: { command: 'sleep 1' },
+                    isPending: true,
+                    startedAt: 90_000,
+                }),
+            });
+            const read = () => container.querySelector('.progress-text')?.textContent ?? '';
+            expect(read()).toContain('10s');
+
+            await vi.advanceTimersByTimeAsync(4_000);
+            expect(read()).toContain('14s');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('holds the elapsed time back while the write is still generating', () => {
         const startedAt = Date.now() - 10000;
         const { container } = render(ToolCall, {

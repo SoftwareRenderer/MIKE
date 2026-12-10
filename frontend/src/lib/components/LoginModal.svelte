@@ -168,7 +168,7 @@
             {/if}
             {#if body === 'code'}
                 {#if form.pairingLogin}
-                    <button type="button" class={`login-btn btn ${codeIsSignIn ? 'btn-primary' : 'login-secondary'}`} disabled={busy || !codeAccepted}
+                    <button type="button" class="login-btn btn" class:btn-primary={codeIsSignIn} class:login-secondary={!codeIsSignIn} disabled={busy || !codeAccepted}
                         onclick={signInWithCode}
                     >{busy && form.pending === 'code' ? t('app.login.signingIn') : t('app.login.signInWithCode')}</button>
                 {/if}

@@ -30,7 +30,8 @@
     let startPath = $derived(sandboxEnabled ? mountPath : (initialPath || projectPath));
 
     // Git status map: absolute_path -> single-char status (M, A, D, ?, etc.)
-    let gitStatusMap = $state(new Map<string, string>());
+    // Replace-only: loadGitStatus parses the whole porcelain listing and assigns the finished map.
+    let gitStatusMap = $state.raw(new Map<string, string>());
 
     async function loadGitStatus() {
         try {

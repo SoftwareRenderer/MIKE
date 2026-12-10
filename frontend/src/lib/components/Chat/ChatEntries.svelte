@@ -18,6 +18,7 @@
     import EmptyState from '$lib/components/EmptyState.svelte';
     import { appStore } from '$lib/stores';
     import { fullscreenToggleTitle } from '$lib/utils/keyboard';
+    import { observeSize } from '$lib/composables/attachments';
     import { t } from '$lib/i18n';
     import Icon from '../Icon.svelte';
     import fsExitIcon from '$lib/assets/icons/fullscreen-exit.svg?raw';
@@ -285,7 +286,8 @@
 
     const fullscreenTitle = $derived(fullscreenToggleTitle(appStore.config));
 
-    // The follow tracker watches both nodes for layout changes.
+    // Component-scoped — a registration with the follow tracker, which watches both nodes for layout
+    // changes and outlives any one element of the list.
     $effect(() => {
         follow.attach(chatScrollEl, chatContentEl);
     });
@@ -576,26 +578,16 @@
      * column, a tab switch, entries reaching their real height. It also covers the older-row fill, which no
      * scroll event can trigger once the fold makes the transcript shorter than its scroller. The follow
      * tracker watches these nodes too, but for who owns `scrollTop`.
+     *
+     * The observer rides the scroller: reading the two other elements in the `{@attach}` expression is what
+     * re-observes them when one of them mounts.
      */
-    $effect(() => {
-        const nodes = [chatScrollEl, chatContentEl, stickyHeaderEl];
-        if (typeof ResizeObserver === 'undefined') return;
-        let frame = 0;
-        const observer = new ResizeObserver(() => {
-            // A landing page of entries resizes on every row that realizes.
-            if (frame) return;
-            frame = requestAnimationFrame(() => {
-                frame = 0;
-                computeStickyFromScroll();
-                askForOlderRowsWhenNothingScrolls();
-            });
-        });
-        for (const node of nodes) if (node) observer.observe(node);
-        return () => {
-            if (frame) cancelAnimationFrame(frame);
-            observer.disconnect();
-        };
-    });
+    function observeTranscriptLayout() {
+        return observeSize(() => {
+            computeStickyFromScroll();
+            askForOlderRowsWhenNothingScrolls();
+        }, chatContentEl, stickyHeaderEl);
+    }
 
     /** handleJumpLatest pins to the bottom: the button is explicit intent, even when state says otherwise. */
     function handleJumpLatest() {
@@ -650,7 +642,7 @@
     {/if}
 
     {#if entries.length === 0}
-        <div class="chat-messages" bind:this={chatScrollEl} role="region" aria-label={t('chat.entries.region')} tabindex="-1">
+        <div class="chat-messages" bind:this={chatScrollEl} role="region" aria-label={t('chat.entries.region')} tabindex="-1" {@attach observeTranscriptLayout()}>
             {#if historyLoading}
                 <div class="chat-loading">
                     <Spinner size={20} decorative />
@@ -661,7 +653,7 @@
             {/if}
         </div>
     {:else}
-        <div class="chat-messages" bind:this={chatScrollEl} role="region" aria-label={t('chat.entries.region')} tabindex="-1"
+        <div class="chat-messages" bind:this={chatScrollEl} role="region" aria-label={t('chat.entries.region')} tabindex="-1" {@attach observeTranscriptLayout()}
              aria-busy={loadingEarlier} onscroll={handleCombinedScroll}>
           <div class="chat-content" bind:this={chatContentEl}>
             {#each entries as entry, entryIdx (entry.id)}

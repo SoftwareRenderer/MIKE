@@ -21,6 +21,7 @@
     let providerDropdownOpen = $state(false);
     let modelDropdownOpen = $state(false);
 
+    // Seed-on-change: picking another provider writes this field, so it cannot be derived from the prop.
     $effect(() => {
         selectedProviderUrl = currentUrl || '';
     });
@@ -296,23 +297,23 @@
         alsoInside: () => [document.querySelector('.portal-model-dropdown')],
     });
 
-    $effect(() => {
-        if (providerDropdownOpen && providerRect) {
-            const raf = requestAnimationFrame(() => {
-                adjustDropdownPosition('.portal-provider-dropdown', providerTriggerEl, providerRect, (r) => { providerRect = r; });
-            });
-            return () => cancelAnimationFrame(raf);
-        }
-    });
+    // The dropdown is measured after it renders and adjusted when it would overflow, so the frame that
+    // measures it rides the dropdown element: a frame that has not run once the dropdown closed has
+    // nothing left to place. The rect is read inside the frame, never outside it — the adjustment writes a
+    // new rect, and subscribing to that write would place the dropdown again on every frame.
+    function placeProviderDropdown() {
+        const raf = requestAnimationFrame(() => {
+            adjustDropdownPosition('.portal-provider-dropdown', providerTriggerEl, providerRect, (r) => { providerRect = r; });
+        });
+        return () => cancelAnimationFrame(raf);
+    }
 
-    $effect(() => {
-        if (modelDropdownOpen && modelRect) {
-            const raf = requestAnimationFrame(() => {
-                adjustDropdownPosition('.portal-model-dropdown', modelTriggerEl, modelRect, (r) => { modelRect = r; });
-            });
-            return () => cancelAnimationFrame(raf);
-        }
-    });
+    function placeModelDropdown() {
+        const raf = requestAnimationFrame(() => {
+            adjustDropdownPosition('.portal-model-dropdown', modelTriggerEl, modelRect, (r) => { modelRect = r; });
+        });
+        return () => cancelAnimationFrame(raf);
+    }
 </script>
 
 <div class="model-selector">
@@ -379,7 +380,7 @@
 
 <!-- The provider dropdown, in shadow DOM to escape overflow clipping -->
 {#if providerDropdownOpen && providerRect}
-    <svelte:element this={"div"} class="portal-provider-dropdown" role="listbox" aria-label={t('chat.model.selectProvider')} style="position:fixed;top:{providerRect.top}px;left:{providerRect.left}px;z-index:{Z.overlay};min-width:180px;max-height:320px;overflow-y:auto;background:var(--color-surface-1);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);padding:4px;">
+    <svelte:element this={"div"} {@attach placeProviderDropdown} class="portal-provider-dropdown" role="listbox" aria-label={t('chat.model.selectProvider')} style="position:fixed;top:{providerRect.top}px;left:{providerRect.left}px;z-index:{Z.overlay};min-width:180px;max-height:320px;overflow-y:auto;background:var(--color-surface-1);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);padding:4px;">
         {#if hasAgentProvider}
             <button type="button" class="provider-option provider-option-agent" class:active={isAgentSelected} onclick={selectAgent} role="option" aria-selected={isAgentSelected}>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -406,7 +407,7 @@
 {/if}
 
 {#if modelDropdownOpen && modelRect}
-    <svelte:element this={"div"} class="portal-model-dropdown" role="listbox" aria-label={t('chat.model.selectModel')} style="position:fixed;top:{modelRect.top}px;left:{modelRect.left}px;z-index:{Z.overlay};min-width:180px;max-height:320px;overflow-y:auto;background:var(--color-surface-1);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);padding:4px;">
+    <svelte:element this={"div"} {@attach placeModelDropdown} class="portal-model-dropdown" role="listbox" aria-label={t('chat.model.selectModel')} style="position:fixed;top:{modelRect.top}px;left:{modelRect.left}px;z-index:{Z.overlay};min-width:180px;max-height:320px;overflow-y:auto;background:var(--color-surface-1);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);padding:4px;">
         {#if isAgentSelected}
             {#if agentModelsLoading}
                 <div class="empty">{t('chat.model.loadingModels')}</div>

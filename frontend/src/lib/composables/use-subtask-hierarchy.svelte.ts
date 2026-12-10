@@ -28,7 +28,7 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         }
         return map;
     });
-    const subtaskIds = $derived.by(() => new Set(getAllTasks().filter(t => t.parent_task_id).map(t => t.id)));
+    const subtaskIds = $derived(new Set(getAllTasks().filter(t => t.parent_task_id).map(t => t.id)));
 
     // consolidatedSubtaskIds are the subtasks hidden because an ancestor sits in the same column.
     const consolidatedSubtaskIds = $derived.by(() => {
@@ -46,7 +46,7 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         return consolidated;
     });
 
-    const parentTaskIds = $derived.by(() => new Set(getAllTasks().filter(t => childrenMap.has(t.id)).map(t => t.id)));
+    const parentTaskIds = $derived(new Set(getAllTasks().filter(t => childrenMap.has(t.id)).map(t => t.id)));
 
     // The expanded set comes from IndexedDB once: a task with no stored entry starts expanded.
     let expandedInitialized = $state(false);

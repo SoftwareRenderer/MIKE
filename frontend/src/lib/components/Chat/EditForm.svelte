@@ -34,6 +34,8 @@
     let textareaEl: HTMLTextAreaElement | null = $state(null);
     let editAttachments = $state<DraftAttachment[]>([]);
 
+    // Seed-on-change: both are written in place afterwards — the field is typed into, the tray gains and
+    // loses pictures — so neither is a value to derive.
     $effect(() => { editContent = content; });
     $effect(() => { editAttachments = attachments ? [...attachments] : []; });
     let editFileInput: HTMLInputElement | null = $state(null);

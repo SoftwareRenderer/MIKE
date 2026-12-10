@@ -11,6 +11,7 @@
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
     import { loadAppSetting, saveAppSetting } from '$lib/storage';
     import { createFocusTrap } from '$lib/a11y';
+    import { observeSize, onEvent } from '$lib/composables/attachments';
     import { effectiveOpenTerminalKey, effectiveToggleFullscreenKey, fullscreenToggleTitle, formatShortcut, matchShortcut } from '$lib/utils/keyboard';
     import { writableMounts, mountsThatFit, type MountChipFit } from '$lib/utils/terminal-mounts';
     import ResizeHandle from './ResizeHandle.svelte';
@@ -34,7 +35,6 @@
 
     let term: Terminal | null = null;
     let container: HTMLElement | null = null;
-    let kbContainer: HTMLElement | null = null;
     let ws: WebSocket | null = null;
     let panelEl: HTMLDivElement | null = null;
     let trap: ReturnType<typeof createFocusTrap> | null = null;
@@ -88,46 +88,37 @@
         mountMeasured = mountsThatFit(widths, mountPaths.length, row.clientWidth - used);
     }
 
-    // Anything that changes what the chip would draw, or how wide the header is, re-measures it. The
-    // answer is not read back by the probe, so writing it cannot re-trigger this.
-    $effect(() => {
-        void mountPaths;
-        void activePorts.length;
-        void fullscreen;
-        void isMobileCtx.isMobile;
-        void mountProbeEl;
-        void headerLeftEl;
-        const frame = requestAnimationFrame(measureMountChip);
-        return () => cancelAnimationFrame(frame);
-    });
-
-    // A header that changes width without any of that state moving — the window resized, the panel
-    // fullscreened — rides an observer of its own, rAF-throttled the way the terminal's own fit is.
-    $effect(() => {
-        const row = headerLeftEl;
-        if (!row || typeof ResizeObserver === 'undefined') return;
-        let frame = 0;
-        const observer = new ResizeObserver(() => {
-            if (frame) return;
-            frame = requestAnimationFrame(() => {
-                frame = 0;
-                measureMountChip();
-            });
-        });
-        observer.observe(row);
+    /**
+     * The chip's fit is measured against layout, so each measuring resource rides the element that layout
+     * is drawn on: the probe carries the frame, the row carries the observer. A frame that has not run
+     * when its element left the DOM never runs.
+     *
+     * measureChipFrame re-measures whenever what the chip would draw, or how wide the header is, changes.
+     * The reads below are those values; the answer is not read back by the probe, so writing it cannot
+     * re-trigger this.
+     */
+    function measureChipFrame() {
         return () => {
-            if (frame) cancelAnimationFrame(frame);
-            observer.disconnect();
+            void mountPaths;
+            void activePorts.length;
+            void fullscreen;
+            void isMobileCtx.isMobile;
+            void mountProbeEl;
+            void headerLeftEl;
+            const frame = requestAnimationFrame(measureMountChip);
+            return () => cancelAnimationFrame(frame);
         };
-    });
+    }
 
     // The paths are measured in the chip's mono face. A webfont that lands late widens every one of them.
-    $effect(() => {
-        if (!document.fonts) return;
-        let live = true;
-        void document.fonts.ready.then(() => { if (live) measureMountChip(); });
-        return () => { live = false; };
-    });
+    function measureChipWhenFontsLand() {
+        return () => {
+            if (!document.fonts) return;
+            let live = true;
+            void document.fonts.ready.then(() => { if (live) measureMountChip(); });
+            return () => { live = false; };
+        };
+    }
 
     /** Escape sequences sent by xterm.js for each key. */
     const KEY_SEQ: Record<string, string> = {
@@ -193,12 +184,7 @@
     }
 
     // Focus changes are blocked inside the keyboard panel, which keeps the virtual keyboard open.
-    $effect(() => {
-        if (!kbContainer) return;
-        const handler = (e: PointerEvent) => e.preventDefault();
-        kbContainer.addEventListener('pointerdown', handler, { capture: true });
-        return () => { if (kbContainer) kbContainer.removeEventListener('pointerdown', handler, { capture: true }); };
-    });
+    const blockKeyboardFocus = ((e: PointerEvent) => e.preventDefault()) as EventListener;
 
     // Close button tooltip — the shortcut toggles the panel, so it also closes.
     const closeButtonTitle = $derived.by(() => {
@@ -208,6 +194,7 @@
 
     const fullscreenTitle = $derived(fullscreenToggleTitle(appStore.config));
 
+    // Component-scoped — the listener is on the document, so the panel's elements do not bound it.
     // The open/close shortcut: while the panel is open, the binding closes it (the global handler in
     // App.svelte opens it). The capture phase is what wins over xterm's own keydown, which would send
     // Ctrl+` as a space to the shell.
@@ -225,6 +212,7 @@
         return () => document.removeEventListener('keydown', handleKeydown, true);
     });
 
+    // Component-scoped — the listener is on the document; the panel only decides whether the key counts.
     // The toggle-fullscreen shortcut (default Ctrl+Up) runs only while focus is inside the panel, and in the
     // capture phase so it wins over xterm's own keydown. Focus elsewhere — the chat above the panel, for
     // example — is handled by that area.
@@ -908,7 +896,7 @@
             onDragEnd={onTerminalResizeEnd}
         />
         {/if}
-        <div class="header-left" bind:this={headerLeftEl}>
+        <div class="header-left" bind:this={headerLeftEl} {@attach observeSize(() => measureMountChip())} {@attach measureChipWhenFontsLand()}>
             <span class="title">{t('terminal.title')}</span>
             {#if activePorts.length > 0}
             <span class="port-badge" title={t('terminal.activePortMappings')}>
@@ -952,7 +940,7 @@
     {#if mountPaths.length > 0}
     <!-- One candidate per count, drawn with the chip's own classes and painted nowhere: the fit is
          measured against the chip as it would be drawn, not against arithmetic about its padding. -->
-    <span class="mount-probe" aria-hidden="true" bind:this={mountProbeEl}>
+    <span class="mount-probe" aria-hidden="true" bind:this={mountProbeEl} {@attach measureChipFrame()}>
         {#each Array.from({ length: mountPaths.length + 1 }, (_, i) => i) as k (k)}
             <span class="port-badge mount-badge">
                 {@render mountIcon()}
@@ -967,7 +955,7 @@
     </span>
     {/if}
     <div class="terminal-container" bind:this={container}></div>
-    <div class="mobile-keyboard" bind:this={kbContainer}>
+    <div class="mobile-keyboard" {@attach onEvent('pointerdown', blockKeyboardFocus, { capture: true })}>
         <div class="kb-row">
             <button type="button" class="kb-btn" onclick={() => handleKey('Escape')}>esc</button>
             <button type="button" class="kb-btn" onclick={() => handleKey('/')}>/</button>

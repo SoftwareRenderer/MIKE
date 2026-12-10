@@ -112,7 +112,7 @@
     }
 </script>
 
-<div class={`column${isOver ? ' is-over' : ''}${isDropRejected ? ' is-drop-rejected' : ''}`} class:is-empty={taskCount === 0} ondragover={handleDragOver} ondragleave={handleDragLeave} ondrop={handleDrop} role="list" aria-label={t('board.columnAria', { name: label })} data-column-id={columnId}>
+<div class="column" class:is-over={isOver} class:is-drop-rejected={isDropRejected} class:is-empty={taskCount === 0} ondragover={handleDragOver} ondragleave={handleDragLeave} ondrop={handleDrop} role="list" aria-label={t('board.columnAria', { name: label })} data-column-id={columnId}>
     <div class="column-header" style="--col-color: {color}">
         <h3>
             {#if columnId === 'backlog'}

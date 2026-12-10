@@ -1,15 +1,6 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    // The anchor element where a sandboxed UI extension mounts its iframe.
-    let extAnchor: HTMLElement | null = $state(null);
-    // The injection point re-renders when an extension changes. The returned cleanup tears down the
-    // extension channels on unmount.
-    $effect(() => {
-        const _v = uiInjector.getPointVersion(INJECTION_POINTS.CREATE_TASK);
-        uiInjector.refreshSlot(INJECTION_POINTS.CREATE_TASK, { component: 'CreateTaskModal' }, extAnchor);
-        return () => uiInjector.teardownSlot(INJECTION_POINTS.CREATE_TASK);
-    });
-    import type { Config, Provider, Task } from '$lib/types';
+    import type { Provider, Task } from '$lib/types';
     import { AGENT_URL_PREFIX, isAgentProvider } from '$lib/types';
     import { createTask, getTask, enqueueAction, getOfflineStatus, generateId, startTask, isTransientError, getLocalBranches } from '$lib/api';
     import { appStore, uiStore, dialogStore, removeTaskFromBoard, updateTaskInBoard, appendTaskToBoard } from '$lib/stores';
@@ -29,6 +20,19 @@
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
     import { MODE_DESCRIPTIONS } from '$lib/constants/modes';
     import BranchPicker from './BranchPicker.svelte';
+
+    /**
+     * The anchor element where a sandboxed UI extension mounts its iframe: the frame is refreshed on
+     * attach and its channels torn down when the anchor leaves the DOM. Reading the point version is what
+     * re-renders it when an extension changes.
+     */
+    function mountCreateTaskFrame() {
+        void uiInjector.getPointVersion(INJECTION_POINTS.CREATE_TASK);
+        return (el: HTMLElement) => {
+            uiInjector.refreshSlot(INJECTION_POINTS.CREATE_TASK, { component: 'CreateTaskModal' }, el);
+            return () => uiInjector.teardownSlot(INJECTION_POINTS.CREATE_TASK);
+        };
+    }
 
     let { projectId, onClose, onTaskCreated, parentId, currentBranch, initialPrompt = '', lineTask = false, onOpenTask = null }: { projectId: string | undefined; onClose: () => void; onTaskCreated?: () => void; parentId?: string; currentBranch?: string; initialPrompt?: string; lineTask?: boolean; onOpenTask?: ((task: Task) => void) | null } = $props();
 
@@ -139,6 +143,7 @@
     const hintsHidden = $derived(shortcutHintsHidden(appStore.config));
 
     // The submit shortcut works from anywhere in the dialog, the description included.
+    // Component-scoped — the submit shortcut is answered wherever focus is inside the dialog.
     $effect(() => {
         const handleKeydown = (e: KeyboardEvent) => {
             if (e.repeat || !canSubmit || dialogStore.confirmationSlot.pending) return;
@@ -151,8 +156,7 @@
         return () => window.removeEventListener('keydown', handleKeydown);
     });
 
-    let cfg: Config | null = $state(null);
-    $effect(() => { cfg = appStore.config; });
+    let cfg = $derived(appStore.config);
     let targetBranch = $derived(currentBranch || appStore.selectedProject?.origin_branch || 'main');
     let configLoaded = $state(false);
     $effect(() => {
@@ -400,7 +404,7 @@
         {/if}
         <textarea bind:this={promptTextarea} id="task-description" class="image-drop-target" class:is-drop-target={intake.isOver} bind:value={prompt} placeholder={t('app.task.descriptionPlaceholder')} rows="5" required oninput={() => { handlePromptInput(); mention.handleInput(); }} onkeydown={handlePromptKeydown} onpaste={intake.handlePaste} ondragenter={intake.handleDragEnter} ondragover={intake.handleDragOver} ondragleave={intake.handleDragLeave} ondrop={intake.handleDrop}></textarea>
         <!-- Anchor for sandboxed UI extensions (e.g. GitHub issue importer) -->
-        <div bind:this={extAnchor} class="ext-anchor"></div>
+        <div class="ext-anchor" {@attach mountCreateTaskFrame()}></div>
     </label>
     <input type="file" accept={ATTACHABLE_IMAGE_ACCEPT} multiple bind:this={fileInput} onchange={intake.handlePicked} style="display:none" />
     {#if hasProviders}

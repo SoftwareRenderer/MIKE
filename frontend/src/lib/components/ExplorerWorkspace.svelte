@@ -45,6 +45,8 @@
     // Starts the language servers this project's own files need, in the background; the rules are in
     // $lib/services/lsp-warmth.ts. The import is dynamic: statically this screen reaches CodeMirror through
     // the LSP client, and scripts/boot-graph.ts refuses that in an entry chunk.
+    // Component-scoped — a workspace held with the LSP service; the release goes with the project, not an
+    // element.
     $effect(() => {
         const id = projectId;
         const path = projectPath;

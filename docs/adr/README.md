@@ -19,7 +19,7 @@ that was never written down: write the record now, while the alternatives are st
 
 ## The shape
 
-`NNNN-kebab-case.md`, numbered once and never reused. The next free number is 0007. Six parts, no more:
+`NNNN-kebab-case.md`, numbered once and never reused. The next free number is 0008. Six parts, no more:
 
 ```markdown
 # ADR-NNNN — The bridge gets no port inside the container
@@ -67,3 +67,4 @@ What this makes cheap, what it makes impossible, and what would reopen it.
 |---|---|---|
 | [0001](0001-key-decisions-are-recorded.md) | Key decisions get a numbered file, written when the choice is made and never backfilled | accepted |
 | [0002](0002-image-builds-run-in-a-sandbox-container-over-a-commit-subtree.md) | An image build runs in a one-shot gVisor container with the project's own sandbox configuration, over a subtree of a pinned commit | accepted |
+| [0007](0007-element-scoped-attachments.md) | An element's teardown is an `{@attach}` on that element; the component's own stays an `$effect` that names its kind | accepted |
