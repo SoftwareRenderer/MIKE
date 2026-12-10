@@ -16,6 +16,7 @@
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { memoryAlertSentences, projectMemoryLimitMB } from '$lib/utils/memory-stats';
     import { effectiveMultiSelectClick, matchesClickBinding, isBrowserLinkClick } from '$lib/utils/keyboard';
+    import { truncate } from '$lib/utils/format';
     import commitPushIcon from '$lib/assets/icons/commit-push.svg?raw';
     import Icon from './Icon.svelte';
     import Spinner from './Spinner.svelte';
@@ -628,11 +629,6 @@
             baseRef: task.base_ref || '',
         };
         appStore.showEditTask = true;
-    }
-
-    function truncate(s: string, max: number): string {
-        if (!s) return '';
-        return s.length > max ? s.slice(0, max) + '...' : s;
     }
 
     function getNextStatus(): string {

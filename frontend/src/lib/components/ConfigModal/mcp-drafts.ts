@@ -1,5 +1,6 @@
 import type { Config, MCPServer } from '$lib/types';
 import { MASKED_SECRET } from '$lib/api/helpers';
+import { randomHex } from '$lib/utils/random';
 import type { MessageKey } from '$lib/i18n';
 
 /**
@@ -44,7 +45,7 @@ export interface MCPServerDraft {
  *  mask is never left in the field: someone typing there would type after the placeholder. */
 function buildMCPServerDraft(server: MCPServer): MCPServerDraft {
     return {
-        uid: server.id || `new-${Math.random().toString(36).slice(2)}`,
+        uid: server.id || `new-${randomHex(4)}`,
         id: server.id || '',
         name: server.name || '',
         url: server.url || '',

@@ -18,6 +18,7 @@
         uiInjector.refreshSlot(INJECTION_POINTS.TASK_CHAT, { component: 'TaskChat', taskId, projectId });
     });
     import { mergeQueuedUpdate, taskIsInFlight } from '$lib/utils/task-utils';
+    import { randomHex } from '$lib/utils/random';
     import { effectiveStartTaskKey, matchShortcut } from '$lib/utils/keyboard';
     import { isAnyModalOpen } from '$lib/utils/modal-state';
     import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
@@ -280,7 +281,7 @@
     });
 
     function genId(): string {
-        return Math.random().toString(36).slice(2, 10);
+        return randomHex(4);
     }
 
     // These handlers keep one identity for the life of the component, so a ChatMessage prop does not change

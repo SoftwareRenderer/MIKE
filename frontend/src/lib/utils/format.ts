@@ -21,6 +21,20 @@ export function escapeHtml(text: string): string {
         .replace(/'/g, '&#39;');
 }
 
+/**
+ * truncate is the one shortening of text for display: past `max` characters the string is cut and the
+ * house ellipsis ends it. `max` counts the characters of the input, so the result runs one longer — the
+ * ellipsis is the mark that a cut happened, not more text to budget for. Anything shorter comes back
+ * untouched, so a call site never asks whether the text fit.
+ *
+ * A truncation of something other than plain text is not this function's: a path is elided in its middle
+ * by `truncatePath`, a diff file is cut by row count by `truncateIndex`, and a tool result is capped in
+ * bytes rather than characters.
+ */
+export function truncate(text: string, max: number): string {
+    return text.length > max ? text.slice(0, max) + '…' : text;
+}
+
 /** formatTokens is the compact token count: 1234 → "1.2K", 2500000 → "2.5M", 999 → "999". */
 export function formatTokens(n: number): string {
     if (n >= 1_000_000) return compactNumber(n / 1_000_000, 1) + 'M';

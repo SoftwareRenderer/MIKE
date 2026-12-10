@@ -18,7 +18,7 @@
     import { formatToolArgs, rawArgsComplete, streamedPath, normalizeEdits, HIDE_ARGS_FOR_TOOLS, SANDBOXABLE_TOOLS, ARGS_MAX_LEN, EDIT_DIFF_MAX_LINES } from '$lib/utils/toolArgs';
     import type { EditDiffEntry } from '$lib/utils/toolArgs';
     import { formatElapsed, formatDuration } from '$lib/utils/format-time';
-    import { formatBytes } from '$lib/utils/format';
+    import { formatBytes, truncate } from '$lib/utils/format';
     import { getTaskMessageFull } from '$lib/api';
     import { t } from '$lib/i18n';
 
@@ -81,7 +81,8 @@
 
     let showArgs = $derived(!HIDE_ARGS_FOR_TOOLS.has(tc.toolName));
     let argsDisplay = $derived(formatToolArgs(tc.toolName, tc.args, tc.raw_args));
-    let truncated = $derived(truncateArgs(argsDisplay));
+    let argsTruncated = $derived(argsDisplay.length > ARGS_MAX_LEN);
+    let collapsedArgs = $derived(truncate(argsDisplay, ARGS_MAX_LEN));
 
     // The progress line of a pending tool call: one message per variant, placeholders included, so a language
     // that puts them elsewhere can say so. A `bash` whose command is not complete still reads "Writing".
@@ -121,11 +122,6 @@
     let writePath = $derived(
         tc.toolName === 'write_file' && !tc.isPending ? String(tc.path || tc.args?.path || '') : ''
     );
-
-    function truncateArgs(display: string): { text: string; truncated: boolean } {
-        if (display.length <= ARGS_MAX_LEN) return { text: display, truncated: false };
-        return { text: display.slice(0, ARGS_MAX_LEN) + '…', truncated: true };
-    }
 
     // Text selection is tracked so a click that selects does not toggle the arguments.
     let selectionStart = $state(0);
@@ -443,9 +439,9 @@
                         <pre class="tool-args tool-args-expanded">{argsDisplay}</pre>
                     </button>
                 {:else}
-                    {#if truncated.truncated}
+                    {#if argsTruncated}
                         <button class="tool-args-link" onclick={() => onToggleArgs(tc.toolId)} aria-label={t('chat.tool.expandArgs')}>
-                            <pre class="tool-args tool-args-collapsed">{truncated.text}</pre>
+                            <pre class="tool-args tool-args-collapsed">{collapsedArgs}</pre>
                         </button>
                     {:else}
                         <pre class="tool-args">{argsDisplay}</pre>
@@ -563,7 +559,7 @@
                 <div class="tool-result-wrapper">
                     <pre class="tool-result" class:tool-result-error={!tc.isPending && resultIsError} class:tool-result-expanded={resultExpanded} bind:this={scrollEl} onscroll={handleResultScroll}>{#if resultLoading}{t('chat.common.loading')}{:else}{resultExpanded ? effectiveResult : getTruncatedResult(effectiveResult)}{/if}</pre>
                     <button class="tool-result-expand" onclick={() => handleResultToggle()} aria-expanded={resultExpanded} disabled={resultLoading}>
-                        {resultLoading ? t('chat.common.loading') : (resultExpanded ? t('chat.tool.collapse') : t('chat.tool.showAll', { lines: bashResultStats.lineCount, size: bashResultStats.fullLength > 1024 ? (bashResultStats.fullLength / 1024).toFixed(1) + 'KB' : bashResultStats.fullLength + 'B' }))}
+                        {resultLoading ? t('chat.common.loading') : (resultExpanded ? t('chat.tool.collapse') : t('chat.tool.showAll', { lines: bashResultStats.lineCount, size: formatBytes(bashResultStats.fullLength) }))}
                     </button>
                 </div>
             {:else}

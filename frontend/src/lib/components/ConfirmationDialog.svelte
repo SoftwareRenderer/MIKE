@@ -55,13 +55,6 @@
 </PromiseDialogShell>
 
 <style>
-    .confirm-message {
-        font-size: var(--text-sm);
-        color: var(--color-text-secondary);
-        margin: 0;
-        line-height: 1.5;
-        white-space: pre-wrap;
-    }
     .confirm-list {
         margin: 8px 0 0 0;
         padding-left: 18px;

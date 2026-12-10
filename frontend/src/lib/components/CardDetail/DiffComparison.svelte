@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { TaskCommit } from '$lib/types';
     import { formatRelativeTime } from '$lib/utils/format-time';
+    import { truncate } from '$lib/utils/format';
     import { appStore } from '$lib/stores';
     import { fullscreenToggleTitle } from '$lib/utils/keyboard';
     import DiffSelect from '../DiffSelect.svelte';
@@ -31,9 +32,7 @@
 
     function getBaseCommitLabel(): string {
         if (!baseCommit) return t('task.diff.originalBranch');
-        const subject = getCommitSubject(baseCommit);
-        const truncated = subject.length > 20 ? subject.slice(0, 20) + '…' : subject;
-        return truncated;
+        return truncate(getCommitSubject(baseCommit), 20);
     }
 
     let sortedCommits = $derived(
