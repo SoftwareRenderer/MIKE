@@ -180,12 +180,6 @@
 <style>
     @import '$lib/styles/path-browser.css';
 
-    :global(.path-browser .modal-body) {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-    }
-
     .path-bar {
         display: flex;
         flex-direction: column;

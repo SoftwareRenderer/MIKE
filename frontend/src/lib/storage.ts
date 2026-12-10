@@ -1,6 +1,6 @@
 // =============================================================================
 // All client-side storage goes through this module; components never touch IndexedDB.
-// Single database: `kanban-storage` (v2).
+// Single database: `kanban-storage` (DB_VERSION).
 //
 // Object stores:
 //   collapsed-tasks / collapsed-sections / collapsed-diff-files — key 'ids' → string[]
@@ -115,23 +115,11 @@ function openDB(): Promise<IDBDatabase> {
 
         request.onupgradeneeded = (event: any) => {
             const db = event.target.result as IDBDatabase;
-            const oldVersion = event.oldVersion || 0;
+            // One loop creates what is missing, so it covers a first boot and a migration from any older
+            // version alike. A per-version block naming a store the loop already covers is dead.
             for (const store of ALL_STORES) {
                 if (!db.objectStoreNames.contains(store)) {
                     db.createObjectStore(store);
-                }
-            }
-            // Schema migrations
-            if (oldVersion < 2) {
-                // v2: add board-cache store
-                if (!db.objectStoreNames.contains(STORE_BOARD_CACHE)) {
-                    db.createObjectStore(STORE_BOARD_CACHE);
-                }
-            }
-            if (oldVersion < 3) {
-                // v3: add editor-tabs store
-                if (!db.objectStoreNames.contains(STORE_EDITOR_TABS)) {
-                    db.createObjectStore(STORE_EDITOR_TABS);
                 }
             }
         };

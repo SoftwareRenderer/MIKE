@@ -1395,11 +1395,6 @@
         justify-content: center;
         flex-shrink: 0;
     }
-    .close-btn:hover {
-        opacity: 1;
-        color: var(--color-text-primary);
-        background: var(--color-surface-3);
-    }
     .close-btn:focus-visible {
         outline: 2px solid var(--color-accent);
         outline-offset: -1px;

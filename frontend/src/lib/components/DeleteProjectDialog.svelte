@@ -103,14 +103,6 @@
 </PromiseDialogShell>
 
 <style>
-    .confirm-message {
-        font-size: var(--text-sm);
-        color: var(--color-text-secondary);
-        margin: 0;
-        line-height: 1.5;
-        white-space: pre-wrap;
-    }
-
     .folder-row {
         display: flex;
         align-items: center;

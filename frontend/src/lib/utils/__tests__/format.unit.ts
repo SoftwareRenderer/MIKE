@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { escapeHtml, formatTokens, formatBytes, formatCost, formatMB, usdSymbol } from '$lib/utils/format';
+import { escapeHtml, formatTokens, formatBytes, formatCost, formatMB, usdSymbol, truncate } from '$lib/utils/format';
 import { setLocale } from '$lib/i18n/runtime.svelte';
 
 
@@ -13,6 +13,23 @@ describe('escapeHtml', () => {
 
     it('does not double-escape ampersands it introduces', () => {
         expect(escapeHtml(`&'"`)).toBe('&amp;&#39;&quot;');
+    });
+});
+
+describe('truncate', () => {
+    it('ends a shortened string with the one ellipsis the app writes', () => {
+        // Three dots here and a real ellipsis elsewhere is the drift this function exists to stop.
+        expect(truncate('abcdefgh', 5)).toBe('abcde…');
+    });
+
+    it('leaves a string that fits alone, so a call site never asks whether it fit', () => {
+        expect(truncate('abcde', 5)).toBe('abcde');
+        expect(truncate('', 5)).toBe('');
+    });
+
+    it('counts the characters of the input, not of the result', () => {
+        // The ellipsis marks that a cut happened; charging it to `max` would cut one character early.
+        expect(truncate('abcdef', 5)).toHaveLength(6);
     });
 });
 
