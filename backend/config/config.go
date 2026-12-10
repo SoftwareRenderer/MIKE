@@ -431,6 +431,7 @@ type configResponse struct {
 	FocusOnMessages               *bool                    `json:"focus_on_messages,omitzero"`
 	ReclaimIdleSandbox            *bool                    `json:"reclaim_idle_sandbox,omitzero"`
 	LoopBreaker                   *bool                    `json:"loop_breaker,omitzero"`
+	UnpinLLMSlots                 *bool                    `json:"unpin_llm_slots,omitzero"`
 	KeyboardShortcuts             *types.KeyboardShortcuts `json:"keyboard_shortcuts,omitzero"`
 	// MCPServers is the registry with every header value masked. A project's own selection is on the
 	// project row, not here.
@@ -563,6 +564,7 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 		FocusOnMessages:               cfg.FocusOnMessages,
 		ReclaimIdleSandbox:            cfg.ReclaimIdleSandbox,
 		LoopBreaker:                   cfg.LoopBreaker,
+		UnpinLLMSlots:                 cfg.UnpinLLMSlots,
 		KeyboardShortcuts:             normalizeKeyboardShortcuts(cfg.KeyboardShortcuts),
 		TLSCAAvailable:                cs.tlsCAAvailable,
 		FileSizeLimitMB:               cs.fileSizeLimitMB,
@@ -691,6 +693,12 @@ func (cs *ConfigStore) GetCollapseReasoning() bool {
 // instead of handed back.
 func (cs *ConfigStore) GetLoopBreaker() bool {
 	return cs.storedFlag(prefLoopBreaker)
+}
+
+// GetUnpinLLMSlots reports whether a running task is freed of the provider running-task slot, so only
+// the per-request gate bounds the provider. An unset row keeps the slot pinned.
+func (cs *ConfigStore) GetUnpinLLMSlots() bool {
+	return cs.storedFlag(prefUnpinLLMSlots)
 }
 
 // GetProviderAPIKey is the key stored for a provider URL, or "" when no provider matches or none is

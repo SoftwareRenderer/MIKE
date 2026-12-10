@@ -434,6 +434,9 @@ const catalog = {
     'settings.defaults.loopBreaker': 'Loop breaker',
     'settings.defaults.loopBreakerDesc': 'Attempts to automatically recover from failed turns. WARNING: This can cause unbounded token generation.',
     'settings.defaults.loopBreakerAria': 'Recover from failed turns automatically',
+    'settings.defaults.unpinSlots': 'Unpin LLM concurrency slots',
+    'settings.defaults.unpinSlotsDesc': "Do not reserve processing slots while a task is running. This can invalidate the provider's cache and cost more.",
+    'settings.defaults.unpinSlotsAria': 'Share provider concurrency slots between running tasks',
 
     // ── ConfigModal/ProjectDefaults.svelte ──
     'settings.project.description': 'Defaults for {project}',

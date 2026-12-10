@@ -150,6 +150,13 @@ func TestUIFlagPreferences(t *testing.T) {
 			accessor: func(cs *ConfigStore) bool { return cs.GetLoopBreaker() },
 		},
 		{
+			// A run keeps its provider's slot until this is on.
+			name:     "unpin_llm_slots",
+			set:      func(c *types.Config, v *bool) { c.UnpinLLMSlots = v },
+			get:      func(c *types.Config) *bool { return c.UnpinLLMSlots },
+			accessor: func(cs *ConfigStore) bool { return cs.GetUnpinLLMSlots() },
+		},
+		{
 			// Unset is "never asked", not "off": a stored answer must not dissolve back into
 			// never-asked, and only the round-trip rows tell them apart.
 			name: "update_check_enabled",

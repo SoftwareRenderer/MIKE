@@ -25,6 +25,12 @@ import (
 //
 // A branch someone paused rests in in_progress+paused instead: the scheduler starts nothing in it, and a
 // start clears it (pause.go).
+//
+// unpin_llm_slots (Settings → Task) releases the whole-run hold: a run then takes no task slot, the
+// per-request gate in streamTurn is what bounds the provider, and the memory budget is what admits the
+// run. The default keeps the slot pinned, because the interleaving that un-pinning allows is what costs a
+// provider's prompt cache its warm prefix. The decision is read at each acquisition, so a run that already
+// holds a slot keeps it until it goes idle.
 
 // queuedWaiters records which provider task-slot queue entry each task is blocked behind, so a request
 // can reach the waiter a task is sitting on. An entry is recorded when the gate enqueues it and dropped
@@ -64,9 +70,21 @@ func (w *queuedWaiters) get(taskID string) *queueEntry {
 // acquireTaskSlot blocks until a running-task slot for providerURL is granted or the
 // execution context is cancelled (which returns false). While waiting the task reads as
 // started-but-pending (in_progress + idle → "Pending" badge) and queue position/wait events
-// go to the task stream every second. On grant the task is marked running.
+// go to the task stream every second. On grant the task is marked running. With unpin_llm_slots on there
+// is no queue to wait in: the task is marked running and the answer is immediately yes.
 func (te *TaskExecutor) acquireTaskSlot(setup *taskExecSetup, providerURL string) bool {
 	providerURL = strings.TrimRight(providerURL, "/")
+
+	// No slot, so no wait and no Pending badge for a saturated provider: the run's admission was the
+	// memory budget, and streamTurn still takes a per-request slot for the length of each call.
+	if te.configStore.GetUnpinLLMSlots() {
+		setup.task.Status = types.StatusInProgress
+		setup.task.ExecutionState = types.ExecStateRunning
+		te.persistTaskClaiming(setup)
+		te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+		return true
+	}
+
 	concurrency := te.configStore.GetProviderConcurrency(providerURL)
 
 	// A task queued for a slot is real pending work, so it shows started-but-pending: the In Progress

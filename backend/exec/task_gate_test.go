@@ -229,6 +229,53 @@ func TestTaskGate_SecondTaskQueues(t *testing.T) {
 	te.StopTask("tg-queue-2")
 }
 
+// TestTaskGate_UnpinnedSlotsLeaveTheProviderToTheRequestGate: with unpin_llm_slots on, provider
+// concurrency 1 pins nothing to a task — a second task runs instead of queueing as Pending, the
+// running-task gate stays empty, and the provider still sees one call at a time because the per-request
+// gate is what bounds it then.
+func TestTaskGate_UnpinnedSlotsLeaveTheProviderToTheRequestGate(t *testing.T) {
+	t.Parallel()
+	te := newSessionCostTestExecutor(t)
+	s := te.store
+	if err := s.SetConfigValue("unpin_llm_slots", "true"); err != nil {
+		t.Fatalf("set unpin_llm_slots: %v", err)
+	}
+	proj := createProject(t, s, "proj-tg-unpin", "TG Unpin")
+
+	mock := newHeldLLMMock()
+	server := httptest.NewServer(mock.Handler())
+	defer server.Close()
+
+	// Task 1 holds its stream open. Under the pin this is where task 2 would queue.
+	runExecTask(t, te, proj, "tg-unpin-1", server.URL, "task one")
+	mock.waitForArrival(t, 1)
+	waitTaskState(t, s, "tg-unpin-1", isRunning)
+
+	runExecTask(t, te, proj, "tg-unpin-2", server.URL, "task two")
+	waitTaskState(t, s, "tg-unpin-2", isRunning)
+
+	te.taskGate.mu.Lock()
+	active := 0
+	if ps := te.taskGate.providers[gateKey(server.URL)]; ps != nil {
+		active = ps.active
+	}
+	te.taskGate.mu.Unlock()
+	if active != 0 {
+		t.Fatalf("running-task slots held = %d, want 0: the slot is still pinned to the task", active)
+	}
+
+	if n := mock.reqCount.Load(); n != 1 {
+		t.Fatalf("un-pinning must not lift the per-request limit; provider saw %d requests, want 1", n)
+	}
+
+	// The second call waits at the per-request gate and arrives once the first stream ends.
+	mock.Release()
+	mock.waitForArrival(t, 2)
+	mock.Release()
+	te.StopTask("tg-unpin-1")
+	te.StopTask("tg-unpin-2")
+}
+
 // TestTaskGate_PerProviderIsolation: the running-task limit is per provider URL — a task on provider B
 // starts immediately even while provider A's single slot is occupied.
 func TestTaskGate_PerProviderIsolation(t *testing.T) {
