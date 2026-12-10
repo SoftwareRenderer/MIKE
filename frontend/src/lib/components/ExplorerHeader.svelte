@@ -63,8 +63,6 @@
     let dropdownEl: HTMLDivElement | null = null;
     // svelte-ignore non_reactive_update — DOM ref via bind:this
     let triggerEl: HTMLButtonElement | null = null;
-    // svelte-ignore non_reactive_update — DOM ref via bind:this
-    let filterEl: HTMLInputElement | null = null;
     let query = $state('');
 
     const visibleBranches = $derived(filterBranches(branches ?? [], query));
@@ -72,8 +70,10 @@
     const narrowing = $derived(query.trim() !== '');
     const visibleHeld = $derived(narrowing ? heldBranches.filter(b => matchesBranch(b.name, query)) : []);
 
-    $effect(() => {
-        function handleClick(e: MouseEvent) {
+    // A click outside the open list closes it. The listener is on the document and rides the list, which is
+    // rendered only while the dropdown is open — the list's presence is the gate the effect used to test.
+    function watchOutsideTheList() {
+        const handleClick = (e: MouseEvent) => {
             const target = e.target;
             if (!(target instanceof Node)) return;
             // The click that opened the list is still bubbling here when this listener exists.
@@ -83,30 +83,37 @@
             if (dropdownEl && !dropdownEl.contains(target)) {
                 dropdownOpen = false;
             }
-        }
-        if (dropdownOpen) {
+        };
+        return () => {
             document.addEventListener('click', handleClick);
             return () => document.removeEventListener('click', handleClick);
-        }
-    });
-
-    /** An open list focuses the filter, and closing hands focus back to the trigger: a browser drops a
-     * removed focus target onto the document body. */
-    $effect(() => {
-        if (!dropdownOpen) return;
-        query = '';
-        let heldInside = false;
-        function handleFocusIn(e: FocusEvent) {
-            heldInside = !!dropdownEl && e.target instanceof Node && dropdownEl.contains(e.target);
-        }
-        // The listener goes on before the focus below, because that first focus is the case this cleanup exists for.
-        document.addEventListener('focusin', handleFocusIn);
-        filterEl?.focus();
-        return () => {
-            document.removeEventListener('focusin', handleFocusIn);
-            if (heldInside && triggerEl?.isConnected) triggerEl.focus();
         };
-    });
+    }
+
+    /**
+     * An open list starts with an empty filter, focuses it so a branch name can be typed straight away,
+     * tracks whether the reader kept focus inside it, and closing hands focus back to the trigger: a
+     * browser drops a removed focus target onto the document body.
+     *
+     * The listener goes on before the focus, because that first focus is the case this cleanup exists for —
+     * which is why both are in one attachment: the order between two attachments on the list and the filter
+     * inside it is not something this component wants to depend on.
+     */
+    function openListRitual() {
+        let heldInside = false;
+        const handleFocusIn = (e: FocusEvent) => {
+            heldInside = !!dropdownEl && e.target instanceof Node && dropdownEl.contains(e.target);
+        };
+        return (list: HTMLDivElement) => {
+            query = '';
+            document.addEventListener('focusin', handleFocusIn);
+            list.querySelector<HTMLInputElement>('.explorer-dropdown-filter')?.focus();
+            return () => {
+                document.removeEventListener('focusin', handleFocusIn);
+                if (heldInside && triggerEl?.isConnected) triggerEl.focus();
+            };
+        };
+    }
 
     /** Arrows and Home/End move focus between rows; a loading, failed or empty row is a message, not a target. */
     function handleListKeydown(e: KeyboardEvent) {
@@ -167,7 +174,7 @@
 
             {#if dropdownOpen}
                 <!-- The box only positions its contents; the filter and the listbox inside carry the semantics. -->
-                <div class="explorer-dropdown-list" role="presentation" bind:this={dropdownEl} onkeydown={handleListKeydown}>
+                <div class="explorer-dropdown-list" role="presentation" bind:this={dropdownEl} {@attach watchOutsideTheList()} {@attach openListRitual()} onkeydown={handleListKeydown}>
                     {#if branchesLoading}
                         <div class="explorer-dropdown-item loading">{t('explorer.shared.loading')}</div>
                     {:else if branchesError}
@@ -185,7 +192,6 @@
                             type="text"
                             autocomplete="off"
                             bind:value={query}
-                            bind:this={filterEl}
                             placeholder={t('explorer.view.filterBranches')}
                             aria-label={t('explorer.view.filterBranches')}
                         />

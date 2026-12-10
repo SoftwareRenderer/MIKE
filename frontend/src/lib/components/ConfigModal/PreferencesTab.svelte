@@ -143,6 +143,8 @@
     // The flash runs on its own clock and survives the capture that caused it, so only unmount cancels it.
     $effect(() => () => clearTimeout(invalidTimer));
 
+    // Component-scoped — the capture listens on the window for whatever key or click comes next, and the
+    // gate is the row being captured, which is a state of this screen rather than an element of its own.
     $effect(() => {
         const id = capturingId;
         if (!id) return;

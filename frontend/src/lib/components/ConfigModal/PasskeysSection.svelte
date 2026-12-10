@@ -14,6 +14,7 @@
     import type { PairingCode, PasskeyInfo } from '$lib/types';
     import { listPasskeys, listSessions, mintPairingCode, renamePasskey, revokePairingCodes, revokePasskey } from '$lib/api';
     import { dialogStore } from '$lib/stores';
+    import { onInterval } from '$lib/composables/attachments';
     import { pairingArrival } from '$lib/utils/passkeys';
     import type { CredentialRows } from '$lib/utils/passkeys';
     import { formatAgeAndTooltip, formatElapsed } from '$lib/utils/format-time';
@@ -49,7 +50,7 @@
     const pairingPollMs = 2000;
 
     /** Oldest first: the first passkey a person paired is the one they recognise as their own machine. */
-    const rows = $derived.by(() =>
+    const rows = $derived(
         [...passkeys].sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''))
     );
 
@@ -225,19 +226,17 @@
         void loadPasskeys();
     });
 
-    /** The countdown's clock. Only the seconds the person is watching keep a timer: with no code on
-     *  screen nothing is counting down, and an interval that outlives the code re-renders the section
-     *  once a second for nothing. */
-    $effect(() => {
-        if (!pairing) return;
-        const tick = setInterval(() => { now = Date.now(); }, 1000);
-        return () => clearInterval(tick);
-    });
+    // The countdown's clock rides the pairing row, which is rendered only while a code is on screen.
 
-    /** The pairing watch, for as long as the code could still be spent and this section is on screen.
-     *  It depends on `pairing` alone and times itself off `Date.now()`: an effect that read the derived
-     *  `expired` would be rebuilt on every countdown tick, and a timer reset once a second never reaches
-     *  two. A code with no readable expiry is a code nobody watches. */
+    /**
+     * Component-scoped — the pairing watch is a poll of two lists gated on the `pairing` state, not a
+     * resource of the row that shows the code: the watch outlives every redraw of that row, and an
+     * attachment torn down between two ticks never reaches the second one.
+     *
+     * It depends on `pairing` alone and times itself off `Date.now()`: an effect that read the derived
+     * `expired` would be rebuilt on every countdown tick, and a timer reset once a second never reaches
+     * two. A code with no readable expiry is a code nobody watches.
+     */
     $effect(() => {
         const code = pairing;
         if (!code) return;
@@ -297,7 +296,7 @@
     </div>
 
     {#if pairing}
-        <div class="settings-revealed passkeys-pairing" class:passkeys-pairing-expired={expired} role="status">
+        <div class="settings-revealed passkeys-pairing" class:passkeys-pairing-expired={expired} role="status" {@attach onInterval(1000, () => { now = Date.now(); })}>
             <img class="passkeys-qr" src={pairing.qr_png} width="132" height="132" alt={t('settings.passkeys.qrAlt')} />
             <div class="passkeys-pairing-body">
                 <div class="settings-revealed-note">{t('settings.passkeys.pairTitle')}</div>

@@ -17,54 +17,57 @@
     let visible = $derived(position !== null && results.length > 0);
 
     // The box is anchored by its bottom edge, so it stays pinned to the input while its height
-    // changes as results filter in and out. The position is measured once on open and then locked,
-    // so a result update moves nothing. A box taller than the room above the input hangs below it.
+    // changes as results filter in and out. A box taller than the room above the input hangs below it.
     let dropdownBottom = $state(0);
     let dropdownLeft = $state(0);
     let dropdownWidth = $state(0);
-    let placed = $state(false);
     const MIN_WIDTH = 260;
     const MAX_WIDTH = 400;
 
-    $effect(() => {
-        if (!position) {
+    /**
+     * placeMentionDropdown measures the box on the frame it opens: the box is rendered only while a
+     * mention is being typed, so the element's own mount is the opening, and its removal is the closing
+     * that used to reset the placement. The position is measured once on open and then locked, so a result
+     * update moves nothing — and the lock is the attachment's own, because a box that is already placed
+     * stays where it was put.
+     */
+    function placeMentionDropdown() {
+        let placed = false;
+        return (node: HTMLUListElement) => {
+            if (placed) return;
             dropdownBottom = 0;
             dropdownLeft = 0;
             dropdownWidth = 0;
-            placed = false;
-            return;
-        }
-        if (!dropdownEl || results.length === 0) {
-            return;
-        }
-        if (placed) return;
+            const at = position;
+            if (!at || results.length === 0) return;
 
-        const raf = requestAnimationFrame(() => {
-            const rect = dropdownEl!.getBoundingClientRect();
-            const viewportWidth = window.innerWidth;
-            const viewportHeight = window.innerHeight;
+            const raf = requestAnimationFrame(() => {
+                const rect = node.getBoundingClientRect();
+                const viewportWidth = window.innerWidth;
+                const viewportHeight = window.innerHeight;
 
-            // Lock width to the input width, clamped to [MIN, MAX].
-            const width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, position.width));
-            dropdownWidth = width;
+                // Lock width to the input width, clamped to [MIN, MAX].
+                const width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, at.width));
+                dropdownWidth = width;
 
-            // CSS `bottom` is distance from viewport bottom, so convert viewport coords.
-            let bottom = viewportHeight - position.top;
-            if (position.top - rect.height < 8) {
-                bottom = viewportHeight - position.bottom;
-            }
-            let left = position.left;
-            if (left + width > viewportWidth - 8) {
-                left = viewportWidth - width - 8;
-            }
-            if (left < 8) left = 8;
+                // CSS `bottom` is distance from viewport bottom, so convert viewport coords.
+                let bottom = viewportHeight - at.top;
+                if (at.top - rect.height < 8) {
+                    bottom = viewportHeight - at.bottom;
+                }
+                let left = at.left;
+                if (left + width > viewportWidth - 8) {
+                    left = viewportWidth - width - 8;
+                }
+                if (left < 8) left = 8;
 
-            dropdownBottom = bottom;
-            dropdownLeft = left;
-            placed = true;
-        });
-        return () => cancelAnimationFrame(raf);
-    });
+                dropdownBottom = bottom;
+                dropdownLeft = left;
+                placed = true;
+            });
+            return () => cancelAnimationFrame(raf);
+        };
+    }
 
     function handleClick(path: string) {
         onSelect(path);
@@ -77,6 +80,7 @@
     <!-- One layer above the dialog: the caller mounts this outside `BaseModal` (a fixed element cannot
          escape its dialog's stacking context from inside), so its siblings include the overlay itself. -->
     <ul
+        {@attach placeMentionDropdown()}
         class="mention-dropdown"
         bind:this={dropdownEl}
         style="position:fixed; bottom:{dropdownBottom}px; left:{dropdownLeft}px; width:{dropdownWidth}px; z-index:{Z.modalStacked};"

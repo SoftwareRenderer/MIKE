@@ -63,7 +63,8 @@
      */
     const overviewSections = BOARD_COLUMNS;
 
-    let collapsedSections: Set<string> = $state(new Set());
+    /** Replace-only: a load or a toggle assigns a new `Set`, never an in-place edit, so no proxy is needed. */
+    let collapsedSections: Set<string> = $state.raw(new Set());
 
     loadCollapsedSections().then(ids => { collapsedSections = ids; }).catch(() => {});
 

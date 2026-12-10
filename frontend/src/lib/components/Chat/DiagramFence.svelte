@@ -14,6 +14,7 @@
     let answer = $state<DiagramAnswer | null>(null);
     let showCode = $state(false);
 
+    // Component-scoped — the draw is a request, and the flag only refuses to land its answer.
     $effect(() => {
         const source = text;
         const already = drawnDiagram(source);

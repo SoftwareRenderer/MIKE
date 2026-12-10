@@ -206,7 +206,7 @@
             <div class="tabs">
                 <button
                     type="button"
-                    class={`tab${activeTab === 'browse' ? ' active' : ''}`}
+                    class="tab" class:active={activeTab === 'browse'}
                     onclick={() => switchTab('browse')}
                     title={t('explorer.fileBrowser.browseTitle')}
                 >
@@ -214,7 +214,7 @@
                 </button>
                 <button
                     type="button"
-                    class={`tab${activeTab === 'clone' ? ' active' : ''}`}
+                    class="tab" class:active={activeTab === 'clone'}
                     onclick={() => switchTab('clone')}
                     title={t('explorer.fileBrowser.cloneTitle')}
                 >
@@ -280,7 +280,7 @@
                         {#each visibleEntries as entry}
                             <button
                                 type="button"
-                                class={`file-entry${entry.isDir ? ' dir' : ''}${entry.isGitRepo ? ' git-repo' : ''}`}
+                                class="file-entry" class:dir={entry.isDir} class:git-repo={entry.isGitRepo}
                                 onclick={() => handleClick(entry)}
                                 aria-label={entry.isDir
                                     ? (entry.isGitRepo
@@ -377,11 +377,6 @@
 <style>
     @import '$lib/styles/path-browser.css';
 
-    :global(.path-browser .modal-body) {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-    }
     .body-wrapper,
     .footer-wrapper {
         display: contents;

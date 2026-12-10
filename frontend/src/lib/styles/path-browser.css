@@ -12,6 +12,12 @@
  * Rules whose bodies differ between the two — the sticky `.path-bar`, the `.home-btn` base,
  * `.error`, the modal padding — stay in the component that owns them. */
 
+:global(.path-browser .modal-body) {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 :global(.path-browser .path-bar-row) {
     display: flex;
     gap: 8px;

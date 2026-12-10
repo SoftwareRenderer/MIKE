@@ -27,23 +27,52 @@ describe('IdSet', () => {
         expect(ids.has('t2')).toBe(true);
     });
 
-    it('leaves the reference alone when nothing changed, so a repeated call wakes no reader', () => {
+    it('wakes a reader only when membership actually changes', async () => {
+        let runs = 0;
+        const unsub = $effect.root(() => {
+            $effect(() => {
+                [...ids.all];
+                runs += 1;
+            });
+        });
+        await Promise.resolve();
+        expect(runs).toBe(1);
+
         ids.add('t1');
-        const before = ids.all;
+        await Promise.resolve();
+        expect(runs).toBe(2);
+
         ids.add('t1');
         ids.delete('absent');
-        expect(ids.all).toBe(before);
-    });
-
-    it('replaces the Set on every change, which is what a $derived reader depends on', () => {
-        const empty = ids.all;
-        ids.add('t1');
-        const withOne = ids.all;
-        expect(withOne).not.toBe(empty);
-        expect(empty.size).toBe(0);
+        await Promise.resolve();
+        expect(runs).toBe(2);
 
         ids.delete('t1');
-        expect(ids.all).not.toBe(withOne);
-        expect(withOne.has('t1')).toBe(true);
+        await Promise.resolve();
+        expect(runs).toBe(3);
+
+        unsub();
+    });
+
+    it('wakes the reader of one id for no other id', async () => {
+        let seen = 0;
+        ids.add('t2');
+        const unsub = $effect.root(() => {
+            $effect(() => {
+                seen = ids.has('t1') ? 1 : 0;
+            });
+        });
+        await Promise.resolve();
+        expect(seen).toBe(0);
+
+        ids.add('t2');
+        await Promise.resolve();
+        expect(seen).toBe(0);
+
+        ids.add('t1');
+        await Promise.resolve();
+        expect(seen).toBe(1);
+
+        unsub();
     });
 });

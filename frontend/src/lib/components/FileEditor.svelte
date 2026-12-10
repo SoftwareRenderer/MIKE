@@ -27,14 +27,19 @@
     import { previewableBinary } from '$lib/utils/binary-preview';
     import { formatBytes } from '$lib/utils/format';
     let extAnchorEl = $state<HTMLDivElement | null>(null);
-    $effect(() => {
-        const _v = uiInjector.getPointVersion(INJECTION_POINTS.FILE_EDITOR);
-        const anchorEl = extAnchorEl;
-        if (!anchorEl) return;
-        // taskId lets a host capability such as preview.serve resolve the task worktree.
-        uiInjector.renderSlot(INJECTION_POINTS.FILE_EDITOR, { component: 'FileEditor', filePath, projectId, taskId }, anchorEl);
-        return () => uiInjector.teardownSlot(INJECTION_POINTS.FILE_EDITOR, anchorEl);
-    });
+
+    /**
+     * The extension frame's home is the anchor: rendered into it on attach, torn out when it leaves the
+     * DOM. Reading the point version is what re-mounts the frame when the installed set changes. `taskId`
+     * lets a host capability such as preview.serve resolve the task worktree.
+     */
+    function mountEditorFrame() {
+        void uiInjector.getPointVersion(INJECTION_POINTS.FILE_EDITOR);
+        return (anchorEl: HTMLElement) => {
+            uiInjector.renderSlot(INJECTION_POINTS.FILE_EDITOR, { component: 'FileEditor', filePath, projectId, taskId }, anchorEl);
+            return () => uiInjector.teardownSlot(INJECTION_POINTS.FILE_EDITOR, anchorEl);
+        };
+    }
     import { highlightSelectionMatches } from '@codemirror/search';
     import { drawSelection, dropCursor, highlightActiveLineGutter, highlightActiveLine, rectangularSelection, crosshairCursor, highlightSpecialChars, gutterLineClass, GutterMarker, Decoration, ViewPlugin, type ViewUpdate, type DecorationSet } from '@codemirror/view';
     import { gitGutter, type GitGutterState } from '$lib/utils/git-gutter';
@@ -1478,15 +1483,16 @@
         }
     }
 
-    // Restore the scroll offset of a reopened file. The offset can arrive after the view was built, and the
-    // view is not reactive, so the pane is looked up again each frame rather than captured here.
-    $effect(() => {
+    // Restore the scroll offset of a reopened file, on the pane the offset belongs to. The offset can
+    // arrive after the view was built, and the view is not reactive, so the scroller is looked up again
+    // each frame rather than captured here; leaving the pane ends the lookup.
+    function restoreReopenedOffset() {
         const top = initialScrollTop;
         if (!restoresSavedOffset({ top, targetLine, mode })) return;
         let gone = false;
         restoreScrollTop(() => (gone ? null : view?.scrollDOM ?? null), top);
         return () => { gone = true; };
-    });
+    }
 
     // The jump from the diff view to a line, taken when the editor is ready.
     $effect(() => {
@@ -1877,8 +1883,8 @@
                         </button>
                     </div>
                 {/if}
-                <div class="editor-wrapper" bind:this={editorEl}></div>
-                <div class="ext-anchor" bind:this={extAnchorEl}></div>
+                <div class="editor-wrapper" bind:this={editorEl} {@attach restoreReopenedOffset}></div>
+                <div class="ext-anchor" bind:this={extAnchorEl} {@attach mountEditorFrame()}></div>
                 <div class="search-container" bind:this={searchContainerEl}></div>
                 {#if colorCard && (mode === 'diff' || active)}
                     <!-- One card per token: clicking another value re-creates it, so the field always holds

@@ -18,6 +18,7 @@
         uiInjector.refreshSlot(INJECTION_POINTS.TASK_CHAT, { component: 'TaskChat', taskId, projectId });
     });
     import { mergeQueuedUpdate, taskIsInFlight } from '$lib/utils/task-utils';
+    import { randomHex } from '$lib/utils/random';
     import { effectiveStartTaskKey, matchShortcut } from '$lib/utils/keyboard';
     import { isAnyModalOpen } from '$lib/utils/modal-state';
     import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
@@ -159,6 +160,8 @@
     // entries that will not arrive. isLoading counts because the board's status lags the turn that frame
     // announces.
     let suppressEvents = $state(true);
+    // Seed-on-change: reconciliation opens the gate by hand, so this is a state re-seeded by the two
+    // conditions below, not a derived.
     $effect(() => { suppressEvents = taskStatus !== 'in_progress' && !isLoading; });
 
     // rowExecutionState holds the execution_state of the task row as last read; rowStateBoardCopy is the
@@ -278,7 +281,7 @@
     });
 
     function genId(): string {
-        return Math.random().toString(36).slice(2, 10);
+        return randomHex(4);
     }
 
     // These handlers keep one identity for the life of the component, so a ChatMessage prop does not change
@@ -1066,6 +1069,7 @@
         scroll(true);
     }
 
+    // Component-scoped — the start shortcut belongs to the chat, and is answered wherever focus is.
     $effect(() => {
         function handleKeydown(e: KeyboardEvent) {
             if (e.defaultPrevented || e.repeat) return;

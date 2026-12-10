@@ -299,6 +299,8 @@
         showToDropdown = true;
         showFromDropdown = false;
     }
+    // Component-scoped — one document listener covers the two dropdown elements, so it is gated on the
+    // pair rather than on either one.
     $effect(() => {
         function handleClick(e: MouseEvent) {
             if (fromDropdownEl && !fromDropdownEl.contains(e.target as Node) &&
@@ -353,6 +355,7 @@
 
     // An input that is not focused follows its commit hash, so a reload can update it; a focused one is
     // left alone, because typing a hash is the person's.
+    // Seed-on-change: the field holds what the person typed while the focus is in it.
     $effect(() => {
         fromCommit;
         if (!fromInputFocused) {
@@ -364,6 +367,7 @@
             }
         }
     });
+    // Seed-on-change: the field holds what the person typed while the focus is in it.
     $effect(() => {
         toCommit;
         if (!toInputFocused) {
@@ -399,7 +403,8 @@
         saveAppSetting('kanban:changes:sidebarWidth', sidebarWidth).catch(() => {});
     }
 
-    let collapsedSections = $state(new Set<string>());
+    // Replace-only: toggleSection assigns a new `Set`, so the proxy would only cost.
+    let collapsedSections = $state.raw(new Set<string>());
 
     let hasContent = $derived(
         stagedDiffFiles.length > 0 ||
@@ -1389,11 +1394,6 @@
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-    }
-    .close-btn:hover {
-        opacity: 1;
-        color: var(--color-text-primary);
-        background: var(--color-surface-3);
     }
     .close-btn:focus-visible {
         outline: 2px solid var(--color-accent);

@@ -68,12 +68,11 @@
     let scrollTop = $state(0);
     let containerHeight = $state(0);
 
-    // Notify parent when scroll element is available
-    $effect(() => {
-        if (onScrollElChange) {
-            onScrollElChange(scrollEl);
-        }
-    });
+    /** The parent measures the rows against the scroller, so it is handed the element the scroller exists
+     * as — the node itself, not a reference that may not be filled in yet. */
+    function handOverScroller(node: HTMLElement) {
+        onScrollElChange?.(node);
+    }
 
     let virtualized = $derived(items.length >= minThreshold);
     let totalHeight = $derived(items.length * itemHeight);
@@ -89,17 +88,17 @@
         if (scrollEl) containerHeight = scrollEl.clientHeight;
     }
 
-    $effect(() => {
-        if (scrollEl) {
-            containerHeight = scrollEl.clientHeight;
-            scrollEl.addEventListener('scroll', handleScroll, { passive: true });
-            window.addEventListener('resize', handleResize, { passive: true });
-            return () => {
-                scrollEl?.removeEventListener('scroll', handleScroll);
-                window.removeEventListener('resize', handleResize);
-            };
-        }
-    });
+    /** The scroll bracket of the list: the container height is read on attach, the scroll position follows
+     * the element's own events and the window's resize, and all of it ends with the element. */
+    function watchTheScroller(node: HTMLElement) {
+        containerHeight = node.clientHeight;
+        node.addEventListener('scroll', handleScroll, { passive: true });
+        window.addEventListener('resize', handleResize, { passive: true });
+        return () => {
+            node.removeEventListener('scroll', handleScroll);
+            window.removeEventListener('resize', handleResize);
+        };
+    }
 
 </script>
 
@@ -108,6 +107,8 @@
 <div
     class="virtual-scroll"
     bind:this={scrollEl}
+    {@attach handOverScroller}
+    {@attach watchTheScroller}
     role={role}
     aria-label={ariaLabel}
     tabindex="0"
