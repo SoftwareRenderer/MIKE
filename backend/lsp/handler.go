@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -34,8 +35,10 @@ type JSONRPCMessage struct {
 	Error  *RPCError       `json:"error,omitzero"`
 }
 
-// RPCError is the error object's message; code and data are not read.
+// RPCError is a JSON-RPC error object. The code is read because one refusal is a contract the browser acts
+// on, not a sentence it only shows: see serverGoneCode.
 type RPCError struct {
+	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
 
@@ -78,6 +81,9 @@ type ClientSession struct {
 	channelIDs map[string]int64
 	// backendRequestID → workspaceKey for per-language routing.
 	workspaceKeys map[string]string
+	// backendRequestID → the method it asked for. A response names no method, so this is how the router
+	// tells an initialize answer from any other.
+	methods map[string]string
 	// pendingOrder holds backend IDs in order of forwarding; pendingElems
 	// indexes them for fast bound checks.
 	pendingOrder *list.List
@@ -142,6 +148,7 @@ func newClientSession(conn *websocket.Conn, clientID uint64, frameBound int) *Cl
 		incomingIDs:      make(map[string]string),
 		channelIDs:       make(map[string]int64),
 		workspaceKeys:    make(map[string]string),
+		methods:          make(map[string]string),
 		pendingOrder:     list.New(),
 		pendingElems:     make(map[string]*list.Element),
 		activeWorkspaces: map[string]struct{}{},
@@ -176,14 +183,15 @@ type droppedReq struct {
 	channelID   int64
 }
 
-// track records a request's return path and returns the oldest outstanding request when the bound is
-// exceeded. The caller answers what it returns.
-func (s *ClientSession) track(backendID, clientReqID string, channelID int64, workspaceKey string, bound int) *droppedReq {
+// track records a request's return path and its method, and returns the oldest outstanding request when
+// the bound is exceeded. The caller answers what it returns.
+func (s *ClientSession) track(backendID, clientReqID string, channelID int64, workspaceKey, method string, bound int) *droppedReq {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.incomingIDs[backendID] = clientReqID
 	s.channelIDs[backendID] = channelID
 	s.workspaceKeys[backendID] = workspaceKey
+	s.methods[backendID] = method
 	s.activeWorkspaces[workspaceKey] = struct{}{}
 	s.pendingElems[backendID] = s.pendingOrder.PushBack(backendID)
 	if len(s.incomingIDs) <= bound {
@@ -230,6 +238,7 @@ func (s *ClientSession) dropLocked(backendID string) *droppedReq {
 	delete(s.incomingIDs, backendID)
 	delete(s.channelIDs, backendID)
 	delete(s.workspaceKeys, backendID)
+	delete(s.methods, backendID)
 	return req
 }
 
@@ -341,28 +350,43 @@ func (ws *workspaceState) decideInitialize(session *ClientSession, clientReqID s
 	}
 }
 
-func (ws *workspaceState) cacheInitResponse(serverMsg jsontext.Value) []*queuedInit {
+// cacheInitResponse records the answer to a workspace's initialize and returns the requests that queued
+// behind it, with the sentence that refuses them when the frame is no answer at all: an error frame, a
+// result with no capabilities, or an unreadable frame. Whoever queued is always answered here. Left
+// waiting, they would sit behind a pendingInitialize that no later request clears.
+func (ws *workspaceState) cacheInitResponse(serverMsg jsontext.Value) (queued []*queuedInit, refusal string) {
 	var rpc JSONRPCMessage
-	if err := json.Unmarshal(serverMsg, &rpc); err != nil || rpc.Result == nil {
-		return nil
-	}
 	var result struct {
 		Capabilities jsontext.Value `json:"capabilities"`
 	}
-	if err := json.Unmarshal(rpc.Result, &result); err != nil || len(result.Capabilities) == 0 {
-		return nil
-	}
+	usable := json.Unmarshal(serverMsg, &rpc) == nil && rpc.Error == nil && rpc.Result != nil &&
+		json.Unmarshal(rpc.Result, &result) == nil && len(result.Capabilities) > 0
+
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	if ws.initialized {
-		return nil
+
+	queued, ws.queuedInitialize = ws.queuedInitialize, nil
+	if !usable {
+		ws.pendingInitialize = false
+		return queued, initRefusalSentence(rpc)
 	}
-	ws.initialized = true
-	ws.pendingInitialize = false
-	ws.initResponse = serverMsg
-	queued := ws.queuedInitialize
-	ws.queuedInitialize = nil
-	return queued
+	if !ws.initialized {
+		ws.initialized = true
+		ws.pendingInitialize = false
+		ws.initResponse = serverMsg
+	}
+	return queued, ""
+}
+
+// initRefusalSentence is what everyone waiting on a failed initialize is told. The server's own words are
+// used when it sent them; a frame that is no answer gets MIKE's sentence and its cause goes to the log.
+func initRefusalSentence(rpc JSONRPCMessage) string {
+	if rpc.Error != nil {
+		if message := strings.TrimSpace(rpc.Error.Message); message != "" {
+			return message
+		}
+	}
+	return "the language server answered its initialization with nothing usable"
 }
 
 func (ws *workspaceState) abandonInitialize() []*queuedInit {
@@ -410,17 +434,17 @@ func (h *LSPHandler) writeRequest(job *writeJob) {
 	}
 	job.session.forget(job.backendID)
 	// failInitialize finds the entry by key, so it runs before the entry is dropped.
-	if job.method == "initialize" {
+	if job.method == initMethod {
 		h.failInitialize(job.workspaceKey, err)
 	}
-	message := requestNotAnsweredMessage
 	if errors.Is(err, errStaleClient) {
 		h.dropWorkspace(job.workspaceKey)
-		message = serverGoneMessage
+		h.answerGone(job.session, job.clientReqID, job.channelID)
+	} else {
+		h.answerError(job.session, job.clientReqID, job.channelID, requestNotAnsweredMessage)
 	}
 	logging.For(logging.LSP).Warnf("client %d: workspace=%s: %s not answered: %v",
 		job.session.clientID, job.workspaceKey, job.method, err)
-	h.answerError(job.session, job.clientReqID, job.channelID, message)
 }
 
 // writeNotification is the serialized half of the writer: it returns once the language server has
@@ -611,7 +635,6 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 				logging.For(logging.LSP).Infof("workspace=%s lang=%s still used by %d session(s), keeping the server", ws.process.Workspace, ws.process.Language, held)
 				continue
 			}
-			h.manager.Release(ws.process.Workspace, ws.process.Language)
 			h.dropWorkspaceLocked(wk)
 			logging.For(logging.LSP).Infof("removed process for workspace=%s lang=%s (no clients)", ws.process.Workspace, ws.process.Language)
 		}
@@ -686,7 +709,7 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 	routingLang := lang
 	workspaceKey := processKey(workspace, routingLang)
 
-	if rpc.Method == "initialize" && rpc.ID != nil {
+	if rpc.Method == initMethod && rpc.ID != nil {
 		h.handleInitialize(ctx, session, stripped, rpc.ID.String(), channelID, workspace, workspaceKey, file)
 		return
 	}
@@ -719,6 +742,11 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 // cancelMethod is the JSON-RPC request-cancel notification. Its params name a request by the id the
 // browser used, not the one this handler sent.
 const cancelMethod = "$/cancelRequest"
+
+// initMethod is the one request whose answer a workspace remembers: it is forwarded once, cached, and
+// replayed to whoever queues behind it. The router reads it off the tracked request, because a response
+// names no method.
+const initMethod = "initialize"
 
 // forwardCancel forwards a cancel that still names work the server is doing, with the id the server
 // knows. The two sides number requests independently, so the browser's number is never passed through.
@@ -905,7 +933,7 @@ func (h *LSPHandler) handleInitialize(ctx context.Context, session *ClientSessio
 	}
 
 	merged := mergeInitParams(msg, ws.cfg)
-	if err := h.forwardRequest(ctx, session, merged, "initialize", clientReqID, channelID, workspaceKey); err != nil {
+	if err := h.forwardRequest(ctx, session, merged, initMethod, clientReqID, channelID, workspaceKey); err != nil {
 		// forwardRequest already answered what it never handed over.
 		h.failInitialize(workspaceKey, err)
 	}
@@ -948,13 +976,18 @@ func (h *LSPHandler) dropWorkspace(workspaceKey string) *workspaceState {
 	return h.dropWorkspaceLocked(workspaceKey)
 }
 
-// dropWorkspaceLocked is dropWorkspace with h.mu held, which the declared lock order allows.
+// dropWorkspaceLocked is dropWorkspace with h.mu held, which the declared lock order allows. It is where a
+// registration ends, so it is also where that registration's reference on its server goes back. A holder
+// the manager still counts keeps the server, and the sandbox behind it, from ever being retired.
 func (h *LSPHandler) dropWorkspaceLocked(workspaceKey string) *workspaceState {
 	ws, ok := h.workspaces[workspaceKey]
 	if !ok {
 		return nil
 	}
 	delete(h.workspaces, workspaceKey)
+	if ws.process != nil {
+		h.manager.Release(ws.process.Workspace, ws.process.Language)
+	}
 	ws.closeWrites()
 	return ws
 }
@@ -1036,9 +1069,18 @@ func pendingOverflowMessage(bound int) string {
 // goes to the log; this is the sentence a person reads.
 const requestNotAnsweredMessage = "the language server did not answer this request"
 
-// serverGoneMessage answers a request whose language server stopped while it was in flight, and names the
-// action the person can take.
-const serverGoneMessage = "the language server for this file stopped; reopen the file to start it again"
+// serverGoneMessage is the one sentence for the fault "this channel has no language server", whether the
+// server died under a request in flight or its entry was already gone. It names no chore: the editor opens
+// the file on a new server itself.
+const serverGoneMessage = "the language server for this file stopped; the editor is opening it on a new one"
+
+// serverGoneCode is the refusal code the browser acts on: it hands the channel back and asks for a new one.
+// Its twin is LSP_SERVER_GONE_CODE in frontend/src/lib/utils/lsp-connection-manager.ts. The number is a
+// contract between the two languages, and sits outside LSP's -320xx and -328xx ranges.
+const serverGoneCode = -32999
+
+// refusalCode is the code of every refusal the person only reads.
+const refusalCode = -32000
 
 // notReadingMessage answers a message refused by a full queue, which means the server stopped
 // reading its stdin.
@@ -1061,7 +1103,7 @@ func (h *LSPHandler) forwardRequest(ctx context.Context, session *ClientSession,
 
 	// Record the mapping, and answer whatever this push put over the session's bound.
 	bound := h.pendingBound()
-	if evicted := session.track(backendIDStr, clientReqID, channelID, workspaceKey, bound); evicted != nil {
+	if evicted := session.track(backendIDStr, clientReqID, channelID, workspaceKey, method, bound); evicted != nil {
 		logging.For(logging.LSP).Warnf("client %d: %d requests already waiting for workspace=%s, dropping the oldest (client id=%s backend id=%s)",
 			session.clientID, bound, workspaceKey, evicted.clientReqID, evicted.backendID)
 		h.answerError(session, evicted.clientReqID, evicted.channelID, pendingOverflowMessage(bound))
@@ -1075,6 +1117,13 @@ func (h *LSPHandler) forwardRequest(ctx context.Context, session *ClientSession,
 		return errors.New(message)
 	}
 
+	// turnBackGone unwinds a request the workspace can never answer.
+	turnBackGone := func() error {
+		session.forget(backendIDStr)
+		h.answerGone(session, clientReqID, channelID)
+		return errors.New(serverGoneMessage)
+	}
+
 	remapped := remapRequestID(msg, backendID)
 	if remapped == nil {
 		logging.For(logging.LSP).Warnf("client %d: failed to remap request id=%s", session.clientID, clientReqID)
@@ -1085,8 +1134,10 @@ func (h *LSPHandler) forwardRequest(ctx context.Context, session *ClientSession,
 	ws, ok := h.workspaces[workspaceKey]
 	h.mu.Unlock()
 	if !ok || ws.process == nil {
+		// Absent means never created, or removed when its server went away. Both are the same fault to the
+		// person reading it.
 		logging.For(logging.LSP).Debugf("client %d: workspaceKey=%s not found or process nil (ok=%v)", session.clientID, workspaceKey, ok)
-		return turnBack("no language server for this workspace")
+		return turnBackGone()
 	}
 
 	job := &writeJob{
@@ -1111,6 +1162,15 @@ func (h *LSPHandler) forwardRequest(ctx context.Context, session *ClientSession,
 // answerError replies to a client request that will never reach the language server, so the
 // editor is not left waiting on a server that is already gone.
 func (h *LSPHandler) answerError(session *ClientSession, clientReqID string, channelID int64, message string) {
+	h.answerRefusal(session, clientReqID, channelID, refusalCode, message)
+}
+
+// answerGone refuses a request whose channel has no language server.
+func (h *LSPHandler) answerGone(session *ClientSession, clientReqID string, channelID int64) {
+	h.answerRefusal(session, clientReqID, channelID, serverGoneCode, serverGoneMessage)
+}
+
+func (h *LSPHandler) answerRefusal(session *ClientSession, clientReqID string, channelID int64, code int, message string) {
 	// The id goes back as the JSON the client sent (see remapResponseIDWithChannel); a request whose
 	// id never arrived is answered with null, which is what JSON-RPC asks for.
 	id := jsontext.Value(clientReqID)
@@ -1122,7 +1182,7 @@ func (h *LSPHandler) answerError(session *ClientSession, clientReqID string, cha
 		"id":      id,
 		"_ch":     channelID,
 		"error": map[string]any{
-			"code":    -32000,
+			"code":    code,
 			"message": message,
 		},
 	})
@@ -1217,6 +1277,7 @@ func (h *LSPHandler) routeResponse(serverMsg jsontext.Value, backendID string) {
 	var channelID int64
 	var workspaceKey string
 	var targetWorkspace *workspaceState
+	var answeredMethod string
 	for _, s := range h.clients {
 		s.mu.Lock()
 		if clientID, ok := s.incomingIDs[backendID]; ok {
@@ -1224,6 +1285,7 @@ func (h *LSPHandler) routeResponse(serverMsg jsontext.Value, backendID string) {
 			originalClientID = clientID
 			channelID = s.channelIDs[backendID]
 			workspaceKey = s.workspaceKeys[backendID]
+			answeredMethod = s.methods[backendID]
 			s.dropLocked(backendID)
 		}
 		s.mu.Unlock()
@@ -1241,16 +1303,25 @@ func (h *LSPHandler) routeResponse(serverMsg jsontext.Value, backendID string) {
 		return
 	}
 
-	// Cache an initialize response and replay it to whoever queued behind it. The entry's own lock
-	// orders this against an initialize on another connection.
+	// The entry's own lock orders this against an initialize on another connection.
 	var queuedReplay []*queuedInit
-	if targetWorkspace != nil {
-		queuedReplay = targetWorkspace.cacheInitResponse(serverMsg)
+	var initRefusal string
+	if targetWorkspace != nil && answeredMethod == initMethod {
+		queuedReplay, initRefusal = targetWorkspace.cacheInitResponse(serverMsg)
 	}
 
 	remapped := remapResponseIDWithChannel(serverMsg, originalClientID, channelID)
 	if remapped != nil {
 		targetSession.deliver(remapped)
+	}
+
+	if initRefusal != "" {
+		logging.For(logging.LSP).Warnf("client %d: workspace=%s: its language server refused initialization: %s (%d waiting)",
+			targetSession.clientID, workspaceKey, initRefusal, len(queuedReplay))
+		for _, q := range queuedReplay {
+			h.answerError(q.session, q.clientReqID, q.channelID, initRefusal)
+		}
+		return
 	}
 
 	for _, q := range queuedReplay {

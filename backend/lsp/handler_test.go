@@ -123,6 +123,21 @@ func (m *mockProcessManager) memoryAsked() (string, string) {
 	return m.memoryQuery[0], m.memoryQuery[1]
 }
 
+// goStale makes every send fail, as a bridge whose language server is gone does. A test that follows an
+// editor past one refusal must stop being stale: the editor recovers from one recycle and no more.
+func (m *mockProcessManager) goStale(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sendErr = err
+}
+
+// goHealthy ends what goStale started.
+func (m *mockProcessManager) goHealthy() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sendErr = nil
+}
+
 func (m *mockProcessManager) Deliver(msg jsontext.Value) {
 	select {
 	case m.messageCh <- msg:
