@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"mike/backend/stream"
 	"mike/backend/types"
+	"mike/pkg/logging"
 
 	"github.com/google/uuid"
 )
@@ -199,5 +201,108 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 	}
 	if !hasSummary {
 		t.Fatal("expected a persisted summarization message")
+	}
+}
+
+// TestHandleSummarize_AStuckSummarizingCardNamesItsCauseInTheLog: the persisted flag is what the board
+// redraws after a reload and what the turn gates consult before starting work, so a flag write the row
+// refuses leaves that card reading "summarizing" for good. The request still answers that the run
+// continued, which leaves the log as the only place the cause can be found.
+//
+// Not t.Parallel — TestSink redirects the process's log for its duration.
+func TestHandleSummarize_AStuckSummarizingCardNamesItsCauseInTheLog(t *testing.T) {
+	logged, restore := logging.TestSink()
+	defer restore()
+
+	te, _, projectID, _ := setupExecutorWithGit(t)
+
+	// The cancel path is the route's synchronous half: the row says summarizing and no executor holds
+	// the task, so the answer comes back with no LLM call and no goroutine to wait on.
+	postSummarize := func(taskID string) (int, string) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/api/projects/{projectID}/tasks/{taskID}/summarize", te.HandleSummarize)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost,
+			"/api/projects/"+projectID+"/tasks/"+taskID+"/summarize", nil))
+		return rec.Code, rec.Body.String()
+	}
+
+	summarizingTask := func(taskID string) {
+		if err := te.store.CreateTask(&types.Task{
+			ID:              taskID,
+			ProjectID:       projectID,
+			Title:           "Summarize me",
+			Prompt:          "Do something",
+			Status:          types.StatusBacklog,
+			ExecutionState:  types.ExecStateIdle,
+			LlamaServerURL:  "http://127.0.0.1:9",
+			ModelName:       "test-model",
+			OperatingMode:   "act",
+			CurrentThreadID: "thread-1",
+			Summarizing:     true,
+			CreatedAt:       time.Now().UTC(),
+			UpdatedAt:       time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("create task %s: %v", taskID, err)
+		}
+	}
+
+	warnLines := func(taskID string) []string {
+		var got []string
+		for _, line := range logged.Lines() {
+			if strings.Contains(line, "level=WARN") && strings.Contains(line, "component=summarize") &&
+				strings.Contains(line, "task_id="+taskID) {
+				got = append(got, line)
+			}
+		}
+		return got
+	}
+
+	// The control, so the report below is known to be the refused write's own: when the write lands,
+	// the card stops reading summarizing and nothing is reported about it.
+	allowed := "sumflag-write-allowed"
+	summarizingTask(allowed)
+	if code, body := postSummarize(allowed); code != http.StatusOK || !strings.Contains(body, "cancelled") {
+		t.Fatalf("summarize cancel answered %d %s, want 200 cancelled", code, body)
+	}
+	if got, err := te.store.GetTask(projectID, allowed); err != nil || got == nil || got.Summarizing {
+		t.Fatalf("task %s after a flag write the row accepted: %+v err=%v", allowed, got, err)
+	}
+	if lines := warnLines(allowed); len(lines) != 0 {
+		t.Fatalf("a flag write that landed must not be reported, got %q", lines)
+	}
+
+	// The refused write: an UPDATE trigger aborting exactly the summarizing 1→0 transition, so every
+	// other task write — and the read-back below — is untouched.
+	refused := "sumflag-write-refused"
+	summarizingTask(refused)
+	if _, err := te.store.RawSQL().Exec(`CREATE TRIGGER refuse_summarizing_clear BEFORE UPDATE ON tasks
+		WHEN OLD.summarizing = 1 AND NEW.summarizing = 0
+		BEGIN SELECT RAISE(ABORT, 'injected: the summarizing flag cannot be cleared'); END`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+	defer func() {
+		if _, err := te.store.RawSQL().Exec(`DROP TRIGGER refuse_summarizing_clear`); err != nil {
+			t.Errorf("drop trigger: %v", err)
+		}
+	}()
+
+	if code, body := postSummarize(refused); code != http.StatusOK || !strings.Contains(body, "cancelled") {
+		t.Fatalf("a refused flag write must not fail a request whose run keeps going: got %d %s", code, body)
+	}
+	got, err := te.store.GetTask(projectID, refused)
+	if err != nil || got == nil {
+		t.Fatalf("read task %s: %v", refused, err)
+	}
+	if !got.Summarizing {
+		t.Fatal("the row stopped reading summarizing although the injected trigger aborted the write")
+	}
+
+	lines := warnLines(refused)
+	if len(lines) != 1 {
+		t.Fatalf("a card left reading summarizing needs one report naming its cause, got %q", lines)
+	}
+	if !strings.Contains(lines[0], "injected: the summarizing flag cannot be cleared") {
+		t.Errorf("the report must carry the database's reason, got %q", lines[0])
 	}
 }

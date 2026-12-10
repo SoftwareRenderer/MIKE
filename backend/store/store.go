@@ -202,9 +202,9 @@ func (s *Store) initSchema() ([]string, error) {
 	return s.applyDDL(baseSchemaSQL)
 }
 
+// initConfigDefaults seeds the keys a first boot has no row for. Each default is one statement, so the
+// helper's lock covers each write and no section of its own is needed.
 func (s *Store) initConfigDefaults() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defaults := map[string]string{
 		"providers":        "",
 		"worker_provider":  "",
@@ -214,8 +214,7 @@ func (s *Store) initConfigDefaults() error {
 	}
 
 	for k, v := range defaults {
-		_, err := s.db.Exec(`INSERT OR IGNORE INTO config (key, value) VALUES (?, ?)`, k, v)
-		if err != nil {
+		if err := s.insertConfigIfAbsent(k, v); err != nil {
 			return fmt.Errorf("init config %s: %w", k, err)
 		}
 	}
