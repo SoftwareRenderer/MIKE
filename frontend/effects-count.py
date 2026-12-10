@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Report, and never gate, the count each Svelte-5 idiom is measured by.
 
-These are the numbers `docs/adr/0007-element-scoped-attachments.md` rests on, so a reader on another
-machine can re-run the same measurement instead of trusting the figure in the record. The classifier
+These are the counts the idiom rules in `AGENTS.md → Frontend` are measured by, so a reader on another
+machine can re-run the measurement instead of trusting a figure quoted in a review. The classifier
 is a tokenizer and not a regex, for two reasons a regex gets wrong: a `return` inside a nested
 function is not the effect's cleanup, and an apostrophe in markup text ("the file's path") is not the
 start of a string. Markup is therefore masked for comments only, and code is masked for strings,
@@ -209,7 +209,7 @@ def main():
     for rel in sorted(where, key=lambda f: (-where[f]['cleanup $effect'], -where[f]['plain $effect'], f)):
         print('  ' + ' '.join(f'{k}={v}' for k, v in where[rel].items() if v) + f'  {rel}')
     print()
-    print("reported, not gated — what each number must stay is the ADR's argument, not this script's.")
+    print("reported, not gated — whether a count is right turns on what each resource belongs to, a reader's judgement about the file named beside it, not this script's.")
     return 0
 
 
