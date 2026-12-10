@@ -78,7 +78,10 @@ projects too because the server process enforces them.
   `openJailedFile` is the same rule with the response mapping on top, which both byte kinds of
   `GET /api/fs/read`, `/api/fs/download` and the archive listing use. A tree walked a name at a time is the same race at every entry: the
   folder download's archive (`writeTarOne`, whose header comes from the walk's own lstat) and the host
-  paste (`copyFile`), both in `backend/fsutil/`. A swapped name there is how a file outside the project
+  paste (`copyFile`), both in `backend/fsutil/`. The content half of `GET /api/fs/search`
+  (`contentReader.scanFile`) is the third such walk. It walks a worktree the task's own agent writes into
+  during a run and answers the matched lines to the browser, so a followed link there is a read primitive,
+  not only a disclosure. A swapped name there is how a file outside the project
   reaches the browser, or lands inside it where the task can read it. No `/api/fs` route has a container
   branch. A sandboxed project's worktree is a host directory the container bind-mounts, so the listing,
   `mkdir`, `git init`, the download and the paste are all host reads or writes of a tree the task
@@ -88,7 +91,9 @@ projects too because the server process enforces them.
   `TestFSReadRefusesANameThatIsNotARegularFile`, `TestReadDocForSyncRefusesANameThatIsNotAFile`,
   `TestOpenCheckedCallsALinkAtTheNameASwapNotAnIrregularFile`,
   `TestWriteTarOneRefusesANameTheWalkNoLongerRecognises`,
-  `TestCopyEntryRefusesANameTheWalkNoLongerRecognises`.
+  `TestCopyEntryRefusesANameTheWalkNoLongerRecognises`,
+  `TestContentReaderRefusesALinkOrAnIrregularNameAtItsPath`,
+  `TestFSSearchContentSkipsANameThatIsNotARegularFile`.
 - **The byte kind of `GET /api/fs/read` is a host read like every other file route.** It asks the same
   questions in the same order. `fsRequestScope` jails the request, `requireNoGitSegment` refuses before the
   open, `openJailedFile` opens the working tree, and a `?ref=` reads the project checkout's object database.
