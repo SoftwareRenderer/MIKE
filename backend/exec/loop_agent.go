@@ -55,6 +55,10 @@ func agentInitialPrompt(task *types.Task, taskMsgs []types.TaskMessage, initialC
 	return initialPrompt
 }
 
+// sessionSwitchSettle is how long a run waits after switch_session before its first prompt. The command is
+// fire-and-forget — SwitchSession only writes it to the agent's stdin — so no answer says the session loaded.
+const sessionSwitchSettle = 500 * time.Millisecond
+
 func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	// The loop reads these once, so its reads stay consistent while the setup is shared with its caller.
 	ctx, task, projectID, worktreePath := setup.ctx, setup.task, setup.projectID, setup.worktreePath
@@ -140,18 +144,32 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 
 	te.appStreamMgr.SendTaskEvent(projectID, task.ID, types.TurnStatusEvent("running", "Agent started"))
 
+	// stopCancelled is the run's exit when the person stops the task: the runner goes first so its reader
+	// stops, then the row leaves flight. The settle below and the event loop both take this exit.
+	stopCancelled := func() {
+		logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("context cancelled")
+		runner.Close()
+		te.handleCancelledTask(task.ID, projectID)
+	}
+
 	// A saved session is switched into; otherwise the history is replayed as a transcript.
 	useSessionResumption := false
 	if len(taskMsgs) > 1 && task.SessionID != "" {
 		switchCtx, switchCancel := context.WithTimeout(ctx, 5*time.Second)
-		if runner.SwitchSession(switchCtx, task.SessionID) {
+		switched := runner.SwitchSession(switchCtx, task.SessionID)
+		switchCancel()
+		if switched {
 			logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("switching to session %s", task.SessionID)
-			time.Sleep(500 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				stopCancelled()
+				return
+			case <-time.After(sessionSwitchSettle):
+			}
 			useSessionResumption = true
 		} else {
 			logging.For(logging.Agent).With(logging.TaskID, task.ID).Warnf("switch_session failed, falling back to context replay")
 		}
-		switchCancel()
 	}
 	if sessionFile != "" && task.SessionID == "" {
 		task.SessionID = sessionFile
@@ -241,9 +259,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	for !agentEnded {
 		select {
 		case <-ctx.Done():
-			logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("context cancelled")
-			runner.Close()
-			te.handleCancelledTask(task.ID, projectID)
+			stopCancelled()
 			return
 
 		case event, ok := <-runner.EventChan():

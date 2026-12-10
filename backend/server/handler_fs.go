@@ -693,16 +693,15 @@ type contentReader struct {
 
 // scanFile reports one file's matching lines through onMatch, which returns false to stop reading.
 func (c *contentReader) scanFile(path string, m *lineMatcher, onMatch func(lineNum int, line []byte) bool) {
-	f, err := os.Open(path)
+	// Opened by identity: the walk refused a link at this name, and the task owns the directory holding it.
+	// The size below is read from that same open, and a refusal skips one file, not the search.
+	f, info, err := fsutil.OpenChecked(path)
 	if err != nil {
 		return
 	}
 	defer f.Close()
 
-	// The size comes from the open file: a DirEntry carries only its type, and d.Info() would be a second
-	// path lookup per file.
-	info, err := f.Stat()
-	if err != nil || info.Size() > searchMaxFileBytes {
+	if info.Size() > searchMaxFileBytes {
 		return
 	}
 	size := int(info.Size())
