@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { isLSPAvailable, SharedLSPConnection } from '$lib/utils/lsp-connection-manager';
+import { isLSPAvailable, SharedLSPConnection, LSP_SERVER_GONE_CODE } from '$lib/utils/lsp-connection-manager';
 import { extensionManager } from '$lib/services/extension-manager.svelte';
 import type { Extension } from '$lib/types';
 
@@ -85,6 +85,9 @@ interface Channel {
   handler: ((value: string) => void) | null;
   onServerInfo?: (name: string, version: string | null) => void;
   onReady?: () => void;
+  onServerGone?: () => void;
+  onDisconnected?: () => void;
+  subscribed?: boolean;
 }
 
 /**
@@ -486,5 +489,99 @@ describe('the server report a waiting card reads', () => {
     stop();
     feed.report({ kind: 'begin', message: 'Loading packages...' });
     expect(wakes).toBe(2);
+  });
+});
+
+/** oneConnection gives a connection whose channels and internals this file drives directly. */
+function oneConnection(channels: Channel[]) {
+  const mgr = new SharedLSPConnection();
+  const internals = mgr as unknown as {
+    channels: Map<number, Channel>;
+    ws: unknown;
+    dispatchMessage(data: unknown): void;
+    handleSocketClosed(ws: unknown): void;
+  };
+  internals.channels = new Map(channels.map((ch) => [ch.id, ch]));
+  return {
+    internals,
+    send(frame: unknown): void {
+      internals.dispatchMessage(JSON.stringify(frame));
+    },
+  };
+}
+
+describe('the channel whose language server is gone', () => {
+  /** refusedWith sends one answer to one channel and reports what its editor heard. */
+  function refusedWith(code: number | undefined) {
+    const got: string[] = [];
+    let gone = 0;
+    const channel: Channel = { id: 1, workspace: '/tmp/project', handler: (m) => got.push(m), onServerGone: () => gone++ };
+    const conn = oneConnection([channel]);
+    conn.send({ jsonrpc: '2.0', id: 7, _ch: 1, error: code === undefined ? { message: 'nope' } : { code, message: 'the language server for this file stopped' } });
+    return { got, gone };
+  }
+
+  it('settles the request before it tells the editor, which is about to drop the channel', () => {
+    const { got, gone } = refusedWith(LSP_SERVER_GONE_CODE);
+    expect(got).toHaveLength(1);
+    expect(JSON.parse(got[0]).error.code).toBe(LSP_SERVER_GONE_CODE);
+    expect(gone).toBe(1);
+  });
+
+  it('is the number the backend sends', () => {
+    // The twin is `serverGoneCode` in backend/lsp/handler.go, outside LSP's -320xx and -328xx.
+    expect(LSP_SERVER_GONE_CODE).toBe(-32999);
+  });
+
+  it('says nothing to the editor for any other refusal, which reconnecting cannot fix', () => {
+    // A server that refused its own initialization would refuse it again.
+    const { got, gone } = refusedWith(-32602);
+    expect(got).toHaveLength(1);
+    expect(gone).toBe(0);
+  });
+
+  it('says nothing to the editor for an answer that carries no code at all', () => {
+    const { got, gone } = refusedWith(undefined);
+    expect(got).toHaveLength(1);
+    expect(gone).toBe(0);
+  });
+
+  it('keeps the channel able to receive its answers when the extension was rebuilt', () => {
+    // `$/lspReset` means ask again, not stop listening: the editors still hold these transports, and a
+    // channel missing from the map answers nothing.
+    const got: string[] = [];
+    const channel: Channel = { id: 1, workspace: '/tmp/project', handler: (m) => got.push(m) };
+    const conn = oneConnection([channel]);
+    conn.send({ jsonrpc: '2.0', method: '$/lspReset' });
+    conn.send({ jsonrpc: '2.0', id: 3, _ch: 1, result: { contents: 'hover' } });
+    expect(got).toHaveLength(1);
+  });
+
+  it('tells every editor when the socket they share closes', () => {
+    const dropped: number[] = [];
+    const socket = {};
+    const conn = oneConnection([
+      { id: 1, workspace: '/tmp/a', handler: null, onDisconnected: () => dropped.push(1) },
+      { id: 2, workspace: '/tmp/b', handler: null, onDisconnected: () => dropped.push(2) },
+    ]);
+    conn.internals.ws = socket;
+    conn.internals.channels.get(1)!.subscribed = true;
+    conn.internals.channels.get(2)!.subscribed = true;
+
+    conn.internals.handleSocketClosed(socket);
+
+    expect(dropped.sort()).toEqual([1, 2]);
+    expect([...conn.internals.channels.values()].map((ch) => ch.subscribed)).toEqual([false, false]);
+  });
+
+  it('leaves the editors alone when the socket they no longer hold closes', () => {
+    // A reconnect leaves the socket it replaced behind; its close must not undo the live one's state.
+    const dropped: number[] = [];
+    const conn = oneConnection([{ id: 1, workspace: '/tmp/a', handler: null, onDisconnected: () => dropped.push(1) }]);
+    conn.internals.ws = { current: true };
+
+    conn.internals.handleSocketClosed({ stale: true });
+
+    expect(dropped).toEqual([]);
   });
 });

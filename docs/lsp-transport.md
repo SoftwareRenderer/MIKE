@@ -31,13 +31,33 @@ It does **not** handle:
     the answer, so `window/workDoneProgress/create`, `client/registerCapability` and
     `client/unregisterCapability` are answered `result: null` — the client advertises `window.workDoneProgress`
     precisely so the server will report its slow work, and a server left waiting reports nothing.
+11. **One Refusal for One Fault**: A channel with no language server behind it is refused
+    `serverGoneMessage` under `serverGoneCode`, whether the write met a stale connection or the entry was
+    already gone. The browser acts on the code. A workspace exists only where a `workspace/subscribe` or an
+    `initialize` created one, so the browser asking again is the only way back, and no sentence it cannot
+    act on may stand in for that code.
+12. **An Initialization Always Ends**: The answer to a workspace's `initialize` settles it, whatever the
+    answer is. A refusal clears the in-flight flag and fails whoever queued behind it, in the server's own
+    words. A queue left waiting for a request nobody will answer strands every later editor of that
+    workspace.
+13. **A Removed Entry Hands Its Server Back**: `dropWorkspaceLocked` is where a registration ends and where
+    its `GetOrCreate` reference goes back. A count left behind is a language server, and the sandbox behind
+    it, that nobody can retire.
 
 ## Implementation
 
 **Server-side**:
 - **Goroutines**: One goroutine per browser (`ClientSession.serve`) and one ordered writer per workspace (`serveWorkspaceWrites`) meet in `writeJob`.
 - **Request Tracking**: `nextBackendID` numbers requests; `track` records the return path. If `DefaultMaxPendingRequests` is exceeded, the oldest request is evicted and an error is sent.
-- **Initialization**: `workspaceState.decideInitialize` caches the `initialize` result per workspace and signals `$/lspReady` to the browser.
+- **Initialization**: `workspaceState.decideInitialize` caches the `initialize` result per workspace and
+  signals `$/lspReady` to the browser. `cacheInitResponse` is the only writer of that cache, and it answers
+  for a refusal too: an error frame, or a result without `capabilities`, ends the wait as a refusal.
+  `routeResponse` asks `ClientSession.methods` which request an answer belongs to, because a response names
+  no method and only an initialize's answer decides what the workspace remembers.
+- **A Server That Went Away**: `errStaleClient` from a send drops the entry and refuses the request;
+  a request that arrives at an entry already gone is refused the same way. A turn that changed a declared
+  `reload_files` file recycles the worktree's server through `FilesChanged`, which is how an editor open on
+  that worktree comes to meet it. Both refusals carry `serverGoneCode`.
 - **Routing**: `routeServerMessage` distinguishes between answers (routed by ID to one session) and notifications (fanned out to all sessions using that workspace). A frame that is a request of the server's own is answered by `ExtensionLSPManager.answerServerRequest`, from `SendToServer` and `LSPRequest` alike. It goes out over the bridge's `LSPWrite`, which waits for nothing: a reply carries an `id`, and the bridge's `send()` would otherwise wait for a response a reply never causes.
 
 **Browser-side**:
@@ -45,16 +65,33 @@ It does **not** handle:
 - **Server Progress**: the same manager keeps each channel's last `$/progress` report (`serverBusy`, `onServerBusyChange`). A report names no document, so it reaches every channel of the socket — the rule the LSP message tooltip already follows — and a card reads only the one for the workspace owning its document.
 - **Warm-Up**: `lsp-warmth.ts` opens one channel per language the project's own top-level files use, when the explorer mounts. gopls starts loading at `initialize`, so subscribing and initializing is enough. Nothing awaits a warm-up, and the channels go back when the screen does.
 - **Wait Logic**: `lsp-hover-actions.ts` decides what the status line says. `armWaitSentence` starts the clock after which a bare placeholder looks like a stall. `statusSentence` chooses refusal > server report > wait > placeholder, and `paintStatus` is the only writer of the line. `waits` remembers what to cancel when a card is abandoned. Caches are per-view and keyed by document offsets, meaning any edit clears the cache.
-- **One Ask Per Buffer**: `FileEditor.svelte` keeps the `documentSymbol` answer it last got for a client, file and buffer, and re-extracts from that. A request that came back empty is asked again when the server reports it stopped working, and once after a wait. The browser keeps no retry timer of its own.
+- **One Ask Per Buffer**: `FileEditor.svelte` keeps the `documentSymbol` answer it last got for a client,
+  file and buffer, and re-extracts from that. A request that came back empty is asked again when the server
+  reports it stopped working, and once after a wait. The browser keeps no retry timer of its own.
+- **Recovery**: A channel refused under `LSP_SERVER_GONE_CODE` calls its editor's `onServerGone`, and the
+  editor hands that transport back and asks the manager for another. The new subscribe and initialize start
+  another server and the plugin's `didOpen` gives it the buffer, which is why the backend does not re-attach
+  a workspace by itself: it cannot reproduce that buffer. `onDisconnected` is the same notice for the socket
+  these channels share. A refusal under any other code asks for nothing: a server that refused its
+  initialization would refuse it again. Recovery is counted, not timed. `lspReconnects` is reset only by a
+  server that answered something, so a file whose server keeps dying is reported instead of chased into
+  another container. The footer says it, and the console logs it under `[lsp]`. Reopening the file runs
+  `loadFile`, which restarts the count.
 
 ## Verification
 
 - `go test ./backend/lsp/`: Verifies ordering, exactly-once answering, cancel IDs, bounds, and which server frames are answered (`server_request_test.go`). `release_test.go` holds how long a connection an idle workspace may keep.
+- `TestARequestOnADroppedWorkspaceIsRefusedAsAServerThatWentAway`,
+  `TestARefusedInitializationAnswersEveryoneWaitingBehindIt`,
+  `TestAnUnusableInitializationAnswerEndsTheWaitToo` and
+  `TestADroppedWorkspaceHandsItsServerReferenceBack` (all in `handler_recovery_test.go`): invariants 11, 12
+  and 13, each reproduced against the code that lacked them.
 - `make test-e2e SPECS=editor-hover-definition`: the card's sentences on a real browser — a wait that
   outlasts a slow server, the server's own report, a refusal in the backend's words — and the outline drawn
   from the server's symbols, asked once per buffer.
 - `go test ./pkg/bridge/...`: Verifies that a message the server only has to receive is not waited on (`TestLSPWrite_DeliversAReplyToAServerRequest`).
 - `frontend/src/lib/utils/__tests__/lsp-hover-actions.unit.ts`: Verifies the wait sentence survives past any round trip a cold index needs, the refusal sentence, and memoization.
-- `frontend/src/lib/utils/__tests__/lsp-connection-manager.unit.ts`: Verifies the `$/progress` record a waiting card reads.
+- `frontend/src/lib/utils/__tests__/lsp-connection-manager.unit.ts`: Verifies the `$/progress` record a waiting card reads, that the gone code reaches the editor and no other code does, that `$/lspReset` leaves a channel able to hear back, and that a socket's close reaches every editor sharing it.
+- `frontend/src/lib/components/__tests__/editor-reopens-after-server-gone.unit.svelte.ts`: the refusal opens the file on another server, the count stops a chase, and a refusal that is not the gone one opens nothing.
 - `make check-race`: Verifies writer goroutines.
 - `make bridge-check`: Refuses a committed `sandbox-bridge` older than `pkg/bridge`.
