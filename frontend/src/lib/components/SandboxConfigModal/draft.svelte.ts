@@ -367,7 +367,7 @@ export class SandboxDraftOwner {
 
     // ── Capabilities ─────────────────────────────────────────────────────────
 
-    capSuggestions = $derived.by(() => capSuggestionsFor(this.capInputValue, this.capabilities));
+    capSuggestions = $derived(capSuggestionsFor(this.capInputValue, this.capabilities));
 
     missingDefaultCapabilities = $derived(capabilitiesToAdd(this.capabilities));
 

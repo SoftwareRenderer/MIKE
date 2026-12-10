@@ -33,23 +33,25 @@
         baseRef,
     });
 
-    let anchorEl = $state<HTMLDivElement | null>(null);
     const claims = $derived(previewableBinary(path, uiInjector.getRegistrations(INJECTION_POINTS.BINARY_PREVIEW, context)));
 
-    $effect(() => {
-        const el = anchorEl;
-        // Reading `context` here is what re-mounts the frame when the preview is pointed at another
-        // file or version; without it the frame would keep the grants of the file that opened it.
+    /**
+     * The frame is mounted into the body element and torn out with it. Reading `context` is what re-mounts
+     * it when the preview is pointed at another file or version; without it the frame would keep the grants
+     * of the file that opened it.
+     */
+    function mountBytePreview() {
         void context;
-        if (!el) return;
-        uiInjector.renderSlot(INJECTION_POINTS.BINARY_PREVIEW, context, el);
-        return () => uiInjector.teardownSlot(INJECTION_POINTS.BINARY_PREVIEW, el);
-    });
+        return (el: HTMLElement) => {
+            uiInjector.renderSlot(INJECTION_POINTS.BINARY_PREVIEW, context, el);
+            return () => uiInjector.teardownSlot(INJECTION_POINTS.BINARY_PREVIEW, el);
+        };
+    }
 </script>
 
 <BaseModal {title} width="min(1080px, 92vw)" bodyStyle="padding: 12px 16px;" {onClose}>
     {#if claims}
-        <div class="binary-preview-body" bind:this={anchorEl}></div>
+        <div class="binary-preview-body" {@attach mountBytePreview()}></div>
     {:else}
         <p class="binary-preview-none">{t('preview.noViewer')}</p>
     {/if}

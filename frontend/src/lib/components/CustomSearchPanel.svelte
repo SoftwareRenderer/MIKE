@@ -191,6 +191,7 @@
     // Register the find-input focus callback with the owner (FileEditor). Uses
     // $effect (runs right after initial render, cleanup on unmount) rather than
     // onMount so the contract holds in unit tests where onMount is stubbed out.
+    // Component-scoped — a registration with the caller, which asks for the focus later.
     $effect(() => {
         onFocusFind?.(() => inputEl?.focus());
         return () => onFocusFind?.(null);

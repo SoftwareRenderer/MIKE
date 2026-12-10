@@ -69,6 +69,7 @@
     let currentFolderPath = $derived(navigatedFolder || urlFolder || (sandboxEnabled ? mountPath : projectPath));
 
     // selectedBranch follows the branch the parent updates through the WebSocket.
+    // Seed-on-change: the selector writes this when the reader picks another branch.
     $effect(() => {
         if (currentBranch) selectedBranch = currentBranch;
     });

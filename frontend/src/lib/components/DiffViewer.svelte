@@ -3,6 +3,7 @@
     import type { DiffDisplayItem } from '$lib/utils/diff-parser';
     import { buildDisplayItems, jumpTargets, truncatePath, getStatusBadge } from '$lib/utils/diff-parser';
     import { storeBounded } from '$lib/utils/bounded-map';
+    import { SvelteMap, SvelteSet } from 'svelte/reactivity';
     import { comparePathsRootLast, sortPathsRootLast } from '$lib/utils/sort-paths';
     import { isDisplayableImage, imageSides } from '$lib/utils/diff-image';
     import { isArchiveViewPath } from '$lib/utils/archive-file';
@@ -18,6 +19,7 @@
     import ArchiveModal from './ArchiveModal.svelte';
     import { loadCollapsedDiffFiles, saveCollapsedDiffFiles } from '$lib/storage';
     import { revealOnView } from '$lib/composables/use-reveal-on-view';
+    import { fromAction } from 'svelte/attachments';
 import { slide } from 'svelte/transition';
     import '$lib/styles/diff-viewer.css';
     // The colors of the highlighted rows, kept apart from the viewer's own layout because CommitDiffOverlay
@@ -73,12 +75,11 @@ import { slide } from 'svelte/transition';
     let sortedUnstagedUntracked = $derived(sortPathsRootLast(unstagedUntracked));
 
     let fileSections = new Map<string, HTMLElement>();
-    function registerFileSection(el: HTMLElement, path: string) {
-        fileSections.set(path, el);
-        return {
-            destroy() {
-                fileSections.delete(path);
-            },
+    /** registerFileSection keeps a section addressable by path while that section is on screen. */
+    function registerFileSection(path: string) {
+        return (el: HTMLElement) => {
+            fileSections.set(path, el);
+            return () => fileSections.delete(path);
         };
     }
 
@@ -136,8 +137,9 @@ import { slide } from 'svelte/transition';
     });
 
     // The expanded file sections (file headers) are persisted through storage.ts, so the collapsed state
-    // survives a refresh. One global key holds them, and the $effect below cleans up stale paths.
-    let collapsedFiles = $state(new Set<string>());
+    // survives a refresh. One global key holds them, and the $effect below cleans up stale paths. The set
+    // answers `has` per path, so collapsing one file wakes only the sections that ask about it.
+    const collapsedFiles = new SvelteSet<string>();
 
     /** sectionPaths answers every file path in a section. */
     function getSectionPaths(id: string): string[] {
@@ -175,16 +177,14 @@ import { slide } from 'svelte/transition';
         const sectionPaths = getSectionPaths(id);
         if (sectionPaths.length === 0) return;
         const allCollapsed = isSectionCollapsed(id);
-        const nextFiles = new Set(collapsedFiles);
         for (const path of sectionPaths) {
             if (allCollapsed) {
-                nextFiles.delete(path);
+                collapsedFiles.delete(path);
             } else {
-                nextFiles.add(path);
+                collapsedFiles.add(path);
             }
         }
-        collapsedFiles = nextFiles;
-        saveCollapsedFiles(nextFiles).catch(() => {});
+        saveCollapsedFiles(collapsedFiles).catch(() => {});
     }
 
     let stagedCount = $derived(sortedStagedFiles.length);
@@ -200,7 +200,10 @@ import { slide } from 'svelte/transition';
     // effect is what keeps the record and the view that owns it in step.
     $effect(() => {
         const scope = collapseScope;
-        loadCollapsedDiffFiles(scope).then(ids => { collapsedFiles = ids; }).catch(() => {});
+        loadCollapsedDiffFiles(scope).then(ids => {
+            collapsedFiles.clear();
+            for (const id of ids) collapsedFiles.add(id);
+        }).catch(() => {});
     });
 
     /** Save collapsed files to IndexedDB. */
@@ -218,17 +221,15 @@ import { slide } from 'svelte/transition';
         for (const u of _unstagedUntracked) currentPaths.add(u.path);
 
         let changed = false;
-        const next = new Set<string>();
-        for (const path of collapsedFiles) {
-            if (currentPaths.has(path)) {
-                next.add(path);
-            } else {
+        // Copied first: deleting from the set being walked would skip a path.
+        for (const path of [...collapsedFiles]) {
+            if (!currentPaths.has(path)) {
+                collapsedFiles.delete(path);
                 changed = true;
             }
         }
         if (changed) {
-            collapsedFiles = next;
-            saveCollapsedFiles(next).catch(() => {});
+            saveCollapsedFiles(collapsedFiles).catch(() => {});
         }
     });
 
@@ -249,7 +250,7 @@ import { slide } from 'svelte/transition';
 
     // Highlighted HTML per file, keyed by the line's text. A diff has one gutter, which numbers removed
     // rows from the old file and every other row from the new one, so a line number names two rows.
-    let highlightCache = $state(new Map<string, Map<string, string>>());
+    const highlightCache = new SvelteMap<string, SvelteMap<string, string>>();
 
     const HIGHLIGHTS_PER_FILE = 2000;
 
@@ -280,14 +281,11 @@ import { slide } from 'svelte/transition';
     async function highlightFile(path: string, rows: DiffRow[]) {
         if (rows.length === 0) return;
         const htmls = await highlightLinesAsync(rows.map(r => r.text ?? ''), path);
-        const byText = highlightCache.get(path) ?? new Map<string, string>();
+        const byText = highlightCache.getOrInsertComputed(path, () => new SvelteMap<string, string>());
         rows.forEach((row, i) => {
             const html = htmls[i];
             if (html) storeBounded(byText, row.text ?? '', html, HIGHLIGHTS_PER_FILE);
         });
-        const next = new Map(highlightCache);
-        next.set(path, byText);
-        highlightCache = next;
     }
 
     // Every file the panel is drawing gets one highlight pass — tracked, committed and untracked alike.
@@ -314,16 +312,14 @@ import { slide } from 'svelte/transition';
     }
 
     function toggleFile(path: string) {
-        const next = new Set(collapsedFiles);
-        if (next.has(path)) {
-            next.delete(path);
+        if (collapsedFiles.has(path)) {
+            collapsedFiles.delete(path);
             // The section is already in view, so no reveal event fires.
             onEnsureRows?.(path);
         } else {
-            next.add(path);
+            collapsedFiles.add(path);
         }
-        collapsedFiles = next;
-        saveCollapsedFiles(next);
+        saveCollapsedFiles(collapsedFiles);
     }
 
     /** Modified, then Added, then Deleted, then Renamed; the path rule decides within a status. */
@@ -434,7 +430,7 @@ import { slide } from 'svelte/transition';
          follow: a non-negative tabindex never appears without role="button" beside it. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
-        class={`diff-row ${variantClass}${onLineClick && jumpTo != null ? ' diff-row-clickable' : ''}`}
+        class={['diff-row', variantClass]} class:diff-row-clickable={onLineClick && jumpTo != null}
         role={onLineClick && jumpTo != null ? 'button' : undefined}
         tabindex={onLineClick && jumpTo != null ? 0 : undefined}
         onclick={() => handleRowClick(path, jumpTo)}
@@ -453,7 +449,7 @@ import { slide } from 'svelte/transition';
             {#if row.segments}
                 <span class="diff-text">
                     {#each row.segments as seg}
-                        <span class={`diff-segment diff-segment-${seg.tone}`}>{seg.text}</span>
+                        <span class={['diff-segment', `diff-segment-${seg.tone}`]}>{seg.text}</span>
                     {/each}
                 </span>
             {:else if highlighted}
@@ -491,7 +487,7 @@ import { slide } from 'svelte/transition';
             <div class="diff-gutter">
                 {#each items as item, i}
                     {#if item.type === 'row'}
-                        <div class={`diff-gutter-row diff-row-${item.row.variant}`} class:diff-gutter-hover={hoveredRowKey === `${path}:${i}`}>
+                        <div class={['diff-gutter-row', `diff-row-${item.row.variant}`]} class:diff-gutter-hover={hoveredRowKey === `${path}:${i}`}>
                             <span class="diff-line-num">
                                 <span class="diff-line-num-text">{item.row.lineNumber || ''}</span>
                             </span>
@@ -572,12 +568,12 @@ import { slide } from 'svelte/transition';
     {@const image = imageRequest(file.path, file, section)}
     {@const archive = archiveRequest(file.path, file, section)}
     {@const preview = previewRequest(file.path, file, section)}
-    <section class="diff-file-section diff-file-enter" use:registerFileSection={file.path}
-             use:revealOnView={visible => revealFile(file.path, visible)}>
+    <section class="diff-file-section diff-file-enter" {@attach registerFileSection(file.path)}
+             {@attach fromAction(revealOnView, () => (visible: boolean) => revealFile(file.path, visible))}>
         <div class="diff-file-header-row">
             <button
                 type="button"
-                class={`diff-file-header diff-file-header-${isStaged ? 'staged' : 'unstaged'}`}
+                class="diff-file-header" class:diff-file-header-staged={isStaged} class:diff-file-header-unstaged={!isStaged}
                 aria-expanded={isFileExpanded}
                 onclick={() => toggleFile(file.path)}
             >
@@ -687,12 +683,12 @@ import { slide } from 'svelte/transition';
     {@const image = isBin ? imageRequest(entry.path, { isNewFile: true }, 'working') : null}
     {@const archive = isBin ? archiveRequest(entry.path, {}, 'working') : null}
     {@const preview = isBin ? previewRequest(entry.path, { isNewFile: true }, 'working') : null}
-    <section class="diff-file-section diff-file-section-untracked diff-file-enter" use:registerFileSection={entry.path}
-             use:revealOnView={visible => revealFile(entry.path, visible)}>
+    <section class="diff-file-section diff-file-section-untracked diff-file-enter" {@attach registerFileSection(entry.path)}
+             {@attach fromAction(revealOnView, () => (visible: boolean) => revealFile(entry.path, visible))}>
         <div class="diff-file-header-row">
             <button
                 type="button"
-                class={`diff-file-header diff-file-header-${isStaged ? 'staged' : 'unstaged'}`}
+                class="diff-file-header" class:diff-file-header-staged={isStaged} class:diff-file-header-unstaged={!isStaged}
                 aria-expanded={isUntrackedExpanded}
                 onclick={() => toggleFile(entry.path)}
             >

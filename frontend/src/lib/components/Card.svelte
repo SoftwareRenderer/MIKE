@@ -504,6 +504,8 @@
         }
     }
 
+    // Component-scoped — the press is caught on the document so any click closes the menu, and the gate is
+    // the card's own open state rather than an element that comes and goes.
     $effect(() => {
         if (!overflowOpen) return;
         function handleClick(e: MouseEvent) {
@@ -595,7 +597,7 @@
     let diffStats = $derived(diffStatsStore.get(task.id));
     let hasChanges = $derived(!!diffStats?.hash && ((diffStats.staged_paths?.length || 0) > 0 || !!diffStats.has_committed_changes));
 
-    let isSelected = $state(false);
+    let isSelected = $derived(appStore.selectedTask?.id === task.id);
     let showSelected = $derived.by(() => {
         if (!isSelected) return false;
         const sel = appStore.selectedTask;
@@ -603,10 +605,6 @@
         // A parent's card loses the highlight while one of its descendants holds the selection.
         const tasks = appStore.board?.tasks ?? [];
         return !ancestorsOf(sel, id => tasks.find(t => t.id === id)).some(a => a.id === task.id);
-    });
-
-    $effect(() => {
-        isSelected = appStore.selectedTask?.id === task.id;
     });
 
     function startEdit(e: MouseEvent) {

@@ -179,6 +179,12 @@ rivals the added code, the change has too many comments.
 - **Svelte 5:** `$state`/`$derived`/`$derived.by`/`$props`, and `get` from `svelte/store` for the
   Svelte 4 stores still in use — no version bumpers, no `$effect` mirrors. Reactive services live in
   `$lib/services/`, helpers in `$lib/composables/`, pure functions in `$lib/utils/`.
+- **An element's teardown is an `{@attach}`, the component's own is an `$effect`.** An observer, an
+  element's own listener, a placement measurement or an injected slot attaches to the element it
+  belongs to. A `window` or `document` listener, a socket, a registration or a store subscription is
+  the component's, and its effect carries a one-line comment naming which kind it is. A `use:` action
+  reaches a template only through `fromAction`. A collection mutated in place is a `SvelteSet` or
+  `SvelteMap`; one only ever assigned is `$state.raw`, and the site says which.
 - **A screen never holds a state the server can answer better.** A clone's row, a folded turn, a
   conversation window and an unanswered tool call are each read back from the server or the store.
   `docs/link-rows.md`, `docs/api-contract.md`, `docs/reconnection.md`.

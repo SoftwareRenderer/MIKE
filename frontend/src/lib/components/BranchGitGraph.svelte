@@ -5,6 +5,7 @@
     import { getHistoryDensity, buildCommitTooltip } from '$lib/utils/git-history';
     import type { HistoryDensity } from '$lib/utils/git-history';
     import { timeAgo, formatDateTime } from '$lib/utils/format-time';
+    import { observeSize } from '$lib/composables/attachments';
     import { t } from '$lib/i18n';
 
     let { currentBranch, commits, originTip, loading, hasMore, onCommitSelected, onLoadMore, selectedCommitHash }: {
@@ -20,19 +21,12 @@
 
     // Layout density — degrades fields as the panel narrows (see git-history.ts).
     let density = $state<HistoryDensity>('normal');
-    // svelte-ignore non_reactive_update — DOM ref via bind:this
-    let graphEl: HTMLElement | null = null;
 
-    $effect(() => {
-        const el = graphEl;
-        if (!el) return;
-        density = getHistoryDensity(el.clientWidth);
-        const ro = new ResizeObserver(() => {
-            density = getHistoryDensity(el.clientWidth);
-        });
-        ro.observe(el);
-        return () => ro.disconnect();
-    });
+    /** measureDensity reads the density off the element the graph is drawn in. It is attached twice: once
+     * to read the first layout, and once through observeSize for every layout after it. */
+    function measureDensity(node: Element) {
+        density = getHistoryDensity(node.clientWidth);
+    }
 
     interface CommitDisplay {
         commit: GitCommit;
@@ -109,12 +103,13 @@
     }
 
     $effect(() => {
-        commits.length;
+        // The length read is the whole dependency: a new page of commits re-arms the load-more trigger.
+        const _count = commits.length;
         scrollEndFired = false;
     });
 </script>
 
-<div class="git-graph" bind:this={graphEl} data-density={density}>
+<div class="git-graph" data-density={density} {@attach measureDensity} {@attach observeSize(measureDensity)}>
     <div class="git-graph-header">
         <span class="git-graph-label">{t('task.graph.history')}</span>
     </div>

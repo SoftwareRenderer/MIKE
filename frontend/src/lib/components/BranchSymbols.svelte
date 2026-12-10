@@ -195,7 +195,7 @@
         <div class="symbol-header-actions">
             {#if symbols.length > 0 && !isOutlineMode}
                 <button
-                    class={`toggle-btn ${sortAlpha ? 'active' : ''}`}
+                    class="toggle-btn" class:active={sortAlpha}
                     onclick={toggleSortAlpha}
                     title={sortAlpha ? t('explorer.symbols.sortByPosition') : t('explorer.symbols.sortAlphabetically')}
                     aria-label={sortAlpha ? t('explorer.symbols.switchToPosition') : t('explorer.symbols.switchToAlphabetical')}
@@ -259,7 +259,7 @@
     {:else if isOutlineMode}
         <VirtualList items={flatHeadings} itemHeight={22} minThreshold={50} role="tree" aria-label={t('explorer.symbols.outlineAria')}>
             {#snippet children({ item: h })}
-                <div class={`outline-item depth-${h.depth}`}>
+                <div class={['outline-item', `depth-${h.depth}`]}>
                     <button
                         class="symbol-item"
                         onclick={() => onSymbolClick(h.node.symbol.line)}
@@ -279,7 +279,7 @@
     {:else if treeView}
         <VirtualList items={flatTree} itemHeight={22} minThreshold={50} role="tree" aria-label={t('explorer.symbols.treeAria')}>
             {#snippet children({ item })}
-                <div class={`tree-item depth-${item.depth}`}>
+                <div class={['tree-item', `depth-${item.depth}`]}>
                     <button
                         class="symbol-item"
                         onclick={() => onSymbolClick(item.symbol.line)}
