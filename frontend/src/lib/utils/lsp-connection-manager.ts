@@ -40,6 +40,9 @@ export interface LSPTransportOptions {
   onDisconnected?: () => void;
   onServerInfo?: (name: string, version: string | null) => void;
   onReady?: () => void;
+  /** The backend said this channel has no language server. Only a new channel brings one back: a workspace
+   *  exists after a subscribe and an initialize. */
+  onServerGone?: () => void;
 }
 
 export interface VirtualTransport extends Transport {
@@ -55,8 +58,19 @@ interface Channel {
   handler: ((value: string) => void) | null;
   onServerInfo?: (name: string, version: string | null) => void;
   onReady?: () => void;
+  onServerGone?: () => void;
+  onDisconnected?: () => void;
   subscribed: boolean; // workspace/subscribe has been sent for this channel
 }
+
+/**
+ * LSP_SERVER_GONE_CODE means "no language server behind this channel". Its twin is `serverGoneCode` in
+ * `backend/lsp/handler.go`, and tests pin both: `lsp-connection-manager.unit.ts` and
+ * `handler_recovery_test.go`.
+ *
+ * @knipignore The number is the contract; only a test reads it here.
+ */
+export const LSP_SERVER_GONE_CODE = -32999;
 
 /**
  * lostResponseReported records whether the "dropped a response" line has been said yet: a lost
@@ -144,17 +158,7 @@ export class SharedLSPConnection {
         reject(new Error(t('lsp.websocketError')));
       });
 
-      ws.addEventListener('close', () => {
-        if (this.ws === ws) {
-          this.ws = null;
-          // The backend forgot every subscription with the socket.
-          for (const ch of this.channels.values()) {
-            ch.subscribed = false;
-          }
-          // And with it the server's reports.
-          this.clearBusy();
-        }
-      });
+      ws.addEventListener('close', () => this.handleSocketClosed(ws));
     });
 
     const p = this.connectPromise!;
@@ -166,6 +170,20 @@ export class SharedLSPConnection {
       }
     });
     return p;
+  }
+
+  /**
+   * handleSocketClosed clears what the backend forgot with the socket. One transport is shared by every
+   * editor of a workspace, so this is the only place those editors learn the socket went away.
+   */
+  private handleSocketClosed(ws: WebSocket): void {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    for (const ch of this.channels.values()) {
+      ch.subscribed = false;
+      ch.onDisconnected?.();
+    }
+    this.clearBusy();
   }
 
   /** flushPendingSubscriptions re-subscribes every channel: the backend's knowledge of a subscription dies with the socket. */
@@ -199,6 +217,8 @@ export class SharedLSPConnection {
       handler: null,
       onServerInfo: options.onServerInfo,
       onReady: options.onReady,
+      onServerGone: options.onServerGone,
+      onDisconnected: options.onDisconnected,
       subscribed: false,
     };
     this.channels.set(channelId, channel);
@@ -278,13 +298,13 @@ export class SharedLSPConnection {
       return;
     }
 
-    // The extension was rebuilt: every channel must re-subscribe.
+    // The extension was rebuilt. The editors still hold these transports, so only the subscriptions are
+    // forgotten: a channel removed from the map answers nothing.
     if (parsed.method === '$/lspReset') {
       for (const ch of this.channels.values()) {
         ch.subscribed = false;
-        ch.handler = null;
       }
-      this.channels.clear();
+      this.flushPendingSubscriptions();
       return;
     }
 
@@ -303,7 +323,9 @@ export class SharedLSPConnection {
         }
         const clean = { ...parsed };
         delete clean._ch;
+        // The answer settles the request first: the editor drops this channel as soon as it is told.
         target.handler(JSON.stringify(clean));
+        if (parsed?.error?.code === LSP_SERVER_GONE_CODE) target.onServerGone?.();
         return;
       }
       // Nothing is listening for it. Thrown away in silence, this looks to the editor exactly like
