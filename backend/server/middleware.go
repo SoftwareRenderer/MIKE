@@ -354,7 +354,7 @@ func PanicRecoveryMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if err := recover(); err != nil {
-				logging.For(logging.Recovery).Infof("%s %s: %v\n%s", r.Method, requestRoute(r), err, debug.Stack())
+				logging.For(logging.Recovery).Errorf("%s %s: %v\n%s", r.Method, requestRoute(r), err, debug.Stack())
 				JSONError(w, http.StatusInternalServerError, "internal server error")
 			}
 		}()
