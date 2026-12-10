@@ -24,7 +24,7 @@ func streamInitialFrames(t *testing.T, asm *AppStreamManager, projectID string, 
 	server := httptest.NewServer(http.HandlerFunc(asm.HandleStream))
 	defer server.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
 	conn, _, err := websocket.Dial(ctx, wsURL, nil)

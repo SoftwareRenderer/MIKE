@@ -4,7 +4,6 @@ package exec
 // blocks, and lets a commit run over a live tool call.
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -19,8 +18,9 @@ func TestLockWorktreeWatchedQueuesOnTheSameTableAsLockWorktree(t *testing.T) {
 	holder := te.LockWorktree(taskID)
 	got := make(chan struct{})
 	var notices int
+	ctx := t.Context()
 	go func() {
-		release, _ := te.LockWorktreeWatched(context.Background(), taskID, 5*time.Millisecond,
+		release, _ := te.LockWorktreeWatched(ctx, taskID, 5*time.Millisecond,
 			keylock.WaitNotice(func(time.Duration, keylock.WaitOutcome) {
 				notices++
 			}))

@@ -283,7 +283,7 @@ func TestHasRunningTasks(t *testing.T) {
 		defer te.taskMu.Unlock()
 		te.tasks = map[string]*executionState{}
 		for _, id := range ids {
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)
 			te.tasks[id] = &executionState{ctx: ctx, cancel: cancel, executorType: "llm"}
 		}
@@ -693,7 +693,7 @@ func TestPrepareTaskExecutionRefusesARunningTaskWithTheSentinel(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	te.tasks[taskID] = &executionState{ctx: ctx, cancel: cancel, executorType: "llm"}
 	t.Cleanup(func() { cancel() })
 

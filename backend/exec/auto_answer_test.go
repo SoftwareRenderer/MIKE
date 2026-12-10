@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -129,7 +128,7 @@ func TestAutomatedAnswers_AnswersFromTheParentsContext(t *testing.T) {
 				t.Fatalf("update parent: %v", err)
 			}
 
-			answers, err := te.automatedAnswers(context.Background(), subtask, tc.questions)
+			answers, err := te.automatedAnswers(t.Context(), subtask, tc.questions)
 			if err != nil {
 				t.Fatalf("automatedAnswers: %v", err)
 			}
@@ -143,7 +142,7 @@ func TestAutomatedAnswers_AnswersFromTheParentsContext(t *testing.T) {
 func TestAutomatedAnswers_NoParent(t *testing.T) {
 	te, _, subtask := setupAutoAnswerTasks(t)
 	subtask.ParentTaskID = ""
-	if _, err := te.automatedAnswers(context.Background(), subtask, []string{"question?"}); err == nil {
+	if _, err := te.automatedAnswers(t.Context(), subtask, []string{"question?"}); err == nil {
 		t.Error("expected error when task has no parent")
 	}
 }

@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -14,7 +13,7 @@ import (
 
 func probeForm(t *testing.T, reg *Registry, body TestRequest) (TestAnswer, error) {
 	t.Helper()
-	return reg.ProbeForm(context.Background(), body)
+	return reg.ProbeForm(t.Context(), body)
 }
 
 // The form's own values are what is dialled: a URL typed and never saved is still the address the person
@@ -183,7 +182,7 @@ func TestProbeFormRefusesAnUndialableURLWithoutDialling(t *testing.T) {
 // A draft with no id is not cached: nothing is keyed on it.
 func TestProbeFormPrimesTheOfferForARegisteredRow(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true})
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// A draft: no id, so no entry, so the offer still has to make its own dial.
 	draft := NewRegistry(fakeSource{servers: nil}, fakeProjects{}, testID)

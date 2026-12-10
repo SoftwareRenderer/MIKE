@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -191,7 +190,7 @@ func TestStartSessionRecordsIPAndUserAgent(t *testing.T) {
 		t.Fatalf("start session: %v", err)
 	}
 
-	list, err := db.ListSessions(context.Background())
+	list, err := db.ListSessions(t.Context())
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

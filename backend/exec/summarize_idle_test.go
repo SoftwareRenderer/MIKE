@@ -133,7 +133,7 @@ func summarizeIdleSetup(t *testing.T, projID, projName, taskID string, serverURL
 		t.Fatalf("create message: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	done := make(chan struct{})
 	setup := &taskExecSetup{
@@ -199,7 +199,7 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 	})
 
 	// Manual summarize request with NO queued user message.
-	reqCtx, reqCancel := context.WithCancel(context.Background())
+	reqCtx, reqCancel := context.WithCancel(t.Context())
 	defer reqCancel()
 	resultCh := make(chan error, 1)
 	setup.summarizeCh <- &summarizeRequest{ctx: reqCtx, resultCh: resultCh, cancel: reqCancel}
@@ -283,7 +283,7 @@ func TestExecuteTask_ManualSummarize_StartsWithQueuedMessage(t *testing.T) {
 		t.Fatalf("create second message: %v", err)
 	}
 	setup.userMsgChan <- stream.UserMessage{Content: "Second message", ServerURL: server.URL, ModelName: "test-model"}
-	reqCtx, reqCancel := context.WithCancel(context.Background())
+	reqCtx, reqCancel := context.WithCancel(t.Context())
 	defer reqCancel()
 	resultCh := make(chan error, 1)
 	setup.summarizeCh <- &summarizeRequest{ctx: reqCtx, resultCh: resultCh, cancel: reqCancel}

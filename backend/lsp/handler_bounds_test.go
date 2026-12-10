@@ -262,7 +262,7 @@ func TestAnAnswerFreesASlotUnderTheBound(t *testing.T) {
 
 	// Nothing was dropped to make room: the socket is quiet. Last assertion because a read that
 	// runs out of its own deadline hangs up the connection.
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 	if _, _, err := client.conn.Read(ctx); err == nil {
 		t.Fatal("a request that fit under the bound dropped another one anyway")
@@ -320,7 +320,7 @@ func TestSessionsStopAtTheAdmissionCap(t *testing.T) {
 
 	waitUntil(t, func() bool { return liveSessions(handler) == 1 }, "the first session registered")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if conn, _, err := websocket.Dial(ctx, url+"/api/lsp", nil); err == nil {
 		conn.CloseNow()

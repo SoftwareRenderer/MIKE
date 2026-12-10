@@ -129,7 +129,7 @@ func openBytes(t *testing.T, b []byte) *Reader {
 
 func openBytesWith(t *testing.T, b []byte, opts Options) *Reader {
 	t.Helper()
-	r, err := Open(context.Background(), NewSeekable(bytes.NewReader(b), int64(len(b))), opts)
+	r, err := Open(t.Context(), NewSeekable(bytes.NewReader(b), int64(len(b))), opts)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestListEachFormat(t *testing.T) {
 		{FormatZip, buildZip},
 	} {
 		t.Run(tc.format, func(t *testing.T) {
-			listing, err := openBytes(t, tc.bytes(t)).List(context.Background())
+			listing, err := openBytes(t, tc.bytes(t)).List(t.Context())
 			if err != nil {
 				t.Fatalf("list: %v", err)
 			}
@@ -184,7 +184,7 @@ func TestListEachFormat(t *testing.T) {
 
 // The name a person clicked decides which viewer opens, never which bytes are read.
 func TestFormatComesFromTheBytesNotTheName(t *testing.T) {
-	listing, err := openBytes(t, buildTarGz(t)).List(context.Background())
+	listing, err := openBytes(t, buildTarGz(t)).List(t.Context())
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestFormatComesFromTheBytesNotTheName(t *testing.T) {
 		"truncated zip header": []byte("PK\x03"),
 		"an empty file":        {},
 	} {
-		if _, err := Open(context.Background(), NewSeekable(bytes.NewReader(b), int64(len(b))), testOptions()); !errors.Is(err, ErrNotArchive) {
+		if _, err := Open(t.Context(), NewSeekable(bytes.NewReader(b), int64(len(b))), testOptions()); !errors.Is(err, ErrNotArchive) {
 			t.Errorf("%s: err = %v, want ErrNotArchive", name, err)
 		}
 	}
@@ -210,10 +210,10 @@ func TestCompressedFileThatHoldsNoTarIsRefused(t *testing.T) {
 	zw.Close()
 
 	r := openBytes(t, buf.Bytes())
-	if _, err := r.List(context.Background()); !errors.Is(err, ErrNotArchive) {
+	if _, err := r.List(t.Context()); !errors.Is(err, ErrNotArchive) {
 		t.Errorf("err = %v, want ErrNotArchive", err)
 	}
-	if _, err := r.ReadEntry(context.Background(), "hello"); !errors.Is(err, ErrNotArchive) {
+	if _, err := r.ReadEntry(t.Context(), "hello"); !errors.Is(err, ErrNotArchive) {
 		t.Errorf("read entry err = %v, want ErrNotArchive", err)
 	}
 }
@@ -239,7 +239,7 @@ func TestListStopsAtTheEntryCeiling(t *testing.T) {
 
 	opts := testOptions()
 	opts.MaxEntries = 2
-	listing, err := openBytesWith(t, buf.Bytes(), opts).List(context.Background())
+	listing, err := openBytesWith(t, buf.Bytes(), opts).List(t.Context())
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestListStopsAtTheEntryCeiling(t *testing.T) {
 // A listing that runs out of time reports what it read and says it is short; one that read nothing answers
 // the deadline, since "this archive is empty" would be a claim about the file.
 func TestListStopsAtTheDeadline(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	// A source that ends the context after its first read stops the walk one entry in: a deadline landing
 	// mid-walk rather than before it started.
@@ -269,7 +269,7 @@ func TestListStopsAtTheDeadline(t *testing.T) {
 		t.Error("a walk that read entries before the deadline reports them")
 	}
 
-	expired, cancelExpired := context.WithCancel(context.Background())
+	expired, cancelExpired := context.WithCancel(t.Context())
 	cancelExpired()
 	if _, err := openBytes(t, body).List(expired); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want the cancellation to reach the caller", err)
@@ -305,7 +305,7 @@ func TestReadEntryReturnsTheMemberText(t *testing.T) {
 	} {
 		r := openBytes(t, build.bytes(t))
 		for name, want := range members {
-			got, err := r.ReadEntry(context.Background(), name)
+			got, err := r.ReadEntry(t.Context(), name)
 			if err != nil {
 				t.Fatalf("%s %s: %v", build.format, name, err)
 			}
@@ -321,7 +321,7 @@ func TestReadEntryReturnsTheMemberText(t *testing.T) {
 func TestReadEntryMatchesOnlyTheWholeName(t *testing.T) {
 	r := openBytes(t, buildTarGz(t))
 	for _, name := range []string{"dir", "dir/", "./readme.md/", "readme", "readme.md/", "../readme.md", "nope.txt"} {
-		if _, err := r.ReadEntry(context.Background(), name); !errors.Is(err, ErrNoEntry) {
+		if _, err := r.ReadEntry(t.Context(), name); !errors.Is(err, ErrNoEntry) {
 			t.Errorf("%q: err = %v, want ErrNoEntry", name, err)
 		}
 	}
@@ -329,17 +329,17 @@ func TestReadEntryMatchesOnlyTheWholeName(t *testing.T) {
 
 func TestReadEntryRefusesWhatAnEditorCannotShow(t *testing.T) {
 	body := buildTarGz(t)
-	if _, err := openBytes(t, body).ReadEntry(context.Background(), "bin/tool"); !errors.Is(err, ErrBinaryEntry) {
+	if _, err := openBytes(t, body).ReadEntry(t.Context(), "bin/tool"); !errors.Is(err, ErrBinaryEntry) {
 		t.Errorf("binary member: err = %v, want ErrBinaryEntry", err)
 	}
 
 	opts := testOptions()
 	opts.MaxMemberBytes = 8
-	if _, err := openBytesWith(t, body, opts).ReadEntry(context.Background(), "dir/hello.txt"); !errors.Is(err, ErrEntryTooLarge) {
+	if _, err := openBytesWith(t, body, opts).ReadEntry(t.Context(), "dir/hello.txt"); !errors.Is(err, ErrEntryTooLarge) {
 		t.Errorf("oversized member: err = %v, want ErrEntryTooLarge", err)
 	}
 	opts.MaxMemberBytes = 9
-	if _, err := openBytesWith(t, body, opts).ReadEntry(context.Background(), "readme.md"); err != nil {
+	if _, err := openBytesWith(t, body, opts).ReadEntry(t.Context(), "readme.md"); err != nil {
 		t.Errorf("a member of exactly the cap must read: %v", err)
 	}
 }
@@ -372,7 +372,7 @@ func TestOneNameTwiceListsBothRowsAndReadsTheFirst(t *testing.T) {
 	} {
 		body := build.bytes(t)
 		r := openBytes(t, body)
-		listing, err := r.List(context.Background())
+		listing, err := r.List(t.Context())
 		if err != nil {
 			t.Fatalf("%s list: %v", build.format, err)
 		}
@@ -382,7 +382,7 @@ func TestOneNameTwiceListsBothRowsAndReadsTheFirst(t *testing.T) {
 		if listing.Entries[0].Size != 5 || listing.Entries[1].Size != 6 {
 			t.Errorf("%s sizes = %d, %d, want 5 then 6", build.format, listing.Entries[0].Size, listing.Entries[1].Size)
 		}
-		got, err := r.ReadEntry(context.Background(), "a.txt")
+		got, err := r.ReadEntry(t.Context(), "a.txt")
 		if err != nil {
 			t.Fatalf("%s read: %v", build.format, err)
 		}

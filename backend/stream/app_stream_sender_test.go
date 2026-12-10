@@ -32,7 +32,7 @@ func tokenEvent(text string) types.StreamEvent {
 // own, so the server applies the subscription while everything sent to that peer piles up unread.
 func subscribeSilentConn(t *testing.T, conn *websocket.Conn, action, projectID, taskID string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	body, err := json.Marshal(map[string]any{
 		"type": action,

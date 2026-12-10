@@ -43,9 +43,6 @@ func TestBranchWatcherLifecycle(t *testing.T) {
 		t.Skipf("skip branch watcher test (inotify limit): %v", err)
 	}
 
-	// The loop needs one settle window before it reports an event.
-	time.Sleep(100 * time.Millisecond)
-
 	// Writing .git/HEAD is how a branch switch arrives.
 	headPath := filepath.Join(repoDir, ".git", "HEAD")
 	err = os.WriteFile(headPath, []byte("ref: refs/heads/feature-test\n"), 0o644)
@@ -149,9 +146,6 @@ func TestBranchWatcherDetectsDetachedHEAD(t *testing.T) {
 	if err != nil {
 		t.Skipf("skip detached HEAD test (inotify limit): %v", err)
 	}
-
-	// The loop needs one settle window before it reports an event.
-	time.Sleep(100 * time.Millisecond)
 
 	// A raw SHA in .git/HEAD is a detached HEAD.
 	headPath := filepath.Join(repoDir, ".git", "HEAD")

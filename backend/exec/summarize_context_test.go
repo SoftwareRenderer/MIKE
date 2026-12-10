@@ -6,7 +6,6 @@ package exec
 // persisted row produces the same context in a freshly started process.
 
 import (
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -101,7 +100,7 @@ func summarizeSetup(t *testing.T, summaries ...string) (*TaskExecutor, *taskExec
 		mc:            &modelConfig{serverURL: server.URL, modelName: "test-model"},
 	}
 	setup := &taskExecSetup{
-		task: task, project: proj, projectID: proj.ID, ctx: context.Background(),
+		task: task, project: proj, projectID: proj.ID, ctx: t.Context(),
 		serverURL: server.URL, modelName: "test-model", worktreePath: t.TempDir(),
 	}
 	return te, setup, lc, proj

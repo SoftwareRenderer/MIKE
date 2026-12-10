@@ -880,11 +880,11 @@ func TestFSSearchFoldsNonASCII(t *testing.T) {
 func TestSearchSlotsBound(t *testing.T) {
 	slots := make(searchSlots, 2)
 
-	first, err := slots.acquire(context.Background())
+	first, err := slots.acquire(t.Context())
 	if err != nil {
 		t.Fatalf("first acquire: %v", err)
 	}
-	second, err := slots.acquire(context.Background())
+	second, err := slots.acquire(t.Context())
 	if err != nil {
 		t.Fatalf("second acquire: %v", err)
 	}
@@ -894,7 +894,7 @@ func TestSearchSlotsBound(t *testing.T) {
 		release func()
 		err     error
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	admitted := make(chan outcome, 1)
 	go func() {
@@ -926,7 +926,7 @@ func TestSearchSlotsBound(t *testing.T) {
 	first()
 
 	// Both slots are held again, so this waiter's only way out is its own context.
-	blocked, cancelBlocked := context.WithCancel(context.Background())
+	blocked, cancelBlocked := context.WithCancel(t.Context())
 	blockedErr := make(chan error, 1)
 	go func() {
 		_, err := slots.acquire(blocked)

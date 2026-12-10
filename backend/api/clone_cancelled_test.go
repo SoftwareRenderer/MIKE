@@ -44,7 +44,7 @@ func TestCloneCancelledByClientLeavesNoProjectAndNoCheckout(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/api/projects/clone", strings.NewReader(string(body)))
 	if err != nil {

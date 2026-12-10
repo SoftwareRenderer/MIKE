@@ -125,7 +125,7 @@ func runExecTask(t *testing.T, te *TaskExecutor, proj *types.Project, taskID, se
 		t.Fatalf("create message: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	done := make(chan struct{})
 	finished := make(chan struct{})
@@ -391,8 +391,9 @@ func TestUtilityCalls_RespectInFlightLimit(t *testing.T) {
 
 	// Utility call must block while the task's stream is in flight.
 	utilDone := make(chan error, 1)
+	ctx := t.Context()
 	go func() {
-		_, _, err := te.ChatCompletion(context.Background(), server.URL, "test-model",
+		_, _, err := te.ChatCompletion(ctx, server.URL, "test-model",
 			[]types.ChatMessage{{Role: "user", Content: "utility"}}, nil)
 		utilDone <- err
 	}()

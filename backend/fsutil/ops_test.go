@@ -463,7 +463,7 @@ func (s *closedSource) Close() error {
 }
 
 func TestContextReaderRefusesOnceTheContextIsDone(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	r := ContextReader(ctx, strings.NewReader("payload"))
 	if got, err := io.ReadAll(r); err != nil || string(got) != "payload" {
 		t.Fatalf("read before the cancel = %q, %v; want the bytes", got, err)
@@ -476,7 +476,7 @@ func TestContextReaderRefusesOnceTheContextIsDone(t *testing.T) {
 
 func TestContextReadCloserClosesTheSourceItWraps(t *testing.T) {
 	src := &closedSource{Reader: strings.NewReader("payload")}
-	rc := ContextReadCloser(context.Background(), src)
+	rc := ContextReadCloser(t.Context(), src)
 	if _, err := io.ReadAll(rc); err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,6 @@ package fsutil
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -44,7 +43,7 @@ func TestWalkTreeLeavesIrregularFilesOut(t *testing.T) {
 		}
 
 		var buf bytes.Buffer
-		if err := WriteTarGz(context.Background(), &buf, dir, []string{filepath.Join(dir, "proj")}); err != nil {
+		if err := WriteTarGz(t.Context(), &buf, dir, []string{filepath.Join(dir, "proj")}); err != nil {
 			t.Fatalf("WriteTarGz: %v", err)
 		}
 

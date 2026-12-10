@@ -1,7 +1,6 @@
 package lsp
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"io"
 	"os"
@@ -98,7 +97,7 @@ func TestEnsureInitializedHandshakesOnce(t *testing.T) {
 		m, requests := managerWithConnection(t)
 
 		for i := 1; i <= 3; i++ {
-			if err := m.EnsureInitialized(context.Background(), "/work/tree", goCfg()); err != nil {
+			if err := m.EnsureInitialized(t.Context(), "/work/tree", goCfg()); err != nil {
 				t.Fatalf("EnsureInitialized call %d: %v", i, err)
 			}
 		}
@@ -112,10 +111,11 @@ func TestEnsureInitializedHandshakesOnce(t *testing.T) {
 
 		var failed atomic.Int32
 		done := make(chan struct{})
+		ctx := t.Context()
 		for range 6 {
 			go func() {
 				defer func() { done <- struct{}{} }()
-				if err := m.EnsureInitialized(context.Background(), "/work/tree", goCfg()); err != nil {
+				if err := m.EnsureInitialized(ctx, "/work/tree", goCfg()); err != nil {
 					failed.Add(1)
 				}
 			}()
@@ -136,7 +136,7 @@ func TestEnsureInitializedHandshakesOnce(t *testing.T) {
 func TestEnsureInitializedRequiresLiveConnection(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan jsontext.Value, 1)}
 
-	err := m.EnsureInitialized(context.Background(), "/work/tree", goCfg())
+	err := m.EnsureInitialized(t.Context(), "/work/tree", goCfg())
 	if err == nil {
 		t.Fatal("EnsureInitialized reported success with no connection to initialize")
 	}
@@ -154,7 +154,7 @@ func TestSyncDocumentSendsOnlyWhenContentDiffers(t *testing.T) {
 	cl, requests, notifications := bridgePair(t)
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan jsontext.Value, 8)}
 	m.clients[processKey(dir, "go")] = newSandboxClient(cl, dir, "go", "gopls", nil)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	uri, synced, err := m.SyncDocument(ctx, dir, "main.go", goCfg())
 	if err != nil {
@@ -199,7 +199,7 @@ func TestSyncDocumentSendsOnlyWhenContentDiffers(t *testing.T) {
 func TestSyncDocumentRequiresConnection(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan jsontext.Value, 1)}
 
-	uri, synced, err := m.SyncDocument(context.Background(), "/work/tree", "main.go", goCfg())
+	uri, synced, err := m.SyncDocument(t.Context(), "/work/tree", "main.go", goCfg())
 	if err == nil {
 		t.Fatal("SyncDocument succeeded with no connection")
 	}
@@ -225,7 +225,7 @@ func TestGetOrCreateRetriesThroughADeadConnection(t *testing.T) {
 	m.clients[key] = sc
 	_ = cl.Close() // the bridge connection died (its exec went away with the sandbox)
 
-	if _, err := m.GetOrCreate(context.Background(), "/work/tree", "go"); err == nil {
+	if _, err := m.GetOrCreate(t.Context(), "/work/tree", "go"); err == nil {
 		t.Fatal("GetOrCreate succeeded — this fixture has no installable extension")
 	}
 	if _, ok := m.clients[key]; ok {
@@ -272,7 +272,7 @@ func TestGetOrCreateReusesTheServerItStarted(t *testing.T) {
 	sc.refs = 1
 	m.clients[key] = sc
 
-	if _, err := m.GetOrCreate(context.Background(), "/work/tree", "go"); err != nil {
+	if _, err := m.GetOrCreate(t.Context(), "/work/tree", "go"); err != nil {
 		t.Fatalf("GetOrCreate: %v", err)
 	}
 	if m.clients[key] != sc {

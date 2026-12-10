@@ -94,7 +94,7 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 		t.Fatalf("create message: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan struct{})
 	setup := &taskExecSetup{
@@ -151,7 +151,7 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 	// The same task started again, after a provider or model change, accumulates on top of the preserved
 	// cost.
 	task2, _ := s.GetTaskByID(taskID)
-	ctx2, cancel2 := context.WithCancel(context.Background())
+	ctx2, cancel2 := context.WithCancel(t.Context())
 	defer cancel2()
 	done2 := make(chan struct{})
 	firstChat2 := make(chan struct{}, 1)

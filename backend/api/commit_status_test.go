@@ -28,7 +28,7 @@ func watchProject(t *testing.T, h *TaskHandler, projectID string) chan map[strin
 
 	srv := httptest.NewServer(http.HandlerFunc(h.boardStreamMgr.HandleStream))
 	t.Cleanup(srv.Close)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)

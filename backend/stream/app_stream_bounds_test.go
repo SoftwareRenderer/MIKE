@@ -137,7 +137,7 @@ func TestStreamRefusesConnectionsBeyondItsCap(t *testing.T) {
 	dialSilent(t, srv.URL, "")
 	clientAlone(t, asm)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/?second"
 	if conn, _, err := websocket.Dial(ctx, wsURL, nil); err == nil {
@@ -167,11 +167,12 @@ func TestConcurrentHandshakesDoNotOvershootTheConnectionCap(t *testing.T) {
 	resolved := make(chan struct{}, attempts)
 	release := make(chan struct{})
 	var wg sync.WaitGroup
+	ctx := t.Context()
 	for i := range attempts {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
 			<-start
 			conn, _, err := websocket.Dial(ctx, wsURL+"/?i="+strconv.Itoa(i), nil)

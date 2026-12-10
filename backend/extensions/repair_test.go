@@ -183,7 +183,7 @@ func TestRepairMissingFiles_RestoresThePinnedCommit(t *testing.T) {
 	changed := 0
 	h.SetOnExtensionChanged(func() { changed++ })
 
-	repaired, refused, err := h.RepairMissingFiles(context.Background())
+	repaired, refused, err := h.RepairMissingFiles(t.Context())
 	if err != nil {
 		t.Fatalf("RepairMissingFiles: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestRepairMissingFiles_RestoresThePinnedCommit(t *testing.T) {
 	}
 
 	// A second pass has nothing to do and says so by doing nothing.
-	if _, _, err := h.RepairMissingFiles(context.Background()); err != nil {
+	if _, _, err := h.RepairMissingFiles(t.Context()); err != nil {
 		t.Fatalf("second RepairMissingFiles: %v", err)
 	}
 	if changed != 1 {
@@ -225,7 +225,7 @@ func TestRepairMissingFiles_SkipsInFlightExtension(t *testing.T) {
 		t.Fatal("fixture could not take the in-flight guard")
 	}
 
-	repaired, refused, err := h.RepairMissingFiles(context.Background())
+	repaired, refused, err := h.RepairMissingFiles(t.Context())
 	if err != nil {
 		t.Fatalf("RepairMissingFiles: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestRepairMissingFiles_NeverFetchesWhatItCannotTrust(t *testing.T) {
 	// A good source, so the pass has something to restore and the above are not skipped for its benefit.
 	createRow(t, store, "acme-c-3", "acme", "c", "registry", repo, commit, "ui/x")
 
-	repaired, refused, err := h.RepairMissingFiles(context.Background())
+	repaired, refused, err := h.RepairMissingFiles(t.Context())
 	if err != nil {
 		t.Fatalf("RepairMissingFiles: %v", err)
 	}
@@ -298,7 +298,7 @@ func TestRepairMissingFiles_RefusesWhatIsNotTheRecordedExtension(t *testing.T) {
 
 			changed := 0
 			h.SetOnExtensionChanged(func() { changed++ })
-			repaired, refused, err := h.RepairMissingFiles(context.Background())
+			repaired, refused, err := h.RepairMissingFiles(t.Context())
 			if err != nil {
 				t.Fatalf("RepairMissingFiles: %v", err)
 			}
@@ -321,7 +321,7 @@ func TestRepairMissingFiles_EndsWithTheContext(t *testing.T) {
 	h, store, root := handlerFixture(t)
 	createRow(t, store, "acme-x-1", "acme", "x", "registry", repo, commit, "ui/x")
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	repaired, refused, err := h.RepairMissingFiles(ctx)

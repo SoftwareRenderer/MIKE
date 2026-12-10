@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"strings"
@@ -350,7 +349,7 @@ func TestExecuteTool_CreateTask_ErrorFeedback(t *testing.T) {
 	parent := createParentTask(t, te.store, "parent-feedback", "proj-fb", "backlog")
 
 	// Each refusal states its cause in the result string the model reads.
-	result, ok := te.executeTool(context.Background(), "create_task", map[string]any{
+	result, ok := te.executeTool(t.Context(), "create_task", map[string]any{
 		"prompt": "Test prompt",
 	}, "", parent, &executionState{}, nil)
 	if ok {
@@ -360,7 +359,7 @@ func TestExecuteTool_CreateTask_ErrorFeedback(t *testing.T) {
 		t.Errorf("expected error message in result, got: %q", result)
 	}
 
-	result, ok = te.executeTool(context.Background(), "create_task", map[string]any{
+	result, ok = te.executeTool(t.Context(), "create_task", map[string]any{
 		"title": "Task",
 	}, "", parent, &executionState{}, nil)
 	if ok {
@@ -370,7 +369,7 @@ func TestExecuteTool_CreateTask_ErrorFeedback(t *testing.T) {
 		t.Errorf("expected error message in result, got: %q", result)
 	}
 
-	result, ok = te.executeTool(context.Background(), "create_task", map[string]any{
+	result, ok = te.executeTool(t.Context(), "create_task", map[string]any{
 		"title":          "Child Task",
 		"prompt":         "Test prompt",
 		"parent_task_id": "nonexistent-task",
@@ -384,7 +383,7 @@ func TestExecuteTool_CreateTask_ErrorFeedback(t *testing.T) {
 
 	// A done parent is accepted and the child lands in the backlog beneath it.
 	doneParent := createParentTask(t, te.store, "done-parent", "proj-fb-done", "done")
-	result, ok = te.executeTool(context.Background(), "create_task", map[string]any{
+	result, ok = te.executeTool(t.Context(), "create_task", map[string]any{
 		"title":          "Child Task",
 		"prompt":         "Test prompt",
 		"parent_task_id": "done-parent",
@@ -520,7 +519,7 @@ func TestRequestReview_PlanModeNeedsACreatedSubtask(t *testing.T) {
 				t.Fatalf("reload plan: %v", err)
 			}
 
-			result, ok := te.executeTool(context.Background(), "request_review", map[string]any{
+			result, ok := te.executeTool(t.Context(), "request_review", map[string]any{
 				"summary": "Plan complete",
 			}, "", plan, state, nil)
 			if ok != tc.wantOK {

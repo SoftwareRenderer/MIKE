@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -54,7 +53,7 @@ func TestEveryCallCarriesTheModelSamplingOverrides(t *testing.T) {
 	})
 
 	msgs := []types.ChatMessage{{Role: "user", Content: "hi"}}
-	if _, _, err := te.ChatCompletion(context.Background(), srv.URL, "model-a", msgs, nil); err != nil {
+	if _, _, err := te.ChatCompletion(t.Context(), srv.URL, "model-a", msgs, nil); err != nil {
 		t.Fatalf("ChatCompletion: %v", err)
 	}
 
@@ -79,7 +78,7 @@ func TestModelWithoutOverridesSendsNoSamplerKeys(t *testing.T) {
 	storeProviderWithSampling(t, te, srv.URL, "model-bare", nil)
 
 	msgs := []types.ChatMessage{{Role: "user", Content: "hi"}}
-	if _, _, err := te.ChatCompletion(context.Background(), srv.URL, "model-bare", msgs, nil); err != nil {
+	if _, _, err := te.ChatCompletion(t.Context(), srv.URL, "model-bare", msgs, nil); err != nil {
 		t.Fatalf("ChatCompletion: %v", err)
 	}
 

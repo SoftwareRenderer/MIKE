@@ -73,7 +73,7 @@ func runSearch(t *testing.T, address string, args map[string]any, fake *recorded
 	t.Helper()
 	te := newTestExecutorWith(t, Deps{ExtensionTools: toolRegistryWith(t, searchToolExtension(address))})
 	te.tools.egress = fake.func_
-	return te.executeTool(context.Background(), "web_search", args, "/tmp/worktree",
+	return te.executeTool(t.Context(), "web_search", args, "/tmp/worktree",
 		&types.Task{ID: "task-1", OperatingMode: types.ModeAct}, &executionState{}, nil)
 }
 
@@ -176,7 +176,7 @@ func TestContributedToolSendsTheDeclaredRequest(t *testing.T) {
 			if tc.ext != nil {
 				te := newTestExecutorWith(t, Deps{ExtensionTools: toolRegistryWith(t, tc.ext)})
 				te.tools.egress = fake.func_
-				result, ok = te.executeTool(context.Background(), "web_search", tc.args, "/tmp/wt",
+				result, ok = te.executeTool(t.Context(), "web_search", tc.args, "/tmp/wt",
 					&types.Task{ID: "t"}, &executionState{}, nil)
 			} else {
 				result, ok = runSearch(t, tc.address, tc.args, fake)

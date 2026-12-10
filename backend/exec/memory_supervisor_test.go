@@ -137,12 +137,14 @@ func TestSupervisorPausesSmallestLiveChargeFirst(t *testing.T) {
 
 	gate := &MemoryGate{}
 	gate.SetCapacity(900)
-	if err := gate.Acquire(context.Background(), 800, nil); err != nil {
+	if err := gate.Acquire(t.Context(), 800, nil); err != nil {
 		t.Fatal(err)
 	}
-	// One waiter in the queue keeps QueueLen above zero.
-	go func() { _ = gate.Acquire(context.Background(), 300, nil) }()
-	time.Sleep(50 * time.Millisecond)
+	// One waiter in the queue keeps QueueLen above zero; the gate's own callback says when it is there.
+	enqueued := make(chan struct{})
+	ctx := t.Context()
+	go func() { _ = gate.Acquire(ctx, 300, func(*memWaiter) { close(enqueued) }) }()
+	<-enqueued
 
 	actions := &recordingSupervisorActions{}
 	NewMemorySupervisor(s, gate, charges, actions, time.Second, SandboxReclaim{}).TickOnce()
@@ -180,11 +182,13 @@ func TestSupervisorFallsBackToReserveWithoutContainerCharges(t *testing.T) {
 
 	gate := &MemoryGate{}
 	gate.SetCapacity(900)
-	if err := gate.Acquire(context.Background(), 800, nil); err != nil {
+	if err := gate.Acquire(t.Context(), 800, nil); err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = gate.Acquire(context.Background(), 300, nil) }()
-	time.Sleep(50 * time.Millisecond)
+	queued := make(chan struct{})
+	qctx := t.Context()
+	go func() { _ = gate.Acquire(qctx, 300, func(*memWaiter) { close(queued) }) }()
+	<-queued
 
 	actions := &recordingSupervisorActions{}
 	NewMemorySupervisor(s, gate, nil, actions, time.Second, SandboxReclaim{}).TickOnce()
@@ -228,7 +232,7 @@ func TestSupervisorNoPauseWhenQueueEmpty(t *testing.T) {
 
 	gate := &MemoryGate{}
 	gate.SetCapacity(900)
-	if err := gate.Acquire(context.Background(), 500, nil); err != nil {
+	if err := gate.Acquire(t.Context(), 500, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -318,7 +322,7 @@ func TestSupervisorNeverResumesWhatCannotFit(t *testing.T) {
 			gate := &MemoryGate{}
 			gate.SetCapacity(tc.capacity)
 			if tc.held > 0 {
-				if err := gate.Acquire(context.Background(), tc.held, nil); err != nil {
+				if err := gate.Acquire(t.Context(), tc.held, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -375,10 +379,10 @@ func TestSupervisorStartAndStop(t *testing.T) {
 
 	gate := &MemoryGate{}
 	gate.SetCapacity(900)
-	if err := gate.Acquire(context.Background(), 800, nil); err != nil {
+	if err := gate.Acquire(t.Context(), 800, nil); err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = gate.Acquire(context.Background(), 300, nil) }()
+	go func() { _ = gate.Acquire(t.Context(), 300, nil) }()
 
 	actions := &recordingSupervisorActions{}
 	sup := NewMemorySupervisor(s, gate, fixedCharges{"task-heavy": 950, "task-light": 120}, actions,
@@ -658,10 +662,10 @@ func memSupQueuedGate(t *testing.T, capacity, held int64) *MemoryGate {
 	t.Helper()
 	gate := &MemoryGate{}
 	gate.SetCapacity(capacity)
-	if err := gate.Acquire(context.Background(), held, nil); err != nil {
+	if err := gate.Acquire(t.Context(), held, nil); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	go func() { _ = gate.Acquire(ctx, capacity, nil) }()
 	for deadline := time.Now().Add(time.Second); gate.QueueLen() == 0; {

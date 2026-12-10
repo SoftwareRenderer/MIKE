@@ -96,7 +96,7 @@ func startMockedTurn(t *testing.T, te *TaskExecutor, projectID, taskID, branch, 
 		t.Fatalf("create worktree: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	done := make(chan struct{})
 	setup := &taskExecSetup{

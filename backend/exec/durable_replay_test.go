@@ -37,7 +37,7 @@ func replayedTaskEvents(t *testing.T, asm *stream.AppStreamManager, projectID, t
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(asm.HandleStream))
 	t.Cleanup(srv.Close)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)

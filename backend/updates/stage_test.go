@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -155,7 +154,7 @@ func (f *stageFixture) check(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	f.service = svc
-	if _, err := svc.Check(context.Background(), Settings{Enabled: true}); err != nil {
+	if _, err := svc.Check(t.Context(), Settings{Enabled: true}); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
 }
@@ -163,7 +162,7 @@ func (f *stageFixture) check(t *testing.T) {
 // prepare runs the automatic half: download the newest release and verify it, changing nothing.
 func (f *stageFixture) prepare(t *testing.T) (PreparedInfo, error) {
 	t.Helper()
-	return f.service.Prepare(context.Background())
+	return f.service.Prepare(t.Context())
 }
 
 // install runs both halves, which is what the one click does: a prepared release, then the swap.
@@ -172,7 +171,7 @@ func (f *stageFixture) install(t *testing.T) (ApplyResult, error) {
 	if _, err := f.prepare(t); err != nil {
 		return ApplyResult{}, err
 	}
-	return f.service.Apply(context.Background())
+	return f.service.Apply(t.Context())
 }
 
 func write(t *testing.T, path, body string, mode os.FileMode) {
@@ -227,7 +226,7 @@ func TestInstallPutsTheReleaseInPlace(t *testing.T) {
 		t.Errorf("status after a download = %+v", st.State)
 	}
 
-	res, err := f.service.Apply(context.Background())
+	res, err := f.service.Apply(t.Context())
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -321,7 +320,7 @@ func TestPrepareRefusesOverADownloadedRelease(t *testing.T) {
 	}
 	downloads := f.fetcher.dlCalls
 
-	_, err := f.service.Prepare(context.Background())
+	_, err := f.service.Prepare(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "1.4.2 is already downloaded") {
 		t.Fatalf("second Prepare = %v, want a refusal naming the downloaded release", err)
 	}
@@ -337,7 +336,7 @@ func TestApplyRefusesWithNothingDownloaded(t *testing.T) {
 	if _, err := f.install(t); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	_, err := f.service.Apply(context.Background())
+	_, err := f.service.Apply(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "nothing is downloaded to install") {
 		t.Fatalf("second Apply = %v, want the refusal that says to check first", err)
 	}
@@ -354,7 +353,7 @@ func TestApplyRefusesADownloadedReleaseItCanNoLongerTrust(t *testing.T) {
 	// Something edited the waiting archive — a restored file, a stray cleanup, a hand.
 	write(t, filepath.Join(f.dir, preparedDirName, preparedArchive), "TAMPERED", 0o600)
 
-	_, err := f.service.Apply(context.Background())
+	_, err := f.service.Apply(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "no longer be trusted") {
 		t.Fatalf("Apply = %v, want a refusal naming the digest check", err)
 	}
@@ -428,7 +427,7 @@ func TestPrepareRefusesADowngradeFromAStaleRow(t *testing.T) {
 	// TestNewDropsTheStoredAnswerAboutTheReleaseAlreadyRunning); the refusal below must hold whatever a
 	// row says.
 	svc.state = stale
-	if _, err := svc.Prepare(context.Background()); err == nil || !strings.Contains(err.Error(), "not newer") {
+	if _, err := svc.Prepare(t.Context()); err == nil || !strings.Contains(err.Error(), "not newer") {
 		t.Fatalf("Prepare = %v, want a refusal to downgrade", err)
 	}
 }
@@ -443,7 +442,7 @@ func TestPrepareRefusesWithoutAKnownRelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if _, err := svc.Prepare(context.Background()); err == nil || !strings.Contains(err.Error(), "check for updates first") {
+	if _, err := svc.Prepare(t.Context()); err == nil || !strings.Contains(err.Error(), "check for updates first") {
 		t.Fatalf("Prepare = %v, want a refusal that says to check first", err)
 	}
 	if fetcher.dlCalls != 0 {

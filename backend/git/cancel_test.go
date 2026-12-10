@@ -62,7 +62,7 @@ func hungCloneCommand(ctx context.Context, t *testing.T) *exec.Cmd {
 // because git closes the progress pipe when it dies. TestGitConstructorSetsWaitDelay is the one that
 // fails when the assignment goes.
 func TestCancelledGitReturnsPromptly(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cmd := hungCloneCommand(ctx, t)
 
 	if err := cmd.Start(); err != nil {
@@ -95,7 +95,7 @@ func TestGitConstructorSetsWaitDelay(t *testing.T) {
 	if got := Command("").WaitDelay; got != GitWaitDelay {
 		t.Errorf("Command().WaitDelay = %v, want %v", got, GitWaitDelay)
 	}
-	if got := CommandContext(context.Background(), "").WaitDelay; got != GitWaitDelay {
+	if got := CommandContext(t.Context(), "").WaitDelay; got != GitWaitDelay {
 		t.Errorf("CommandContext().WaitDelay = %v, want %v", got, GitWaitDelay)
 	}
 }
@@ -103,7 +103,7 @@ func TestGitConstructorSetsWaitDelay(t *testing.T) {
 // TestCloneContextHonoursAnAlreadyCancelledContext pins that CloneContext passes its context to the
 // process, rather than building the command without one.
 func TestCloneContextHonoursAnAlreadyCancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	out, err := CloneContext(ctx, seedSourceRepo(t), filepath.Join(t.TempDir(), "dst"), nil, nil)

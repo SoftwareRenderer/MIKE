@@ -4,7 +4,6 @@ package exec
 // refs/mike/snap/. A hash the database holds for an object git has pruned is a restore that fails later.
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,7 +68,7 @@ func TestCheckpointPinsItsSnapshot(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	te.createCheckpoint(context.Background(), projectID, taskID, msgID)
+	te.createCheckpoint(t.Context(), projectID, taskID, msgID)
 
 	ref := git.SnapshotRef(taskID, msgID)
 	waitForSnapshot(t, "the snapshot ref "+ref, func() bool {
@@ -151,7 +150,7 @@ func TestCheckpointCapturesANewBinaryFile(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	te.createCheckpoint(context.Background(), projectID, taskID, msgID)
+	te.createCheckpoint(t.Context(), projectID, taskID, msgID)
 
 	ref := git.SnapshotRef(taskID, msgID)
 	waitForSnapshot(t, "the snapshot ref "+ref, func() bool {

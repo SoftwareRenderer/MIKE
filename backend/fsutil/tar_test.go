@@ -104,7 +104,7 @@ func TestWriteTarGzArchivesOneFolderUnderItsOwnName(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := WriteTarGz(context.Background(), &buf, dir, []string{filepath.Join(dir, "pkg")}); err != nil {
+	if err := WriteTarGz(t.Context(), &buf, dir, []string{filepath.Join(dir, "pkg")}); err != nil {
 		t.Fatalf("WriteTarGz: %v", err)
 	}
 
@@ -126,7 +126,7 @@ func TestWriteTarGzArchivesEachSelectedNameAtTheTopLevel(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "src", "main.go"), "package main")
 
 	var buf bytes.Buffer
-	err := WriteTarGz(context.Background(), &buf, dir, []string{
+	err := WriteTarGz(t.Context(), &buf, dir, []string{
 		filepath.Join(dir, "a.txt"),
 		filepath.Join(dir, "src"),
 	})
@@ -150,7 +150,7 @@ func TestWriteTarGzHasNoSizeLimit(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "big.bin"), strings.Repeat("x", size))
 
 	var buf bytes.Buffer
-	if err := WriteTarGz(context.Background(), &buf, dir, []string{filepath.Join(dir, "big.bin")}); err != nil {
+	if err := WriteTarGz(t.Context(), &buf, dir, []string{filepath.Join(dir, "big.bin")}); err != nil {
 		t.Fatalf("WriteTarGz: %v", err)
 	}
 	if got := unpackSizes(t, &buf)["big.bin"]; got != int64(size) {
@@ -165,7 +165,7 @@ func TestWriteTarGzLeavesEveryGitDirectoryOut(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "pkg", ".git", "refs", "head"), "ref: refs/heads/main\n")
 
 	var buf bytes.Buffer
-	if err := WriteTarGz(context.Background(), &buf, dir, []string{filepath.Join(dir, "pkg")}); err != nil {
+	if err := WriteTarGz(t.Context(), &buf, dir, []string{filepath.Join(dir, "pkg")}); err != nil {
 		t.Fatalf("WriteTarGz: %v", err)
 	}
 
@@ -183,7 +183,7 @@ func TestWriteTarGzLeavesAWorktreesGitPointerOut(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "wt", ".git"), "gitdir: /server/data/worktrees/wt/.git\n")
 
 	var buf bytes.Buffer
-	if err := WriteTarGz(context.Background(), &buf, dir, []string{filepath.Join(dir, "wt")}); err != nil {
+	if err := WriteTarGz(t.Context(), &buf, dir, []string{filepath.Join(dir, "wt")}); err != nil {
 		t.Fatalf("WriteTarGz: %v", err)
 	}
 	if _, seen := unpack(t, &buf)["wt/.git"]; seen {
@@ -205,7 +205,7 @@ func TestWriteTarGzRecordsALinkRatherThanWhatItNames(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := WriteTarGz(context.Background(), &buf, dir, []string{filepath.Join(dir, "proj")}); err != nil {
+	if err := WriteTarGz(t.Context(), &buf, dir, []string{filepath.Join(dir, "proj")}); err != nil {
 		t.Fatalf("WriteTarGz: %v", err)
 	}
 
@@ -241,7 +241,7 @@ func TestWriteTarGzDropsAPathThatVanishedAndKeepsTheSelection(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	err := WriteTarGz(context.Background(), &buf, dir, []string{
+	err := WriteTarGz(t.Context(), &buf, dir, []string{
 		filepath.Join(dir, "a.txt"), gone, filepath.Join(dir, "b.txt"),
 	})
 	if err != nil {
@@ -258,7 +258,7 @@ func TestWriteTarGzRefusesAPathOutsideItsRoot(t *testing.T) {
 	writeTestFile(t, filepath.Join(elsewhere, "private.txt"), "private")
 
 	var buf bytes.Buffer
-	err := WriteTarGz(context.Background(), &buf, dir, []string{filepath.Join(elsewhere, "private.txt")})
+	err := WriteTarGz(t.Context(), &buf, dir, []string{filepath.Join(elsewhere, "private.txt")})
 	if !errors.Is(err, ErrOutside) {
 		t.Fatalf("err = %v, want ErrOutside", err)
 	}
@@ -273,7 +273,7 @@ func TestWriteTarGzRefusesItsOwnRoot(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "a.txt"), "first")
 
 	var buf bytes.Buffer
-	if err := WriteTarGz(context.Background(), &buf, dir, []string{dir}); !errors.Is(err, ErrOutside) {
+	if err := WriteTarGz(t.Context(), &buf, dir, []string{dir}); !errors.Is(err, ErrOutside) {
 		t.Fatalf("err = %v, want ErrOutside", err)
 	}
 }
@@ -283,7 +283,7 @@ func TestWriteTarGzStopsWhenTheContextEnds(t *testing.T) {
 	for i := range 40 {
 		writeTestFile(t, filepath.Join(dir, "tree", "f"+string(rune('a'+i))+".txt"), "body")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	var buf bytes.Buffer

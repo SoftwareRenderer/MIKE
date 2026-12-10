@@ -138,7 +138,7 @@ var testID = Identity{Name: "mike-test", Version: "0"}
 // dial opens a session and closes it when the test ends, so a failure reports the connect error.
 func dial(t *testing.T, server types.MCPServer) *session {
 	t.Helper()
-	sess, err := connect(context.Background(), server, testID)
+	sess, err := connect(t.Context(), server, testID)
 	if err != nil {
 		t.Fatalf("connect to %s: %v", server.URL, err)
 	}
@@ -188,7 +188,7 @@ func TestSessionListsAndCallsOverEitherResponseShape(t *testing.T) {
 			})
 			sess := dial(t, registered(fake.URL, 5))
 
-			tools, dropped, err := sess.listTools(context.Background())
+			tools, dropped, err := sess.listTools(t.Context())
 			if err != nil {
 				t.Fatalf("list tools: %v", err)
 			}
@@ -212,7 +212,7 @@ func TestSessionListsAndCallsOverEitherResponseShape(t *testing.T) {
 				t.Errorf("input schema lost its argument: %v", echo.Parameters)
 			}
 
-			answer, err := sess.call(context.Background(), "echo", map[string]any{"text": "hello"})
+			answer, err := sess.call(t.Context(), "echo", map[string]any{"text": "hello"})
 			if err != nil {
 				t.Fatalf("call echo: %v", err)
 			}
@@ -232,7 +232,7 @@ func TestCallToolReportedFailure(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true})
 	sess := dial(t, registered(fake.URL, 5))
 
-	answer, err := sess.call(context.Background(), "always_fails", nil)
+	answer, err := sess.call(t.Context(), "always_fails", nil)
 	if err == nil {
 		t.Fatalf("a failing tool answered %q with no error", answer)
 	}
@@ -251,7 +251,7 @@ func TestCallElicitationCannotInterruptAToolCall(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true, Elicit: "target"})
 	sess := dial(t, registered(fake.URL, 5))
 
-	_, err := sess.call(context.Background(), "elicit_me", nil)
+	_, err := sess.call(t.Context(), "elicit_me", nil)
 	if err == nil {
 		t.Fatal("the server elicited mid-call; the pinned era forbids it")
 	}
@@ -268,7 +268,7 @@ func TestCallAnswerIsCapped(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true, BigText: 4 << 20})
 	sess := dial(t, registered(fake.URL, 10))
 
-	answer, err := sess.call(context.Background(), "big", nil)
+	answer, err := sess.call(t.Context(), "big", nil)
 	if err != nil {
 		t.Fatalf("call big: %v", err)
 	}
@@ -285,7 +285,7 @@ func TestSlowServerHitsItsOwnDeadline(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true, Slow: 3 * time.Second})
 	start := time.Now()
 
-	_, err := connect(context.Background(), registered(fake.URL, 1), testID)
+	_, err := connect(t.Context(), registered(fake.URL, 1), testID)
 	if err == nil {
 		t.Fatal("a server that never answered connected")
 	}
@@ -312,7 +312,7 @@ func TestNotAnMCPServer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ts := httptest.NewServer(h)
 			t.Cleanup(ts.Close)
-			_, err := connect(context.Background(), registered(ts.URL, 3), testID)
+			_, err := connect(t.Context(), registered(ts.URL, 3), testID)
 			if err == nil {
 				t.Fatal("a non-MCP endpoint connected")
 			}
@@ -337,7 +337,7 @@ func TestTheWaitIsBoundedOnlyByAContext(t *testing.T) {
 
 	t.Run("the row's timeout ends it", func(t *testing.T) {
 		start := time.Now()
-		_, err := connect(context.Background(), registered(ts.URL, 1), testID)
+		_, err := connect(t.Context(), registered(ts.URL, 1), testID)
 		took := time.Since(start)
 		if err == nil {
 			t.Fatal("a server that answers nothing we asked connected")
@@ -351,7 +351,7 @@ func TestTheWaitIsBoundedOnlyByAContext(t *testing.T) {
 	})
 
 	t.Run("with no timeout the caller ends it", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go func() {
 			time.Sleep(300 * time.Millisecond)
@@ -393,7 +393,7 @@ func TestUnauthorizedIsRefused(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 
-	_, err := connect(context.Background(), registered(ts.URL, 3), testID)
+	_, err := connect(t.Context(), registered(ts.URL, 3), testID)
 	if err == nil {
 		t.Fatal("a 401 endpoint connected")
 	}
@@ -409,7 +409,7 @@ func TestNothingListeningIsUnreachable(t *testing.T) {
 	url := closed.URL
 	closed.Close()
 
-	_, err := connect(context.Background(), registered(url, 2), testID)
+	_, err := connect(t.Context(), registered(url, 2), testID)
 	if err == nil {
 		t.Fatal("an address with nothing on it connected")
 	}
@@ -422,7 +422,7 @@ func TestNothingListeningIsUnreachable(t *testing.T) {
 // dial.
 func TestUnparseableAddressNeverDials(t *testing.T) {
 	for _, url := range []string{"mcp.example.com", "not a url", "https://"} {
-		_, err := connect(context.Background(), registered(url, 1), testID)
+		_, err := connect(t.Context(), registered(url, 1), testID)
 		if err == nil {
 			t.Errorf("%q connected", url)
 			continue
@@ -448,7 +448,7 @@ func TestToolListIsBounded(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	sess := dial(t, registered(ts.URL, 5))
-	tools, dropped, err := sess.listTools(context.Background())
+	tools, dropped, err := sess.listTools(t.Context())
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}

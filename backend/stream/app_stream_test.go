@@ -54,7 +54,7 @@ func dialStream(t *testing.T, asm *AppStreamManager) *frameStream {
 // pumping its frames.
 func dialFrameStream(t *testing.T, wsURL string) *frameStream {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 
 	conn, _, err := websocket.Dial(ctx, wsURL, nil)

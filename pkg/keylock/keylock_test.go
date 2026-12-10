@@ -9,110 +9,118 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 // TestKeysDoNotBlockEachOther is the reason this is a keyed lock and not one mutex: a project that is
 // merging must not stop a different project from doing anything.
 func TestKeysDoNotBlockEachOther(t *testing.T) {
-	tbl := newTable(0, nil)
+	synctest.Test(t, func(t *testing.T) {
+		tbl := newTable(0, nil)
 
-	releaseA := tbl.Lock("project-a")
-	entered := make(chan struct{})
-	go func() {
-		releaseB := tbl.Lock("project-b")
-		close(entered)
-		releaseB()
-	}()
+		releaseA := tbl.Lock("project-a")
+		entered := make(chan struct{})
+		go func() {
+			releaseB := tbl.Lock("project-b")
+			close(entered)
+			releaseB()
+		}()
 
-	select {
-	case <-entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("an unrelated key blocked: the table is behaving like one global lock")
-	}
-	releaseA()
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("an unrelated key blocked: the table is behaving like one global lock")
+		}
+		releaseA()
+	})
 }
 
 // TestSameKeyIsExclusive is the other direction: 50 workers on one key must never overlap.
 func TestSameKeyIsExclusive(t *testing.T) {
-	tbl := newTable(0, nil)
+	synctest.Test(t, func(t *testing.T) {
+		tbl := newTable(0, nil)
 
-	// Counted per key: two different keys holding at once is the point of a keyed lock, so one
-	// shared counter would report every legitimate overlap.
-	var inside, overlaps int32
-	var wg sync.WaitGroup
-	for range 50 {
-		wg.Go(func() {
-			release := tbl.Lock("shared")
-			if n := atomic.AddInt32(&inside, 1); n > 1 {
-				atomic.AddInt32(&overlaps, 1)
-			}
-			time.Sleep(time.Millisecond)
-			atomic.AddInt32(&inside, -1)
-			release()
-		})
-	}
-	wg.Wait()
+		// Counted per key: two different keys holding at once is the point of a keyed lock, so one
+		// shared counter would report every legitimate overlap.
+		var inside, overlaps int32
+		var wg sync.WaitGroup
+		for range 50 {
+			wg.Go(func() {
+				release := tbl.Lock("shared")
+				if n := atomic.AddInt32(&inside, 1); n > 1 {
+					atomic.AddInt32(&overlaps, 1)
+				}
+				time.Sleep(time.Millisecond)
+				atomic.AddInt32(&inside, -1)
+				release()
+			})
+		}
+		wg.Wait()
 
-	if got := atomic.LoadInt32(&overlaps); got != 0 {
-		t.Fatalf("%d concurrent holders of one key", got)
-	}
-	if n := len(tbl.locks); n != 0 {
-		t.Errorf("table still holds %d key(s) after every holder released", n)
-	}
+		if got := atomic.LoadInt32(&overlaps); got != 0 {
+			t.Fatalf("%d concurrent holders of one key", got)
+		}
+		if n := len(tbl.locks); n != 0 {
+			t.Errorf("table still holds %d key(s) after every holder released", n)
+		}
+	})
 }
 
 // TestTryLockTimesOutWhileHeld — a waiter gives up on its own, without touching what the holder owns.
 func TestTryLockTimesOutWhileHeld(t *testing.T) {
-	tbl := newTable(0, nil)
-	release := tbl.Lock("busy")
-	defer release()
+	synctest.Test(t, func(t *testing.T) {
+		tbl := newTable(0, nil)
+		release := tbl.Lock("busy")
+		defer release()
 
-	start := time.Now()
-	got, ok := tbl.TryLock("busy", 40*time.Millisecond)
-	waited := time.Since(start)
+		start := time.Now()
+		got, ok := tbl.TryLock("busy", 40*time.Millisecond)
+		waited := time.Since(start)
 
-	if ok {
-		if got != nil {
-			got()
+		if ok {
+			if got != nil {
+				got()
+			}
+			t.Fatal("TryLock acquired a lock that was held")
 		}
-		t.Fatal("TryLock acquired a lock that was held")
-	}
-	if got != nil {
-		t.Fatal("a failed TryLock returned a release function")
-	}
-	if waited < 40*time.Millisecond {
-		t.Errorf("gave up after %v, before the timeout it was given", waited)
-	}
-	if waited > time.Second {
-		t.Errorf("waited %v past a 40ms timeout", waited)
-	}
+		if got != nil {
+			t.Fatal("a failed TryLock returned a release function")
+		}
+		// The bubble's clock stands still until every goroutine is blocked, so this wait is the timeout
+		// and nothing else: a poll could only ever bound it.
+		if waited != 40*time.Millisecond {
+			t.Errorf("gave up after %v, want exactly the 40ms timeout it was given", waited)
+		}
+	})
 }
 
 // TestTimedOutWaitAcquiresNothingLater: a waiter that gave up must never take the key afterwards, or it
 // seizes the key for an instant and makes an unrelated caller wait for work nobody asked for.
 func TestTimedOutWaitAcquiresNothingLater(t *testing.T) {
-	tbl := newTable(0, nil)
-	holder, _ := tbl.TryLock("k", time.Second)
+	synctest.Test(t, func(t *testing.T) {
+		tbl := newTable(0, nil)
+		holder, _ := tbl.TryLock("k", time.Second)
 
-	for range 5 {
-		if _, ok := tbl.TryLock("k", 10*time.Millisecond); ok {
-			t.Fatal("TryLock succeeded while the key was held")
+		for range 5 {
+			if _, ok := tbl.TryLock("k", 10*time.Millisecond); ok {
+				t.Fatal("TryLock succeeded while the key was held")
+			}
 		}
-	}
 
-	// The holder is still the only owner: it can release, and the key is then free for a fresh caller.
-	// If a timed-out waiter had latched onto the key, one of them would own it now.
-	holder()
-	got, ok := tbl.TryLock("k", 10*time.Millisecond)
-	if !ok {
-		t.Fatal("the key was not free after its holder released: a timed-out waiter is holding it")
-	}
-	got()
+		// The holder is still the only owner: it can release, and the key is then free for a fresh caller.
+		// If a timed-out waiter had latched onto the key, one of them would own it now.
+		holder()
+		got, ok := tbl.TryLock("k", 10*time.Millisecond)
+		if !ok {
+			t.Fatal("the key was not free after its holder released: a timed-out waiter is holding it")
+		}
+		got()
 
-	if n := len(tbl.locks); n != 0 {
-		t.Errorf("abandoned waiters left %d key(s) in the table", n)
-	}
+		if n := len(tbl.locks); n != 0 {
+			t.Errorf("abandoned waiters left %d key(s) in the table", n)
+		}
+	})
 }
 
 // TestTableDoesNotGrowForever: keys are task and project IDs, so a table that never forgets is a leak
@@ -219,47 +227,49 @@ func TestWaitersAllRun(t *testing.T) {
 // TestConcurrentAcquireAndDrop is the race the refcount can lose: an entry deleted while a waiter is
 // about to use it would hand the next caller a second lock for the same key. Run under -race.
 func TestConcurrentAcquireAndDrop(t *testing.T) {
-	tbl := newTable(0, nil)
-	// Counted per key, as in `TestSameKeyIsExclusive()`: two different keys holding at once is what a
-	// keyed lock is for.
-	var inside [3]int32
-	var overlaps atomic.Int32
-	var wg sync.WaitGroup
-	for i := range 200 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			key := fmt.Sprintf("k%d", i%3)
-			// Mix both forms so a release and an acquire race on the same entry.
-			acquire := func() (func(), bool) {
-				if i%2 == 0 {
-					return tbl.Lock(key), true
+	synctest.Test(t, func(t *testing.T) {
+		tbl := newTable(0, nil)
+		// Counted per key, as in `TestSameKeyIsExclusive()`: two different keys holding at once is what a
+		// keyed lock is for.
+		var inside [3]int32
+		var overlaps atomic.Int32
+		var wg sync.WaitGroup
+		for i := range 200 {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				key := fmt.Sprintf("k%d", i%3)
+				// Mix both forms so a release and an acquire race on the same entry.
+				acquire := func() (func(), bool) {
+					if i%2 == 0 {
+						return tbl.Lock(key), true
+					}
+					return tbl.TryLock(key, 5*time.Second)
 				}
-				return tbl.TryLock(key, 5*time.Second)
-			}
-			release, ok := acquire()
-			if !ok {
-				return
-			}
-			// The test's own mutation check: revert keylock to one table behind two keys and this
-			// reports an overlap, because two keys would then share one token.
-			slot := i % 3
-			if n := atomic.AddInt32(&inside[slot], 1); n > 1 {
-				overlaps.Add(1)
-			}
-			time.Sleep(50 * time.Microsecond)
-			atomic.AddInt32(&inside[slot], -1)
-			release()
-		}(i)
-	}
+				release, ok := acquire()
+				if !ok {
+					return
+				}
+				// The test's own mutation check: revert keylock to one table behind two keys and this
+				// reports an overlap, because two keys would then share one token.
+				slot := i % 3
+				if n := atomic.AddInt32(&inside[slot], 1); n > 1 {
+					overlaps.Add(1)
+				}
+				time.Sleep(50 * time.Microsecond)
+				atomic.AddInt32(&inside[slot], -1)
+				release()
+			}(i)
+		}
 
-	wg.Wait()
-	if got := overlaps.Load(); got != 0 {
-		t.Errorf("%d overlapping holders across 3 keys", got)
-	}
-	if n := len(tbl.locks); n != 0 {
-		t.Errorf("%d key(s) remain after all holders released", n)
-	}
+		wg.Wait()
+		if got := overlaps.Load(); got != 0 {
+			t.Errorf("%d overlapping holders across 3 keys", got)
+		}
+		if n := len(tbl.locks); n != 0 {
+			t.Errorf("%d key(s) remain after all holders released", n)
+		}
+	})
 }
 
 // --- the slow-wait report ---
@@ -273,38 +283,41 @@ func newTable(slowAfter time.Duration, onSlow WaitReport) *Table {
 }
 
 func TestSlowWaitIsReported(t *testing.T) {
-	type report struct {
-		key    string
-		waited time.Duration
-	}
-	reports := make(chan report, 4)
-	tbl := newTable(20*time.Millisecond, func(key string, waited time.Duration) {
-		reports <- report{key: key, waited: waited}
+	synctest.Test(t, func(t *testing.T) {
+		type report struct {
+			key    string
+			waited time.Duration
+		}
+		reports := make(chan report, 4)
+		tbl := newTable(20*time.Millisecond, func(key string, waited time.Duration) {
+			reports <- report{key: key, waited: waited}
+		})
+
+		release := tbl.Lock("wedged")
+		blocked := make(chan struct{})
+		go func() {
+			later := tbl.Lock("wedged")
+			later()
+			close(blocked)
+		}()
+
+		synctest.Sleep(80 * time.Millisecond)
+		release()
+		<-blocked
+
+		select {
+		case got := <-reports:
+			if got.key != "wedged" {
+				t.Errorf("report named key %q, want wedged", got.key)
+			}
+			// The clock stood still for exactly this hold, so the reported wait is the hold itself.
+			if got.waited != 80*time.Millisecond {
+				t.Errorf("reported %v for a wait of exactly 80ms", got.waited)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("a wait far past the threshold was not reported")
+		}
 	})
-
-	release := tbl.Lock("wedged")
-	blocked := make(chan struct{})
-	go func() {
-		later := tbl.Lock("wedged")
-		later()
-		close(blocked)
-	}()
-
-	time.Sleep(80 * time.Millisecond)
-	release()
-	<-blocked
-
-	select {
-	case got := <-reports:
-		if got.key != "wedged" {
-			t.Errorf("report named key %q, want wedged", got.key)
-		}
-		if got.waited < 20*time.Millisecond {
-			t.Errorf("reported %v for a wait past the 20ms threshold", got.waited)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("a wait far past the threshold was not reported")
-	}
 }
 
 // A report on every ordinary acquisition would be noise, and noise is how a signal stops being read.

@@ -318,7 +318,7 @@ func TestChatStreamPoisonedHistoryStillLeavesTheProviderWithValidJSON(t *testing
 	defer server.Close()
 
 	c := NewLlamaClient(server.URL, "test-model", "off", "")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	msgs := []types.ChatMessage{

@@ -34,12 +34,12 @@ func TestMemoryGateAdmission(t *testing.T) {
 			g := &MemoryGate{}
 			g.SetCapacity(tc.capacity)
 			for _, amount := range tc.held {
-				if err := g.Acquire(context.Background(), amount, nil); err != nil {
+				if err := g.Acquire(t.Context(), amount, nil); err != nil {
 					t.Fatalf("acquire %d: %v", amount, err)
 				}
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			if tc.wantErr != nil {
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
@@ -68,13 +68,15 @@ func TestMemoryGateReleaseUnblocksWaiter(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
 	g.SetCapacity(1000)
-	if err := g.Acquire(context.Background(), 600, nil); err != nil {
+	if err := g.Acquire(t.Context(), 600, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	acquired := make(chan error, 1)
-	go func() { acquired <- g.Acquire(context.Background(), 600, nil) }()
-	time.Sleep(50 * time.Millisecond) // let the waiter enqueue before releasing
+	enqueued := make(chan struct{})
+	ctx := t.Context()
+	go func() { acquired <- g.Acquire(ctx, 600, func(*memWaiter) { close(enqueued) }) }()
+	<-enqueued // the gate says the waiter stands in the queue; Release can hand the slot over
 
 	g.Release(600)
 
@@ -95,14 +97,15 @@ func TestMemoryGateCancelCleansUp(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
 	g.SetCapacity(500)
-	if err := g.Acquire(context.Background(), 500, nil); err != nil {
+	if err := g.Acquire(t.Context(), 500, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- g.Acquire(ctx, 200, nil) }()
-	time.Sleep(50 * time.Millisecond)
+	enqueued := make(chan struct{})
+	go func() { done <- g.Acquire(ctx, 200, func(*memWaiter) { close(enqueued) }) }()
+	<-enqueued // only a waiter that reached the queue can be called off
 	cancel()
 
 	select {
@@ -124,18 +127,19 @@ func TestMemoryGateFIFONoJumping(t *testing.T) {
 	// even when B alone would fit after a release.
 	g := &MemoryGate{}
 	g.SetCapacity(1000)
-	if err := g.Acquire(context.Background(), 1000, nil); err != nil {
+	if err := g.Acquire(t.Context(), 1000, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	aReady := make(chan struct{})
 	aResult := make(chan error, 1)
+	ctx := t.Context()
 	go func() {
-		aResult <- g.Acquire(context.Background(), 400, func(w *memWaiter) { close(aReady) })
+		aResult <- g.Acquire(ctx, 400, func(w *memWaiter) { close(aReady) })
 	}()
 	<-aReady
 
-	ctxB, cancelB := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctxB, cancelB := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancelB()
 	errB := g.Acquire(ctxB, 600, nil)
 	if errB != context.DeadlineExceeded {
@@ -155,10 +159,11 @@ func TestMemoryGateFIFONoJumping(t *testing.T) {
 }
 
 // granted starts an Acquire in the background and closes the channel when it returns.
-func granted(g *MemoryGate, amountMB int64) <-chan struct{} {
+func granted(t *testing.T, g *MemoryGate, amountMB int64) <-chan struct{} {
+	t.Helper()
 	done := make(chan struct{})
 	go func() {
-		if err := g.Acquire(context.Background(), amountMB, nil); err != nil {
+		if err := g.Acquire(t.Context(), amountMB, nil); err != nil {
 			return
 		}
 		close(done)
@@ -193,11 +198,11 @@ func TestMemoryGateAdmitsOnMIKEsOwnCharge(t *testing.T) {
 	g.SetCapacity(1000)
 	g.SetMeasurements(0, 0, 1000, 15000) // someone else's work fills the host; MIKE holds nothing
 
-	isGranted(t, granted(g, 900))
+	isGranted(t, granted(t, g, 900))
 
 	// MIKE's own charge now fills the ceiling, so the next task waits for MIKE to give memory back.
 	g.SetMeasurements(1000, 1000, 1000, 15000)
-	waiting := granted(g, 1)
+	waiting := granted(t, g, 1)
 	staysBlocked(t, waiting)
 
 	g.SetMeasurements(99, 99, 1000, 15000) // the first grant still holds its 900 MB reservation
@@ -215,7 +220,7 @@ func TestMemoryGateAdmitsWhileTheHostIsTight(t *testing.T) {
 	if !g.HostMemoryTight() {
 		t.Fatal("fixture: 300 MB free of 15 GB must read as the host being nearly out")
 	}
-	isGranted(t, granted(g, 200))
+	isGranted(t, granted(t, g, 200))
 }
 
 // TestMemoryGateChargeAlreadyCarriesTheCap: a container is charged max(held, limit) by the
@@ -227,7 +232,7 @@ func TestMemoryGateChargeAlreadyCarriesTheCap(t *testing.T) {
 	g.SetCapacity(1000)
 	g.SetMeasurements(800, 40, 14100, 15000) // one container capped at 800, holding 40
 
-	done := granted(g, 300)
+	done := granted(t, g, 300)
 	staysBlocked(t, done)
 
 	// The same task fits once the container's charge falls to what it holds.
@@ -241,12 +246,12 @@ func TestMemoryGateUncappedTaskWaitsOnlyWhenThereIsNoRoom(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
 	g.SetCapacity(1000)
-	if err := g.Acquire(context.Background(), 0, nil); err != nil {
+	if err := g.Acquire(t.Context(), 0, nil); err != nil {
 		t.Fatalf("an unmeasured gate must admit immediately, got %v", err)
 	}
 
 	g.SetMeasurements(1000, 1000, 14000, 15000)
-	done := granted(g, 0)
+	done := granted(t, g, 0)
 	staysBlocked(t, done)
 
 	g.SetMeasurements(600, 600, 14400, 15000)
@@ -259,13 +264,13 @@ func TestMemoryGateUnmeasuredFallsBackToLedger(t *testing.T) {
 	t.Parallel()
 	g := &MemoryGate{}
 	g.SetCapacity(1000)
-	if err := g.Acquire(context.Background(), 1000, nil); err != nil {
+	if err := g.Acquire(t.Context(), 1000, nil); err != nil {
 		t.Fatal(err)
 	}
 	if g.InUse() != 1000 {
 		t.Errorf("InUse = %d, want 1000 (reservations only)", g.InUse())
 	}
-	done := granted(g, 1)
+	done := granted(t, g, 1)
 	staysBlocked(t, done)
 }
 
@@ -358,7 +363,7 @@ func TestMemoryGateBudgetReportsHeldBesideCharged(t *testing.T) {
 	g := &MemoryGate{}
 	g.SetCapacity(1000)
 	g.SetMeasurements(800, 40, 14100, 15000)
-	if err := g.Acquire(context.Background(), 150, nil); err != nil {
+	if err := g.Acquire(t.Context(), 150, nil); err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
 
@@ -413,7 +418,7 @@ func memSlotFixture(t *testing.T, sandboxed bool, limitMB int) (*TaskExecutor, *
 	}
 	setup := &taskExecSetup{
 		task: stored, project: project, projectID: project.ID,
-		sandboxEnabled: sandboxed, ctx: context.Background(),
+		sandboxEnabled: sandboxed, ctx: t.Context(),
 	}
 	setup.sandboxOpts.MemoryLimit = project.SandboxMemoryLimit
 	return te, setup

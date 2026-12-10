@@ -8,7 +8,6 @@ package exec
 // is still out is the evidence the capture asked in the right order.
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,7 +55,7 @@ func TestCheckpointTakesTheWorktreeLockBeforeWaitingForTheStashLock(t *testing.T
 	// Somebody else holds this project's stash lock, which is where a sync-merge of another task would be.
 	releaseStash := te.worktreeMgr.LockProjectStash(projectID)
 
-	te.createCheckpoint(context.Background(), projectID, taskID, msgID)
+	te.createCheckpoint(t.Context(), projectID, taskID, msgID)
 
 	// The capture can only be standing in front of the stash lock, so the worktree lock is either in its hands
 	// or it never asked, which is the order that has a cycle in it.

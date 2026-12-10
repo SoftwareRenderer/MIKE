@@ -130,7 +130,7 @@ func TestNewAgentRunner_Host(t *testing.T) {
 		Config: map[string]any{},
 	}
 
-	runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "test-session"})
+	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "test-session"})
 	if err != nil {
 		t.Fatalf("NewAgentRunner: %v", err)
 	}
@@ -172,13 +172,13 @@ func TestAgentRunner_Prompt(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 	if err != nil {
 		t.Fatalf("NewAgentRunner: %v", err)
 	}
 	defer runner.Close()
 
-	err = runner.Prompt(context.Background(), "hello world")
+	err = runner.Prompt(t.Context(), "hello world")
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestAgentRunner_Close(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 	if err != nil {
 		t.Fatalf("NewAgentRunner: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestAgentRunner_ModelName(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 	if err != nil {
 		t.Fatalf("NewAgentRunner: %v", err)
 	}
@@ -253,14 +253,14 @@ func TestAgentRunner_QueryStats(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 	if err != nil {
 		t.Fatalf("NewAgentRunner: %v", err)
 	}
 	defer runner.Close()
 
 	// The timeout expires before any answer can arrive.
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 
 	stats := runner.QueryStats(ctx)
@@ -379,13 +379,13 @@ func TestAgentRunner_Compact(t *testing.T) {
 				Manifest: extensions.ExtensionManifest{Version: "1.0.0", Capabilities: &extensions.Capabilities{Agent: &extensions.AgentConfig{}}},
 			}
 
-			runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+			runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 			if err != nil {
 				t.Fatalf("NewAgentRunner: %v", err)
 			}
 			defer runner.Close()
 
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 
 			result, err := runner.Compact(ctx)
@@ -461,7 +461,7 @@ func TestNewAgentRunner_BrokenAdapter(t *testing.T) {
 		},
 	}
 
-	_, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+	_, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 	if err == nil {
 		t.Fatal("expected error from NewAgentRunner with broken adapter, got nil")
 	}
@@ -483,13 +483,13 @@ func TestAgentRunner_PromptNilEncode(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 	if err != nil {
 		t.Fatalf("NewAgentRunner: %v", err)
 	}
 	defer runner.Close()
 
-	err = runner.Prompt(context.Background(), "hello")
+	err = runner.Prompt(t.Context(), "hello")
 	if err == nil {
 		t.Fatal("expected error from Prompt with nil EncodeCommand, got nil")
 	}
@@ -512,7 +512,7 @@ func TestAgentRunner_CloseNilEncode(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 	if err != nil {
 		t.Fatalf("NewAgentRunner: %v", err)
 	}
@@ -567,7 +567,7 @@ func TestDispatchEventAfterCloseDoesNotPanic(t *testing.T) {
 	r.closeChannels()
 
 	// Must not panic with "send on closed channel".
-	r.dispatchEvent(context.Background(), agent.Event{Type: agent.EventTypeToken, Text: "late"})
+	r.dispatchEvent(t.Context(), agent.Event{Type: agent.EventTypeToken, Text: "late"})
 }
 
 // TestAgentRunner_CloseWhileReaderActive exercises the real lifecycle: the subprocess has output
@@ -588,7 +588,7 @@ func TestAgentRunner_CloseWhileReaderActive(t *testing.T) {
 			Manifest: extensions.ExtensionManifest{Capabilities: &extensions.Capabilities{Agent: &extensions.AgentConfig{}}},
 		}
 
-		runner, err := NewAgentRunner(context.Background(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
+		runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
 		if err != nil {
 			t.Fatalf("NewAgentRunner: %v", err)
 		}

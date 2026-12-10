@@ -25,7 +25,7 @@ func testTokenManager(t *testing.T) (*APITokenManager, *store.Store) {
 
 func TestAPITokenIssueAndValidate(t *testing.T) {
 	m, s := testTokenManager(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	issued, secret, err := m.Issue(ctx, "  nightly importer  ")
 	if err != nil {
@@ -72,7 +72,7 @@ func TestAPITokenIssueAndValidate(t *testing.T) {
 
 func TestAPITokenValidateRefuses(t *testing.T) {
 	m, s := testTokenManager(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, secret, err := m.Issue(ctx, "runner")
 	if err != nil {
@@ -99,7 +99,7 @@ func TestAPITokenValidateRefuses(t *testing.T) {
 // authenticate as the other, and both live in one database.
 func TestAPITokenAndSessionTokensAreNotInterchangeable(t *testing.T) {
 	sessions, s := testManagerWithStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, sessionToken, _, err := sessions.StartSession(ctx, testIP, testUA)
 	if err != nil {
@@ -125,7 +125,7 @@ func TestAPITokenAndSessionTokensAreNotInterchangeable(t *testing.T) {
 
 func TestAPITokenLabelRules(t *testing.T) {
 	m, _ := testTokenManager(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for _, tc := range []struct{ name, label string }{
 		{"empty", ""},

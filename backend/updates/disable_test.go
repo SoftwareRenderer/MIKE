@@ -1,7 +1,6 @@
 package updates
 
 import (
-	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,7 +39,7 @@ func TestADisabledDeploymentRefusesEveryStep(t *testing.T) {
 	}
 
 	fetches := f.fetcher.getCalls
-	ctx := context.Background()
+	ctx := t.Context()
 	steps := map[string]func() error{
 		"check":   func() error { _, err := svc.Check(ctx, Settings{Enabled: true, Answered: true}); return err },
 		"prepare": func() error { _, err := svc.Prepare(ctx); return err },
@@ -124,7 +123,7 @@ func TestAnInstallThatCannotTakeAReleaseIsManaged(t *testing.T) {
 				t.Errorf("the answer offers staging: %+v", st.Install)
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			steps := map[string]func() error{
 				"check":   func() error { _, err := svc.Check(ctx, Settings{Enabled: true, Answered: true}); return err },
 				"prepare": func() error { _, err := svc.Prepare(ctx); return err },

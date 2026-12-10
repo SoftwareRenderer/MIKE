@@ -193,7 +193,7 @@ func startExecTaskExisting(t *testing.T, te *TaskExecutor, proj *types.Project, 
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	done := make(chan struct{})
 	finished := make(chan struct{})

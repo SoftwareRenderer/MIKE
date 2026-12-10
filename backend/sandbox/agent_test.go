@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"context"
 	"testing"
 
 	"mike/backend/testutil/sandboxcheck"
@@ -28,7 +27,7 @@ func TestAgentClient(t *testing.T) {
 	}
 	defer client.Close()
 
-	n, err := client.WriteFile(context.Background(), "hello.txt", "world")
+	n, err := client.WriteFile(t.Context(), "hello.txt", "world")
 	if err != nil {
 		t.Fatalf("write file: %v", err)
 	}
@@ -36,7 +35,7 @@ func TestAgentClient(t *testing.T) {
 		t.Errorf("write returned %d bytes, want 5", n)
 	}
 
-	content, size, err := client.ReadFile(context.Background(), "hello.txt")
+	content, size, err := client.ReadFile(t.Context(), "hello.txt")
 	if err != nil {
 		t.Fatalf("read file: %v", err)
 	}
@@ -47,7 +46,7 @@ func TestAgentClient(t *testing.T) {
 		t.Errorf("read size = %d, want 5", size)
 	}
 
-	holder, err := client.Bash(context.Background(), "echo hello from sandbox", 5)
+	holder, err := client.Bash(t.Context(), "echo hello from sandbox", 5)
 	if err != nil {
 		t.Fatalf("bash: %v", err)
 	}

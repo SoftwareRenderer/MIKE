@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,7 +30,7 @@ func TestNormalizeBashTimeout(t *testing.T) {
 // of pinning it in the bash tool until the task is stopped.
 func TestExecCommandStream_HonoursTimeout(t *testing.T) {
 	start := time.Now()
-	out, err := execCommandStream(context.Background(), t.TempDir(), "echo working; sleep 30", 1, nil)
+	out, err := execCommandStream(t.Context(), t.TempDir(), "echo working; sleep 30", 1, nil)
 	elapsed := time.Since(start)
 
 	if elapsed > 4*time.Second {
@@ -55,7 +54,7 @@ func TestExecCommandStream_HonoursTimeout(t *testing.T) {
 func TestExecCommandStream_BackgroundChildDoesNotHang(t *testing.T) {
 	start := time.Now()
 	// Short sleep: the detached child would otherwise linger in the test env.
-	out, err := execCommandStream(context.Background(), t.TempDir(), "echo ready; sleep 5 &", 10, nil)
+	out, err := execCommandStream(t.Context(), t.TempDir(), "echo ready; sleep 5 &", 10, nil)
 	elapsed := time.Since(start)
 
 	if elapsed > 3*time.Second {
@@ -77,7 +76,7 @@ func TestExecCommandStream_KillsProcessGroupOnTimeout(t *testing.T) {
 	pidFile := filepath.Join(dir, "grandchild.pid")
 	command := fmt.Sprintf("sleep 60 & echo $! > %s; wait", pidFile)
 
-	_, err := execCommandStream(context.Background(), dir, command, 1, nil)
+	_, err := execCommandStream(t.Context(), dir, command, 1, nil)
 	if err == nil {
 		t.Fatal("expected a timeout error")
 	}
@@ -106,7 +105,7 @@ func TestExecCommandStream_KillsProcessGroupOnTimeout(t *testing.T) {
 func TestExecCommandStream_StreamsLinesInOrder(t *testing.T) {
 	dir := t.TempDir()
 	var streamed []string
-	out, err := execCommandStream(context.Background(), dir,
+	out, err := execCommandStream(t.Context(), dir,
 		"echo one; echo two >&2; echo three", 10, func(text string) { streamed = append(streamed, text) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -127,7 +126,7 @@ func TestExecCommandStream_StreamsLinesInOrder(t *testing.T) {
 
 func TestExecCommandStream_UsesWorktreeDir(t *testing.T) {
 	dir := t.TempDir()
-	out, err := execCommandStream(context.Background(), dir, "pwd", 10, nil)
+	out, err := execCommandStream(t.Context(), dir, "pwd", 10, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -140,7 +139,7 @@ func TestExecCommandStream_UsesWorktreeDir(t *testing.T) {
 // TestExecCommandStream_TrailingLineWithoutNewline reports a command whose last line has no newline.
 func TestExecCommandStream_TrailingLineWithoutNewline(t *testing.T) {
 	var streamed []string
-	out, err := execCommandStream(context.Background(), t.TempDir(), "printf 'no-newline'", 10,
+	out, err := execCommandStream(t.Context(), t.TempDir(), "printf 'no-newline'", 10,
 		func(text string) { streamed = append(streamed, text) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -157,7 +156,7 @@ func TestExecCommandStream_TrailingLineWithoutNewline(t *testing.T) {
 // timed out.
 func TestExecuteTool_Bash_DirectTimeout(t *testing.T) {
 	te := newBareTestExecutor(t)
-	result, ok := te.executeTool(context.Background(), "bash", map[string]any{
+	result, ok := te.executeTool(t.Context(), "bash", map[string]any{
 		"command": "sleep 30",
 		"timeout": float64(1),
 	}, t.TempDir(), &types.Task{}, &executionState{}, nil)
@@ -175,7 +174,7 @@ func TestExecuteTool_Bash_DirectTimeout(t *testing.T) {
 func TestExecCommandStream_EnvIsAllowlisted(t *testing.T) {
 	t.Setenv("MIKE_ENCRYPTION_KEY", "s3cret-encryption-key")
 
-	out, err := execCommandStream(context.Background(), t.TempDir(),
+	out, err := execCommandStream(t.Context(), t.TempDir(),
 		"echo key=[${MIKE_ENCRYPTION_KEY}] path=[${#PATH}] prompt=[${GIT_TERMINAL_PROMPT}]",
 		10, nil)
 	if err != nil {

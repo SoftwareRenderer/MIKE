@@ -557,7 +557,7 @@ func TestCollectTurnDiagnostics_BoundedAndCancellable(t *testing.T) {
 	te.lspMgr = fake
 
 	setup := diagTestSetup(t, s, "diag-proj", "diag-task")
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	setup.ctx = ctx
 

@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,7 +61,7 @@ func TestLSPTools_RefusedBeforeTheLanguageServer(t *testing.T) {
 			{"lsp_rename", renameCall()},
 		} {
 			t.Run(tc.tool, func(t *testing.T) {
-				result, ok := te.executeTool(context.Background(), tc.tool, tc.args, dir, task, &executionState{}, nil)
+				result, ok := te.executeTool(t.Context(), tc.tool, tc.args, dir, task, &executionState{}, nil)
 				if ok {
 					t.Fatalf("expected error, got success: %s", result)
 				}
@@ -89,7 +88,7 @@ func TestLSPTools_RefusedBeforeTheLanguageServer(t *testing.T) {
 			{"lsp_rename", map[string]any{"symbol": "main", "new_name": "other"}, "path"},
 		} {
 			t.Run(tc.tool+" without "+tc.want, func(t *testing.T) {
-				result, ok := te.executeTool(context.Background(), tc.tool, tc.args, dir, task, &executionState{}, nil)
+				result, ok := te.executeTool(t.Context(), tc.tool, tc.args, dir, task, &executionState{}, nil)
 				if ok {
 					t.Fatalf("expected error, got success: %s", result)
 				}
@@ -139,7 +138,7 @@ func TestLSPTools_RefusedBeforeTheLanguageServer(t *testing.T) {
 			{"lsp_rename", renameCall()},
 		} {
 			t.Run(tc.tool, func(t *testing.T) {
-				result, ok := te.executeTool(context.Background(), tc.tool, tc.args, dir, task, &executionState{}, nil)
+				result, ok := te.executeTool(t.Context(), tc.tool, tc.args, dir, task, &executionState{}, nil)
 				if ok {
 					t.Fatalf("expected error for a Go file, got success: %s", result)
 				}

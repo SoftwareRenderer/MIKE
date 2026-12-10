@@ -469,7 +469,7 @@ func TestScratchWatchStopsTheBuildPastTheCap(t *testing.T) {
 }
 
 func TestBuildCancelReachesAnInFlightBuild(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	forget := registerBuild("build-1", cancel)
 	if ActiveBuildCount() != 1 {

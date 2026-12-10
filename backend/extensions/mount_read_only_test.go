@@ -159,10 +159,7 @@ func TestWithExtraRootsKeepsReadOnlyPins(t *testing.T) {
 	}
 
 	// Adding the handler's extensions dir must not un-pin the roots already pinned.
-	extra, err := os.MkdirTemp("", "handler-extdir")
-	if err != nil {
-		t.Fatal(err)
-	}
+	extra := t.TempDir() // it outlives nothing: the row is the thing under test, not the directory
 	widened := policy.withExtraRoots(extra)
 	if !widened.ForceReadOnly(resolvedWorkspace) {
 		t.Error("withExtraRoots dropped the read-only pins, so the widened policy hands out writes")

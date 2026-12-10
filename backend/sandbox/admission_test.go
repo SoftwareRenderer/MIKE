@@ -39,7 +39,7 @@ func TestBuildBooksTheLimitItsContainerGets(t *testing.T) {
 		{"a configured limit is booked", 2048, 2048},
 		{"an unlimited project books nothing", 0, 0},
 	} {
-		release, err := reserveBuildMemory(context.Background(), &types.Project{ID: "p", SandboxMemoryLimit: tc.limit}, func(string) {})
+		release, err := reserveBuildMemory(t.Context(), &types.Project{ID: "p", SandboxMemoryLimit: tc.limit}, func(string) {})
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -88,8 +88,9 @@ func TestBuildWaitsForTheBudgetBeforeItStartsAnything(t *testing.T) {
 		err error
 	}
 	done := make(chan outcome, 1)
+	ctx := t.Context()
 	go func() {
-		_, err := sm.BuildProjectImage(context.Background(), project, func(line string) {
+		_, err := sm.BuildProjectImage(ctx, project, func(line string) {
 			mu.Lock()
 			lines = append(lines, line)
 			mu.Unlock()
@@ -136,14 +137,14 @@ func TestBuildReleasesItsReservationOnEveryExit(t *testing.T) {
 		"Dockerfile": "RUN make\n",
 	}, "")
 	refused.SandboxMemoryLimit = 1024
-	if _, err := sm.BuildProjectImage(context.Background(), refused, nil); err == nil {
+	if _, err := sm.BuildProjectImage(t.Context(), refused, nil); err == nil {
 		t.Fatal("the build succeeded where the gate refuses it")
 	}
 	if releases.Load() != 0 {
 		t.Fatalf("a build refused by the gate booked memory (%d releases)", releases.Load())
 	}
 
-	built, err := sm.BuildProjectImage(context.Background(), buildableProject(t, sm), nil)
+	built, err := sm.BuildProjectImage(t.Context(), buildableProject(t, sm), nil)
 	if err != nil {
 		t.Fatalf("the build failed: %v", err)
 	}

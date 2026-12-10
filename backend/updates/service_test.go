@@ -115,7 +115,7 @@ func testService(t *testing.T, o Options) (*Service, *fakeFetcher, *fakeStore) {
 func TestCheckRefusesWhileDisabled(t *testing.T) {
 	s, fetcher, store := testService(t, Options{})
 
-	_, err := s.Check(context.Background(), Settings{Enabled: false, Answered: true})
+	_, err := s.Check(t.Context(), Settings{Enabled: false, Answered: true})
 	if err == nil {
 		t.Fatalf("Check ran with the preference off")
 	}
@@ -131,7 +131,7 @@ func TestCheckRefusesWhileDisabled(t *testing.T) {
 	}
 
 	t.Run("the preference being off names where to turn it on", func(t *testing.T) {
-		_, err := s.Check(context.Background(), Settings{Enabled: false, Answered: true})
+		_, err := s.Check(t.Context(), Settings{Enabled: false, Answered: true})
 		if err == nil || !strings.Contains(err.Error(), "Settings") {
 			t.Errorf("error %q does not say where the switch is", err)
 		}
@@ -160,7 +160,7 @@ func TestCheckRecordsWhatIsNewer(t *testing.T) {
 				t.Fatalf("the service began this test believing an update was available")
 			}
 
-			st, err := s.Check(context.Background(), Settings{Enabled: true, Answered: true})
+			st, err := s.Check(t.Context(), Settings{Enabled: true, Answered: true})
 			if err != nil {
 				t.Fatalf("Check: %v", err)
 			}
@@ -199,7 +199,7 @@ func TestCheckWithoutAnAssetForThisMachine(t *testing.T) {
 			"plan9/m68k": map[string]any{"url": "https://getmike.dev/mike.tar.gz", "sha256": strings.Repeat("a", 64)},
 		},
 	})
-	st, err := s.Check(context.Background(), Settings{Enabled: true})
+	st, err := s.Check(t.Context(), Settings{Enabled: true})
 	if err != nil {
 		t.Fatalf("Check: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestCheckWithoutAnAssetForThisMachine(t *testing.T) {
 // the release yesterday's answer said was old.
 func TestFailedCheckKeepsTheLastGoodAnswer(t *testing.T) {
 	s, fetcher, _ := testService(t, Options{Version: "1.4.0"})
-	if _, err := s.Check(context.Background(), Settings{Enabled: true}); err != nil {
+	if _, err := s.Check(t.Context(), Settings{Enabled: true}); err != nil {
 		t.Fatalf("first Check: %v", err)
 	}
 	if !s.Status(Settings{}).State.Available {
@@ -227,7 +227,7 @@ func TestFailedCheckKeepsTheLastGoodAnswer(t *testing.T) {
 
 	fetcher.getErr = errors.New("dial tcp: lookup getmike.dev: no such host")
 	fetcher.body = nil
-	st, err := s.Check(context.Background(), Settings{Enabled: true})
+	st, err := s.Check(t.Context(), Settings{Enabled: true})
 	if err == nil {
 		t.Fatalf("Check reported success over a fetch failure")
 	}
@@ -244,7 +244,7 @@ func TestFailedCheckKeepsTheLastGoodAnswer(t *testing.T) {
 	// The next success clears the failure, so a transient DNS error does not stay on screen.
 	fetcher.getErr = nil
 	fetcher.body = manifestDoc(t, nil)
-	st, err = s.Check(context.Background(), Settings{Enabled: true})
+	st, err = s.Check(t.Context(), Settings{Enabled: true})
 	if err != nil {
 		t.Fatalf("recovery Check: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestStateSurvivesARestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if _, err := first.Check(context.Background(), Settings{Enabled: true}); err != nil {
+	if _, err := first.Check(t.Context(), Settings{Enabled: true}); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
 
@@ -318,7 +318,7 @@ func TestWhatSpendsTheInstallDay(t *testing.T) {
 		s, fetcher, _ := testService(t, Options{})
 
 		for _, who := range []string{"first browser of the day", "second browser of the day"} {
-			if _, err := s.CheckAutomatic(context.Background(), Settings{Enabled: true, Answered: true}); err != nil {
+			if _, err := s.CheckAutomatic(t.Context(), Settings{Enabled: true, Answered: true}); err != nil {
 				t.Fatalf("%s: %v", who, err)
 			}
 		}
@@ -333,10 +333,10 @@ func TestWhatSpendsTheInstallDay(t *testing.T) {
 
 	t.Run("a manual check spends it, because it fetched", func(t *testing.T) {
 		s, fetcher, _ := testService(t, Options{})
-		if _, err := s.Check(context.Background(), Settings{Enabled: true, Answered: true}); err != nil {
+		if _, err := s.Check(t.Context(), Settings{Enabled: true, Answered: true}); err != nil {
 			t.Fatalf("manual check: %v", err)
 		}
-		if _, err := s.CheckAutomatic(context.Background(), Settings{Enabled: true, Answered: true}); err != nil {
+		if _, err := s.CheckAutomatic(t.Context(), Settings{Enabled: true, Answered: true}); err != nil {
 			t.Fatalf("automatic check: %v", err)
 		}
 		if fetcher.getCalls != 1 {
@@ -347,12 +347,12 @@ func TestWhatSpendsTheInstallDay(t *testing.T) {
 	t.Run("a check that failed spent it", func(t *testing.T) {
 		fetcher := &fakeFetcher{getErr: errors.New("no route to host")}
 		s, _, _ := testService(t, Options{Fetcher: fetcher})
-		if _, err := s.CheckAutomatic(context.Background(), Settings{Enabled: true, Answered: true}); err == nil {
+		if _, err := s.CheckAutomatic(t.Context(), Settings{Enabled: true, Answered: true}); err == nil {
 			t.Fatalf("the first pass hid the failure")
 		}
 		// The second pass is declined rather than faulty: it dials nothing and answers with the status,
 		// which carries the first pass's failure in `last_error`.
-		st, err := s.CheckAutomatic(context.Background(), Settings{Enabled: true, Answered: true})
+		st, err := s.CheckAutomatic(t.Context(), Settings{Enabled: true, Answered: true})
 		if err != nil {
 			t.Fatalf("a spent day is not a fault: %v", err)
 		}
@@ -366,10 +366,10 @@ func TestWhatSpendsTheInstallDay(t *testing.T) {
 
 	t.Run("checks being off spends nothing", func(t *testing.T) {
 		s, fetcher, _ := testService(t, Options{})
-		if _, err := s.CheckAutomatic(context.Background(), Settings{Enabled: false, Answered: true}); err == nil {
+		if _, err := s.CheckAutomatic(t.Context(), Settings{Enabled: false, Answered: true}); err == nil {
 			t.Fatalf("the pass ran with the preference off")
 		}
-		if _, err := s.CheckAutomatic(context.Background(), Settings{Enabled: true, Answered: true}); err != nil {
+		if _, err := s.CheckAutomatic(t.Context(), Settings{Enabled: true, Answered: true}); err != nil {
 			t.Fatalf("the pass after a yes: %v", err)
 		}
 		if fetcher.getCalls != 1 {
@@ -380,11 +380,11 @@ func TestWhatSpendsTheInstallDay(t *testing.T) {
 	t.Run("the next UTC day asks again", func(t *testing.T) {
 		day := time.Date(2026, 9, 18, 23, 30, 0, 0, time.UTC)
 		s, fetcher, _ := testService(t, Options{Now: func() time.Time { return day }})
-		if _, err := s.CheckAutomatic(context.Background(), Settings{Enabled: true, Answered: true}); err != nil {
+		if _, err := s.CheckAutomatic(t.Context(), Settings{Enabled: true, Answered: true}); err != nil {
 			t.Fatalf("first day: %v", err)
 		}
 		day = day.Add(45 * time.Minute)
-		if _, err := s.CheckAutomatic(context.Background(), Settings{Enabled: true, Answered: true}); err != nil {
+		if _, err := s.CheckAutomatic(t.Context(), Settings{Enabled: true, Answered: true}); err != nil {
 			t.Fatalf("second day: %v", err)
 		}
 		if fetcher.getCalls != 2 {
@@ -395,7 +395,7 @@ func TestWhatSpendsTheInstallDay(t *testing.T) {
 	t.Run("a stored instant that will not parse is not today", func(t *testing.T) {
 		store := &fakeStore{values: map[string]string{stateKey: `{"checked_at":"yesterday, probably"}`}}
 		s, fetcher, _ := testService(t, Options{Store: store})
-		if _, err := s.CheckAutomatic(context.Background(), Settings{Enabled: true, Answered: true}); err != nil {
+		if _, err := s.CheckAutomatic(t.Context(), Settings{Enabled: true, Answered: true}); err != nil {
 			t.Fatalf("automatic check: %v", err)
 		}
 		if fetcher.getCalls != 1 {

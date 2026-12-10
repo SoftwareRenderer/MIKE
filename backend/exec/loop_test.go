@@ -407,7 +407,7 @@ func taskStreamFramesDuring(t *testing.T, asm *stream.AppStreamManager, projectI
 	srv := httptest.NewServer(http.HandlerFunc(asm.HandleStream))
 	defer srv.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
@@ -1619,14 +1619,14 @@ func TestStopProjectTasks(t *testing.T) {
 	}
 	_ = createTaskInProject(t, te.store, otherProj.ID, "task-other")
 
-	ctx1, cancel1 := context.WithCancel(context.Background())
-	ctx2, cancel2 := context.WithCancel(context.Background())
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	ctx2, cancel2 := context.WithCancel(t.Context())
 	te.taskMu.Lock()
 	te.tasks[task1.ID] = &executionState{ctx: ctx1, cancel: cancel1, userMsgChan: make(chan stream.UserMessage, 16)}
 	te.tasks[task2.ID] = &executionState{ctx: ctx2, cancel: cancel2, userMsgChan: make(chan stream.UserMessage, 16)}
 	// An entry whose task belongs to no project is left alone.
 	te.tasks["orphan-task"] = &executionState{
-		ctx:         context.Background(),
+		ctx:         t.Context(),
 		cancel:      func() {},
 		userMsgChan: make(chan stream.UserMessage, 16),
 	}
@@ -1678,7 +1678,7 @@ func TestStopProjectTasks_DoesNotAffectNonRunningTasks(t *testing.T) {
 	_ = te.store.UpdateTask(reviewTask)
 
 	// Only runningTask holds an active executor.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	te.taskMu.Lock()
 	te.tasks[runningTask.ID] = &executionState{ctx: ctx, cancel: cancel, userMsgChan: make(chan stream.UserMessage, 16)}
 	te.taskMu.Unlock()
@@ -2239,7 +2239,7 @@ func TestMaybeAutoSummarize(t *testing.T) {
 			setup := &taskExecSetup{
 				task:      task,
 				projectID: proj.ID,
-				ctx:       context.Background(),
+				ctx:       t.Context(),
 				serverURL: server.URL,
 				modelName: "test-model",
 			}
@@ -2347,7 +2347,7 @@ func TestNotifyContextChanged_SendsToChannel(t *testing.T) {
 	t.Parallel()
 	te := newTestExecutor(t)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	userMsgChan := make(chan stream.UserMessage, 16)
 

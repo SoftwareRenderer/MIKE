@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -67,7 +66,7 @@ func TestReadFileBoundsTheStream(t *testing.T) {
 		client, cleanup, _ := streamingAgent(t, chunks, chunkSize, time.Millisecond)
 		defer cleanup()
 
-		content, _, err := client.ReadFile(context.Background(), "huge.bin")
+		content, _, err := client.ReadFile(t.Context(), "huge.bin")
 		if !errors.Is(err, protocol.ErrResponseTooLarge) {
 			t.Fatalf("want ErrResponseTooLarge, got %v (content=%d bytes)", err, len(content))
 		}
@@ -85,7 +84,7 @@ func TestReadFileBoundsTheStream(t *testing.T) {
 		client, cleanup, _ := streamingAgent(t, chunks, chunkSize, 0)
 		defer cleanup()
 
-		content, size, err := client.ReadFile(context.Background(), "huge.bin")
+		content, size, err := client.ReadFile(t.Context(), "huge.bin")
 		if err == nil {
 			t.Fatalf("a %d-byte stream answered as success: %d bytes of content, agent reported %d",
 				chunks*chunkSize, len(content), size)
@@ -101,7 +100,7 @@ func TestReadFileBoundsTheStream(t *testing.T) {
 		client, cleanup, want := streamingAgent(t, chunks, chunkSize, 0)
 		defer cleanup()
 
-		content, size, err := client.ReadFile(context.Background(), "ok.bin")
+		content, size, err := client.ReadFile(t.Context(), "ok.bin")
 		if err != nil {
 			t.Fatalf("ReadFile: %v", err)
 		}

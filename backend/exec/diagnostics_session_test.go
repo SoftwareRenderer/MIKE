@@ -233,7 +233,7 @@ func TestIsLoaderStateDiagnostic(t *testing.T) {
 func passSetup(t *testing.T, s *store.Store, projectID, taskID string) *taskExecSetup {
 	t.Helper()
 	setup := diagTestSetup(t, s, projectID, taskID)
-	setup.ctx = context.Background()
+	setup.ctx = t.Context()
 	return setup
 }
 

@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -119,7 +118,7 @@ func TestReadFileToolRefusesAFilePastTheLimit(t *testing.T) {
 	}
 	f.Close()
 
-	result, ok := te.executeTool(context.Background(), "read_file", map[string]any{"path": path},
+	result, ok := te.executeTool(t.Context(), "read_file", map[string]any{"path": path},
 		worktree, task, &executionState{}, nil)
 	if ok {
 		t.Fatalf("read_file returned %d bytes for a file past the limit", len(result))
@@ -145,7 +144,7 @@ func TestBashOutputIsCappedWhicheverWayTheCommandEnds(t *testing.T) {
 		{name: "succeeds", command: "yes filler-line | head -n 200000", wantOK: true},
 		{name: "fails", command: "yes filler-line | head -n 200000; exit 3", wantOK: false},
 	} {
-		result, ok := te.executeTool(context.Background(), types.ToolBash,
+		result, ok := te.executeTool(t.Context(), types.ToolBash,
 			map[string]any{"command": tc.command, "timeout": float64(30)}, worktree, task, &executionState{}, nil)
 
 		if ok != tc.wantOK {
@@ -175,7 +174,7 @@ func TestBashOutputCapReportsTheDroppedBytesToTheLog(t *testing.T) {
 	te := newToolTestExecutor(t, worktree)
 	task := makeTestTask(t, te.store, "proj-cutlog", "task-cutlog")
 
-	te.executeTool(context.Background(), types.ToolBash,
+	te.executeTool(t.Context(), types.ToolBash,
 		map[string]any{"command": "yes filler-line | head -n 200000", "timeout": float64(30)},
 		worktree, task, &executionState{}, nil)
 

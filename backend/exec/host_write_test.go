@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,7 +47,7 @@ func TestHostWrite_RefusedWriteKeepsTheFileBytes(t *testing.T) {
 	}
 
 	w := hostWriter(t, dir)
-	if err := w(context.Background(), "link.txt", "replacement"); err == nil {
+	if err := w(t.Context(), "link.txt", "replacement"); err == nil {
 		t.Fatal("a write through a symlink was accepted; the containment check judged the link, not what it names")
 	}
 
@@ -67,7 +66,7 @@ func TestHostWrite_LeavesNoTempAndMakesParents(t *testing.T) {
 	dir := t.TempDir()
 	w := hostWriter(t, dir)
 
-	if err := w(context.Background(), filepath.Join("nested", "deep", "note.txt"), "hello"); err != nil {
+	if err := w(t.Context(), filepath.Join("nested", "deep", "note.txt"), "hello"); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
@@ -119,7 +118,7 @@ func TestHostEdit_RefusedReplacementKeepsTheFileBytes(t *testing.T) {
 		"path":  "code-link.txt",
 		"edits": []any{map[string]any{"oldText": "alpha", "newText": "beta"}},
 	}
-	if _, ok := r.runEditFile(context.Background(), args, env); ok {
+	if _, ok := r.runEditFile(t.Context(), args, env); ok {
 		t.Fatal("an edit through a symlink was accepted")
 	}
 

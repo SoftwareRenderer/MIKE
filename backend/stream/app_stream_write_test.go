@@ -33,7 +33,7 @@ func writeTestStore(t *testing.T) *store.Store {
 // dialSilent opens a stream connection that never reads, so every write to it backs up.
 func dialSilent(t *testing.T, srvURL, query string) *websocket.Conn {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srvURL, "http")+query, nil)
 	if err != nil {
@@ -213,11 +213,12 @@ func TestConcurrentConnectionsDoNotRaceTheClientMap(t *testing.T) {
 
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
 	var wg sync.WaitGroup
+	base := t.Context()
 	for i := range 24 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(base)
 			defer cancel()
 			conn, _, err := websocket.Dial(ctx, wsURL+"?i="+strconv.Itoa(i), nil)
 			if err != nil {
