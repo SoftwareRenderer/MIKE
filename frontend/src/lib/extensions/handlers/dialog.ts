@@ -12,7 +12,7 @@ export const CAP_DIALOG_SAVE = 'dialog.save';
  *
  * @knipignore The size test writes one byte past it.
  */
-export const MAX_DIALOG_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_DIALOG_FILE_BYTES = 256 * 1024 * 1024;
 
 /** Longest name the host will put on a file.
  *
