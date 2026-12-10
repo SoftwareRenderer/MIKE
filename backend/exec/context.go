@@ -482,8 +482,12 @@ func assistedByModel(name string) string {
 	return "MIKE:" + name
 }
 
-// buildAssistedBy formats Assisted-by trailer lines.
-func buildAssistedBy(models []string) string {
+// buildAssistedBy formats the Assisted-by trailer lines. A project that wrote its own line gets that
+// line alone, and no model is named beside it.
+func buildAssistedBy(line string, models []string) string {
+	if line != "" {
+		return "\n\n" + line
+	}
 	if len(models) == 0 {
 		return ""
 	}
@@ -499,8 +503,8 @@ func buildAssistedBy(models []string) string {
 }
 
 // buildCommitMessageWithAssistedBy appends the Assisted-by trailers to the commit message body.
-func buildCommitMessageWithAssistedBy(body string, models []string) string {
-	trailer := buildAssistedBy(models)
+func buildCommitMessageWithAssistedBy(body, line string, models []string) string {
+	trailer := buildAssistedBy(line, models)
 	if trailer == "" {
 		return body
 	}

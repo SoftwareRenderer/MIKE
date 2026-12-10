@@ -134,6 +134,7 @@ func TestBuildAssistedBy(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
+		line   string
 		models []string
 		want   string
 	}{
@@ -152,36 +153,50 @@ func TestBuildAssistedBy(t *testing.T) {
 			models: []string{"gpt-4o", "claude-3.5", "llama-3"},
 			want:   "\n\nAssisted-by: MIKE:gpt-4o\nAssisted-by: MIKE:claude-3.5\nAssisted-by: MIKE:llama-3",
 		},
+		{
+			name:   "the project's own line stands in place of every model line",
+			line:   "Co-authored-by: Jane <jane@example.com>",
+			models: []string{"gpt-4o", "claude-3.5"},
+			want:   "\n\nCo-authored-by: Jane <jane@example.com>",
+		},
+		{
+			name: "the project's own line needs no model to be written",
+			line: "Assisted-by: MyTool:v2",
+			want: "\n\nAssisted-by: MyTool:v2",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := buildAssistedBy(tc.models); got != tc.want {
-				t.Errorf("buildAssistedBy(%q) = %q, want %q", tc.models, got, tc.want)
+			if got := buildAssistedBy(tc.line, tc.models); got != tc.want {
+				t.Errorf("buildAssistedBy(%q, %q) = %q, want %q", tc.line, tc.models, got, tc.want)
 			}
 		})
 	}
 }
 
 // TestBuildCommitMessageWithAssistedBy keeps the generated body byte-for-byte and appends one
-// trailer per model; with no model to name the message is returned untouched.
+// trailer per model; with no model and no line the message is returned untouched.
 func TestBuildCommitMessageWithAssistedBy(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
 		body   string
+		line   string
 		models []string
 		want   string
 	}{
-		{"one model", "Fix bug", []string{"gpt-4o"}, "Fix bug\n\nAssisted-by: MIKE:gpt-4o"},
-		{"two models", "Add feature", []string{"gpt-4o", "claude-3.5"},
+		{"one model", "Fix bug", "", []string{"gpt-4o"}, "Fix bug\n\nAssisted-by: MIKE:gpt-4o"},
+		{"two models", "Add feature", "", []string{"gpt-4o", "claude-3.5"},
 			"Add feature\n\nAssisted-by: MIKE:gpt-4o\nAssisted-by: MIKE:claude-3.5"},
-		{"no model leaves the message alone", "Fix bug", nil, "Fix bug"},
+		{"no model leaves the message alone", "Fix bug", "", nil, "Fix bug"},
 		{"a multi-paragraph body is preserved", "Fix bug\n\nDetailed explanation of the fix",
-			[]string{"gpt-4o"}, "Fix bug\n\nDetailed explanation of the fix\n\nAssisted-by: MIKE:gpt-4o"},
+			"", []string{"gpt-4o"}, "Fix bug\n\nDetailed explanation of the fix\n\nAssisted-by: MIKE:gpt-4o"},
+		{"the project's own line is appended verbatim", "Fix bug", "Assisted-by: MyTool:v2",
+			[]string{"gpt-4o"}, "Fix bug\n\nAssisted-by: MyTool:v2"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := buildCommitMessageWithAssistedBy(tc.body, tc.models); got != tc.want {
+			if got := buildCommitMessageWithAssistedBy(tc.body, tc.line, tc.models); got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -189,14 +204,14 @@ func TestBuildCommitMessageWithAssistedBy(t *testing.T) {
 }
 
 // commitTrailerExecutor builds an executor whose utility model answers with the given label (or fails),
-// over a project with the given answer to the Assisted-by line. It chdirs for the reason at
-// chdirRepoRoot: the generator renders prompts/commit_message.tmpl.
-func commitTrailerExecutor(t *testing.T, commitAssistedBy *bool, label string, callErr error) (*TaskExecutor, *types.Task) {
+// over a project with the given answer to the Assisted-by line and the line it wrote for itself. It chdirs
+// for the reason at chdirRepoRoot: the generator renders prompts/commit_message.tmpl.
+func commitTrailerExecutor(t *testing.T, commitAssistedBy *bool, assistedByLine string, label string, callErr error) (*TaskExecutor, *types.Task) {
 	t.Helper()
 	chdirRepoRoot(t)
 	te, s := newTestExecutorWithStore(t)
 	now := time.Now().UTC()
-	project := &types.Project{ID: "proj-trailer", Name: "trailer", Path: t.TempDir(), CreatedAt: now, UpdatedAt: now, CommitAssistedBy: commitAssistedBy}
+	project := &types.Project{ID: "proj-trailer", Name: "trailer", Path: t.TempDir(), CreatedAt: now, UpdatedAt: now, CommitAssistedBy: commitAssistedBy, CommitAssistedByLine: assistedByLine}
 	if err := s.CreateProject(project); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
@@ -232,7 +247,7 @@ func TestGenerateCommitMessage_AssistedByFollowsTheProject(t *testing.T) {
 		{"fallback, on names the utility model", &on, "", errors.New("provider down"), true, "Fix the parser"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			te, task := commitTrailerExecutor(t, tc.assistedBy, tc.label, tc.callErr)
+			te, task := commitTrailerExecutor(t, tc.assistedBy, "", tc.label, tc.callErr)
 			got := te.merge.GenerateCommitMessage(t.Context(), task)
 			if !strings.HasPrefix(got, tc.wantPrefix) {
 				t.Fatalf("commit message %q, want it to start with %q", got, tc.wantPrefix)
@@ -247,6 +262,58 @@ func TestGenerateCommitMessage_AssistedByFollowsTheProject(t *testing.T) {
 	}
 }
 
+// TestGenerateCommitMessage_ProjectLineReplacesTheModelLines: the project's own line lands alone on the
+// generated message and on the title-only fallback, and a project that owes no trailer is not handed the
+// line it left behind.
+func TestGenerateCommitMessage_ProjectLineReplacesTheModelLines(t *testing.T) {
+	on, off := true, false
+	const line = "Co-authored-by: Jane <jane@example.com>"
+	for _, tc := range []struct {
+		name       string
+		assistedBy *bool
+		callErr    error
+		want       string
+	}{
+		{"the generated message ends with the project's line alone", &on, nil, "Fix the parser flush\n\n" + line},
+		{"the title-only fallback carries it too", &on, errors.New("provider down"), "Fix the parser\n\n" + line},
+		{"a project that owes no trailer keeps the line to itself", &off, nil, "Fix the parser flush"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			te, task := commitTrailerExecutor(t, tc.assistedBy, line, "Fix the parser flush", tc.callErr)
+			if got := te.merge.GenerateCommitMessage(t.Context(), task); got != tc.want {
+				t.Errorf("commit message = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestStreamCommitMessage_ProjectLineEndsThePreview: the preview stream ends with the project's own line
+// and no model line, so the preview is what the click commits.
+func TestStreamCommitMessage_ProjectLineEndsThePreview(t *testing.T) {
+	on := true
+	const line = "Assisted-by: MyTool:v2"
+	te, task := commitTrailerExecutor(t, &on, line, "a label from a provider that should not run", nil)
+	seedReviewedTurn(t, te, task.ID, time.Now().UTC().Add(-time.Hour), "Add the retry loop", "Added bounded retry with backoff")
+	if err := te.store.SetTaskCommittedAt(task.ID, task.ProjectID, time.Now().UTC()); err != nil {
+		t.Fatalf("stamp the commit: %v", err)
+	}
+
+	rr := httptest.NewRecorder()
+	sse, ok := httputil.NewSSE(rr)
+	if !ok {
+		t.Fatal("the recorder cannot carry an SSE stream")
+	}
+	te.merge.StreamCommitMessage(sse, task.ID, task)
+
+	body := rr.Body.String()
+	if !strings.Contains(body, "Fix the parser") || !strings.Contains(body, "Assisted-by: MyTool:v2") {
+		t.Errorf("the preview stream ended without the project's line: %s", body)
+	}
+	if strings.Contains(body, "MIKE:") {
+		t.Errorf("the preview stream named a model beside the project's own line: %s", body)
+	}
+}
+
 // TestGenerateCommitMessage_SendsTheRenderedTemplate: the instructions come from
 // prompts/commit_message.tmpl and the transcript from its user half. The system half is compared with the
 // renderer's own output — the template reads no field of CommitMessageData, so its whole render is the
@@ -254,7 +321,7 @@ func TestGenerateCommitMessage_AssistedByFollowsTheProject(t *testing.T) {
 // of it would not: the only Go-built prompt sharing that wording, checkpointLabelPrompt in
 // backend/exec/context.go, differs from it by its noun alone.
 func TestGenerateCommitMessage_SendsTheRenderedTemplate(t *testing.T) {
-	te, task := commitTrailerExecutor(t, nil, "Fix the parser flush", nil)
+	te, task := commitTrailerExecutor(t, nil, "", "Fix the parser flush", nil)
 	for _, seed := range []struct{ id, role, content string }{
 		{"msg-user", "user", "Fix the parser flush bug"},
 		{"msg-assistant", "assistant", "Pinned the flush window in the writer."},
@@ -319,7 +386,7 @@ func seedReviewedTurn(t *testing.T, te *TaskExecutor, taskID string, at time.Tim
 // after its commit. The opening instruction and the committed work's review summary are both out: repeating
 // them would describe work the branch already holds.
 func TestGenerateCommitMessage_ReadsTheWorkAfterTheLastCommit(t *testing.T) {
-	te, task := commitTrailerExecutor(t, nil, "Make the ceiling per-provider", nil)
+	te, task := commitTrailerExecutor(t, nil, "", "Make the ceiling per-provider", nil)
 	before := time.Now().UTC().Add(-time.Hour)
 	after := time.Now().UTC().Add(-time.Minute)
 	seedReviewedTurn(t, te, task.ID, before, "Add the retry loop", "Added bounded retry with backoff")
@@ -368,7 +435,7 @@ func TestGenerateCommitMessage_BlankWindowAfterTheCommitIsTheTitle(t *testing.T)
 		{"with the trailer the contributing model is named", &on, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			te, task := commitTrailerExecutor(t, tc.assistedBy, "a label from a provider that should not run", nil)
+			te, task := commitTrailerExecutor(t, tc.assistedBy, "", "a label from a provider that should not run", nil)
 			seedReviewedTurn(t, te, task.ID, time.Now().UTC().Add(-time.Hour), "Add the retry loop", "Added bounded retry with backoff")
 			if err := te.store.SetTaskCommittedAt(task.ID, task.ProjectID, time.Now().UTC()); err != nil {
 				t.Fatalf("stamp the commit: %v", err)
@@ -397,7 +464,7 @@ func TestGenerateCommitMessage_BlankWindowAfterTheCommitIsTheTitle(t *testing.T)
 // TestStreamCommitMessage_BlankWindowAfterTheCommitIsTheTitle: the preview stream reads the same window as
 // the commit itself, so a row that predates the commit never reaches the provider.
 func TestStreamCommitMessage_BlankWindowAfterTheCommitIsTheTitle(t *testing.T) {
-	te, task := commitTrailerExecutor(t, nil, "a label from a provider that should not run", nil)
+	te, task := commitTrailerExecutor(t, nil, "", "a label from a provider that should not run", nil)
 	seedReviewedTurn(t, te, task.ID, time.Now().UTC().Add(-time.Hour), "Add the retry loop", "Added bounded retry with backoff")
 	if err := te.store.SetTaskCommittedAt(task.ID, task.ProjectID, time.Now().UTC()); err != nil {
 		t.Fatalf("stamp the commit: %v", err)

@@ -164,6 +164,24 @@ func ValidateGitAuthorEmail(email string) error {
 	return nil
 }
 
+const assistedByLineMaxLen = 255
+
+// ValidateAssistedByLine accepts the trailer line a project's commits carry in place of the per-model
+// lines. An empty line asks for those defaults. The line lands in the message `git commit -m` is given,
+// so a newline there would make it more than the one line it is allowed to be.
+func ValidateAssistedByLine(line string) error {
+	if line == "" {
+		return nil
+	}
+	if len(line) > assistedByLineMaxLen {
+		return fmt.Errorf("assisted-by line must be at most %d characters", assistedByLineMaxLen)
+	}
+	if strings.IndexFunc(line, gitIdentityControl) >= 0 {
+		return fmt.Errorf("assisted-by line %q contains a control character", line)
+	}
+	return nil
+}
+
 // ValidateTaskID refuses a task ID that starts with a hyphen, which would reach git as an option
 // when the ID is used in a branch name.
 func ValidateTaskID(id string) error {

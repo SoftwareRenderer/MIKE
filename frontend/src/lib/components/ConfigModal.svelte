@@ -86,6 +86,8 @@
     let notifyOnReview = $state(false);
     // The open project's answer to the "Assisted-by" commit trailer; absent means off.
     let commitAssistedBy = $state(false);
+    // The open project's own Assisted-by line; blank asks for the server's default.
+    let commitAssistedByLine = $state('');
     // The open project's own commit identity, seeded from its row. The half nobody typed is the server's
     // identity answering, so it is written only when it moved.
     // The open project's own commit identity, seeded from its row. A blank half is the server's
@@ -254,6 +256,7 @@
             notifyOnReview = uiStore.notifyOnReview;
             autoMaximizeCodeViewer = uiStore.autoMaximizeCodeViewer;
             commitAssistedBy = appStore.selectedProject?.commit_assisted_by === true;
+            commitAssistedByLine = appStore.selectedProject?.commit_assisted_by_line ?? '';
             gitAuthorName = appStore.selectedProject?.git_author_name ?? '';
             gitAuthorEmail = appStore.selectedProject?.git_author_email ?? '';
             mcpServers = buildMCPServers(config);
@@ -550,15 +553,18 @@
         const assistedBy = commitAssistedBy !== (row.commit_assisted_by === true);
         // The typed value is compared trimmed, which is the value the server stores: a Save must not call
         // a field unchanged because a space was typed and then read back as changed.
+        const assistedByLine = commitAssistedByLine.trim();
+        const lineChanged = assistedByLine !== (row.commit_assisted_by_line ?? '');
         const authorName = gitAuthorName.trim();
         const authorEmail = gitAuthorEmail.trim();
         const nameChanged = authorName !== (row.git_author_name ?? '');
         const emailChanged = authorEmail !== (row.git_author_email ?? '');
         const chosen = projectMCPServerIDs(config, projectMCPOpts);
         const mcpChanged = !sameIds(chosen, row.mcp_server_ids || []);
-        if (!assistedBy && !nameChanged && !emailChanged && !mcpChanged) return;
+        if (!assistedBy && !lineChanged && !nameChanged && !emailChanged && !mcpChanged) return;
         const updates: ProjectUpdates = {};
         if (assistedBy) updates.commit_assisted_by = commitAssistedBy;
+        if (lineChanged) updates.commit_assisted_by_line = assistedByLine;
         if (nameChanged) updates.git_author_name = authorName;
         if (emailChanged) updates.git_author_email = authorEmail;
         if (mcpChanged) updates.mcp_server_ids = chosen;
@@ -566,6 +572,7 @@
         // The offline queue answers with a partial row, so the stored row is patched rather than replaced.
         const patched = { ...row };
         if (assistedBy) patched.commit_assisted_by = commitAssistedBy;
+        if (lineChanged) patched.commit_assisted_by_line = assistedByLine;
         if (nameChanged) patched.git_author_name = authorName;
         if (emailChanged) patched.git_author_email = authorEmail;
         if (mcpChanged) patched.mcp_server_ids = chosen;
@@ -1007,6 +1014,7 @@
         {#if activeTab === 'project-defaults' && appStore.selectedProject}
             <ProjectDefaults
                 bind:commitAssistedBy
+                bind:commitAssistedByLine
                 bind:gitAuthorName
                 bind:gitAuthorEmail
                 bind:mcpServerIDs={projectMCPOpts}

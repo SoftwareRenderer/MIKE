@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS projects (
     sandbox_envs             TEXT DEFAULT NULL,
     sandbox_capabilities     TEXT DEFAULT NULL,
     commit_assisted_by       INTEGER NOT NULL DEFAULT 0,
+    commit_assisted_by_line  TEXT DEFAULT NULL,
     mcp_server_ids           TEXT DEFAULT NULL,
     git_author_name          TEXT DEFAULT NULL,
     git_author_email         TEXT DEFAULT NULL,

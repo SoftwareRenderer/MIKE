@@ -87,6 +87,8 @@ export interface Project {
     sandbox_capabilities?: string[];
     /** The project's answer to the "Assisted-by" commit trailer; default on. */
     commit_assisted_by?: boolean;
+    /** The project's own Assisted-by line, written verbatim. Blank takes the default prefill back. */
+    commit_assisted_by_line?: string;
     /** Half of the project's own commit identity. An empty value leaves that half to the server's
      *  identity, and a server that names none leaves it to the repository's own git config. */
     git_author_name?: string;
@@ -114,6 +116,8 @@ export interface ProjectUpdates {
     sandbox_envs?: SandboxEnv[];
     sandbox_capabilities?: string[];
     commit_assisted_by?: boolean;
+    /** An absent key leaves the stored line alone, an empty string takes the default prefill back. */
+    commit_assisted_by_line?: string;
     /** Each half is written on its own: an absent key leaves the stored one alone, an empty string clears it. */
     git_author_name?: string;
     git_author_email?: string;

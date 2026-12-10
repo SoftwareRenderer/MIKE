@@ -801,6 +801,8 @@ TEXT_ATTR_ALLOW: dict[tuple[str, str, str], str] = {
         'an example URL — translating it teaches the wrong shape',
     ('src/lib/components/ConfigModal/MCPServerCard.svelte', 'placeholder', 'Authorization'):
         'an HTTP field name, the same token in every locale',
+    ('src/lib/components/ConfigModal/ProjectDefaults.svelte', 'placeholder', 'Assisted-by: MIKE:<model>'):
+        'the git trailer the server writes when the field is blank — translating it previews a line no commit ever carries',
     ('src/lib/components/FileBrowser.svelte', 'placeholder', 'https://github.com/org/repo.git'):
         'an example URL, paired with the `git@…` example beside the field',
     ('src/lib/components/SandboxConfigModal/ImageSection.svelte', 'placeholder', 'docker.io/ubuntu:latest'):

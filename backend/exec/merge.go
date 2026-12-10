@@ -332,16 +332,20 @@ func (m *mergeOrchestrator) ResolveMergeTarget(projectID string, task *types.Tas
 // GenerateCommitMessage writes the task's commit message from the rows commitWindow() picks. Each
 // contributing model gets an Assisted-by line when the project enables it.
 func (m *mergeOrchestrator) GenerateCommitMessage(ctx context.Context, task *types.Task) string {
-	assistedBy := m.assistedByEnabled(task.ProjectID)
+	assistedBy, assistedByLine := m.assistedBySetting(task.ProjectID)
 	window := m.commitWindow(task)
-	commitMsg := m.generateCommitMessageLLM(ctx, task, window, assistedBy)
+	commitMsg, trailerWritten := m.generateCommitMessageLLM(ctx, task, window, assistedBy, assistedByLine)
 	// The LLM's generic answer when it could not run; the title says more.
 	if commitMsg == "file changes" && task.Title != "" {
 		commitMsg = task.Title
 	}
+	// A fallback carries its own block, which names the utility model the window's rows never list.
+	if trailerWritten {
+		return commitMsg
+	}
 
 	var models []string
-	if assistedBy {
+	if assistedBy && assistedByLine == "" {
 		models = collectUniqueModels(window.rows)
 		if len(models) == 0 {
 			if task.ModelName != "" {
@@ -352,7 +356,7 @@ func (m *mergeOrchestrator) GenerateCommitMessage(ctx context.Context, task *typ
 		}
 	}
 
-	return buildCommitMessageWithAssistedBy(commitMsg, models)
+	return buildCommitMessageWithAssistedBy(commitMsg, assistedByLine, models)
 }
 
 // commitWindow reads the window from the store. It takes the boundary from the stored row, not the
@@ -367,13 +371,15 @@ func (m *mergeOrchestrator) commitWindow(task *types.Task) commitWindow {
 	return commitWindow{rows: sinceLastCommit(rows, stored.CommittedAt), committed: stored.CommittedAt}
 }
 
-// assistedByEnabled reads the project's Assisted-by trailer preference.
-func (m *mergeOrchestrator) assistedByEnabled(projectID string) bool {
+// assistedBySetting reads the project's Assisted-by answer: whether a trailer is owed, and the line that
+// stands in place of the per-model ones. A project that owes no trailer gets no line either, so no caller
+// can append one it was not owed.
+func (m *mergeOrchestrator) assistedBySetting(projectID string) (enabled bool, line string) {
 	project, err := m.store.GetProject(projectID)
-	if err != nil {
-		return false
+	if err != nil || !project.AssistedByEnabled() {
+		return false, ""
 	}
-	return project.AssistedByEnabled()
+	return true, project.CommitAssistedByLine
 }
 
 // authorIdentity returns the identity a commit in this project carries: its own pair over this server's. A
@@ -388,39 +394,40 @@ func (m *mergeOrchestrator) authorIdentity(projectID string) git.Identity {
 
 // generateCommitMessageLLM asks the model for the message. It falls back to the task's title, with
 // Assisted-by when enabled, when the prompt will not render, when the call fails, or when the window has
-// nothing to describe. A title-only commit is still worth making.
-func (m *mergeOrchestrator) generateCommitMessageLLM(ctx context.Context, task *types.Task, window commitWindow, assistedBy bool) string {
+// nothing to describe. A title-only commit is still worth making. The second answer says the message
+// carries its Assisted-by block already: every fallback does, no generated label does.
+func (m *mergeOrchestrator) generateCommitMessageLLM(ctx context.Context, task *types.Task, window commitWindow, assistedBy bool, assistedByLine string) (string, bool) {
 	turnText := window.text()
 	serverURL, modelName, _ := m.utilityTarget(task)
 	fallback := task.Title
 	if assistedBy {
-		fallback = buildCommitMessageWithAssistedBy(task.Title, []string{modelName})
+		fallback = buildCommitMessageWithAssistedBy(task.Title, assistedByLine, []string{modelName})
 	}
 	if serverURL == "" || modelName == "" {
-		return "file changes"
+		return "file changes", false
 	}
 	if window.blank(turnText) {
-		return fallback
+		return fallback, true
 	}
 
 	labelMessages, err := buildCommitMessages(turnText)
 	if err != nil {
 		logging.For(logging.Generate).With(logging.TaskID, task.ID).Warnf("commit message prompt: %v", err)
-		return fallback
+		return fallback, true
 	}
 
 	maxTokens := 128
 	_, label, err := m.chatCompletion(ctx, serverURL, modelName, labelMessages, &ChatCompletionOpts{MaxTokens: &maxTokens, ReasoningEffort: "off"})
 	if err != nil {
 		logging.For(logging.Generate).With(logging.TaskID, task.ID).Warnf("LLM call failed: %v", err)
-		return fallback
+		return fallback, true
 	}
 	label = strings.TrimSpace(label)
 	if label == "" {
-		return fallback
+		return fallback, true
 	}
 	logging.For(logging.Generate).With(logging.TaskID, task.ID).Infof("generated: %q", label)
-	return label
+	return label, false
 }
 
 // StreamCommitMessage streams the message as SSE events.
@@ -440,7 +447,8 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 	turnText := window.text()
 
 	var models []string
-	if m.assistedByEnabled(task.ProjectID) {
+	assistedBy, assistedByLine := m.assistedBySetting(task.ProjectID)
+	if assistedBy && assistedByLine == "" {
 		models = collectUniqueModels(window.rows)
 		if len(models) == 0 {
 			models = []string{task.ModelName}
@@ -448,7 +456,7 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 	}
 
 	if window.blank(turnText) {
-		_ = s.Event("done", fmt.Sprintf("{\"content\":%q}", buildCommitMessageWithAssistedBy(fallback, models)))
+		_ = s.Event("done", fmt.Sprintf("{\"content\":%q}", buildCommitMessageWithAssistedBy(fallback, assistedByLine, models)))
 		return
 	}
 
@@ -481,7 +489,7 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 				if content == "" {
 					content = fallback
 				}
-				content = buildCommitMessageWithAssistedBy(content, models)
+				content = buildCommitMessageWithAssistedBy(content, assistedByLine, models)
 				writeSSE("done", fmt.Sprintf("{\"content\":%q}", content))
 			}
 		},
@@ -500,7 +508,7 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 		if content == "" {
 			content = fallback
 		}
-		content = buildCommitMessageWithAssistedBy(content, models)
+		content = buildCommitMessageWithAssistedBy(content, assistedByLine, models)
 		writeSSE("done", fmt.Sprintf("{\"content\":%q}", content))
 	}
 }

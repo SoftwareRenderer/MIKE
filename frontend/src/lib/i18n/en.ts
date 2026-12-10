@@ -438,8 +438,12 @@ const catalog = {
     // ── ConfigModal/ProjectDefaults.svelte ──
     'settings.project.description': 'Defaults for {project}',
     'settings.project.assistedBy': 'Assisted-by line',
-    'settings.project.assistedByDesc': 'Prefill "Assisted-by: MIKE:<model>" in draft commit messages',
+    // The field below shows the line itself, so this says what the toggle does without restating it.
+    'settings.project.assistedByDesc': 'Prefill the default credit line in draft commit messages',
     'settings.project.assistedByAria': 'Assisted-by line in commit messages',
+    'settings.project.assistedByLine': 'Custom line',
+    // The field's placeholder shows the default, so the hint says what a blank answer and a typed one each do.
+    'settings.project.assistedByLineDesc': 'Written into draft commit messages verbatim, in place of the model lines. Leave it blank for the default shown in the field.',
     'settings.project.gitAuthor': 'Git user name and email',
     'settings.project.gitAuthorName': 'Name',
     'settings.project.gitAuthorEmail': 'Email address',
