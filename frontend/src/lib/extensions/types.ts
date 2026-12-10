@@ -87,10 +87,9 @@ export type HostMessage =
     | { type: 'exthello-request' };
 
 /**
- * One file's bytes, answered outside `HostMessage` because it cannot survive it: the JSON
- * round-trip that strips Svelte proxies turns a `Blob` into `{}`. Structured clone carries it
- * by reference instead. The byte direction that matters is this one — a frame reads a file,
- * it cannot post one back.
+ * HostBytesResponse answers one file's bytes outside `HostMessage`, which cannot carry them: the JSON
+ * round-trip that strips Svelte proxies turns a `Blob` into `{}`. Structured clone carries it by
+ * reference, and carries a frame's `Uint8Array` call args the same way (`dialog.save`).
  */
 export interface HostBytesResponse {
     type: 'bytes';

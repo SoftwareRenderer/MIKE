@@ -3,7 +3,7 @@
  * lands. `showExtensionModal()` owns the save path and the reason it is the only one.
  */
 import type { CapabilityDef, HostContext } from '../types';
-import { showExtensionModal } from '../modal';
+import { showExtensionModal, type AttachmentBody } from '../modal';
 
 export const CAP_DIALOG_SAVE = 'dialog.save';
 
@@ -19,6 +19,52 @@ export const MAX_DIALOG_FILE_BYTES = 256 * 1024 * 1024;
  * @knipignore The filename test names one character longer than this.
  */
 export const MAX_DIALOG_FILENAME = 120;
+
+function refuseSize(count: number): void {
+    if (count === 0) throw new Error('dialog.save: the attachment is empty');
+    if (count > MAX_DIALOG_FILE_BYTES) {
+        throw new Error(`dialog.save: ${count} bytes is over the ${MAX_DIALOG_FILE_BYTES}-byte limit`);
+    }
+}
+
+/**
+ * byteBody takes the posted body as bytes. It accepts only a buffer the host owns outright: a plain array
+ * would let `256` land as `0`, a `SharedArrayBuffer` would let the frame rewrite the bytes after the bound
+ * was measured, and a `Blob` would put an await between the bound and the dialog — the frame converts with
+ * `new Uint8Array(await blob.arrayBuffer())`.
+ */
+function byteBody(value: unknown): Uint8Array<ArrayBuffer> {
+    const view =
+        value instanceof ArrayBuffer ? new Uint8Array(value)
+        : ArrayBuffer.isView(value) && value.buffer instanceof ArrayBuffer
+            ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+            : null;
+    if (!view) {
+        throw new Error('dialog.save: bytes must be an ArrayBuffer, a typed array or a DataView');
+    }
+    refuseSize(view.byteLength);
+    return view;
+}
+
+/** bodyOf picks the one body a call carries. A call with both is refused, not resolved: the host cannot
+ *  tell mangled bytes from intended text. */
+function bodyOf(args: { text?: unknown; bytes?: unknown }): {
+    body: AttachmentBody;
+    count: number;
+} {
+    const hasBytes = args.bytes !== undefined && args.bytes !== null;
+    const hasText = args.text !== undefined && args.text !== null;
+    if (hasBytes && hasText) throw new Error('dialog.save: takes either text or bytes, not both');
+    if (hasBytes) {
+        const bytes = byteBody(args.bytes);
+        return { body: { bytes }, count: bytes.byteLength };
+    }
+    if (!hasText) throw new Error('dialog.save: takes either text or bytes');
+    const text = String(args.text);
+    const count = new TextEncoder().encode(text).length;
+    refuseSize(count);
+    return { body: { text }, count };
+}
 
 /** A basename or nothing: the person chooses where a download lands, so a name carrying a path is
  *  refused. */
@@ -36,15 +82,16 @@ function safeFilename(name: unknown): string {
 
 async function saveDialog(
     ctx: HostContext,
-    args: { message: string; filename: string; text: string; title?: string; mime?: string },
+    args: {
+        message: string;
+        filename: string;
+        text?: string;
+        bytes?: unknown;
+        title?: string;
+        mime?: string;
+    },
 ): Promise<{ saved: boolean; bytes: number }> {
-    const text = String(args.text ?? '');
-    // Measured on the bytes, before the dialog opens.
-    const bytes = new TextEncoder().encode(text).length;
-    if (bytes === 0) throw new Error('dialog.save: text is empty');
-    if (bytes > MAX_DIALOG_FILE_BYTES) {
-        throw new Error(`dialog.save: ${bytes} bytes is over the ${MAX_DIALOG_FILE_BYTES}-byte limit`);
-    }
+    const { body, count } = bodyOf(args);
     const filename = safeFilename(args.filename);
 
     const confirmed = await showExtensionModal({
@@ -53,19 +100,19 @@ async function saveDialog(
         extensionName: ctx.extensionName,
         attachment: {
             filename,
-            text,
+            ...body,
             mime: typeof args.mime === 'string' ? args.mime : undefined,
         },
     });
-    return { saved: confirmed, bytes };
+    return { saved: confirmed, bytes: count };
 }
 
 export const dialogCapabilities: Record<string, CapabilityDef> = {
     [CAP_DIALOG_SAVE]: {
         kind: 'call',
-        // `title` and `mime` stay out of the schema: every key listed there is required
-        // (`validateArgs()` in channel.ts).
-        argsSchema: { message: 'string', filename: 'string', text: 'string' },
+        // `title`, `mime` and the body stay out: every key listed there is required
+        // (`validateArgs()` in channel.ts), and no schema type names a byte array.
+        argsSchema: { message: 'string', filename: 'string' },
         handler: saveDialog,
     },
 };
