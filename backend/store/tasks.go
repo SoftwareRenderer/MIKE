@@ -29,10 +29,12 @@ func marshalAssignedPorts(ports []types.AssignedPort) string {
 // expects — breaks at scan time rather than at compile time.
 const taskColumns = `id, project_id, title, prompt, status, session_id, branch, base_ref, base_commit, branch_tip, committed_at, output, execution_state, has_merge_conflict, llama_server_url, model_name, reasoning_effort, max_consecutive_failed_turns, auto_commit, auto_merge, subtasks_auto_merge, operating_mode, parent_task_id, autostarted, title_generating, title_llm, summarizing, current_thread_id, created_at, updated_at, moved_at, assigned_ports, session_cost, sandbox_memory_peak_mb, sandbox_oom_kills, memory_supervisor_paused, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`
 
-func aliasedColumns(columns, alias string) string {
-	names := strings.Split(columns, ",")
+// aliasedTaskColumns is taskColumns with every name qualified by the JOIN's `t` alias, so the one
+// query that needs it qualified does not carry a second column list.
+func aliasedTaskColumns() string {
+	names := strings.Split(taskColumns, ",")
 	for i, name := range names {
-		names[i] = alias + "." + strings.TrimSpace(name)
+		names[i] = "t." + strings.TrimSpace(name)
 	}
 	return strings.Join(names, ", ")
 }
@@ -208,7 +210,7 @@ func (s *Store) GetRunningSandboxedTasks() ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	// Bare column names would be ambiguous after the JOIN with projects.
-	cols := aliasedColumns(taskColumns, "t")
+	cols := aliasedTaskColumns()
 	rows, err := s.db.Query(
 		`SELECT ` + cols + ` FROM tasks t JOIN projects p ON p.id = t.project_id` +
 			` WHERE p.sandbox_enabled = 1 AND t.execution_state IN ` + inFlightStates +

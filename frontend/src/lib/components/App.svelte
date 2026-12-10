@@ -434,7 +434,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                 storageStatus.updateTasks(projectId, figure);
             },
             onRefresh: () => refreshBoard(),
-            onDiffStats: (task_id, hash, _short_stat, files_n, untracked_n, untracked_lines, tracked_add, tracked_del, file_hashes, removed_files, staged_paths, has_committed_changes, already_merged) => {
+            onDiffStats: (task_id, hash, files_n, untracked_n, untracked_lines, tracked_add, tracked_del, file_hashes, removed_files, staged_paths, has_committed_changes, already_merged) => {
                 const additions = tracked_add + (untracked_lines || 0);
                 const deletions = tracked_del;
                 const stats: DiffStatsEntry = { hash: hash || '', files: files_n, additions, deletions, untracked_n: untracked_n || 0, file_hashes, removed_files, staged_paths, has_committed_changes, already_merged };

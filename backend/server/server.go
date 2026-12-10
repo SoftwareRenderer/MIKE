@@ -126,10 +126,10 @@ type gitProjectLocks struct{ keylock.Table }
 // be worse than waiting.
 const requestLockSlowWait = 5 * time.Second
 
-func requestWaitReporter(kind, idAttr string) keylock.WaitReport {
+func requestWaitReporter() keylock.WaitReport {
 	return func(id string, waited time.Duration) {
-		logging.For(logging.Git).With(idAttr, id).Warnf(
-			"waited %s for the %s's git operations - another one is still running", waited.Round(time.Second), kind)
+		logging.For(logging.Git).With(logging.ProjectID, id).Warnf(
+			"waited %s for the project's git operations - another one is still running", waited.Round(time.Second))
 	}
 }
 
@@ -403,7 +403,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 			logging.For(logging.HTTP).Infof("shutdown: closing database: %v", err)
 		}
 	})()
-	s.gitProject.Configure(requestLockSlowWait, requestWaitReporter("project", logging.ProjectID))
+	s.gitProject.Configure(requestLockSlowWait, requestWaitReporter())
 	s.previewStore = newPreviewStore()
 	s.previewStore.startSweeper()
 	defer s.reg(stagePreviewSweeper, "preview sweeper", s.previewStore.stopSweeper)()

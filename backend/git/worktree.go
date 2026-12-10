@@ -1063,13 +1063,13 @@ func (wm *WorktreeManager) GetTaskCommits(taskID, baseRef string) (*TaskCommitsR
 	return TaskCommitsIn(worktreePath, baseRef, "")
 }
 
-// IsAncestor reports whether ancestor is an ancestor of, or equal to, descendant.
-func (wm *WorktreeManager) IsAncestor(taskID, ancestor, descendant string) bool {
+// IsHeadAncestor reports whether the worktree's HEAD is an ancestor of, or equal to, descendant.
+func (wm *WorktreeManager) IsHeadAncestor(taskID, descendant string) bool {
 	worktreePath, err := wm.WorktreePath(taskID)
 	if err != nil {
 		return false
 	}
-	cmd := Command("", "-C", worktreePath, "merge-base", "--is-ancestor", ancestor, descendant)
+	cmd := Command("", "-C", worktreePath, "merge-base", "--is-ancestor", "HEAD", descendant)
 	return cmd.Run() == nil
 }
 

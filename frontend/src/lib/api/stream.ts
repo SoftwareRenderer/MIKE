@@ -19,7 +19,7 @@ export interface AppStreamCallbacks {
      *  that project. */
     onTaskSpace?: (projectId: string, figure: TaskSpaceFigure) => void;
     onRefresh?: () => void;
-    onDiffStats?: (task_id: string, hash: string, short_stat: string, files_n: number, untracked_n: number, untracked_lines: number, tracked_add: number, tracked_del: number, file_hashes?: Record<string, string>, removed_files?: string[], staged_paths?: string[], has_committed_changes?: boolean, already_merged?: boolean) => void;
+    onDiffStats?: (task_id: string, hash: string, files_n: number, untracked_n: number, untracked_lines: number, tracked_add: number, tracked_del: number, file_hashes?: Record<string, string>, removed_files?: string[], staged_paths?: string[], has_committed_changes?: boolean, already_merged?: boolean) => void;
     onBranch?: (branch: string) => void;
     onFsEvent?: (op: 'create' | 'delete', path: string) => void;
     onTaskUpdated?: (task: Task) => void;
@@ -314,7 +314,7 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
                 }
             }
             if (msg.type === 'task_diff_stats' && callbacks.onDiffStats) {
-                callbacks.onDiffStats(msg.task_id, msg.hash, msg.short_stat, msg.files_n || 0, msg.untracked_n, msg.untracked_lines, msg.tracked_add || 0, msg.tracked_del || 0, msg.file_hashes, msg.removed_files, msg.staged_paths, msg.has_committed_changes, msg.already_merged);
+                callbacks.onDiffStats(msg.task_id, msg.hash, msg.files_n || 0, msg.untracked_n, msg.untracked_lines, msg.tracked_add || 0, msg.tracked_del || 0, msg.file_hashes, msg.removed_files, msg.staged_paths, msg.has_committed_changes, msg.already_merged);
             }
             if (msg.type === 'project_branch' && callbacks.onBranch) {
                 callbacks.onBranch(msg.branch);

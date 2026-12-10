@@ -1046,8 +1046,8 @@ func toolAnswer(callID, content string) types.ChatMessage {
 }
 
 // TestExtractLastTurns covers what a commit-message prompt is built from: turns, not messages — the
-// system prompt never appears, at most n turns are kept and they are the last n, and a turn the model
-// never answered still counts as a turn, or the question it asks disappears.
+// system prompt never appears, at most lastTurnsForPrompt turns are kept and they are the last ones, and
+// a turn the model never answered still counts as a turn, or the question it asks disappears.
 func TestExtractLastTurns(t *testing.T) {
 	t.Parallel()
 	threeTurns := []types.ChatMessage{
@@ -1104,7 +1104,7 @@ func TestExtractLastTurns(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := ExtractLastTurns(tc.messages, 3)
+			got := ExtractLastTurns(tc.messages)
 			if tc.min > 0 {
 				if len(got) < tc.min {
 					t.Fatalf("expected at least %d messages, got %d", tc.min, len(got))
@@ -1529,7 +1529,7 @@ func TestFormatConversationTurns_FullPipeline(t *testing.T) {
 	}
 
 	conversation := BuildConversationFromTaskMessages(taskMsgs)
-	turns := ExtractLastTurns(conversation, 3)
+	turns := ExtractLastTurns(conversation)
 	result := FormatConversationTurns(turns)
 
 	if !strings.Contains(result, "I used the read_file tool to") {

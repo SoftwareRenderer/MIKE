@@ -289,7 +289,7 @@ func formatLSPResponse(response jsontext.Value, method string, worktreePath stri
 
 	switch method {
 	case "textDocument/references":
-		return formatLocationArray(result, worktreePath, "references")
+		return formatLocationArray(result, worktreePath)
 	case "textDocument/definition":
 		return formatDefinitionResult(result, worktreePath)
 	case "textDocument/hover":
@@ -300,19 +300,19 @@ func formatLSPResponse(response jsontext.Value, method string, worktreePath stri
 	}
 }
 
-// formatLocationArray formats an array of LSP Location objects.
-func formatLocationArray(result any, worktreePath string, label string) string {
+// formatLocationArray formats an array of LSP Location objects as a reference list.
+func formatLocationArray(result any, worktreePath string) string {
 	locs, ok := result.([]any)
 	if !ok {
 		data, _ := json.Marshal(result, jsontext.WithIndent("  "))
 		return string(data)
 	}
 	if len(locs) == 0 {
-		return fmt.Sprintf("No %s found", label)
+		return "No references found"
 	}
 
 	var buf strings.Builder
-	fmt.Fprintf(&buf, "Found %d %s:\n", len(locs), label)
+	fmt.Fprintf(&buf, "Found %d references:\n", len(locs))
 	for i, locAny := range locs {
 		loc, ok := locAny.(map[string]any)
 		if !ok {

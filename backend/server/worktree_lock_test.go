@@ -197,7 +197,7 @@ func TestThreadSwitchStopsTheRunOutsideTheWorktreeLock(t *testing.T) {
 	release := fx.s.lockWorktree(fx.taskID)
 	got := make(chan func(), 1)
 	go func() {
-		_, _, unlock := fx.s.quietWorktree(t.Context(), httptest.NewRecorder(), fx.projID, fx.taskID, "switched")
+		_, _, unlock := fx.s.quietWorktree(t.Context(), httptest.NewRecorder(), fx.projID, fx.taskID)
 		got <- unlock
 	}()
 
@@ -258,7 +258,7 @@ func TestThreadSwitchRetriesOnceBeforeRefusing(t *testing.T) {
 		})
 
 		rec := httptest.NewRecorder()
-		quieted, stopped, unlock := fx.s.quietWorktreeFrom(t.Context(), rec, fx.projID, fx.taskID, "switched", read)
+		quieted, stopped, unlock := fx.s.quietWorktreeFrom(t.Context(), rec, fx.projID, fx.taskID, read)
 		if quieted == nil || unlock == nil {
 			t.Fatalf("the switch refused after one retry; it answered %d: %s", rec.Code, rec.Body.String())
 		}
@@ -287,7 +287,7 @@ func TestThreadSwitchRetriesOnceBeforeRefusing(t *testing.T) {
 		}
 
 		rec := httptest.NewRecorder()
-		quieted, stopped, unlock := fx.s.quietWorktreeFrom(t.Context(), rec, fx.projID, fx.taskID, "switched", always)
+		quieted, stopped, unlock := fx.s.quietWorktreeFrom(t.Context(), rec, fx.projID, fx.taskID, always)
 		if quieted != nil || unlock != nil {
 			if unlock != nil {
 				unlock()
@@ -329,7 +329,7 @@ func TestThreadSwitchCalledOffCapturesNothing(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	quieted, stopped, unlock := fx.s.quietWorktreeFrom(ctx, rec, fx.projID, fx.taskID, "switched", read)
+	quieted, stopped, unlock := fx.s.quietWorktreeFrom(ctx, rec, fx.projID, fx.taskID, read)
 	holder()
 	if quieted != nil || unlock != nil {
 		if unlock != nil {

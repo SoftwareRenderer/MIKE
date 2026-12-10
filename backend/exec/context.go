@@ -615,8 +615,11 @@ func reviewSummaries(taskMsgs []types.TaskMessage) string {
 	return strings.Join(summaries, "\n\n")
 }
 
-// ExtractLastTurns returns the last N turns of a conversation.
-func ExtractLastTurns(messages []types.ChatMessage, n int) []types.ChatMessage {
+// lastTurnsForPrompt is how many turns a prompt that quotes the conversation takes.
+const lastTurnsForPrompt = 3
+
+// ExtractLastTurns returns the last lastTurnsForPrompt turns of a conversation.
+func ExtractLastTurns(messages []types.ChatMessage) []types.ChatMessage {
 	// A turn starts at a user message and holds the assistant and tool_call messages that follow it, up
 	// to the next user message.
 	var turns [][]types.ChatMessage
@@ -636,9 +639,8 @@ func ExtractLastTurns(messages []types.ChatMessage, n int) []types.ChatMessage {
 		turns = append(turns, current)
 	}
 
-	// Take last N turns
-	if len(turns) > n {
-		turns = turns[len(turns)-n:]
+	if len(turns) > lastTurnsForPrompt {
+		turns = turns[len(turns)-lastTurnsForPrompt:]
 	}
 
 	var result []types.ChatMessage

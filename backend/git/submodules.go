@@ -241,7 +241,7 @@ func walkSubmodules(worktreePath, projectPath string, onMissing func(submodule) 
 			return err
 		}
 	}
-	head, err := commitAt(worktreePath, "HEAD")
+	head, err := headCommitAt(worktreePath)
 	if err != nil {
 		return fmt.Errorf("resolve the task worktree's commit: %w", err)
 	}
@@ -880,7 +880,7 @@ func InitSubmodules(ctx context.Context, projectPath string, fetch SubmoduleFetc
 	if err != nil {
 		return nil, err
 	}
-	head, err := commitAt(projectPath, "HEAD")
+	head, err := headCommitAt(projectPath)
 	if err != nil {
 		return nil, fmt.Errorf("resolve the project's commit: %w", err)
 	}
@@ -1078,16 +1078,16 @@ func isGitDir(dir string) bool {
 	return err == nil
 }
 
-// commitAt resolves a ref to a commit id and returns it only in the form git itself would accept as one, so a
-// ref read back from a repository never reaches another command line.
-func commitAt(dir, ref string) (string, error) {
-	out, err := Run(dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+// headCommitAt resolves a tree's HEAD to a commit id and returns it only in the form git itself would
+// accept as one, so a ref read back from a repository never reaches another command line.
+func headCommitAt(dir string) (string, error) {
+	out, err := Run(dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil {
-		return "", fmt.Errorf("%s is not a commit: %s", ref, gitMessage(out, err))
+		return "", fmt.Errorf("HEAD is not a commit: %s", gitMessage(out, err))
 	}
 	sha := strings.TrimSpace(out)
 	if !objectIDRe.MatchString(sha) {
-		return "", fmt.Errorf("%s resolved to %q, which is not a commit id", ref, sha)
+		return "", fmt.Errorf("HEAD resolved to %q, which is not a commit id", sha)
 	}
 	return sha, nil
 }

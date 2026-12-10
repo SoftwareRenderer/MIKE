@@ -97,10 +97,10 @@ func (h *GitHandler) UpdateDiffCache(taskID string, taskDiff *git.TaskDiff) {
 	h.diffCache.put(taskID, taskDiff)
 }
 
-// currentTaskDiff computes the diff the Changes panel shows.
-func (h *GitHandler) currentTaskDiff(task *types.Task, skipTruncate bool) (*git.TaskDiff, string, error) {
+// currentTaskDiff computes the diff the Changes panel shows, in the truncated per-file shape.
+func (h *GitHandler) currentTaskDiff(task *types.Task) (*git.TaskDiff, string, error) {
 	baseRef := h.worktreeMgr.TaskDiffBaseline(task)
-	taskDiff, err := h.worktreeMgr.GetTaskDiff(task.ID, baseRef, "", skipTruncate)
+	taskDiff, err := h.worktreeMgr.GetTaskDiff(task.ID, baseRef, "")
 	if err != nil {
 		return nil, baseRef, err
 	}
@@ -112,7 +112,7 @@ func (h *GitHandler) currentTaskDiff(task *types.Task, skipTruncate bool) (*git.
 
 // GetDiffManifest builds the diff manifest a broadcast carries.
 func (h *GitHandler) GetDiffManifest(task *types.Task) (any, error) {
-	taskDiff, baseRef, err := h.currentTaskDiff(task, false)
+	taskDiff, baseRef, err := h.currentTaskDiff(task)
 	if err != nil {
 		return nil, err
 	}

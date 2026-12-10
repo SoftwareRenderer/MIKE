@@ -56,7 +56,6 @@ func BuildDiffStatsEvent(projectID, taskID string, diffResult *git.TaskDiff) Dif
 		ProjectID:           projectID,
 		TaskID:              taskID,
 		DiffHash:            DiffHash(diffResult),
-		ShortStat:           diffResult.ShortStat,
 		FilesN:              stats.VisibleTracked + stats.VisibleUntracked,
 		UntrackedN:          stats.VisibleUntracked,
 		UntrackedLines:      stats.UntrackedLines,
@@ -72,7 +71,6 @@ func BuildDiffStatsEvent(projectID, taskID string, diffResult *git.TaskDiff) Dif
 func diffStatsKeys(ev DiffStatsEvent) map[string]any {
 	return map[string]any{
 		"hash":                  ev.DiffHash,
-		"short_stat":            ev.ShortStat,
 		"files_n":               ev.FilesN,
 		"untracked_n":           ev.UntrackedN,
 		"untracked_lines":       ev.UntrackedLines,
