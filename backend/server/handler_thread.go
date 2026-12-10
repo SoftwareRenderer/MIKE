@@ -130,13 +130,18 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 			// branch that is still checked out — and record where the worktree ended up.
 			targetThread, _ := s.store.GetThread(remaining[0].ID)
 			branch := s.checkoutThreadBranch(projectID, taskID, task, targetThread)
-			_ = s.store.SetActiveThread(remaining[0].ID)
-			task.CurrentThreadID = remaining[0].ID
+			if err := s.store.SwitchActiveThread(task, remaining[0].ID); err != nil {
+				httputil.Fault(w, "switch active thread", err)
+				return
+			}
 			if branch != "" {
 				task.Branch = branch
+				if err := s.store.SetTaskBranch(taskID, projectID, branch); err != nil {
+					// The worktree is on the branch and only the row says otherwise, which
+					// recoverMissingBranch() repairs.
+					logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("thread=%s could not record its branch %s: %v", remaining[0].ID, branch, err)
+				}
 			}
-			task.UpdatedAt = time.Now().UTC()
-			_ = s.store.UpdateTask(task)
 			lastCommit := s.getLastCommitHashInThread(remaining[0].ID)
 			s.resetWorktreeToCommit(taskID, lastCommit)
 			s.broadcastTaskDiff(taskID)

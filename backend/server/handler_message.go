@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"mike/backend/errs"
 	"mike/backend/httputil"
 	"mike/backend/store"
 	"mike/pkg/logging"
@@ -53,7 +54,17 @@ func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID str
 	}
 	defer unlockWorktree()
 
-	msgCreatedAt, msgTimeErr := s.store.GetMessageCreatedAt(msg.ID)
+	// Read before anything goes: the fork cleanup and every broadcast below speak for this row, so a read
+	// that fails must fail the request while the rows it can no longer account for are still there.
+	task, err := s.store.GetTask(projectID, taskID)
+	if err != nil {
+		return err
+	}
+	msgCreatedAt, err := s.store.GetMessageCreatedAt(msg.ID)
+	if err != nil {
+		// The by-timestamp fork lookup has no instant to ask with; the lookup by row id still runs.
+		msgCreatedAt = nil
+	}
 	// The message's own thread_id, in case the task's active thread has moved on since the row was written.
 	deletedCheckpoints, err := s.store.DeleteTaskMessagesAfter(taskID, msg.ID, msg.ThreadID)
 	if err != nil {
@@ -61,17 +72,18 @@ func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID str
 	}
 	// The delete returns the ids: only it knows which rows went.
 	s.releaseMessageSnapshots(taskID, deletedCheckpoints)
-	task, _ := s.store.GetTask(projectID, taskID)
 	// Waking an idle executor would start an unwanted LLM call; a running one picks the change up before its
 	// next call anyway, so this only resets the loop detector.
-	if !regenerate && s.executor != nil && task != nil && task.ExecutionState == types.ExecStateRunning {
+	if !regenerate && s.executor != nil && task.ExecutionState == types.ExecStateRunning {
 		s.executor.NotifyContextChanged(taskID)
 	}
 	s.appStreamMgr.ClearTaskBuffer(projectID, taskID)
 	// Removing rows moved the conversation too.
 	s.appStreamMgr.DurableThrough(projectID, taskID)
 	if !regenerate && msg.Role != "summarization" {
-		s.cleanupDeletedMessageForks(projectID, taskID, task, msg.ThreadID, msg.ID, msgCreatedAt, msgTimeErr, msg.Role)
+		if err := s.cleanupDeletedMessageForks(task, msg.ThreadID, msg.ID, msgCreatedAt, msg.Role); err != nil {
+			return err
+		}
 	} else {
 		s.broadcastTaskDiff(taskID)
 	}
@@ -479,97 +491,99 @@ func (s *Server) publishSummaryEdit(projectID, taskID string, msg *types.TaskMes
 	}
 }
 
-// cleanupDeletedMessageForks removes the fork threads whose checkpoint row was deleted. A summarization
-// row owns no files, so its deletion resets no worktree.
-func (s *Server) cleanupDeletedMessageForks(projectID, taskID string, task *types.Task, threadID, messageID string, msgCreatedAt *time.Time, msgTimeErr error, msgRole string) {
+// cleanupDeletedMessageForks removes the fork threads whose checkpoint row was deleted, and moves the task
+// onto a surviving thread when the deleted one was its active one. A summarization row owns no files, so
+// its deletion resets no worktree.
+//
+// Two errors come back from here, both named by `errs.Operation`: no task row to speak for, and the switch
+// onto a surviving thread refused. The deleted rows carried the task's active flag, so a task left naming a
+// deleted thread has no active thread at all, and nothing after the switch may speak for it.
+func (s *Server) cleanupDeletedMessageForks(task *types.Task, threadID, messageID string, msgCreatedAt *time.Time, msgRole string) error {
+	if task == nil {
+		return errs.Operation("clean up deleted forks", store.ErrTaskNotFound)
+	}
+	projectID, taskID := task.ProjectID, task.ID
 	// A fork's copied messages carry new ids but keep the checkpoint row's timestamp, so a miss by id is
 	// asked again by created_at.
 	checkpointThreads, _ := s.store.GetThreadsByCheckpointMessageID(messageID)
-	if len(checkpointThreads) == 0 && msgTimeErr == nil && msgCreatedAt != nil {
+	if len(checkpointThreads) == 0 && msgCreatedAt != nil {
 		checkpointThreads, _ = s.store.GetThreadsByCheckpointMessageTime(msgCreatedAt.Format(time.RFC3339))
 	}
-	if len(checkpointThreads) > 0 {
-		activeWasDeleted := false
-		// Collect branches to delete before removing threads
-		var branchesToDelete []string
-		for _, th := range checkpointThreads {
-			if th.IsActive {
-				activeWasDeleted = true
-			}
-			if th.GitBranch != "" {
-				branchesToDelete = append(branchesToDelete, th.GitBranch)
-			}
-			// Release its worktree state while its rows are still there to say which snapshots those were.
-			s.releaseThreadSnapshots(taskID, th.ID)
-			_ = s.store.DeleteThread(th.ID)
-		}
-		if activeWasDeleted {
-			// Walk up the parent chain to the first thread that survived the delete.
-			allThreads, _ := s.store.GetThreadsByTask(taskID)
-			threadMap := make(map[string]types.TaskThread)
-			for _, t := range allThreads {
-				threadMap[t.ID] = t
-			}
-			var targetThread *types.TaskThread
-			candidate := checkpointThreads[0].ParentThreadID
-			for candidate != "" {
-				parent, ok := threadMap[candidate]
-				if !ok {
-					candidate = parent.ParentThreadID
-					continue
-				}
-				_ = s.store.SetActiveThread(parent.ID)
-				task.CurrentThreadID = parent.ID
-				task.UpdatedAt = time.Now().UTC()
-				_ = s.store.UpdateTask(task)
-				targetThread = &parent
-				candidate = "" // break
-			}
-			if candidate != "" {
-				// No surviving parent: fall back to the root, named Main.
-				for _, t := range allThreads {
-					if t.Name == "Main" || t.ParentThreadID == "" {
-						_ = s.store.SetActiveThread(t.ID)
-						task.CurrentThreadID = t.ID
-						task.UpdatedAt = time.Now().UTC()
-						_ = s.store.UpdateTask(task)
-						targetThread = &t
-						break
-					}
-				}
-			}
-			// Check out the new active thread's branch before the orphaned ones go (git will not delete a
-			// checked-out branch), and record where the worktree ended up.
-			if branch := s.checkoutThreadBranch(projectID, taskID, task, targetThread); branch != "" && task != nil && task.Branch != branch {
-				task.Branch = branch
-				_ = s.store.UpdateTask(task)
-			}
-			for _, branch := range branchesToDelete {
-				s.deleteThreadBranch(taskID, branch)
-			}
-		} else {
-			// The fork was not active, so only its own branch is removed.
-			for _, branch := range branchesToDelete {
-				s.deleteThreadBranch(taskID, branch)
-			}
-		}
-		// File state follows the active thread's conversation.
-		if msgRole != "summarization" {
-			lastCommit := s.resolveRollbackCommit(task, task.CurrentThreadID)
-			s.resetWorktreeToCommit(taskID, lastCommit)
-		}
-		s.broadcastTaskDiff(taskID)
-		// The board's copy needs the new currentThreadID before the diff loads.
-		s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
-		s.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeThreadSwitch, Data: map[string]string{"thread_id": task.CurrentThreadID, "task_id": taskID}})
-	} else {
+	if len(checkpointThreads) == 0 {
 		// No fork thread was affected; the file state still follows the remaining conversation.
 		if msgRole != "summarization" {
-			lastCommit := s.resolveRollbackCommit(task, threadID)
-			s.resetWorktreeToCommit(taskID, lastCommit)
+			s.resetWorktreeToCommit(taskID, s.resolveRollbackCommit(task, threadID))
 		}
 		s.broadcastTaskDiff(taskID)
+		return nil
 	}
+
+	activeWasDeleted := false
+	// Collect branches to delete before removing threads
+	var branchesToDelete []string
+	for _, th := range checkpointThreads {
+		if th.IsActive {
+			activeWasDeleted = true
+		}
+		if th.GitBranch != "" {
+			branchesToDelete = append(branchesToDelete, th.GitBranch)
+		}
+		// Release its worktree state while its rows are still there to say which snapshots those were.
+		s.releaseThreadSnapshots(taskID, th.ID)
+		_ = s.store.DeleteThread(th.ID)
+	}
+	if activeWasDeleted {
+		// The deleted rows held the task's active flag, so the task moves onto a thread that survived the
+		// delete: its nearest ancestor still standing, else the root thread. A deleted ancestor took its own
+		// parent with it, so a chain broken below the root has nothing left to walk.
+		allThreads, _ := s.store.GetThreadsByTask(taskID)
+		threadMap := make(map[string]types.TaskThread, len(allThreads))
+		for i := range allThreads {
+			threadMap[allThreads[i].ID] = allThreads[i]
+		}
+		target, ok := threadMap[checkpointThreads[0].ParentThreadID]
+		if !ok {
+			for i := range allThreads {
+				if allThreads[i].Name == "Main" || allThreads[i].ParentThreadID == "" {
+					target, ok = allThreads[i], true
+					break
+				}
+			}
+		}
+		if !ok {
+			// Nothing survived to be switched onto, so the row keeps naming the deleted thread and the board
+			// reads that absence from the store.
+			logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("no thread survived deleting %d fork(s)", len(checkpointThreads))
+		} else {
+			// Check out the new active thread's branch before the orphaned ones go (git will not delete a
+			// checked-out branch), and record where the worktree ended up.
+			branch := s.checkoutThreadBranch(projectID, taskID, task, &target)
+			if err := s.store.SwitchActiveThread(task, target.ID); err != nil {
+				return errs.Operation("switch active thread", err)
+			}
+			if branch != "" && task.Branch != branch {
+				task.Branch = branch
+				if err := s.store.SetTaskBranch(taskID, projectID, branch); err != nil {
+					// The worktree is on the branch and only the row says otherwise, which
+					// recoverMissingBranch() repairs.
+					logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("thread=%s could not record its branch %s: %v", target.ID, branch, err)
+				}
+			}
+		}
+	}
+	for _, branch := range branchesToDelete {
+		s.deleteThreadBranch(taskID, branch)
+	}
+	// File state follows the active thread's conversation.
+	if msgRole != "summarization" {
+		lastCommit := s.resolveRollbackCommit(task, task.CurrentThreadID)
+		s.resetWorktreeToCommit(taskID, lastCommit)
+	}
+	s.broadcastTaskDiff(taskID)
+	// The board's copy needs the new currentThreadID before the diff loads.
+	s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
+	s.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeThreadSwitch, Data: map[string]string{"thread_id": task.CurrentThreadID, "task_id": taskID}})
+	return nil
 }
 
 // resolveRollbackCommit picks the commit a worktree resets to after a delete: the thread's last commit,
@@ -581,7 +595,7 @@ func (s *Server) resolveRollbackCommit(task *types.Task, threadID string) string
 	if th, err := s.store.GetThread(threadID); err == nil && th != nil && th.CheckpointCommitHash != "" {
 		return th.CheckpointCommitHash
 	}
-	if task != nil && task.BaseCommit != "" {
+	if task.BaseCommit != "" {
 		return task.BaseCommit
 	}
 	return ""

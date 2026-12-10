@@ -28,6 +28,12 @@ leaves the task named after a thread no row flags active, with nothing logged to
 Test: `TestSwitchActiveThreadThatFailsLeavesTheTaskOnItsThread` — it aborts the task write, where
 `TestSetActiveThreadThatFailsLeavesTheActiveThread` aborts the activating one.
 
+The two delete paths that move a task — deleting its active thread, and deleting the row a fork's
+checkpoint names — call it and stop at its refusal. The click answers a fault, and no branch delete, worktree
+reset or broadcast after the switch runs. The branch of a thread whose row went stays behind for the branch
+GC, which already treats a branch no thread names as an orphan.
+Tests: `backend/server/handler_thread_switch_fault_test.go`.
+
 A `*Locked` helper reads and writes through the `execer` it is handed, never through `s.db`. The pool is one
 connection, so a second handle inside the section waits for the transaction that is running it — and `s.mu`
 waits behind it, which stops every query in the process, not just this one.
