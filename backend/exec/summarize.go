@@ -364,6 +364,28 @@ func (s *summarizeOrchestrator) recordSummary(projectID, taskID, threadID, model
 	return createdAt
 }
 
+// setSummarizing is the only writer of tasks.summarizing. A refused write is reported rather than
+// discarded: the row keeps the flag, the board keeps showing the task as summarizing across a reload,
+// and the turn gates that read that column keep refusing work — with nothing in the log to say why.
+//
+// reloadRow publishes what the row says now instead of the caller's copy, for a caller whose copy went
+// stale while it worked. The published row is returned, so that caller keeps its reference on it.
+func setSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, projectID string, task *types.Task, on, reloadRow bool) *types.Task {
+	task.Summarizing = on
+	if err := st.SetTaskSummarizing(task.ID, on); err != nil {
+		logging.For(logging.Summarize).With(logging.TaskID, task.ID).Warnf("summarizing flag not persisted (on=%t): %v", on, err)
+	}
+	published := task
+	if reloadRow {
+		if fresh, err := st.GetTask(projectID, task.ID); err == nil && fresh != nil {
+			fresh.Summarizing = on
+			published = fresh
+		}
+	}
+	appStreamMgr.BroadcastTaskUpdated(projectID, published)
+	return published
+}
+
 // applySummarization summarizes, persists the summary, installs it in the system prompt and
 // broadcasts the event. It returns the conversation for the next call, the installed summary and the
 // instant of its marker row. A failed summarization leaves the messages untouched and answers with an
@@ -378,20 +400,16 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 	projectID := setup.projectID
 
 	origTask := task
-	task.Summarizing = true
 	// This bounds the rows a compaction moves after its marker. Do not read it back from
 	// `task.UpdatedAt`: that column stores whole seconds while a message row stores nanoseconds, so the
 	// value lands before the turn being cut and moves that turn below the marker.
 	started := time.Now().UTC()
-	_ = s.store.SetTaskSummarizing(taskID, true)
-	s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
+	setSummarizing(s.store, s.appStreamMgr, projectID, task, true, false)
 
 	clearFlag := func() {
 		// Clear the caller's reference too: `task` may have been reloaded below.
 		origTask.Summarizing = false
-		task.Summarizing = false
-		_ = s.store.SetTaskSummarizing(taskID, false)
-		s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
+		setSummarizing(s.store, s.appStreamMgr, projectID, task, false, false)
 	}
 
 	prevSummary := extractPrevSummary(messages)
@@ -507,30 +525,19 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 	if task.Summarizing {
 		logging.For(logging.Summarize).With(logging.TaskID, taskID).Infof("cancelling in-progress summarization")
 		s.cancelSummarize(taskID)
-		task.Summarizing = false
-		_ = s.store.SetTaskSummarizing(taskID, false)
-		s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
+		setSummarizing(s.store, s.appStreamMgr, projectID, task, false, false)
 		httputil.JSONResponse(w, http.StatusOK, map[string]any{"status": "cancelled"})
 		return
 	}
 
 	// Set summarizing flag so the UI survives refresh and ForwardUserMessage blocks lazy-start.
-	task.Summarizing = true
-	_ = s.store.SetTaskSummarizing(taskID, true)
-	s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
+	setSummarizing(s.store, s.appStreamMgr, projectID, task, true, false)
 
 	state := s.runningState(taskID)
 
 	if state != nil {
 		defer func() {
-			task.Summarizing = false
-			_ = s.store.SetTaskSummarizing(taskID, false)
-			// The row may have moved during summarization; broadcast what it says now.
-			if fresh, err := s.store.GetTask(projectID, taskID); err == nil && fresh != nil {
-				fresh.Summarizing = false
-				task = fresh
-			}
-			s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
+			task = setSummarizing(s.store, s.appStreamMgr, projectID, task, false, true)
 		}()
 		// A background context: the summarize must survive the browser going away. A newer
 		// request or the timeout cancels it.
@@ -594,13 +601,7 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		}()
 
 		clearFlag := func() {
-			task.Summarizing = false
-			_ = s.store.SetTaskSummarizing(taskID, false)
-			if fresh, err := s.store.GetTask(projectID, taskID); err == nil && fresh != nil {
-				fresh.Summarizing = false
-				task = fresh
-			}
-			s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
+			task = setSummarizing(s.store, s.appStreamMgr, projectID, task, false, true)
 		}
 
 		taskMsgs, _ := s.store.GetTaskMessages(task.ID, task.CurrentThreadID)
