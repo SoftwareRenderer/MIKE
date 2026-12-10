@@ -112,20 +112,77 @@ func (s *Store) deleteThreadWithMessagesLocked(db execer, threadID string) (*typ
 	return thread, nil
 }
 
-// SetActiveThread makes one thread the active one for its task. Exactly one row is active when this
-// returns, and none of it lands when it fails — a task with no active thread has no board to show.
+// SetActiveThread makes one thread the active one for its task, and leaves tasks.current_thread_id to
+// its caller — a caller that changes both uses SwitchActiveThread().
 func (s *Store) SetActiveThread(threadID string) error {
 	return s.tx(func(tx *sql.Tx) error {
-		var taskID string
-		if err := tx.QueryRow(`SELECT task_id FROM task_threads WHERE id = ?`, threadID).Scan(&taskID); err != nil {
-			return fmt.Errorf("get thread task: %w", err)
-		}
-		if _, err := tx.Exec(`UPDATE task_threads SET is_active = 0 WHERE task_id = ?`, taskID); err != nil {
+		taskID, err := s.threadTaskIDLocked(tx, threadID)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(`UPDATE task_threads SET is_active = 1 WHERE id = ?`, threadID)
-		return err
+		return s.activateThreadLocked(tx, taskID, threadID)
 	})
+}
+
+// SwitchActiveThread moves a task onto one of its own threads, and refuses a thread that belongs to
+// another task: switching onto one would put this task on someone else's thread.
+//
+// Which thread a task is on is one fact held by two tables, task_threads.is_active and
+// tasks.current_thread_id, so they land in one section. Two calls let a failure between them leave the
+// card named after a thread no row flags active.
+//
+// The task write names the one column the switch owns, so neither updateTask form fits. The switch starts
+// no run, so updateTask's claim bool has no answer to give here, and a whole-row write from the caller's
+// long-lived copy would undo whatever the executor changed meanwhile. The new thread and the instant the
+// row was stamped go back into t, so the caller's broadcast right after is exact.
+func (s *Store) SwitchActiveThread(t *types.Task, threadID string) error {
+	return s.tx(func(tx *sql.Tx) error {
+		taskID, err := s.threadTaskIDLocked(tx, threadID)
+		if err != nil {
+			return err
+		}
+		if taskID != t.ID {
+			return fmt.Errorf("thread %s belongs to task %s, not %s: %w", threadID, taskID, t.ID, ErrThreadNotFound)
+		}
+		if err := s.activateThreadLocked(tx, taskID, threadID); err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		rows, err := s.updateTaskColumnsLocked(tx, now, t.ID, t.ProjectID, taskColumn{"current_thread_id", threadID})
+		if err != nil {
+			return err
+		}
+		if rows == 0 {
+			return fmt.Errorf("task %s has no row in project %s: %w", t.ID, t.ProjectID, ErrTaskNotFound)
+		}
+		t.CurrentThreadID = threadID
+		t.UpdatedAt = now
+		return nil
+	})
+}
+
+// threadTaskIDLocked answers which task a thread belongs to. Callers hold s.mu and read through the
+// handle of the section running them — see execer.
+func (s *Store) threadTaskIDLocked(db execer, threadID string) (string, error) {
+	var taskID string
+	err := db.QueryRow(`SELECT task_id FROM task_threads WHERE id = ?`, threadID).Scan(&taskID)
+	if err == sql.ErrNoRows {
+		return "", ErrThreadNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("get thread task: %w", err)
+	}
+	return taskID, nil
+}
+
+// activateThreadLocked makes threadID the one active thread of taskID. Neither statement lands without
+// the other: a task with no active thread has no board to show.
+func (s *Store) activateThreadLocked(db execer, taskID, threadID string) error {
+	if _, err := db.Exec(`UPDATE task_threads SET is_active = 0 WHERE task_id = ?`, taskID); err != nil {
+		return err
+	}
+	_, err := db.Exec(`UPDATE task_threads SET is_active = 1 WHERE id = ?`, threadID)
+	return err
 }
 
 // GetThreadsByCheckpointMessageID returns all threads whose checkpoint message matches the given ID.

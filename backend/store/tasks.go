@@ -321,15 +321,27 @@ func (s *Store) updateTaskColumn(taskID, projectID, column string, value any) er
 func (s *Store) updateTaskColumns(taskID, projectID string, sets ...taskColumn) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_, err := s.updateTaskColumnsLocked(s.db, time.Now().UTC(), taskID, projectID, sets...)
+	return err
+}
+
+// updateTaskColumnsLocked is updateTaskColumns on the handle the caller names, for a section that runs
+// inside a transaction — see execer. The caller holds s.mu and hands over the instant it stamps its own
+// copy with, so the row and a broadcast from that copy agree on when the change happened. It reports how
+// many rows moved: a section whose write must land fails on 0 instead of committing what came before it.
+func (s *Store) updateTaskColumnsLocked(db execer, now time.Time, taskID, projectID string, sets ...taskColumn) (int64, error) {
 	clauses := make([]string, 0, len(sets))
 	args := make([]any, 0, len(sets)+3)
 	for _, c := range sets {
 		clauses = append(clauses, c.name+" = ?")
 		args = append(args, c.value)
 	}
-	args = append(args, time.Now().UTC().Format(time.RFC3339), taskID, projectID)
-	_, err := s.db.Exec("UPDATE tasks SET "+strings.Join(clauses, ", ")+", updated_at = ? WHERE id = ? AND project_id = ?", args...)
-	return err
+	args = append(args, now.Format(time.RFC3339), taskID, projectID)
+	res, err := db.Exec("UPDATE tasks SET "+strings.Join(clauses, ", ")+", updated_at = ? WHERE id = ? AND project_id = ?", args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // UpdateTaskExecutionState updates only the execution_state of a task.

@@ -150,6 +150,61 @@ func TestSetActiveThreadThatFailsLeavesTheActiveThread(t *testing.T) {
 	}
 }
 
+// Which thread a task is on is read from two places, task_threads.is_active and
+// tasks.current_thread_id. A task named after a thread no row flags active shows the board a conversation
+// the executor will not continue.
+func TestSwitchActiveThreadThatFailsLeavesTheTaskOnItsThread(t *testing.T) {
+	s := testStore(t)
+	task := seededProject(t, s, "proj-move")
+
+	for _, id := range []string{"move-a", "move-b"} {
+		if err := s.CreateThread(&types.TaskThread{
+			ID: id, TaskID: task.ID, Name: id, IsActive: false, CreatedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("create thread %s: %v", id, err)
+		}
+	}
+	// The pair is established by a switch that works: the seeded row has no current_thread_id until one
+	// is written, and "still the original" has to mean a thread the section itself made current.
+	if err := s.SwitchActiveThread(task, "move-a"); err != nil {
+		t.Fatalf("switch to the original thread: %v", err)
+	}
+
+	// The trigger fires on the section's last statement only — the task write — so what is measured is
+	// whether the thread half, which already ran, survived it.
+	if _, err := s.db.Exec(`CREATE TRIGGER abort_task_row BEFORE UPDATE ON tasks
+		WHEN NEW.id = 'proj-move-task'
+		BEGIN SELECT RAISE(ABORT, 'injected: the task row cannot move'); END`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+
+	if err := s.SwitchActiveThread(task, "move-b"); err == nil {
+		t.Fatal("SwitchActiveThread reported success against a trigger that aborts its task write")
+	}
+
+	rows, err := s.db.Query(`SELECT id FROM task_threads WHERE task_id = ? AND is_active = 1`, task.ID)
+	if err != nil {
+		t.Fatalf("read active threads: %v", err)
+	}
+	activeIDs, err := scanColumn[string](rows)
+	if err != nil {
+		t.Fatalf("scan active threads: %v", err)
+	}
+	if len(activeIDs) != 1 || activeIDs[0] != "move-a" {
+		t.Errorf("active threads after a failed switch = %v, want [move-a] — the target was activated while the task "+
+			"row kept the old thread, which is the half-applied pair this section exists to prevent", activeIDs)
+	}
+
+	var current string
+	if err := s.db.QueryRow(`SELECT COALESCE(current_thread_id, '') FROM tasks WHERE id = ?`, task.ID).Scan(&current); err != nil {
+		t.Fatalf("read current_thread_id: %v", err)
+	}
+	if current != "move-a" {
+		t.Errorf("current_thread_id = %q after a failed switch, want move-a — the task write reached the row the "+
+			"trigger was there to stop", current)
+	}
+}
+
 // A fork is the copy most likely to stop half-way: it inserts one row per copied message.
 func TestCopyMessagesThatFailsCopiesNothing(t *testing.T) {
 	s := testStore(t)
