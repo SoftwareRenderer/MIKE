@@ -19,27 +19,36 @@ export interface ExtensionModalOptions {
     /** Attributed in the footer ("Shown by <name>"). */
     extensionName?: string;
     /**
-     * Text the host writes to a file, and only when the person presses the confirm button. An
-     * extension frame has `sandbox="allow-scripts"` with no `allow-downloads`, so this is the only
-     * way the bytes an extension computed reach the machine.
+     * The file the host writes, and only when the person presses the confirm button. An extension frame
+     * has `sandbox="allow-scripts"` with no `allow-downloads`, so this is the only way the bytes an
+     * extension computed reach the machine.
      */
     attachment?: ExtensionAttachment;
 }
 
-/** One file to save. `filename` is already a basename and `text` already bounded: the caller refuses
+/**
+ * AttachmentBody is the body of a save: text, written as UTF-8, or bytes, written as posted. A compressed
+ * stream does not survive the encoding step that carries text, so the frame picks one and the host never
+ * converts one into the other (`docs/ui-extensions.md`).
+ */
+export type AttachmentBody = { text: string } | { bytes: Uint8Array<ArrayBuffer> };
+
+/** One file to save. `filename` is already a basename and the body already bounded: the caller refuses
  *  what it will not write instead of truncating it. */
-interface ExtensionAttachment {
+type ExtensionAttachment = AttachmentBody & {
     filename: string;
-    text: string;
     mime?: string;
-}
+};
 
 /**
  * Downloads from the host page. The object URL is revoked one task later: revoking it in the same
  * turn can cancel the save before the browser has the bytes.
  */
 function saveAttachment(a: ExtensionAttachment): void {
-    const url = URL.createObjectURL(new Blob([a.text], { type: a.mime || 'text/plain' }));
+    const binary = 'bytes' in a;
+    const body: BlobPart = binary ? a.bytes : a.text;
+    const url = URL.createObjectURL(
+        new Blob([body], { type: a.mime || (binary ? 'application/octet-stream' : 'text/plain') }));
     const link = document.createElement('a');
     link.href = url;
     link.download = a.filename;

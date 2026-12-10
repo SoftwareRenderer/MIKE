@@ -124,6 +124,17 @@ frame's anchor, and the press posts `{ id, columnId, tasks, total }` under a row
 with an attachment, and the host page performs the download when — and only when — the person presses the
 button. The answer to the call says whether they did, and the dialog counts against `MAX_OPEN_MODALS`.
 
+**The attachment is text or bytes, never both.** `text` is written as UTF-8; `bytes` is written as posted,
+and is only ever an `ArrayBuffer` or a view onto one — the byte shapes structured clone carries, over
+memory the host owns outright. A plain array is refused, because it coerces `256` down to `0`; a `Blob` is
+refused because reading it puts an await between the bound and the dialog. The two
+bodies are not interchangeable: over half of a gzip stream is above `0x80`, which the encoding step
+carrying text rewrites rather than carries, and an uncompressed tar reaches the disk intact only by the
+luck of its octal-ASCII headers. `MAX_DIALOG_FILE_BYTES` bounds either body, measured before the dialog
+opens and before any blob exists. A call naming both bodies or neither is refused, not resolved by picking
+one, and `extHost.dialog.save` (`frontend/public/host-client.js`) forwards whichever it was given, so the
+host settles it alone.
+
 **No frame is given `allow-downloads`.** The session cookie is `HttpOnly` and SameSite=Lax
 (`backend/server/auth_handler.go`), and a download started inside a frame is not a top-level navigation,
 so the attribute would leak no session — `backend/server/middleware.go` states why the frame is
@@ -146,15 +157,19 @@ the command that fails when one of these rules stops being true.
 
 ## Bytes Across the Channel
 
-**Bytes are posted outside the JSON.** `post()` round-trips through JSON to strip Svelte `$state`
-proxies, and a `Blob` run through it arrives as `{}` — the extension would render an empty file and be
-told nothing went wrong. A capability whose handler returns a `Blob` (`fs.getBytes`) is answered on its
-own frame, `{ type: 'bytes', id, byteLength, blob }`, which `frontend/public/host-client.js` resolves the
-way it resolves a `response`; structured clone carries it by reference, so nothing encodes the file in
-either direction. Arming, the grant check and the sliding-window budget gate that path as they gate every
-other post. Which file is answered is the mount's decision: the frame chooses only `working` or `base`.
-`frontend/src/lib/extensions/__tests__/bytes.unit.ts` is what fails when bytes are routed back
-through the stringify.
+**Bytes cross the channel outside the JSON, in both directions.** Out of the host: `post()` round-trips
+through JSON to strip Svelte `$state` proxies, and a `Blob` run through it arrives as `{}` — the extension
+would render an empty file and be told nothing went wrong. A capability whose handler returns a `Blob`
+(`fs.getBytes`) is answered on its own frame, `{ type: 'bytes', id, byteLength, blob }`, which
+`frontend/public/host-client.js` resolves the way it resolves a `response`; structured clone carries it by
+reference, so nothing encodes the file. Arming, the grant check and the sliding-window budget gate that
+path as they gate every other post. Which file is answered is the mount's decision: the frame chooses only
+`working` or `base`. Into the host: a `call`'s args arrive by structured clone, so the `Uint8Array` a frame
+posts to `dialog.save` is the array its handler receives, and normalizing inbound args through `JSON` would
+leave an object keyed by index in its place.
+`frontend/src/lib/extensions/__tests__/bytes.unit.ts` is what fails when either direction is routed back
+through the stringify, and `frontend/src/lib/extensions/__tests__/dialog.unit.ts` when the posted bytes stop
+being the bytes written.
 
 ## Install Model
 

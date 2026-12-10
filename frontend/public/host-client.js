@@ -204,6 +204,26 @@
             ...(opts && opts.confirmLabel !== undefined ? { confirmLabel: String(opts.confirmLabel) } : {}),
         }),
 
+        dialog: {
+            /**
+             * Offer a file for the person to save; resolves { saved, bytes } once the dialog is answered,
+             * with `saved` false when it closed without a press. The body is one of `text` (written as
+             * UTF-8) or `bytes` (written as posted), and the host decides which. `bytes` is forwarded as
+             * given: structured clone carries it, where String() would not.
+             */
+            save: (opts) => {
+                const o = opts || {};
+                return call('dialog.save', {
+                    message: String(o.message || ''),
+                    filename: String(o.filename || ''),
+                    ...(o.title !== undefined ? { title: String(o.title) } : {}),
+                    ...(o.mime !== undefined ? { mime: String(o.mime) } : {}),
+                    ...(o.text !== undefined ? { text: String(o.text) } : {}),
+                    ...(o.bytes !== undefined ? { bytes: o.bytes } : {}),
+                });
+            },
+        },
+
         hide: () => call('ui.status', { state: 'hidden' }),
 
         setSize: (height) => call('ui.setSize', { height: Number(height) || 0 }),

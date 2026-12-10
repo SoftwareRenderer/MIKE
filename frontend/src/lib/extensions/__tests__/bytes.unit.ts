@@ -1,10 +1,11 @@
 /**
- * The bytes reply path of the host channel.
+ * The bytes that cross the host channel, in both directions.
  *
- * `post()` round-trips through JSON to strip Svelte `$state` proxies, and a Blob run through it
- * arrives as `{}` — the extension would render an empty file and be told nothing went wrong. These
- * tests pin the other half: bytes leave as a structured clone, and everything that gates a normal
- * post (arming, the grant, the budget) still gates them.
+ * `post()` round-trips through JSON to strip Svelte `$state` proxies, and a Blob run through it arrives
+ * as `{}` — the extension would render an empty file and be told nothing went wrong. These tests pin
+ * that bytes travel by structured clone instead, and that everything gating a normal post (arming, the
+ * grant, the budget) gates them too. The inbound direction is pinned for the same reason: `dialog.save`
+ * takes an archive as call args.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ExtensionHostChannel } from '../channel';
@@ -52,10 +53,14 @@ function call(cap: string, id = 'c1'): HostRequest {
     return { type: 'call', id, cap, args: {} };
 }
 
+function callWith(cap: string, args: any, id = 'c1'): HostRequest {
+    return { type: 'call', id, cap, args };
+}
+
 /** Let the flush of a rejected promise and the posted reply land. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function declareHandler(handler: () => any) {
+function declareHandler(handler: (...args: any[]) => any) {
     SUPPORTED_CAPABILITIES[FAKE_CAP] = { kind: 'call', handler };
 }
 
@@ -156,6 +161,26 @@ describe('the bytes reply', () => {
         const got = messages.find((m) => m.type === 'response' && m.id === 'c1');
         expect(got?.ok).toBe(false);
         expect(got?.error).toContain('no version of this file exists');
+        channel.destroy();
+    });
+});
+
+/** What a UTF-8 round trip rewrites: gzip's magic, a byte above `0x80`, a NUL. */
+const POSTED_BYTES = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff, 0x80]);
+
+describe('the bytes a frame posts', () => {
+    it('reaches the handler as the posted Uint8Array', async () => {
+        let seen: unknown;
+        declareHandler((_ctx: any, args: any) => { seen = args.bytes; return { ok: true }; });
+        const { channel, contentWindow, arm } = makeChannel([FAKE_CAP]);
+        arm();
+
+        send(contentWindow, callWith(FAKE_CAP, { filename: 'chat.tar.gz', bytes: POSTED_BYTES }));
+        await settled();
+
+        // Stringify would leave an object keyed by index.
+        expect(seen).toBeInstanceOf(Uint8Array);
+        expect(Array.from(seen as Uint8Array)).toEqual(Array.from(POSTED_BYTES));
         channel.destroy();
     });
 });
