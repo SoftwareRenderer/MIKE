@@ -42,6 +42,7 @@ func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 		{"focus_on_messages is a string", `{"focus_on_messages":"yes"}`},
 		{"reclaim_idle_sandbox is a string", `{"reclaim_idle_sandbox":"yes"}`},
 		{"loop_breaker is a string", `{"loop_breaker":"yes"}`},
+		{"unpin_llm_slots is a string", `{"unpin_llm_slots":"yes"}`},
 		{"default_max_failed_turns is a string", `{"default_max_failed_turns":"many"}`},
 		{"default_auto_summarize_threshold is a string", `{"default_auto_summarize_threshold":"half"}`},
 		// A default nothing dispatches on would be echoed back by the UI and ignored, so it is refused
@@ -183,7 +184,7 @@ func TestPUTConfig_AbsentFieldsKeepStoredValues(t *testing.T) {
 		"default_auto_summarize_threshold":42,"hide_model_badge":true,
 		"run_siblings_parallel":true,"sort_oldest_first":true,"auto_maximize_chat_mobile":false,
 		"collapse_reasoning":true,"focus_on_messages":true,
-		"reclaim_idle_sandbox":true,"loop_breaker":true}`
+		"reclaim_idle_sandbox":true,"loop_breaker":true,"unpin_llm_slots":true}`
 	if w := putConfigRaw(t, cs, seed); w.Code != http.StatusOK {
 		t.Fatalf("seed PUT: status %d body %s", w.Code, w.Body.String())
 	}
@@ -278,5 +279,6 @@ func sameConfigExcept(a, b *types.Config, ignore ...string) bool {
 		eqBoolPtr("focus_on_messages", a.FocusOnMessages, b.FocusOnMessages) &&
 		eqBoolPtr("reclaim_idle_sandbox", a.ReclaimIdleSandbox, b.ReclaimIdleSandbox) &&
 		eqBoolPtr("loop_breaker", a.LoopBreaker, b.LoopBreaker) &&
+		eqBoolPtr("unpin_llm_slots", a.UnpinLLMSlots, b.UnpinLLMSlots) &&
 		len(a.Providers) == len(b.Providers)
 }

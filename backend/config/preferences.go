@@ -303,6 +303,11 @@ var (
 		get: func(c *types.Config) *bool { return c.LoopBreaker },
 		set: func(c *types.Config, v *bool) { c.LoopBreaker = v },
 	}
+	prefUnpinLLMSlots = flagPref{
+		key: "unpin_llm_slots",
+		get: func(c *types.Config) *bool { return c.UnpinLLMSlots },
+		set: func(c *types.Config, v *bool) { c.UnpinLLMSlots = v },
+	}
 	prefShortcuts = shortcutsPref{
 		key: "keyboard_shortcuts",
 		get: func(c *types.Config) *types.KeyboardShortcuts { return c.KeyboardShortcuts },
@@ -318,7 +323,7 @@ var (
 		prefDefaultAutoCommit, prefDefaultAutoMerge, prefDefaultSubtasksAutoMerge,
 		prefDefaultOperatingMode, prefDefaultMaxFailedTurns, prefDefaultAutoSummarizeThreshold,
 		prefHideModelBadge, prefUpdateCheckEnabled, prefRunSiblingsParallel, prefSortOldestFirst,
-		prefAutoMaximizeChatMobile, prefCollapseReasoning, prefFocusOnMessages, prefReclaimIdleSandbox, prefLoopBreaker, prefShortcuts,
+		prefAutoMaximizeChatMobile, prefCollapseReasoning, prefFocusOnMessages, prefReclaimIdleSandbox, prefLoopBreaker, prefUnpinLLMSlots, prefShortcuts,
 	}
 
 	// configRowKeys are the rows one full config read fetches in a single query. It comes from the

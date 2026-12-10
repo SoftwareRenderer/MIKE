@@ -448,8 +448,9 @@ and each is a 400 naming itself when absent, wrongly typed, or negative.
 
 `POST /api/projects/{projectID}/tasks/{taskID}/prioritize` moves that task to the front of the provider
 queue it is waiting in for a running-task slot, and answers `{"promoted": true|false}`. The false is the
-queue's answer, not a fault: the task may already hold its slot, or wait on the memory budget, which no
-click reorders. `backend/api/task.go:HandlePrioritize` reads the queue through
+queue's answer, not a fault. The task may already hold its slot, or wait on the memory budget, which no
+click reorders. With `unpin_llm_slots` on there is no such queue at all: the wait has moved to the
+per-request gate, where a waiting run is `running`, so the client never offers the button. `backend/api/task.go:HandlePrioritize` reads the queue through
 `exec.TaskExecutor.PrioritizeQueuedTask`, which knows a task's waiter only while that wait lasts — the
 queue lives in memory, so a restart returns it to arrival order and no column records the request.
 Nothing is broadcast: the queue position the task's own stream reports every second is what tells every

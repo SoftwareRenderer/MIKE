@@ -64,6 +64,7 @@
     let defaultAutoSummarizeThreshold = $state(90);
     let runSiblingsParallel = $state(false);
     let reclaimIdleSandbox = $state(false);
+    let unpinLLMSlots = $state(false);
     let loopBreaker = $state(false);
     // Keyboard shortcut bindings (undefined = default, "" = disabled). The Save payload always sends both
     // bindings, because an absent one resets to the default.
@@ -239,6 +240,7 @@
             defaultAutoSummarizeThreshold = config.default_auto_summarize_threshold ?? 90;
             runSiblingsParallel = config.run_siblings_parallel ?? false;
             reclaimIdleSandbox = config.reclaim_idle_sandbox ?? false;
+            unpinLLMSlots = config.unpin_llm_slots ?? false;
             loopBreaker = config.loop_breaker ?? false;
             keyboardCreateTask = config.keyboard_shortcuts?.create_task;
             keyboardCreateTaskSubmit = config.keyboard_shortcuts?.create_task_submit;
@@ -733,6 +735,7 @@
                 default_auto_summarize_threshold: defaultAutoSummarizeThreshold,
                 run_siblings_parallel: runSiblingsParallel,
                 reclaim_idle_sandbox: reclaimIdleSandbox,
+                unpin_llm_slots: unpinLLMSlots,
                 loop_breaker: loopBreaker,
                 hide_model_badge: hideModelBadge,
                 sort_oldest_first: sortOldestFirst,
@@ -1005,6 +1008,7 @@
                 bind:defaultAutoSummarizeThreshold
                 bind:runSiblingsParallel
                 bind:reclaimIdleSandbox
+                bind:unpinLLMSlots
                 bind:loopBreaker
                 originBranch={appStore.selectedProject?.origin_branch || 'main'}
                 onDirty={markDirty}

@@ -312,6 +312,9 @@ export interface Config {
     // Recovery from a run that reached its consecutive-failed-turn limit: the failed call and the turns
     // after it are cut, then "Proceed" is sent. Default off.
     loop_breaker?: boolean;
+    // A running task reaches its provider without reserving one of that provider's concurrency slots for
+    // its whole run. Default off, which keeps a slot pinned to the task.
+    unpin_llm_slots?: boolean;
     tls_ca_available?: boolean; // server runs its own cert signed by its local CA → GET /api/tls/ca offers it
     // The ceiling everything MIKE started shares, in megabytes. memory_total_mb is the installed RAM it
     // was computed from and memory_budget_pct the configured percentage. Absent or 0 when the gate is off.

@@ -137,7 +137,11 @@ type Config struct {
 	ReclaimIdleSandbox *bool `json:"reclaim_idle_sandbox,omitzero"`
 	// LoopBreaker recovers from a run that reached its consecutive-failed-turn limit instead of stopping
 	// it: cut the failed call and the turns after it, then send "Proceed". Nil = off.
-	LoopBreaker       *bool              `json:"loop_breaker,omitzero"`
+	LoopBreaker *bool `json:"loop_breaker,omitzero"`
+	// UnpinLLMSlots lets a running task reach its provider without holding one of that provider's
+	// concurrency slots for the whole run; only the per-request gate is left to bound it. Nil = off,
+	// which keeps the slot pinned to the task. backend/exec/task_gate.go.
+	UnpinLLMSlots     *bool              `json:"unpin_llm_slots,omitzero"`
 	KeyboardShortcuts *KeyboardShortcuts `json:"keyboard_shortcuts,omitzero"`
 	// MCPServers is the registered MCP registry with every header value masked: GetConfig hands out no
 	// plaintext secret. The code that dials a server asks for OpenMCPServers instead.
