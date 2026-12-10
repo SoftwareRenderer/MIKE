@@ -20,15 +20,8 @@ const installationSaltBytes = 16
 // InstallationSalt returns the salt the process's data key is derived from, writing a fresh one on
 // first use.
 func (s *Store) InstallationSalt() ([]byte, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	var raw string
-	err := s.db.QueryRow(`SELECT value FROM config WHERE key = ?`, installationSaltKey).Scan(&raw)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		raw = ""
-	case err != nil:
+	raw, err := s.GetConfigValue(installationSaltKey)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("read installation salt: %w", err)
 	}
 	if raw != "" {
@@ -44,8 +37,7 @@ func (s *Store) InstallationSalt() ([]byte, error) {
 		return nil, fmt.Errorf("generate installation salt: %w", err)
 	}
 	// OR IGNORE, not REPLACE: the first salt is the only one that can open what follows.
-	if _, err := s.db.Exec(`INSERT OR IGNORE INTO config (key, value) VALUES (?, ?)`,
-		installationSaltKey, base64.StdEncoding.EncodeToString(salt)); err != nil {
+	if err := s.insertConfigIfAbsent(installationSaltKey, base64.StdEncoding.EncodeToString(salt)); err != nil {
 		return nil, fmt.Errorf("store installation salt: %w", err)
 	}
 	return salt, nil
@@ -94,6 +86,15 @@ func (s *Store) GetConfigValue(key string) (string, error) {
 	return "", err
 }
 
+// insertConfigIfAbsent writes a config row only when no row holds that key. One statement, so it needs
+// no Store.tx.
+func (s *Store) insertConfigIfAbsent(key, value string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO config (key, value) VALUES (?, ?)`, key, value)
+	return err
+}
+
 // SetConfigValue sets or updates a config value.
 func (s *Store) SetConfigValue(key, value string) error {
 	s.mu.Lock()
@@ -106,6 +107,7 @@ func (s *Store) SetConfigValue(key, value string) error {
 }
 
 // ConfigGeneration counts writes to the config table made through SetConfigValue, so a consumer that
-// caches a parsed config compares this instead of re-reading. The migration stamps are the only other
-// writers, and they run before any consumer exists.
+// caches a parsed config compares this instead of re-reading. The migration stamps and the
+// installation-salt seed write the table without bumping it, and both run before any consumer exists, so
+// neither can leave a cache holding a value it never saw.
 func (s *Store) ConfigGeneration() uint64 { return s.configGen.Load() }
