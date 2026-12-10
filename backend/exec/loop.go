@@ -814,9 +814,7 @@ idleWait:
 			lc.summarizedAtLen = len(lc.messages)
 			queuedNow, _ := te.store.GetLastUserMessageInThread(queuedThread)
 			hasQueuedInput := queuedNow != "" && queuedNow != queuedBefore
-			setup.task.Summarizing = false
-			_ = te.store.SetTaskSummarizing(setup.task.ID, false)
-			te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+			setSummarizing(te.store, te.appStreamMgr, setup.projectID, setup.task, false, false)
 			if !hasQueuedInput {
 				// No new user input: stay idle, and do not call the LLM with just the summary. An idle task
 				// already gave its slot back when it went idle, so this release answers nothing.
