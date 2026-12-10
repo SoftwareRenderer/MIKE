@@ -11,7 +11,7 @@
     import { bracketMatching, foldGutter, indentOnInput, foldKeymap, defaultHighlightStyle, syntaxHighlighting, indentUnit } from '@codemirror/language';
     import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
     import { LSPClient, serverCompletion, signatureHelp, serverDiagnostics, formatKeymap, renameKeymap, findReferencesKeymap } from '@codemirror/lsp-client';
-    import { lspDefinitionActions } from '$lib/utils/lsp-hover-actions';
+    import { lspDefinitionActions, failureSentence } from '$lib/utils/lsp-hover-actions';
     import { isInsideWorkspace, relativeToRoot, type DefinitionTarget } from '$lib/utils/lsp-definition';
     import { requestLSPChannel, type LSPTransportOptions, type VirtualTransport } from '$lib/utils/lsp-connection-manager';
     import { lspClientConfig } from '$lib/utils/lsp-client-config';
@@ -222,6 +222,15 @@
     let lspTransport: VirtualTransport | null = null;
     let lspReady = $state(false);
     let lspConnecting = $state(false); // prevents duplicate connections
+    /** The backend said this channel has no language server. Only a new channel brings one back, and
+     *  `client.connected` cannot say so: the shared socket outlives any one language server. */
+    let lspServerGone = $state(false);
+    /** Which channel this editor's channel callbacks belong to; every connect takes the next number. */
+    let lspChannelEpoch = 0;
+    /** Recoveries since this file's server last answered anything. Each chase starts another container, so a
+     *  server that dies again is reported rather than chased. Nothing waits on this count. */
+    let lspReconnects = 0;
+    const maxLSPReconnects = 3;
     let lspError = $state('');
     let lspLanguage = $state(''); // language name for display (e.g., "Go", "TypeScript")
     let lspServerName = $state(''); // server name from LSP (e.g., "gopls")
@@ -447,6 +456,7 @@
         if (lspSymbols !== null) {
             clearSymbolRetry();
             symbolRetries = 0;
+            lspReconnects = 0;
             symbolsAnsweredFor =
                 lspClient && fileUri ? { uri: fileUri, doc: view.state.doc, client: lspClient, symbols: lspSymbols } : null;
         }
@@ -876,6 +886,7 @@
         lspReady = false;
         lspError = '';
         lspWorkspace = '';
+        lspReconnects = 0;
         destroyView();
         editorReady = false;
         editorCreating = false;
@@ -1566,14 +1577,18 @@
         keymap.of([...formatKeymap, ...renameKeymap, ...findReferencesKeymap]),
     ];
 
-    /** The callbacks every LSP channel this editor opens answers to; `onReady` is a thunk because
-     * the resolver belongs to the connect call. */
-    const lspChannelOptions = (workspace: string, filePath: string, onReady: () => void): LSPTransportOptions => ({
+    /** The callbacks every LSP channel this editor opens answers to. `onReady` is a thunk because the
+     *  resolver belongs to the connect call; `channelEpoch` says which connect asked for this channel, so a
+     *  refusal that arrives after the editor moved on is ignored. */
+    const lspChannelOptions = (workspace: string, filePath: string, onReady: () => void, channelEpoch: number): LSPTransportOptions => ({
         workspace,
         filePath,
         onDisconnected: () => {
             lspReady = false;
             lspWorkspace = ''; // clear workspace on disconnect
+        },
+        onServerGone: () => {
+            if (channelEpoch === lspChannelEpoch) lspServerGone = true;
         },
         onServerInfo: (name, version) => {
             lspServerName = name;
@@ -1606,6 +1621,13 @@
             },
         });
 
+    /** settleReady waits for the backend's `$/lspReady`, 5s at most. On timeout the editor proceeds anyway:
+     *  the server answered `initialize`, so only the notification is missing. */
+    async function settleReady(readyPromise: Promise<void>): Promise<void> {
+        await Promise.race([readyPromise, new Promise<void>(resolve => setTimeout(resolve, 5000))]);
+        if (!lspReady) lspReady = true;
+    }
+
     // The effect re-runs when an extension is loaded, which is when a language server can appear.
     $effect(() => {
         const _extCount = extensionManager.state.extensions.length;
@@ -1625,30 +1647,22 @@
 
             lspConnecting = true;
             lspReady = false;
+            const channelEpoch = ++lspChannelEpoch;
             fileUri = `file://${lspFilePath}`;
             try {
-                // Resolved when the backend sends the $server/lspReady notification.
-                let resolveReady: () => void;
-                const readyPromise = new Promise<void>(resolve => { resolveReady = resolve; });
+                const ready = Promise.withResolvers<void>();
 
                 // The shared connection manager hands out the transport: all editors in one workspace
                 // share one WebSocket.
-                const virtTransport = await requestLSPChannel(lspChannelOptions(wsRoot!, lspFilePath, () => resolveReady()));
+                const virtTransport = await requestLSPChannel(lspChannelOptions(wsRoot!, lspFilePath, () => ready.resolve(), channelEpoch));
                 lspTransport = virtTransport;
 
                 lspClient = new LSPClient(lspClientConfigFor(wsRoot!));
 
                 await lspClient.connect(virtTransport).initializing;
 
-                // The wait is bounded at 5s so a backend that never sends the notification still lets
-                // the editor proceed.
-                await Promise.race([
-                    readyPromise,
-                    new Promise<void>(resolve => setTimeout(resolve, 5000)),
-                ]);
-                if (!lspReady) {
-                    lspReady = true; // fallback for old backend
-                }
+                await settleReady(ready.promise);
+                lspServerGone = false;
                 lspWorkspace = wsRoot!; // track which workspace we're connected to
                 // The sandboxed LSP server outlives this client. A previous client may have left this
                 // URI open with other content (its didClose was lost when its transport dropped), and
@@ -1679,7 +1693,8 @@
                 // rather than at the next selection change or edit.
                 extractSymbols();
             } catch (e) {
-                lspError = String(e);
+                // A JSON-RPC refusal is a plain object, which `String` prints as `[object Object]`.
+                lspError = failureSentence(e);
                 console.warn('[lsp] connection failed:', e);
             } finally {
                 lspConnecting = false;
@@ -1689,30 +1704,42 @@
         initLSP();
     });
 
-    // Reconnection, taken when the client is disconnected and the editor is visible. With shared
-    // connections, reconnection asks the manager for a new virtual transport.
+    // Reconnection, taken when the editor is visible and its client is disconnected, or when the backend
+    // said this channel has no language server. `lspServerGone` is the trigger no client can raise itself.
     $effect(() => {
         const client = lspClient;
         const wsRoot = treeHostRoot;
         const editorView = view;
+        const refused = lspServerGone;
 
         if (!client || !editorView || !wsRoot || !lspAvailable) return;
-        if (lspReady || client.connected || lspConnecting) return;
+        if (lspConnecting) return;
+        if (!refused && (lspReady || client.connected)) return;
+        if (refused && lspReconnects >= maxLSPReconnects) {
+            // The footer's sentence names an action the person can take: `loadFile` restarts the count.
+            lspServerGone = false;
+            lspError = t('lsp.serverKeptStopping');
+            console.warn(`[lsp] stopped recovering the language server for ${filePath}: ` +
+                `${maxLSPReconnects} servers went away without answering`);
+            return;
+        }
+        if (refused) lspReconnects++;
 
         async function reconnectLSP() {
             lspConnecting = true;
             lspReady = false;
+            lspServerGone = false;
+            lspError = '';
+            const channelEpoch = ++lspChannelEpoch;
             try {
-                // Resolved when the backend sends the $server/lspReady notification.
-                let resolveReady: () => void;
-                const readyPromise = new Promise<void>(resolve => { resolveReady = resolve; });
+                const ready = Promise.withResolvers<void>();
 
                 // The old transport goes back to the manager and a new one is asked for.
                 lspTransport?.release();
                 lspTransport = null;
                 client?.disconnect();
 
-                const virtTransport = await requestLSPChannel(lspChannelOptions(wsRoot!, lspFilePath, () => resolveReady()));
+                const virtTransport = await requestLSPChannel(lspChannelOptions(wsRoot!, lspFilePath, () => ready.resolve(), channelEpoch));
                 lspTransport = virtTransport;
 
                 const newClient = new LSPClient(lspClientConfigFor(wsRoot!));
@@ -1720,14 +1747,7 @@
 
                 await newClient.connect(virtTransport).initializing;
 
-                // The wait for the backend's $server/lspReady notification.
-                await Promise.race([
-                    readyPromise,
-                    new Promise<void>(resolve => setTimeout(resolve, 5000)),
-                ]);
-                if (!lspReady) {
-                    lspReady = true; // fallback for old backend
-                }
+                await settleReady(ready.promise);
                 lspWorkspace = wsRoot!;
 
                 // Same stale-document guard as the initial connect.
@@ -1743,6 +1763,7 @@
                     });
                 }
             } catch (e) {
+                lspError = failureSentence(e);
                 console.warn('[lsp] reconnection failed:', e);
             } finally {
                 lspConnecting = false;

@@ -2336,6 +2336,7 @@ const catalog = {
     'lsp.websocketFailed': 'LSP WebSocket failed',
     'lsp.websocketError': 'LSP WebSocket error',
     'lsp.symbolTimeout': 'LSP symbol request timeout',
+    'lsp.serverKeptStopping': 'The language server for this file stopped repeatedly; reopen the file to try again',
     'lsp.goToDefinition': 'Go to Definition',
     'lsp.hoverWaiting': 'Waiting for {server}…',
     'lsp.hoverBusy': '{server}: {doing}',
