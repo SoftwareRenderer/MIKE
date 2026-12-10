@@ -54,6 +54,8 @@ const toolCallLongRunning = loadFixture('tool_call_long_running');
 const toolCallLongArgsSleep = loadFixture('tool_call_long_args_sleep');
 const toolCallSlow = loadFixture('tool_call_slow');
 const toolCallSandboxMemhog = loadFixture('tool_call_sandbox_memhog');
+const toolCallAskQuestion = loadFixture('tool_call_ask_question');
+const answerQuestionLong = loadFixture('answer_question_long');
 
 let requestCount = 0;
 let loopToolCount = 0;  // per-scenario counter for tool loop test
@@ -177,6 +179,8 @@ const FIXTURES_BY_NAME = {
     tool_call_streaming: [toolCallStreaming, 1],
     tool_call_fail: [toolCallFail, 1],
     tool_call_loop: [toolCallLoop, 1],
+    // The subtask's question that the parent's context answers.
+    tool_call_ask_question: [toolCallAskQuestion, 1],
     text_response_reasoning: [textResponseReasoning, 1],
     // A collapsed turn is only observable while its count stream is in flight, and at 1ms the whole turn is
     // over before a screen can be read. Same chunks, one chunk per 100ms.
@@ -235,6 +239,12 @@ function selectResponse(parsed) {
     // Whether the conversation already contains tool results (used by plan-mode
     // routing below and by the tool-result routing further down).
     const hasToolResults = messages.some(m => m.role === 'tool');
+
+    // The call that answers a subtask's question from its parent's context, keyed on the sentence
+    // prompts/answer_question_user.tmpl opens its user message with — which a translation pack rewrites.
+    if (/^answer the following questions:/i.test(lastUserMsg)) {
+        return { chunks: answerQuestionLong, chunkDelay: 1 };
+    }
 
     const pin = lastUserMsg.match(/llm-fixture:([a-z0-9_-]+)/);
     if (pin) {
@@ -498,6 +508,8 @@ const server = http.createServer((req, res) => {
                                     chunks === toolCallSandboxSleep ? 'tool_call_sandbox_sleep' :
                                     chunks === toolCallSandboxMemhog ? 'tool_call_sandbox_memhog' :
                                     chunks === toolCallLongArgsSleep ? 'tool_call_long_args_sleep' :
+                                    chunks === toolCallAskQuestion ? 'tool_call_ask_question' :
+                                    chunks === answerQuestionLong ? 'answer_question_long' :
                                     chunks === toolCallComplete ? 'tool_call_complete' :
                                     chunks === toolCallReadFile ? 'tool_call_read_file' :
                                     chunks === textResponseSlow ? 'text_slow' :

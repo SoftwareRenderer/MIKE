@@ -1,0 +1,56 @@
+[
+  {
+    "choices": [
+      {
+        "delta": {
+          "content": "1) Ride the existing adapter and add the event kind beside it. "
+        },
+        "finish_reason": null
+      }
+    ]
+  },
+  {
+    "choices": [
+      {
+        "delta": {
+          "content": "That adapter already owns the wire, the reconnect path and the row identity the conversation reads, so a second one would duplicate all three and leave two places to keep agreeing on every frame shape. The parent settled this when it asked for the transcript to arrive in order: an added kind costs one case in the event switch, while a second adapter costs a migration of every stored row."
+        },
+        "finish_reason": null
+      }
+    ]
+  },
+  {
+    "choices": [
+      {
+        "delta": {
+          "content": " Add the kind, extend the switch, and keep the adapter count at one. AUTO-ANSWER-TAIL"
+        },
+        "finish_reason": null
+      }
+    ]
+  },
+  {
+    "choices": [
+      {
+        "delta": {},
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 90,
+      "completion_tokens": 120,
+      "total_tokens": 210,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    },
+    "timings": {
+      "prompt_ms": 300,
+      "predicted_ms": 400,
+      "prompt_per_token_ms": 0,
+      "predicted_per_token_ms": 0,
+      "prompt_per_second": 0,
+      "predicted_per_second": 0
+    }
+  }
+]
