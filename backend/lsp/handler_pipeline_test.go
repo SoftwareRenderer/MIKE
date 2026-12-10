@@ -231,8 +231,9 @@ func sendDidOpen(t *testing.T, c *testClient) {
 }
 
 // quiet reports whether anything arrives within 400ms.
-func quiet(c *testClient) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+func quiet(t *testing.T, c *testClient) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
 	defer cancel()
 	_, _, err := c.conn.Read(ctx)
 	return err != nil
@@ -347,7 +348,7 @@ func TestRequestsStillQueuedAreAnsweredWhenTheWorkspaceIsDropped(t *testing.T) {
 	}
 	// Exactly once. Last assertion because a read that runs out of its own deadline hangs up the
 	// socket.
-	if !quiet(client) {
+	if !quiet(t, client) {
 		t.Fatal("a request in a dropped workspace was answered twice")
 	}
 }
@@ -385,7 +386,7 @@ func TestAFullOutboundQueueEndsItsSessionAlone(t *testing.T) {
 	}
 
 	// The socket ended, so the client resyncs instead of believing it is current.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	if _, _, err := peerConn.Read(ctx); err == nil {
 		t.Fatal("the session that stopped reading left its socket open")
@@ -420,7 +421,7 @@ func quietPair(t *testing.T) (*websocket.Conn, *websocket.Conn) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	peer, _, err := websocket.Dial(ctx, "ws://"+strings.TrimPrefix(srv.URL, "http://")+"/quiet", nil)
 	if err != nil {

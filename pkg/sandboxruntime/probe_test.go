@@ -79,7 +79,7 @@ func TestProbeSandboxRefusesAStorageThatWillNotInitialise(t *testing.T) {
 			`"Error: 'overlay' is not supported over overlayfs, a mount_program is required: backing file system is unsupported for this graph driver"`,
 		"125")
 
-	err := NewRuntimeWithBoot(Boot{}).ProbeSandbox(context.Background(), "docker.io/library/ubuntu:latest")
+	err := NewRuntimeWithBoot(Boot{}).ProbeSandbox(t.Context(), "docker.io/library/ubuntu:latest")
 	if err == nil {
 		t.Fatal("ProbeSandbox = nil on a host whose storage cannot initialise")
 	}
@@ -97,7 +97,7 @@ func TestProbeSandboxRefusesAStorageThatWillNotInitialise(t *testing.T) {
 func TestProbeSandboxUsableWhenOnlyTheImageIsMissing(t *testing.T) {
 	stubPodman(t, `"Error: docker.io/library/ubuntu:latest: image not known"`, "125")
 
-	if err := NewRuntimeWithBoot(Boot{}).ProbeSandbox(context.Background(), "docker.io/library/ubuntu:latest"); err != nil {
+	if err := NewRuntimeWithBoot(Boot{}).ProbeSandbox(t.Context(), "docker.io/library/ubuntu:latest"); err != nil {
 		t.Errorf("ProbeSandbox = %v with a missing image, want nil (the sandbox itself worked)", err)
 	}
 }
@@ -107,7 +107,7 @@ func TestProbeSandboxStartsAndRemovesItsOwnContainer(t *testing.T) {
 	calls := stubPodman(t, `""`, "0")
 
 	rt := NewRuntimeWithBoot(Boot{})
-	if err := rt.ProbeSandbox(context.Background(), "docker.io/library/ubuntu:latest"); err != nil {
+	if err := rt.ProbeSandbox(t.Context(), "docker.io/library/ubuntu:latest"); err != nil {
 		t.Fatalf("ProbeSandbox = %v with a healthy stub, want nil", err)
 	}
 
@@ -139,7 +139,7 @@ func TestProbeSandboxStartsAndRemovesItsOwnContainer(t *testing.T) {
 // A cancelled caller bounds the child, not only its output pipes (AGENTS.md → Known Gaps).
 func TestProbeSandboxStopsWhenItsContextIsGone(t *testing.T) {
 	stubPodman(t, `""`, "0")
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	err := NewRuntimeWithBoot(Boot{}).ProbeSandbox(ctx, "docker.io/library/ubuntu:latest")

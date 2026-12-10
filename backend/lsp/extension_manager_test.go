@@ -253,7 +253,7 @@ func TestExtensionLSPManager_GetOrCreate_NoExtension(t *testing.T) {
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
 	mgr := NewExtensionLSPManager(store, sandbox, nil)
 
-	_, err := mgr.GetOrCreate(context.Background(), "/tmp/workspace", "go")
+	_, err := mgr.GetOrCreate(t.Context(), "/tmp/workspace", "go")
 	if err == nil {
 		t.Error("GetOrCreate() = nil, want error (no extension)")
 	}
@@ -275,7 +275,7 @@ func TestExtensionLSPManager_GetOrCreate_ContextCancelled(t *testing.T) {
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
 	mgr := NewExtensionLSPManager(store, sandbox, nil)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	done := make(chan error, 1)

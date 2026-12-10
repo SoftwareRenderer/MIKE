@@ -1,7 +1,6 @@
 package git
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -104,7 +103,7 @@ func TestCloneAnswersWatchedAndUnwatchedCallers(t *testing.T) {
 				progress = nil
 				phase = nil
 			}
-			out, err := CloneContext(context.Background(), tc.src(t), dst, progress, phase)
+			out, err := CloneContext(t.Context(), tc.src(t), dst, progress, phase)
 			if err != nil {
 				t.Fatalf("clone: %v (output: %s)", err, out)
 			}
@@ -223,7 +222,7 @@ func TestClone_Error(t *testing.T) {
 	tmp := t.TempDir()
 	missing := filepath.Join(tmp, "does-not-exist")
 
-	out, err := CloneContext(context.Background(), missing, filepath.Join(tmp, "dst"), nil, nil)
+	out, err := CloneContext(t.Context(), missing, filepath.Join(tmp, "dst"), nil, nil)
 	if err == nil {
 		t.Fatal("expected error cloning a missing source")
 	}

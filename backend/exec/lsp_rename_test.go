@@ -82,7 +82,7 @@ func TestHandleLSPRename_AppliesAllFiles(t *testing.T) {
 	te.lspMgr = fake
 	read, write := osReadWrite(ws)
 
-	result, err := te.tools.handleLSPRename(context.Background(), renameArgs(), ws, read, write)
+	result, err := te.tools.handleLSPRename(t.Context(), renameArgs(), ws, read, write)
 	if err != nil {
 		t.Fatalf("handleLSPRename: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestHandleLSPRename_NullAnswerSettlesIt(t *testing.T) {
 			te.lspMgr = fake
 			read, write := osReadWrite(ws)
 
-			result, err := te.tools.handleLSPRename(context.Background(), renameArgs(), ws, read, write)
+			result, err := te.tools.handleLSPRename(t.Context(), renameArgs(), ws, read, write)
 			if err != nil {
 				t.Fatalf("a null answer should be an informative result, not an error: %v", err)
 			}
@@ -195,7 +195,7 @@ func TestHandleLSPRename_LSPError(t *testing.T) {
 	te.lspMgr = fake
 	read, write := osReadWrite(ws)
 
-	_, err := te.tools.handleLSPRename(context.Background(), renameArgs(), ws, read, write)
+	_, err := te.tools.handleLSPRename(t.Context(), renameArgs(), ws, read, write)
 	if err == nil {
 		t.Fatal("expected error for LSP error envelope")
 	}
@@ -230,7 +230,7 @@ func TestHandleLSPRename_OutsideWorkspace(t *testing.T) {
 	te.lspMgr = fake
 	read, write := osReadWrite(ws)
 
-	_, err := te.tools.handleLSPRename(context.Background(), renameArgs(), ws, read, write)
+	_, err := te.tools.handleLSPRename(t.Context(), renameArgs(), ws, read, write)
 	if err == nil {
 		t.Fatal("expected error for edit target outside workspace")
 	}
@@ -246,7 +246,7 @@ func TestHandleLSPRename_SymbolNotFound(t *testing.T) {
 	te := newBareTestExecutor(t)
 	te.lspMgr = &fakeLSPManager{enabled: true}
 	read, write := osReadWrite(ws)
-	result, err := te.tools.handleLSPRename(context.Background(), renameArgs(), ws, read, write)
+	result, err := te.tools.handleLSPRename(t.Context(), renameArgs(), ws, read, write)
 	if err != nil {
 		t.Fatalf("missing symbol should be informative, not an error: %v", err)
 	}

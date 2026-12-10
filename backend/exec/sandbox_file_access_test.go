@@ -76,7 +76,7 @@ func TestSandboxedTaskWithoutBridgeRefusesEveryHostTool(t *testing.T) {
 			task := makeTestTask(t, te.store, fmt.Sprintf("proj-hostguard-%d", i), fmt.Sprintf("task-hostguard-%d", i))
 
 			target := tc.target(worktree, outside)
-			result, ok := te.executeTool(context.Background(), tc.tool, tc.args(target),
+			result, ok := te.executeTool(t.Context(), tc.tool, tc.args(target),
 				worktree, task, &executionState{sandboxEnabled: true}, nil)
 
 			if ok {
@@ -148,7 +148,7 @@ func TestUnsandboxedTaskReadsWhereThePathNames(t *testing.T) {
 			task := makeTestTask(t, te.store, fmt.Sprintf("proj-hostread-%d", i), fmt.Sprintf("task-hostread-%d", i))
 			args, want := tc.seed(t, worktree)
 
-			result, ok := te.executeTool(context.Background(), "read_file", args, worktree, task, &executionState{}, nil)
+			result, ok := te.executeTool(t.Context(), "read_file", args, worktree, task, &executionState{}, nil)
 			if !ok || result != want {
 				t.Errorf("an unsandboxed task should read any host path, got ok=%v result=%q, want %q", ok, result, want)
 			}
@@ -206,7 +206,7 @@ func TestLSPToolReadsThroughSandboxCallback(t *testing.T) {
 		return []byte("package other\n\nfunc containerSideOnly() {}\n"), nil
 	}
 
-	result, _ := te.executeTool(context.Background(), "lsp_references", map[string]any{
+	result, _ := te.executeTool(t.Context(), "lsp_references", map[string]any{
 		"path":   "../outside.go",
 		"symbol": "hostSideSymbol",
 	}, worktree, task, state, nil)
@@ -233,7 +233,7 @@ func TestLSPToolReadsWorktreeFileWhenUnsandboxed(t *testing.T) {
 	te := newBareTestExecutor(t)
 	te.lspMgr = fake
 
-	result, ok := te.executeTool(context.Background(), "lsp_references", map[string]any{
+	result, ok := te.executeTool(t.Context(), "lsp_references", map[string]any{
 		"path":   "main.go",
 		"symbol": "hostSymbol",
 	}, worktree, &types.Task{}, &executionState{}, nil)

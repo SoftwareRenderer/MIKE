@@ -233,7 +233,7 @@ func TestGenerateCommitMessage_AssistedByFollowsTheProject(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			te, task := commitTrailerExecutor(t, tc.assistedBy, tc.label, tc.callErr)
-			got := te.merge.GenerateCommitMessage(context.Background(), task)
+			got := te.merge.GenerateCommitMessage(t.Context(), task)
 			if !strings.HasPrefix(got, tc.wantPrefix) {
 				t.Fatalf("commit message %q, want it to start with %q", got, tc.wantPrefix)
 			}
@@ -272,7 +272,7 @@ func TestGenerateCommitMessage_SendsTheRenderedTemplate(t *testing.T) {
 		return nil, "Fix the parser flush", nil
 	}
 
-	if got := te.merge.GenerateCommitMessage(context.Background(), task); got != "Fix the parser flush" {
+	if got := te.merge.GenerateCommitMessage(t.Context(), task); got != "Fix the parser flush" {
 		t.Fatalf("commit message %q", got)
 	}
 	if len(sent) != 2 || sent[0].Role != "system" || sent[1].Role != "user" {
@@ -335,7 +335,7 @@ func TestGenerateCommitMessage_ReadsTheWorkAfterTheLastCommit(t *testing.T) {
 		return nil, "Make the ceiling per-provider", nil
 	}
 
-	if got := te.merge.GenerateCommitMessage(context.Background(), task); got != "Make the ceiling per-provider" {
+	if got := te.merge.GenerateCommitMessage(t.Context(), task); got != "Make the ceiling per-provider" {
 		t.Fatalf("commit message %q", got)
 	}
 	if len(sent) != 2 {
@@ -380,7 +380,7 @@ func TestGenerateCommitMessage_BlankWindowAfterTheCommitIsTheTitle(t *testing.T)
 				return nil, "a label from a provider that should not run", nil
 			}
 
-			got := te.merge.GenerateCommitMessage(context.Background(), task)
+			got := te.merge.GenerateCommitMessage(t.Context(), task)
 			if asked {
 				t.Error("a window with nothing after the commit still asked the provider")
 			}

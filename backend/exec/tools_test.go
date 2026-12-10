@@ -73,7 +73,7 @@ func TestExecuteTool_ReadFile_Sandboxed(t *testing.T) {
 		return os.ReadFile(filepath.Join(dir, path))
 	}
 
-	result, ok := te.executeTool(context.Background(), "read_file", map[string]any{"path": "hello.txt"}, dir, &types.Task{}, &executionState{sandboxRead: sandboxRead}, nil)
+	result, ok := te.executeTool(t.Context(), "read_file", map[string]any{"path": "hello.txt"}, dir, &types.Task{}, &executionState{sandboxRead: sandboxRead}, nil)
 	if !ok {
 		t.Fatalf("expected success, got failure: %s", result)
 	}
@@ -96,7 +96,7 @@ func TestExecuteTool_WriteFile_Sandboxed(t *testing.T) {
 		return os.WriteFile(fullPath, []byte(content), 0644)
 	}
 
-	result, ok := te.executeTool(context.Background(), "write_file", map[string]any{
+	result, ok := te.executeTool(t.Context(), "write_file", map[string]any{
 		"path":    "test.txt",
 		"content": "hello sandbox",
 	}, dir, &types.Task{}, &executionState{sandboxWrite: sandboxWrite}, nil)
@@ -128,7 +128,7 @@ func TestExecuteTool_WriteFile_HostFallback(t *testing.T) {
 	te := newBareTestExecutor(t)
 
 	// With no sandboxWrite callback, the write goes to the host.
-	result, ok := te.executeTool(context.Background(), "write_file", map[string]any{
+	result, ok := te.executeTool(t.Context(), "write_file", map[string]any{
 		"path":    "host.txt",
 		"content": "hello host",
 	}, dir, &types.Task{}, &executionState{}, nil)
@@ -163,7 +163,7 @@ func TestExecuteTool_WriteFile_WritesWhereThePathNames(t *testing.T) {
 
 	abs := filepath.Join(base, "absolute", "file.txt")
 	for _, target := range []string{"deep/nested/dir/file.txt", "../escaped/evil.txt", abs} {
-		result, ok := te.executeTool(context.Background(), "write_file", map[string]any{
+		result, ok := te.executeTool(t.Context(), "write_file", map[string]any{
 			"path": target, "content": "written",
 		}, worktree, &types.Task{}, &executionState{}, nil)
 		if !ok {
@@ -228,7 +228,7 @@ func TestExecuteTool_ConversationToolsAnswerTheModel(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			result, ok := te.executeTool(context.Background(), tc.tool, tc.args, "/tmp/worktree", &types.Task{}, &executionState{}, nil)
+			result, ok := te.executeTool(t.Context(), tc.tool, tc.args, "/tmp/worktree", &types.Task{}, &executionState{}, nil)
 			if ok != tc.wantOK {
 				t.Fatalf("ok = %v, want %v (result %q)", ok, tc.wantOK, result)
 			}
@@ -300,7 +300,7 @@ func TestExecuteTool_EditFile(t *testing.T) {
 			}
 			te := newBareTestExecutor(t)
 
-			result, ok := te.executeTool(context.Background(), "edit_file", map[string]any{
+			result, ok := te.executeTool(t.Context(), "edit_file", map[string]any{
 				"path":  "test.txt",
 				"edits": jsontext.Value(tc.edits),
 			}, dir, &types.Task{}, &executionState{}, nil)
@@ -404,7 +404,7 @@ func TestExecuteTool_EditFile_SandboxDelegation(t *testing.T) {
 		{"oldText": "alpha", "newText": "ALPHA"},
 		{"oldText": "gamma", "newText": "GAMMA"},
 	})
-	result, ok := te.executeTool(context.Background(), "edit_file", map[string]any{
+	result, ok := te.executeTool(t.Context(), "edit_file", map[string]any{
 		"path":  "test.txt",
 		"edits": jsontext.Value(editsJSON),
 	}, dir, &types.Task{}, state, nil)
@@ -487,7 +487,7 @@ func TestExecuteTool_CallbackFailureIsTheAnswer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			te := newBareTestExecutor(t)
-			result, ok := te.executeTool(context.Background(), tc.tool, tc.args(dir), dir, &types.Task{}, tc.state(t, dir), nil)
+			result, ok := te.executeTool(t.Context(), tc.tool, tc.args(dir), dir, &types.Task{}, tc.state(t, dir), nil)
 			if ok {
 				t.Fatalf("expected failure, got success: %s", result)
 			}
@@ -529,7 +529,7 @@ func BenchmarkExecuteTool_EditFile(b *testing.B) {
 			b.Fatal(err)
 		}
 		te := newBareTestExecutor(b)
-		result, ok := te.executeTool(context.Background(), "edit_file", map[string]any{
+		result, ok := te.executeTool(b.Context(), "edit_file", map[string]any{
 			"path":  "test.txt",
 			"edits": jsontext.Value(editsJSON),
 		}, dir, &types.Task{}, &executionState{}, nil)
@@ -559,7 +559,7 @@ func TestExecuteTool_EditFile_OutsideWorktreeIsAHostEdit(t *testing.T) {
 		{"oldText": "x", "newText": "y"},
 	})
 
-	result, ok := te.executeTool(context.Background(), "edit_file", map[string]any{
+	result, ok := te.executeTool(t.Context(), "edit_file", map[string]any{
 		"path":  "../victim.txt",
 		"edits": jsontext.Value(editsJSON),
 	}, worktree, &types.Task{}, &executionState{}, nil)
@@ -604,7 +604,7 @@ func TestExecuteTool_EditFile_Sandboxed(t *testing.T) {
 		{"oldText": "original", "newText": "modified"},
 	})
 
-	result, ok := te.executeTool(context.Background(), "edit_file", map[string]any{
+	result, ok := te.executeTool(t.Context(), "edit_file", map[string]any{
 		"path":  "test.txt",
 		"edits": jsontext.Value(editsJSON),
 	}, dir, &types.Task{}, &executionState{sandboxRead: sandboxRead, sandboxWrite: sandboxWrite}, nil)
@@ -657,7 +657,7 @@ func TestExecuteTool_BashStripsANSI(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			te := newBareTestExecutor(t)
-			result, ok := te.executeTool(context.Background(), "bash", map[string]any{
+			result, ok := te.executeTool(t.Context(), "bash", map[string]any{
 				"command": tc.command,
 				"timeout": float64(5),
 			}, t.TempDir(), &types.Task{}, &executionState{}, nil)
@@ -1079,7 +1079,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 			if tc.withOutput {
 				output = func(_, text string) { streamed = append(streamed, text) }
 			}
-			result, ok := te.executeTool(context.Background(), tc.tool, tc.args(dir), dir, &types.Task{}, state, output)
+			result, ok := te.executeTool(t.Context(), tc.tool, tc.args(dir), dir, &types.Task{}, state, output)
 			if !ok {
 				t.Fatalf("expected success after recovery, got failure: %s", result)
 			}
@@ -1114,7 +1114,7 @@ func TestExecuteTool_ReadFile_NoRecoveryOnNonBridgeError(t *testing.T) {
 		},
 	}
 
-	result, ok := te.executeTool(context.Background(), "read_file", map[string]any{"path": "missing.txt"}, "/tmp/worktree", &types.Task{}, state, nil)
+	result, ok := te.executeTool(t.Context(), "read_file", map[string]any{"path": "missing.txt"}, "/tmp/worktree", &types.Task{}, state, nil)
 	if ok {
 		t.Fatalf("expected failure, got success: %s", result)
 	}
@@ -1145,7 +1145,7 @@ func TestExecuteTool_Bash_NoRecoveryOnNonBridgeError(t *testing.T) {
 		},
 	}
 
-	result, ok := te.executeTool(context.Background(), "bash", map[string]any{
+	result, ok := te.executeTool(t.Context(), "bash", map[string]any{
 		"command": "false",
 	}, "/tmp/worktree", &types.Task{}, state, nil)
 	if ok {
@@ -1176,7 +1176,7 @@ func TestExecuteTool_RecoveryReturnsFalse(t *testing.T) {
 		},
 	}
 
-	result, ok := te.executeTool(context.Background(), "read_file", map[string]any{"path": "test.txt"}, "/tmp/worktree", &types.Task{}, state, nil)
+	result, ok := te.executeTool(t.Context(), "read_file", map[string]any{"path": "test.txt"}, "/tmp/worktree", &types.Task{}, state, nil)
 	if ok {
 		t.Fatalf("expected failure when recovery returns false, got success: %s", result)
 	}

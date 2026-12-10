@@ -77,7 +77,7 @@ func TestPrepareAgentProbesAndRefusesTheAdaptersOwnBinary(t *testing.T) {
 	te := newBareTestExecutor(t)
 	te.agentBinaries = prober
 
-	prepared, err := te.prepareAgent(context.Background(), &extensions.Extension{Name: extName},
+	prepared, err := te.prepareAgent(t.Context(), &extensions.Extension{Name: extName},
 		"task-1", t.TempDir(), "kanban-task-1", true)
 
 	if prepared != nil {
@@ -105,7 +105,7 @@ func TestPrepareAgentWithBinaryPresentStartsNothingEarly(t *testing.T) {
 	te := newBareTestExecutor(t)
 	te.agentBinaries = prober
 
-	prepared, err := te.prepareAgent(context.Background(), &extensions.Extension{Name: extName},
+	prepared, err := te.prepareAgent(t.Context(), &extensions.Extension{Name: extName},
 		"task-1", t.TempDir(), "kanban-task-1", true)
 	if err != nil {
 		t.Fatalf("prepareAgent: %v", err)
@@ -132,7 +132,7 @@ func TestPrepareAgentHostModeAsksTheContainerNothing(t *testing.T) {
 	te := newBareTestExecutor(t)
 	te.agentBinaries = prober
 
-	prepared, err := te.prepareAgent(context.Background(), &extensions.Extension{Name: extName},
+	prepared, err := te.prepareAgent(t.Context(), &extensions.Extension{Name: extName},
 		"task-1", t.TempDir(), "kanban-task-1", false)
 	if err != nil {
 		t.Fatalf("prepareAgent: %v", err)
@@ -151,7 +151,7 @@ func TestPrepareAgentWithoutContainerRefuses(t *testing.T) {
 	extName, _ := registerStubAgent(t)
 	te := newBareTestExecutor(t)
 
-	prepared, err := te.prepareAgent(context.Background(), &extensions.Extension{Name: extName},
+	prepared, err := te.prepareAgent(t.Context(), &extensions.Extension{Name: extName},
 		"task-1", t.TempDir(), "kanban-task-1", true)
 	if prepared != nil {
 		prepared.Close()

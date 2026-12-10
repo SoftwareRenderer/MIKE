@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -49,7 +48,7 @@ func claimCode(t *testing.T, p *Passkeys) string {
 // with a code of its own, because a registration is what spends a code.
 func register(t *testing.T, p *Passkeys, tickets *Tickets, host RelyingHost, name string, flags protocol.AuthenticatorFlags) *testwebauthn.Credential {
 	t.Helper()
-	options, ticket, err := p.BeginRegistration(context.Background(), host, claimCode(t, p))
+	options, ticket, err := p.BeginRegistration(t.Context(), host, claimCode(t, p))
 	if err != nil {
 		t.Fatalf("begin registration: %v", err)
 	}
@@ -72,7 +71,7 @@ func register(t *testing.T, p *Passkeys, tickets *Tickets, host RelyingHost, nam
 	if err != nil {
 		t.Fatalf("parse the registration response: %v", err)
 	}
-	if _, err := p.FinishRegistration(context.Background(), host, ticket, registration, name); err != nil {
+	if _, err := p.FinishRegistration(t.Context(), host, ticket, registration, name); err != nil {
 		t.Fatalf("finish registration: %v", err)
 	}
 	return credential
@@ -81,7 +80,7 @@ func register(t *testing.T, p *Passkeys, tickets *Tickets, host RelyingHost, nam
 // assertCredential runs both halves of a sign-in.
 func assertCredential(t *testing.T, p *Passkeys, tickets *Tickets, host RelyingHost, credential *testwebauthn.Credential, counter uint32, flags protocol.AuthenticatorFlags) error {
 	t.Helper()
-	options, ticket, err := p.BeginAssertion(context.Background(), host)
+	options, ticket, err := p.BeginAssertion(t.Context(), host)
 	if err != nil {
 		return err
 	}
@@ -100,7 +99,7 @@ func assertCredential(t *testing.T, p *Passkeys, tickets *Tickets, host RelyingH
 	if err != nil {
 		return err
 	}
-	_, err = p.FinishAssertion(context.Background(), host, ticket, assertion)
+	_, err = p.FinishAssertion(t.Context(), host, ticket, assertion)
 	return err
 }
 
@@ -143,7 +142,7 @@ func TestNewRelyingHost(t *testing.T) {
 
 func TestRegistrationRegistersAndSignInAccepts(t *testing.T) {
 	p, s, tickets := newTestPasskeys(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if has, err := p.HasPasskeys(ctx); err != nil || has {
 		t.Fatalf("HasPasskeys on an empty install = %v, %v; want false, nil", has, err)
@@ -186,7 +185,7 @@ func TestAssertionRefusesAnotherOrigin(t *testing.T) {
 	flags := protocol.FlagUserPresent | protocol.FlagUserVerified | protocol.FlagAttestedCredentialData
 	credential := register(t, p, tickets, localHost, "laptop", flags)
 
-	options, ticket, err := p.BeginAssertion(context.Background(), localHost)
+	options, ticket, err := p.BeginAssertion(t.Context(), localHost)
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
@@ -204,7 +203,7 @@ func TestAssertionRefusesAnotherOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse the assertion: %v", err)
 	}
-	if _, err := p.FinishAssertion(context.Background(), localHost, ticket, assertion); !errors.Is(err, ErrCeremonyRefused) {
+	if _, err := p.FinishAssertion(t.Context(), localHost, ticket, assertion); !errors.Is(err, ErrCeremonyRefused) {
 		t.Fatalf("an assertion from another origin = %v; want ErrCeremonyRefused", err)
 	}
 }
@@ -268,7 +267,7 @@ func TestCredentialsAreScopedToTheHostTheyWereMintedFor(t *testing.T) {
 	flags := protocol.FlagUserPresent | protocol.FlagUserVerified | protocol.FlagAttestedCredentialData
 	register(t, p, tickets, lan, "desktop", flags)
 
-	if _, _, err := p.BeginAssertion(context.Background(), localHost); !errors.Is(err, ErrNoPasskeyForHost) {
+	if _, _, err := p.BeginAssertion(t.Context(), localHost); !errors.Is(err, ErrNoPasskeyForHost) {
 		t.Fatalf("localhost was offered a credential minted for %s: %v", lan.RPID, err)
 	}
 }
@@ -280,7 +279,7 @@ func TestAssertionRefusesAForeignChallenge(t *testing.T) {
 	credential := register(t, p, tickets, localHost, "laptop",
 		protocol.FlagUserPresent|protocol.FlagUserVerified|protocol.FlagAttestedCredentialData)
 
-	_, ticket, err := p.BeginAssertion(context.Background(), localHost)
+	_, ticket, err := p.BeginAssertion(t.Context(), localHost)
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
@@ -293,7 +292,7 @@ func TestAssertionRefusesAForeignChallenge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse the assertion: %v", err)
 	}
-	if _, err := p.FinishAssertion(context.Background(), localHost, ticket, assertion); !errors.Is(err, ErrCeremonyRefused) {
+	if _, err := p.FinishAssertion(t.Context(), localHost, ticket, assertion); !errors.Is(err, ErrCeremonyRefused) {
 		t.Fatalf("an assertion answering someone else's challenge = %v; want ErrCeremonyRefused", err)
 	}
 }

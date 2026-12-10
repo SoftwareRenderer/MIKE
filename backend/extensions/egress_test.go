@@ -1,7 +1,6 @@
 package extensions
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -42,7 +41,7 @@ func TestEgressAllowsAConfiguredHostWithNoAllowlist(t *testing.T) {
 	defer upstream.Close()
 
 	ext := egressExt(&NetworkConfig{}, nil)
-	result, err := Egress(context.Background(), ext, EgressRequest{
+	result, err := Egress(t.Context(), ext, EgressRequest{
 		URL:          upstream.URL + "/search?q=x",
 		GrantedHosts: []string{hostOf(t, upstream.URL)},
 	})
@@ -65,7 +64,7 @@ func TestEgressRefusesAHostNobodyAllowed(t *testing.T) {
 	defer upstream.Close()
 
 	ext := egressExt(&NetworkConfig{}, nil)
-	_, err := Egress(context.Background(), ext, EgressRequest{URL: upstream.URL})
+	_, err := Egress(t.Context(), ext, EgressRequest{URL: upstream.URL})
 	if !errors.Is(err, ErrEgressForbidden) {
 		t.Fatalf("err = %v, want %v", err, ErrEgressForbidden)
 	}
@@ -74,7 +73,7 @@ func TestEgressRefusesAHostNobodyAllowed(t *testing.T) {
 	}
 
 	// A grant for a different host does not cover this one.
-	if _, err := Egress(context.Background(), ext, EgressRequest{URL: upstream.URL, GrantedHosts: []string{"elsewhere.test"}}); !errors.Is(err, ErrEgressForbidden) {
+	if _, err := Egress(t.Context(), ext, EgressRequest{URL: upstream.URL, GrantedHosts: []string{"elsewhere.test"}}); !errors.Is(err, ErrEgressForbidden) {
 		t.Errorf("err = %v, want the same refusal for a host nobody granted", err)
 	}
 }
@@ -112,12 +111,12 @@ func TestEgressStillHonoursTheManifestAllowlist(t *testing.T) {
 	defer upstream.Close()
 
 	ext := egressExt(&NetworkConfig{AllowedDomains: []string{hostOf(t, upstream.URL)}}, nil)
-	if _, err := Egress(context.Background(), ext, EgressRequest{URL: upstream.URL}); err != nil {
+	if _, err := Egress(t.Context(), ext, EgressRequest{URL: upstream.URL}); err != nil {
 		t.Fatalf("an allowlisted host was refused: %v", err)
 	}
 
 	other := egressExt(&NetworkConfig{AllowedDomains: []string{"api.github.com"}}, nil)
-	if _, err := Egress(context.Background(), other, EgressRequest{URL: upstream.URL}); !errors.Is(err, ErrEgressForbidden) {
+	if _, err := Egress(t.Context(), other, EgressRequest{URL: upstream.URL}); !errors.Is(err, ErrEgressForbidden) {
 		t.Errorf("err = %v, want the allowlist refusal", err)
 	}
 }
@@ -140,7 +139,7 @@ func TestEgressSendsTheDeclaredHeaders(t *testing.T) {
 		"X-Unresolved":  "{{nope}}",
 	}}, map[string]any{"auth_token": "tok"})
 
-	if _, err := Egress(context.Background(), ext, EgressRequest{
+	if _, err := Egress(t.Context(), ext, EgressRequest{
 		URL: upstream.URL, GrantedHosts: []string{hostOf(t, upstream.URL)},
 	}); err != nil {
 		t.Fatalf("egress: %v", err)
@@ -170,7 +169,7 @@ func TestEgressSendsAFormNotAJSONBody(t *testing.T) {
 
 	form := url.Values{"q": {"gVisor"}, "format": {"json"}}
 	ext := egressExt(&NetworkConfig{}, nil)
-	if _, err := Egress(context.Background(), ext, EgressRequest{
+	if _, err := Egress(t.Context(), ext, EgressRequest{
 		URL: upstream.URL, Method: "POST", Form: form, GrantedHosts: []string{hostOf(t, upstream.URL)},
 	}); err != nil {
 		t.Fatalf("egress: %v", err)
@@ -183,7 +182,7 @@ func TestEgressSendsAFormNotAJSONBody(t *testing.T) {
 	}
 
 	// A caller cannot ask for both shapes at once, because neither would reliably win.
-	if _, err := Egress(context.Background(), ext, EgressRequest{
+	if _, err := Egress(t.Context(), ext, EgressRequest{
 		URL: upstream.URL, Method: "POST", Form: form, Body: "raw", GrantedHosts: []string{hostOf(t, upstream.URL)},
 	}); !errors.Is(err, ErrEgressUnusable) {
 		t.Errorf("err = %v, want the both-shapes refusal", err)
@@ -193,14 +192,14 @@ func TestEgressSendsAFormNotAJSONBody(t *testing.T) {
 func TestEgressRefusesUpFront(t *testing.T) {
 	ext := egressExt(&NetworkConfig{AllowedDomains: []string{"x.test"}}, nil)
 
-	if _, err := Egress(context.Background(), ext, EgressRequest{URL: "gopher://x.test:9/x"}); !errors.Is(err, ErrEgressUnusable) {
+	if _, err := Egress(t.Context(), ext, EgressRequest{URL: "gopher://x.test:9/x"}); !errors.Is(err, ErrEgressUnusable) {
 		t.Errorf("a non-http scheme: err = %v", err)
 	}
-	if _, err := Egress(context.Background(), ext, EgressRequest{URL: "not a url at all"}); !errors.Is(err, ErrEgressUnusable) {
+	if _, err := Egress(t.Context(), ext, EgressRequest{URL: "not a url at all"}); !errors.Is(err, ErrEgressUnusable) {
 		t.Errorf("an unparsable url: err = %v", err)
 	}
 	noNetwork := makeTestExt("no-net", "no-net", ExtensionTypeTool)
-	if _, err := Egress(context.Background(), noNetwork, EgressRequest{URL: "https://x.test"}); !errors.Is(err, ErrEgressUnusable) {
+	if _, err := Egress(t.Context(), noNetwork, EgressRequest{URL: "https://x.test"}); !errors.Is(err, ErrEgressUnusable) {
 		t.Errorf("an extension with no network capability: err = %v", err)
 	}
 }
@@ -217,7 +216,7 @@ func TestEgressDoesNotFollowRedirects(t *testing.T) {
 	defer source.Close()
 
 	ext := egressExt(&NetworkConfig{AllowedDomains: []string{hostOf(t, source.URL), hostOf(t, target.URL)}}, nil)
-	result, err := Egress(context.Background(), ext, EgressRequest{URL: source.URL})
+	result, err := Egress(t.Context(), ext, EgressRequest{URL: source.URL})
 	if err != nil {
 		t.Fatalf("egress: %v", err)
 	}
@@ -237,7 +236,7 @@ func TestEgressRefusesAnAddressThatNamesNoHost(t *testing.T) {
 		t.Errorf(`allowHost("") err = %v, want %v`, err, ErrEgressUnusable)
 	}
 	for _, raw := range []string{"http:///x", "http://./x"} {
-		if _, err := Egress(context.Background(), ext, EgressRequest{URL: raw}); !errors.Is(err, ErrEgressUnusable) {
+		if _, err := Egress(t.Context(), ext, EgressRequest{URL: raw}); !errors.Is(err, ErrEgressUnusable) {
 			t.Errorf("Egress(%q) err = %v, want %v", raw, err, ErrEgressUnusable)
 		}
 	}

@@ -2,7 +2,6 @@ package store
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -57,7 +56,7 @@ func dbBytes(t *testing.T, s *Store, dbPath string) []byte {
 // stored digest is not itself a usable credential (a stolen database cannot be replayed).
 func TestSessionStoresHashOnly(t *testing.T) {
 	s, dbPath := newStoreAt(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	const rawToken = "5f4dcc3b5aa765d61d8327deb882cf99a1b0c3f0e9d2b4a5c6d7e8f901234567"
 	csrfToken := "csrf-hash"
@@ -116,7 +115,7 @@ func TestSessionStoresHashOnly(t *testing.T) {
 
 func TestSessionDelete(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	token := "deleteme"
 	if err := s.CreateSession(ctx, NewSession{ID: "sess-2", Token: token, CSRFToken: "csrf-deleteme", ExpiresAt: time.Now().Add(24 * time.Hour)}); err != nil {
@@ -134,7 +133,7 @@ func TestSessionDelete(t *testing.T) {
 
 func TestSessionDeleteExpired(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := s.CreateSession(ctx, NewSession{ID: "sess-expired", Token: "expired-token", CSRFToken: "csrf-expired", ExpiresAt: time.Now().Add(-1 * time.Hour)}); err != nil {
 		t.Fatalf("create expired session: %v", err)
@@ -162,7 +161,7 @@ func TestSessionDeleteExpired(t *testing.T) {
 
 func TestSessionUniqueToken(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	token := "duplicate-token"
 	csrfToken := "csrf-duplicate"
@@ -180,7 +179,7 @@ func TestSessionUniqueToken(t *testing.T) {
 
 func TestSessionLastSeenThrottle(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := s.CreateSession(ctx, NewSession{ID: "sess-seen", Token: "seen-token", CSRFToken: "csrf", ExpiresAt: time.Now().Add(24 * time.Hour)}); err != nil {
 		t.Fatalf("create session: %v", err)
@@ -222,7 +221,7 @@ func TestSessionLastSeenThrottle(t *testing.T) {
 
 func TestSessionListAndDeleteByID(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for _, id := range []string{"s-a", "s-b", "s-c"} {
 		suffix := id[len(id)-1:]

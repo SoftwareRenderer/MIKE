@@ -26,7 +26,7 @@ import (
 // began counts.
 func TestToolCallContextIgnoresAStaleHint(t *testing.T) {
 	t.Parallel()
-	setup := &taskExecSetup{ctx: context.Background(), userMsgChan: make(chan stream.UserMessage, 16), msgWake: make(chan struct{}, 1)}
+	setup := &taskExecSetup{ctx: t.Context(), userMsgChan: make(chan stream.UserMessage, 16), msgWake: make(chan struct{}, 1)}
 	setup.msgWake <- struct{}{}
 
 	toolCtx, cancel := toolCallContext(setup)
@@ -214,7 +214,7 @@ func newInterruptRunWith(t *testing.T, te *TaskExecutor, repoDir, projectID, ini
 	run.worktreePath = worktreePath
 
 	run.llm = newScriptedStreamLLM(t, scripts...)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	run.cancel = cancel
 	run.done = make(chan struct{})
 	run.setup = &taskExecSetup{

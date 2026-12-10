@@ -159,7 +159,7 @@ func (c *testClient) send(t *testing.T, v any) {
 	if err != nil {
 		t.Fatalf("marshal error: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	if err := c.conn.Write(ctx, websocket.MessageText, data); err != nil {
 		t.Fatalf("write error: %v", err)
@@ -182,7 +182,7 @@ func (c *testClient) sendLSP(t *testing.T, v any) {
 // receive reads one JSON message from the server.
 func (c *testClient) receive(t *testing.T) jsontext.Value {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	_, data, err := c.conn.Read(ctx)
 	if err != nil {
@@ -215,7 +215,7 @@ func startTestServer(t *testing.T, handler *LSPHandler) string {
 // connectClient connects a WebSocket client to the test server.
 func connectClient(t *testing.T, url string) *testClient {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	conn, _, err := websocket.Dial(ctx, url+"/api/lsp", nil)
@@ -235,7 +235,7 @@ func subscribeClient(t *testing.T, url string, channelID int64, workspace, file,
 		workspace: workspace,
 		language:  language,
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	conn, _, err := websocket.Dial(ctx, url+"/api/lsp", nil)
@@ -252,9 +252,8 @@ func subscribeClient(t *testing.T, url string, channelID int64, workspace, file,
 			"file":      file,
 		},
 	})
-	time.Sleep(50 * time.Millisecond)
 
-	// The $server/lspReady notification handleSubscription sent.
+	// The $server/lspReady notification handleSubscription sent: the read below waits for it.
 	client.receiveJSON(t)
 
 	return client
@@ -458,7 +457,8 @@ func TestInitializeIsForwardedOnceAndReplayedToEveryClient(t *testing.T) {
 
 // writeInit writes an initialize request and returns the failure instead of reporting it, so the caller
 // can send it from a goroutine the test goroutine joins later.
-func writeInit(c *testClient, id int, workspace, file string) error {
+func writeInit(t *testing.T, c *testClient, id int, workspace, file string) error {
+	t.Helper()
 	data, err := json.Marshal(map[string]any{
 		"jsonrpc":    "2.0",
 		"id":         id,
@@ -472,7 +472,7 @@ func writeInit(c *testClient, id int, workspace, file string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	return c.conn.Write(ctx, websocket.MessageText, data)
 }
@@ -611,7 +611,7 @@ func TestSecondInitializeDuringFirstResponseRouting(t *testing.T) {
 				go func(c *testClient, id int) {
 					defer both.Done()
 					<-start
-					writeErr <- writeInit(c, id, workspace, "main.go")
+					writeErr <- writeInit(t, c, id, workspace, "main.go")
 				}(c, i+2)
 			}
 			both.Go(func() {
@@ -658,8 +658,11 @@ func TestDisconnectCleanup(t *testing.T) {
 
 	client.conn.Close(websocket.StatusNormalClosure, "done")
 
-	// Cleanup is asynchronous.
-	time.Sleep(100 * time.Millisecond)
+	// Cleanup is asynchronous, so it is polled to an answer rather than given a guessed grace period.
+	deadline := time.Now().Add(2 * time.Second)
+	for mgr.ProcessCount() != 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 
 	if mgr.ProcessCount() != 0 {
 		t.Errorf("expected 0 processes after disconnect, got %d", mgr.ProcessCount())
@@ -684,9 +687,7 @@ func TestTwoClientsSameWorkspace(t *testing.T) {
 		"params":  map[string]any{},
 	})
 
-	time.Sleep(50 * time.Millisecond)
-
-	sent := mgr.SentMessages()
+	sent := waitForSentMessages(t, mgr, 1)
 	if len(sent) != 1 {
 		t.Fatalf("expected 1 sent message, got %d", len(sent))
 	}
@@ -706,7 +707,7 @@ func TestTwoClientsSameWorkspace(t *testing.T) {
 		t.Errorf("client1: expected id 100, got %v", resp.ID)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	_, _, err := client2.conn.Read(ctx)
 	if err == nil {
@@ -769,9 +770,7 @@ func TestMultiWorkspaceSingleConnection(t *testing.T) {
 		"params":  map[string]any{},
 	})
 
-	time.Sleep(50 * time.Millisecond)
-
-	sent := mgr.SentMessages()
+	sent := waitForSentMessages(t, mgr, 1)
 	if len(sent) != 1 {
 		t.Fatalf("expected 1 sent message, got %d", len(sent))
 	}
@@ -801,9 +800,7 @@ func TestMultiWorkspaceSingleConnection(t *testing.T) {
 		"params":  map[string]any{},
 	})
 
-	time.Sleep(50 * time.Millisecond)
-
-	sent2 := mgr.SentMessages()
+	sent2 := waitForSentMessages(t, mgr, 2)
 	if len(sent2) != 2 {
 		t.Fatalf("expected 2 sent messages, got %d", len(sent2))
 	}
@@ -869,7 +866,7 @@ func TestUnknownExtensionRejected(t *testing.T) {
 		},
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	_, _, err := client.conn.Read(ctx)
 	if err == nil {
@@ -900,7 +897,7 @@ func TestSubscriptionHonoursTheWorkspaceValidator(t *testing.T) {
 			"params": map[string]any{"workspace": "/etc", "file": "main.go"},
 		})
 
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		if _, _, err := client.conn.Read(ctx); err == nil {
 			t.Fatal("a disallowed workspace was subscribed anyway")
@@ -931,7 +928,7 @@ func TestWebSocketOriginIsPinnedToTheHost(t *testing.T) {
 	url := startTestServer(t, handler)
 
 	t.Run("another origin is refused", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		_, _, err := websocket.Dial(ctx, url+"/api/lsp", &websocket.DialOptions{
 			HTTPHeader: http.Header{"Origin": []string{"https://evil.example.com"}},
@@ -942,7 +939,7 @@ func TestWebSocketOriginIsPinnedToTheHost(t *testing.T) {
 	})
 
 	t.Run("the page's own origin is accepted", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		conn, _, err := websocket.Dial(ctx, url+"/api/lsp", &websocket.DialOptions{
 			HTTPHeader: http.Header{"Origin": []string{url}},

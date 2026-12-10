@@ -8,7 +8,6 @@ package exec
 // previous summary folded away, which a utility model with a smaller window cannot price.
 
 import (
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -100,7 +99,7 @@ func rollingSetup(t *testing.T, llm *summaryLLM) (*TaskExecutor, *taskExecSetup,
 		mc:            &modelConfig{serverURL: llm.server.URL, modelName: "test-model"},
 	}
 	setup := &taskExecSetup{
-		task: task, project: proj, projectID: proj.ID, ctx: context.Background(),
+		task: task, project: proj, projectID: proj.ID, ctx: t.Context(),
 		serverURL: llm.server.URL, modelName: "test-model", worktreePath: t.TempDir(),
 	}
 	return te, setup, lc
@@ -141,7 +140,7 @@ func TestSummarizeContext_UsesCompressedHistoryOnly(t *testing.T) {
 		{Role: "assistant", Content: "SECOND-WORK-UNIQUETOKEN"},
 	}
 
-	if _, err := te.summarize.summarizeContext(context.Background(), messages, llm.server.URL, "test-model", extractPrevSummary(messages), false); err != nil {
+	if _, err := te.summarize.summarizeContext(t.Context(), messages, llm.server.URL, "test-model", extractPrevSummary(messages), false); err != nil {
 		t.Fatalf("summarize: %v", err)
 	}
 

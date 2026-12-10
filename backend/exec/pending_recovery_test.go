@@ -63,7 +63,7 @@ func TestRecoverStaleTasksNormalizesPendingRows(t *testing.T) {
 
 	// left alone: a live executor (queued for a slot, or a message just accepted)
 	live := seedPendingTask(t, te, proj.ID, "pend-live", "user", "assistant")
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	te.taskMu.Lock()
 	te.tasks[live.ID] = &executionState{ctx: ctx, cancel: cancel}

@@ -1,7 +1,6 @@
 package llama
 
 import (
-	"context"
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -102,9 +101,9 @@ func TestSamplerKeysInTheBody(t *testing.T) {
 
 			var err error
 			if tc.stream {
-				_, err = c.ChatStream(context.Background(), testMessages(), nil, func(types.ChatChoice) {}, nil, nil)
+				_, err = c.ChatStream(t.Context(), testMessages(), nil, func(types.ChatChoice) {}, nil, nil)
 			} else {
-				_, _, err = c.ChatCompletion(context.Background(), testMessages(), nil)
+				_, _, err = c.ChatCompletion(t.Context(), testMessages(), nil)
 			}
 			if err != nil {
 				t.Fatalf("%s: %v", tc.name, err)
@@ -145,7 +144,7 @@ func TestSamplingIsAppliedBeforeTheAdapter(t *testing.T) {
 	c.SetAdapter(a)
 	c.SetSampling(fullSampling())
 
-	if _, _, err := c.ChatCompletion(context.Background(), testMessages(), nil); err != nil {
+	if _, _, err := c.ChatCompletion(t.Context(), testMessages(), nil); err != nil {
 		t.Fatalf("ChatCompletion: %v", err)
 	}
 	if _, ok := (*got)["temperature"]; ok {

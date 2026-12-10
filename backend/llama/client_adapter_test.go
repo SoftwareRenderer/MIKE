@@ -1,7 +1,6 @@
 package llama
 
 import (
-	"context"
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -61,7 +60,7 @@ func recordRequest(t *testing.T, stream bool) (*httptest.Server, *capturedReques
 // send runs one completion of the requested kind against the recorded server.
 func send(t *testing.T, c *LlamaClient, stream bool) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	if stream {
 		var content string
 		if _, err := c.ChatStream(ctx, testMessages(), nil, func(choice types.ChatChoice) {

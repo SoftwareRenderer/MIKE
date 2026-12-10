@@ -117,7 +117,7 @@ func mcpName(tool string) string {
 // tools already make.
 func TestMCPOfferIsPerProjectAndPerMode(t *testing.T) {
 	f := newMCPFixture(t, true)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for _, mode := range []types.OperatingMode{types.ModeAct, types.ModePlan, types.ModeExplore} {
 		names := offeredNames(f.exec.toolDefinitionsFor(ctx, mcpTask(f.enabled, mode)))
@@ -164,14 +164,14 @@ func TestWithheldMCPToolIsUnknownAtDispatch(t *testing.T) {
 			f := newMCPFixture(t, tc.serverEnabled)
 			task := mcpTask(tc.project(f), types.ModeAct)
 
-			if names := offeredNames(f.exec.toolDefinitionsFor(context.Background(), task)); names[mcpName(tc.tool)] {
+			if names := offeredNames(f.exec.toolDefinitionsFor(t.Context(), task)); names[mcpName(tc.tool)] {
 				t.Error("the withheld tool was still offered to the model")
 			}
 			name := mcpName(tc.tool)
 			if tc.tool == "noserver_notatool" {
 				name = types.MCPToolNamePrefix + tc.tool
 			}
-			answer, ok := f.exec.tools.run(context.Background(), name,
+			answer, ok := f.exec.tools.run(t.Context(), name,
 				map[string]any{"text": "hi"}, t.TempDir(), task, &executionState{}, nil)
 			if ok || !strings.Contains(answer, "Unknown tool") {
 				t.Errorf("%s answered %q ok=%v, want the unknown-tool refusal", name, answer, ok)
@@ -186,7 +186,7 @@ func TestMCPCallRunsThroughDispatch(t *testing.T) {
 	f := newMCPFixture(t, true)
 	task := mcpTask(f.enabled, types.ModeAct)
 
-	answer, ok := f.exec.tools.run(context.Background(), mcpName("echo"),
+	answer, ok := f.exec.tools.run(t.Context(), mcpName("echo"),
 		map[string]any{"text": "hello"}, t.TempDir(), task, &executionState{}, nil)
 	if !ok {
 		t.Fatalf("the call failed: %q", answer)
@@ -202,7 +202,7 @@ func TestMCPToolFailureReachesTheModel(t *testing.T) {
 	f := newMCPFixture(t, true)
 	task := mcpTask(f.enabled, types.ModeAct)
 
-	answer, ok := f.exec.tools.run(context.Background(), mcpName("always_fails"),
+	answer, ok := f.exec.tools.run(t.Context(), mcpName("always_fails"),
 		nil, t.TempDir(), task, &executionState{}, nil)
 	if ok {
 		t.Errorf("a failing tool reported success: %q", answer)
@@ -219,7 +219,7 @@ func TestMCPCardLabelNamesTheServerAndTool(t *testing.T) {
 	task := mcpTask(f.enabled, types.ModeAct)
 
 	// The label resolver reads the listing the offer populates, so the offer runs first.
-	if names := offeredNames(f.exec.toolDefinitionsFor(context.Background(), task)); !names[mcpName("echo")] {
+	if names := offeredNames(f.exec.toolDefinitionsFor(t.Context(), task)); !names[mcpName("echo")] {
 		t.Fatal("the fixture offered nothing, so the label question cannot be asked")
 	}
 	if label := f.exec.toolDisplayName(mcpName("echo")); label != "Search Corp · Echo" {

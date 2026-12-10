@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -164,7 +163,7 @@ func recoveryTestSetup(t *testing.T, taskID string) (*taskExecSetup, *executionS
 		task:         &types.Task{ID: taskID, OperatingMode: "full_access"},
 		project:      &types.Project{Name: "test-proj", Path: project},
 		worktreePath: worktree,
-		ctx:          context.Background(),
+		ctx:          t.Context(),
 	}
 	return setup, &executionState{}
 }
@@ -176,7 +175,7 @@ func runBashThroughState(t *testing.T, state *executionState, cmd string) (strin
 	if state.sandboxExecStream == nil {
 		t.Fatal("state.sandboxExecStream is nil")
 	}
-	return state.sandboxExecStream(context.Background(), cmd, 5, func(string) {})
+	return state.sandboxExecStream(t.Context(), cmd, 5, func(string) {})
 }
 
 // ---------------------------------------------------------------------------
@@ -448,7 +447,7 @@ func TestExecuteTool_SuccessResetsRecoveryLatch(t *testing.T) {
 		bridgeRecoveryAttempts: 3, // latch previously engaged by failed recoveries
 	}
 
-	result, ok := te.executeTool(context.Background(), "ask_question", map[string]any{"question": "hi"}, "/tmp/worktree", &types.Task{}, state, nil)
+	result, ok := te.executeTool(t.Context(), "ask_question", map[string]any{"question": "hi"}, "/tmp/worktree", &types.Task{}, state, nil)
 	if !ok {
 		t.Fatalf("expected success, got failure: %s", result)
 	}
@@ -461,7 +460,7 @@ func TestExecuteTool_SuccessResetsRecoveryLatch(t *testing.T) {
 	failingState := &executionState{
 		recoverBridge: func() bool { return false },
 	}
-	_, ok = te.executeTool(context.Background(), "bash", map[string]any{"command": "false"}, "/tmp/worktree", &types.Task{}, failingState, nil)
+	_, ok = te.executeTool(t.Context(), "bash", map[string]any{"command": "false"}, "/tmp/worktree", &types.Task{}, failingState, nil)
 	if ok {
 		t.Fatal("expected bash to fail")
 	}

@@ -64,7 +64,7 @@ func TestBindSetsBothFields(t *testing.T) {
 // TestBoundCommandReturnsAfterACancelEvenThoughThePipeStaysOpen: the delay must hold on the real spawn
 // path, not only in the field assignment — the child hands its stdout to a grandchild and dies.
 func TestBoundCommandReturnsAfterACancelEvenThoughThePipeStaysOpen(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	// `sleep 30 &` inherits the shell's stdout and outlives it, so the pipe stays open after the

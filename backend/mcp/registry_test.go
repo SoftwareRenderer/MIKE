@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -54,7 +53,7 @@ func specNames(specs []types.ToolSpec) []string {
 // A project that enabled nothing costs no dial and no tool.
 func TestOfferForAProjectThatEnabledNothing(t *testing.T) {
 	reg, fake, _ := registryFixture(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if specs := reg.SpecsForProject(ctx, "p-off"); specs != nil {
 		t.Errorf("a project that enabled nothing was offered %v", specNames(specs))
@@ -71,7 +70,7 @@ func TestOfferForAProjectThatEnabledNothing(t *testing.T) {
 // and the spec carries the server's own schema and label.
 func TestOfferedNameAndSpec(t *testing.T) {
 	reg, _, _ := registryFixture(t)
-	specs := reg.SpecsForProject(context.Background(), "p-on")
+	specs := reg.SpecsForProject(t.Context(), "p-on")
 	if len(specs) != 2 {
 		t.Fatalf("offered %v, want the fake's two tools", specNames(specs))
 	}
@@ -97,7 +96,7 @@ func TestOfferedNameAndSpec(t *testing.T) {
 // dispatch's refusal is the same answer the offer gave.
 func TestLookupFollowsTheOffer(t *testing.T) {
 	reg, _, _ := registryFixture(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	name := types.MCPToolNamePrefix + "fake_echo"
 
 	if _, ok := reg.Lookup(ctx, "p-off", name); ok {
@@ -119,7 +118,7 @@ func TestLookupFollowsTheOffer(t *testing.T) {
 // turn already made.
 func TestListingIsReusedUntilTheRowChanges(t *testing.T) {
 	reg, fake, _ := registryFixture(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	first := len(reg.SpecsForProject(ctx, "p-on"))
 	dials := fake.Requests()
@@ -156,7 +155,7 @@ func TestUnlistableServerOffersNothingAndSaysWhy(t *testing.T) {
 	defer restore()
 	dead := registered("http://127.0.0.1:1/mcp", 1)
 	reg, _, _ := registryFixture(t, dead)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if specs := reg.SpecsForProject(ctx, "p-on"); specs != nil {
 		t.Errorf("an unreachable server was offered %v", specNames(specs))
@@ -195,7 +194,7 @@ func TestProbeOverwritesAFailure(t *testing.T) {
 	fake := fakeMCPServer(t, fakeOptions{Stateless: true})
 	dead := registered("http://127.0.0.1:1/mcp", 1)
 	reg, _, _ := registryFixture(t, dead)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if got := reg.SpecsForProject(ctx, "p-on"); got != nil {
 		t.Fatalf("the dead server offered %v", specNames(got))
@@ -225,7 +224,7 @@ func TestDisabledServerIsNotOffered(t *testing.T) {
 	off.Enabled = false
 	reg, fake, _ := registryFixture(t, off)
 
-	if specs := reg.SpecsForProject(context.Background(), "p-on"); specs != nil {
+	if specs := reg.SpecsForProject(t.Context(), "p-on"); specs != nil {
 		t.Errorf("a disabled server was offered %v", specNames(specs))
 	}
 	if fake.Requests() != 0 {

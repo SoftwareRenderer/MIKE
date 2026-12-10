@@ -47,7 +47,7 @@ func TestStreamOperationKeepsDrainingAfterTheClientGoesAway(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
@@ -102,7 +102,7 @@ func TestInstallLocalCompletesAfterTheClientGoesAway(t *testing.T) {
 	defer srv.Close()
 
 	body, _ := json.Marshal(map[string]any{"author": "fixturedev", "name": "fixture-lsp"})
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/api/extensions/install-local",
 		strings.NewReader(string(body)))
 	if err != nil {

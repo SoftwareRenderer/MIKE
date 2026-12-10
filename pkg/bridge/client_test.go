@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"mike/pkg/bridge/protocol"
@@ -38,7 +39,7 @@ func TestBashContextCancellation(t *testing.T) {
 		}
 	}()
 
-	ctx, cancelCtx := context.WithCancel(context.Background())
+	ctx, cancelCtx := context.WithCancel(t.Context())
 	cancelCtx()
 
 	holder, err := client.Bash(ctx, "sleep 10", 300)
@@ -102,7 +103,7 @@ func TestIsAliveFalseAfterClose(t *testing.T) {
 		t.Fatal("IsAlive() returned true after Close — client is closed and unusable")
 	}
 
-	if _, _, err := client.ReadFile(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "client closed") {
+	if _, _, err := client.ReadFile(t.Context(), "x"); err == nil || !strings.Contains(err.Error(), "client closed") {
 		t.Fatalf("ReadFile on closed client: err=%v, want 'client closed'", err)
 	}
 	_ = agentReadPr.Close()
@@ -112,39 +113,40 @@ func TestIsAliveFalseAfterClose(t *testing.T) {
 // closed" at once, the answer that lets the caller trigger bridge recovery instead of waiting out the
 // whole LLM turn.
 func TestReadFileFailsFastWhenReadLoopExits(t *testing.T) {
-	agentReadPr, agentReadPw := io.Pipe()   // client → agent
-	clientReadPr, clientReadPw := io.Pipe() // agent → client
+	synctest.Test(t, func(t *testing.T) {
+		agentReadPr, agentReadPw := io.Pipe()   // client → agent
+		clientReadPr, clientReadPw := io.Pipe() // agent → client
 
-	client := NewClient(agentReadPw, clientReadPr)
-	defer client.Close()
+		client := NewClient(agentReadPw, clientReadPr)
+		defer client.Close()
 
-	// Close the agent → client pipe so the readLoop exits (simulates the bridge
-	// dying without Client.Close() being called).
-	clientReadPw.Close()
+		// Close the agent → client pipe so the readLoop exits (simulates the bridge
+		// dying without Client.Close() being called).
+		clientReadPw.Close()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for client.IsAlive() && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if client.IsAlive() {
-		t.Fatal("readLoop did not exit after pipe close")
-	}
+		// The bubble says the readLoop is finished: nothing of the client is running or blocked, so
+		// IsAlive has its final answer rather than one the test guessed a deadline for.
+		synctest.Wait()
+		if client.IsAlive() {
+			t.Fatal("readLoop did not exit after pipe close")
+		}
 
-	// The request must fail fast, well before the context deadline.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	start := time.Now()
-	_, _, err := client.ReadFile(ctx, "x")
-	if err == nil {
-		t.Fatal("expected error from ReadFile on dead connection")
-	}
-	if !strings.Contains(err.Error(), "connection closed") {
-		t.Fatalf("unexpected error: %v, want 'connection closed'", err)
-	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("ReadFile did not fail fast: took %v", elapsed)
-	}
-	_ = agentReadPr.Close()
+		// The request must fail fast, well before the context deadline.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		_, _, err := client.ReadFile(ctx, "x")
+		if err == nil {
+			t.Fatal("expected error from ReadFile on dead connection")
+		}
+		if !strings.Contains(err.Error(), "connection closed") {
+			t.Fatalf("unexpected error: %v, want 'connection closed'", err)
+		}
+		if elapsed := time.Since(start); elapsed != 0 {
+			t.Fatalf("ReadFile did not fail fast: the bubble advanced %v before answering", elapsed)
+		}
+		_ = agentReadPr.Close()
+	})
 }
 
 // TestPing: a responsive bridge answers, even with an error frame, so Ping succeeds; a dead connection
@@ -171,7 +173,7 @@ func TestPing(t *testing.T) {
 			}
 		}()
 
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		if err := client.Ping(ctx); err != nil {
 			t.Fatalf("Ping on responsive bridge: %v", err)
@@ -179,32 +181,33 @@ func TestPing(t *testing.T) {
 	})
 
 	t.Run("dead connection", func(t *testing.T) {
-		agentReadPr, agentReadPw := io.Pipe()   // client → agent
-		clientReadPr, clientReadPw := io.Pipe() // agent → client
-
-		client := NewClient(agentReadPw, clientReadPr)
-		defer client.Close()
-
 		// Kill the readLoop by closing the agent → client pipe.
-		clientReadPw.Close()
-		deadline := time.Now().Add(5 * time.Second)
-		for client.IsAlive() && time.Now().Before(deadline) {
-			time.Sleep(5 * time.Millisecond)
-		}
-		if client.IsAlive() {
-			t.Fatal("readLoop did not exit after pipe close")
-		}
+		synctest.Test(t, func(t *testing.T) {
+			agentReadPr, agentReadPw := io.Pipe()   // client → agent
+			clientReadPr, clientReadPw := io.Pipe() // agent → client
 
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		start := time.Now()
-		if err := client.Ping(ctx); err == nil {
-			t.Fatal("expected Ping to fail on dead connection")
-		}
-		if elapsed := time.Since(start); elapsed > 2*time.Second {
-			t.Fatalf("Ping did not fail fast: took %v", elapsed)
-		}
-		_ = agentReadPr.Close()
+			client := NewClient(agentReadPw, clientReadPr)
+			defer client.Close()
+
+			clientReadPw.Close()
+			// The bubble says the readLoop is finished: nothing of the client is running or blocked, so
+			// IsAlive has its final answer rather than an answer the test guessed a deadline for.
+			synctest.Wait()
+			if client.IsAlive() {
+				t.Fatal("readLoop did not exit after pipe close")
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			start := time.Now()
+			if err := client.Ping(ctx); err == nil {
+				t.Fatal("expected Ping to fail on dead connection")
+			}
+			if elapsed := time.Since(start); elapsed != 0 {
+				t.Fatalf("Ping did not fail fast: the bubble advanced %v before answering", elapsed)
+			}
+			_ = agentReadPr.Close()
+		})
 	})
 }
 
@@ -336,7 +339,7 @@ func TestReadFileCancelDuringChunkFlood(t *testing.T) {
 		// Cancel the context shortly after the request is sent, mid-flood, so
 		// waitForCtx runs cleanup() while the readLoop is still dispatching
 		// chunks for the same request.
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(t.Context())
 		go func() {
 			// The package source, not a local *rand.Rand: one is shared by every iteration's
 			// goroutine, and two of them overlap once a ReadFile returns early.
@@ -397,7 +400,8 @@ func TestLSPWriteAbandonsWedgedWrite(t *testing.T) {
 
 	raw := jsontext.Value(`{"jsonrpc":"2.0","method":"textDocument/didOpen"}`)
 	call := make(chan error, 1)
-	go func() { call <- client.LSPWrite(context.Background(), raw) }()
+	ctx := t.Context()
+	go func() { call <- client.LSPWrite(ctx, raw) }()
 
 	var err error
 	select {
@@ -425,7 +429,7 @@ func TestLSPWriteCancellationKeepsClientUsable(t *testing.T) {
 	t.Cleanup(func() { maxLSPRoundTrip = prev })
 	client := wedgedBridge(t)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	call := make(chan error, 1)
 	go func() { call <- client.LSPWrite(ctx, jsontext.Value(`{"jsonrpc":"2.0","method":"x"}`)) }()
 
@@ -472,15 +476,16 @@ func TestLSPStartBoundedWithoutCallerDeadline(t *testing.T) {
 	}()
 
 	call := make(chan error, 1)
+	ctx := t.Context()
 	go func() {
-		call <- client.LSPStart(context.Background(), "typescript-language-server", nil)
+		call <- client.LSPStart(ctx, "typescript-language-server", nil)
 	}()
 
 	var err error
 	select {
 	case err = <-call:
 	case <-time.After(5 * time.Second):
-		t.Fatal("LSPStart(context.Background()) waited forever on a silent bridge")
+		t.Fatal("LSPStart(t.Context()) waited forever on a silent bridge")
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("LSPStart() error = %v, want it to wrap context.DeadlineExceeded", err)
@@ -501,7 +506,7 @@ func TestLSPCallCtx(t *testing.T) {
 	})
 
 	t.Run("no deadline gets the floor", func(t *testing.T) {
-		ctx, cancel := lspCallCtx(context.Background())
+		ctx, cancel := lspCallCtx(t.Context())
 		defer cancel()
 		dl, ok := ctx.Deadline()
 		if !ok {
@@ -524,7 +529,7 @@ func TestLSPCallCtx(t *testing.T) {
 // deadlineCtx returns a context with a deadline, cancelled on cleanup.
 func deadlineCtx(t *testing.T, d time.Duration) context.Context {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), d)
+	ctx, cancel := context.WithTimeout(t.Context(), d)
 	t.Cleanup(cancel)
 	return ctx
 }

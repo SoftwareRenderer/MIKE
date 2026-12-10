@@ -273,8 +273,9 @@ func TestBuildProjectImageJoinsTheBuildAlreadyRunning(t *testing.T) {
 
 	lines := make(chan string, 8)
 	done := make(chan *BuildResult, 1)
+	ctx := t.Context()
 	go func() {
-		result, err := sm.BuildProjectImage(context.Background(), project, func(line string) { lines <- line })
+		result, err := sm.BuildProjectImage(ctx, project, func(line string) { lines <- line })
 		if err != nil {
 			t.Errorf("BuildProjectImage: %v", err)
 		}
@@ -426,7 +427,7 @@ func TestWatchImagePreparationAnswersNothingWhenNothingRuns(t *testing.T) {
 	sm := &SandboxManager{rt: sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{}), imageOps: make(map[string]*imageOp)}
 	project := &types.Project{Name: "getmike.dev", SandboxDockerfilePath: dockerfileIn(t)}
 
-	statuses, watching := sm.WatchImagePreparation(context.Background(), project)
+	statuses, watching := sm.WatchImagePreparation(t.Context(), project)
 	if watching {
 		t.Fatal("a manager with nothing in flight claimed a viewer was watching a build")
 	}
@@ -445,7 +446,7 @@ func TestWatchImagePreparationCarriesTheRunningBuildToALateViewer(t *testing.T) 
 	op, _ := sm.claimImageOp(image, nil)
 	op.announce(types.SandboxImageStatus{Phase: types.SandboxImagePhaseBuilding})
 
-	statuses, watching := sm.WatchImagePreparation(context.Background(), project)
+	statuses, watching := sm.WatchImagePreparation(t.Context(), project)
 	if !watching {
 		t.Fatal("a running preparation was not watchable")
 	}
@@ -480,7 +481,7 @@ func TestWatchImagePreparationLeavesTheBuildAloneWhenItsViewerGoes(t *testing.T)
 	op, _ := sm.claimImageOp(image, nil)
 	op.announce(types.SandboxImageStatus{Phase: types.SandboxImagePhaseBuilding})
 
-	ctx, leave := context.WithCancel(context.Background())
+	ctx, leave := context.WithCancel(t.Context())
 	statuses, watching := sm.WatchImagePreparation(ctx, project)
 	if !watching {
 		t.Fatal("a running preparation was not watchable")
@@ -514,7 +515,7 @@ func TestCancelImagePreparationStopsTheBuildAndReportsItCancelled(t *testing.T) 
 
 	// The caller that holds the key. The test bounds it the way buildProjectImageDirect bounds a build: one
 	// context recorded on the preparation, and ending that context ends the work.
-	work, stopWork := context.WithCancel(context.Background())
+	work, stopWork := context.WithCancel(t.Context())
 	op, _ := sm.claimImageOp(image, nil)
 	op.setCancel(stopWork)
 	starter := make(chan error, 1)
@@ -524,7 +525,7 @@ func TestCancelImagePreparationStopsTheBuildAndReportsItCancelled(t *testing.T) 
 		starter <- work.Err()
 	}()
 
-	statuses, watching := sm.WatchImagePreparation(context.Background(), project)
+	statuses, watching := sm.WatchImagePreparation(t.Context(), project)
 	if !watching {
 		t.Fatal("a running preparation was not watchable")
 	}
@@ -557,7 +558,7 @@ func TestWatchImagePreparationDropsRatherThanStallingTheBuild(t *testing.T) {
 	image := ProjectImageName(project.Name)
 
 	op, _ := sm.claimImageOp(image, nil)
-	if _, watching := sm.WatchImagePreparation(context.Background(), project); !watching {
+	if _, watching := sm.WatchImagePreparation(t.Context(), project); !watching {
 		t.Fatal("a running preparation was not watchable")
 	}
 	done := make(chan struct{})

@@ -4,7 +4,6 @@ package git
 // different tables trade entries through a stack they both think they own.
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -17,8 +16,9 @@ func TestLockProjectStashWatchedQueuesOnTheSameTableAsLockProjectStash(t *testin
 
 	holder := wm.LockProjectStash(projectID)
 	got := make(chan struct{})
+	ctx := t.Context()
 	go func() {
-		release, _ := wm.LockProjectStashWatched(context.Background(), projectID, 5*time.Millisecond,
+		release, _ := wm.LockProjectStashWatched(ctx, projectID, 5*time.Millisecond,
 			func(time.Duration, keylock.WaitOutcome) {})
 		close(got)
 		release()

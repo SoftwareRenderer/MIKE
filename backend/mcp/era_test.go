@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -132,7 +131,7 @@ func statelessEra(method string) (map[string]any, map[string]any) {
 func TestHandshakeEraServerIsRefusedByName(t *testing.T) {
 	ts, log := probeServer(t, handshakeEra)
 
-	_, err := connect(context.Background(), registered(ts.URL, 2), testID)
+	_, err := connect(t.Context(), registered(ts.URL, 2), testID)
 	if err == nil {
 		t.Fatal("a handshake-era server connected")
 	}
@@ -155,7 +154,7 @@ func TestHandshakeEraServerIsRefusedByName(t *testing.T) {
 // so this fails as soon as the explicit empty capability set is dropped.
 func TestClientDeclinesEveryCapability(t *testing.T) {
 	ts, log := probeServer(t, statelessEra)
-	sess, err := connect(context.Background(), registered(ts.URL, 3), testID)
+	sess, err := connect(t.Context(), registered(ts.URL, 3), testID)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -196,7 +195,7 @@ func TestTheAddressRuleAppliesToARegisteredServer(t *testing.T) {
 		"http://169.254.169.254/latest/meta-data/", // the cloud metadata address
 		"http://0.0.0.0:9999/mcp",
 	} {
-		_, err := connect(context.Background(), registered(url, 2), testID)
+		_, err := connect(t.Context(), registered(url, 2), testID)
 		if err == nil {
 			t.Errorf("%s connected, so the address rule is not on this path", url)
 			continue

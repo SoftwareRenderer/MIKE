@@ -196,8 +196,9 @@ func TestThreadSwitchStopsTheRunOutsideTheWorktreeLock(t *testing.T) {
 
 	release := fx.s.lockWorktree(fx.taskID)
 	got := make(chan func(), 1)
+	ctx := t.Context()
 	go func() {
-		_, _, unlock := fx.s.quietWorktree(t.Context(), httptest.NewRecorder(), fx.projID, fx.taskID)
+		_, _, unlock := fx.s.quietWorktree(ctx, httptest.NewRecorder(), fx.projID, fx.taskID)
 		got <- unlock
 	}()
 
@@ -318,7 +319,7 @@ func TestThreadSwitchCalledOffCapturesNothing(t *testing.T) {
 	fx := newWorktreeLockFixture(t, "switch called off")
 	holder := fx.s.lockWorktree(fx.taskID)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	read := func(http.ResponseWriter, string, string) (*types.Task, bool) {
 		cur, err := fx.s.store.GetTaskByID(fx.taskID)

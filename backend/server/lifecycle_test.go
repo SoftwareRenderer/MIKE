@@ -157,6 +157,7 @@ func TestDetachedContextsShareTheBaseAndNothingElse(t *testing.T) {
 // reporting phantom failures the operator cannot reproduce.
 func TestShutdownCancelsTheBaseForEverythingStillRunning(t *testing.T) {
 	s := &Server{}
+	// The server owns this base; Shutdown() is its only cancellation, not the test's end.
 	base, cancel := context.WithCancel(context.Background())
 	s.base, s.baseCancel = base, cancel
 	s.reg(stageDetachedWork, "detached work", cancel)

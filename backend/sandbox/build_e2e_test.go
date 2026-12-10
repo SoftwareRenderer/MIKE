@@ -3,7 +3,6 @@ package sandbox
 import (
 	"archive/tar"
 	"bytes"
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +45,7 @@ func stageBuildProject(t *testing.T, files map[string]string, contextRoot string
 		SandboxDockerfilePath: filepath.Join(repo, "Dockerfile"),
 		SandboxBuildContext:   contextRoot,
 	}
-	commit, err := resolveGitRef(context.Background(), repo, "rev-parse", "HEAD")
+	commit, err := resolveGitRef(t.Context(), repo, "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +98,7 @@ func TestBuildProjectImageBuildsACommittedTreeInASandbox(t *testing.T) {
 	}
 
 	var lines []string
-	result, err := sm.BuildProjectImage(context.Background(), project, func(line string) {
+	result, err := sm.BuildProjectImage(t.Context(), project, func(line string) {
 		lines = append(lines, line)
 	})
 	if err != nil {
@@ -165,7 +164,7 @@ func TestBuildRemovesItsContainerAndScratchOnEveryExit(t *testing.T) {
 			if tc.name == "context below the dockerfile" {
 				project.SandboxBuildContext = "sub"
 			}
-			_, err := sm.BuildProjectImage(context.Background(), project, nil)
+			_, err := sm.BuildProjectImage(t.Context(), project, nil)
 			if tc.ok && err != nil {
 				t.Fatalf("the build failed: %v", err)
 			}
@@ -204,7 +203,7 @@ func TestBuildProducesNoImageForACopySourceAboveTheContext(t *testing.T) {
 	project.SandboxDockerfilePath = filepath.Join(project.Path, "service", "Dockerfile")
 
 	before, _ := sm.imageIDOf(ProjectImageName(project.Name))
-	_, err := sm.BuildProjectImage(context.Background(), project, nil)
+	_, err := sm.BuildProjectImage(t.Context(), project, nil)
 	if err == nil {
 		t.Fatal("a COPY source above the context built, and the design says the staged tree is the file's whole world")
 	}
@@ -227,7 +226,7 @@ func TestBuildContextSelectsASubtreeOfThePinnedCommitForARealBuild(t *testing.T)
 	}, ".")
 	project.SandboxDockerfilePath = filepath.Join(project.Path, "service", "Dockerfile")
 
-	result, err := sm.BuildProjectImage(context.Background(), project, nil)
+	result, err := sm.BuildProjectImage(t.Context(), project, nil)
 	if err != nil {
 		t.Fatalf("the build failed: %v", err)
 	}
@@ -249,7 +248,7 @@ func TestLoadedImageCarriesWhatTheRunStepWrote(t *testing.T) {
 		"hello":      "written-by-a-run-step\n",
 	}, "")
 
-	result, err := sm.BuildProjectImage(context.Background(), project, nil)
+	result, err := sm.BuildProjectImage(t.Context(), project, nil)
 	if err != nil {
 		t.Fatalf("the build failed: %v", err)
 	}
@@ -462,7 +461,7 @@ func TestARunStepNeedingMoreThanTheBuildGrantSaysSo(t *testing.T) {
 	}, "")
 
 	var lines []string
-	_, err := sm.BuildProjectImage(context.Background(), project, func(line string) { lines = append(lines, line) })
+	_, err := sm.BuildProjectImage(t.Context(), project, func(line string) { lines = append(lines, line) })
 	if err == nil {
 		t.Fatalf("the build let a RUN step take a mount namespace, so the grant's ceiling is not where " +
 			"docs/adr/0002 says it is and the refusal sentence needs re-measuring")
@@ -497,7 +496,7 @@ func TestBuildRunsAMultiStageDockerfileOverTwoImages(t *testing.T) {
 		"hello":      "built-in-an-earlier-stage\n",
 	}, "")
 
-	result, err := sm.BuildProjectImage(context.Background(), project, nil)
+	result, err := sm.BuildProjectImage(t.Context(), project, nil)
 	if err != nil {
 		t.Fatalf("the build failed: %v", err)
 	}
@@ -558,7 +557,7 @@ func TestBuildCannotNameAHostLocalImageByShortName(t *testing.T) {
 	} {
 		t.Run(spell.name, func(t *testing.T) {
 			sm, project, _ := buildE2E(t, map[string]string{"Dockerfile": spell.dockerfile}, "")
-			_, err := sm.BuildProjectImage(context.Background(), project, nil)
+			_, err := sm.BuildProjectImage(t.Context(), project, nil)
 
 			// Whether the public registry has that name is not MIKE's business; what is provable is that the
 			// host's own image never came in. The failure case is equally fine and needs no network to reach.
@@ -588,7 +587,7 @@ func TestBuildResolvesAnArgNamedBaseInASandbox(t *testing.T) {
 		"hello": "built-from-a-named-arg\n",
 	}, "")
 
-	result, err := sm.BuildProjectImage(context.Background(), project, nil)
+	result, err := sm.BuildProjectImage(t.Context(), project, nil)
 	if err != nil {
 		t.Fatalf("a base named by a build arg did not build: %v", err)
 	}
@@ -613,7 +612,7 @@ func TestABuildThatFailsAfterThePlanLogsItsBuildID(t *testing.T) {
 
 	buf, restore := logging.TestSink()
 	defer restore()
-	if _, err := sm.BuildProjectImage(context.Background(), project, nil); err == nil {
+	if _, err := sm.BuildProjectImage(t.Context(), project, nil); err == nil {
 		t.Fatal("a build container mounting at a relative path was accepted")
 	}
 
@@ -634,7 +633,7 @@ func TestBuildReachesTheNetworkEvenForAnIsolatedProject(t *testing.T) {
 	}, "")
 	project.SandboxNetworkIsolation = true
 
-	res, err := sm.BuildProjectImage(context.Background(), project, nil)
+	res, err := sm.BuildProjectImage(t.Context(), project, nil)
 	if err != nil {
 		t.Fatalf("an isolated project could not build its image: %v", err)
 	}

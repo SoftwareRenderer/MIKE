@@ -13,10 +13,28 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"mike/backend/httputil"
 	"mike/backend/types"
 )
+
+// silenceServer is the streaming provider fake for a synctest bubble: `httptest.NewTestServer` speaks on
+// the in-memory network, so the handler's quiet stretch is a duration the test sets and the client's
+// silence policy measures it exactly. The client keeps the production stream transport; only its dialer
+// is the fake network's.
+func silenceServer(t *testing.T, handler http.HandlerFunc) (*httptest.Server, *LlamaClient) {
+	t.Helper()
+	server := httptest.NewTestServer(t, handler)
+	stream := httputil.NewStreamClient().Transport.(*http.Transport)
+	fake := server.Client().Transport.(*http.Transport)
+	dial := stream.Clone()
+	dial.DialContext = fake.DialContext
+	c := NewLlamaClient(server.URL, "test-model", "off", "")
+	c.httpClient = &http.Client{Transport: dial}
+	return server, c
+}
 
 // TestChatStream_SilenceCeilingEndsStream: a stream that goes quiet past the ceiling the caller set ends
 // with ErrStreamSilent naming the silence. It must not read as "deadline exceeded", which names a
@@ -39,7 +57,7 @@ func TestChatStream_SilenceCeilingEndsStream(t *testing.T) {
 	c.waitTick = 10 * time.Millisecond
 	c.SetSilencePolicy(100*time.Millisecond, nil)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	_, err := c.ChatStream(ctx, testMessages(), nil, func(choice types.ChatChoice) {}, nil, nil)
@@ -62,68 +80,70 @@ func TestChatStream_SilenceCeilingEndsStream(t *testing.T) {
 // accepts the request and says nothing while it works. Silence is announced and the call is ended
 // by the caller's context, never by the silence itself.
 func TestChatStream_SilenceBeforeFirstTokenIsWaitedOut(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		if f, ok := w.(http.Flusher); ok {
-			f.Flush()
-		}
-		<-r.Context().Done()
-	}))
-	defer server.Close()
+	synctest.Test(t, func(t *testing.T) {
+		server, c := silenceServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			<-r.Context().Done()
+		})
+		defer server.Close()
+		c.noticeFirstTok = 30 * time.Millisecond
+		c.waitTick = 10 * time.Millisecond
+		var phases atomic.Value
+		c.SetSilencePolicy(0, func(silent time.Duration, phase string) {
+			phases.Store(phase)
+		})
 
-	c := NewLlamaClient(server.URL, "test-model", "off", "")
-	c.noticeFirstTok = 30 * time.Millisecond
-	c.waitTick = 10 * time.Millisecond
-	var phases atomic.Value
-	c.SetSilencePolicy(0, func(silent time.Duration, phase string) {
-		phases.Store(phase)
+		ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
+		defer cancel()
+
+		_, err := c.ChatStream(ctx, testMessages(), nil, func(types.ChatChoice) {}, nil, nil)
+		if got, _ := phases.Load().(string); got != StreamPhaseFirstToken {
+			t.Errorf("announced phase = %q, want %q", got, StreamPhaseFirstToken)
+		}
+		if _, ok := errors.AsType[*ErrStreamSilent](err); ok {
+			t.Errorf("a caller-less ceiling ended the call: %v", err)
+		}
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
-	defer cancel()
-
-	_, err := c.ChatStream(ctx, testMessages(), nil, func(types.ChatChoice) {}, nil, nil)
-	if got, _ := phases.Load().(string); got != StreamPhaseFirstToken {
-		t.Errorf("announced phase = %q, want %q", got, StreamPhaseFirstToken)
-	}
-	if _, ok := errors.AsType[*ErrStreamSilent](err); ok {
-		t.Errorf("a caller-less ceiling ended the call: %v", err)
-	}
 }
 
 // TestChatStream_SilenceThatResumesCompletes: a provider that goes quiet and then finishes is a
 // successful response, and the notice sent while it was quiet is not an error.
 func TestChatStream_SilenceThatResumesCompletes(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f, ok := w.(http.Flusher)
-		if !ok {
-			t.Fatal("no flusher")
+	synctest.Test(t, func(t *testing.T) {
+		server, c := silenceServer(t, func(w http.ResponseWriter, r *http.Request) {
+			f, ok := w.(http.Flusher)
+			if !ok {
+				t.Fatal("no flusher")
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n")
+			f.Flush()
+			synctest.Sleep(90 * time.Millisecond) // longer than the notice floor, shorter than any ceiling
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\ndata: [DONE]\n\n")
+			f.Flush()
+		})
+		defer server.Close()
+		c.noticeMidResp = 30 * time.Millisecond
+		c.waitTick = 10 * time.Millisecond
+		var notices atomic.Int32 // the notice hears on the watcher goroutine, not on this one
+		c.SetSilencePolicy(0, func(time.Duration, string) { notices.Add(1) })
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		if _, err := c.ChatStream(ctx, testMessages(), nil, func(types.ChatChoice) {}, nil, nil); err != nil {
+			t.Fatalf("a resumed stream must complete, got: %v", err)
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n")
-		f.Flush()
-		time.Sleep(90 * time.Millisecond) // longer than the notice floor, shorter than any ceiling
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\ndata: [DONE]\n\n")
-		f.Flush()
-	}))
-	defer server.Close()
+		if notices.Load() == 0 {
+			t.Error("the silent stretch was never announced")
+		}
+	})
 
-	c := NewLlamaClient(server.URL, "test-model", "off", "")
-	c.noticeMidResp = 30 * time.Millisecond
-	c.waitTick = 10 * time.Millisecond
-	var notices atomic.Int32 // the notice hears on the watcher goroutine, not on this one
-	c.SetSilencePolicy(0, func(time.Duration, string) { notices.Add(1) })
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if _, err := c.ChatStream(ctx, testMessages(), nil, func(types.ChatChoice) {}, nil, nil); err != nil {
-		t.Fatalf("a resumed stream must complete, got: %v", err)
-	}
-	if notices.Load() == 0 {
-		t.Error("the silent stretch was never announced")
-	}
 }
 
 // TestChatStream_TimedOutRace closes the connection as the idle timer expires. This is the whole
@@ -151,7 +171,7 @@ func TestChatStream_TimedOutRace(t *testing.T) {
 	c.SetSilencePolicy(50*time.Millisecond, nil)
 
 	for range 20 {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		_, _ = c.ChatStream(ctx, testMessages(), nil, func(choice types.ChatChoice) {}, nil, nil)
 		cancel()
 	}
@@ -362,66 +382,68 @@ func TestChatStream_WallClockTimingFallback(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				flusher, ok := w.(http.Flusher)
-				if !ok {
-					t.Fatal("no flusher")
-					return
-				}
-				w.Header().Set("Content-Type", "text/event-stream")
+			synctest.Test(t, func(t *testing.T) {
+				server, c := silenceServer(t, func(w http.ResponseWriter, r *http.Request) {
+					flusher, ok := w.(http.Flusher)
+					if !ok {
+						t.Fatal("no flusher")
+						return
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
 
-				// Prompt processing, with no Timings block: the wall-clock split is the only source.
-				time.Sleep(100 * time.Millisecond)
-				for range 3 {
-					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":%s,\"finish_reason\":null}]}\n\n", tt.delta)
+					// Prompt processing, with no Timings block: the wall-clock split is the only source.
+					synctest.Sleep(100 * time.Millisecond)
+					for range 3 {
+						fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":%s,\"finish_reason\":null}]}\n\n", tt.delta)
+						flusher.Flush()
+						synctest.Sleep(20 * time.Millisecond)
+					}
+					w.Write([]byte(`data: {"usage":{"prompt_tokens":100,"completion_tokens":3,"total_tokens":103}}` + "\n\n"))
 					flusher.Flush()
-					time.Sleep(20 * time.Millisecond)
-				}
-				w.Write([]byte(`data: {"usage":{"prompt_tokens":100,"completion_tokens":3,"total_tokens":103}}` + "\n\n"))
-				flusher.Flush()
-				w.Write([]byte("data: [DONE]\n\n"))
-				flusher.Flush()
-				<-r.Context().Done()
-			}))
-			defer server.Close()
+					w.Write([]byte("data: [DONE]\n\n"))
+					flusher.Flush()
+					<-r.Context().Done()
+				})
+				defer server.Close()
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
 
-			c := NewLlamaClient(server.URL, "test-model", "off", "")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-
-			var delivered strings.Builder
-			usage, err := c.ChatStream(ctx, testMessages(), nil, func(choice types.ChatChoice) {
-				if choice.Delta.Content != nil {
-					delivered.WriteString(*choice.Delta.Content)
+				var delivered strings.Builder
+				usage, err := c.ChatStream(ctx, testMessages(), nil, func(choice types.ChatChoice) {
+					if choice.Delta.Content != nil {
+						delivered.WriteString(*choice.Delta.Content)
+					}
+					if choice.Delta.ReasoningContent != nil {
+						delivered.WriteString(*choice.Delta.ReasoningContent)
+					}
+				}, nil, nil)
+				if err != nil {
+					t.Fatalf("ChatStream error: %v", err)
 				}
-				if choice.Delta.ReasoningContent != nil {
-					delivered.WriteString(*choice.Delta.ReasoningContent)
+				if got := delivered.String(); got != strings.Repeat(tt.want, 3) {
+					t.Errorf("callback received %q, want %q three times", got, tt.want)
 				}
-			}, nil, nil)
-			if err != nil {
-				t.Fatalf("ChatStream error: %v", err)
-			}
-			if got := delivered.String(); got != strings.Repeat(tt.want, 3) {
-				t.Errorf("callback received %q, want %q three times", got, tt.want)
-			}
-			if usage == nil {
-				t.Fatal("expected usage, got nil")
-			}
-			if usage.PromptTokens != 100 || usage.CompletionTokens != 3 {
-				t.Errorf("usage = %d prompt / %d completion, want 100/3 from the usage frame",
-					usage.PromptTokens, usage.CompletionTokens)
-			}
+				if usage == nil {
+					t.Fatal("expected usage, got nil")
+				}
+				if usage.PromptTokens != 100 || usage.CompletionTokens != 3 {
+					t.Errorf("usage = %d prompt / %d completion, want 100/3 from the usage frame",
+						usage.PromptTokens, usage.CompletionTokens)
+				}
 
-			// Prompt time is firstTokenTime-callStart, so ~0 means a frame looked empty to the client.
-			if usage.PromptMs < 80 || usage.PromptMs > 200 {
-				t.Errorf("prompt_ms = %d, expected ~100ms (the delay before the first token)", usage.PromptMs)
-			}
-			// Gen time is streamEnd-firstTokenTime: ~60ms for three tokens paced at 20ms.
-			if usage.PredictedMs < 40 || usage.PredictedMs > 200 {
-				t.Errorf("predicted_ms = %d, expected ~60ms", usage.PredictedMs)
-			}
+				// Prompt time is firstTokenTime-callStart, so ~0 means a frame looked empty to the
+				// client; the bubble moved exactly 100ms before the first token.
+				if usage.PromptMs != 100 {
+					t.Errorf("prompt_ms = %d, want the 100ms the bubble held before the first token", usage.PromptMs)
+				}
+				// Gen time is streamEnd-firstTokenTime: three tokens paced at 20ms each.
+				if usage.PredictedMs != 60 {
+					t.Errorf("predicted_ms = %d, want 60ms for three tokens paced at 20ms", usage.PredictedMs)
+				}
+			})
 		})
 	}
+
 }
 
 // TestChatStream_TimingsComeFromWhatTheProviderSends pins the precedence between the sources of a
@@ -473,7 +495,7 @@ func TestChatStream_TimingsComeFromWhatTheProviderSends(t *testing.T) {
 			defer server.Close()
 
 			c := NewLlamaClient(server.URL, "test-model", "off", "")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 
 			usage, err := c.ChatStream(ctx, testMessages(), nil, func(types.ChatChoice) {}, nil, nil)
@@ -523,52 +545,53 @@ func TestChatCompletion_TimingsComeFromWhatTheProviderSends(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.delay > 0 {
-					time.Sleep(tc.delay)
-				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(tc.payload))
-			}))
-			defer server.Close()
+			synctest.Test(t, func(t *testing.T) {
+				server, c := silenceServer(t, func(w http.ResponseWriter, r *http.Request) {
+					if tc.delay > 0 {
+						synctest.Sleep(tc.delay)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(tc.payload))
+				})
+				defer server.Close()
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
 
-			c := NewLlamaClient(server.URL, "test-model", "off", "")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-
-			usage, content, err := c.ChatCompletion(ctx, testMessages(), nil)
-			if err != nil {
-				t.Fatalf("ChatCompletion error: %v", err)
-			}
-			if content != tc.content {
-				t.Errorf("content = %q, want %q", content, tc.content)
-			}
-			if usage == nil {
-				t.Fatal("expected usage, got nil")
-			}
-			if usage.PromptTokens != tc.wantPromptTok || usage.CompletionTokens != tc.wantCompletion {
-				t.Errorf("usage = %d prompt / %d completion, want %d/%d from the usage block",
-					usage.PromptTokens, usage.CompletionTokens, tc.wantPromptTok, tc.wantCompletion)
-			}
-			if tc.wantPromptMs == 0 {
-				// ~100ms of wall clock split 50:(2*5) between prompt and generation.
-				if usage.PromptMs < 50 {
-					t.Errorf("prompt_ms = %d, expected ~80ms (got too low)", usage.PromptMs)
+				usage, content, err := c.ChatCompletion(ctx, testMessages(), nil)
+				if err != nil {
+					t.Fatalf("ChatCompletion error: %v", err)
 				}
-				if usage.PredictedMs < 5 {
-					t.Errorf("predicted_ms = %d, expected ~15ms (got too low)", usage.PredictedMs)
+				if content != tc.content {
+					t.Errorf("content = %q, want %q", content, tc.content)
 				}
-				if total := usage.PromptMs + usage.PredictedMs; total < 80 || total > 200 {
-					t.Errorf("total_ms = %d, expected ~100ms", total)
+				if usage == nil {
+					t.Fatal("expected usage, got nil")
 				}
-				return
-			}
-			if usage.PromptMs != tc.wantPromptMs || usage.PredictedMs != tc.wantPredictedMs {
-				t.Errorf("prompt_ms=%d predicted_ms=%d, want %d/%d from metrics",
-					usage.PromptMs, usage.PredictedMs, tc.wantPromptMs, tc.wantPredictedMs)
-			}
+				if usage.PromptTokens != tc.wantPromptTok || usage.CompletionTokens != tc.wantCompletion {
+					t.Errorf("usage = %d prompt / %d completion, want %d/%d from the usage block",
+						usage.PromptTokens, usage.CompletionTokens, tc.wantPromptTok, tc.wantCompletion)
+				}
+				if tc.wantPromptMs == 0 {
+					// The bubble held 100ms, split 50:(2*5) between prompt and generation.
+					if usage.PromptMs < 50 {
+						t.Errorf("prompt_ms = %d, expected ~80ms (got too low)", usage.PromptMs)
+					}
+					if usage.PredictedMs < 5 {
+						t.Errorf("predicted_ms = %d, expected ~15ms (got too low)", usage.PredictedMs)
+					}
+					if total := usage.PromptMs + usage.PredictedMs; total != 100 {
+						t.Errorf("total_ms = %d, want the 100ms the bubble held", total)
+					}
+					return
+				}
+				if usage.PromptMs != tc.wantPromptMs || usage.PredictedMs != tc.wantPredictedMs {
+					t.Errorf("prompt_ms=%d predicted_ms=%d, want %d/%d from metrics",
+						usage.PromptMs, usage.PredictedMs, tc.wantPromptMs, tc.wantPredictedMs)
+				}
+			})
 		})
 	}
+
 }
 
 // --- empty-content Tests ---
@@ -595,7 +618,7 @@ func TestChatCompletion_EmptyContentIsNotAnError(t *testing.T) {
 			defer server.Close()
 
 			c := NewLlamaClient(server.URL, "test-model", "off", "")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 
 			usage, content, err := c.ChatCompletion(ctx, testMessages(), nil)
@@ -635,7 +658,7 @@ func TestChatStream_OnUsageCallback(t *testing.T) {
 		defer server.Close()
 
 		c := NewLlamaClient(server.URL, "test-model", "off", "")
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 
 		var snaps []int
@@ -670,7 +693,7 @@ func TestChatStream_OnUsageCallback(t *testing.T) {
 		defer server.Close()
 
 		c := NewLlamaClient(server.URL, "test-model", "off", "")
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 
 		var got *types.ChatUsage
@@ -712,7 +735,7 @@ func TestChatStream_OnUsageCallback(t *testing.T) {
 		defer server.Close()
 
 		c := NewLlamaClient(server.URL, "test-model", "off", "")
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 
 		var first *types.ChatUsage
@@ -742,7 +765,7 @@ func TestChatStream_OnUsageCallback(t *testing.T) {
 		defer server.Close()
 
 		c := NewLlamaClient(server.URL, "test-model", "off", "")
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		if _, err := c.ChatStream(ctx, testMessages(), nil, func(types.ChatChoice) {}, nil, nil); err != nil {
 			t.Fatalf("ChatStream with nil onUsage error: %v", err)
@@ -824,13 +847,13 @@ func TestRefusedResponsesComeBackAsLlamaErrors(t *testing.T) {
 
 	t.Run("stream", func(t *testing.T) {
 		c := NewLlamaClient(server.URL, "test-model", "off", "")
-		_, err := c.ChatStream(context.Background(), testMessages(), nil, func(types.ChatChoice) {}, nil, nil)
+		_, err := c.ChatStream(t.Context(), testMessages(), nil, func(types.ChatChoice) {}, nil, nil)
 		assertRateLimited(t, err, wantText)
 	})
 
 	t.Run("completion", func(t *testing.T) {
 		c := NewLlamaClient(server.URL, "test-model", "off", "")
-		_, _, err := c.ChatCompletion(context.Background(), testMessages(), nil)
+		_, _, err := c.ChatCompletion(t.Context(), testMessages(), nil)
 		assertRateLimited(t, err, wantText)
 	})
 }
@@ -956,7 +979,7 @@ func TestChatStream_ReasoningParams(t *testing.T) {
 		t.Run(tc.effort, func(t *testing.T) {
 			captured = nil
 			c := NewLlamaClient(server.URL, "test-model", tc.effort, "")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			if _, err := c.ChatStream(ctx, testMessages(), nil, func(choice types.ChatChoice) {}, nil, nil); err != nil {
 				t.Fatalf("ChatStream error: %v", err)
@@ -986,7 +1009,7 @@ func TestChatStream_StreamOptionsRequestsUsage(t *testing.T) {
 	defer server.Close()
 
 	c := NewLlamaClient(server.URL, "test-model", "off", "")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if _, err := c.ChatStream(ctx, testMessages(), nil, func(types.ChatChoice) {}, nil, nil); err != nil {
 		t.Fatalf("ChatStream error: %v", err)
@@ -1018,7 +1041,7 @@ func TestChatCompletion_ReasoningParams(t *testing.T) {
 		t.Run(tc.effort, func(t *testing.T) {
 			captured = nil
 			c := NewLlamaClient(server.URL, "test-model", tc.effort, "")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			if _, _, err := c.ChatCompletion(ctx, testMessages(), nil); err != nil {
 				t.Fatalf("ChatCompletion error: %v", err)
@@ -1051,7 +1074,7 @@ func TestNoUserMessageIsRefusedBeforeTheSocket(t *testing.T) {
 			defer server.Close()
 
 			c := NewLlamaClient(server.URL, "test-model", "off", "")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 
 			send := func(messages []types.ChatMessage) error {
@@ -1132,7 +1155,7 @@ func TestChatStream_AbortVsCompletion(t *testing.T) {
 			defer server.Close()
 
 			c := NewLlamaClient(server.URL, "test-model", "off", "")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 
 			_, err := c.ChatStream(ctx, testMessages(), nil, func(types.ChatChoice) {}, nil, nil)

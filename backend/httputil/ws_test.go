@@ -38,7 +38,7 @@ func wsPair(t *testing.T) (server *websocket.Conn, frames <-chan string) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	dialCtx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	dialCtx, dialCancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer dialCancel()
 
 	wsURL := "ws" + srv.URL[len("http"):] + "/ws"
@@ -50,10 +50,11 @@ func wsPair(t *testing.T) (server *websocket.Conn, frames <-chan string) {
 
 	received := make(chan string, 32)
 	readDone := make(chan struct{})
+	ctx := t.Context()
 	go func() {
 		defer close(readDone)
 		for {
-			_, data, err := client.Read(context.Background())
+			_, data, err := client.Read(ctx)
 			if err != nil {
 				return
 			}
@@ -73,7 +74,7 @@ func wsPair(t *testing.T) (server *websocket.Conn, frames <-chan string) {
 		// reports a live peer dead. Every production endpoint has this loop.
 		go func() {
 			for {
-				if _, _, err := sc.Read(context.Background()); err != nil {
+				if _, _, err := sc.Read(ctx); err != nil {
 					return
 				}
 			}
@@ -260,7 +261,7 @@ func TestKeepaliveDoesNotQueueBehindAWriter(t *testing.T) {
 func TestKeepaliveStopsWithTheContext(t *testing.T) {
 	server, frames := wsPair(t)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	keepalive(ctx, server, testTick, testTimeout, nil, nil, WithAppFrame())
 
 	// Prove it was running, then stop it.
@@ -306,7 +307,7 @@ func acceptReader(t *testing.T) (sizes <-chan int, clientURL string) {
 			return
 		}
 		for {
-			_, data, err := c.Read(context.Background())
+			_, data, err := c.Read(t.Context())
 			if err != nil {
 				seen <- -1
 				return
@@ -323,7 +324,7 @@ func acceptReader(t *testing.T) (sizes <-chan int, clientURL string) {
 // dialWriter dials the test server as a client and closes it when the test ends.
 func dialWriter(t *testing.T, url string) *websocket.Conn {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client, _, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
@@ -350,7 +351,7 @@ func TestAcceptWSReadLimitBoundsWhatASocketMaySay(t *testing.T) {
 			client := dialWriter(t, url)
 
 			payload := bytes.Repeat([]byte("a"), tc.payload)
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			if err := client.Write(ctx, websocket.MessageText, payload); err != nil && tc.want > 0 {
 				t.Fatalf("write: %v", err)

@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -100,7 +99,7 @@ func TestReadFileWindowsTheFile(t *testing.T) {
 				t.Fatalf("seed file: %v", err)
 			}
 
-			result, ok := te.executeTool(context.Background(), "read_file", tc.args, dir, task, &executionState{}, nil)
+			result, ok := te.executeTool(t.Context(), "read_file", tc.args, dir, task, &executionState{}, nil)
 			if tc.wantErr != "" {
 				if ok {
 					t.Fatalf("expected failure, got success: %s", result)
@@ -178,7 +177,7 @@ func TestReadFileCutsTheWindowNotTheFile(t *testing.T) {
 				t.Fatalf("seed file: %v", err)
 			}
 
-			result, ok := te.executeTool(context.Background(), "read_file", tc.args, dir, task, &executionState{}, nil)
+			result, ok := te.executeTool(t.Context(), "read_file", tc.args, dir, task, &executionState{}, nil)
 			if tc.wantErr != "" {
 				if ok {
 					t.Fatalf("expected failure, got success: %s", result)

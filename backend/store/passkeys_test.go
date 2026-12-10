@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -9,7 +8,7 @@ import (
 
 func addPasskey(t *testing.T, s *Store, id, rpID string, createdAt time.Time) {
 	t.Helper()
-	err := s.CreatePasskey(context.Background(), NewPasskey{
+	err := s.CreatePasskey(t.Context(), NewPasskey{
 		CredentialID: id,
 		RPID:         rpID,
 		Name:         "device " + id,
@@ -23,7 +22,7 @@ func addPasskey(t *testing.T, s *Store, id, rpID string, createdAt time.Time) {
 
 func passkeyIDs(t *testing.T, s *Store) []string {
 	t.Helper()
-	list, err := s.ListPasskeys(context.Background())
+	list, err := s.ListPasskeys(t.Context())
 	if err != nil {
 		t.Fatalf("list passkeys: %v", err)
 	}
@@ -36,7 +35,7 @@ func passkeyIDs(t *testing.T, s *Store) []string {
 
 func TestPasskeyRoundTrip(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	addPasskey(t, s, "cred-a", "localhost", time.Now().Add(-time.Hour))
 
 	count, err := s.PasskeyCount(ctx)
@@ -90,7 +89,7 @@ func TestPasskeyRoundTrip(t *testing.T) {
 func TestCreatePasskeyRejectsADuplicateCredentialID(t *testing.T) {
 	s := testStore(t)
 	addPasskey(t, s, "cred-dup", "localhost", time.Now())
-	err := s.CreatePasskey(context.Background(), NewPasskey{
+	err := s.CreatePasskey(t.Context(), NewPasskey{
 		CredentialID: "cred-dup", RPID: "elsewhere", Record: []byte("{}"),
 	})
 	if err == nil {
@@ -100,7 +99,7 @@ func TestCreatePasskeyRejectsADuplicateCredentialID(t *testing.T) {
 
 func TestListPasskeyRecordsIsScopedToItsRelyingParty(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	addPasskey(t, s, "on-localhost", "localhost", time.Now())
 	addPasskey(t, s, "on-lan", "192.168.1.10", time.Now())
 
@@ -165,7 +164,7 @@ func TestDeletePasskeyRefusesTheLastOne(t *testing.T) {
 
 func TestResetPasskeys(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	addPasskey(t, s, "cred-a", "localhost", time.Now())
 	addPasskey(t, s, "cred-b", "localhost", time.Now())
 	seedSession(t, s, "session-1")
@@ -190,7 +189,7 @@ func TestResetPasskeys(t *testing.T) {
 // sessions would be the access the reset exists to remove.
 func TestResetPasskeysThatFailsRemovesNothing(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	addPasskey(t, s, "cred-a", "localhost", time.Now())
 	seedSession(t, s, "session-1")
 
@@ -212,7 +211,7 @@ func TestResetPasskeysThatFailsRemovesNothing(t *testing.T) {
 
 func seedSession(t *testing.T, s *Store, token string) {
 	t.Helper()
-	err := s.CreateSession(context.Background(), NewSession{
+	err := s.CreateSession(t.Context(), NewSession{
 		ID: "id-" + token, Token: token, CSRFToken: "csrf", ExpiresAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {

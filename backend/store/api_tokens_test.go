@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -15,7 +14,7 @@ import (
 // newAPITokenRow writes a token with a caller-chosen secret so a test can present it back.
 func newAPITokenRow(t *testing.T, s *Store, id, secret, label string) {
 	t.Helper()
-	if err := s.CreateAPIToken(context.Background(), NewAPIToken{ID: id, Token: secret, Label: label}); err != nil {
+	if err := s.CreateAPIToken(t.Context(), NewAPIToken{ID: id, Token: secret, Label: label}); err != nil {
 		t.Fatalf("create api token: %v", err)
 	}
 }
@@ -45,7 +44,7 @@ func TestAPITokenStoresOnlyTheDigest(t *testing.T) {
 
 func TestAPITokenLookupBySecret(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	newAPITokenRow(t, s, "tok-1", "mike_secret-under-test", "ci runner")
 
 	info, err := s.GetAPITokenByToken(ctx, "mike_secret-under-test")
@@ -75,7 +74,7 @@ func TestAPITokenLookupBySecret(t *testing.T) {
 // connection, so the activity stamp must not turn each request into a write.
 func TestAPITokenLastUsedIsStampedOncePerInterval(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	newAPITokenRow(t, s, "tok-1", "mike_stamped", "ci runner")
 
 	first, err := s.GetAPITokenByToken(ctx, "mike_stamped")
@@ -105,7 +104,7 @@ func TestAPITokenLastUsedIsStampedOncePerInterval(t *testing.T) {
 
 func TestAPITokenListAndRevoke(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	newAPITokenRow(t, s, "tok-old", "mike_old", "older")
 	newAPITokenRow(t, s, "tok-new", "mike_new", "newer")
 
@@ -143,7 +142,7 @@ func TestAPITokenListAndRevoke(t *testing.T) {
 // refuses it, and the caller must see the insert fail rather than a silent duplicate.
 func TestAPITokenSecretIsUnique(t *testing.T) {
 	s := testStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	newAPITokenRow(t, s, "tok-1", "mike_shared", "first")
 	if err := s.CreateAPIToken(ctx, NewAPIToken{ID: "tok-2", Token: "mike_shared", Label: "second"}); err == nil {
 		t.Fatal("the same secret was issued twice")
@@ -165,7 +164,7 @@ func TestAPITokenTableSurvivesReopen(t *testing.T) {
 	}
 	t.Cleanup(func() { reopened.Close() })
 
-	info, err := reopened.GetAPITokenByToken(context.Background(), "mike_across-reopen")
+	info, err := reopened.GetAPITokenByToken(t.Context(), "mike_across-reopen")
 	if err != nil {
 		t.Fatalf("the row did not survive the reopen: %v", err)
 	}

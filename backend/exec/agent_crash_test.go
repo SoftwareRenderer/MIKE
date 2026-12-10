@@ -32,7 +32,7 @@ func TestAgentRunPanicStopsTheRowItRan(t *testing.T) {
 	proj := createProject(t, s, "proj-agent-crash", "Agent crash")
 	task := createTaskRow(t, s, "agent-crash-task", proj.ID, "in_progress", "running")
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	te.executeTaskWithAgent(&taskExecSetup{
 		task:         task,

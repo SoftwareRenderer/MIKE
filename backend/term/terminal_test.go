@@ -2,7 +2,6 @@ package term
 
 import (
 	"bufio"
-	"context"
 	"encoding/base64"
 	"errors"
 	"net"
@@ -49,7 +48,7 @@ func newTestConn(t *testing.T) *websocket.Conn {
 
 	u, _ := url.Parse(server.URL)
 	u.Scheme = "ws"
-	conn, _, err := websocket.Dial(context.Background(), u.String(), nil)
+	conn, _, err := websocket.Dial(t.Context(), u.String(), nil)
 	if err != nil {
 		t.Fatalf("dial websocket: %v", err)
 	}

@@ -202,7 +202,7 @@ func startTextStopRun(t *testing.T, m *textStopMock, mutate func(*types.Task)) *
 		t.Fatalf("create worktree: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	setup := &taskExecSetup{
 		task:           mustGetTask(t, te, taskID),

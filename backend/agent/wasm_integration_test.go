@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"os"
@@ -89,7 +88,7 @@ func initAdapter(t *testing.T, adapter agent.AgentAdapter, session string) {
 	if err != nil {
 		t.Fatalf("marshal the runner config: %v", err)
 	}
-	if err := adapter.Init(context.Background(), cfgBytes); err != nil {
+	if err := adapter.Init(t.Context(), cfgBytes); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 }
@@ -99,7 +98,7 @@ func initAdapter(t *testing.T, adapter agent.AgentAdapter, session string) {
 // fails here on every endpoint at once, whatever the protocol says.
 func TestWasmPiAdapter_EveryExportedCallRoundTripsThroughTheHost(t *testing.T) {
 	adapter := loadPiWasm(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	initAdapter(t, adapter, "host-round-trip")
 
 	// SubprocessConfig: the sole source of the executable's name, read back across the boundary.
@@ -142,7 +141,7 @@ func TestWasmPiAdapter_ConcurrentAccess(t *testing.T) {
 
 	initAdapter(t, adapter, "conc-test")
 
-	ctx := context.Background()
+	ctx := t.Context()
 	var wg sync.WaitGroup
 	errors := make(chan error, 20)
 

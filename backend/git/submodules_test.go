@@ -1,7 +1,6 @@
 package git
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"os"
@@ -755,7 +754,7 @@ func TestSubmoduleStatesNamesTheMissingCopyWithItsURL(t *testing.T) {
 	project := unpopulatedSubRepo(t, upstream, "shared-modules", "build-aux/flatpak/shared-modules")
 	wt := taskWorktree(t, project, "task-listing")
 
-	states, err := SubmoduleStates(context.Background(), wt, project, SubmoduleFetch{})
+	states, err := SubmoduleStates(t.Context(), wt, project, SubmoduleFetch{})
 	if err != nil {
 		t.Fatalf("SubmoduleStates: %v", err)
 	}
@@ -778,7 +777,7 @@ func TestSubmoduleStatesListsAPopulatedCopy(t *testing.T) {
 	project := superRepo(t, upstreamRepo(t, "lib v1\n"))
 	wt := taskWorktree(t, project, "task-listing-ok")
 
-	states, err := SubmoduleStates(context.Background(), wt, project, SubmoduleFetch{})
+	states, err := SubmoduleStates(t.Context(), wt, project, SubmoduleFetch{})
 	if err != nil {
 		t.Fatalf("SubmoduleStates: %v", err)
 	}
@@ -805,7 +804,7 @@ func TestSubmoduleStatesReadsANestedURLFromItsParentsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	states, err := SubmoduleStates(context.Background(), top, top, SubmoduleFetch{})
+	states, err := SubmoduleStates(t.Context(), top, top, SubmoduleFetch{})
 	if err != nil {
 		t.Fatalf("SubmoduleStates: %v", err)
 	}
@@ -831,7 +830,7 @@ func TestSubmoduleStatesReportsAGitlinkWithNoEntry(t *testing.T) {
 	runGit(t, project, "add", ".gitmodules")
 	runGit(t, project, append(testIdentity, "commit", "-qm", "drop the entry")...)
 
-	states, err := SubmoduleStates(context.Background(), project, project, SubmoduleFetch{})
+	states, err := SubmoduleStates(t.Context(), project, project, SubmoduleFetch{})
 	if err != nil {
 		t.Fatalf("SubmoduleStates: %v", err)
 	}

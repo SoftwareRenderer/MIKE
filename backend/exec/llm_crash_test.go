@@ -140,7 +140,7 @@ func fastRetryLadder(te *TaskExecutor) {
 // whatever it asserts on; cleanup cancels the run.
 func startExecRun(t *testing.T, te *TaskExecutor, projectID, taskID, serverURL, worktreePath string) *taskExecSetup {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	setup := &taskExecSetup{
 		task:           mustGetTask(t, te, taskID),

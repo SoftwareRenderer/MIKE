@@ -51,7 +51,7 @@ func TestSendToServerEndsAtTheCallersContext(t *testing.T) {
 
 	t.Run("the caller's deadline ends the call", func(t *testing.T) {
 		m, proc := wedgedManager(t)
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 		defer cancel()
 
 		start := time.Now()
@@ -68,7 +68,7 @@ func TestSendToServerEndsAtTheCallersContext(t *testing.T) {
 
 	t.Run("a caller that already left ends it at once", func(t *testing.T) {
 		m, proc := wedgedManager(t)
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
 		done := make(chan error, 1)

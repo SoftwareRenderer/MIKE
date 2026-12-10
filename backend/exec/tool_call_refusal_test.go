@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -178,7 +177,7 @@ func TestBashToolWithoutCommandRunsNoShell(t *testing.T) {
 	te := newBareTestExecutor(t)
 	dir := t.TempDir()
 
-	result, ok := te.executeTool(context.Background(), types.ToolBash, map[string]any{"timeout": float64(5)},
+	result, ok := te.executeTool(t.Context(), types.ToolBash, map[string]any{"timeout": float64(5)},
 		dir, &types.Task{}, &executionState{}, nil)
 
 	if ok {

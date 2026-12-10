@@ -1,7 +1,6 @@
 package updates
 
 import (
-	"context"
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
@@ -50,7 +49,7 @@ func TestAPreparedReleaseSurvivesTheProcessThatDownloadedIt(t *testing.T) {
 		t.Fatalf("the archive did not survive: %v", err)
 	}
 	// And it is installable by the process that never fetched it.
-	if _, err := svc.Apply(context.Background()); err != nil {
+	if _, err := svc.Apply(t.Context()); err != nil {
 		t.Fatalf("Apply after a restart: %v", err)
 	}
 	if got := read(t, f.exe); got != "NEW-BINARY" {
