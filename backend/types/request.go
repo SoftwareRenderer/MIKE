@@ -43,6 +43,9 @@ type UpdateProjectRequest struct {
 	SandboxEnvs             []SandboxEnv   `json:"sandbox_envs,omitempty"`
 	SandboxCapabilities     []string       `json:"sandbox_capabilities,omitempty"`
 	CommitAssistedBy        *bool          `json:"commit_assisted_by,omitzero"`
+	// CommitAssistedByLine is the project's own Assisted-by trailer line, written verbatim. The empty
+	// string takes the per-model defaults back.
+	CommitAssistedByLine *string `json:"commit_assisted_by_line,omitzero"`
 	// GitAuthorName and GitAuthorEmail are this project's commit identity, half by half: a half that
 	// is set outranks this server's boot stamp, and a half that is not is left to it. Pointers because
 	// a partial update must tell "leave it alone" from "clear it" — the empty string clears.

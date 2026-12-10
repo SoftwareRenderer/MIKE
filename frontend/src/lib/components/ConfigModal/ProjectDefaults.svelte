@@ -7,6 +7,7 @@
 
     let {
         commitAssistedBy = $bindable(false),
+        commitAssistedByLine = $bindable(''),
         gitAuthorName = $bindable(''),
         gitAuthorEmail = $bindable(''),
         mcpServerIDs = $bindable<string[]>([]),
@@ -17,6 +18,8 @@
         onDirty,
     }: {
         commitAssistedBy?: boolean;
+        /** The project's own Assisted-by line. Blank asks for the default prefill the placeholder shows. */
+        commitAssistedByLine?: string;
         /** Half of the project's own commit identity; blank leaves the half to the server's identity. */
         gitAuthorName?: string;
         gitAuthorEmail?: string;
@@ -40,6 +43,9 @@
     // The ceiling the server refuses beyond (types.ValidateGitAuthorName / ValidateGitAuthorEmail),
     // typed here only so a paste cannot fill a field the Save will send back.
     const IDENTITY_FIELD_MAX = 255;
+
+    // The ceiling types.ValidateAssistedByLine refuses beyond.
+    const ASSISTED_BY_LINE_MAX = 255;
 
     // The pair a commit carries while one of the fields is blank. The server resolves it, because the
     // layering — row, then this server's stamp, then the repository's config — lives there.
@@ -74,6 +80,26 @@
             <span id="project-assisted-by-desc" class="toggle-desc">{t('settings.project.assistedByDesc')}</span>
         </div>
         <ToggleSwitch bind:checked={commitAssistedBy} ariaLabel={t('settings.project.assistedByAria')} ariaDescribedby="project-assisted-by-desc" onChange={() => onDirty?.()} />
+    </div>
+
+    <div class="assisted-by-field">
+        <!-- The placeholder is the line buildAssistedBy (backend/exec/context.go) writes when the field is blank. -->
+        <label>
+            <span class="assisted-by-label">{t('settings.project.assistedByLine')}</span>
+            <input
+                type="text"
+                class="settings-text-input"
+                bind:value={commitAssistedByLine}
+                maxlength={ASSISTED_BY_LINE_MAX}
+                placeholder={'Assisted-by: MIKE:<model>'}
+                disabled={!commitAssistedBy}
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="project-assisted-by-line-desc"
+                oninput={() => onDirty?.()}
+            />
+        </label>
+        <span id="project-assisted-by-line-desc" class="toggle-desc">{t('settings.project.assistedByLineDesc')}</span>
     </div>
 
     <div class="identity-block">
@@ -142,20 +168,33 @@
     .identity-block {
         padding-bottom: 12px;
     }
+    /* No border: the line belongs to the toggle above it. */
+    .assisted-by-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-bottom: 12px;
+    }
+    .assisted-by-field label,
     .identity-field {
         display: flex;
         flex-direction: column;
         gap: 2px;
         max-width: 320px;
     }
+    .assisted-by-label,
     .identity-label {
         font-size: var(--text-xs);
         color: var(--color-text-tertiary);
     }
     /* A preview, not an answer: it reads as the label above it. */
+    .assisted-by-field :global(.settings-text-input::placeholder),
     .identity-field :global(.settings-text-input::placeholder) {
         color: var(--color-text-tertiary);
         opacity: 1;
+    }
+    .assisted-by-field :global(.settings-text-input:disabled) {
+        opacity: var(--opacity-disabled);
     }
     .mcp-row {
         display: flex;

@@ -1132,6 +1132,73 @@ func TestUpdateProjectCommitTrailer(t *testing.T) {
 	}
 }
 
+// TestUpdateProjectCommitTrailerLine: the project's own line is written trimmed, cleared by the empty
+// string, left alone by a request that never mentions it, and refused with 400 when it holds a newline or
+// is longer than the cap.
+func TestUpdateProjectCommitTrailerLine(t *testing.T) {
+	h, projID := testProjectHandler(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/projects/{projectID}", h.HandleByID)
+
+	put := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/api/projects/"+projID, strings.NewReader(body))
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		return rr
+	}
+	stored := func() string {
+		t.Helper()
+		p, err := h.store.GetProject(projID)
+		if err != nil {
+			t.Fatalf("get project: %v", err)
+		}
+		return p.CommitAssistedByLine
+	}
+
+	rr := put(`{"commit_assisted_by_line":"  Co-authored-by: Jane <jane@example.com>  "}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT the line: status = %d, want 200 (%s)", rr.Code, rr.Body.String())
+	}
+	var answered types.Project
+	if err := json.Unmarshal(rr.Body.Bytes(), &answered); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	const typed = "Co-authored-by: Jane <jane@example.com>"
+	if answered.CommitAssistedByLine != typed {
+		t.Errorf("the response carries %q, want %q", answered.CommitAssistedByLine, typed)
+	}
+	if stored() != typed {
+		t.Errorf("stored %q, want %q", stored(), typed)
+	}
+
+	if rr := put(`{"name":"Renamed"}`); rr.Code != http.StatusOK {
+		t.Fatalf("PUT name: status = %d (%s)", rr.Code, rr.Body.String())
+	}
+	if got := stored(); got != typed {
+		t.Errorf("an update that never mentioned the line changed it to %q", got)
+	}
+
+	if rr := put(`{"commit_assisted_by_line":""}`); rr.Code != http.StatusOK {
+		t.Fatalf("clear the line: status = %d (%s)", rr.Code, rr.Body.String())
+	}
+	if got := stored(); got != "" {
+		t.Errorf("the empty string stored %q, want the default asked for", got)
+	}
+
+	for _, refused := range []string{
+		`{"commit_assisted_by_line":"Assisted-by: X\nSigned-off-by: nobody"}`,
+		`{"commit_assisted_by_line":"` + strings.Repeat("x", 256) + `"}`,
+	} {
+		if rr := put(refused); rr.Code != http.StatusBadRequest {
+			t.Errorf("PUT %.40q: status = %d, want 400", refused, rr.Code)
+		}
+		if got := stored(); got != "" {
+			t.Errorf("PUT %.40q wrote %q, want the stored answer untouched", refused, got)
+		}
+	}
+}
+
 // doSandboxWatchRequest asks for the build this project already has running.
 func doSandboxWatchRequest(t *testing.T, mux *http.ServeMux, projectID string) *httptest.ResponseRecorder {
 	t.Helper()

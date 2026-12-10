@@ -19,6 +19,8 @@ const PROJECT_TAB = 'Atlas';
 // The two identity answers sit side by side in one block, so the field type is what tells them apart.
 const NAME_INPUT = '.identity-field input[type="text"]';
 const EMAIL_INPUT = '.identity-field input[type="email"]';
+// The block is what tells the custom line's field from the identity name field.
+const LINE_INPUT = '.assisted-by-field input[type="text"]';
 
 beforeEach(() => {
     // Polyfill matchMedia (useIsMobile) for jsdom — desktop: never matches.
@@ -143,6 +145,81 @@ describe('Settings project tab', () => {
         const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
         await openProjectTab(container);
 
+        fireEvent.click(container.querySelector('button[title="Save settings"]')!);
+        await waitFor(() => expect(updateConfig).toHaveBeenCalledTimes(1), { timeout: 1000 });
+
+        expect(updateProject).not.toHaveBeenCalled();
+    });
+
+    it('reads the line the open row wrote for itself', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        openProject({ commit_assisted_by: true, commit_assisted_by_line: 'Assisted-by: MyTool:v2' });
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        expect((container.querySelector(LINE_INPUT) as HTMLInputElement).value).toBe('Assisted-by: MyTool:v2');
+    });
+
+    it('shows the prefill the server writes where the line was left blank', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        openProject({ commit_assisted_by: true });
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        // The placeholder mirrors buildAssistedBy (backend/exec/context.go); a blank answer is that line.
+        expect((container.querySelector(LINE_INPUT) as HTMLInputElement).placeholder).toBe('Assisted-by: MIKE:<model>');
+        expect((container.querySelector(LINE_INPUT) as HTMLInputElement).value).toBe('');
+    });
+
+    it('keeps the line shut while the trailer is not owed', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        openProject({ commit_assisted_by: false, commit_assisted_by_line: 'Assisted-by: MyTool:v2' });
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        const line = container.querySelector(LINE_INPUT) as HTMLInputElement;
+        expect(line.disabled).toBe(true);
+        expect(line.value).toBe('Assisted-by: MyTool:v2');
+
+        fireEvent.click(container.querySelector(TRAILER_TOGGLE)!);
+        await waitFor(() => expect(line.disabled).toBe(false), { timeout: 1000 });
+    });
+
+    it('writes only the line that was typed', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        vi.mocked(updateProject).mockResolvedValue(openProject({ commit_assisted_by: true }));
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        fireEvent.input(container.querySelector(LINE_INPUT)!, { target: { value: 'Co-authored-by: Jane <jane@example.com>' } });
+        fireEvent.click(container.querySelector('button[title="Save settings"]')!);
+        await waitFor(() => expect(updateProject).toHaveBeenCalledTimes(1), { timeout: 1000 });
+
+        expect(vi.mocked(updateProject).mock.calls[0]).toEqual(['proj-1', { commit_assisted_by_line: 'Co-authored-by: Jane <jane@example.com>' }]);
+        expect(appStore.selectedProject?.commit_assisted_by_line).toBe('Co-authored-by: Jane <jane@example.com>');
+    });
+
+    it('writes the empty value a cleared line leaves behind', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        vi.mocked(updateProject).mockResolvedValue(openProject({ commit_assisted_by: true, commit_assisted_by_line: 'Assisted-by: MyTool:v2' }));
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        fireEvent.input(container.querySelector(LINE_INPUT)!, { target: { value: '' } });
+        fireEvent.click(container.querySelector('button[title="Save settings"]')!);
+        await waitFor(() => expect(updateProject).toHaveBeenCalledTimes(1), { timeout: 1000 });
+
+        expect(vi.mocked(updateProject).mock.calls[0]).toEqual(['proj-1', { commit_assisted_by_line: '' }]);
+        expect(appStore.selectedProject?.commit_assisted_by_line).toBe('');
+    });
+
+    it('reads a line padded by the form as the line the row already holds', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        openProject({ commit_assisted_by: true, commit_assisted_by_line: 'Assisted-by: MyTool:v2' });
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        fireEvent.input(container.querySelector(LINE_INPUT)!, { target: { value: '  Assisted-by: MyTool:v2  ' } });
         fireEvent.click(container.querySelector('button[title="Save settings"]')!);
         await waitFor(() => expect(updateConfig).toHaveBeenCalledTimes(1), { timeout: 1000 });
 

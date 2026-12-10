@@ -47,8 +47,8 @@ func (s *Store) CreateProject(p *types.Project) error {
 		assistedBy = 1 // the trailer is stored only where a person asked for it
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Path, ptrStr(p.OriginBranch), B2I(p.SandboxEnabled), B2I(p.SandboxNetworkIsolation), ptrStr(p.SandboxImage), ptrStr(p.SandboxDockerfilePath), ptrStr(p.SandboxBuildContext), p.SandboxMemoryLimit, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, assistedBy, mcpIDsJSON, ptrStr(p.GitAuthorName), ptrStr(p.GitAuthorEmail), B2I(p.Cloned), p.CreatedAt.Format(time.RFC3339), p.UpdatedAt.Format(time.RFC3339),
+		`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.Path, ptrStr(p.OriginBranch), B2I(p.SandboxEnabled), B2I(p.SandboxNetworkIsolation), ptrStr(p.SandboxImage), ptrStr(p.SandboxDockerfilePath), ptrStr(p.SandboxBuildContext), p.SandboxMemoryLimit, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, assistedBy, ptrStr(p.CommitAssistedByLine), mcpIDsJSON, ptrStr(p.GitAuthorName), ptrStr(p.GitAuthorEmail), B2I(p.Cloned), p.CreatedAt.Format(time.RFC3339), p.UpdatedAt.Format(time.RFC3339),
 	)
 	return err
 }
@@ -56,16 +56,16 @@ func (s *Store) CreateProject(p *types.Project) error {
 // projectColumns lists the projects table columns in the exact order scanProject
 // reads them. The two must stay in step: a SELECT built from anything else scans
 // wrong values without failing.
-const projectColumns = `id, name, path, origin_branch, sandbox_enabled, sandbox_network_isolation, sandbox_image, sandbox_dockerfile_path, sandbox_build_context, sandbox_memory_limit, sandbox_forward_ports, sandbox_mounts, sandbox_envs, sandbox_capabilities, commit_assisted_by, mcp_server_ids, git_author_name, git_author_email, cloned, created_at, updated_at`
+const projectColumns = `id, name, path, origin_branch, sandbox_enabled, sandbox_network_isolation, sandbox_image, sandbox_dockerfile_path, sandbox_build_context, sandbox_memory_limit, sandbox_forward_ports, sandbox_mounts, sandbox_envs, sandbox_capabilities, commit_assisted_by, commit_assisted_by_line, mcp_server_ids, git_author_name, git_author_email, cloned, created_at, updated_at`
 
 // scanProject reads one project row from either a *sql.Row or an *sql.Rows cursor
 // and applies the column conventions (NULL-able text columns collapse to "",
 // 0/1 integers to bools, JSON columns unmarshal best-effort).
 func scanProject(s scanner, p *types.Project) error {
-	var originBranch, sandboxImage, sandboxDockerfilePath, buildContext, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, mcpIDsJSON, gitAuthorName, gitAuthorEmail sql.NullString
+	var originBranch, sandboxImage, sandboxDockerfilePath, buildContext, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, mcpIDsJSON, gitAuthorName, gitAuthorEmail, commitAssistedByLine sql.NullString
 	var sandboxEnabled, sandboxNetworkIsolation, commitAssistedBy, cloned int
 	var createdAt, updatedAt string
-	if err := s.Scan(&p.ID, &p.Name, &p.Path, &originBranch, &sandboxEnabled, &sandboxNetworkIsolation, &sandboxImage, &sandboxDockerfilePath, &buildContext, &p.SandboxMemoryLimit, &forwardPortsJSON, &mountsJSON, &envsJSON, &capsJSON, &commitAssistedBy, &mcpIDsJSON, &gitAuthorName, &gitAuthorEmail, &cloned, &createdAt, &updatedAt); err != nil {
+	if err := s.Scan(&p.ID, &p.Name, &p.Path, &originBranch, &sandboxEnabled, &sandboxNetworkIsolation, &sandboxImage, &sandboxDockerfilePath, &buildContext, &p.SandboxMemoryLimit, &forwardPortsJSON, &mountsJSON, &envsJSON, &capsJSON, &commitAssistedBy, &commitAssistedByLine, &mcpIDsJSON, &gitAuthorName, &gitAuthorEmail, &cloned, &createdAt, &updatedAt); err != nil {
 		return err
 	}
 	p.OriginBranch = originBranch.String
@@ -79,6 +79,7 @@ func scanProject(s scanner, p *types.Project) error {
 	p.SandboxBuildContext = buildContext.String
 	p.GitAuthorName = gitAuthorName.String
 	p.GitAuthorEmail = gitAuthorEmail.String
+	p.CommitAssistedByLine = commitAssistedByLine.String
 	scanJSONColumn(forwardPortsJSON, &p.ForwardPorts)
 	scanJSONColumn(mountsJSON, &p.SandboxMounts)
 	scanJSONColumn(envsJSON, &p.SandboxEnvs)
@@ -220,6 +221,12 @@ func (s *Store) UpdateProjectSandboxCapabilities(id string, capabilities []strin
 // UpdateProjectCommitAssistedBy sets whether a project's commit messages carry the "Assisted-by" trailer.
 func (s *Store) UpdateProjectCommitAssistedBy(id string, enabled bool) error {
 	return s.updateProjectColumn(id, "commit_assisted_by", B2I(enabled))
+}
+
+// UpdateProjectCommitAssistedByLine sets the trailer line this project's commits carry. An empty line
+// releases the per-model defaults, which is why the column holds NULL rather than "".
+func (s *Store) UpdateProjectCommitAssistedByLine(id, line string) error {
+	return s.updateProjectColumn(id, "commit_assisted_by_line", ptrStr(line))
 }
 
 // UpdateProjectGitAuthorName sets the name this project's commits are authored as. An empty name

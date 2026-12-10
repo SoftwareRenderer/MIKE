@@ -348,6 +348,9 @@ type Project struct {
 	// CommitAssistedBy is this project's answer to the "Assisted-by" commit trailer, read through
 	// AssistedByEnabled.
 	CommitAssistedBy *bool `json:"commit_assisted_by,omitzero"`
+	// CommitAssistedByLine is this project's own trailer line, written verbatim. An empty line asks for
+	// the per-model defaults. Whether a trailer is owed at all is CommitAssistedBy's answer.
+	CommitAssistedByLine string `json:"commit_assisted_by_line,omitempty"`
 	// GitAuthorName and GitAuthorEmail are this project's own commit identity. Each half that is set
 	// outranks the identity this server was stamped with at boot, and each half that is not is left to
 	// it; git.ProjectIdentity is where the two are layered.
