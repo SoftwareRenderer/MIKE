@@ -173,35 +173,35 @@
     // Scrolls to a column on mobile, as after a task delete or a close.
     let boardEl: HTMLDivElement | null = null;
 
-    /** Home for the board extension frame: zero-sized, and inside `.board` so a capability can find
-     *  the board it was mounted in. */
-    let extAnchorEl: HTMLDivElement | null = $state(null);
+    /**
+     * The extension frame's home is the anchor — zero-sized, and inside `.board` so a capability can find
+     * the board it was mounted in. The frame is mounted into the anchor on attach and torn out when the
+     * anchor leaves the DOM. Reading the point version is what re-mounts the frame when the installed set
+     * changes; the anchor is what makes the point exist, since `renderSlot` mounts no frame without one.
+     */
+    function mountBoardFrame() {
+        void uiInjector.getPointVersion(INJECTION_POINTS.PROJECT_BOARD);
+        return (el: HTMLElement) => {
+            uiInjector.refreshSlot(INJECTION_POINTS.PROJECT_BOARD, { component: 'Board', projectId }, el);
+            return () => uiInjector.teardownSlot(INJECTION_POINTS.PROJECT_BOARD, el);
+        };
+    }
 
-    // Reading the version is what re-mounts the frames when the installed set changes; the anchor is
-    // what makes the point exist, since `renderSlot` mounts no frame without one.
-    $effect(() => {
-        const _v = uiInjector.getPointVersion(INJECTION_POINTS.PROJECT_BOARD);
-        const el = extAnchorEl;
-        if (!el) return;
-        uiInjector.refreshSlot(INJECTION_POINTS.PROJECT_BOARD, { component: 'Board', projectId }, el);
-        return () => uiInjector.teardownSlot(INJECTION_POINTS.PROJECT_BOARD, el);
-    });
-
-    // A pressed button carries the tasks its column shows, so the frame never reads a board of its own.
-    $effect(() => {
-        const byColumn = columnTasks;
-        const el = extAnchorEl;
-        if (!el) return;
-        for (const col of columns) {
-            publishColumnTasks(el, col.id, (byColumn[col.id] || []).map(task => ({
-                id: task.id,
-                title: task.title,
-                status: task.status,
-                execution_state: task.execution_state,
-            })));
-        }
-        return () => forgetPublishedTasks(el);
-    });
+    /** A pressed button carries the tasks its column shows, so the frame never reads a board of its own. */
+    function publishBoardColumns() {
+        return (el: HTMLElement) => {
+            const byColumn = columnTasks;
+            for (const col of columns) {
+                publishColumnTasks(el, col.id, (byColumn[col.id] || []).map(task => ({
+                    id: task.id,
+                    title: task.title,
+                    status: task.status,
+                    execution_state: task.execution_state,
+                })));
+            }
+            return () => forgetPublishedTasks(el);
+        };
+    }
 
     /** getColumnEl answers the column element of a status id, e.g. 'review' gives the Review column. */
     function getColumnEl(status: string): HTMLElement | null {
@@ -229,19 +229,22 @@
         if (uiStore.reviewColumnInViewOf === projectId) uiStore.reviewColumnInViewOf = null;
     }
 
-    $effect(() => {
-        const board = boardEl;
-        if (!board) return;
-        measureReviewColumn();
-        board.addEventListener('scroll', measureReviewColumn, { passive: true });
-        window.addEventListener('resize', measureReviewColumn);
-        return () => {
-            board.removeEventListener('scroll', measureReviewColumn);
-            window.removeEventListener('resize', measureReviewColumn);
-            // An unmounted board is nobody's line of sight.
-            clearReviewColumnInView();
+    /**
+     * The board's line of sight is measured while the board is on screen: a scroll of the board or a resize
+     * of the window moves the Review column, and an unmounted board is nobody's line of sight.
+     */
+    function watchBoardLineOfSight() {
+        return (board: HTMLElement) => {
+            measureReviewColumn();
+            board.addEventListener('scroll', measureReviewColumn, { passive: true });
+            window.addEventListener('resize', measureReviewColumn);
+            return () => {
+                board.removeEventListener('scroll', measureReviewColumn);
+                window.removeEventListener('resize', measureReviewColumn);
+                clearReviewColumnInView();
+            };
         };
-    });
+    }
 
     $effect(() => {
         // A card landing or leaving moves the Review column.
@@ -284,7 +287,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="board" bind:this={boardEl} role="region" aria-label={t('board.regionAria')} onclick={(e) => { if (e.target === e.currentTarget) multiSelect.clear(); }} onkeydown={(e) => { if (e.key === 'Escape' && multiSelect.hasSelection) multiSelect.clear(); }}>
+<div class="board" bind:this={boardEl} role="region" aria-label={t('board.regionAria')} {@attach watchBoardLineOfSight()} onclick={(e) => { if (e.target === e.currentTarget) multiSelect.clear(); }} onkeydown={(e) => { if (e.key === 'Escape' && multiSelect.hasSelection) multiSelect.clear(); }}>
     <div class="sr-only" aria-live="polite" aria-atomic="true">{liveAnnouncement}</div>
     {#each columns as col}
         <Column
@@ -317,7 +320,7 @@
         {tasks}
         onClear={() => multiSelect.clear()}
     />
-    <div class="ext-anchor" bind:this={extAnchorEl}></div>
+    <div class="ext-anchor" {@attach mountBoardFrame()} {@attach publishBoardColumns()}></div>
 </div>
 
 <style>

@@ -14,6 +14,7 @@
     let copied = $state(false);
     let revert: ReturnType<typeof setTimeout> | undefined;
 
+    // Component-scoped — the revert is armed by a click and outlives the label that shows it.
     $effect(() => () => clearTimeout(revert));
 
     async function handleCopy() {

@@ -110,17 +110,6 @@
     .task-defaults {
         margin-bottom: 16px;
     }
-    .section-label {
-        font-size: var(--text-base);
-        font-weight: 600;
-        margin: 0 0 4px;
-        color: var(--color-text-primary);
-    }
-    .toggle-label {
-        font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--color-text-primary);
-    }
     .branch-badge {
         display: inline-flex;
         align-items: center;

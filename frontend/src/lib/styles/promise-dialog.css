@@ -16,3 +16,13 @@
     animation: scale-in var(--dur-base) ease-out;
     padding: 4px;
 }
+
+/* The one paragraph of copy a promise-backed dialog opens with, whichever dialog supplies it. Nested
+   under `.modal-body` because that node is BaseModal's and these paragraphs are the shell's children. */
+:global(.modal-body .confirm-message) {
+    font-size: var(--text-sm);
+    color: var(--color-text-secondary);
+    margin: 0;
+    line-height: 1.5;
+    white-space: pre-wrap;
+}

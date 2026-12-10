@@ -90,9 +90,10 @@ export function openExplorerPaths(): Set<string> {
 export class ExplorerCore {
     openFiles = $state<OpenFileTab[]>([]);
     activeFilePath = $state('');
-    /** Pinned tabs outlive a click on another file; an unpinned one is a preview that gets replaced. */
-    pinnedFiles = $state(new Set<string>());
-    unsavedFiles = $state(new Set<string>());
+    /** Pinned tabs outlive a click on another file; an unpinned one is a preview that gets replaced.
+     * Both sets are replace-only — every write assigns a new `Set` — so neither needs a proxy. */
+    pinnedFiles = $state.raw(new Set<string>());
+    unsavedFiles = $state.raw(new Set<string>());
 
     /**
      * scrollTops are plain fields, not reactive state: `EditorTabs` takes `scrollTops` as a prop, and a

@@ -139,6 +139,7 @@
 
     // Every row the server listed is drawn; git-ignored ones are dimmed, never hidden.
 
+    // Seed-on-change: navigating the folder tree writes this.
     $effect(() => {
         if (!currentPath) {
             currentPath = initialPath || rootPath;

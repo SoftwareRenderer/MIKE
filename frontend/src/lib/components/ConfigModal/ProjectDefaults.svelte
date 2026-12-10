@@ -46,6 +46,7 @@
     let effectiveName = $state('');
     let effectiveEmail = $state('');
 
+    // Component-scoped — a read of the project's author identity; `live` only refuses to land the answer.
     $effect(() => {
         const id = projectId;
         // A Save that moved a half changes the fallback; nothing else wakes this read.
@@ -129,17 +130,6 @@
     @import '$lib/styles/settings-section.css';
     .project-defaults {
         margin-bottom: 16px;
-    }
-    .section-label {
-        font-size: var(--text-base);
-        font-weight: 600;
-        margin: 0 0 4px;
-        color: var(--color-text-primary);
-    }
-    .toggle-label {
-        font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--color-text-primary);
     }
     .mcp-block,
     .identity-block {

@@ -136,10 +136,15 @@
     let providers = $state<ProviderDraft[]>([]);
     let _providerUidCounter = 0;
 
+    /** newProviderUid is the list key of a provider row the server has no id for yet. */
+    function newProviderUid(): string {
+        return `new-${++_providerUidCounter}-${Date.now()}`;
+    }
+
     function buildProviderDraft(p: Provider): ProviderDraft {
         const isAgent = isAgentProvider(p);
         const draft: ProviderDraft = {
-            uid: isAgent ? (p.name || p.url) : String(p.id ?? `new-${Date.now()}-${Math.random()}`),
+            uid: isAgent ? (p.name || p.url) : p.id ? String(p.id) : newProviderUid(),
             id: p.id || 0,
             name: p.name || '',
             ...p,
@@ -309,7 +314,7 @@
 
     function addProvider() {
         providers.push({
-            uid: `new-${++_providerUidCounter}-${Date.now()}`,
+            uid: newProviderUid(),
             id: 0,
             name: '',
             kind: 'llm',

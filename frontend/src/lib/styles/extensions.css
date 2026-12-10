@@ -122,6 +122,15 @@ is installed there yet. Same attention color as .unpublished-badge. */
     border-color: var(--color-border-hover);
 }
 
+/* The row the icon and the name sit on, which both cards of this screen draw. Nested under
+   `.extension-card` so the common name cannot reach a card elsewhere in the app. */
+:global(.extension-card .card-header) {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+}
+
 /* A disabled extension is an inactive row, not a dead control — its Enable button and text stay usable, so
    it dims less than `--opacity-disabled` would allow a control to. */
 :global(.extension-card.disabled) {

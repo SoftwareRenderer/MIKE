@@ -7,6 +7,10 @@ const PREVIEW_BAND = '240px 0px';
  * revealOnView reports a section entering and leaving view. The viewport is the observer root, so an
  * ancestor's scroll clipping counts and a panel that scrolls inside its own container needs neither a
  * root element nor a scroll listener.
+ *
+ * It stays an action rather than becoming an attachment because of `update`: the callback is rebuilt on
+ * every render of its caller, and an attachment would answer that by tearing the observer down and
+ * building it again. It is attached with `fromAction`, which keeps this `update` and this `destroy`.
  */
 export const revealOnView: Action<HTMLElement, (visible: boolean) => void> = (el, onVisible) => {
     let report = onVisible;

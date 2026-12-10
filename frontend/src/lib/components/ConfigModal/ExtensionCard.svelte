@@ -253,13 +253,6 @@
         border-color: var(--color-accent);
     }
 
-    .card-header {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.75rem;
-        margin-bottom: 0.5rem;
-    }
-
     .card-actions {
         display: flex;
         align-items: center;

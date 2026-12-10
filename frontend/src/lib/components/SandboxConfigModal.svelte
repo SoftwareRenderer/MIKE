@@ -45,6 +45,7 @@
     let showDockerfilePicker = $state(false);
     let isLocked = $derived(inProgressCount > 0);
 
+    // Seed-on-change: the count is re-read from the board below while the screen is open.
     $effect(() => {
         inProgressCount = initialInProgressCount;
     });
@@ -52,6 +53,7 @@
     // A build may already be running when this screen opens, started by a task, a terminal or another window,
     // so the screen asks the server instead of assuming. It reads only the project's id and whether it
     // sandboxes, so a board refresh does not start the reading again.
+    // Component-scoped — the build log is a stream held with the draft, not with a piece of markup.
     $effect(() => {
         const id = project.id;
         if (!project.sandbox_enabled) return;

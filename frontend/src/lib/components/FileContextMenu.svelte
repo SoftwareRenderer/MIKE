@@ -15,6 +15,7 @@
     // The box is fixed to the viewport and clamped after measuring, so it stays on screen.
     import { onMount } from 'svelte';
     import { useClickOutside } from '$lib/composables/use-click-outside.svelte';
+    import { onEventOn } from '$lib/composables/attachments';
     import StageSign from './StageSign.svelte';
     import DiscardSign from './DiscardSign.svelte';
 
@@ -60,25 +61,16 @@
     // Capture phase: a press on another control must close the menu before that control reacts.
     useClickOutside(() => menuEl, () => close(), { event: 'pointerdown', capture: true });
 
-    $effect(() => {
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            // Stop here, or the explorer behind the menu closes too.
-            e.stopPropagation();
-            e.preventDefault();
-            close();
-        };
-        // The box is fixed to the viewport, so scrolling would leave it over the wrong rows.
-        const dismiss = () => close();
-        window.addEventListener('keydown', onKey, true);
-        window.addEventListener('scroll', dismiss, true);
-        window.addEventListener('resize', dismiss);
-        return () => {
-            window.removeEventListener('keydown', onKey, true);
-            window.removeEventListener('scroll', dismiss, true);
-            window.removeEventListener('resize', dismiss);
-        };
-    });
+    // The box is fixed to the viewport, so a scroll would leave it over the wrong rows and a resize would
+    // leave it off the pointer; Escape must stop here, or the explorer behind the menu closes too. Each
+    // listener sits on the window and rides the box it dismisses.
+    const dismissOnKey = ((e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        e.preventDefault();
+        close();
+    }) as EventListener;
+    const dismissOnViewportMove: EventListener = () => close();
 
     function enabledItems(): HTMLButtonElement[] {
         return [...(menuEl?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
@@ -120,6 +112,9 @@
     tabindex="-1"
     aria-label={ariaLabel}
     bind:this={menuEl}
+    {@attach onEventOn(window, 'keydown', dismissOnKey, { capture: true })}
+    {@attach onEventOn(window, 'scroll', dismissOnViewportMove, { capture: true })}
+    {@attach onEventOn(window, 'resize', dismissOnViewportMove)}
     class:measuring={!pos.ready}
     style="left: {pos.left}px; top: {pos.top}px"
     onkeydown={handleKeydown}

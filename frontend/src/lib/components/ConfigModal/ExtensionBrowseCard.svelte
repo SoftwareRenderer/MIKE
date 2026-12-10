@@ -156,13 +156,6 @@
 
 <style>
 
-    .card-header {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.75rem;
-        margin-bottom: 0.5rem;
-    }
-
     .ext-action {
         flex-shrink: 0;
         display: flex;

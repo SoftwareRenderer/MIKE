@@ -78,6 +78,7 @@
         'var(--color-text-secondary)'
     );
 
+    // Seed-on-change: the selector writes this when the reader picks another branch.
     $effect(() => {
         if (taskBranch) selectedBranch = taskBranch;
     });

@@ -108,7 +108,8 @@
         return name;
     }
 
-    let collapsed = $state(false);
+    // The screen holds no copy of this: the store is the collapsed state, and a write below goes to it.
+    let collapsed = $derived(appStore.sidebarCollapsed);
     let appStream: ReturnType<typeof createAppStream> | null = $state(null);
     let visibilityRetryTimer: ReturnType<typeof setTimeout> | null = null; // retry refresh after network stabilizes
 
@@ -259,9 +260,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
 
     const isMobileCtx = useIsMobile();
 
-    // Sync reactive stores → local $state
+    // The store's own answer is written through to storage whenever it changes, from anywhere.
     $effect(() => {
-        collapsed = appStore.sidebarCollapsed;
         appStore.persistSidebarCollapsed();
     });
 
@@ -347,6 +347,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         window.dispatchEvent(new CustomEvent('urlchanged'));
     }
 
+    // Component-scoped — the navigation the browser reports is the app's, not one element's.
     $effect(() => {
         window.addEventListener('popstate', handlePopState);
         return () => window.removeEventListener('popstate', handlePopState);
@@ -388,6 +389,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         window.dispatchEvent(new CustomEvent('open-file', { detail }));
     }
 
+    // Component-scoped — the whole app answers an open-file request, whichever element is on screen.
     $effect(() => {
         const handler = (event: Event) => void routeDefinitionJump(event);
         window.addEventListener('open-file', handler);
@@ -706,6 +708,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         urlRafId = requestAnimationFrame(checkUrlChange);
     }
 
+    // Component-scoped — the address bar is watched for the app, gated on the session and the project
+    // rather than on an element of this screen.
     $effect(() => {
         if (!sessionBoot.isAuthenticated || !appStore.selectedProject) return;
         urlRouter.markSeen();
@@ -1122,8 +1126,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     }
 
     function toggleSidebar() {
-        collapsed = !collapsed;
-        appStore.sidebarCollapsed = collapsed;
+        appStore.sidebarCollapsed = !collapsed;
         // Focus moves for real: collapsing focuses the toggle button, expanding focuses the first project
         // row.
         queueMicrotask(() => {
@@ -1150,16 +1153,14 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             urlRouter.write({ project: appStore.selectedProject?.id, view: urlRouter.changesOpen ? 'review' : 'explorer', file: path });
             // Auto-collapse sidebar on tablet to give editor more space
             if (isTablet() && !collapsed) {
-                collapsed = true;
-                appStore.sidebarCollapsed = collapsed;
+                appStore.sidebarCollapsed = true;
                 sidebarAutoCollapsed = true;
             }
         } else {
             urlRouter.write({ project: appStore.selectedProject?.id, view: urlRouter.changesOpen ? 'review' : 'explorer', file: null });
             // Restore sidebar when file is closed
             if (sidebarAutoCollapsed) {
-                collapsed = false;
-                appStore.sidebarCollapsed = collapsed;
+                appStore.sidebarCollapsed = false;
                 sidebarAutoCollapsed = false;
             }
         }
@@ -1168,8 +1169,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     /** Restore sidebar if it was auto-collapsed for the Explorer. */
     function restoreExplorerSidebar() {
         if (sidebarAutoCollapsed) {
-            collapsed = false;
-            appStore.sidebarCollapsed = collapsed;
+            appStore.sidebarCollapsed = false;
             sidebarAutoCollapsed = false;
         }
     }

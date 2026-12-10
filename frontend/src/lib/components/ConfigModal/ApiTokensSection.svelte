@@ -25,7 +25,7 @@
     let issued = $state<{ id: string; token: string } | null>(null);
     let copied = $state(false);
 
-    const rows = $derived.by(() =>
+    const rows = $derived(
         [...tokens].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
     );
 

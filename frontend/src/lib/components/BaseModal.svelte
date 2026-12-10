@@ -53,8 +53,6 @@
     let focusTrap: ReturnType<typeof createFocusTrap> | null = null;
     let triggerEl: HTMLElement | null = null;
     let closed = $state(false);
-    let modalClasses = $derived(modalClass ? `modal ${modalClass}` : 'modal');
-    let overlayClasses = $derived(['overlay', floating ? 'overlay-floating' : '', overlayClass ?? ''].filter(Boolean).join(' '));
 
     onMount(() => {
         triggerEl = document.activeElement as HTMLElement;
@@ -101,10 +99,10 @@
     }
 </script>
 
-<div class={overlayClasses} style="z-index: {zIndex}" role="presentation">
+<div class={['overlay', floating && 'overlay-floating', overlayClass]} style="z-index: {zIndex}" role="presentation">
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions — modal container stops click propagation, not an activation target -->
     <div
-        class={modalClasses}
+        class={['modal', modalClass]}
         style="width: {width}{maxWidth ? `; max-width: ${maxWidth}` : ''}{maxHeight ? `; max-height: ${maxHeight}` : ''}"
         onclick={(e) => e.stopPropagation()}
         bind:this={modalEl}
