@@ -1,9 +1,7 @@
 package server
 
-// Which thread a task is on is one fact held by two tables, so the delete paths move it with one store
-// section. When that section refuses, the click answers MIKE's own fault with its cause in the log, and
-// nothing after the switch runs: the branch delete, the worktree reset and the broadcasts all speak for a
-// thread the task never got to.
+// The delete paths that move a task switch it through Store.SwitchActiveThread, and docs/storage.md owns
+// the rule that the switch lands in one section.
 
 import (
 	"errors"

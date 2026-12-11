@@ -126,21 +126,11 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 	if task.CurrentThreadID == req.ThreadID {
 		remaining, _ := s.store.GetThreadsByTask(taskID)
 		if len(remaining) > 0 {
-			// Check out the replacement's branch before the old one is deleted — git will not remove a
-			// branch that is still checked out — and record where the worktree ended up.
 			targetThread, _ := s.store.GetThread(remaining[0].ID)
 			branch := s.checkoutThreadBranch(projectID, taskID, task, targetThread)
-			if err := s.store.SwitchActiveThread(task, remaining[0].ID); err != nil {
+			if err := s.applyThreadSwitch(task, remaining[0].ID, branch); err != nil {
 				httputil.Fault(w, "switch active thread", err)
 				return
-			}
-			if branch != "" {
-				task.Branch = branch
-				if err := s.store.SetTaskBranch(taskID, projectID, branch); err != nil {
-					// The worktree is on the branch and only the row says otherwise, which
-					// recoverMissingBranch() repairs.
-					logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("thread=%s could not record its branch %s: %v", remaining[0].ID, branch, err)
-				}
 			}
 			lastCommit := s.getLastCommitHashInThread(remaining[0].ID)
 			s.resetWorktreeToCommit(taskID, lastCommit)
@@ -493,6 +483,24 @@ func (s *Server) checkoutThreadBranch(projectID, taskID string, task *types.Task
 	}
 	_, _ = s.executor.WorktreeMgr().GitRunInWorktreeOutput(taskID, "clean", "-fd")
 	return branch
+}
+
+// applyThreadSwitch moves a task onto one of its own threads and records the branch its worktree landed
+// on. The branch comes from checkoutThreadBranch, which runs first. A branch the row cannot hold leaves the
+// worktree checked out on it, which recoverMissingBranch() repairs, so a refused write is reported and the
+// switch stands.
+func (s *Server) applyThreadSwitch(task *types.Task, threadID, branch string) error {
+	if err := s.store.SwitchActiveThread(task, threadID); err != nil {
+		return err
+	}
+	if branch == "" || task.Branch == branch {
+		return nil
+	}
+	task.Branch = branch
+	if err := s.store.SetTaskBranch(task.ID, task.ProjectID, branch); err != nil {
+		logging.For(logging.Thread).With(logging.TaskID, task.ID).Warnf("thread=%s could not record its branch %s: %v", threadID, branch, err)
+	}
+	return nil
 }
 
 // deleteThreadBranch deletes a thread's git branch.

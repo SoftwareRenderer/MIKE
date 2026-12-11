@@ -693,8 +693,8 @@ type contentReader struct {
 
 // scanFile reports one file's matching lines through onMatch, which returns false to stop reading.
 func (c *contentReader) scanFile(path string, m *lineMatcher, onMatch func(lineNum int, line []byte) bool) {
-	// Opened by identity: the walk refused a link at this name, and the task owns the directory holding it.
-	// The size below is read from that same open, and a refusal skips one file, not the search.
+	// Opened by identity: the task owns this directory, so the name the walk accepted can hold anything by
+	// now. A refusal skips one file, not the search.
 	f, info, err := fsutil.OpenChecked(path)
 	if err != nil {
 		return

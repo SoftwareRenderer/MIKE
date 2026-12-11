@@ -144,8 +144,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 
 	te.appStreamMgr.SendTaskEvent(projectID, task.ID, types.TurnStatusEvent("running", "Agent started"))
 
-	// stopCancelled is the run's exit when the person stops the task: the runner goes first so its reader
-	// stops, then the row leaves flight. The settle below and the event loop both take this exit.
+	// The runner closes before the row leaves flight, so its reader stops first.
 	stopCancelled := func() {
 		logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("context cancelled")
 		runner.Close()

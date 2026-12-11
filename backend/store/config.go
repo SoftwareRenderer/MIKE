@@ -36,7 +36,7 @@ func (s *Store) InstallationSalt() ([]byte, error) {
 	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
 		return nil, fmt.Errorf("generate installation salt: %w", err)
 	}
-	// OR IGNORE, not REPLACE: the first salt is the only one that can open what follows.
+	// The first salt is the only one that can open what follows, so a stored row is never replaced.
 	if err := s.insertConfigIfAbsent(installationSaltKey, base64.StdEncoding.EncodeToString(salt)); err != nil {
 		return nil, fmt.Errorf("store installation salt: %w", err)
 	}
@@ -86,8 +86,8 @@ func (s *Store) GetConfigValue(key string) (string, error) {
 	return "", err
 }
 
-// insertConfigIfAbsent writes a config row only when no row holds that key. One statement, so it needs
-// no Store.tx.
+// insertConfigIfAbsent writes a config row only when no row holds that key. It is one statement, so it
+// needs no Store.tx section.
 func (s *Store) insertConfigIfAbsent(key, value string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -108,6 +108,5 @@ func (s *Store) SetConfigValue(key, value string) error {
 
 // ConfigGeneration counts writes to the config table made through SetConfigValue, so a consumer that
 // caches a parsed config compares this instead of re-reading. The migration stamps and the
-// installation-salt seed write the table without bumping it, and both run before any consumer exists, so
-// neither can leave a cache holding a value it never saw.
+// installation-salt seed write the table without bumping it, and both run before any consumer exists.
 func (s *Store) ConfigGeneration() uint64 { return s.configGen.Load() }

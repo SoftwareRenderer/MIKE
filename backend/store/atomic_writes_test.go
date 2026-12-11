@@ -150,9 +150,6 @@ func TestSetActiveThreadThatFailsLeavesTheActiveThread(t *testing.T) {
 	}
 }
 
-// Which thread a task is on is read from two places, task_threads.is_active and
-// tasks.current_thread_id. A task named after a thread no row flags active shows the board a conversation
-// the executor will not continue.
 func TestSwitchActiveThreadThatFailsLeavesTheTaskOnItsThread(t *testing.T) {
 	s := testStore(t)
 	task := seededProject(t, s, "proj-move")

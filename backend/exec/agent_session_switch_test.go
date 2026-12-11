@@ -13,10 +13,9 @@ import (
 	pkgagent "mike/pkg/agent"
 )
 
-// TestAgentRunStoppedDuringSessionSettleNeverPrompts: switch_session is fire-and-forget — the runner only
-// writes it to the agent's stdin — so a resumed run waits before its first prompt. A stop that arrives during
-// that wait ends the run where it stands: nothing is written to the agent the person stopped, and the row says
-// they paused it rather than that a prompt failed.
+// TestAgentRunStoppedDuringSessionSettleNeverPrompts: a stop that arrives during the settle after
+// switch_session (see sessionSwitchSettle) ends the run where it stands. Nothing is written to the agent the
+// person stopped, and the row says they paused it rather than that a prompt failed.
 func TestAgentRunStoppedDuringSessionSettleNeverPrompts(t *testing.T) {
 	t.Parallel()
 	extName, adapter := registerAgentAdapter(t, &stubAdapter{binary: "cat", encodes: true})

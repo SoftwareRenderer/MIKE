@@ -112,8 +112,8 @@ func (s *Store) deleteThreadWithMessagesLocked(db execer, threadID string) (*typ
 	return thread, nil
 }
 
-// SetActiveThread makes one thread the active one for its task, and leaves tasks.current_thread_id to
-// its caller — a caller that changes both uses SwitchActiveThread().
+// SetActiveThread makes one thread the active one for its task. It does not touch
+// tasks.current_thread_id: a caller that changes both uses SwitchActiveThread().
 func (s *Store) SetActiveThread(threadID string) error {
 	return s.tx(func(tx *sql.Tx) error {
 		taskID, err := s.threadTaskIDLocked(tx, threadID)
@@ -124,17 +124,10 @@ func (s *Store) SetActiveThread(threadID string) error {
 	})
 }
 
-// SwitchActiveThread moves a task onto one of its own threads, and refuses a thread that belongs to
-// another task: switching onto one would put this task on someone else's thread.
-//
+// SwitchActiveThread moves a task onto one of its own threads, and refuses a thread of another task.
 // Which thread a task is on is one fact held by two tables, task_threads.is_active and
-// tasks.current_thread_id, so they land in one section. Two calls let a failure between them leave the
-// card named after a thread no row flags active.
-//
-// The task write names the one column the switch owns, so neither updateTask form fits. The switch starts
-// no run, so updateTask's claim bool has no answer to give here, and a whole-row write from the caller's
-// long-lived copy would undo whatever the executor changed meanwhile. The new thread and the instant the
-// row was stamped go back into t, so the caller's broadcast right after is exact.
+// tasks.current_thread_id, so the switch writes both in one section. t.CurrentThreadID and t.UpdatedAt are
+// set from what this wrote, so a caller broadcasting t straight after is exact.
 func (s *Store) SwitchActiveThread(t *types.Task, threadID string) error {
 	return s.tx(func(tx *sql.Tx) error {
 		taskID, err := s.threadTaskIDLocked(tx, threadID)
@@ -161,8 +154,7 @@ func (s *Store) SwitchActiveThread(t *types.Task, threadID string) error {
 	})
 }
 
-// threadTaskIDLocked answers which task a thread belongs to. Callers hold s.mu and read through the
-// handle of the section running them — see execer.
+// threadTaskIDLocked reads through the handle of the section running it. Callers hold s.mu.
 func (s *Store) threadTaskIDLocked(db execer, threadID string) (string, error) {
 	var taskID string
 	err := db.QueryRow(`SELECT task_id FROM task_threads WHERE id = ?`, threadID).Scan(&taskID)
@@ -175,8 +167,8 @@ func (s *Store) threadTaskIDLocked(db execer, threadID string) (string, error) {
 	return taskID, nil
 }
 
-// activateThreadLocked makes threadID the one active thread of taskID. Neither statement lands without
-// the other: a task with no active thread has no board to show.
+// activateThreadLocked clears the old flag before setting the new one: a task with no active thread has no
+// board to show. Callers hold s.mu and pass the handle of the section running them.
 func (s *Store) activateThreadLocked(db execer, taskID, threadID string) error {
 	if _, err := db.Exec(`UPDATE task_threads SET is_active = 0 WHERE task_id = ?`, taskID); err != nil {
 		return err
