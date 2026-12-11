@@ -75,7 +75,7 @@ const RAISE: Record<string, () => void> = {
     'appStore.showEditTask': () => { appStore.showEditTask = true; },
     'dialogStore.confirmationSlot': () => { void dialogStore.showConfirm({ title: 'T', message: 'M' }); },
     'dialogStore.deleteProjectSlot': () => {
-        void dialogStore.showDeleteProject({ name: 'n', folder: 'f', path: '/home/dev/f', cloned: true });
+        void dialogStore.showDeleteProject({ name: 'n', folder: 'f', path: '/home/dev/f', cloned: true, initialized: false });
     },
     'dialogStore.commitDialogSlot': () => { void dialogStore.showCommitDialog({ message: 'm' }); },
     'dialogStore.compressContextDialogSlot': () => { void dialogStore.showCompressContextDialog({}); },

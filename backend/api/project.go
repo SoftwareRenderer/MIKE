@@ -173,15 +173,18 @@ func (h *ProjectHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	req.Path = strings.TrimSpace(req.Path)
 
 	// A git_url clones into <path>/<repo-name> first, and the project is then created from that
-	// directory.
+	// directory. init_repo is the other way to reach a folder: this server writes it. Either way the
+	// provenance records what this handler wrote, not what the request asked for.
+	if req.InitRepo && req.GitURL != "" {
+		httputil.JSONError(w, http.StatusBadRequest, "init_repo and git_url are alternatives")
+		return
+	}
+	provenance := folderNotWritten
+	createdFolder := false
 	if req.GitURL != "" {
 		targetPath, err := h.prepareCloneTarget(req)
 		if err != nil {
-			code := http.StatusBadRequest
-			if fsutil.IsHostRootRefusal(err) {
-				code = http.StatusForbidden
-			}
-			httputil.JSONError(w, code, err.Error())
+			refuseCreate(w, err)
 			return
 		}
 		// Same restricted argv/env as the SSE clone (transport allowlist,
@@ -195,11 +198,35 @@ func (h *ProjectHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Path = targetPath
+		provenance = folderCloned
+	}
+
+	if req.InitRepo {
+		target, created, err := h.prepareInitTarget(req.Path)
+		if err != nil {
+			refuseCreate(w, err)
+			return
+		}
+		id, err := initCommitIdentity()
+		if err != nil {
+			httputil.JSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := h.writeProjectFolder(target, created, id); err != nil {
+			httputil.Fault(w, "initialize the project folder", err)
+			return
+		}
+		req.Path = target
+		createdFolder = created
+		provenance = folderInitialized
 	}
 
 	// Submodules come down once the row exists; see importSubmodules.
-	p, code, msg := h.createProjectFromRequest(req, req.GitURL != "")
+	p, code, msg := h.createProjectFromRequest(req, provenance)
 	if p == nil {
+		if provenance == folderInitialized {
+			h.unwriteProjectFolder(req.Path, createdFolder)
+		}
 		httputil.JSONError(w, code, msg)
 		return
 	}
@@ -251,9 +278,112 @@ func (h *ProjectHandler) prepareCloneTarget(req types.CreateProjectRequest) (str
 	return targetPath, nil
 }
 
-// createProjectFromRequest validates path as git repo and persists the project. folderWritten says this
-// server wrote the directory at req.Path; no request field reaches it.
-func (h *ProjectHandler) createProjectFromRequest(req types.CreateProjectRequest, folderWritten bool) (*types.Project, int, string) {
+// refuseCreate answers a create the server refuses. A refusal of the host jail is the jail's own 403;
+// every other reason is a 400 on the request.
+func refuseCreate(w http.ResponseWriter, err error) {
+	code := http.StatusBadRequest
+	if fsutil.IsHostRootRefusal(err) {
+		code = http.StatusForbidden
+	}
+	httputil.JSONError(w, code, err.Error())
+}
+
+// folderProvenance records which of this server's writes produced a project's folder, and so which grant a
+// project deletion may read. Only these three values reach the two grant columns.
+type folderProvenance int
+
+const (
+	// folderNotWritten is a folder the operator already had. A deletion never removes it.
+	folderNotWritten folderProvenance = iota
+	// folderCloned is a checkout `git clone` wrote.
+	folderCloned
+	// folderInitialized is a repository `git init` wrote into a folder that was absent or empty.
+	folderInitialized
+)
+
+// initCommitIdentity returns the identity for the first commit of a repository this server writes.
+func initCommitIdentity() (git.Identity, error) {
+	name, email := git.ResolveAuthorIdentity(git.GlobalConfig)
+	if name == "" || email == "" {
+		return git.Identity{}, fmt.Errorf("git user.name and user.email are not set — set GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL, or run: git config --global user.name '<value>'")
+	}
+	return git.Identity{Name: name, Email: email}, nil
+}
+
+// prepareInitTarget checks the folder the init_repo create path is about to write, and reports whether
+// this server has to create it. Only a folder that is absent or empty may be written: a deletion may
+// remove a folder only when this server wrote every file in it.
+func (h *ProjectHandler) prepareInitTarget(raw string) (string, bool, error) {
+	path := filepath.Clean(strings.TrimSpace(raw))
+	if path == "" || path == "." || path == string(filepath.Separator) {
+		return "", false, fmt.Errorf("path is required")
+	}
+	// Before any write: a refused create leaves nothing behind.
+	if err := h.checkHostPath(path); err != nil {
+		return "", false, err
+	}
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return path, true, nil
+	case err != nil:
+		return "", false, err
+	case info.Mode()&os.ModeSymlink != 0:
+		// A link is not the folder that was named.
+		return "", false, fmt.Errorf("%s is a link rather than a folder", path)
+	case !info.IsDir():
+		return "", false, fmt.Errorf("%s is not a folder", path)
+	}
+	if git.IsGitRepo(path) {
+		return "", false, fmt.Errorf("%s is already a git repository", path)
+	}
+	entries, err := h.hostRoot.ReadDir(path)
+	if err != nil {
+		return "", false, err
+	}
+	if len(entries) > 0 {
+		return "", false, fmt.Errorf("%s is not empty, so MIKE did not write it", path)
+	}
+	return path, false, nil
+}
+
+// writeProjectFolder creates the folder an initialized project's row names when it does not exist, and
+// writes the repository into it. A failed write removes what it wrote.
+func (h *ProjectHandler) writeProjectFolder(target string, created bool, id git.Identity) error {
+	if created {
+		if err := h.hostRoot.MkdirAll(target, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := git.InitRepository(target, id); err != nil {
+		h.unwriteProjectFolder(target, created)
+		return err
+	}
+	return nil
+}
+
+// unwriteProjectFolder removes what writeProjectFolder wrote: the repository and the README, and the
+// directory too when this server created it. A folder the operator had is left empty, as it was found.
+func (h *ProjectHandler) unwriteProjectFolder(target string, created bool) {
+	report := func(err error) {
+		logging.For(logging.Git).Warnf("project folder %s: cleanup after a refused create failed: %v", target, err)
+	}
+	if created {
+		if err := fsutil.RemoveTree(target, h.protectedRoots()); err != nil {
+			report(err)
+		}
+		return
+	}
+	for _, name := range []string{git.ReadmeName, ".git"} {
+		if err := os.RemoveAll(filepath.Join(target, name)); err != nil {
+			report(err)
+		}
+	}
+}
+
+// createProjectFromRequest validates path as git repo and persists the project. provenance says which of
+// this server's own writes produced the directory at req.Path; no request field reaches it.
+func (h *ProjectHandler) createProjectFromRequest(req types.CreateProjectRequest, provenance folderProvenance) (*types.Project, int, string) {
 	req.Path = strings.TrimSpace(req.Path)
 	if req.Path == "" {
 		return nil, http.StatusBadRequest, "path is required"
@@ -360,7 +490,8 @@ func (h *ProjectHandler) createProjectFromRequest(req types.CreateProjectRequest
 		SandboxMounts:           req.SandboxMounts,
 		SandboxEnvs:             req.SandboxEnvs,
 		SandboxCapabilities:     req.SandboxCapabilities,
-		Cloned:                  folderWritten,
+		Cloned:                  provenance == folderCloned,
+		Initialized:             provenance == folderInitialized,
 		CreatedAt:               now,
 		UpdatedAt:               now,
 	}
@@ -429,7 +560,7 @@ func (h *ProjectHandler) HandleClone(w http.ResponseWriter, r *http.Request) {
 	})
 
 	req.Path = targetPath
-	if p, _, msg := h.createProjectFromRequest(req, true); p != nil {
+	if p, _, msg := h.createProjectFromRequest(req, folderCloned); p != nil {
 		sendEvent(map[string]any{"type": string(types.SSETypeDone), "project": p})
 	} else {
 		sendEvent(map[string]any{"type": string(types.SSETypeError), "message": msg})
@@ -953,8 +1084,8 @@ func (h *ProjectHandler) handleDeleteProject(w http.ResponseWriter, id string, r
 		if !ok {
 			return
 		}
-		if !p.Cloned {
-			httputil.JSONError(w, http.StatusBadRequest, "only a folder MIKE cloned can be deleted with the project")
+		if !p.Cloned && !p.Initialized {
+			httputil.JSONError(w, http.StatusBadRequest, "only a folder MIKE wrote can be deleted with the project")
 			return
 		}
 		if strings.TrimSpace(req.ConfirmName) != filepath.Base(p.Path) {
@@ -1021,8 +1152,8 @@ func rootTaskIDs(tasks []types.Task) []string {
 	return roots
 }
 
-// removeProjectFolder deletes the checkout a cloned project's row stood for. The jail is asked again
-// rather than assumed: docs/storage.md → The one folder a deletion may also take.
+// removeProjectFolder deletes the folder a granted row names. The jail is asked again rather than
+// assumed: docs/storage.md → The one folder a deletion may also take.
 func (h *ProjectHandler) removeProjectFolder(p *types.Project) error {
 	path := filepath.Clean(p.Path)
 	if err := h.checkHostPath(path); err != nil {

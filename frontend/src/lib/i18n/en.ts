@@ -207,6 +207,9 @@ const catalog = {
     'explorer.fileBrowser.initGit': 'Initialize Git',
     'explorer.fileBrowser.initializing': 'Initializing...',
     'explorer.fileBrowser.initGitTitle': 'Initialize git repository in this directory',
+    'explorer.fileBrowser.createProject': 'Create Project Here',
+    'explorer.fileBrowser.creating': 'Creating...',
+    'explorer.fileBrowser.createProjectTitle': 'Write a new repository in this empty directory; MIKE may then delete the folder with the project',
     'explorer.fileBrowser.clone': 'Clone',
     'explorer.fileBrowser.cloning': 'Cloning...',
     'explorer.fileBrowser.cloneIntoDirTitle': 'Clone repository into the current directory',
@@ -434,6 +437,9 @@ const catalog = {
     'settings.defaults.loopBreaker': 'Loop breaker',
     'settings.defaults.loopBreakerDesc': 'Attempts to automatically recover from failed turns. WARNING: This can cause unbounded token generation.',
     'settings.defaults.loopBreakerAria': 'Recover from failed turns automatically',
+    'settings.defaults.unpinSlots': 'Unpin LLM concurrency slots',
+    'settings.defaults.unpinSlotsDesc': "Do not reserve processing slots while a task is running. This can invalidate the provider's cache and cost more.",
+    'settings.defaults.unpinSlotsAria': 'Share provider concurrency slots between running tasks',
 
     // ── ConfigModal/ProjectDefaults.svelte ──
     'settings.project.description': 'Defaults for {project}',
@@ -1205,7 +1211,7 @@ const catalog = {
     },
     'app.project.removeTitle': 'Remove Project',
     'app.project.removeMessage': "Remove \"{name}\" from the board?\n\nThis deletes all tasks, messages, and their worktree directories. The project folder itself is preserved.",
-    'app.project.removeMessageCloned': "Remove \"{name}\" from the board?\n\nThis will delete all tasks, messages, and their worktree directories.",
+    'app.project.removeMessageWithFolder': "Remove \"{name}\" from the board?\n\nThis will delete all tasks, messages, and their worktree directories.",
     'app.project.deleteFolder': "Also delete the project folder \"{folder}\"",
     'app.project.typeFolderName': "Type the folder name \"{folder}\" to confirm deletion",
     'app.project.typeFolderNameAria': 'Folder name, typed to confirm deleting {folder}',

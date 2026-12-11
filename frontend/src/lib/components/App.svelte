@@ -14,7 +14,7 @@
     import { diffStatsStore } from '$lib/stores/diff-stats.svelte';
     import { commitQueueStore } from '$lib/stores/commit-queue.svelte';
     import { taskEventStore } from '$lib/stores/task-events.svelte';
-    import { getProjects, getCachedProjects, CloneFailure, getCachedConfig, getBoard, getConfig, deleteProject, createProject, cloneProject, createAppStream, getProjectCounts, setOfflineStatus, loadQueue, flushQueueNow, adoptQueue, onQueueFlushed, waitForFlush, applyQueuedActionsToBoard, isFromCache, initTask, updateTask, getDroppedActions } from '$lib/api';
+    import { getProjects, getCachedProjects, CloneFailure, getCachedConfig, getBoard, getConfig, deleteProject, createProject, createProjectFolder, cloneProject, createAppStream, getProjectCounts, setOfflineStatus, loadQueue, flushQueueNow, adoptQueue, onQueueFlushed, waitForFlush, applyQueuedActionsToBoard, isFromCache, initTask, updateTask, getDroppedActions } from '$lib/api';
     import { reconnectBanner } from '$lib/services/reconnect-banner.svelte';
     import { sessionBoot } from '$lib/services/session-boot.svelte';
     import { repoNameFromGitUrl } from '$lib/utils/repo-name';
@@ -1026,11 +1026,17 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         addProjectError = '';
     }
 
-    async function handleSelectProjectPath(path: string, sandboxEnabled: boolean) {
+    /**
+     * The two ways to add a project differ only in who wrote the folder: a selected path is one the person
+     * already had, and `initRepo` asks the server to write a new one.
+     */
+    async function handleAddProject(path: string, sandboxEnabled: boolean, initRepo = false) {
         showFileBrowserVal = false;
         addProjectError = '';
         try {
-            const proj = await createProject(path, sandboxEnabled);
+            const proj = initRepo
+                ? await createProjectFolder(path, sandboxEnabled)
+                : await createProject(path, sandboxEnabled);
             appStore.projects = [...appStore.projects, proj];
             clearTaskDetail();
             selectProject(proj, true, { board: true });
@@ -1185,6 +1191,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             folder: folderName(p.path),
             path: p.path,
             cloned: p.cloned === true,
+            initialized: p.initialized === true,
         });
         if (!choice) return;
         try {
@@ -1524,7 +1531,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     {#if showFileBrowserVal}
         <FileBrowser
             onClose={() => showFileBrowserVal = false}
-            onSelect={handleSelectProjectPath}
+            onAddProject={handleAddProject}
             onClone={handleCloneProject}
         />
     {/if}

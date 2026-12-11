@@ -42,6 +42,7 @@ export {
     getProjectStats,
     resetProjectStats,
     createProject,
+    createProjectFolder,
     cloneProject,
     CloneFailure,
     updateProject,

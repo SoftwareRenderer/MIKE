@@ -15,7 +15,7 @@ import (
 )
 
 // A project added from a folder the person already had must answer that deleting it deletes nothing
-// outside the board.
+// outside the board: neither grant reaches it.
 
 func TestAddedProjectIsNotStampedAsCloned(t *testing.T) {
 	h, _, st := testProjectHandlerWithStore(t)
@@ -30,8 +30,10 @@ func TestAddedProjectIsNotStampedAsCloned(t *testing.T) {
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", rr.Code, rr.Body.String())
 	}
-	if strings.Contains(rr.Body.String(), `"cloned"`) {
-		t.Errorf("a folder this server never wrote answered as its own: %s", rr.Body.String())
+	for _, field := range []string{`"cloned"`, `"initialized"`} {
+		if strings.Contains(rr.Body.String(), field) {
+			t.Errorf("a folder this server never wrote answered with %s: %s", field, rr.Body.String())
+		}
 	}
 	var created types.Project
 	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
@@ -43,6 +45,9 @@ func TestAddedProjectIsNotStampedAsCloned(t *testing.T) {
 	}
 	if stored.Cloned {
 		t.Error("a project added from an existing folder was stored as cloned")
+	}
+	if stored.Initialized {
+		t.Error("a project added from an existing folder was stored as initialized")
 	}
 }
 
