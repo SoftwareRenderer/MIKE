@@ -34,3 +34,21 @@ export function verticalScrollParent(el: HTMLElement): HTMLElement | null {
     }
     return null;
 }
+
+/**
+ * revealInScrollerX scrolls `scroller` sideways until `target` sits inside it, clear of the `reservedRight`
+ * pixels of chrome painted over the scroller's right edge.
+ *
+ * A target already inside, and one too small to measure, are left where they are: the bar must not move
+ * under an operator who scrolled it by hand. Only `scroller` is written — `scrollIntoView` moves ancestor
+ * scrollers too, the rule `scrollToLine` records. A target hanging past one edge is landed by that edge.
+ */
+export function revealInScrollerX(scroller: HTMLElement, target: HTMLElement, reservedRight = 0): void {
+    const outer = scroller.getBoundingClientRect();
+    const inner = target.getBoundingClientRect();
+    if (outer.width === 0 || inner.width === 0) return;
+    const edge = outer.right - reservedRight;
+    if (inner.left >= outer.left - VISIBILITY_SLACK && inner.right <= edge + VISIBILITY_SLACK) return;
+    const pastRight = inner.right - edge;
+    scroller.scrollLeft += pastRight > 0 ? pastRight : inner.left - outer.left;
+}

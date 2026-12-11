@@ -1,6 +1,8 @@
 <script lang="ts">
     import type { OpenFileTab } from '$lib/utils/editor-tabs';
     import { useLazyComponent } from '$lib/composables/use-lazy-component.svelte';
+    import { observeSize, onEvent } from '$lib/composables/attachments';
+    import { revealInScrollerX } from '$lib/utils/scroll-visibility';
     import { t } from '$lib/i18n';
     import { baseName } from '$lib/utils/path';
     import type { LSPSymbol } from '$lib/utils/lsp-symbols';
@@ -150,6 +152,32 @@
     /** No report yet, and both directions are dim. */
     const activeHistory = $derived(historyByFile.get(activeFilePath));
 
+    let barEl = $state<HTMLElement | null>(null);
+    let actionsEl = $state<HTMLElement | null>(null);
+    /** Whether tabs sit past the bar's right edge. The fade and its ellipsis report this. */
+    let moreToTheRight = $state(false);
+
+    function measureOverflow() {
+        const bar = barEl;
+        if (!bar) return;
+        moreToTheRight = bar.scrollWidth - bar.scrollLeft - bar.clientWidth > 1;
+    }
+
+    /**
+     * The bar reveals the active tab clear of the pinned block, so a file opened from the tree does not land
+     * out of sight. It asks only when the active tab changes, so it never moves the bar under the operator.
+     */
+    $effect(() => {
+        void activeFilePath;
+        untrack(() => {
+            const bar = barEl;
+            if (!bar) return;
+            const tab = bar.querySelector<HTMLElement>('[aria-selected="true"]');
+            if (!tab) return;
+            revealInScrollerX(bar, tab, actionsEl?.offsetWidth ?? 0);
+        });
+    });
+
     function handleHistoryChange(filePath: string, history: EditorHistory) {
         const current = historyByFile.get(filePath);
         // An editor reports per update; a Map per keystroke would rebuild the tab bar.
@@ -161,7 +189,9 @@
 </script>
 
 <div class="editor-tabs-container branch-editor">
-    <div class="editor-tab-bar" role="tablist" aria-label={t('editor.tabsAria')}>
+    <div class="editor-tab-bar" role="tablist" aria-label={t('editor.tabsAria')} bind:this={barEl}
+        {@attach measureOverflow} {@attach observeSize(measureOverflow)}
+        {@attach onEvent('scroll', measureOverflow, { passive: true })}>
         {#each openFiles as file (file.path)}
             <div
                 class="editor-tab"
@@ -204,7 +234,10 @@
         {/each}
 
         {#if openFiles.length > 0}
-            <div class="editor-tab-actions">
+            <div class="editor-tab-actions" class:fading={moreToTheRight} bind:this={actionsEl}>
+                {#if moreToTheRight}
+                    <span class="editor-tab-more" aria-hidden="true">…</span>
+                {/if}
                 <EditorHistoryButtons history={activeHistory} isMobile={isMobile} />
                 {#if onToggleFullscreen}
                     <button type="button" class="editor-icon-btn" onclick={onToggleFullscreen} title={fullscreenTitle} aria-label={t('app.shortcut.toggleFullscreen')}>
@@ -378,6 +411,36 @@
         padding: 0 4px;
         flex-shrink: 0;
         margin-left: auto;
+        /* Tabs at their full width leave no free space for `margin-left: auto`, so an unpinned block lands
+           after the last tab and scrolls away with it. */
+        position: sticky;
+        right: 0;
+        z-index: var(--z-sticky);
+        background: var(--color-surface-0);
+    }
+
+    /* A tab fades into the pinned block instead of clipping against it. The gradient ends on the block's own
+       background, so the two meet without a seam, and it is drawn only while tabs remain off-screen. */
+    .editor-tab-actions.fading::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        right: 100%;
+        width: 28px;
+        pointer-events: none;
+        background: linear-gradient(to right, transparent, var(--color-surface-0));
+    }
+
+    .editor-tab-more {
+        flex-shrink: 0;
+        width: 14px;
+        text-align: center;
+        font-size: var(--text-sm);
+        line-height: 1;
+        color: var(--color-text-tertiary);
+        opacity: 0.6;
+        user-select: none;
     }
 
     .editor-icon-btn {
