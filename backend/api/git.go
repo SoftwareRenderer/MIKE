@@ -870,6 +870,7 @@ type diffManifestFile struct {
 	IsBinary     bool   `json:"is_binary,omitzero"`    // true for binary files
 	IsNew        bool   `json:"isNew,omitzero"`        // true when file is newly created
 	IsDeleted    bool   `json:"isDeleted,omitzero"`    // true when file is deleted
+	OrigPath     string `json:"origPath,omitzero"`     // the side a rename moved from
 	Staged       bool   `json:"staged,omitzero"`       // true if file is staged in the index
 	HasWorking   bool   `json:"hasWorking,omitzero"`   // true when the working tree changes the file
 	HasCommitted bool   `json:"hasCommitted,omitzero"` // true when the branch changes the file since the base
@@ -929,6 +930,7 @@ func buildDiffManifest(d *git.TaskDiff, stagedPaths map[string]struct{}, baseRef
 			OrigRemoved: f.OrigRemoved,
 			IsNew:       f.IsNew,
 			IsDeleted:   f.IsDeleted,
+			OrigPath:    f.OrigPath,
 			Staged:      staged,
 		}
 		if f.FileSize != nil {
@@ -982,6 +984,9 @@ func trackedFileResponse(f *git.TrackedDiffFile) map[string]any {
 	}
 	if f.IsBinary {
 		resp["isBinary"] = true
+	}
+	if f.OrigPath != "" {
+		resp["origPath"] = f.OrigPath
 	}
 	if f.FileSize != nil {
 		resp["fileSize"] = *f.FileSize

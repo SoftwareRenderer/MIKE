@@ -111,6 +111,8 @@ interface DiffManifestEntry {
     /** A file the change created or removed. */
     isNew?: boolean;
     isDeleted?: boolean;
+    /** The side a rename moved from. */
+    origPath?: string;
     /** The path is staged in the index. */
     staged?: boolean;
     hasWorking?: boolean;
@@ -139,6 +141,8 @@ export interface DiffFileResponse {
     fileSize?: number;
     isNew?: boolean;
     isDeleted?: boolean;
+    /** The side a rename moved from. */
+    origPath?: string;
     hasWorking?: boolean;
     hasCommitted?: boolean;
 }
