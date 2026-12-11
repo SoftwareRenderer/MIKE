@@ -47,6 +47,23 @@ describe('DiffCache', () => {
         expect(cache.state.files['a.ts'].isNewFile).toBe(true);
     });
 
+    it('lists a move a ref comparison carries with no rows at all', async () => {
+        // A done task's comparison says a file moved and shows nothing else, so a filter that demands
+        // rows would drop the change.
+        const apis = makeApis({
+            getTaskDiff: vi.fn(async () => ({
+                diff: 'diff --git a/notes.md b/docs/notes.md\nsimilarity index 100%\nrename from notes.md\nrename to docs/notes.md\n',
+                parsed_files: [
+                    { path: 'docs/notes.md', rows: [], added: 0, removed: 0, origPath: 'notes.md', hasCommitted: true },
+                ],
+            })),
+        });
+        const cache = new DiffCache(apis, () => 'proj-1', () => 'task-1');
+        await cache.loadDiff(() => {}, { headRef: 'b'.repeat(40) });
+
+        expect(cache.state.files['docs/notes.md']?.origPath).toBe('notes.md');
+    });
+
     it('updateDiff populates files from manifest', () => {
         const cache = new DiffCache(makeApis(), () => 'proj-1', () => 'task-1');
         cache.updateDiff({
@@ -57,6 +74,26 @@ describe('DiffCache', () => {
         expect(cache.state.files['src/main.ts'].added).toBe(5);
         expect(cache.state.files['src/main.ts'].removed).toBe(2);
         expect(cache.fileHashes['src/main.ts']).toBe('abc');
+    });
+
+    it('updateDiff keeps both names of a tracked file the diff moved', () => {
+        const cache = new DiffCache(makeApis(), () => 'proj-1', () => 'task-1');
+        cache.updateDiff({
+            files: {
+                'docs/notes.md': { hash: 'h', type: 'tracked', added: 0, removed: 0, origPath: 'notes.md', hasWorking: true, staged: true },
+            },
+        });
+        expect(cache.state.files['docs/notes.md'].origPath).toBe('notes.md');
+    });
+
+    it('a read of one moved file keeps where it came from', async () => {
+        const apis = makeApis({ getDiffFile: vi.fn(async () => ({ rows: [], origPath: 'notes.md', hasWorking: true })) });
+        const cache = new DiffCache(apis, () => 'proj-1', () => 'task-1');
+        cache.updateDiff({
+            files: { 'docs/notes.md': { hash: 'h', type: 'tracked', added: 0, removed: 0, hasWorking: true } },
+        });
+        await cache.ensureRows('docs/notes.md');
+        expect(cache.state.files['docs/notes.md'].origPath).toBe('notes.md');
     });
 
     it('updateDiff clears cache on empty manifest', () => {

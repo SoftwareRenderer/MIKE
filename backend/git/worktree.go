@@ -654,6 +654,10 @@ func ComputeFileHash(f *TrackedDiffFile) string {
 			fmt.Fprintf(&sb, "size:%d\n", *f.FileSize)
 		}
 	}
+	// A hunkless move has no rows, so its old name is the only thing that can mark it changed.
+	if f.OrigPath != "" {
+		fmt.Fprintf(&sb, "rename:%s\n", f.OrigPath)
+	}
 	for _, row := range f.Rows {
 		fmt.Fprintf(&sb, "%s:%s\n", row.Variant, row.Text)
 	}
@@ -697,6 +701,12 @@ func countFileChanges(diff string) map[string]FileChangeStats {
 		}
 		if currentPath == "" {
 			continue
+		}
+		// A move or copy git pairs without a hunk carries no +/- row. git's --stat still counts it.
+		if strings.HasPrefix(line, "rename from ") || strings.HasPrefix(line, "copy from ") {
+			if _, ok := stats[currentPath]; !ok {
+				stats[currentPath] = FileChangeStats{}
+			}
 		}
 		if len(line) > 0 && line[0] == '+' && !strings.HasPrefix(line, "+++") {
 			s := stats[currentPath]

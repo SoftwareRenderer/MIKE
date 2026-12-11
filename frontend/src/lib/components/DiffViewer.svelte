@@ -651,6 +651,20 @@ import { slide } from 'svelte/transition';
                         </div>
                     </div>
                 </div>
+            {:else if file.rows.length === 0 && file.origPath}
+                <div class="diff-file-content">
+                    <div class="diff-line-scroll">
+                        <div class="diff-line-content-wrapper">
+                            <div class="diff-renamed-notice">
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                    <path d="M2 5h9M8 2l3 3-3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.4"/>
+                                    <path d="M5 11h9M11 8l3 3-3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.4"/>
+                                </svg>
+                                <span>{t('diff.renamedFile', { from: file.origPath, to: file.path })}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             {:else if file.rows.length === 0}
                 <div class="diff-file-content">
                     <div class="diff-line-scroll">
