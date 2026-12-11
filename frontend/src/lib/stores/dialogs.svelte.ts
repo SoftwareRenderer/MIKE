@@ -74,8 +74,10 @@ interface DeleteProjectRequest {
     /** The folder's name — the one string that has to be typed to give the folder up. */
     folder: string;
     path: string;
-    /** Whether this server wrote that folder. Only then is giving it up a choice at all. */
+    /** Whether this server wrote that folder, by cloning it or by `git init`. Only then may the dialog
+     *  offer to delete it. */
     cloned: boolean;
+    initialized: boolean;
 }
 
 /** The dialog's answer: `null` when the person walked away; otherwise what to do with the folder. */
@@ -158,7 +160,7 @@ export class DialogStore {
     }
 
     /**
-     * showDeleteProject asks whether a project leaves the board, and for a folder this server cloned
+     * showDeleteProject asks whether a project leaves the board, and for a folder this server wrote
      * whether the folder leaves the disk with it. The destructive answer needs the folder's name typed.
      */
     public showDeleteProject(options: DeleteProjectRequest): Promise<ProjectDeletionChoice | null> {

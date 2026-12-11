@@ -55,14 +55,24 @@ running containers — nothing else would ever remove them.
 ### The one folder a deletion may also take
 
 `project.Path` is a directory this server reads but does not own, so the teardown above stops at its edge.
-The exception is a checkout this server wrote itself: `projects.cloned` says which rows those are, and only
-their folder may be given up with the project. The column is written by the two clone paths in
-`backend/api/project.go` and by nothing else — no request field reaches it. A project added from a folder
-the person already had, and a development repository under `extensions/_dev/` (whose author deletes it,
-`docs/extension-authoring.md`), have no answer that removes their bytes. A file this build inherited gets
-`cloned = 0` from the shape pass: this build cannot know which of its folders a clone wrote, and the honest
-answer is the one that deletes nothing. The shape pass adds the column and no `schemaStep` exists for it —
-an older build reads the file with the column present and ignores it.
+The exception is a folder this server wrote itself, and two columns say which rows those are:
+`projects.cloned` for a checkout `git clone` wrote, and `projects.initialized` for a repository this server
+wrote into a folder that was absent or empty. Only those two folders may be deleted with the project, and
+both columns state one rule: **MIKE may delete a folder only when it wrote every file in it.**
+
+Both columns are written by `createProjectFromRequest` and nowhere else, from which of this server's own
+writes produced the directory. The two clone paths pass `folderCloned`. The `init_repo` form of
+`POST /api/projects` passes `folderInitialized`: `prepareInitTarget` proves the folder absent or empty,
+then `git.InitRepository` (`backend/git/init.go`) writes it — the same helper `POST /api/fs/init-git`
+uses. No request field reaches either column. `init_repo` asks for the write, and the column records the
+write. A refusal after it removes what was written (`unwriteProjectFolder`), so no row names a folder the
+create did not finish. A project added from a folder the person already had, a folder
+`/api/fs/init-git` initialized around the person's own files, and a development repository under
+`extensions/_dev/` (whose author deletes it, `docs/extension-authoring.md`) get no grant, so their folder
+is never deleted. A database file this build inherited gets both columns `0` from the shape pass: this
+build cannot know which folders a clone or an init wrote, so it deletes none. The shape pass adds the
+columns and no `schemaStep` exists for them — an older build reads them, ignores them, and treats a newer
+row's folder as one it may not take.
 
 - `api.removeProjectFolder` asks the boot's `HostRoot` again before it removes anything: the row's path is
   bytes in a database, and only the jail says where this server may write. A link or a non-directory at the
@@ -74,7 +84,8 @@ an older build reads the file with the column present and ignores it.
   rather than a checkout no row owns and no screen can reach.
 
 Tests: `backend/api/project_delete_data_test.go` (the refusals and the removal),
-`backend/store/projects_cloned_test.go` (the column reads back as it was written).
+`backend/api/project_init_folder_test.go` (what earns the init grant and what is refused it),
+`backend/store/projects_cloned_test.go` (each column reads back as it was written).
 
 ## The schema is created whole, and an older file is completed
 

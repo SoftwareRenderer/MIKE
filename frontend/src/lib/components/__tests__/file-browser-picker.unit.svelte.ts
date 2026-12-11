@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import FileBrowser from '$lib/components/FileBrowser.svelte';
+import { t } from '$lib/i18n';
 
 /**
  * THE DIRECTORY PICKER — what one pane of `/api/fs` may show, and which of its replies is the truth.
@@ -50,9 +51,9 @@ const json = (body: unknown, status = 200) =>
 const rowNames = (container: HTMLElement) =>
     [...container.querySelectorAll('.file-entry .name')].map(el => el.textContent);
 
-function openPicker() {
+function openPicker(props: Record<string, unknown> = {}) {
     return render(FileBrowser, {
-        props: { onClose: () => {}, onSelect: () => {}, onClone: async () => {} },
+        props: { onClose: () => {}, onAddProject: async () => {}, onClone: async () => {}, ...props },
     });
 }
 
@@ -230,5 +231,70 @@ describe('a stale directory listing must not win', () => {
             'the indicator belongs to TARGET — its loss means the home listing answered over it').toBeTruthy();
         expect((container.querySelector('.path-input') as HTMLInputElement).value).toBe(TARGET);
         expect(rowNames(container)).toEqual(['main.go']);
+    });
+});
+
+/**
+ * Which button the picker offers decides who writes the folder. A directory with nothing in it holds no
+ * file of the person's, so the server writes the repository there and may delete the folder with the
+ * project; a directory that holds files is initialized by git and stays the person's.
+ */
+describe('the create button belongs to an empty directory', () => {
+    const EMPTY = [{ name: '..', isDir: true, path: HOME, isGitRepo: false }];
+    const FILLED = [
+        { name: '..', isDir: true, path: HOME, isGitRepo: false },
+        { name: 'notes.txt', isDir: false, path: `${HOME}/notes.txt`, isGitRepo: false },
+    ];
+
+    function stubServer(entries: unknown[]) {
+        vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+            const url = new URL(String(input), 'http://localhost');
+            if (url.pathname === '/api/home') return json({ home: HOME });
+            if (url.pathname === '/api/fs/init-git') return json({ status: 'ok', path: url.searchParams.get('path') });
+            if (url.pathname === '/api/fs') {
+                const path = url.searchParams.get('path') || '';
+                return json({ path, isGitRepo: false, entries });
+            }
+            return json({ error: 'unexpected request' }, 404);
+        }));
+    }
+
+    function footerButton(container: HTMLElement, label: string): HTMLButtonElement {
+        const found = [...container.querySelectorAll('button')]
+            .find((b) => (b.textContent ?? '').trim() === label);
+        if (!found) throw new Error(`no button labelled ${label}`);
+        return found as HTMLButtonElement;
+    }
+
+    /** Open the picker on a directory whose listing is `entries`, and record what it asked for. */
+    async function openPickerOn(entries: unknown[]) {
+        stubServer(entries);
+        const added: Array<{ path: string; initRepo: boolean }> = [];
+        const utils = openPicker({
+            onAddProject: async (path: string, _sandbox: boolean, initRepo?: boolean) => {
+                added.push({ path, initRepo: initRepo === true });
+            },
+        });
+        await fireEvent.click(utils.container.querySelector('.home-btn') as HTMLElement);
+        await waitFor(() => expect(utils.container.querySelectorAll('.file-entry').length).toBeGreaterThan(0), { timeout: 2000 });
+        return { ...utils, added };
+    }
+
+    it('asks the server to write the folder rather than git to initialize one', async () => {
+        const { container, added } = await openPickerOn(EMPTY);
+
+        await fireEvent.click(footerButton(container, t('explorer.fileBrowser.createProject')));
+
+        await waitFor(() => expect(added).toEqual([{ path: HOME, initRepo: true }]));
+        expect(calls().some((c) => c.includes('/api/fs/init-git'))).toBe(false);
+    });
+
+    it('leaves a directory that holds files to Initialize Git, and to the person', async () => {
+        const { container, added } = await openPickerOn(FILLED);
+
+        await fireEvent.click(footerButton(container, t('explorer.fileBrowser.initGit')));
+
+        await waitFor(() => expect(added).toEqual([{ path: HOME, initRepo: false }]));
+        expect(calls().some((c) => c.includes('/api/fs/init-git'))).toBe(true);
     });
 });

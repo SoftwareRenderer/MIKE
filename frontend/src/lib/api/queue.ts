@@ -691,7 +691,7 @@ async function executeQueuedAction(action: QueuedAction, idMap: Map<string, stri
             await resumeTaskRaw(p.projectId, taskId);
             break;
         case 'createProject':
-            await createProjectRaw(p.path, p.sandboxEnabled, p.gitUrl);
+            await createProjectRaw(p.path, p.sandboxEnabled, p.gitUrl, p.initRepo);
             break;
         case 'updateProject':
             await updateProjectRaw(p.id, p.updates);

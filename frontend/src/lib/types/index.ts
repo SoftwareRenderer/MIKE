@@ -71,8 +71,12 @@ export interface Project {
     cloneProgress?: number;
     cloneLog?: string[];
     cloneFailure?: CloneFailureInfo;
-    /** The folder at `path` is one this server wrote. Only then may deleting the project delete it too. */
+    /** The folder at `path` is one this server cloned. With `initialized` it is the grant that lets a
+     *  project deletion remove the folder too. */
     cloned?: boolean;
+    /** The folder at `path` is one this server created with `git init`, into a folder that was absent or
+     *  empty. See `cloned`. */
+    initialized?: boolean;
     origin_branch?: string;
     sandbox_enabled?: boolean;
     sandbox_network_isolation?: boolean;

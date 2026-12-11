@@ -29,7 +29,7 @@ browser opens a tab or window. A cloning project gets **no href** (still focusab
 
 ## A project the app just made
 
-Adding a project navigates to it, and to its board: `handleSelectProjectPath` and `handleCloneProject` in
+Adding a project navigates to it, and to its board: `handleAddProject` and `handleCloneProject` in
 `App.svelte` both reach `selectProject(p, push, { board: true })`, which names `project`, clears
 `view`/`file`/`task`, and calls `applyView()` — the screen on screen belongs to the project the person
 left. Switching between two projects the person has seen keeps that screen (the `view` `currentView()`
