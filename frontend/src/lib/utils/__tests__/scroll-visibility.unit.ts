@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { isFullyVisibleIn, verticalScrollParent } from '../scroll-visibility';
+import { isFullyVisibleIn, revealInScrollerX, verticalScrollParent } from '../scroll-visibility';
 
 describe('isFullyVisibleIn', () => {
     const container = { top: 100, bottom: 400 };
@@ -91,5 +91,71 @@ describe('verticalScrollParent', () => {
         document.body.appendChild(wrap);
         expect(verticalScrollParent(card)).toBeNull();
         wrap.remove();
+    });
+});
+
+describe('revealInScrollerX', () => {
+    /** One scroller and one target, each answering with the span it was given. `written` is the `scrollLeft`
+     *  the reveal wrote, or null when it wrote nothing. */
+    function build(
+        scrollerSpan: { left: number; right: number },
+        targetSpan: { left: number; right: number }
+    ): { scroller: HTMLDivElement; target: HTMLDivElement; written: () => number | null } {
+        const scroller = document.createElement('div');
+        const target = document.createElement('div');
+        scroller.appendChild(target);
+
+        let written: number | null = null;
+        let current = 0;
+        Object.defineProperty(scroller, 'scrollLeft', {
+            configurable: true,
+            get: () => current,
+            set: (value: number) => {
+                written = value;
+                current = value;
+            },
+        });
+        const span = (s: { left: number; right: number }) => () =>
+            ({ left: s.left, right: s.right, width: s.right - s.left }) as DOMRect;
+        scroller.getBoundingClientRect = span(scrollerSpan);
+        target.getBoundingClientRect = span(targetSpan);
+        return { scroller, target, written: () => written };
+    }
+
+    it('lands a target hanging past the right edge by that edge', () => {
+        const { scroller, target, written } = build({ left: 0, right: 300 }, { left: 250, right: 350 });
+        revealInScrollerX(scroller, target);
+        expect(written()).toBe(50);
+    });
+
+    it('leaves the bar alone when the target is already inside', () => {
+        const { scroller, target, written } = build({ left: 0, right: 300 }, { left: 10, right: 80 });
+        revealInScrollerX(scroller, target);
+        expect(written()).toBeNull();
+    });
+
+    it('leaves sub-pixel overhang alone (browser zoom / fractional layout)', () => {
+        const { scroller, target, written } = build({ left: 0, right: 300 }, { left: 5, right: 300.4 });
+        revealInScrollerX(scroller, target);
+        expect(written()).toBeNull();
+    });
+
+    it('clears the target of the block pinned over the right edge', () => {
+        // The target ends inside the scroller but under the pinned block, so it is still not visible.
+        const { scroller, target, written } = build({ left: 0, right: 300 }, { left: 240, right: 296 });
+        revealInScrollerX(scroller, target, 30);
+        expect(written()).toBe(26);
+    });
+
+    it('scrolls a target hanging past the left edge by that edge', () => {
+        const { scroller, target, written } = build({ left: 0, right: 300 }, { left: -60, right: -10 });
+        revealInScrollerX(scroller, target);
+        expect(written()).toBe(-60);
+    });
+
+    it('writes nothing where no layout exists to measure (jsdom default)', () => {
+        const { scroller, target, written } = build({ left: 0, right: 0 }, { left: 0, right: 0 });
+        revealInScrollerX(scroller, target);
+        expect(written()).toBeNull();
     });
 });
