@@ -12,6 +12,7 @@
         defaultAutoSummarizeThreshold = $bindable(90),
         runSiblingsParallel = $bindable(false),
         reclaimIdleSandbox = $bindable(false),
+        unpinLLMSlots = $bindable(false),
         loopBreaker = $bindable(false),
         originBranch,
         onDirty,
@@ -23,6 +24,7 @@
         defaultAutoSummarizeThreshold?: number;
         runSiblingsParallel?: boolean;
         reclaimIdleSandbox?: boolean;
+        unpinLLMSlots?: boolean;
         loopBreaker?: boolean;
         originBranch: string;
         onDirty?: () => void;
@@ -84,6 +86,14 @@
             <span id="toggle-reclaim-sandbox-desc" class="toggle-desc">{t('settings.defaults.reclaimSandboxDesc')}</span>
         </div>
         <ToggleSwitch bind:checked={reclaimIdleSandbox} ariaLabel={t('settings.defaults.reclaimSandboxAria')} ariaDescribedby="toggle-reclaim-sandbox-desc" onChange={() => onDirty?.()} />
+    </div>
+
+    <div class="toggle-field">
+        <div class="toggle-label-group">
+            <span id="toggle-unpin-slots-label" class="toggle-label">{t('settings.defaults.unpinSlots')}</span>
+            <span id="toggle-unpin-slots-desc" class="toggle-desc">{t('settings.defaults.unpinSlotsDesc')}</span>
+        </div>
+        <ToggleSwitch bind:checked={unpinLLMSlots} ariaLabel={t('settings.defaults.unpinSlotsAria')} ariaDescribedby="toggle-unpin-slots-desc" onChange={() => onDirty?.()} />
     </div>
 
     <div class="toggle-field">

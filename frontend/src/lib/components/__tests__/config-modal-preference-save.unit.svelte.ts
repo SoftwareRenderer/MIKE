@@ -72,6 +72,7 @@ const PREFERENCES: Preference[] = [
     { key: 'run_siblings_parallel', tab: 'Task', toggle: 'button[aria-label="Run subtasks in parallel"]', whenOmitted: false },
     { key: 'reclaim_idle_sandbox', tab: 'Task', toggle: 'button[aria-label="Release a waiting task sandbox container"]', whenOmitted: false },
     { key: 'loop_breaker', tab: 'Task', toggle: 'button[aria-label="Recover from failed turns automatically"]', whenOmitted: false },
+    { key: 'unpin_llm_slots', tab: 'Task', toggle: 'button[aria-label="Share provider concurrency slots between running tasks"]', whenOmitted: false },
 ];
 
 /** Open the modal on `config`, walk to the tab holding the switch, and wait for the switch. */

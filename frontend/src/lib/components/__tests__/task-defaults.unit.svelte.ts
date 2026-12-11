@@ -20,10 +20,12 @@ const TOGGLES: ToggleRow[] = [
     { toggle: 'button[aria-label="Run subtasks in parallel"]', prop: 'runSiblingsParallel' },
     { toggle: 'button[aria-label="Release a waiting task sandbox container"]', prop: 'reclaimIdleSandbox' },
     { toggle: 'button[aria-label="Recover from failed turns automatically"]', prop: 'loopBreaker' },
+    { toggle: 'button[aria-label="Share provider concurrency slots between running tasks"]', prop: 'unpinLLMSlots' },
 ];
 
 const RECLAIM_TOGGLE = TOGGLES[1].toggle;
 const BREAKER_TOGGLE = TOGGLES[2].toggle;
+const UNPIN_TOGGLE = TOGGLES[3].toggle;
 
 function renderDefaults(props: Record<string, unknown> = {}) {
     const onDirty = vi.fn();
@@ -108,5 +110,27 @@ describe('the row order and the sentences beside the switches', () => {
         const idxBreaker = fields.findIndex((f) => f.textContent?.includes('Loop breaker'));
         expect(idxMaxFailed).toBeGreaterThan(-1);
         expect(idxBreaker).toBe(idxMaxFailed + 1);
+    });
+
+    // The description is where the price of reaching the provider un-pinned is stated.
+    it('says what the un-pinned slots can cost', () => {
+        const { container, toggle } = renderDefaults();
+        const desc = container.querySelector('#toggle-unpin-slots-desc');
+        expect(desc?.textContent).toBe(t('settings.defaults.unpinSlotsDesc'));
+        const words = desc?.textContent?.toLowerCase() ?? '';
+        expect(words).toContain('cache');
+        expect(words).toContain('cost');
+        expect(toggle(UNPIN_TOGGLE).getAttribute('aria-describedby')).toBe('toggle-unpin-slots-desc');
+    });
+
+    it('places "Unpin LLM concurrency slots" under "Release idle sandboxes"', () => {
+        const { container } = renderDefaults();
+        const fields = Array.from(container.querySelectorAll('.toggle-field'));
+        const idxReclaim = fields.findIndex((f) => f.textContent?.includes('Release idle sandboxes'));
+        const idxUnpin = fields.findIndex((f) => f.textContent?.includes('Unpin LLM concurrency slots'));
+        const idxMaxFailed = fields.findIndex((f) => f.textContent?.includes('Max failed turns'));
+        expect(idxReclaim).toBeGreaterThan(-1);
+        expect(idxUnpin).toBeGreaterThan(idxReclaim);
+        expect(idxUnpin).toBeLessThan(idxMaxFailed);
     });
 });

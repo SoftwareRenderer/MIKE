@@ -18,11 +18,11 @@
 
     let {
         onClose,
-        onSelect,
+        onAddProject,
         onClone,
     }: {
         onClose: () => void;
-        onSelect: (path: string, sandboxEnabled: boolean) => void;
+        onAddProject: (path: string, sandboxEnabled: boolean, initRepo?: boolean) => Promise<void>;
         onClone: (gitUrl: string, targetDir: string, sandboxEnabled: boolean) => Promise<void>;
     } = $props();
 
@@ -37,6 +37,7 @@
     let loading = $state(false);
     let error = $state('');
     let initGitLoading = $state(false);
+    let createFolderLoading = $state(false);
     let showNewFolder = $state(false);
     let newFolderName = $state('');
     let newFolderInput: HTMLInputElement | null = $state(null);
@@ -62,6 +63,13 @@
         showHidden ? entries : entries.filter(e => e.name === '..' || !e.name.startsWith('.'))
     );
 
+    /**
+     * A directory with nothing in it holds no file of the person's, so the server may write the repository
+     * there and own the folder — which is what lets the Remove dialog delete it with the project. The
+     * listing decides which button to show; the server measures the folder again before it writes.
+     */
+    const isEmptyDir = $derived(!isGitRepo && entries.every(e => e.name === '..'));
+
     async function loadDir(path: string) {
         const seq = ++loadSeq;
         loading = true;
@@ -83,7 +91,7 @@
 
     function handleClick(entry: FsEntry) {
         if (entry.isGitRepo) {
-            onSelect(entry.path, sandboxEnabled);
+            onAddProject(entry.path, sandboxEnabled);
         } else if (entry.isDir) {
             loadDir(entry.path);
         }
@@ -91,7 +99,7 @@
 
     function handleSelect() {
         if (isGitRepo) {
-            onSelect(currentPath, sandboxEnabled);
+            onAddProject(currentPath, sandboxEnabled);
         }
     }
 
@@ -116,11 +124,24 @@
         try {
             await initGitRepository({ path: currentPath });
             await loadDir(currentPath);
-            onSelect(currentPath, sandboxEnabled);
+            onAddProject(currentPath, sandboxEnabled);
         } catch (e) {
             error = errorText(e, t('explorer.shared.errInitGit'));
         } finally {
             initGitLoading = false;
+        }
+    }
+
+    /** The server writes the folder and answers with the project row, so no select step follows. */
+    async function handleCreateProjectHere() {
+        createFolderLoading = true;
+        error = '';
+        try {
+            await onAddProject(currentPath, sandboxEnabled, true);
+        } catch (e) {
+            error = errorText(e, t('explorer.shared.errInitGit'));
+        } finally {
+            createFolderLoading = false;
         }
     }
 
@@ -358,6 +379,10 @@
                     {#if isGitRepo}
                         <button type="button" class="btn btn-primary" onclick={handleSelect} title={t('explorer.fileBrowser.selectTitle')}>
                             {t('explorer.fileBrowser.select')}
+                        </button>
+                    {:else if isEmptyDir}
+                        <button type="button" class="btn btn-primary" onclick={handleCreateProjectHere} disabled={createFolderLoading} title={t('explorer.fileBrowser.createProjectTitle')}>
+                            {createFolderLoading ? t('explorer.fileBrowser.creating') : t('explorer.fileBrowser.createProject')}
                         </button>
                     {:else}
                         <button type="button" class="btn btn-primary" onclick={handleInitGit} disabled={initGitLoading} title={t('explorer.fileBrowser.initGitTitle')}>

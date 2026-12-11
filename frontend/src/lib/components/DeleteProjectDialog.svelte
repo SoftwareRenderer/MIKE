@@ -24,7 +24,9 @@
         typed = '';
     });
 
-    const folderAsked = $derived(pending?.cloned === true && takeFolder);
+    // Either grant says this server wrote the folder, which is all the dialog needs to know.
+    const wroteFolder = $derived(pending?.cloned === true || pending?.initialized === true);
+    const folderAsked = $derived(wroteFolder && takeFolder);
     const named = $derived(typed === folder);
 
     function answer(choice: ProjectDeletionChoice | null) {
@@ -74,11 +76,11 @@
 >
     {#if pending}
         <p class="confirm-message">
-            {pending.cloned
-                ? t('app.project.removeMessageCloned', { name: pending.name })
+            {wroteFolder
+                ? t('app.project.removeMessageWithFolder', { name: pending.name })
                 : t('app.project.removeMessage', { name: pending.name })}
         </p>
-        {#if pending.cloned}
+        {#if wroteFolder}
             <label class="folder-row">
                 <input type="checkbox" checked={takeFolder} onchange={chooseFolder} />
                 <span>{t('app.project.deleteFolder', { folder })}</span>

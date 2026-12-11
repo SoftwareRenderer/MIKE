@@ -3,10 +3,19 @@ import type { Project, ProjectUpdates } from '../../types';
 import { API_BASE, apiFetch, apiError, csrfHeaders, readEventStream } from '../helpers';
 import { t } from '$lib/i18n';
 
-export async function createProjectRaw(path: string, sandboxEnabled = false, gitUrl?: string): Promise<Project> {
+export async function createProjectRaw(
+    path: string,
+    sandboxEnabled = false,
+    gitUrl?: string,
+    initRepo?: boolean,
+): Promise<Project> {
     const body: Record<string, unknown> = { path, sandbox_enabled: sandboxEnabled };
     if (gitUrl) {
         body.git_url = gitUrl;
+    }
+    // The field asks for the write; the row's grant comes from the write itself.
+    if (initRepo) {
+        body.init_repo = true;
     }
     if (sandboxEnabled) {
         body.sandbox_network_isolation = true;
