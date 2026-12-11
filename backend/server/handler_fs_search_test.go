@@ -204,10 +204,8 @@ func TestFSSearchOfATaskOfAnotherProjectIsRefused(t *testing.T) {
 	}
 }
 
-// TestFSSearchContentDoesNotFollowASymlinkOutOfTheTree reads no bytes through a link planted in the tree a
-// content search walks. The tree is a task worktree the task's own agent writes into during a run, and every
-// matched line is answered to the browser, so a followed link is a read primitive onto any file the server
-// can reach.
+// TestFSSearchContentDoesNotFollowASymlinkOutOfTheTree reads no bytes through a link planted in the worktree
+// a content search walks. docs/confinement.md owns why a followed link there is a read primitive.
 func TestFSSearchContentDoesNotFollowASymlinkOutOfTheTree(t *testing.T) {
 	s := testServer(t)
 	const projID = "fs-search-content-symlink"
@@ -244,8 +242,7 @@ func TestFSSearchContentDoesNotFollowASymlinkOutOfTheTree(t *testing.T) {
 }
 
 // TestFSSearchContentSkipsANameThatIsNotARegularFile searches past a named pipe. Opening one waits for a
-// writer that never comes, and a search holds one of only two walk slots, so the pipe a task created would
-// take half the process's search capacity for the life of the server.
+// writer that never comes, so the pipe a task created would hold one of the two search slots for good.
 func TestFSSearchContentSkipsANameThatIsNotARegularFile(t *testing.T) {
 	s := testServer(t)
 	const projID = "fs-search-content-fifo"

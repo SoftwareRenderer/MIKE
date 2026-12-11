@@ -364,12 +364,10 @@ func (s *summarizeOrchestrator) recordSummary(projectID, taskID, threadID, model
 	return createdAt
 }
 
-// setSummarizing is the only writer of tasks.summarizing. A refused write is reported rather than
-// discarded: the row keeps the flag, the board keeps showing the task as summarizing across a reload,
-// and the turn gates that read that column keep refusing work — with nothing in the log to say why.
-//
-// reloadRow publishes what the row says now instead of the caller's copy, for a caller whose copy went
-// stale while it worked. The published row is returned, so that caller keeps its reference on it.
+// setSummarizing is the only writer of tasks.summarizing. A refused write is logged, not discarded: the
+// board and the turn gates keep reading the column, so the log is the only place that says why the flag
+// stayed set. reloadRow publishes the row as it stands now instead of the caller's stale copy; the
+// published row is returned, so that caller can keep its reference on it.
 func setSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, projectID string, task *types.Task, on, reloadRow bool) *types.Task {
 	task.Summarizing = on
 	if err := st.SetTaskSummarizing(task.ID, on); err != nil {

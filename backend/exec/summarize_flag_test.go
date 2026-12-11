@@ -204,10 +204,9 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 	}
 }
 
-// TestHandleSummarize_AStuckSummarizingCardNamesItsCauseInTheLog: the persisted flag is what the board
-// redraws after a reload and what the turn gates consult before starting work, so a flag write the row
-// refuses leaves that card reading "summarizing" for good. The request still answers that the run
-// continued, which leaves the log as the only place the cause can be found.
+// TestHandleSummarize_AStuckSummarizingCardNamesItsCauseInTheLog: a flag write the row refuses leaves that
+// card reading "summarizing" for good. The request still answers that the run continued, which leaves the log
+// as the only place the cause can be found.
 //
 // Not t.Parallel — TestSink redirects the process's log for its duration.
 func TestHandleSummarize_AStuckSummarizingCardNamesItsCauseInTheLog(t *testing.T) {

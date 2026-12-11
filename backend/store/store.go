@@ -202,8 +202,8 @@ func (s *Store) initSchema() ([]string, error) {
 	return s.applyDDL(baseSchemaSQL)
 }
 
-// initConfigDefaults seeds the keys a first boot has no row for. Each default is one statement, so the
-// helper's lock covers each write and no section of its own is needed.
+// initConfigDefaults seeds the keys a first boot has no row for. Each write stands alone; see
+// insertConfigIfAbsent().
 func (s *Store) initConfigDefaults() error {
 	defaults := map[string]string{
 		"providers":        "",

@@ -79,9 +79,8 @@ func TestInstallationSaltIsStable(t *testing.T) {
 	}
 }
 
-// A seed is INSERT OR IGNORE, never INSERT OR REPLACE: a re-seed must leave a stored value in place. For
-// a default that value is the operator's own setting; for the salt it is the only one that opens what the
-// first boot encrypted.
+// A re-seed must leave a stored value in place. For a default that value is the operator's own setting; for
+// the salt it is the only one that opens what the first boot encrypted.
 func TestConfigSeedingNeverReplacesAStoredValue(t *testing.T) {
 	s := testStore(t)
 
@@ -116,8 +115,7 @@ func TestConfigSeedingNeverReplacesAStoredValue(t *testing.T) {
 		t.Errorf("worker_model = %q after a second seeding, want the value the operator stored", got)
 	}
 
-	// A row holding nothing still counts as present, so the seed runs against it. REPLACE would put a
-	// fresh random salt in a row that already exists; IGNORE must leave it as stored.
+	// A row holding nothing still counts as present, so the seed runs against it and must leave it as stored.
 	if err := s.SetConfigValue(installationSaltKey, ""); err != nil {
 		t.Fatalf("store a blank salt row: %v", err)
 	}

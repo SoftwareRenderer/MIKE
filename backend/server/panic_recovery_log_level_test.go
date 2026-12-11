@@ -9,10 +9,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// TestPanicRecoveryIsVisibleToAWarningLevelLogRead holds the level of the one line that records a
-// recovered request panic. The caller of the panicking handler was answered with a 500, so the fault
-// reached a person, and this line is the only trace of the cause — at Info an operator reading the log
-// at Warn and above never sees that the server panicked at all.
+// TestPanicRecoveryIsVisibleToAWarningLevelLogRead: a recovered panic answers the caller with a 500, so the
+// fault reached a person, and this line is the only trace of the cause.
 func TestPanicRecoveryIsVisibleToAWarningLevelLogRead(t *testing.T) {
 	sink, restore := logging.TestSink()
 	defer restore()

@@ -325,10 +325,10 @@ func (s *Store) updateTaskColumns(taskID, projectID string, sets ...taskColumn) 
 	return err
 }
 
-// updateTaskColumnsLocked is updateTaskColumns on the handle the caller names, for a section that runs
-// inside a transaction — see execer. The caller holds s.mu and hands over the instant it stamps its own
-// copy with, so the row and a broadcast from that copy agree on when the change happened. It reports how
-// many rows moved: a section whose write must land fails on 0 instead of committing what came before it.
+// updateTaskColumnsLocked is updateTaskColumns on the caller's handle, for a section inside a transaction.
+// The caller holds s.mu and passes the same instant it stamps its own copy with, so the row and a broadcast
+// from that copy agree on when the change happened. It reports the rows moved: a section whose write must
+// land fails on 0 instead of committing what came before it.
 func (s *Store) updateTaskColumnsLocked(db execer, now time.Time, taskID, projectID string, sets ...taskColumn) (int64, error) {
 	clauses := make([]string, 0, len(sets))
 	args := make([]any, 0, len(sets)+3)
