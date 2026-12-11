@@ -379,8 +379,9 @@
     margin-left: 8px;
 }
 
-/* Empty file notice */
-.diff-empty-file-notice {
+/* A rowless file's one muted notice line: an empty file, or a move whose names are the change. */
+.diff-empty-file-notice,
+.diff-renamed-notice {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -389,7 +390,8 @@
     font-size: var(--text-xs);
     font-family: var(--font-mono);
 }
-.diff-empty-file-notice svg {
+.diff-empty-file-notice svg,
+.diff-renamed-notice svg {
     flex-shrink: 0;
     opacity: 0.5;
 }

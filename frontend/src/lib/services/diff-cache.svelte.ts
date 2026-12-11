@@ -305,6 +305,7 @@ export class DiffCache {
                     isBinary: entry.is_binary,
                     isNewFile: entry.isNew,
                     isDeleted: entry.isDeleted,
+                    origPath: entry.origPath,
                     truncated: !!entry.truncated,
                     origAdded: entry.origAdded,
                     origRemoved: entry.origRemoved,
@@ -499,6 +500,7 @@ export class DiffCache {
         const common = {
             isNewFile: data.isNew ?? existing?.isNewFile,
             isDeleted: data.isDeleted ?? existing?.isDeleted,
+            origPath: data.origPath ?? existing?.origPath,
             origAdded: data.origAdded ?? existing?.origAdded,
             origRemoved: data.origRemoved ?? existing?.origRemoved,
             rowsState: 'loaded' as const,

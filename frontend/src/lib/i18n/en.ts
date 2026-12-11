@@ -2120,6 +2120,7 @@ const catalog = {
     'diff.largeWithSize': 'Large file — {size} (+{added}/-{removed})',
     'diff.largeFile': 'Large file — {size}',
     'diff.emptyFile': 'Empty file',
+    'diff.renamedFile': 'Renamed {from} → {to}',
     // The count is inside the sentence, so the plural table lives with it
     'diff.hideLines': { one: 'Hide {count} unmodified line', other: 'Hide {count} unmodified lines' },
     'diff.showLines': { one: 'Show {count} unmodified line', other: 'Show {count} unmodified lines' },
