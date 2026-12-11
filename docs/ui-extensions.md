@@ -142,11 +142,30 @@ cross-site. What it would buy is a file named by the extension, of a type it cho
 front of it. A preview frame's sandbox does vary with its capability, because there the grant names the
 thing it may reach (`docs/preview.md` → Postures); a save has no such bound to name.
 
-**`chat.getRows`** reads one task's conversation. The messages route answers 25 rows at a time
-(`store.MessageWindowMax`), so the read is a walk, bounded by rows and by bytes: past either ceiling the
-read is refused rather than handed back in pieces. The task is never a free argument. It is the task the
-mount names, or one the host handed that frame when a button it owns was pressed — the posture
-`BinaryPreviewModal.svelte` holds for a file.
+**`chat.getRows`** reads one task's conversation. The messages route answers 25 of a conversation's
+answers at a time (`store.MessageWindowMax`), so the read is a walk, and one call of it is bounded —
+`MAX_CHAT_ROWS` rows and `MAX_CHAT_BYTES` of them (`handlers/chat.ts`). The task is never a free argument.
+It is the task the mount names, or one the host handed that frame when a button it owns was pressed — the
+posture `BinaryPreviewModal.svelte` holds for a file.
+
+A call that names no page gets the whole conversation, and is refused past either ceiling: an answer that
+presents itself as everything may not be short. A call that names `maxRows` or `before` gets one bounded
+page as `{ rows, hasMore, before }`, and asks again at that cursor until `hasMore` is false. The bound is
+on one call, never on the conversation: a bound that stops a caller short and hands it no cursor makes the
+unreadable half of a transcript the half the person was shown.
+
+- `before` is always a cursor the messages route issued (`X-Messages-Before`), never one the host minted.
+  A row's `rowid` never reaches this side, so a stop lands on a window boundary, and a first window
+  heavier than the page has room for is read again at the same cursor and fewer answers.
+- One answer heavier than either ceiling is handed over rather than made unreachable, and ends the page.
+- `maxRows` above `MAX_CHAT_ROWS` is the ceiling. A page cannot be wider than a call may be.
+- The rows of one page are in the order they were written. Pages arrive newest-chunk-first, because the
+  route's cursor walks backwards, so reading order is the pages concatenated in reverse arrival order.
+- Only the newest window is mirrored in the offline cache, so a page below the first that answers from
+  there is refused rather than spliced under the rows already handed.
+
+`extHost.chat.getRows(taskId, opts)` (`frontend/public/host-client.js`) forwards the paging arguments only
+when given, so an extension written against the whole-conversation answer keeps getting one.
 
 Tests: `frontend/src/lib/extensions/__tests__/board-column-buttons.unit.ts`,
 `frontend/src/lib/extensions/__tests__/dialog.unit.ts`,
