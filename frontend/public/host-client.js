@@ -189,6 +189,26 @@
             getBytes: (side) => call('fs.getBytes', { side: String(side || 'working') }),
         },
 
+        chat: {
+            /**
+             * The conversation of a task this frame was shown, as { rows, hasMore, before }.
+             *
+             * `opts` is paging: `{ maxRows }` asks for one bounded page, and `before` — the cursor the
+             * previous page returned — for the page below it; keep passing it until `hasMore` is false,
+             * which is how a conversation longer than the host's ceiling is read whole. With no `opts`
+             * the call answers the whole conversation, or fails when it is longer than the ceiling.
+             * Pages arrive newest-chunk-first, each one's rows in the order they were written.
+             */
+            getRows: (taskId, opts) => {
+                const o = opts || {};
+                return call('chat.getRows', {
+                    taskId: String(taskId || ''),
+                    ...(o.maxRows !== undefined ? { maxRows: Number(o.maxRows) } : {}),
+                    ...(o.before ? { before: String(o.before) } : {}),
+                });
+            },
+        },
+
         loading: (message) => call('ui.status', { state: 'loading', message: String(message || '') }),
 
         error: (message) => call('ui.status', { state: 'error', message: String(message || '') }),
