@@ -13,9 +13,13 @@ export function hasCommittedChanges(file: DiffFile): boolean {
     return (file.committedRows?.length ?? 0) > 0 || !!file.hasCommitted;
 }
 
-/** A file the panel can draw something from. A mode-only change has nothing and would render as empty. */
+/**
+ * A file the panel can draw something from. A mode-only change has nothing and would render as empty;
+ * a hunkless move has no rows and no size either, and its two names are the change.
+ */
 export function hasAnythingToShow(file: DiffFile): boolean {
-    return (file.rows?.length ?? 0) > 0 || file.fileSize !== undefined || !!file.isDeleted || !!file.isNewFile;
+    return (file.rows?.length ?? 0) > 0 || file.fileSize !== undefined || !!file.isDeleted
+        || !!file.isNewFile || !!file.origPath;
 }
 
 /**

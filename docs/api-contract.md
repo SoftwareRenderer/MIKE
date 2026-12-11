@@ -1070,6 +1070,18 @@ file wears stay the manifest's — git's numbers for the whole file, taken befor
 `frontend/src/lib/services/__tests__/diff-cache.unit.ts`,
 `frontend/src/lib/components/__tests__/diff-viewer-lazy-rows.unit.svelte.ts`.
 
+**A move is a changed file, and its two names are all of it.** git pairs a file moved without a content
+change at 100% similarity and prints no hunk for it. So `parseUnifiedDiffToFiles`
+(`backend/git/diff.go`) keeps a rowless entry that names an `OrigPath`, the way it keeps a binary file
+on its size. Both names then have to travel. `buildDiffManifest` puts `origPath` in the manifest entry,
+`trackedFileResponse` puts it in the per-file answer, and `hasAnythingToShow`
+(`$lib/utils/diff-base.ts`) never asks a move for rows. `git.ComputeFileHash` folds the old name in: a
+move owns no rows, and a stats frame would else call the tree unchanged. The badge and the `old → new`
+label are `getStatusBadge`'s answer to that name, and the notice a rowless move draws is not the one an
+empty file draws. Tests: `backend/git/diff_rename_test.go`, `backend/api/git_diff_rename_test.go`,
+`frontend/src/lib/components/__tests__/diff-viewer-renamed-file.unit.svelte.ts`,
+`frontend/src/lib/utils/__tests__/diff-base.unit.ts`.
+
 **Un-truncating one path re-reads one path.** `?full=1` on `/diff/file` asks for a file's rows past the
 change-line budget. `git.WorktreeManager.TaskDiffFile` answers it with a pathspec instead of recomputing
 the task, because the whole-tree walk charges every file the reader is not looking at.

@@ -494,8 +494,9 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 	}
 
 	for path, f := range files {
-		if len(f.Rows) == 0 && f.FileSize == nil && !f.IsNew && !f.IsDeleted {
-			// A new or deleted blank file has a header but no hunk rows, so it survives this cut.
+		if len(f.Rows) == 0 && f.FileSize == nil && !f.IsNew && !f.IsDeleted && f.OrigPath == "" {
+			// A blank new or deleted file has no rows, and neither has a move git pairs at 100%
+			// similarity: its two names are the change, so it survives this cut.
 			delete(files, path)
 			continue
 		}

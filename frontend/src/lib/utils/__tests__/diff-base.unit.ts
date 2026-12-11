@@ -97,4 +97,8 @@ describe('hasAnythingToShow', () => {
         expect(hasAnythingToShow(file({ isNewFile: true }))).toBe(true);
         expect(hasAnythingToShow(file({ isDeleted: true }))).toBe(true);
     });
+
+    it('keeps a move that changed no line, whose two names are the whole change', () => {
+        expect(hasAnythingToShow(file({ origPath: 'notes.md' }))).toBe(true);
+    });
 });

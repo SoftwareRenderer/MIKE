@@ -417,6 +417,8 @@
                                     <div class="diff-deleted-notice">{t('diff.deletedFile')}</div>
                                 {:else if file.isNewFile}
                                     <div class="diff-empty-file-notice">{t('diff.emptyFile')}</div>
+                                {:else if file.origPath}
+                                    <div class="diff-renamed-notice">{t('diff.renamedFile', { from: formatPath(file.origPath), to: cleanPath })}</div>
                                 {:else}
                                     <div class="diff-binary-notice">
                                         {t('diff.binaryFile')}
@@ -846,7 +848,8 @@
         opacity: 0.8;
     }
 
-    .diff-empty-file-notice {
+    .diff-empty-file-notice,
+    .diff-renamed-notice {
         margin-top: 2px;
         border: 1px solid var(--color-border);
         border-top: none;
