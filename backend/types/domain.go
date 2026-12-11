@@ -360,11 +360,15 @@ type Project struct {
 	// it; git.ProjectIdentity is where the two are layered.
 	GitAuthorName  string `json:"git_author_name,omitempty"`
 	GitAuthorEmail string `json:"git_author_email,omitempty"`
-	// Cloned says the folder at Path is one this server wrote. It is the only grant a project deletion has
-	// to remove that folder, and nothing sets it for a folder that already existed.
-	Cloned    bool      `json:"cloned,omitzero"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	// Cloned says this server cloned the folder at Path. It is one of the two grants that let a project
+	// deletion remove that folder; nothing sets it for a folder that already existed.
+	Cloned bool `json:"cloned,omitzero"`
+	// Initialized says this server created the repository at Path with `git init`, into a folder that was
+	// absent or empty. It is the other grant. `POST /api/fs/init-git` sets neither: that endpoint
+	// initializes a folder of the operator's own files.
+	Initialized bool      `json:"initialized,omitzero"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // AssistedByEnabled says whether this project's commit messages credit the models that contributed.

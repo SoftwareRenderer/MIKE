@@ -670,7 +670,7 @@ func TestProjectWritesRefuseAnUnqualifiedSandboxImage(t *testing.T) {
 					SandboxEnabled:          true,
 					SandboxNetworkIsolation: &isolation,
 					SandboxImage:            image,
-				}, false)
+				}, folderNotWritten)
 				stored := ""
 				if proj != nil {
 					stored = proj.SandboxImage
@@ -768,7 +768,7 @@ func TestProjectWritesValidateAndCanonicalizeForwardPorts(t *testing.T) {
 					SandboxEnabled:          true,
 					SandboxNetworkIsolation: &isolation,
 					SandboxForwardPorts:     ports,
-				}, false)
+				}, folderNotWritten)
 				if proj == nil {
 					return code, msg, nil
 				}

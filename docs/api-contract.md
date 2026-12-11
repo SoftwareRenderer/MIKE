@@ -536,8 +536,8 @@ serves (`rewriteRootRelative`). Gate: `scripts/archgate` `apiroutes`.
 `DELETE /api/projects/{projectID}` asks for no body and answers 204. The Remove dialog's folder checkbox
 adds `{"delete_data": true, "confirm_name": "<folder>"}`. Three refusals come back **before any teardown**,
 so a request that is told "no" has stopped no container and deleted no row. They are 404 when no row names
-that project, 400 when the row was not written by a clone (`projects.cloned`), and 400 when `confirm_name`
-is not the basename of the row's own `path`.
+that project, 400 when the row carries neither grant (`projects.cloned`,
+`projects.initialized`), and 400 when `confirm_name` is not the basename of the row's own `path`.
 
 - The browser disables the destructive button until the name matches; this route is where the name is
   checked. A client that skips the dialog gets the same refusal.
@@ -551,6 +551,7 @@ is not the basename of the row's own `path`.
   the person chose are both `docs/sandbox-runtime.md → A project image builds inside a sandbox container`.
 
 Tests: `backend/api/project_delete_data_test.go`, `backend/api/project_cloned_test.go`,
+`backend/api/project_init_folder_test.go`,
 `backend/sandbox/remove_project_image_test.go`,
 `frontend/src/lib/api/__tests__/project-delete.unit.ts`.
 

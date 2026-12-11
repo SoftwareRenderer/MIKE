@@ -190,7 +190,11 @@ projects too because the server process enforces them.
 ## The no-project host jail
 
 `GET /api/fs`, `mkdir` and `init-git` carry **no** `project` — the directory picker, and with it adding a
-project or cloning into a path. `fsutil.HostRoot` (`backend/fsutil/hostroot.go`) jails them to `$HOME`
+project or cloning into a path. `POST /api/projects` with `init_repo` is the fourth writer outside any
+project: `api.writeProjectFolder` mkdirs and initializes through the same `HostRoot`, so a project folder
+MIKE creates stays inside the limit the picker that chose it obeys
+(`docs/storage.md → The one folder a deletion may also take`).
+`fsutil.HostRoot` (`backend/fsutil/hostroot.go`) jails them to `$HOME`
 plus the directories the operator declared at startup (workspace dir, extensions dir), or to any host
 path with `MIKE_ALLOW_ROOT_FS=1`.
 

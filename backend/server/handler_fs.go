@@ -1243,30 +1243,8 @@ func (s *Server) handleFSInitGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cmd := git.Command("", "-C", reqPath, "init")
-	if _, err := cmd.CombinedOutput(); err != nil {
-		Fault(w, "git init", err)
-		return
-	}
-
-	// This directory belongs to the person rather than to the server, so the write goes through the
-	// atomic writer, which refuses a symlink standing at the name.
-	readmePath := filepath.Join(reqPath, "README.md")
-	if err := fsutil.WriteFileAtomic(readmePath, []byte("# "+filepath.Base(reqPath)+"\n")); err != nil {
-		Fault(w, "create README.md", err)
-		return
-	}
-
-	cmd = git.Command("", "-C", reqPath, "add", "README.md")
-	if _, err := cmd.CombinedOutput(); err != nil {
-		Fault(w, "git add", err)
-		return
-	}
-	// The pair the check above insisted on goes to both places git reads an identity from, which is
-	// `git.RunWithIdentity()`'s job rather than this call site's.
-	if _, err := git.RunWithIdentity("", git.Identity{Name: name, Email: email},
-		"-C", reqPath, "commit", "-m", "Initial commit"); err != nil {
-		Fault(w, "git commit", err)
+	if err := git.InitRepository(reqPath, git.Identity{Name: name, Email: email}); err != nil {
+		Fault(w, "initialize the repository", err)
 		return
 	}
 

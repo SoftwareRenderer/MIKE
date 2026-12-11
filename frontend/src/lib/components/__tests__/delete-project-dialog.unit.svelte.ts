@@ -18,8 +18,9 @@ function footerButton(container: HTMLElement, label: string): HTMLButtonElement 
     return found as HTMLButtonElement;
 }
 
-const clonedRow = { name: 'Checkout', folder: 'my-repo', path: '/home/dev/my-repo', cloned: true };
-const addedRow = { name: 'Existing', folder: 'their-repo', path: '/home/dev/their-repo', cloned: false };
+const clonedRow = { name: 'Checkout', folder: 'my-repo', path: '/home/dev/my-repo', cloned: true, initialized: false };
+const addedRow = { name: 'Existing', folder: 'their-repo', path: '/home/dev/their-repo', cloned: false, initialized: false };
+const initializedRow = { name: 'Scaffold', folder: 'new-repo', path: '/home/dev/new-repo', cloned: false, initialized: true };
 
 afterEach(() => {
     cleanup();
@@ -27,7 +28,7 @@ afterEach(() => {
 });
 
 describe('DeleteProjectDialog', () => {
-    it('asks nothing about the folder for a project MIKE did not clone', async () => {
+    it('asks nothing about the folder for a project MIKE did not write', async () => {
         const { container } = render(DeleteProjectDialog);
         const answered = dialogStore.showDeleteProject(addedRow);
         await flush();
@@ -40,6 +41,26 @@ describe('DeleteProjectDialog', () => {
 
         expect(dialogStore.deleteProjectSlot.pending).toBeNull();
         await expect(answered).resolves.toEqual({ deleteData: false, confirmName: '' });
+    });
+
+    // Either grant asks the folder question the same way: both say this server wrote the folder.
+    it('asks for the folder name of a repository MIKE initialized', async () => {
+        const { container } = render(DeleteProjectDialog);
+        const answered = dialogStore.showDeleteProject(initializedRow);
+        await flush();
+
+        const box = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+        expect(box).toBeTruthy();
+        await fireEvent.click(box);
+        await flush();
+
+        const field = container.querySelector('input[type="text"]') as HTMLInputElement;
+        await fireEvent.input(field, { target: { value: 'new-repo' } });
+        await flush();
+        await fireEvent.click(footerButton(container, 'Remove'));
+        await flush();
+
+        await expect(answered).resolves.toEqual({ deleteData: true, confirmName: 'new-repo' });
     });
 
     it('holds the destructive answer back until the folder name is typed', async () => {

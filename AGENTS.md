@@ -375,8 +375,8 @@ The server process enforces these, so they hold for non-sandboxed projects too.
 - **Cleanup failures are reported, not fatal.** The leftover is logged by name.
 - **`ON DELETE CASCADE` deletes rows, nothing else.** Containers, worktrees, branches and uploads
   are stopped by the deletion path, not by the schema.
-- **A project's folder goes with it only when the row says MIKE cloned it and the operator typed
-  that folder's name.**
+- **A project's folder goes with it only when the row says MIKE wrote it — cloned or initialized — and
+  the operator typed that folder's name.**
   `docs/storage.md → The one folder a deletion may also take`.
 
 ## Known Gaps — Do Not Trust These

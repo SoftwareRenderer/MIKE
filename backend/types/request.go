@@ -7,8 +7,12 @@ type MoveTaskRequest struct {
 
 // CreateProjectRequest is the request body for creating a project.
 type CreateProjectRequest struct {
-	Path                    string         `json:"path"`
-	GitURL                  string         `json:"git_url,omitempty"`
+	Path   string `json:"path"`
+	GitURL string `json:"git_url,omitempty"`
+	// InitRepo asks this server to create the repository at Path with `git init`, which it does only when
+	// the folder is absent or empty. The project's deletion grant comes from that write, not from this
+	// field.
+	InitRepo                bool           `json:"init_repo,omitzero"`
 	Name                    string         `json:"name,omitempty"`
 	SandboxEnabled          bool           `json:"sandbox_enabled"`
 	SandboxNetworkIsolation *bool          `json:"sandbox_network_isolation"`

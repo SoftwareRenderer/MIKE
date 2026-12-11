@@ -83,6 +83,20 @@ export async function createProject(path: string, sandboxEnabled = false, gitUrl
     return createProjectRaw(path, sandboxEnabled, gitUrl);
 }
 
+/**
+ * createProjectFolder adds a project whose folder the server writes: `git init`, the README and the first
+ * commit, in a folder that is absent or empty. The row it answers with carries the grant that lets the
+ * Remove dialog delete that folder. Queued when offline.
+ */
+export async function createProjectFolder(path: string, sandboxEnabled = false): Promise<Project> {
+    if (getOfflineStatus()) {
+        return await queueWrite('createProject', { path, sandboxEnabled, initRepo: true }, {
+            id: '', name: path, path, sandbox_enabled: sandboxEnabled,
+            created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        } as Project);
+    }
+    return createProjectRaw(path, sandboxEnabled, undefined, true);
+}
 
 /**
  * refuseQueuedGitCredentials refuses a clone URL that carries a credential while offline, and
