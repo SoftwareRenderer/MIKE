@@ -130,16 +130,17 @@ func (s *lspSession) readLoop() {
 			return
 		}
 
-		// The id matches a response to the request waiting for it.
 		var envelope struct {
-			ID *jsontext.Value `json:"id"`
+			ID     *jsontext.Value `json:"id"`
+			Method string          `json:"method"`
 		}
 		if err := json.Unmarshal(msg, &envelope); err != nil {
-			// A notification, or malformed: no request waits for it.
-			continue
+			continue // malformed
 		}
-		if envelope.ID == nil {
-			// A notification, such as publishDiagnostics: it goes to the host.
+		if envelope.ID == nil || envelope.Method != "" {
+			// A notification, or a request of the server's own: id with a method, which only the host
+			// can answer. An id with no method that matches no pending request is a stale response,
+			// and stays dropped.
 			select {
 			case s.outputCh <- msg:
 			default:
@@ -267,6 +268,11 @@ type lspState struct {
 	args    []string // LSP server args this session was started with
 }
 
+// lspSessionReplyTimeout bounds one request's wait for the language server's answer. It sits above the
+// host's own ceiling (60s) so the host decides first: the host ends a slow call and keeps the server
+// warm. This ceiling catches a session no host decision can reach.
+const lspSessionReplyTimeout = 90 * time.Second
+
 // handleLSP starts the language server of this connection when the request carries a Command, and
 // otherwise forwards the raw JSON-RPC of the request to it.
 func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
@@ -335,7 +341,7 @@ func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), lspSessionReplyTimeout)
 	defer cancel()
 	resp, err := lsp.session.send(ctx, p.Raw)
 	if err != nil {
