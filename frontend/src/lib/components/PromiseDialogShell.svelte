@@ -73,9 +73,10 @@
         {header}
         {footer}
         onClose={onCancel}
-        headerStyle="padding: 12px 16px;"
+        modalClass="promise-dialog"
+        headerStyle="padding: 16px;"
         bodyStyle="padding: {bodyPadding}; flex: 0 0 auto; overflow: visible;"
-        footerStyle="margin-top: 12px; padding: 12px 16px; gap: 6px;"
+        footerStyle="margin-top: 12px; padding: 12px 16px 16px; gap: 6px;"
     >
         {@render children?.()}
     </BaseModal>
@@ -83,4 +84,8 @@
 
 <style>
     @import '$lib/styles/promise-dialog.css';
+
+    button {
+        flex: 1 1 auto;
+    }
 </style>
