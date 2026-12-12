@@ -102,6 +102,7 @@ func (te *TaskExecutor) storeTaskWith(task *types.Task, projectID string, claim 
 
 // persistTask is storeTask for the executor's task copy.
 func (te *TaskExecutor) persistTask(setup *taskExecSetup) {
+	setup.syncCost()
 	te.storeTask(setup.task, setup.projectID)
 }
 
@@ -121,6 +122,7 @@ func (te *TaskExecutor) recordAssignedPorts(setup *taskExecSetup, ports []types.
 
 // persistTaskClaiming is persistTask for when the loop starts or resumes a run.
 func (te *TaskExecutor) persistTaskClaiming(setup *taskExecSetup) {
+	setup.syncCost()
 	te.storeTaskClaiming(setup.task, setup.projectID)
 }
 

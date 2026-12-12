@@ -1,7 +1,9 @@
 package config
 
 import (
+	"errors"
 	"math"
+	"strings"
 	"testing"
 
 	"mike/backend/types"
@@ -17,15 +19,6 @@ func TestEstimateCallCost(t *testing.T) {
 		u := &types.ChatUsage{PromptTokens: prompt, CompletionTokens: completion}
 		u.PromptTokensDetails.CachedTokens = cached
 		return u
-	}
-	oneProvider := func(p types.Provider) []types.Provider {
-		p.Kind = types.ProviderKindLLM
-		p.URL = "http://llm:8010/v1"
-		p.Concurrency = 1
-		if p.Models == nil {
-			p.Models = []types.ModelConfig{{Name: "model-a"}}
-		}
-		return []types.Provider{p}
 	}
 
 	for _, tc := range []struct {
@@ -123,4 +116,87 @@ func TestEstimateCallCost(t *testing.T) {
 			}
 		})
 	}
+}
+
+// oneProvider is a stored LLM provider row with the fields a pricing lookup needs filled in, so a test
+// states only the rates it is about.
+func oneProvider(p types.Provider) []types.Provider {
+	p.Kind = types.ProviderKindLLM
+	p.URL = "http://llm:8010/v1"
+	p.Concurrency = 1
+	if p.Models == nil {
+		p.Models = []types.ModelConfig{{Name: "model-a"}}
+	}
+	return []types.Provider{p}
+}
+
+// TestUpdateConfigRefusesNegativePrices is the gate in front of the estimate: a negative rate would
+// subtract from a task's and a project's total, so the save is refused and names the row and the field
+// instead of clamping the number. Zero is a price: it says the model is free, the same reading an
+// unpriced model gets.
+func TestUpdateConfigRefusesNegativePrices(t *testing.T) {
+	neg := -0.5
+	modelPrice := func(v float64) *float64 { return &v }
+	for _, tc := range []struct {
+		name      string
+		providers []types.Provider
+		wantField string
+	}{
+		{"provider input_price", oneProvider(types.Provider{InputPrice: -1}), "input_price"},
+		{"provider output_price", oneProvider(types.Provider{OutputPrice: -1}), "output_price"},
+		{"provider cache_read_price", oneProvider(types.Provider{CacheReadPrice: -1}), "cache_read_price"},
+		{"provider cache_write_price", oneProvider(types.Provider{CacheWritePrice: -1}), "cache_write_price"},
+		{"provider power_consumption_w", oneProvider(types.Provider{PowerConsumptionW: -1}), "power_consumption_w"},
+		{"provider electricity_cost_per_kwh", oneProvider(types.Provider{ElectricityCostPerKwh: -0.1}), "electricity_cost_per_kwh"},
+		{"model input_price", oneProvider(types.Provider{Models: []types.ModelConfig{{Name: "model-a", InputPrice: modelPrice(-1)}}}), "input_price"},
+		{"model output_price", oneProvider(types.Provider{Models: []types.ModelConfig{{Name: "model-a", OutputPrice: modelPrice(-1)}}}), "output_price"},
+		{"model cache_read_price", oneProvider(types.Provider{Models: []types.ModelConfig{{Name: "model-a", CacheReadPrice: modelPrice(-1)}}}), "cache_read_price"},
+		{"model cache_write_price", oneProvider(types.Provider{Models: []types.ModelConfig{{Name: "model-a", CacheWritePrice: modelPrice(-1)}}}), "cache_write_price"},
+		{"model power_consumption_w", oneProvider(types.Provider{Models: []types.ModelConfig{{Name: "model-a", PowerConsumptionW: modelPrice(-1)}}}), "power_consumption_w"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := testConfigStore(t)
+			err := cs.UpdateConfig(&types.Config{Providers: tc.providers})
+			if err == nil {
+				t.Fatalf("%s = -1 was accepted; a negative price would subtract from the estimate", tc.name)
+			}
+			if !errors.Is(err, ErrInvalidConfig) {
+				t.Fatalf("error = %v, want one wrapping ErrInvalidConfig", err)
+			}
+			if !strings.Contains(err.Error(), tc.wantField) {
+				t.Fatalf("error %q does not name the field %q", err, tc.wantField)
+			}
+			// The row is what the operator reads the mistake off, so the label has to be in the message.
+			if !strings.Contains(err.Error(), "llm:8010") {
+				t.Fatalf("error %q does not name the provider it refuses", err)
+			}
+		})
+	}
+
+	t.Run("a refused save leaves the config as it was", func(t *testing.T) {
+		cs := testConfigStore(t)
+		good := oneProvider(types.Provider{InputPrice: 1.0, OutputPrice: 2.0})
+		if err := cs.UpdateConfig(&types.Config{Providers: good}); err != nil {
+			t.Fatalf("seed config: %v", err)
+		}
+		bad := oneProvider(types.Provider{InputPrice: 1.0, OutputPrice: neg})
+		if err := cs.UpdateConfig(&types.Config{Providers: bad}); err == nil {
+			t.Fatal("a negative output_price was accepted")
+		}
+		cfg, err := cs.GetConfig()
+		if err != nil {
+			t.Fatalf("read config: %v", err)
+		}
+		if len(cfg.Providers) != 1 || cfg.Providers[0].OutputPrice != 2.0 {
+			t.Fatalf("the refused save changed the stored providers: %+v", cfg.Providers)
+		}
+	})
+
+	t.Run("zero is a price", func(t *testing.T) {
+		cs := testConfigStore(t)
+		free := oneProvider(types.Provider{InputPrice: 0, OutputPrice: 0, CacheReadPrice: 0, CacheWritePrice: 0})
+		if err := cs.UpdateConfig(&types.Config{Providers: free}); err != nil {
+			t.Fatalf("a free model was refused: %v", err)
+		}
+	})
 }

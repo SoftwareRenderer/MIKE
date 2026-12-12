@@ -140,7 +140,7 @@ func TestSummarizeContext_UsesCompressedHistoryOnly(t *testing.T) {
 		{Role: "assistant", Content: "SECOND-WORK-UNIQUETOKEN"},
 	}
 
-	if _, err := te.summarize.summarizeContext(t.Context(), messages, llm.server.URL, "test-model", extractPrevSummary(messages), false); err != nil {
+	if _, err := te.summarize.summarizeContext(t.Context(), "", messages, llm.server.URL, "test-model", extractPrevSummary(messages), false); err != nil {
 		t.Fatalf("summarize: %v", err)
 	}
 
