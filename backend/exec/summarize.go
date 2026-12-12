@@ -44,8 +44,10 @@ type summarizeOrchestrator struct {
 	// injectAdvisory records and delivers a note the model must see and the person never sent.
 	injectAdvisory func(setup *taskExecSetup, lc *loopContext, a advisory)
 	// Keeps one provider for a summary and for a chat turn, so they cannot disagree.
-	utilityTarget     func(task *types.Task) (serverURL, model string, ok bool)
-	chatCompletion    func(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, opts *ChatCompletionOpts) (*types.ChatUsage, string, error)
+	utilityTarget  func(task *types.Task) (serverURL, model string, ok bool)
+	chatCompletion func(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, opts *ChatCompletionOpts) (*types.ChatUsage, string, error)
+	// priceCall charges the task for the summary call. See TaskExecutor.PriceCall.
+	priceCall         func(taskID, serverURL, model string, usage *types.ChatUsage)
 	dbSummarizeCancel struct {
 		mu    sync.Mutex
 		tasks map[string]context.CancelFunc
@@ -72,6 +74,7 @@ func (te *TaskExecutor) newSummarizeOrchestrator() *summarizeOrchestrator {
 		},
 		utilityTarget:  te.utilityTarget,
 		chatCompletion: te.ChatCompletion,
+		priceCall:      te.PriceCall,
 	}
 	s.dbSummarizeCancel.tasks = make(map[string]context.CancelFunc)
 	s.blockedMessages.tasks = make(map[string]struct{})
@@ -117,7 +120,7 @@ func contextTokensUsed(lc *loopContext) int {
 
 // summarizeContext produces the rolling summary and never modifies the messages slice. interrupted says the
 // run was cut off by the context limit, which is what makes the summary say where the work stopped.
-func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, messages []types.ChatMessage, serverURL, modelName, previousSummary string, interrupted bool) (summarizeResult, error) {
+func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, taskID string, messages []types.ChatMessage, serverURL, modelName, previousSummary string, interrupted bool) (summarizeResult, error) {
 	chatHistory := formatChatHistory(buildLLMContext(messages), previousSummary != "")
 	systemPrompt, userPrompt, err := prompts.RenderSummarizePrompt(prompts.SummarizeData{
 		ChatHistory:     chatHistory,
@@ -150,6 +153,8 @@ func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, messages [
 		res.predictedTokens = usage.CompletionTokens
 		res.promptMs = usage.PromptMs
 		res.predictedMs = usage.PredictedMs
+		// The summary replaces the conversation it read, so no assistant row carries these tokens.
+		s.priceCall(taskID, serverURL, modelName, usage)
 	}
 	return res, nil
 }
@@ -416,7 +421,7 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 		serverURL = utilURL
 		modelName = utilModel
 	}
-	sumResult, err := s.summarizeContext(ctx, messages, serverURL, modelName, prevSummary, interrupted)
+	sumResult, err := s.summarizeContext(ctx, taskID, messages, serverURL, modelName, prevSummary, interrupted)
 	if err != nil {
 		logging.For(logging.Summarize).With(logging.TaskID, taskID).Warnf("summarization failed: %v", err)
 		clearFlag()
@@ -611,7 +616,7 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		previousSummary := extractPrevSummary(messages)
 
 		serverURL, modelName, _ := s.utilityTarget(task)
-		sumResult, err := s.summarizeContext(ctx, messages, serverURL, modelName, previousSummary, false)
+		sumResult, err := s.summarizeContext(ctx, taskID, messages, serverURL, modelName, previousSummary, false)
 		if err != nil {
 			logging.For(logging.Summarize).With(logging.TaskID, taskID).Warnf("manual summarization failed: %v", err)
 			clearFlag()

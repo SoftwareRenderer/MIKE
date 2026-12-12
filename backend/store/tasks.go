@@ -151,14 +151,13 @@ func (s *Store) GetPendingIdleTasks() ([]types.Task, error) {
 	return s.queryTasks(`status = 'in_progress' AND execution_state = 'idle' ORDER BY updated_at ASC`)
 }
 
-// UpdateTaskSessionCost updates only the session_cost of a task. Targeted
-// (single-column) write so executor-exit bookkeeping can never clobber the
-// task's current status/execution_state with a stale in-memory copy.
+// UpdateTaskSessionCost writes only session_cost, so a run's bookkeeping cannot clobber the task's status
+// or execution_state with a stale copy. It runs after every priced call, so updated_at stays out: that
+// column orders the pending queue and keys the cached done-task diff stats.
 func (s *Store) UpdateTaskSessionCost(taskID string, cost float64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now().UTC()
-	_, err := s.db.Exec(`UPDATE tasks SET session_cost = ?, updated_at = ? WHERE id = ?`, cost, now.Format(time.RFC3339), taskID)
+	_, err := s.db.Exec(`UPDATE tasks SET session_cost = ? WHERE id = ?`, cost, taskID)
 	return err
 }
 

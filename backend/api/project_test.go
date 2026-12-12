@@ -990,6 +990,17 @@ func TestApplyPricingPricesEachModelAgainstItsProvider(t *testing.T) {
 			wantTotalCost: 0.0044,
 			wantTotalKwh:  kwh(500.0, 5000),
 		},
+		{
+			// Only the price clamps; the counts the panel shows stay what was reported.
+			name: "a cache report above the prompt count prices no input rather than crediting the model",
+			messages: []pricingMessage{{taskID: "task-1", model: "model-a", provider: "1",
+				promptTokens: 100, predictedTokens: 500, cacheTokens: 500,
+				promptMs: 1000, predictedMs: 5000}},
+			providers: []types.Provider{apiPrices(1)},
+			// (0 * 3 + 500 * 1 + 500 * 5) / 1M
+			wantModels:    map[string]pricingModelWant{"model-a": {cost: 0.003}},
+			wantTotalCost: 0.003,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h, projID, s := testProjectHandlerWithStore(t)
