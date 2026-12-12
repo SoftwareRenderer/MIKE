@@ -1083,6 +1083,7 @@ func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 
 		maxTokens := 50
 		usage, title, err := h.executor.ChatCompletion(ctx, serverURL, modelName, messages, &exec.ChatCompletionOpts{MaxTokens: &maxTokens, ReasoningEffort: "off"})
+		h.executor.PriceCall(taskID, serverURL, modelName, usage)
 		if err != nil {
 			logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("LLM call failed: %v", err)
 			h.finishTitleGeneration(projectID, taskID)

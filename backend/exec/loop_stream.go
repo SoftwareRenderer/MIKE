@@ -178,10 +178,13 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 	}
 
 	lc.callStartTime = time.Now()
+	// The price covers this call's attempts only, so the sum starts empty.
+	lc.attemptUsage = nil
 	go func() {
 		defer lc.silence.clear() // every exit ends the notice, including a cancellation
 
 		lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
+		lc.addAttemptUsage(lc.usage)
 
 		// Retry on transient errors, unless a user message cancelled the call or the provider refused
 		// it: a refusal is deterministic, so the loop would only repeat it.
@@ -212,24 +215,23 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 				flusher.reset()
 				lc.callStartTime = time.Now()
 				lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
+				lc.addAttemptUsage(lc.usage)
 				if streamErr == nil {
 					break
 				}
 			}
 		}
 
-		// The accumulated session cost is emitted here; LLM providers only, agents report their own.
-		if streamErr == nil && lc.usage != nil {
-			curURL, _ := lc.mc.get()
-			if cost := te.configStore.EstimateCallCost(curURL, activeModel, lc.usage); cost > 0 {
-				lc.sessionCost += cost
-				te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeStats, Data: map[string]any{
-					"model_name":       activeModel,
-					"prompt_tokens":    lc.usage.PromptTokens,
-					"predicted_tokens": lc.usage.CompletionTokens,
-					"cost":             lc.sessionCost,
-				}})
-			}
+		// An agent reports its own cost, so this prices LLM providers only. The frame carries the usage of
+		// the attempt the caller answered from, not the sum the price was taken from.
+		curURL, _ := lc.mc.get()
+		if cost := te.priceCallCost(setup, lc, curURL, activeModel, lc.attemptUsage); cost > 0 && lc.usage != nil {
+			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeStats, Data: map[string]any{
+				"model_name":       activeModel,
+				"prompt_tokens":    lc.usage.PromptTokens,
+				"predicted_tokens": lc.usage.CompletionTokens,
+				"cost":             lc.cost.totalCost(),
+			}})
 		}
 
 		// Buffered events go out before completion is signalled.

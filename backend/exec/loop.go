@@ -381,7 +381,34 @@ type loopContext struct {
 	shellMayHaveChangedFiles bool
 	// lastDiagnosticsText suppresses re-injecting findings the model has already been shown.
 	lastDiagnosticsText string
-	sessionCost         float64 // accumulated API cost (USD) of completed calls for this task run
+	// cost is this run's accumulated API price. newLoopContext() gives every run one; nil means no run
+	// stands behind this context.
+	cost *sessionCostLedger
+	// attemptUsage sums what every LLM attempt of the current call reported, including a retry or an
+	// abort, because the provider served those tokens. Only the streaming goroutine writes it; the main
+	// goroutine reads it once the stream has ended, so no lock guards it.
+	attemptUsage *types.ChatUsage
+}
+
+// sessionCostLedger holds one task run's accumulated API price in USD. The loop and the executor's
+// registry share one instance, so a call priced outside the loop lands on the number the loop writes.
+type sessionCostLedger struct {
+	mu    sync.Mutex
+	total float64
+}
+
+// addCost adds one call's price and returns the new total.
+func (l *sessionCostLedger) addCost(delta float64) float64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.total += delta
+	return l.total
+}
+
+func (l *sessionCostLedger) totalCost() float64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.total
 }
 
 // foldToolCalls merges one frame's tool-call deltas into the calls of the current LLM call.
@@ -523,6 +550,14 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 	}
 
 	lc = te.newLoopContext(setup)
+
+	// Publish the ledger, so a call priced outside this loop adds to the number the loop writes instead
+	// of being replaced by it.
+	te.taskMu.Lock()
+	if state, ok := te.tasks[setup.task.ID]; ok && state.ctx == setup.ctx {
+		state.costLedger = lc.cost
+	}
+	te.taskMu.Unlock()
 
 	maxFailures := setup.task.MaxConsecutiveFailedTurns
 	if maxFailures == 0 {

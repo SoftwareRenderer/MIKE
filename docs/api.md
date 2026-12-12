@@ -98,7 +98,7 @@ Every task route answers a `task` object. The fields worth branching on:
 | `operating_mode` | `act` · `plan` · `explore` |
 | `auto_commit`, `auto_merge`, `subtasks_auto_merge` | what a finished run does with its work |
 | `has_merge_conflict` | the run is waiting for a human about a conflict |
-| `session_cost` | USD spent by the last run |
+| `session_cost` | USD spent by this task across its runs |
 | `created_at`, `updated_at`, `moved_at` | RFC3339 UTC; `moved_at` is the last column change |
 
 **`status` does not indicate if a task is running.** A paused task remains `status = in_progress`
