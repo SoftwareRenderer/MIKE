@@ -1,7 +1,7 @@
 <script lang="ts">
-    import type { DiffFile, DiffRow, DiffImageRequest, DiffBinaryPreviewRequest, DiffArchiveRequest, DiffImageSection, DiffImageSource } from '$lib/types/diff';
+    import type { DiffFile, DiffRow, DiffImageRequest, DiffBinaryPreviewRequest, DiffArchiveRequest, DiffImageSection, DiffImageSource, DiffBlock } from '$lib/types/diff';
     import type { DiffDisplayItem } from '$lib/utils/diff-parser';
-    import { buildDisplayItems, jumpTargets, truncatePath, getStatusBadge } from '$lib/utils/diff-parser';
+    import { buildDisplayItems, jumpTargets, truncatePath, getStatusBadge, blockKey } from '$lib/utils/diff-parser';
     import { storeBounded } from '$lib/utils/bounded-map';
     import { SvelteMap, SvelteSet } from 'svelte/reactivity';
     import { comparePathsRootLast, sortPathsRootLast } from '$lib/utils/sort-paths';
@@ -12,6 +12,7 @@
     import { t } from '$lib/i18n';
     import Spinner from './Spinner.svelte';
     import StageSign from './StageSign.svelte';
+    import DiscardSign from './DiscardSign.svelte';
     import ImageDiffModal from './ImageDiffModal.svelte';
     import BinaryPreviewModal from './BinaryPreviewModal.svelte';
     import { previewableBinary } from '$lib/utils/binary-preview';
@@ -50,6 +51,12 @@ import { slide } from 'svelte/transition';
         onStageFile?: (path: string, stage: boolean) => void;
         onStageAll?: () => void;
         onUnstageAll?: () => void;
+        /** Take one run of changed rows back to HEAD. Only the host that owns the working tree passes it:
+         *  a historical comparison and an untracked file draw no control. */
+        onRevertBlock?: (path: string, block: DiffBlock, staged: boolean) => void;
+        /** The running write's block, as `blockKey` names it. Its control spins and every other one waits:
+         *  a second revert would be judged against a tree the first is still moving. */
+        revertingBlock?: string;
         selectedPath?: string;
         mergedLabel?: string;
         imageSource?: DiffImageSource;
@@ -63,7 +70,7 @@ import { slide } from 'svelte/transition';
         collapseScope?: string;
     }
 
-    let { committedFiles = [], stagedFiles = [], unstagedFiles = [], unstagedUntracked = [], loading = false, pendingPaths = new Set<string>(), busySection = null, busyLabel = '', onExpandFile, onExpandUntracked, onEnsureRows, onLineClick, onStageFile, onStageAll, onUnstageAll, selectedPath, mergedLabel = t('task.diff.mergedFromSubtasks'), imageSource, unstagedTitle = t('diff.unstaged'), emptyTitle = t('diff.noChanges'), collapseScope = 'working' }: Props = $props();
+    let { committedFiles = [], stagedFiles = [], unstagedFiles = [], unstagedUntracked = [], loading = false, pendingPaths = new Set<string>(), busySection = null, busyLabel = '', onExpandFile, onExpandUntracked, onEnsureRows, onLineClick, onStageFile, onStageAll, onUnstageAll, onRevertBlock, revertingBlock = '', selectedPath, mergedLabel = t('task.diff.mergedFromSubtasks'), imageSource, unstagedTitle = t('diff.unstaged'), emptyTitle = t('diff.noChanges'), collapseScope = 'working' }: Props = $props();
     const busyId = 'diff-stage-busy';
     let hasContent = $derived(committedFiles.length > 0 || stagedFiles.length > 0 || unstagedFiles.length > 0 || unstagedUntracked.length > 0);
 
@@ -239,6 +246,34 @@ import { slide } from 'svelte/transition';
 
     // The hovered row index per file, which keeps the gutter highlight in step.
     let hoveredRowKey = $state('');
+
+    /** The gutter slot the pointer is on for this file, or -1. `hoveredRowKey` is the one record of it. */
+    function hoveredSlot(path: string): number {
+        const prefix = `${path}:`;
+        if (!hoveredRowKey.startsWith(prefix)) return -1;
+        const slot = Number(hoveredRowKey.slice(prefix.length));
+        return Number.isFinite(slot) ? slot : -1;
+    }
+
+    /**
+     * showsRevert decides which row wears a run's revert control: the row that opens the run the pointer is
+     * anywhere on, so the control does not vanish when the reader looks past the line that starts it.
+     */
+    function showsRevert(path: string, items: DiffDisplayItem[], i: number): boolean {
+        if (!onRevertBlock) return false;
+        const opener = items[i];
+        if (opener?.type !== 'row' || !opener.row.block) return false;
+        let slot = hoveredSlot(path);
+        if (slot < 0) return false;
+        const at = items[slot];
+        if (at?.type !== 'row' || at.row.variant === 'context') return false;
+        while (slot > 0) {
+            const prev = items[slot - 1];
+            if (prev?.type === 'row' && prev.row.variant !== 'context') slot--;
+            else break;
+        }
+        return slot === i;
+    }
 
     // A change in the diff data (an expand, a reload) resets the hover state.
     $effect(() => {
@@ -481,16 +516,41 @@ import { slide } from 'svelte/transition';
     </div>
 {/snippet}
 
-{#snippet diffFileBody(path: string, items: DiffDisplayItem[], jumps: (number | null)[], truncated: boolean | undefined, onExpand: ((path: string) => void) | undefined)}
+{#snippet diffFileBody(path: string, items: DiffDisplayItem[], jumps: (number | null)[], truncated: boolean | undefined, onExpand: ((path: string) => void) | undefined, revertStaged: boolean | null = null)}
     <div class="diff-file-content">
         <div class="diff-file-body">
             <div class="diff-gutter">
                 {#each items as item, i}
                     {#if item.type === 'row'}
-                        <div class={['diff-gutter-row', `diff-row-${item.row.variant}`]} class:diff-gutter-hover={hoveredRowKey === `${path}:${i}`}>
+                        <!-- The gutter answers to the pointer too: without it the control below vanishes
+                             under the mouse on its way to it, because the row it lines up with is in the
+                             other column. It is a layout cell, so it carries no role of its own. -->
+                        <div role="presentation" class={['diff-gutter-row', `diff-row-${item.row.variant}`]} class:diff-gutter-hover={hoveredRowKey === `${path}:${i}`}
+                             onmouseenter={() => { hoveredRowKey = `${path}:${i}`; }}
+                             onmouseleave={() => { hoveredRowKey = ''; }}>
                             <span class="diff-line-num">
                                 <span class="diff-line-num-text">{item.row.lineNumber || ''}</span>
                             </span>
+                            {#if onRevertBlock && revertStaged !== null && item.row.block}
+                                {@const running = revertingBlock === blockKey(path, item.row.block)}
+                                <button
+                                    type="button"
+                                    class="diff-revert-block-btn"
+                                    class:diff-revert-shown={showsRevert(path, items, i)}
+                                    disabled={!!revertingBlock}
+                                    aria-busy={running || undefined}
+                                    aria-describedby={running ? busyId : undefined}
+                                    title={t('git.revertBlock')}
+                                    aria-label={t('git.revertBlock')}
+                                    onclick={(e) => { e.stopPropagation(); onRevertBlock?.(path, item.row.block!, revertStaged); }}
+                                >
+                                    {#if running}
+                                        <Spinner size={10} decorative />
+                                    {:else}
+                                        <DiscardSign size={10} />
+                                    {/if}
+                                </button>
+                            {/if}
                         </div>
                     {:else if item.type === 'collapsed'}
                         <div class="diff-gutter-row diff-gutter-collapse" class:diff-gutter-hover={hoveredRowKey === `${path}:${i}`}></div>
@@ -682,7 +742,7 @@ import { slide } from 'svelte/transition';
             {:else}
                 {@const items = buildDisplayItems(file.rows)}
                 {@const jumps = jumpTargets(file.rows)}
-                {@render diffFileBody(file.path, items, jumps, file.truncated, onExpandFile)}
+                {@render diffFileBody(file.path, items, jumps, file.truncated, onExpandFile, section === 'committed' ? null : isStaged)}
                 {/if}
             </div>
         {/if}

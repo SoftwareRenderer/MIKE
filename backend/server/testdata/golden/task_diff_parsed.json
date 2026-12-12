@@ -23,6 +23,12 @@
           "variant": "context"
         },
         {
+          "block": {
+            "newLines": 2,
+            "newStart": 2,
+            "oldLines": 0,
+            "oldStart": 1
+          },
           "lineNumber": 2,
           "text": "",
           "variant": "added"
@@ -41,6 +47,12 @@
       "removed": 0,
       "rows": [
         {
+          "block": {
+            "newLines": 4,
+            "newStart": 1,
+            "oldLines": 0,
+            "oldStart": 0
+          },
           "lineNumber": 1,
           "text": "package feature",
           "variant": "added"

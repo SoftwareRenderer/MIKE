@@ -1108,6 +1108,16 @@ collapsed and reopened. Tests:
 `frontend/src/lib/components/__tests__/diff-row-text.unit.svelte.ts` (a row paints its own text),
 `frontend/src/lib/components/__tests__/diff-row-keyboard.unit.svelte.ts` (where a click lands).
 
+**A change block is a pair of spans, never a string.** `git.ParseUnifiedDiff` puts a `Block` on the row that
+starts a contiguous run of changed rows, and every path that answers rows answers spans, because they come
+from the same parse. `toDiffFiles` (`$lib/api/git.ts`) carries the field through unmapped. It is the only way
+a browser can point at one change: `POST …/git/revert-blocks` takes those four numbers and no content, and
+refuses when the patch it re-reads does not hold them
+(`docs/git-operations.md → Revert one change block`). A row's text identifies a row to the reader — highlight,
+click-to-open — and is never a write's argument, because `fsutil.ToText` had already been to those bytes.
+A truncated file answers no rows, so it answers no block either.
+Tests: `backend/git/diff_blocks_test.go`, `frontend/src/lib/api/__tests__/to-diff-files.unit.ts`.
+
 **A ref comparison is not reconciled by working-tree stats.** The panel shows one comparison and the board
 stream keeps pushing the task's working-tree stats, so the view that came from `?head=` or `?base=` has to
 say so. `DiffCache.loadDiff` and `refreshManifest` record whether the view on screen compares refs

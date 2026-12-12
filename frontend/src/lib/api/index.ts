@@ -123,13 +123,15 @@ export {
     stageProjectPaths,
     commitProject,
     discardProjectPaths,
+    revertProjectBlocks,
+    revertProjectUndo,
     pullProject,
     pushProject,
     fetchProjectRemote,
     getTaskGitLog,
     getTaskCommitDiffFiles,
 } from './git';
-export type { TaskDiff, TaskDiffOptions, GitBatchResult, HeldBranch } from './git';
+export type { TaskDiff, TaskDiffOptions, GitBatchResult, HeldBranch, RevertResult } from './git';
 
 export { createAppStream } from './stream';
 export type { AppStream } from './stream';

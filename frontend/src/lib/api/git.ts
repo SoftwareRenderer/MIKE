@@ -1,5 +1,5 @@
 import type { GitLogResponse, TaskCommit } from '../types';
-import type { ApiDiffRow, DiffFile, DiffFileResponse, DiffManifest } from '../types/diff';
+import type { ApiDiffRow, DiffBlock, DiffFile, DiffFileResponse, DiffManifest } from '../types/diff';
 import { enrichRowsWithInlineSegments } from '../utils/diff-parser';
 import { hasAnythingToShow } from '../utils/diff-base';
 import { API_BASE, apiFetch, apiError } from './helpers';
@@ -226,6 +226,46 @@ export async function discardProjectPaths(projectId: string, paths: string[]): P
         body: JSON.stringify({ paths }),
     });
     if (!res.ok) throw await apiError(res, t('api.discardFile'));
+    return res.json();
+}
+
+/**
+ * RevertBlocksRequest names the runs of one file to take back to HEAD. A run is named by its spans only,
+ * never by its text — see `DiffBlock` — and the server matches them against the patch it reads itself.
+ */
+interface RevertBlocksRequest {
+    path: string;
+    /** Which half of the file's change the run was drawn in. The write lands on HEAD either way. */
+    staged: boolean;
+    blocks: DiffBlock[];
+}
+
+/** RevertResult is a batch git write's answer plus the token its Undo is held under. An absent token means
+ *  the server offered no Undo, and the revert stands alone. */
+export interface RevertResult extends GitBatchResult {
+    undo_token?: string;
+}
+
+/** revertProjectBlocks writes one file's named runs back to HEAD in the index and on disk. Never queued:
+ *  a replay would be judged against a tree the first one already moved. */
+export async function revertProjectBlocks(projectId: string, req: RevertBlocksRequest): Promise<RevertResult> {
+    const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/revert-blocks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req),
+    });
+    if (!res.ok) throw await apiError(res, t('api.revertBlock'));
+    return res.json();
+}
+
+/** revertProjectUndo puts back the lines one revert took, spending the token it answered with. */
+export async function revertProjectUndo(projectId: string, token: string): Promise<GitBatchResult> {
+    const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/revert-blocks/undo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+    });
+    if (!res.ok) throw await apiError(res, t('api.undoRevert'));
     return res.json();
 }
 

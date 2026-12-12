@@ -30,6 +30,7 @@ type GitHandler struct {
 	store            *store.Store
 	worktreeMgr      *git.WorktreeManager
 	diffCache        taskDiffCache
+	revertUndo       revertUndoStore
 	getWorktreeMutex func(taskID string) func()
 	getProjectMutex  func(projectID string) func()
 
@@ -1455,6 +1456,141 @@ func (h *GitHandler) HandleProjectDiscardPaths(w http.ResponseWriter, r *http.Re
 	defer h.lockProject(projectID)()
 	applied, failed := discardPaths(project.Path, paths)
 	answerBatch(w, "discarded", applied, failed)
+}
+
+// revertRefusal is an answer this package chose itself: MIKE's sentence and the status it belongs with, and
+// no cause. git's words stay at the call that ran them. A stale request is the common refusal — the panel
+// shows a reading of git, and someone can edit the file in a terminal — so it names what to do about it.
+type revertRefusal struct {
+	status   int
+	sentence string
+}
+
+var (
+	revertRefusalStale = &revertRefusal{http.StatusConflict, "That file changed since the panel read it. Reload and try again."}
+	revertRefusalBoth  = &revertRefusal{http.StatusConflict, "That file has nothing left to revert. Reload and try again."}
+	revertRefusalSplit = &revertRefusal{http.StatusConflict, "That file is staged and edited at once. Reload the panel, then revert one half at a time."}
+	revertRefusalShape = &revertRefusal{http.StatusBadRequest, "Only a modified file can be reverted one change at a time."}
+	revertRefusalSize  = &revertRefusal{http.StatusBadRequest, "That change is too large to revert at once. Revert the file instead."}
+)
+
+// revertAnswer is a batch answer plus the token a revert's Undo is held under. An empty token means no Undo
+// is offered, and the revert stands on its own.
+type revertAnswer struct {
+	gitBatchAnswer
+	UndoToken string `json:"undo_token,omitempty"`
+}
+
+// answerRevert reports one reverted path. A revert is all of one file or none, so a 200 carries one applied
+// path and no failures: a refusal is a status, not a partial success.
+func answerRevert(w http.ResponseWriter, action, path, undoToken string) {
+	httputil.JSONResponse(w, http.StatusOK, revertAnswer{
+		Status: "ok", Action: action, Applied: []string{path}, Failed: []gitBatchFailure{},
+		UndoToken: undoToken,
+	})
+}
+
+// HandleProjectRevertBlocks writes the named runs of one modified file back to HEAD and answers with the
+// token its Undo is held under. The runs are the numbers the panel read out of the parsed diff: no patch
+// text and no line content travels back up. docs/git-operations.md → Revert one change block.
+// Body: {"path": "file.c", "staged": false, "blocks": [{"oldStart":12,"oldLines":1,"newStart":12,"newLines":2}]}
+func (h *GitHandler) HandleProjectRevertBlocks(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("projectID")
+	project, ok := resolveProject(w, r, h.store)
+	if !ok {
+		return
+	}
+	var req struct {
+		Path   string          `json:"path"`
+		Staged bool            `json:"staged"`
+		Blocks []git.DiffBlock `json:"blocks"`
+	}
+	if !httputil.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.Path == "" {
+		httputil.JSONError(w, http.StatusBadRequest, "path required")
+		return
+	}
+	if len(req.Blocks) == 0 {
+		httputil.JSONError(w, http.StatusBadRequest, "blocks required")
+		return
+	}
+	if len(req.Blocks) > maxRevertBlocks {
+		httputil.JSONError(w, http.StatusBadRequest, "too many blocks in one request")
+		return
+	}
+	for _, b := range req.Blocks {
+		if !git.ValidBlock(b) {
+			httputil.JSONError(w, http.StatusBadRequest, "blocks name no change")
+			return
+		}
+	}
+	if _, err := repoFilePath(project.Path, req.Path); err != nil {
+		httputil.JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	defer h.lockProject(projectID)()
+	steps, refusal, err := revertBlocks(project.Path, req.Path, req.Staged, req.Blocks)
+	if refusal != nil {
+		httputil.JSONError(w, refusal.status, refusal.sentence)
+		return
+	}
+	if err != nil {
+		httputil.Fault(w, "git revert", err)
+		return
+	}
+	token := h.revertUndo.put(projectID, req.Path, steps)
+	answerRevert(w, "reverted", req.Path, token)
+}
+
+// HandleProjectRevertBlocksUndo puts back the lines one revert took away.
+// Body: {"token": "<undo_token from the revert>"}
+func (h *GitHandler) HandleProjectRevertBlocksUndo(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("projectID")
+	project, ok := resolveProject(w, r, h.store)
+	if !ok {
+		return
+	}
+	var req struct {
+		Token string `json:"token"`
+	}
+	if !httputil.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.Token == "" {
+		httputil.JSONError(w, http.StatusBadRequest, "token required")
+		return
+	}
+
+	// The lock the revert took, so an Undo cannot land between two of a later click's git reads.
+	defer h.lockProject(projectID)()
+	entry, ok := h.revertUndo.get(req.Token, projectID)
+	if !ok {
+		// Expired, spent, minted for another project, or never issued: one answer, because which of them it
+		// was tells the caller nothing they can act on.
+		httputil.JSONError(w, http.StatusGone, "That change can no longer be put back.")
+		return
+	}
+	// Checked whole before anything is written, so an Undo that cannot land leaves the tree where the revert
+	// left it.
+	for _, step := range entry.steps {
+		if err := applyReverted(project.Path, step.patch, step.cached, false, true); err != nil {
+			logging.For(logging.Git).Warnf("git revert undo refused %s: %v", entry.path, err)
+			httputil.JSONError(w, http.StatusConflict, "That change cannot be put back — the file has changed since.")
+			return
+		}
+	}
+	for _, step := range entry.steps {
+		if err := applyReverted(project.Path, step.patch, step.cached, false, false); err != nil {
+			logging.For(logging.Git).Errorf("git revert undo failed %s: %v", entry.path, err)
+			httputil.Fault(w, "git revert undo", err)
+			return
+		}
+	}
+	h.revertUndo.spend(req.Token)
+	answerRevert(w, "undone", entry.path, "")
 }
 
 // HandleProjectCommit commits staged changes in the project repo.

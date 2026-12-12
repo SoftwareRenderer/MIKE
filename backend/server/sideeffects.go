@@ -43,6 +43,15 @@ var detachedOperations = []sideEffectEntry{
 		"reverts one file to HEAD, or removes it: a stop between unstaging and removing leaves the file on " +
 			"disk with a cleared index, and a discarded file is not recoverable",
 	},
+	{
+		"POST /api/projects/{projectID}/git/revert-blocks",
+		"writes the named runs back to HEAD in the index and on disk: a stop between the two leaves a file " +
+			"whose staged half and disk half disagree about the same lines",
+	},
+	{
+		"POST /api/projects/{projectID}/git/revert-blocks/undo",
+		"puts those runs back with the same two writes: half an undo leaves the change in neither place",
+	},
 	{"POST /api/projects/{projectID}/git/checkout", "moves HEAD and rewrites the working tree"},
 	{"POST /api/projects/{projectID}/git/pull", "fetches and merges; a partial fetch is what the stash bracket exists to survive"},
 	{"POST /api/projects/{projectID}/git/push", "publishes commits to the remote, which no later cancel can undo"},

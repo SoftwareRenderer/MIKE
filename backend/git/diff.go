@@ -337,6 +337,31 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 	var oldLine, newLine int
 	var inHunk bool
 
+	// The run of changed rows being collected, and the row of `current.Rows` it opened.
+	var blockRow = -1
+	var blockOldStart, blockOldLines, blockNewStart, blockNewLines int
+
+	// flushBlock closes the open run onto the row that started it — the row the panel draws the control on.
+	// A run left open by the end of a hunk or of the patch closes the same way one ending in a context row
+	// does, so a row never names rows the reader was not shown.
+	flushBlock := func() {
+		if blockRow < 0 || current == nil {
+			return
+		}
+		// A side with no rows names the line the change sits against: the number the run opened on minus
+		// one, which is how git's own @@ header writes a pure insertion or deletion.
+		oldStart, newStart := blockOldStart, blockNewStart
+		if blockOldLines == 0 {
+			oldStart--
+		}
+		if blockNewLines == 0 {
+			newStart--
+		}
+		current.Rows[blockRow].Block = &DiffBlock{OldStart: oldStart, OldLines: blockOldLines, NewStart: newStart, NewLines: blockNewLines}
+		blockRow = -1
+		blockOldLines, blockNewLines = 0, 0
+	}
+
 	lines := strings.Split(diff, "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
@@ -344,6 +369,8 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 
 	for _, line := range lines {
 		if strings.HasPrefix(line, "diff --git ") {
+			// Closed before `current` moves, so a run never lands on the file that follows.
+			flushBlock()
 			aPath, bPath := extractDiffPaths(line)
 			// A merge diff names one file per parent, so a later segment adds hunks to the entry the
 			// first segment made rather than replacing it.
@@ -417,6 +444,7 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 			continue
 		}
 		if strings.HasPrefix(line, "# binary-file: ") || strings.HasPrefix(line, "# large-file: ") {
+			flushBlock()
 			if current != nil {
 				isBinary := strings.HasPrefix(line, "# binary-file: ")
 				sizeStr := strings.TrimPrefix(line, "# binary-file: ")
@@ -432,6 +460,7 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 			continue
 		}
 		if strings.HasPrefix(line, "@@") {
+			flushBlock()
 			m := hunkRe.FindStringSubmatch(line)
 			if m == nil {
 				// With no numbers there is nothing to number rows with, and the previous hunk's counters
@@ -442,6 +471,15 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 			inHunk = true
 			oldLine, _ = strconv.Atoi(m[1])
 			newLine, _ = strconv.Atoi(m[3])
+			// The counters name the next line each side has left to consume, so a side the header wrote with
+			// 0 lines starts one past the line its change sits against. blockRuns normalizes the same way,
+			// which is what makes a block's spans match the patch they came from.
+			if m[2] == "0" {
+				oldLine++
+			}
+			if m[4] == "0" {
+				newLine++
+			}
 			continue
 		}
 		if !inHunk || current == nil {
@@ -474,6 +512,14 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 		if variant == "removed" {
 			ln = oldLine
 		}
+		// A run opens on its first changed row, with each counter naming the next line on its side: the row's
+		// own number where the run has rows, and one past the line it sits against where it has none.
+		if variant == "context" {
+			flushBlock()
+		} else if blockRow < 0 {
+			blockRow = len(current.Rows)
+			blockOldStart, blockNewStart = oldLine, newLine
+		}
 		var text string
 		if len(line) > 0 {
 			text = line[1:]
@@ -485,13 +531,19 @@ func parseUnifiedDiffToFiles(diff string, truncatedFiles []string, origStats map
 		}
 		current.Rows = append(current.Rows, row)
 
-		if variant == "context" || variant == "removed" {
+		switch variant {
+		case "removed":
+			blockOldLines++
 			oldLine++
-		}
-		if variant == "context" || variant == "added" {
+		case "added":
+			blockNewLines++
+			newLine++
+		default:
+			oldLine++
 			newLine++
 		}
 	}
+	flushBlock()
 
 	for path, f := range files {
 		if len(f.Rows) == 0 && f.FileSize == nil && !f.IsNew && !f.IsDeleted && f.OrigPath == "" {
