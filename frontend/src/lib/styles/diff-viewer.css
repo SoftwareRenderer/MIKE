@@ -197,12 +197,55 @@
     line-height: 1.5;
     height: 1.5em;
     flex-shrink: 0;
+    position: relative;
     border-top: 1px solid transparent;
     border-bottom: 1px solid transparent;
 }
 .diff-gutter-hover {
     border-top-color: var(--color-accent);
     border-bottom-color: var(--color-accent);
+}
+
+/* One change inside a file, put back. It sits in the first gutter cell of the run it opens, a sibling of the
+   row's own clickable element, so pressing it is never also a click that opens the file. It shows when the
+   pointer is anywhere on the run, or when the keyboard has reached it. */
+.diff-revert-block-btn {
+    position: absolute;
+    top: 50%;
+    right: 1px;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-2);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+}
+.diff-revert-block-btn:hover,
+.diff-revert-block-btn:focus-visible,
+.diff-revert-block-btn.diff-revert-shown {
+    opacity: 1;
+    pointer-events: auto;
+    color: var(--color-accent);
+}
+.diff-revert-block-btn:disabled {
+    cursor: default;
+}
+/* A finger has no hover to earn, and 17px is not a target one aims at. */
+@media (hover: none) {
+    .diff-revert-block-btn {
+        width: 26px;
+        height: 26px;
+        opacity: 1;
+        pointer-events: auto;
+    }
 }
 
 .diff-gutter-spacer {

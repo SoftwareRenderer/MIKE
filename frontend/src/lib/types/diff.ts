@@ -5,6 +5,18 @@ export interface InlineDiffSegment {
     tone: 'added' | 'removed' | 'context';
 }
 
+/**
+ * DiffBlock is one contiguous run of changed rows inside a hunk, in the coordinates the hunk's own @@
+ * header uses: a run with nothing on one side counts 0 there and names the line it sits against. The panel
+ * names a block revert with these numbers, and the server matches them against the patch it reads itself.
+ */
+export interface DiffBlock {
+    oldStart: number;
+    oldLines: number;
+    newStart: number;
+    newLines: number;
+}
+
 /** DiffRow is one row of a parsed diff. */
 export interface DiffRow {
     /** The key the caller renders the row by; absent means the caller keys it by position. */
@@ -17,6 +29,8 @@ export interface DiffRow {
     text?: string;
     /** Word-level spans, set on a paired removed and added row. */
     segments?: InlineDiffSegment[];
+    /** The run this row opens, and nothing else. The revert control is drawn on the row that carries it. */
+    block?: DiffBlock;
 }
 
 /** ApiDiffRow is a diff row as the API answers it: variant and tone are strings, not strict literals. */
@@ -26,6 +40,7 @@ export interface ApiDiffRow {
     variant: string;
     text?: string;
     segments?: Array<{ key: string; text: string; tone: string }>;
+    block?: DiffBlock;
 }
 
 /** DiffImageSection says which half of the diff panel a file came from: the working sections compare HEAD

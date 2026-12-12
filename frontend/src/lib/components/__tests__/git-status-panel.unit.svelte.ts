@@ -19,6 +19,8 @@ vi.mock('$lib/api/git', () => ({
     getProjectDiffFile: vi.fn(),
     stageProjectPaths: vi.fn(),
     discardProjectPaths: vi.fn(),
+    revertProjectBlocks: vi.fn(),
+    revertProjectUndo: vi.fn(),
     commitProject: vi.fn(),
     pullProject: vi.fn(),
     pushProject: vi.fn(),
@@ -55,6 +57,8 @@ const pullProject = gitApi.pullProject as ReturnType<typeof vi.fn>;
 const pushProject = gitApi.pushProject as ReturnType<typeof vi.fn>;
 const fetchProjectRemote = gitApi.fetchProjectRemote as ReturnType<typeof vi.fn>;
 const discardProjectPaths = gitApi.discardProjectPaths as ReturnType<typeof vi.fn>;
+const revertProjectBlocks = gitApi.revertProjectBlocks as ReturnType<typeof vi.fn>;
+const revertProjectUndo = gitApi.revertProjectUndo as ReturnType<typeof vi.fn>;
 const getGitLogFull = gitApi.getGitLogFull as ReturnType<typeof vi.fn>;
 const getCommitDiffFiles = gitApi.getCommitDiffFiles as ReturnType<typeof vi.fn>;
 
@@ -289,6 +293,82 @@ describe('GitStatusPanel discard', () => {
         await waitFor(() =>
             expect(dialogStore.showToast).toHaveBeenCalledWith('git discard failed: index.lock exists', 'error')
         );
+        expect(getGitStatus.mock.calls.length).toBe(loadsBefore);
+    });
+});
+
+describe('GitStatusPanel revert one change block', () => {
+    // The spans the panel names the run by — see `DiffBlock`.
+    const RUN = { oldStart: 4, oldLines: 1, newStart: 4, newLines: 1 };
+
+    beforeEach(() => {
+        getGitStatus.mockResolvedValue({
+            clean: false, status: ' M modified.txt', head: 'h1', authorName: 'Test', authorEmail: 'test@test.com',
+        });
+        getProjectDiffFiles.mockImplementation(async (_p: string, opts?: { cached?: boolean }) =>
+            opts?.cached ? [] : [{
+                path: 'modified.txt', added: 1, removed: 1, rows: [
+                    { lineNumber: 3, variant: 'context', text: 'const a = 1;' },
+                    { lineNumber: 4, variant: 'removed', text: 'const b = 2;', block: RUN },
+                    { lineNumber: 4, variant: 'added', text: 'const b = 3;' },
+                ],
+            }]);
+        revertProjectBlocks.mockImplementation(async (_p: string, req: { path: string }) => ({
+            status: 'ok', action: 'reverted', applied: [req.path], failed: [], undo_token: 'tok-1',
+        }));
+        revertProjectUndo.mockResolvedValue({
+            status: 'ok', action: 'undone', applied: ['modified.txt'], failed: [],
+        });
+    });
+
+    function revertBtn(container: HTMLElement): HTMLButtonElement {
+        const btn = container.querySelector<HTMLButtonElement>('button[aria-label="Revert this change"]');
+        if (!btn) throw new Error('the row that opens the run drew no revert control');
+        return btn;
+    }
+
+    it('names the run, the file and the half, then reloads and offers the write back', async () => {
+        const { container } = render(GitStatusPanel, { props: baseProps() });
+        await waitFor(() => expect(revertBtn(container)).toBeTruthy());
+        const loadsBefore = getGitStatus.mock.calls.length;
+
+        revertBtn(container).click();
+
+        await waitFor(() => expect(revertProjectBlocks).toHaveBeenCalledWith(
+            'p1', { path: 'modified.txt', staged: false, blocks: [RUN] }));
+        // One click is one request, whatever else on the panel is dead meanwhile.
+        expect(revertProjectBlocks).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(getGitStatus.mock.calls.length).toBeGreaterThan(loadsBefore));
+
+        // The toast follows the reload, so waiting on the read alone can read an empty call list.
+        await waitFor(() => expect(dialogStore.showToast).toHaveBeenCalled());
+        const toast = vi.mocked(dialogStore.showToast).mock.calls.at(-1);
+        expect(toast?.[0]).toBe(t('git.revertedBlock'));
+        expect(toast?.[1]).toBe('success');
+        expect(toast?.[3]?.label).toBe(t('git.undo'));
+
+        toast?.[3]?.run();
+        await waitFor(() => expect(revertProjectUndo).toHaveBeenCalledWith('p1', 'tok-1'));
+        await waitFor(() => expect(getGitStatus.mock.calls.length).toBeGreaterThan(loadsBefore + 1));
+    });
+
+    // A block is named by spans, so a panel that has fallen behind is the refusal this case holds: nothing
+    // moved, so nothing is re-read and nothing is offered back.
+    it('refuses with the server\'s sentence and offers no way back', async () => {
+        revertProjectBlocks.mockResolvedValue({
+            status: 'refused', action: 'reverted', applied: [], undo_token: '',
+            failed: [{ path: 'modified.txt', error: 'That file moved under the panel.' }],
+        });
+        const { container } = render(GitStatusPanel, { props: baseProps() });
+        await waitFor(() => expect(revertBtn(container)).toBeTruthy());
+        const loadsBefore = getGitStatus.mock.calls.length;
+
+        revertBtn(container).click();
+
+        await waitFor(() => expect(dialogStore.showToast).toHaveBeenCalledWith(
+            'That file moved under the panel.', 'error'));
+        expect(vi.mocked(dialogStore.showToast).mock.calls.at(-1)?.[3]).toBeUndefined();
+        expect(revertProjectUndo).not.toHaveBeenCalled();
         expect(getGitStatus.mock.calls.length).toBe(loadsBefore);
     });
 });

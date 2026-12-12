@@ -228,6 +228,8 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/projects/{projectID}/git/stage", s.gitHandler.HandleProjectStagePaths)
 	s.mux.HandleFunc("POST /api/projects/{projectID}/git/commit", s.gitHandler.HandleProjectCommit)
 	s.mux.HandleFunc("POST /api/projects/{projectID}/git/discard", s.gitHandler.HandleProjectDiscardPaths)
+	s.mux.HandleFunc("POST /api/projects/{projectID}/git/revert-blocks", s.gitHandler.HandleProjectRevertBlocks)
+	s.mux.HandleFunc("POST /api/projects/{projectID}/git/revert-blocks/undo", s.gitHandler.HandleProjectRevertBlocksUndo)
 	s.mux.HandleFunc("POST /api/projects/{projectID}/git/checkout", s.gitHandler.HandleCheckout)
 	s.mux.HandleFunc("POST /api/projects/{projectID}/git/fetch", s.gitHandler.HandleFetch)
 	s.mux.HandleFunc("POST /api/projects/{projectID}/git/pull", s.gitHandler.HandlePull)

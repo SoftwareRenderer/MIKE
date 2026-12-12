@@ -1,13 +1,14 @@
 <script lang="ts">
     import { onMount, onDestroy } from 'svelte';
-    import type { DiffFile, DiffImageSource } from '$lib/types/diff';
+    import type { DiffBlock, DiffFile, DiffImageSource } from '$lib/types/diff';
     import { gitStatusLabel, gitStatusAbsentFromHead, gitStatusColor } from '$lib/utils/git-status';
     import { discardReport } from '$lib/utils/git-discard';
+    import { blockKey } from '$lib/utils/diff-parser';
     import { confirmList } from '$lib/utils/file-selection';
     import { sortPathsRootLast } from '$lib/utils/sort-paths';
     import { t } from '$lib/i18n';
-    import { getGitStatus, getProjectDiffFiles, getCommitDiffFiles, getProjectDiffFile, stageProjectPaths, commitProject, discardProjectPaths, pullProject, pushProject, fetchProjectRemote, getGitLogFull } from '$lib/api';
-    import type { GitBatchResult } from '$lib/api';
+    import { getGitStatus, getProjectDiffFiles, getCommitDiffFiles, getProjectDiffFile, stageProjectPaths, commitProject, discardProjectPaths, revertProjectBlocks, revertProjectUndo, pullProject, pushProject, fetchProjectRemote, getGitLogFull } from '$lib/api';
+    import type { GitBatchResult, RevertResult } from '$lib/api';
     import type { GitCommit } from '$lib/types';
     import { dialogStore } from '$lib/stores';
     import { loadAppSetting, saveAppSetting } from '$lib/storage';
@@ -695,7 +696,7 @@
 
     /** Where a batch git write was pressed from, and what kind of write it was. */
     type WriteOrigin = 'row' | 'section' | 'bar';
-    type WriteKind = 'stage' | 'unstage' | 'discard';
+    type WriteKind = 'stage' | 'unstage' | 'discard' | 'revert';
 
     /**
      * The write currently running: the control that was pressed and carries the spinner, the paths it named,
@@ -707,18 +708,23 @@
     /** writeBusyLabel gives the words the spinner waits for. */
     let writeBusyLabel = $derived.by(() => {
         if (!gitWrite) return '';
-        return t(gitWrite.kind === 'stage' ? 'git.stageBusy' : gitWrite.kind === 'unstage' ? 'git.unstageBusy' : 'git.discardBusy');
+        return t(gitWrite.kind === 'stage' ? 'git.stageBusy'
+            : gitWrite.kind === 'unstage' ? 'git.unstageBusy'
+                : gitWrite.kind === 'revert' ? 'git.revertBusy' : 'git.discardBusy');
     });
     const writeBusyId = 'git-write-busy';
 
-    /** What the embedded diff viewer spins for: its rows are the same paths and sections. */
+    /** What the embedded diff viewer spins for: its rows are the same paths and sections. A block revert is
+     *  the exception — its own control carries the spinner. */
     let writePaths = $derived(new Set<string>(gitWrite?.paths ?? []));
+    let viewerPendingPaths = $derived(gitWrite?.kind === 'revert' ? new Set<string>() : writePaths);
     let writeSection = $derived(gitWrite?.origin === 'section' ? gitWrite.section : null);
 
     /** rowRings is true when the running write is the one this row button, group-header action or
-     * selection-bar button started, so only that control shows a spinner. */
+     * selection-bar button started, so only that control shows a spinner. A block revert rings no row
+     * button: it pressed none of them, and every control is dead meanwhile anyway. */
     function rowRings(path: string, kind: 'stage' | 'discard'): boolean {
-        if (!gitWrite || gitWrite.origin !== 'row' || !gitWrite.paths.includes(path)) return false;
+        if (!gitWrite || gitWrite.origin !== 'row' || gitWrite.kind === 'revert' || !gitWrite.paths.includes(path)) return false;
         return (gitWrite.kind === 'discard') === (kind === 'discard');
     }
 
@@ -731,19 +737,22 @@
     }
 
     /** Runs one batch git write with its spinner in place. A request that got no answer is reported as a
-     *  refusal on every path it named, so the caller always has counts to work from. */
-    async function withWriteRing(
+     *  refusal on every path it named, so the caller always has counts to work from. `A` is the answer a
+     *  write carries beyond the counts — a revert's undo token, and nothing else so far. */
+    async function withWriteRing<A extends GitBatchResult = GitBatchResult>(
         origin: WriteOrigin,
         kind: WriteKind,
         paths: string[],
         section: ChangesSection | null,
-        write: () => Promise<GitBatchResult>,
-    ): Promise<GitBatchResult> {
+        write: () => Promise<A>,
+    ): Promise<A> {
         gitWrite = { origin, kind, paths, section };
         try {
             return await write();
         } catch (e) {
-            return { status: 'error', action: kind, applied: [], failed: paths.map(path => ({ path, error: e instanceof Error ? e.message : '' })) };
+            // No answer means nothing moved, so the counts are all the caller has; whatever else `A` carries
+            // is absent, as it must be when nothing was written.
+            return { status: 'error', action: kind, applied: [], failed: paths.map(path => ({ path, error: e instanceof Error ? e.message : '' })) } as unknown as A;
         } finally {
             gitWrite = null;
         }
@@ -798,6 +807,54 @@
             if (paths.includes(selectedPath)) selectedPath = '';
             await refreshAfterWrite();
             dialogStore.showToast(report.message, report.type);
+        });
+    }
+
+    /** The block revert running, as `blockKey` names it. Its own control carries the spinner, and no other
+     *  write starts while it runs. */
+    let revertingBlock = $state('');
+
+    /** handleRevertBlock takes one run of changed rows back to HEAD — the panel's answer to "not that
+     *  change". No confirmation stands in front of it, unlike a whole-file discard: the run is the one the
+     *  reader is looking at, and the toast that reports it carries the Undo.
+     */
+    function handleRevertBlock(path: string, block: DiffBlock, staged: boolean): void {
+        if (revertingBlock) return;
+        revertingBlock = blockKey(path, block);
+        enqueueGitWrite(async () => {
+            try {
+                const answer = await withWriteRing<RevertResult>('row', 'revert', [path], staged ? 'staged' : 'unstaged',
+                    () => revertProjectBlocks(projectId, { path, staged, blocks: [block] }));
+                if (answer.applied.length === 0) {
+                    // Nothing moved, so there is nothing to reread and nothing to put back.
+                    dialogStore.showToast(answer.failed[0]?.error || t('git.revertFailed'), 'error');
+                    return;
+                }
+                // The file being edited may be the one that just lost a change.
+                if (path === selectedPath) selectedPath = '';
+                await refreshAfterWrite();
+                const token = answer.undo_token;
+                dialogStore.showToast(t('git.revertedBlock'), 'success', undefined,
+                    token ? { label: t('git.undo'), run: () => { undoRevert(token, path, staged); } } : undefined);
+            } finally {
+                revertingBlock = '';
+            }
+        });
+    }
+
+    /** undoRevert is the toast's button: the lines the revert took come back and the panel reads git again.
+     *  The server spends the token on success alone, so a refusal leaves the offer standing. */
+    function undoRevert(token: string, path: string, staged: boolean): void {
+        if (gitWrite) return;
+        enqueueGitWrite(async () => {
+            const answer = await withWriteRing('row', 'revert', [path], staged ? 'staged' : 'unstaged',
+                () => revertProjectUndo(projectId, token));
+            if (answer.applied.length === 0) {
+                dialogStore.showToast(answer.failed[0]?.error || t('git.undoFailed'), 'error');
+                return;
+            }
+            await refreshAfterWrite();
+            dialogStore.showToast(t('git.revertedBlockUndone'), 'success');
         });
     }
 
@@ -1339,7 +1396,9 @@
                             onStageFile={(path, stage) => handleStagePaths([path], stage)}
                             onStageAll={() => handleStagePaths(pathsOf('unstaged'), true, 'section', 'unstaged')}
                             onUnstageAll={() => handleStagePaths(pathsOf('staged'), false, 'section', 'staged')}
-                            pendingPaths={writePaths}
+                            onRevertBlock={handleRevertBlock}
+                            revertingBlock={revertingBlock}
+                            pendingPaths={viewerPendingPaths}
                             busySection={writeSection}
                             busyLabel={writeBusyLabel}
                             onExpandUntracked={loadUntrackedFile}

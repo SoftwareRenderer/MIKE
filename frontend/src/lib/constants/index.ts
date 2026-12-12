@@ -63,3 +63,9 @@ export const SAVE_RETRY_MAX_DELAY_MS = 15_000;
 
 /** Default toast auto-dismiss duration (ms). */
 export const TOAST_DURATION_MS = 4000;
+
+/**
+ * How long a toast that carries an action stays up: an offer has to be read and clicked, and a write whose
+ * Undo vanished early is a write the operator cannot take back.
+ */
+export const TOAST_ACTION_DURATION_MS = 10_000;

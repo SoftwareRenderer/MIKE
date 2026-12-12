@@ -1,6 +1,15 @@
 // ─── Toast ───
-import { TOAST_DURATION_MS } from '$lib/constants';
+import { TOAST_ACTION_DURATION_MS, TOAST_DURATION_MS } from '$lib/constants';
 import { t } from '$lib/i18n';
+
+/**
+ * The one button a toast can carry, for a write the operator can put back. The store dismisses the toast on
+ * the click either way: an offer that has been taken is not still on screen.
+ */
+export interface ToastAction {
+    label: string;
+    run: () => void;
+}
 
 /**
  * How a promise-backed dialog colours its own answer. `destructive` is the thing being undone; `default`
@@ -112,7 +121,7 @@ interface CompressContextRequest {
 }
 
 export class DialogStore {
-    public toast = $state<{ message: string; type: 'error' | 'success' } | null>(null);
+    public toast = $state<{ message: string; type: 'error' | 'success'; action?: ToastAction } | null>(null);
 
     public readonly confirmationSlot = new PromiseSlot<PendingConfirmation, boolean>(false);
     public readonly deleteProjectSlot = new PromiseSlot<DeleteProjectRequest, ProjectDeletionChoice | null>(null);
@@ -122,16 +131,24 @@ export class DialogStore {
     /** toastTimer is the pending dismissal — one toast at a time, so one timer at a time. */
     private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-    /** showToast puts a message up for `duration` ms. */
-    public showToast(message: string, type: 'error' | 'success' = 'error', duration = TOAST_DURATION_MS) {
+    /** showToast puts a message up for `duration` ms. An action stays up longer by default: it has to be
+     *  clicked, not only read. */
+    public showToast(message: string, type: 'error' | 'success' = 'error', duration?: number, action?: ToastAction) {
         // Without this, a toast shown while an older one is still counting down inherits the older
         // timer and disappears on the previous toast's schedule.
         if (this.toastTimer) clearTimeout(this.toastTimer);
-        this.toast = { message, type };
+        this.toast = action ? { message, type, action } : { message, type };
         this.toastTimer = setTimeout(() => {
             this.toastTimer = null;
             this.toast = null;
-        }, duration);
+        }, duration ?? (action ? TOAST_ACTION_DURATION_MS : TOAST_DURATION_MS));
+    }
+
+    /** dismissToast takes a toast down now and spends its timer with it. */
+    public dismissToast() {
+        if (this.toastTimer) clearTimeout(this.toastTimer);
+        this.toastTimer = null;
+        this.toast = null;
     }
 
     /** showConfirm puts up a confirmation and answers true when confirmed, false when cancelled. */

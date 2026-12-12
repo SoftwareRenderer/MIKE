@@ -9,6 +9,19 @@
 {#if toast}
     <div class="toast" class:error={toast.type === 'error'} class:success={toast.type === 'success'} role="alert">
         {toast.message}
+        {#if toast.action}
+            <button
+                type="button"
+                class="toast-action"
+                onclick={() => {
+                    // Read the action before the dismissal: `toast` is derived from the store, and the
+                    // dismissal takes this node's own props away with it.
+                    const run = toast.action?.run;
+                    dialogStore.dismissToast();
+                    run?.();
+                }}
+            >{toast.action.label}</button>
+        {/if}
     </div>
 {/if}
 
@@ -35,6 +48,25 @@
     }
     .toast.success {
         background: var(--color-status-green);
+    }
+
+    /* The Undo a toast can offer. It is the only thing in a toast that answers to a click, and it wears the
+       toast's own colour rather than a button's. */
+    .toast-action {
+        margin-left: 12px;
+        background: none;
+        border: none;
+        padding: 0 2px;
+        font: inherit;
+        font-weight: 600;
+        color: inherit;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .toast-action:hover {
+        text-decoration-thickness: 2px;
     }
     @keyframes slide-up {
         from {

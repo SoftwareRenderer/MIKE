@@ -327,8 +327,9 @@ every other Review Changes button writes to.
   of an edit and a staged deletion both go.
 - **Delete is `reset -q HEAD -- p`, then `clean -f -q -- p`, never `os.Remove`:** the reset unstages a file
   staged as new; clean skips ignored files and directories another repository owns.
-- Nothing parks the work — no stash entry, no snapshot ref — so the panel's confirmation dialog is the
-  whole guard, worded from the status letter (`?`, `A`, `C`, `R` are the letters HEAD holds no path under).
+- Nothing parks a discard's work — no stash entry, no snapshot ref — so the panel's confirmation dialog is
+  the whole guard, worded from the status letter (`?`, `A`, `C`, `R` are the letters HEAD holds no path
+  under). The per-block revert below asks no confirmation, and its guard is the toast's Undo.
 - **Two surfaces offer the write, and both take the answer from the batch result.** Review Changes and the
   project explorer's row menu each send one `discardProjectPaths` per click and report through
   `discardReport`. The explorer's item is gated by that same letter rule (`gitStatusAbsentFromHead`), so a
@@ -338,6 +339,48 @@ every other Review Changes button writes to.
 - Tests: `backend/api/git_discard_test.go`, the discard block of `git-status-panel.unit.svelte.ts`,
   `review-changes-discard.spec.ts`, `file-browser-discard-changes.unit.svelte.ts`, and the discard-shape
   cases of `changes-sidebar-context-menu.unit.svelte.ts`.
+
+## Revert one change block: the lines the reader was shown, and no others
+
+`POST /api/projects/{projectID}/git/revert-blocks` (`backend/api/git_revert_blocks.go`, `revertBlocks`) writes
+one run of `−`/`+` rows back to HEAD while the rest of that file's edit stays. It is the Review Changes
+panel's per-block control. Whole-file revert stays `discard` above, and a file that is not a plain
+modification is refused here rather than half-handled.
+
+- **A block's spans are its identity, and nothing else travels.** The request names
+  `{path, staged, blocks}`, each block `{oldStart, oldLines, newStart, newLines}` — the numbers
+  `DiffRow.Block` carried down to the panel. No patch text and no line content is sent back up.
+- **The server re-reads the patch and matches spans exactly.** `git.RestrictPatchToBlocks`
+  (`backend/git/revert_blocks.go`) finds each run in the bytes it just read and reports every span it did
+  not find. A run the re-read patch does not hold is a 409 saying reload; the nearest run is never
+  reverted instead.
+- **Runs are located in patch bytes, never in parsed rows.** A row's text went through `fsutil.ToText`,
+  which replaces undecodable bytes, and a patch line rebuilt from it would fail to apply — or apply
+  somewhere else.
+- **`git apply --reverse` is the only write.** `revertApplyFlags` is the one flag list
+  (`--unidiff-zero`, `--whitespace=nowarn`); zero context is what keeps the write to the named run, since a
+  hunk carrying context takes the lines around it too. The read that produced the patch carries
+  `--no-ext-diff --no-textconv --no-color`, so no repository hook can rewrite the bytes that then get
+  applied back. There is no `git checkout -p` and nothing interactive anywhere.
+- **Every step is checked before any is applied.** Each synthesized patch runs through `git apply --check`
+  (`--cached --check` for the index half) first, so a request that cannot be honoured costs nothing. Both
+  halves are cut from one pre-read taken before any write, so the index never moves under the second patch.
+- **One half at a time.** A file whose index and worktree each hold a different change has two answers to
+  "which lines". Neither is the one the click named, so the request is refused with the sentence that says to
+  revert one half at a time. Staging is per-file, so this state arrives from the terminal.
+- **It holds the project's index lock**, the same `lockProject` that `stagePaths`, `discardPaths` and the
+  commit take, so a revert is never judged against an index another click is moving.
+- **Undo holds patch text in memory and nothing else.** `revertUndoStore`
+  (`backend/api/git_revert_undo.go`) keys the cut patch by a `crypto/rand` token, with a TTL, a bound on
+  entries and a bound on bytes, and remembers the project that minted it. No stash entry, no snapshot ref,
+  no file under `data/`; a restart loses the open offers. The token is spent when its steps land, and a
+  refusal does not spend it. Undo runs the same steps forward under the same lock, checked whole first.
+- **The answer is the batch shape** (`applied`, `failed`, plus `undo_token`), so the panel reads it the way
+  it reads a discard. A 200 always wrote the path; a refusal is a status carrying MIKE's sentence, with
+  git's words left in the log.
+- Tests: `backend/git/diff_blocks_test.go` and `backend/git/revert_blocks_test.go` pin the two readings of
+  one patch against each other; `backend/api/git_revert_blocks_test.go` and
+  `backend/api/git_revert_undo_test.go` cover the writes, the refusals and the token.
 
 ## A task's diff has one baseline
 
@@ -460,5 +503,6 @@ behind count / declining without an upstream (`go test ./backend/api/ -run 'Test
 ## Checking this
 
 `go test ./backend/git/` covers the command constructor, the execution fence, the stash bracket, the clone
-transports, the diff baseline and the submodule share (`-run 'Submodule|Populate|Prune'`).
-`make check-race` runs it again with the worktree locks watched.
+transports, the diff baseline and the submodule share (`-run 'Submodule|Populate|Prune'`), and the block
+grammar beside it (`-run 'Block'`). `go test ./backend/api/ -run 'RevertBlocks|RevertUndo'` covers the
+per-block revert and its undo token. `make check-race` runs it again with the worktree locks watched.

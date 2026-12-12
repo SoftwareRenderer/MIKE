@@ -1,6 +1,14 @@
 import { diffWordsWithSpace } from 'diff';
-import type { ApiDiffRow, DiffFile, DiffRow, InlineDiffSegment } from '$lib/types/diff';
+import type { ApiDiffRow, DiffBlock, DiffFile, DiffRow, InlineDiffSegment } from '$lib/types/diff';
 import { gitStatusColor } from '$lib/utils/git-status';
+
+/**
+ * blockKey names one running block revert. The panel that presses the control and the viewer that spins it
+ * both build it from the same row's spans, so neither can pick a different control as the busy one.
+ */
+export function blockKey(path: string, block: DiffBlock): string {
+    return `${path}|${block.oldStart},${block.oldLines}|${block.newStart},${block.newLines}`;
+}
 
 /**
  * getStatusBadge answers the status badge a diff file wears. It reads the parsed flags `isDeleted`,

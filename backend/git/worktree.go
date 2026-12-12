@@ -567,6 +567,20 @@ type DiffRow struct {
 	LineNumber *int   `json:"lineNumber"` // null for non-code rows
 	Variant    string `json:"variant"`    // "context", "added", "removed"
 	Text       string `json:"text"`       // empty string for blank lines
+	// Block names the run of changed rows this row starts, and sits on no other row: a row dropped by
+	// truncation takes its block with it, so no control is left naming lines the reader never saw.
+	Block *DiffBlock `json:"block,omitempty"`
+}
+
+// DiffBlock is one contiguous run of changed rows inside a hunk, in the coordinates the hunk's own @@
+// header uses: a run with nothing on one side reports 0 lines there and a start naming the line it sits
+// against. A block revert is asked for by these numbers, and the server matches them against the patch it
+// reads itself (docs/git-operations.md → Revert one change block).
+type DiffBlock struct {
+	OldStart int `json:"oldStart"`
+	OldLines int `json:"oldLines"`
+	NewStart int `json:"newStart"`
+	NewLines int `json:"newLines"`
 }
 
 // TrackedDiffFile holds the parsed diff of one tracked file.
