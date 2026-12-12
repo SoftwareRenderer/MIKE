@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -160,7 +161,7 @@ func TestLSPSessionsAreIndependentAcrossConnections(t *testing.T) {
 	}
 
 	// The first connection still answers.
-	if got := lspRequest(t, h1, agent1, test1, 2, protocol.LSPParams{Raw: []byte(`{"jsonrpc":"2.0","id":2,"method":"ping"}`)}); got.Type == protocol.TypeError {
+	if got := lspRequest(t, h1, agent1, test1, 2, protocol.LSPParams{Raw: []byte(`{"jsonrpc":"2.0","id":2,"params":{}}`)}); got.Type == protocol.TypeError {
 		t.Fatalf("request after another connection started its server: %s", got.ErrorMsg())
 	}
 
@@ -169,7 +170,7 @@ func TestLSPSessionsAreIndependentAcrossConnections(t *testing.T) {
 	if !processAlive(pid1) {
 		t.Error("closing another connection killed this connection's server")
 	}
-	if got := lspRequest(t, h1, agent1, test1, 3, protocol.LSPParams{Raw: []byte(`{"jsonrpc":"2.0","id":3,"method":"ping"}`)}); got.Type == protocol.TypeError {
+	if got := lspRequest(t, h1, agent1, test1, 3, protocol.LSPParams{Raw: []byte(`{"jsonrpc":"2.0","id":3,"params":{}}`)}); got.Type == protocol.TypeError {
 		t.Errorf("request after another connection closed: %s", got.ErrorMsg())
 	}
 }
@@ -261,5 +262,66 @@ func TestLSPWrite_DeliversAReplyToAServerRequest(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the bridge waited for a response to a message the server only had to receive")
+	}
+}
+
+// TestLSPRequestFromTheServerReachesTheHost: a request of the language server's own carries an id and
+// a method, and only the client can answer it, so it must reach the host even though no host request
+// waits on it. A frame with an id and no method that matches no pending request is a stale response
+// and stays dropped.
+func TestLSPRequestFromTheServerReachesTheHost(t *testing.T) {
+	h, agentEnd, testEnd := lspHandler(t)
+
+	framed := func(body string) string {
+		return "Content-Length: " + strconv.Itoa(len(body)) + "\r\n\r\n" + body
+	}
+	stale := framed(`{"jsonrpc":"2.0","id":99,"result":"nobody waits for me"}`)
+	ask := framed(`{"jsonrpc":"2.0","id":1,"method":"window/workDoneProgress/create","params":{"token":"t"}}`)
+	// The fake server speaks at once and quits: a stale response, which must be dropped, then a
+	// request of its own, which must reach the host.
+	script := "printf '%s' '" + stale + "'; printf '%s' '" + ask + "'"
+	if got := lspRequest(t, h, agentEnd, testEnd, 1, protocol.LSPParams{Command: "sh", Args: []string{"-c", script}}); got.Type == protocol.TypeError {
+		t.Fatalf("start failed: %s", got.ErrorMsg())
+	}
+
+	// Read until the ask arrives. Frames may leave the handler in any order, so only membership
+	// decides: the ask must be among them and the stale response must not be.
+	arrived := make(chan *protocol.Frame, 8)
+	go func() {
+		for {
+			frame, err := protocol.ReadFrame(testEnd)
+			if err != nil {
+				return
+			}
+			arrived <- frame
+		}
+	}()
+
+	seen := make(map[string]bool)
+	deadline := time.After(3 * time.Second)
+	for !seen["ask"] {
+		select {
+		case frame := <-arrived:
+			switch frame.Type {
+			case protocol.TypeNotification:
+				var env struct {
+					ID     *jsontext.Value `json:"id"`
+					Method string          `json:"method"`
+				}
+				if err := json.Unmarshal(frame.Payload, &env); err != nil {
+					continue
+				}
+				if env.ID != nil && env.Method == "" && env.ID.String() == "99" {
+					t.Errorf("the stale response reached the host as a notification: %s", frame.Payload)
+				}
+				if env.ID != nil && env.Method == "window/workDoneProgress/create" {
+					seen["ask"] = true
+				}
+			case protocol.TypeError:
+				t.Fatalf("bridge answered an error: %s", frame.ErrorMsg())
+			}
+		case <-deadline:
+			t.Fatal("the language server's request never reached the host; a blocked gopls loads nothing")
+		}
 	}
 }
