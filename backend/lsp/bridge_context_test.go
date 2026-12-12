@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"io"
+	"net"
 	"testing"
 	"time"
 
 	"mike/pkg/bridge"
+	"mike/pkg/bridge/protocol"
 )
 
 // A bridge whose peer never reads is a language server that stopped answering. This pins that it is
@@ -83,4 +85,92 @@ func TestSendToServerEndsAtTheCallersContext(t *testing.T) {
 			t.Fatal("a call on an already-cancelled context is still waiting; stopping a task must end it at once")
 		}
 	})
+}
+
+// A slow language server is not a dead connection: only a fault the caller's context did not end
+// retires one.
+
+// silentBridge returns a live bridge client that drains every request and never answers: the caller's
+// deadline is the only thing that can end a call, and IsAlive stays true.
+func silentBridge(t *testing.T) *bridge.Client {
+	t.Helper()
+	hostSide, agentSide := net.Pipe()
+	go func() {
+		for {
+			if _, err := protocol.ReadFrame(agentSide); err != nil {
+				return
+			}
+		}
+	}()
+	silentRead, _ := io.Pipe() // nothing ever writes to it: the readLoop blocks, IsAlive stays true
+	cl := bridge.NewClient(hostSide, silentRead)
+	t.Cleanup(func() {
+		hostSide.Close()
+		agentSide.Close()
+		silentRead.Close()
+		cl.Close()
+	})
+	if !cl.IsAlive() {
+		t.Fatal("silent bridge fixture reports dead; the test would prove nothing")
+	}
+	return cl
+}
+
+func managerWithBridge(t *testing.T, cl *bridge.Client) (*ExtensionLSPManager, *LSPProcess) {
+	t.Helper()
+	m := &ExtensionLSPManager{
+		clients:  map[string]*sandboxClient{},
+		serverCh: make(chan jsontext.Value, 1),
+	}
+	m.clients[processKey("/work/tree", "go")] = newSandboxClient(cl, "/work/tree", "go", "ext-1", nil)
+	return m, &LSPProcess{Workspace: "/work/tree", Language: "go"}
+}
+
+func TestSendToServerLeavesASlowServerAlone(t *testing.T) {
+	m, proc := managerWithBridge(t, silentBridge(t))
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+
+	if err := m.SendToServer(ctx, proc, jsontext.Value(`{"jsonrpc":"2.0","id":1,"method":"textDocument/hover"}`)); err == nil {
+		t.Fatal("a bridge that never answers must not answer")
+	}
+	m.mu.Lock()
+	_, held := m.clients[processKey("/work/tree", "go")]
+	m.mu.Unlock()
+	if !held {
+		t.Error("the slow language server was retired: the next request repays the whole cold load")
+	}
+}
+
+// TestSendToServerRetiresWhatTheContextDidNotEnd: an answer from the other side that is a fault —
+// here an Error frame, the shape a dead agent session arrives in — is not slowness. It retires, so
+// the next call reconnects.
+func TestSendToServerRetiresWhatTheContextDidNotEnd(t *testing.T) {
+	hostSide, agentSide := net.Pipe()
+	go func() {
+		for {
+			frame, err := protocol.ReadFrame(agentSide)
+			if err != nil {
+				return
+			}
+			_ = protocol.WriteFrame(agentSide, protocol.NewError(frame.MsgID, "lsp session closed"))
+		}
+	}()
+	cl := bridge.NewClient(hostSide, hostSide)
+	t.Cleanup(func() {
+		hostSide.Close()
+		agentSide.Close()
+		cl.Close()
+	})
+
+	m, proc := managerWithBridge(t, cl)
+	if err := m.SendToServer(t.Context(), proc, jsontext.Value(`{"jsonrpc":"2.0","id":1,"method":"textDocument/hover"}`)); err == nil {
+		t.Fatal("an error frame must surface as an error")
+	}
+	m.mu.Lock()
+	_, held := m.clients[processKey("/work/tree", "go")]
+	m.mu.Unlock()
+	if held {
+		t.Error("a refused round trip left a dead-looking connection in the map")
+	}
 }

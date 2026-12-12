@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -59,8 +60,10 @@ const lspStartTimeout = 8 * time.Second
 const lspRequestTimeout = 15 * time.Second
 
 // lspSendTimeout bounds one bridge round trip. It derives from the caller's context, so the caller's
-// deadline wins.
-const lspSendTimeout = 30 * time.Second
+// deadline wins. It matches maxLSPRoundTrip and stays below the bridge agent's session-reply ceiling:
+// a slow call ends here, where a timeout keeps the server, not at the agent, where the refusal reads
+// as a dead connection.
+const lspSendTimeout = 60 * time.Second
 
 // lspInitReplyTimeout bounds the initialize response. A server that never initializes must not appear
 // merely slow.
@@ -198,9 +201,13 @@ func translateURIs(val any, workspacePath string, projectMounts map[string]strin
 	}
 }
 
-// translateURIsMsg translates the file URIs in a JSON message. It returns the message unchanged when the
-// JSON is invalid or the marshal fails.
+// translateURIsMsg translates the file URIs in a JSON message. It returns the message unchanged when
+// the JSON is invalid, the marshal fails, or the bytes hold no `file://` — most frames hold none, and
+// decoding them to rewrite nothing is not free on the router's one goroutine.
 func translateURIsMsg(msg jsontext.Value, workspacePath string, projectMounts map[string]string, toContainer bool) jsontext.Value {
+	if !bytes.Contains(msg, []byte("file://")) {
+		return msg
+	}
 	var data any
 	if err := json.Unmarshal(msg, &data); err != nil {
 		return msg
@@ -364,20 +371,8 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 		return nil, fmt.Errorf("start LSP server in sandbox: %w", err)
 	}
 
-	// This goroutine forwards the session's notifications, such as publishDiagnostics, with host paths
-	// put back.
-	go func() {
-		for notif := range bridgeClient.LSPNotificationCh() {
-			translated := translateURIsToHost(notif, workspacePath, projectMounts)
-			m.deliverToRouter(translated)
-			m.broadcastToSubscribers(translated)
-		}
-		// The channel closes only when this connection's language server is gone, so the connection is
-		// retired rather than left in the map looking alive. retire() matches on identity, so a losing
-		// racer whose own bridge closed is a no-op here.
-		client.dead.Store(true)
-		m.retire(workspaceKey, client)
-	}()
+	// This goroutine relays the session's frames from the server, with host paths put back.
+	go m.forwardServerMessages(workspaceKey, client)
 
 	m.mu.Lock()
 	if installed, exists := m.clients[workspaceKey]; exists && installed.usable() {
@@ -402,6 +397,58 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 
 	logging.For(logging.LSP).Infof("started extension %s (lang=%s) in sandbox for workspace %s", ext.Name, language, workspacePath)
 	return client, nil
+}
+
+// forwardServerMessages relays one connection's unsolicited server frames to the router with host
+// paths put back. A request of the server's own is answered here, not handed to the browser: gopls
+// blocks its workspace load on the answer to window/workDoneProgress/create, so a frame nobody answers
+// leaves every editor of that workspace waiting. See serverRequestReply() and docs/lsp-transport.md
+// invariant 10.
+func (m *ExtensionLSPManager) forwardServerMessages(workspaceKey string, client *sandboxClient) {
+	for notif := range client.bridgeClient.LSPNotificationCh() {
+		translated := translateURIsToHost(notif, client.workspace, client.projectMounts)
+		// answerServerRequest bounds its own write; the loop has no caller context to derive from.
+		if m.answerServerRequest(context.Background(), client, translated) {
+			continue
+		}
+		if !serverMessageInWorkspace(translated, client) {
+			continue
+		}
+		m.deliverToRouter(translated)
+		m.broadcastToSubscribers(translated)
+	}
+	// The channel closes only when this connection's language server is gone, so the connection is
+	// retired rather than left in the map looking alive. retire() matches on identity, so a losing
+	// racer whose own bridge closed is a no-op here.
+	client.dead.Store(true)
+	m.retire(workspaceKey, client)
+}
+
+// serverMessageInWorkspace reports whether a server message may reach this connection's handlers. Only
+// publishDiagnostics is filtered: gopls publishes for files it has open, so a frame naming a document
+// outside these roots is a late publish racing a workspace switch, and the router fan-out it would buy
+// serves nobody. Anything the shape here cannot read is delivered.
+func serverMessageInWorkspace(msg jsontext.Value, client *sandboxClient) bool {
+	var p struct {
+		Method string `json:"method"`
+		Params struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(msg, &p); err != nil || p.Method != "textDocument/publishDiagnostics" || p.Params.TextDocument.URI == "" {
+		return true
+	}
+	if strings.HasPrefix(p.Params.TextDocument.URI, "file://"+client.workspace) {
+		return true
+	}
+	for mount := range client.projectMounts {
+		if strings.HasPrefix(p.Params.TextDocument.URI, "file://"+mount) {
+			return true
+		}
+	}
+	return false
 }
 
 // liveClient returns the usable connection or nil, and retires an unusable one at once. hold takes a
@@ -662,9 +709,13 @@ func (m *ExtensionLSPManager) SendToServer(ctx context.Context, process *LSPProc
 
 	response, err := sc.bridgeClient.LSPSend(sendCtx, translated)
 	if err != nil {
-		// The connection died, so retire it and let the next call reconnect with a fresh sandbox
-		// reference.
-		m.retire(workspaceKey, sc)
+		// A call its own context ended is a slow server or a caller that left, not a connection that
+		// died: the load that request triggered stands, and retiring here would make the next request
+		// repay it. Anything the context did not end — dead pipes, a wedged write, an agent-side
+		// refusal — retires, and the next call reconnects with a fresh sandbox reference.
+		if sendCtx.Err() == nil {
+			m.retire(workspaceKey, sc)
+		}
 		return fmt.Errorf("send to LSP server: %w", err)
 	}
 
@@ -715,9 +766,9 @@ func serverRequestReply(msg jsontext.Value) (jsontext.Value, bool) {
 	return reply, true
 }
 
-// answerServerRequest replies to a request the language server itself sent, and reports whether the frame
-// was one it answers. Both consumers of a server's output call it, so a server request can never be
-// handed to a caller as the answer it was waiting for.
+// answerServerRequest replies to a request the language server itself sent, and reports whether the
+// frame was one it answers. Every consumer of a server's output calls it, so a server request is
+// never handed to a caller as the answer it was waiting for.
 func (m *ExtensionLSPManager) answerServerRequest(ctx context.Context, sc *sandboxClient, msg jsontext.Value) bool {
 	reply, ok := serverRequestReply(msg)
 	if !ok {
@@ -948,8 +999,11 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 
 	response, err := sc.bridgeClient.LSPSend(reqCtx, translated)
 	if err != nil {
-		// Retired, not just dropped: see retire() for the sandbox reference this holds.
-		m.retire(workspaceKey, sc)
+		// As in SendToServer(): a slow server keeps its connection, anything else hands its sandbox
+		// reference back.
+		if reqCtx.Err() == nil {
+			m.retire(workspaceKey, sc)
+		}
 		return nil, fmt.Errorf("LSP request failed: %w", err)
 	}
 	if len(response) == 0 {
