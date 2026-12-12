@@ -688,7 +688,11 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 		Method string `json:"method"`
 	}
 	if err := json.Unmarshal(msg, &sub); err == nil && sub.Method == "workspace/subscribe" {
-		h.handleSubscription(ctx, session, msg)
+		// Off the read goroutine, bounded by the socket's context: GetOrCreate can wait seconds on a
+		// startSession join, and a blocked read starves every other channel on this socket. An
+		// initialize that overtakes this goroutine registers the workspace itself
+		// (lazyCreateWorkspace) and joins the same process, so the order still holds.
+		go h.handleSubscription(ctx, session, msg)
 		return
 	}
 
