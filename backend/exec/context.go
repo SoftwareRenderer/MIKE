@@ -303,7 +303,9 @@ func (te *TaskExecutor) GenerateCheckpointLabel(ctx context.Context, taskID, dif
 	labelMessages := buildCheckpointLabelMessages(diffStat, turnText)
 
 	maxTokens := 10
-	_, label, err := te.ChatCompletion(ctx, serverURL, modelName, labelMessages, &ChatCompletionOpts{MaxTokens: &maxTokens, ReasoningEffort: "off"})
+	usage, label, err := te.ChatCompletion(ctx, serverURL, modelName, labelMessages, &ChatCompletionOpts{MaxTokens: &maxTokens, ReasoningEffort: "off"})
+	// The label belongs to this task, so this task pays for it.
+	te.PriceCall(taskID, serverURL, modelName, usage)
 	if err != nil {
 		logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("LLM call failed: %v", err)
 		return fallback
