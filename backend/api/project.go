@@ -657,9 +657,11 @@ func (h *ProjectHandler) applyPricing(stats *types.ProjectStats) {
 		// input_price for non-cached input (same rules as EstimateCallCost).
 		inputRate, cacheRead, outputRate := config.ResolveProviderPricing(&p, m.ModelName)
 
-		apiCost := (float64(m.ProcessedTokens)*inputRate +
-			float64(m.CacheTokens)*cacheRead +
-			float64(m.GeneratedTokens)*outputRate) / 1_000_000
+		// A malformed report can put a cumulative cache count above the prompt count. A negative count
+		// prices nothing; the counts on screen stay what was reported.
+		apiCost := (float64(max(m.ProcessedTokens, 0))*inputRate +
+			float64(max(m.CacheTokens, 0))*cacheRead +
+			float64(max(m.GeneratedTokens, 0))*outputRate) / 1_000_000
 
 		m.Cost = apiCost
 		stats.TotalCost += apiCost

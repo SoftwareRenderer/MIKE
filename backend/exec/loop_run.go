@@ -118,7 +118,8 @@ func (te *TaskExecutor) newLoopContext(setup *taskExecSetup) *loopContext {
 
 	// Carry over the accumulated session cost from prior runs/executors so the badge
 	// reflects the full session cost across provider/model switches and executor restarts.
-	lc.sessionCost = setup.task.SessionCost
+	lc.cost = &sessionCostLedger{total: setup.task.SessionCost}
+	setup.cost = lc.cost
 	return lc
 }
 

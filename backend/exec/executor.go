@@ -167,6 +167,9 @@ type executionState struct {
 	projectName  string
 	createdIDs   []string // task IDs created by create_task during this execution
 	executorType string   // "llm" or "agent" — tracks which executor type is active
+	// costLedger is the live run's price ledger, published by the loop when it starts. It is nil for an
+	// agent run, which reports its own cost, and for a run that has not reached its loop yet.
+	costLedger *sessionCostLedger
 	// Task's project sandbox setting, fixed for the run.
 	sandboxEnabled bool
 	// lastDiffHash is the diff hash last broadcast, so a change fsnotify already reported is not
@@ -552,7 +555,8 @@ func (te *TaskExecutor) automatedAnswers(ctx context.Context, subtask *types.Tas
 		{Role: "system", Content: systemPrompt},
 		{Role: "user", Content: userPrompt},
 	}
-	_, answer, err := te.ChatCompletion(ctx, serverURL, model, messages, nil)
+	usage, answer, err := te.ChatCompletion(ctx, serverURL, model, messages, nil)
+	te.PriceCall(subtask.ID, serverURL, model, usage)
 	if err != nil {
 		return nil, fmt.Errorf("automated answer completion: %w", err)
 	}
@@ -853,7 +857,9 @@ Return ONLY the subtask ID (e.g. "frost-amber-quartz"), nothing else.`,
 		{Role: "user", Content: prompt},
 	}
 
-	_, response, err := te.ChatCompletion(ctx, serverURL, modelName, messages, nil)
+	usage, response, err := te.ChatCompletion(ctx, serverURL, modelName, messages, nil)
+	// The pick is the parent's decision, so the call is charged to the parent.
+	te.PriceCall(parent.ID, serverURL, modelName, usage)
 	if err != nil {
 		logging.For(logging.Exec).With(logging.TaskID, parent.ID).Warnf("LLM call failed: %v, using fallback", err)
 		return deepest[0].ID
@@ -1186,9 +1192,12 @@ func (te *TaskExecutor) pinBaselineAndWatch(projectID string, task *types.Task) 
 
 // taskExecSetup holds the shared state prepared for task execution.
 type taskExecSetup struct {
-	task           *types.Task
-	project        *types.Project
-	projectID      string
+	task      *types.Task
+	project   *types.Project
+	projectID string
+	// cost is the run's price ledger, set by newLoopContext(). syncCost() writes this copy from it before a
+	// whole-row write.
+	cost           *sessionCostLedger
 	worktreePath   string
 	serverURL      string
 	modelName      string

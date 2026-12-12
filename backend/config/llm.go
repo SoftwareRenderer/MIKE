@@ -437,6 +437,71 @@ func (cs *ConfigStore) EstimateCallCost(serverURL, modelName string, usage *type
 		float64(usage.CompletionTokens)*outputRate) / 1_000_000
 }
 
+// validateProviderPricing refuses a negative price, power or electricity figure rather than clamping it:
+// a negative would subtract from a task's and a project's total, and the operator would learn that from a
+// number instead of a message. It names the provider, the model and the field, because a model override is
+// where the typo usually sits. An override nobody typed is nil and never refused.
+func validateProviderPricing(providers []types.Provider) error {
+	negative := func(row, field string, value float64) error {
+		if value >= 0 {
+			return nil
+		}
+		return fmt.Errorf("%w: %s: %s must be 0 or more, got %s", ErrInvalidConfig, row, field, trimNum(value))
+	}
+	for _, p := range providers {
+		row := pricingRowLabel(p, "")
+		for _, f := range []struct {
+			name  string
+			value float64
+		}{
+			{"input_price", p.InputPrice},
+			{"output_price", p.OutputPrice},
+			{"cache_read_price", p.CacheReadPrice},
+			{"cache_write_price", p.CacheWritePrice},
+			{"power_consumption_w", p.PowerConsumptionW},
+			{"electricity_cost_per_kwh", p.ElectricityCostPerKwh},
+		} {
+			if err := negative(row, f.name, f.value); err != nil {
+				return err
+			}
+		}
+		for _, m := range p.Models {
+			modelRow := pricingRowLabel(p, m.Name)
+			for _, f := range []struct {
+				name  string
+				value *float64
+			}{
+				{"input_price", m.InputPrice},
+				{"output_price", m.OutputPrice},
+				{"cache_read_price", m.CacheReadPrice},
+				{"cache_write_price", m.CacheWritePrice},
+				{"power_consumption_w", m.PowerConsumptionW},
+			} {
+				if f.value == nil {
+					continue
+				}
+				if err := negative(modelRow, f.name, *f.value); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// pricingRowLabel identifies the row a price belongs to: the provider by name, or by URL when it has no
+// name, and the model when the figure is a model override.
+func pricingRowLabel(p types.Provider, modelName string) string {
+	owner := strings.TrimSpace(p.Name)
+	if owner == "" {
+		owner = p.URL
+	}
+	if modelName == "" {
+		return fmt.Sprintf("provider %q", owner)
+	}
+	return fmt.Sprintf("provider %q model %q", owner, modelName)
+}
+
 // GetWorkerTarget returns the URL and model of the configured worker pair, for a task that names no
 // pair of its own. ok is false when no provider answers the reference or the pair names no model; an
 // agent provider's model is its own name.

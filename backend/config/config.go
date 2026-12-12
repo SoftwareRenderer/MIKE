@@ -327,6 +327,9 @@ func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
 	if err := validateModelSampling(c.Providers); err != nil {
 		return err
 	}
+	if err := validateProviderPricing(c.Providers); err != nil {
+		return err
+	}
 	storedKeys, err := cs.storedKeysByProviderID()
 	if err != nil {
 		return err

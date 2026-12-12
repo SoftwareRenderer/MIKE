@@ -21,14 +21,16 @@ import (
 // The stream and sandbox container are not cleaned up here: the broadcaster lives until
 // clients disconnect, and the container lives until task deletion or memory supervisor reclaim.
 
-// persistSessionCost saves the run's accumulated cost. It uses the loop context
-// because cost lives only in memory while the loop runs.
+// persistSessionCost writes the run's accumulated price to the row. It runs after every priced call, not
+// only at the ordered exit above: a chat that reopens a task reads the badge from the row, and a loop
+// waiting in waitForIdleInput() for the next message has not exited. lc and its ledger are nil when the run
+// ended before either existed.
 func (te *TaskExecutor) persistSessionCost(setup *taskExecSetup, lc *loopContext) {
-	if lc == nil {
+	if lc == nil || lc.cost == nil {
 		return
 	}
-	setup.task.SessionCost = lc.sessionCost
-	_ = te.store.UpdateTaskSessionCost(setup.task.ID, lc.sessionCost)
+	setup.task.SessionCost = lc.cost.totalCost()
+	te.writeSessionCost(setup.task.ID, setup.task.SessionCost)
 }
 
 // recoverTaskFromPanic reports a panic and takes the task out of its in-flight state.

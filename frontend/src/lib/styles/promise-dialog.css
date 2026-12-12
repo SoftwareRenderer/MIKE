@@ -17,6 +17,12 @@
     padding: 4px;
 }
 
+@media (min-width: 769px) {
+    :global(.modal.promise-dialog) {
+        min-width: min-content;
+    }
+}
+
 /* The one paragraph of copy a promise-backed dialog opens with, whichever dialog supplies it. Nested
    under `.modal-body` because that node is BaseModal's and these paragraphs are the shell's children. */
 :global(.modal-body .confirm-message) {
