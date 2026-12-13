@@ -219,8 +219,8 @@ func TestReadDocForSyncRefusesANameThatIsNotAFile(t *testing.T) {
 }
 
 // TestADocumentOverTheCeilingIsRefusedRatherThanReadWhole: the text a document sync sends is handed to a
-// language server inside a container, and today it is read with no ceiling at all. One generated file is
-// then however large the file is, and the sync's caller cannot tell it was the read that cost.
+// language server inside a container, so a generated file is read only as far as the ceiling lets it, and
+// the refusal names the ceiling it refused against.
 func TestADocumentOverTheCeilingIsRefusedRatherThanReadWhole(t *testing.T) {
 	dir := t.TempDir()
 	body := strings.Repeat("x", 4096)
@@ -362,10 +362,9 @@ func waitForMethods(t *testing.T, methods func() []string, want []string) {
 	t.Fatalf("the server was told %v, want %v", methods(), want)
 }
 
-// TestAnEvictedDocumentIsOpenedAgainRatherThanLeftStale: what a connection remembers of every document an
-// editor ever opened is memory that outlives them all, so the cache is bounded. The bound is only safe
-// because an unknown URI is "never opened" to decideDocSync — an evicted document goes back as a didOpen,
-// and the server is never left answering from text this connection stopped remembering.
+// TestAnEvictedDocumentIsOpenedAgainRatherThanLeftStale: the cache is bounded, so an entry does go away.
+// An evicted document must come back as a didOpen, never be reported in sync from text this connection no
+// longer holds.
 func TestAnEvictedDocumentIsOpenedAgainRatherThanLeftStale(t *testing.T) {
 	dir := t.TempDir()
 	// Nine documents of exactly the single-document budget: 9 MiB remembered against 8 MiB allowed, so

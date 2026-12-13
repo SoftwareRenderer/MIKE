@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"mike/backend/fsutil"
 	"mike/backend/git"
 	"mike/backend/types"
 	"mike/pkg/logging"
@@ -76,8 +77,8 @@ func fsBlobSize(ctx context.Context, dir, spec string) (int64, bool) {
 	return gitBlobSize(gitInDir(ctx, dir), spec)
 }
 
-// blobHint turns a size probe's answer into what readSized wants: a length to size the buffer by, or -1
-// when git could not name one.
+// blobHint turns a size probe's answer into what fsutil.ReadSized wants: a length to size the buffer
+// by, or -1 when git could not name one.
 func blobHint(size int64, ok bool) int64 {
 	if !ok {
 		return -1
@@ -94,7 +95,7 @@ func gitBlobSpool(ctx context.Context, dir, spec string, limit, sizeHint int64) 
 	if err != nil {
 		return nil, false, err
 	}
-	data, readErr := readSized(body, sizeHint, limit)
+	data, readErr := fsutil.ReadSized(body, sizeHint, limit)
 	truncated := int64(len(data)) > limit
 	waitErr := wait()
 	if truncated {

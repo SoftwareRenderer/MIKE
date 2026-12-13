@@ -627,9 +627,8 @@ func TestTurnLanguageServerReleasesExactlyOnce(t *testing.T) {
 }
 
 // TestDiagnosticsPass_IgnoresAFrameStampedWithAnotherWorkspace: one subscriber table serves every
-// connection, so another task's worktree reports into this pass's channel too. Its body quotes that
-// worktree's source text, and a frame from another connection answers nothing about this file — even
-// when it names this file.
+// connection, so another task's worktree reports into this pass's channel — with a body quoting that
+// worktree's source text, even when the frame names this pass's file.
 func TestDiagnosticsPass_IgnoresAFrameStampedWithAnotherWorkspace(t *testing.T) {
 	t.Parallel()
 	s := testStore(t)

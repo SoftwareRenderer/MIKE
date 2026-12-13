@@ -2354,6 +2354,8 @@ const catalog = {
     // names the extension to edit and the memory row beside it carries the limit.
     'lsp.sandboxOOM': 'The {name} exceeded its memory limit. Raise it under Settings → Extensions',
     'lsp.sandboxOOMUnbounded': 'The {name} ran out of memory',
+    // The name the two sentences above fall back to when the container's record carries none.
+    'lsp.unknownExtensionName': 'language server',
     'lsp.sandboxMemoryLimitWas': 'limit was {limit} MB',
     'lsp.log': 'LSP Log',
     // These three reach the footer's error cell, so they are rendered text — like the
