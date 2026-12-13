@@ -949,14 +949,32 @@ func (wm *WorktreeManager) baselineUsable(projectPath, baseline, taskBranch stri
 	return err == nil && strings.TrimSpace(out) != ""
 }
 
-// resolveTaskBaseline returns the git ref to diff a task against: its recorded BaseCommit
+// baselineMoves reports whether a recorded baseline is a ref other work can move, rather than an object id
+// that always names the same commit.
+func baselineMoves(baseline string) bool {
+	return baseline != "" && types.ValidateCommitHash(baseline) != nil
+}
+
+// resolveTaskBaseline returns the commit to diff a task against: the one pinned in BaseCommit, else where the
+// task's branch left the branch BaseRef names, else where it left the project's origin branch. A task with no
+// branch answers its recorded baseline as written. docs/git-operations.md → A task's diff has one baseline.
 func (wm *WorktreeManager) resolveTaskBaseline(projectPath, originBranch string, task *types.Task) string {
 	baseline := task.BaseRef
 	if task.BaseCommit != "" {
 		baseline = task.BaseCommit
 	}
-	if task.Branch != "" && !wm.baselineUsable(projectPath, baseline, task.Branch) {
-		baseline = wm.DivergenceBase(projectPath, originBranch, task.Branch)
+	if task.Branch == "" {
+		return baseline
+	}
+	// A base_ref is also the merge target, so it stays a branch name, and a name only says where to look. Diffed
+	// from its tip, another task's merged work shows as this task's deletions.
+	if baselineMoves(baseline) && baseline != task.Branch {
+		if fork := wm.DivergenceBase(projectPath, baseline, task.Branch); fork != "" {
+			return fork
+		}
+	}
+	if !wm.baselineUsable(projectPath, baseline, task.Branch) {
+		return wm.DivergenceBase(projectPath, originBranch, task.Branch)
 	}
 	return baseline
 }

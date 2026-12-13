@@ -1,7 +1,7 @@
 import type { ChatTurn, MemoryAlertAckPayload, Task, TaskMessage, TaskSyncDigest } from '../types';
 import { API_BASE, apiFetch, apiFetchWithin, apiError, generateId, readEventStream } from './helpers';
 import { RECOVERY_READ_TIMEOUT_MS } from '$lib/constants';
-import { setBoardCache, getBoardCache, messagesCacheKey, messageFullCacheKey } from '../storage';
+import { setBoardCache, getBoardCache, messagesCacheKey, messageFullCacheKey, dropCachedMessage, cutCachedMessagesFrom } from '../storage';
 import { mergeCachedRows } from '../utils/chat-window';
 import { markCached } from './cache';
 import { REVIEW_STATUS } from '../utils/review-notify';
@@ -395,7 +395,10 @@ export async function getTaskMessageFull(projectId: string, taskId: string, mess
 export async function deleteTaskMessagesAfter(projectId: string, taskId: string, messageId: string, regenerate = false): Promise<void> {
     await writeOrQueue(
         { type: 'deleteTaskMessagesAfter', params: { projectId, taskId, messageId, regenerate } },
-        () => deleteTaskMessagesAfterRaw(projectId, taskId, messageId, regenerate),
+        async () => {
+            await deleteTaskMessagesAfterRaw(projectId, taskId, messageId, regenerate);
+            await cutCachedMessagesFrom(projectId, taskId, messageId);
+        },
     );
 }
 
@@ -403,7 +406,10 @@ export async function deleteTaskMessagesAfter(projectId: string, taskId: string,
 export async function deleteTaskMessage(projectId: string, taskId: string, messageId: string): Promise<void> {
     await writeOrQueue(
         { type: 'deleteTaskMessage', params: { projectId, taskId, messageId } },
-        () => deleteTaskMessageRaw(projectId, taskId, messageId),
+        async () => {
+            await deleteTaskMessageRaw(projectId, taskId, messageId);
+            await dropCachedMessage(projectId, taskId, messageId);
+        },
     );
 }
 

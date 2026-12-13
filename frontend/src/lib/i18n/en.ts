@@ -2044,6 +2044,9 @@ const catalog = {
     'task.diff.originalBranch': 'Original branch',
     'task.diff.workingTree': 'Working tree',
     'task.diff.originMeta': '{hash} (Origin)',
+    // A parent's panel is empty while its subtasks' work sits unmerged; naming what it measured from separates
+    // that from a comparison run against the wrong commit.
+    'task.diff.noChangesAgainst': 'No changes since {ref}',
     // One wording for one comparison, shared with the chat band's button: the thread's baseline up to the
     // state that checkpoint captured, nothing that came after.
     'task.checkpoint.title': 'Changes up to this checkpoint',

@@ -9,7 +9,7 @@
     import type { GitBatchResult } from '$lib/api';
     import { fetchTaskSync } from '$lib/services/task-sync';
     import { resyncPlan, type HeldRow } from '$lib/utils/task-sync';
-    import { diffBaseMoved, diffHeadRef, hasAnythingToShow, hasCommittedChanges, hasWorkingChanges } from '$lib/utils/diff-base';
+    import { changesEmptyTitle, diffBaseMoved, diffHeadRef, hasAnythingToShow, hasCommittedChanges, hasWorkingChanges, shortRef } from '$lib/utils/diff-base';
     import { enrichRowsWithInlineSegments } from '$lib/utils/diff-parser';
     import { shouldAutoFullscreenDiffEditor } from '$lib/utils/diff-editor-layout';
     import { chatBlurState, chatCollapseState, chatFocusState, chatManualToggleState, chatSendState, type ChatAutoMaximizeRules, type ChatMaximizeState } from '$lib/utils/chat-auto-maximize';
@@ -288,12 +288,6 @@
     function closeDiffEditor(_saved: boolean) {
         editorFullscreen = false;
         editingFile = null;
-    }
-
-    /** A ref as the panel names it: the words the reader can compare, not a 40-character object id. */
-    function shortRef(ref: string): string {
-        if (!ref) return t('task.diff.originalBranch');
-        return ref.length > 12 ? ref.slice(0, 12) : ref;
     }
 
     function onDiffFromChange(value: string) {
@@ -967,7 +961,7 @@
                                 />
                                 {#if diffViewer.component}
                                     {@const DiffViewer = diffViewer.component}
-                                    <DiffViewer committedFiles={committedFiles} stagedFiles={stagedFiles} unstagedFiles={unstagedFiles} unstagedUntracked={unstagedUntracked} loading={diffLoading} pendingPaths={pendingPaths} busySection={busySection} busyLabel={stageBusyLabel} mergedLabel={isDoneTask ? t('task.diff.merged') : hasMergedSubtasks ? t('task.diff.mergedFromSubtasks') : t('task.diff.committedInTask')} onExpandFile={handleExpandDiff} onExpandUntracked={(path) => { void diffCache.loadUntrackedFile(path); }} onEnsureRows={(path, retry) => { void diffCache.ensureRows(path, retry); }} onLineClick={handleDiffLineClick} onStageFile={handleStageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} imageSource={diffImageSource} />
+                                    <DiffViewer committedFiles={committedFiles} stagedFiles={stagedFiles} unstagedFiles={unstagedFiles} unstagedUntracked={unstagedUntracked} loading={diffLoading} pendingPaths={pendingPaths} busySection={busySection} busyLabel={stageBusyLabel} emptyTitle={changesEmptyTitle(diffCache.state.baseRef ?? '', diffTo)} mergedLabel={isDoneTask ? t('task.diff.merged') : hasMergedSubtasks ? t('task.diff.mergedFromSubtasks') : t('task.diff.committedInTask')} onExpandFile={handleExpandDiff} onExpandUntracked={(path) => { void diffCache.loadUntrackedFile(path); }} onEnsureRows={(path, retry) => { void diffCache.ensureRows(path, retry); }} onLineClick={handleDiffLineClick} onStageFile={handleStageFile} onStageAll={handleStageAll} onUnstageAll={handleUnstageAll} imageSource={diffImageSource} />
                                 {:else}
                                     <div class="diff-viewer-loading">{t('task.loadingDiffViewer')}</div>
                                 {/if}

@@ -104,6 +104,18 @@ export function mergeCachedRows<T extends PagedRow>(fresh: T[], held: T[]): T[] 
     return [...above.slice(-room), ...fresh];
 }
 
+/** The mirrored rows without the one named. */
+export function removeCachedRow<T extends PagedRow>(held: T[], id: string): T[] {
+    return held.filter(r => r.id !== id);
+}
+
+/** The mirrored rows above `fromId`, which a cut took along with everything after it. `null` when the mirror
+ * holds no such row: it cannot then tell which side of the cut its rows sit on, so it keeps nothing. */
+export function cutCachedRowsFrom<T extends PagedRow>(held: T[], fromId: string): T[] | null {
+    const at = held.findIndex(r => r.id === fromId);
+    return at === -1 ? null : held.slice(0, at);
+}
+
 /** Where the reader is looking. */
 export interface ScrollAnchor {
     id: string;

@@ -2,7 +2,7 @@ import { generateId, isAborted, registerSetHttpReachable } from './helpers';
 import { QUEUE_RETRY_BASE_DELAY_MS, RECONNECT_MAX_DELAY_MS } from '$lib/constants';
 import { loadQueue as loadQueueFromStorage, updateQueue as updateQueueRecord, seizeQueue, claimQueue, releaseQueue, type QueuedAction as StoredQueuedAction } from '../storage';
 import { shouldReplay } from '$lib/utils/queue-ownership';
-import { getBoardCache, refusedSendsCacheKey, removeBoardCache, setBoardCache } from '../storage';
+import { getBoardCache, refusedSendsCacheKey, removeBoardCache, setBoardCache, dropCachedMessage, cutCachedMessagesFrom } from '../storage';
 import type { PendingSend } from '../utils/pending-sends';
 import type { Task } from '../types';
 // The endpoint calls a queued action replays live under ./raw/, and that layer never imports this one:
@@ -651,9 +651,11 @@ async function executeQueuedAction(action: QueuedAction, idMap: Map<string, stri
             break;
         case 'deleteTaskMessagesAfter':
             await deleteTaskMessagesAfterRaw(p.projectId, taskId, p.messageId, p.regenerate);
+            await cutCachedMessagesFrom(p.projectId, taskId, p.messageId);
             break;
         case 'deleteTaskMessage':
             await deleteTaskMessageRaw(p.projectId, taskId, p.messageId);
+            await dropCachedMessage(p.projectId, taskId, p.messageId);
             break;
         case 'updateTaskMessage':
             await updateTaskMessageRaw(p.projectId, taskId, p.messageId, p.content, p.attachments);
