@@ -11,6 +11,8 @@ import {
     atTopOfList,
     tallEnoughToScroll,
     mergeCachedRows,
+    removeCachedRow,
+    cutCachedRowsFrom,
     noticeForWindowRead,
     replayBufferOwed,
     windowIsReading,
@@ -245,6 +247,33 @@ describe('mergeCachedRows', () => {
         const mirror = mergeCachedRows(run(41, 50), run(1, 10));
         expect(mirror.map(r => r.id)).toEqual(run(41, 50).map(r => r.id));
         expect(prependRows(mirror, run(11, 40)).map(r => Number(r.id))).toEqual([...numbers(11, 40), ...numbers(41, 50)]);
+    });
+});
+
+// A read only widens the mirror, so a delete has to subtract from it.
+describe('removeCachedRow', () => {
+    it('leaves the mirror holding the other rows, in order', () => {
+        expect(removeCachedRow(rows('a', 'note', 'b', 'c'), 'note').map(r => r.id))
+            .toEqual(['a', 'b', 'c']);
+    });
+
+    it('leaves the rows held alone when the deleted row was never mirrored', () => {
+        expect(removeCachedRow(rows('a', 'b'), 'gone').map(r => r.id)).toEqual(['a', 'b']);
+    });
+});
+
+describe('cutCachedRowsFrom', () => {
+    it('keeps the rows above the row the cut started at', () => {
+        expect(cutCachedRowsFrom(rows('a', 'b', 'cut', 'd', 'e'), 'cut')?.map(r => r.id)).toEqual(['a', 'b']);
+    });
+
+    it('keeps nothing when the cut starts at the mirror’s oldest row', () => {
+        expect(cutCachedRowsFrom(rows('cut', 'd', 'e'), 'cut')).toEqual([]);
+    });
+
+    it('keeps no mirror when it cannot tell which side of the cut its rows sit on', () => {
+        // The named row is absent, so the rows held are either all below the cut or none of them are.
+        expect(cutCachedRowsFrom(rows('a', 'b'), 'gone')).toBeNull();
     });
 });
 

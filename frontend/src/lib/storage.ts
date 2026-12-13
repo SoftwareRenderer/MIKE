@@ -30,6 +30,7 @@
 import { t } from '$lib/i18n';
 import { holdsReplay, type QueueOwner } from '$lib/utils/queue-ownership';
 import { sandboxMountFromPath, taskWorktreeRoot } from '$lib/utils/path';
+import { cutCachedRowsFrom, removeCachedRow } from '$lib/utils/chat-window';
 import type { Project } from '$lib/types';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -810,6 +811,44 @@ export async function getBoardCacheEntry(key: string): Promise<BoardCacheEntry |
 /** Remove a value from the board cache. */
 export async function removeBoardCache(key: string): Promise<void> {
     return dbDelete(STORE_BOARD_CACHE, key);
+}
+
+/** Take a row the server deleted out of the task's mirrored conversation, its `message-full:` copy with it. */
+export async function dropCachedMessage(projectId: string, taskId: string, id: string): Promise<void> {
+    await pruneMessagesMirror(projectId, taskId, held => removeCachedRow(held, id));
+}
+
+/** Take a row and every mirrored row after it out of the task's mirrored conversation. */
+export async function cutCachedMessagesFrom(projectId: string, taskId: string, fromId: string): Promise<void> {
+    await pruneMessagesMirror(projectId, taskId, held => cutCachedRowsFrom(held, fromId));
+}
+
+/** Rewrite the mirrored conversation to what `cut` answers, or drop the entry when it answers `null`. The
+ * rows that leave take their `message-full:` copies with them, which `getTaskMessageFull` falls back to.
+ *
+ * A delete has to reach this mirror and not only the screen: an open with no read draws these rows, and a
+ * read only ever widens them — `docs/api-contract.md`. A storage fault stays in here, because a mirror the
+ * browser cannot rewrite costs the offline view, not the delete. */
+async function pruneMessagesMirror(
+    projectId: string, taskId: string,
+    cut: (held: Array<{ id: string }>) => Array<{ id: string }> | null,
+): Promise<void> {
+    const key = messagesCacheKey(projectId, taskId);
+    try {
+        const held = await getBoardCache<{ messages?: Array<{ id: string }> }>(key);
+        const rows = held?.messages;
+        if (!Array.isArray(rows)) return;
+        const kept = cut(rows);
+        const keptIds = new Set((kept ?? []).map(r => r.id));
+        const gone = kept === null ? rows : rows.filter(r => !keptIds.has(r.id));
+        for (const row of gone) await dbDelete(STORE_BOARD_CACHE, messageFullCacheKey(projectId, taskId, row.id));
+        if (gone.length === 0) return;
+        if (!kept || kept.length === 0) {
+            await dbDelete(STORE_BOARD_CACHE, key);
+            return;
+        }
+        await setBoardCache(key, { ...held, messages: kept });
+    } catch { /* the next read writes the mirror again */ }
 }
 
 // ─── Explorer records (IndexedDB: editor-tabs + unsaved-files stores) ────────

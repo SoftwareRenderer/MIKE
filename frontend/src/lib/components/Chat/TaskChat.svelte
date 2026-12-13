@@ -1267,6 +1267,9 @@
         try {
             await deleteTaskMessage(projectId, taskId, outcome.deleteId);
             stream.state.entries = stream.state.entries.filter(e => e.id !== messageId);
+            // A rebuild draws from the rows, not from the entries, so the deleted row leaves them too.
+            historyRows = historyRows.filter(r => r.id !== messageId);
+            headRows = headRows.filter(r => r.id !== messageId);
         } catch (e) {
             console.error('Failed to dismiss error:', e);
         }
