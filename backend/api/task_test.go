@@ -1728,3 +1728,36 @@ func TestHandleCommitAndDone_BoundsTheNextCommitMessage(t *testing.T) {
 		}
 	})
 }
+
+// TestEnrichWorktreeExistsReadsEachProjectOwnDirectory looks up each task under its own project's
+// directory. A single listing shared across projects would report another project's worktree as this
+// task's own.
+func TestEnrichWorktreeExistsReadsEachProjectOwnDirectory(t *testing.T) {
+	workspace := t.TempDir()
+	// Each project holds one real worktree and the other project's task name as a plain file, so a
+	// lookup against the wrong listing cannot pass by name alone.
+	if err := os.MkdirAll(filepath.Join(workspace, "p1", "task-a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(workspace, "p2", "task-b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "p1", "task-b"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tasks := []types.Task{
+		{ID: "task-a", ProjectID: "p1"},
+		{ID: "task-b", ProjectID: "p1"},
+		{ID: "task-b", ProjectID: "p2"},
+		{ID: "task-a", ProjectID: "p2"},
+	}
+	EnrichWorktreeExists(tasks, workspace)
+
+	want := []bool{true, false, true, false}
+	for i, w := range want {
+		if tasks[i].WorktreeExists != w {
+			t.Errorf("%s/%s: worktree_exists=%v, want %v", tasks[i].ProjectID, tasks[i].ID, tasks[i].WorktreeExists, w)
+		}
+	}
+}

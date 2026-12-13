@@ -132,6 +132,7 @@ var indexReads = []struct {
 }{
 	{"tasks of a project", `SELECT ` + taskColumns + ` FROM tasks WHERE project_id = ?`, []any{"schema-proj"}, "idx_tasks_project"},
 	{"children of a task", `SELECT ` + taskColumns + ` FROM tasks WHERE parent_task_id = ?`, []any{"schema-task"}, "idx_tasks_parent"},
+	{"the descendants of a task", descendantsSQL, []any{"schema-task", maxDescendantDepth}, "idx_tasks_parent"},
 	{"board of a project", `SELECT ` + taskColumns + ` FROM tasks WHERE project_id = ? AND status = ?`, []any{"schema-proj", "backlog"}, "idx_tasks_project_status"},
 	{"threads of a task", `SELECT ` + threadColumns + ` FROM task_threads WHERE task_id = ?`, []any{"schema-task"}, "idx_task_threads_task"},
 	{"a thread's messages", threadMessagesSQL, []any{"schema-thread"}, "idx_task_messages_thread_time"},
