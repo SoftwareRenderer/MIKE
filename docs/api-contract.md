@@ -716,6 +716,14 @@ only ever prepended, so a holed mirror either skips the hole or lands the fetche
 fetched by cursor is still not cached on its own — that is what the merge is for, and the `mergeCachedRows`
 cases in `chat-window.unit.ts` are what holds the bound.
 
+**A delete takes its rows out of the mirror.** That merge only widens: every row the fresh window does not
+name goes back above it. A deleted row left here is therefore written back by the next read and drawn by the
+next open that has no read. So the delete prunes the mirror beside the call the server answered —
+`dropCachedMessage` and `cutCachedMessagesFrom` (`frontend/src/lib/storage.ts`) take the rows and their
+`message-full:` copies — and the queue's replay of a queued deletion prunes when it flushes. The screen's own
+row list is pruned with them, because a rebuild of the transcript draws from it. `offline-cache.unit.ts` holds
+the prune; `chat-dismissed-notice.spec.ts` holds what the reader sees.
+
 The read walks the `(scope, created_at)` index for the window's positions, then fetches those rows by
 `rowid`. Positions come first, so the cut and the sort run over index entries, and the answer to "is there
 an older page" is one bounded `EXISTS` on the same index. The sort, the cut and the redaction pass are
