@@ -574,6 +574,16 @@ This section is the mechanism.
   an unbounded one is invisible to the budget until it has already grown. The limit field reads three ways —
   0 is "no opinion, take the default", positive is that bound, negative is no bound — in the manifest and in
   the stored config alike, so declaring a limit is never overwritten by the default.
+- **A killed language server is read from the container, not its cgroup.** The `oom_kill` counter goes with
+  the cgroup, as it does for a task sandbox above, so once the container has exited it reads zero and all
+  that is left is "not running". `ExtensionSandboxManager.DeathCause` reads the container record instead:
+  `OOMKilled`, exit code, status and finish time. The limit it reports is the *configured* one, the only one
+  still knowable. The operator is told which extension to open in Settings, and the footer's memory row
+  carries the limit. A container that stopped for another reason keeps its own wording: only the kernel's
+  verdict is reported. A proved death also clears the cached liveness verdict, or `ExtensionLivenessTTL`
+  keeps handing the dead container to every later caller.
+  `go test ./backend/lsp/ -run TestAKilledLanguageServer` kills a container at a 32 MB limit and checks all
+  of it.
 - **The shared containers count, but not against a task.** One `kanban-ext-<author>-<name>` sandbox per LSP
   extension and a project's `proj:` terminal container sit inside `mikeMB` and never inside a *task's*
   recorded peak, which is its own container only. Extension sandboxes outlive the task that started them

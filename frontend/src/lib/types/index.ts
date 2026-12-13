@@ -54,6 +54,16 @@ export interface SandboxMemoryStats {
     oom_kills: number;
 }
 
+/** LSPSandboxMemory is what /lsp/memory answers about the container holding a language server. Once the
+ *  container has ended its cgroup is gone, so `ended`, `oom_killed` and `extension_name` come from the
+ *  container record, and `memory_limit_mb` then carries the limit the extension is configured with. */
+export interface LSPSandboxMemory extends SandboxMemoryStats {
+    ended?: boolean;
+    oom_killed?: boolean;
+    /** The name Settings shows for the extension whose container this was. */
+    extension_name?: string;
+}
+
 /** CloneFailureInfo is what a stopped clone leaves to read: the sentence, and git's own lines. */
 export interface CloneFailureInfo {
     message: string;

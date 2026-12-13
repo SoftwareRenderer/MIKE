@@ -122,3 +122,66 @@ describe('EditorFooter LSP sandbox memory row', () => {
         expect(memoryRow()).toBeNull();
     });
 });
+
+describe('EditorFooter LSP sandbox killed by the memory controller', () => {
+    // This describe needs its own reset: a footer left in the DOM with its tooltip open would swallow the
+    // click meant to open it.
+    beforeEach(() => {
+        cleanup();
+        fetchMock.mockReset();
+    });
+
+    const row = (label: string) =>
+        Array.from(document.querySelectorAll('.lsp-tooltip-row')).find((r) => r.textContent?.includes(label)) ?? null;
+    const statusValue = () => row('Status')?.querySelector('.lsp-tooltip-value') ?? null;
+    const logValue = () => row('LSP Log')?.querySelector('.lsp-tooltip-log') ?? null;
+
+    // The recorded shape of GET /api/lsp/memory for a container the kernel killed at its limit.
+    const killed = (overrides: Record<string, unknown> = {}) => ({
+        ...stats({ running: false, memory_current_mb: 0 }),
+        ended: true,
+        oom_killed: true,
+        extension_name: 'Go Language Server (local copy)',
+        ...overrides,
+    });
+
+    it('names the limit and where to raise it, not a closed connection', async () => {
+        fetchMock.mockResolvedValue(killed());
+        renderFooter();
+        await openTooltip();
+        await vi.waitFor(() => expect(statusValue()?.textContent).toContain('Go Language Server (local copy) exceeded its memory limit'));
+        expect(statusValue()?.textContent).toContain('Settings → Extensions');
+        expect(statusValue()?.className).toContain('lsp-error');
+    });
+
+    it('says what the limit was instead of the bare Not running', async () => {
+        fetchMock.mockResolvedValue(killed());
+        renderFooter();
+        await openTooltip();
+        await vi.waitFor(() => expect(memoryValue()?.textContent).toBe('limit was 256 MB'));
+    });
+
+    it('repeats the verdict on the LSP Log row so it is not lost beside the status row', async () => {
+        fetchMock.mockResolvedValue(killed());
+        renderFooter();
+        await openTooltip();
+        await vi.waitFor(() => expect(logValue()?.textContent).toContain('exceeded its memory limit'));
+    });
+
+    it('says nothing about memory when the container stopped for another reason', async () => {
+        fetchMock.mockResolvedValue({ ...killed({ oom_killed: false }) });
+        renderFooter();
+        await openTooltip();
+        await vi.waitFor(() => expect(memoryValue()?.textContent).toBe('Not running'));
+        expect(statusValue()?.textContent).toBe('Connected');
+        expect(logValue()).toBeNull();
+    });
+
+    it('leaves the megabytes out of the sentence when the container had no limit', async () => {
+        fetchMock.mockResolvedValue(killed({ memory_limit_mb: 0 }));
+        renderFooter();
+        await openTooltip();
+        await vi.waitFor(() => expect(statusValue()?.textContent).toBe('The Go Language Server (local copy) ran out of memory'));
+        expect(statusValue()?.textContent).not.toContain('0 MB');
+    });
+});

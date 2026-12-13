@@ -2350,6 +2350,11 @@ const catalog = {
     'lsp.connected': 'Connected',
     'lsp.connecting': 'Connecting...',
     'lsp.sandboxMemory': 'Sandbox Memory',
+    // An out-of-memory kill is the one stop the footer can explain: the container is gone, so the sentence
+    // names the extension to edit and the memory row beside it carries the limit.
+    'lsp.sandboxOOM': 'The {name} exceeded its memory limit. Raise it under Settings → Extensions',
+    'lsp.sandboxOOMUnbounded': 'The {name} ran out of memory',
+    'lsp.sandboxMemoryLimitWas': 'limit was {limit} MB',
     'lsp.log': 'LSP Log',
     // These three reach the footer's error cell, so they are rendered text — like the
     // t() inside `throw new Error(...)` under api/.

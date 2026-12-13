@@ -52,6 +52,9 @@ type mockProcessManager struct {
 	// memoryQuery records the last (workspace, file) the memory endpoint asked about, so a
 	// refusal can be proved to have asked the manager nothing.
 	memoryQuery [2]string
+	// initReplies is the connection-level initialize answer the manager carries, keyed by
+	// process key: it outlives every socket because the connection that answered outlives them.
+	initReplies map[string]jsontext.Value
 }
 
 // mockProcess wraps LSPProcess with a test-only reference count.
@@ -110,11 +113,33 @@ func (m *mockProcessManager) ServerMessageCh() <-chan jsontext.Value {
 	return m.messageCh
 }
 
-func (m *mockProcessManager) SandboxMemory(workspacePath, filePath string) *types.SandboxMemoryStats {
+func (m *mockProcessManager) InitReply(workspacePath, language string) (jsontext.Value, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	reply, ok := m.initReplies[processKey(workspacePath, language)]
+	return reply, ok
+}
+
+func (m *mockProcessManager) RecordInitReply(workspacePath, language string, reply jsontext.Value) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.initReplies == nil {
+		m.initReplies = make(map[string]jsontext.Value)
+	}
+	m.initReplies[processKey(workspacePath, language)] = reply
+}
+
+// seedInitReply stands in for the tool-path handshake having answered before the first editor
+// speaks on the connection.
+func (m *mockProcessManager) seedInitReply(workspacePath, language string, reply jsontext.Value) {
+	m.RecordInitReply(workspacePath, language, reply)
+}
+
+func (m *mockProcessManager) SandboxMemory(workspacePath, filePath string) *types.LSPSandboxMemory {
 	m.mu.Lock()
 	m.memoryQuery = [2]string{workspacePath, filePath}
 	m.mu.Unlock()
-	return &types.SandboxMemoryStats{Running: true, CurrentMB: 42, LimitMB: 256, PeakMB: 64, OOMKills: 1}
+	return &types.LSPSandboxMemory{Running: true, CurrentMB: 42, LimitMB: 256, PeakMB: 64, OOMKills: 1}
 }
 
 func (m *mockProcessManager) memoryAsked() (string, string) {
