@@ -27,6 +27,10 @@ const HOST_INTERNAL_CAPABILITIES: ReadonlySet<string> = new Set([
     'editor.contentChange',
     'board.removeColumnButton',
     'board.columnButtonClick',
+    // The partners of ui.modal: a dialog you opened is yours to repaint, take away and hear the press of.
+    'ui.modalUpdate',
+    'ui.modalClose',
+    'ui.modalButtonClick',
     'preview.serve',
     'preview.release',
     'preview.navState',

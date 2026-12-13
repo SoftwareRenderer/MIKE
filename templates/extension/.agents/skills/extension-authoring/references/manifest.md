@@ -62,18 +62,23 @@ before its own script.
 
 `permissions` is chosen from the host's catalog; anything not in it is not granted:
 
-`config.get`, `createTask.description.insertText`, `createTask.events.paste`,
+`board.addColumnButton`, `board.columnButtonClick`, `board.removeColumnButton`, `chat.getRows`,
+`config.get`, `createTask.description.insertText`, `createTask.events.paste`, `dialog.save`,
 `editor.addFooterButton`, `editor.contentChange`, `editor.footerButtonClick`, `editor.getContent`,
 `editor.jumpToLine`, `editor.removeFooterButton`, `editor.save`, `editor.setContent`,
 `editor.setOverlay`, `fs.getBytes`, `log.write`, `network.proxy`, `preview.navState`, `preview.release`,
 `preview.serve`, `preview.serveNetwork`, `preview.serveScripts`, `storage.delete`, `storage.get`,
-`storage.list`, `storage.set`, `theme.get`, `theme.update`, `ui.modal`, `ui.setSize`, `ui.status`.
+`storage.list`, `storage.set`, `theme.get`, `theme.update`, `ui.modal`, `ui.modalButtonClick`,
+`ui.modalClose`, `ui.modalUpdate`, `ui.setSize`, `ui.status`.
 
 Ask for what the code calls. The host adds a few grants itself, so declaring these is never
 required and never wrong: `config.get`, `log.write`, `theme.get`, `theme.update`, `ui.status`, and
 the partner of a declared one (`editor.addFooterButton` brings `editor.removeFooterButton` and
 `editor.footerButtonClick`; `editor.getContent` brings `editor.contentChange`; `editor.setOverlay`
-brings `preview.serve` and `preview.release`; any preview serve brings `preview.navState`).
+brings `preview.serve` and `preview.release`; any preview serve brings `preview.navState`;
+`board.addColumnButton` brings `board.removeColumnButton` and `board.columnButtonClick`;
+`ui.modal` brings `ui.modalUpdate`, `ui.modalClose` and `ui.modalButtonClick`). One declaration buys
+a whole surface: the dialog you opened is yours to repaint, to take away, and to hear the press of.
 
 Inside the frame `window.extHost` is the host, and every one of its helpers calls the capability
 named beside it:
@@ -84,6 +89,15 @@ named beside it:
   context (`taskId`, `projectId`, `filePath` for the point you were mounted at), and the grants.
 - `extHost.getConfig()`, `extHost.log(level, message)`, `extHost.loading(message)`,
   `extHost.error(message)`, `extHost.hide()`, `extHost.setSize(height)`, `extHost.modal(opts)`.
+- `extHost.modal({ id, title, message, buttons })` — a dialog the person dismisses, and one you keep.
+  Give it an `id` and its own `buttons` (`[{ id, label }]`, two strings each) and the call stays open
+  while your work runs: repaint it with `extHost.modalUpdate(id, { title, message, buttons })` — a label
+  is repainted by the button's `id`, and the set of buttons is fixed at open — and take it away with
+  `extHost.modalClose(id)`. Listen for `ui.modalButtonClick` to hear the person: the event carries the
+  `id` of the button they pressed, or `null` when they dismissed the dialog with Escape or the backdrop.
+  `modalUpdate` rejects once the dialog is gone, which is how you learn they stopped you. A dialog with
+  an `id` carries no file: only a one-shot save dialog writes bytes, and its button is the one the person
+  agreed to.
 - `extHost.storage.get(key)`, `.set(key, value)`, `.delete(key)`, `.list(prefix)`.
 - `extHost.editor.addFooterButton(id, label, active)`, `.removeFooterButton(id)`, `.getContent()`,
   `.setContent(content)`, `.setOverlay(visible)`, `.save()`.
@@ -98,7 +112,8 @@ named beside it:
 - `extHost.proxy(url, method, body)` — the `network` capability's egress path.
 - `extHost.theme.get()` — the host's CSS custom properties.
 - `extHost.on(capability, handler)` — a pushed event (`editor.contentChange`,
-  `editor.footerButtonClick`, `theme.update`); returns the unsubscribe.
+  `editor.footerButtonClick`, `board.columnButtonClick`, `ui.modalButtonClick`, `theme.update`);
+  returns the unsubscribe.
 
 There is no `extHost.ui` and no public `call`: `setSize`, `modal`, `loading`, `error` and `hide` are
 flat on `extHost`.

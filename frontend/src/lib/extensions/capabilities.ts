@@ -36,6 +36,9 @@ export {
     CAP_UI_STATUS,
     CAP_UI_SET_SIZE,
     CAP_UI_MODAL,
+    CAP_UI_MODAL_UPDATE,
+    CAP_UI_MODAL_CLOSE,
+    CAP_UI_MODAL_BUTTON_CLICK,
 } from './handlers/ui';
 export {
     CAP_STORAGE_SET,

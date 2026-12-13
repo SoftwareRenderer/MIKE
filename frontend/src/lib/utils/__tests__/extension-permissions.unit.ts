@@ -40,6 +40,10 @@ describe('isDangerousPermission (permissions that cross the frame\'s wall)', () 
             'ui.status',
             'ui.setSize',
             'ui.modal',
+            // The partners of ui.modal: host DOM inside the frame's own wall, with nothing to type into.
+            'ui.modalUpdate',
+            'ui.modalClose',
+            'ui.modalButtonClick',
             'createTask.events.paste',
             'storage.get',
         ]) {

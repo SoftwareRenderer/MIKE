@@ -1,8 +1,8 @@
 # UI Extensions — Serving, CSP and the Channel Handshake
 
 Read this before touching `backend/server/routes.go` (the `/extensions` tree),
-`frontend/public/host-client.js`, `frontend/src/lib/services/extension-manager.svelte.ts` or
-`ui-injector.svelte.ts`. The general rules live in `AGENTS.md → Security`.
+`frontend/public/host-client.js`, `frontend/src/lib/services/extension-manager.svelte.ts`,
+`ui-injector.svelte.ts` or `frontend/src/lib/extensions/modal.ts`. The general rules live in `AGENTS.md → Security`.
 
 ## Module Shape
 
@@ -167,8 +167,50 @@ unreadable half of a transcript the half the person was shown.
 `extHost.chat.getRows(taskId, opts)` (`frontend/public/host-client.js`) forwards the paging arguments only
 when given, so an extension written against the whole-conversation answer keeps getting one.
 
+**A dialog the extension keeps.** `ui.modal` given an `id` is addressable. `ui.modalUpdate` rewrites its
+title, its body and its button labels while the extension's own work is still running, and
+`ui.modalClose` takes it away. The three partners ride on `ui.modal` (`frontend/src/lib/extensions/channel.ts`):
+a dialog you opened is yours to repaint, to remove, and to hear the press of, so one manifest line buys the
+whole surface and the install card says nothing more. The open call still resolves when the dialog closes,
+so a run that must go on working does not await it — it listens for `ui.modalButtonClick`, which carries the
+`id` of the button the person pressed, or `null` when they dismissed the dialog. Escape, the backdrop and a
+close the extension asked for all report `null`; a close the extension asked for reports nothing, because
+it already knows.
+
+The dialog is `document.body`'s, so the 0×0 board anchor clips nothing (`Board.svelte`), which is the mount
+that most needs to be seen. What the person reads as the readout is text the extension composes in the
+body: there is no bar, no gauge and no ARIA progressbar argument, because a capability named after one
+thing is a capability only one thing can use.
+
+**A repaint writes text, never structure.** `updateExtensionModal` assigns `textContent` into nodes the
+dialog already has, so focus and scroll position survive and the sanitizer is never reached
+(`docs/markup-sanitizing.md`). The button set is fixed at open, so a patch naming a button the dialog does
+not have is refused rather than quietly dropped. Every bound is refused, never truncated: the message, the
+title, the label and the id each have one in `modal.ts`, and the footer holds `MAX_MODAL_BUTTONS` at most.
+The repaint rate is not bounded here: every update is an ordinary capability call, inside the channel's
+per-mount budget.
+
+**An addressable dialog names its own buttons and carries no attachment.** The save's bytes are fixed at
+open, so the button the person presses is the button they agreed to; a dialog that repaints could change
+what a button is called under that press. `dialog.save` is unaffected, and the shell refuses the
+combination. `ui.modalUpdate` on an id that is not open is refused by name, which is how a run learns the
+person already dismissed it, and `ui.modalClose` on such an id is a no-op so a run that lost that race still
+ends cleanly.
+
+**Who is speaking is the host's copy.** The "Shown by ⟨name⟩" line and each button's accessible name are
+written from the extension's name when the dialog opens, the way a column button carries its owner. No
+argument of an update reaches either, so a repaint cannot make one extension's dialog read as another's, or
+as the app's. One extension holds `MAX_LIVE_DIALOGS_PER_EXTENSION` of them at a mount, and every one counts
+against `MAX_OPEN_MODALS`: a surface that stays open is a surface the person must be able to dismiss, and
+the count is what stops a loop of long runs locking the UI.
+
+**A dialog never outlives the frame that can answer its buttons.** `channel.destroy()` calls
+`closeExtensionModals`, the rule `cleanupColumnButtons` already holds for a button in a column header. The
+dialog is host DOM, so the run ends with the frame and the readout goes with it.
+
 Tests: `frontend/src/lib/extensions/__tests__/board-column-buttons.unit.ts`,
 `frontend/src/lib/extensions/__tests__/dialog.unit.ts`,
+`frontend/src/lib/extensions/__tests__/live-dialog.unit.ts`,
 `frontend/src/lib/extensions/__tests__/chat-rows.unit.ts`,
 `frontend/src/lib/components/__tests__/column-extension-button-row.unit.svelte.ts` and
 `frontend/src/lib/services/__tests__/ui-injector-channels.unit.svelte.ts`. `make test-frontend-diff` is
