@@ -26,20 +26,20 @@ type deafManager struct {
 	mu        sync.Mutex
 	sent      []jsontext.Value
 	processes map[string]*LSPProcess
-	replies   chan jsontext.Value
+	replies   chan ServerMessage
 }
 
 func newDeafManager() *deafManager {
 	return &deafManager{
 		processes: make(map[string]*LSPProcess),
-		replies:   make(chan jsontext.Value, 64),
+		replies:   make(chan ServerMessage, 64),
 	}
 }
 
 func (m *deafManager) GetOrCreate(_ context.Context, workspacePath, language string) (*LSPProcess, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := processKey(workspacePath, language)
+	key := ProcessKey(workspacePath, language)
 	if p, ok := m.processes[key]; ok {
 		return p, nil
 	}
@@ -51,7 +51,7 @@ func (m *deafManager) GetOrCreate(_ context.Context, workspacePath, language str
 func (m *deafManager) Release(workspacePath, language string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.processes, processKey(workspacePath, language))
+	delete(m.processes, ProcessKey(workspacePath, language))
 }
 
 func (m *deafManager) SendToServer(_ context.Context, _ *LSPProcess, msg jsontext.Value) error {
@@ -61,7 +61,7 @@ func (m *deafManager) SendToServer(_ context.Context, _ *LSPProcess, msg jsontex
 	return nil
 }
 
-func (m *deafManager) ServerMessageCh() <-chan jsontext.Value { return m.replies }
+func (m *deafManager) ServerMessageCh() <-chan ServerMessage { return m.replies }
 
 // InitReply answers not-initialized for every workspace: this double's server answers nothing, so
 // it has never answered an initialize either.
@@ -75,13 +75,13 @@ func (m *deafManager) SandboxMemory(workspacePath, filePath string) *types.LSPSa
 
 // answer delivers one server response, for the case where an answer does arrive and has to free
 // the slot its request held as well as being delivered.
-func (m *deafManager) answer(serverID any) {
+func (m *deafManager) answer(workspaceKey string, serverID any) {
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      serverID,
 		"result":  map[string]any{"contents": "answered"},
 	})
-	m.replies <- body
+	m.replies <- ServerMessage{WorkspaceKey: workspaceKey, Msg: body}
 }
 
 // forwarded lists the ids the server was asked to answer for one method, in the order the sends
@@ -255,7 +255,7 @@ func TestAnAnswerFreesASlotUnderTheBound(t *testing.T) {
 			first = id
 		}
 	}
-	mgr.answer(first)
+	mgr.answer(wsKey("/tmp/freed-project"), first)
 	if got := client.receiveJSON(t); got.ID == nil || got.ID.String() != "1" || got.Error != nil {
 		t.Fatalf("the answer for request 1 arrived as %+v", got)
 	}

@@ -308,14 +308,18 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 
 	// A message of the kind SendToServer or notification forwarding broadcasts.
 	msg := jsontext.Value(`{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///tmp/test.go","diagnostics":[]}}`)
+	workspaceKey := ProcessKey("/tmp/test-project", "go")
 
-	mgr.broadcastToSubscribers(msg)
+	mgr.broadcastToSubscribers(workspaceKey, msg)
 
-	for i, ch := range []chan jsontext.Value{sub1, sub2} {
+	for i, ch := range []chan ServerMessage{sub1, sub2} {
 		select {
 		case received := <-ch:
-			if string(received) != string(msg) {
-				t.Errorf("subscriber %d: got %s, want %s", i+1, received, msg)
+			if string(received.Msg) != string(msg) {
+				t.Errorf("subscriber %d: got %s, want %s", i+1, received.Msg, msg)
+			}
+			if received.WorkspaceKey != workspaceKey {
+				t.Errorf("subscriber %d: stamped with workspace=%q, want %q", i+1, received.WorkspaceKey, workspaceKey)
 			}
 		case <-time.After(1 * time.Second):
 			t.Fatalf("subscriber %d: did not receive message", i+1)
@@ -325,7 +329,7 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 	mgr.Unsubscribe(sub1)
 
 	msg2 := jsontext.Value(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":1,"message":"test"}}`)
-	mgr.broadcastToSubscribers(msg2)
+	mgr.broadcastToSubscribers(workspaceKey, msg2)
 
 	// sub1's channel is closed, so it can receive nothing.
 	select {
@@ -339,8 +343,8 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 
 	select {
 	case received := <-sub2:
-		if string(received) != string(msg2) {
-			t.Errorf("subscriber 2: got %s, want %s", received, msg2)
+		if string(received.Msg) != string(msg2) {
+			t.Errorf("subscriber 2: got %s, want %s", received.Msg, msg2)
 		}
 	case <-time.After(1 * time.Second):
 		t.Fatal("subscriber 2: did not receive message")
@@ -559,7 +563,7 @@ func TestExtensionLSPManager_SandboxMemory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mgr := sandboxMemoryManager(t)
 			if tc.attach {
-				mgr.clients[processKey(workspace, "go")] = newSandboxClient(nil, workspace, "go", "gopls", nil)
+				mgr.clients[ProcessKey(workspace, "go")] = newSandboxClient(nil, workspace, "go", "gopls", nil)
 			}
 			stats := mgr.SandboxMemory(workspace, filepath.Join(workspace, tc.file))
 			if stats == nil {

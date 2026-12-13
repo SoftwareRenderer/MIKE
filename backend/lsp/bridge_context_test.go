@@ -39,9 +39,9 @@ func wedgedManager(t *testing.T) (*ExtensionLSPManager, *LSPProcess) {
 	t.Helper()
 	m := &ExtensionLSPManager{
 		clients:  map[string]*sandboxClient{},
-		serverCh: make(chan jsontext.Value, 1),
+		serverCh: make(chan ServerMessage, 1),
 	}
-	m.clients[processKey("/work/tree", "go")] = newSandboxClient(wedgedBridge(t), "/work/tree", "go", "ext-1", nil)
+	m.clients[ProcessKey("/work/tree", "go")] = newSandboxClient(wedgedBridge(t), "/work/tree", "go", "ext-1", nil)
 	return m, &LSPProcess{Workspace: "/work/tree", Language: "go"}
 }
 
@@ -120,9 +120,9 @@ func managerWithBridge(t *testing.T, cl *bridge.Client) (*ExtensionLSPManager, *
 	t.Helper()
 	m := &ExtensionLSPManager{
 		clients:  map[string]*sandboxClient{},
-		serverCh: make(chan jsontext.Value, 1),
+		serverCh: make(chan ServerMessage, 1),
 	}
-	m.clients[processKey("/work/tree", "go")] = newSandboxClient(cl, "/work/tree", "go", "ext-1", nil)
+	m.clients[ProcessKey("/work/tree", "go")] = newSandboxClient(cl, "/work/tree", "go", "ext-1", nil)
 	return m, &LSPProcess{Workspace: "/work/tree", Language: "go"}
 }
 
@@ -135,7 +135,7 @@ func TestSendToServerLeavesASlowServerAlone(t *testing.T) {
 		t.Fatal("a bridge that never answers must not answer")
 	}
 	m.mu.Lock()
-	_, held := m.clients[processKey("/work/tree", "go")]
+	_, held := m.clients[ProcessKey("/work/tree", "go")]
 	m.mu.Unlock()
 	if !held {
 		t.Error("the slow language server was retired: the next request repays the whole cold load")
@@ -168,7 +168,7 @@ func TestSendToServerRetiresWhatTheContextDidNotEnd(t *testing.T) {
 		t.Fatal("an error frame must surface as an error")
 	}
 	m.mu.Lock()
-	_, held := m.clients[processKey("/work/tree", "go")]
+	_, held := m.clients[ProcessKey("/work/tree", "go")]
 	m.mu.Unlock()
 	if held {
 		t.Error("a refused round trip left a dead-looking connection in the map")

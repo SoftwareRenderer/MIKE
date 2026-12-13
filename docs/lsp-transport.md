@@ -19,7 +19,13 @@ It does **not** handle:
 4. **No Message Loss**: No component between the language server and the router discards messages.
 5. **Queued Writes**: Browser socket writes are always queued. If a queue is saturated, the socket is closed with `StatusTryAgainLater` rather than blocking.
 6. **ID Isolation**: Browser request IDs are remapped before being sent to the server to prevent ID collisions.
-7. **Channel Routing**: Every response must include a channel hint (`_ch`). `dispatchMessage` uses this hint to route the response to the correct listener.
+7. **Channel Routing**: Every response must include a channel hint (`_ch`); `dispatchMessage` uses that
+   hint to route the response to the correct listener. A notification names no channel, so it is scoped by
+   workspace instead, and the scoping is the router's, not the browser's: `ExtensionLSPManager` stamps every
+   frame with the `ProcessKey` of the connection that produced it (`ServerMessage`), and `routeNotification`
+   delivers it only to the sessions holding that workspace. A `publishDiagnostics` body quotes the source text
+   of one workspace, and one browser socket carries the channels of several. `go test ./backend/lsp/
+   -run TestAServerNotification` is the claim.
 8. **Count-based Bounds**: Bounds in `backend/lsp` are defined as counts, not durations. Contexts handle the timing.
 9. **Hover Lifecycle**: The card's status line carries one sentence at a time: the plain wait, the
    server's own `$/progress` report while it works, or the refuser's own words when a request was refused.
@@ -109,7 +115,7 @@ It does **not** handle:
 
 **Browser-side**:
 - **Multiplexing**: `lsp-connection-manager.ts` multiplexes all editor tabs over a single socket and manages channel bookkeeping.
-- **Server Progress**: the same manager keeps each channel's last `$/progress` report (`serverBusy`, `onServerBusyChange`). A report names no document, so it reaches every channel of the socket — the rule the LSP message tooltip already follows — and a card reads only the one for the workspace owning its document.
+- **Server Progress**: the same manager keeps each channel's last `$/progress` report (`serverBusy`, `onServerBusyChange`). A report names no document, so it reaches every channel of the socket that uses that workspace (invariant 7) — the rule the LSP message tooltip already follows — and a card reads only the one for the workspace owning its document.
 - **Warm-Up**: `lsp-warmth.ts` opens one channel per language the project's own top-level files use, when the explorer mounts, and `didOpen`s one representative file per channel. The setup load rides the first `didOpen`, not `initialize`, so opening a document is what starts it (~4.5s, measured). One opened document loads the whole workspace: the first hover of a later file, in another package, measured 12ms once that load had finished. The warm copy cannot stale: `FileEditor` `didClose`s the URI before its plugin opens the current buffer, and the warm channel closes its own copy ahead of the channel release. Nothing awaits a warm-up, and the channels go back when the screen does.
 - **Wait Logic**: `lsp-hover-actions.ts` decides what the status line says. `armWaitSentence` starts the clock after which a bare placeholder looks like a stall. `statusSentence` chooses refusal > server report > wait > placeholder, and `paintStatus` is the only writer of the line. `waits` remembers what to cancel when a card is abandoned. Caches are per-view and keyed by document offsets, meaning any edit clears the cache.
 - **One Ask Per Buffer**: `FileEditor.svelte` keeps the `documentSymbol` answer it last got for a client,

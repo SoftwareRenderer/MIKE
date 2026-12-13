@@ -49,8 +49,8 @@ func TestFilesChangedRecyclesOnlyTheDeclaredFileOfItsWorkspace(t *testing.T) {
 	changed.extension = ext
 	untouched := newSandboxClient(nil, "/ws/b", "go", ext.ID, map[string]string{})
 	untouched.extension = ext
-	m.clients[processKey("/ws/a", "go")] = changed
-	m.clients[processKey("/ws/b", "go")] = untouched
+	m.clients[ProcessKey("/ws/a", "go")] = changed
+	m.clients[ProcessKey("/ws/b", "go")] = untouched
 
 	for _, files := range [][]string{{"main.go"}, nil} {
 		if m.FilesChanged("/ws/a", files) {
@@ -67,13 +67,13 @@ func TestFilesChangedRecyclesOnlyTheDeclaredFileOfItsWorkspace(t *testing.T) {
 	if !changed.dead.Load() {
 		t.Error("the changed workspace's connection must be marked dead so its holders re-attach")
 	}
-	if _, ok := m.clients[processKey("/ws/a", "go")]; ok {
+	if _, ok := m.clients[ProcessKey("/ws/a", "go")]; ok {
 		t.Error("the recycled connection is still installed — its holders would reuse a server with the old graph")
 	}
 	if untouched.dead.Load() {
 		t.Error("another workspace's connection was ended — it did not change its project")
 	}
-	if _, ok := m.clients[processKey("/ws/b", "go")]; !ok {
+	if _, ok := m.clients[ProcessKey("/ws/b", "go")]; !ok {
 		t.Error("the untouched workspace lost its connection")
 	}
 }

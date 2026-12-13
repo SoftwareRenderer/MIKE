@@ -21,7 +21,7 @@ import (
 // extension sandbox a real GetOrCreate would have to start.
 func TestReleaseHandsTheConnectionBackOnlyToTheLastHolder(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: time.Hour}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	m.clients[key] = newSandboxClient(nil, "/work/tree", "go", "gopls", nil)
 
 	m.mu.Lock()
@@ -56,7 +56,7 @@ func TestReleaseHandsTheConnectionBackOnlyToTheLastHolder(t *testing.T) {
 // all.
 func TestIdleTTLRetiresTheServerNobodyHolds(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	m.clients[key] = newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 
 	m.Release("/work/tree", "go")
@@ -80,7 +80,7 @@ func TestIdleTTLRetiresTheServerNobodyHolds(t *testing.T) {
 // process ends, and that container is charged to the memory budget at its cap the whole time.
 func TestAConnectionNobodyEverHeldIsNeverRetired(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	fresh := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 
 	if stale, joined := m.installConnection(key, fresh, 0); stale != nil || joined != nil {
@@ -105,7 +105,7 @@ func TestAConnectionNobodyEverHeldIsNeverRetired(t *testing.T) {
 // reopen finds the server that loaded its project gone under it.
 func TestAHolderArrivingAfterAConnectionWasPublishedUnheld(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	installed := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 	m.installConnection(key, installed, 0) // published by a tool call, with no holder
 
@@ -134,7 +134,7 @@ func TestAHolderArrivingAfterAConnectionWasPublishedUnheld(t *testing.T) {
 // project, and must not find it gone a moment later.
 func TestIdleTTLIsCancelledByAHolder(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	installed := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 	m.clients[key] = installed
 
@@ -160,7 +160,7 @@ func TestIdleTTLIsCancelledByAHolder(t *testing.T) {
 // at that moment would fire at a connection the manager had already handed back.
 func TestCloseStopsPendingIdleRetirements(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, done: make(chan struct{}), idleTTL: time.Hour}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	sc := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 	m.clients[key] = sc
 
@@ -197,12 +197,12 @@ func TestSessionsUsingLockedCountsSessionsNotChannels(t *testing.T) {
 	}
 	h.clients[&websocket.Conn{}] = newSessionUsing(key, key, key) // three channels of one editor
 	h.clients[&websocket.Conn{}] = newSessionUsing(key)
-	h.clients[&websocket.Conn{}] = newSessionUsing(processKey("/other", "go"))
+	h.clients[&websocket.Conn{}] = newSessionUsing(ProcessKey("/other", "go"))
 
 	if got := h.sessionsUsingLocked(key); got != 2 {
 		t.Errorf("sessions using the workspace = %d, want 2 (channels a session subscribed do not add holders)", got)
 	}
-	if got := h.sessionsUsingLocked(processKey("/untouched", "typescript")); got != 0 {
+	if got := h.sessionsUsingLocked(ProcessKey("/untouched", "typescript")); got != 0 {
 		t.Errorf("sessions using an untouched workspace = %d, want 0", got)
 	}
 }
@@ -222,7 +222,7 @@ func newSessionUsing(workspaceKeys ...string) *ClientSession {
 func TestRetireDropsADeadConnectionOnce(t *testing.T) {
 	sm := extensions.NewExtensionSandboxManager(nil, nil, sandboxruntime.Boot{})
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, extSandbox: sm}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	m.clients[key] = newSandboxClient(nil, "/work/tree", "go", "gopls", nil)
 
 	m.retire(key, m.clients[key])
@@ -241,7 +241,7 @@ func TestRetireDropsADeadConnectionOnce(t *testing.T) {
 // that true, and it is also what keeps the winner's sandbox reference intact.
 func TestRetireLeavesTheConnectionThatTookItsPlaceAlone(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	installed := newSandboxClient(nil, "/work/tree", "go", "gopls", nil)
 	m.clients[key] = installed
 

@@ -31,7 +31,7 @@ type gateManager struct {
 	released map[string]chan struct{}
 	held     map[string]bool
 	releases int
-	replies  chan jsontext.Value
+	replies  chan ServerMessage
 	// initReplies mirrors the connection-level initialize answer the real manager carries.
 	initReplies map[string]jsontext.Value
 }
@@ -41,7 +41,7 @@ func newGateManager() *gateManager {
 		arrived:  map[string]chan struct{}{},
 		released: map[string]chan struct{}{},
 		held:     map[string]bool{},
-		replies:  make(chan jsontext.Value, 256),
+		replies:  make(chan ServerMessage, 256),
 	}
 }
 
@@ -206,12 +206,18 @@ func (m *gateManager) SendToServer(ctx context.Context, _ *LSPProcess, msg jsont
 	return nil
 }
 
-func (m *gateManager) ServerMessageCh() <-chan jsontext.Value { return m.replies }
+func (m *gateManager) ServerMessageCh() <-chan ServerMessage { return m.replies }
+
+// deliver hands the router one frame, stamped with the workspace whose server produced it, the way
+// the manager stamps every frame it forwards.
+func (m *gateManager) deliver(workspaceKey string, msg jsontext.Value) {
+	m.replies <- ServerMessage{WorkspaceKey: workspaceKey, Msg: msg}
+}
 
 func (m *gateManager) InitReply(workspacePath, language string) (jsontext.Value, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	reply, ok := m.initReplies[processKey(workspacePath, language)]
+	reply, ok := m.initReplies[ProcessKey(workspacePath, language)]
 	return reply, ok
 }
 
@@ -221,7 +227,7 @@ func (m *gateManager) RecordInitReply(workspacePath, language string, reply json
 	if m.initReplies == nil {
 		m.initReplies = make(map[string]jsontext.Value)
 	}
-	m.initReplies[processKey(workspacePath, language)] = reply
+	m.initReplies[ProcessKey(workspacePath, language)] = reply
 }
 
 func (m *gateManager) SandboxMemory(string, string) *types.LSPSandboxMemory {
@@ -229,7 +235,7 @@ func (m *gateManager) SandboxMemory(string, string) *types.LSPSandboxMemory {
 }
 
 // answer pushes one server response onto the stream the handler routes from.
-func (m *gateManager) answer(serverID any, result string) {
+func (m *gateManager) answer(workspaceKey string, serverID any, result string) {
 	// The id goes back as the JSON text the request carried: a language server echoes the id it was
 	// given, it does not retype it.
 	var id any = serverID
@@ -241,7 +247,7 @@ func (m *gateManager) answer(serverID any, result string) {
 		"id":      id,
 		"result":  map[string]any{"contents": result},
 	})
-	m.replies <- body
+	m.deliver(workspaceKey, body)
 }
 
 func methodOf(msg jsontext.Value) string {
@@ -311,7 +317,7 @@ func TestASlowRequestDoesNotHoldTheSocketBehindIt(t *testing.T) {
 
 	// The slow one is still owed its answer, under the id the browser asked with.
 	backendID := mgr.lastIDOf(t, "textDocument/hover")
-	mgr.answer(backendID, "answered at last")
+	mgr.answer(wsKey("/tmp/slow-hover-project"), backendID, "answered at last")
 	if got := client.receiveJSON(t); got.ID == nil || got.ID.String() != "1" || got.Error != nil {
 		t.Fatalf("the slow hover was answered as %+v, want id=1 with a result", got)
 	}
@@ -375,7 +381,7 @@ func TestRequestsStillQueuedAreAnsweredWhenTheWorkspaceIsDropped(t *testing.T) {
 	// Give the read loop a moment to hand all three to the queue.
 	time.Sleep(200 * time.Millisecond)
 
-	handler.dropWorkspace(processKey(workspace, "go"))
+	handler.dropWorkspace(ProcessKey(workspace, "go"))
 	mgr.release("textDocument/didOpen")
 
 	seen := map[string]bool{}
@@ -443,7 +449,7 @@ func TestAFullOutboundQueueEndsItsSessionAlone(t *testing.T) {
 		"method":  "window/logMessage",
 		"params":  map[string]any{"message": "still here"},
 	})
-	handler.routeNotification(notification)
+	handler.routeNotification(ServerMessage{WorkspaceKey: wsKey("/tmp/eager-reader-project"), Msg: notification})
 	if got := eager.receive(t); !strings.Contains(string(got), "still here") {
 		t.Fatalf("a slow reader starved the others: %s", got)
 	}
@@ -529,7 +535,7 @@ func TestACancelNamesTheRequestTheServerIsWorkingOn(t *testing.T) {
 
 	// The hover is owed its answer whatever was cancelled on the way.
 	mgr.release("textDocument/hover")
-	mgr.answer(backendID, "answered after the cancel")
+	mgr.answer(wsKey("/tmp/cancel-project"), backendID, "answered after the cancel")
 	if got := client.receiveJSON(t); got.ID == nil || got.ID.String() != "999" || got.Error != nil {
 		t.Fatalf("the hover was answered as %+v, want id=999 with a result", got)
 	}
