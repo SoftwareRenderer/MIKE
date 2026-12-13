@@ -19,15 +19,24 @@ It does **not** handle:
 4. **No Message Loss**: No component between the language server and the router discards messages.
 5. **Queued Writes**: Browser socket writes are always queued. If a queue is saturated, the socket is closed with `StatusTryAgainLater` rather than blocking.
 6. **ID Isolation**: Browser request IDs are remapped before being sent to the server to prevent ID collisions.
-7. **Channel Routing**: Every response must include a channel hint (`_ch`). `dispatchMessage` uses this hint to route the response to the correct listener.
-8. **Count-based Bounds**: Bounds in `backend/lsp` are defined as counts, not durations. Contexts handle the timing.
+7. **Channel Routing**: Every response must include a channel hint (`_ch`); `dispatchMessage` uses that
+   hint to route the response to the correct listener. A notification names no channel, so it is scoped by
+   workspace instead, and the scoping is the router's, not the browser's: `ExtensionLSPManager` stamps every
+   frame with the `ProcessKey` of the connection that produced it (`ServerMessage`), and `routeNotification`
+   delivers it only to the sessions holding that workspace. A `publishDiagnostics` body quotes the source text
+   of one workspace, and one browser socket carries the channels of several. `go test ./backend/lsp/
+   -run TestAServerNotification` is the claim.
+8. **Count-based Bounds**: Bounds in `backend/lsp` are defined as counts, not durations. Contexts handle the
+   timing. The two retirement holds are the exception by nature — a connection nobody holds (invariant 16) and
+   an entry nobody opens again (invariant 17) have no request for a context to cancel.
 9. **Hover Lifecycle**: The card's status line carries one sentence at a time: the plain wait, the
    server's own `$/progress` report while it works, or the refuser's own words when a request was refused.
    The browser invents no deadline — a wait ends when the request settles or when the client's request timer
-   (`LSP_REQUEST_TIMEOUT_MS`) rejects it. The first hover of a workspace costs gopls 4–5s: the setup
-   load begins at the first `didOpen` and finishes in about 4.5s, measured on a module of this size under
-   gVisor. A card that pronounced "did not answer" at 8s therefore spoke while the server was still
-   working. `remember` drops failed requests, so the next hover asks again.
+   (`LSP_REQUEST_TIMEOUT_MS`) rejects it. Nothing warms a server, so the first hover of a workspace pays the
+   container's boot as well as the server's load. That load alone costs gopls 4–5s: it begins at the first
+   `didOpen` and finishes in about 4.5s, measured on a module of this size under gVisor. A card that
+   pronounced "did not answer" at 8s therefore spoke while the server was still working. `remember` drops
+   failed requests, so the next hover asks again.
 10. **The Client Answers Its Obligations**: A language server that asks something of its client waits for
     the answer, so `window/workDoneProgress/create`, `client/registerCapability` and
     `client/unregisterCapability` are answered `result: null`. The client advertises `window.workDoneProgress`
@@ -57,11 +66,29 @@ It does **not** handle:
     initialized. `go test ./backend/lsp/ -run 'TestReopeningAFileDoesNotInitializeTheServerAgain|TestTheConnectionAnswersInitializeOnceForEveryConsumer'` is the claim.
 15. **An Entry Outlives Its Last Session**: The handler's entry carries the initialization state of its
     connection, so the last socket leaving detaches the entry — returning the registration's reference —
-    rather than dropping it, and a re-attach retakes the reference and reconciles the entry against the
+    rather than dropping it. A re-attach retakes the reference and reconciles the entry against the
     connection (`InitReply` is the truth). The forwarded `initialize` is written with the sending socket's
     cancellation stripped: closing that socket while the server loads must not open the gate for the next
-    editor to re-initialize a loading server, and its answer settles whoever queued. `go test
-    ./backend/lsp/ -run 'TestAnInitializeSurvivesItsEditorWhileTheServerLoads|TestRetriedInitializesQueueBehindTheLoad|TestAConnectionTheAgentInitializedAnswersAReattachedEditor'` is the claim.
+    editor to re-initialize a loading server, and its answer settles whoever queued. `go test ./backend/lsp/ -run 'TestAnInitializeSurvivesItsEditorWhileTheServerLoads|TestRetriedInitializesQueueBehindTheLoad|TestAConnectionTheAgentInitializedAnswersAReattachedEditor'` is the claim.
+16. **A Connection Nobody Ever Held Still Retires**: The agent's `lsp` tool attaches without a reference — it
+    has no lifetime to release one at, and holding one would keep every workspace's server alive forever. No
+    `Release` can arm such a connection's retirement, so its publication arms it, by its own emptiness
+    (`installConnection` → `armIdleLocked`), and a holder arriving later cancels it (`liveClient`). A
+    connection left behind is not idle: its extension container is charged to the memory budget at its cap, and
+    the supervisor has no victim among extension containers — `docs/sandbox-runtime.md → The memory budget`.
+    `go test ./backend/lsp/
+    -run 'TestAConnectionNobodyEverHeldIsNeverRetired|TestAHolderArrivingAfterAConnectionWasPublishedUnheld'` is
+    the claim.
+17. **A Detached Entry Is Reaped**: An entry outlives its last session (invariant 15) only while the manager
+    keeps its connection warm. Past that hold it is a writer goroutine, a queue and a cached answer nothing can
+    reach again, and a task worktree is a fresh key per task, so nothing else bounds them. The reap goes through
+    `dropWorkspaceLocked`, so a registration's reference is not handed back twice (invariant 13). It declines an
+    entry with an initialization in flight or queued — that entry is the only place the request and its queue
+    live — and asks again after another hold. A reaped entry is rebuilt by `lazyCreateWorkspace` and seeded from
+    the connection's `InitReply` (invariant 14), so dropping one costs a registration, never an answer. `go test
+    ./backend/lsp/
+    -run 'TestAWorkspaceNobodyOpensAgainIsNotServedForever|TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer|TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn'`
+    is the claim.
 
 ## Implementation
 
@@ -79,12 +106,24 @@ It does **not** handle:
   a request that arrives at an entry already gone is refused the same way. A turn that changed a declared
   `reload_files` file recycles the worktree's server through `FilesChanged`, which is how an editor open on
   that worktree comes to meet it. Both refusals carry `serverGoneCode`.
-- **Routing**: `routeServerMessage` distinguishes between answers (routed by ID to one session) and notifications (fanned out to all sessions using that workspace). A frame that is a request of the server's own is answered by `ExtensionLSPManager.answerServerRequest`, from `SendToServer`, `LSPRequest` and `forwardServerMessages` alike. It goes out over the bridge's `LSPWrite`, which waits for nothing: a reply carries an `id`, and the bridge's `send()` would otherwise wait for a response a reply never causes.
+- **Document Sync**: `ensureDocSync` reads the file with the size `OpenChecked` answered, and `readCapped`
+  refuses a body over the manager's per-document ceiling before reading it. That ceiling is the resolved file
+  limit, handed to `NewExtensionLSPManager` at startup; a manager built without it gets the default, never an
+  unlimited read. A refusal warns and the request goes unsynced, as a desynced document never refused a request.
+  What was sent is remembered in `sandboxClient.docs`, bounded per document and per connection, because the
+  connection outlives every document the workspace opened. An evicted document re-`didOpen`s: `decideDocSync`
+  reads an unknown URI as "never opened", so the cache is an optimisation and never a premise. `go test
+  ./backend/lsp/ -run Doc` is the claim.
+- **Routing**: `routeServerMessage` distinguishes between answers (routed by ID to one session) and notifications (delivered by `routeNotification` to the sessions holding the workspace the frame was stamped with, invariant 7). A frame that is a request of the server's own is answered by `ExtensionLSPManager.answerServerRequest`, from `SendToServer`, `LSPRequest` and `forwardServerMessages` alike. It goes out over the bridge's `LSPWrite`, which waits for nothing: a reply carries an `id`, and the bridge's `send()` would otherwise wait for a response a reply never causes.
 
 **Browser-side**:
 - **Multiplexing**: `lsp-connection-manager.ts` multiplexes all editor tabs over a single socket and manages channel bookkeeping.
-- **Server Progress**: the same manager keeps each channel's last `$/progress` report (`serverBusy`, `onServerBusyChange`). A report names no document, so it reaches every channel of the socket — the rule the LSP message tooltip already follows — and a card reads only the one for the workspace owning its document.
-- **Warm-Up**: `lsp-warmth.ts` opens one channel per language the project's own top-level files use, when the explorer mounts, and `didOpen`s one representative file per channel. The setup load rides the first `didOpen`, not `initialize`, so opening a document is what starts it (~4.5s, measured). One opened document loads the whole workspace: the first hover of a later file, in another package, measured 12ms once that load had finished. The warm copy cannot stale: `FileEditor` `didClose`s the URI before its plugin opens the current buffer, and the warm channel closes its own copy ahead of the channel release. Nothing awaits a warm-up, and the channels go back when the screen does.
+- **A Server Starts Where Something Consumes It**: the three asks are the editor's connect when a file is
+  open, the agent's `lsp` tool, and the turn diagnostics pass. A screen mount asks for nothing: the explorer
+  once opened one channel per language its top-level files used and `didOpen`ed a representative file, so a
+  card click booted a container and indexed a worktree nobody was reading. A slower first hover is what that
+  removal bought, and it is the accepted price.
+- **Server Progress**: the same manager keeps each channel's last `$/progress` report (`serverBusy`, `onServerBusyChange`). A report names no document, so it reaches every channel of the socket that uses that workspace (invariant 7) — the rule the LSP message tooltip already follows — and a card reads only the one for the workspace owning its document.
 - **Wait Logic**: `lsp-hover-actions.ts` decides what the status line says. `armWaitSentence` starts the clock after which a bare placeholder looks like a stall. `statusSentence` chooses refusal > server report > wait > placeholder, and `paintStatus` is the only writer of the line. `waits` remembers what to cancel when a card is abandoned. Caches are per-view and keyed by document offsets, meaning any edit clears the cache.
 - **One Ask Per Buffer**: `FileEditor.svelte` keeps the `documentSymbol` answer it last got for a client,
   file and buffer, and re-extracts from that. A request that came back empty is asked again when the server
@@ -101,7 +140,7 @@ It does **not** handle:
 
 ## Verification
 
-- `go test ./backend/lsp/`: Verifies ordering, exactly-once answering, cancel IDs, bounds, and which server frames are answered (`server_request_test.go`). `release_test.go` holds how long a connection an idle workspace may keep.
+- `go test ./backend/lsp/`: Verifies ordering, exactly-once answering, cancel IDs, bounds, and which server frames are answered (`server_request_test.go`). `release_test.go` holds how long a connection an idle workspace may keep, and `handler_recovery_test.go` holds the reaping of an entry nobody opens again.
 - `TestARequestOnADroppedWorkspaceIsRefusedAsAServerThatWentAway`,
   `TestARefusedInitializationAnswersEveryoneWaitingBehindIt`,
   `TestAnUnusableInitializationAnswerEndsTheWaitToo` and

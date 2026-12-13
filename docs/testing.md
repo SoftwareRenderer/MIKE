@@ -325,8 +325,13 @@ rm -rf /tmp/kanban-test-data /tmp/kanban-test-data-isolated /tmp/kanban-test-wor
 - The Pi agent adapter's unit tests live in `../MIKE-extensions/agent/pi` and are run there — they are **not** part of `./backend/... ./pkg/...`.
 - **A stream test floods only a subscription it waited for.** A frame sent before the server applies the subscription is buffered for that subscription's replay rather than delivered live. A replay trimmed to the connection's budget is a different decided behaviour: reported, connection kept (`TestStatsFrameOnAFullReplayKeepsTheConnectionOpen`). So `TestAConnectionThatMissedFramesIsEndedSoTheClientResyncs` waits on `awaitTaskSub` before its 200 frames. A connection's own first frame is the same proof from the wire. `docs/api-contract.md → The conversation is a window, not the thread`. On a machine pinned by eight busy loops the ungated shape fails about a fifth of its runs: `go test ./backend/stream/ -run TestAConnectionThatMissedFrames -count=200`.
 - **A run that ended is not a thread that is complete.** `failTask` persists the task with `execution_state = failed` and writes the `error` row afterwards, so a test that polls the state and then reads `GetTaskMessages` once can read between the two writes. It fails under load saying `no error row stored` while the roles it prints a moment later (a second read) include the row. Wait for the row as well as the state; `backend/exec`'s `TestLLMCrashMidTurnWithToolCallLeavesNoPartialTurn` does.
-- **`make check-race`'s `RACE_PKGS` is not the whole concurrency surface.** It omits `./backend/lsp/`, `./backend/term/` and `./backend/httputil/`, and the tests that need the detector live in those three.
-  `backend/lsp`'s `TestSecondInitializeDuringFirstResponseRouting` shows a lock-order bug only under `-race`: one `initialize` reaches the language server across an overlapping second one, and every client is answered with its own id.
+- **`make check-race`'s `RACE_PKGS` is not the whole concurrency surface.** It now carries `./backend/lsp/`:
+  its per-workspace writer goroutines and its two retirement timers are reached from callbacks that take the
+  same locks the editor's sockets do. `backend/lsp`'s
+  `TestSecondInitializeDuringFirstResponseRouting` shows a lock-order bug only under `-race`: one
+  `initialize` reaches the language server across an overlapping second one, and every client is answered with
+  its own id. It still omits `./backend/term/` and `./backend/httputil/`, and the tests that need the detector
+  live in those two.
   `backend/httputil`'s `TestKeepalive*` measure the pinger against the socket's one writer. It is serialised by the write mutex, never queues behind a held lock, and resumes when that lock is released.
   `backend/term`'s multi-client resize tests are the terminal's share. Run `-race` over any of them you touch.
 

@@ -72,34 +72,6 @@ func (s *Server) gitInContext(taskID, worktreePath string) (run func(args ...str
 	return func(args ...string) (string, error) { return wm.GitRunInDirOutput(worktreePath, args...) }, worktreePath, true
 }
 
-// readSized reads a body whose length was learned before the read — from a stat, or from `cat-file -s` —
-// into one buffer of that size plus the one byte that catches a source longer than it promised.
-// io.ReadAll cannot do this: it doubles a buffer up from nothing, so the read costs 2.3x the bytes it
-// returns. The contract is that a body longer than size is read to one byte past limit and left to the
-// caller's check: never a short read answered as a whole one, because a truncated file the editor can
-// save back is a corrupted file.
-func readSized(r io.Reader, size, limit int64) ([]byte, error) {
-	if size < 0 || size > limit {
-		// Nothing sized the read; grow, but stop one byte past the ceiling.
-		return io.ReadAll(io.LimitReader(r, limit+1))
-	}
-	buf := make([]byte, size+1)
-	n, err := io.ReadFull(r, buf)
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return buf[:n], nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	// The promised bytes plus one arrived, so the source grew since its size was taken. Read on to the
-	// byte past the ceiling and let the caller's check refuse the whole thing.
-	rest, err := io.ReadAll(io.LimitReader(r, limit-int64(n)+1))
-	if err != nil {
-		return nil, err
-	}
-	return append(buf[:n], rest...), nil
-}
-
 // gitBlobSize asks git for the size of the object a "<ref>:<path>" spec names, which is
 // the only way to cap a historical read before performing it. ok is false when git
 // cannot answer, and the caller then reads and caps the result: the probe is the

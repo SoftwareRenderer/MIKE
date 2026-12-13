@@ -8,6 +8,7 @@ vi.mock('$lib/api/lsp', () => ({
 }));
 
 import EditorFooter from '$lib/components/EditorFooter.svelte';
+import { t } from '$lib/i18n';
 import type { SandboxMemoryStats } from '$lib/types';
 
 function stats(overrides: Partial<SandboxMemoryStats> = {}): SandboxMemoryStats {
@@ -136,12 +137,16 @@ describe('EditorFooter LSP sandbox killed by the memory controller', () => {
     const statusValue = () => row('Status')?.querySelector('.lsp-tooltip-value') ?? null;
     const logValue = () => row('LSP Log')?.querySelector('.lsp-tooltip-log') ?? null;
 
+    // The extension name the kernel's record carries for a killed container. The expectation names the
+    // catalog key the sentence comes from, so a rewording cannot fail this and a wrong key can.
+    const OOM_NAME = 'Go Language Server (local copy)';
+
     // The recorded shape of GET /api/lsp/memory for a container the kernel killed at its limit.
     const killed = (overrides: Record<string, unknown> = {}) => ({
         ...stats({ running: false, memory_current_mb: 0 }),
         ended: true,
         oom_killed: true,
-        extension_name: 'Go Language Server (local copy)',
+        extension_name: OOM_NAME,
         ...overrides,
     });
 
@@ -149,8 +154,9 @@ describe('EditorFooter LSP sandbox killed by the memory controller', () => {
         fetchMock.mockResolvedValue(killed());
         renderFooter();
         await openTooltip();
-        await vi.waitFor(() => expect(statusValue()?.textContent).toContain('Go Language Server (local copy) exceeded its memory limit'));
-        expect(statusValue()?.textContent).toContain('Settings → Extensions');
+        await vi.waitFor(() =>
+            expect(statusValue()?.textContent).toBe(t('lsp.sandboxOOM', { name: OOM_NAME })),
+        );
         expect(statusValue()?.className).toContain('lsp-error');
     });
 
@@ -158,22 +164,26 @@ describe('EditorFooter LSP sandbox killed by the memory controller', () => {
         fetchMock.mockResolvedValue(killed());
         renderFooter();
         await openTooltip();
-        await vi.waitFor(() => expect(memoryValue()?.textContent).toBe('limit was 256 MB'));
+        await vi.waitFor(() =>
+            expect(memoryValue()?.textContent).toBe(t('lsp.sandboxMemoryLimitWas', { limit: 256 })),
+        );
     });
 
     it('repeats the verdict on the LSP Log row so it is not lost beside the status row', async () => {
         fetchMock.mockResolvedValue(killed());
         renderFooter();
         await openTooltip();
-        await vi.waitFor(() => expect(logValue()?.textContent).toContain('exceeded its memory limit'));
+        await vi.waitFor(() =>
+            expect(logValue()?.textContent).toBe(t('lsp.sandboxOOM', { name: OOM_NAME })),
+        );
     });
 
     it('says nothing about memory when the container stopped for another reason', async () => {
         fetchMock.mockResolvedValue({ ...killed({ oom_killed: false }) });
         renderFooter();
         await openTooltip();
-        await vi.waitFor(() => expect(memoryValue()?.textContent).toBe('Not running'));
-        expect(statusValue()?.textContent).toBe('Connected');
+        await vi.waitFor(() => expect(memoryValue()?.textContent).toBe(t('memory.notRunning')));
+        expect(statusValue()?.textContent).toBe(t('lsp.connected'));
         expect(logValue()).toBeNull();
     });
 
@@ -181,7 +191,9 @@ describe('EditorFooter LSP sandbox killed by the memory controller', () => {
         fetchMock.mockResolvedValue(killed({ memory_limit_mb: 0 }));
         renderFooter();
         await openTooltip();
-        await vi.waitFor(() => expect(statusValue()?.textContent).toBe('The Go Language Server (local copy) ran out of memory'));
+        await vi.waitFor(() =>
+            expect(statusValue()?.textContent).toBe(t('lsp.sandboxOOMUnbounded', { name: OOM_NAME })),
+        );
         expect(statusValue()?.textContent).not.toContain('0 MB');
     });
 });

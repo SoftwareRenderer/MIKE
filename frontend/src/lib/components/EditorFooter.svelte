@@ -41,7 +41,7 @@
     const lspSandboxOOM = $derived(!!lspSandboxStats?.ended && !!lspSandboxStats?.oom_killed);
     const lspOOMSentence = $derived.by(() => {
         if (!lspSandboxOOM) return '';
-        const name = lspSandboxStats?.extension_name || 'language server';
+        const name = lspSandboxStats?.extension_name || t('lsp.unknownExtensionName');
         return (lspSandboxStats?.memory_limit_mb ?? 0) > 0 ? t('lsp.sandboxOOM', { name }) : t('lsp.sandboxOOMUnbounded', { name });
     });
 

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -270,6 +271,9 @@ type workspaceState struct {
 	// detached is set when the last session left: the entry keeps its initialization state for the
 	// next editor, and the registration's reference is with the manager until a session returns.
 	detached bool
+	// reap is the retirement armed when the last session left and stopped when one comes back. Guarded
+	// by the handler's mutex, which its callback takes like any other caller's.
+	reap *time.Timer
 	// writes is the queue for the server's stdin. It is never closed: an enqueue onto a closed
 	// channel panics.
 	writes chan *writeJob
@@ -393,12 +397,22 @@ func (ws *workspaceState) awaitsInit(backendID string) bool {
 	return ws.pendingInitialize && backendID != "" && ws.initBackendID == backendID
 }
 
+// reapable reports whether the entry may be dropped: detached, with no initialization queued and none in
+// flight — such an entry is the only place those requests live. The forwarded request's id is recorded
+// only while one is in flight, so pendingInitialize covers it. Called with h.mu held, the declared order
+// for taking ws.mu.
+func (ws *workspaceState) reapable() bool {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	return ws.detached && !ws.pendingInitialize && len(ws.queuedInitialize) == 0
+}
+
 // label names the entry the way its log lines do.
 func (ws *workspaceState) label() string {
 	if ws.process == nil {
 		return "(no process)"
 	}
-	return processKey(ws.process.Workspace, ws.process.Language)
+	return ProcessKey(ws.process.Workspace, ws.process.Language)
 }
 
 // seedInit adopts an initialize answer the connection already gave. The connection outlives the entry:
@@ -595,7 +609,7 @@ type lspManager interface {
 	GetOrCreate(ctx context.Context, workspacePath, language string) (*LSPProcess, error)
 	Release(workspacePath, language string)
 	SendToServer(ctx context.Context, process *LSPProcess, msg jsontext.Value) error
-	ServerMessageCh() <-chan jsontext.Value
+	ServerMessageCh() <-chan ServerMessage
 	SandboxMemory(workspacePath, filePath string) *types.LSPSandboxMemory
 	// InitReply answers whether the workspace's connection has already been initialized and what it
 	// answered; RecordInitReply hands back the answer the handler's own initialize earned.
@@ -618,6 +632,9 @@ type LSPHandler struct {
 	maxQueuedInit     int
 	maxQueuedMessages int
 	maxQueuedFrames   int
+	// reapTTL is the hold armReapLocked applies to an entry its last session left; a test shortens it to
+	// watch an entry be reaped.
+	reapTTL time.Duration
 	// validateWorkspace restricts which workspace paths a client may subscribe to; nil means no
 	// restriction.
 	validateWorkspace func(workspace string) bool
@@ -640,6 +657,7 @@ func NewLSPHandler(reg lspRegistry, mgr lspManager) *LSPHandler {
 		maxQueuedInit:     DefaultMaxQueuedInitializes,
 		maxQueuedMessages: DefaultMaxQueuedMessages,
 		maxQueuedFrames:   DefaultMaxQueuedFrames,
+		reapTTL:           LSPIdleTTL,
 	}
 	h.wg.Add(1)
 	go h.serverMessageRouter()
@@ -658,7 +676,8 @@ func (h *LSPHandler) SetWorkspaceValidator(fn func(workspace string) bool) {
 // is answered rather than left.
 func (h *LSPHandler) Close() {
 	h.mu.Lock()
-	for key := range h.workspaces {
+	for key, ws := range h.workspaces {
+		h.stopReapLocked(ws)
 		h.dropWorkspaceLocked(key)
 	}
 	h.mu.Unlock()
@@ -751,6 +770,7 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 			if !ws.detach() {
 				continue // already detached: the reference is already back with the manager
 			}
+			h.armReapLocked(wk, ws)
 			if ws.process != nil {
 				h.manager.Release(ws.process.Workspace, ws.process.Language)
 			}
@@ -829,7 +849,7 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 
 	// The _lang hint picks which server answers; the path alone does not.
 	routingLang := lang
-	workspaceKey := processKey(workspace, routingLang)
+	workspaceKey := ProcessKey(workspace, routingLang)
 
 	if rpc.Method == initMethod && rpc.ID != nil {
 		h.handleInitialize(ctx, session, stripped, rpc.ID.String(), channelID, workspace, workspaceKey, file)
@@ -969,6 +989,14 @@ func (h *LSPHandler) reattach(ctx context.Context, ws *workspaceState, workspace
 	if !ws.clearDetached() {
 		// Another session re-attached while this one was spawning; its hold covers the entry.
 		h.manager.Release(workspacePath, language)
+		return
+	}
+	h.stopReap(ws)
+	if registered, ok := h.lookupWorkspace(ProcessKey(workspacePath, language)); !ok || registered != ws {
+		// The entry was reaped while the server was being taken; a dropped entry has no holder this
+		// reference belongs to, so it goes straight back.
+		h.manager.Release(workspacePath, language)
+		return
 	}
 	if reply, ok := h.manager.InitReply(workspacePath, language); ok {
 		ws.forceInit(reply)
@@ -1012,7 +1040,7 @@ func (h *LSPHandler) handleSubscription(ctx context.Context, session *ClientSess
 		return
 	}
 
-	workspaceKey := processKey(sub.Params.Workspace, cfg.Language)
+	workspaceKey := ProcessKey(sub.Params.Workspace, cfg.Language)
 
 	if existing, exists := h.lookupWorkspace(workspaceKey); exists {
 		h.reattach(ctx, existing, sub.Params.Workspace, cfg.Language)
@@ -1130,6 +1158,63 @@ func (h *LSPHandler) dropWorkspace(workspaceKey string) *workspaceState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.dropWorkspaceLocked(workspaceKey)
+}
+
+// reapTTLOrDefault is the hold a detached entry gets. A handler built without the constructor (a test)
+// gets the production hold rather than an instant reap.
+func (h *LSPHandler) reapTTLOrDefault() time.Duration {
+	if h.reapTTL > 0 {
+		return h.reapTTL
+	}
+	return LSPIdleTTL
+}
+
+// armReapLocked retires an entry its last session left. The manager retires the connection underneath it
+// on the same clock, and a task worktree is a fresh key per task, so nothing else bounds these entries.
+// The reference goes back through dropWorkspaceLocked's own detachment guard, so a reap and the detach
+// that armed it cannot hand the manager the same reference twice. Called with h.mu held; the callback
+// takes h.mu like any other caller's. See `docs/lsp-transport.md` invariant 17.
+func (h *LSPHandler) armReapLocked(workspaceKey string, ws *workspaceState) {
+	h.stopReapLocked(ws)
+	ws.reap = time.AfterFunc(h.reapTTLOrDefault(), func() { h.reapWhenDue(workspaceKey, ws) })
+}
+
+// reapWhenDue is the armed retirement's decision: drop the entry, or ask again after another hold. It
+// takes h.mu like any other caller's.
+func (h *LSPHandler) reapWhenDue(workspaceKey string, ws *workspaceState) {
+	h.mu.Lock()
+	if h.workspaces[workspaceKey] != ws {
+		// An editor came back to another entry, or this one is already gone.
+		h.mu.Unlock()
+		return
+	}
+	if !ws.reapable() {
+		// Its initialization is still being worked on. Ask again after another hold rather than leave
+		// the entry with no retirement armed once it settles.
+		h.armReapLocked(workspaceKey, ws)
+		h.mu.Unlock()
+		return
+	}
+	ws.reap = nil
+	h.mu.Unlock()
+	h.dropWorkspace(workspaceKey)
+	logging.For(logging.LSP).Infof("reaped the detached workspace=%s (the connection answers its initialization)", ws.label())
+}
+
+// stopReapLocked cancels a pending reap. Called with h.mu held.
+func (h *LSPHandler) stopReapLocked(ws *workspaceState) {
+	if ws.reap == nil {
+		return
+	}
+	ws.reap.Stop()
+	ws.reap = nil
+}
+
+// stopReap cancels a pending reap from outside the handler lock.
+func (h *LSPHandler) stopReap(ws *workspaceState) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stopReapLocked(ws)
 }
 
 // dropWorkspaceLocked is dropWorkspace with h.mu held, which the declared lock order allows. It is where a
@@ -1383,16 +1468,16 @@ func (h *LSPHandler) forwardRaw(ctx context.Context, session *ClientSession, msg
 }
 
 // routeServerMessage sends a message from a language server to the client that needs it: an answer goes
-// by its id to one session, a notification to every session holding that workspace.
-func (h *LSPHandler) routeServerMessage(serverMsg jsontext.Value) {
+// by its id to one session, a notification to every session holding the workspace that produced it.
+func (h *LSPHandler) routeServerMessage(serverMsg ServerMessage) {
 	var rpc JSONRPCMessage
-	if err := json.Unmarshal(serverMsg, &rpc); err != nil {
+	if err := json.Unmarshal(serverMsg.Msg, &rpc); err != nil {
 		logging.For(logging.LSP).Warnf("invalid server message: %v", err)
 		return
 	}
 
 	if rpc.ID != nil && rpc.Method == "" {
-		h.routeResponse(serverMsg, rpc.ID.String())
+		h.routeResponse(serverMsg.Msg, rpc.ID.String())
 		return
 	}
 
@@ -1409,22 +1494,24 @@ func (h *LSPHandler) routeServerMessage(serverMsg jsontext.Value) {
 	// Neither id nor method: usually a truncated body read during teardown.
 }
 
-// routeNotification delivers a server notification to every session with active workspaces; the
-// client-side dispatcher scopes it to the channels sharing that workspace.
-func (h *LSPHandler) routeNotification(serverMsg jsontext.Value) {
+// routeNotification delivers a server notification to the sessions holding the workspace its server
+// serves. The frame's own document means nothing to the delivery — a `$/progress` report names none — and
+// the client's dispatcher still picks which of that session's channels see it.
+func (h *LSPHandler) routeNotification(serverMsg ServerMessage) {
 	h.mu.Lock()
 	clients := make([]*ClientSession, 0, len(h.clients))
 	for _, s := range h.clients {
 		s.mu.Lock()
-		if len(s.activeWorkspaces) > 0 {
+		_, holds := s.activeWorkspaces[serverMsg.WorkspaceKey]
+		s.mu.Unlock()
+		if holds {
 			clients = append(clients, s)
 		}
-		s.mu.Unlock()
 	}
 	h.mu.Unlock()
 
 	for _, s := range clients {
-		s.deliver(serverMsg)
+		s.deliver(serverMsg.Msg)
 	}
 }
 

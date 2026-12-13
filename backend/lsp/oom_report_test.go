@@ -103,7 +103,7 @@ func TestAKilledLanguageServerNamesItsMemoryLimitNotAClosedConnection(t *testing
 	sm.SetWorkspaceDir(filepath.Dir(workspace))
 	defer sm.Close()
 
-	m := NewExtensionLSPManager(extStore, sm, oomProjects{workspace})
+	m := NewExtensionLSPManager(extStore, sm, oomProjects{workspace}, 0)
 	defer m.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

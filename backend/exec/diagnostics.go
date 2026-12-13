@@ -5,7 +5,6 @@ package exec
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"slices"
@@ -151,7 +150,7 @@ func groupByServerLanguage(registry *lsp.ExtensionRegistry, files []string) []la
 
 // turnLanguageServer is one language server shared by all files of that language in a pass. This prevents the server from being torn down between files.
 type turnLanguageServer struct {
-	sub       chan jsontext.Value
+	sub       chan lsp.ServerMessage
 	workspace string
 	language  string
 	cfg       *lsp.ServerConfig
@@ -374,9 +373,14 @@ func (p *diagnosticsPass) awaitPublishDiagnostics(ctx context.Context, srv *turn
 			return "", fileSilent
 		case <-graceC:
 			return "", fileUnloaded
-		case raw, ok := <-srv.sub:
+		case frame, ok := <-srv.sub:
 			if !ok {
 				return "", fileSilent
+			}
+			// The subscriber table spans every connection, so another task's worktree reports here too —
+			// and a publishDiagnostics body quotes that worktree's source text.
+			if frame.WorkspaceKey != lsp.ProcessKey(srv.workspace, srv.language) {
+				continue
 			}
 			var envelope struct {
 				Method string `json:"method"`
@@ -385,7 +389,7 @@ func (p *diagnosticsPass) awaitPublishDiagnostics(ctx context.Context, srv *turn
 					Diagnostics []LSPDiagnostic `json:"diagnostics"`
 				} `json:"params"`
 			}
-			if err := json.Unmarshal(raw, &envelope); err != nil {
+			if err := json.Unmarshal(frame.Msg, &envelope); err != nil {
 				continue
 			}
 			if envelope.Method != "textDocument/publishDiagnostics" || envelope.Params.URI != uri {

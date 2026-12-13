@@ -325,8 +325,10 @@ check: ## THE GATE: lint + archgate + docs-check + bridge-check + build + sandbo
 # because its silence-deadline test is a race test: repetition in the gate proves nothing the detector
 # does not prove in one pass. `./backend/auth/` is here because one pairing code paying for exactly one
 # registration is an invariant across ceremonies that run at the same moment, and its suite is a third of
-# a second.
-RACE_PKGS := ./backend/git/ ./backend/exec/ ./backend/server/ ./backend/stream/ ./backend/api/ ./backend/llama/ ./backend/mcp/ ./backend/auth/ ./pkg/logging/
+# a second. `./backend/lsp/` is here because its per-workspace writer goroutines and its two retirement
+# timers (the manager's idle hold, the handler's detached-entry reap) are reached from callbacks that take
+# the same locks the editor's sockets do.
+RACE_PKGS := ./backend/git/ ./backend/exec/ ./backend/server/ ./backend/stream/ ./backend/api/ ./backend/llama/ ./backend/mcp/ ./backend/auth/ ./pkg/logging/ ./backend/lsp/
 
 .PHONY: check-race
 check-race: ## -race over the executor/stream/terminal layers (~5min) — required for any concurrency change

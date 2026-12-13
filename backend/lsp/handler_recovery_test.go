@@ -15,13 +15,13 @@ import (
 
 // answerError pushes one server refusal onto the stream the handler routes from, under the id the request
 // was given.
-func (m *gateManager) answerError(serverID, message string) {
+func (m *gateManager) answerError(workspaceKey, serverID, message string) {
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      jsontext.Value(serverID),
 		"error":   map[string]any{"code": -32602, "message": message},
 	})
-	m.replies <- body
+	m.deliver(workspaceKey, body)
 }
 
 func sendInitializeTo(t *testing.T, c *testClient, id int, root string) {
@@ -55,7 +55,7 @@ func eventually(t *testing.T, what string, done func() bool) {
 // that answers before the second arrives would send it to the server instead of queueing it.
 func queuedInitializes(t *testing.T, h *LSPHandler, workspacePath string) int {
 	t.Helper()
-	ws, ok := h.lookupWorkspace(processKey(workspacePath, "go"))
+	ws, ok := h.lookupWorkspace(ProcessKey(workspacePath, "go"))
 	if !ok {
 		return -1
 	}
@@ -68,7 +68,7 @@ func queuedInitializes(t *testing.T, h *LSPHandler, workspacePath string) int {
 // reference back.
 func entryDetached(t *testing.T, h *LSPHandler, workspacePath string) bool {
 	t.Helper()
-	ws, ok := h.lookupWorkspace(processKey(workspacePath, "go"))
+	ws, ok := h.lookupWorkspace(ProcessKey(workspacePath, "go"))
 	return ok && ws.isDetached()
 }
 
@@ -152,7 +152,7 @@ func TestARefusedInitializationAnswersEveryoneWaitingBehindIt(t *testing.T) {
 		return queuedInitializes(t, handler, "/tmp/wt-init") == 1
 	})
 
-	mgr.answerError(mgr.lastIDOf(t, initMethod), refusal)
+	mgr.answerError(wsKey("/tmp/wt-init"), mgr.lastIDOf(t, initMethod), refusal)
 
 	owner := first.receiveJSON(t)
 	if owner.ID == nil || owner.ID.String() != "1" || owner.Error == nil {
@@ -199,7 +199,7 @@ func TestAnUnusableInitializationAnswerEndsTheWaitToo(t *testing.T) {
 		return queuedInitializes(t, handler, "/tmp/wt-empty") == 1
 	})
 
-	mgr.replies <- []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)
+	mgr.deliver(wsKey("/tmp/wt-empty"), []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 
 	if owner := first.receiveJSON(t); owner.Error != nil {
 		t.Fatalf("the initialize in flight was refused %+v, want its (empty) result", owner.Error)
@@ -253,7 +253,7 @@ func TestReopeningAFileDoesNotInitializeTheServerAgain(t *testing.T) {
 	first := subscribeClientDefault(t, url, workspace, "main.go")
 	sendInitializeTo(t, first, 1, workspace)
 	backendID := awaitSentMethodID(t, mgr, initMethod)
-	mgr.Deliver(mustMarshal(t, map[string]any{
+	mgr.Deliver(wsKey(workspace), mustMarshal(t, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      backendID,
 		"result": map[string]any{
@@ -336,7 +336,7 @@ func TestAnInitializeSurvivesItsEditorWhileTheServerLoads(t *testing.T) {
 	// The server finishes loading and answers — to a request whose session is gone. The entry it
 	// belonged to still waits on it.
 	mgr.release(initMethod)
-	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	mgr.deliver(wsKey(workspace), initCapabilities(mgr.lastIDOf(t, initMethod)))
 
 	receiveResponseFor(t, second, "2", 1)
 	if ready := second.receiveJSON(t); ready.Method != "$/lspReady" {
@@ -374,7 +374,7 @@ func TestRetriedInitializesQueueBehindTheLoad(t *testing.T) {
 	}
 
 	mgr.release(initMethod)
-	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	mgr.deliver(wsKey(workspace), initCapabilities(mgr.lastIDOf(t, initMethod)))
 	for _, id := range []string{"1", "2", "3"} {
 		receiveResponseFor(t, client, id, 1)
 	}
@@ -405,4 +405,167 @@ func TestAConnectionTheAgentInitializedAnswersAReattachedEditor(t *testing.T) {
 	if got := countSentMethods(mgr.SentMessages(), initMethod); got != 0 {
 		t.Errorf("%d initialize requests reached the language server, want 0 — the agent's handshake on the warm connection already answered it", got)
 	}
+}
+
+// entryReapArmed reports whether a workspace's entry carries a pending retirement.
+func entryReapArmed(t *testing.T, h *LSPHandler, workspacePath string) bool {
+	t.Helper()
+	ws, ok := h.lookupWorkspace(ProcessKey(workspacePath, "go"))
+	if !ok {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return ws.reap != nil
+}
+
+// TestAWorkspaceNobodyOpensAgainIsNotServedForever: past the manager's hold on its connection, a detached
+// entry is a writer goroutine, a queue and a cached answer nothing can reach again, and a task worktree is
+// a fresh key per task, so the entries accumulate. `docs/lsp-transport.md` invariant 17.
+func TestAWorkspaceNobodyOpensAgainIsNotServedForever(t *testing.T) {
+	const workspace = "/tmp/wt-reap"
+	mgr := newGateManager()
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	handler.reapTTL = 20 * time.Millisecond
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	client := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, client, 1, workspace)
+	mgr.waitUntilFinished(t, initMethod, "the initialize reached the server")
+	mgr.deliver(wsKey(workspace), initCapabilities(mgr.lastIDOf(t, initMethod)))
+	receiveResponseFor(t, client, "1", 1)
+
+	key := ProcessKey(workspace, "go")
+	ws, ok := handler.lookupWorkspace(key)
+	if !ok {
+		t.Fatal("the subscribed workspace has no entry")
+	}
+
+	_ = client.conn.CloseNow()
+	eventually(t, "the entry to detach from its last session", func() bool {
+		return entryDetached(t, handler, workspace)
+	})
+	eventually(t, "the detached entry to be reaped", func() bool {
+		_, ok := handler.lookupWorkspace(key)
+		return !ok
+	})
+
+	select {
+	case <-ws.quit:
+	default:
+		t.Error("the reaped entry's writer was never told to stop: its goroutine and its queue are still live")
+	}
+	if ws.enqueueWrite(&writeJob{}) {
+		t.Error("the reaped entry still takes messages for a server nobody is waiting on")
+	}
+	if got := mgr.releasesCount(); got != 1 {
+		t.Errorf("the manager's reference was handed back %d times, want the one the detach paid — a second is a count the next holder cannot see", got)
+	}
+}
+
+// TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer: the reap waits out the hold the manager keeps
+// the server for, so a file reopened inside it finds the same entry and the answer it holds — a server that
+// answered one initialize refuses the next (`docs/lsp-transport.md` invariant 14).
+func TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer(t *testing.T) {
+	const workspace = "/tmp/wt-reap-reattach"
+	mgr := newMockProcessManager()
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	handler.reapTTL = 300 * time.Millisecond
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	first := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, first, 1, workspace)
+	backendID := awaitSentMethodID(t, mgr, initMethod)
+	mgr.Deliver(wsKey(workspace), initCapabilities(backendID))
+	receiveResponseFor(t, first, "1", 1)
+
+	key := ProcessKey(workspace, "go")
+	ws, ok := handler.lookupWorkspace(key)
+	if !ok {
+		t.Fatal("the subscribed workspace has no entry")
+	}
+
+	_ = first.conn.CloseNow()
+	eventually(t, "the entry to detach from its last session", func() bool {
+		return entryDetached(t, handler, workspace)
+	})
+	if !entryReapArmed(t, handler, workspace) {
+		t.Error("a detached entry carries no retirement")
+	}
+
+	second := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, second, 2, workspace)
+	receiveResponseFor(t, second, "2", 1)
+
+	if got := countSentMethods(mgr.SentMessages(), initMethod); got != 1 {
+		t.Errorf("%d initialize requests reached the language server, want the 1 the first editor got; the reopen re-initialized a server that had already answered", got)
+	}
+	if again, ok := handler.lookupWorkspace(key); !ok || again != ws {
+		t.Error("the editor that came back did not find the entry that held the answer")
+	}
+	if entryReapArmed(t, handler, workspace) {
+		t.Error("the re-attach left a retirement armed against an entry its editor is using")
+	}
+	if mgr.ProcessCount() != 1 {
+		t.Errorf("the re-attached entry holds %d language servers, want the one it retakes on re-attach", mgr.ProcessCount())
+	}
+
+	time.Sleep(5 * handler.reapTTL)
+	if _, ok := handler.lookupWorkspace(key); !ok {
+		t.Error("the entry was reaped under the editor that re-attached to it")
+	}
+}
+
+// TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn: the entry is the only place the
+// in-flight request and its queue live, so dropping it leaves whoever queued unanswered.
+func TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn(t *testing.T) {
+	const workspace = "/tmp/wt-reap-loading"
+	mgr := newGateManager()
+	mgr.hold(initMethod)
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	handler.reapTTL = 20 * time.Millisecond
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	first := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, first, 1, workspace)
+	mgr.waitArrived(t, initMethod)
+
+	_ = first.conn.CloseNow()
+	eventually(t, "the reference to come back when the entry detached", func() bool {
+		return mgr.releasesCount() == 1
+	})
+
+	time.Sleep(10 * handler.reapTTL)
+	if _, ok := handler.lookupWorkspace(ProcessKey(workspace, "go")); !ok {
+		t.Fatal("the reaper took an entry while the server was still answering its initialization")
+	}
+
+	// The next editor of that workspace queues behind the request in flight, exactly as it would have
+	// had its predecessor's socket stayed open.
+	second := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, second, 2, workspace)
+	eventually(t, "the second initialize to queue behind the first", func() bool {
+		return queuedInitializes(t, handler, workspace) == 1
+	})
+	if got := mgr.sentCount(initMethod); got != 1 {
+		t.Errorf("%d initialize requests reached the language server, want 1", got)
+	}
+
+	mgr.release(initMethod)
+	mgr.deliver(wsKey(workspace), initCapabilities(mgr.lastIDOf(t, initMethod)))
+	receiveResponseFor(t, second, "2", 1)
+
+	// With the answer in, the entry is nothing but a writer and a cache again, and it goes on the next
+	// hold — the reap is not lost by having declined once.
+	_ = second.conn.CloseNow()
+	eventually(t, "the entry to detach from its last session", func() bool {
+		return entryDetached(t, handler, workspace)
+	})
+	eventually(t, "the entry to be reaped once its initialization had settled", func() bool {
+		_, ok := handler.lookupWorkspace(ProcessKey(workspace, "go"))
+		return !ok
+	})
 }

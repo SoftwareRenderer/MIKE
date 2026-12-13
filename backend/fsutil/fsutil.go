@@ -6,6 +6,7 @@ package fsutil
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,6 +138,33 @@ func OpenChecked(p string) (*os.File, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	return OpenVerified(p, before)
+}
+
+// ReadSized reads a body whose length was learned before the read — from a stat, or from `cat-file -s` —
+// into one buffer of that size plus the byte that catches a source longer than it promised. io.ReadAll
+// grows a buffer from nothing, so it costs several times the bytes it returns.
+//
+// A body over size is read to one byte past limit and returned that long for the caller to refuse, never
+// short as if it were whole: a truncated file an editor can save back is a corrupted file. A negative
+// size means nothing measured the body, so the read grows and stops one byte past the ceiling.
+func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
+	if size < 0 || size > limit {
+		return io.ReadAll(io.LimitReader(r, limit+1))
+	}
+	buf := make([]byte, size+1)
+	n, err := io.ReadFull(r, buf)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return buf[:n], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The promised bytes plus one arrived, so the source grew since its size was taken.
+	rest, err := io.ReadAll(io.LimitReader(r, limit-int64(n)+1))
+	if err != nil {
+		return nil, err
+	}
+	return append(buf[:n], rest...), nil
 }
 
 // ResolveSymlinks resolves every symlink in p. A path that does not exist yet resolves through its

@@ -24,7 +24,7 @@ func newToolTestExecutorWithMgr(t *testing.T, worktreePath string, exts ...*exte
 			t.Fatalf("Create extension %s: %v", ext.Name, err)
 		}
 	}
-	mgr := lsp.NewExtensionLSPManager(es, nil, s)
+	mgr := lsp.NewExtensionLSPManager(es, nil, s, 0)
 	appStreamMgr := newTestStreamMgr(t, s, nil)
 	return newTestExecutorWith(t, Deps{
 		Store:        s,

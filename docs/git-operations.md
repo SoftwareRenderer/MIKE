@@ -386,24 +386,37 @@ modification is refused here rather than half-handled.
 
 `(*WorktreeManager).TaskDiffBaseline(task)` (`backend/git/diff.go`) is the only way this repo names the ref a
 task's diff, commit list and diff stats are computed against. It reads the task, its project and its current
-thread, and returns one string. The chain is the commit pinned in `BaseCommit` at task start else `BaseRef`;
-the divergence point when that ref resolves to nothing; then the merge-base with the thread's branch when the
-thread was forked off the task branch. No caller composes those steps, and none takes a `baseRef` argument
-for a task diff — `GetDiffManifest(task)` and `WorktreeWatcher.Watch(taskID, projectID)` resolve it at
-compute time, because both outlive the moment they were told about the task. A request naming a head ref — a
-checkpoint's diff — asks the same method; only a caller's own `?base=` overrides it.
+thread, and returns one string. The chain is the commit pinned in `BaseCommit` at task start else the point
+where the task's branch left the branch `BaseRef` names. A name that resolves to nothing falls back to the
+divergence point, and a thread forked off the task branch takes the merge-base with the thread's branch. No
+caller composes those steps, and none takes a `baseRef` argument for a task diff — `GetDiffManifest(task)` and
+`WorktreeWatcher.Watch(taskID, projectID)` resolve it at compute time, because both outlive the moment they
+were told about the task. A request naming a head ref — a checkpoint's diff — asks the same method; only a
+caller's own `?base=` overrides it.
 
-A baseline chosen somewhere else is not an error anywhere: it is a diff that shows commits the task never
-made, under the stats of the comparison the panel actually ran. Two facts make that easy to reach. `BaseRef`
-is a branch, and merges move it. A fork moves the baseline again, mid-session, while a watch is live.
+A baseline chosen somewhere else is not an error anywhere: it is a diff that shows commits the task never made,
+under the stats of the comparison the panel actually ran. Two facts make that easy to reach. `BaseRef` is a
+branch, and merges move it — which is why the chain takes a *fork point* out of a name and never its tip. A row
+that never ran its own turn has no pinned commit to hold that tip still, so from it another task's merged work
+shows as this task's deletions, and work the tip already carries shows as no change. `EnsureParentBranch` gives
+a parent that never ran a turn a branch, so its subtasks have somewhere to merge. Its `BaseRef` came from the
+create dialog as a branch name, and no turn ever ran to pin it, so that parent is the row whose panel shows
+another task's deletions. A fork moves the baseline again, mid-session, while a watch is live.
+
+`BaseCommit` has one writer: the executor's start, through `pinBaselineAndWatch`. A row that never ran a turn
+of its own records none, and that empty value is what stops a deleted message or a thread switch from rewinding
+its worktree over what its subtasks merged (`TestMessageDeleteNeverRewindsAParentsSubtaskWork`).
 
 The one exception is a done task's canonical diff, which `stream.resolveDoneTaskBaseRef` pins to `BaseCommit`
 by contract. That comparison is immutable and backs the stored snapshot and the board's stats, so it does not
 follow the current thread; a checkpoint in the same forked task does, because it answers a different question
 — what this thread had changed by then.
 
-Tests: `backend/git/task_diff_baseline_test.go` — pinned commit against a moved branch, a deleted base ref,
-a forked thread, a thread that *is* the task branch. `backend/api/git_diff_identity_test.go`,
+Tests: `go test ./backend/git/ -run 'TaskDiffBaseline|ResolveTaskBaseline'` — pinned commit against a moved
+branch, a deleted base ref, a forked thread, a thread that *is* the task branch, and a live `base_ref` measured
+from its fork point, where the committed half is also what the card counts as work. The panel's own answer is
+`backend/server/divergence_baseline_test.go`, which reads `/diff` and refuses a manifest listing another task's
+file or naming a branch as its base. `backend/api/git_diff_identity_test.go`,
 `backend/stream/worktree_watcher_baseline_test.go` and `backend/api/checkpoint_diff_test.go` hold the routes
 that once got it wrong.
 

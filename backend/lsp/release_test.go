@@ -21,7 +21,7 @@ import (
 // extension sandbox a real GetOrCreate would have to start.
 func TestReleaseHandsTheConnectionBackOnlyToTheLastHolder(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: time.Hour}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	m.clients[key] = newSandboxClient(nil, "/work/tree", "go", "gopls", nil)
 
 	m.mu.Lock()
@@ -56,7 +56,7 @@ func TestReleaseHandsTheConnectionBackOnlyToTheLastHolder(t *testing.T) {
 // all.
 func TestIdleTTLRetiresTheServerNobodyHolds(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	m.clients[key] = newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 
 	m.Release("/work/tree", "go")
@@ -74,11 +74,65 @@ func TestIdleTTLRetiresTheServerNobodyHolds(t *testing.T) {
 	t.Error("the connection nobody holds was never retired: its sandbox reference is stranded")
 }
 
+// TestAConnectionNobodyEverHeldIsNeverRetired: the agent's `lsp` tool attaches with no reference, so no
+// Release can arm this connection's retirement. Left running, it keeps its bridge session and its sandbox
+// reference, and its container stays charged at its cap. `docs/lsp-transport.md` invariant 16.
+func TestAConnectionNobodyEverHeldIsNeverRetired(t *testing.T) {
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
+	key := ProcessKey("/work/tree", "go")
+	fresh := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
+
+	if stale, joined := m.installConnection(key, fresh, 0); stale != nil || joined != nil {
+		t.Fatalf("stale=%v joined=%v, want the free key taken by the fresh connection", stale, joined)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		m.mu.Lock()
+		_, ok := m.clients[key]
+		m.mu.Unlock()
+		if !ok {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Error("the connection nobody ever held is still up: its container withholds its cap from every task the budget admits")
+}
+
+// TestAHolderArrivingAfterAConnectionWasPublishedUnheld: the editor that opens a file cancels the
+// retirement a tool call's connection carries, as it cancels the one the last holder armed.
+func TestAHolderArrivingAfterAConnectionWasPublishedUnheld(t *testing.T) {
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
+	key := ProcessKey("/work/tree", "go")
+	installed := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
+	m.installConnection(key, installed, 0) // published by a tool call, with no holder
+
+	if m.liveClient(key, true) == nil {
+		t.Fatal("the file the editor opened found no server to take")
+	}
+
+	time.Sleep(200 * time.Millisecond)
+	m.mu.Lock()
+	_, ok := m.clients[key]
+	refs := installed.refs
+	idle := installed.idle
+	m.mu.Unlock()
+	if !ok {
+		t.Error("the holder that came back lost the server its workspace was published with")
+	}
+	if refs != 1 {
+		t.Errorf("refs = %d, want the one holder that came back", refs)
+	}
+	if idle != nil {
+		t.Error("the retirement the empty publication armed is still armed against a held connection")
+	}
+}
+
 // TestIdleTTLIsCancelledByAHolder: a file reopened within the TTL takes the server that already loaded the
 // project, and must not find it gone a moment later.
 func TestIdleTTLIsCancelledByAHolder(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	installed := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 	m.clients[key] = installed
 
@@ -104,7 +158,7 @@ func TestIdleTTLIsCancelledByAHolder(t *testing.T) {
 // at that moment would fire at a connection the manager had already handed back.
 func TestCloseStopsPendingIdleRetirements(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, done: make(chan struct{}), idleTTL: time.Hour}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	sc := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 	m.clients[key] = sc
 
@@ -141,12 +195,12 @@ func TestSessionsUsingLockedCountsSessionsNotChannels(t *testing.T) {
 	}
 	h.clients[&websocket.Conn{}] = newSessionUsing(key, key, key) // three channels of one editor
 	h.clients[&websocket.Conn{}] = newSessionUsing(key)
-	h.clients[&websocket.Conn{}] = newSessionUsing(processKey("/other", "go"))
+	h.clients[&websocket.Conn{}] = newSessionUsing(ProcessKey("/other", "go"))
 
 	if got := h.sessionsUsingLocked(key); got != 2 {
 		t.Errorf("sessions using the workspace = %d, want 2 (channels a session subscribed do not add holders)", got)
 	}
-	if got := h.sessionsUsingLocked(processKey("/untouched", "typescript")); got != 0 {
+	if got := h.sessionsUsingLocked(ProcessKey("/untouched", "typescript")); got != 0 {
 		t.Errorf("sessions using an untouched workspace = %d, want 0", got)
 	}
 }
@@ -166,7 +220,7 @@ func newSessionUsing(workspaceKeys ...string) *ClientSession {
 func TestRetireDropsADeadConnectionOnce(t *testing.T) {
 	sm := extensions.NewExtensionSandboxManager(nil, nil, sandboxruntime.Boot{})
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, extSandbox: sm}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	m.clients[key] = newSandboxClient(nil, "/work/tree", "go", "gopls", nil)
 
 	m.retire(key, m.clients[key])
@@ -185,7 +239,7 @@ func TestRetireDropsADeadConnectionOnce(t *testing.T) {
 // that true, and it is also what keeps the winner's sandbox reference intact.
 func TestRetireLeavesTheConnectionThatTookItsPlaceAlone(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	installed := newSandboxClient(nil, "/work/tree", "go", "gopls", nil)
 	m.clients[key] = installed
 

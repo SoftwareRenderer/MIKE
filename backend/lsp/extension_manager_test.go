@@ -219,7 +219,7 @@ func TestLookupExtensionByFile_Extensionless(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	// An extensionless file is answered with an error, not a panic.
 	if _, err := mgr.lookupExtensionByFile("/tmp/workspace/Makefile"); err == nil {
@@ -234,7 +234,7 @@ func TestNewExtensionLSPManager(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	if mgr == nil {
 		t.Fatal("NewExtensionLSPManager() = nil")
@@ -251,7 +251,7 @@ func TestExtensionLSPManager_GetOrCreate_NoExtension(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	_, err := mgr.GetOrCreate(t.Context(), "/tmp/workspace", "go")
 	if err == nil {
@@ -273,7 +273,7 @@ func TestExtensionLSPManager_GetOrCreate_ContextCancelled(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -301,21 +301,25 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	sub1 := mgr.Subscribe()
 	sub2 := mgr.Subscribe()
 
 	// A message of the kind SendToServer or notification forwarding broadcasts.
 	msg := jsontext.Value(`{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///tmp/test.go","diagnostics":[]}}`)
+	workspaceKey := ProcessKey("/tmp/test-project", "go")
 
-	mgr.broadcastToSubscribers(msg)
+	mgr.broadcastToSubscribers(workspaceKey, msg)
 
-	for i, ch := range []chan jsontext.Value{sub1, sub2} {
+	for i, ch := range []chan ServerMessage{sub1, sub2} {
 		select {
 		case received := <-ch:
-			if string(received) != string(msg) {
-				t.Errorf("subscriber %d: got %s, want %s", i+1, received, msg)
+			if string(received.Msg) != string(msg) {
+				t.Errorf("subscriber %d: got %s, want %s", i+1, received.Msg, msg)
+			}
+			if received.WorkspaceKey != workspaceKey {
+				t.Errorf("subscriber %d: stamped with workspace=%q, want %q", i+1, received.WorkspaceKey, workspaceKey)
 			}
 		case <-time.After(1 * time.Second):
 			t.Fatalf("subscriber %d: did not receive message", i+1)
@@ -325,7 +329,7 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 	mgr.Unsubscribe(sub1)
 
 	msg2 := jsontext.Value(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":1,"message":"test"}}`)
-	mgr.broadcastToSubscribers(msg2)
+	mgr.broadcastToSubscribers(workspaceKey, msg2)
 
 	// sub1's channel is closed, so it can receive nothing.
 	select {
@@ -339,8 +343,8 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 
 	select {
 	case received := <-sub2:
-		if string(received) != string(msg2) {
-			t.Errorf("subscriber 2: got %s, want %s", received, msg2)
+		if string(received.Msg) != string(msg2) {
+			t.Errorf("subscriber 2: got %s, want %s", received.Msg, msg2)
 		}
 	case <-time.After(1 * time.Second):
 		t.Fatal("subscriber 2: did not receive message")
@@ -368,7 +372,7 @@ func TestIsToolCallsEnabledForFile(t *testing.T) {
 		t.Fatalf("create typescript: %v", err)
 	}
 
-	mgr := NewExtensionLSPManager(store, nil, nil)
+	mgr := NewExtensionLSPManager(store, nil, nil, 0)
 
 	if mgr.IsToolCallsEnabledForFile("main.go") {
 		t.Error("IsToolCallsEnabledForFile(main.go) = true, want false (gopls tool calls disabled)")
@@ -464,7 +468,7 @@ func TestAdaptProjectMounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mgr := NewExtensionLSPManager(nil, nil, projStore)
+	mgr := NewExtensionLSPManager(nil, nil, projStore, 0)
 	const modPath = "/go/pkg/mod"
 	reserved := []types.SandboxMount{{HostPath: "/host/gomodcache", ContainerPath: modPath, Mode: "ro"}}
 
@@ -506,7 +510,7 @@ func TestAdaptProjectMounts(t *testing.T) {
 	}
 
 	// A mount the project never declared stays a nil answer, and so does no project store at all.
-	if got := NewExtensionLSPManager(nil, nil, nil).adaptProjectMounts(wsPath, "/mnt/flint", nil); got != nil {
+	if got := NewExtensionLSPManager(nil, nil, nil, 0).adaptProjectMounts(wsPath, "/mnt/flint", nil); got != nil {
 		t.Errorf("adaptProjectMounts(nil projects) = %v, want nil", got)
 	}
 	emptyStore, err := store.NewStore(filepath.Join(t.TempDir(), "empty.db"))
@@ -521,7 +525,7 @@ func TestAdaptProjectMounts(t *testing.T) {
 	if err := emptyStore.CreateProject(&types.Project{ID: "empty", Name: "empty", Path: emptyPath}); err != nil {
 		t.Fatal(err)
 	}
-	if got := NewExtensionLSPManager(nil, nil, emptyStore).adaptProjectMounts(emptyPath, "/mnt/empty", nil); got != nil {
+	if got := NewExtensionLSPManager(nil, nil, emptyStore, 0).adaptProjectMounts(emptyPath, "/mnt/empty", nil); got != nil {
 		t.Errorf("adaptProjectMounts(no mounts) = %v, want nil", got)
 	}
 
@@ -537,7 +541,7 @@ func sandboxMemoryManager(t *testing.T) *ExtensionLSPManager {
 	if err := es.Create(makeTestLSPExt("gopls", "go")); err != nil {
 		t.Fatalf("Create(gopls): %v", err)
 	}
-	return NewExtensionLSPManager(es, extensions.NewExtensionSandboxManager(extensions.NewRegistryClient(), es, sandboxruntime.Boot{}), nil)
+	return NewExtensionLSPManager(es, extensions.NewExtensionSandboxManager(extensions.NewRegistryClient(), es, sandboxruntime.Boot{}), nil, 0)
 }
 
 // TestExtensionLSPManager_SandboxMemory: the memory panel reads through the manager for whatever file
@@ -559,7 +563,7 @@ func TestExtensionLSPManager_SandboxMemory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mgr := sandboxMemoryManager(t)
 			if tc.attach {
-				mgr.clients[processKey(workspace, "go")] = newSandboxClient(nil, workspace, "go", "gopls", nil)
+				mgr.clients[ProcessKey(workspace, "go")] = newSandboxClient(nil, workspace, "go", "gopls", nil)
 			}
 			stats := mgr.SandboxMemory(workspace, filepath.Join(workspace, tc.file))
 			if stats == nil {

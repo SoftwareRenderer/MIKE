@@ -15,8 +15,8 @@ type lspManager interface {
 	Release(workspacePath, language string)
 	EnsureInitialized(ctx context.Context, workspacePath string, cfg *lsp.ServerConfig) error
 	SyncDocument(ctx context.Context, workspacePath, filePath string, cfg *lsp.ServerConfig) (string, bool, error)
-	Subscribe() chan jsontext.Value
-	Unsubscribe(ch chan jsontext.Value)
+	Subscribe() chan lsp.ServerMessage
+	Unsubscribe(ch chan lsp.ServerMessage)
 	IsToolCallsEnabledForFile(filePath string) bool
 	LSPRequest(ctx context.Context, workspacePath, filePath, method string, params any) (jsontext.Value, error)
 	// FilesChanged ends the language-server connections of this workspace whose
