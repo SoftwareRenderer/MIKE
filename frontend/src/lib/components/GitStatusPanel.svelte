@@ -1789,13 +1789,16 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         font-family: var(--font-mono);
-        flex-shrink: 0;
+        flex: 0 1 auto;
+        min-width: 0;
     }
+    /* The secondary half of the row: the larger factor makes the folder path give way first,
+       so a long name ellipsizes instead of pushing the letter out of a clipped row. */
     .changes-file-folder {
         color: var(--color-text-tertiary);
         opacity: 0.6;
         font-family: var(--font-mono);
-        flex: 1;
+        flex: 1 3 auto;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1803,11 +1806,14 @@
         text-align: right;
         padding: 0 6px;
     }
+    /* `margin-left: auto` is what makes one column: a top-level path has no folder span left
+       to grow and push the letter right. `review-changes-badge-column.spec.ts` measures it. */
     .changes-file-badge {
         font-size: var(--text-xs);
         font-weight: 700;
         font-family: var(--font-mono);
-        flex-shrink: 0;
+        flex: 0 0 auto;
+        margin-left: auto;
         width: 1.5rem;
         text-align: center;
         user-select: none;

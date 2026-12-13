@@ -412,3 +412,86 @@ const parsedDoneDiffBody = {
     untracked: [],
     short_stat: '1 file changed',
 };
+
+// The mirror is what an open draws when it has no read, and a read only ever widens it — so a row the
+// server deleted has to leave the mirror with the delete.
+describe('a deleted row and the conversation mirror', () => {
+    const noteRow = {
+        id: 'note-1', task_id: 't1', thread_id: '', role: 'system', kind: 'memory_resumed', severity: 'info',
+        content: 'Memory freed up, so the task resumed automatically', created_at: '2026-01-01T00:00:00Z',
+    };
+
+    async function seedMirror(storage: typeof import('$lib/storage'), rows: Array<{ id: string }>) {
+        await storage.setBoardCache(storage.messagesCacheKey('p1', 't1'), { messages: rows, hasMore: false, before: '' });
+    }
+
+    async function mirroredIds(storage: typeof import('$lib/storage')) {
+        const cached = await storage.getBoardCache<any>(storage.messagesCacheKey('p1', 't1'));
+        return (cached?.messages ?? []).map((m: any) => m.id);
+    }
+
+    it('takes a dismissed row out of the mirror, so the read that follows has nothing to write back', async () => {
+        const storage = await import('$lib/storage');
+        await seedMirror(storage, [noteRow, ...messages]);
+        mockResolvedFetch({}, windowHeaders);
+
+        const { deleteTaskMessage } = await import('$lib/api/tasks');
+        await deleteTaskMessage('p1', 't1', 'note-1');
+        expect(await mirroredIds(storage)).toEqual(['m1', 'm2']);
+
+        // The widening merge is what makes a leftover permanent: it prepends every row the fresh window lacks.
+        mockResolvedFetch(messages, windowHeaders);
+        const { getTaskMessages } = await import('$lib/api/tasks');
+        await getTaskMessages('p1', 't1');
+        await vi.waitFor(async () => {
+            expect(await mirroredIds(storage)).toEqual(['m1', 'm2']);
+        });
+    });
+
+    it("takes the dismissed row's full copy with the row", async () => {
+        const storage = await import('$lib/storage');
+        await seedMirror(storage, [noteRow, ...messages]);
+        const fullKey = storage.messageFullCacheKey('p1', 't1', 'note-1');
+        await storage.setBoardCache(fullKey, { ...noteRow, reasoning_content: 'held back from the window' });
+
+        const { deleteTaskMessage } = await import('$lib/api/tasks');
+        await deleteTaskMessage('p1', 't1', 'note-1');
+
+        expect(await storage.getBoardCache(fullKey)).toBeNull();
+    });
+
+    it('cuts the mirrored tail when a message and the turns after it go', async () => {
+        const storage = await import('$lib/storage');
+        await seedMirror(storage, [noteRow, ...messages]);
+        mockResolvedFetch({}, windowHeaders);
+
+        const { deleteTaskMessagesAfter } = await import('$lib/api/tasks');
+        await deleteTaskMessagesAfter('p1', 't1', 'm1');
+
+        expect(await mirroredIds(storage)).toEqual(['note-1']);
+    });
+
+    it('keeps no mirror when it cannot tell which side of the cut its rows sit on', async () => {
+        // The named row is absent, so the rows held are either all below the cut or none of them are.
+        const storage = await import('$lib/storage');
+        await seedMirror(storage, messages);
+        mockResolvedFetch({}, windowHeaders);
+
+        const { deleteTaskMessagesAfter } = await import('$lib/api/tasks');
+        await deleteTaskMessagesAfter('p1', 't1', 'long-gone');
+
+        expect(await storage.getBoardCache(storage.messagesCacheKey('p1', 't1'))).toBeNull();
+    });
+
+    it('replays a queued dismissal into the mirror when the server takes it', async () => {
+        const storage = await import('$lib/storage');
+        await seedMirror(storage, [noteRow, ...messages]);
+        const { enqueueAction, flushQueueNow } = await import('$lib/api/queue');
+        await enqueueAction({ type: 'deleteTaskMessage', params: { projectId: 'p1', taskId: 't1', messageId: 'note-1' } });
+        mockResolvedFetch({}, windowHeaders);
+
+        await flushQueueNow();
+
+        expect(await mirroredIds(storage)).toEqual(['m1', 'm2']);
+    });
+});
