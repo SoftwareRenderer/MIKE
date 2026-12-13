@@ -74,10 +74,9 @@ func TestIdleTTLRetiresTheServerNobodyHolds(t *testing.T) {
 	t.Error("the connection nobody holds was never retired: its sandbox reference is stranded")
 }
 
-// TestAConnectionNobodyEverHeldIsNeverRetired: the agent's `lsp` tool attaches with no reference — a tool
-// call has no lifetime to release one at — so the connection it published has no holder left to start its
-// retirement. Unarmed, it keeps its bridge session and its ExtensionSandboxManager reference until the
-// process ends, and that container is charged to the memory budget at its cap the whole time.
+// TestAConnectionNobodyEverHeldIsNeverRetired: the agent's `lsp` tool attaches with no reference, so no
+// Release can arm this connection's retirement. Left running, it keeps its bridge session and its sandbox
+// reference, and its container stays charged at its cap. `docs/lsp-transport.md` invariant 16.
 func TestAConnectionNobodyEverHeldIsNeverRetired(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
 	key := ProcessKey("/work/tree", "go")
@@ -100,9 +99,8 @@ func TestAConnectionNobodyEverHeldIsNeverRetired(t *testing.T) {
 	t.Error("the connection nobody ever held is still up: its container withholds its cap from every task the budget admits")
 }
 
-// TestAHolderArrivingAfterAConnectionWasPublishedUnheld: the retirement a tool call's connection carries is
-// cancelled by the editor that opens the file, exactly as the one the last holder armed is — otherwise the
-// reopen finds the server that loaded its project gone under it.
+// TestAHolderArrivingAfterAConnectionWasPublishedUnheld: the editor that opens a file cancels the
+// retirement a tool call's connection carries, as it cancels the one the last holder armed.
 func TestAHolderArrivingAfterAConnectionWasPublishedUnheld(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
 	key := ProcessKey("/work/tree", "go")

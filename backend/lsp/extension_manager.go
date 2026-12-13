@@ -96,8 +96,7 @@ type ExtensionLSPManager struct {
 	subMu       sync.Mutex
 	// idleTTL is LSPIdleTTL, held here so a test can watch a connection retire.
 	idleTTL time.Duration
-	// docSyncBytes is the largest document one sync reads and hands to a language server, decided once
-	// at startup. Zero is "not given", not "unlimited": docSyncLimit() falls to the default ceiling.
+	// docSyncBytes is the largest document one sync reads, decided once at startup; see docSyncLimit().
 	docSyncBytes int64
 }
 
@@ -116,9 +115,7 @@ type sandboxClient struct {
 	initMu      sync.Mutex
 	initialized bool
 	initReply   jsontext.Value
-	// docs is what the connection remembers of the documents it synced, so an on-disk change can go out
-	// as didChange; a language server watches nothing. It is bounded because the connection outlives
-	// every document an editor opened in it.
+	// docs is what this connection last sent per document, so an on-disk change can go out as didChange.
 	docs docCache
 	// refs counts the holders (the editor WebSocket, a diagnostics pass). A tool call is not counted,
 	// because a tool call must not pin a server forever.
@@ -291,12 +288,8 @@ type projectPaths interface {
 }
 
 // NewExtensionLSPManager returns a manager with no connections and its message channel ready.
-// docSyncBytes is the largest document one sync reads, from the resolved file limit; zero is "not
-// given", not "unlimited", and takes the default ceiling so a hand-built manager is never unlimited.
+// docSyncBytes is the resolved file limit; zero means it was not given, and takes the default ceiling.
 func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *extensions.ExtensionSandboxManager, projects projectPaths, docSyncBytes int64) *ExtensionLSPManager {
-	if docSyncBytes <= 0 {
-		docSyncBytes = startup.DefaultFileSizeLimitBytes
-	}
 	return &ExtensionLSPManager{
 		extStore:     extStore,
 		extSandbox:   extSandbox,
@@ -311,8 +304,8 @@ func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *ext
 }
 
 // ServerMessage is one frame from a language server, stamped with the ProcessKey of the connection that
-// produced it. The stamp is what lets a receiver scope a delivery: a frame that crossed to another
-// goroutine without it can only be shown to everyone, and a publishDiagnostics body quotes source text.
+// produced it. Without the stamp a receiver can only show the frame to everyone, and a publishDiagnostics
+// body quotes the source text of one workspace.
 type ServerMessage struct {
 	WorkspaceKey string
 	Msg          jsontext.Value
@@ -572,8 +565,8 @@ func (m *ExtensionLSPManager) installConnection(workspaceKey string, client *san
 	}
 	m.clients[workspaceKey] = client
 	if refs == 0 {
-		// A connection published with no holder has no Release coming to arm its retirement, so its own
-		// emptiness arms it. liveClient() cancels it when a holder arrives.
+		// No holder is coming to Release this connection, so its own emptiness arms its retirement;
+		// liveClient() cancels it when a holder arrives.
 		m.armIdleLocked(workspaceKey, client)
 	}
 	return existing, nil
@@ -1322,39 +1315,25 @@ func readDocForSync(workspacePath, filePath string, limit int64) (string, error)
 	return string(content), nil
 }
 
-// readCapped reads a body whose length was learned before the read — OpenChecked's stat — into one buffer
-// of that size plus the one byte that catches a source longer than it promised. io.ReadAll cannot do this:
-// it doubles a buffer up from nothing, so the read costs 2.3x the bytes it returns. A body its own size
-// already called too large is refused before a byte of it is read.
+// readCapped reads one document for a sync and never hands back a body over the ceiling. fsutil.ReadSized
+// reads it: the size the stat promised is checked before a byte is read, and the bytes that arrived are
+// checked after.
 func readCapped(r io.Reader, size, limit int64, name string) ([]byte, error) {
 	if size < 0 || size > limit {
 		return nil, fmt.Errorf("%s is %d bytes, over the %d byte limit for one document sync", name, size, limit)
 	}
-	buf := make([]byte, size+1)
-	n, err := io.ReadFull(r, buf)
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return buf[:n], nil
-	}
+	body, err := fsutil.ReadSized(r, size, limit)
 	if err != nil {
 		return nil, err
 	}
-	// The promised bytes plus one arrived, so the file grew since its size was taken. Read on to the byte
-	// past the ceiling, which is what the check below refuses on.
-	rest, err := io.ReadAll(io.LimitReader(r, limit-int64(n)+1))
-	if err != nil {
-		return nil, err
-	}
-	body := append(buf[:n], rest...)
 	if int64(len(body)) > limit {
 		return nil, fmt.Errorf("%s grew past the %d byte limit for one document sync", name, limit)
 	}
 	return body, nil
 }
 
-// What one connection remembers of the documents it synced, in bytes rather than in documents: an entry
-// costs a whole file body, and the connection lives as long as the workspace's server, which is longer
-// than any one document was open. An entry that goes is re-`didOpen`ed, never answered from stale text —
-// decideDocSync reads an unknown URI as "never opened", so correctness does not depend on this cache.
+// The cache is bounded in bytes rather than in documents: one entry costs a whole file body, and the
+// connection outlives every document an editor opened in it.
 const (
 	maxSyncedDocBytes  int64 = 1 << 20
 	maxSyncedDocsBytes int64 = 8 << 20
@@ -1367,9 +1346,10 @@ type docEntry struct {
 	version int
 }
 
-// docCache is the text a connection last sent per URI, least recently synced at the front. The three
-// facts about a URI — that it was opened, what was sent, at which version — are one entry, so an eviction
-// cannot leave the maps disagreeing about a document.
+// docCache is the text a connection last sent per URI, least recently synced at the front. A language
+// server watches nothing, so this is how an on-disk change becomes a didChange. It is an optimisation and
+// never a premise: decideDocSync reads an unknown URI as "never opened", so an evicted document is
+// re-`didOpen`ed rather than answered from stale text.
 type docCache struct {
 	mu    sync.Mutex
 	nodes map[string]*list.Element // URI → its node in order
@@ -1455,8 +1435,8 @@ func (m *ExtensionLSPManager) ensureDocSync(ctx context.Context, sc *sandboxClie
 	return true, nil
 }
 
-// docSyncLimit is the ceiling one document sync reads. A manager built without the constructor (a test)
-// gets the default ceiling, never an unlimited read.
+// docSyncLimit is the ceiling one document sync reads. Zero is "not given", not "unlimited": a manager
+// built without the constructor (a test) gets the default ceiling, never an unlimited read.
 func (m *ExtensionLSPManager) docSyncLimit() int64 {
 	if m.docSyncBytes > 0 {
 		return m.docSyncBytes

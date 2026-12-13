@@ -377,8 +377,8 @@ func (p *diagnosticsPass) awaitPublishDiagnostics(ctx context.Context, srv *turn
 			if !ok {
 				return "", fileSilent
 			}
-			// The subscriber table is shared by every connection, so another task's worktree reports
-			// here too — and a publishDiagnostics body quotes that worktree's source text.
+			// The subscriber table spans every connection, so another task's worktree reports here too —
+			// and a publishDiagnostics body quotes that worktree's source text.
 			if frame.WorkspaceKey != lsp.ProcessKey(srv.workspace, srv.language) {
 				continue
 			}

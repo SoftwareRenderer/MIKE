@@ -26,14 +26,17 @@ It does **not** handle:
    delivers it only to the sessions holding that workspace. A `publishDiagnostics` body quotes the source text
    of one workspace, and one browser socket carries the channels of several. `go test ./backend/lsp/
    -run TestAServerNotification` is the claim.
-8. **Count-based Bounds**: Bounds in `backend/lsp` are defined as counts, not durations. Contexts handle the timing.
+8. **Count-based Bounds**: Bounds in `backend/lsp` are defined as counts, not durations. Contexts handle the
+   timing. The two retirement holds are the exception by nature — a connection nobody holds (invariant 16) and
+   an entry nobody opens again (invariant 17) have no request for a context to cancel.
 9. **Hover Lifecycle**: The card's status line carries one sentence at a time: the plain wait, the
    server's own `$/progress` report while it works, or the refuser's own words when a request was refused.
    The browser invents no deadline — a wait ends when the request settles or when the client's request timer
-   (`LSP_REQUEST_TIMEOUT_MS`) rejects it. The first hover of a workspace costs gopls 4–5s: the setup
-   load begins at the first `didOpen` and finishes in about 4.5s, measured on a module of this size under
-   gVisor. A card that pronounced "did not answer" at 8s therefore spoke while the server was still
-   working. `remember` drops failed requests, so the next hover asks again.
+   (`LSP_REQUEST_TIMEOUT_MS`) rejects it. Nothing warms a server, so the first hover of a workspace pays the
+   container's boot as well as the server's load. That load alone costs gopls 4–5s: it begins at the first
+   `didOpen` and finishes in about 4.5s, measured on a module of this size under gVisor. A card that
+   pronounced "did not answer" at 8s therefore spoke while the server was still working. `remember` drops
+   failed requests, so the next hover asks again.
 10. **The Client Answers Its Obligations**: A language server that asks something of its client waits for
     the answer, so `window/workDoneProgress/create`, `client/registerCapability` and
     `client/unregisterCapability` are answered `result: null`. The client advertises `window.workDoneProgress`
@@ -111,10 +114,15 @@ It does **not** handle:
   connection outlives every document the workspace opened. An evicted document re-`didOpen`s: `decideDocSync`
   reads an unknown URI as "never opened", so the cache is an optimisation and never a premise. `go test
   ./backend/lsp/ -run Doc` is the claim.
-- **Routing**: `routeServerMessage` distinguishes between answers (routed by ID to one session) and notifications (fanned out to all sessions using that workspace). A frame that is a request of the server's own is answered by `ExtensionLSPManager.answerServerRequest`, from `SendToServer`, `LSPRequest` and `forwardServerMessages` alike. It goes out over the bridge's `LSPWrite`, which waits for nothing: a reply carries an `id`, and the bridge's `send()` would otherwise wait for a response a reply never causes.
+- **Routing**: `routeServerMessage` distinguishes between answers (routed by ID to one session) and notifications (delivered by `routeNotification` to the sessions holding the workspace the frame was stamped with, invariant 7). A frame that is a request of the server's own is answered by `ExtensionLSPManager.answerServerRequest`, from `SendToServer`, `LSPRequest` and `forwardServerMessages` alike. It goes out over the bridge's `LSPWrite`, which waits for nothing: a reply carries an `id`, and the bridge's `send()` would otherwise wait for a response a reply never causes.
 
 **Browser-side**:
 - **Multiplexing**: `lsp-connection-manager.ts` multiplexes all editor tabs over a single socket and manages channel bookkeeping.
+- **A Server Starts Where Something Consumes It**: the three asks are the editor's connect when a file is
+  open, the agent's `lsp` tool, and the turn diagnostics pass. A screen mount asks for nothing: the explorer
+  once opened one channel per language its top-level files used and `didOpen`ed a representative file, so a
+  card click booted a container and indexed a worktree nobody was reading. A slower first hover is what that
+  removal bought, and it is the accepted price.
 - **Server Progress**: the same manager keeps each channel's last `$/progress` report (`serverBusy`, `onServerBusyChange`). A report names no document, so it reaches every channel of the socket that uses that workspace (invariant 7) — the rule the LSP message tooltip already follows — and a card reads only the one for the workspace owning its document.
 - **Wait Logic**: `lsp-hover-actions.ts` decides what the status line says. `armWaitSentence` starts the clock after which a bare placeholder looks like a stall. `statusSentence` chooses refusal > server report > wait > placeholder, and `paintStatus` is the only writer of the line. `waits` remembers what to cancel when a card is abandoned. Caches are per-view and keyed by document offsets, meaning any edit clears the cache.
 - **One Ask Per Buffer**: `FileEditor.svelte` keeps the `documentSymbol` answer it last got for a client,
@@ -132,7 +140,7 @@ It does **not** handle:
 
 ## Verification
 
-- `go test ./backend/lsp/`: Verifies ordering, exactly-once answering, cancel IDs, bounds, and which server frames are answered (`server_request_test.go`). `release_test.go` holds how long a connection an idle workspace may keep.
+- `go test ./backend/lsp/`: Verifies ordering, exactly-once answering, cancel IDs, bounds, and which server frames are answered (`server_request_test.go`). `release_test.go` holds how long a connection an idle workspace may keep, and `handler_recovery_test.go` holds the reaping of an entry nobody opens again.
 - `TestARequestOnADroppedWorkspaceIsRefusedAsAServerThatWentAway`,
   `TestARefusedInitializationAnswersEveryoneWaitingBehindIt`,
   `TestAnUnusableInitializationAnswerEndsTheWaitToo` and

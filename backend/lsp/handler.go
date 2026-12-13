@@ -397,14 +397,14 @@ func (ws *workspaceState) awaitsInit(backendID string) bool {
 	return ws.pendingInitialize && backendID != "" && ws.initBackendID == backendID
 }
 
-// reapable reports whether the entry may be dropped: detached, and with nothing waiting on an
-// initialization. An entry with one in flight or queued is the only place those requests live, and the
-// answer to the one in flight settles all of them. Called with h.mu held, which is the documented order
+// reapable reports whether the entry may be dropped: detached, with no initialization queued and none in
+// flight — such an entry is the only place those requests live. The forwarded request's id is recorded
+// only while one is in flight, so pendingInitialize covers it. Called with h.mu held, the declared order
 // for taking ws.mu.
 func (ws *workspaceState) reapable() bool {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	return ws.detached && !ws.pendingInitialize && ws.initBackendID == "" && len(ws.queuedInitialize) == 0
+	return ws.detached && !ws.pendingInitialize && len(ws.queuedInitialize) == 0
 }
 
 // label names the entry the way its log lines do.
@@ -632,8 +632,8 @@ type LSPHandler struct {
 	maxQueuedInit     int
 	maxQueuedMessages int
 	maxQueuedFrames   int
-	// reapTTL is how long a workspace entry outlives its last session. It is LSPIdleTTL, held here so a
-	// test can watch an entry be reaped.
+	// reapTTL is the hold armReapLocked applies to an entry its last session left; a test shortens it to
+	// watch an entry be reaped.
 	reapTTL time.Duration
 	// validateWorkspace restricts which workspace paths a client may subscribe to; nil means no
 	// restriction.
@@ -1160,7 +1160,7 @@ func (h *LSPHandler) dropWorkspace(workspaceKey string) *workspaceState {
 	return h.dropWorkspaceLocked(workspaceKey)
 }
 
-// reapTTLOrDefault is how long a detached entry is kept. A handler built without the constructor (a test)
+// reapTTLOrDefault is the hold a detached entry gets. A handler built without the constructor (a test)
 // gets the production hold rather than an instant reap.
 func (h *LSPHandler) reapTTLOrDefault() time.Duration {
 	if h.reapTTL > 0 {
@@ -1169,14 +1169,11 @@ func (h *LSPHandler) reapTTLOrDefault() time.Duration {
 	return LSPIdleTTL
 }
 
-// armReapLocked retires an entry its last session left. Such an entry keeps its initialization state only
-// while the connection underneath it is warm, and the manager retires that on the same clock; past it the
-// entry is a writer goroutine, a queue and a cached answer nothing can reach again — and a task worktree,
-// which is a fresh key per task, so nothing reaps them but this. handleInitialize rebuilds a reaped entry
-// and seeds it from the connection's InitReply (invariant 14), so dropping one costs a registration, never
-// an answer. The reference goes back through dropWorkspaceLocked's own detachment guard, so a reap and the
-// detach that armed it cannot hand the manager the same reference twice. Called with h.mu held; the
-// callback takes h.mu like any other caller's.
+// armReapLocked retires an entry its last session left. The manager retires the connection underneath it
+// on the same clock, and a task worktree is a fresh key per task, so nothing else bounds these entries.
+// The reference goes back through dropWorkspaceLocked's own detachment guard, so a reap and the detach
+// that armed it cannot hand the manager the same reference twice. Called with h.mu held; the callback
+// takes h.mu like any other caller's. See `docs/lsp-transport.md` invariant 17.
 func (h *LSPHandler) armReapLocked(workspaceKey string, ws *workspaceState) {
 	h.stopReapLocked(ws)
 	ws.reap = time.AfterFunc(h.reapTTLOrDefault(), func() { h.reapWhenDue(workspaceKey, ws) })
@@ -1192,8 +1189,8 @@ func (h *LSPHandler) reapWhenDue(workspaceKey string, ws *workspaceState) {
 		return
 	}
 	if !ws.reapable() {
-		// The initialization this entry exists to answer is still being worked on. Ask again after
-		// another hold, rather than leaving the entry with no retirement armed once it settles.
+		// Its initialization is still being worked on. Ask again after another hold rather than leave
+		// the entry with no retirement armed once it settles.
 		h.armReapLocked(workspaceKey, ws)
 		h.mu.Unlock()
 		return
@@ -1497,9 +1494,9 @@ func (h *LSPHandler) routeServerMessage(serverMsg ServerMessage) {
 	// Neither id nor method: usually a truncated body read during teardown.
 }
 
-// routeNotification delivers a server notification to the sessions that hold the workspace its server
-// serves; the frame's own document, when it names one, means nothing to the delivery — a `$/progress`
-// report names no document at all. The client-side dispatcher still picks the channels of that session.
+// routeNotification delivers a server notification to the sessions holding the workspace its server
+// serves. The frame's own document means nothing to the delivery — a `$/progress` report names none — and
+// the client's dispatcher still picks which of that session's channels see it.
 func (h *LSPHandler) routeNotification(serverMsg ServerMessage) {
 	h.mu.Lock()
 	clients := make([]*ClientSession, 0, len(h.clients))

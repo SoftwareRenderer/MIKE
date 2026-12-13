@@ -8,8 +8,8 @@ type LSPProcess struct {
 }
 
 // ProcessKey is one language server connection's identity: one workspace path served by one language
-// server. The handler's per-session workspace set and the manager's connection store key off this same
-// string, which is what makes a frame stamped at its source matchable to the sessions holding it.
+// server. The handler's per-session workspace set and the manager's connection store key off it, so a
+// frame stamped at its source is matchable to the sessions holding that workspace.
 func ProcessKey(workspacePath, language string) string {
 	return workspacePath + "\t" + language
 }

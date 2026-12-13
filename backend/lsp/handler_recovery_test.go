@@ -419,11 +419,9 @@ func entryReapArmed(t *testing.T, h *LSPHandler, workspacePath string) bool {
 	return ws.reap != nil
 }
 
-// TestAWorkspaceNobodyOpensAgainIsNotServedForever: the last socket leaving detaches the entry rather than
-// dropping it, because its initialization state belongs to the warm connection underneath. Once that hold
-// is over the entry is a writer goroutine, a 128-slot queue and a cached initialize answer that nothing can
-// reach again — and a task worktree is a fresh key per task, so the entries accumulate across every task the
-// person opens.
+// TestAWorkspaceNobodyOpensAgainIsNotServedForever: past the manager's hold on its connection, a detached
+// entry is a writer goroutine, a queue and a cached answer nothing can reach again, and a task worktree is
+// a fresh key per task, so the entries accumulate. `docs/lsp-transport.md` invariant 17.
 func TestAWorkspaceNobodyOpensAgainIsNotServedForever(t *testing.T) {
 	const workspace = "/tmp/wt-reap"
 	mgr := newGateManager()
@@ -466,10 +464,9 @@ func TestAWorkspaceNobodyOpensAgainIsNotServedForever(t *testing.T) {
 	}
 }
 
-// TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer: the hold a reap waits out is the hold the
-// manager keeps the language server for, so a file reopened inside it must find the same entry — the one
-// that already holds the initialize answer. Re-initializing a server that answered one is the failure
-// invariant 14 exists to stop.
+// TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer: the reap waits out the hold the manager keeps
+// the server for, so a file reopened inside it finds the same entry and the answer it holds — a server that
+// answered one initialize refuses the next (`docs/lsp-transport.md` invariant 14).
 func TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer(t *testing.T) {
 	const workspace = "/tmp/wt-reap-reattach"
 	mgr := newMockProcessManager()
@@ -521,9 +518,8 @@ func TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer(t *testing.T) {
 	}
 }
 
-// TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn: the in-flight initialize is the reason
-// the entry outlived its editor — its answer settles whoever queued behind it, and the entry is the only
-// place that queue and that flag live. Once the server has answered, the same entry goes.
+// TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn: the entry is the only place the
+// in-flight request and its queue live, so dropping it leaves whoever queued unanswered.
 func TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn(t *testing.T) {
 	const workspace = "/tmp/wt-reap-loading"
 	mgr := newGateManager()

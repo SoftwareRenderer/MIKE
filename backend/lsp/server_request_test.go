@@ -176,9 +176,8 @@ func readBridgeFrame(t *testing.T, r io.Reader) *protocol.Frame {
 	}
 }
 
-// publishDiagnosticsFor is one server notification about one document of one workspace. A real
-// publishDiagnostics body quotes the source it describes, which is why it is the frame whose audience
-// matters.
+// publishDiagnosticsFor is one server notification about one document of one workspace. A real body quotes
+// the source it describes, which is why its audience matters.
 func publishDiagnosticsFor(workspace, file, message string) jsontext.Value {
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -201,10 +200,9 @@ func socketDelivers(t *testing.T, c *testClient, window time.Duration) bool {
 	return err == nil
 }
 
-// TestAServerNotificationReachesOnlyTheSessionsUsingItsWorkspace: one browser tab holds channels of
-// several workspaces at once — a project's explorer and a task's worktree — so a frame of another
-// workspace arriving on its socket puts the project boundary on the browser's side of the wire. The
-// router knows which connection produced a frame and filters with that.
+// TestAServerNotificationReachesOnlyTheSessionsUsingItsWorkspace: one browser tab carries channels of
+// several workspaces, so a frame of another workspace reaching its socket puts the project boundary on the
+// browser's side of the wire. The router filters by the connection that produced the frame.
 func TestAServerNotificationReachesOnlyTheSessionsUsingItsWorkspace(t *testing.T) {
 	const (
 		holding      = "/tmp/notif-holder"
@@ -240,10 +238,10 @@ func TestAServerNotificationReachesOnlyTheSessionsUsingItsWorkspace(t *testing.T
 	}
 }
 
-// TestAServerNotificationNamesNoChannelSoItsSessionFansItOut: a notification names no document and no
-// channel, so the browser delivers the one copy it gets to every channel of the session — a copy per
-// channel would show the same sentence twice, and a copy narrowed to one channel leaves the other
-// editor mute. Another session of the same workspace gets its own copy: the scoping is per session.
+// TestAServerNotificationNamesNoChannelSoItsSessionFansItOut: a notification names no channel, so the
+// session fans its one copy out to that session's channels — a copy per channel shows the sentence twice,
+// and a copy narrowed to one channel leaves the other editor mute. Another session of the same workspace
+// gets its own copy.
 func TestAServerNotificationNamesNoChannelSoItsSessionFansItOut(t *testing.T) {
 	const workspace = "/tmp/notif-two-channels"
 	mgr := newGateManager()
