@@ -41,7 +41,7 @@ func TestReloadNeeded(t *testing.T) {
 // change, only the workspace whose project changed loses its connection, marked dead so its holders
 // re-attach rather than reusing a server with the old graph.
 func TestFilesChangedRecyclesOnlyTheDeclaredFileOfItsWorkspace(t *testing.T) {
-	m := NewExtensionLSPManager(nil, nil, nil)
+	m := NewExtensionLSPManager(nil, nil, nil, 0)
 	ext := &extensions.Extension{ID: "go-team-gopls"}
 	ext.SandboxConfig.ReloadFiles = []string{"go.mod"}
 

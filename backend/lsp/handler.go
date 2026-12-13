@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -270,6 +271,9 @@ type workspaceState struct {
 	// detached is set when the last session left: the entry keeps its initialization state for the
 	// next editor, and the registration's reference is with the manager until a session returns.
 	detached bool
+	// reap is the retirement armed when the last session left and stopped when one comes back. Guarded
+	// by the handler's mutex, which its callback takes like any other caller's.
+	reap *time.Timer
 	// writes is the queue for the server's stdin. It is never closed: an enqueue onto a closed
 	// channel panics.
 	writes chan *writeJob
@@ -391,6 +395,16 @@ func (ws *workspaceState) awaitsInit(backendID string) bool {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	return ws.pendingInitialize && backendID != "" && ws.initBackendID == backendID
+}
+
+// reapable reports whether the entry may be dropped: detached, and with nothing waiting on an
+// initialization. An entry with one in flight or queued is the only place those requests live, and the
+// answer to the one in flight settles all of them. Called with h.mu held, which is the documented order
+// for taking ws.mu.
+func (ws *workspaceState) reapable() bool {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	return ws.detached && !ws.pendingInitialize && ws.initBackendID == "" && len(ws.queuedInitialize) == 0
 }
 
 // label names the entry the way its log lines do.
@@ -618,6 +632,9 @@ type LSPHandler struct {
 	maxQueuedInit     int
 	maxQueuedMessages int
 	maxQueuedFrames   int
+	// reapTTL is how long a workspace entry outlives its last session. It is LSPIdleTTL, held here so a
+	// test can watch an entry be reaped.
+	reapTTL time.Duration
 	// validateWorkspace restricts which workspace paths a client may subscribe to; nil means no
 	// restriction.
 	validateWorkspace func(workspace string) bool
@@ -640,6 +657,7 @@ func NewLSPHandler(reg lspRegistry, mgr lspManager) *LSPHandler {
 		maxQueuedInit:     DefaultMaxQueuedInitializes,
 		maxQueuedMessages: DefaultMaxQueuedMessages,
 		maxQueuedFrames:   DefaultMaxQueuedFrames,
+		reapTTL:           LSPIdleTTL,
 	}
 	h.wg.Add(1)
 	go h.serverMessageRouter()
@@ -658,7 +676,8 @@ func (h *LSPHandler) SetWorkspaceValidator(fn func(workspace string) bool) {
 // is answered rather than left.
 func (h *LSPHandler) Close() {
 	h.mu.Lock()
-	for key := range h.workspaces {
+	for key, ws := range h.workspaces {
+		h.stopReapLocked(ws)
 		h.dropWorkspaceLocked(key)
 	}
 	h.mu.Unlock()
@@ -751,6 +770,7 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 			if !ws.detach() {
 				continue // already detached: the reference is already back with the manager
 			}
+			h.armReapLocked(wk, ws)
 			if ws.process != nil {
 				h.manager.Release(ws.process.Workspace, ws.process.Language)
 			}
@@ -969,6 +989,14 @@ func (h *LSPHandler) reattach(ctx context.Context, ws *workspaceState, workspace
 	if !ws.clearDetached() {
 		// Another session re-attached while this one was spawning; its hold covers the entry.
 		h.manager.Release(workspacePath, language)
+		return
+	}
+	h.stopReap(ws)
+	if registered, ok := h.lookupWorkspace(processKey(workspacePath, language)); !ok || registered != ws {
+		// The entry was reaped while the server was being taken; a dropped entry has no holder this
+		// reference belongs to, so it goes straight back.
+		h.manager.Release(workspacePath, language)
+		return
 	}
 	if reply, ok := h.manager.InitReply(workspacePath, language); ok {
 		ws.forceInit(reply)
@@ -1130,6 +1158,66 @@ func (h *LSPHandler) dropWorkspace(workspaceKey string) *workspaceState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.dropWorkspaceLocked(workspaceKey)
+}
+
+// reapTTLOrDefault is how long a detached entry is kept. A handler built without the constructor (a test)
+// gets the production hold rather than an instant reap.
+func (h *LSPHandler) reapTTLOrDefault() time.Duration {
+	if h.reapTTL > 0 {
+		return h.reapTTL
+	}
+	return LSPIdleTTL
+}
+
+// armReapLocked retires an entry its last session left. Such an entry keeps its initialization state only
+// while the connection underneath it is warm, and the manager retires that on the same clock; past it the
+// entry is a writer goroutine, a queue and a cached answer nothing can reach again — and a task worktree,
+// which is a fresh key per task, so nothing reaps them but this. handleInitialize rebuilds a reaped entry
+// and seeds it from the connection's InitReply (invariant 14), so dropping one costs a registration, never
+// an answer. The reference goes back through dropWorkspaceLocked's own detachment guard, so a reap and the
+// detach that armed it cannot hand the manager the same reference twice. Called with h.mu held; the
+// callback takes h.mu like any other caller's.
+func (h *LSPHandler) armReapLocked(workspaceKey string, ws *workspaceState) {
+	h.stopReapLocked(ws)
+	ws.reap = time.AfterFunc(h.reapTTLOrDefault(), func() { h.reapWhenDue(workspaceKey, ws) })
+}
+
+// reapWhenDue is the armed retirement's decision: drop the entry, or ask again after another hold. It
+// takes h.mu like any other caller's.
+func (h *LSPHandler) reapWhenDue(workspaceKey string, ws *workspaceState) {
+	h.mu.Lock()
+	if h.workspaces[workspaceKey] != ws {
+		// An editor came back to another entry, or this one is already gone.
+		h.mu.Unlock()
+		return
+	}
+	if !ws.reapable() {
+		// The initialization this entry exists to answer is still being worked on. Ask again after
+		// another hold, rather than leaving the entry with no retirement armed once it settles.
+		h.armReapLocked(workspaceKey, ws)
+		h.mu.Unlock()
+		return
+	}
+	ws.reap = nil
+	h.mu.Unlock()
+	h.dropWorkspace(workspaceKey)
+	logging.For(logging.LSP).Infof("reaped the detached workspace=%s (the connection answers its initialization)", ws.label())
+}
+
+// stopReapLocked cancels a pending reap. Called with h.mu held.
+func (h *LSPHandler) stopReapLocked(ws *workspaceState) {
+	if ws.reap == nil {
+		return
+	}
+	ws.reap.Stop()
+	ws.reap = nil
+}
+
+// stopReap cancels a pending reap from outside the handler lock.
+func (h *LSPHandler) stopReap(ws *workspaceState) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stopReapLocked(ws)
 }
 
 // dropWorkspaceLocked is dropWorkspace with h.mu held, which the declared lock order allows. It is where a
