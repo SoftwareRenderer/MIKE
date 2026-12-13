@@ -49,4 +49,24 @@ describe('extension dialog budget', () => {
         expect(openModals()).toHaveLength(MAX_OPEN_MODALS);
         expect(document.body.textContent).toContain('fits again');
     });
+
+    it('counts a dialog the extension keeps against the same budget', async () => {
+        // A kept dialog is open for as long as the run is, so the budget is what stops a loop of
+        // long runs locking the UI — and the person still dismisses it the way they dismiss anything.
+        void showExtensionModal({
+            message: 'reading transcripts',
+            extensionId: 'ext-a',
+            id: 'export',
+            buttons: [{ id: 'halt', label: 'Halt the run' }],
+        });
+        void showExtensionModal({ message: 'm1' });
+        void showExtensionModal({ message: 'm2' });
+        expect(openModals()).toHaveLength(MAX_OPEN_MODALS);
+        await expect(showExtensionModal({ message: 'one too many' }))
+            .rejects.toThrow(/too many open extension dialogs/);
+
+        dismissTop();
+        void showExtensionModal({ message: 'fits again' });
+        expect(openModals()).toHaveLength(MAX_OPEN_MODALS);
+    });
 });

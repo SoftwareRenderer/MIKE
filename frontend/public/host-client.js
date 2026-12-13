@@ -24,6 +24,13 @@
 
     const post = (msg) => window.parent.postMessage(msg, '*');
 
+    // A dialog button is two strings, and the host owns the grammar (count, bounds, uniqueness). Built
+    // as plain objects here so what crosses the channel is the frame's data and nothing it carries.
+    const buttonsArg = (buttons) => (Array.isArray(buttons) ? buttons : []).map((b) => ({
+        id: String((b && b.id) || ''),
+        label: String((b && b.label) || ''),
+    }));
+
     // ── channel handshake (document identity) ───────────────────────
     // The host mints a one-time token per mount and puts it in this document's
     // URL as `extch`. Only the document the host actually mounted knows it, so
@@ -217,12 +224,37 @@
          * Host-rendered app-level modal (the extension's own iframe is
          * invisible/collapsed, so it can't render this itself). Resolves
          * when the user dismisses it.
+         *
+         * Pass `id` to keep the dialog instead of asking once: the call still resolves on dismissal, but
+         * a run that must go on working does not await it — it repaints with `modalUpdate(id, patch)` and
+         * hears the person through `extHost.on('ui.modalButtonClick', ...)`, which reports the `id` of the
+         * button they pressed, or null when they dismissed the dialog. A dialog with an `id` names its own
+         * `buttons` (`[{ id, label }]`); the host renders them and fixes the set at open.
          */
         modal: (opts) => call('ui.modal', {
             message: String((opts && opts.message) || ''),
             ...(opts && opts.title !== undefined ? { title: String(opts.title) } : {}),
             ...(opts && opts.confirmLabel !== undefined ? { confirmLabel: String(opts.confirmLabel) } : {}),
+            ...(opts && opts.id !== undefined ? { id: String(opts.id) } : {}),
+            ...(opts && opts.buttons !== undefined ? { buttons: buttonsArg(opts.buttons) } : {}),
         }),
+
+        /**
+         * Rewrite the text of a dialog this frame opened: `{ title, message, buttons }`, at least one of
+         * them. Labels are repainted by the `id` the dialog was opened with — the button set itself is
+         * fixed at open. Rejects when the id is not open, which is how a run learns the person already
+         * dismissed it.
+         */
+        modalUpdate: (id, patch) => call('ui.modalUpdate', {
+            id: String(id || ''),
+            ...(patch && patch.title !== undefined ? { title: String(patch.title) } : {}),
+            ...(patch && patch.message !== undefined ? { message: String(patch.message) } : {}),
+            ...(patch && patch.buttons !== undefined ? { buttons: buttonsArg(patch.buttons) } : {}),
+        }),
+
+        /** Take a dialog away. An id that is not open is a no-op, so a run that lost the race with the
+         *  person's Escape still ends cleanly. */
+        modalClose: (id) => call('ui.modalClose', { id: String(id || '') }),
 
         dialog: {
             /**

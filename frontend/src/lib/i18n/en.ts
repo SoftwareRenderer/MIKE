@@ -777,7 +777,7 @@ const catalog = {
     'settings.extensions.perm.uiSetSize.label': 'Resize its own panel',
     'settings.extensions.perm.uiSetSize.description': 'Can change the height of the space it occupies on the page.',
     'settings.extensions.perm.uiModal.label': 'Show a modal',
-    'settings.extensions.perm.uiModal.description': 'Can display a popup modal.',
+    'settings.extensions.perm.uiModal.description': 'Can open a dialog and control its contents within a sandbox.',
     'settings.extensions.perm.storageGet.label': 'Read its saved data',
     'settings.extensions.perm.storageGet.description': 'Can read data it previously saved for the current task or project.',
     'settings.extensions.perm.storageSet.label': 'Save its own data',
