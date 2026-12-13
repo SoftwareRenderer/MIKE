@@ -87,12 +87,12 @@ type ExtensionLSPManager struct {
 	clients    map[string]*sandboxClient // workspaceKey → client state
 	// serverCh receives messages from every LSP server. A send waits for room rather than dropping an
 	// answer a waiting browser needs.
-	serverCh chan jsontext.Value
+	serverCh chan ServerMessage
 	// done closes at Close to stop blocked deliverToRouter calls.
 	done      chan struct{}
 	closeOnce sync.Once
 	// subscribers receive a copy of every LSP server message, for filtered listening.
-	subscribers []chan jsontext.Value
+	subscribers []chan ServerMessage
 	subMu       sync.Mutex
 	// idleTTL is LSPIdleTTL, held here so a test can watch a connection retire.
 	idleTTL time.Duration
@@ -302,19 +302,27 @@ func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *ext
 		extSandbox:   extSandbox,
 		projects:     projects,
 		clients:      make(map[string]*sandboxClient),
-		serverCh:     make(chan jsontext.Value, 256),
+		serverCh:     make(chan ServerMessage, 256),
 		done:         make(chan struct{}),
-		subscribers:  make([]chan jsontext.Value, 0),
+		subscribers:  make([]chan ServerMessage, 0),
 		idleTTL:      LSPIdleTTL,
 		docSyncBytes: docSyncBytes,
 	}
 }
 
+// ServerMessage is one frame from a language server, stamped with the ProcessKey of the connection that
+// produced it. The stamp is what lets a receiver scope a delivery: a frame that crossed to another
+// goroutine without it can only be shown to everyone, and a publishDiagnostics body quotes source text.
+type ServerMessage struct {
+	WorkspaceKey string
+	Msg          jsontext.Value
+}
+
 // deliverToRouter hands a message to the router, waiting for room. That is safe because the router never
 // blocks on a browser.
-func (m *ExtensionLSPManager) deliverToRouter(msg jsontext.Value) {
+func (m *ExtensionLSPManager) deliverToRouter(workspaceKey string, msg jsontext.Value) {
 	select {
-	case m.serverCh <- msg:
+	case m.serverCh <- ServerMessage{WorkspaceKey: workspaceKey, Msg: msg}:
 	case <-m.done:
 	}
 }
@@ -331,7 +339,7 @@ func (m *ExtensionLSPManager) SandboxMemory(workspacePath, filePath string) *typ
 	}
 
 	m.mu.Lock()
-	sc, ok := m.clients[processKey(workspacePath, cfg.Language)]
+	sc, ok := m.clients[ProcessKey(workspacePath, cfg.Language)]
 	extensionID := ""
 	if ok {
 		extensionID = sc.extensionID
@@ -383,7 +391,7 @@ func (m *ExtensionLSPManager) GetOrCreate(ctx context.Context, workspacePath, la
 		return nil, err
 	}
 
-	workspaceKey := processKey(workspacePath, language)
+	workspaceKey := ProcessKey(workspacePath, language)
 
 	if m.liveClient(workspaceKey, true) != nil {
 		return &LSPProcess{
@@ -408,7 +416,7 @@ func (m *ExtensionLSPManager) GetOrCreate(ctx context.Context, workspacePath, la
 // startSession gives a workspace its own server on a dedicated bridge, because a server has one root. A
 // cold attach that loses the race joins the winner.
 func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.Extension, workspacePath, language string, refs int) (*sandboxClient, error) {
-	workspaceKey := processKey(workspacePath, language)
+	workspaceKey := ProcessKey(workspacePath, language)
 	lspConfig := ext.Manifest.Capabilities.GetLSP()
 	if lspConfig == nil {
 		return nil, fmt.Errorf("extension %s has no LSP config", ext.Name)
@@ -489,8 +497,8 @@ func (m *ExtensionLSPManager) forwardServerMessages(workspaceKey string, client 
 		if !serverMessageInWorkspace(translated, client) {
 			continue
 		}
-		m.deliverToRouter(translated)
-		m.broadcastToSubscribers(translated)
+		m.deliverToRouter(workspaceKey, translated)
+		m.broadcastToSubscribers(workspaceKey, translated)
 	}
 	// The channel closes only when this connection's language server is gone, so the connection is
 	// retired rather than left in the map looking alive. retire() matches on identity, so a losing
@@ -665,7 +673,7 @@ func (m *ExtensionLSPManager) FilesChanged(workspacePath string, changed []strin
 // kept for LSPIdleTTL so the next file open takes the server that already loaded the project, and retires
 // itself if nobody comes back. GetOrCreate() within the TTL cancels the retirement.
 func (m *ExtensionLSPManager) Release(workspacePath, language string) {
-	workspaceKey := processKey(workspacePath, language)
+	workspaceKey := ProcessKey(workspacePath, language)
 
 	m.mu.Lock()
 	sc, ok := m.clients[workspaceKey]
@@ -792,7 +800,7 @@ func (m *ExtensionLSPManager) sandboxMountPlan(ext *extensions.Extension, worksp
 // SendToServer sends a JSON-RPC message to the server and waits for the answer, translating file URIs
 // host → container. The caller's deadline always wins over lspSendTimeout.
 func (m *ExtensionLSPManager) SendToServer(ctx context.Context, process *LSPProcess, msg jsontext.Value) error {
-	workspaceKey := processKey(process.Workspace, process.Language)
+	workspaceKey := ProcessKey(process.Workspace, process.Language)
 
 	sc := m.liveClient(workspaceKey, false)
 	if sc == nil {
@@ -828,8 +836,8 @@ func (m *ExtensionLSPManager) SendToServer(ctx context.Context, process *LSPProc
 
 	response = translateURIsToHost(response, sc.workspace, sc.projectMounts)
 
-	m.deliverToRouter(response)
-	m.broadcastToSubscribers(response)
+	m.deliverToRouter(workspaceKey, response)
+	m.broadcastToSubscribers(workspaceKey, response)
 
 	return nil
 }
@@ -884,23 +892,24 @@ func (m *ExtensionLSPManager) answerServerRequest(ctx context.Context, sc *sandb
 	return true
 }
 
-// ServerMessageCh returns a channel that receives messages from LSP servers.
-func (m *ExtensionLSPManager) ServerMessageCh() <-chan jsontext.Value {
+// ServerMessageCh returns a channel that receives messages from LSP servers, each stamped with the
+// workspace that produced it.
+func (m *ExtensionLSPManager) ServerMessageCh() <-chan ServerMessage {
 	return m.serverCh
 }
 
 // Subscribe returns a channel that receives a copy of every server message; call Unsubscribe when done.
 // It is bidirectional so Unsubscribe can close it.
-func (m *ExtensionLSPManager) Subscribe() chan jsontext.Value {
+func (m *ExtensionLSPManager) Subscribe() chan ServerMessage {
 	m.subMu.Lock()
 	defer m.subMu.Unlock()
-	ch := make(chan jsontext.Value, 64)
+	ch := make(chan ServerMessage, 64)
 	m.subscribers = append(m.subscribers, ch)
 	return ch
 }
 
 // Unsubscribe removes a subscriber channel and closes it.
-func (m *ExtensionLSPManager) Unsubscribe(ch chan jsontext.Value) {
+func (m *ExtensionLSPManager) Unsubscribe(ch chan ServerMessage) {
 	m.subMu.Lock()
 	defer m.subMu.Unlock()
 	for i, s := range m.subscribers {
@@ -913,12 +922,12 @@ func (m *ExtensionLSPManager) Unsubscribe(ch chan jsontext.Value) {
 }
 
 // broadcastToSubscribers sends a copy of the message to all subscribers.
-func (m *ExtensionLSPManager) broadcastToSubscribers(msg jsontext.Value) {
+func (m *ExtensionLSPManager) broadcastToSubscribers(workspaceKey string, msg jsontext.Value) {
 	m.subMu.Lock()
 	defer m.subMu.Unlock()
 	for _, sub := range m.subscribers {
 		select {
-		case sub <- msg:
+		case sub <- ServerMessage{WorkspaceKey: workspaceKey, Msg: msg}:
 		default:
 			// A slow subscriber loses frames; it never blocks the publisher.
 		}
@@ -1054,7 +1063,7 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 	// reference: it has no lifetime to release one at, and holding one would keep every workspace's
 	// server alive forever. The connection a tool call publishes is retired by its own emptiness — see
 	// installConnection().
-	workspaceKey := processKey(workspacePath, language)
+	workspaceKey := ProcessKey(workspacePath, language)
 	sc := m.liveClient(workspaceKey, false)
 	if sc == nil {
 		var err error
@@ -1128,7 +1137,7 @@ func (m *ExtensionLSPManager) EnsureInitialized(ctx context.Context, workspacePa
 		return fmt.Errorf("no server config for workspace=%s", workspacePath)
 	}
 	language := cfg.Language
-	sc := m.liveClient(processKey(workspacePath, language), false)
+	sc := m.liveClient(ProcessKey(workspacePath, language), false)
 	if sc == nil {
 		return fmt.Errorf("no live LSP connection for workspace=%s lang=%s", workspacePath, language)
 	}
@@ -1152,7 +1161,7 @@ func (m *ExtensionLSPManager) EnsureInitialized(ctx context.Context, workspacePa
 // has given one. A language server answers one initialize ever and refuses the next, so whoever
 // registers a workspace on an already-initialized connection replays this instead of forwarding.
 func (m *ExtensionLSPManager) InitReply(workspacePath, language string) (jsontext.Value, bool) {
-	sc := m.liveClient(processKey(workspacePath, language), false)
+	sc := m.liveClient(ProcessKey(workspacePath, language), false)
 	if sc == nil {
 		return nil, false
 	}
@@ -1171,7 +1180,7 @@ func (m *ExtensionLSPManager) RecordInitReply(workspacePath, language string, re
 	if len(reply) == 0 {
 		return
 	}
-	sc := m.liveClient(processKey(workspacePath, language), false)
+	sc := m.liveClient(ProcessKey(workspacePath, language), false)
 	if sc == nil {
 		return
 	}
@@ -1192,7 +1201,7 @@ func (m *ExtensionLSPManager) SyncDocument(ctx context.Context, workspacePath, f
 		return "", false, fmt.Errorf("no server config for workspace=%s", workspacePath)
 	}
 	language := cfg.Language
-	sc := m.liveClient(processKey(workspacePath, language), false)
+	sc := m.liveClient(ProcessKey(workspacePath, language), false)
 	if sc == nil {
 		return "", false, fmt.Errorf("no LSP connection for workspace=%s lang=%s", workspacePath, language)
 	}

@@ -48,7 +48,7 @@ type mockProcessManager struct {
 	sentMessages []jsontext.Value
 	// sendErr, when set, is what every send to the server answers with.
 	sendErr   error
-	messageCh chan jsontext.Value
+	messageCh chan ServerMessage
 	// memoryQuery records the last (workspace, file) the memory endpoint asked about, so a
 	// refusal can be proved to have asked the manager nothing.
 	memoryQuery [2]string
@@ -63,17 +63,21 @@ type mockProcess struct {
 	refCount int
 }
 
+// wsKey is the connection key a test's workspace speaks under — the string the manager stamps a server
+// frame with and the handler matches a notification against.
+func wsKey(workspacePath string) string { return ProcessKey(workspacePath, "go") }
+
 func newMockProcessManager() *mockProcessManager {
 	return &mockProcessManager{
 		processes: make(map[string]*mockProcess),
-		messageCh: make(chan jsontext.Value, 1024),
+		messageCh: make(chan ServerMessage, 1024),
 	}
 }
 
 func (m *mockProcessManager) GetOrCreate(_ context.Context, workspacePath, language string) (*LSPProcess, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := processKey(workspacePath, language)
+	key := ProcessKey(workspacePath, language)
 	if mp, ok := m.processes[key]; ok {
 		mp.refCount++
 		return mp.LSPProcess, nil
@@ -93,7 +97,7 @@ func (m *mockProcessManager) GetOrCreate(_ context.Context, workspacePath, langu
 func (m *mockProcessManager) Release(workspacePath, language string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := processKey(workspacePath, language)
+	key := ProcessKey(workspacePath, language)
 	if mp, ok := m.processes[key]; ok {
 		mp.refCount--
 		if mp.refCount <= 0 {
@@ -109,14 +113,14 @@ func (m *mockProcessManager) SendToServer(_ context.Context, process *LSPProcess
 	return m.sendErr
 }
 
-func (m *mockProcessManager) ServerMessageCh() <-chan jsontext.Value {
+func (m *mockProcessManager) ServerMessageCh() <-chan ServerMessage {
 	return m.messageCh
 }
 
 func (m *mockProcessManager) InitReply(workspacePath, language string) (jsontext.Value, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	reply, ok := m.initReplies[processKey(workspacePath, language)]
+	reply, ok := m.initReplies[ProcessKey(workspacePath, language)]
 	return reply, ok
 }
 
@@ -126,7 +130,7 @@ func (m *mockProcessManager) RecordInitReply(workspacePath, language string, rep
 	if m.initReplies == nil {
 		m.initReplies = make(map[string]jsontext.Value)
 	}
-	m.initReplies[processKey(workspacePath, language)] = reply
+	m.initReplies[ProcessKey(workspacePath, language)] = reply
 }
 
 // seedInitReply stands in for the tool-path handshake having answered before the first editor
@@ -163,9 +167,11 @@ func (m *mockProcessManager) goHealthy() {
 	m.sendErr = nil
 }
 
-func (m *mockProcessManager) Deliver(msg jsontext.Value) {
+// Deliver hands the router one frame from one workspace's server, stamped the way the manager stamps
+// every frame it forwards.
+func (m *mockProcessManager) Deliver(workspaceKey string, msg jsontext.Value) {
 	select {
-	case m.messageCh <- msg:
+	case m.messageCh <- ServerMessage{WorkspaceKey: workspaceKey, Msg: msg}:
 	default:
 	}
 }
@@ -407,7 +413,7 @@ func TestRequestIDsAreRemappedAndAnswersRouteBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		mgr.Deliver(resp)
+		mgr.Deliver(wsKey("/tmp/test-project"), resp)
 	}
 
 	answered := map[string]bool{}
@@ -452,7 +458,7 @@ func TestInitializeIsForwardedOnceAndReplayedToEveryClient(t *testing.T) {
 		t.Fatalf("%d initialize requests reached the language server, want 1", got)
 	}
 
-	mgr.Deliver(mustMarshal(t, map[string]any{
+	mgr.Deliver(wsKey(workspace), mustMarshal(t, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      backendID,
 		"result": map[string]any{
@@ -656,7 +662,7 @@ func TestSecondInitializeDuringFirstResponseRouting(t *testing.T) {
 			}
 			both.Go(func() {
 				<-start
-				mgr.Deliver(response)
+				mgr.Deliver(wsKey(workspace), response)
 			})
 			close(start)
 			both.Wait()
@@ -740,7 +746,7 @@ func TestTwoClientsSameWorkspace(t *testing.T) {
 		"result":  map[string]any{"items": []any{}},
 	}
 	respData, _ := json.Marshal(response)
-	mgr.Deliver(respData)
+	mgr.Deliver(wsKey("/tmp/test-project"), respData)
 
 	resp := client1.receiveJSON(t)
 	if resp.ID == nil || resp.ID.String() != "100" {
@@ -823,7 +829,7 @@ func TestMultiWorkspaceSingleConnection(t *testing.T) {
 		"result":  map[string]any{"items": []any{"from-a"}},
 	}
 	respData, _ := json.Marshal(response)
-	mgr.Deliver(respData)
+	mgr.Deliver(wsKey(client.workspace), respData)
 
 	resp := client.receiveJSON(t)
 	if resp.ID == nil || resp.ID.String() != "100" {
@@ -853,7 +859,7 @@ func TestMultiWorkspaceSingleConnection(t *testing.T) {
 		"result":  map[string]any{"items": []any{"from-b"}},
 	}
 	respData2, _ := json.Marshal(response2)
-	mgr.Deliver(respData2)
+	mgr.Deliver(wsKey(client.workspace), respData2)
 
 	resp2 := client.receiveJSON(t)
 	if resp2.ID == nil || resp2.ID.String() != "200" {
@@ -863,8 +869,8 @@ func TestMultiWorkspaceSingleConnection(t *testing.T) {
 
 // TestRouteDropsFramesItCannotDispatch: a server request (id and method), a frame with neither, and
 // an empty object have no destination: they reach no client and do not stop the router. The
-// notification sent last is the observable half — a subscribed session receives every notification,
-// so it is the only frame this client may get.
+// notification sent last is the observable half — a session receives the notification of a workspace
+// it holds, so it is the only frame this client may get.
 func TestRouteDropsFramesItCannotDispatch(t *testing.T) {
 	mgr := newMockProcessManager()
 	handler := NewLSPHandler(newTestRegistry(), mgr)
@@ -878,10 +884,10 @@ func TestRouteDropsFramesItCannotDispatch(t *testing.T) {
 		jsontext.Value(`{"jsonrpc":"2.0","result":{}}`),
 		jsontext.Value(`{}`),
 	} {
-		mgr.Deliver(frame)
+		mgr.Deliver(wsKey("/tmp/test-project"), frame)
 	}
 
-	mgr.Deliver(jsontext.Value(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"probe"}}`))
+	mgr.Deliver(wsKey("/tmp/test-project"), jsontext.Value(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"probe"}}`))
 
 	first := client.receive(t)
 	if !strings.Contains(string(first), "window/logMessage") {
@@ -1054,7 +1060,7 @@ func TestLazyInitializeWithoutSubscribe(t *testing.T) {
 	if err := json.Unmarshal(sent[0], &initReq); err != nil {
 		t.Fatalf("sent initialize is not JSON: %v", err)
 	}
-	mgr.Deliver(mustMarshal(t, map[string]any{
+	mgr.Deliver(wsKey("/tmp/test-project"), mustMarshal(t, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      initReq["id"],
 		"result":  map[string]any{"capabilities": map[string]any{}, "serverInfo": map[string]any{"name": "gopls"}},

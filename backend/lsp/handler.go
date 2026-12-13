@@ -412,7 +412,7 @@ func (ws *workspaceState) label() string {
 	if ws.process == nil {
 		return "(no process)"
 	}
-	return processKey(ws.process.Workspace, ws.process.Language)
+	return ProcessKey(ws.process.Workspace, ws.process.Language)
 }
 
 // seedInit adopts an initialize answer the connection already gave. The connection outlives the entry:
@@ -609,7 +609,7 @@ type lspManager interface {
 	GetOrCreate(ctx context.Context, workspacePath, language string) (*LSPProcess, error)
 	Release(workspacePath, language string)
 	SendToServer(ctx context.Context, process *LSPProcess, msg jsontext.Value) error
-	ServerMessageCh() <-chan jsontext.Value
+	ServerMessageCh() <-chan ServerMessage
 	SandboxMemory(workspacePath, filePath string) *types.LSPSandboxMemory
 	// InitReply answers whether the workspace's connection has already been initialized and what it
 	// answered; RecordInitReply hands back the answer the handler's own initialize earned.
@@ -849,7 +849,7 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 
 	// The _lang hint picks which server answers; the path alone does not.
 	routingLang := lang
-	workspaceKey := processKey(workspace, routingLang)
+	workspaceKey := ProcessKey(workspace, routingLang)
 
 	if rpc.Method == initMethod && rpc.ID != nil {
 		h.handleInitialize(ctx, session, stripped, rpc.ID.String(), channelID, workspace, workspaceKey, file)
@@ -992,7 +992,7 @@ func (h *LSPHandler) reattach(ctx context.Context, ws *workspaceState, workspace
 		return
 	}
 	h.stopReap(ws)
-	if registered, ok := h.lookupWorkspace(processKey(workspacePath, language)); !ok || registered != ws {
+	if registered, ok := h.lookupWorkspace(ProcessKey(workspacePath, language)); !ok || registered != ws {
 		// The entry was reaped while the server was being taken; a dropped entry has no holder this
 		// reference belongs to, so it goes straight back.
 		h.manager.Release(workspacePath, language)
@@ -1040,7 +1040,7 @@ func (h *LSPHandler) handleSubscription(ctx context.Context, session *ClientSess
 		return
 	}
 
-	workspaceKey := processKey(sub.Params.Workspace, cfg.Language)
+	workspaceKey := ProcessKey(sub.Params.Workspace, cfg.Language)
 
 	if existing, exists := h.lookupWorkspace(workspaceKey); exists {
 		h.reattach(ctx, existing, sub.Params.Workspace, cfg.Language)
@@ -1471,16 +1471,16 @@ func (h *LSPHandler) forwardRaw(ctx context.Context, session *ClientSession, msg
 }
 
 // routeServerMessage sends a message from a language server to the client that needs it: an answer goes
-// by its id to one session, a notification to every session holding that workspace.
-func (h *LSPHandler) routeServerMessage(serverMsg jsontext.Value) {
+// by its id to one session, a notification to every session holding the workspace that produced it.
+func (h *LSPHandler) routeServerMessage(serverMsg ServerMessage) {
 	var rpc JSONRPCMessage
-	if err := json.Unmarshal(serverMsg, &rpc); err != nil {
+	if err := json.Unmarshal(serverMsg.Msg, &rpc); err != nil {
 		logging.For(logging.LSP).Warnf("invalid server message: %v", err)
 		return
 	}
 
 	if rpc.ID != nil && rpc.Method == "" {
-		h.routeResponse(serverMsg, rpc.ID.String())
+		h.routeResponse(serverMsg.Msg, rpc.ID.String())
 		return
 	}
 
@@ -1497,22 +1497,24 @@ func (h *LSPHandler) routeServerMessage(serverMsg jsontext.Value) {
 	// Neither id nor method: usually a truncated body read during teardown.
 }
 
-// routeNotification delivers a server notification to every session with active workspaces; the
-// client-side dispatcher scopes it to the channels sharing that workspace.
-func (h *LSPHandler) routeNotification(serverMsg jsontext.Value) {
+// routeNotification delivers a server notification to the sessions that hold the workspace its server
+// serves; the frame's own document, when it names one, means nothing to the delivery — a `$/progress`
+// report names no document at all. The client-side dispatcher still picks the channels of that session.
+func (h *LSPHandler) routeNotification(serverMsg ServerMessage) {
 	h.mu.Lock()
 	clients := make([]*ClientSession, 0, len(h.clients))
 	for _, s := range h.clients {
 		s.mu.Lock()
-		if len(s.activeWorkspaces) > 0 {
+		_, holds := s.activeWorkspaces[serverMsg.WorkspaceKey]
+		s.mu.Unlock()
+		if holds {
 			clients = append(clients, s)
 		}
-		s.mu.Unlock()
 	}
 	h.mu.Unlock()
 
 	for _, s := range clients {
-		s.deliver(serverMsg)
+		s.deliver(serverMsg.Msg)
 	}
 }
 

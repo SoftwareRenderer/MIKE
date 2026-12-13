@@ -15,13 +15,13 @@ import (
 
 // answerError pushes one server refusal onto the stream the handler routes from, under the id the request
 // was given.
-func (m *gateManager) answerError(serverID, message string) {
+func (m *gateManager) answerError(workspaceKey, serverID, message string) {
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      jsontext.Value(serverID),
 		"error":   map[string]any{"code": -32602, "message": message},
 	})
-	m.replies <- body
+	m.deliver(workspaceKey, body)
 }
 
 func sendInitializeTo(t *testing.T, c *testClient, id int, root string) {
@@ -55,7 +55,7 @@ func eventually(t *testing.T, what string, done func() bool) {
 // that answers before the second arrives would send it to the server instead of queueing it.
 func queuedInitializes(t *testing.T, h *LSPHandler, workspacePath string) int {
 	t.Helper()
-	ws, ok := h.lookupWorkspace(processKey(workspacePath, "go"))
+	ws, ok := h.lookupWorkspace(ProcessKey(workspacePath, "go"))
 	if !ok {
 		return -1
 	}
@@ -68,7 +68,7 @@ func queuedInitializes(t *testing.T, h *LSPHandler, workspacePath string) int {
 // reference back.
 func entryDetached(t *testing.T, h *LSPHandler, workspacePath string) bool {
 	t.Helper()
-	ws, ok := h.lookupWorkspace(processKey(workspacePath, "go"))
+	ws, ok := h.lookupWorkspace(ProcessKey(workspacePath, "go"))
 	return ok && ws.isDetached()
 }
 
@@ -152,7 +152,7 @@ func TestARefusedInitializationAnswersEveryoneWaitingBehindIt(t *testing.T) {
 		return queuedInitializes(t, handler, "/tmp/wt-init") == 1
 	})
 
-	mgr.answerError(mgr.lastIDOf(t, initMethod), refusal)
+	mgr.answerError(wsKey("/tmp/wt-init"), mgr.lastIDOf(t, initMethod), refusal)
 
 	owner := first.receiveJSON(t)
 	if owner.ID == nil || owner.ID.String() != "1" || owner.Error == nil {
@@ -199,7 +199,7 @@ func TestAnUnusableInitializationAnswerEndsTheWaitToo(t *testing.T) {
 		return queuedInitializes(t, handler, "/tmp/wt-empty") == 1
 	})
 
-	mgr.replies <- []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)
+	mgr.deliver(wsKey("/tmp/wt-empty"), []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 
 	if owner := first.receiveJSON(t); owner.Error != nil {
 		t.Fatalf("the initialize in flight was refused %+v, want its (empty) result", owner.Error)
@@ -253,7 +253,7 @@ func TestReopeningAFileDoesNotInitializeTheServerAgain(t *testing.T) {
 	first := subscribeClientDefault(t, url, workspace, "main.go")
 	sendInitializeTo(t, first, 1, workspace)
 	backendID := awaitSentMethodID(t, mgr, initMethod)
-	mgr.Deliver(mustMarshal(t, map[string]any{
+	mgr.Deliver(wsKey(workspace), mustMarshal(t, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      backendID,
 		"result": map[string]any{
@@ -336,7 +336,7 @@ func TestAnInitializeSurvivesItsEditorWhileTheServerLoads(t *testing.T) {
 	// The server finishes loading and answers — to a request whose session is gone. The entry it
 	// belonged to still waits on it.
 	mgr.release(initMethod)
-	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	mgr.deliver(wsKey(workspace), initCapabilities(mgr.lastIDOf(t, initMethod)))
 
 	receiveResponseFor(t, second, "2", 1)
 	if ready := second.receiveJSON(t); ready.Method != "$/lspReady" {
@@ -374,7 +374,7 @@ func TestRetriedInitializesQueueBehindTheLoad(t *testing.T) {
 	}
 
 	mgr.release(initMethod)
-	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	mgr.deliver(wsKey(workspace), initCapabilities(mgr.lastIDOf(t, initMethod)))
 	for _, id := range []string{"1", "2", "3"} {
 		receiveResponseFor(t, client, id, 1)
 	}
@@ -410,7 +410,7 @@ func TestAConnectionTheAgentInitializedAnswersAReattachedEditor(t *testing.T) {
 // entryReapArmed reports whether a workspace's entry carries a pending retirement.
 func entryReapArmed(t *testing.T, h *LSPHandler, workspacePath string) bool {
 	t.Helper()
-	ws, ok := h.lookupWorkspace(processKey(workspacePath, "go"))
+	ws, ok := h.lookupWorkspace(ProcessKey(workspacePath, "go"))
 	if !ok {
 		return false
 	}
@@ -435,10 +435,10 @@ func TestAWorkspaceNobodyOpensAgainIsNotServedForever(t *testing.T) {
 	client := subscribeClientDefault(t, url, workspace, "main.go")
 	sendInitializeTo(t, client, 1, workspace)
 	mgr.waitUntilFinished(t, initMethod, "the initialize reached the server")
-	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	mgr.deliver(wsKey(workspace), initCapabilities(mgr.lastIDOf(t, initMethod)))
 	receiveResponseFor(t, client, "1", 1)
 
-	key := processKey(workspace, "go")
+	key := ProcessKey(workspace, "go")
 	ws, ok := handler.lookupWorkspace(key)
 	if !ok {
 		t.Fatal("the subscribed workspace has no entry")
@@ -481,10 +481,10 @@ func TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer(t *testing.T) {
 	first := subscribeClientDefault(t, url, workspace, "main.go")
 	sendInitializeTo(t, first, 1, workspace)
 	backendID := awaitSentMethodID(t, mgr, initMethod)
-	mgr.Deliver(initCapabilities(backendID))
+	mgr.Deliver(wsKey(workspace), initCapabilities(backendID))
 	receiveResponseFor(t, first, "1", 1)
 
-	key := processKey(workspace, "go")
+	key := ProcessKey(workspace, "go")
 	ws, ok := handler.lookupWorkspace(key)
 	if !ok {
 		t.Fatal("the subscribed workspace has no entry")
@@ -543,7 +543,7 @@ func TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn(t *testin
 	})
 
 	time.Sleep(10 * handler.reapTTL)
-	if _, ok := handler.lookupWorkspace(processKey(workspace, "go")); !ok {
+	if _, ok := handler.lookupWorkspace(ProcessKey(workspace, "go")); !ok {
 		t.Fatal("the reaper took an entry while the server was still answering its initialization")
 	}
 
@@ -559,7 +559,7 @@ func TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn(t *testin
 	}
 
 	mgr.release(initMethod)
-	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	mgr.deliver(wsKey(workspace), initCapabilities(mgr.lastIDOf(t, initMethod)))
 	receiveResponseFor(t, second, "2", 1)
 
 	// With the answer in, the entry is nothing but a writer and a cache again, and it goes on the next
@@ -569,7 +569,7 @@ func TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn(t *testin
 		return entryDetached(t, handler, workspace)
 	})
 	eventually(t, "the entry to be reaped once its initialization had settled", func() bool {
-		_, ok := handler.lookupWorkspace(processKey(workspace, "go"))
+		_, ok := handler.lookupWorkspace(ProcessKey(workspace, "go"))
 		return !ok
 	})
 }

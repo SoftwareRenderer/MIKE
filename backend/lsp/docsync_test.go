@@ -2,7 +2,6 @@ package lsp
 
 import (
 	"encoding/binary"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -382,13 +381,13 @@ func TestAnEvictedDocumentIsOpenedAgainRatherThanLeftStale(t *testing.T) {
 	}
 
 	cl, methods := recordingBridge(t)
-	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan jsontext.Value, 8)}
-	m.clients[processKey(dir, "go")] = newSandboxClient(cl, dir, "go", "gopls", nil)
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan ServerMessage, 8)}
+	m.clients[ProcessKey(dir, "go")] = newSandboxClient(cl, dir, "go", "gopls", nil)
 	ctx := t.Context()
 
 	opened := make([]string, 0, docs)
 	for _, name := range names {
-		synced, err := m.ensureDocSync(ctx, m.clients[processKey(dir, "go")], "file://"+filepath.Join(dir, name), dir, name, goCfg())
+		synced, err := m.ensureDocSync(ctx, m.clients[ProcessKey(dir, "go")], "file://"+filepath.Join(dir, name), dir, name, goCfg())
 		if err != nil {
 			t.Fatalf("ensureDocSync(%s): %v", name, err)
 		}
@@ -401,7 +400,7 @@ func TestAnEvictedDocumentIsOpenedAgainRatherThanLeftStale(t *testing.T) {
 
 	// A document the cache still holds and whose text has not moved is asked about and answered with
 	// nothing: the cache is consulted, not bypassed.
-	synced, err := m.ensureDocSync(ctx, m.clients[processKey(dir, "go")], "file://"+filepath.Join(dir, names[docs-1]), dir, names[docs-1], goCfg())
+	synced, err := m.ensureDocSync(ctx, m.clients[ProcessKey(dir, "go")], "file://"+filepath.Join(dir, names[docs-1]), dir, names[docs-1], goCfg())
 	if err != nil {
 		t.Fatalf("re-sync of a held document: %v", err)
 	}
@@ -411,7 +410,7 @@ func TestAnEvictedDocumentIsOpenedAgainRatherThanLeftStale(t *testing.T) {
 
 	// The evicted one must go back as a fresh didOpen. Reporting "already in sync" here is the stale
 	// answer: the server was told nothing about it since the entry went.
-	synced, err = m.ensureDocSync(ctx, m.clients[processKey(dir, "go")], "file://"+filepath.Join(dir, names[0]), dir, names[0], goCfg())
+	synced, err = m.ensureDocSync(ctx, m.clients[ProcessKey(dir, "go")], "file://"+filepath.Join(dir, names[0]), dir, names[0], goCfg())
 	if err != nil {
 		t.Fatalf("re-sync of the evicted document: %v", err)
 	}
@@ -435,9 +434,9 @@ func TestADocumentTooLargeToRememberIsStillSynced(t *testing.T) {
 	}
 
 	cl, methods := recordingBridge(t)
-	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan jsontext.Value, 8)}
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan ServerMessage, 8)}
 	sc := newSandboxClient(cl, dir, "go", "gopls", nil)
-	m.clients[processKey(dir, "go")] = sc
+	m.clients[ProcessKey(dir, "go")] = sc
 	ctx := t.Context()
 	uri := func(name string) string { return "file://" + filepath.Join(dir, name) }
 

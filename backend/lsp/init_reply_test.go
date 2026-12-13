@@ -25,11 +25,11 @@ func TestTheConnectionAnswersInitializeOnceForEveryConsumer(t *testing.T) {
 	cl := bridge.NewClient(hostWrite, hostRead)
 	m := &ExtensionLSPManager{
 		clients:  map[string]*sandboxClient{},
-		serverCh: make(chan jsontext.Value, 16),
+		serverCh: make(chan ServerMessage, 16),
 	}
 	const workspace = "/work/tree"
 	sc := newSandboxClient(cl, workspace, "go", "ext-1", nil)
-	m.clients[processKey(workspace, "go")] = sc
+	m.clients[ProcessKey(workspace, "go")] = sc
 
 	var initSends atomic.Int32
 	go func() {
