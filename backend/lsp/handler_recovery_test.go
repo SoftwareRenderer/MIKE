@@ -64,6 +64,26 @@ func queuedInitializes(t *testing.T, h *LSPHandler, workspacePath string) int {
 	return len(ws.queuedInitialize)
 }
 
+// entryDetached reports whether the workspace's entry has outlived its last session and handed its
+// reference back.
+func entryDetached(t *testing.T, h *LSPHandler, workspacePath string) bool {
+	t.Helper()
+	ws, ok := h.lookupWorkspace(processKey(workspacePath, "go"))
+	return ok && ws.isDetached()
+}
+
+// initCapabilities is the answer a server gives an initialize: capabilities, or the wait never settles.
+func initCapabilities(backendID any) jsontext.Value {
+	body, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      jsontext.Value(fmt.Sprint(backendID)),
+		"result": map[string]any{
+			"capabilities": map[string]any{"textDocumentSync": 1},
+		},
+	})
+	return body
+}
+
 // TestARequestOnADroppedWorkspaceIsRefusedAsAServerThatWentAway: the entry goes away under a request in
 // flight, and every request after it meets the same fault. A refusal the browser cannot act on leaves the
 // opened file dead until a person closes and reopens it.
@@ -216,4 +236,173 @@ func TestADroppedWorkspaceHandsItsServerReferenceBack(t *testing.T) {
 	eventually(t, "every holder of the language server to be handed back", func() bool {
 		return mgr.ProcessCount() == 0
 	})
+}
+
+// TestReopeningAFileDoesNotInitializeTheServerAgain: when the last socket of a workspace closes, the
+// handler's entry goes with it, but the manager keeps the language server warm for the next open. A
+// browser that opens the file inside that hold must get the initialize the server already gave: a
+// second one is refused ("initialize called while server in initialized state") and leaves the file
+// dead.
+func TestReopeningAFileDoesNotInitializeTheServerAgain(t *testing.T) {
+	const workspace = "/tmp/wt-reopen"
+	mgr := newMockProcessManager()
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	first := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, first, 1, workspace)
+	backendID := awaitSentMethodID(t, mgr, initMethod)
+	mgr.Deliver(mustMarshal(t, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      backendID,
+		"result": map[string]any{
+			"capabilities": map[string]any{"textDocumentSync": 1},
+		},
+	}))
+	receiveResponseFor(t, first, "1", 1)
+
+	if _, ok := mgr.InitReply(workspace, "go"); !ok {
+		t.Errorf("the handler never recorded the initialize answer on the connection; a later turn on the same server will initialize it a second time")
+	}
+
+	// The tab closes. The entry no longer goes with its last socket: it stays detached, holding the
+	// answer, while the registration's reference goes back to the manager.
+	_ = first.conn.CloseNow()
+	eventually(t, "the entry to detach from its last session", func() bool {
+		return entryDetached(t, handler, workspace)
+	})
+
+	// The file is opened again while the manager still holds that same server.
+	second := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, second, 2, workspace)
+	receiveResponseFor(t, second, "2", 1)
+	if ready := second.receiveJSON(t); ready.Method != "$/lspReady" {
+		t.Fatalf("the reopened editor got method=%s, want $/lspReady after its initialization", ready.Method)
+	}
+	if got := countSentMethods(mgr.SentMessages(), initMethod); got != 1 {
+		t.Errorf("%d initialize requests reached the language server, want the 1 the first editor got; the reopen re-initialized a server that had already answered", got)
+	}
+}
+
+// TestInitializeOnAConnectionTheAgentAlreadyInitializedIsReplayed: the agent's tools shake the
+// connection's own initialize handshake, and the editor then opens the workspace on that connection.
+// The server has answered its one initialize; the browser must get that answer, not a refusal of a
+// second one.
+func TestInitializeOnAConnectionTheAgentAlreadyInitializedIsReplayed(t *testing.T) {
+	const workspace = "/tmp/wt-agent-init"
+	mgr := newMockProcessManager()
+	mgr.seedInitReply(workspace, "go", jsontext.Value(`{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":1}}}`))
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	client := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, client, 7, workspace)
+	receiveResponseFor(t, client, "7", 1)
+	if got := countSentMethods(mgr.SentMessages(), initMethod); got != 0 {
+		t.Errorf("%d initialize requests reached the language server, want 0 — the agent's handshake already answered it", got)
+	}
+}
+
+// TestAnInitializeSurvivesItsEditorWhileTheServerLoads: the editor that started the initialization can
+// close its socket while the cold server is still loading. The entry must outlive that socket with its
+// in-flight state, the next editor must queue behind the one request the server will answer, and the
+// answer must not be discarded with the vanished session — an editor that reopens the file is waiting
+// on it. This is the churn that used to produce "initialize called while server in initializing state".
+func TestAnInitializeSurvivesItsEditorWhileTheServerLoads(t *testing.T) {
+	const workspace = "/tmp/wt-load"
+	mgr := newGateManager()
+	mgr.hold(initMethod)
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	first := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, first, 1, workspace)
+	mgr.waitArrived(t, initMethod) // in flight, and staying there
+
+	_ = first.conn.CloseNow()
+	eventually(t, "the reference to come back when the entry detached", func() bool {
+		return mgr.releasesCount() == 1
+	})
+
+	second := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, second, 2, workspace)
+	eventually(t, "the second initialize to queue behind the first", func() bool {
+		return queuedInitializes(t, handler, workspace) == 1
+	})
+
+	// The server finishes loading and answers — to a request whose session is gone. The entry it
+	// belonged to still waits on it.
+	mgr.release(initMethod)
+	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+
+	receiveResponseFor(t, second, "2", 1)
+	if ready := second.receiveJSON(t); ready.Method != "$/lspReady" {
+		t.Fatalf("the reopened editor got method=%s, want $/lspReady after the inherited initialization", ready.Method)
+	}
+	if got := mgr.sentCount(initMethod); got != 1 {
+		t.Errorf("%d initialize requests reached the language server, want 1 — the churned socket made the handler re-initialize a server that was still answering the first", got)
+	}
+	if _, ok := mgr.InitReply(workspace, "go"); !ok {
+		t.Errorf("the inherited answer never reached the connection; the next editor would initialize the same server again")
+	}
+}
+
+// TestRetriedInitializesQueueBehindTheLoad: an editor that retries its initialize while the server is
+// still loading must not fold the server under a storm of duplicates. Each retry queues behind the one
+// request in flight, and the single answer settles them all.
+func TestRetriedInitializesQueueBehindTheLoad(t *testing.T) {
+	const workspace = "/tmp/wt-storm"
+	mgr := newGateManager()
+	mgr.hold(initMethod)
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	client := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, client, 1, workspace)
+	mgr.waitArrived(t, initMethod)
+	sendInitializeTo(t, client, 2, workspace)
+	sendInitializeTo(t, client, 3, workspace)
+	eventually(t, "both retries to queue behind the one in flight", func() bool {
+		return queuedInitializes(t, handler, workspace) == 2
+	})
+	if got := mgr.sentCount(initMethod); got != 1 {
+		t.Fatalf("%d initialize requests reached the language server, want 1 — every retry must queue, none may re-initialize the loading server", got)
+	}
+
+	mgr.release(initMethod)
+	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	for _, id := range []string{"1", "2", "3"} {
+		receiveResponseFor(t, client, id, 1)
+	}
+}
+
+// TestAConnectionTheAgentInitializedAnswersAReattachedEditor: the last editor leaves, the agent's tools
+// initialize the warm connection behind the handler's back, and a new editor attaches. The connection's
+// answer is the truth the re-attached entry must adopt — forwarding a fresh initialize would meet a
+// server that has already answered one.
+func TestAConnectionTheAgentInitializedAnswersAReattachedEditor(t *testing.T) {
+	const workspace = "/tmp/wt-agent-detach"
+	mgr := newMockProcessManager()
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	first := subscribeClientDefault(t, url, workspace, "main.go")
+	_ = first.conn.CloseNow()
+	eventually(t, "the entry to detach after its only session", func() bool {
+		return entryDetached(t, handler, workspace)
+	})
+
+	mgr.seedInitReply(workspace, "go", jsontext.Value(`{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":1}}}`))
+
+	second := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, second, 4, workspace)
+	receiveResponseFor(t, second, "4", 1)
+	if got := countSentMethods(mgr.SentMessages(), initMethod); got != 0 {
+		t.Errorf("%d initialize requests reached the language server, want 0 — the agent's handshake on the warm connection already answered it", got)
+	}
 }

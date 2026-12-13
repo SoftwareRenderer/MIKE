@@ -3,7 +3,7 @@
     import { t } from '$lib/i18n';
     import Spinner from './Spinner.svelte';
     import { formatSandboxMemory, isSandboxMemoryWarning } from '$lib/utils/memory-stats';
-    import type { SandboxMemoryStats } from '$lib/types';
+    import type { LSPSandboxMemory } from '$lib/types';
 
     let { cursorLine, cursorCol, lineCount, charCount, onFind, onWrapToggle, lspReady, lspConnecting, lspError, lspLanguage, lspServerName, lspServerVersion, lspMessage, lspWorkspace, lspFile }: {
         cursorLine: number;
@@ -26,7 +26,7 @@
     } = $props();
 
     let lspTooltipVisible = $state(false);
-    let lspSandboxStats = $state<SandboxMemoryStats | null>(null);
+    let lspSandboxStats = $state<LSPSandboxMemory | null>(null);
     let lspMemoryLoading = $state(false);
     // Monotonic fetch sequence: closing the tooltip (or reopening it) invalidates
     // any in-flight fetch so a stale result never lands in a (re)opened tooltip.
@@ -35,6 +35,15 @@
     let wordWrap = $state(false);
 
     const lspStatusLabel = $derived(lspReady ? lspLanguage || 'LSP' : '-');
+
+    // Whether the memory controller took the container comes from the container's own record: once it is
+    // gone there is no cgroup left to read.
+    const lspSandboxOOM = $derived(!!lspSandboxStats?.ended && !!lspSandboxStats?.oom_killed);
+    const lspOOMSentence = $derived.by(() => {
+        if (!lspSandboxOOM) return '';
+        const name = lspSandboxStats?.extension_name || 'language server';
+        return (lspSandboxStats?.memory_limit_mb ?? 0) > 0 ? t('lsp.sandboxOOM', { name }) : t('lsp.sandboxOOMUnbounded', { name });
+    });
 
     // The memory row is only meaningful when the editor provides the LSP
     // workspace/file context (and the LSP footer section is rendered).
@@ -90,22 +99,22 @@
                     </div>
                     <div class="lsp-tooltip-row">
                         <span class="lsp-tooltip-label">{t('lsp.status')}</span>
-                        <span class="lsp-tooltip-value" class:lsp-ready={lspReady} class:lsp-error={!!lspError}>
-                            {#if lspError}{lspError}{:else if lspReady}{t('lsp.connected')}{:else}{t('lsp.connecting')}{/if}
+                        <span class="lsp-tooltip-value" class:lsp-ready={lspReady} class:lsp-error={!!lspError || lspSandboxOOM}>
+                            {#if lspOOMSentence}{lspOOMSentence}{:else if lspError}{lspError}{:else if lspReady}{t('lsp.connected')}{:else}{t('lsp.connecting')}{/if}
                         </span>
                     </div>
                     {#if lspMemoryRowVisible}
                         <div class="lsp-tooltip-row">
                             <span class="lsp-tooltip-label">{t('lsp.sandboxMemory')}</span>
-                            <span class="lsp-tooltip-value" class:lsp-error={isSandboxMemoryWarning(lspSandboxStats)}>
-                                {lspMemoryLoading ? '…' : formatSandboxMemory(lspSandboxStats)}
+                            <span class="lsp-tooltip-value" class:lsp-error={isSandboxMemoryWarning(lspSandboxStats) || lspSandboxOOM}>
+                                {lspMemoryLoading ? '…' : lspSandboxOOM ? t('lsp.sandboxMemoryLimitWas', { limit: lspSandboxStats?.memory_limit_mb ?? 0 }) : formatSandboxMemory(lspSandboxStats)}
                             </span>
                         </div>
                     {/if}
-                    {#if lspMessage}
+                    {#if lspMessage || lspOOMSentence}
                         <div class="lsp-tooltip-row">
                             <span class="lsp-tooltip-label">{t('lsp.log')}</span>
-                            <div class="lsp-tooltip-log">{lspMessage}</div>
+                            <div class="lsp-tooltip-log">{lspMessage || lspOOMSentence}</div>
                         </div>
                     {/if}
                 </div>

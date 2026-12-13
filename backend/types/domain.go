@@ -300,6 +300,17 @@ func NewSandboxMemoryStats(usage sandboxruntime.MemoryUsageMB) *SandboxMemorySta
 	}
 }
 
+// LSPSandboxMemory is the editor footer's view of the container holding a language server: the cgroup
+// numbers while it lives, and how it ended once it has. The second half cannot come from the cgroup, which
+// goes away with the container (docs/sandbox-runtime.md), and LimitMB is then the configured limit — the
+// only one still knowable.
+type LSPSandboxMemory struct {
+	SandboxMemoryStats
+	Ended         bool   `json:"ended,omitzero"`
+	OOMKilled     bool   `json:"oom_killed,omitzero"`
+	ExtensionName string `json:"extension_name,omitzero"` // the name Settings shows
+}
+
 // MemoryAlertAck is a dismissed alert and the numbers it showed. Counters only rise,
 // so numbers replace a timestamp.
 type MemoryAlertAck struct {

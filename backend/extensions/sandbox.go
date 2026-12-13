@@ -19,8 +19,11 @@ import (
 const (
 	// ExtensionContainerPrefix is the prefix for extension sandbox container names.
 	ExtensionContainerPrefix = "kanban-ext"
-	// DefaultExtensionMemory is the measured peak for language servers; negative limit in manifest means no bound.
-	DefaultExtensionMemory = 2048
+	// DefaultExtensionMemory bounds an extension sandbox whose manifest declares no limit. The budget charges
+	// it as a reservation whether or not the container uses it, and reaching it kills the container instead
+	// of slowing it. The value is what gopls needs with a granted dependency directory; a peak measured
+	// without one is too low. A negative limit in the manifest means no bound.
+	DefaultExtensionMemory = 4096
 	// ExtensionLivenessTTL is the cache duration for liveness check results.
 	ExtensionLivenessTTL = 5 * time.Minute
 	// ExtensionStopGracePeriod lets a quick reconnect avoid the cost of restarting the container.
@@ -47,6 +50,9 @@ type ExtensionSandboxManager struct {
 	// it nil and podman answers; a test states the answer, because which tags happen to sit in this
 	// machine's image storage is not a fact a unit test can assert about.
 	imageProbe func(string) bool
+	// deathProbe answers how one container ended. Production leaves it nil and podman answers; a test states
+	// the answer, because a real memory-controller kill is not something a unit test can produce.
+	deathProbe func(name string) (sandboxruntime.ContainerDeath, bool, error)
 	// extraMountRoots is the resolved MIKE_EXT_MOUNT_ROOTS list, wired once by NewServer. The mount
 	// set is fixed when a container is created, so reading the variable per policy would let a later
 	// container disagree with an earlier one about what the operator declared.
@@ -725,6 +731,72 @@ func (sm *ExtensionSandboxManager) MemoryAccounting() (heldMB, chargeMB int64) {
 	return sandboxruntime.SumCharge(sm.memory(), containers)
 }
 
+// ExtensionDeath is why an extension's container is gone: the extension to open in Settings, and the limit
+// it reached.
+type ExtensionDeath struct {
+	ContainerName string
+	ExtensionName string // the name Settings shows for this extension
+	OOMKilled     bool
+	ExitCode      int
+	LimitMB       int // the configured limit; 0 when the extension runs unbounded
+	FinishedAt    time.Time
+}
+
+// DeathCause reports how this extension's container ended. found is false while the container is up, when
+// no sandbox was created, and when podman could not answer. Nothing is cached: a recreated container must
+// not inherit the death of the one it replaced.
+func (sm *ExtensionSandboxManager) DeathCause(extID string) (ExtensionDeath, bool) {
+	sm.mu.Lock()
+	state, ok := sm.states[extID]
+	var containerName string
+	if ok && state != nil {
+		containerName = state.containerName
+	}
+	probe := sm.deathProbe
+	rt := sm.rt
+	sm.mu.Unlock()
+
+	if containerName == "" {
+		return ExtensionDeath{}, false
+	}
+	var (
+		death sandboxruntime.ContainerDeath
+		found bool
+		err   error
+	)
+	if probe != nil {
+		death, found, err = probe(containerName)
+	} else {
+		death, found, err = rt.ContainerDeath(containerName)
+	}
+	if err != nil {
+		// The caller is already reporting a failure, so a failure to read the cause is not a second one.
+		logging.For(logging.Sandbox).Warnf("ext=%s could not read how container %s ended: %v", extID, containerName, err)
+		return ExtensionDeath{}, false
+	}
+	if !found || !death.Exited() {
+		return ExtensionDeath{}, false
+	}
+
+	limit := 0
+	name := ""
+	if ext, err := sm.store.GetByID(extID); err == nil && ext != nil {
+		limit = ext.SandboxConfig.MemoryLimit
+		name = ext.Manifest.DisplayName
+		if name == "" {
+			name = ext.Name
+		}
+	}
+	return ExtensionDeath{
+		ContainerName: containerName,
+		ExtensionName: name,
+		OOMKilled:     death.OOMKilled,
+		ExitCode:      death.ExitCode,
+		LimitMB:       limit,
+		FinishedAt:    death.FinishedAt,
+	}, true
+}
+
 // GetMemoryStats reads the extension sandbox's cgroup v2 memory controller, returning zero stats
 // (Running: false) when it was never created, is not running, or cannot be read.
 //
@@ -764,6 +836,18 @@ func (sm *ExtensionSandboxManager) IsRunning(extID string) bool {
 	state.isAlive = running && err == nil
 	state.lastCheckedAt = time.Now()
 	return state.isAlive
+}
+
+// ForgetLiveness drops the cached liveness verdict for one extension so the next caller asks podman again.
+// Without it a container the memory controller killed stays a live sandbox to the cache until the TTL
+// expires, and every attempt fails on `can only create exec sessions on running containers`.
+func (sm *ExtensionSandboxManager) ForgetLiveness(extID string) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	if state, ok := sm.states[extID]; ok && state != nil {
+		state.isAlive = false
+		state.lastCheckedAt = time.Time{}
+	}
 }
 
 func customMountSnapshot(mounts []types.SandboxMount) []string {

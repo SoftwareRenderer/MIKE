@@ -48,16 +48,30 @@ It does **not** handle:
     words. A queue left waiting for a request nobody will answer strands every later editor of that
     workspace.
 13. **A Removed Entry Hands Its Server Back**: `dropWorkspaceLocked` is where a registration ends and where
-    its `GetOrCreate` reference goes back. A count left behind is a language server, and the sandbox behind
-    it, that nobody can retire.
+    its `GetOrCreate` reference goes back — unless the entry already detached, which returned it then. A
+    count left behind is a language server, and the sandbox behind it, that nobody can retire.
+14. **The Initialize Answer Belongs to the Connection**: A language server answers one `initialize` ever
+    and refuses the next, so the answer lives on the connection (`ExtensionLSPManager.InitReply` and
+    `RecordInitReply`), which outlives the handler's entry. An entry registering on an already-initialized
+    connection replays that answer — a reopened file, or an editor meeting a server the agent's tools
+    initialized. `go test ./backend/lsp/ -run 'TestReopeningAFileDoesNotInitializeTheServerAgain|TestTheConnectionAnswersInitializeOnceForEveryConsumer'` is the claim.
+15. **An Entry Outlives Its Last Session**: The handler's entry carries the initialization state of its
+    connection, so the last socket leaving detaches the entry — returning the registration's reference —
+    rather than dropping it, and a re-attach retakes the reference and reconciles the entry against the
+    connection (`InitReply` is the truth). The forwarded `initialize` is written with the sending socket's
+    cancellation stripped: closing that socket while the server loads must not open the gate for the next
+    editor to re-initialize a loading server, and its answer settles whoever queued. `go test
+    ./backend/lsp/ -run 'TestAnInitializeSurvivesItsEditorWhileTheServerLoads|TestRetriedInitializesQueueBehindTheLoad|TestAConnectionTheAgentInitializedAnswersAReattachedEditor'` is the claim.
 
 ## Implementation
 
 **Server-side**:
 - **Goroutines**: One goroutine per browser (`ClientSession.serve`) and one ordered writer per workspace (`serveWorkspaceWrites`) meet in `writeJob`.
 - **Request Tracking**: `nextBackendID` numbers requests; `track` records the return path. If `DefaultMaxPendingRequests` is exceeded, the oldest request is evicted and an error is sent.
-- **Initialization**: `workspaceState.decideInitialize` caches the `initialize` result per workspace and
-  signals `$/lspReady` to the browser. `cacheInitResponse` is the only writer of that cache, and it answers
+- **Initialization**: `workspaceState.decideInitialize` caches the `initialize` result for its entry and
+  signals `$/lspReady` to the browser; a fresh entry on an already-initialized connection is seeded from
+  the connection's answer (invariant 14) instead of forwarding a second `initialize`. `cacheInitResponse`
+  is the only writer of that cache, and it answers
   for a refusal too: an error frame, or a result without `capabilities`, ends the wait as a refusal.
   `routeResponse` asks `ClientSession.methods` which request an answer belongs to, because a response names
   no method and only an initialize's answer decides what the workspace remembers.

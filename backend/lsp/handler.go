@@ -260,9 +260,16 @@ type workspaceState struct {
 	initResponse jsontext.Value
 	// pendingInitialize is set while an initialize is in flight.
 	pendingInitialize bool
-	queuedInitialize  []*queuedInit
+	// initBackendID is the forwarded request the in-flight initialization waits for. The session
+	// that sent it can vanish while the server loads; the entry outlives it, and routeResponse uses
+	// this to settle the queue the answer belongs to.
+	initBackendID    string
+	queuedInitialize []*queuedInit
 	// sentInitialized is set once the first "initialized" notification was sent.
 	sentInitialized bool
+	// detached is set when the last session left: the entry keeps its initialization state for the
+	// next editor, and the registration's reference is with the manager until a session returns.
+	detached bool
 	// writes is the queue for the server's stdin. It is never closed: an enqueue onto a closed
 	// channel panics.
 	writes chan *writeJob
@@ -317,6 +324,97 @@ func (ws *workspaceState) markInitializedSent() bool {
 	return true
 }
 
+func (ws *workspaceState) isDetached() bool {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	return ws.detached
+}
+
+// detach marks the entry detached and reports whether this call is the one that detaches it:
+// whoever turns true owns the reference to hand back to the manager.
+func (ws *workspaceState) detach() bool {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if ws.detached {
+		return false
+	}
+	ws.detached = true
+	return true
+}
+
+// clearDetached reports whether the entry was detached, and marks it held again. Whoever turns the
+// answer true owns the reference a re-attach took.
+func (ws *workspaceState) clearDetached() bool {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	was := ws.detached
+	ws.detached = false
+	return was
+}
+
+// forceInit adopts the connection's initialize answer wholesale. On a re-attach the connection is
+// the only truth about whether its server has been initialized — the entry's own cache can be from
+// a server that has since been retired.
+func (ws *workspaceState) forceInit(reply jsontext.Value) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	ws.initialized = true
+	ws.initResponse = reply
+}
+
+// forgetInit drops what this entry remembered about initialization: the connection behind it has
+// answered nothing, so the next initialize must reach the server. An in-flight initialization keeps
+// its state; the send's own failure ends its wait.
+func (ws *workspaceState) forgetInit() {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if ws.pendingInitialize {
+		return
+	}
+	ws.initialized = false
+	ws.initResponse = nil
+	ws.sentInitialized = false
+	ws.initBackendID = ""
+}
+
+// recordInitForward remembers which forwarded request the in-flight initialization waits for.
+func (ws *workspaceState) recordInitForward(backendID string) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if ws.pendingInitialize {
+		ws.initBackendID = backendID
+	}
+}
+
+// awaitsInit reports whether this entry's initialization waits on the answer to that request.
+func (ws *workspaceState) awaitsInit(backendID string) bool {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	return ws.pendingInitialize && backendID != "" && ws.initBackendID == backendID
+}
+
+// label names the entry the way its log lines do.
+func (ws *workspaceState) label() string {
+	if ws.process == nil {
+		return "(no process)"
+	}
+	return processKey(ws.process.Workspace, ws.process.Language)
+}
+
+// seedInit adopts an initialize answer the connection already gave. The connection outlives the entry:
+// the last socket leaving drops this state, while the manager keeps the server for the next open, and
+// that server answers one initialize ever. Only an entry with no answer of its own and none in flight
+// takes one.
+func (ws *workspaceState) seedInit(reply jsontext.Value) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if ws.initialized || ws.pendingInitialize || len(reply) == 0 {
+		return
+	}
+	ws.initialized = true
+	ws.initResponse = reply
+}
+
 // initDecision is the result of an initialize request check.
 type initDecision int
 
@@ -366,6 +464,7 @@ func (ws *workspaceState) cacheInitResponse(serverMsg jsontext.Value) (queued []
 	defer ws.mu.Unlock()
 
 	queued, ws.queuedInitialize = ws.queuedInitialize, nil
+	ws.initBackendID = ""
 	if !usable {
 		ws.pendingInitialize = false
 		return queued, initRefusalSentence(rpc)
@@ -395,6 +494,7 @@ func (ws *workspaceState) abandonInitialize() []*queuedInit {
 	queued := ws.queuedInitialize
 	ws.queuedInitialize = nil
 	ws.pendingInitialize = false
+	ws.initBackendID = ""
 	return queued
 }
 
@@ -428,7 +528,14 @@ func (h *LSPHandler) serveWorkspaceWrites(ws *workspaceState) {
 // writeRequest is one request's round trip. A failure is answered: the browser waiting on this id must
 // be notified.
 func (h *LSPHandler) writeRequest(job *writeJob) {
-	err := h.manager.SendToServer(job.ctx, job.process, job.msg)
+	ctx := job.ctx
+	if job.method == initMethod {
+		// The answer belongs to the entry and to everyone queued behind it, not only to the socket
+		// that forwarded it: closing that socket while the server loads must not cancel the forward
+		// the workspace now waits on, or the next editor re-initializes a loading server.
+		ctx = context.WithoutCancel(ctx)
+	}
+	err := h.manager.SendToServer(ctx, job.process, job.msg)
 	if err == nil {
 		return
 	}
@@ -489,7 +596,11 @@ type lspManager interface {
 	Release(workspacePath, language string)
 	SendToServer(ctx context.Context, process *LSPProcess, msg jsontext.Value) error
 	ServerMessageCh() <-chan jsontext.Value
-	SandboxMemory(workspacePath, filePath string) *types.SandboxMemoryStats
+	SandboxMemory(workspacePath, filePath string) *types.LSPSandboxMemory
+	// InitReply answers whether the workspace's connection has already been initialized and what it
+	// answered; RecordInitReply hands back the answer the handler's own initialize earned.
+	InitReply(workspacePath, language string) (jsontext.Value, bool)
+	RecordInitReply(workspacePath, language string, reply jsontext.Value)
 }
 
 // LSPHandler bridges frontend LSP clients to backend-managed language server processes.
@@ -625,7 +736,9 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 		delete(h.clients, conn)
 
 		// The server is handed back when no session uses its entry. Sessions are counted, not
-		// subscribes: two channels of one editor are one holder.
+		// subscribes: two channels of one editor are one holder. The entry itself survives: its
+		// initialization state belongs to the connection the manager keeps warm, and dropping it here
+		// is what made a reopened file re-initialize a server that had already answered.
 		for _, wk := range wkKeys {
 			ws, ok := h.workspaces[wk]
 			if !ok {
@@ -635,8 +748,13 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 				logging.For(logging.LSP).Infof("workspace=%s lang=%s still used by %d session(s), keeping the server", ws.process.Workspace, ws.process.Language, held)
 				continue
 			}
-			h.dropWorkspaceLocked(wk)
-			logging.For(logging.LSP).Infof("removed process for workspace=%s lang=%s (no clients)", ws.process.Workspace, ws.process.Language)
+			if !ws.detach() {
+				continue // already detached: the reference is already back with the manager
+			}
+			if ws.process != nil {
+				h.manager.Release(ws.process.Workspace, ws.process.Language)
+			}
+			logging.For(logging.LSP).Infof("last editor left workspace=%s (the entry keeps its initialization while the manager holds the server)", ws.label())
 		}
 		h.mu.Unlock()
 
@@ -834,6 +952,31 @@ func (h *LSPHandler) allowWorkspace(session *ClientSession, workspace string) bo
 	return false
 }
 
+// reattach adopts an entry whose last session left while its server stayed warm. The registration's
+// reference was handed back at the detach, so exactly one re-attach retakes it; a session that loses
+// that race hands its own back. The entry's initialization state then follows the connection, which
+// is the only thing that knows whether its server has answered an initialize.
+func (h *LSPHandler) reattach(ctx context.Context, ws *workspaceState, workspacePath, language string) {
+	if !ws.isDetached() {
+		return
+	}
+	if _, err := h.manager.GetOrCreate(ctx, workspacePath, language); err != nil {
+		// The server could not be held again; the entry keeps its answers and every send against it
+		// meets the stale path, which recycles the entry.
+		logging.For(logging.LSP).Warnf("workspace=%s: could not retake the language server on re-attach: %v", ws.label(), err)
+		return
+	}
+	if !ws.clearDetached() {
+		// Another session re-attached while this one was spawning; its hold covers the entry.
+		h.manager.Release(workspacePath, language)
+	}
+	if reply, ok := h.manager.InitReply(workspacePath, language); ok {
+		ws.forceInit(reply)
+	} else {
+		ws.forgetInit()
+	}
+}
+
 // handleSubscription processes a workspace/subscribe message. One session may subscribe to several
 // workspaces, one per channel.
 func (h *LSPHandler) handleSubscription(ctx context.Context, session *ClientSession, msg jsontext.Value) {
@@ -871,7 +1014,9 @@ func (h *LSPHandler) handleSubscription(ctx context.Context, session *ClientSess
 
 	workspaceKey := processKey(sub.Params.Workspace, cfg.Language)
 
-	if _, exists := h.lookupWorkspace(workspaceKey); !exists {
+	if existing, exists := h.lookupWorkspace(workspaceKey); exists {
+		h.reattach(ctx, existing, sub.Params.Workspace, cfg.Language)
+	} else {
 		// Spawning happens outside h.mu: it can take seconds.
 		process, err := h.manager.GetOrCreate(ctx, sub.Params.Workspace, cfg.Language)
 		if err != nil {
@@ -912,6 +1057,13 @@ func (h *LSPHandler) handleInitialize(ctx context.Context, session *ClientSessio
 		// Released by a disconnect between the create above and this lookup.
 		h.answerError(session, clientReqID, channelID, "language server went away before it initialized")
 		return
+	}
+
+	// The entry may be newer than its server, or its editor may have churned while the server loaded:
+	// the connection owns both the answer and the in-flight state, and the entry follows it.
+	h.reattach(ctx, ws, workspacePath, ws.process.Language)
+	if reply, ok := h.manager.InitReply(workspacePath, ws.process.Language); ok {
+		ws.seedInit(reply)
 	}
 
 	decision, cachedResponse := ws.decideInitialize(session, clientReqID, channelID, h.queuedInitBound())
@@ -989,7 +1141,7 @@ func (h *LSPHandler) dropWorkspaceLocked(workspaceKey string) *workspaceState {
 		return nil
 	}
 	delete(h.workspaces, workspaceKey)
-	if ws.process != nil {
+	if ws.process != nil && !ws.isDetached() {
 		h.manager.Release(ws.process.Workspace, ws.process.Language)
 	}
 	ws.closeWrites()
@@ -1156,6 +1308,10 @@ func (h *LSPHandler) forwardRequest(ctx context.Context, session *ClientSession,
 		backendID:    backendIDStr,
 	}
 	if ws.enqueueWrite(job) {
+		if method == initMethod {
+			// So the answer can settle this entry even when the sending session is gone.
+			ws.recordInitForward(backendIDStr)
+		}
 		return nil
 	}
 	logging.For(logging.LSP).Warnf("client %d: workspace=%s has %d messages waiting, refusing %s",
@@ -1303,15 +1459,15 @@ func (h *LSPHandler) routeResponse(serverMsg jsontext.Value, backendID string) {
 	h.mu.Unlock()
 
 	if targetSession == nil {
+		// The session that forwarded this answer is gone: its editor closed the socket while the
+		// server was still loading. The entry it belonged to outlives its last session, and whoever
+		// opens the file next queues behind this very answer — settle that entry rather than discard
+		// the one answer the server will ever give.
+		if h.settleOrphanedInit(backendID, serverMsg) {
+			return
+		}
 		logging.For(logging.LSP).Infof("no client found for backend response id=%s", backendID)
 		return
-	}
-
-	// The entry's own lock orders this against an initialize on another connection.
-	var queuedReplay []*queuedInit
-	var initRefusal string
-	if targetWorkspace != nil && answeredMethod == initMethod {
-		queuedReplay, initRefusal = targetWorkspace.cacheInitResponse(serverMsg)
 	}
 
 	remapped := remapResponseIDWithChannel(serverMsg, originalClientID, channelID)
@@ -1319,18 +1475,49 @@ func (h *LSPHandler) routeResponse(serverMsg jsontext.Value, backendID string) {
 		targetSession.deliver(remapped)
 	}
 
-	if initRefusal != "" {
-		logging.For(logging.LSP).Warnf("client %d: workspace=%s: its language server refused initialization: %s (%d waiting)",
-			targetSession.clientID, workspaceKey, initRefusal, len(queuedReplay))
-		for _, q := range queuedReplay {
-			h.answerError(q.session, q.clientReqID, q.channelID, initRefusal)
+	// The entry's own lock orders this against an initialize on another connection.
+	if targetWorkspace != nil && answeredMethod == initMethod {
+		h.settleInitialization(targetWorkspace, serverMsg)
+	}
+}
+
+// settleOrphanedInit finds the entry whose initialization waits on the vanished session's forwarded
+// request, and settles it as the normal route would. It reports whether the frame settled an entry.
+func (h *LSPHandler) settleOrphanedInit(backendID string, serverMsg jsontext.Value) bool {
+	h.mu.Lock()
+	var target *workspaceState
+	for _, ws := range h.workspaces {
+		if ws.awaitsInit(backendID) {
+			target = ws
+			break
+		}
+	}
+	h.mu.Unlock()
+	if target == nil {
+		return false
+	}
+	h.settleInitialization(target, serverMsg)
+	return true
+}
+
+// settleInitialization records the server's initialize answer on both homes it has: the entry, whose
+// queue it drains, and the connection, whose later entries replay it instead of initializing the
+// server a second time. A refusal is the server's own sentence, and it ends the wait it was owed.
+func (h *LSPHandler) settleInitialization(ws *workspaceState, serverMsg jsontext.Value) {
+	queued, refusal := ws.cacheInitResponse(serverMsg)
+	if refusal == "" && ws.process != nil {
+		h.manager.RecordInitReply(ws.process.Workspace, ws.process.Language, serverMsg)
+	}
+	if refusal != "" {
+		logging.For(logging.LSP).Warnf("workspace=%s: its language server refused initialization: %s (%d waiting)",
+			ws.label(), refusal, len(queued))
+		for _, q := range queued {
+			h.answerError(q.session, q.clientReqID, q.channelID, refusal)
 		}
 		return
 	}
-
-	for _, q := range queuedReplay {
-		qremapped := remapResponseIDWithChannel(serverMsg, q.clientReqID, q.channelID)
-		if qremapped != nil {
+	for _, q := range queued {
+		if qremapped := remapResponseIDWithChannel(serverMsg, q.clientReqID, q.channelID); qremapped != nil {
 			q.session.deliver(qremapped)
 		}
 		h.sendLSPReady(q.session, q.channelID)

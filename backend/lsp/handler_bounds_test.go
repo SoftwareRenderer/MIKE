@@ -63,7 +63,13 @@ func (m *deafManager) SendToServer(_ context.Context, _ *LSPProcess, msg jsontex
 
 func (m *deafManager) ServerMessageCh() <-chan jsontext.Value { return m.replies }
 
-func (m *deafManager) SandboxMemory(workspacePath, filePath string) *types.SandboxMemoryStats {
+// InitReply answers not-initialized for every workspace: this double's server answers nothing, so
+// it has never answered an initialize either.
+func (m *deafManager) InitReply(string, string) (jsontext.Value, bool) { return nil, false }
+
+func (m *deafManager) RecordInitReply(string, string, jsontext.Value) {}
+
+func (m *deafManager) SandboxMemory(workspacePath, filePath string) *types.LSPSandboxMemory {
 	return nil
 }
 

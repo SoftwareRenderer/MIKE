@@ -105,10 +105,12 @@ type sandboxClient struct {
 	// projectMounts maps host project paths to container mount paths (/mnt/<project-dirname>) for URI
 	// translation.
 	projectMounts map[string]string
-	// initMu serializes the handshake. `initialized` is shared by all callers, so the handshake happens
-	// once.
+	// initMu serializes the handshake. `initialized` and `initReply` are shared by all callers, so
+	// the handshake happens once and its answer — the only one the server ever gives — outlives every
+	// channel that registers on this connection.
 	initMu      sync.Mutex
 	initialized bool
+	initReply   jsontext.Value
 	openedFiles map[string]bool
 	// openedFileContents is the content last sent for a URI, so an on-disk change can go out as
 	// didChange; tsserver and gopls do not watch the filesystem.
@@ -145,6 +147,58 @@ func newSandboxClient(bridgeClient *bridge.Client, workspace, language, extensio
 		openedFiles:        make(map[string]bool),
 		openedFileContents: make(map[string]string),
 		openedFileVersions: make(map[string]int),
+	}
+}
+
+// containerDeathError explains a language server that never came up. An out-of-memory kill leaves the bridge
+// with a closed connection and nothing else, so the container's own record is asked what happened, and the
+// operator is told which extension to open in Settings. Any other end keeps the caller's wording: this
+// reports the kernel's verdict, never a guess.
+func (m *ExtensionLSPManager) containerDeathError(ctx context.Context, extID string) error {
+	if m.extSandbox == nil || extID == "" {
+		return nil
+	}
+	death, found := m.proveDeath(ctx, extID)
+	if !found {
+		return nil
+	}
+	logging.For(logging.LSP).Errorf("ext=%s container=%s ended before it could serve: exit=%d oom_killed=%v limit_mb=%d finished=%s",
+		extID, death.ContainerName, death.ExitCode, death.OOMKilled, death.LimitMB, death.FinishedAt.Format(time.RFC3339))
+	m.extSandbox.ForgetLiveness(extID)
+	if !death.OOMKilled {
+		return nil
+	}
+	name := death.ExtensionName
+	if name == "" {
+		name = "language server"
+	}
+	if death.LimitMB > 0 {
+		return fmt.Errorf("the %s exceeded its memory limit. Raise it under Settings → Extensions", name)
+	}
+	return fmt.Errorf("the %s ran out of memory", name)
+}
+
+// deathProofBudget bounds how long a failed start waits for the container record to show an end. The kill
+// lands there a moment after the bridge connection drops, and a single read can answer "still running" and
+// leave the operator with the message this exists to replace. Past the budget the caller keeps its own
+// wording.
+const deathProofBudget = 2 * time.Second
+
+func (m *ExtensionLSPManager) proveDeath(ctx context.Context, extID string) (extensions.ExtensionDeath, bool) {
+	deadline := time.Now().Add(deathProofBudget)
+	for {
+		if death, found := m.extSandbox.DeathCause(extID); found {
+			return death, true
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return extensions.ExtensionDeath{}, false
+		}
+		select {
+		case <-ctx.Done():
+			return extensions.ExtensionDeath{}, false
+		case <-time.After(min(remaining, 200*time.Millisecond)):
+		}
 	}
 }
 
@@ -259,13 +313,13 @@ func (m *ExtensionLSPManager) deliverToRouter(msg jsontext.Value) {
 
 // SandboxMemory returns the memory usage of the sandbox running the language server for a workspace and
 // file. It returns zero stats when nothing is running.
-func (m *ExtensionLSPManager) SandboxMemory(workspacePath, filePath string) *types.SandboxMemoryStats {
+func (m *ExtensionLSPManager) SandboxMemory(workspacePath, filePath string) *types.LSPSandboxMemory {
 	cfg := m.GetRegistry().Lookup(filePath)
 	if cfg == nil {
 		cfg = m.GetRegistry().Lookup(workspacePath)
 	}
 	if cfg == nil {
-		return &types.SandboxMemoryStats{}
+		return &types.LSPSandboxMemory{}
 	}
 
 	m.mu.Lock()
@@ -277,9 +331,19 @@ func (m *ExtensionLSPManager) SandboxMemory(workspacePath, filePath string) *typ
 	m.mu.Unlock()
 
 	if !ok {
-		return &types.SandboxMemoryStats{}
+		return &types.LSPSandboxMemory{}
 	}
-	return m.extSandbox.GetMemoryStats(extensionID)
+	out := types.LSPSandboxMemory{SandboxMemoryStats: *m.extSandbox.GetMemoryStats(extensionID)}
+	// Once the container is gone the cgroup is gone with it, so the container record is asked how it ended.
+	if death, found := m.extSandbox.DeathCause(extensionID); found {
+		out.Ended = true
+		out.OOMKilled = death.OOMKilled
+		out.ExtensionName = death.ExtensionName
+		if out.LimitMB == 0 && death.LimitMB > 0 {
+			out.LimitMB = int64(death.LimitMB)
+		}
+	}
+	return &out
 }
 
 // Close retires every connection, so no process or sandbox reference is left stranded.
@@ -368,32 +432,35 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 	// No environment of its own: the container it runs in already carries the extension's declared envs
 	// and, when the person granted one, the dependency directory assignment.
 	if err := bridgeClient.LSPStart(startCtx, lspConfig.Command, lspConfig.Args); err != nil {
+		if notice := m.containerDeathError(ctx, ext.ID); notice != nil {
+			return nil, notice
+		}
 		return nil, fmt.Errorf("start LSP server in sandbox: %w", err)
 	}
 
 	// This goroutine relays the session's frames from the server, with host paths put back.
 	go m.forwardServerMessages(workspaceKey, client)
 
-	m.mu.Lock()
-	if installed, exists := m.clients[workspaceKey]; exists && installed.usable() {
-		// Join the winner, and hold it only if this caller can hand the reference back: a tool call that
-		// never releases one would pin the connection and the sandbox forever.
-		if refs > 0 {
-			installed.refs++
-		}
-		m.mu.Unlock()
-		logging.For(logging.LSP).Infof("workspace=%s lang=%s: another attach won the race, joining its connection", workspacePath, language)
-		return installed, nil
-	}
 	if client.dead.Load() {
 		// It died between starting and installing; installing it would leave every later caller with a
 		// connection that only answers `lsp server died`.
-		m.mu.Unlock()
+		if notice := m.containerDeathError(ctx, client.extensionID); notice != nil {
+			return nil, notice
+		}
 		return nil, fmt.Errorf("start LSP server in sandbox: the language server exited before it was put to work")
 	}
-	m.clients[workspaceKey] = client
-	m.mu.Unlock()
+	stale, joined := m.installConnection(workspaceKey, client, refs)
+	if joined != nil {
+		logging.For(logging.LSP).Infof("workspace=%s lang=%s: another attach won the race, joining its connection", workspacePath, language)
+		return joined, nil
+	}
 	adopted = true
+	if stale != nil {
+		// The displaced connection was unusable, and its own relay's retire matches on identity and
+		// finds the key already taken over. Nothing else hands its bridge session — and the sandbox
+		// reference that came with it — back.
+		m.closeConnection(workspaceKey, stale)
+	}
 
 	logging.For(logging.LSP).Infof("started extension %s (lang=%s) in sandbox for workspace %s", ext.Name, language, workspacePath)
 	return client, nil
@@ -470,6 +537,25 @@ func (m *ExtensionLSPManager) liveClient(workspaceKey string, hold bool) *sandbo
 		m.retire(workspaceKey, sc)
 	}
 	return nil
+}
+
+// installConnection publishes a fresh connection under its key. It joins — rather than replaces — a
+// connection that is still usable, holding it only if this caller can hand the reference back: a tool
+// call that never releases one would pin the connection and the sandbox forever. An unusable incumbent
+// is returned as stale: its own relay's retire matches on identity, finds the key taken over, and
+// releases nothing, so the caller must hand the displaced connection back.
+func (m *ExtensionLSPManager) installConnection(workspaceKey string, client *sandboxClient, refs int) (stale, joined *sandboxClient) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	existing := m.clients[workspaceKey]
+	if existing != nil && existing.usable() {
+		if refs > 0 {
+			existing.refs++
+		}
+		return nil, existing
+	}
+	m.clients[workspaceKey] = client
+	return existing, nil
 }
 
 // retire drops an unusable connection and releases its sandbox reference. Every deletion goes through
@@ -1039,10 +1125,46 @@ func (m *ExtensionLSPManager) EnsureInitialized(ctx context.Context, workspacePa
 		return nil
 	}
 	if err := m.lspInitialize(ctx, sc, cfg); err != nil {
+		if notice := m.containerDeathError(ctx, sc.extensionID); notice != nil {
+			return notice
+		}
 		return fmt.Errorf("LSP initialize failed: %w", err)
 	}
 	sc.initialized = true
 	return nil
+}
+
+// InitReply returns the initialize answer the workspace's live connection already gave, and whether it
+// has given one. A language server answers one initialize ever and refuses the next, so whoever
+// registers a workspace on an already-initialized connection replays this instead of forwarding.
+func (m *ExtensionLSPManager) InitReply(workspacePath, language string) (jsontext.Value, bool) {
+	sc := m.liveClient(processKey(workspacePath, language), false)
+	if sc == nil {
+		return nil, false
+	}
+	sc.initMu.Lock()
+	defer sc.initMu.Unlock()
+	if !sc.initialized || len(sc.initReply) == 0 {
+		return nil, false
+	}
+	return sc.initReply, true
+}
+
+// RecordInitReply adopts an initialize answer for the connection: it marks the handshake done, so the
+// agent's tools skip their own, and caches the answer, so a channel registering later replays it rather
+// than initializing the server a second time.
+func (m *ExtensionLSPManager) RecordInitReply(workspacePath, language string, reply jsontext.Value) {
+	if len(reply) == 0 {
+		return
+	}
+	sc := m.liveClient(processKey(workspacePath, language), false)
+	if sc == nil {
+		return
+	}
+	sc.initMu.Lock()
+	defer sc.initMu.Unlock()
+	sc.initialized = true
+	sc.initReply = reply
 }
 
 // SyncDocument brings the server's copy of a document in line with the file on disk — didOpen, didChange,
@@ -1117,6 +1239,9 @@ func (m *ExtensionLSPManager) lspInitialize(ctx context.Context, sc *sandboxClie
 	if len(response) > 0 && json.Unmarshal(response, &reply) == nil && reply.Error != nil {
 		return fmt.Errorf("initialize rejected by %s (code %d): %s", cfg.Command, reply.Error.Code, reply.Error.Message)
 	}
+	// The answer belongs to the connection: the editor's channels replay it instead of asking the
+	// server a second time. Callers hold initMu, which guards this field with `initialized`.
+	sc.initReply = response
 
 	notify := map[string]any{
 		"jsonrpc": "2.0",

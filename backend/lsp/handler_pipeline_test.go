@@ -30,7 +30,10 @@ type gateManager struct {
 	arrived  map[string]chan struct{}
 	released map[string]chan struct{}
 	held     map[string]bool
+	releases int
 	replies  chan jsontext.Value
+	// initReplies mirrors the connection-level initialize answer the real manager carries.
+	initReplies map[string]jsontext.Value
 }
 
 func newGateManager() *gateManager {
@@ -101,6 +104,20 @@ func (m *gateManager) countOf(method string) int {
 	return n
 }
 
+// sentCount is how many times one method was handed to the language server, finished or not — a send
+// held at the gate counts.
+func (m *gateManager) sentCount(method string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, v := range m.sent {
+		if methodOf(v) == method {
+			n++
+		}
+	}
+	return n
+}
+
 // lastIDOf is the backend id on the most recent send of one method.
 func (m *gateManager) lastIDOf(t *testing.T, method string) string {
 	t.Helper()
@@ -150,7 +167,19 @@ func (m *gateManager) GetOrCreate(_ context.Context, workspacePath, language str
 	return &LSPProcess{Workspace: workspacePath, Language: language}, nil
 }
 
-func (m *gateManager) Release(string, string) {}
+// Release counts the references the handler hands back — the visible sign that an entry detached
+// from its last session.
+func (m *gateManager) Release(string, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.releases++
+}
+
+func (m *gateManager) releasesCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.releases
+}
 
 func (m *gateManager) SendToServer(ctx context.Context, _ *LSPProcess, msg jsontext.Value) error {
 	method := methodOf(msg)
@@ -179,8 +208,24 @@ func (m *gateManager) SendToServer(ctx context.Context, _ *LSPProcess, msg jsont
 
 func (m *gateManager) ServerMessageCh() <-chan jsontext.Value { return m.replies }
 
-func (m *gateManager) SandboxMemory(string, string) *types.SandboxMemoryStats {
-	return &types.SandboxMemoryStats{}
+func (m *gateManager) InitReply(workspacePath, language string) (jsontext.Value, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	reply, ok := m.initReplies[processKey(workspacePath, language)]
+	return reply, ok
+}
+
+func (m *gateManager) RecordInitReply(workspacePath, language string, reply jsontext.Value) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.initReplies == nil {
+		m.initReplies = make(map[string]jsontext.Value)
+	}
+	m.initReplies[processKey(workspacePath, language)] = reply
+}
+
+func (m *gateManager) SandboxMemory(string, string) *types.LSPSandboxMemory {
+	return &types.LSPSandboxMemory{}
 }
 
 // answer pushes one server response onto the stream the handler routes from.
