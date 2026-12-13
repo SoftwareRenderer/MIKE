@@ -166,6 +166,83 @@ func TestTaskDiffUnusableBaselineFallsBack(t *testing.T) {
 	}
 }
 
+// TestTaskDiffLiveBaseRefOmitsAnotherTasksWork answers the panel of a parent that never ran its own turn: its
+// base_ref names the branch other tasks keep merging into. The manifest lists what the subtree changed, and
+// nothing another task landed on that branch after the fork.
+func TestTaskDiffLiveBaseRefOmitsAnotherTasksWork(t *testing.T) {
+	s := testServer(t)
+	projID, dir := createTestProjectWithPath(t, s)
+	taskID := createTestTask(t, s, projID, "parent task")
+
+	wm := s.executor.WorktreeMgr()
+	branchName := "task/" + taskID
+	if _, _, err := wm.CreateWorktree(projID, taskID, branchName, ""); err != nil {
+		t.Fatalf("create worktree: %v", err)
+	}
+	task, err := s.store.GetTask(projID, taskID)
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	if task.BaseCommit != "" {
+		t.Fatalf("test precondition failed: the task pinned %q, so the baseline would not come from base_ref", task.BaseCommit)
+	}
+	mainBranch := testgit.GitOutput(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+	task.Branch = branchName
+	task.BaseRef = mainBranch // what the create dialog records: the branch, not a commit
+	if err := s.store.UpdateTask(task); err != nil {
+		t.Fatalf("update task: %v", err)
+	}
+
+	wtPath, err := wm.WorktreePath(taskID)
+	if err != nil {
+		t.Fatalf("worktree path: %v", err)
+	}
+	fork := testgit.GitOutput(t, wtPath, "rev-parse", "HEAD")
+	testgit.WriteFile(t, wtPath, "subtask-feature.txt", "from subtask\n")
+	testgit.Git(t, wtPath, "add", "subtask-feature.txt")
+	testgit.Git(t, wtPath, "commit", "-m", "Merge subtask changes")
+
+	testgit.WriteFile(t, dir, "someone-else.txt", "merged by another task\n")
+	testgit.Git(t, dir, "add", "someone-else.txt")
+	testgit.Git(t, dir, "commit", "-m", "another task landed")
+
+	cookie, csrfToken := loginTestCSRF(t, s)
+	req := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/move", map[string]string{
+		"status": "review",
+	})
+	withAuthCSRF(req, cookie, csrfToken)
+	if rr := testResponse(t, s, req); rr.Code != http.StatusOK {
+		t.Fatalf("move to review: %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/diff", nil)
+	withAuthCSRF(req, cookie, csrfToken)
+	rr := testResponse(t, s, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("diff: %d %s", rr.Code, rr.Body.String())
+	}
+	manifest := mustJSON[map[string]any](t, rr.Body)
+	files, _ := manifest["files"].(map[string]any)
+	if _, ok := files["someone-else.txt"]; ok {
+		t.Errorf("the manifest lists someone-else.txt, which this task never touched: the panel draws another " +
+			"task's work as this task's deletions")
+	}
+	entryRaw, ok := files["subtask-feature.txt"]
+	if !ok {
+		t.Fatalf("diff manifest should contain subtask-feature.txt, got keys: %v", keysOf(files))
+	}
+	entry, _ := entryRaw.(map[string]any)
+	if added, _ := entry["added"].(float64); added != 1 {
+		t.Errorf("expected 1 added line for subtask-feature.txt, got %v", entry["added"])
+	}
+
+	// The panel labels its comparison with this value, so it names a commit and not a branch that moves.
+	if base, _ := manifest["base_ref"].(string); base != fork {
+		t.Errorf("base_ref = %q, want the commit the branch was cut at (%s): a branch name lets another task's "+
+			"merge move the comparison behind the panel", base, fork)
+	}
+}
+
 func keysOf(m map[string]any) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
