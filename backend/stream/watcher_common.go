@@ -31,14 +31,20 @@ func runWatcherEventLoop(w *fsnotify.Watcher, prefix string, handleEvent func(fs
 }
 
 // addRecursiveWatcher adds dir and every subdirectory to the watcher and records each path in pathCache.
-// A directory skipDir names is skipped together with its subtree.
+// A directory that skipDir names is skipped with its subtree.
+//
+// A subdirectory that cannot be watched does not stop the walk. The watcher still covers the
+// directories it accepted. The refused count is logged once, because a partly watched tree gives no
+// other signal; the usual cause is the host's fs.inotify.max_user_watches.
 func addRecursiveWatcher(w *fsnotify.Watcher, pathCache map[string]string, dir, value string, skipDir func(name string) bool) error {
 	if err := w.Add(dir); err != nil {
 		return err
 	}
 	pathCache[dir] = value
 	pathCache[dir+string(filepath.Separator)] = value
-	return filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+	unwatched := 0
+	var firstErr error
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -46,12 +52,21 @@ func addRecursiveWatcher(w *fsnotify.Watcher, pathCache map[string]string, dir, 
 			if skipDir(d.Name()) {
 				return filepath.SkipDir
 			}
-			_ = w.Add(path)
+			if addErr := w.Add(path); addErr != nil {
+				unwatched++
+				if firstErr == nil {
+					firstErr = addErr
+				}
+			}
 			pathCache[path] = value
 			pathCache[path+string(filepath.Separator)] = value
 		}
 		return nil
 	})
+	if unwatched > 0 {
+		logging.For(logging.Watcher).Warnf("%d directories under %s are not watched (first error: %v); check the host's fs.inotify.max_user_watches", unwatched, dir, firstErr)
+	}
+	return err
 }
 
 // dropWatchedTree removes dir and every key recorded below it, undoing addRecursiveWatcher. Callers hold

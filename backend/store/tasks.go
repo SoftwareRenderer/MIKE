@@ -476,22 +476,58 @@ func (s *Store) GetChildren(taskID string) ([]types.Task, error) {
 	return s.queryTasks(`parent_task_id = ? ORDER BY created_at DESC, rowid DESC`, taskID)
 }
 
-// GetAllDescendants recursively returns all descendant tasks (children, grandchildren, etc.).
-func (s *Store) GetAllDescendants(taskID string) ([]types.Task, error) {
-	children, err := s.GetChildren(taskID)
+// ParentTaskIDs returns the task IDs that have at least one child. A caller uses it to skip the
+// subtree walk for a task that has no child. It is not scoped to a project: a task can name a parent
+// in another project (see GetAllDescendants).
+func (s *Store) ParentTaskIDs() (map[string]bool, error) {
+	ids, err := s.queryTaskStrings(`SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
-	var descendants []types.Task
-	for _, child := range children {
-		descendants = append(descendants, child)
-		grandchildren, err := s.GetAllDescendants(child.ID)
-		if err != nil {
-			return nil, err
-		}
-		descendants = append(descendants, grandchildren...)
+	parents := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		parents[id] = true
 	}
-	return descendants, nil
+	return parents, nil
+}
+
+// maxDescendantDepth bounds the subtree walk. Nothing stops parent_task_id from forming a cycle, so an
+// unbounded walk can repeat forever.
+const maxDescendantDepth = 64
+
+// descendantsSQL walks one subtree in a single statement. The pool has one connection, so a read per
+// generation would make every other query in the process wait behind it. The text stays a constant so
+// the plan check in indexReads (schema_test.go) explains the statement this read runs.
+const descendantsSQL = `
+	WITH RECURSIVE subtree(task_id, depth) AS (
+		SELECT ?, 0
+		UNION ALL
+		SELECT t.id, subtree.depth + 1
+		FROM tasks t JOIN subtree ON t.parent_task_id = subtree.task_id
+		WHERE subtree.depth < ?
+	),
+	nearest(task_id, depth) AS (
+		SELECT task_id, MIN(depth) FROM subtree GROUP BY task_id
+	)
+	SELECT ` + taskColumns + ` FROM tasks
+	JOIN nearest ON tasks.id = nearest.task_id
+	WHERE nearest.depth > 0
+	ORDER BY nearest.depth, tasks.created_at DESC, tasks.rowid DESC`
+
+// GetAllDescendants returns every task below taskID, nearest generation first. A parent therefore
+// precedes its own descendants, so reversing the list gives leaves first. eachDescendant() and
+// branchRows() write a branch in that reversed order.
+//
+// The walk follows parent_task_id only, not project_id. edit_task and the extension tool store a
+// caller's parent ID without checking its project, so one branch can cross projects.
+func (s *Store) GetAllDescendants(taskID string) ([]types.Task, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rows, err := s.db.Query(descendantsSQL, taskID, maxDescendantDepth)
+	if err != nil {
+		return nil, err
+	}
+	return scanRows(rows, scanInto(scanTask))
 }
 
 // clearStaleFlag sets a 0/1 tasks flag column to 0 for all tasks where it is 1.

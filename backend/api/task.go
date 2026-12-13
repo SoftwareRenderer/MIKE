@@ -92,20 +92,40 @@ func (h *TaskHandler) refreshTaskPorts(task *types.Task) {
 	}
 }
 
-// EnrichWorktreeExists sets WorktreeExists from the filesystem.
+// EnrichWorktreeExists sets WorktreeExists for each task from the worktree directories on disk.
 func EnrichWorktreeExists(tasks []types.Task, workspaceDir string) {
+	// One directory read per project, not one per task.
+	listed := make(map[string]map[string]bool)
 	for i := range tasks {
-		path := filepath.Join(workspaceDir, tasks[i].ProjectID, tasks[i].ID)
-		_, err := os.Stat(path)
-		tasks[i].WorktreeExists = err == nil
+		names, ok := listed[tasks[i].ProjectID]
+		if !ok {
+			names = worktreeNames(filepath.Join(workspaceDir, tasks[i].ProjectID))
+			listed[tasks[i].ProjectID] = names
+		}
+		tasks[i].WorktreeExists = names[tasks[i].ID]
 	}
 }
 
-// enrichTaskWorktree sets WorktreeExists for one task.
+// worktreeNames returns the names of the worktree directories under projectDir. A worktree is always
+// a directory, so other entry types do not count. An unreadable projectDir returns an empty set.
+func worktreeNames(projectDir string) map[string]bool {
+	entries, err := os.ReadDir(projectDir)
+	if err != nil {
+		return map[string]bool{}
+	}
+	names := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			names[e.Name()] = true
+		}
+	}
+	return names
+}
+
+// enrichTaskWorktree sets WorktreeExists for one task. It shares worktreeNames with
+// EnrichWorktreeExists, so the two answer a path the same way.
 func enrichTaskWorktree(task *types.Task, workspaceDir string) {
-	path := filepath.Join(workspaceDir, task.ProjectID, task.ID)
-	_, err := os.Stat(path)
-	task.WorktreeExists = err == nil
+	task.WorktreeExists = worktreeNames(filepath.Join(workspaceDir, task.ProjectID))[task.ID]
 }
 
 // HandleList lists or creates tasks for a project.
@@ -400,6 +420,13 @@ func (h *TaskHandler) HandleClearDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// One read finds the rows that have a child, so a Done task with no child needs no subtree walk.
+	parents, err := h.store.ParentTaskIDs()
+	if err != nil {
+		httputil.Fault(w, "list parents", err)
+		return
+	}
+
 	var cleared []string
 	for _, task := range tasks {
 		if task.Status != types.StatusDone {
@@ -408,9 +435,11 @@ func (h *TaskHandler) HandleClearDone(w http.ResponseWriter, r *http.Request) {
 		taskID := task.ID
 		// Deleting a task deletes its whole subtree, so a Done parent that still holds
 		// unfinished work stays on the board to be cleared deliberately.
-		if unfinished := h.unfinishedDescendants(taskID); unfinished > 0 {
-			logging.For(logging.Managers).With(logging.TaskID, taskID).Infof("not cleared: %d descendant(s) still unfinished", unfinished)
-			continue
+		if parents[taskID] {
+			if unfinished := h.unfinishedDescendants(taskID); unfinished > 0 {
+				logging.For(logging.Managers).With(logging.TaskID, taskID).Infof("not cleared: %d descendant(s) still unfinished", unfinished)
+				continue
+			}
 		}
 		cleared = append(cleared, taskID)
 	}
