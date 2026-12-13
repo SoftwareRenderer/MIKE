@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { diffBaseMoved, diffHeadRef, hasAnythingToShow, hasCommittedChanges, hasWorkingChanges } from '../diff-base';
+import { changesEmptyTitle, diffBaseMoved, diffHeadRef, hasAnythingToShow, hasCommittedChanges, hasWorkingChanges, shortRef } from '../diff-base';
+import { t } from '$lib/i18n';
 import type { Task } from '$lib/types';
 import type { DiffFile, DiffRow } from '$lib/types/diff';
 
@@ -100,5 +101,32 @@ describe('hasAnythingToShow', () => {
 
     it('keeps a move that changed no line, whose two names are the whole change', () => {
         expect(hasAnythingToShow(file({ origPath: 'notes.md' }))).toBe(true);
+    });
+});
+
+describe('changesEmptyTitle', () => {
+    const baseline = 'd1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4';
+
+    it('names the commit an empty panel measured from, the parent whose subtasks have not merged yet included', () => {
+        expect(changesEmptyTitle(baseline, 'working')).toContain(baseline.slice(0, 12));
+    });
+
+    it('leaves the wording to the viewer for a ref comparison, whose dropdowns name both sides', () => {
+        expect(changesEmptyTitle(baseline, baseline)).toBeUndefined();
+    });
+
+    it('leaves the wording to the viewer while no baseline has answered', () => {
+        expect(changesEmptyTitle('', 'working')).toBeUndefined();
+    });
+});
+
+describe('shortRef', () => {
+    it('cuts an object id to what a reader can compare', () => {
+        expect(shortRef('d1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4')).toBe('d1a2b3c4d5e6');
+    });
+
+    it('passes a short ref through and names the original branch for nothing', () => {
+        expect(shortRef('abc123')).toBe('abc123');
+        expect(shortRef('')).toBe(t('task.diff.originalBranch'));
     });
 });

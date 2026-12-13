@@ -795,3 +795,59 @@ func TestMessageDeleteCheckReportsFileRewind(t *testing.T) {
 		t.Error("a summarized row owns no files, so deleting it moves nothing")
 	}
 }
+
+// TestMessageDeleteNeverRewindsAParentsSubtaskWork holds the one fact that keeps a parent's subtree work on
+// disk: EnsureParentBranch records no base commit, so a deleted message has nothing to rewind to. A rewind to
+// where the branch was cut would leave the subtasks' merged files deleted in the worktree.
+func TestMessageDeleteNeverRewindsAParentsSubtaskWork(t *testing.T) {
+	s := testServer(t)
+	projID, _ := createTestProjectWithPath(t, s)
+	taskID := createTestTask(t, s, projID, "parent task")
+
+	parent, err := s.store.GetTask(projID, taskID)
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	if err := s.executor.EnsureParentBranch(projID, parent); err != nil {
+		t.Fatalf("ensure parent branch: %v", err)
+	}
+	parent, err = s.store.GetTask(projID, taskID)
+	if err != nil {
+		t.Fatalf("reload task: %v", err)
+	}
+	if parent.Branch == "" {
+		t.Fatal("precondition failed: the parent has no branch to hold its subtasks' merges")
+	}
+	if parent.BaseCommit != "" {
+		t.Fatalf("precondition failed: the parent pinned %q; only the executor's own start writes that", parent.BaseCommit)
+	}
+
+	wm := s.executor.WorktreeMgr()
+	wtPath, err := wm.WorktreePath(taskID)
+	if err != nil {
+		t.Fatalf("worktree path: %v", err)
+	}
+	testgit.WriteFile(t, wtPath, "subtask-feature.txt", "from subtask\n")
+	testgit.Git(t, wtPath, "add", "subtask-feature.txt")
+	testgit.Git(t, wtPath, "commit", "-m", "Merge subtask changes")
+
+	createdRR := testResponseAuth(t, s, testRequest("POST",
+		"/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{"role": "user", "content": "plan it"}))
+	msgID, _ := mustJSON[map[string]any](t, createdRR.Body)["id"].(string)
+
+	if got := deleteCheck(t, s, projID, taskID, msgID)["resets_files"]; got == true {
+		t.Error("the delete promises to move files, but the only work in this worktree is its subtasks'")
+	}
+
+	delReq := testRequest("DELETE", "/api/projects/"+projID+"/tasks/"+taskID+"/messages",
+		map[string]any{"message_id": msgID})
+	cookie, csrfToken := loginTestCSRF(t, s)
+	withAuthCSRF(delReq, cookie, csrfToken)
+	if rr := testResponse(t, s, delReq); rr.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rr.Code, rr.Body.String())
+	}
+
+	if _, statErr := os.Stat(filepath.Join(wtPath, "subtask-feature.txt")); statErr != nil {
+		t.Errorf("the delete rewound the subtask's merged work out of the parent's worktree: %v", statErr)
+	}
+}
