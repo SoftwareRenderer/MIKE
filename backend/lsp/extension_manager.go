@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -18,6 +19,7 @@ import (
 	"mike/backend/extensions"
 	"mike/backend/fsutil"
 	"mike/backend/sandbox"
+	"mike/backend/startup"
 	"mike/backend/types"
 	"mike/pkg/bridge"
 	"mike/pkg/logging"
@@ -94,6 +96,9 @@ type ExtensionLSPManager struct {
 	subMu       sync.Mutex
 	// idleTTL is LSPIdleTTL, held here so a test can watch a connection retire.
 	idleTTL time.Duration
+	// docSyncBytes is the largest document one sync reads and hands to a language server, decided once
+	// at startup. Zero is "not given", not "unlimited": docSyncLimit() falls to the default ceiling.
+	docSyncBytes int64
 }
 
 // sandboxClient holds the state of one LSP connection inside a sandbox.
@@ -111,16 +116,16 @@ type sandboxClient struct {
 	initMu      sync.Mutex
 	initialized bool
 	initReply   jsontext.Value
-	openedFiles map[string]bool
-	// openedFileContents is the content last sent for a URI, so an on-disk change can go out as
-	// didChange; tsserver and gopls do not watch the filesystem.
-	openedFileContents map[string]string
-	openedFileVersions map[string]int
+	// docs is what the connection remembers of the documents it synced, so an on-disk change can go out
+	// as didChange; a language server watches nothing. It is bounded because the connection outlives
+	// every document an editor opened in it.
+	docs docCache
 	// refs counts the holders (the editor WebSocket, a diagnostics pass). A tool call is not counted,
 	// because a tool call must not pin a server forever.
 	refs int
-	// idle is the retirement armed when the last holder leaves; a holder coming back stops it. Guarded by
-	// the manager's mutex, which its callback takes like any other caller's.
+	// idle is the retirement armed when the last holder leaves, or when a connection is published with
+	// none; a holder coming back stops it. Guarded by the manager's mutex, which its callback takes like
+	// any other caller's.
 	idle *time.Timer
 	// dead is set when the server exits. The bridge connection outlives the server, so this flag stops
 	// the manager from handing out a dead connection.
@@ -136,17 +141,14 @@ func (sc *sandboxClient) usable() bool {
 	return sc != nil && sc.bridgeClient != nil && sc.bridgeClient.IsAlive() && !sc.dead.Load()
 }
 
-// newSandboxClient builds a sandboxClient with its maps ready. A new client has no holders.
+// newSandboxClient builds a sandboxClient with its caches ready. A new client has no holders.
 func newSandboxClient(bridgeClient *bridge.Client, workspace, language, extensionID string, projectMounts map[string]string) *sandboxClient {
 	return &sandboxClient{
-		bridgeClient:       bridgeClient,
-		workspace:          workspace,
-		language:           language,
-		extensionID:        extensionID,
-		projectMounts:      projectMounts,
-		openedFiles:        make(map[string]bool),
-		openedFileContents: make(map[string]string),
-		openedFileVersions: make(map[string]int),
+		bridgeClient:  bridgeClient,
+		workspace:     workspace,
+		language:      language,
+		extensionID:   extensionID,
+		projectMounts: projectMounts,
 	}
 }
 
@@ -289,16 +291,22 @@ type projectPaths interface {
 }
 
 // NewExtensionLSPManager returns a manager with no connections and its message channel ready.
-func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *extensions.ExtensionSandboxManager, projects projectPaths) *ExtensionLSPManager {
+// docSyncBytes is the largest document one sync reads, from the resolved file limit; zero is "not
+// given", not "unlimited", and takes the default ceiling so a hand-built manager is never unlimited.
+func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *extensions.ExtensionSandboxManager, projects projectPaths, docSyncBytes int64) *ExtensionLSPManager {
+	if docSyncBytes <= 0 {
+		docSyncBytes = startup.DefaultFileSizeLimitBytes
+	}
 	return &ExtensionLSPManager{
-		extStore:    extStore,
-		extSandbox:  extSandbox,
-		projects:    projects,
-		clients:     make(map[string]*sandboxClient),
-		serverCh:    make(chan jsontext.Value, 256),
-		done:        make(chan struct{}),
-		subscribers: make([]chan jsontext.Value, 0),
-		idleTTL:     LSPIdleTTL,
+		extStore:     extStore,
+		extSandbox:   extSandbox,
+		projects:     projects,
+		clients:      make(map[string]*sandboxClient),
+		serverCh:     make(chan jsontext.Value, 256),
+		done:         make(chan struct{}),
+		subscribers:  make([]chan jsontext.Value, 0),
+		idleTTL:      LSPIdleTTL,
+		docSyncBytes: docSyncBytes,
 	}
 }
 
@@ -555,6 +563,11 @@ func (m *ExtensionLSPManager) installConnection(workspaceKey string, client *san
 		return nil, existing
 	}
 	m.clients[workspaceKey] = client
+	if refs == 0 {
+		// A connection published with no holder has no Release coming to arm its retirement, so its own
+		// emptiness arms it. liveClient() cancels it when a holder arrives.
+		m.armIdleLocked(workspaceKey, client)
+	}
 	return existing, nil
 }
 
@@ -1039,7 +1052,8 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 
 	// Attach to this workspace's connection, starting one if nothing holds it yet. A tool call takes no
 	// reference: it has no lifetime to release one at, and holding one would keep every workspace's
-	// server alive forever.
+	// server alive forever. The connection a tool call publishes is retired by its own emptiness — see
+	// installConnection().
 	workspaceKey := processKey(workspacePath, language)
 	sc := m.liveClient(workspaceKey, false)
 	if sc == nil {
@@ -1282,33 +1296,139 @@ func docSyncPath(workspacePath, filePath string) (string, error) {
 
 // readDocForSync reads the file docSyncPath() jailed, opened as the file that jail looked at. The reader
 // is a language server inside the task's own container, so the bytes cross to whoever can plant the name.
-func readDocForSync(workspacePath, filePath string) (string, error) {
+func readDocForSync(workspacePath, filePath string, limit int64) (string, error) {
 	absPath, err := docSyncPath(workspacePath, filePath)
 	if err != nil {
 		return "", err
 	}
-	f, _, err := fsutil.OpenChecked(absPath)
+	f, info, err := fsutil.OpenChecked(absPath)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	content, err := io.ReadAll(f)
+	content, err := readCapped(f, info.Size(), limit, filePath)
 	if err != nil {
 		return "", err
 	}
 	return string(content), nil
 }
 
+// readCapped reads a body whose length was learned before the read — OpenChecked's stat — into one buffer
+// of that size plus the one byte that catches a source longer than it promised. io.ReadAll cannot do this:
+// it doubles a buffer up from nothing, so the read costs 2.3x the bytes it returns. A body its own size
+// already called too large is refused before a byte of it is read.
+func readCapped(r io.Reader, size, limit int64, name string) ([]byte, error) {
+	if size < 0 || size > limit {
+		return nil, fmt.Errorf("%s is %d bytes, over the %d byte limit for one document sync", name, size, limit)
+	}
+	buf := make([]byte, size+1)
+	n, err := io.ReadFull(r, buf)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return buf[:n], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The promised bytes plus one arrived, so the file grew since its size was taken. Read on to the byte
+	// past the ceiling, which is what the check below refuses on.
+	rest, err := io.ReadAll(io.LimitReader(r, limit-int64(n)+1))
+	if err != nil {
+		return nil, err
+	}
+	body := append(buf[:n], rest...)
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%s grew past the %d byte limit for one document sync", name, limit)
+	}
+	return body, nil
+}
+
+// What one connection remembers of the documents it synced, in bytes rather than in documents: an entry
+// costs a whole file body, and the connection lives as long as the workspace's server, which is longer
+// than any one document was open. An entry that goes is re-`didOpen`ed, never answered from stale text —
+// decideDocSync reads an unknown URI as "never opened", so correctness does not depend on this cache.
+const (
+	maxSyncedDocBytes  int64 = 1 << 20
+	maxSyncedDocsBytes int64 = 8 << 20
+)
+
+// docEntry is one document the connection last synced.
+type docEntry struct {
+	uri     string
+	content string
+	version int
+}
+
+// docCache is the text a connection last sent per URI, least recently synced at the front. The three
+// facts about a URI — that it was opened, what was sent, at which version — are one entry, so an eviction
+// cannot leave the maps disagreeing about a document.
+type docCache struct {
+	mu    sync.Mutex
+	nodes map[string]*list.Element // URI → its node in order
+	order *list.List               // *docEntry, front = least recently synced
+	bytes int64
+}
+
+// synced answers what this connection last sent for a URI and whether it ever opened it, and marks the
+// document most recently synced.
+func (d *docCache) synced(uri string) (content string, version int, opened bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	elem, ok := d.nodes[uri]
+	if !ok {
+		return "", 0, false
+	}
+	d.order.MoveToBack(elem)
+	entry := elem.Value.(*docEntry)
+	return entry.content, entry.version, true
+}
+
+// remember records what was just sent for a URI, then evicts the least recently synced until the whole
+// cache fits. A document over the single-document budget is not remembered at all: one file may not hold
+// the cache hostage, and re-reading it costs the caller one stat.
+func (d *docCache) remember(uri, content string, version int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.nodes == nil {
+		d.nodes = make(map[string]*list.Element)
+		d.order = list.New()
+	}
+	d.dropLocked(uri)
+	if int64(len(content)) > maxSyncedDocBytes {
+		return
+	}
+	d.nodes[uri] = d.order.PushBack(&docEntry{uri: uri, content: content, version: version})
+	d.bytes += int64(len(content))
+	for d.bytes > maxSyncedDocsBytes {
+		oldest := d.order.Front()
+		if oldest == nil {
+			return
+		}
+		d.dropLocked(oldest.Value.(*docEntry).uri)
+	}
+}
+
+// dropLocked removes one URI from the cache. The caller holds d.mu.
+func (d *docCache) dropLocked(uri string) {
+	elem, ok := d.nodes[uri]
+	if !ok {
+		return
+	}
+	d.bytes -= int64(len(elem.Value.(*docEntry).content))
+	delete(d.nodes, uri)
+	d.order.Remove(elem)
+}
+
 // ensureDocSync sends didOpen or didChange so the server never works from stale content, and reports
 // whether it sent anything: a server that already holds this exact text will not republish it, so a caller
 // waiting for a notification needs to know none is coming.
 func (m *ExtensionLSPManager) ensureDocSync(ctx context.Context, sc *sandboxClient, uri, workspacePath, filePath string, cfg *ServerConfig) (bool, error) {
-	content, err := readDocForSync(workspacePath, filePath)
+	content, err := readDocForSync(workspacePath, filePath, m.docSyncLimit())
 	if err != nil {
 		return false, fmt.Errorf("read file for doc sync: %w", err)
 	}
 
-	action := decideDocSync(sc.openedFiles[uri], sc.openedFileContents[uri], content, sc.openedFileVersions[uri])
+	lastSent, lastVersion, opened := sc.docs.synced(uri)
+	action := decideDocSync(opened, lastSent, content, lastVersion)
 	switch action.kind {
 	case "open":
 		// The extension's per-file languageId, never the routing language.
@@ -1322,10 +1442,17 @@ func (m *ExtensionLSPManager) ensureDocSync(ctx context.Context, sc *sandboxClie
 	default:
 		return false, nil
 	}
-	sc.openedFiles[uri] = true
-	sc.openedFileContents[uri] = content
-	sc.openedFileVersions[uri] = action.version
+	sc.docs.remember(uri, content, action.version)
 	return true, nil
+}
+
+// docSyncLimit is the ceiling one document sync reads. A manager built without the constructor (a test)
+// gets the default ceiling, never an unlimited read.
+func (m *ExtensionLSPManager) docSyncLimit() int64 {
+	if m.docSyncBytes > 0 {
+		return m.docSyncBytes
+	}
+	return startup.DefaultFileSizeLimitBytes
 }
 
 // lspDidOpen sends a textDocument/didOpen notification. The declared languageId matters for tsserver,

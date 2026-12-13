@@ -219,7 +219,7 @@ func TestLookupExtensionByFile_Extensionless(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	// An extensionless file is answered with an error, not a panic.
 	if _, err := mgr.lookupExtensionByFile("/tmp/workspace/Makefile"); err == nil {
@@ -234,7 +234,7 @@ func TestNewExtensionLSPManager(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	if mgr == nil {
 		t.Fatal("NewExtensionLSPManager() = nil")
@@ -251,7 +251,7 @@ func TestExtensionLSPManager_GetOrCreate_NoExtension(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	_, err := mgr.GetOrCreate(t.Context(), "/tmp/workspace", "go")
 	if err == nil {
@@ -273,7 +273,7 @@ func TestExtensionLSPManager_GetOrCreate_ContextCancelled(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -301,7 +301,7 @@ func TestExtensionLSPManager_SubscribeAndUnsubscribe(t *testing.T) {
 	}
 	reg := extensions.NewRegistryClient()
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
-	mgr := NewExtensionLSPManager(store, sandbox, nil)
+	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
 	sub1 := mgr.Subscribe()
 	sub2 := mgr.Subscribe()
@@ -368,7 +368,7 @@ func TestIsToolCallsEnabledForFile(t *testing.T) {
 		t.Fatalf("create typescript: %v", err)
 	}
 
-	mgr := NewExtensionLSPManager(store, nil, nil)
+	mgr := NewExtensionLSPManager(store, nil, nil, 0)
 
 	if mgr.IsToolCallsEnabledForFile("main.go") {
 		t.Error("IsToolCallsEnabledForFile(main.go) = true, want false (gopls tool calls disabled)")
@@ -464,7 +464,7 @@ func TestAdaptProjectMounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mgr := NewExtensionLSPManager(nil, nil, projStore)
+	mgr := NewExtensionLSPManager(nil, nil, projStore, 0)
 	const modPath = "/go/pkg/mod"
 	reserved := []types.SandboxMount{{HostPath: "/host/gomodcache", ContainerPath: modPath, Mode: "ro"}}
 
@@ -506,7 +506,7 @@ func TestAdaptProjectMounts(t *testing.T) {
 	}
 
 	// A mount the project never declared stays a nil answer, and so does no project store at all.
-	if got := NewExtensionLSPManager(nil, nil, nil).adaptProjectMounts(wsPath, "/mnt/flint", nil); got != nil {
+	if got := NewExtensionLSPManager(nil, nil, nil, 0).adaptProjectMounts(wsPath, "/mnt/flint", nil); got != nil {
 		t.Errorf("adaptProjectMounts(nil projects) = %v, want nil", got)
 	}
 	emptyStore, err := store.NewStore(filepath.Join(t.TempDir(), "empty.db"))
@@ -521,7 +521,7 @@ func TestAdaptProjectMounts(t *testing.T) {
 	if err := emptyStore.CreateProject(&types.Project{ID: "empty", Name: "empty", Path: emptyPath}); err != nil {
 		t.Fatal(err)
 	}
-	if got := NewExtensionLSPManager(nil, nil, emptyStore).adaptProjectMounts(emptyPath, "/mnt/empty", nil); got != nil {
+	if got := NewExtensionLSPManager(nil, nil, emptyStore, 0).adaptProjectMounts(emptyPath, "/mnt/empty", nil); got != nil {
 		t.Errorf("adaptProjectMounts(no mounts) = %v, want nil", got)
 	}
 
@@ -537,7 +537,7 @@ func sandboxMemoryManager(t *testing.T) *ExtensionLSPManager {
 	if err := es.Create(makeTestLSPExt("gopls", "go")); err != nil {
 		t.Fatalf("Create(gopls): %v", err)
 	}
-	return NewExtensionLSPManager(es, extensions.NewExtensionSandboxManager(extensions.NewRegistryClient(), es, sandboxruntime.Boot{}), nil)
+	return NewExtensionLSPManager(es, extensions.NewExtensionSandboxManager(extensions.NewRegistryClient(), es, sandboxruntime.Boot{}), nil, 0)
 }
 
 // TestExtensionLSPManager_SandboxMemory: the memory panel reads through the manager for whatever file

@@ -539,7 +539,9 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	s.extSandboxMgr = extensions.NewExtensionSandboxManager(extRegistry, s.extStore, boot)
 	defer s.reg(stageExtensionSandboxManager, "extension sandbox manager", s.extSandboxMgr.Close)()
 	s.extSandboxMgr.SetExtraMountRoots(settings.ExtMountRoots)
-	s.extLSPMgr = lsp.NewExtensionLSPManager(s.extStore, s.extSandboxMgr, store)
+	// One document at a time crosses into a language server, bounded by the same resolved file limit the
+	// file routes and the executor were handed.
+	s.extLSPMgr = lsp.NewExtensionLSPManager(s.extStore, s.extSandboxMgr, store, settings.FileSizeLimitBytes())
 	s.extToolRegistry = extensions.NewToolRegistry(s.extStore)
 	cfgStore.SetServerToolLister(s.extToolRegistry)
 	// The MCP registry joins the config's server list to each project's opt-in list. It holds no

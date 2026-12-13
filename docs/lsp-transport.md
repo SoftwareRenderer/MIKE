@@ -57,11 +57,29 @@ It does **not** handle:
     initialized. `go test ./backend/lsp/ -run 'TestReopeningAFileDoesNotInitializeTheServerAgain|TestTheConnectionAnswersInitializeOnceForEveryConsumer'` is the claim.
 15. **An Entry Outlives Its Last Session**: The handler's entry carries the initialization state of its
     connection, so the last socket leaving detaches the entry — returning the registration's reference —
-    rather than dropping it, and a re-attach retakes the reference and reconciles the entry against the
+    rather than dropping it. A re-attach retakes the reference and reconciles the entry against the
     connection (`InitReply` is the truth). The forwarded `initialize` is written with the sending socket's
     cancellation stripped: closing that socket while the server loads must not open the gate for the next
-    editor to re-initialize a loading server, and its answer settles whoever queued. `go test
-    ./backend/lsp/ -run 'TestAnInitializeSurvivesItsEditorWhileTheServerLoads|TestRetriedInitializesQueueBehindTheLoad|TestAConnectionTheAgentInitializedAnswersAReattachedEditor'` is the claim.
+    editor to re-initialize a loading server, and its answer settles whoever queued. `go test ./backend/lsp/ -run 'TestAnInitializeSurvivesItsEditorWhileTheServerLoads|TestRetriedInitializesQueueBehindTheLoad|TestAConnectionTheAgentInitializedAnswersAReattachedEditor'` is the claim.
+16. **A Connection Nobody Ever Held Still Retires**: The agent's `lsp` tool attaches without a reference — it
+    has no lifetime to release one at, and holding one would keep every workspace's server alive forever. No
+    `Release` can arm such a connection's retirement, so its publication arms it, by its own emptiness
+    (`installConnection` → `armIdleLocked`), and a holder arriving later cancels it (`liveClient`). A
+    connection left behind is not idle: its extension container is charged to the memory budget at its cap, and
+    the supervisor has no victim among extension containers — `docs/sandbox-runtime.md → The memory budget`.
+    `go test ./backend/lsp/
+    -run 'TestAConnectionNobodyEverHeldIsNeverRetired|TestAHolderArrivingAfterAConnectionWasPublishedUnheld'` is
+    the claim.
+17. **A Detached Entry Is Reaped**: An entry outlives its last session (invariant 15) only while the manager
+    keeps its connection warm. Past that hold it is a writer goroutine, a queue and a cached answer nothing can
+    reach again, and a task worktree is a fresh key per task, so nothing else bounds them. The reap goes through
+    `dropWorkspaceLocked`, so a registration's reference is not handed back twice (invariant 13). It declines an
+    entry with an initialization in flight or queued — that entry is the only place the request and its queue
+    live — and asks again after another hold. A reaped entry is rebuilt by `lazyCreateWorkspace` and seeded from
+    the connection's `InitReply` (invariant 14), so dropping one costs a registration, never an answer. `go test
+    ./backend/lsp/
+    -run 'TestAWorkspaceNobodyOpensAgainIsNotServedForever|TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer|TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn'`
+    is the claim.
 
 ## Implementation
 
@@ -79,6 +97,14 @@ It does **not** handle:
   a request that arrives at an entry already gone is refused the same way. A turn that changed a declared
   `reload_files` file recycles the worktree's server through `FilesChanged`, which is how an editor open on
   that worktree comes to meet it. Both refusals carry `serverGoneCode`.
+- **Document Sync**: `ensureDocSync` reads the file with the size `OpenChecked` answered, and `readCapped`
+  refuses a body over the manager's per-document ceiling before reading it. That ceiling is the resolved file
+  limit, handed to `NewExtensionLSPManager` at startup; a manager built without it gets the default, never an
+  unlimited read. A refusal warns and the request goes unsynced, as a desynced document never refused a request.
+  What was sent is remembered in `sandboxClient.docs`, bounded per document and per connection, because the
+  connection outlives every document the workspace opened. An evicted document re-`didOpen`s: `decideDocSync`
+  reads an unknown URI as "never opened", so the cache is an optimisation and never a premise. `go test
+  ./backend/lsp/ -run Doc` is the claim.
 - **Routing**: `routeServerMessage` distinguishes between answers (routed by ID to one session) and notifications (fanned out to all sessions using that workspace). A frame that is a request of the server's own is answered by `ExtensionLSPManager.answerServerRequest`, from `SendToServer`, `LSPRequest` and `forwardServerMessages` alike. It goes out over the bridge's `LSPWrite`, which waits for nothing: a reply carries an `id`, and the bridge's `send()` would otherwise wait for a response a reply never causes.
 
 **Browser-side**:

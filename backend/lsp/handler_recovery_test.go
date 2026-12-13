@@ -406,3 +406,170 @@ func TestAConnectionTheAgentInitializedAnswersAReattachedEditor(t *testing.T) {
 		t.Errorf("%d initialize requests reached the language server, want 0 — the agent's handshake on the warm connection already answered it", got)
 	}
 }
+
+// entryReapArmed reports whether a workspace's entry carries a pending retirement.
+func entryReapArmed(t *testing.T, h *LSPHandler, workspacePath string) bool {
+	t.Helper()
+	ws, ok := h.lookupWorkspace(processKey(workspacePath, "go"))
+	if !ok {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return ws.reap != nil
+}
+
+// TestAWorkspaceNobodyOpensAgainIsNotServedForever: the last socket leaving detaches the entry rather than
+// dropping it, because its initialization state belongs to the warm connection underneath. Once that hold
+// is over the entry is a writer goroutine, a 128-slot queue and a cached initialize answer that nothing can
+// reach again — and a task worktree is a fresh key per task, so the entries accumulate across every task the
+// person opens.
+func TestAWorkspaceNobodyOpensAgainIsNotServedForever(t *testing.T) {
+	const workspace = "/tmp/wt-reap"
+	mgr := newGateManager()
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	handler.reapTTL = 20 * time.Millisecond
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	client := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, client, 1, workspace)
+	mgr.waitUntilFinished(t, initMethod, "the initialize reached the server")
+	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	receiveResponseFor(t, client, "1", 1)
+
+	key := processKey(workspace, "go")
+	ws, ok := handler.lookupWorkspace(key)
+	if !ok {
+		t.Fatal("the subscribed workspace has no entry")
+	}
+
+	_ = client.conn.CloseNow()
+	eventually(t, "the entry to detach from its last session", func() bool {
+		return entryDetached(t, handler, workspace)
+	})
+	eventually(t, "the detached entry to be reaped", func() bool {
+		_, ok := handler.lookupWorkspace(key)
+		return !ok
+	})
+
+	select {
+	case <-ws.quit:
+	default:
+		t.Error("the reaped entry's writer was never told to stop: its goroutine and its queue are still live")
+	}
+	if ws.enqueueWrite(&writeJob{}) {
+		t.Error("the reaped entry still takes messages for a server nobody is waiting on")
+	}
+	if got := mgr.releasesCount(); got != 1 {
+		t.Errorf("the manager's reference was handed back %d times, want the one the detach paid — a second is a count the next holder cannot see", got)
+	}
+}
+
+// TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer: the hold a reap waits out is the hold the
+// manager keeps the language server for, so a file reopened inside it must find the same entry — the one
+// that already holds the initialize answer. Re-initializing a server that answered one is the failure
+// invariant 14 exists to stop.
+func TestReattachingInsideTheReapHoldKeepsTheEntryAndItsAnswer(t *testing.T) {
+	const workspace = "/tmp/wt-reap-reattach"
+	mgr := newMockProcessManager()
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	handler.reapTTL = 300 * time.Millisecond
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	first := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, first, 1, workspace)
+	backendID := awaitSentMethodID(t, mgr, initMethod)
+	mgr.Deliver(initCapabilities(backendID))
+	receiveResponseFor(t, first, "1", 1)
+
+	key := processKey(workspace, "go")
+	ws, ok := handler.lookupWorkspace(key)
+	if !ok {
+		t.Fatal("the subscribed workspace has no entry")
+	}
+
+	_ = first.conn.CloseNow()
+	eventually(t, "the entry to detach from its last session", func() bool {
+		return entryDetached(t, handler, workspace)
+	})
+	if !entryReapArmed(t, handler, workspace) {
+		t.Error("a detached entry carries no retirement")
+	}
+
+	second := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, second, 2, workspace)
+	receiveResponseFor(t, second, "2", 1)
+
+	if got := countSentMethods(mgr.SentMessages(), initMethod); got != 1 {
+		t.Errorf("%d initialize requests reached the language server, want the 1 the first editor got; the reopen re-initialized a server that had already answered", got)
+	}
+	if again, ok := handler.lookupWorkspace(key); !ok || again != ws {
+		t.Error("the editor that came back did not find the entry that held the answer")
+	}
+	if entryReapArmed(t, handler, workspace) {
+		t.Error("the re-attach left a retirement armed against an entry its editor is using")
+	}
+	if mgr.ProcessCount() != 1 {
+		t.Errorf("the re-attached entry holds %d language servers, want the one it retakes on re-attach", mgr.ProcessCount())
+	}
+
+	time.Sleep(5 * handler.reapTTL)
+	if _, ok := handler.lookupWorkspace(key); !ok {
+		t.Error("the entry was reaped under the editor that re-attached to it")
+	}
+}
+
+// TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn: the in-flight initialize is the reason
+// the entry outlived its editor — its answer settles whoever queued behind it, and the entry is the only
+// place that queue and that flag live. Once the server has answered, the same entry goes.
+func TestAReapNeverDropsAnEntryWhoseInitializationIsStillBeingWorkedOn(t *testing.T) {
+	const workspace = "/tmp/wt-reap-loading"
+	mgr := newGateManager()
+	mgr.hold(initMethod)
+	handler := NewLSPHandler(newTestRegistry(), mgr)
+	handler.reapTTL = 20 * time.Millisecond
+	defer handler.Close()
+
+	url := startTestServer(t, handler)
+	first := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, first, 1, workspace)
+	mgr.waitArrived(t, initMethod)
+
+	_ = first.conn.CloseNow()
+	eventually(t, "the reference to come back when the entry detached", func() bool {
+		return mgr.releasesCount() == 1
+	})
+
+	time.Sleep(10 * handler.reapTTL)
+	if _, ok := handler.lookupWorkspace(processKey(workspace, "go")); !ok {
+		t.Fatal("the reaper took an entry while the server was still answering its initialization")
+	}
+
+	// The next editor of that workspace queues behind the request in flight, exactly as it would have
+	// had its predecessor's socket stayed open.
+	second := subscribeClientDefault(t, url, workspace, "main.go")
+	sendInitializeTo(t, second, 2, workspace)
+	eventually(t, "the second initialize to queue behind the first", func() bool {
+		return queuedInitializes(t, handler, workspace) == 1
+	})
+	if got := mgr.sentCount(initMethod); got != 1 {
+		t.Errorf("%d initialize requests reached the language server, want 1", got)
+	}
+
+	mgr.release(initMethod)
+	mgr.replies <- initCapabilities(mgr.lastIDOf(t, initMethod))
+	receiveResponseFor(t, second, "2", 1)
+
+	// With the answer in, the entry is nothing but a writer and a cache again, and it goes on the next
+	// hold — the reap is not lost by having declined once.
+	_ = second.conn.CloseNow()
+	eventually(t, "the entry to detach from its last session", func() bool {
+		return entryDetached(t, handler, workspace)
+	})
+	eventually(t, "the entry to be reaped once its initialization had settled", func() bool {
+		_, ok := handler.lookupWorkspace(processKey(workspace, "go"))
+		return !ok
+	})
+}

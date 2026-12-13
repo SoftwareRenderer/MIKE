@@ -74,6 +74,62 @@ func TestIdleTTLRetiresTheServerNobodyHolds(t *testing.T) {
 	t.Error("the connection nobody holds was never retired: its sandbox reference is stranded")
 }
 
+// TestAConnectionNobodyEverHeldIsNeverRetired: the agent's `lsp` tool attaches with no reference — a tool
+// call has no lifetime to release one at — so the connection it published has no holder left to start its
+// retirement. Unarmed, it keeps its bridge session and its ExtensionSandboxManager reference until the
+// process ends, and that container is charged to the memory budget at its cap the whole time.
+func TestAConnectionNobodyEverHeldIsNeverRetired(t *testing.T) {
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
+	key := processKey("/work/tree", "go")
+	fresh := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
+
+	if stale, joined := m.installConnection(key, fresh, 0); stale != nil || joined != nil {
+		t.Fatalf("stale=%v joined=%v, want the free key taken by the fresh connection", stale, joined)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		m.mu.Lock()
+		_, ok := m.clients[key]
+		m.mu.Unlock()
+		if !ok {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Error("the connection nobody ever held is still up: its container withholds its cap from every task the budget admits")
+}
+
+// TestAHolderArrivingAfterAConnectionWasPublishedUnheld: the retirement a tool call's connection carries is
+// cancelled by the editor that opens the file, exactly as the one the last holder armed is — otherwise the
+// reopen finds the server that loaded its project gone under it.
+func TestAHolderArrivingAfterAConnectionWasPublishedUnheld(t *testing.T) {
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: 20 * time.Millisecond}
+	key := processKey("/work/tree", "go")
+	installed := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
+	m.installConnection(key, installed, 0) // published by a tool call, with no holder
+
+	if m.liveClient(key, true) == nil {
+		t.Fatal("the file the editor opened found no server to take")
+	}
+
+	time.Sleep(200 * time.Millisecond)
+	m.mu.Lock()
+	_, ok := m.clients[key]
+	refs := installed.refs
+	idle := installed.idle
+	m.mu.Unlock()
+	if !ok {
+		t.Error("the holder that came back lost the server its workspace was published with")
+	}
+	if refs != 1 {
+		t.Errorf("refs = %d, want the one holder that came back", refs)
+	}
+	if idle != nil {
+		t.Error("the retirement the empty publication armed is still armed against a held connection")
+	}
+}
+
 // TestIdleTTLIsCancelledByAHolder: a file reopened within the TTL takes the server that already loaded the
 // project, and must not find it gone a moment later.
 func TestIdleTTLIsCancelledByAHolder(t *testing.T) {
