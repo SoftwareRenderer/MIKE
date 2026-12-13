@@ -20,7 +20,7 @@ type Task struct {
 	SessionID                 string         `json:"session_id"`
 	Branch                    string         `json:"branch"`
 	BaseRef                   string         `json:"base_ref,omitempty"`
-	BaseCommit                string         `json:"base_commit,omitempty"` // commit hash of base_ref at task start
+	BaseCommit                string         `json:"base_commit,omitempty"` // the commit base_ref named when the executor started this row's own turn
 	BranchTip                 string         `json:"branch_tip,omitempty"`  // commit hash at time of commit-and-done
 	Output                    string         `json:"output"`
 	ExecutionState            ExecutionState `json:"execution_state"`

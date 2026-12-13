@@ -568,7 +568,9 @@ func (s *Server) cleanupDeletedMessageForks(task *types.Task, threadID, messageI
 }
 
 // resolveRollbackCommit picks the commit a worktree resets to after a delete: the thread's last commit,
-// else the thread's checkpoint, else the task's base commit.
+// else the thread's checkpoint, else the task's base commit. Only the executor's start records that commit, so
+// a row that never ran its own turn names none — and rewinding a parent's worktree would delete what its
+// subtasks merged there.
 func (s *Server) resolveRollbackCommit(task *types.Task, threadID string) string {
 	if c := s.getLastCommitHashInThread(threadID); c != "" {
 		return c

@@ -2044,6 +2044,9 @@ const catalog = {
     'task.diff.originalBranch': 'Original branch',
     'task.diff.workingTree': 'Working tree',
     'task.diff.originMeta': '{hash} (Origin)',
+    // A parent's panel is empty while its subtasks' work sits unmerged; naming what it measured from separates
+    // that from a comparison run against the wrong commit.
+    'task.diff.noChangesAgainst': 'No changes since {ref}',
     // One wording for one comparison, shared with the chat band's button: the thread's baseline up to the
     // state that checkpoint captured, nothing that came after.
     'task.checkpoint.title': 'Changes up to this checkpoint',
@@ -2354,6 +2357,8 @@ const catalog = {
     // names the extension to edit and the memory row beside it carries the limit.
     'lsp.sandboxOOM': 'The {name} exceeded its memory limit. Raise it under Settings → Extensions',
     'lsp.sandboxOOMUnbounded': 'The {name} ran out of memory',
+    // The name the two sentences above fall back to when the container's record carries none.
+    'lsp.unknownExtensionName': 'language server',
     'lsp.sandboxMemoryLimitWas': 'limit was {limit} MB',
     'lsp.log': 'LSP Log',
     // These three reach the footer's error cell, so they are rendered text — like the

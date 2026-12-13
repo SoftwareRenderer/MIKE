@@ -120,7 +120,7 @@ func TestInitializeParamsAreOnlyWhatWeIntendToSend(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			captured := &captureBridge{}
 			cl := capturingClient(t, captured, okInitializeReply)
-			mgr := NewExtensionLSPManager(nil, nil, nil)
+			mgr := NewExtensionLSPManager(nil, nil, nil, 0)
 
 			sc := newSandboxClient(cl, t.TempDir(), "typescript", "ext-1", map[string]string{})
 			if err := mgr.lspInitialize(t.Context(), sc, tc.cfg); err != nil {
@@ -150,7 +150,7 @@ func TestInitializeParamsAreOnlyWhatWeIntendToSend(t *testing.T) {
 func TestInitializeReportsAServerRefusal(t *testing.T) {
 	captured := &captureBridge{}
 	cl := capturingClient(t, captured, `{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing required parameter"}}`)
-	mgr := NewExtensionLSPManager(nil, nil, nil)
+	mgr := NewExtensionLSPManager(nil, nil, nil, 0)
 
 	sc := newSandboxClient(cl, t.TempDir(), "typescript", "ext-1", map[string]string{})
 	err := mgr.lspInitialize(t.Context(), sc, tsLikeCfg())

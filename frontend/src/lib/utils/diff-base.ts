@@ -1,5 +1,6 @@
 import type { Task } from '$lib/types';
 import type { DiffFile } from '$lib/types/diff';
+import { t } from '$lib/i18n';
 
 /**
  * Which comparison a file changed in: the working tree against HEAD, or HEAD against the base. A text file
@@ -20,6 +21,23 @@ export function hasCommittedChanges(file: DiffFile): boolean {
 export function hasAnythingToShow(file: DiffFile): boolean {
     return (file.rows?.length ?? 0) > 0 || file.fileSize !== undefined || !!file.isDeleted
         || !!file.isNewFile || !!file.origPath;
+}
+
+/** A ref as the panel names it: the words the reader can compare, not a 40-character object id. */
+export function shortRef(ref: string): string {
+    if (!ref) return t('task.diff.originalBranch');
+    return ref.length > 12 ? ref.slice(0, 12) : ref;
+}
+
+/**
+ * The empty Changes panel's sentence for the comparison the manifest answered. A parent can hold its subtasks'
+ * merges and still show nothing of its own, so the sentence names the commit it measured from: "no changes"
+ * alone does not separate that from a comparison run against the wrong commit. A ref comparison names both of
+ * its sides in the dropdowns, so it keeps the viewer's own wording.
+ */
+export function changesEmptyTitle(baseRef: string, diffTo: string): string | undefined {
+    if (!baseRef || diffTo !== 'working') return undefined;
+    return t('task.diff.noChangesAgainst', { ref: shortRef(baseRef) });
 }
 
 /**

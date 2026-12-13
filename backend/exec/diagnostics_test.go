@@ -276,7 +276,7 @@ func lspRegistryWith(t *testing.T, exts ...*extensions.Extension) *lsp.Extension
 			t.Fatalf("create ext: %v", err)
 		}
 	}
-	return lsp.NewExtensionLSPManager(es, nil, s).GetRegistry()
+	return lsp.NewExtensionLSPManager(es, nil, s, 0).GetRegistry()
 }
 
 func TestFilterDiagnosticFiles(t *testing.T) {
@@ -338,7 +338,7 @@ func TestTurnDiagnosticFiles_AskGitWhatTheShellChanged(t *testing.T) {
 	if err := es.Create(lspGoExtension()); err != nil {
 		t.Fatalf("create lsp extension: %v", err)
 	}
-	te.lspMgr = lsp.NewExtensionLSPManager(es, nil, te.store)
+	te.lspMgr = lsp.NewExtensionLSPManager(es, nil, te.store, 0)
 
 	now := time.Now().UTC()
 	task := &types.Task{

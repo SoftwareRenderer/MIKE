@@ -1,7 +1,6 @@
 package lsp
 
 import (
-	"encoding/json/jsontext"
 	"io"
 	"os"
 	"path/filepath"
@@ -68,9 +67,9 @@ func managerWithConnection(t *testing.T) (*ExtensionLSPManager, *atomic.Int32) {
 	m := &ExtensionLSPManager{
 		extStore: extStore,
 		clients:  map[string]*sandboxClient{},
-		serverCh: make(chan jsontext.Value, 8),
+		serverCh: make(chan ServerMessage, 8),
 	}
-	m.clients[processKey("/work/tree", "go")] = newSandboxClient(cl, "/work/tree", "go", "gopls", nil)
+	m.clients[ProcessKey("/work/tree", "go")] = newSandboxClient(cl, "/work/tree", "go", "gopls", nil)
 	return m, requests
 }
 
@@ -134,7 +133,7 @@ func TestEnsureInitializedHandshakesOnce(t *testing.T) {
 }
 
 func TestEnsureInitializedRequiresLiveConnection(t *testing.T) {
-	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan jsontext.Value, 1)}
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan ServerMessage, 1)}
 
 	err := m.EnsureInitialized(t.Context(), "/work/tree", goCfg())
 	if err == nil {
@@ -152,8 +151,8 @@ func TestSyncDocumentSendsOnlyWhenContentDiffers(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	cl, requests, notifications := bridgePair(t)
-	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan jsontext.Value, 8)}
-	m.clients[processKey(dir, "go")] = newSandboxClient(cl, dir, "go", "gopls", nil)
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan ServerMessage, 8)}
+	m.clients[ProcessKey(dir, "go")] = newSandboxClient(cl, dir, "go", "gopls", nil)
 	ctx := t.Context()
 
 	uri, synced, err := m.SyncDocument(ctx, dir, "main.go", goCfg())
@@ -197,7 +196,7 @@ func TestSyncDocumentSendsOnlyWhenContentDiffers(t *testing.T) {
 }
 
 func TestSyncDocumentRequiresConnection(t *testing.T) {
-	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan jsontext.Value, 1)}
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan ServerMessage, 1)}
 
 	uri, synced, err := m.SyncDocument(t.Context(), "/work/tree", "main.go", goCfg())
 	if err == nil {
@@ -217,9 +216,9 @@ func TestGetOrCreateRetriesThroughADeadConnection(t *testing.T) {
 	m := &ExtensionLSPManager{
 		extStore: extStore,
 		clients:  map[string]*sandboxClient{},
-		serverCh: make(chan jsontext.Value, 8),
+		serverCh: make(chan ServerMessage, 8),
 	}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	sc := newSandboxClient(cl, "/work/tree", "go", "gopls", nil)
 	sc.refs = 1
 	m.clients[key] = sc
@@ -265,9 +264,9 @@ func TestGetOrCreateReusesTheServerItStarted(t *testing.T) {
 	m := &ExtensionLSPManager{
 		extStore: extStore,
 		clients:  map[string]*sandboxClient{},
-		serverCh: make(chan jsontext.Value, 8),
+		serverCh: make(chan ServerMessage, 8),
 	}
-	key := processKey("/work/tree", "go")
+	key := ProcessKey("/work/tree", "go")
 	sc := newSandboxClient(cl, "/work/tree", "go", "gopls", nil)
 	sc.refs = 1
 	m.clients[key] = sc

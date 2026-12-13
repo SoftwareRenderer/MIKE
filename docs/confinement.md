@@ -235,6 +235,9 @@ path with `MIKE_ALLOW_ROOT_FS=1`.
   the first half a `..`-escaping `path` on an LSP tool call or a diagnostics pass reads any file the
   server user can open. Without the second half, the text sent to a language server inside the task's own
   container is whatever the task put at the name afterwards.
+  The read is bounded before it happens: `readCapped` reads the size `OpenChecked` answered, and refuses a
+  body over the resolved file limit the manager was handed at startup (`NewExtensionLSPManager`), so this
+  read costs that number and not the file. A refusal warns and the request goes unsynced.
 - A project's `sandbox_dockerfile_path` is read at build time the same way, and it is checked **where it is
   accepted** (`checkHostPath` on create and `PUT`), against the jail the Dockerfile picker browses. The
   reason is the one `types.ValidateCommitHash` gives: the stored value is what the later read trusts and

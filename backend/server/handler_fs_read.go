@@ -137,7 +137,7 @@ func (s *Server) serveFSText(w http.ResponseWriter, r *http.Request, scope fsSco
 			return
 		}
 		defer f.Close()
-		data, readErr := readSized(f, info.Size(), maxEditorBufferBytes)
+		data, readErr := fsutil.ReadSized(f, info.Size(), maxEditorBufferBytes)
 		if readErr != nil {
 			logging.For(logging.HTTP).Errorf("fs read failed: %v", readErr)
 			JSONError(w, http.StatusInternalServerError, "failed to read file")

@@ -30,12 +30,15 @@ type recordingLSPManager struct {
 	created      []string // language of each GetOrCreate
 	released     []string // language of each Release
 	held         map[string]string
-	sub          chan jsontext.Value
+	sub          chan lsp.ServerMessage
 	subscribes   int
 	unsubscribes int
-	// publish builds the notification for a synced document; "" means the server had
+	// publish, when set, builds the notification for a synced document; "" means the server had
 	// nothing to say about it.
 	publish func(file string) []LSPDiagnostic
+	// publishWorkspace stamps a published frame with another connection's key, standing in for the
+	// frame another task's worktree sends into the one subscriber table.
+	publishWorkspace string
 	// publishSequence, when set, wins over publish and supplies every notification in order.
 	// A server that has not loaded the package publishes its loader state first and the real
 	// findings a moment later, and the pass treats those two frames differently.
@@ -71,17 +74,17 @@ func (m *recordingLSPManager) Release(_, language string) {
 	m.released = append(m.released, language)
 }
 
-func (m *recordingLSPManager) Subscribe() chan jsontext.Value {
+func (m *recordingLSPManager) Subscribe() chan lsp.ServerMessage {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.subscribes++
 	if m.sub == nil {
-		m.sub = make(chan jsontext.Value, 32)
+		m.sub = make(chan lsp.ServerMessage, 32)
 	}
 	return m.sub
 }
 
-func (m *recordingLSPManager) Unsubscribe(ch chan jsontext.Value) {
+func (m *recordingLSPManager) Unsubscribe(ch chan lsp.ServerMessage) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.unsubscribes++
@@ -121,7 +124,12 @@ func (m *recordingLSPManager) SyncDocument(ctx context.Context, workspacePath, f
 	publish := m.publish
 	sequence := m.publishSequence
 	sub := m.sub
+	stampWorkspace := workspacePath
+	if m.publishWorkspace != "" {
+		stampWorkspace = m.publishWorkspace
+	}
 	m.mu.Unlock()
+	frameKey := lsp.ProcessKey(stampWorkspace, cfg.Language)
 
 	if sequence != nil {
 		for _, diags := range sequence(filePath) {
@@ -132,7 +140,7 @@ func (m *recordingLSPManager) SyncDocument(ctx context.Context, workspacePath, f
 				"method": "textDocument/publishDiagnostics",
 				"params": map[string]any{"uri": uri, "diagnostics": diags},
 			})
-			sub <- frame
+			sub <- lsp.ServerMessage{WorkspaceKey: frameKey, Msg: frame}
 		}
 		return uri, true, nil
 	}
@@ -149,7 +157,7 @@ func (m *recordingLSPManager) SyncDocument(ctx context.Context, workspacePath, f
 			"method": "textDocument/publishDiagnostics",
 			"params": map[string]any{"uri": uri, "diagnostics": diags},
 		})
-		sub <- frame
+		sub <- lsp.ServerMessage{WorkspaceKey: frameKey, Msg: frame}
 	}
 	return uri, true, nil
 }
@@ -615,5 +623,33 @@ func TestTurnLanguageServerReleasesExactlyOnce(t *testing.T) {
 	}
 	if fake.unsubscribes != 1 {
 		t.Errorf("unsubscribes = %d, want 1", fake.unsubscribes)
+	}
+}
+
+// TestDiagnosticsPass_IgnoresAFrameStampedWithAnotherWorkspace: one subscriber table serves every
+// connection, so another task's worktree reports into this pass's channel — with a body quoting that
+// worktree's source text, even when the frame names this pass's file.
+func TestDiagnosticsPass_IgnoresAFrameStampedWithAnotherWorkspace(t *testing.T) {
+	t.Parallel()
+	s := testStore(t)
+	setup := passSetup(t, s, "diag-proj", "diag-task")
+	registry := lspRegistryWith(t, lspGoExtension())
+	fake := newRecordingLSPManager(registry)
+	fake.publish = func(file string) []LSPDiagnostic { return []LSPDiagnostic{errorDiagnostic("bad " + file)} }
+	fake.publishWorkspace = "/work/other-tree"
+	te := passExecutor(t, s, fake)
+
+	// A short pass budget stands in for the real one expiring: the frame that would have answered this
+	// file is the one the pass must not accept.
+	passCtx, cancel := context.WithTimeout(setup.ctx, 150*time.Millisecond)
+	defer cancel()
+	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", passCtx: passCtx, taskCtx: setup.ctx}
+
+	blocks, report := pass.run(registry, []string{"a.go"})
+	if len(blocks) != 0 {
+		t.Errorf("blocks = %v, want none: the only publish came from another workspace", blocks)
+	}
+	if len(report.silent) != 1 || report.silent[0] != "a.go" {
+		t.Errorf("silent = %v, want the file whose own connection never answered", report.silent)
 	}
 }

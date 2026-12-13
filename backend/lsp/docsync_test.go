@@ -1,15 +1,25 @@
 package lsp
 
 import (
+	"encoding/binary"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"mike/backend/extensions"
 	"mike/backend/fsutil"
+
+	"mike/pkg/bridge"
+	"mike/pkg/bridge/protocol"
 )
 
 func TestDecideDocSync(t *testing.T) {
@@ -182,7 +192,7 @@ func TestReadDocForSyncRefusesANameThatIsNotAFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(worktree, "src", "main.go"), []byte("package main"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := readDocForSync(workspace, "frost/amber/src/main.go")
+	got, err := readDocForSync(workspace, "frost/amber/src/main.go", 1<<20)
 	if err != nil {
 		t.Fatalf("an ordinary file was refused: %v", err)
 	}
@@ -195,7 +205,7 @@ func TestReadDocForSyncRefusesANameThatIsNotAFile(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := readDocForSync(workspace, "frost/amber/src/pipe.go")
+		_, err := readDocForSync(workspace, "frost/amber/src/pipe.go", 1<<20)
 		done <- err
 	}()
 	select {
@@ -206,4 +216,240 @@ func TestReadDocForSyncRefusesANameThatIsNotAFile(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("readDocForSync never answered: it opened the name, and the name is a FIFO")
 	}
+}
+
+// TestADocumentOverTheCeilingIsRefusedRatherThanReadWhole: the text a document sync sends is handed to a
+// language server inside a container, so a generated file is read only as far as the ceiling lets it, and
+// the refusal names the ceiling it refused against.
+func TestADocumentOverTheCeilingIsRefusedRatherThanReadWhole(t *testing.T) {
+	dir := t.TempDir()
+	body := strings.Repeat("x", 4096)
+	if err := os.WriteFile(filepath.Join(dir, "generated.go"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := readDocForSync(dir, "generated.go", 1024)
+	if err == nil {
+		t.Fatal("a document over the ceiling was read as a language server's text")
+	}
+	if !strings.Contains(err.Error(), "1024") {
+		t.Errorf("the refusal %q does not name the ceiling it refused against", err)
+	}
+
+	got, err := readDocForSync(dir, "generated.go", 1<<20)
+	if err != nil {
+		t.Fatalf("the same file under the ceiling was refused: %v", err)
+	}
+	if got != body {
+		t.Errorf("read %d bytes, want the file's whole %d", len(got), len(body))
+	}
+}
+
+// countingReader says out loud whether a body was read at all.
+type countingReader struct{ reads int }
+
+func (r *countingReader) Read([]byte) (int, error) {
+	r.reads++
+	return 0, errors.New("the body was read")
+}
+
+// TestTheSizedReadRefusesByTheSizeItWasGivenBeforeReading: the ceiling is worth nothing if the bytes have
+// to be read to find out they crossed it. `size` is the stat OpenChecked already answered with.
+func TestTheSizedReadRefusesByTheSizeItWasGivenBeforeReading(t *testing.T) {
+	body := &countingReader{}
+
+	_, err := readCapped(body, 2048, 1024, "generated.go")
+	if err == nil {
+		t.Fatal("a body whose own size is over the ceiling was accepted")
+	}
+	if body.reads != 0 {
+		t.Errorf("the body was read %d times after its size already said it was too large", body.reads)
+	}
+	if !strings.Contains(err.Error(), "generated.go") {
+		t.Errorf("the refusal %q does not name the document it refused", err)
+	}
+}
+
+// TestTheSizedReadNeverReturnsATruncatedDocument: a file that grew since its size was taken is refused
+// whole, not handed back cut at the ceiling — a document the server believes is complete is the answer
+// every later request is computed from.
+func TestTheSizedReadNeverReturnsATruncatedDocument(t *testing.T) {
+	t.Run("grew within the ceiling", func(t *testing.T) {
+		got, err := readCapped(strings.NewReader("hello"), 3, 8, "grew.go")
+		if err != nil {
+			t.Fatalf("a document that grew inside the ceiling was refused: %v", err)
+		}
+		if string(got) != "hello" {
+			t.Errorf("read %q, want the whole body", got)
+		}
+	})
+
+	t.Run("grew past the ceiling", func(t *testing.T) {
+		if _, err := readCapped(strings.NewReader("hello"), 3, 4, "grew.go"); err == nil {
+			t.Error("a body read past the ceiling was accepted")
+		}
+	})
+
+	t.Run("a size nothing measured", func(t *testing.T) {
+		if _, err := readCapped(strings.NewReader("hello"), -1, 8, "unsized.go"); err == nil {
+			t.Error("a body with no size in front of it was read")
+		}
+	})
+}
+
+// recordingBridge is the stand-in bridge of bridgePair that keeps what it was told rather than counting:
+// a test that has to tell a didOpen from a didChange reads the method back out of the frames.
+func recordingBridge(t *testing.T) (*bridge.Client, func() []string) {
+	t.Helper()
+	bridgeRead, hostWrite := io.Pipe() // the client writes, the stand-in bridge reads
+	hostRead, bridgeWrite := io.Pipe() // the stand-in bridge writes, the client reads
+
+	cl := bridge.NewClient(hostWrite, hostRead)
+	var (
+		mu      sync.Mutex
+		methods []string
+	)
+	go func() {
+		for {
+			frame, err := protocol.ReadFrame(bridgeRead)
+			if err != nil {
+				return
+			}
+			if frame.Type != protocol.TypeNotification || len(frame.Payload) < 6 || frame.Payload[0] != protocol.MethodLSP {
+				continue
+			}
+			// LSPWrite wraps the JSON-RPC frame in the bridge's own envelope: method byte, reserved
+			// byte, length, then the params.
+			body := frame.Payload[6:]
+			if n := binary.BigEndian.Uint32(frame.Payload[2:6]); n < uint32(len(body)) {
+				body = body[:n]
+			}
+			var params protocol.LSPParams
+			var msg struct {
+				Method string `json:"method"`
+			}
+			if json.Unmarshal(body, &params) != nil || json.Unmarshal(params.Raw, &msg) != nil {
+				continue
+			}
+			mu.Lock()
+			methods = append(methods, msg.Method)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = cl.Close()
+		_ = hostWrite.Close()
+		_ = bridgeWrite.Close()
+	})
+	return cl, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(methods)
+	}
+}
+
+// waitForMethods waits for the stand-in bridge to have been told exactly this sequence, because the write
+// that queued a notification returns before the frame has been read.
+func waitForMethods(t *testing.T, methods func() []string, want []string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if slices.Equal(methods(), want) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("the server was told %v, want %v", methods(), want)
+}
+
+// TestAnEvictedDocumentIsOpenedAgainRatherThanLeftStale: the cache is bounded, so an entry does go away.
+// An evicted document must come back as a didOpen, never be reported in sync from text this connection no
+// longer holds.
+func TestAnEvictedDocumentIsOpenedAgainRatherThanLeftStale(t *testing.T) {
+	dir := t.TempDir()
+	// Nine documents of exactly the single-document budget: 9 MiB remembered against 8 MiB allowed, so
+	// the first one is the eviction and the last is still held.
+	const docs = 9
+	names := make([]string, docs)
+	big := strings.Repeat("a", int(maxSyncedDocBytes))
+	for i := range docs {
+		names[i] = fmt.Sprintf("f%02d.go", i)
+		if err := os.WriteFile(filepath.Join(dir, names[i]), []byte(big), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cl, methods := recordingBridge(t)
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan ServerMessage, 8)}
+	m.clients[ProcessKey(dir, "go")] = newSandboxClient(cl, dir, "go", "gopls", nil)
+	ctx := t.Context()
+
+	opened := make([]string, 0, docs)
+	for _, name := range names {
+		synced, err := m.ensureDocSync(ctx, m.clients[ProcessKey(dir, "go")], "file://"+filepath.Join(dir, name), dir, name, goCfg())
+		if err != nil {
+			t.Fatalf("ensureDocSync(%s): %v", name, err)
+		}
+		if !synced {
+			t.Fatalf("ensureDocSync(%s) sent nothing; the server has never seen this file", name)
+		}
+		opened = append(opened, "textDocument/didOpen")
+		waitForMethods(t, methods, opened)
+	}
+
+	// A document the cache still holds and whose text has not moved is asked about and answered with
+	// nothing: the cache is consulted, not bypassed.
+	synced, err := m.ensureDocSync(ctx, m.clients[ProcessKey(dir, "go")], "file://"+filepath.Join(dir, names[docs-1]), dir, names[docs-1], goCfg())
+	if err != nil {
+		t.Fatalf("re-sync of a held document: %v", err)
+	}
+	if synced {
+		t.Error("a document the cache holds was sent again; the server will not report text it already has")
+	}
+
+	// The evicted one must go back as a fresh didOpen. Reporting "already in sync" here is the stale
+	// answer: the server was told nothing about it since the entry went.
+	synced, err = m.ensureDocSync(ctx, m.clients[ProcessKey(dir, "go")], "file://"+filepath.Join(dir, names[0]), dir, names[0], goCfg())
+	if err != nil {
+		t.Fatalf("re-sync of the evicted document: %v", err)
+	}
+	if !synced {
+		t.Error("the evicted document was reported already in sync; the server holds no copy of it")
+	}
+	waitForMethods(t, methods, append(opened, "textDocument/didOpen"))
+}
+
+// TestADocumentTooLargeToRememberIsStillSynced: a document over the single-document budget is sent, and
+// simply not remembered, so one vendored file cannot push every document an editor opened out of the
+// cache.
+func TestADocumentTooLargeToRememberIsStillSynced(t *testing.T) {
+	dir := t.TempDir()
+	huge := strings.Repeat("b", int(maxSyncedDocBytes)+1)
+	if err := os.WriteFile(filepath.Join(dir, "vendor.go"), []byte(huge), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cl, methods := recordingBridge(t)
+	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, serverCh: make(chan ServerMessage, 8)}
+	sc := newSandboxClient(cl, dir, "go", "gopls", nil)
+	m.clients[ProcessKey(dir, "go")] = sc
+	ctx := t.Context()
+	uri := func(name string) string { return "file://" + filepath.Join(dir, name) }
+
+	if _, err := m.ensureDocSync(ctx, sc, uri("vendor.go"), dir, "vendor.go", goCfg()); err != nil {
+		t.Fatalf("the over-budget document was refused: %v", err)
+	}
+	if _, _, opened := sc.docs.synced(uri("vendor.go")); opened {
+		t.Error("a document over the single-document budget was remembered")
+	}
+	if _, err := m.ensureDocSync(ctx, sc, uri("main.go"), dir, "main.go", goCfg()); err != nil {
+		t.Fatalf("sync of the ordinary document: %v", err)
+	}
+	if _, _, opened := sc.docs.synced(uri("main.go")); !opened {
+		t.Error("the ordinary document was evicted by one oversized file")
+	}
+	waitForMethods(t, methods, []string{"textDocument/didOpen", "textDocument/didOpen"})
 }
