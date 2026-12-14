@@ -1,9 +1,11 @@
 /**
- * `ui.modal` budget — the dialog blocks and a person dismisses it, so a granted
- * `ui.modal` must not be able to stack dialogs until the app is unusable.
+ * `ui.modal` budget and chrome — the dialog blocks, so a granted `ui.modal` must not stack dialogs until
+ * the app is unusable, and every dialog has to carry the control the person dismisses it with.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { showExtensionModal, MAX_OPEN_MODALS } from '../modal';
+import { t } from '$lib/i18n';
+import closeMark from '$lib/assets/icons/close.svg?raw';
 
 /** The open dialogs, which `showExtensionModal` appends and a dismiss removes. */
 function openModals() {
@@ -16,6 +18,11 @@ function dismissTop() {
     (top?.querySelector('button') as HTMLButtonElement | null)?.click();
 }
 
+/** Path data with its separators dropped: commas and spaces are both optional, so only the geometry is
+ *  the contract. */
+const pathData = (s: string) => s.replace(/[\s,]/g, '');
+const assetPath = () => /\sd="([^"]+)"/.exec(closeMark)![1];
+
 describe('extension dialog budget', () => {
     beforeEach(() => {
         document.body.innerHTML = '';
@@ -26,6 +33,23 @@ describe('extension dialog budget', () => {
         // is back to zero for the next test.
         let guard = 0;
         while (openModals().length > 0 && guard++ < 20) dismissTop();
+    });
+
+    it('hands the person the app\'s own close button, however little the dialog shows', async () => {
+        // No title and no declared buttons: dismissal cannot depend on the extension drawing something.
+        void showExtensionModal({ message: 'a bare message' });
+        const close = document.querySelector('[data-ext-modal] .close-btn') as HTMLButtonElement;
+        expect(close).toBeTruthy();
+        // One catalog key feeds the accessible name and the tooltip.
+        expect(close.getAttribute('aria-label')).toBe(t('app.close'));
+        expect(close.getAttribute('title')).toBe(t('app.close'));
+        // The mark is `close.svg`'s own; this copy may not drift from it.
+        const svg = close.querySelector('svg')!;
+        expect(svg.getAttribute('aria-hidden')).toBe('true');
+        expect(pathData(svg.querySelector('path')!.getAttribute('d')!)).toBe(pathData(assetPath()));
+
+        close.click();
+        expect(openModals()).toHaveLength(0);
     });
 
     it('renders dialogs up to the cap', async () => {

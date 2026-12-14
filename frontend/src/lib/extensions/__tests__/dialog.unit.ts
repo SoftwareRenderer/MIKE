@@ -29,6 +29,9 @@ function save(args: Record<string, unknown>): Promise<{ saved: boolean; bytes: n
 }
 
 const dialogs = () => Array.from(document.querySelectorAll('[data-ext-modal]'));
+// The footer holds the extension's buttons; the header's × is the host's.
+const answerButton = () =>
+    document.querySelector('[data-ext-modal-footer] button') as HTMLButtonElement | null;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 let blobs: Blob[];
@@ -77,9 +80,9 @@ describe('dialog.save', () => {
         expect(savedNames).toEqual([]);
         // The dialog says who is asking, and its button says what it does.
         expect(document.body.textContent).toContain('ChatExport');
-        expect(document.querySelector('[data-ext-modal] button')?.textContent).toBe(t('host.save'));
+        expect(answerButton()!.textContent).toBe(t('host.save'));
 
-        (document.querySelector('[data-ext-modal] button') as HTMLButtonElement).click();
+        answerButton()!.click();
         await expect(opened).resolves.toEqual({ saved: true, bytes: 7 });
         expect(blobs).toHaveLength(1);
         expect(savedNames).toEqual(['chat.md']);
@@ -90,6 +93,15 @@ describe('dialog.save', () => {
         const opened = save(good);
         await flush();
         (dialogs()[0] as HTMLElement).click();
+        await expect(opened).resolves.toEqual({ saved: false, bytes: 7 });
+        expect(blobs).toHaveLength(0);
+        expect(savedNames).toEqual([]);
+    });
+
+    it('writes nothing when the person presses the close button instead', async () => {
+        const opened = save(good);
+        await flush();
+        (dialogs()[0].querySelector('.close-btn') as HTMLButtonElement).click();
         await expect(opened).resolves.toEqual({ saved: false, bytes: 7 });
         expect(blobs).toHaveLength(0);
         expect(savedNames).toEqual([]);
@@ -125,7 +137,7 @@ describe('dialog.save', () => {
     it('writes the bytes it was given, unchanged', async () => {
         const opened = save({ ...archive, bytes: GZIP_HEAD });
         await flush();
-        (document.querySelector('[data-ext-modal] button') as HTMLButtonElement).click();
+        answerButton()!.click();
         await expect(opened).resolves.toEqual({ saved: true, bytes: GZIP_HEAD.length });
         expect(savedNames).toEqual(['chat.tar.gz']);
         expect(await savedBytes()).toEqual(Array.from(GZIP_HEAD));
@@ -135,7 +147,7 @@ describe('dialog.save', () => {
     it('uses the mime the extension named for its archive', async () => {
         const opened = save({ ...archive, bytes: GZIP_HEAD, mime: 'application/gzip' });
         await flush();
-        (document.querySelector('[data-ext-modal] button') as HTMLButtonElement).click();
+        answerButton()!.click();
         await expect(opened).resolves.toEqual({ saved: true, bytes: GZIP_HEAD.length });
         expect(blobs[0].type).toBe('application/gzip');
     });
@@ -147,7 +159,7 @@ describe('dialog.save', () => {
             save({ ...archive, filename: 'b.gz', bytes: new Uint8Array(buffer, 2, 3) }),
         ];
         await flush();
-        for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ext-modal] button'))) {
+        for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-ext-modal-footer] button')) {
             btn.click();
         }
         await Promise.all(opened);
