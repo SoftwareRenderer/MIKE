@@ -56,11 +56,11 @@ func ProcessGone(pid int) bool {
 	}
 	// /proc/pid/stat is "pid (comm) state …" and comm may contain spaces, so anchor on the last ')'.
 	stat := string(data)
-	idx := strings.LastIndex(stat, ") ")
-	if idx < 0 || idx+3 >= len(stat) {
+	_, rest, found := strings.CutLast(stat, ") ")
+	if !found || len(rest) < 2 {
 		return false
 	}
-	switch stat[idx+2] {
+	switch rest[0] {
 	case 'Z', 'X', 'x':
 		return true
 	}
