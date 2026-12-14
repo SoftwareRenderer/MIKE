@@ -78,11 +78,14 @@ type Server struct {
 	sandboxStatsSampler *stream.SandboxStatsSampler
 	agentRegistry       *agent.AgentRegistry
 	extStore            *extensions.ExtensionStore
-	extensionsDir       string              // where extension files live on disk (prompt overlay, llm mappings)
-	llmAdapter          *llmadapter.Adapter // provider request adaptation (llm extensions)
-	extSandboxMgr       *extensions.ExtensionSandboxManager
-	extHandler          *extensions.ExtensionHandler
-	extLSPMgr           *lsp.ExtensionLSPManager
+	// projectSecrets is the accessor for the project text a read never hands back — the GitHub token a
+	// draft-PR request spends. It is built once, beside the other holders of the process's one key.
+	projectSecrets *store.ProjectSecrets
+	extensionsDir  string              // where extension files live on disk (prompt overlay, llm mappings)
+	llmAdapter     *llmadapter.Adapter // provider request adaptation (llm extensions)
+	extSandboxMgr  *extensions.ExtensionSandboxManager
+	extHandler     *extensions.ExtensionHandler
+	extLSPMgr      *lsp.ExtensionLSPManager
 	// Read per turn and per config request, so it holds nothing that can fall behind the store.
 	extToolRegistry *extensions.ToolRegistry
 	// mcpRegistry is the per-project MCP offer; see backend/mcp.
@@ -578,6 +581,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 
 	s.refreshPromptLocale()
 
+	s.projectSecrets = store.NewProjectSecrets(secretBox)
 	s.executor = kanbanexec.NewTaskExecutor(kanbanexec.Deps{
 		Store:              store,
 		ConfigStore:        cfgStore,
@@ -590,6 +594,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		ExtensionTools:     s.extToolRegistry,
 		MCP:                s.mcpRegistry,
 		RewindConversation: s.rewindConversationForRow,
+		Secrets:            s.projectSecrets,
 
 		AllowPrivateSubmoduleHosts: settings.AllowPrivateSubmoduleHosts,
 		FileSizeLimitBytes:         settings.FileSizeLimitBytes(),
@@ -657,6 +662,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		Tasks:       s.taskHandler,
 		HostRoot:    s.hostRoot,
 		DangerZone:  sandbox.DangerZone(settings.DangerZone),
+		Secrets:     s.projectSecrets,
 		// The same operator decision the executor carries: the button fetches over one address screen.
 		SubmoduleFetch: git.SubmoduleFetch{AllowPrivateHosts: settings.AllowPrivateSubmoduleHosts},
 	})

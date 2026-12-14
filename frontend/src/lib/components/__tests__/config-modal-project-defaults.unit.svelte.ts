@@ -2,17 +2,28 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
 import ConfigModal from '$lib/components/ConfigModal.svelte';
 import type { Config, Project } from '$lib/types';
-import { updateConfig, updateProject, getProjectGitAuthor } from '$lib/api';
+import { updateConfig, updateProject, getProjectGitAuthor, getProjectGitRemote } from '$lib/api';
 import { appStore } from '$lib/stores';
 import { t } from '$lib/i18n';
 
-// Stub only the two writes and the identity preview; the rest of $lib/api keeps its behaviour.
+// Stub only the two writes and the two project reads; the rest of $lib/api keeps its behaviour.
 vi.mock('$lib/api', async (importOriginal) => {
     const actual = await importOriginal<typeof import('$lib/api')>();
-    return { ...actual, updateConfig: vi.fn(), updateProject: vi.fn(), getProjectGitAuthor: vi.fn() };
+    return {
+        ...actual,
+        updateConfig: vi.fn(),
+        updateProject: vi.fn(),
+        getProjectGitAuthor: vi.fn(),
+        getProjectGitRemote: vi.fn(),
+    };
 });
 
 const TRAILER_TOGGLE = 'button[aria-label="Assisted-by line in commit messages"]';
+const PUSH_TOGGLE = `button[aria-label="${t('settings.project.pushModeAria')}"]`;
+const DRAFT_TOGGLE = `button[aria-label="${t('settings.project.draftPRAria')}"]`;
+// A credential the person typed is hidden as it is typed, and the block is what tells it from any other
+// password field in Settings.
+const TOKEN_INPUT = '.token-field input[type="password"]';
 // The project's tab is named after the open project, so this is both the fixture name and the
 // text the tab shows.
 const PROJECT_TAB = 'Atlas';
@@ -39,6 +50,9 @@ beforeEach(() => {
     // The default is the empty state: nothing names an identity.
     vi.mocked(getProjectGitAuthor).mockReset();
     vi.mocked(getProjectGitAuthor).mockResolvedValue({ authorName: '', authorEmail: '' });
+    // The default is the empty state: no remote answers, so nothing is GitHub.
+    vi.mocked(getProjectGitRemote).mockReset();
+    vi.mocked(getProjectGitRemote).mockResolvedValue({ host: '', owner: '', repo: '', github: false });
 });
 
 afterEach(() => {
@@ -314,6 +328,103 @@ describe('Settings project tab', () => {
         await openProjectTab(container);
 
         fireEvent.input(container.querySelector(NAME_INPUT)!, { target: { value: '  Ada Lovelace  ' } });
+        fireEvent.click(container.querySelector('button[title="Save settings"]')!);
+        await waitFor(() => expect(updateConfig).toHaveBeenCalledTimes(1), { timeout: 1000 });
+
+        expect(updateProject).not.toHaveBeenCalled();
+    });
+});
+
+describe('Settings project tab — publishing branches', () => {
+    it('asks for the remote once per project', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        openProject();
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        await waitFor(() => expect(getProjectGitRemote).toHaveBeenCalledWith('proj-1'), { timeout: 1000 });
+    });
+
+    it('writes only the publishing answer that was changed', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        vi.mocked(updateProject).mockResolvedValue(openProject({ push_instead_of_merge: false }));
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        fireEvent.click(container.querySelector(PUSH_TOGGLE)!);
+        fireEvent.click(container.querySelector('button[title="Save settings"]')!);
+        await waitFor(() => expect(updateProject).toHaveBeenCalledTimes(1), { timeout: 1000 });
+
+        expect(vi.mocked(updateProject).mock.calls[0]).toEqual(['proj-1', { push_instead_of_merge: true }]);
+        expect(appStore.selectedProject?.push_instead_of_merge).toBe(true);
+    });
+
+    it('hides the draft answers where no pull request can be opened', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        vi.mocked(getProjectGitRemote).mockResolvedValue({ host: 'git.example.com', owner: 'o', repo: 'r', github: false });
+        openProject({ push_instead_of_merge: true, github_draft_pr: true, github_token_set: true });
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        await waitFor(() => expect(container.querySelector(PUSH_TOGGLE)?.getAttribute('aria-checked')).toBe('true'), { timeout: 1000 });
+        expect(container.querySelector(DRAFT_TOGGLE)).toBeNull();
+        expect(container.querySelector(TOKEN_INPUT)).toBeNull();
+    });
+
+    it('offers the draft answers once the remote is GitHub and publishing is on', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        vi.mocked(getProjectGitRemote).mockResolvedValue({ host: 'github.com', owner: 'o', repo: 'r', github: true });
+        openProject({ push_instead_of_merge: true, github_draft_pr: false, github_token_set: true });
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        await waitFor(() => expect(container.querySelector(DRAFT_TOGGLE)).toBeTruthy(), { timeout: 1000 });
+        expect(container.querySelector(DRAFT_TOGGLE)?.getAttribute('aria-checked')).toBe('false');
+        // The row says only that a token exists, so the field is blank and says so.
+        const token = container.querySelector(TOKEN_INPUT) as HTMLInputElement;
+        expect(token.value).toBe('');
+        expect(token.placeholder).toBe(t('settings.project.githubTokenStored'));
+    });
+
+    it('withholds the draft answers while publishing is off, whatever the remote says', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        vi.mocked(getProjectGitRemote).mockResolvedValue({ host: 'github.com', owner: 'o', repo: 'r', github: true });
+        openProject();
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+
+        await waitFor(() => expect(getProjectGitRemote).toHaveBeenCalled(), { timeout: 1000 });
+        expect(container.querySelector(DRAFT_TOGGLE)).toBeNull();
+    });
+
+    it('sends a typed token once, and never reads it back into the field', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        vi.mocked(getProjectGitRemote).mockResolvedValue({ host: 'github.com', owner: 'o', repo: 'r', github: true });
+        vi.mocked(updateProject).mockResolvedValue(openProject({ push_instead_of_merge: true }));
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+        await waitFor(() => expect(container.querySelector(TOKEN_INPUT)).toBeTruthy(), { timeout: 1000 });
+
+        fireEvent.input(container.querySelector(TOKEN_INPUT)!, { target: { value: 'ghp_secretvalue' } });
+        fireEvent.click(container.querySelector('button[title="Save settings"]')!);
+        await waitFor(() => expect(updateProject).toHaveBeenCalledTimes(1), { timeout: 1000 });
+
+        expect(vi.mocked(updateProject).mock.calls[0]).toEqual(['proj-1', { github_token: 'ghp_secretvalue' }]);
+        expect(appStore.selectedProject?.github_token_set).toBe(true);
+        // The write is not a mirror: the credential is gone from the field, and only its existence remains.
+        await waitFor(() => expect((container.querySelector(TOKEN_INPUT) as HTMLInputElement).value).toBe(''), { timeout: 1000 });
+        expect((container.querySelector(TOKEN_INPUT) as HTMLInputElement).placeholder)
+            .toBe(t('settings.project.githubTokenStored'));
+    });
+
+    it('sends no credential while the field was left blank', async () => {
+        vi.mocked(updateConfig).mockResolvedValue(makeConfig());
+        vi.mocked(getProjectGitRemote).mockResolvedValue({ host: 'github.com', owner: 'o', repo: 'r', github: true });
+        openProject({ push_instead_of_merge: true, github_token_set: true });
+        const { container } = render(ConfigModal, { props: { config: makeConfig(), onClose: vi.fn(), onSaved: vi.fn() } });
+        await openProjectTab(container);
+        await waitFor(() => expect(container.querySelector(TOKEN_INPUT)).toBeTruthy(), { timeout: 1000 });
+
         fireEvent.click(container.querySelector('button[title="Save settings"]')!);
         await waitFor(() => expect(updateConfig).toHaveBeenCalledTimes(1), { timeout: 1000 });
 

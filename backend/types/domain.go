@@ -371,6 +371,16 @@ type Project struct {
 	// it; git.ProjectIdentity is where the two are layered.
 	GitAuthorName  string `json:"git_author_name,omitempty"`
 	GitAuthorEmail string `json:"git_author_email,omitempty"`
+	// PushInsteadOfMerge publishes a finished task's branch to the remote instead of merging it into the
+	// base branch, for a repository that only takes changes through a review. exec decides with it, never a
+	// call site. docs/commit-and-done.md → The push lane.
+	PushInsteadOfMerge bool `json:"push_instead_of_merge"`
+	// GithubDraftPR opens a draft pull request after such a push. It is read only beside
+	// PushInsteadOfMerge, a GitHub remote, and a stored token.
+	GithubDraftPR bool `json:"github_draft_pr"`
+	// GithubTokenSet says a GitHub token is stored. The token itself is never on a row: it is sealed, and
+	// only the draft-PR call opens it.
+	GithubTokenSet bool `json:"github_token_set"`
 	// Cloned says this server cloned the folder at Path. It is one of the two grants that let a project
 	// deletion remove that folder; nothing sets it for a folder that already existed.
 	Cloned bool `json:"cloned,omitzero"`

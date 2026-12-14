@@ -104,7 +104,7 @@ export async function commitAndDone(projectId: string, taskId: string, commitMes
  * @knipignore The commit-dialog tests script the frames a generation sends.
  */
 export type CommitPreviewFrame =
-    | { event: 'metadata'; authorName: string; authorEmail: string; mergeTarget: string }
+    | { event: 'metadata'; authorName: string; authorEmail: string; mergeTarget: string; publish: boolean }
     | { event: 'token'; content: string }
     | { event: 'prompt_progress'; percent: number }
     | { event: 'done'; content: string }
@@ -150,6 +150,7 @@ export async function* streamCommitPreview(
                     authorName: String(fields.author_name ?? ''),
                     authorEmail: String(fields.author_email ?? ''),
                     mergeTarget: String(fields.merge_target ?? ''),
+                    publish: fields.publish === true,
                 };
                 break;
             case 'token':

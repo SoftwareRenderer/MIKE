@@ -50,8 +50,8 @@ test.describe.serial('Commit and move to done excludes unstaged files', () => {
     expect(taskId).not.toBe('');
 
     // Start the task. Its own prompt runs as soon as it is in progress and that turn is what moves it to
-    // Review: the worktree exists only once the start has begun, and the review bar offers "Commit and move to
-    // Done" only once the assistant has answered. Moving the task to review by hand stops the turn, and a
+    // Review: the worktree exists only once the start has begun, and the review bar offers its commit
+    // button only once the assistant has answered. Moving the task to review by hand stops the turn, and a
     // transcript ending on the user's row is the one state that bar answers with "Resume".
     const moveResult = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/move`, {
       method: 'POST',

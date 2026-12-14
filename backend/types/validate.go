@@ -166,6 +166,26 @@ func ValidateGitAuthorEmail(email string) error {
 
 const assistedByLineMaxLen = 255
 
+// gitTokenMaxLen is the ceiling ValidateGitHubToken enforces. A GitHub token is far under it, so a longer
+// value is a paste of something else.
+const gitTokenMaxLen = 512
+
+// ValidateGitHubToken accepts the credential a project spends on its own GitHub server. The token's format
+// is GitHub's to judge, so this refuses only what cannot travel as one header value: a control character
+// would split the request, and the length ceiling stops a pasted file reaching the database.
+func ValidateGitHubToken(token string) error {
+	if token == "" {
+		return nil
+	}
+	if len(token) > gitTokenMaxLen {
+		return fmt.Errorf("github token must be at most %d characters", gitTokenMaxLen)
+	}
+	if strings.IndexFunc(token, gitIdentityControl) >= 0 {
+		return fmt.Errorf("github token contains a control character")
+	}
+	return nil
+}
+
 // ValidateAssistedByLine accepts the trailer line a project's commits carry in place of the per-model
 // lines. An empty line asks for those defaults. The line lands in the message `git commit -m` is given,
 // so a newline there would make it more than the one line it is allowed to be.

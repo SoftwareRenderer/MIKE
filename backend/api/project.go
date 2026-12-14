@@ -46,6 +46,9 @@ type ProjectHandler struct {
 	// removes the development rows beside a project and reports what it could not remove. Rows only: a
 	// repository outlives its project. Nil means this server has no extensions to develop.
 	devCleanup func(projectID string) string
+	// secrets holds the project text a read must never return — the GitHub token a draft-PR request
+	// spends. It is never nil: with no encryption key it drops a token instead of storing it in the clear.
+	secrets *store.ProjectSecrets
 }
 
 // projectSandboxOps is the sandbox operations owned by the project.
@@ -73,9 +76,15 @@ type ProjectDeps struct {
 	DevCleanup func(projectID string) string
 	// SubmoduleFetch carries the operator's decision into both submodule endpoints.
 	SubmoduleFetch git.SubmoduleFetch
+	// Secrets is the accessor for that text. Nil builds one with no key.
+	Secrets *store.ProjectSecrets
 }
 
 func NewProjectHandler(deps ProjectDeps) *ProjectHandler {
+	secrets := deps.Secrets
+	if secrets == nil {
+		secrets = deps.Store.NewProjectSecrets(nil)
+	}
 	return &ProjectHandler{
 		store:       deps.Store,
 		configStore: deps.ConfigStore,
@@ -87,6 +96,7 @@ func NewProjectHandler(deps ProjectDeps) *ProjectHandler {
 		dangerZone:  deps.DangerZone,
 		tasks:       deps.Tasks,
 		devCleanup:  deps.DevCleanup,
+		secrets:     secrets,
 
 		submoduleFetch: deps.SubmoduleFetch,
 	}
@@ -924,6 +934,14 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+	var githubToken string
+	if req.GithubToken != nil {
+		githubToken = strings.TrimSpace(*req.GithubToken)
+		if err := types.ValidateGitHubToken(githubToken); err != nil {
+			httputil.JSONError(w, http.StatusBadRequest, "github_token: "+err.Error())
+			return
+		}
+	}
 	// Block sandbox setting changes while tasks are running in the project.
 	// Modifying sandbox settings during execution would kill bridge processes
 	// mid-tool-call, causing "broken pipe" errors.
@@ -988,6 +1006,26 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 	if req.GitAuthorEmail != nil {
 		if err := h.store.UpdateProjectGitAuthorEmail(id, gitAuthorEmail); err != nil {
 			httputil.Fail(w, errs.Operation("update git author email", err), "update project", "project not found")
+			return
+		}
+	}
+	// Not sandbox settings: these change what the next click does, not the container a task runs in.
+	if req.PushInsteadOfMerge != nil {
+		if err := h.store.UpdateProjectPushInsteadOfMerge(id, *req.PushInsteadOfMerge); err != nil {
+			httputil.Fail(w, errs.Operation("update branch push setting", err), "update project", "project not found")
+			return
+		}
+	}
+	if req.GithubDraftPR != nil {
+		if err := h.store.UpdateProjectGithubDraftPR(id, *req.GithubDraftPR); err != nil {
+			httputil.Fail(w, errs.Operation("update draft pull request setting", err), "update project", "project not found")
+			return
+		}
+	}
+	// Sealed on the way in; the row reads back only github_token_set, from the re-read below.
+	if req.GithubToken != nil {
+		if err := h.secrets.SetGitHubToken(id, githubToken); err != nil {
+			httputil.Fail(w, errs.Operation("store the github token", err), "update project", "project not found")
 			return
 		}
 	}

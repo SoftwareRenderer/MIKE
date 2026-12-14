@@ -105,7 +105,7 @@ test.describe.serial('Done-task diff stats caching', () => {
     await waitForTaskState(page, projectId, taskId, notInFlight, 60000);
     await expect.poll(() => worktreeExists(projectId, taskId), { timeout: 20000 }).toBe(true);
     writeFileInWorktree(projectId, taskId, 'cache-probe.txt', 'line one\nline two\n');
-    // The card offers "Commit and move to Done" for STAGED changes only, and `writeFileInWorktree` does
+    // The card offers its commit action for STAGED changes only, and `writeFileInWorktree` does
     // not insist the `git add` landed. Say which of the two failed instead of letting the card answer.
     await expect.poll(async () => {
       const worktree = getWorktreePath(projectId, taskId);
@@ -123,10 +123,10 @@ test.describe.serial('Done-task diff stats caching', () => {
     // — the chat review bar can show Resume instead of Commit when the task
     // has an unanswered user turn).
     await gotoProject(page);
-    // Role + name, not `[aria-label="…"]`: the label is the catalog's `board.card.commitAndDone`, which
-    // capitalises the status word, and an attribute selector is case-sensitive where a name match is not.
+    // Role + name, not `[aria-label="…"]`: the label is the catalog's `board.card.mergeIntoAndDone`, which
+    // names the branch the click merges into, so the match is the part of the sentence that never changes.
     const commitAction = page.locator('.card', { hasText: taskTitle })
-      .getByRole('button', { name: 'Commit and move to done' });
+      .getByRole('button', { name: /and move to Done$/ });
     await expect(commitAction).toBeVisible({ timeout: 20000 });
     // Hover-revealed action icon under the card title area — force the click.
     await commitAction.click({ force: true });

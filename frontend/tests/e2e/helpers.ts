@@ -988,7 +988,7 @@ export async function waitForWorktree(projectId: string, taskId: string, timeout
 }
 /**
  * waitForTurnAnswered waits until the agent has answered the task's prompt. Until then the review bar offers
- * "Resume" instead of "Commit and move to Done" (showResumeButton in TaskChat.svelte).
+ * "Resume" instead of its commit button (showResumeButton in TaskChat.svelte).
  */
 export async function waitForTurnAnswered(page: Page, projectId: string, taskId: string, timeoutMs = 30000): Promise<void> {
   const deadline = Date.now() + timeoutMs;

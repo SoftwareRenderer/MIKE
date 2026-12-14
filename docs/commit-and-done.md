@@ -52,6 +52,49 @@ What the click does, how merge conflicts are handled, and which files are exclud
 
 **Tests:** `backend/types/task_defaults_test.go`, `backend/exec/create_task_test.go`, `backend/exec/edit_task_test.go`, `backend/exec/subtask_merge_test.go`, and `backend/api/task_test.go`.
 
+## The push lane
+
+A project can answer that its finished work leaves the repository as a published branch rather than as a
+merge. Repositories that only take changes through a review answer this way; `project.push_instead_of_merge`
+(`backend/types/domain.go`) is where that answer lives.
+
+- **One place decides.** `pushesInsteadOfMerge` (`backend/exec/push.go`) is the only reader of the project's
+  answer. `MergeBranch` consults it, so the click, the end of a run and the turn that finished a conflict
+  cannot disagree about whether they merge or publish.
+- **The task's shape decides whether the answer applies.** Only a task whose work would land on the project's
+  base branch is published. A subtask still merges into its parent's branch, because the parent publishes
+  that branch when its own click runs.
+- **`auto_merge` decides nothing for such a task.** A run in a publishing project commits and stops; the
+  branch waits in Review for the person. Publishing is a click, not a run's last act.
+- **The catch-up survives, the push does not skip it.** `PushBranch` first merges the base branch into the
+  task branch, under the same stash bracket a merge uses, so the review the person opens carries what the
+  remote already holds. It reads `origin/<base>` after a fetch; a remote that will not answer is a thread
+  note and a catch-up from the local base branch instead.
+- **A conflict from the catch-up interrupts, exactly as a merge conflict does.** It is left flagged for the
+  resolver and no branch is published over it.
+- **Nothing is forced and no remote is invented.** The remote is `origin`, the refspec is written both ways,
+  and a branch is never pushed `--force`. A project without an origin, or a remote branch that diverged, is
+  refused with git's own words bounded (`subproc.Summarize`) and kept in full in the log; the task stays in
+  Review.
+- **A published branch is announced, not merged.** The thread note says `Branch <x> pushed to origin`, and
+  the base branch keeps whatever it held.
+- **The draft is a courtesy, never a condition.** `draftPullRequest` (`backend/exec/draft_pr.go`) opens a
+  draft pull request only when the project publishes, asked for a draft, has a GitHub remote and holds a
+  token. Its result is one thread note either way, and a draft that failed to open never undoes a push that
+  landed. The credential is spent only on the GitHub server the origin names (`git.Remote.APIBase`), through
+  `httputil.DoOutbound`, and is sealed at
+  rest: `docs/storage.md → What seals a project's token`.
+- **The button says which of the two the click does.** `commitTargetFor`
+  (`frontend/src/lib/utils/commit-target.ts`) mirrors `ResolveMergeTarget` and `pushesInsteadOfMerge`, and the
+  review bar, the card's move control and the commit dialog's confirm are all worded from that one answer.
+  The preview stream's `metadata` frame carries the server's answer and re-labels the dialog. A screen that
+  guessed wrong has mislabelled a button; the server's answer is what runs.
+
+**Tests:** `backend/exec/push_test.go` for the publish, the catch-up, the two refusals and the subtask that
+still merges; `backend/exec/draft_pr_test.go` for the request and the four answers that ask for it;
+`backend/git/remote_test.go` for every clone form; and `backend/store/project_secrets_test.go` for what
+reaches disk.
+
 ## Checking this
 
 - `go test ./backend/exec/` verifies the arming rule, the Done conditions, and which turns the commit message is written from.
@@ -59,3 +102,4 @@ What the click does, how merge conflicts are handled, and which files are exclud
 - `cd frontend && npx playwright test commit-and-done-unstaged` tests the UI interaction.
 - `cd frontend && npx playwright test commit-status-released` tests that a click on the board leaves the review bar's commit button idle.
 - `cd frontend && npx vitest run commit-dialog-regenerate` tests when the dialog offers another message and what that click does to the field.
+- `cd frontend && npx vitest run commit-target review-bar-commit-verb card-commit-verb commit-dialog-verb` tests that the button, the card and the dialog name the same hand-off — the branch merged into, or the branch published.

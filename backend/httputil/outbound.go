@@ -118,9 +118,16 @@ func DownloadToFileGranting(ctx context.Context, rawURL, dest string, limit int6
 	return n, hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-// RefusedForCredentials reports whether the answer is 401 or 403: the address was reached and refused the credential.
+// RefusedForCredentials reports whether a status means the address was reached and refused the credential.
+// It is these two statuses and nothing else: a 404 says the repository is not visible, which is not the
+// credential's fault, and only these two are fixed by entering the credential again.
+func RefusedForCredentials(status int) bool {
+	return status == http.StatusForbidden || status == http.StatusUnauthorized
+}
+
+// RefusedForCredentials reports whether this answer's status refused the credential.
 func (a *OutboundAnswer) RefusedForCredentials() bool {
-	return a.StatusCode == http.StatusForbidden || a.StatusCode == http.StatusUnauthorized
+	return RefusedForCredentials(a.StatusCode)
 }
 
 func (a *OutboundAnswer) IsJSON() bool { return IsJSONContentType(a.ContentType) }

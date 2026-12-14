@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS projects (
     git_author_email         TEXT DEFAULT NULL,
     cloned                   INTEGER NOT NULL DEFAULT 0,
     initialized              INTEGER NOT NULL DEFAULT 0,
+    push_instead_of_merge    INTEGER NOT NULL DEFAULT 0,
+    github_draft_pr          INTEGER NOT NULL DEFAULT 0,
+    -- The project's GitHub token, sealed by ProjectSecrets and read by nothing else: no scan of the
+    -- project row selects this column, so no read of a project can carry it out.
+    github_token             TEXT DEFAULT NULL,
     created_at               TEXT NOT NULL,
     updated_at               TEXT NOT NULL
 );

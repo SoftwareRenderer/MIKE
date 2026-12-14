@@ -158,6 +158,7 @@ func TestEveryColumnCanBeGivenToAnOlderDatabase(t *testing.T) {
 		"projects.commit_assisted_by_line": true,
 		"projects.git_author_name":         true,
 		"projects.git_author_email":        true,
+		"projects.github_token":            true,
 		"tasks.base_ref":                   true, "tasks.base_commit": true, "tasks.branch_tip": true,
 		"tasks.committed_at":     true,
 		"tasks.reasoning_effort": true, "tasks.parent_task_id": true, "tasks.current_thread_id": true,

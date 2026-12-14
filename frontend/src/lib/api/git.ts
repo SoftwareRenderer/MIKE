@@ -1,4 +1,4 @@
-import type { GitLogResponse, TaskCommit } from '../types';
+import type { GitLogResponse, GitRemoteInfo, TaskCommit } from '../types';
 import type { ApiDiffRow, DiffBlock, DiffFile, DiffFileResponse, DiffManifest } from '../types/diff';
 import { enrichRowsWithInlineSegments } from '../utils/diff-parser';
 import { hasAnythingToShow } from '../utils/diff-base';
@@ -181,6 +181,14 @@ export async function getGitStatus(projectId: string): Promise<{ clean: boolean;
 export async function getProjectGitAuthor(projectId: string): Promise<{ authorName: string; authorEmail: string }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/git-author`);
     if (!res.ok) throw await apiError(res, t('api.fetchGitAuthor'));
+    return res.json();
+}
+
+/** getProjectGitRemote answers which repository the project's `origin` points at, with any credential the
+ *  person wrote into the address left out. */
+export async function getProjectGitRemote(projectId: string): Promise<GitRemoteInfo> {
+    const res = await apiFetch(`${API_BASE}/projects/${projectId}/git/remote`);
+    if (!res.ok) throw await apiError(res, t('api.fetchGitRemote'));
     return res.json();
 }
 

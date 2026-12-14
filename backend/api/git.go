@@ -440,6 +440,26 @@ func (h *GitHandler) HandleGitAuthor(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// HandleGitRemote answers which repository the project's origin points at, with any credential the person
+// wrote into the address left out. Settings asks it once for the project tab, because two of its answers
+// — publishing a branch, and the draft that follows — mean something only for a GitHub remote.
+func (h *GitHandler) HandleGitRemote(w http.ResponseWriter, r *http.Request) {
+	project, ok := resolveProject(w, r, h.store)
+	if !ok {
+		return
+	}
+	remote, found := git.OriginRemote(project.Path)
+	if !found {
+		remote = git.Remote{}
+	}
+	httputil.JSONResponse(w, http.StatusOK, map[string]any{
+		"host":   remote.Host,
+		"owner":  remote.Owner,
+		"repo":   remote.Repo,
+		"github": found && remote.IsGitHub(),
+	})
+}
+
 // remoteAheadBehind counts the commits ahead of and behind HEAD's upstream.
 func remoteAheadBehind(dir string) (ahead, behind int) {
 	c := git.Command("", "-C", dir, "rev-list", "--left-right", "--count", "HEAD...@{upstream}")

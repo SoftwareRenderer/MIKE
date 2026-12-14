@@ -67,7 +67,9 @@ invariants to keep when editing that code.
   **`docs/threads-checkpoints.md → The two layers`**.
 - **A merge conflict interrupts the click; it does not cancel it.** Only the recorded click
   (`ArmCommitAndDone`) authorizes that merge.
-- **A task is marked Done only when its work reaches the target branch.**
+- **A task is marked Done only when its work reaches where it lands.** A merge delivers it to the target
+  branch. A project that takes changes through a review publishes the task's branch instead, and catches the
+  base branch up into the task first. **`docs/commit-and-done.md → The push lane`**.
 - A run the operator did not start is not left waiting in Review on a text-only turn. The parent's
   context answers it, as it answers `ask_question`. **`docs/auto-answer.md`**.
 

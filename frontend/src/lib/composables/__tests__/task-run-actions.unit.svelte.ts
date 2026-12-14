@@ -91,6 +91,7 @@ function mount(overrides: Partial<TaskRunActionDeps> = {}) {
         noteRow: (executionState, readAgainst) => { calls.push(`note:${executionState}:${readAgainst}`); },
         claimSent: (prompt) => { calls.push(`claim:${prompt}`); },
         scroll: (force) => { calls.push(`scroll:${force ? 'force' : 'bottom'}`); },
+        commitTarget: () => ({ branch: 'main', publish: false }),
         ...overrides,
     };
     const utils = render(TaskRunActionsHost, { props: { deps } });
@@ -179,6 +180,19 @@ describe('Commit and Done', () => {
         expect(calls).toContain('reload:done');
         expect(queue.release).toHaveBeenCalledWith('p1', 't1');
         expect(flag('committing')).toBe('false');
+    });
+
+    // The dialog's confirm button words itself from these two, so the card, the review bar and the dialog
+    // cannot name three different actions for one click (docs/commit-and-done.md → The push lane).
+    it('hands the dialog the branch and the publish answer it labels itself with', async () => {
+        const { press } = mount({ commitTarget: () => ({ branch: 'published/branch', publish: true }) });
+
+        await press('commit');
+
+        expect(dialog.showCommitDialog).toHaveBeenCalledWith(expect.objectContaining({
+            mergeTarget: 'published/branch',
+            publish: true,
+        }));
     });
 
     it('holds a second press out while the first commit is still asked about', async () => {
