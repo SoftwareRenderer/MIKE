@@ -14,6 +14,7 @@
     import EmptyState from '$lib/components/EmptyState.svelte';
     import Icon from '$lib/components/Icon.svelte';
     import SelectionActionBar from '$lib/components/SelectionActionBar.svelte';
+    import DiscardSign from '$lib/components/DiscardSign.svelte';
     import folderIcon from '$lib/assets/icons/folder.svg?raw';
     import fileIcon from '$lib/assets/icons/file.svg?raw';
     import checkIcon from '$lib/assets/icons/check-circle.svg?raw';
@@ -87,8 +88,8 @@
         /** Paths that no longer exist, so the editor can close any tab open on them. */
         onDeleted?: (paths: string[]) => void;
         extraEntryInfo?: (entry: FsEntry) => EntryBadge | null;
-        /** The caller's discard of paths git says hold changes. The listing offers the menu row when every
-         *  selected row is such a file; `run` confirms, writes and reports. */
+        /** The caller's discard of paths git says hold changes. `run` confirms, writes and reports;
+         *  `canDiscardSelection` decides when the listing offers it. */
         discardChanges?: { isDiscardable: (path: string) => boolean; run: (paths: string[]) => Promise<void> };
         /** Names the listing and its rows are addressed by outside this file. */
         listingClass?: string;
@@ -414,6 +415,17 @@
     const selection = useFileSelection({ rows: () => rows });
     let selectedPaths = $derived(selection.selectedPaths);
 
+    /**
+     * Whether the caller's write puts every selected row back to HEAD. Each row must be a file that git holds
+     * in HEAD: a folder would take every change under it, and a path HEAD does not hold would be deleted
+     * rather than restored. The row menu and the selection bar both read this one answer.
+     */
+    let canDiscardSelection = $derived.by(() => {
+        const changes = discardChanges;
+        if (!changes) return false;
+        return selectedPaths.length > 0 && selectedPaths.every(p => rowIsFile(p) && changes.isDiscardable(p));
+    });
+
     function opsScope() {
         return { projectId, taskId: taskId || undefined };
     }
@@ -490,8 +502,7 @@
                 items.push({ label: t('explorer.shared.menuCut'), icon: 'cut', disabled: mutating, run: () => setClipboard('cut', paths) });
                 items.push({ label: t('explorer.shared.menuCopy'), icon: 'copy', disabled: mutating, run: () => setClipboard('copy', paths) });
                 if (paths.length === 1) items.push({ label: t('explorer.shared.menuRename'), icon: 'rename', disabled: mutating, run: () => startRename(paths[0]) });
-                // A folder would take every change under it, so the item goes only with an all-file selection.
-                if (discardChanges && paths.every(p => rowIsFile(p) && discardChanges.isDiscardable(p))) {
+                if (canDiscardSelection) {
                     items.push({
                         label: t('explorer.shared.menuDiscard'),
                         icon: 'discard',
@@ -1042,6 +1053,16 @@
                         aria-label={t('explorer.shared.menuRename')}
                         onclick={() => startRename(selectedPaths[0])}
                     ><Icon src={editIcon} width={14} height={14} /></button>
+                {/if}
+                {#if canDiscardSelection}
+                    <button
+                        type="button"
+                        class="selection-btn btn-ghost destructive"
+                        disabled={mutating}
+                        title={t('explorer.shared.menuDiscard')}
+                        aria-label={t('explorer.shared.menuDiscard')}
+                        onclick={() => void runDiscard(selectedPaths)}
+                    ><DiscardSign size={14} /></button>
                 {/if}
                 <button
                     type="button"

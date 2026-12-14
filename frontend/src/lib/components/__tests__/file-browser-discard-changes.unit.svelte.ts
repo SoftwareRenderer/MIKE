@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import BranchFileBrowser from '$lib/components/BranchFileBrowser.svelte';
+import DiscardSign from '$lib/components/DiscardSign.svelte';
 import { dialogStore } from '$lib/stores';
 import { t } from '$lib/i18n';
 
@@ -97,6 +98,15 @@ const menuItem = (label: string) =>
         .find(b => b.querySelector('.menu-label')?.textContent === label);
 const badgeOf = (container: HTMLElement, name: string) =>
     rowEl(container, name)?.querySelector('.git-status-badge')?.textContent ?? null;
+const barButton = (container: HTMLElement, label: string) =>
+    container.querySelector<HTMLElement>(`.file-selection-bar .selection-btn[aria-label="${label}"]`);
+
+/** selectRows puts rows in the selection: one click, then ctrl for every row after it. */
+async function selectRows(container: HTMLElement, ...names: string[]) {
+    await fireEvent.click(rowEl(container, names[0])!);
+    for (const name of names.slice(1)) await fireEvent.click(rowEl(container, name)!, { ctrlKey: true });
+    await waitFor(() => expect(container.querySelector('.file-selection-bar')).toBeTruthy());
+}
 
 async function openRowMenu(container: HTMLElement, name: string) {
     await fireEvent.contextMenu(rowEl(container, name)!, { clientX: 30, clientY: 30 });
@@ -230,5 +240,58 @@ describe('the project explorer asks before it throws a file away', () => {
 
         expect(menuLabels()).not.toContain(t('explorer.shared.menuDiscard'));
         expect(menuLabels()).toContain(t('explorer.shared.menuDelete'));
+    });
+});
+
+/**
+ * The bar is the row menu's touch equivalent: a phone has no right button, so a control the bar lacks is one
+ * nobody can reach. The menu cases above keep what both surfaces share — the confirmation's wording, the
+ * refusal that sends nothing. These cases cover only what is the bar's own: which rows open the control, and
+ * what its click sends.
+ */
+describe('the explorer\'s selection bar reaches the same discard as its menu', () => {
+    it('takes the whole bar selection in one request, after one confirmation', async () => {
+        const container = await loadExplorer();
+
+        await selectRows(container, 'tracked.txt', 'other.txt');
+        const discard = barButton(container, t('explorer.shared.menuDiscard'));
+        expect(discard, 'an all-changed selection opens the control').toBeTruthy();
+
+        discard!.click();
+
+        // This wait is the proof the click asked first: a write with no confirmation leaves nothing to answer.
+        await waitFor(() => expect(dialogStore.confirmationSlot.pending).toBeTruthy());
+        expect(dialogStore.confirmationSlot.pending?.items).toEqual(['tracked.txt', 'other.txt']);
+
+        await answerDialog(true);
+
+        await waitFor(() => expect(posts.length).toBe(1));
+        expect(posts[0].pathname).toBe(`/api/projects/${PROJECT}/git/discard`);
+        expect(posts[0].body.paths).toEqual(['tracked.txt', 'other.txt']);
+    });
+
+    it('offers no control when the selection holds an untracked file or a folder', async () => {
+        const container = await loadExplorer();
+
+        for (const others of [['scratch.txt'], ['added.txt'], ['src']] as string[][]) {
+            await selectRows(container, 'tracked.txt', ...others);
+            // Delete proves the bar is up, so a missing discard is a refusal and not a missing bar.
+            expect(barButton(container, t('explorer.shared.menuDelete')), 'the bar is up').toBeTruthy();
+            expect(barButton(container, t('explorer.shared.menuDiscard')), others.join('+')).toBeNull();
+            await fireEvent.click(barButton(container, t('explorer.shared.selectionClear'))!);
+        }
+    });
+
+    it('draws the control with the discard shape, never the delete shape', async () => {
+        const { container } = render(DiscardSign, { props: { size: 14 } });
+        const shape = container.querySelector('svg path')?.getAttribute('d');
+        expect(shape, 'the discard shape exists').toBeTruthy();
+
+        const explorer = await loadExplorer();
+
+        await selectRows(explorer, 'tracked.txt', 'other.txt');
+
+        expect(barButton(explorer, t('explorer.shared.menuDiscard'))!.querySelector('svg path')?.getAttribute('d'))
+            .toBe(shape);
     });
 });

@@ -330,10 +330,12 @@ every other Review Changes button writes to.
 - Nothing parks a discard's work — no stash entry, no snapshot ref — so the panel's confirmation dialog is
   the whole guard, worded from the status letter (`?`, `A`, `C`, `R` are the letters HEAD holds no path
   under). The per-block revert below asks no confirmation, and its guard is the toast's Undo.
-- **Two surfaces offer the write, and both take the answer from the batch result.** Review Changes and the
-  project explorer's row menu each send one `discardProjectPaths` per click and report through
-  `discardReport`. The explorer's item is gated by that same letter rule (`gitStatusAbsentFromHead`), so a
-  menu row can never be an untracked file's quiet deletion.
+- **Every control offering the write takes the answer from the batch result.** Review Changes and the
+  project explorer each send one `discardProjectPaths` per click and report through `discardReport`. The
+  explorer offers it from two controls, its row menu and its selection bar, which is that menu's touch
+  equivalent. Both read the listing's one answer, `canDiscardSelection`, so the two never disagree about a
+  selection. That answer applies `gitStatusAbsentFromHead` to every selected row, so no control can offer an
+  untracked file's quiet deletion.
 - **A discard is drawn as a revert, never as a trash can.** `DiscardSign.svelte` is the shape every discard
   control draws; `discard.svg` is this app's Delete shape and stays on delete controls only.
 - Tests: `backend/api/git_discard_test.go`, the discard block of `git-status-panel.unit.svelte.ts`,
