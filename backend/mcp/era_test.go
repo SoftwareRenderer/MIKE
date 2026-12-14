@@ -150,9 +150,11 @@ func TestHandshakeEraServerIsRefusedByName(t *testing.T) {
 	}
 }
 
-// The capability decline counts only when it is on the wire. The SDK's own default is to declare roots,
-// so this fails as soon as the explicit empty capability set is dropped.
-func TestClientDeclinesEveryCapability(t *testing.T) {
+// TestClientDeclaresOnlyTheFormItAnswers reads the declared capabilities off the wire. The form
+// declaration is what permits a server to ask MIKE anything at all, so dropping it would leave an
+// input_required unaskable; everything else has to stay off the wire, because a server is only stopped
+// from sending a request the client never declared.
+func TestClientDeclaresOnlyTheFormItAnswers(t *testing.T) {
 	ts, log := probeServer(t, statelessEra)
 	sess, err := connect(t.Context(), registered(ts.URL, 3), testID)
 	if err != nil {
@@ -177,7 +179,22 @@ func TestClientDeclinesEveryCapability(t *testing.T) {
 		t.Fatal("no clientCapabilities on the wire, so the version check could not have run")
 	}
 	body, _ := json.Marshal(caps)
-	for _, declined := range []string{"roots", "sampling", "elicitation"} {
+	var declared struct {
+		Elicitation struct {
+			Form map[string]any `json:"form"`
+			URL  map[string]any `json:"url"`
+		} `json:"elicitation"`
+	}
+	if err := json.Unmarshal(body, &declared); err != nil {
+		t.Fatalf("clientCapabilities is not the shape this package builds: %v (%s)", err, body)
+	}
+	if declared.Elicitation.Form == nil {
+		t.Errorf("elicitation.form is undeclared, so no server may ask MIKE for anything: %s", body)
+	}
+	if declared.Elicitation.URL != nil {
+		t.Errorf("elicitation.url is declared, which permits a third-party address in the board: %s", body)
+	}
+	for _, declined := range []string{"sampling", "roots"} {
 		if strings.Contains(string(body), declined) {
 			t.Errorf("the client declared %s, which MIKE declines: %s", declined, body)
 		}

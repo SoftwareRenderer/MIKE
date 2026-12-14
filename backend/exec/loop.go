@@ -462,10 +462,13 @@ type toolResult struct {
 	rawArgs    string         // raw tool args JSON
 	success    bool
 	duration   int64
+	// mcpAsk is set when an MCP server would not run the call until a person answers it. The turn
+	// settles it as a question; answering it completes the call instead of ending the turn.
+	mcpAsk *mcpAsk
 }
 
-// askQuestionResults maps the pendingToolCalls index of every ask_question call that returned a question to
-// its index in results.
+// askQuestionResults maps each call that left a question for a person to its index in results: an
+// ask_question that asked one, and an MCP call the server would not run until it is given something.
 func askQuestionResults(pending []types.ChatToolCall, results []toolResult) map[int]int {
 	m := make(map[int]int)
 	ri := 0
@@ -475,7 +478,8 @@ func askQuestionResults(pending []types.ChatToolCall, results []toolResult) map[
 		}
 		// ri < len(results): a call can have no result row, and callers index
 		// results with the mapped value.
-		if tc.Function.Name == types.ToolAskQuestion && ri < len(results) && results[ri].success {
+		if ri < len(results) && (results[ri].mcpAsk != nil ||
+			(tc.Function.Name == types.ToolAskQuestion && results[ri].success)) {
 			m[i] = ri
 		}
 		ri++
