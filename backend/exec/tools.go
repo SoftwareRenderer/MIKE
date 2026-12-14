@@ -146,15 +146,16 @@ func makeSandboxCallbacks(taskID string, client *bridge.Client) (execFunc, execS
 	return execCb, execStreamCb, readCb, writeCb, editCb
 }
 
-// executeTool dispatches one tool call and clears the bridge-recovery latch a success earns: a
-// healthy call proves the bridge is healthy (or unused). The clear is why this wrapper exists —
-// those attempts are taskMu-guarded, and the runner has no way to take that lock.
-func (te *TaskExecutor) executeTool(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool) {
-	result, ok := te.tools.run(ctx, name, args, worktreePath, task, state, outputCallback)
+// executeToolAsking dispatches one tool call and reports the question an MCP server asked instead of
+// running it. It also clears the bridge-recovery latch a success earns: a healthy call proves the
+// bridge is healthy, or unused. The clear is why this wrapper exists — those attempts are
+// taskMu-guarded, and the runner has no way to take that lock.
+func (te *TaskExecutor) executeToolAsking(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool, *mcpAsk) {
+	result, ok, ask := te.tools.run(ctx, name, args, worktreePath, task, state, outputCallback)
 	if ok && state != nil && state.sandbox().recoverBridge != nil {
 		te.resetBridgeRecoveryAttempts(state)
 	}
-	return result, ok
+	return result, ok, ask
 }
 
 // doubleEncodedText returns the text a JSON string holds: some agents send their argument object

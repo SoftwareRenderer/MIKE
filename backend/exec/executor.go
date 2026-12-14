@@ -86,6 +86,8 @@ type TaskExecutor struct {
 	merge *mergeOrchestrator
 	// Dispatches tool calls using a table of handlers.
 	tools *toolRunner
+	// What an MCP server asked a person for, between the turn that asked and the call that answers it.
+	mcpInput serverInputCache
 	// Manages the task's context window and summaries.
 	summarize *summarizeOrchestrator
 }
