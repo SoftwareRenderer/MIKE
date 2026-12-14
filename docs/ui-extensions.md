@@ -173,9 +173,9 @@ title, its body and its button labels while the extension's own work is still ru
 a dialog you opened is yours to repaint, to remove, and to hear the press of, so one manifest line buys the
 whole surface and the install card says nothing more. The open call still resolves when the dialog closes,
 so a run that must go on working does not await it — it listens for `ui.modalButtonClick`, which carries the
-`id` of the button the person pressed, or `null` when they dismissed the dialog. Escape, the backdrop and a
-close the extension asked for all report `null`; a close the extension asked for reports nothing, because
-it already knows.
+`id` of the button the person pressed, or `null` when they dismissed the dialog. The header's ×, Escape,
+the backdrop and a close the extension asked for all report `null`; a close the extension asked for
+reports nothing, because it already knows.
 
 The dialog is `document.body`'s, so the 0×0 board anchor clips nothing (`Board.svelte`), which is the mount
 that most needs to be seen. What the person reads as the readout is text the extension composes in the
@@ -197,6 +197,13 @@ combination. `ui.modalUpdate` on an id that is not open is refused by name, whic
 person already dismissed it, and `ui.modalClose` on such an id is a no-op so a run that lost that race still
 ends cleanly.
 
+**The header is the host's chrome, and every dialog has one.** `showExtensionModal` writes the header row
+with or without a title, and puts the app's own close button in it. The button is the `.close-btn` of
+`frontend/src/lib/styles/shared.css`, the mark of `frontend/src/lib/assets/icons/close.svg`, and the
+`app.close` catalog name. It takes the dismissal path — resolves false, reports `null`, writes no save —
+because a dialog the person cannot dismiss with a pointer is a lock. The extension's own buttons sit in
+`[data-ext-modal-footer]`, which is how a test tells the two sets apart.
+
 **Who is speaking is the host's copy.** The "Shown by ⟨name⟩" line and each button's accessible name are
 written from the extension's name when the dialog opens, the way a column button carries its owner. No
 argument of an update reaches either, so a repaint cannot make one extension's dialog read as another's, or
@@ -211,6 +218,7 @@ dialog is host DOM, so the run ends with the frame and the readout goes with it.
 Tests: `frontend/src/lib/extensions/__tests__/board-column-buttons.unit.ts`,
 `frontend/src/lib/extensions/__tests__/dialog.unit.ts`,
 `frontend/src/lib/extensions/__tests__/live-dialog.unit.ts`,
+`frontend/src/lib/extensions/__tests__/modal.unit.ts`,
 `frontend/src/lib/extensions/__tests__/chat-rows.unit.ts`,
 `frontend/src/lib/components/__tests__/column-extension-button-row.unit.svelte.ts` and
 `frontend/src/lib/services/__tests__/ui-injector-channels.unit.svelte.ts`. `make test-frontend-diff` is

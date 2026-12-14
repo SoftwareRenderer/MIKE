@@ -676,7 +676,7 @@ test.describe.serial('HTML Preview extension', () => {
     // The person is told what happened, as an app-level modal.
     const modal = page.locator('[data-ext-modal]', { hasText: 'navigate away' });
     await expect(modal).toBeVisible({ timeout: 10000 });
-    await modal.locator('button').click();
+    await modal.locator('[data-ext-modal-footer] button').click();
     await expect(modal).toHaveCount(0);
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
   });
@@ -712,7 +712,7 @@ test.describe.serial('HTML Preview extension', () => {
     // The person is told what happened, as an app-level modal.
     const modal = page.locator('[data-ext-modal]', { hasText: 'navigate away' });
     await expect(modal).toBeVisible({ timeout: 10000 });
-    await modal.locator('button').click();
+    await modal.locator('[data-ext-modal-footer] button').click();
     await expect(modal).toHaveCount(0);
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
   });
@@ -782,7 +782,11 @@ test.describe.serial('HTML Preview extension', () => {
         async () => (await page.request.get(docUrl)).status(),
         { timeout: 10000 },
     ).toBe(404);
-    await modal.locator('button').click();
+    // The × is host DOM: `display: flex` is `.close-btn` reaching it from the shared stylesheet.
+    const close = modal.locator('.close-btn');
+    await expect(close).toBeVisible();
+    await expect(close).toHaveCSS('display', 'flex');
+    await close.click();
     await expect(modal).toHaveCount(0);
     await expect(page.locator('.file-editor.active .editor-wrapper')).toBeVisible({ timeout: 10000 });
   });
