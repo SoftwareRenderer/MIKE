@@ -59,7 +59,10 @@ running in this process. `docs/docker.md → How it is held`.
 
 `<worktreesDir>/<projectID>/<taskID>`, derived in `backend/git` only: `worktreesRoot` →
 `projectWorktreesDir` → `WorktreePath`, used by `CreateWorktree`, `RemoveWorktree`,
-`RemoveProjectWorktrees` and `GarbageCollect`. `RemoveWorktree` takes a task's own directory;
+`RemoveProjectWorktrees` and `GarbageCollect`. `CreateWorktree` and `RemoveWorktree` both name the
+directory from their own arguments instead of reading the task row, so the caller that knows a task's
+project can always reach its directory, including while that task is being torn down.
+`RemoveWorktree` takes a task's own directory;
 `RemoveProjectWorktrees` takes the parent, which is what clears a directory a failed per-task removal
 left behind. `--worktrees-dir` overrides `WorkspaceDir` at runtime and is not persisted to the DB
 (`docs/configuration.md`).
@@ -98,6 +101,18 @@ lock (the one `CreateWorktree` takes, busy-skip-and-log like `GarbageCollect`), 
 it is looking for are the ones a worktree removed moments ago still holds. `GarbageCollect` runs only
 at startup, so nothing else sweeps: a leftover is not self-healing.
 
+The two halves split by who owns them. The directory is this process's to remove, so it goes even when the
+project row is gone; only the prune and the branch, which need the repository, are refused then
+(`TestRemoveWorktreeTakesTheDirectoryFromItsArgumentsAlone`,
+`TestRemoveWorktreeTakesTheDirectoryWhenTheProjectRowIsGone`). The task routes never ask the branch column
+whether to remove: they read it for the stash sweep alone. `CreateWorktree`'s rollback clears the name
+after git wrote the directory, and a worktree whose row lost its name still holds its registration, which
+is what keeps the branch undeletable
+(`TestTaskDeleteRemovesTheWorktreeOfATaskWhoseRowNamesNoBranch`).
+`deleteTaskTrees` sweeps the branches of every project its rows lived in — a subtask may name a parent in
+another one (`store.GetAllDescendants`) — and deletes a descendant's row itself, because `parent_task_id`
+is `ON DELETE SET NULL` and cascades nothing.
+
 Branch names come back from `listBranchNames`/`ListProjectBranches` (`backend/git/branches.go`),
 which reads `refs/heads/<prefix>*` with `for-each-ref`. `git branch --list` decorates its output —
 `+ ` on a branch a linked worktree holds, `* ` on the current one — and anything compared against
@@ -107,10 +122,10 @@ meant to catch them. The glob is one path segment wide, the shape this repo writ
 read as an orphan. Both task forms carry the same random tail, and the slug-named one appears only for a
 title a model wrote.
 
-**Tests:** `backend/git/worktree_layout_test.go` (the three-part removal, the decorated orphan,
-live branches kept), `backend/git/branches_test.go` (both markers, slug prefix, one segment),
-`backend/server/task_delete_branches_test.go` (single delete, Clear-all, fork thread branch, and the
-sweep that keeps the branch a live task's row names).
+**Tests:** `backend/git/worktree_layout_test.go` (the three-part removal, the decorated orphan, live
+branches kept), `backend/git/branches_test.go` (both markers, slug prefix, one segment),
+`backend/server/task_delete_branches_test.go` (single delete, a worktree with no branch name, Clear-all,
+fork thread branch, and the sweep that keeps a live task's branch).
 
 ## Submodules: share the person's copy, never re-fetch
 
@@ -330,10 +345,12 @@ every other Review Changes button writes to.
 - Nothing parks a discard's work — no stash entry, no snapshot ref — so the panel's confirmation dialog is
   the whole guard, worded from the status letter (`?`, `A`, `C`, `R` are the letters HEAD holds no path
   under). The per-block revert below asks no confirmation, and its guard is the toast's Undo.
-- **Two surfaces offer the write, and both take the answer from the batch result.** Review Changes and the
-  project explorer's row menu each send one `discardProjectPaths` per click and report through
-  `discardReport`. The explorer's item is gated by that same letter rule (`gitStatusAbsentFromHead`), so a
-  menu row can never be an untracked file's quiet deletion.
+- **Every control offering the write takes the answer from the batch result.** Review Changes and the
+  project explorer each send one `discardProjectPaths` per click and report through `discardReport`. The
+  explorer offers it from two controls, its row menu and its selection bar, which is that menu's touch
+  equivalent. Both read the listing's one answer, `canDiscardSelection`, so the two never disagree about a
+  selection. That answer applies `gitStatusAbsentFromHead` to every selected row, so no control can offer an
+  untracked file's quiet deletion.
 - **A discard is drawn as a revert, never as a trash can.** `DiscardSign.svelte` is the shape every discard
   control draws; `discard.svg` is this app's Delete shape and stays on delete controls only.
 - Tests: `backend/api/git_discard_test.go`, the discard block of `git-status-panel.unit.svelte.ts`,
