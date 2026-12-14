@@ -93,11 +93,11 @@ func UniqueName(dir, name string) (string, bool, error) {
 // splitName splits a file name into stem and extension. A leading dot is part of the name, so
 // ".gitignore" is all stem.
 func splitName(name string) (stem, ext string) {
-	dot := strings.LastIndex(name, ".")
-	if dot <= 0 {
+	stem, ext, found := strings.CutLast(name, ".")
+	if !found || stem == "" {
 		return name, ""
 	}
-	return name[:dot], name[dot:]
+	return stem, "." + ext
 }
 
 // RemoveTree deletes path and everything under it. It rejects a protected root, anything holding
