@@ -259,12 +259,14 @@ func (r *AgentRunner) EventChan() <-chan pkgagent.Event {
 // Compact asks the agent to compact its context and waits for the result, ctx, or two minutes.
 func (r *AgentRunner) Compact(ctx context.Context) (*pkgagent.CompactResult, error) {
 	r.send(ctx, pkgagent.CommandCompact)
+	timeout := time.NewTimer(120 * time.Second)
+	defer timeout.Stop()
 	select {
 	case result := <-r.compactChan:
 		return result, result.Err
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-time.After(120 * time.Second):
+	case <-timeout.C:
 		return nil, fmt.Errorf("compaction timed out")
 	}
 }
