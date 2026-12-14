@@ -15,6 +15,8 @@
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
     import { imageSrc } from '$lib/utils/attachments';
     import { systemNoteText, editSubmitAction } from '$lib/utils/chat-entries';
+    import { noteLinkSegments } from '$lib/utils/note-links';
+    import { safeUrl } from '$lib/utils/safe-url';
     import type { ToolCallInfo } from '$lib/types';
     import { t } from '$lib/i18n';
     import Icon from '../Icon.svelte';
@@ -402,7 +404,7 @@
                     </button>
                 {/if}
             </div>
-            <div class="system-message">{systemNoteText(kind, content)}</div>
+            <div class="system-message">{#each noteLinkSegments(systemNoteText(kind, content)) as seg}{#if seg.url}<a href={safeUrl(seg.url)} target="_blank" rel="noopener noreferrer">{seg.url}</a>{:else}{seg.text}{/if}{/each}</div>
         </div>
     </div>
 {/snippet}
@@ -557,6 +559,16 @@
         line-height: 1.5;
         white-space: pre-wrap;
         word-break: break-word;
+    }
+    /* A note is the only way back to what it announces — an opened draft pull request is reached from its
+       link — so the address reads as one, in the same colors a markdown link in an answer carries. */
+    .system-message a {
+        color: var(--color-accent);
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+    .system-message a:hover {
+        color: var(--color-accent-light);
     }
     .reasoning-block-interleaved {
         margin-bottom: 6px;
