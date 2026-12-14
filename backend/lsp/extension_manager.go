@@ -185,6 +185,9 @@ const deathProofBudget = 2 * time.Second
 
 func (m *ExtensionLSPManager) proveDeath(ctx context.Context, extID string) (extensions.ExtensionDeath, bool) {
 	deadline := time.Now().Add(deathProofBudget)
+	// One timer is rearmed for every poll of the loop; a fresh one per pass is retained until it fires.
+	tick := time.NewTimer(0)
+	defer tick.Stop()
 	for {
 		if death, found := m.extSandbox.DeathCause(extID); found {
 			return death, true
@@ -193,10 +196,12 @@ func (m *ExtensionLSPManager) proveDeath(ctx context.Context, extID string) (ext
 		if remaining <= 0 {
 			return extensions.ExtensionDeath{}, false
 		}
+		tick.Stop()
+		tick.Reset(min(remaining, 200*time.Millisecond))
 		select {
 		case <-ctx.Done():
 			return extensions.ExtensionDeath{}, false
-		case <-time.After(min(remaining, 200*time.Millisecond)):
+		case <-tick.C:
 		}
 	}
 }
