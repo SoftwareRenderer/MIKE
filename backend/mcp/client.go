@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"mike/backend/httputil"
@@ -29,6 +31,20 @@ const Era = "2026-07-28"
 // maxEventBytes bounds one server-sent event. It is set beside httputil.MaxUpstreamBodyBytes so the two
 // bounds on another program's bytes agree. Past it an answer is refused, not buffered.
 const maxEventBytes = 8 << 20
+
+// A listed tool is sent to the provider on every request of every project that enabled its server, and
+// tool definitions are in no token estimate — only the provider's own count covers them. So the bytes
+// one server may put there are bounded here, before the offer, instead of being found in a rejected
+// request. A tool over a bound is dropped the way a colliding name is.
+const (
+	// maxDescriptionBytes is one tool's description.
+	maxDescriptionBytes = 4 << 10
+	// maxSchemaBytes is one tool's input schema, serialized.
+	maxSchemaBytes = 8 << 10
+	// maxListingBytes is what one server's whole listing may cost, so a server at the tool count cannot
+	// spend the window on a project that enabled it.
+	maxListingBytes = 64 << 10
+)
 
 // Identity is what MIKE reports about itself to a server. The caller passes it in, so the version a
 // server sees is the one this binary was built with.
@@ -56,6 +72,12 @@ const (
 	FailureTooBig Failure = "too_big"
 	// FailureToolError: the tool ran and reported its own failure.
 	FailureToolError Failure = "tool_error"
+	// FailureProtocol: an MCP server that refused this request in words MIKE has no more specific word
+	// for. It is reachable and it speaks the protocol, which is what separates it from FailureNotMCP.
+	FailureProtocol Failure = "protocol"
+	// FailureUnsupportedAsk: the server reached the client and asked for input MIKE will not collect or
+	// answer — a URL-mode form, a sample of the model, or a root this client never had.
+	FailureUnsupportedAsk Failure = "unsupported_ask"
 )
 
 // Error is one failed interaction. Error() holds MIKE's own sentence, which a person or the model
@@ -91,6 +113,16 @@ func (e *Error) detail() string {
 			return "the tool reported a failure: " + e.Cause.Error()
 		}
 		return "the tool reported a failure"
+	case FailureProtocol:
+		// The server's own words are the diagnosis, and they are another program's text about itself:
+		// they go to the log, not to the reader.
+		return "answered as an MCP server and refused this request — its own words are in the log under component=mcp"
+	case FailureUnsupportedAsk:
+		// The cause is MIKE's own wording naming what the server asked for, never the server's text.
+		if e.Cause != nil && e.Cause.Error() != "" {
+			return "asked for input MIKE does not answer: " + e.Cause.Error()
+		}
+		return "asked for input MIKE does not answer"
 	default:
 		return "failed"
 	}
@@ -139,9 +171,18 @@ func connect(ctx context.Context, server types.MCPServer, id Identity) (*session
 		requestHeaders(server))
 
 	client := mcp.NewClient(&mcp.Implementation{Name: id.Name, Version: id.Version}, &mcp.ClientOptions{
-		// An empty value is the decline. With no capability on the wire a server cannot sample the
-		// model, request input from a person, or ask for roots this client never offered.
-		Capabilities: &mcp.ClientCapabilities{},
+		// Form elicitation is the only capability MIKE declares, and it is what makes an input_required
+		// answerable: a server MUST NOT send an input request for a capability the client did not declare,
+		// so an undeclared one is never asked (docs/mcp.md). URL mode stays undeclared on purpose — the
+		// same rule keeps a third-party address out of the board. Sampling and roots stay undeclared too;
+		// SEP-2577 deprecated both.
+		Capabilities: &mcp.ClientCapabilities{
+			Elicitation: &mcp.ElicitationCapabilities{Form: &mcp.FormElicitationCapabilities{}},
+		},
+		// The middleware would answer an input_required from registered handlers and re-issue the call.
+		// MIKE answers it by asking a person, which takes a turn, and a tool is not idempotent: the result
+		// must arrive here unfulfilled.
+		MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true},
 	})
 
 	sess, err := client.Connect(callCtx, &mcp.StreamableClientTransport{
@@ -194,6 +235,7 @@ func (s *session) listTools(ctx context.Context) (tools []Tool, dropped int, err
 	if ctx.Err() != nil {
 		return nil, 0, ctx.Err()
 	}
+	used := 0
 	for tool, lerr := range s.sess.Tools(s.ctx, nil) {
 		if lerr != nil {
 			return nil, 0, classify(s.server.Name, lerr)
@@ -202,11 +244,36 @@ func (s *session) listTools(ctx context.Context) (tools []Tool, dropped int, err
 			dropped++
 			continue
 		}
+		// The schema is the server's own, $ref and every other keyword included: it reaches the provider
+		// as written, so only its size is judged here.
+		schema := schemaMap(tool.InputSchema)
+		schemaBytes, merr := json.Marshal(schema)
+		if merr != nil {
+			schemaBytes = nil
+		}
+		switch {
+		case len(tool.Description) > maxDescriptionBytes:
+			report(s.server, tool.Name, fmt.Sprintf("its description is %d bytes, past the %d one tool may put in every prompt",
+				len(tool.Description), maxDescriptionBytes))
+			dropped++
+			continue
+		case len(schemaBytes) > maxSchemaBytes:
+			report(s.server, tool.Name, fmt.Sprintf("its input schema is %d bytes, past the %d one tool may put in every prompt",
+				len(schemaBytes), maxSchemaBytes))
+			dropped++
+			continue
+		}
+		used += len(tool.Description) + len(schemaBytes)
+		if used > maxListingBytes {
+			report(s.server, tool.Name, fmt.Sprintf("the listing passed the %d bytes one server may put in every prompt", maxListingBytes))
+			dropped++
+			continue
+		}
 		tools = append(tools, Tool{
 			Name:        tool.Name,
 			DisplayName: toolDisplayName(tool),
 			Description: tool.Description,
-			Parameters:  schemaMap(tool.InputSchema),
+			Parameters:  schema,
 		})
 	}
 	return tools, dropped, nil
@@ -258,22 +325,187 @@ func schemaMap(schema any) map[string]any {
 	return out
 }
 
-// call runs one tool and returns its answer as plain text, capped where it is captured. A tool that
-// reports its own failure becomes a FailureToolError carrying that text: it is the answer, not a fault
-// of MIKE.
-func (s *session) call(ctx context.Context, name string, args map[string]any) (string, error) {
-	if ctx.Err() != nil {
-		return "", ctx.Err()
+// InputRequest is one thing the server needs from a person before it will run the tool. Key is the
+// server's own map key, which the answer has to travel back under.
+type InputRequest struct {
+	Key     string
+	Message string
+	// Schema is the server's requestedSchema, verbatim: it is what the question offers and what the
+	// answer is checked against.
+	Schema map[string]any
+}
+
+// PendingInput is an unanswered input_required. State is the server's opaque token: MIKE hands back the
+// bytes it received and never shows them to a model, a log line or the transcript, because a client must
+// not inspect, parse or modify them.
+type PendingInput struct {
+	Requests []InputRequest
+	State    string
+}
+
+// Accepts reports whether an answer covers what was asked: one reply per request, each holding the
+// fields that request declared required. A gap is reported here rather than sent to a server that would
+// only ask for the same field again.
+func (p *PendingInput) Accepts(content map[string]map[string]any) bool {
+	if len(p.Requests) == 0 {
+		return false
 	}
-	res, err := s.sess.CallTool(s.ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	for _, request := range p.Requests {
+		reply, ok := content[request.Key]
+		if !ok || reply == nil {
+			return false
+		}
+		required, _ := request.Schema["required"].([]any)
+		for _, name := range required {
+			field, _ := name.(string)
+			if _, filled := reply[field]; !filled {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// CallResult is one tools/call answer: the tool's text, or what the server still needs before it will
+// produce one. Pending with no requests is the load-shedding shape — the server asked to be retried
+// without saying what it wanted — and MIKE reports it rather than running the tool twice.
+type CallResult struct {
+	Text    string
+	Pending *PendingInput
+}
+
+// call runs one tool. responses and state are empty on the first attempt; a retry carries the answers
+// to the server's own request keys and the state exactly as it arrived. A tool that reports its own
+// failure becomes a FailureToolError carrying that text: it is the answer, not a fault of MIKE.
+func (s *session) call(ctx context.Context, name string, args map[string]any, responses InputResponses, state string) (*CallResult, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	res, err := s.sess.CallTool(s.ctx, &mcp.CallToolParams{
+		Name:           name,
+		Arguments:      args,
+		InputResponses: responses,
+		RequestState:   state,
+	})
 	if err != nil {
-		return "", classify(s.server.Name, err)
+		return nil, classify(s.server.Name, err)
+	}
+	if res != nil && res.NeedsInput() {
+		pending, perr := pendingInput(s.server.Name, res)
+		if perr != nil {
+			return nil, perr
+		}
+		return &CallResult{Pending: pending}, nil
 	}
 	text := renderContent(res)
 	if res != nil && res.IsError {
-		return "", &Error{Server: s.server.Name, Kind: FailureToolError, Cause: errors.New(types.FirstLine(text))}
+		return nil, &Error{Server: s.server.Name, Kind: FailureToolError, Cause: errors.New(types.FirstLine(text))}
 	}
-	return toolresult.CapText(text), nil
+	return &CallResult{Text: toolresult.CapText(text)}, nil
+}
+
+// The three actions elicitation offers as an answer. MIKE sends all three: accept with what the person
+// supplied, decline for a refusal, cancel for a request they dismissed. A question nobody answers is
+// none of these — nothing goes back, and the server's own timeout ends the call.
+const (
+	actionAccept  = "accept"
+	actionDecline = "decline"
+	actionCancel  = "cancel"
+)
+
+// InputResponses is what MIKE hands back for the input a server asked for, keyed by the server's own
+// request keys. It is the SDK's map, named here so the offer and the dispatch never import the wire.
+type InputResponses = mcp.InputResponseMap
+
+// acceptedAnswers pairs each request the server made with the person's answer to it. A request the
+// caller gave nothing for is answered with an empty object: the server asked for that field, and
+// validating it is the server's job.
+func acceptedAnswers(pending *PendingInput, content map[string]map[string]any) InputResponses {
+	responses := make(InputResponses, len(pending.Requests))
+	for _, request := range pending.Requests {
+		responses[request.Key] = &mcp.ElicitResult{Action: actionAccept, Content: content[request.Key]}
+	}
+	return responses
+}
+
+// refusedAnswers refuses every request the server made. The action is the one the person chose: a
+// refusal and a dismissal are different answers to a server deciding what to do next.
+func refusedAnswers(pending *PendingInput, action string) InputResponses {
+	responses := make(InputResponses, len(pending.Requests))
+	for _, request := range pending.Requests {
+		responses[request.Key] = &mcp.ElicitResult{Action: action}
+	}
+	return responses
+}
+
+// pendingInput reads what the server asked for. MIKE declares form elicitation and registers no handler
+// for a server-initiated request, so an input request is the only way a server reaches a person here, and
+// anything in it MIKE cannot answer is refused by name. A request map is read in key order, so one
+// server's question is the same question every time it is asked.
+func pendingInput(server string, res *mcp.CallToolResult) (*PendingInput, error) {
+	keys := make([]string, 0, len(res.InputRequests))
+	for key := range res.InputRequests {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+
+	pending := &PendingInput{State: res.RequestState}
+	for _, key := range keys {
+		request := res.InputRequests[key]
+		elicit, ok := request.(*mcp.ElicitParams)
+		if !ok {
+			return nil, &Error{Server: server, Kind: FailureUnsupportedAsk,
+				Cause: fmt.Errorf("it asked the client for a %s, which MIKE does not answer", askName(askMethod(key, request)))}
+		}
+		if elicit.Mode == "url" || elicit.URL != "" {
+			return nil, &Error{Server: server, Kind: FailureUnsupportedAsk,
+				Cause: errors.New("it asked for an out-of-band URL interaction, which MIKE does not present")}
+		}
+		pending.Requests = append(pending.Requests, InputRequest{
+			Key: key, Message: elicit.Message, Schema: schemaMap(elicit.RequestedSchema),
+		})
+	}
+	return pending, nil
+}
+
+// The methods a server may name inside an inputRequests map. MIKE answers the elicitation form alone;
+// the pinned era deprecated the other two, so a server reaching for them gets a fault that names them.
+const (
+	methodElicit        = "elicitation/create"
+	methodCreateMessage = "sampling/createMessage"
+	methodListRoots     = "roots/list"
+)
+
+// askMethod is the protocol method behind one input request, read from the wire shape the SDK gives the
+// same map on its way out. The method is what the server wrote; the Go types the other two methods carry
+// are deprecated upstream.
+func askMethod(key string, request mcp.InputRequest) string {
+	raw, err := json.Marshal(mcp.InputRequestMap{key: request})
+	if err != nil {
+		return ""
+	}
+	var entries map[string]struct {
+		Method string `json:"method"`
+	}
+	if json.Unmarshal(raw, &entries) != nil {
+		return ""
+	}
+	return entries[key].Method
+}
+
+// askName is what an operator reads for a method MIKE will not answer. A form request never reaches
+// here — pendingInput answers those — so the default is a request no server should have sent.
+func askName(method string) string {
+	switch method {
+	case methodCreateMessage:
+		return "sampling request"
+	case methodListRoots:
+		return "roots request"
+	case methodElicit:
+		return "elicitation form MIKE cannot read"
+	default:
+		return "input request"
+	}
 }
 
 // renderContent flattens the answer's content blocks to text. A non-text block is named and skipped
@@ -306,8 +538,18 @@ func renderContent(res *mcp.CallToolResult) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// The JSON-RPC codes the specification reserves for itself (-32020 through -32029). A server answering
+// one of these is speaking this protocol, so the answer is never "wrong URL".
+const (
+	codeHeaderMismatch          = -32020
+	codeMissingClientCapability = -32021
+	codeUnsupportedVersion      = -32022
+)
+
 // classify turns a transport or protocol error into the kind a person can act on. The upstream text
-// never reaches the message; it is kept as Cause for the log.
+// never reaches the message; it is kept as Cause for the log. A JSON-RPC error object is read from the
+// chain rather than guessed at from its wording, because the code is what says whether the server is
+// reachable-and-MCP or simply not MCP.
 func classify(server string, err error) error {
 	if err == nil {
 		return nil
@@ -316,18 +558,32 @@ func classify(server string, err error) error {
 		// A cancelled caller is not a server fault, so the error goes to the turn's cancellation path.
 		return err
 	}
-	kind := FailureNotMCP
+	var rpcErr *jsonrpc.Error
+	hasRPC := errors.As(err, &rpcErr)
+
+	kind := FailureProtocol
 	switch {
 	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):
 		kind = FailureTimeout
-	case isTooBig(err):
+	case errors.Is(err, httputil.ErrUpstreamTooLarge), isTooBig(err):
 		kind = FailureTooBig
+	case hasRPC && rpcErr.Code == codeUnsupportedVersion:
+		kind = FailureWrongEra
+	case hasRPC && rpcErr.Code == codeMissingClientCapability:
+		kind = FailureUnsupportedAsk
 	case isRefusedByServer(err):
 		kind = FailureRefused
+	case hasRPC && rpcErr.Code == jsonrpc.CodeMethodNotFound:
+		// An endpoint that has never heard of these methods is not an MCP endpoint, whatever else it
+		// speaks — which is the one answer that tells a person to look at the URL.
+		kind = FailureNotMCP
+	case !hasRPC && isNotMCP(err):
+		// A body that was never JSON-RPC carries no code to read, so its wording decides. Once a
+		// server answered with a JSON-RPC error object it was understood as this protocol, whatever
+		// the object says.
+		kind = FailureNotMCP
 	case isUnreachable(err):
 		kind = FailureUnreachable
-	case isNotMCP(err):
-		kind = FailureNotMCP
 	}
 	failure := &Error{Server: server, Kind: kind, Cause: err}
 	logging.For(logging.MCP).Warnf("mcp server %s %s: %v", server, kind, err)
@@ -339,14 +595,16 @@ func isTimeout(err error) bool {
 	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
-// isTooBig reports an answer bigger than this process will hold, which is a fix on the server side. Only the
-// wordings that mean the server's own bytes are matched, so a context deadline stays a timeout.
+// isTooBig reports an answer bigger than this process will hold, which is a fix on the server side.
+// The two sources are MIKE's own body cap and the SDK's event cap, whose wording is "SSE event
+// exceeded %d bytes without terminating"; a context deadline stays a timeout.
 func isTooBig(err error) bool {
-	return containsAny(err, "sse event exceeded", "response too large", "body exceeds")
+	return containsAny(err, "sse event exceeded")
 }
 
-// isRefusedByServer recognises an answer that means "identify yourself first". The SDK reports an
-// upstream HTTP status in its error text and exports no type carrying it, so this reads the text.
+// isRefusedByServer recognises the answer that means "identify yourself first": the SDK puts an
+// upstream HTTP status in its error text and exports no type carrying it, so these are the status
+// wordings it produces — "status 401", "status 403", "Unauthorized", "Forbidden".
 func isRefusedByServer(err error) bool {
 	return containsAny(err, "status 401", "status 403", "unauthorized", "forbidden")
 }
@@ -363,14 +621,16 @@ func isUnreachable(err error) bool {
 	return containsAny(err, "connection refused", "no such host", "network is unreachable", "connection reset", "eof")
 }
 
-// isNotMCP reports the other end answering in a shape that is not this protocol: a 404 page, an HTML
-// landing page, a JSON-RPC endpoint that has never heard of these methods, or a version nothing
-// shares.
+// isNotMCP reports the other end answering in a shape that is not this protocol. Each wording is one
+// the SDK or net/http produces: "unsupported content type" and "failed to decode response" for an
+// endpoint that answers HTML or junk, "status 404"/"status 405"/"status 5" for a page rather than a
+// method, and the JSON-decoding wordings for a body that was never JSON-RPC. A server that answers
+// with a JSON-RPC "method not found" is judged by its code in classify, not here.
 func isNotMCP(err error) bool {
 	return containsAny(err,
 		"status 404", "status 405", "status 5", "content-type", "content type", "html",
 		"method not found", "not found", "unsupported protocol version", "invalid json",
-		"invalid character", "unexpected")
+		"invalid character", "unexpected", "failed to decode", "cannot unmarshal")
 }
 
 func containsAny(err error, wants ...string) bool {
