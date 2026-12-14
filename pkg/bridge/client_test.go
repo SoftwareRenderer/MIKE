@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"testing"
@@ -343,7 +343,7 @@ func TestReadFileCancelDuringChunkFlood(t *testing.T) {
 		go func() {
 			// The package source, not a local *rand.Rand: one is shared by every iteration's
 			// goroutine, and two of them overlap once a ReadFile returns early.
-			time.Sleep(time.Duration(rand.Intn(2000)) * time.Microsecond)
+			time.Sleep(time.Duration(rand.IntN(2000)) * time.Microsecond)
 			cancel()
 		}()
 
