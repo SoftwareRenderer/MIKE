@@ -23,14 +23,14 @@ export interface ModalButton {
 }
 
 /** What a dialog reports to the frame: the id of the button the person pressed, or null when they
- *  dismissed it — Escape, the backdrop, or the host taking it away. */
+ *  dismissed it — the header's ×, Escape, the backdrop, or the host taking it away. */
 interface ModalOutcome {
     buttonId: string | null;
 }
 
 export interface ExtensionModalOptions {
-    /** Dialog heading. With none, the dialog has no header title and shows the message only — and a
-     *  later update can set no title either, because an update rewrites nodes the dialog already has. */
+    /** Dialog heading. With none the dialog has no title node, so a later update can set no title
+     *  either: an update rewrites nodes the dialog already has. */
     title?: string;
     /** Body text (required — enforced by the capability args schema). */
     message: string;
@@ -190,6 +190,40 @@ function buttonName(label: string, extensionName: string): string {
     return extensionName ? `${label} (${extensionName})` : label;
 }
 
+// CLOSE_MARK_PATH is the × that `frontend/src/lib/assets/icons/close.svg` carries. It is drawn on created
+// elements rather than parsed from a string; `__tests__/modal.unit.ts` fails when the two stop matching.
+const CLOSE_MARK_PATH = 'M4,4l8,8M12,4l-8,8';
+
+/** The header's close button: `.close-btn` wearing the `app.close` name. It is host chrome, so no argument
+ *  of `ui.modal` or of a repaint reaches it. */
+function closeButton(onPress: () => void): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'close-btn';
+    // The title is optional, so the × carries its own push to the right.
+    btn.style.cssText = 'margin-left:auto;';
+    const name = t('app.close');
+    btn.setAttribute('aria-label', name);
+    btn.title = name;
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const mark = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    mark.setAttribute('d', CLOSE_MARK_PATH);
+    svg.appendChild(mark);
+
+    btn.appendChild(svg);
+    btn.addEventListener('click', onPress);
+    return btn;
+}
+
 export function showExtensionModal(opts: ExtensionModalOptions): Promise<boolean> {
     if (openOverlays.length >= MAX_OPEN_MODALS) {
         return Promise.reject(
@@ -250,21 +284,24 @@ export function showExtensionModal(opts: ExtensionModalOptions): Promise<boolean
         'border-radius:var(--radius-lg,8px);width:min(480px,90vw);max-height:90vh;' +
         'display:flex;flex-direction:column;overflow:hidden;';
 
+    // The header is the host's, on every dialog: the title when there is one, and the close button.
+    // `titleEl` stays null without a title, so a repaint cannot write into a node that was never built.
+    const header = document.createElement('div');
+    header.style.cssText =
+        'display:flex;align-items:center;' +
+        'padding:16px 20px;border-bottom:1px solid var(--color-border);flex-shrink:0;';
     let titleEl: HTMLHeadingElement | null = null;
     if (title) {
-        const header = document.createElement('div');
-        header.style.cssText =
-            'display:flex;align-items:center;justify-content:space-between;' +
-            'padding:16px 20px;border-bottom:1px solid var(--color-border);flex-shrink:0;';
         const h2 = document.createElement('h2');
         h2.dataset.extModalTitle = '';
         if (titleId) h2.id = titleId;
         h2.textContent = title;
         h2.style.cssText = 'margin:0;font-size:1rem;font-weight:600;color:var(--color-text-primary);';
         header.appendChild(h2);
-        dialog.appendChild(header);
         titleEl = h2;
     }
+    header.appendChild(closeButton(() => finish('dismiss')));
+    dialog.appendChild(header);
 
     const body = document.createElement('div');
     body.dataset.extModalBody = '';
@@ -276,6 +313,7 @@ export function showExtensionModal(opts: ExtensionModalOptions): Promise<boolean
 
     // ── footer (attribution + buttons) ─────────────────────────
     const footer = document.createElement('div');
+    footer.dataset.extModalFooter = '';
     footer.style.cssText =
         'display:flex;align-items:center;justify-content:space-between;gap:8px;' +
         'padding:12px 20px;border-top:1px solid var(--color-border);flex-shrink:0;';

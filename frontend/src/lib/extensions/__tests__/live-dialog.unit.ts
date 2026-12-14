@@ -43,6 +43,8 @@ let counter = 0;
 const overlays = () => Array.from(document.querySelectorAll('[data-ext-modal]'));
 const bodyEl = () => document.querySelector('[data-ext-modal-body]');
 const titleEl = () => document.querySelector('[data-ext-modal-title]');
+/** Host chrome: no argument of `ui.modal` or of a repaint reaches it. */
+const closeBtn = () => document.querySelector('[data-ext-modal] .close-btn') as HTMLButtonElement | null;
 const button = (id: string) =>
     document.querySelector(`[data-ext-modal-btn="${id}"]`) as HTMLButtonElement | null;
 
@@ -207,6 +209,39 @@ describe('a dialog the extension keeps', () => {
         expect(button('halt')!.getAttribute('aria-label')).toBe('Keep going (ChatExport)');
         expect(overlays()[0].textContent).toContain(attribution);
         expect(overlays()[0].textContent).not.toContain('NotMe');
+        channel.destroy();
+    });
+
+    it('reports the header close button as a dismissal, the way Escape reports it', async () => {
+        const { channel, contentWindow, messages } = makeChannel();
+        const openId = call(contentWindow, CAP_UI_MODAL, EXPORT);
+        await flush();
+
+        closeBtn()!.click();
+        await flush();
+        expect(pressesOf(messages)).toEqual([{ id: 'export', buttonId: null }]);
+        expect(responseOf(messages, openId)).toMatchObject({ ok: true, data: false });
+        expect(overlays()).toHaveLength(0);
+        channel.destroy();
+    });
+
+    it('keeps the header close button the app\'s own, whatever the dialog is repainted to', async () => {
+        const { channel, contentWindow } = makeChannel();
+        call(contentWindow, CAP_UI_MODAL, EXPORT);
+        await flush();
+
+        call(contentWindow, CAP_UI_MODAL_UPDATE, {
+            id: 'export', title: 'Part 2 of 3', message: 'building the archive',
+            buttons: [{ id: 'halt', label: 'Keep going' }],
+        });
+        await flush();
+
+        expect(titleEl()!.textContent).toBe('Part 2 of 3');
+        expect(button('halt')!.textContent).toBe('Keep going');
+        expect(closeBtn()!.getAttribute('aria-label')).toBe(t('app.close'));
+        expect(closeBtn()!.getAttribute('title')).toBe(t('app.close'));
+        expect(closeBtn()!.getAttribute('data-ext-modal-btn')).toBeNull();
+        expect(closeBtn()!.textContent).not.toContain('ChatExport');
         channel.destroy();
     });
 
@@ -386,7 +421,7 @@ describe('a dialog the extension keeps', () => {
             { message: 'The page navigated away.', confirmLabel: 'Got it' });
         await flush();
 
-        const btn = document.querySelector('[data-ext-modal] button') as HTMLButtonElement;
+        const btn = document.querySelector('[data-ext-modal-footer] button') as HTMLButtonElement;
         expect(btn.textContent).toBe('Got it');
         expect(btn.getAttribute('aria-label')).toBe('Got it (ChatExport)');
         btn.click();
