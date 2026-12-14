@@ -5,7 +5,7 @@ package api
 // come out of the same walk in backend/git.
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
