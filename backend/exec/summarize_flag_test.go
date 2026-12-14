@@ -11,12 +11,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/stream"
 	"mike/backend/types"
 	"mike/pkg/logging"
-
-	"github.com/google/uuid"
 )
 
 // mockSummarizeFlagLLM serves /models discovery, a non-streaming summarization call held open until

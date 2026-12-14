@@ -8,13 +8,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/agent"
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
 
-	"github.com/google/uuid"
 	ext "mike/backend/extensions"
 )
 

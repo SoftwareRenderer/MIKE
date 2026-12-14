@@ -12,12 +12,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/stream"
 	"mike/backend/testutil/testgit"
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 // textStopMock answers the executor's streaming calls and the parent-context answering call

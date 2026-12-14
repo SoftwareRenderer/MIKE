@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"mike/backend/config"
 	"mike/backend/git"
@@ -18,7 +19,6 @@ import (
 	"mike/backend/stream"
 	"mike/backend/types"
 
-	"github.com/google/uuid"
 	"mike/pkg/logging"
 )
 

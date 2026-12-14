@@ -13,12 +13,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/stream"
 	"mike/backend/testutil/testgit"
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 // TestToolCallContextIgnoresAStaleHint: a wake already buffered, or one whose message the loop

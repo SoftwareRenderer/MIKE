@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"mike/backend/agent"
 	"mike/backend/config"
@@ -32,7 +33,6 @@ import (
 	"mike/backend/stream"
 	"mike/backend/types"
 
-	"github.com/google/uuid"
 	"mike/backend/errs"
 	"mike/pkg/keylock"
 	"mike/pkg/logging"

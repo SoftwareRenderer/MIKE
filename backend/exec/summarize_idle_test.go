@@ -8,11 +8,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/stream"
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 // mockSummarizeIdleLLM serves /models discovery, streaming chat completions
