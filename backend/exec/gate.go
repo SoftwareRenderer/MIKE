@@ -117,6 +117,11 @@ func (g *ConcurrencyGate) Acquire(ctx context.Context, providerURL string, concu
 		onEnqueued(entry)
 	}
 
+	// One timer serves every rate-window wait of this acquisition: a queued turn re-enters this loop on
+	// each poll, so a timer created per pass would be stopped only when the wait ends.
+	rate := time.NewTimer(0)
+	defer rate.Stop()
+
 	for {
 		g.mu.Lock()
 		idx := g.queue.index(entry)
@@ -131,8 +136,6 @@ func (g *ConcurrencyGate) Acquire(ctx context.Context, providerURL string, concu
 				return entry, errGateAbandoned
 			}
 			// slot was taken by Release; wait for rate window.
-			rate := time.NewTimer(0)
-			defer rate.Stop()
 			for {
 				g.mu.Lock()
 				if !ps.nextAllowed.After(time.Now()) {

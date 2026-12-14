@@ -104,8 +104,7 @@ func NewWorktreeWatcher(worktreeMgr *git.WorktreeManager, broadcast diffBroadcas
 		fsEventQueue:   make(map[string]string),
 	}
 	for range poolSize {
-		ww.workerWg.Add(1)
-		go ww.worker()
+		ww.workerWg.Go(ww.worker)
 	}
 	return ww, nil
 }
@@ -420,7 +419,6 @@ func (ww *WorktreeWatcher) deferCompute(taskID, projectID string) {
 }
 
 func (ww *WorktreeWatcher) worker() {
-	defer ww.workerWg.Done()
 	for {
 		select {
 		case job, ok := <-ww.jobCh:
