@@ -5,6 +5,7 @@ package exec
 // handler — is therefore the wiring under test, and a field can move without rewriting literals.
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/testutil/teststore"
+	"mike/backend/types"
 )
 
 // newTestExecutorWith builds an executor through the production constructor. A dependency a test has
@@ -98,4 +100,11 @@ func newTestExecutorWithConfig(t testing.TB, autoMerge, subtasksAutoMerge bool) 
 		}
 	}
 	return newTestExecutorWith(t, Deps{Store: s, ConfigStore: cs})
+}
+
+// executeTool dispatches one tool call and drops the question an MCP server asked instead of running
+// it. The turn keeps that third value (executeToolAsking); a test of one tool has no turn to give it to.
+func (te *TaskExecutor) executeTool(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool) {
+	result, ok, _ := te.executeToolAsking(ctx, name, args, worktreePath, task, state, outputCallback)
+	return result, ok
 }

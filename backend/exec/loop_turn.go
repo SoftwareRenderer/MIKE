@@ -56,7 +56,7 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 
 	// ask_question: an auto-started task's questions are answered from the parent's context and the run
 	// continues; any other question stops and waits for the person.
-	if te.settleAskQuestion(setup, lc, toolResults, hadRequestReview) {
+	if te.settleAskQuestion(setup, lc, toolResults, turnFailures, hadRequestReview) {
 		return turnStop
 	}
 
@@ -175,6 +175,9 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 		refusal := unparseableToolArgs(tc.Function.Arguments, args)
 		var result string
 		var success bool
+		// ask is written inside the protected closure below: a panic there leaves the call failed with no
+		// question to settle.
+		var ask *mcpAsk
 		toolStart := time.Now()
 		streamed := false
 		// skipped: nothing ran, so nothing was committed, touched or put up for review.
@@ -201,7 +204,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 			// runToolProtected holds the worktree lock for this block and turns a panic into a failed result,
 			// so the tool_result below is always sent and stored.
 			result, success = te.runToolProtected(setup.task.ID, tc.Function.Name, func() (string, bool) {
-				result, success := te.executeTool(toolCtx, tc.Function.Name, args, setup.worktreePath, setup.task, state, func(toolID string, text string) {
+				result, success, asked := te.executeToolAsking(toolCtx, tc.Function.Name, args, setup.worktreePath, setup.task, state, func(toolID string, text string) {
 					streamed = true
 					te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolOutput, Data: map[string]any{"tool_id": tc.ID, "text": text}})
 				})
@@ -218,6 +221,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 				case types.ToolBash:
 					lc.noteShellMayHaveChangedFiles()
 				}
+				ask = asked
 				return result, success
 			})
 			if interrupted() {
@@ -229,7 +233,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 		result = toolResultText(result)
 		isSandboxed := (lc.sandboxEnabled && isSandboxableTool(tc.Function.Name)) || isLSPTool(tc.Function.Name)
 		te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolResult, Data: buildToolResultEvent(tc.ID, tc.Function.Name, result, success, wasInterrupted, toolDuration, args, tc.Function.Arguments, extractPathFromArgs(tc.Function.Arguments), isSandboxed, streamed, toolCallMsgID)})
-		toolResults = append(toolResults, toolResult{toolCallID: tc.ID, output: result, messageID: toolCallMsgID, args: args, rawArgs: tc.Function.Arguments, success: success, duration: toolDuration})
+		toolResults = append(toolResults, toolResult{toolCallID: tc.ID, output: result, messageID: toolCallMsgID, args: args, rawArgs: tc.Function.Arguments, success: success, duration: toolDuration, mcpAsk: ask})
 
 		// Update tool_call message with result after execution completes.
 		resultJSON, _ := json.Marshal(map[string]any{
@@ -274,7 +278,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 // context; any other question hands the task back to the person, which also clears an armed
 // commit-and-done click — the merge-conflict prompt invites exactly that question. A question beside
 // a request_review is answered first and does not stop the run, because the review still has to run.
-func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext, toolResults []toolResult, hadRequestReview bool) bool {
+func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext, toolResults []toolResult, turnFailures []turnResult, hadRequestReview bool) bool {
 	askResults := askQuestionResults(lc.pendingToolCalls, toolResults)
 	autoAnswered := false
 	if len(askResults) > 0 {
@@ -297,10 +301,31 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 					logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Infof("auto-answer count mismatch (%d answers, %d questions), falling back to user", len(answers), len(questionIdxs))
 				}
 			} else {
+				// A question this answered is one the run does not stop for. An MCP ask the reply did not
+				// satisfy stays a question: the person is asked rather than the server sent something it
+				// would refuse.
+				unanswered := false
 				for k, idx := range questionIdxs {
 					ri := askResults[idx]
 					tr := toolResults[ri]
-					tr.output = answers[k]
+					name := lc.pendingToolCalls[idx].Function.Name
+					if tr.mcpAsk != nil {
+						// The server needs the answer itself, not the sentence: the call runs again with what
+						// the parent's context supplied, and the model reads the server's answer.
+						answer, completed := te.completeMCPAsk(setup, tr, answers[k])
+						if !completed {
+							unanswered = true
+							continue
+						}
+						tr.output = answer
+						tr.success = true
+						tr.mcpAsk = nil
+						if ri < len(turnFailures) {
+							turnFailures[ri] = callResult(name, tr.rawArgs, true)
+						}
+					} else {
+						tr.output = answers[k]
+					}
 					toolResults[ri] = tr
 					// The answer is persisted as this tool call's result.
 					resultJSON, _ := json.Marshal(map[string]any{"output": tr.output, "success": tr.success, "duration": tr.duration})
@@ -308,9 +333,9 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 						te.rowsDurable(setup.projectID, setup.task.ID)
 					}
 					// Re-broadcast so the UI shows the answer in place.
-					te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolResult, Data: buildToolResultEvent(tr.toolCallID, types.ToolAskQuestion, tr.output, tr.success, false, tr.duration, tr.args, tr.rawArgs, "", false, false, tr.messageID)})
+					te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolResult, Data: buildToolResultEvent(tr.toolCallID, name, tr.output, tr.success, false, tr.duration, tr.args, tr.rawArgs, "", false, false, tr.messageID)})
 				}
-				autoAnswered = true
+				autoAnswered = !unanswered
 				logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Infof("auto-answered %d question(s) from parent context", len(answers))
 			}
 		}
