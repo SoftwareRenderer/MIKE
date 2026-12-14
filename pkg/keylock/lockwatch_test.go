@@ -116,12 +116,10 @@ func TestLockWatchedTwoWaitersBothProceedAndTheKeySurvives(t *testing.T) {
 		ctx := t.Context()
 		for i := range notes {
 			notes[i] = &noticeLog{}
-			wg.Add(1)
-			go func(i int) {
-				defer wg.Done()
+			wg.Go(func() {
 				release, _ := tbl.LockWatchedCtx(ctx, key, 5*time.Millisecond, notes[i].notice)
 				release()
-			}(i)
+			})
 		}
 
 		synctest.Sleep(80 * time.Millisecond)

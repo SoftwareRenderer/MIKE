@@ -1686,6 +1686,11 @@ absolute worktree path, and logs nothing.
 
 - An `Operation` does **not** unwrap its cause: `IsNotFound` must not inherit from a failed lookup, or a
   broken repository answers 404 "task not found" about a task that exists.
+- **A cause is wrapped only where a caller reads it back.** `errors.Is`, `errors.As` or an `errs` classifier
+  is what earns a `%w`. A refusal, a tool's report to the model and a build's log line are their own answer,
+  so `%v` is the honest verb. `%w` never changes what `Error()` prints: the question is who reads the cause,
+  never what the cause leaks. `go vet`'s printf check catches the mistake the other way — it refuses `%w` on
+  a non-error, which is what `gitMessage(out, err)` returns.
 - A handler whose callee can refuse with an `errs.Conflict`/`ErrNotFound` sentinel uses `Fail`, not
   `Fault` — `RetryTask` propagates `ErrTaskAlreadyRunning`, so retrying a running task answers 409.
 - A **merge the person's own working copy blocks answers 409, not 500.** The bracket that parks the

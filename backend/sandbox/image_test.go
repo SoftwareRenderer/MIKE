@@ -119,16 +119,14 @@ func TestImageOpJoinersShareTheInFlightResult(t *testing.T) {
 	var wg sync.WaitGroup
 	joined := make([]error, 5)
 	for i := range joined {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			waiter, ok := sm.joinImageOp(key, nil)
 			if !ok {
 				joined[i] = fmt.Errorf("nothing was in flight to join")
 				return
 			}
 			_, joined[i] = waiter.await()
-		}(i)
+		})
 	}
 	// Give the joiners a moment to reach the map, then let the build finish.
 	time.Sleep(50 * time.Millisecond)
