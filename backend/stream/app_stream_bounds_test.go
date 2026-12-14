@@ -169,9 +169,7 @@ func TestConcurrentHandshakesDoNotOvershootTheConnectionCap(t *testing.T) {
 	var wg sync.WaitGroup
 	ctx := t.Context()
 	for i := range attempts {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
 			<-start
@@ -188,7 +186,7 @@ func TestConcurrentHandshakesDoNotOvershootTheConnectionCap(t *testing.T) {
 			case <-release:
 			case <-time.After(10 * time.Second):
 			}
-		}(i)
+		})
 	}
 	close(start)
 	for range attempts {
