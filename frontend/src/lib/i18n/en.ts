@@ -459,8 +459,8 @@ const catalog = {
     'settings.project.mcpNone': 'No servers enabled under Settings → MCP.',
     // The hand-off of a finished task's branch. The button the person presses says the same thing, so this
     // says who decides rather than repeating the sentence (docs/commit-and-done.md → The push lane).
-    'settings.project.pushMode': 'Push branch',
-    'settings.project.pushModeDesc': 'Publish a task’s branch. The base branch is merged into the task first.',
+    'settings.project.pushMode': 'Use PR/Branch Workflow',
+    'settings.project.pushModeDesc': 'Publish a task’s branch as part of a Pull Request. The base branch is merged into the task first.',
     'settings.project.pushModeAria': 'Push branch instead of merge',
     // Offered only where it can be honoured: a GitHub remote, with publishing on.
     'settings.project.draftPR': 'Create Draft PR after push',
