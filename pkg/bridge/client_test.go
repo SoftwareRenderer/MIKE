@@ -260,9 +260,7 @@ func TestConcurrentWritesNoCorruption(t *testing.T) {
 	// Every writer waits on start, so the writes reach the pipe at the same time.
 	start := make(chan struct{})
 	for i := range goroutines {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			payload := strings.Repeat(string(rune('a'+i%26)), payloadSize)
 			body, err := json.Marshal(map[string]string{"payload": payload})
@@ -271,7 +269,7 @@ func TestConcurrentWritesNoCorruption(t *testing.T) {
 			}
 			frame := protocol.NewRequest(uint32(i+1), protocol.MethodBash, body)
 			_ = client.writeFrame(frame)
-		}(i)
+		})
 	}
 	close(start)
 	wg.Wait()

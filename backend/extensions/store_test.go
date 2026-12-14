@@ -425,13 +425,11 @@ func TestConcurrentAccess(t *testing.T) {
 	// Create multiple extensions concurrently. The WaitGroup makes the reads below meaningful:
 	// without it the test races its own writers.
 	var wg sync.WaitGroup
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+	for range 10 {
+		wg.Go(func() {
 			ext := makeTestExt("concurrent-ext", "concurrent-ext", ExtensionTypeLSP)
 			_ = es.Create(ext)
-		}(i)
+		})
 	}
 	wg.Wait()
 

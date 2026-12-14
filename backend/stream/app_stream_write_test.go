@@ -215,9 +215,7 @@ func TestConcurrentConnectionsDoNotRaceTheClientMap(t *testing.T) {
 	var wg sync.WaitGroup
 	base := t.Context()
 	for i := range 24 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			ctx, cancel := context.WithCancel(base)
 			defer cancel()
 			conn, _, err := websocket.Dial(ctx, wsURL+"?i="+strconv.Itoa(i), nil)
@@ -231,7 +229,7 @@ func TestConcurrentConnectionsDoNotRaceTheClientMap(t *testing.T) {
 			})
 			_ = conn.Write(ctx, websocket.MessageText, body)
 			conn.CloseNow()
-		}(i)
+		})
 	}
 	wg.Wait()
 	awaitClientCount(t, asm, 0)
