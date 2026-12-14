@@ -77,6 +77,34 @@ func TestSingleTaskDeleteRemovesItsBranchAndWorktreeRegistration(t *testing.T) {
 	}
 }
 
+// ClearTaskBranch() leaves the row naming no branch while its worktree, registration and branch are on
+// disk. Teardown that asks the branch column first leaves all three behind.
+func TestTaskDeleteRemovesTheWorktreeOfATaskWhoseRowNamesNoBranch(t *testing.T) {
+	s := testServer(t)
+	projID, projDir := createTestProjectWithPath(t, s)
+	taskID := createTestTask(t, s, projID, "no-branch-probe")
+	giveTaskWorktree(t, s, projID, taskID)
+	wt := taskWorktreeDir(t, projDir, taskID)
+	if err := s.store.ClearTaskBranch(taskID, projID); err != nil {
+		t.Fatalf("roll the branch back: %v", err)
+	}
+
+	req := testRequest("DELETE", "/api/projects/"+projID+"/tasks/"+taskID, nil)
+	if rr := testResponseAuth(t, s, req); rr.Code != http.StatusNoContent {
+		t.Fatalf("delete task: %d %s", rr.Code, rr.Body.String())
+	}
+
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("worktree directory of a task no row names is still on disk: %v", err)
+	}
+	if regs := repoWorktreeRegistrations(t, projDir); regs != 0 {
+		t.Errorf("%d worktree registration(s) left after deleting the task", regs)
+	}
+	if left := repoBranchNames(t, projDir, "task/"); len(left) != 0 {
+		t.Errorf("task branches left after deleting the task: %v", left)
+	}
+}
+
 func TestClearDoneRemovesEveryBranchAndRegistration(t *testing.T) {
 	s := testServer(t)
 	projID, projDir := createTestProjectWithPath(t, s)

@@ -446,9 +446,11 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 		sourceRef = sourceBranch
 	}
 
-	// Remove stale git worktree registration (prune skips locked entries).
-	staleRegPath := filepath.Join(project.Path, ".git", "worktrees", taskID)
-	_ = os.RemoveAll(staleRegPath)
+	// A registration a failed removal left behind is what `worktree add` refuses on, and it lives in the
+	// common git dir.
+	if common, err := CommonGitDir(project.Path); err == nil {
+		_ = os.RemoveAll(filepath.Join(common, "worktrees", taskID))
+	}
 
 	cmd := Command(project.Path, "worktree", "add", "--detach", worktreePath, sourceRef)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -479,27 +481,26 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 	return worktreePath, baseRef, nil
 }
 
-// RemoveWorktree removes a task's worktree directory, its registration and its branch.
+// RemoveWorktree removes a task's worktree directory, its registration and its branch. The directory is
+// named by the arguments, so no row has to survive for this to take it.
 //
 // The order is directory, prune, branch, and no other order deletes anything: the
 // .git/worktrees/ registration, not the directory, is what stops git deleting the branch, and a prune
 // run while the directory is on disk prunes nothing.
 func (wm *WorktreeManager) RemoveWorktree(projectID, taskID, branchName string) error {
-	project, err := wm.store.GetProject(projectID)
-	if err != nil {
-		return fmt.Errorf("get project: %w", err)
-	}
-
-	worktreePath, err := wm.WorktreePath(taskID)
-	if err != nil {
-		return err
-	}
+	worktreePath := filepath.Join(wm.projectWorktreesDir(projectID), taskID)
 
 	// The prune and branch delete run even when the directory could not be removed, so a directory
 	// this process cannot delete does not strand the branch.
 	var errs []error
+	// Each half stands on its own: a directory this process cannot delete does not strand the branch,
+	// and a project row that is gone costs only the prune and the branch, not the directory above.
 	if err := os.RemoveAll(worktreePath); err != nil {
 		errs = append(errs, fmt.Errorf("remove worktree dir: %w", err))
+	}
+	project, err := wm.store.GetProject(projectID)
+	if err != nil {
+		return errors.Join(append(errs, fmt.Errorf("get project: %w", err))...)
 	}
 	_ = wm.gitRun(project.Path, "worktree", "prune")
 	// A populated submodule registered a worktree of its own under the project's shared store, and that
