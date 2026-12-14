@@ -394,10 +394,8 @@ func TestSetOverlaySwapIsRaceClean(t *testing.T) {
 	packB := writePack(t, map[string]string{"summarize_user.tmpl": "B {{.PreviousSummary}}", "summarize.tmpl": "B broken {{"})
 
 	var wg sync.WaitGroup
-	for i := range 8 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			for range 40 {
 				if _, _, err := RenderSummarizePrompt(SummarizeData{PreviousSummary: "P"}); err != nil {
 					t.Errorf("render during swap: %v", err)
@@ -405,12 +403,10 @@ func TestSetOverlaySwapIsRaceClean(t *testing.T) {
 				}
 				_ = ActiveLocale()
 			}
-		}(i)
+		})
 	}
-	for i := range 4 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+	for range 4 {
+		wg.Go(func() {
 			for n := range 40 {
 				if n%2 == 0 {
 					SetOverlay(packA, "fr")
@@ -418,7 +414,7 @@ func TestSetOverlaySwapIsRaceClean(t *testing.T) {
 					SetOverlay(packB, "de")
 				}
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 }

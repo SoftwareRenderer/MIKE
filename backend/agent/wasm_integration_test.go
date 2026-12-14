@@ -146,9 +146,7 @@ func TestWasmPiAdapter_ConcurrentAccess(t *testing.T) {
 	errors := make(chan error, 20)
 
 	for i := range 10 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			data := []byte(fmt.Sprintf(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"turn-%d"}}`, i) + "\n")
 			events := adapter.ParseOutput(ctx, data)
 			if len(events) != 1 {
@@ -159,28 +157,24 @@ func TestWasmPiAdapter_ConcurrentAccess(t *testing.T) {
 				errors <- fmt.Errorf("goroutine %d: text = %q, want %q", i, events[0].Text, fmt.Sprintf("turn-%d", i))
 				return
 			}
-		}(i)
+		})
 	}
 
 	for i := range 10 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			cmd := adapter.EncodeCommand(ctx, agent.CommandPrompt, nil)
 			if len(cmd) == 0 {
 				errors <- fmt.Errorf("goroutine %d: EncodeCommand returned empty", i)
 				return
 			}
-		}(i)
+		})
 	}
 
 	for i := range 5 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			adapter.HandleUIRequest(ctx, fmt.Sprintf("req-%d", i), "confirm")
 			adapter.SubprocessConfig(ctx)
-		}(i)
+		})
 	}
 
 	wg.Wait()

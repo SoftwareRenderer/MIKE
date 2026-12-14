@@ -76,16 +76,14 @@ func TestParallelMergeWaitersAllRunAndNoneIsRefused(t *testing.T) {
 	const n = 4
 	var wg sync.WaitGroup
 	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			release := wm.LockProjectMerge(projectID)
 			mu.Lock()
 			order = append(order, i)
 			mu.Unlock()
 			time.Sleep(5 * time.Millisecond) // the merge itself: a checkout, a stash, a restore
 			release()
-		}(i)
+		})
 	}
 	wg.Wait()
 

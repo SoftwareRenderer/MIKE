@@ -131,6 +131,8 @@ func (g *ConcurrencyGate) Acquire(ctx context.Context, providerURL string, concu
 				return entry, errGateAbandoned
 			}
 			// slot was taken by Release; wait for rate window.
+			rate := time.NewTimer(0)
+			defer rate.Stop()
 			for {
 				g.mu.Lock()
 				if !ps.nextAllowed.After(time.Now()) {
@@ -140,13 +142,15 @@ func (g *ConcurrencyGate) Acquire(ctx context.Context, providerURL string, concu
 				}
 				wait := time.Until(ps.nextAllowed)
 				g.mu.Unlock()
+				rate.Stop()
+				rate.Reset(wait)
 				select {
 				case <-entry.done:
 				case <-ctx.Done():
 					// return slot if cancelled during handoff.
 					g.abandonServedSlot(entry)
 					return entry, ctx.Err()
-				case <-time.After(wait):
+				case <-rate.C:
 				}
 			}
 		}

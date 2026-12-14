@@ -235,9 +235,7 @@ func TestConcurrentAcquireAndDrop(t *testing.T) {
 		var overlaps atomic.Int32
 		var wg sync.WaitGroup
 		for i := range 200 {
-			wg.Add(1)
-			go func(i int) {
-				defer wg.Done()
+			wg.Go(func() {
 				key := fmt.Sprintf("k%d", i%3)
 				// Mix both forms so a release and an acquire race on the same entry.
 				acquire := func() (func(), bool) {
@@ -259,7 +257,7 @@ func TestConcurrentAcquireAndDrop(t *testing.T) {
 				time.Sleep(50 * time.Microsecond)
 				atomic.AddInt32(&inside[slot], -1)
 				release()
-			}(i)
+			})
 		}
 
 		wg.Wait()

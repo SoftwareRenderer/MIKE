@@ -190,9 +190,7 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 	var results []int
 
 	// Switch to the fork thread.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		req := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 			"thread_id": forkThreadID,
 		})
@@ -202,12 +200,10 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 		mu.Lock()
 		results = append(results, rr.Code)
 		mu.Unlock()
-	}()
+	})
 
 	// Switch back to the main thread.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		req := testRequest("POST", "/api/projects/"+projID+"/tasks/"+taskID+"/threads/switch", map[string]any{
 			"thread_id": mainThreadID,
 		})
@@ -217,7 +213,7 @@ func TestThreadSwitchConcurrent(t *testing.T) {
 		mu.Lock()
 		results = append(results, rr.Code)
 		mu.Unlock()
-	}()
+	})
 
 	wg.Wait()
 
