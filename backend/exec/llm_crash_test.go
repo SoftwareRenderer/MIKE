@@ -10,11 +10,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/stream"
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 // sseFrame renders one streamed delta. A mock that ends the body without sseDone leaves what a dying

@@ -8,10 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 // mockSummarizeLLMAnswersWith answers the summarization call with summary. It runs onCall while that call

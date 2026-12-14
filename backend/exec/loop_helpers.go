@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"uuid"
 
 	"mike/backend/git"
 	"mike/backend/llama"
@@ -15,7 +16,6 @@ import (
 
 	"mike/pkg/bridge"
 
-	"github.com/google/uuid"
 	"mike/pkg/logging"
 )
 

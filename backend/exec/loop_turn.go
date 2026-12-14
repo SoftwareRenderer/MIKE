@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"uuid"
 
 	"mike/backend/types"
 
-	"github.com/google/uuid"
 	"mike/pkg/logging"
 )
 

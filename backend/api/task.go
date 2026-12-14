@@ -14,8 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"mike/backend/config"
 	"mike/backend/errs"

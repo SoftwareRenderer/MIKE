@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"mike/backend/git"
 	"mike/backend/llama"
@@ -18,7 +19,6 @@ import (
 	"mike/backend/toolresult"
 	"mike/backend/types"
 
-	"github.com/google/uuid"
 	"mike/pkg/logging"
 )
 

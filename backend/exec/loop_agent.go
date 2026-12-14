@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"uuid"
 
 	"mike/backend/agent"
 	"mike/backend/extensions"
@@ -16,8 +17,6 @@ import (
 	pkgagent "mike/pkg/agent"
 
 	"mike/pkg/logging"
-
-	"github.com/google/uuid"
 )
 
 // agentInitialPrompt chooses the prompt an agent run starts from, by session state and history.

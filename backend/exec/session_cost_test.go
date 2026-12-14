@@ -12,8 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // newSessionCostTestExecutor builds a TaskExecutor ready for executeTask (LLM path)

@@ -10,11 +10,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/stream"
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 // mockToolThenTextLLM answers the first streaming call with one tool call — the name and the raw argument

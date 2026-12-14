@@ -3,14 +3,13 @@ package exec
 import (
 	"maps"
 	"time"
+	"uuid"
 
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
 
 	"mike/pkg/logging"
-
-	"github.com/google/uuid"
 )
 
 // The kinds the frontend words and colours a card from. A new one needs a case in chat-entries.ts and a

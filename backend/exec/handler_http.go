@@ -5,13 +5,13 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"time"
+	"uuid"
 
 	"mike/backend/httputil"
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
 
-	"github.com/google/uuid"
 	"mike/pkg/logging"
 )
 

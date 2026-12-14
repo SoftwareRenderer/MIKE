@@ -5,12 +5,11 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 func mustTask(t *testing.T, s *store.Store, id string) *types.Task {

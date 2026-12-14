@@ -6,12 +6,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 // isPaused matches the paused state: in the In Progress column, not running.

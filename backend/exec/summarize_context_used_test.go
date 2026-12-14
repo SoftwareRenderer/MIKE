@@ -10,10 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/types"
-
-	"github.com/google/uuid"
 )
 
 // fillerWords is a user message whose own token estimate dwarfs any system prompt, which is what

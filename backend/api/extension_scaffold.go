@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"uuid"
 
 	"mike/backend/config"
 	"mike/backend/extensions"
@@ -18,8 +19,6 @@ import (
 	"mike/backend/store"
 	"mike/backend/types"
 	"mike/pkg/logging"
-
-	"github.com/google/uuid"
 )
 
 // ExtensionScaffoldDeps is what the create path needs beyond the handlers it reuses. The authoring
