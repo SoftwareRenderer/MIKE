@@ -511,7 +511,7 @@ describe('ExtensionHostChannel ui.modal', () => {
     });
 
     function dismissModal() {
-        const btn = document.querySelector('[data-ext-modal] button') as HTMLButtonElement | null;
+        const btn = document.querySelector('[data-ext-modal-footer] button') as HTMLButtonElement | null;
         expect(btn).toBeTruthy();
         btn!.click();
     }
@@ -534,7 +534,7 @@ describe('ExtensionHostChannel ui.modal', () => {
         expect(overlay!.textContent).toContain('Preview stopped');
         expect(overlay!.textContent).toContain('The page navigated away.');
         expect(overlay!.textContent).toContain(t('host.shownBy', { name: 'Test' }));
-        const btn = overlay!.querySelector('button') as HTMLButtonElement;
+        const btn = overlay!.querySelector('[data-ext-modal-footer] button') as HTMLButtonElement;
         expect(btn.textContent).toBe('Got it');
         // No response yet — the call resolves when the person dismisses.
         expect(messages.some((m) => m.type === 'response' && m.id === 'm1')).toBe(false);
