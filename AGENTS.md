@@ -367,8 +367,8 @@ The server process enforces these, so they hold for non-sandboxed projects too.
   runsc, git) are separate executables, not dependencies. Regenerate the notices whenever a
   dependency changes: **`docs/licensing.md`**. Each extension carries its own `LICENSE`, `NOTICE`
   and `THIRD_PARTY_NOTICES.md`.
-- **Deleting a task is one path:** deleted events, every teardown step for its subtree, one prune
-  and one board broadcast. No caller states a subset of those steps.
+- **Deleting a task is one path:** deleted events, every teardown step for its subtree, one prune per
+  project its rows lived in, and one board broadcast. No caller states a subset of those steps.
 - **Deleting a project deletes its tasks**, roots first, then its container, terminal session,
   worktree directory and the development extension rows beside its repository. The startup sweep
   skips running containers, so nothing else removes them.

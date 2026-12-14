@@ -170,6 +170,56 @@ func TestRemoveWorktreeClearsDirectoryRegistrationAndBranch(t *testing.T) {
 	}
 }
 
+// Mid-teardown the task row may be gone already. Reading it first strands the directory, its registration
+// and the branch: a registration whose directory is on disk is never pruned.
+func TestRemoveWorktreeTakesTheDirectoryFromItsArgumentsAlone(t *testing.T) {
+	repoDir, taskID, s, _, wm := setupTestRepo(t)
+	branch := "task/" + taskID
+	wtPath, _, err := wm.CreateWorktree("test-project", taskID, branch, "")
+	if err != nil {
+		t.Fatalf("create worktree: %v", err)
+	}
+	if err := s.DeleteTask("test-project", taskID); err != nil {
+		t.Fatalf("delete the task row: %v", err)
+	}
+
+	if err := wm.RemoveWorktree("test-project", taskID, branch); err != nil {
+		t.Fatalf("RemoveWorktree: %v", err)
+	}
+
+	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
+		t.Errorf("worktree directory still there: %v", err)
+	}
+	if regs := worktreeRegistrations(t, repoDir); regs != 0 {
+		t.Errorf("%d worktree registration(s) left in .git/worktrees after removal", regs)
+	}
+	if slices.Contains(getBranches(t, repoDir), branch) {
+		t.Errorf("branch %s survived: the registration still on disk makes git refuse it", branch)
+	}
+}
+
+// The directory is this process's to remove; only the prune and the branch need the repository, so a
+// project row that is already gone costs the caller those two, not the directory.
+func TestRemoveWorktreeTakesTheDirectoryWhenTheProjectRowIsGone(t *testing.T) {
+	_, taskID, s, _, wm := setupTestRepo(t)
+	branch := "task/" + taskID
+	wtPath, _, err := wm.CreateWorktree("test-project", taskID, branch, "")
+	if err != nil {
+		t.Fatalf("create worktree: %v", err)
+	}
+	if err := s.DeleteProject("test-project"); err != nil {
+		t.Fatalf("delete the project row: %v", err)
+	}
+
+	err = wm.RemoveWorktree("test-project", taskID, branch)
+	if err == nil {
+		t.Error("RemoveWorktree reported nothing: the prune and the branch could not run")
+	}
+	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
+		t.Errorf("worktree directory still there although it is this process's to remove: %v", statErr)
+	}
+}
+
 // PruneOrphanedBranches prunes first: the branches it is looking for are the ones a worktree removed
 // moments ago still holds, and `git branch -D` refuses one a registration names.
 func TestPruneOrphanedBranchesSweepsBranchHeldByStaleRegistration(t *testing.T) {
