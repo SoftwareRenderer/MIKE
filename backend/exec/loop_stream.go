@@ -190,13 +190,17 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		// it: a refusal is deterministic, so the loop would only repeat it.
 		if streamErr != nil && callCtx.Err() == nil && !llmIsRequestRejected(streamErr) {
 			retryStarted := time.Now()
+			backoff := time.NewTimer(0)
+			defer backoff.Stop()
 			for i := range llmRetryAttempts {
+				backoff.Stop()
+				backoff.Reset(te.llmBackoff(i, streamErr))
 				select {
 				case <-callCtx.Done():
 					flusher.flush()
 					close(streamDone)
 					return
-				case <-time.After(te.llmBackoff(i, streamErr)):
+				case <-backoff.C:
 				}
 				if time.Since(retryStarted) > llmRetryWindow {
 					break // the provider is ill and four requests in a row will not cure it
