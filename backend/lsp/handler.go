@@ -515,7 +515,6 @@ func (ws *workspaceState) abandonInitialize() []*queuedInit {
 // serveWorkspaceWrites writes messages to the server's stdin. A notification is written inline, so its
 // order is kept; a request runs in its own goroutine, so it cannot hold up the queue.
 func (h *LSPHandler) serveWorkspaceWrites(ws *workspaceState) {
-	defer h.wg.Done()
 	for {
 		// Checked first, without waiting: a dropped entry takes no more messages, so what is still
 		// queued is answered instead.
@@ -659,8 +658,7 @@ func NewLSPHandler(reg lspRegistry, mgr lspManager) *LSPHandler {
 		maxQueuedFrames:   DefaultMaxQueuedFrames,
 		reapTTL:           LSPIdleTTL,
 	}
-	h.wg.Add(1)
-	go h.serverMessageRouter()
+	h.wg.Go(h.serverMessageRouter)
 	return h
 }
 
@@ -804,8 +802,6 @@ func (h *LSPHandler) HandleLSP(w http.ResponseWriter, r *http.Request) {
 // serverMessageRouter is the one goroutine that reads every language server's messages, which is what
 // lets extension_manager's send wait for room instead of dropping an answer.
 func (h *LSPHandler) serverMessageRouter() {
-	defer h.wg.Done()
-
 	for {
 		select {
 		case <-h.serverRouterDone:
@@ -1147,8 +1143,7 @@ func (h *LSPHandler) registerWorkspace(workspaceKey string, process *LSPProcess,
 		quit:    make(chan struct{}),
 	}
 	h.workspaces[workspaceKey] = ws
-	h.wg.Add(1)
-	go h.serveWorkspaceWrites(ws)
+	h.wg.Go(func() { h.serveWorkspaceWrites(ws) })
 	return ws, true
 }
 

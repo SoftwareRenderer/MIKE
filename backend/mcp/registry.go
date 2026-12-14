@@ -314,9 +314,7 @@ func (r *Registry) cached(server types.MCPServer) []Tool {
 func (r *Registry) refreshAll(ctx context.Context, servers []types.MCPServer) {
 	var wg sync.WaitGroup
 	for _, server := range servers {
-		wg.Add(1)
-		go func(server types.MCPServer) {
-			defer wg.Done()
+		wg.Go(func() {
 			listCtx, cancel := context.WithTimeout(ctx, listBudget)
 			defer cancel()
 			tools, dropped, err := r.list(listCtx, server)
@@ -330,7 +328,7 @@ func (r *Registry) refreshAll(ctx context.Context, servers []types.MCPServer) {
 					server.Name, dropped, types.MaxToolsPerServer)
 			}
 			r.store(server, tools)
-		}(server)
+		})
 	}
 	wg.Wait()
 }
