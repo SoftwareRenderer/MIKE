@@ -73,13 +73,17 @@ type TaskExecutor struct {
 	// submoduleFetch is the operator's half of how a submodule address is screened. A task fetches
 	// nothing, so this judges only the remote a store fetch would dial.
 	submoduleFetch git.SubmoduleFetch
-	gate           *ConcurrencyGate // per-LLM-request in-flight limit (incl. utility calls)
-	taskGate       *ConcurrencyGate // per-provider running-task limit
-	taskSlotWaits  queuedWaiters    // which task-slot queue entry each task is blocked behind; see queuedWaiters
-	memGate        *MemoryGate      // sandbox memory budget gate; capacity 0 = disabled
-	taskMu         sync.Mutex
-	llmAdapter     *llmadapter.Adapter // provider request adaptation (llm extensions); nil = none
-	tasks          map[string]*executionState
+	// secrets and openPR serve the draft pull request a push-mode project asked for. mergeOrchestrator's
+	// draftPullRequest states what a missing one means.
+	secrets       *store.ProjectSecrets
+	openPR        PullRequestOpener
+	gate          *ConcurrencyGate // per-LLM-request in-flight limit (incl. utility calls)
+	taskGate      *ConcurrencyGate // per-provider running-task limit
+	taskSlotWaits queuedWaiters    // which task-slot queue entry each task is blocked behind; see queuedWaiters
+	memGate       *MemoryGate      // sandbox memory budget gate; capacity 0 = disabled
+	taskMu        sync.Mutex
+	llmAdapter    *llmadapter.Adapter // provider request adaptation (llm extensions); nil = none
+	tasks         map[string]*executionState
 	// Serializes worktree access across executors and merges.
 	worktreeMu taskWorktreeLocks // taskID -> the task's own worktree lock
 	// Manages branch and merge behavior of finished turns.
@@ -362,6 +366,10 @@ type Deps struct {
 	// AllowPrivateSubmoduleHosts is the operator's widening of the address screen a repository-chosen
 	// submodule URL is checked against. The zero value screens the private ranges out too.
 	AllowPrivateSubmoduleHosts bool
+	// Secrets opens the project credential a draft pull request spends. Nil opens no draft.
+	Secrets *store.ProjectSecrets
+	// OpenPullRequest opens the draft a push-mode project asked for. Nil is the GitHub API call.
+	OpenPullRequest PullRequestOpener
 	// FileSizeLimitBytes bounds one uploaded file. Zero is "not given", not "unlimited":
 	// NewTaskExecutor falls to the default ceiling.
 	FileSizeLimitBytes int64
@@ -389,6 +397,11 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 	if fileSizeLimitBytes <= 0 {
 		fileSizeLimitBytes = startup.DefaultFileSizeLimitBytes
 	}
+	// githubPullRequests answers when nobody injected an opener.
+	openPR := deps.OpenPullRequest
+	if openPR == nil {
+		openPR = githubPullRequests{}
+	}
 	te := &TaskExecutor{
 		store:              deps.Store,
 		configStore:        deps.ConfigStore,
@@ -405,6 +418,8 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 		llmBackoff:         llmBackoff,
 		rewindConversation: deps.RewindConversation,
 		submoduleFetch:     git.SubmoduleFetch{AllowPrivateHosts: deps.AllowPrivateSubmoduleHosts},
+		secrets:            deps.Secrets,
+		openPR:             openPR,
 		gate:               NewConcurrencyGate(),
 		taskGate:           NewConcurrencyGate(),
 		memGate:            &MemoryGate{},

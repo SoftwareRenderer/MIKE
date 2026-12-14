@@ -24,6 +24,7 @@
     import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
     import { trustedExecutionState, isTaskPaused } from '$lib/utils/execution-state';
     import { offersResume } from '$lib/utils/review-bar';
+    import { commitTargetFor } from '$lib/utils/commit-target';
     import { reselectProvider, getProviderDisplayName } from '$lib/utils/providers';
     import { buildEntriesFromMessages, mergeLoadedHistory, buildEntryMetas, computeLastUserMessageIds, findLastUserMessageBefore, trimEntriesForRegenerate, pendingToolIds, endsOnReviewResult, takeEchoMatch, removeFailedSend, removeDismissedError, applyMessageEdit } from '$lib/utils/chat-entries';
     import { getAppStreamRef } from '$lib/stream-ref';
@@ -127,6 +128,14 @@
     let lastSentMessage: string | null = $state(null);
     let lastSentEntryId: string | null = $state(null); // temp ID of last optimistic entry
 
+    // What the Done click does with this task's branch, read from the board's row so the button and the
+    // commit dialog change together. commitTargetFor() states what this answer is worth.
+    let commitTarget = $derived(commitTargetFor(
+        appStore.board?.tasks.find(t => t.id === taskId) ?? { parent_task_id: undefined, base_ref: undefined },
+        appStore.board?.tasks ?? [],
+        appStore.projects.find(p => p.id === projectId),
+    ));
+
     const runActions = useTaskRunActions({
         projectId: () => projectId,
         taskId: () => taskId,
@@ -148,6 +157,7 @@
         noteRow: noteTaskRow,
         claimSent: (prompt) => { lastSentMessage = prompt; },
         scroll,
+        commitTarget: () => commitTarget,
         onDone: () => onTaskDone?.(),
     });
 
@@ -1647,6 +1657,7 @@
             isStarting={runActions.starting}
             isCommitting={runActions.committing}
             hasStagedChanges={hasStagedChanges}
+            {commitTarget}
             {queueStatus}
             {providers}
             {selectedModel}

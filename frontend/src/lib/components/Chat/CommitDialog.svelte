@@ -17,13 +17,20 @@
     // what lets a locale switch re-label an already-open dialog.
     let confirmOverride = $state<string | null>(null);
     let cancelOverride = $state<string | null>(null);
-    // The commit click asks for commit, merge and Done, and a merge conflict only interrupts it
-    // (docs/commit-and-done.md), so this label must keep saying "and move to Done", never "cancel".
-    let confirmText = $derived(confirmOverride ?? t('chat.review.commitAndDone'));
-    let cancelText = $derived(cancelOverride ?? t('app.cancel'));
     let authorName = $state('');
     let authorEmail = $state('');
     let mergeTarget = $state('');
+    let publish = $state(false);
+    // The click means commit, the hand-off of the branch and Done, and a merge conflict only interrupts it
+    // (docs/commit-and-done.md), so this label keeps saying "and move to Done", never "cancel". The verb is
+    // the project's answer, and the preview stream replaces it with the server's own.
+    let confirmText = $derived(
+        confirmOverride
+            ?? (publish
+                ? t('chat.review.pushBranchAndDone')
+                : t('chat.review.mergeIntoAndDone', { branch: mergeTarget })),
+    );
+    let cancelText = $derived(cancelOverride ?? t('app.cancel'));
     // The task this dialog streams its message for. The regenerate click asks the model from these
     // after the request leaves the slot. A commit with no task has no message to generate.
     let projectId = $state('');
@@ -104,6 +111,7 @@
                         authorName = frame.authorName;
                         authorEmail = frame.authorEmail;
                         mergeTarget = frame.mergeTarget;
+                        publish = frame.publish;
                         break;
                     }
                     case 'token': {
@@ -160,6 +168,7 @@
                 authorName = value.authorName || '';
                 authorEmail = value.authorEmail || '';
                 mergeTarget = value.mergeTarget || '';
+                publish = value.publish ?? false;
                 promptProgress = value.promptProgress || 0;
                 streaming = value.streaming ?? false;
                 resolveFn = value._resolve ?? null;
@@ -268,7 +277,7 @@
         {/if}
         {#if mergeTarget}
             <div class="commit-meta">
-                {t('chat.commit.mergeInto')} <code>{mergeTarget}</code>
+                {publish ? t('chat.commit.pushBranch') : t('chat.commit.mergeInto')} <code>{mergeTarget}</code>
             </div>
         {/if}
     </BaseModal>

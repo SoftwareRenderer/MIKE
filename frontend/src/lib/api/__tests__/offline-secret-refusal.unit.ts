@@ -6,7 +6,8 @@
  *
  * Two places a secret gets typed, one rule each side of the same gate: a provider key or MCP header on the
  * config save, and the userinfo of a clone URL. The forms that carry none keep queueing — the masked
- * placeholder, the scp-like ssh form, a local path.
+ * placeholder, the scp-like ssh form, a local path. A project's GitHub token is the third, and an empty one
+ * keeps queueing because clearing a stored credential carries nothing to keep.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -26,7 +27,7 @@ vi.mock('$lib/storage', async (importOriginal) => {
 });
 
 import { updateConfig } from '$lib/api/config';
-import { createProject, cloneProject } from '$lib/api/projects';
+import { createProject, cloneProject, updateProject } from '$lib/api/projects';
 import { setOfflineStatus, clearQueue } from '$lib/api/queue';
 import type { Config } from '$lib/types';
 
@@ -180,5 +181,52 @@ describe('a clone URL offline', () => {
 
         const actions = held();
         expect(actions[0].params.gitUrl).toBe(CLEAN_URL);
+    });
+});
+
+describe('a project GitHub token offline', () => {
+    const GITHUB_TOKEN = 'ghp_0123456789abcdefghijklmnopqrstuvwxyz';
+
+    it('refuses to queue a project write that carries the token', async () => {
+        stubFetch();
+        setOfflineStatus(true);
+
+        await expect(updateProject('p1', { push_instead_of_merge: true, github_token: GITHUB_TOKEN }))
+            .rejects.toThrow(/offline/i);
+
+        // Nothing reached the storage boundary — no token on disk, not even beside the toggles it belongs to.
+        expect(held()).toEqual([]);
+    });
+
+    it('still queues the publishing answers, which carry no credential', async () => {
+        stubFetch();
+        setOfflineStatus(true);
+
+        await updateProject('p1', { push_instead_of_merge: true, github_draft_pr: true });
+
+        const actions = held();
+        expect(actions).toHaveLength(1);
+        expect(actions[0].type).toBe('updateProject');
+        expect(actions[0].params.updates).toEqual({ push_instead_of_merge: true, github_draft_pr: true });
+    });
+
+    it('still queues a cleared token, which is nothing to keep', async () => {
+        stubFetch();
+        setOfflineStatus(true);
+
+        await updateProject('p1', { github_token: '' });
+
+        expect(held()).toHaveLength(1);
+    });
+
+    it('sends the token straight to the server when online', async () => {
+        const calls = stubFetch();
+
+        await updateProject('p1', { github_token: GITHUB_TOKEN });
+
+        const put = calls.find(([url, init]) => String(url).includes('/api/projects/p1') && init?.method === 'PUT');
+        expect(put).toBeTruthy();
+        expect(JSON.parse(put![1].body).github_token).toBe(GITHUB_TOKEN);
+        expect(held()).toEqual([]);
     });
 });

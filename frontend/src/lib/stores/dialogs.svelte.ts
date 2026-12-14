@@ -97,11 +97,17 @@ export interface ProjectDeletionChoice {
 
 interface CommitDialogRequest {
     message: string;
+    /** Given only when the dialog's own answer — the verb plus the branch below — is not the wording wanted,
+     * as with a project-level commit that merges nothing. */
     confirmText?: string;
     cancelText?: string;
     authorName?: string;
     authorEmail?: string;
+    /** The branch the click lands the work on: merged into, or published as. The preview stream's metadata
+     * frame replaces it, and `publish`, with the server's own answer. */
     mergeTarget?: string;
+    /** Whether the project publishes branches instead of merging them, which decides the verb. */
+    publish?: boolean;
     streaming?: boolean;
     promptProgress?: number;
     projectId?: string;
@@ -185,11 +191,11 @@ export class DialogStore {
     }
 
     /** showCommitDialog puts up the commit confirmation and answers with the edited message, or null when
-     * cancelled. */
+     * cancelled. Its confirm button words itself from `publish` and `mergeTarget` unless the caller names the
+     * verb, so the review bar's button and this dialog's cannot disagree. */
     public showCommitDialog(options: CommitDialogRequest): Promise<string | null> {
         return this.commitDialogSlot.open({
             ...options,
-            confirmText: options.confirmText ?? t('app.dialog.commitAndDone'),
             cancelText: options.cancelText ?? t('app.cancel'),
         });
     }

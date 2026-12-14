@@ -7,6 +7,7 @@ import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import CommitDialog from '$lib/components/Chat/CommitDialog.svelte';
 import type { CommitPreviewFrame } from '$lib/api/tasks';
 import { dialogStore } from '$lib/stores';
+import { t } from '$lib/i18n';
 
 vi.mock('$lib/api/tasks', async (importOriginal) => ({
     ...(await importOriginal<typeof import('$lib/api/tasks')>()),
@@ -22,7 +23,8 @@ async function flush() {
     for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
-const META: CommitPreviewFrame = { event: 'metadata', authorName: 'Dev', authorEmail: 'dev@example.com', mergeTarget: 'main' };
+const META: CommitPreviewFrame = { event: 'metadata', authorName: 'Dev', authorEmail: 'dev@example.com', mergeTarget: 'main', publish: false };
+const PUBLISHING_META: CommitPreviewFrame = { event: 'metadata', authorName: 'Dev', authorEmail: 'dev@example.com', mergeTarget: 'task/published', publish: true };
 const token = (content: string): CommitPreviewFrame => ({ event: 'token', content });
 const done = (content: string): CommitPreviewFrame => ({ event: 'done', content });
 
@@ -49,6 +51,10 @@ function progressRow(container: HTMLElement): HTMLElement | null {
 
 function regenerateButton(container: HTMLElement): HTMLElement | null {
     return container.querySelector<HTMLElement>(REGENERATE);
+}
+
+function confirmButton(container: HTMLElement): HTMLButtonElement | null {
+    return container.querySelector<HTMLButtonElement>('.modal-footer .btn-primary');
 }
 
 afterEach(() => {
@@ -124,5 +130,24 @@ describe('the commit dialog regenerate control', () => {
         expect(commitTextarea(container).value).toBe('A draft written elsewhere');
         expect(regenerateButton(container)).toBeNull();
         expect(api.streamCommitPreview).not.toHaveBeenCalled();
+    });
+
+    // The screen's guess is only the opening label: the server's own answer about this task's branch is what
+    // the button ends up saying.
+    it('re-words its confirm button when the stream says the project publishes branches', async () => {
+        api.streamCommitPreview.mockImplementationOnce(() =>
+            frameStream(PUBLISHING_META, token('Ship the gate'), done('Ship the gate')));
+
+        const { container } = render(CommitDialog);
+        dialogStore.showCommitDialog({
+            message: '',
+            projectId: 'p1',
+            taskId: 't1',
+            mergeTarget: 'main',
+            publish: false,
+        });
+
+        await waitFor(() => expect(commitTextarea(container).value).toBe('Ship the gate'));
+        expect(confirmButton(container)?.textContent?.trim()).toBe(t('chat.review.pushBranchAndDone'));
     });
 });

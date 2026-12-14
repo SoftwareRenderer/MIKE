@@ -17,6 +17,7 @@ function renderBar(props: Record<string, unknown> = {}) {
             isStarting: false,
             isCommitting: false,
             hasStagedChanges: false,
+            commitTarget: { branch: 'main', publish: false },
             queueStatus: null,
             providers: [],
             selectedModel: '',

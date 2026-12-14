@@ -126,6 +126,28 @@ Tests: `backend/api/project_delete_data_test.go` (the refusals and the removal),
   holding NULL fail every scan that reads the column as a value. `2026-10-26-tasks-null-to-blank` repairs
   exactly those three columns, and `TestARowThatArrivedWithNullsBootsAndReads` fails without it.
 
+### What seals a project's token
+
+- Three project columns decide how a finished task's work leaves the repository:
+  `push_instead_of_merge` and `github_draft_pr`, both `INTEGER NOT NULL DEFAULT 0` and therefore addable by
+  the shape pass, and `github_token`, which holds `NULL` when no credential is stored.
+- `github_token` holds a sealed record and never text. `ProjectSecrets` (`backend/store/project_secrets.go`)
+  is the only writer and the only reader, sealing under the `crypto.Box` this process was given at startup —
+  the same key the provider keys and the extension secrets use.
+- The purpose is its own (`project-github-token`) and the record is bound to the project's id, so one
+  project's token does not open under another project's row, nor under a provider key.
+- `NULL`, not `''`, is what makes a clear a clear: an empty string would read back as a stored credential of
+  no characters. An empty token writes `NULL`, and `GitHubToken` answers "nothing to spend" for both NULL
+  and a record that will not open.
+- No key, no secret. Without a box the token is dropped where it would otherwise be stored in the clear, and
+  the log names the project that lost it.
+- The row never carries the credential. `scanProject` (`backend/store/projects.go`) reads the column into a
+  local and sets `github_token_set`, which is all a read answers, and the write side takes
+  `github_token` only on `PUT /api/projects/{id}`: absent leaves the stored one alone, empty clears it.
+
+**Tests:** `backend/store/project_secrets_test.go` — the round trip, what reaches disk, and what a store with
+no key stores.
+
 ### The marker, and the step ladder beside the shape pass
 
 - The marker is one table, `schema_meta` (`backend/store/schema_meta.go`). Its `schema_version` row is written

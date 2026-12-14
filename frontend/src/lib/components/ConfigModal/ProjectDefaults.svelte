@@ -1,6 +1,6 @@
 <script lang="ts">
     import ToggleSwitch from '../ToggleSwitch.svelte';
-    import { getProjectGitAuthor } from '$lib/api';
+    import { getProjectGitAuthor, getProjectGitRemote } from '$lib/api';
     import { t } from '$lib/i18n';
     import type { MCPServer } from '$lib/types';
     import { projectEnablesMCPServer } from '$lib/utils/mcp-project';
@@ -10,6 +10,10 @@
         commitAssistedByLine = $bindable(''),
         gitAuthorName = $bindable(''),
         gitAuthorEmail = $bindable(''),
+        pushInsteadOfMerge = $bindable(false),
+        githubDraftPR = $bindable(false),
+        githubToken = $bindable(''),
+        githubTokenSet = false,
         mcpServerIDs = $bindable<string[]>([]),
         mcpOptions = [] as MCPServer[],
         projectName = '',
@@ -23,6 +27,14 @@
         /** Half of the project's own commit identity; blank leaves the half to the server's identity. */
         gitAuthorName?: string;
         gitAuthorEmail?: string;
+        /** Whether this project publishes a finished task's branch instead of merging it. */
+        pushInsteadOfMerge?: boolean;
+        /** Whether a published branch also becomes a draft pull request. Meaningful only on a GitHub remote. */
+        githubDraftPR?: boolean;
+        /** The credential to store. Blank leaves the stored one alone; the row never carries it back. */
+        githubToken?: string;
+        /** Whether a token is already stored, which the field's placeholder says. */
+        githubTokenSet?: boolean;
         /** This project's MCP opt-in list, written whole by the Save beside the trailer answer. */
         mcpServerIDs?: string[];
         /** The globally enabled servers — the only ones a project can be offered. */
@@ -47,10 +59,18 @@
     // The ceiling types.ValidateAssistedByLine refuses beyond.
     const ASSISTED_BY_LINE_MAX = 255;
 
+    // The ceiling types.ValidateGitHubToken refuses beyond, typed here so a paste cannot fill a field the
+    // server would send back.
+    const GITHUB_TOKEN_MAX = 512;
+
     // The pair a commit carries while one of the fields is blank. The server resolves it, because the
     // layering — row, then this server's stamp, then the repository's config — lives there.
     let effectiveName = $state('');
     let effectiveEmail = $state('');
+
+    // Whether the project's origin is a GitHub repository, which is what makes the draft pull request an
+    // answer at all.
+    let githubRemote = $state(false);
 
     // Component-scoped — a read of the project's author identity; `live` only refuses to land the answer.
     $effect(() => {
@@ -66,6 +86,19 @@
                 effectiveEmail = pair.authorEmail;
             })
             .catch(() => { /* the preview is missing; the fields still take a value */ });
+        return () => { live = false; };
+    });
+
+    // Component-scoped — a read of where the project's origin points; `live` only refuses to land the answer.
+    // A project with no remote reads as "not GitHub", which hides the draft answers rather than offering a
+    // push git would refuse.
+    $effect(() => {
+        const id = projectId;
+        if (!id) return;
+        let live = true;
+        getProjectGitRemote(id)
+            .then((remote) => { if (live) githubRemote = remote.github; })
+            .catch(() => { githubRemote = false; });
         return () => { live = false; };
     });
 </script>
@@ -132,6 +165,43 @@
         </label>
     </div>
 
+    <div class="publish-block">
+        <div class="toggle-field">
+            <div class="toggle-label-group">
+                <span id="project-push-label" class="toggle-label">{t('settings.project.pushMode')}</span>
+                <span id="project-push-desc" class="toggle-desc">{t('settings.project.pushModeDesc')}</span>
+            </div>
+            <ToggleSwitch bind:checked={pushInsteadOfMerge} ariaLabel={t('settings.project.pushModeAria')} ariaDescribedby="project-push-desc" onChange={() => onDirty?.()} />
+        </div>
+        <!-- A draft pull request exists only where one can be opened: publishing on, and a GitHub remote. -->
+        {#if pushInsteadOfMerge && githubRemote}
+            <div class="toggle-field">
+                <div class="toggle-label-group">
+                    <span id="project-draft-pr-label" class="toggle-label">{t('settings.project.draftPR')}</span>
+                    <span id="project-draft-pr-desc" class="toggle-desc">{t('settings.project.draftPRDesc')}</span>
+                </div>
+                <ToggleSwitch bind:checked={githubDraftPR} ariaLabel={t('settings.project.draftPRAria')} ariaDescribedby="project-draft-pr-desc" onChange={() => onDirty?.()} />
+            </div>
+            <label class="token-field">
+                <span class="identity-label">{t('settings.project.githubToken')}</span>
+                <!-- Blank leaves the stored token alone, so the row's `github_token_set` is what the
+                     placeholder reports; the token itself never reaches this field. -->
+                <input
+                    type="password"
+                    class="settings-text-input"
+                    bind:value={githubToken}
+                    maxlength={GITHUB_TOKEN_MAX}
+                    placeholder={githubTokenSet ? t('settings.project.githubTokenStored') : t('settings.project.githubTokenUnset')}
+                    autocomplete="new-password"
+                    spellcheck="false"
+                    aria-describedby="project-github-token-desc"
+                    oninput={() => onDirty?.()}
+                />
+                <span id="project-github-token-desc" class="toggle-desc">{t('settings.project.githubTokenDesc')}</span>
+            </label>
+        {/if}
+    </div>
+
     <div class="mcp-block">
         <span class="toggle-label">{t('settings.project.mcp')}</span>
         {#if mcpOptions.length === 0}
@@ -158,7 +228,8 @@
         margin-bottom: 16px;
     }
     .mcp-block,
-    .identity-block {
+    .identity-block,
+    .publish-block {
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -167,6 +238,13 @@
     }
     .identity-block {
         padding-bottom: 12px;
+    }
+    /* No border: these belong to the publishing answer above them. */
+    .token-field {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-width: 320px;
     }
     /* No border: the line belongs to the toggle above it. */
     .assisted-by-field {
@@ -187,9 +265,11 @@
         font-size: var(--text-xs);
         color: var(--color-text-tertiary);
     }
-    /* A preview, not an answer: it reads as the label above it. */
+    /* A placeholder that carries a fact — the effective identity, or that a token is stored — reads as the
+       label above it. */
     .assisted-by-field :global(.settings-text-input::placeholder),
-    .identity-field :global(.settings-text-input::placeholder) {
+    .identity-field :global(.settings-text-input::placeholder),
+    .token-field :global(.settings-text-input::placeholder) {
         color: var(--color-text-tertiary);
         opacity: 1;
     }

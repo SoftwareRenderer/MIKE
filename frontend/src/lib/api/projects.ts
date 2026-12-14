@@ -226,12 +226,25 @@ async function cloneProjectRaw(
     return project;
 }
 
-/** updateProject writes a project's name or sandbox settings. Queued when offline. */
+/** updateProject writes a project's name or sandbox settings. Queued when offline, except a write that
+ * carries the project's GitHub token, which a persisted queue may never hold. */
 export async function updateProject(id: string, updates: ProjectUpdates): Promise<Project> {
     if (getOfflineStatus()) {
+        refuseQueuedSecret(updates);
         return await queueWrite('updateProject', { id, updates }, { id, ...updates } as Project);
     }
     return updateProjectRaw(id, updates);
+}
+
+/**
+ * refuseQueuedSecret refuses an offline project write that sends a plaintext GitHub token, and sends nothing
+ * else instead. The offline queue is persisted, so a queued token is a credential left in this browser's
+ * storage after the tab closes — the same reasoning that refuses a clone URL carrying credentials. Dropping
+ * the token and queueing the rest would save the two toggles without the credential that makes one of them
+ * do something.
+ */
+function refuseQueuedSecret(updates: ProjectUpdates): void {
+    if (updates.github_token) throw new Error(t('api.queueGithubToken'));
 }
 
 /**

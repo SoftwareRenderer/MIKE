@@ -28,3 +28,6 @@ pkg/logging/logging.go|Logger.logf|root|x2
 pkg/sandboxruntime/runtime.go|Runtime.CleanupStaleContainers|legacy|x1
 scripts/sandboxprobe/main.go|main|root|x1
 backend/lsp/extension_manager.go|ExtensionLSPManager.forwardServerMessages|detached|x1
+backend/exec/push.go|mergeOrchestrator.fetchBaseBranch|detached|x1
+backend/exec/push.go|mergeOrchestrator.runPush|detached|x1
+backend/exec/draft_pr.go|mergeOrchestrator.draftPullRequest|detached|x1

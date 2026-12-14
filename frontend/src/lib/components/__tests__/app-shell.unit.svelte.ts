@@ -214,9 +214,14 @@ describe('app shell', () => {
             void store.showCompressContextDialog({});
             expect(store.compressContextDialogSlot.pending?.confirmText).toBe(t('app.dialog.compress'));
             expect(store.compressContextDialogSlot.pending?.cancelText).toBe(t('app.cancel'));
+        });
 
-            void store.showCommitDialog({ message: 'm' });
-            expect(store.commitDialogSlot.pending?.confirmText).toBe(t('app.dialog.commitAndDone'));
+        // The commit dialog words its own confirm button from `publish` and `mergeTarget`, because the review
+        // bar's button says the same thing and only one place may decide the wording (docs/commit-and-done.md).
+        it('leaves the commit dialog to word its own confirm button', () => {
+            const store = new DialogStore();
+            void store.showCommitDialog({ message: 'm', mergeTarget: 'main' });
+            expect(store.commitDialogSlot.pending?.confirmText).toBeUndefined();
             expect(store.commitDialogSlot.pending?.cancelText).toBe(t('app.cancel'));
         });
     });

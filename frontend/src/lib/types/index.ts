@@ -99,6 +99,14 @@ export interface Project {
     sandbox_mounts?: SandboxMount[];
     sandbox_envs?: SandboxEnv[];
     sandbox_capabilities?: string[];
+    /** A finished task's branch is published to the remote for a review to take, instead of merged into the
+     *  base branch. docs/commit-and-done.md → The push lane. */
+    push_instead_of_merge?: boolean;
+    /** A published branch also becomes a draft pull request. Read only beside a published branch, a GitHub
+     *  remote and a stored token. */
+    github_draft_pr?: boolean;
+    /** Whether a GitHub token is stored. The token itself never reaches the browser. */
+    github_token_set?: boolean;
     /** The project's answer to the "Assisted-by" commit trailer; default on. */
     commit_assisted_by?: boolean;
     /** The project's own Assisted-by line, written verbatim. Blank takes the default prefill back. */
@@ -129,6 +137,11 @@ export interface ProjectUpdates {
     sandbox_mounts?: SandboxMount[];
     sandbox_envs?: SandboxEnv[];
     sandbox_capabilities?: string[];
+    push_instead_of_merge?: boolean;
+    github_draft_pr?: boolean;
+    /** The write-only half of the GitHub credential: an absent key leaves the stored one alone, an empty
+     *  string clears it, and a value replaces it. A read answers `github_token_set` and never this. */
+    github_token?: string;
     commit_assisted_by?: boolean;
     /** An absent key leaves the stored line alone, an empty string takes the default prefill back. */
     commit_assisted_by_line?: string;
@@ -143,6 +156,15 @@ export interface MemoryAlertAckPayload {
     peak_mb: number;
     oom_kills: number;
     limit_mb: number;
+}
+
+/** GitRemoteInfo is what a project's `origin` points at, with any credential the person wrote into the
+ *  address left out. `github` is false when the repository has no origin at all. */
+export interface GitRemoteInfo {
+    host: string;
+    owner: string;
+    repo: string;
+    github: boolean;
 }
 
 export interface Task {

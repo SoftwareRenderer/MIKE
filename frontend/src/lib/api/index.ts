@@ -120,6 +120,7 @@ export {
     checkoutBranch,
     getGitStatus,
     getProjectGitAuthor,
+    getProjectGitRemote,
     stageProjectPaths,
     commitProject,
     discardProjectPaths,

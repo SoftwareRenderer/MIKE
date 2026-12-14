@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"mike/backend/crypto"
 	"mike/backend/fsutil"
 	"mike/backend/git"
 	"mike/backend/store"
@@ -397,6 +399,7 @@ func testProjectHandlerWithStore(t *testing.T) (*ProjectHandler, string, *store.
 	h := &ProjectHandler{
 		store:       s,
 		configStore: cfgStore,
+		secrets:     s.NewProjectSecrets(nil),
 		// The fixtures are t.TempDir() directories under the system temp dir, so declare
 		// it as a root the way a real install declares its workspace dir.
 		hostRoot: fsutil.NewHostRoot(true, os.TempDir()),
@@ -1206,6 +1209,100 @@ func TestUpdateProjectCommitTrailerLine(t *testing.T) {
 		}
 		if got := stored(); got != "" {
 			t.Errorf("PUT %.40q wrote %q, want the stored answer untouched", refused, got)
+		}
+	}
+}
+
+// TestUpdateProjectPushLane: the push answers are written, left alone by a request that never names
+// them, and read back; the token is sealed where it lies, so the response says only that one exists —
+// never the token, and never the sealed bytes either.
+func TestUpdateProjectPushLane(t *testing.T) {
+	h, projID, s := testProjectHandlerWithStore(t)
+	box, err := crypto.New("push-lane-test-passphrase", bytes.Repeat([]byte("p"), crypto.SaltSize))
+	if err != nil {
+		t.Fatalf("derive a box: %v", err)
+	}
+	h.secrets = s.NewProjectSecrets(box)
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/projects/{projectID}", h.HandleByID)
+
+	put := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/api/projects/"+projID, strings.NewReader(body))
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		return rr
+	}
+	stored := func() *types.Project {
+		t.Helper()
+		p, err := s.GetProject(projID)
+		if err != nil {
+			t.Fatalf("get project: %v", err)
+		}
+		return p
+	}
+
+	rr := put(`{"push_instead_of_merge":true,"github_draft_pr":true}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT the push answers: status = %d (%s)", rr.Code, rr.Body.String())
+	}
+	var answered types.Project
+	if err := json.Unmarshal(rr.Body.Bytes(), &answered); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !answered.PushInsteadOfMerge || !answered.GithubDraftPR {
+		t.Errorf("the response carries %v/%v, want on/on", answered.PushInsteadOfMerge, answered.GithubDraftPR)
+	}
+	if row := stored(); !row.PushInsteadOfMerge || !row.GithubDraftPR {
+		t.Errorf("stored %v/%v, want on/on", row.PushInsteadOfMerge, row.GithubDraftPR)
+	}
+
+	if rr := put(`{"name":"Renamed"}`); rr.Code != http.StatusOK {
+		t.Fatalf("PUT name: status = %d (%s)", rr.Code, rr.Body.String())
+	}
+	if row := stored(); !row.PushInsteadOfMerge || !row.GithubDraftPR {
+		t.Errorf("an update that never named the push answers changed them to %v/%v", row.PushInsteadOfMerge, row.GithubDraftPR)
+	}
+
+	const token = "ghp_0123456789abcdef0123456789abcdef0123"
+	rr = put(`{"github_token":"` + token + `"}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT the token: status = %d (%s)", rr.Code, rr.Body.String())
+	}
+	if row := stored(); !row.GithubTokenSet {
+		t.Error("the row says no token is stored")
+	}
+	body := rr.Body.String()
+	if !strings.Contains(body, `"github_token_set":true`) {
+		t.Errorf("the response omits the answer it owes: %s", body)
+	}
+	if opened, ok := h.secrets.GitHubToken(projID); !ok || opened != token {
+		t.Errorf("the stored token opens as %q/%v", opened, ok)
+	}
+	var sealedColumn string
+	if err := s.QueryRow(`SELECT github_token FROM projects WHERE id = ?`, projID).Scan(&sealedColumn); err != nil {
+		t.Fatalf("read the token column: %v", err)
+	}
+	if strings.Contains(body, token) || strings.Contains(body, sealedColumn) {
+		t.Errorf("the response carried the token, or its sealed form: %s", body)
+	}
+
+	if rr := put(`{"github_token":""}`); rr.Code != http.StatusOK {
+		t.Fatalf("clear the token: status = %d (%s)", rr.Code, rr.Body.String())
+	}
+	if row := stored(); row.GithubTokenSet {
+		t.Error("after clearing, the row still says a token is stored")
+	}
+
+	for _, refused := range []string{
+		`{"github_token":"ghp_has\na newline"}`,
+		`{"github_token":"` + strings.Repeat("x", 513) + `"}`,
+	} {
+		if rr := put(refused); rr.Code != http.StatusBadRequest {
+			t.Errorf("PUT %.40q: status = %d, want 400", refused, rr.Code)
+		}
+		if row := stored(); row.GithubTokenSet {
+			t.Errorf("PUT %.40q stored a token, want the stored answer untouched", refused)
 		}
 	}
 }

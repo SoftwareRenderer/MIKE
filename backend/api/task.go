@@ -715,17 +715,23 @@ func (h *TaskHandler) HandleCommitPreviewStream(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// Send metadata immediately (author + merge target). A row that cannot be read names nobody, so the
-	// dialog shows no author.
+	// Send metadata immediately (author + the branch the click hands the work to). A row that cannot be read
+	// names nobody, so the dialog shows no author.
 	var authorName, authorEmail string
 	if project, err := h.store.GetProject(projectID); err == nil {
 		authorName, authorEmail = gitAuthorOf(project)
 	}
+	publish := h.executor.PushesInsteadOfMerge(projectID, task)
+	// Where the project publishes branches, the click hands over the task's own branch.
 	mergeTarget := h.executor.ResolveMergeTarget(projectID, task)
-	sse.EventJSON("metadata", map[string]string{
+	if publish {
+		mergeTarget = task.Branch
+	}
+	sse.EventJSON("metadata", map[string]any{
 		"author_name":  authorName,
 		"author_email": authorEmail,
 		"merge_target": mergeTarget,
+		"publish":      publish,
 	})
 
 	h.executor.StreamCommitMessage(sse, taskID, task)

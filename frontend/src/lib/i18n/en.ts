@@ -457,6 +457,20 @@ const catalog = {
     'settings.project.gitAuthorUnset': 'No identity configured',
     'settings.project.mcp': 'MCP servers',
     'settings.project.mcpNone': 'No servers enabled under Settings → MCP.',
+    // The hand-off of a finished task's branch. The button the person presses says the same thing, so this
+    // says who decides rather than repeating the sentence (docs/commit-and-done.md → The push lane).
+    'settings.project.pushMode': 'Push branch',
+    'settings.project.pushModeDesc': 'Publish a task’s branch. The base branch is merged into the task first.',
+    'settings.project.pushModeAria': 'Push branch instead of merge',
+    // Offered only where it can be honoured: a GitHub remote, with publishing on.
+    'settings.project.draftPR': 'Create Draft PR after push',
+    'settings.project.draftPRDesc': 'Open a draft pull request',
+    'settings.project.draftPRAria': 'Create draft pull request after push',
+    'settings.project.githubToken': 'GitHub token',
+    'settings.project.githubTokenDesc': 'This token is used to open draft pull requests on this project’s GitHub server. Stored encrypted.',
+    // The row says whether a token is stored and never what it is, so the field asks only whether to change it.
+    'settings.project.githubTokenStored': 'A token is stored — leave blank to keep it',
+    'settings.project.githubTokenUnset': 'A token that can open a pull request',
     'settings.mcp.title': 'MCP servers',
     'settings.mcp.add': 'Add server',
     'settings.mcp.addHint': 'Add a server',
@@ -1063,7 +1077,6 @@ const catalog = {
     'app.keepEditing': 'Keep editing',
     'app.confirm.confirm': 'Confirm',
     'app.dialog.compress': 'Compress',
-    'app.dialog.commitAndDone': 'Commit and move to Done',
 
     // ── utils/keyboard.ts — keycap legends and shortcut tooltips ──
     // Only what a keycap hint shows; the binding stays the normalized control+k form.
@@ -1326,6 +1339,8 @@ const catalog = {
         other: '{count} queued changes were rejected by the server and are not applied',
     },
     'api.queueGitCredentials': 'A repository URL with credentials in it is not saved while offline — reconnect and clone again.',
+    'api.queueGithubToken': 'A GitHub token is not saved while offline — reconnect and save it again.',
+    'api.fetchGitRemote': 'Failed to read the repository remote',
     'api.switchThread': 'Failed to switch thread',
     'api.forkThread': 'Failed to fork thread',
     'api.fetchProjects': 'Failed to fetch projects',
@@ -1780,10 +1795,13 @@ const catalog = {
     'chat.compress.confirm': 'Compress',
 
     // ── Chat/ReviewBar.svelte + the commit dialog's confirm button ──
-    // This wording matters: the click means commit, merge and Done, and a conflict only
-    // interrupts it (docs/commit-and-done.md). Never word these as a cancellation.
-    'chat.review.commitAndDone': 'Commit and move to Done',
-    'chat.review.commitAndDoneTip': 'Commit changes and move task to Done',
+    // This wording matters: the click says what becomes of the branch, and a conflict only interrupts it
+    // (docs/commit-and-done.md → The push lane). Never word these as a cancellation, and never say
+    // "commit" alone: a merge and a push both commit first.
+    'chat.review.mergeIntoAndDone': 'Merge into {branch} and move to Done',
+    'chat.review.mergeIntoAndDoneTip': 'Commit the changes, merge the branch into {branch}, and move the task to Done',
+    'chat.review.pushBranchAndDone': 'Push branch and move to Done',
+    'chat.review.pushBranchAndDoneTip': 'Commit the changes and publish the branch to the remote, leaving the base branch for a review to merge',
     'chat.review.tryExtension': 'Try Extension',
     'chat.review.tryExtensionTip': 'Load this task\u2019s version and reload the tab',
     'chat.review.tryExtensionLoading': 'Loading...',
@@ -1820,6 +1838,7 @@ const catalog = {
     'chat.commit.promptProgress': 'Processing prompt: {percent}%',
     'chat.commit.committingAs': 'Committing as:',
     'chat.commit.mergeInto': 'Merge into:',
+    'chat.commit.pushBranch': 'Push branch:',
 
     // ── Chat/ToolCall.svelte ──
     // One message per shape instead of a word plus ": {path}" in the markup, so a
@@ -2009,7 +2028,8 @@ const catalog = {
     'board.card.codingAgent': 'Coding Agent',
     'board.card.modelWithProvider': '{provider} · {model}',
     'board.card.titleGenerating': 'Generating title...',
-    'board.card.commitAndDone': 'Commit and move to Done',
+    'board.card.mergeIntoAndDone': 'Merge into {branch} and move to Done',
+    'board.card.pushBranchAndDone': 'Push branch and move to Done',
     'board.card.fileCount': { one: '{count} file', other: '{count} files' },
     'board.card.subtaskCount': { one: '{count} subtask', other: '{count} subtasks' },
     'board.card.forkedFromParent': 'Different provider than the row above',

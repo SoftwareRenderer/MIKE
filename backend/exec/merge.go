@@ -42,6 +42,13 @@ type mergeOrchestrator struct {
 	utilityTarget    func(task *types.Task) (serverURL, model string, ok bool)
 	chatCompletion   func(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, opts *ChatCompletionOpts) (*types.ChatUsage, string, error)
 	streamCompletion func(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, cb types.StreamCallback, onProgress types.PromptProgressCallback) (*types.ChatUsage, error)
+	// secrets opens the project credential a read never returns, and openPR opens the draft a push-mode
+	// project asked for. draftPullRequest is the only reader of both.
+	secrets *store.ProjectSecrets
+	openPR  PullRequestOpener
+	// remoteOf names the repository a project's origin points at. Production reads it with git; a test
+	// answers the name it wants.
+	remoteOf func(dir string) (git.Remote, bool)
 	// Tasks whose merge conflict came from a commit-and-done click. In-memory because only the
 	// click knows it was a click; a conflict found at task start means "keep working".
 	commitDone struct {
@@ -63,6 +70,9 @@ func (te *TaskExecutor) newMergeOrchestrator() *mergeOrchestrator {
 		utilityTarget:      te.utilityTarget,
 		chatCompletion:     te.ChatCompletion,
 		streamCompletion:   te.StreamCompletion,
+		secrets:            te.secrets,
+		openPR:             te.openPR,
+		remoteOf:           git.OriginRemote,
 	}
 	m.commitDone.tasks = make(map[string]struct{})
 	return m
@@ -76,6 +86,12 @@ func (te *TaskExecutor) MergeBranch(projectID, taskID string, task *types.Task) 
 // ResolveMergeTarget answers where the task's work lands.
 func (te *TaskExecutor) ResolveMergeTarget(projectID string, task *types.Task) string {
 	return te.merge.ResolveMergeTarget(projectID, task)
+}
+
+// PushesInsteadOfMerge answers the question a screen asks so it can label its button. MergeBranch acts on
+// the same answer.
+func (te *TaskExecutor) PushesInsteadOfMerge(projectID string, task *types.Task) bool {
+	return te.merge.PushesInsteadOfMerge(projectID, task)
 }
 
 // EnsureParentBranch gives a not-yet-started parent the branch its subtasks merge into.
@@ -522,6 +538,12 @@ func (m *mergeOrchestrator) CommitAndMerge(projectID, taskID, worktreePath, comm
 
 	if autoMerge {
 		task, _ := m.store.GetTaskByID(taskID)
+		if m.PushesInsteadOfMerge(projectID, task) {
+			// Publishing is the person's click, not a run's last act: auto_merge decides nothing in a project
+			// that publishes its branches.
+			logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("merge skipped (this project publishes its branches)")
+			return nil
+		}
 		if err := m.MergeBranch(projectID, taskID, task); err != nil {
 			if !MergedDelivered(err) {
 				logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge failed: %v", MergeCause(err))
@@ -541,6 +563,12 @@ func (m *mergeOrchestrator) MergeBranch(projectID, taskID string, task *types.Ta
 	project, err := m.store.GetProject(projectID)
 	if err != nil {
 		return mergeFault("read the project", err)
+	}
+
+	// One place decides merge or publish, so the click, the end of a run and the turn that finishes a
+	// conflict cannot disagree about it.
+	if m.pushesInsteadOfMerge(project, task) {
+		return m.PushBranch(projectID, taskID, task, project)
 	}
 
 	taskBranch := task.Branch
@@ -924,10 +952,11 @@ func currentCheckoutRef(dir string) string {
 	return ref
 }
 
-// syncTargetIntoTask merges the target branch into the task's branch to surface conflicts while the model has
-// context. It returns nil on a clean merge, on no changes, and on entering merge-conflict state; every other
-// failure is returned.
-func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetBranch, taskBranch string, task *types.Task) error {
+// syncTargetIntoTask merges the branch the task is based on into the task's branch, to surface conflicts
+// while the model has context. targetRef is what to merge: the base branch by name, or its remote-tracking
+// ref when the remote was reached. It returns nil on a clean merge, on no changes, and on entering
+// merge-conflict state; every other failure is returned.
+func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetRef, taskBranch string, task *types.Task) error {
 	// This serializes against the task's own tool execution.
 	defer m.lockWorktree(taskID)()
 
@@ -937,7 +966,7 @@ func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetBranch, 
 	}
 
 	// merge-base is the common ancestor: if it equals the target's HEAD, the target has not moved.
-	mergeBaseCmd := git.Command(project.Path, "merge-base", taskBranch, targetBranch)
+	mergeBaseCmd := git.Command(project.Path, "merge-base", taskBranch, targetRef)
 	mergeBaseOut, err := mergeBaseCmd.Output()
 	if err != nil {
 		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("could not compute merge-base: %v, skipping sync", err)
@@ -945,7 +974,7 @@ func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetBranch, 
 	}
 	mergeBase := strings.TrimSpace(string(mergeBaseOut))
 
-	targetHeadCmd := git.Command(project.Path, "rev-parse", targetBranch)
+	targetHeadCmd := git.Command(project.Path, "rev-parse", targetRef)
 	targetHeadOut, err := targetHeadCmd.Output()
 	if err != nil {
 		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("could not resolve target HEAD: %v, skipping sync", err)
@@ -954,11 +983,11 @@ func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetBranch, 
 	targetHead := strings.TrimSpace(string(targetHeadOut))
 
 	if mergeBase == targetHead {
-		logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("target %s has no new commits, skipping sync", targetBranch)
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("target %s has no new commits, skipping sync", targetRef)
 		return nil
 	}
 
-	logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("target %s has new commits (merge-base=%s, target=%s), syncing", targetBranch, mergeBase[:7], targetHead[:7])
+	logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("target %s has new commits (merge-base=%s, target=%s), syncing", targetRef, mergeBase[:7], targetHead[:7])
 
 	worktreePath, err := m.worktreeMgr.WorktreePath(taskID)
 	if err != nil {
@@ -974,18 +1003,18 @@ func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetBranch, 
 			return fmt.Errorf("checkout task branch %s for sync: %w", taskBranch, err)
 		}
 
-		if _, mergeErr := m.worktreeMgr.GitRunInDirOutput(worktreePath, "merge", targetBranch, "--no-edit"); mergeErr == nil {
-			logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("synced %s into %s cleanly", targetBranch, taskBranch)
+		if _, mergeErr := m.worktreeMgr.GitRunInDirOutput(worktreePath, "merge", targetRef, "--no-edit"); mergeErr == nil {
+			logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("synced %s into %s cleanly", targetRef, taskBranch)
 			m.logSystemMessage(taskID, task.CurrentThreadID, "info",
-				fmt.Sprintf("Synced %s into task branch (no conflicts).", targetBranch))
+				fmt.Sprintf("Synced %s into task branch (no conflicts).", targetRef))
 			return nil
 		}
 
-		logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("conflict syncing %s into %s, setting merge conflict flag", targetBranch, taskBranch)
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("conflict syncing %s into %s, setting merge conflict flag", targetRef, taskBranch)
 		_ = m.store.SetTaskMergeConflict(taskID, projectID, true)
 		task.HasMergeConflict = true
 		m.logSystemMessage(taskID, task.CurrentThreadID, "warning",
-			fmt.Sprintf("Conflicts detected when syncing %s into task branch. Resolve the conflicted files using your tools — the backend will commit and continue the merge automatically.", targetBranch))
+			fmt.Sprintf("Conflicts detected when syncing %s into task branch. Resolve the conflicted files using your tools — the backend will commit and continue the merge automatically.", targetRef))
 		m.appStreamMgr.BroadcastTaskUpdated(projectID, task)
 		// Leave the merge open here, unlike the other path: the model resolves it, and the stash
 		// is popped after merge --continue.
@@ -994,7 +1023,7 @@ func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetBranch, 
 	if errors.Is(syncErr, git.ErrKeepStash) {
 		return nil
 	}
-	if refusal := parkedWorkRefusal("the task's worktree", targetBranch, git.StashMessageForSyncMerge(taskID), false, syncErr); refusal != nil {
+	if refusal := parkedWorkRefusal("the task's worktree", targetRef, git.StashMessageForSyncMerge(taskID), false, syncErr); refusal != nil {
 		return refusal
 	}
 	return syncErr
@@ -1011,11 +1040,15 @@ type conflictResolution struct {
 	mergeErr error
 	// commitDone says a "Commit and move to done" click produced this conflict.
 	commitDone bool
+	// publishes is the project's push answer while this resolution ran: where it is on, a run publishes
+	// nothing and only the person's click does.
+	publishes bool
 }
 
-// mergeWanted reports whether the work should land in the target branch (auto_merge or a user click).
+// mergeWanted reports whether the work should land in the target branch: a user click always, auto_merge
+// only where the project merges.
 func (r conflictResolution) mergeWanted() bool {
-	return r.commitDone || (r.task != nil && r.task.AutoMerge)
+	return r.commitDone || (r.task != nil && r.task.AutoMerge && !r.publishes)
 }
 
 // finishesTask reports whether the resolution delivered the requested merge: committed, landed in target, and
@@ -1166,8 +1199,10 @@ func (m *mergeOrchestrator) commitConflictResolution(projectID, taskID, worktree
 	_ = m.store.SetTaskMergeConflict(taskID, projectID, false)
 
 	var mergeErr error
-	// A click merges whatever auto_merge says; without one, auto_merge alone decides.
-	if commitOK && (task.AutoMerge || commitDone) {
+	// A click lands the work whatever auto_merge says; without one, auto_merge alone decides — except where
+	// the project publishes its branches, which a run never does.
+	publishes := m.PushesInsteadOfMerge(projectID, task)
+	if commitOK && ((task.AutoMerge && !publishes) || commitDone) {
 		mergeErr = m.MergeBranch(projectID, taskID, task)
 		if mergeErr != nil && !MergedDelivered(mergeErr) {
 			logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("final merge failed: %v", mergeErr)
@@ -1183,7 +1218,7 @@ func (m *mergeOrchestrator) commitConflictResolution(projectID, taskID, worktree
 		updatedTask = task
 	}
 
-	res := conflictResolution{task: updatedTask, committed: commitOK, mergeErr: mergeErr, commitDone: commitDone}
+	res := conflictResolution{task: updatedTask, committed: commitOK, mergeErr: mergeErr, commitDone: commitDone, publishes: publishes}
 	if !updatedTask.HasMergeConflict {
 		// The conflict is over, so the click is spent, merge failure included; a task still conflicted keeps
 		// it for the turn that finishes it.

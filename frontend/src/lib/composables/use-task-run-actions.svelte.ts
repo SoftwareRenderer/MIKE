@@ -3,6 +3,7 @@ import { commitAndDone, compactTask, moveTask, stopTask, summarizeTask, updateTa
 import { dialogStore } from '$lib/stores';
 import { commitQueueStore } from '$lib/stores/commit-queue.svelte';
 import { taskIsInFlight } from '$lib/utils/task-utils';
+import type { CommitTarget } from '$lib/utils/commit-target';
 import { t } from '$lib/i18n';
 import type { StreamState } from '$lib/services/stream-state.svelte';
 
@@ -73,6 +74,9 @@ export interface TaskRunActionDeps {
     claimSent: (prompt: string) => void;
     /** scroll follows the transcript to its end. */
     scroll: (force?: boolean) => void;
+    /** What this task's Done click does with its branch. The review bar's button and the commit dialog's
+     * confirm are both worded from this one answer (docs/commit-and-done.md → The push lane). */
+    commitTarget: () => CommitTarget;
     /** onDone reports a Done click that succeeded; the view that owns navigation decides what follows. */
     onDone?: () => void;
 }
@@ -186,11 +190,14 @@ export function useTaskRunActions(deps: TaskRunActionDeps): TaskRunActions {
         const taskId = deps.taskId();
         committing = true;
         try {
-            // The commit message streams from the backend into the dialog.
+            // The commit message streams from the backend into the dialog, which words its own confirm
+            // button from the same answer the review bar's button carries.
+            const target = deps.commitTarget();
             const confirmedMessage = await dialogStore.showCommitDialog({
                 streaming: true,
                 message: '',
-                confirmText: t('chat.review.commitAndDone'),
+                mergeTarget: target.branch,
+                publish: target.publish,
                 cancelText: t('app.cancel'),
                 projectId,
                 taskId,

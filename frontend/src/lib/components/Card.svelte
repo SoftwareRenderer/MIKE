@@ -13,6 +13,7 @@
     import Card from './Card.svelte';
     import { moveTask, stopTask, resumeTask, deleteTask, commitAndDone, getQueuedTaskIds, getQueuedDeleteTaskIds, onQueueChanged } from '$lib/api';
     import { ancestorsOf, mergeQueuedUpdate } from '$lib/utils/task-utils';
+    import { commitTargetFor } from '$lib/utils/commit-target';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { memoryAlertSentences, projectMemoryLimitMB } from '$lib/utils/memory-stats';
     import { effectiveMultiSelectClick, matchesClickBinding, isBrowserLinkClick } from '$lib/utils/keyboard';
@@ -639,10 +640,18 @@
 
     let nextStatus = $derived(getNextStatus());
 
-    // The move control's name and tooltip: entering Done commits first when there is something to commit.
+    // The move control's name and tooltip: entering Done commits first when there is something to commit,
+    // and names the hand-off the click performs — merged into the base branch, or published for a review.
+    const cardCommitTarget = $derived(commitTargetFor(
+        task,
+        appStore.board?.tasks ?? [],
+        appStore.projects.find(p => p.id === projectId),
+    ));
     const cardMoveLabel = $derived(
         nextStatus === 'done' && hasChanges
-            ? t('board.card.commitAndDone')
+            ? cardCommitTarget.publish
+                ? t('board.card.pushBranchAndDone')
+                : t('board.card.mergeIntoAndDone', { branch: cardCommitTarget.branch })
             : t('board.card.moveToAria', { status: statusWord(nextStatus) })
     );
 
@@ -726,7 +735,8 @@
                 const confirmedMessage = await dialogStore.showCommitDialog({
                     streaming: true,
                     message: '',
-                    confirmText: t('board.card.commitAndDone'),
+                    mergeTarget: cardCommitTarget.branch,
+                    publish: cardCommitTarget.publish,
                     cancelText: t('app.cancel'),
                     projectId: thisProjectId,
                     taskId: thisTask.id,

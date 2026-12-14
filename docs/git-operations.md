@@ -489,6 +489,41 @@ Tests: `backend/types/slug_test.go`, `backend/server/handler_fs_test.go`,
 `backend/api/project_test.go`, `backend/extensions/registry_test.go`,
 `backend/exec/executor_test.go` (`TestGenerateBranchName_*`).
 
+## Publishing a task branch: `origin` only, never forced
+
+A project that takes changes through a review publishes a finished task's branch instead of merging it. The
+lane itself is `docs/commit-and-done.md → The push lane`; these are the git rules it must keep.
+
+- **The remote is `origin`, or there is nothing to publish.** `git.RemoteName` is the only name the lane
+  dials. It never adds a remote and never rewrites one, so the operator's own credentials are the only thing
+  that reaches the repository.
+- **No `--force`, and no `--set-upstream`.** `runPush` writes the refspec both ways —
+  `refs/heads/<task>:refs/heads/<task>` — so the branch lands under the name the person will look for. A
+  remote that already holds a different commit under that name refuses the push, and the refusal is what the
+  person reads.
+- **The catch-up fetch is bounded, and a failed one is not a refusal.** `fetchBaseBranch` runs one
+  `git fetch origin +refs/heads/<base>:refs/remotes/origin/<base>` under `pushFetchTimeout`, and `runPush`
+  runs under `pushTimeout`. A cancelled context is what kills the child; `git.GitWaitDelay` only closes its
+  pipes. Neither call rides a request's context, because the same code runs at the end of a turn.
+- **git's own words are the diagnosis, kept in two sizes.** A refused push is logged in full and answered
+  with `subproc.Summarize(out, subproc.AnswerMax)`, because the repository is the person's and the remote
+  said why.
+- **The address a project publishes to is read, never guessed.** `git.OriginRemote`
+  (`backend/git/remote.go`) parses `git remote get-url origin` in every spelling a clone may carry. Any
+  userinfo in the address is dropped there, so `Remote.String` and
+  `GET /api/projects/{projectID}/git/remote` cannot repeat a credential someone wrote into a clone URL.
+- **The stored credential has one destination, and the origin names it.** `git.Remote.APIBase` answers a
+  GitHub server and nothing else: `https://api.github.com` for `github.com`, and `https://<instance>.ghe.com/api/v3`
+  for a GitHub Enterprise Cloud Server whose clone host carries one label before `.ghe.com`. A name that only
+  ends in that suffix, or holds it, is not a server. The token is spent at the answered address and nowhere
+  else, through `httputil.DoOutbound` with redirects refused, and only to open the draft it was asked for. An
+  opener handed no address refuses the call instead of picking one. A server at a private address is refused
+  by that client, and the thread carries its reason.
+
+Tests: `backend/exec/push_test.go` stages a local bare repository as `origin`, and
+`backend/git/remote_test.go` covers every clone form including the credential written into the URL
+(`go test ./backend/exec/ -run 'Push|MergeBranch' && go test ./backend/git/ -run Remote`).
+
 ## Which git calls carry a context
 
 `git.GitWaitDelay` is the `cmd.WaitDelay` every constructor sets. What it buys is specific: after a child is
@@ -500,7 +535,9 @@ to the completion of the TCP timeout, not of MIKE's patience.
 A cancelled context therefore exists only where a caller has something worth cancelling: `git clone`
 (`CloneContext`, on the request context, so closing the tab stops it), pull/push (`handleGitRemote`, which
 used to hold the per-project mutex for the full ssh timeout), and the extension install's
-`clone`/`checkout`/`rev-parse`. `HandleFetch` joins that list with a deadline of its own (`gitFetchTimeout`):
+`clone`/`checkout`/`rev-parse`. The task branch's catch-up fetch and push (`fetchBaseBranch` and `runPush` in
+`backend/exec/push.go`) join that list, each under its own timeout: the same code runs at the end of a turn,
+where no request is waiting. `HandleFetch` joins that list with a deadline of its own (`gitFetchTimeout`):
 nothing in front of it waits on a click. The other ~60 local git call sites behind the three helpers (`Run`,
 `gitRun`, `gitRunInGitDir`) are deliberately context-less: they run against a local repository, and
 threading a context through them buys nothing at the sites that never block on a network.

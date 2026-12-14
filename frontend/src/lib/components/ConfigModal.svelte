@@ -89,12 +89,16 @@
     let commitAssistedBy = $state(false);
     // The open project's own Assisted-by line; blank asks for the server's default.
     let commitAssistedByLine = $state('');
-    // The open project's own commit identity, seeded from its row. The half nobody typed is the server's
-    // identity answering, so it is written only when it moved.
     // The open project's own commit identity, seeded from its row. A blank half is the server's
     // identity answering, so only a half that moved is written.
     let gitAuthorName = $state('');
     let gitAuthorEmail = $state('');
+    // How a finished task's work leaves this project's repository, and the draft that may follow a published
+    // branch. The token is typed here and written once: a row only ever says whether one is stored.
+    let pushInsteadOfMerge = $state(false);
+    let githubDraftPR = $state(false);
+    let githubToken = $state('');
+    let githubTokenSet = $state(false);
     // Bumped when a Save writes an identity half, so the fields preview the row as saved.
     let identityRevision = $state(0);
     // The MCP registry and this project's opt-in list. Both are edited here rather than in the tab: the
@@ -261,6 +265,12 @@
             commitAssistedByLine = appStore.selectedProject?.commit_assisted_by_line ?? '';
             gitAuthorName = appStore.selectedProject?.git_author_name ?? '';
             gitAuthorEmail = appStore.selectedProject?.git_author_email ?? '';
+            pushInsteadOfMerge = appStore.selectedProject?.push_instead_of_merge === true;
+            githubDraftPR = appStore.selectedProject?.github_draft_pr === true;
+            githubTokenSet = appStore.selectedProject?.github_token_set === true;
+            // A stored token is never read back into the field, and one typed for a project nobody saved
+            // must not follow the next row.
+            githubToken = '';
             mcpServers = buildMCPServers(config);
             projectMCPOpts = [...(appStore.selectedProject?.mcp_server_ids || [])];
             providers = buildProviders(config);
@@ -563,13 +573,22 @@
         const emailChanged = authorEmail !== (row.git_author_email ?? '');
         const chosen = projectMCPServerIDs(config, projectMCPOpts);
         const mcpChanged = !sameIds(chosen, row.mcp_server_ids || []);
-        if (!assistedBy && !lineChanged && !nameChanged && !emailChanged && !mcpChanged) return;
+        const pushMode = pushInsteadOfMerge !== (row.push_instead_of_merge === true);
+        const draftPR = githubDraftPR !== (row.github_draft_pr === true);
+        // Blank means "keep the stored one", so a token is never compared: only text the person typed is sent.
+        const token = githubToken.trim();
+        const tokenWritten = token !== '';
+        if (!assistedBy && !lineChanged && !nameChanged && !emailChanged && !mcpChanged
+            && !pushMode && !draftPR && !tokenWritten) return;
         const updates: ProjectUpdates = {};
         if (assistedBy) updates.commit_assisted_by = commitAssistedBy;
         if (lineChanged) updates.commit_assisted_by_line = assistedByLine;
         if (nameChanged) updates.git_author_name = authorName;
         if (emailChanged) updates.git_author_email = authorEmail;
         if (mcpChanged) updates.mcp_server_ids = chosen;
+        if (pushMode) updates.push_instead_of_merge = pushInsteadOfMerge;
+        if (draftPR) updates.github_draft_pr = githubDraftPR;
+        if (tokenWritten) updates.github_token = token;
         await updateProject(row.id, updates);
         // The offline queue answers with a partial row, so the stored row is patched rather than replaced.
         const patched = { ...row };
@@ -578,9 +597,17 @@
         if (nameChanged) patched.git_author_name = authorName;
         if (emailChanged) patched.git_author_email = authorEmail;
         if (mcpChanged) patched.mcp_server_ids = chosen;
+        if (pushMode) patched.push_instead_of_merge = pushInsteadOfMerge;
+        if (draftPR) patched.github_draft_pr = githubDraftPR;
+        if (tokenWritten) patched.github_token_set = true;
         appStore.projects = appStore.projects.map(p => (p.id === row.id ? patched : p));
         if (appStore.selectedProject?.id === row.id) appStore.selectedProject = patched;
         if (nameChanged || emailChanged) identityRevision++;
+        // The field is an entry, not a mirror: what was written is not shown again, only that something is.
+        if (tokenWritten) {
+            githubToken = '';
+            githubTokenSet = true;
+        }
     }
 
     /** sameIds compares two id lists without regard to order: two saves of one selection read as
@@ -1021,6 +1048,10 @@
                 bind:commitAssistedByLine
                 bind:gitAuthorName
                 bind:gitAuthorEmail
+                bind:pushInsteadOfMerge
+                bind:githubDraftPR
+                bind:githubToken
+                githubTokenSet={githubTokenSet}
                 bind:mcpServerIDs={projectMCPOpts}
                 mcpOptions={selectableMCPServers(config)}
                 projectName={appStore.selectedProject.name}

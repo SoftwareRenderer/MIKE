@@ -47,8 +47,8 @@ func (s *Store) CreateProject(p *types.Project) error {
 		assistedBy = 1 // the trailer is stored only where a person asked for it
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Path, ptrStr(p.OriginBranch), B2I(p.SandboxEnabled), B2I(p.SandboxNetworkIsolation), ptrStr(p.SandboxImage), ptrStr(p.SandboxDockerfilePath), ptrStr(p.SandboxBuildContext), p.SandboxMemoryLimit, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, assistedBy, ptrStr(p.CommitAssistedByLine), mcpIDsJSON, ptrStr(p.GitAuthorName), ptrStr(p.GitAuthorEmail), B2I(p.Cloned), B2I(p.Initialized), p.CreatedAt.Format(time.RFC3339), p.UpdatedAt.Format(time.RFC3339),
+		`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.Path, ptrStr(p.OriginBranch), B2I(p.SandboxEnabled), B2I(p.SandboxNetworkIsolation), ptrStr(p.SandboxImage), ptrStr(p.SandboxDockerfilePath), ptrStr(p.SandboxBuildContext), p.SandboxMemoryLimit, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, assistedBy, ptrStr(p.CommitAssistedByLine), mcpIDsJSON, ptrStr(p.GitAuthorName), ptrStr(p.GitAuthorEmail), B2I(p.Cloned), B2I(p.Initialized), B2I(p.PushInsteadOfMerge), B2I(p.GithubDraftPR), "", p.CreatedAt.Format(time.RFC3339), p.UpdatedAt.Format(time.RFC3339),
 	)
 	return err
 }
@@ -56,16 +56,16 @@ func (s *Store) CreateProject(p *types.Project) error {
 // projectColumns lists the projects table columns in the exact order scanProject
 // reads them. The two must stay in step: a SELECT built from anything else scans
 // wrong values without failing.
-const projectColumns = `id, name, path, origin_branch, sandbox_enabled, sandbox_network_isolation, sandbox_image, sandbox_dockerfile_path, sandbox_build_context, sandbox_memory_limit, sandbox_forward_ports, sandbox_mounts, sandbox_envs, sandbox_capabilities, commit_assisted_by, commit_assisted_by_line, mcp_server_ids, git_author_name, git_author_email, cloned, initialized, created_at, updated_at`
+const projectColumns = `id, name, path, origin_branch, sandbox_enabled, sandbox_network_isolation, sandbox_image, sandbox_dockerfile_path, sandbox_build_context, sandbox_memory_limit, sandbox_forward_ports, sandbox_mounts, sandbox_envs, sandbox_capabilities, commit_assisted_by, commit_assisted_by_line, mcp_server_ids, git_author_name, git_author_email, cloned, initialized, push_instead_of_merge, github_draft_pr, github_token, created_at, updated_at`
 
 // scanProject reads one project row from either a *sql.Row or an *sql.Rows cursor
 // and applies the column conventions (NULL-able text columns collapse to "",
 // 0/1 integers to bools, JSON columns unmarshal best-effort).
 func scanProject(s scanner, p *types.Project) error {
-	var originBranch, sandboxImage, sandboxDockerfilePath, buildContext, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, mcpIDsJSON, gitAuthorName, gitAuthorEmail, commitAssistedByLine sql.NullString
-	var sandboxEnabled, sandboxNetworkIsolation, commitAssistedBy, cloned, initialized int
+	var originBranch, sandboxImage, sandboxDockerfilePath, buildContext, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, mcpIDsJSON, gitAuthorName, gitAuthorEmail, commitAssistedByLine, githubToken sql.NullString
+	var sandboxEnabled, sandboxNetworkIsolation, commitAssistedBy, cloned, initialized, pushInsteadOfMerge, githubDraftPR int
 	var createdAt, updatedAt string
-	if err := s.Scan(&p.ID, &p.Name, &p.Path, &originBranch, &sandboxEnabled, &sandboxNetworkIsolation, &sandboxImage, &sandboxDockerfilePath, &buildContext, &p.SandboxMemoryLimit, &forwardPortsJSON, &mountsJSON, &envsJSON, &capsJSON, &commitAssistedBy, &commitAssistedByLine, &mcpIDsJSON, &gitAuthorName, &gitAuthorEmail, &cloned, &initialized, &createdAt, &updatedAt); err != nil {
+	if err := s.Scan(&p.ID, &p.Name, &p.Path, &originBranch, &sandboxEnabled, &sandboxNetworkIsolation, &sandboxImage, &sandboxDockerfilePath, &buildContext, &p.SandboxMemoryLimit, &forwardPortsJSON, &mountsJSON, &envsJSON, &capsJSON, &commitAssistedBy, &commitAssistedByLine, &mcpIDsJSON, &gitAuthorName, &gitAuthorEmail, &cloned, &initialized, &pushInsteadOfMerge, &githubDraftPR, &githubToken, &createdAt, &updatedAt); err != nil {
 		return err
 	}
 	p.OriginBranch = originBranch.String
@@ -73,6 +73,10 @@ func scanProject(s scanner, p *types.Project) error {
 	p.SandboxNetworkIsolation = I2B(sandboxNetworkIsolation)
 	p.Cloned = I2B(cloned)
 	p.Initialized = I2B(initialized)
+	p.PushInsteadOfMerge = I2B(pushInsteadOfMerge)
+	p.GithubDraftPR = I2B(githubDraftPR)
+	// The sealed text answers one question here and is dropped: only ProjectSecrets opens a token.
+	p.GithubTokenSet = githubToken.String != ""
 	assistedBy := I2B(commitAssistedBy)
 	p.CommitAssistedBy = &assistedBy
 	p.SandboxImage = sandboxImage.String
@@ -246,6 +250,17 @@ func (s *Store) UpdateProjectGitAuthorEmail(id, email string) error {
 // slice means "this project enables nothing" rather than "leave what is stored alone".
 func (s *Store) UpdateProjectMCPServerIDs(id string, ids []string) error {
 	return s.updateProjectColumn(id, "mcp_server_ids", marshalColumnJSON(ids))
+}
+
+// UpdateProjectPushInsteadOfMerge sets whether this project publishes a finished task's branch instead of
+// merging it into the base branch.
+func (s *Store) UpdateProjectPushInsteadOfMerge(id string, enabled bool) error {
+	return s.updateProjectColumn(id, "push_instead_of_merge", B2I(enabled))
+}
+
+// UpdateProjectGithubDraftPR sets whether a pushed branch also becomes a draft pull request.
+func (s *Store) UpdateProjectGithubDraftPR(id string, enabled bool) error {
+	return s.updateProjectColumn(id, "github_draft_pr", B2I(enabled))
 }
 
 func (s *Store) DeleteProject(id string) error {

@@ -6,6 +6,7 @@
     import commitPushIcon from '$lib/assets/icons/commit-push.svg?raw';
     import ModelSelector from './ModelSelector.svelte';
     import { isTaskPaused } from '$lib/utils/execution-state';
+    import type { CommitTarget } from '$lib/utils/commit-target';
     import { t } from '$lib/i18n';
 
     let {
@@ -18,6 +19,7 @@
         isStarting,
         isCommitting,
         hasStagedChanges,
+        commitTarget,
         queueStatus,
         providers,
         selectedModel,
@@ -44,6 +46,9 @@
         isStarting: boolean;
         isCommitting: boolean;
         hasStagedChanges: boolean;
+        /** What this task's Done click does with its branch, resolved by the screen the same way the server
+         * decides (docs/commit-and-done.md → The push lane). The commit button is worded from it. */
+        commitTarget: CommitTarget;
         queueStatus: string | null;
         providers: Provider[];
         selectedModel: string;
@@ -66,6 +71,17 @@
     // where it left off, and Backlog sends it back with its branch and worktree intact. A fork stops the
     // run it branches from, so mid-handoff that stop is not a question waiting for a second start.
     let isPaused = $derived(isTaskPaused(taskExecutionState) && !startingTurn && !generating);
+
+    let commitLabel = $derived(
+        commitTarget.publish
+            ? t('chat.review.pushBranchAndDone')
+            : t('chat.review.mergeIntoAndDone', { branch: commitTarget.branch }),
+    );
+    let commitTip = $derived(
+        commitTarget.publish
+            ? t('chat.review.pushBranchAndDoneTip')
+            : t('chat.review.mergeIntoAndDoneTip', { branch: commitTarget.branch }),
+    );
 </script>
 
 <!-- The four bars below share one stylesheet rule and are told apart by `data-bar`, which is what a reader
@@ -141,14 +157,14 @@
                 {/if}
             </button>
         {:else if hasStagedChanges}
-            <button class="btn-commit-done btn-commit-and-done" onclick={onCommitAndDone} disabled={isCommitting} title={t('chat.review.commitAndDoneTip')}>
+            <button class="btn-commit-done btn-commit-and-done" onclick={onCommitAndDone} disabled={isCommitting} title={commitTip}>
                 {#if queueStatus === 'queued'}
                     <Spinner decorative /> {t('chat.review.inQueue')}
                 {:else if queueStatus === 'processing' || isCommitting}
                     <Spinner decorative /> {t('chat.review.committing')}
                 {:else}
                     <Icon src={commitPushIcon} color="currentColor" width={14} height={14} />
-                    {t('chat.review.commitAndDone')}
+                    {commitLabel}
                 {/if}
             </button>
         {:else}

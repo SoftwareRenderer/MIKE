@@ -58,6 +58,13 @@ type UpdateProjectRequest struct {
 	// MCPServerIDs is this project's MCP opt-in list. A pointer because a partial update must tell
 	// "leave it alone" from "enable nothing"; the list is written whole either way.
 	MCPServerIDs *[]string `json:"mcp_server_ids,omitzero"`
+	// The project's own answers about how a finished task's branch leaves the repository; types.Project
+	// states what they mean.
+	PushInsteadOfMerge *bool `json:"push_instead_of_merge,omitzero"`
+	GithubDraftPR      *bool `json:"github_draft_pr,omitzero"`
+	// GithubToken is write-only: an absent key leaves the stored token alone, the empty string clears it,
+	// and a read answers github_token_set and never this.
+	GithubToken *string `json:"github_token,omitzero"`
 }
 
 // GitCheckoutRequest is the request body for git checkout.

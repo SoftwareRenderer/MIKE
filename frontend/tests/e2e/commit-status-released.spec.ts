@@ -46,7 +46,7 @@ test('a commit made on the board leaves the review bar\'s commit button idle', a
   // Click the commit on the CARD, not in the chat: the chat clears the project's commit slot when its own
   // request returns, the card does not. A slot nobody released draws the spinner below.
   const cardCommit = page.locator('.card', { hasText: title })
-    .getByRole('button', { name: 'Commit and move to done' });
+    .getByRole('button', { name: /and move to Done$/ });
   await expect(cardCommit).toBeVisible({ timeout: 20000 });
   await cardCommit.click({ force: true });
 
@@ -71,7 +71,8 @@ test('a commit made on the board leaves the review bar\'s commit button idle', a
 
   const commitButton = page.locator('.chat-review-bar[data-bar="review"] .btn-commit-and-done');
   await expect(commitButton).toBeVisible({ timeout: 20000 });
+  // The sentence names the branch it hands the work to, so only its tail is fixed.
   await expect(commitButton,
     'the review bar is stuck on "Committing…": the project\'s commit slot was never released').toHaveText(
-    'Commit and move to Done');
+    /and move to Done$/);
 });
