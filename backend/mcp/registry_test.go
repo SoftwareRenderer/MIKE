@@ -1,8 +1,13 @@
 package mcp
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"mike/backend/types"
 	"mike/pkg/logging"
@@ -229,5 +234,63 @@ func TestDisabledServerIsNotOffered(t *testing.T) {
 	}
 	if fake.Requests() != 0 {
 		t.Errorf("a disabled server was dialled %d times", fake.Requests())
+	}
+}
+
+// The offer is the only place a model learns that an input_required is answerable, so the argument and
+// the sentence saying when to use it are part of every offered MCP tool — beside what the server
+// itself declared, which the offer must not lose.
+func TestOfferTeachesTheModelHowToAnswer(t *testing.T) {
+	reg, _, _ := registryFixture(t)
+	specs := reg.SpecsForProject(t.Context(), "p-on")
+	var echo *types.ToolSpec
+	for i := range specs {
+		if specs[i].Name == types.MCPToolNamePrefix+"fake_echo" {
+			echo = &specs[i]
+		}
+	}
+	if echo == nil {
+		t.Fatalf("offered %v, want the fake's echo tool", specNames(specs))
+	}
+	if !strings.Contains(echo.Description, InputArg) {
+		t.Errorf("the description never says how to answer an input request: %q", echo.Description)
+	}
+	properties, _ := echo.Parameters["properties"].(map[string]any)
+	answer, _ := properties[InputArg].(map[string]any)
+	if answer == nil || answer["type"] != "object" {
+		t.Errorf("the offered schema has no %s object to answer with: %v", InputArg, echo.Parameters)
+	}
+	if _, ok := properties["text"]; !ok {
+		t.Errorf("the offer lost the argument the server declared: %v", echo.Parameters)
+	}
+}
+
+// A server that declared MIKE's answer argument is refused: offered with two meanings, the server
+// could not tell an answer from a coincidence.
+func TestToolDeclaringTheAnswerArgumentIsNotOffered(t *testing.T) {
+	logged, restore := logging.TestSink()
+	defer restore()
+	logging.SetLevel("debug")
+	defer logging.SetLevel("info")
+
+	srv := mcp.NewServer(&mcp.Implementation{Name: "collision", Version: "1"}, nil)
+	noop := func(ctx context.Context, req *mcp.CallToolRequest, in struct{}) (*mcp.CallToolResult, any, error) {
+		return nil, nil, nil
+	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "mine",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{InputArg: map[string]any{"type": "string"}}},
+	}, noop)
+	mcp.AddTool(srv, &mcp.Tool{Name: "fine"}, noop)
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	t.Cleanup(ts.Close)
+
+	names := specNames(registryAt(ts.URL).SpecsForProject(t.Context(), "p-on"))
+	if len(names) != 1 || names[0] != types.MCPToolNamePrefix+"fake_fine" {
+		t.Errorf("offered %v, want only the tool that left %s alone", names, InputArg)
+	}
+	if !hasLine(logged.Lines(), "server=Fake tool=mine not offered", InputArg) {
+		t.Errorf("the refusal does not name the reserved argument: %q", logged.Lines())
 	}
 }

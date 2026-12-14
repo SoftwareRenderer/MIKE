@@ -41,6 +41,9 @@ type toolRunner struct {
 	extTools func() *extensions.ToolRegistry
 	// A func value for the same reason: the tool call must see the registry the offer sees.
 	mcpTools func() *mcp.Registry
+	// What an MCP server asked a person for. It lives on the executor because the call that answers a
+	// question may arrive on a later turn.
+	serverInput *serverInputCache
 	// A func value so a test here needs no network. The policy is tested in backend/extensions.
 	egress egressFunc
 	// One entry per name in types.CoreToolNames(); TestEveryDeclaredToolIsDispatched is what fails
@@ -63,6 +66,7 @@ func (te *TaskExecutor) newToolRunner() *toolRunner {
 		storeTask:    te.storeTask,
 		extTools:     func() *extensions.ToolRegistry { return te.extTools },
 		mcpTools:     func() *mcp.Registry { return te.mcpReg },
+		serverInput:  &te.mcpInput,
 		egress:       extensions.Egress,
 	}
 	r.handlers = map[string]toolHandler{
@@ -83,12 +87,19 @@ func (te *TaskExecutor) newToolRunner() *toolRunner {
 	return r
 }
 
-// run dispatches a tool call. Sandbox callbacks come from state; when they are nil the task's
-// project runs without a sandbox and the tool call works on the host, and a sandboxed task with no
-// callbacks is refused instead (toolEnv.hostGuard). ctx cancels long-running tools (bash) when the
-// task stops, and outputCallback, if non-nil, receives incremental output from the streaming tools.
-func (r *toolRunner) run(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool) {
+// run dispatches one tool call and reports the question an MCP server asked, if it asked one. Sandbox
+// callbacks come from state; when they are nil the task's project runs without a sandbox and the tool
+// call works on the host, and a sandboxed task with no callbacks is refused instead
+// (toolEnv.hostGuard). ctx cancels long-running tools (bash) when the task stops, and outputCallback,
+// if non-nil, receives incremental output from the streaming tools.
+func (r *toolRunner) run(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool, *mcpAsk) {
 	env := newToolEnv(state, worktreePath, task, outputCallback)
+	result, success := r.dispatch(ctx, name, args, env)
+	return result, success, env.mcpAsk
+}
+
+// dispatch runs one call through the owner of its name.
+func (r *toolRunner) dispatch(ctx context.Context, name string, args map[string]any, env *toolEnv) (string, bool) {
 	handler, ok := r.handlers[name]
 	if !ok {
 		// The reserved prefix decides which owner a name belongs to, so a name that reads as MCP never
@@ -100,6 +111,12 @@ func (r *toolRunner) run(ctx context.Context, name string, args map[string]any, 
 		return r.runContributedTool(ctx, name, args, env)
 	}
 	return handler(ctx, args, env)
+}
+
+// unknownTool is what a call answers with when no owner claims its name.
+func unknownTool(name string) string {
+	// The same wording a core tool uses for an unknown name.
+	return fmt.Sprintf("Unknown tool: %s", name)
 }
 
 // failed is how a tool call that did not succeed answers. The message is the whole answer: a failed
@@ -145,6 +162,9 @@ type toolEnv struct {
 	// output receives incremental output from a streaming tool; nil when nobody is watching.
 	output func(toolID string, text string)
 	sb     sandboxState
+	// mcpAsk is set by an MCP call the server would not run until a person answers it. The turn settles
+	// it as a question, not a failure.
+	mcpAsk *mcpAsk
 }
 
 // newToolEnv takes the one snapshot every callback the call then uses comes from.

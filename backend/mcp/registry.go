@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -122,15 +123,91 @@ func (r *Registry) Probe(ctx context.Context, server types.MCPServer) ([]Tool, i
 	return tools, dropped, err
 }
 
-// Call runs one offered tool for a project and returns its answer, already capped. It sits on the
-// registry so the identity a server sees is the one MIKE was built with.
-func (r *Registry) Call(ctx context.Context, tool OfferedTool, args map[string]any) (string, error) {
+// InputArg is MIKE's own argument on every offered MCP tool: the answers to a server's input requests,
+// keyed by the keys that server named. Registry.run strips it before dialling, so a server is dialled
+// with only the arguments it listed a schema for.
+const InputArg = "_mcp_input"
+
+// inputAnswerHint is the half of the offer that makes an input_required answerable: a model never told
+// where the answer goes back will not use it.
+const inputAnswerHint = " If the server answers that it needs more information before it can run, ask the operator for it and call this tool again with the same arguments plus " + InputArg + " holding your answers, keyed by the request names the server gave."
+
+// offeredSpec is the tool as a model is handed it: the server's own description and schema, with the
+// answer argument added. A server that declared that argument itself is refused — its meaning and MIKE's
+// would be indistinguishable on the wire. The copies keep the cached listing's own maps untouched.
+func offeredSpec(server types.MCPServer, tool Tool) (types.ToolSpec, bool) {
+	parameters := make(map[string]any, len(tool.Parameters)+1)
+	maps.Copy(parameters, tool.Parameters)
+	properties, _ := parameters["properties"].(map[string]any)
+	if _, taken := properties[InputArg]; taken {
+		report(server, tool.Name, "it declares "+InputArg+", which MIKE reserves for the answer to an input request")
+		return types.ToolSpec{}, false
+	}
+	declared := make(map[string]any, len(properties)+1)
+	maps.Copy(declared, properties)
+	declared[InputArg] = map[string]any{
+		"type":                 "object",
+		"description":          "Answers to the input the server asked for, keyed by the request names it gave.",
+		"additionalProperties": map[string]any{},
+	}
+	parameters["properties"] = declared
+
+	return types.ToolSpec{
+		Name:        offeredName(server.Name, tool.Name),
+		DisplayName: displayName(server, tool),
+		Description: tool.Description + inputAnswerHint,
+		Parameters:  parameters,
+	}, true
+}
+
+// withoutInputArg is the server's arguments alone. A server that declared additionalProperties: false
+// would be right to refuse MIKE's own argument.
+func withoutInputArg(args map[string]any) map[string]any {
+	if _, ok := args[InputArg]; !ok {
+		return args
+	}
+	kept := make(map[string]any, len(args))
+	for key, value := range args {
+		if key != InputArg {
+			kept[key] = value
+		}
+	}
+	return kept
+}
+
+// Call runs one offered tool and returns either its answer, already capped, or what the server still
+// needs before it will produce one. It sits on the registry so the identity a server sees is the one
+// MIKE was built with.
+func (r *Registry) Call(ctx context.Context, tool OfferedTool, args map[string]any) (*CallResult, error) {
+	return r.run(ctx, tool, args, nil, "")
+}
+
+// Answer runs a held call again. content holds the person's answer to each request under that request's
+// own key, and the state the server returned travels back unchanged.
+func (r *Registry) Answer(ctx context.Context, tool OfferedTool, args map[string]any, pending *PendingInput, content map[string]map[string]any) (*CallResult, error) {
+	return r.run(ctx, tool, args, acceptedAnswers(pending, content), pending.State)
+}
+
+// Decline answers every request of an input_required with a refusal, so the server ends the call on its
+// own terms and the tool resolves instead of hanging.
+func (r *Registry) Decline(ctx context.Context, tool OfferedTool, args map[string]any, pending *PendingInput) (*CallResult, error) {
+	return r.run(ctx, tool, args, refusedAnswers(pending, actionDecline), pending.State)
+}
+
+// Cancel answers every request of an input_required the way a dismissed request reads to a server. It
+// is the operator's choice, not MIKE's: elicitation offers accept, decline and cancel, and a server
+// decides what to do next from which one it heard.
+func (r *Registry) Cancel(ctx context.Context, tool OfferedTool, args map[string]any, pending *PendingInput) (*CallResult, error) {
+	return r.run(ctx, tool, args, refusedAnswers(pending, actionCancel), pending.State)
+}
+
+func (r *Registry) run(ctx context.Context, tool OfferedTool, args map[string]any, responses InputResponses, state string) (*CallResult, error) {
 	session, err := connect(ctx, tool.Server, r.id)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer session.close()
-	return session.call(ctx, tool.Tool, args)
+	return session.call(ctx, tool.Tool, withoutInputArg(args), responses, state)
 }
 
 // toolsForProject is the one path both the offer and the lookup take, so the two cannot disagree
@@ -178,17 +255,12 @@ func (r *Registry) toolsForProject(ctx context.Context, projectID string) []Offe
 				report(server, tool.Name, "another enabled server already offers this name")
 				continue
 			}
+			spec, ok := offeredSpec(server, tool)
+			if !ok {
+				continue
+			}
 			taken[name] = true
-			out = append(out, OfferedTool{
-				Spec: types.ToolSpec{
-					Name:        name,
-					DisplayName: displayName(server, tool),
-					Description: tool.Description,
-					Parameters:  tool.Parameters,
-				},
-				Server: server,
-				Tool:   tool.Name,
-			})
+			out = append(out, OfferedTool{Spec: spec, Server: server, Tool: tool.Name})
 		}
 	}
 	return out
