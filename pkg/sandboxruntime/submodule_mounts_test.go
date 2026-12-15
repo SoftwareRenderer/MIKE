@@ -114,13 +114,13 @@ func TestValidateSubmodulePathRefusesWhatBindMountSpecCannotCarry(t *testing.T) 
 		"vendor/lib\n", "vendor$(id)", "vendor/lib;rm", "vendor/ lib",
 	}
 	for _, p := range bad {
-		if err := ValidateSubmodulePath(p); err == nil {
-			t.Errorf("ValidateSubmodulePath(%q) accepted a path that must not reach a mount spec", p)
+		if err := validateSubmodulePath(p); err == nil {
+			t.Errorf("validateSubmodulePath(%q) accepted a path that must not reach a mount spec", p)
 		}
 	}
 	for _, p := range []string{"lib", "vendor/lib", "a/b/c/d", "vendor-1.0/lib_x", ".hidden/lib"} {
-		if err := ValidateSubmodulePath(p); err != nil {
-			t.Errorf("ValidateSubmodulePath(%q): %v", p, err)
+		if err := validateSubmodulePath(p); err != nil {
+			t.Errorf("validateSubmodulePath(%q): %v", p, err)
 		}
 	}
 }

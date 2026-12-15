@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -31,7 +32,7 @@ func toolParams[T any](req *protocol.Request, name string, pathOf func(*T) strin
 		return p, fmt.Errorf("parse %s params: %w", name, err)
 	}
 	if pathOf(&p) == "" {
-		return p, fmt.Errorf("path is required")
+		return p, errors.New("path is required")
 	}
 	return p, nil
 }
@@ -63,7 +64,9 @@ type bashProc struct {
 }
 
 // kill stops the whole process group of the command. The reaped guard is the business of this
-// caller; procterm.KillGroup() holds why.
+// caller; procterm.KillGroup() holds why. Its error is dropped because the decision is already made:
+// KillGroup falls back to the direct child, and procterm.Drain bounds the output whether the signal
+// landed or not.
 func (bp *bashProc) kill() {
 	if bp.cmd == nil {
 		return
@@ -107,9 +110,12 @@ func (h *handler) recoverPanic(out io.Writer, msgID uint32) {
 }
 
 // errHandlerClosed is what writeFrame() returns once the handler is closed.
-var errHandlerClosed = fmt.Errorf("handler closed")
+var errHandlerClosed = errors.New("handler closed")
 
-// writeFrame sends one frame to out under the write lock.
+// writeFrame sends one frame to out under the write lock. A caller that has nothing left to do when the
+// write fails discards the error: these pipes are the only channel to the host, so one failed write means
+// every later one fails the same way, and the host ends the task when its read loop sees the EOF. A
+// caller that does have a decision to make — handleBash, which answers the request — returns it instead.
 func (h *handler) writeFrame(out io.Writer, frame *protocol.Frame) error {
 	h.writeMu.Lock()
 	defer h.writeMu.Unlock()
@@ -142,7 +148,7 @@ func (h *handler) handleConn(in io.Reader, out io.Writer) error {
 	for {
 		frame, err := protocol.ReadFrame(in)
 		if err != nil {
-			if err == io.EOF || err == io.ErrUnexpectedEOF {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return nil // clean disconnect
 			}
 			return fmt.Errorf("read frame: %w", err)

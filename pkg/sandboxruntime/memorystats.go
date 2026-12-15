@@ -33,16 +33,16 @@ type MemoryUsage interface {
 	Forget(containerName string)
 }
 
-// NoMemory answers "no data" for a manager with no tracker; a container is removed regardless.
-type NoMemory struct{}
+// noMemory answers "no data" for a manager with no tracker; a container is removed regardless.
+type noMemory struct{}
 
-func (NoMemory) Usage(string) MemoryUsageMB { return MemoryUsageMB{} }
-func (NoMemory) Forget(string)              {}
+func (noMemory) Usage(string) MemoryUsageMB { return MemoryUsageMB{} }
+func (noMemory) Forget(string)              {}
 
-// MemoryOrDefault answers the tracker to use: the one given, or NoMemory when there is none.
+// MemoryOrDefault answers the tracker to use: the one given, or noMemory when there is none.
 func MemoryOrDefault(tracker MemoryUsage) MemoryUsage {
 	if tracker == nil {
-		return NoMemory{}
+		return noMemory{}
 	}
 	return tracker
 }

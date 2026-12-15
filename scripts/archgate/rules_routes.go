@@ -7,6 +7,7 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -723,7 +724,7 @@ func goEvents(root string) (map[string]loc, error) {
 func frontendTypeStrings(root string) (map[string]bool, error) {
 	dir := filepath.Join(root, "frontend", "src")
 	if _, err := os.Stat(dir); err != nil {
-		return nil, fmt.Errorf("cannot read frontend/src")
+		return nil, errors.New("cannot read frontend/src")
 	}
 	out := map[string]bool{}
 	reStr := regexp.MustCompile(`["']([a-z][a-z0-9_]{2,})["']`)
@@ -757,7 +758,7 @@ func frontendTypeStrings(root string) (map[string]bool, error) {
 		return nil, err
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("frontend/src yielded no strings — the matcher is wrong")
+		return nil, errors.New("frontend/src yielded no strings — the matcher is wrong")
 	}
 	return out, nil
 }

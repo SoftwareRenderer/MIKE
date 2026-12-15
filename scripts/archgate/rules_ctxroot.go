@@ -17,6 +17,7 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -47,7 +48,7 @@ func scanContextRoots(root string) ([]Finding, int, error) {
 			}
 			classified[parts[0]+"|"+parts[1]] = parts[2]
 		}
-	} else if !os.IsNotExist(err) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, 0, err
 	}
 
