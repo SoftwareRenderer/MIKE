@@ -223,16 +223,23 @@ func (s *Service) verifyPrepared(p PreparedInfo) error {
 	return nil
 }
 
-// clearPrepared forgets a downloaded release and removes it from disk.
-func (s *Service) clearPrepared() {
-	os.RemoveAll(s.preparedDir())
-	s.mu.Lock()
-	cleared := s.state.PreparedVersion != ""
+// clearPreparedState drops the five prepared fields from the state row. Every path that forgets a
+// downloaded release goes through here, so none can leave a digest or a byte count beside an empty
+// version. The caller holds s.mu; removing the archive from disk is clearPrepared's, not this.
+func (s *Service) clearPreparedState() {
 	s.state.PreparedVersion = ""
 	s.state.PreparedSHA256 = ""
 	s.state.PreparedBytes = 0
 	s.state.PreparedFiles = 0
 	s.state.PreparedAt = ""
+}
+
+// clearPrepared forgets a downloaded release and removes it from disk.
+func (s *Service) clearPrepared() {
+	os.RemoveAll(s.preparedDir())
+	s.mu.Lock()
+	cleared := s.state.PreparedVersion != ""
+	s.clearPreparedState()
 	s.mu.Unlock()
 	if cleared {
 		s.persist()

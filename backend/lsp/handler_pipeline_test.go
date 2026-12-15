@@ -260,16 +260,6 @@ func methodOf(msg jsontext.Value) string {
 	return envelope.Method
 }
 
-func sendHoverWithID(t *testing.T, c *testClient, id int) {
-	t.Helper()
-	c.sendLSP(t, map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"method":  "textDocument/hover",
-		"params":  map[string]any{"textDocument": map[string]any{"uri": "file:///main.go"}},
-	})
-}
-
 func sendDidOpen(t *testing.T, c *testClient) {
 	t.Helper()
 	c.sendLSP(t, map[string]any{
@@ -301,7 +291,7 @@ func TestASlowRequestDoesNotHoldTheSocketBehindIt(t *testing.T) {
 	url := startTestServer(t, handler)
 	client := subscribeClientDefault(t, url, "/tmp/slow-hover-project", "main.go")
 
-	sendHoverWithID(t, client, 1)
+	sendHover(t, client, 1)
 	mgr.waitArrived(t, "textDocument/hover") // in flight, and staying there
 
 	sendDidOpen(t, client)
@@ -345,7 +335,7 @@ func TestADocumentChangeLandsBeforeTheRequestBehindIt(t *testing.T) {
 	})
 	mgr.waitArrived(t, "textDocument/didChange")
 
-	sendHoverWithID(t, client, 7)
+	sendHover(t, client, 7)
 	// Sending now would let the server answer about text it has not been told about yet.
 	time.Sleep(200 * time.Millisecond)
 	if mgr.hasFinished("textDocument/didChange") {
@@ -376,7 +366,7 @@ func TestRequestsStillQueuedAreAnsweredWhenTheWorkspaceIsDropped(t *testing.T) {
 	mgr.waitArrived(t, "textDocument/didOpen")
 
 	for _, id := range []int{1, 2, 3} {
-		sendHoverWithID(t, client, id)
+		sendHover(t, client, id)
 	}
 	// Give the read loop a moment to hand all three to the queue.
 	time.Sleep(200 * time.Millisecond)
@@ -503,7 +493,7 @@ func TestACancelNamesTheRequestTheServerIsWorkingOn(t *testing.T) {
 	url := startTestServer(t, handler)
 	client := subscribeClientDefault(t, url, "/tmp/cancel-project", "main.go")
 
-	sendHoverWithID(t, client, 999)
+	sendHover(t, client, 999)
 	mgr.waitArrived(t, "textDocument/hover")
 	backendID := mgr.lastIDOf(t, "textDocument/hover")
 	if backendID == "999" {

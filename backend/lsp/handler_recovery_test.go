@@ -98,7 +98,7 @@ func TestARequestOnADroppedWorkspaceIsRefusedAsAServerThatWentAway(t *testing.T)
 	url := startTestServer(t, handler)
 	client := subscribeClientDefault(t, url, "/tmp/wt", "main.go")
 
-	sendHoverWithID(t, client, 1)
+	sendHover(t, client, 1)
 	first := client.receiveJSON(t)
 	if first.ID == nil || first.ID.String() != "1" {
 		t.Fatalf("the first hover was answered under id=%v, want the browser's own 1", first.ID)
@@ -111,7 +111,7 @@ func TestARequestOnADroppedWorkspaceIsRefusedAsAServerThatWentAway(t *testing.T)
 	}
 
 	// The refusal above dropped the entry, so this one meets the fault on the other side of it.
-	sendHoverWithID(t, client, 2)
+	sendHover(t, client, 2)
 	second := client.receiveJSON(t)
 	if second.Error == nil || second.Error.Code != serverGoneCode {
 		t.Fatalf("the second hover was refused as %+v, want the same code %d as the first", second.Error, serverGoneCode)
@@ -124,7 +124,7 @@ func TestARequestOnADroppedWorkspaceIsRefusedAsAServerThatWentAway(t *testing.T)
 	// subscribe registers a fresh entry.
 	mgr.goHealthy()
 	reopened := subscribeClientDefault(t, url, "/tmp/wt", "main.go")
-	sendHoverWithID(t, reopened, 1)
+	sendHover(t, reopened, 1)
 	eventually(t, "the reopened file's hover to reach the language server", func() bool {
 		return countSentMethods(mgr.SentMessages(), "textDocument/hover") == 2
 	})
@@ -223,7 +223,7 @@ func TestADroppedWorkspaceHandsItsServerReferenceBack(t *testing.T) {
 
 	url := startTestServer(t, handler)
 	client := subscribeClientDefault(t, url, "/tmp/wt-refs", "main.go")
-	sendHoverWithID(t, client, 1)
+	sendHover(t, client, 1)
 	client.receiveJSON(t) // the refusal that dropped the entry
 
 	// The browser's recovery: hand the channel back and ask for the file on a new server.
