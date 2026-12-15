@@ -17,6 +17,40 @@ import (
 	"mike/pkg/bridge/protocol"
 )
 
+// pumpFrames stands in for a bridge's read side: it reads frames off the agent's end of the request
+// pipe until that pipe closes, and hands each one to answer. Every mock bridge here needs this loop and
+// differs only in what it answers.
+func pumpFrames(agentRead io.Reader, answer func(*protocol.Frame)) {
+	go func() {
+		for {
+			frame, err := protocol.ReadFrame(agentRead)
+			if err != nil {
+				return // pipe closed
+			}
+			answer(frame)
+		}
+	}()
+}
+
+// newDeadClient wires a client to a bridge whose answer pipe is already closed — the state a bridge
+// dying without Client.Close() leaves — and waits in the synctest bubble until readLoop has exited.
+// The returned io.Closer is the agent's end of the request pipe, for the caller to close at the end;
+// closing the client stays the caller's, so it happens inside the same bubble.
+func newDeadClient(t *testing.T) (*Client, io.Closer) {
+	t.Helper()
+	agentReadPr, agentReadPw := io.Pipe()   // client → agent
+	clientReadPr, clientReadPw := io.Pipe() // agent → client
+	client := NewClient(agentReadPw, clientReadPr)
+	clientReadPw.Close()
+	// The bubble says the readLoop is finished: nothing of the client is running or blocked, so
+	// IsAlive has its final answer rather than one the test guessed a deadline for.
+	synctest.Wait()
+	if client.IsAlive() {
+		t.Fatal("readLoop did not exit after pipe close")
+	}
+	return client, agentReadPr
+}
+
 // TestBashContextCancellation: cancelling the context sends a cancel frame naming the bash request it
 // cancels.
 func TestBashContextCancellation(t *testing.T) {
@@ -26,18 +60,12 @@ func TestBashContextCancellation(t *testing.T) {
 	client := NewClient(agentReadPw, clientReadPr)
 
 	received := make(chan *protocol.Frame, 4)
-	go func() {
-		for {
-			frame, err := protocol.ReadFrame(agentReadPr)
-			if err != nil {
-				return
-			}
-			select {
-			case received <- frame:
-			default:
-			}
+	pumpFrames(agentReadPr, func(frame *protocol.Frame) {
+		select {
+		case received <- frame:
+		default:
 		}
-	}()
+	})
 
 	ctx, cancelCtx := context.WithCancel(t.Context())
 	cancelCtx()
@@ -109,43 +137,40 @@ func TestIsAliveFalseAfterClose(t *testing.T) {
 	_ = agentReadPr.Close()
 }
 
+// askDeadClient asks a client whose readLoop has exited to do one thing, and holds the claim both
+// dead-connection tests make: the answer comes back with the synctest bubble unmoved, because a call
+// that waits for a bridge that cannot answer is the one that stalls an LLM turn. An empty want asks
+// only that the call fails.
+func askDeadClient(t *testing.T, do func(*Client, context.Context) error, want string) {
+	t.Helper()
+	client, agentReadPr := newDeadClient(t)
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	err := do(client, ctx)
+	if err == nil {
+		t.Fatal("the call succeeded on a dead connection, want an error")
+	}
+	if want != "" && !strings.Contains(err.Error(), want) {
+		t.Fatalf("unexpected error: %v, want %q", err, want)
+	}
+	if elapsed := time.Since(start); elapsed != 0 {
+		t.Fatalf("the call did not fail fast: the bubble advanced %v before answering", elapsed)
+	}
+	_ = agentReadPr.Close()
+}
+
 // TestReadFileFailsFastWhenReadLoopExits: a request made after readLoop has exited answers "connection
 // closed" at once, the answer that lets the caller trigger bridge recovery instead of waiting out the
 // whole LLM turn.
 func TestReadFileFailsFastWhenReadLoopExits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		agentReadPr, agentReadPw := io.Pipe()   // client → agent
-		clientReadPr, clientReadPw := io.Pipe() // agent → client
-
-		client := NewClient(agentReadPw, clientReadPr)
-		defer client.Close()
-
-		// Close the agent → client pipe so the readLoop exits (simulates the bridge
-		// dying without Client.Close() being called).
-		clientReadPw.Close()
-
-		// The bubble says the readLoop is finished: nothing of the client is running or blocked, so
-		// IsAlive has its final answer rather than one the test guessed a deadline for.
-		synctest.Wait()
-		if client.IsAlive() {
-			t.Fatal("readLoop did not exit after pipe close")
-		}
-
-		// The request must fail fast, well before the context deadline.
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
-		start := time.Now()
-		_, _, err := client.ReadFile(ctx, "x")
-		if err == nil {
-			t.Fatal("expected error from ReadFile on dead connection")
-		}
-		if !strings.Contains(err.Error(), "connection closed") {
-			t.Fatalf("unexpected error: %v, want 'connection closed'", err)
-		}
-		if elapsed := time.Since(start); elapsed != 0 {
-			t.Fatalf("ReadFile did not fail fast: the bubble advanced %v before answering", elapsed)
-		}
-		_ = agentReadPr.Close()
+		askDeadClient(t, func(c *Client, ctx context.Context) error {
+			_, _, err := c.ReadFile(ctx, "x")
+			return err
+		}, "connection closed")
 	})
 }
 
@@ -163,15 +188,9 @@ func TestPing(t *testing.T) {
 
 		// Mock bridge: reply to every request with an error frame (proving the
 		// transport works — a TypeError still counts as a successful ping).
-		go func() {
-			for {
-				frame, err := protocol.ReadFrame(agentReadPr)
-				if err != nil {
-					return
-				}
-				_ = protocol.WriteFrame(clientReadPw, protocol.NewError(frame.MsgID, "probe error"))
-			}
-		}()
+		pumpFrames(agentReadPr, func(frame *protocol.Frame) {
+			_ = protocol.WriteFrame(clientReadPw, protocol.NewError(frame.MsgID, "probe error"))
+		})
 
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
@@ -181,32 +200,10 @@ func TestPing(t *testing.T) {
 	})
 
 	t.Run("dead connection", func(t *testing.T) {
-		// Kill the readLoop by closing the agent → client pipe.
 		synctest.Test(t, func(t *testing.T) {
-			agentReadPr, agentReadPw := io.Pipe()   // client → agent
-			clientReadPr, clientReadPw := io.Pipe() // agent → client
-
-			client := NewClient(agentReadPw, clientReadPr)
-			defer client.Close()
-
-			clientReadPw.Close()
-			// The bubble says the readLoop is finished: nothing of the client is running or blocked, so
-			// IsAlive has its final answer rather than an answer the test guessed a deadline for.
-			synctest.Wait()
-			if client.IsAlive() {
-				t.Fatal("readLoop did not exit after pipe close")
-			}
-
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
-			start := time.Now()
-			if err := client.Ping(ctx); err == nil {
-				t.Fatal("expected Ping to fail on dead connection")
-			}
-			if elapsed := time.Since(start); elapsed != 0 {
-				t.Fatalf("Ping did not fail fast: the bubble advanced %v before answering", elapsed)
-			}
-			_ = agentReadPr.Close()
+			askDeadClient(t, func(c *Client, ctx context.Context) error {
+				return c.Ping(ctx)
+			}, "")
 		})
 	})
 }

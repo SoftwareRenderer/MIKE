@@ -451,7 +451,7 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 
 	if ext.IsLSP() && ext.SandboxConfig.MemoryLimit != oldMemoryLimit {
 		if memErr := h.sandbox.ApplyMemoryLimit(id, ext.SandboxConfig.MemoryLimit); memErr != nil {
-			logging.For(logging.Extensions).Infof("ext=%s WARNING: memory limit %dMB not applied to running sandbox: %v", id, ext.SandboxConfig.MemoryLimit, memErr)
+			logging.For(logging.Extensions).Warnf("ext=%s memory limit %dMB not applied to running sandbox: %v", id, ext.SandboxConfig.MemoryLimit, memErr)
 		}
 	}
 
@@ -495,12 +495,18 @@ func (h *ExtensionHandler) HandleDelete(w http.ResponseWriter, r *http.Request, 
 func (h *ExtensionHandler) deleteExtension(id string, ext *Extension) (leftover string, rowErr error) {
 	// No sandbox manager means no container to stop.
 	if h.sandbox != nil {
-		_ = h.sandbox.Destroy(id)
+		if err := h.sandbox.Destroy(id); err != nil {
+			// Reported, not fatal: the row and its files still go, and the leftover is named for the
+			// operator to reclaim.
+			logging.For(logging.Extensions).Warnf("ext=%s container not removed: %v", id, err)
+		}
 	}
 
 	// Scoped storage goes even when the record is already gone, so an extension that vanished halfway
 	// leaves no data behind its name.
-	_ = h.store.StorageDeleteAll(id)
+	if err := h.store.StorageDeleteAll(id); err != nil {
+		logging.For(logging.Extensions).Warnf("ext=%s scoped storage not cleared: %v", id, err)
+	}
 
 	if rowErr = h.store.Delete(id); rowErr != nil {
 		return "", rowErr
@@ -538,6 +544,8 @@ func (h *ExtensionHandler) HandleSetEnabled(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Disabling stops the sandbox. Enabling needs nothing here: an LSP sandbox starts lazily on first use.
+	// A stop that fails is not retried: the row already decides what the operator is offered, and the
+	// container is destroyed when the extension is deleted.
 	if !req.Enabled {
 		_ = h.sandbox.Stop(id)
 	}
@@ -1587,7 +1595,7 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 			}
 			imageRef = entry.Image
 		} else {
-			fail(fmt.Errorf("extension has no image or dockerfile to update"))
+			fail(errors.New("extension has no image or dockerfile to update"))
 			return
 		}
 	}
@@ -1786,7 +1794,7 @@ func (h *ExtensionHandler) HandleStorage(w http.ResponseWriter, r *http.Request,
 func resolveProxyTemplate(template string, config map[string]any) string {
 	for k, v := range config {
 		placeholder := "{{" + k + "}}"
-		template = strings.ReplaceAll(template, placeholder, fmt.Sprintf("%v", v))
+		template = strings.ReplaceAll(template, placeholder, fmt.Sprint(v))
 	}
 	return template
 }
@@ -1806,77 +1814,11 @@ func servedURLFromDir(extensionsDir, dir string) string {
 	return "/extensions/" + strings.Join(segments, "/")
 }
 
-// --- Request/Response types ---
-
-// UpdateExtensionRequest is the request body for updating an extension.
-type UpdateExtensionRequest struct {
-	Version         string            `json:"version,omitempty"`
-	Manifest        ExtensionManifest `json:"manifest"`
-	Config          map[string]any    `json:"config,omitempty"`
-	ContainerConfig ContainerConfig   `json:"container_config"`
-	SandboxConfig   SandboxConfig     `json:"sandbox_config"`
-}
-
-// InstallExtensionRequest is the request body for installing from registry.
-type InstallExtensionRequest struct {
-	Name   string `json:"name"`
-	Author string `json:"author,omitempty"`
-}
-
-// ExtensionResponse is the API response for an extension.
-type ExtensionResponse struct {
-	ID              string               `json:"id"`
-	Name            string               `json:"name"`
-	Version         string               `json:"version"`
-	Type            string               `json:"type"`
-	Manifest        ExtensionManifest    `json:"manifest"`
-	Config          map[string]any       `json:"config"`
-	ContainerConfig ContainerConfig      `json:"container_config"`
-	SandboxConfig   SandboxConfig        `json:"sandbox_config"`
-	InstallSource   string               `json:"install_source"`
-	ImageRef        string               `json:"image_ref,omitempty"`
-	Enabled         bool                 `json:"enabled"`
-	Running         bool                 `json:"running"`
-	LocalPath       string               `json:"local_path,omitempty"`
-	ServedURL       string               `json:"served_url,omitempty"`
-	Ports           []types.AssignedPort `json:"ports,omitempty"`
-	InstalledAt     string               `json:"installed_at"`
-	BuiltAt         string               `json:"built_at"`
-	Repo            string               `json:"repo,omitempty"`
-	Commit          string               `json:"commit,omitempty"`
-	Author          string               `json:"author,omitempty"`
-	// Development rows only: the project whose repository this is, which task's bytes are loaded (empty
-	// for the repository itself), and whether anything has been loaded at all.
-	ProjectID string `json:"project_id,omitempty"`
-	TaskID    string `json:"task_id,omitempty"`
-	Loaded    bool   `json:"loaded"`
-}
-
-// ExtensionUpdate describes an available update.
-type ExtensionUpdate struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	CurrentVersion   string `json:"current_version"`
-	AvailableVersion string `json:"available_version"`
-	CurrentCommit    string `json:"current_commit,omitempty"`
-	AvailableCommit  string `json:"available_commit,omitempty"`
-	// NewPermissions lists the UI permissions the update would newly grant: present in the registry
-	// version but not the installed one.
-	NewPermissions []string `json:"new_permissions,omitempty"`
-	// DomainsAdded is set when the update names a host in `allowed_domains` that the installed
-	// manifest does not. Removing a host never sets it.
-	DomainsAdded bool `json:"domains_added,omitzero"`
-	// Changelog lists the changes newer than the installed commit (oldest to newest), from the
-	// extension's published changelog. Empty when no changelog is published, it cannot be fetched, the
-	// installed commit is not in it, or the update is not git-pinned.
-	Changelog []ChangelogEntry `json:"changelog,omitempty"`
-}
-
 // maskConfig replaces every schema-declared sensitive value with the mask. An empty value passes
 // through — a mask in a blank field reads as if a secret were set.
 func maskConfig(config map[string]any, schema *ConfigSchema) map[string]any {
 	return mapSensitiveConfig(config, schema, func(key string, v any) (any, bool) {
-		if fmt.Sprintf("%v", v) == "" {
+		if fmt.Sprint(v) == "" {
 			return nil, false
 		}
 		if schema.choiceAnswersPublicly(key, v) {

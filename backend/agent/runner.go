@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -57,7 +58,8 @@ type AgentRunner struct {
 }
 
 // RunnerConfig is one agent run's own settings. Three of its fields are interchangeable strings, so a
-// call site names each one.
+// call site names each one. Its tags are the adapter's input: a WASM adapter unmarshals this JSON and no
+// Go file selects these fields.
 type RunnerConfig struct {
 	ExtensionName string                  `json:"extension_name"`
 	SessionName   string                  `json:"session_name"`
@@ -129,7 +131,7 @@ func PrepareAgent(ctx context.Context, deps RunnerDeps) (*Prepared, error) {
 	spCfg := adapter.SubprocessConfig(ctx)
 	if spCfg.Binary == "" {
 		adapter.Close()
-		return nil, fmt.Errorf("adapter returned empty binary name")
+		return nil, errors.New("adapter returned empty binary name")
 	}
 
 	return &Prepared{
@@ -201,7 +203,8 @@ func (p *Prepared) Start(sandboxMgr *sandbox.SandboxManager, taskID string) (*Ag
 		r.stdout = stdout
 	}
 
-	// readCtx ends when the runner closes, so the reader does not outlive the subprocess.
+	// Detached from the caller's context on purpose: the reader must outlive the turn that started the
+	// run, and it ends when the runner closes.
 	readCtx, readCancel := context.WithCancel(context.Background())
 	go func() {
 		<-r.done
@@ -224,12 +227,12 @@ func (r *AgentRunner) Prompt(ctx context.Context, message string, behavior ...st
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
-		return fmt.Errorf("agent runner closed")
+		return errors.New("agent runner closed")
 	}
 
 	bytes := r.adapter.EncodeCommand(ctx, pkgagent.CommandPrompt, dataBytes)
 	if bytes == nil {
-		return fmt.Errorf("adapter EncodeCommand returned nil (adapter may be broken)")
+		return errors.New("adapter EncodeCommand returned nil (adapter may be broken)")
 	}
 	_, err := r.stdin.Write(bytes)
 	return err
@@ -267,7 +270,7 @@ func (r *AgentRunner) Compact(ctx context.Context) (*pkgagent.CompactResult, err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-timeout.C:
-		return nil, fmt.Errorf("compaction timed out")
+		return nil, errors.New("compaction timed out")
 	}
 }
 
@@ -311,7 +314,7 @@ func (r *AgentRunner) SetModel(ctx context.Context, modelName string) {
 	data, _ := json.Marshal(map[string]any{"model_name": modelName})
 	bytes := r.adapter.EncodeCommand(ctx, pkgagent.CommandSetModel, data)
 	if bytes != nil {
-		r.stdin.Write(bytes) // best-effort
+		_, _ = r.stdin.Write(bytes) // best-effort: a silent agent is answered by the timeout below
 	}
 	r.mu.Unlock()
 
@@ -322,7 +325,7 @@ func (r *AgentRunner) SetModel(ctx context.Context, modelName string) {
 	select {
 	case <-r.modelUpdated:
 	case <-timeout.C:
-		logging.For(logging.Agent).Warnf("SetModel timed out waiting for response")
+		logging.For(logging.Agent).Warn("SetModel timed out waiting for response")
 	case <-ctx.Done():
 	}
 }
@@ -403,16 +406,18 @@ func (r *AgentRunner) Close() {
 	r.closed = true
 
 	if r.stdin != nil {
+		// Detached: the abort goes to the child after the caller's own context is already spent.
 		abortCtx, abortCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		bytes := r.adapter.EncodeCommand(abortCtx, pkgagent.CommandAbort, nil)
 		abortCancel()
 		if bytes != nil {
-			r.stdin.Write(bytes) // best-effort
+			_, _ = r.stdin.Write(bytes) // best-effort: a child already gone answers nothing
 		}
 		r.stdin.Close()
 	}
 
 	if r.cmd != nil && r.cmd.Process != nil {
+		// Ends when the child exits; done is buffered, so a caller that gave up never blocks it.
 		done := make(chan error, 1)
 		go func() { done <- r.cmd.Wait() }()
 
@@ -458,7 +463,7 @@ func (r *AgentRunner) readOutput(ctx context.Context) {
 			}
 		}
 		if err != nil {
-			if err != io.EOF {
+			if !errors.Is(err, io.EOF) {
 				logging.For(logging.Agent).Warnf("stdout read error: %v", err)
 			}
 			break
@@ -496,23 +501,23 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 				if summary, ok := event.RawData["summary"].(string); ok {
 					result.Summary = summary
 				} else if event.RawData["summary"] != nil {
-					result.Summary = fmt.Sprintf("%v", event.RawData["summary"])
+					result.Summary = fmt.Sprint(event.RawData["summary"])
 				}
 				if errStr, ok := event.RawData["error"].(string); ok {
-					result.Err = fmt.Errorf("%s", errStr)
+					result.Err = errors.New(errStr)
 				} else if event.RawData["error"] != nil {
-					result.Err = fmt.Errorf("%v", event.RawData["error"])
+					result.Err = errors.New(fmt.Sprint(event.RawData["error"]))
 				}
 				if success, ok := event.RawData["success"].(bool); ok && !success {
 					if result.Err == nil {
-						result.Err = fmt.Errorf("compaction failed")
+						result.Err = errors.New("compaction failed")
 					}
 				}
 			} else if event.Type == pkgagent.EventTypeError {
 				if msg, ok := event.RawData["message"].(string); ok {
-					result.Err = fmt.Errorf("%s", msg)
+					result.Err = errors.New(msg)
 				} else {
-					result.Err = fmt.Errorf("compaction failed")
+					result.Err = errors.New("compaction failed")
 				}
 			}
 			select {
@@ -531,7 +536,7 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 				if respBytes != nil && r.stdin != nil {
 					r.mu.Lock()
 					if !r.closed {
-						r.stdin.Write(respBytes)
+						_, _ = r.stdin.Write(respBytes) // best-effort: the adapter's answer, to a child that may be gone
 					}
 					r.mu.Unlock()
 				}

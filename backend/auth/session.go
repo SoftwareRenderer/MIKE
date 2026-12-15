@@ -26,9 +26,10 @@ const (
 var (
 	// ErrInvalidToken refuses a token that is empty, unknown, or belongs to no live session.
 	ErrInvalidToken = errors.New("invalid session token")
-	// ErrExpiredToken refuses a token whose session outlived its window; the row is gone by the time
-	// this answers.
-	ErrExpiredToken = errors.New("session token expired")
+	// errExpiredToken refuses a token whose session outlived its window; the row is gone by the time
+	// this answers. Nothing branches on it — an expired session and an unknown token are refused the
+	// same way, and the difference is for the log.
+	errExpiredToken = errors.New("session token expired")
 )
 
 // SessionManager handles session lifecycle: start, validation, and logout.
@@ -85,8 +86,10 @@ func (m *SessionManager) Validate(ctx context.Context, token string) (id, csrfTo
 	}
 
 	if time.Now().After(expiresAt) {
+		// The refusal is already decided; this delete only keeps a stale cookie from being replayed, and a
+		// row that outlives this call is dropped by the next boot's sweep.
 		_ = m.store.DeleteSession(ctx, token)
-		return "", "", ErrExpiredToken
+		return "", "", errExpiredToken
 	}
 
 	return id, csrfToken, nil

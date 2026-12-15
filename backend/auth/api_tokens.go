@@ -41,6 +41,7 @@ type APITokenManager struct {
 	store *store.Store
 }
 
+// NewAPITokenManager builds the issuer over the token table.
 func NewAPITokenManager(s *store.Store) *APITokenManager {
 	return &APITokenManager{store: s}
 }
@@ -53,7 +54,7 @@ func NewAPITokenManager(s *store.Store) *APITokenManager {
 // listed in Settings and in every log line about the token, so it must never be a slice of the
 // credential that authenticates.
 func (m *APITokenManager) Issue(ctx context.Context, label string) (store.APITokenInfo, string, error) {
-	label, err := NormalizeTokenLabel(label)
+	label, err := normalizeTokenLabel(label)
 	if err != nil {
 		return store.APITokenInfo{}, "", err
 	}
@@ -87,10 +88,10 @@ func (m *APITokenManager) Validate(ctx context.Context, token string) (store.API
 	return info, nil
 }
 
-// NormalizeTokenLabel trims a label and refuses the shapes that would make a row unreadable:
+// normalizeTokenLabel trims a label and refuses the shapes that would make a row unreadable:
 // nothing at all, more than MaxTokenLabelLen runes, or an embedded control character, which a
 // terminal or a log line would render as its own content.
-func NormalizeTokenLabel(label string) (string, error) {
+func normalizeTokenLabel(label string) (string, error) {
 	trimmed := strings.TrimSpace(label)
 	if trimmed == "" || len([]rune(trimmed)) > MaxTokenLabelLen || strings.IndexFunc(trimmed, unicode.IsControl) >= 0 {
 		return "", ErrInvalidLabel

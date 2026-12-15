@@ -1,9 +1,11 @@
 package exec
 
 import (
-	"mike/pkg/logging"
+	"sync"
 
 	"mike/backend/types"
+
+	"mike/pkg/logging"
 )
 
 // cost.go holds every place a task's USD total is decided or written. The rule the file keeps is that
@@ -93,4 +95,25 @@ func (lc *loopContext) addAttemptUsage(u *types.ChatUsage) {
 	lc.attemptUsage.PromptTokens += u.PromptTokens
 	lc.attemptUsage.CompletionTokens += u.CompletionTokens
 	lc.attemptUsage.PromptTokensDetails.CachedTokens += u.PromptTokensDetails.CachedTokens
+}
+
+// sessionCostLedger holds one task run's accumulated API price in USD. The loop and the executor's
+// registry share one instance, so a call priced outside the loop lands on the number the loop writes.
+type sessionCostLedger struct {
+	mu    sync.Mutex
+	total float64
+}
+
+// addCost adds one call's price and returns the new total.
+func (l *sessionCostLedger) addCost(delta float64) float64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.total += delta
+	return l.total
+}
+
+func (l *sessionCostLedger) totalCost() float64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.total
 }

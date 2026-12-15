@@ -19,6 +19,7 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -158,7 +159,7 @@ func clientPaths(root string) (map[string]bool, error) {
 
 	dir := filepath.Join(root, "frontend", "src")
 	if _, err := os.Stat(dir); err != nil {
-		return nil, fmt.Errorf("cannot read frontend/src")
+		return nil, errors.New("cannot read frontend/src")
 	}
 	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || skipDirs[info.Name()] {

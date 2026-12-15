@@ -7,6 +7,7 @@ package extensions
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,15 +16,7 @@ import (
 
 // envSpecs returns the value of every "-e" argument, the counterpart of mountSpecs. A dependency
 // directory that is mounted but never named in the environment is a mount nothing reads.
-func envSpecs(args []string) []string {
-	var out []string
-	for i := 0; i < len(args)-1; i++ {
-		if args[i] == "-e" {
-			out = append(out, args[i+1])
-		}
-	}
-	return out
-}
+func envSpecs(args []string) []string { return flagValues(args, "-e") }
 
 func grantedExtension(hostPath string) *Extension {
 	ext := &Extension{ID: "ext-dep-mount", Name: "gopls", Type: "lsp"}
@@ -41,16 +34,16 @@ func TestBuildExtensionCreateArgs_MountsTheGrantedDependencyDirectory(t *testing
 
 	args, _ := buildExtensionCreateArgs(grantedExtension(grant), "kanban-ext-ext-dep-mount", "ubuntu:latest", nil, policy)
 	spec := grant + ":/go/pkg/mod:rprivate,ro"
-	if !hasElem(mountSpecs(args), spec) {
+	if !slices.Contains(mountSpecs(args), spec) {
 		t.Errorf("the granted directory is not mounted read-only: %v", mountSpecs(args))
 	}
 	// The assignment names the CONTAINER path: the host path has no meaning inside the container,
 	// and putting it there would tell a process something about the machine it must not learn.
-	if !hasElem(envSpecs(args), "GOMODCACHE=/go/pkg/mod") {
+	if !slices.Contains(envSpecs(args), "GOMODCACHE=/go/pkg/mod") {
 		t.Errorf("the assignment is missing or points at the host path: %v", envSpecs(args))
 	}
 	// The extension's own envs are untouched by any of this.
-	if !hasElem(envSpecs(args), "GOCACHE=/var/cache/gopls/go-build") {
+	if !slices.Contains(envSpecs(args), "GOCACHE=/var/cache/gopls/go-build") {
 		t.Errorf("the extension's declared envs were displaced: %v", envSpecs(args))
 	}
 }
@@ -64,10 +57,10 @@ func TestBuildExtensionCreateArgs_GrantIsReadOnlyEvenWhereTheAppWouldAllowWrite(
 
 	free := newMountPolicy([]string{grant})
 	args, _ := buildExtensionCreateArgs(grantedExtension(grant), "kanban-ext-ext-dep-rw", "ubuntu:latest", nil, free)
-	if !hasElem(mountSpecs(args), grant+":/go/pkg/mod:rprivate,ro") {
+	if !slices.Contains(mountSpecs(args), grant+":/go/pkg/mod:rprivate,ro") {
 		t.Errorf("the dependency mount must be read-only whatever the policy pins: %v", mountSpecs(args))
 	}
-	if hasElem(mountSpecs(args), grant+":/go/pkg/mod:rprivate,rw") {
+	if slices.Contains(mountSpecs(args), grant+":/go/pkg/mod:rprivate,rw") {
 		t.Errorf("the extension's sandbox was handed a writable dependency cache: %v", mountSpecs(args))
 	}
 }
@@ -86,7 +79,7 @@ func TestBuildExtensionCreateArgs_UnmountableGrantIsReportedAndSkipped(t *testin
 	}
 	// No assignment either: pointing GOMODCACHE at an empty container path makes the server look
 	// somewhere nothing is, instead of where its image put its own copy.
-	if envs := envSpecs(args); hasElem(envs, "GOMODCACHE=/go/pkg/mod") {
+	if envs := envSpecs(args); slices.Contains(envs, "GOMODCACHE=/go/pkg/mod") {
 		t.Errorf("the assignment was applied without the mount: %v", envs)
 	}
 
@@ -126,11 +119,11 @@ func TestDependencyMountIsTheSameDerivationBothWays(t *testing.T) {
 		t.Fatalf("the mount list = %v", mounts)
 	}
 	snap := customMountSnapshot(mounts)
-	if !hasElem(snap, bind.Mount.HostPath+":/go/pkg/mod:"+bind.Mount.Mode) {
+	if !slices.Contains(snap, bind.Mount.HostPath+":/go/pkg/mod:"+bind.Mount.Mode) {
 		t.Errorf("the mount snapshot does not record the dependency bind: %v", snap)
 	}
 	envSnap := envSnapshot(withDependency(ext.SandboxConfig.Envs, bind, bind.Env))
-	if !hasElem(envSnap, "GOMODCACHE=/go/pkg/mod") {
+	if !slices.Contains(envSnap, "GOMODCACHE=/go/pkg/mod") {
 		t.Errorf("the env snapshot does not record the assignment: %v", envSnap)
 	}
 
@@ -161,7 +154,7 @@ func TestBuildExtensionCreateArgs_BorrowedMountCollidingWithTheCacheIsDropped(t 
 	if got := countPrefix(specs, ":"+"/go/pkg/mod:rprivate,"); got != 1 {
 		t.Errorf("the colliding container path appears %d times in %v, want exactly core's mount", got, specs)
 	}
-	if !hasElem(specs, grant+":/workspace/share:rprivate,ro") {
+	if !slices.Contains(specs, grant+":/workspace/share:rprivate,ro") {
 		t.Errorf("an unrelated mount was dropped along with the collision: %v", specs)
 	}
 }

@@ -13,7 +13,7 @@ import (
 
 // frameHeader builds the 9-byte header a peer would send.
 func frameHeader(msgID uint32, typ uint8, length uint32) []byte {
-	h := make([]byte, HeaderSize)
+	h := make([]byte, headerSize)
 	binary.BigEndian.PutUint32(h[0:4], msgID)
 	h[4] = typ
 	binary.BigEndian.PutUint32(h[5:9], length)

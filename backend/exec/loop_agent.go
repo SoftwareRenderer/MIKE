@@ -14,8 +14,8 @@ import (
 	"mike/backend/git"
 	"mike/backend/prompts"
 	"mike/backend/types"
-	pkgagent "mike/pkg/agent"
 
+	pkgagent "mike/pkg/agent"
 	"mike/pkg/logging"
 )
 
@@ -58,6 +58,9 @@ func agentInitialPrompt(task *types.Task, taskMsgs []types.TaskMessage, initialC
 // fire-and-forget — SwitchSession only writes it to the agent's stdin — so no answer says the session loaded.
 const sessionSwitchSettle = 500 * time.Millisecond
 
+// executeTaskWithAgent runs one task's agent turn instead of one LLM call, on executeTask's goroutine, and
+// returns to that loop when the agent stops producing: the idle wait, the follow-up prompt and the run's exit
+// stay with executeTask, as does the runner a follow-up prompt reuses.
 func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	// The loop reads these once, so its reads stay consistent while the setup is shared with its caller.
 	ctx, task, projectID, worktreePath := setup.ctx, setup.task, setup.projectID, setup.worktreePath
@@ -498,14 +501,12 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 		task, _ = te.store.GetTaskByID(task.ID)
 		if task.HasMergeConflict {
 			conflictedFiles := GetConflictedFiles(worktreePath)
-			prompt, _ := prompts.RenderMergeConflictPrompt(prompts.MergeConflictData{
-				TaskBranch:      task.Branch,
-				TargetBranch:    te.merge.ResolveMergeTarget(projectID, task),
-				ReviewContext:   te.ReviewContextFor(task),
-				TaskTitle:       task.Title,
-				TaskDescription: task.Prompt,
-				ConflictedFiles: conflictedFiles,
-			})
+			prompt, promptErr := prompts.RenderMergeConflictPrompt(te.mergeConflictData(task, projectID, conflictedFiles))
+			if promptErr != nil {
+				// The agent is still told about the conflict, just without the files: a run that never
+				// hears of the conflict at all is the worse answer.
+				logging.For(logging.Agent).With(logging.TaskID, task.ID).Warnf("merge conflict prompt did not render: %v", promptErr)
+			}
 			logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("merge conflict, prompting agent to resolve")
 			err := runner.Prompt(context.Background(), prompt)
 			if err != nil {

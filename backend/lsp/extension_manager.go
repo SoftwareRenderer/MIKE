@@ -1,57 +1,22 @@
 package lsp
 
 import (
-	"bytes"
-	"container/list"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"mike/backend/extensions"
-	"mike/backend/fsutil"
 	"mike/backend/sandbox"
-	"mike/backend/startup"
 	"mike/backend/types"
-	"mike/pkg/bridge"
 	"mike/pkg/logging"
 )
-
-// errStaleClient marks a bridge connection that outlived its process. The handler drops the workspace
-// entry when it sees this, so the next request reconnects. Match it with errors.Is: matching the text
-// lets a reword disable the recovery.
-var errStaleClient = errors.New("stale")
-
-// ServerConfig holds the configuration for a single language server. The argv is not part of it:
-// the manifest is the only source of what gets executed.
-type ServerConfig struct {
-	Command string // binary to execute (e.g., "gopls")
-	// FileTypes is what the extension declares it serves, and what its server calls each one —
-	// the source of the didOpen languageId.
-	FileTypes          []extensions.LSPFileType
-	Language           string         // routing language, e.g., "go", "typescript"
-	InitParamsOverride map[string]any // merged into initialize params sent to server
-	// ChatDiagnostics is the owning extension's post-edit diagnostics gate, read once here so a
-	// caller that already looked this file up needs no second read of the extension store.
-	ChatDiagnostics bool
-}
-
-// LanguageIDFor returns the per-file id for document notifications, not the routing language.
-// tsserver keeps the first verdict it hears for a URI.
-func (c *ServerConfig) LanguageIDFor(name string) string {
-	if c == nil {
-		return ""
-	}
-	return (&extensions.LSPConfig{Language: c.Language, FileTypes: c.FileTypes}).LanguageIDFor(name)
-}
 
 // lspStartTimeout bounds `lsp_start`. The bridge answers once the server is spawned, so this waits only
 // on a dead bridge; a cold sandbox starts in under a second.
@@ -98,55 +63,6 @@ type ExtensionLSPManager struct {
 	idleTTL time.Duration
 	// docSyncBytes is the largest document one sync reads, decided once at startup; see docSyncLimit().
 	docSyncBytes int64
-}
-
-// sandboxClient holds the state of one LSP connection inside a sandbox.
-type sandboxClient struct {
-	bridgeClient *bridge.Client
-	workspace    string // host workspace path
-	language     string
-	extensionID  string
-	// projectMounts maps host project paths to container mount paths (/mnt/<project-dirname>) for URI
-	// translation.
-	projectMounts map[string]string
-	// initMu serializes the handshake. `initialized` and `initReply` are shared by all callers, so
-	// the handshake happens once and its answer — the only one the server ever gives — outlives every
-	// channel that registers on this connection.
-	initMu      sync.Mutex
-	initialized bool
-	initReply   jsontext.Value
-	// docs is what this connection last sent per document, so an on-disk change can go out as didChange.
-	docs docCache
-	// refs counts the holders (the editor WebSocket, a diagnostics pass). A tool call is not counted,
-	// because a tool call must not pin a server forever.
-	refs int
-	// idle is the retirement armed when the last holder leaves, or when a connection is published with
-	// none; a holder coming back stops it. Guarded by the manager's mutex, which its callback takes like
-	// any other caller's.
-	idle *time.Timer
-	// dead is set when the server exits. The bridge connection outlives the server, so this flag stops
-	// the manager from handing out a dead connection.
-	dead atomic.Bool
-	// extension is the record used for this connection; its manifest declares which file changes trigger
-	// a project re-read. The dependency directory is not here: it is a container-level `-e` (see
-	// extensions.DependencyMount), never a per-connection setting.
-	extension *extensions.Extension
-}
-
-// usable reports whether requests can go through: the bridge and the server are both alive.
-func (sc *sandboxClient) usable() bool {
-	return sc != nil && sc.bridgeClient != nil && sc.bridgeClient.IsAlive() && !sc.dead.Load()
-}
-
-// newSandboxClient builds a sandboxClient with its caches ready. A new client has no holders.
-func newSandboxClient(bridgeClient *bridge.Client, workspace, language, extensionID string, projectMounts map[string]string) *sandboxClient {
-	return &sandboxClient{
-		bridgeClient:  bridgeClient,
-		workspace:     workspace,
-		language:      language,
-		extensionID:   extensionID,
-		projectMounts: projectMounts,
-	}
 }
 
 // containerDeathError explains a language server that never came up. An out-of-memory kill leaves the bridge
@@ -206,87 +122,6 @@ func (m *ExtensionLSPManager) proveDeath(ctx context.Context, extID string) (ext
 	}
 }
 
-// swapPrefix replaces a path's leading root and reports whether it was found.
-func swapPrefix(path, from, to string) (string, bool) {
-	if rest, ok := strings.CutPrefix(path, from); ok {
-		return to + rest, true
-	}
-	return "", false
-}
-
-// translateURIs recursively rewrites file URIs between host and container paths.
-func translateURIs(val any, workspacePath string, projectMounts map[string]string, toContainer bool) any {
-	switch v := val.(type) {
-	case string:
-		if !strings.HasPrefix(v, "file://") {
-			return v
-		}
-		path := strings.TrimPrefix(v, "file://")
-		absWorkspace, _ := filepath.Abs(workspacePath)
-
-		if toContainer {
-			if out, ok := swapPrefix(path, absWorkspace, "/mnt/"+filepath.Base(absWorkspace)); ok {
-				return "file://" + out
-			}
-			for host, container := range projectMounts {
-				if out, ok := swapPrefix(path, host, container); ok {
-					return "file://" + out
-				}
-			}
-		} else {
-			for host, container := range projectMounts {
-				if out, ok := swapPrefix(path, container, host); ok {
-					return "file://" + out
-				}
-			}
-			if out, ok := swapPrefix(path, "/mnt/"+filepath.Base(absWorkspace), absWorkspace); ok {
-				return "file://" + out
-			}
-		}
-		return v
-	case map[string]any:
-		for k, val := range v {
-			v[k] = translateURIs(val, workspacePath, projectMounts, toContainer)
-		}
-		return v
-	case []any:
-		for i, val := range v {
-			v[i] = translateURIs(val, workspacePath, projectMounts, toContainer)
-		}
-		return v
-	default:
-		return v
-	}
-}
-
-// translateURIsMsg translates the file URIs in a JSON message. It returns the message unchanged when
-// the JSON is invalid, the marshal fails, or the bytes hold no `file://` — most frames hold none, and
-// decoding them to rewrite nothing is not free on the router's one goroutine.
-func translateURIsMsg(msg jsontext.Value, workspacePath string, projectMounts map[string]string, toContainer bool) jsontext.Value {
-	if !bytes.Contains(msg, []byte("file://")) {
-		return msg
-	}
-	var data any
-	if err := json.Unmarshal(msg, &data); err != nil {
-		return msg
-	}
-	translated := translateURIs(data, workspacePath, projectMounts, toContainer)
-	if b, err := json.Marshal(translated); err == nil {
-		return b
-	}
-	return msg
-}
-
-// translateURIsToContainer translates file URIs from host paths to container paths.
-func translateURIsToContainer(msg jsontext.Value, workspacePath string, projectMounts map[string]string) jsontext.Value {
-	return translateURIsMsg(msg, workspacePath, projectMounts, true)
-}
-
-// translateURIsToHost translates file URIs from container paths back to host paths.
-func translateURIsToHost(msg jsontext.Value, workspacePath string, projectMounts map[string]string) jsontext.Value {
-	return translateURIsMsg(msg, workspacePath, projectMounts, false)
-}
-
 // projectPaths lists the registered projects, whose paths bound what a language server may mount.
 type projectPaths interface {
 	ListProjects() ([]types.Project, error)
@@ -306,14 +141,6 @@ func NewExtensionLSPManager(extStore *extensions.ExtensionStore, extSandbox *ext
 		idleTTL:      LSPIdleTTL,
 		docSyncBytes: docSyncBytes,
 	}
-}
-
-// ServerMessage is one frame from a language server, stamped with the ProcessKey of the connection that
-// produced it. Without the stamp a receiver can only show the frame to everyone, and a publishDiagnostics
-// body quotes the source text of one workspace.
-type ServerMessage struct {
-	WorkspaceKey string
-	Msg          jsontext.Value
 }
 
 // deliverToRouter hands a message to the router, waiting for room. That is safe because the router never
@@ -461,7 +288,7 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 		if notice := m.containerDeathError(ctx, client.extensionID); notice != nil {
 			return nil, notice
 		}
-		return nil, fmt.Errorf("start LSP server in sandbox: the language server exited before it was put to work")
+		return nil, errors.New("start LSP server in sandbox: the language server exited before it was put to work")
 	}
 	stale, joined := m.installConnection(workspaceKey, client, refs)
 	if joined != nil {
@@ -745,8 +572,9 @@ func (m *ExtensionLSPManager) ensureSandbox(ext *extensions.Extension, workspace
 			return nil
 		} else {
 			logging.For(logging.LSP).Infof("sandbox %s: %s — recreating", ext.ID, why)
-			_ = m.extSandbox.Stop(ext.ID)
 		}
+		// A sandbox podman will not stop is answered by the create below, which cannot make a second one
+		// under the same name.
 		_ = m.extSandbox.Stop(ext.ID)
 	}
 
@@ -964,7 +792,7 @@ func (m *ExtensionLSPManager) collectProjectMounts(workspacePath string) map[str
 // main project directory.
 func (m *ExtensionLSPManager) findProjectForWorkspace(workspacePath string) (*types.Project, error) {
 	if m.projects == nil {
-		return nil, fmt.Errorf("no project store")
+		return nil, errors.New("no project store")
 	}
 	projects, err := m.projects.ListProjects()
 	if err != nil {
@@ -1114,7 +942,7 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 		return nil, fmt.Errorf("LSP request failed: %w", err)
 	}
 	if len(response) == 0 {
-		return nil, fmt.Errorf("empty LSP response")
+		return nil, errors.New("empty LSP response")
 	}
 	// The bridge hands back one frame, and a frame of the server's own choosing is not this call's
 	// answer. It is answered rather than swallowed, then reported: the caller's answer is gone.
@@ -1270,228 +1098,10 @@ func (m *ExtensionLSPManager) lspInitialize(ctx context.Context, sc *sandboxClie
 		"params":  map[string]any{},
 	}
 	notifyBytes, _ := json.Marshal(notify)
+	// A write that fails means the connection is already gone, and the next request retires it.
 	_ = sc.bridgeClient.LSPWrite(ctx, notifyBytes)
 
 	return nil
-}
-
-// docSyncAction says what ensureDocSync must send to keep the server's document copy in sync with the
-// on-disk file.
-type docSyncAction struct {
-	kind    string // "" (no sync), "open" (didOpen), or "change" (didChange)
-	version int    // LSP document version to send (for open/change)
-}
-
-// decideDocSync is the pure sync decision: didOpen when the server has never seen the file, didChange when
-// the on-disk content diverged, nothing otherwise.
-func decideDocSync(opened bool, lastSent, onDisk string, lastVersion int) docSyncAction {
-	if !opened {
-		return docSyncAction{kind: "open", version: 1}
-	}
-	if lastSent != onDisk {
-		return docSyncAction{kind: "change", version: lastVersion + 1}
-	}
-	return docSyncAction{}
-}
-
-// docSyncPath resolves the file a document sync is about to read against its workspace. filePath is a tool
-// argument joined to the workspace, and the read is the server's own: hostGuard refuses the sandboxed
-// task's, which leaves this one.
-func docSyncPath(workspacePath, filePath string) (string, error) {
-	return fsutil.Contained(filepath.Join(workspacePath, filePath), []string{workspacePath})
-}
-
-// readDocForSync reads the file docSyncPath() jailed, opened as the file that jail looked at. The reader
-// is a language server inside the task's own container, so the bytes cross to whoever can plant the name.
-func readDocForSync(workspacePath, filePath string, limit int64) (string, error) {
-	absPath, err := docSyncPath(workspacePath, filePath)
-	if err != nil {
-		return "", err
-	}
-	f, info, err := fsutil.OpenChecked(absPath)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	content, err := readCapped(f, info.Size(), limit, filePath)
-	if err != nil {
-		return "", err
-	}
-	return string(content), nil
-}
-
-// readCapped reads one document for a sync and never hands back a body over the ceiling. fsutil.ReadSized
-// reads it: the size the stat promised is checked before a byte is read, and the bytes that arrived are
-// checked after.
-func readCapped(r io.Reader, size, limit int64, name string) ([]byte, error) {
-	if size < 0 || size > limit {
-		return nil, fmt.Errorf("%s is %d bytes, over the %d byte limit for one document sync", name, size, limit)
-	}
-	body, err := fsutil.ReadSized(r, size, limit)
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(body)) > limit {
-		return nil, fmt.Errorf("%s grew past the %d byte limit for one document sync", name, limit)
-	}
-	return body, nil
-}
-
-// The cache is bounded in bytes rather than in documents: one entry costs a whole file body, and the
-// connection outlives every document an editor opened in it.
-const (
-	maxSyncedDocBytes  int64 = 1 << 20
-	maxSyncedDocsBytes int64 = 8 << 20
-)
-
-// docEntry is one document the connection last synced.
-type docEntry struct {
-	uri     string
-	content string
-	version int
-}
-
-// docCache is the text a connection last sent per URI, least recently synced at the front. A language
-// server watches nothing, so this is how an on-disk change becomes a didChange. It is an optimisation and
-// never a premise: decideDocSync reads an unknown URI as "never opened", so an evicted document is
-// re-`didOpen`ed rather than answered from stale text.
-type docCache struct {
-	mu    sync.Mutex
-	nodes map[string]*list.Element // URI → its node in order
-	order *list.List               // *docEntry, front = least recently synced
-	bytes int64
-}
-
-// synced answers what this connection last sent for a URI and whether it ever opened it, and marks the
-// document most recently synced.
-func (d *docCache) synced(uri string) (content string, version int, opened bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	elem, ok := d.nodes[uri]
-	if !ok {
-		return "", 0, false
-	}
-	d.order.MoveToBack(elem)
-	entry := elem.Value.(*docEntry)
-	return entry.content, entry.version, true
-}
-
-// remember records what was just sent for a URI, then evicts the least recently synced until the whole
-// cache fits. A document over the single-document budget is not remembered at all: one file may not hold
-// the cache hostage, and re-reading it costs the caller one stat.
-func (d *docCache) remember(uri, content string, version int) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.nodes == nil {
-		d.nodes = make(map[string]*list.Element)
-		d.order = list.New()
-	}
-	d.dropLocked(uri)
-	if int64(len(content)) > maxSyncedDocBytes {
-		return
-	}
-	d.nodes[uri] = d.order.PushBack(&docEntry{uri: uri, content: content, version: version})
-	d.bytes += int64(len(content))
-	for d.bytes > maxSyncedDocsBytes {
-		oldest := d.order.Front()
-		if oldest == nil {
-			return
-		}
-		d.dropLocked(oldest.Value.(*docEntry).uri)
-	}
-}
-
-// dropLocked removes one URI from the cache. The caller holds d.mu.
-func (d *docCache) dropLocked(uri string) {
-	elem, ok := d.nodes[uri]
-	if !ok {
-		return
-	}
-	d.bytes -= int64(len(elem.Value.(*docEntry).content))
-	delete(d.nodes, uri)
-	d.order.Remove(elem)
-}
-
-// ensureDocSync sends didOpen or didChange so the server never works from stale content, and reports
-// whether it sent anything: a server that already holds this exact text will not republish it, so a caller
-// waiting for a notification needs to know none is coming.
-func (m *ExtensionLSPManager) ensureDocSync(ctx context.Context, sc *sandboxClient, uri, workspacePath, filePath string, cfg *ServerConfig) (bool, error) {
-	content, err := readDocForSync(workspacePath, filePath, m.docSyncLimit())
-	if err != nil {
-		return false, fmt.Errorf("read file for doc sync: %w", err)
-	}
-
-	lastSent, lastVersion, opened := sc.docs.synced(uri)
-	action := decideDocSync(opened, lastSent, content, lastVersion)
-	switch action.kind {
-	case "open":
-		// The extension's per-file languageId, never the routing language.
-		if err := m.lspDidOpen(ctx, sc, uri, cfg.LanguageIDFor(filePath), content, action.version); err != nil {
-			return false, err
-		}
-	case "change":
-		if err := m.lspDidChange(ctx, sc, uri, content, action.version); err != nil {
-			return false, err
-		}
-	default:
-		return false, nil
-	}
-	sc.docs.remember(uri, content, action.version)
-	return true, nil
-}
-
-// docSyncLimit is the ceiling one document sync reads. Zero is "not given", not "unlimited": a manager
-// built without the constructor (a test) gets the default ceiling, never an unlimited read.
-func (m *ExtensionLSPManager) docSyncLimit() int64 {
-	if m.docSyncBytes > 0 {
-		return m.docSyncBytes
-	}
-	return startup.DefaultFileSizeLimitBytes
-}
-
-// lspDidOpen sends a textDocument/didOpen notification. The declared languageId matters for tsserver,
-// which turns it into a ScriptKind whose first answer sticks; other servers take the language from the
-// file name.
-func (m *ExtensionLSPManager) lspDidOpen(ctx context.Context, sc *sandboxClient, uri, language, content string, version int) error {
-	notify := map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "textDocument/didOpen",
-		"params": map[string]any{
-			"textDocument": map[string]any{
-				"uri":        uri,
-				"languageId": language,
-				"version":    version,
-				"text":       content,
-			},
-		},
-	}
-	return m.lspNotify(ctx, sc, notify)
-}
-
-// lspDidChange sends a textDocument/didChange notification with full-text sync (no range). It carries no
-// languageId: the document's language was fixed when it was opened, which is exactly why didOpen has to
-// get it right.
-func (m *ExtensionLSPManager) lspDidChange(ctx context.Context, sc *sandboxClient, uri, content string, version int) error {
-	notify := map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "textDocument/didChange",
-		"params": map[string]any{
-			"textDocument": map[string]any{
-				"uri":     uri,
-				"version": version,
-			},
-			"contentChanges": []map[string]any{{"text": content}},
-		},
-	}
-	return m.lspNotify(ctx, sc, notify)
-}
-
-// lspNotify marshals a JSON-RPC notification, translates its URIs to container paths, and sends it to the
-// LSP server over the bridge.
-func (m *ExtensionLSPManager) lspNotify(ctx context.Context, sc *sandboxClient, notify map[string]any) error {
-	notifyBytes, _ := json.Marshal(notify)
-	translated := translateURIsToContainer(notifyBytes, sc.workspace, sc.projectMounts)
-	return sc.bridgeClient.LSPWrite(ctx, translated)
 }
 
 // firstEnabledLSP walks the enabled LSP extensions in store order and returns the first one pick answers
@@ -1570,53 +1180,4 @@ func (m *ExtensionLSPManager) lookupExtension(language string) (*extensions.Exte
 		return nil, fmt.Errorf("no enabled LSP extension found for language %q", language)
 	}
 	return ext, nil
-}
-
-// ExtensionRegistry answers language server configuration from the installed extensions. It implements the
-// lspRegistry interface the LSP handler uses.
-type ExtensionRegistry struct {
-	extStore *extensions.ExtensionStore
-}
-
-// NewExtensionRegistry returns a registry reading that extension store.
-func NewExtensionRegistry(extStore *extensions.ExtensionStore) *ExtensionRegistry {
-	return &ExtensionRegistry{extStore: extStore}
-}
-
-// Lookup returns the ServerConfig for a file path or a workspace, judged by the extension's own declared
-// file pattern.
-func (r *ExtensionRegistry) Lookup(fileOrPath string) *ServerConfig {
-	ext, err := firstEnabledLSP(r.extStore, func(_ *extensions.Extension, lspCfg *extensions.LSPConfig) bool {
-		// A workspace path with no suffix still resolves when its directory name names the language;
-		// extensions.LSPConfig.fileTypeFor owns that rule and MatchesFile answers it.
-		return lspCfg.MatchesFile(fileOrPath)
-	})
-	if err != nil || ext == nil {
-		return nil
-	}
-	return r.toServerConfig(ext)
-}
-
-// HasAnyLSPToolCallsExtension reports whether any enabled LSP extension has tool calls enabled, which
-// decides whether the agent gets LSP tools at all.
-func (r *ExtensionRegistry) HasAnyLSPToolCallsExtension() bool {
-	ext, err := firstEnabledLSP(r.extStore, func(_ *extensions.Extension, lspCfg *extensions.LSPConfig) bool {
-		return lspCfg.IsToolCallsEnabled()
-	})
-	return err == nil && ext != nil
-}
-
-func (r *ExtensionRegistry) toServerConfig(ext *extensions.Extension) *ServerConfig {
-	lspCfg := ext.Manifest.Capabilities.GetLSP()
-	if lspCfg == nil {
-		return nil
-	}
-
-	return &ServerConfig{
-		Language:           lspCfg.Language,
-		Command:            lspCfg.Command,
-		FileTypes:          lspCfg.FileTypes,
-		InitParamsOverride: lspCfg.InitParamsOverride,
-		ChatDiagnostics:    lspCfg.IsChatDiagnosticsEnabled(),
-	}
 }

@@ -551,3 +551,460 @@ func TestEstimatePromptTokens(t *testing.T) {
 		})
 	}
 }
+
+// chatMsg is one message of a conversation fixture.
+func chatMsg(role, content string) types.ChatMessage {
+	return types.ChatMessage{Role: role, Content: content}
+}
+
+// asstWithCall is the assistant row a tool call belongs to; toolAnswer is the tool row that answers it.
+// The renderers see a call only through that pair, so every fixture below needs both.
+func asstWithCall(id, name, args string) types.ChatMessage {
+	return types.ChatMessage{Role: "assistant", ToolCalls: []types.ToolCallMsg{{
+		ID: id, Type: "function",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: name, Arguments: args},
+	}}}
+}
+
+func toolAnswer(callID, content string) types.ChatMessage {
+	return types.ChatMessage{Role: "tool", Content: content, ToolCallID: callID}
+}
+
+// TestExtractLastTurns covers what a commit-message prompt is built from: turns, not messages — the
+// system prompt never appears, at most lastTurnsForPrompt turns are kept and they are the last ones, and
+// a turn the model never answered still counts as a turn, or the question it asks disappears.
+func TestExtractLastTurns(t *testing.T) {
+	t.Parallel()
+	threeTurns := []types.ChatMessage{
+		chatMsg("system", "system prompt"),
+		chatMsg("user", "Turn 1 user"), chatMsg("assistant", "Turn 1 assistant"),
+		chatMsg("user", "Turn 2 user"), chatMsg("assistant", "Turn 2 assistant"),
+		chatMsg("user", "Turn 3 user"), chatMsg("assistant", "Turn 3 assistant"),
+	}
+	fiveTurns := []types.ChatMessage{chatMsg("system", "system prompt")}
+	for i := 1; i <= 5; i++ {
+		fiveTurns = append(fiveTurns, chatMsg("user", fmt.Sprintf("Turn %d", i)), chatMsg("assistant", fmt.Sprintf("A%d", i)))
+	}
+
+	for _, tc := range []struct {
+		name     string
+		messages []types.ChatMessage
+		want     []types.ChatMessage
+		min      int
+	}{
+		{name: "nothing to take", messages: nil},
+		{name: "a system prompt is not a turn", messages: []types.ChatMessage{chatMsg("system", "You are a helpful assistant")}},
+		{
+			name:     "one turn",
+			messages: []types.ChatMessage{chatMsg("system", "system prompt"), chatMsg("user", "Hello"), chatMsg("assistant", "Hi there")},
+			want:     []types.ChatMessage{chatMsg("user", "Hello"), chatMsg("assistant", "Hi there")},
+		},
+		{
+			name:     "three turns all fit",
+			messages: threeTurns,
+			want:     threeTurns[1:],
+		},
+		{
+			name:     "only the last three turns",
+			messages: fiveTurns,
+			want:     []types.ChatMessage{chatMsg("user", "Turn 3"), chatMsg("assistant", "A3"), chatMsg("user", "Turn 4"), chatMsg("assistant", "A4"), chatMsg("user", "Turn 5"), chatMsg("assistant", "A5")},
+		},
+		{
+			name: "a turn keeps the rows its tool calls made",
+			messages: []types.ChatMessage{
+				chatMsg("system", "system prompt"),
+				chatMsg("user", "Read a file"),
+				asstWithCall("call_1", "read_file", `{"path":"foo.txt"}`),
+				toolAnswer("call_1", "file contents"),
+				chatMsg("assistant", "Here is the content"),
+				chatMsg("user", "Thanks"),
+				chatMsg("assistant", "You're welcome"),
+			},
+			min: 4,
+		},
+		{
+			name:     "an unanswered turn is still a turn",
+			messages: []types.ChatMessage{chatMsg("system", "system prompt"), chatMsg("user", "Turn 1"), chatMsg("assistant", "A1"), chatMsg("user", "Turn 2 (no response yet)")},
+			want:     []types.ChatMessage{chatMsg("user", "Turn 1"), chatMsg("assistant", "A1"), chatMsg("user", "Turn 2 (no response yet)")},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ExtractLastTurns(tc.messages)
+			if tc.min > 0 {
+				if len(got) < tc.min {
+					t.Fatalf("expected at least %d messages, got %d", tc.min, len(got))
+				}
+				return
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %d messages, want %d: %+v", len(got), len(tc.want), got)
+			}
+			for i, want := range tc.want {
+				if got[i].Role != want.Role || got[i].Content != want.Content {
+					t.Errorf("message[%d] = %s:%q, want %s:%q", i, got[i].Role, got[i].Content, want.Role, want.Content)
+				}
+			}
+		})
+	}
+}
+
+// TestFormatConversationTurns covers the prompt text a commit label or a summary reads: a tool call is
+// described in its assistant line and its result row never stands alone, a create_task/edit_task line
+// names what the call produced (and its failure quotes the error), and no call with no recorded result
+// may read as a success.
+func TestFormatConversationTurns(t *testing.T) {
+	t.Parallel()
+	const createdJSON = `{"task_id":"frost-amber-quartz","title":"New task"}`
+	const editedJSON = `{"task_id":"frost-amber-quartz","title":"New title","status":"updated"}`
+
+	for _, tc := range []struct {
+		name       string
+		messages   []types.ChatMessage
+		want       string
+		wantSuffix string
+		contains   []string
+		absent     []string
+	}{
+		{
+			name:     "a plain exchange",
+			messages: []types.ChatMessage{chatMsg("user", "Hello"), chatMsg("assistant", "Hi there")},
+			want:     "User: Hello\n\nAssistant: Hi there\n\n",
+		},
+		{
+			name: "a tool call is described, its result row is not echoed",
+			messages: []types.ChatMessage{
+				asstWithCall("call_1", "read_file", `{"path":"foo.txt"}`),
+				toolAnswer("call_1", "file contents"),
+			},
+			contains: []string{"I used the read_file tool to", "foo.txt"},
+			absent:   []string{"[Tool result]"},
+		},
+		{
+			name:     "a standalone tool row is skipped",
+			messages: []types.ChatMessage{{Role: "tool", Content: strings.Repeat("x", 600)}},
+			want:     "",
+		},
+		{
+			name: "blank lines never stack, and every block ends with one",
+			messages: []types.ChatMessage{
+				chatMsg("user", "Fix the bug\n\n"),
+				asstWithCall("call_1", "read_file", `{"path":"foo.go"}`),
+				toolAnswer("call_1", "file contents"),
+				chatMsg("assistant", "Done!\n"),
+			},
+			absent:     []string{"\n\n\n"},
+			wantSuffix: "\n\n",
+		},
+		{
+			name: "a created task is named by id and title",
+			messages: []types.ChatMessage{
+				asstWithCall("call_1", "create_task", `{"title":"New task"}`),
+				toolAnswer("call_1", createdJSON),
+			},
+			contains: []string{"I used the create_task tool to create task ID: frost-amber-quartz, title: New task"},
+			absent:   []string{"which was"},
+		},
+		{
+			name: "a failed create quotes the error",
+			messages: []types.ChatMessage{
+				asstWithCall("call_1", "create_task", `{"title":"New task"}`),
+				toolAnswer("call_1", "error: project not found"),
+			},
+			contains: []string{"but was unsuccessful. Error: error: project not found"},
+		},
+		{
+			name: "an edited task is named by id and title",
+			messages: []types.ChatMessage{
+				asstWithCall("call_1", "edit_task", `{"task_id":"frost-amber-quartz","title":"New title"}`),
+				toolAnswer("call_1", editedJSON),
+			},
+			contains: []string{"I used the edit_task tool to edit task ID: frost-amber-quartz, title: New title"},
+		},
+		{
+			name: "a failed edit quotes the error",
+			messages: []types.ChatMessage{
+				asstWithCall("call_1", "edit_task", `{"task_id":"frost-amber-quartz","title":"New title"}`),
+				toolAnswer("call_1", "tool edit_task failed: task frost-amber-quartz not found"),
+			},
+			contains: []string{
+				"I used the edit_task tool to edit but was unsuccessful. Error:",
+				"task frost-amber-quartz not found",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := FormatConversationTurns(tc.messages)
+			if tc.want != "" || len(tc.contains) == 0 && len(tc.absent) == 0 {
+				if got != tc.want {
+					t.Errorf("output = %q, want %q", got, tc.want)
+				}
+			}
+			if tc.wantSuffix != "" && !strings.HasSuffix(got, tc.wantSuffix) {
+				t.Errorf("expected trailing %q, got: %q", tc.wantSuffix, got[len(got)-5:])
+			}
+			for _, want := range tc.contains {
+				if !strings.Contains(got, want) {
+					t.Errorf("output missing %q, got:\n%s", want, got)
+				}
+			}
+			for _, notWant := range tc.absent {
+				if strings.Contains(got, notWant) {
+					t.Errorf("output contains %q, got:\n%s", notWant, got)
+				}
+			}
+		})
+	}
+}
+
+// TestIsTaskID pins the shape of a task ID (three dictionary words) at the one place that
+// decides whether a token in a command line is an ID. The invalid rows are the interesting
+// ones: two words, four words, an empty string and the dash-adjacent forms must all read as
+// prose, or a model's sentence starts being parsed as a task reference.
+func TestIsTaskID(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id   string
+		want bool
+	}{
+		{id: "frost-amber-quartz", want: true},
+		{id: "abc-def-ghi", want: true},
+		{id: "a-b-c", want: true},
+		{id: "", want: false},
+		{id: "foo", want: false},
+		{id: "foo-bar", want: false},
+		{id: "foo-bar-baz-qux", want: false},
+		{id: "-foo-bar", want: false},
+		{id: "foo--bar", want: false},
+		{id: "foo-bar-", want: false},
+	}
+
+	for _, tc := range cases {
+		name := tc.id
+		if name == "" {
+			name = "empty"
+		}
+		t.Run(name, func(t *testing.T) {
+			if got := isTaskID(tc.id); got != tc.want {
+				t.Errorf("isTaskID(%q) = %v, want %v", tc.id, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFormatToolAction covers the one-line label the commit-message generator sees instead
+// of a tool call's full arguments.
+func TestFormatToolAction(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		tool string
+		args string
+		want string
+	}{
+		{tool: "create_task", args: `{"title":"Test task"}`, want: "create"},
+		{tool: "edit_task", args: `{"task_id":"frost-amber-quartz","title":"New title"}`, want: "edit"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.tool, func(t *testing.T) {
+			if got := formatToolAction(tc.tool, tc.args); got != tc.want {
+				t.Errorf("formatToolAction(%q, …) = %q, want %q", tc.tool, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFormatToolResult covers how a tool call's result is rendered back into the commit
+// message context. Two things are pinned per row: what a SUCCESS names (the task id and
+// title, falling back to "a task" when the result is not JSON or carries no id) and what a
+// FAILURE leaks (create_task/edit_task quote the error, other tools only say it failed).
+// The pending row matters too — a call with no recorded result must not claim success.
+func TestFormatToolResult(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		tool    string
+		status  string
+		results map[string]string
+		want    string
+	}{
+		{
+			name: "create_task with id and title", tool: "create_task", status: "successful",
+			results: map[string]string{"call_1": `{"task_id":"frost-amber-quartz","title":"New task"}`},
+			want:    "task ID: frost-amber-quartz, title: New task",
+		},
+		{
+			name: "create_task with a non-JSON result", tool: "create_task", status: "successful",
+			results: map[string]string{"call_1": "Task created successfully"},
+			want:    "a task",
+		},
+		{
+			name: "create_task with an id only", tool: "create_task", status: "successful",
+			results: map[string]string{"call_1": `{"task_id":"frost-amber-quartz"}`},
+			want:    "task ID: frost-amber-quartz",
+		},
+		{
+			name: "create_task failure quotes the error", tool: "create_task", status: "unsuccessful",
+			results: map[string]string{"call_1": "error: project not found"},
+			want:    "but was unsuccessful. Error: error: project not found",
+		},
+		{
+			// No recorded result at all must not read as success.
+			name: "create_task still pending", tool: "create_task", status: "pending",
+			results: map[string]string{},
+			want:    "a task",
+		},
+		{
+			name: "edit_task with id and title", tool: "edit_task", status: "successful",
+			results: map[string]string{"call_1": `{"task_id":"frost-amber-quartz","title":"New title","status":"updated"}`},
+			want:    "task ID: frost-amber-quartz, title: New title",
+		},
+		{
+			name: "edit_task failure quotes the error", tool: "edit_task", status: "unsuccessful",
+			results: map[string]string{"call_1": "tool edit_task failed: task frost-amber-quartz not found"},
+			want:    "but was unsuccessful. Error: tool edit_task failed: task frost-amber-quartz not found",
+		},
+		{
+			name: "other tool success", tool: "read_file", status: "successful",
+			results: map[string]string{"call_1": "file contents"},
+			want:    "which was successful",
+		},
+		{
+			// Unlike create_task/edit_task, an unnamed tool's error text is not echoed.
+			name: "other tool failure", tool: "read_file", status: "unsuccessful",
+			results: map[string]string{"call_1": "error: file not found"},
+			want:    "which was unsuccessful",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := formatToolResult(tc.tool, "call_1", tc.status, tc.results)
+			if got != tc.want {
+				t.Errorf("formatToolResult(%q, %s) = %q, want %q", tc.tool, tc.status, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildCommitConversation_MergesToolCallsIntoAssistant(t *testing.T) {
+	t.Parallel()
+	taskMsgs := []types.TaskMessage{
+		{Role: "user", Content: "Fix the bug"},
+		{Role: "assistant", Content: "Let me check the file"},
+		{Role: "tool_call", ToolCalls: `{"tool_id":"call_1","tool_name":"read_file","args":{"path":"foo.go"},"raw_args":"{\"path\":\"foo.go\"}"}`, ToolResult: `{"output":"file contents","success":true,"duration":10}`},
+		{Role: "assistant", Content: "I see the issue"},
+		{Role: "tool_call", ToolCalls: `{"tool_id":"call_2","tool_name":"edit_file","args":{"path":"foo.go"},"raw_args":"{\"path\":\"foo.go\",\"edits\":[...]}"}`, ToolResult: `{"output":"Edited foo.go (1 edit(s) applied)","success":true,"duration":5}`},
+		{Role: "assistant", Content: "Done!"},
+	}
+
+	messages := BuildConversationFromTaskMessages(taskMsgs)
+
+	if len(messages) != 6 {
+		t.Fatalf("expected 6 messages, got %d", len(messages))
+	}
+
+	if messages[1].Role != "assistant" || len(messages[1].ToolCalls) != 1 {
+		t.Error("expected first assistant to have merged tool call")
+	}
+	if messages[1].ToolCalls[0].Function.Name != "read_file" {
+		t.Errorf("expected read_file, got %s", messages[1].ToolCalls[0].Function.Name)
+	}
+
+	if messages[2].Role != "tool" || messages[2].ToolCallID != "call_1" {
+		t.Errorf("expected tool result message with call_1, got role=%s toolCallID=%s", messages[2].Role, messages[2].ToolCallID)
+	}
+
+	if messages[3].Role != "assistant" || len(messages[3].ToolCalls) != 1 {
+		t.Error("expected second assistant to have merged tool call")
+	}
+	if messages[3].ToolCalls[0].Function.Name != "edit_file" {
+		t.Errorf("expected edit_file, got %s", messages[3].ToolCalls[0].Function.Name)
+	}
+}
+
+func TestBuildCommitConversation_OrphanToolRowsIgnored(t *testing.T) {
+	t.Parallel()
+	// A tool_call row with no assistant row to own it belongs to nothing. The utility
+	// conversation is built by the same groupTaskMessages the LLM context uses, so the row
+	// contributes neither a call nor a result here either — an orphan result with no call is
+	// noise a commit-message prompt cannot act on.
+	taskMsgs := []types.TaskMessage{
+		{Role: "tool_call", ToolCalls: `{"tool_id":"call_1","tool_name":"read_file","raw_args":"{}"}`, ToolResult: `{"output":"contents","success":true}`},
+		{Role: "user", Content: "Hello"},
+	}
+
+	messages := BuildConversationFromTaskMessages(taskMsgs)
+
+	if len(messages) != 1 || messages[0].Role != "user" {
+		t.Fatalf("expected only the user message, got %+v", messages)
+	}
+}
+
+func TestBuildCommitConversation_AdvisoryRowKeepsToolRows(t *testing.T) {
+	t.Parallel()
+	// A note written between an assistant row and its tool_call rows must not cost the commit message
+	// that turn's calls and results.
+	taskMsgs := []types.TaskMessage{
+		{ID: "a1", Role: "user", Content: "Fix it"},
+		{ID: "as-1", Role: "assistant", Content: "editing"},
+		{Role: "tool_call", AssistantMsgID: "as-1", ToolCalls: `{"tool_id":"call_1","tool_name":"edit_file","raw_args":"{\"path\":\"a.go\"}"}`, ToolResult: `{"output":"Edited a.go","success":true}`},
+		{Role: "advisory", Content: "LSP diagnostics for this turn's changes (1 file with findings):\n\nFix issues in a.go:\n1. line 3 error"},
+		{Role: "tool_call", AssistantMsgID: "as-1", ToolCalls: `{"tool_id":"call_2","tool_name":"edit_file","raw_args":"{\"path\":\"b.go\"}"}`, ToolResult: `{"output":"Edited b.go","success":true}`},
+	}
+
+	messages := BuildConversationFromTaskMessages(taskMsgs)
+
+	if len(messages) != 5 {
+		t.Fatalf("expected user, assistant, 2 tool results, advisory, got %d: %+v", len(messages), messages)
+	}
+	if len(messages[1].ToolCalls) != 2 {
+		t.Fatalf("assistant rebuilt with %d tool calls, want 2", len(messages[1].ToolCalls))
+	}
+	if messages[2].ToolCallID != "call_1" || messages[3].ToolCallID != "call_2" {
+		t.Errorf("tool results = %q, %q, want call_1, call_2", messages[2].ToolCallID, messages[3].ToolCallID)
+	}
+	if messages[4].Role != "advisory" {
+		t.Fatalf("last rebuilt message = %q, want advisory (it follows the work it comments on)", messages[4].Role)
+	}
+
+	// The note itself never reaches the prompt text — FormatConversationTurns has no case
+	// for it — but it must not be attributed to the user either.
+	turnText := FormatConversationTurns(messages)
+	if strings.Contains(turnText, "User: LSP diagnostics") {
+		t.Errorf("advisory attributed to the user:\n%s", turnText)
+	}
+}
+
+func TestFormatConversationTurns_FullPipeline(t *testing.T) {
+	t.Parallel()
+	taskMsgs := []types.TaskMessage{
+		{Role: "user", Content: "Fix the login bug"},
+		{Role: "assistant", Content: "Let me check the auth file"},
+		{Role: "tool_call", ToolCalls: `{"tool_id":"call_1","tool_name":"read_file","args":{"path":"src/auth.go"},"raw_args":"{\"path\":\"src/auth.go\"}"}`, ToolResult: `{"output":"package auth","success":true,"duration":10}`},
+		{Role: "assistant", Content: "I see the issue. Let me fix it."},
+		{Role: "tool_call", ToolCalls: `{"tool_id":"call_2","tool_name":"edit_file","args":{"path":"src/auth.go"},"raw_args":"{\"path\":\"src/auth.go\"}"}`, ToolResult: `{"output":"Edited src/auth.go (1 edit(s) applied)","success":true,"duration":5}`},
+	}
+
+	conversation := BuildConversationFromTaskMessages(taskMsgs)
+	turns := ExtractLastTurns(conversation)
+	result := FormatConversationTurns(turns)
+
+	if !strings.Contains(result, "I used the read_file tool to") {
+		t.Errorf("expected read_file description, got:\n%s", result)
+	}
+	if !strings.Contains(result, "src/auth.go") {
+		t.Errorf("expected file path, got:\n%s", result)
+	}
+	if !strings.Contains(result, "I used the edit_file tool to") {
+		t.Errorf("expected edit_file description, got:\n%s", result)
+	}
+	if strings.Contains(result, "[tool:") {
+		t.Error("should not contain old [tool: format")
+	}
+	if strings.Contains(result, "[Tool result]") {
+		t.Error("should not contain [Tool result] format")
+	}
+}

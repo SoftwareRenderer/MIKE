@@ -16,7 +16,8 @@ import (
 
 // EmptyPolicy decides what happens to a variable the server has set to an empty string. It is a
 // parameter rather than a package rule because the three families genuinely differ: git and podman
-// drop empty values, agent keeps them.
+// drop empty values, agent keeps them. Inherit takes it as a required argument and no struct holds
+// one, so the zero value being a real policy leaves no unset state to name.
 type EmptyPolicy int
 
 const (

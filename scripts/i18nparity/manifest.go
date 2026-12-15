@@ -282,12 +282,18 @@ func CheckSelfContained(dir string, f *Findings) {
 	rootAbs, _ := filepath.Abs(root)
 
 	var names []string
-	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+	// The walk's own callback reports an unreadable entry as it goes and never fails the walk, so the
+	// only error it can return is one the root itself caused — an unreadable pack, which is a finding
+	// rather than a pack that declared nothing.
+	if err := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
 		if err == nil && p != dir {
 			names = append(names, p)
 		}
 		return nil
-	})
+	}); err != nil {
+		f.Errf("pack directory %s cannot be walked: %v", dir, err)
+		return
+	}
 	slices.Sort(names)
 
 	for _, p := range names {

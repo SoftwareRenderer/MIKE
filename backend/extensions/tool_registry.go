@@ -25,6 +25,7 @@ type ToolProblem struct {
 	Reason    string
 }
 
+// NewToolRegistry answers the offer from the extension table.
 func NewToolRegistry(store *ExtensionStore) *ToolRegistry {
 	return &ToolRegistry{store: store}
 }

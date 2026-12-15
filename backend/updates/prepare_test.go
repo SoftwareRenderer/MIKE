@@ -11,20 +11,7 @@ import (
 // downloaded a release is not the one that installs it.
 func reopen(t *testing.T, f *stageFixture) *Service {
 	t.Helper()
-	svc, err := New(Options{
-		Version:          "1.4.0",
-		Store:            f.service.store,
-		Fetcher:          f.fetcher,
-		InstallDir:       f.dir,
-		Executable:       f.exe,
-		ContainerMarkers: []string{},
-		Now:              fixedClock(),
-		Bridge:           func() (string, error) { return f.bridge, nil },
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	return svc
+	return f.newService(t, nil)
 }
 
 // A 20 MB download is not thrown away because the server restarted: the answer names the release and the

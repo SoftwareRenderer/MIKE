@@ -3,6 +3,7 @@ package exec
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"mike/backend/toolresult"
 )
@@ -39,7 +40,7 @@ func TestExecCommandStreamCapsTheCaptureNotTheRun(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			streamed := 0
-			out, err := execCommandStream(t.Context(), t.TempDir(), tc.command, 30,
+			out, err := execCommandStream(t.Context(), t.TempDir(), tc.command, 30*time.Second,
 				func(string) { streamed++ })
 			if err != nil {
 				t.Fatalf("execCommandStream: %v", err)
