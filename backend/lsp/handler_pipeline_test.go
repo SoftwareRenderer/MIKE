@@ -163,7 +163,7 @@ func (m *gateManager) lastRequestNamedBy(t *testing.T, method string) string {
 	return ""
 }
 
-func (m *gateManager) GetOrCreate(_ context.Context, workspacePath, language string) (*LSPProcess, error) {
+func (m *gateManager) EnsureProcess(_ context.Context, workspacePath, language string) (*LSPProcess, error) {
 	return &LSPProcess{Workspace: workspacePath, Language: language}, nil
 }
 

@@ -73,9 +73,9 @@ func scaffoldHandler(t *testing.T) (*ExtensionScaffoldHandler, *store.Store, *ex
 // reads a task or a worktree.
 type scaffoldSources struct{ s *store.Store }
 
-func (f scaffoldSources) GetProject(id string) (*types.Project, error) { return f.s.GetProject(id) }
-func (f scaffoldSources) ListProjects() ([]types.Project, error)       { return f.s.ListProjects() }
-func (f scaffoldSources) GetTask(string) (*types.Task, error) {
+func (f scaffoldSources) Project(id string) (*types.Project, error) { return f.s.Project(id) }
+func (f scaffoldSources) ListProjects() ([]types.Project, error)    { return f.s.ListProjects() }
+func (f scaffoldSources) Task(string) (*types.Task, error) {
 	return nil, errors.New("no task is loaded by a create")
 }
 func (f scaffoldSources) WorktreePath(string) (string, error) {
@@ -147,7 +147,7 @@ func TestScaffoldMakesRepositoryProjectRowAndTask(t *testing.T) {
 		t.Error("the worktrees root sits inside the served extensions tree")
 	}
 
-	project, err := s.GetProject(out.Project.ID)
+	project, err := s.Project(out.Project.ID)
 	if err != nil {
 		t.Fatalf("the project row is missing: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestScaffoldMakesRepositoryProjectRowAndTask(t *testing.T) {
 		t.Error("an authoring project was given a network a turn does not need")
 	}
 
-	row, err := extStore.GetByID(out.Extension.ID)
+	row, err := extStore.ExtensionByID(out.Extension.ID)
 	if err != nil {
 		t.Fatalf("the development row is missing: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestScaffoldMakesRepositoryProjectRowAndTask(t *testing.T) {
 		t.Errorf("the row is not an unloaded row beside that project: %+v", row)
 	}
 
-	task, err := s.GetTask(project.ID, out.Task.ID)
+	task, err := s.Task(project.ID, out.Task.ID)
 	if err != nil {
 		t.Fatalf("the task row is missing: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestScaffoldMakesRepositoryProjectRowAndTask(t *testing.T) {
 		t.Error("the person's words were pasted twice")
 	}
 	// The task's own turn was written as its first message, the same as a card's task carries.
-	messages, err := s.GetTaskMessages(task.ID, task.CurrentThreadID)
+	messages, err := s.TaskMessages(task.ID, task.CurrentThreadID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestScaffoldCarriesTheRecommendationOntoTheProject(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	project, err := s.GetProject(out.Project.ID)
+	project, err := s.Project(out.Project.ID)
 	if err != nil {
 		t.Fatalf("the project row is missing: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestScaffoldWithoutARecommendationLeavesTheProjectIsolated(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	project, err := s.GetProject(out.Project.ID)
+	project, err := s.Project(out.Project.ID)
 	if err != nil {
 		t.Fatalf("the project row is missing: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestScaffoldTaskCarriesTheConfiguredDefaults(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.GetTask(out.Task.ProjectID, out.Task.ID)
+	task, err := s.Task(out.Task.ProjectID, out.Task.ID)
 	if err != nil {
 		t.Fatalf("the task row is missing: %v", err)
 	}
@@ -350,7 +350,7 @@ func TestScaffoldRefusesANameWhoseRepositorySurvives(t *testing.T) {
 	if rec := postScaffold(t, h, `{"name":"My Ext","description":"first"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("first create = %d: %s", rec.Code, rec.Body.String())
 	}
-	rows, err := extStore.GetByType("")
+	rows, err := extStore.ExtensionsByType("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestACreateReclaimsTheRowOfAGoneProject(t *testing.T) {
 	if rec := postScaffold(t, h, `{"name":"My Ext","description":"second"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create beside the leftover row = %d: %s", rec.Code, rec.Body.String())
 	}
-	rows, err := extStore.GetByType("")
+	rows, err := extStore.ExtensionsByType("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func assertCreateLeftNothing(t *testing.T, s *store.Store, extStore *extensions.
 	if len(projects) != 0 {
 		t.Errorf("the failed create left projects: %+v", projects)
 	}
-	rows, err := extStore.GetByType("")
+	rows, err := extStore.ExtensionsByType("")
 	if err != nil {
 		t.Fatal(err)
 	}

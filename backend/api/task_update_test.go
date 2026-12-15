@@ -57,7 +57,7 @@ func TestPUTTask_ABodyItCannotApplyIsRejectedWithoutPanicOrSilence(t *testing.T)
 			if rr.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400 (body %s)", rr.Code, rr.Body.String())
 			}
-			task, err := s.GetTask("task-val-proj", "task-val-task")
+			task, err := s.Task("task-val-proj", "task-val-task")
 			if err != nil {
 				t.Fatalf("read stored task: %v", err)
 			}
@@ -74,7 +74,7 @@ func TestPUTTask_OnlyATitleEditClearsTheModelsMark(t *testing.T) {
 	mux := newTaskMux(h)
 	const path = "/api/projects/task-val-proj/tasks/task-val-task"
 
-	marked, err := s.GetTask("task-val-proj", "task-val-task")
+	marked, err := s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read seeded task: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestPUTTask_OnlyATitleEditClearsTheModelsMark(t *testing.T) {
 	if rr := doTaskRequest(t, mux, http.MethodPut, path, jsontext.Value(`{"prompt":"reworded"}`)); rr.Code != http.StatusOK {
 		t.Fatalf("prompt PUT: status %d body %s", rr.Code, rr.Body.String())
 	}
-	kept, err := s.GetTask("task-val-proj", "task-val-task")
+	kept, err := s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read task: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestPUTTask_OnlyATitleEditClearsTheModelsMark(t *testing.T) {
 	if rr := doTaskRequest(t, mux, http.MethodPut, path, jsontext.Value(`{"title":"retyped by a person"}`)); rr.Code != http.StatusOK {
 		t.Fatalf("title PUT: status %d body %s", rr.Code, rr.Body.String())
 	}
-	retyped, err := s.GetTask("task-val-proj", "task-val-task")
+	retyped, err := s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read task: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestPUTTask_PartialUpdateLeavesAbsentFieldsAlone(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("rename PUT: status %d body %s", rr.Code, rr.Body.String())
 	}
-	task, err := s.GetTask("task-val-proj", "task-val-task")
+	task, err := s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read stored task: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestPUTTask_PartialUpdateLeavesAbsentFieldsAlone(t *testing.T) {
 	if rr := doTaskRequest(t, mux, http.MethodPut, path, jsontext.Value(clear)); rr.Code != http.StatusOK {
 		t.Fatalf("clear PUT: status %d body %s", rr.Code, rr.Body.String())
 	}
-	task, err = s.GetTask("task-val-proj", "task-val-task")
+	task, err = s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read stored task: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestPUTTask_ModeChangeAndPrerequisiteRules(t *testing.T) {
 	if rr := doTaskRequest(t, mux, http.MethodPut, path, jsontext.Value(`{"operating_mode":"explore"}`)); rr.Code != http.StatusOK {
 		t.Fatalf("explore PUT: status %d body %s", rr.Code, rr.Body.String())
 	}
-	task, err := s.GetTask("task-val-proj", "task-val-task")
+	task, err := s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read stored task: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestPUTTask_ModeChangeAndPrerequisiteRules(t *testing.T) {
 	if rr := doTaskRequest(t, mux, http.MethodPut, path, jsontext.Value(`{"auto_commit":false,"auto_merge":true}`)); rr.Code != http.StatusOK {
 		t.Fatalf("auto-merge PUT: status %d body %s", rr.Code, rr.Body.String())
 	}
-	task, err = s.GetTask("task-val-proj", "task-val-task")
+	task, err = s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read stored task: %v", err)
 	}

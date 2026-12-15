@@ -50,9 +50,9 @@ func parsePortBinding(line string) (types.AssignedPort, bool) {
 	return types.AssignedPort{HostPort: hostPort, ContainerPort: containerPort, HostIP: host}, true
 }
 
-// GetContainerPorts asks podman for the live port mappings of a container. An untracked container or
+// ContainerPorts asks podman for the live port mappings of a container. An untracked container or
 // one with no mapping answers with an empty slice.
-func (sm *SandboxManager) GetContainerPorts(taskID string) ([]types.AssignedPort, error) {
+func (sm *SandboxManager) ContainerPorts(taskID string) ([]types.AssignedPort, error) {
 	sm.mu.Lock()
 	containerName, ok := sm.active[taskID]
 	sm.mu.Unlock()

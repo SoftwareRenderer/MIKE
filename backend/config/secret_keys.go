@@ -61,9 +61,9 @@ func (cs *ConfigStore) storedKeysByProviderID() (map[int]string, error) {
 	return out, nil
 }
 
-// GetProviderAPIKey is the key stored for a provider URL, or "" when no provider matches or none is
+// ProviderAPIKey is the key stored for a provider URL, or "" when no provider matches or none is
 // set. It is one of the two places a stored key is opened.
-func (cs *ConfigStore) GetProviderAPIKey(serverURL string) string {
+func (cs *ConfigStore) ProviderAPIKey(serverURL string) string {
 	sealed, record := cs.sealedKeyFor(serverURL)
 	if sealed == "" || cs.box == nil {
 		return ""
@@ -109,10 +109,10 @@ func (cs *ConfigStore) ProvidersWithUnreadableKeys() []string {
 
 // ResolveAPIKey returns the API key an outbound call uses: the provided one, or the stored key when
 // the client sends the masked placeholder or nothing. It is the second of the two places a stored key
-// is opened; the other is `GetProviderAPIKey()`.
+// is opened; the other is `ProviderAPIKey()`.
 func (cs *ConfigStore) ResolveAPIKey(serverURL string, providedKey string) string {
 	if providedKey != "" && providedKey != maskedAPIKey {
 		return providedKey
 	}
-	return cs.GetProviderAPIKey(serverURL)
+	return cs.ProviderAPIKey(serverURL)
 }

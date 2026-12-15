@@ -93,7 +93,7 @@ func saveProviders(t *testing.T, cs *ConfigStore, providers []types.Provider) *t
 	if err := cs.UpdateConfig(&types.Config{Providers: providers}); err != nil {
 		t.Fatalf("update config: %v", err)
 	}
-	read, err := cs.GetConfig()
+	read, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}

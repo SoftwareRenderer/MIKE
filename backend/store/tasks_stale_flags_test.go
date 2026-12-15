@@ -31,7 +31,7 @@ func TestClearStaleTitleGenerating(t *testing.T) {
 	}
 
 	for _, id := range []string{"task-1", "task-2", "task-3"} {
-		got, err := s.GetTask("proj-1", id)
+		got, err := s.Task("proj-1", id)
 		if err != nil {
 			t.Fatalf("get task %s: %v", id, err)
 		}
@@ -48,7 +48,7 @@ func TestSetTaskSummarizing(t *testing.T) {
 	if err := s.SetTaskSummarizing("task-sum", true); err != nil {
 		t.Fatalf("set summarizing: %v", err)
 	}
-	got, err := s.GetTaskByID("task-sum")
+	got, err := s.TaskByID("task-sum")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestSetTaskSummarizing(t *testing.T) {
 	if err := s.SetTaskSummarizing("task-sum", false); err != nil {
 		t.Fatalf("clear summarizing: %v", err)
 	}
-	got, err = s.GetTaskByID("task-sum")
+	got, err = s.TaskByID("task-sum")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestUpdateTask_DoesNotTouchSummarizingFlag(t *testing.T) {
 	if err := s.SetTaskSummarizing("task-stale", true); err != nil {
 		t.Fatalf("set summarizing: %v", err)
 	}
-	stale, err := s.GetTaskByID("task-stale")
+	stale, err := s.TaskByID("task-stale")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestUpdateTask_DoesNotTouchSummarizingFlag(t *testing.T) {
 	if err := s.UpdateTask(stale); err != nil {
 		t.Fatalf("update task: %v", err)
 	}
-	got, err := s.GetTaskByID("task-stale")
+	got, err := s.TaskByID("task-stale")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestUpdateTask_DoesNotTouchSummarizingFlag(t *testing.T) {
 	if err := s.UpdateTask(stale); err != nil {
 		t.Fatalf("update task: %v", err)
 	}
-	got, err = s.GetTaskByID("task-stale")
+	got, err = s.TaskByID("task-stale")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

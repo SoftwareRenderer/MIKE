@@ -325,7 +325,7 @@ func (asm *AppStreamManager) projectCountsFrame() *outboundFrame {
 	if asm.store == nil {
 		return nil
 	}
-	counts := asm.store.GetAllProjectCounts()
+	counts := asm.store.AllProjectCounts()
 	out, err := outboundFrameOf(appFrame(types.WSTypeProjectCounts, map[string]any{"data": counts}))
 	if err != nil {
 		return nil
@@ -490,7 +490,7 @@ func (asm *AppStreamManager) computeAlreadyMerged(projectID string, task types.T
 	if !ok {
 		return false
 	}
-	project, err := asm.store.GetProject(projectID)
+	project, err := asm.store.Project(projectID)
 	if err != nil || project.Path == "" {
 		return false
 	}
@@ -705,7 +705,7 @@ func (asm *AppStreamManager) sendInitialProjectData(ctx context.Context, client 
 		return
 	}
 
-	tasks, err := asm.store.GetTasksByProject(projectID)
+	tasks, err := asm.store.TasksByProject(projectID)
 	if err != nil {
 		return
 	}
@@ -726,7 +726,7 @@ func (asm *AppStreamManager) sendInitialProjectData(ctx context.Context, client 
 		if task.Status == types.StatusInProgress || task.Status == types.StatusReview || task.Branch != "" {
 			asm.WatchWorktree(task.ID, projectID)
 		}
-		if diffResult, err := asm.worktreeMgr.GetTaskDiff(task.ID, baseRef, ""); err == nil && diffResult.HasChanges() {
+		if diffResult, err := asm.worktreeMgr.Diff(task.ID, baseRef, ""); err == nil && diffResult.HasChanges() {
 			event := BuildDiffStatsEvent(projectID, task.ID, diffResult)
 			event.AlreadyMerged = asm.computeAlreadyMerged(projectID, task)
 			fields := diffStatsKeys(event)

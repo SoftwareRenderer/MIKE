@@ -154,7 +154,7 @@ func TestContextCutNoteIsStoredAfterTheSummaryItExplains(t *testing.T) {
 	}
 
 	// A resumed run reads the thread from its newest summarization row: the note has to be in what it gets.
-	reloaded, err := te.store.GetTaskByID(setup.task.ID)
+	reloaded, err := te.store.TaskByID(setup.task.ID)
 	if err != nil {
 		t.Fatalf("reload task: %v", err)
 	}

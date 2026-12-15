@@ -14,7 +14,7 @@ func TestTaskBranchWrites(t *testing.T) {
 	}
 	branch := func(t *testing.T, s *Store) string {
 		t.Helper()
-		got, err := s.GetTask("proj-1", "task-1")
+		got, err := s.Task("proj-1", "task-1")
 		if err != nil {
 			t.Fatalf("get task: %v", err)
 		}
@@ -112,7 +112,7 @@ func TestSetTaskBranchIfEmpty_Concurrent(t *testing.T) {
 		t.Fatalf("expected exactly 1 success from %d concurrent calls, got %d", goroutines, successCount)
 	}
 
-	got, _ := s.GetTask("proj-1", "task-1")
+	got, _ := s.Task("proj-1", "task-1")
 	if got.Branch == "" {
 		t.Fatal("expected branch to be set")
 	}

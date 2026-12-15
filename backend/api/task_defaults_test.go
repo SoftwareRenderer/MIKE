@@ -101,7 +101,7 @@ func TestNewTaskTakesTheConfiguredWorkerPair(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The row, not the answer: the start path reads the stored task.
-			stored, err := s.GetTask("pair-proj", created.ID)
+			stored, err := s.Task("pair-proj", created.ID)
 			if err != nil {
 				t.Fatalf("read back the created task: %v", err)
 			}
@@ -159,7 +159,7 @@ func TestNewSubtaskTakesItsAutoMergeFromItsParent(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	child, err := s.GetTask("child-proj", created.ID)
+	child, err := s.Task("child-proj", created.ID)
 	if err != nil {
 		t.Fatalf("read back the created task: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestNewTaskWithoutAnyProviderIsStillCreated(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := s.GetTask("noprov-proj", created.ID)
+	stored, err := s.Task("noprov-proj", created.ID)
 	if err != nil {
 		t.Fatalf("read back the created task: %v", err)
 	}

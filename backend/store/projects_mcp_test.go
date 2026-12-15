@@ -18,7 +18,7 @@ func TestProjectMCPServerIDsRoundTrip(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	got, err := s.GetProject("proj-mcp")
+	got, err := s.Project("proj-mcp")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestProjectMCPServerIDsRoundTrip(t *testing.T) {
 	if err := s.UpdateProjectMCPServerIDs("proj-mcp", []string{"1122334455667788"}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	got, err = s.GetProject("proj-mcp")
+	got, err = s.Project("proj-mcp")
 	if err != nil {
 		t.Fatalf("get after update: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestProjectMCPServerIDsRoundTrip(t *testing.T) {
 	if err := s.UpdateProjectMCPServerIDs("proj-mcp", nil); err != nil {
 		t.Fatalf("clearing: %v", err)
 	}
-	got, err = s.GetProject("proj-mcp")
+	got, err = s.Project("proj-mcp")
 	if err != nil {
 		t.Fatalf("get after clearing: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestProjectMCPServerIDsRoundTrip(t *testing.T) {
 	if err := s.updateProjectColumn("proj-mcp", "mcp_server_ids", "not json"); err != nil {
 		t.Fatalf("write unreadable value: %v", err)
 	}
-	if got, err = s.GetProject("proj-mcp"); err != nil {
+	if got, err = s.Project("proj-mcp"); err != nil {
 		t.Fatalf("project read failed over an unreadable list: %v", err)
 	}
 	if len(got.MCPServerIDs) != 0 {

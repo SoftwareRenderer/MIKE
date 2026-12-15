@@ -76,9 +76,9 @@ func TaskCommitsIn(dir, baseRef, headRef string) (*TaskCommitsResult, error) {
 	return result, nil
 }
 
-// GetTaskCommits returns the commit log of a task's branch. With a baseRef it returns only the commits
+// TaskCommits returns the commit log of a task's branch. With a baseRef it returns only the commits
 // after the divergence from that ref (baseRef..HEAD), plus the commit at baseRef for display.
-func (wm *WorktreeManager) GetTaskCommits(taskID, baseRef string) (*TaskCommitsResult, error) {
+func (wm *WorktreeManager) TaskCommits(taskID, baseRef string) (*TaskCommitsResult, error) {
 	worktreePath, err := wm.taskWorktree(taskID)
 	if err != nil {
 		return nil, err

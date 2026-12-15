@@ -119,7 +119,7 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 
 	// The flag is set while the summarization call is in flight.
 	waitFor(t, 10*time.Second, "flag to be set while summarization is in flight", func() bool {
-		got, err := te.store.GetTaskByID(taskID)
+		got, err := te.store.TaskByID(taskID)
 		return err == nil && got != nil && got.Summarizing
 	})
 	// The mock holds the summarization call open until release closes, so it is still in
@@ -161,7 +161,7 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 	// overwritten as soon as the turn ends, and this mock answers fast enough that a
 	// whole turn can fit between two polls. A persisted assistant message is monotone.
 	waitFor(t, 30*time.Second, "the blocked message to lazy-start a turn (assistant reply persisted)", func() bool {
-		msgs, err := te.store.GetTaskMessages(taskID, "thread-1")
+		msgs, err := te.store.TaskMessages(taskID, "thread-1")
 		if err != nil {
 			return false
 		}
@@ -176,11 +176,11 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 	// The running executor persisted its task copy at slot acquisition, so the DB flag is false here and
 	// does not flip back from a stale in-memory copy.
 	waitFor(t, 5*time.Second, "flag to be cleared after summarization completes", func() bool {
-		got, err := te.store.GetTaskByID(taskID)
+		got, err := te.store.TaskByID(taskID)
 		return err == nil && got != nil && !got.Summarizing
 	})
 	for range 60 {
-		got, err := te.store.GetTaskByID(taskID)
+		got, err := te.store.TaskByID(taskID)
 		if err == nil && got != nil && got.Summarizing {
 			t.Fatalf("summarizing flag was resurrected after summarization completed (stale executor write)")
 		}
@@ -188,7 +188,7 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 	}
 
 	// The summary is stored.
-	msgs, err := te.store.GetTaskMessages(taskID, "thread-1")
+	msgs, err := te.store.TaskMessages(taskID, "thread-1")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestHandleSummarize_AStuckSummarizingCardNamesItsCauseInTheLog(t *testing.T
 	if code, body := postSummarize(allowed); code != http.StatusOK || !strings.Contains(body, "cancelled") {
 		t.Fatalf("summarize cancel answered %d %s, want 200 cancelled", code, body)
 	}
-	if got, err := te.store.GetTask(projectID, allowed); err != nil || got == nil || got.Summarizing {
+	if got, err := te.store.Task(projectID, allowed); err != nil || got == nil || got.Summarizing {
 		t.Fatalf("task %s after a flag write the row accepted: %+v err=%v", allowed, got, err)
 	}
 	if lines := warnLines(allowed); len(lines) != 0 {
@@ -288,7 +288,7 @@ func TestHandleSummarize_AStuckSummarizingCardNamesItsCauseInTheLog(t *testing.T
 	if code, body := postSummarize(refused); code != http.StatusOK || !strings.Contains(body, "cancelled") {
 		t.Fatalf("a refused flag write must not fail a request whose run keeps going: got %d %s", code, body)
 	}
-	got, err := te.store.GetTask(projectID, refused)
+	got, err := te.store.Task(projectID, refused)
 	if err != nil || got == nil {
 		t.Fatalf("read task %s: %v", refused, err)
 	}

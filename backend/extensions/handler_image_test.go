@@ -129,7 +129,7 @@ func TestHandleUpdateImage_NewHostRefused(t *testing.T) {
 		t.Errorf("refused update wrote %d file entr(ies) into the extensions dir, want none", len(entries))
 	}
 
-	stored, err := h.store.GetByID(ext.ID)
+	stored, err := h.store.ExtensionByID(ext.ID)
 	if err != nil {
 		t.Fatalf("read row: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestHandleUpdateImage_NewHostAcknowledged(t *testing.T) {
 		t.Fatalf("last event = %+v, want a clean completion", last)
 	}
 
-	stored, err := h.store.GetByID(ext.ID)
+	stored, err := h.store.ExtensionByID(ext.ID)
 	if err != nil {
 		t.Fatalf("read row: %v", err)
 	}

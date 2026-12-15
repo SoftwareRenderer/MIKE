@@ -87,7 +87,7 @@ func TestHandleTerminal_OriginVerification(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 	// The terminal's cwd must exist for the mock shell to start.
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatal(err)
 	}

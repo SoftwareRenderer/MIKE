@@ -78,10 +78,10 @@ func TestCheckpointPinsItsSnapshot(t *testing.T) {
 
 	// The database holds the hash, the ref is what keeps it alive; they must name the same object.
 	waitForSnapshot(t, "the checkpoint hash on the assistant message", func() bool {
-		msg, err := s.GetTaskMessageByID(msgID)
+		msg, err := s.TaskMessageByID(msgID)
 		return err == nil && msg.GitCommitHash != ""
 	})
-	msg, err := s.GetTaskMessageByID(msgID)
+	msg, err := s.TaskMessageByID(msgID)
 	if err != nil {
 		t.Fatalf("get message: %v", err)
 	}

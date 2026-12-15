@@ -105,7 +105,7 @@ func (s *Server) fsSourceScope(w http.ResponseWriter, req fsOpsRequest, into fsS
 		JSONError(w, http.StatusBadRequest, "fromTask requires fromProject")
 		return fsScope{}, false
 	}
-	project, err := s.store.GetProject(req.FromProject)
+	project, err := s.store.Project(req.FromProject)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, "project not found")
 		return fsScope{}, false

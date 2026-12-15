@@ -17,8 +17,8 @@ func TestCreateAndGetTask(t *testing.T) {
 		name string
 		read func() (*types.Task, error)
 	}{
-		{"by project and id", func() (*types.Task, error) { return s.GetTask("proj-1", "task-1") }},
-		{"by id alone", func() (*types.Task, error) { return s.GetTaskByID("task-1") }},
+		{"by project and id", func() (*types.Task, error) { return s.Task("proj-1", "task-1") }},
+		{"by id alone", func() (*types.Task, error) { return s.TaskByID("task-1") }},
 	} {
 		got, err := get.read()
 		if err != nil {
@@ -48,7 +48,7 @@ func TestGetTasksByProject(t *testing.T) {
 		}
 	}
 
-	tasks, err := s.GetTasksByProject("proj-1")
+	tasks, err := s.TasksByProject("proj-1")
 	if err != nil {
 		t.Fatalf("get tasks: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestUpdateTask(t *testing.T) {
 		t.Fatalf("update task: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "task-1")
+	got, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestGetAllTaskIDs(t *testing.T) {
 		}
 	}
 
-	ids, err := s.GetAllTaskIDs()
+	ids, err := s.AllTaskIDs()
 	if err != nil {
 		t.Fatalf("get all task IDs: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestTaskBoolFields(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "task-1")
+	got, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestTaskTitleAndMarkAreStoredTogether(t *testing.T) {
 	if err := s.SetTaskTitle("proj-1", "task-1", "Fix login flake"); err != nil {
 		t.Fatalf("set task title: %v", err)
 	}
-	marked, err := s.GetTask("proj-1", "task-1")
+	marked, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestTaskTitleAndMarkAreStoredTogether(t *testing.T) {
 	if err := s.UpdateTask(marked); err != nil {
 		t.Fatalf("update task: %v", err)
 	}
-	again, err := s.GetTask("proj-1", "task-1")
+	again, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestTaskParentTaskID(t *testing.T) {
 		t.Fatalf("create child task: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "child-1")
+	got, err := s.Task("proj-1", "child-1")
 	if err != nil {
 		t.Fatalf("get child task: %v", err)
 	}
@@ -228,11 +228,11 @@ func TestTaskCascadeDelete(t *testing.T) {
 	if err := s.DeleteTask("proj-1", "task-1"); err != nil {
 		t.Fatalf("delete task: %v", err)
 	}
-	if _, err := s.GetTask("proj-1", "task-1"); err == nil {
+	if _, err := s.Task("proj-1", "task-1"); err == nil {
 		t.Fatal("the task row is still readable after DeleteTask")
 	}
 
-	msgs, err := s.GetTaskMessages("task-1", "")
+	msgs, err := s.TaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -256,7 +256,7 @@ func TestTaskCreatedAtUpdatedAt(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "task-1")
+	got, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -269,7 +269,7 @@ func TestTaskCreatedAtUpdatedAt(t *testing.T) {
 		t.Fatalf("update task: %v", err)
 	}
 
-	got2, err := s.GetTask("proj-1", "task-1")
+	got2, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task after update: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestTaskSessionCost(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "task-1")
+	got, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -304,7 +304,7 @@ func TestTaskSessionCost(t *testing.T) {
 		t.Fatalf("update task: %v", err)
 	}
 
-	got2, err := s.GetTask("proj-1", "task-1")
+	got2, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task after update: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestTaskSessionCost(t *testing.T) {
 	if err := s.CreateTask(task2); err != nil {
 		t.Fatalf("create task2: %v", err)
 	}
-	got3, err := s.GetTask("proj-1", "task-2")
+	got3, err := s.Task("proj-1", "task-2")
 	if err != nil {
 		t.Fatalf("get task2: %v", err)
 	}
@@ -361,7 +361,7 @@ func TestSetTaskAssignedPortsIsTargeted(t *testing.T) {
 	if err := s.SetTaskAssignedPorts("task-ports", "proj-ports", ports); err != nil {
 		t.Fatalf("set ports: %v", err)
 	}
-	after, err := s.GetTaskByID("task-ports")
+	after, err := s.TaskByID("task-ports")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -382,7 +382,7 @@ func TestSetTaskAssignedPortsIsTargeted(t *testing.T) {
 	if err := s.SetTaskAssignedPorts("task-ports", "proj-ports", nil); err != nil {
 		t.Fatalf("clear ports: %v", err)
 	}
-	cleared, err := s.GetTaskByID("task-ports")
+	cleared, err := s.TaskByID("task-ports")
 	if err != nil {
 		t.Fatalf("get task after clear: %v", err)
 	}
@@ -397,12 +397,12 @@ func TestSetTaskAssignedPortsIsTargeted(t *testing.T) {
 	if err := s.SetTaskAssignedPorts("task-ports", "other-project", ports); err != nil {
 		t.Fatalf("set ports (wrong project): %v", err)
 	}
-	if after, _ := s.GetTaskByID("task-ports"); len(after.AssignedPorts) != 0 {
+	if after, _ := s.TaskByID("task-ports"); len(after.AssignedPorts) != 0 {
 		t.Fatalf("wrong-project write must not apply, got %+v", after.AssignedPorts)
 	}
 }
 
-// TestInFlightStatesSQLIsTheGoSet pins that the pool GetRunningSandboxedTasks hands the supervisor to
+// TestInFlightStatesSQLIsTheGoSet pins that the pool RunningSandboxedTasks hands the supervisor to
 // pause is what types.ExecutionState.InFlight says. Both sides are derived here.
 func TestInFlightStatesSQLIsTheGoSet(t *testing.T) {
 	for _, state := range []types.ExecutionState{

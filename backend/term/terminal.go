@@ -42,7 +42,7 @@ type sandboxOps interface {
 	EnsureImageForProject(project *types.Project, onProgress func(types.SandboxImageStatus)) (string, error)
 	StartShell(taskID, worktreePath string, project *types.Project, opts sandbox.SandboxOpts) (*sandbox.ShellProcess, []types.AssignedPort, error)
 	Stop(taskID string) error
-	GetContainerPorts(taskID string) ([]types.AssignedPort, error)
+	ContainerPorts(taskID string) ([]types.AssignedPort, error)
 }
 
 // TerminalManager manages per-task persistent terminal sessions.
@@ -92,13 +92,13 @@ func (tm *TerminalManager) SetOnProjectPortsAssigned(fn func(projectID string, p
 	tm.onProjectPortsAssigned = fn
 }
 
-// GetProjectPorts returns the assigned ports for a project-level terminal, if active.
+// ProjectPorts returns the assigned ports for a project-level terminal, if active.
 // Queries podman on demand for live port mappings.
-func (tm *TerminalManager) GetProjectPorts(projectID string) []types.AssignedPort {
+func (tm *TerminalManager) ProjectPorts(projectID string) []types.AssignedPort {
 	if tm.sandboxMgr == nil {
 		return nil
 	}
-	ports, _ := tm.sandboxMgr.GetContainerPorts(sandbox.ProjectKey(projectID))
+	ports, _ := tm.sandboxMgr.ContainerPorts(sandbox.ProjectKey(projectID))
 	return ports
 }
 
@@ -122,7 +122,7 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 	var proj *types.Project
 	if projectID != "" {
 		var err error
-		proj, err = tm.store.GetProject(projectID)
+		proj, err = tm.store.Project(projectID)
 		if err != nil {
 			return nil, fmt.Errorf("get project for sandbox check: %w", err)
 		}
@@ -276,7 +276,7 @@ func (tm *TerminalManager) Close() {
 // one. The caller of a sandbox settings change calls it. Container cleanup is the caller's, in
 // StopProjectContainers, so containers stop even when no terminal session is live.
 func (tm *TerminalManager) RemoveProjectSessions(projectID string) {
-	tasks, _ := tm.store.GetTasksByProject(projectID)
+	tasks, _ := tm.store.TasksByProject(projectID)
 	for _, task := range tasks {
 		tm.RemoveSession(task.ID)
 	}
@@ -288,7 +288,7 @@ func (tm *TerminalManager) HandleTerminal(w http.ResponseWriter, r *http.Request
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
 
-	cfg, err := tm.cfgStore.GetConfig()
+	cfg, err := tm.cfgStore.Config()
 	if err != nil {
 		httputil.JSONError(w, http.StatusInternalServerError, "failed to get config")
 		return
@@ -296,7 +296,7 @@ func (tm *TerminalManager) HandleTerminal(w http.ResponseWriter, r *http.Request
 	worktreesDir := cfg.WorkspaceDir
 
 	// The worktree path comes from the task record.
-	task, err := tm.store.GetTask(projectID, taskID)
+	task, err := tm.store.Task(projectID, taskID)
 	if err != nil {
 		httputil.Fail(w, err, "get task", "task not found")
 		return
@@ -352,7 +352,7 @@ func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *h
 	// output is what the reader sees while the terminal is still blank.
 	var sandboxProject *types.Project
 	if projectID != "" {
-		if proj, err := tm.store.GetProject(projectID); err == nil && proj.SandboxEnabled {
+		if proj, err := tm.store.Project(projectID); err == nil && proj.SandboxEnabled {
 			sandboxProject = proj
 		}
 	}

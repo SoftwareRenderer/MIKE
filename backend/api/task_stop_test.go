@@ -61,7 +61,7 @@ func TestHandleStop_PausesTheRowAndEverythingUnderIt(t *testing.T) {
 			}
 
 			for _, id := range append([]string{tt.click}, tt.under...) {
-				task, err := s.GetTaskByID(id)
+				task, err := s.TaskByID(id)
 				if err != nil {
 					t.Fatalf("get %s: %v", id, err)
 				}

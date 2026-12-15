@@ -53,8 +53,8 @@ func TestWorktreePathIgnoresProviderConfig(t *testing.T) {
 	if err := f.Store.SetConfigValue("providers", "{not json"); err != nil {
 		t.Fatalf("corrupt providers row: %v", err)
 	}
-	if _, err := f.Config.GetConfig(); err == nil {
-		t.Fatal("test premise: an unparseable providers row must make GetConfig fail")
+	if _, err := f.Config.Config(); err == nil {
+		t.Fatal("test premise: an unparseable providers row must make Config fail")
 	}
 
 	got, err := f.Manager.WorktreePath(taskID)
@@ -195,7 +195,7 @@ func TestPruneOrphanedBranchesSweepsBranchHeldByStaleRegistration(t *testing.T) 
 	if err := os.RemoveAll(wtPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.GetTaskByID(taskID); err != nil {
+	if _, err := s.TaskByID(taskID); err != nil {
 		t.Fatalf("fixture task: %v", err)
 	}
 	if err := s.DeleteTask("test-project", taskID); err != nil {
@@ -242,7 +242,7 @@ func TestPruneOrphanedBranchesSweepsOrphanedTaskAndThreadBranches(t *testing.T) 
 		runGit(t, repoDir, "branch", "task/orphan-two-branch")
 		runGit(t, repoDir, "branch", "task/"+taskID)
 
-		proj, err := s.GetProject("test-project")
+		proj, err := s.Project("test-project")
 		if err != nil {
 			t.Fatalf("get project: %v", err)
 		}
@@ -276,7 +276,7 @@ func TestPruneOrphanedBranchesSweepsOrphanedTaskAndThreadBranches(t *testing.T) 
 		}
 		runGit(t, repoDir, "branch", "thread/"+activeThreadID)
 
-		proj, err := s.GetProject("test-project")
+		proj, err := s.Project("test-project")
 		if err != nil {
 			t.Fatalf("get project: %v", err)
 		}
@@ -344,7 +344,7 @@ func TestGarbageCollect_KeepsTitledTaskSlugMainBranch(t *testing.T) {
 
 	// Simulate a fork being the task's active branch: task.Branch points to the fork
 	// thread branch, and the task has a title whose slug names its Main branch.
-	task, err := s.GetTask("test-project", taskID)
+	task, err := s.Task("test-project", taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

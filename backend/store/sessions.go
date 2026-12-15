@@ -79,10 +79,10 @@ func (s *Store) CreateSession(ctx context.Context, ses NewSession) error {
 	return nil
 }
 
-// GetSessionByToken returns the session id, CSRF token and expiry for a
+// SessionByToken returns the session id, CSRF token and expiry for a
 // presented token, or sql.ErrNoRows when nothing matches. The lookup is by digest
 // only. It also stamps last_seen, throttled to one write per lastSeenInterval.
-func (s *Store) GetSessionByToken(ctx context.Context, token string) (id, csrfToken string, expiresAt time.Time, err error) {
+func (s *Store) SessionByToken(ctx context.Context, token string) (id, csrfToken string, expiresAt time.Time, err error) {
 	if token == "" {
 		return "", "", time.Time{}, sql.ErrNoRows
 	}

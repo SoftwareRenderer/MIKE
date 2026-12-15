@@ -40,7 +40,7 @@ func TestSystemNoteRecordShapes(t *testing.T) {
 	if id := note.recordOnThread(s, "task-unthreaded", ""); id != "" {
 		t.Errorf("recordOnThread must decline an empty thread, got id %q", id)
 	}
-	rows, err := s.GetTaskMessages("task-unthreaded", "")
+	rows, err := s.TaskMessages("task-unthreaded", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestSystemNoteRecordShapes(t *testing.T) {
 	if id := note.recordOnThread(s, "task-threaded", "thread-x"); id == "" {
 		t.Fatal("recordOnThread must write when there is a thread")
 	}
-	rows, err = s.GetTaskMessages("task-threaded", "thread-x")
+	rows, err = s.TaskMessages("task-threaded", "thread-x")
 	if err != nil {
 		t.Fatal(err)
 	}

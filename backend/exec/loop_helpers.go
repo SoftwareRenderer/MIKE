@@ -47,7 +47,7 @@ func (te *TaskExecutor) recreateTaskSandbox(setup *taskExecSetup, state *executi
 		return createErr
 	}
 
-	newAgentClient, clientErr := te.sandboxMgr.GetClient(setup.task.ID)
+	newAgentClient, clientErr := te.sandboxMgr.Client(setup.task.ID)
 	if clientErr != nil {
 		lg.Infof("%s: failed to connect to new sandbox bridge: %v", r.reason, clientErr)
 		te.failSandboxRecreate(setup,
@@ -88,7 +88,7 @@ func (te *TaskExecutor) storeTaskClaiming(task *types.Task, projectID string) er
 }
 
 func (te *TaskExecutor) storeTaskWith(task *types.Task, projectID string, claim bool) error {
-	if cur, err := te.store.GetTask(projectID, task.ID); err == nil {
+	if cur, err := te.store.Task(projectID, task.ID); err == nil {
 		task.Title = cur.Title
 		task.TitleLLM = cur.TitleLLM
 		task.TitleGenerating = cur.TitleGenerating
@@ -283,7 +283,7 @@ func (te *TaskExecutor) handleCrashedTask(taskID, projectID string) {
 }
 
 func (te *TaskExecutor) finishStoppedTask(taskID, projectID, output string) {
-	fresh, err := te.store.GetTaskByID(taskID)
+	fresh, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return
 	}
@@ -304,15 +304,15 @@ type modelSwitchResult struct {
 func (te *TaskExecutor) applyModelSwitch(mc *modelConfig, task *types.Task, projectID, serverURL, modelName string, persistToDB, discoverContext bool, silence *streamSilenceWatcher) modelSwitchResult {
 	reasoningEffort := task.ReasoningEffort
 	if reasoningEffort == "" {
-		reasoningEffort = te.configStore.GetModelReasoningEffort(modelName)
+		reasoningEffort = te.configStore.ModelReasoningEffort(modelName)
 	}
-	apiKey := te.configStore.GetProviderAPIKey(serverURL)
+	apiKey := te.configStore.ProviderAPIKey(serverURL)
 	client := te.newLlamaClient(serverURL, modelName, reasoningEffort, apiKey, silence)
-	providerName := te.configStore.GetProviderIDByURL(serverURL)
+	providerName := te.configStore.ProviderIDByURL(serverURL)
 
 	var contextWindow *int
 	if discoverContext {
-		contextWindow = te.configStore.GetModelContextWindow(modelName, serverURL)
+		contextWindow = te.configStore.ModelContextWindow(modelName, serverURL)
 		if contextWindow == nil {
 			if discovered := te.configStore.DiscoverContextWindow(modelName, serverURL); discovered != nil {
 				contextWindow = discovered
@@ -350,7 +350,7 @@ func (te *TaskExecutor) broadcastDiffIfGitCmd(projectID, taskID string, task *ty
 // checkAndBroadcastDiff computes and broadcasts the task diff if the hash changed.
 // This avoids redundant broadcasts from fsnotify.
 func (te *TaskExecutor) checkAndBroadcastDiff(projectID, taskID string, task *types.Task, state *executionState) {
-	diffResult, err := te.worktreeMgr.GetTaskDiff(taskID, te.worktreeMgr.TaskDiffBaseline(task), "")
+	diffResult, err := te.worktreeMgr.Diff(taskID, te.worktreeMgr.TaskDiffBaseline(task), "")
 	if err != nil || (diffResult.Diff == "" && len(diffResult.Untracked) == 0) {
 		return
 	}
@@ -362,7 +362,7 @@ func (te *TaskExecutor) checkAndBroadcastDiff(projectID, taskID string, task *ty
 	state.lastDiffHash = event.DiffHash
 	// Check if task branch commits are already merged into the target branch.
 	if targetBranch, ok := stream.CheckAlreadyMerged(*task); ok {
-		if project, err := te.store.GetProject(projectID); err == nil && project.Path != "" {
+		if project, err := te.store.Project(projectID); err == nil && project.Path != "" {
 			event.AlreadyMerged = te.worktreeMgr.IsMergedInto(project.Path, task.Branch, targetBranch)
 		}
 	}
@@ -371,11 +371,11 @@ func (te *TaskExecutor) checkAndBroadcastDiff(projectID, taskID string, task *ty
 
 // computeTaskDiffStats computes the current diff stats broadcast payload.
 func (te *TaskExecutor) computeTaskDiffStats(projectID, taskID string) *stream.DiffStatsEvent {
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return nil
 	}
-	project, err := te.store.GetProject(projectID)
+	project, err := te.store.Project(projectID)
 	if err != nil || project == nil || project.Path == "" {
 		return nil
 	}
@@ -387,7 +387,7 @@ func (te *TaskExecutor) computeTaskDiffStats(projectID, taskID string) *stream.D
 			headRef = task.Branch
 		}
 	}
-	diffResult, err := te.worktreeMgr.GetTaskDiff(taskID, baseRef, headRef)
+	diffResult, err := te.worktreeMgr.Diff(taskID, baseRef, headRef)
 	if err != nil {
 		return nil
 	}
@@ -512,7 +512,7 @@ func (te *TaskExecutor) autoAnswerTextStop(setup *taskExecSetup, lc *loopContext
 
 // ReviewContextFor reads the task's thread for the merge-conflict prompt.
 func (te *TaskExecutor) ReviewContextFor(task *types.Task) string {
-	rows, err := te.store.GetTaskMessages(task.ID, task.CurrentThreadID)
+	rows, err := te.store.TaskMessages(task.ID, task.CurrentThreadID)
 	if err != nil {
 		logging.For(logging.Merge).With(logging.TaskID, task.ID).Warnf("could not read the thread for the conflict prompt: %v", err)
 		return ""
@@ -715,7 +715,7 @@ func (te *TaskExecutor) setupSandbox(setup *taskExecSetup) (string, *bridge.Clie
 	}
 
 	// Get agent client for tool calls (required — sandbox creation ensures agent is running)
-	agentClient, err := te.sandboxMgr.GetClient(task.ID)
+	agentClient, err := te.sandboxMgr.Client(task.ID)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to connect to sandbox bridge: %w", err)
 	}

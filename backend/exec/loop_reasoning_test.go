@@ -13,7 +13,7 @@ import (
 // collapseReasoning sets the preference a collapsed run reads once, when it starts.
 func collapseReasoning(t *testing.T, te *TaskExecutor, on bool) {
 	t.Helper()
-	cfg, err := te.configStore.GetConfig()
+	cfg, err := te.configStore.Config()
 	if err != nil {
 		t.Fatalf("read config: %v", err)
 	}

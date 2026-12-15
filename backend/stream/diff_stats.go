@@ -61,7 +61,7 @@ func BuildDiffStatsEvent(projectID, taskID string, diffResult *git.TaskDiff) Dif
 		UntrackedLines:      stats.UntrackedLines,
 		TrackedAdd:          stats.TrackedAdd,
 		TrackedDel:          stats.TrackedDel,
-		ChangedHashes:       diffResult.GetPerFileHashes(),
+		ChangedHashes:       diffResult.PerFileHashes(),
 		StagedPaths:         diffResult.StagedPaths,
 		HasCommittedChanges: diffResult.HasCommittedWork(),
 	}

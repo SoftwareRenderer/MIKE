@@ -95,7 +95,7 @@ var errAgentNeedsNetwork = errs.Conflict("agent requires network to be enabled")
 // watching, status updates and sandbox configuration. StartTask and handleLazyStart both use it. It
 // returns nil when the task is already actively running, which the caller checks as execSetup == nil.
 func (te *TaskExecutor) prepareTaskExecution(projectID, taskID string, overrideServerURL, overrideModelName string, updateStatus bool) (*taskExecSetup, error) {
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID string, overrideS
 	te.pinBaselineAndWatch(projectID, task)
 
 	if task.CurrentThreadID != "" {
-		thread, terr := te.store.GetThread(task.CurrentThreadID)
+		thread, terr := te.store.Thread(task.CurrentThreadID)
 		if terr == nil && thread.GitBranch != "" && thread.GitBranch != branchName {
 			_ = te.worktreeMgr.GitRunInWorktree(taskID, "checkout", "-B", thread.GitBranch)
 			task.Branch = thread.GitBranch
@@ -193,7 +193,7 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID string, overrideS
 	msgWake := make(chan struct{}, 1)
 	summarizeCh := make(chan *summarizeRequest, 16)
 
-	project, err := te.store.GetProject(projectID)
+	project, err := te.store.Project(projectID)
 	if err != nil {
 		cancel()
 		te.taskMu.Lock()

@@ -151,7 +151,7 @@ func TestTaskDeleteRemovesForkThreadBranch(t *testing.T) {
 	dormantBranch := "thread/" + dormantID
 	testgit.Git(t, projDir, "branch", dormantBranch)
 
-	task, err := s.store.GetTaskByID(taskID)
+	task, err := s.store.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

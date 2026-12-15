@@ -125,7 +125,7 @@ func waitForStreamCalls(calls *atomic.Int32, want int32) bool {
 // storedErrorRows lists the messages that ended a turn with a server-side fault.
 func storedErrorRows(t *testing.T, te *TaskExecutor, taskID string) []string {
 	t.Helper()
-	msgs, err := te.store.GetTaskMessages(taskID, "thread-1")
+	msgs, err := te.store.TaskMessages(taskID, "thread-1")
 	if err != nil {
 		t.Fatalf("read messages: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestExecuteTask_ToolCallLoopsBackWithoutUserInput(t *testing.T) {
 	if got := streamCalls.Load(); got != 2 {
 		t.Errorf("streaming LLM calls = %d after a text answer, want 2: a settled turn must wait for the user, not loop", got)
 	}
-	row, err := te.store.GetTaskByID(taskID)
+	row, err := te.store.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("read task row: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestExecuteTask_QuotedSeparatorEndsNoTurn(t *testing.T) {
 
 func mustGetTask(t *testing.T, te *TaskExecutor, id string) *types.Task {
 	t.Helper()
-	task, err := te.store.GetTaskByID(id)
+	task, err := te.store.TaskByID(id)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -224,7 +224,7 @@ func mustGetTask(t *testing.T, te *TaskExecutor, id string) *types.Task {
 
 func mustGetProject(t *testing.T, te *TaskExecutor, id string) *types.Project {
 	t.Helper()
-	proj, err := te.store.GetProject(id)
+	proj, err := te.store.Project(id)
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}

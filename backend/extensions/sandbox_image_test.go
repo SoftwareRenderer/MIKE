@@ -216,9 +216,9 @@ func TestCreate_DerivesAndRecordsTheImageForARowWithNoImage(t *testing.T) {
 	writeInstalledDockerfile(t, sm.extensionsDir, "go-team", "gopls")
 	t.Cleanup(func() { _ = sm.rt.RemoveContainer(ExtensionContainerPrefix + "-" + installed.ID) })
 
-	ext, err := extStore.GetByID(installed.ID)
+	ext, err := extStore.ExtensionByID(installed.ID)
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if _, err := sm.Create(ext, nil); err != nil {
 		t.Fatalf("Create: %v", err)
@@ -246,9 +246,9 @@ func TestCreate_DerivesAndRecordsTheImageForARowWithNoImage(t *testing.T) {
 		t.Errorf("the container was not created from %q", ref)
 	}
 
-	stored, err := extStore.GetByID(installed.ID)
+	stored, err := extStore.ExtensionByID(installed.ID)
 	if err != nil {
-		t.Fatalf("GetByID after create: %v", err)
+		t.Fatalf("ExtensionByID after create: %v", err)
 	}
 	if stored.ImageRef != ref || stored.ContainerConfig.Image != ref {
 		t.Errorf("record after repair: image_ref=%q container_config.image=%q, want %q in both",

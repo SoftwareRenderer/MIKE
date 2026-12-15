@@ -15,7 +15,7 @@ type mockExtensionStore struct {
 	extensions []ext.Extension
 }
 
-func (m *mockExtensionStore) GetByType(extType string) ([]ext.Extension, error) {
+func (m *mockExtensionStore) ExtensionsByType(extType string) ([]ext.Extension, error) {
 	var result []ext.Extension
 	for _, ext := range m.extensions {
 		if extType == "" || ext.Type == extType {
@@ -34,7 +34,7 @@ type mockConfigStore struct {
 	agentProvider *types.Provider
 }
 
-func (m *mockConfigStore) GetAgentProvider() *types.Provider {
+func (m *mockConfigStore) AgentProvider() *types.Provider {
 	return m.agentProvider
 }
 
@@ -174,8 +174,8 @@ func TestRegistry_GetAgentSandboxNeedsGrant(t *testing.T) {
 	}
 
 	registry := NewAgentRegistry(&mockExtensionStore{extensions: []ext.Extension{declares}}, nil)
-	if sb := registry.GetAgentSandbox("pi"); sb != nil {
-		t.Errorf("GetAgentSandbox = %+v, want nil: the manifest's mount is a proposal, not a grant", sb)
+	if sb := registry.SandboxFor("pi"); sb != nil {
+		t.Errorf("SandboxFor = %+v, want nil: the manifest's mount is a proposal, not a grant", sb)
 	}
 
 	// The same extension after the person approved the folder.
@@ -186,7 +186,7 @@ func TestRegistry_GetAgentSandboxNeedsGrant(t *testing.T) {
 		},
 	}
 	registry = NewAgentRegistry(&mockExtensionStore{extensions: []ext.Extension{granted}}, nil)
-	sb := registry.GetAgentSandbox("pi")
+	sb := registry.SandboxFor("pi")
 	if sb == nil {
 		t.Fatal("expected the saved grant to be honoured")
 	}
@@ -223,9 +223,9 @@ func TestRegistry_GetAgentSandboxRefusesUnshapelyGrant(t *testing.T) {
 		Manifest: ext.ExtensionManifest{Version: "1.0.0", Capabilities: &ext.Capabilities{Agent: &ext.AgentConfig{}}},
 	}}}
 
-	sb := NewAgentRegistry(store, nil).GetAgentSandbox("pi")
+	sb := NewAgentRegistry(store, nil).SandboxFor("pi")
 	if sb == nil || len(sb.Mounts) != 1 {
-		t.Fatalf("GetAgentSandbox = %+v, want only the well-shaped mount", sb)
+		t.Fatalf("SandboxFor = %+v, want only the well-shaped mount", sb)
 	}
 	if sb.Mounts[0].ContainerPath != "/mnt/ok2" {
 		t.Errorf("kept %q, want /mnt/ok2", sb.Mounts[0].ContainerPath)
@@ -249,19 +249,19 @@ func TestRegistry_GetAgentSandboxRefusesADangerousHostPath(t *testing.T) {
 		}}}
 	}
 
-	if sb := NewAgentRegistry(newStore("~/.ssh"), nil).GetAgentSandbox("pi"); sb != nil {
-		t.Errorf("GetAgentSandbox = %+v, want nil: a credential store is not grantable", sb)
+	if sb := NewAgentRegistry(newStore("~/.ssh"), nil).SandboxFor("pi"); sb != nil {
+		t.Errorf("SandboxFor = %+v, want nil: a credential store is not grantable", sb)
 	}
-	if sb := NewAgentRegistry(newStore(home), nil).GetAgentSandbox("pi"); sb != nil {
-		t.Errorf("GetAgentSandbox = %+v, want nil: a home directory is not grantable", sb)
+	if sb := NewAgentRegistry(newStore(home), nil).SandboxFor("pi"); sb != nil {
+		t.Errorf("SandboxFor = %+v, want nil: a home directory is not grantable", sb)
 	}
 
 	// The provider's config folder points at a folder of keys, so the replacement is checked like any other
 	// host folder.
 	granted := newStore("~/.agent/config")
 	cs := &mockConfigStore{agentProvider: &types.Provider{Name: "pi", AgentConfigDir: filepath.Join(home, ".ssh")}}
-	if sb := NewAgentRegistry(granted, cs).GetAgentSandbox("pi"); sb != nil {
-		t.Errorf("GetAgentSandbox = %+v, want nil: agent_config_dir cannot smuggle a credential store in", sb)
+	if sb := NewAgentRegistry(granted, cs).SandboxFor("pi"); sb != nil {
+		t.Errorf("SandboxFor = %+v, want nil: agent_config_dir cannot smuggle a credential store in", sb)
 	}
 }
 
@@ -287,17 +287,17 @@ func TestRegistry_GetAgentSandboxProviderOverride(t *testing.T) {
 		Name: "pi", AgentConfigDir: "/custom/pi/config",
 	}}
 
-	sb := NewAgentRegistry(newStore(grants), configStore).GetAgentSandbox("pi")
+	sb := NewAgentRegistry(newStore(grants), configStore).SandboxFor("pi")
 	if sb == nil || len(sb.Mounts) != 1 {
-		t.Fatalf("GetAgentSandbox = %+v, want the one granted mount", sb)
+		t.Fatalf("SandboxFor = %+v, want the one granted mount", sb)
 	}
 	if sb.Mounts[0].HostPath != "/custom/pi/config" {
 		t.Errorf("Mounts[0].HostPath = %q, want /custom/pi/config (from provider override)", sb.Mounts[0].HostPath)
 	}
 
 	// The same config folder, with nothing approved, mounts nothing.
-	if sb := NewAgentRegistry(newStore(map[string]any{}), configStore).GetAgentSandbox("pi"); sb != nil {
-		t.Errorf("GetAgentSandbox = %+v, want nil: agent_config_dir cannot create a mount", sb)
+	if sb := NewAgentRegistry(newStore(map[string]any{}), configStore).SandboxFor("pi"); sb != nil {
+		t.Errorf("SandboxFor = %+v, want nil: agent_config_dir cannot create a mount", sb)
 	}
 }
 
@@ -367,8 +367,8 @@ func TestRegistry_GetAgentSandboxTemplates(t *testing.T) {
 	}
 
 	registry := NewAgentRegistry(store, nil)
-	if sb := registry.GetAgentSandbox("pi"); sb != nil {
-		t.Errorf("GetAgentSandbox = %+v, want nil: the resolved template is the proposal the settings form shows, not a mount",
+	if sb := registry.SandboxFor("pi"); sb != nil {
+		t.Errorf("SandboxFor = %+v, want nil: the resolved template is the proposal the settings form shows, not a mount",
 			sb)
 	}
 
@@ -377,7 +377,7 @@ func TestRegistry_GetAgentSandboxTemplates(t *testing.T) {
 	store.extensions[0].Config = map[string]any{"sandbox_mount": []any{
 		map[string]any{"host_path": "~/.pi/agent", "container_path": "/root/.pi/agent", "mode": "rw"},
 	}}
-	sb := NewAgentRegistry(store, nil).GetAgentSandbox("pi")
+	sb := NewAgentRegistry(store, nil).SandboxFor("pi")
 	if sb == nil {
 		t.Fatal("expected the saved grant to be honoured")
 	}
@@ -439,7 +439,7 @@ func TestRegistry_GetAgentSandboxTemplatesWithOverride(t *testing.T) {
 	}
 
 	registry := NewAgentRegistry(store, nil)
-	sb := registry.GetAgentSandbox("pi")
+	sb := registry.SandboxFor("pi")
 	if sb == nil {
 		t.Fatal("expected non-nil sandbox")
 	}

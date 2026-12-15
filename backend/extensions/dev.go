@@ -159,7 +159,7 @@ func (h *ExtensionHandler) DeleteDevRows(projectID string) string {
 	if strings.TrimSpace(projectID) == "" {
 		return ""
 	}
-	exts, err := h.store.GetByType("")
+	exts, err := h.store.ExtensionsByType("")
 	if err != nil {
 		return fmt.Sprintf("the development rows of project %s could not be listed: %v", projectID, err)
 	}

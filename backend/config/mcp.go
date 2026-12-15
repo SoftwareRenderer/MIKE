@@ -61,7 +61,7 @@ func copyMCPServers(src []types.MCPServer) []types.MCPServer {
 }
 
 // storedMCPServers is the registry as stored, every secret sealed. A read-modify-write of that row goes
-// through it, because `GetConfig()` hands out masked values and writing its result back would drop one.
+// through it, because `Config()` hands out masked values and writing its result back would drop one.
 func (cs *ConfigStore) storedMCPServers() ([]types.MCPServer, error) {
 	snap, err := cs.snapshot()
 	if err != nil {

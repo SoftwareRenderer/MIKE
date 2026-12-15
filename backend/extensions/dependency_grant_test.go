@@ -126,7 +126,7 @@ func TestHandleSetDependencyCache_GrantsAndRevokes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("grant = %d %s, want 200", rec.Code, rec.Body)
 	}
-	stored, err := store.GetByID(ext.ID)
+	stored, err := store.ExtensionByID(ext.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestHandleSetDependencyCache_GrantsAndRevokes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("revoke = %d %s, want 200", rec.Code, rec.Body)
 	}
-	stored, _ = store.GetByID(ext.ID)
+	stored, _ = store.ExtensionByID(ext.ID)
 	if stored.SandboxConfig.DependencyHostPath != "" {
 		t.Errorf("after revoke the grant is still %q", stored.SandboxConfig.DependencyHostPath)
 	}
@@ -173,7 +173,7 @@ func TestHandleSetDependencyCache_RejectsWhatIsNotAGrant(t *testing.T) {
 	if rec := putDependencyCache(t, h, ext.ID, "relative/path"); rec.Code != http.StatusBadRequest {
 		t.Errorf("relative path = %d, want 400", rec.Code)
 	}
-	if _, err := store.GetByID(ext.ID); err != nil {
+	if _, err := store.ExtensionByID(ext.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -218,7 +218,7 @@ func TestHandleSetDependencyCache_SamePathTwiceWritesNothing(t *testing.T) {
 	if rec := putDependencyCache(t, h, ext.ID, dir); rec.Code != http.StatusOK {
 		t.Fatalf("first grant: %d %s", rec.Code, rec.Body)
 	}
-	before, _ := store.GetByID(ext.ID)
+	before, _ := store.ExtensionByID(ext.ID)
 	changed := false
 	h.onExtensionChanged = func() { changed = true }
 
@@ -228,7 +228,7 @@ func TestHandleSetDependencyCache_SamePathTwiceWritesNothing(t *testing.T) {
 	if changed {
 		t.Error("an unchanged grant broadcast a change — every open view would reload for nothing")
 	}
-	after, _ := store.GetByID(ext.ID)
+	after, _ := store.ExtensionByID(ext.ID)
 	if before.SandboxConfig.DependencyHostPath != after.SandboxConfig.DependencyHostPath {
 		t.Error("the grant moved on a request that granted the same path")
 	}
@@ -373,7 +373,7 @@ func TestHandleSetDependencyCache_RequiresTheKey(t *testing.T) {
 	}
 
 	// And the grant it refused is still there.
-	got, err := h.store.GetByID(extID)
+	got, err := h.store.ExtensionByID(extID)
 	if err != nil {
 		t.Fatal(err)
 	}

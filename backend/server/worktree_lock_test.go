@@ -175,7 +175,7 @@ func TestThreadSwitchStopsTheRunOutsideTheWorktreeLock(t *testing.T) {
 	if err := fx.s.store.UpdateTaskExecutionState(fx.taskID, fx.projID, types.ExecStateRunning); err != nil {
 		t.Fatalf("mark the task running: %v", err)
 	}
-	if cur, err := fx.s.store.GetTaskByID(fx.taskID); err != nil || cur == nil || !cur.ExecutionState.InFlight() {
+	if cur, err := fx.s.store.TaskByID(fx.taskID); err != nil || cur == nil || !cur.ExecutionState.InFlight() {
 		t.Fatalf("the fixture never put the task in flight: %v", err)
 	}
 
@@ -189,7 +189,7 @@ func TestThreadSwitchStopsTheRunOutsideTheWorktreeLock(t *testing.T) {
 
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		cur, err := fx.s.store.GetTaskByID(fx.taskID)
+		cur, err := fx.s.store.TaskByID(fx.taskID)
 		if err == nil && cur != nil && !cur.ExecutionState.InFlight() {
 			break
 		}
@@ -222,7 +222,7 @@ func TestThreadSwitchStopsTheRunOutsideTheWorktreeLock(t *testing.T) {
 func TestThreadSwitchRetriesOnceBeforeRefusing(t *testing.T) {
 	statesReader := func(fx worktreeLockFixture, states []types.ExecutionState) func(http.ResponseWriter, string, string) (*types.Task, bool) {
 		return func(http.ResponseWriter, string, string) (*types.Task, bool) {
-			cur, err := fx.s.store.GetTaskByID(fx.taskID)
+			cur, err := fx.s.store.TaskByID(fx.taskID)
 			if err != nil {
 				return nil, false
 			}
@@ -264,7 +264,7 @@ func TestThreadSwitchRetriesOnceBeforeRefusing(t *testing.T) {
 		fx := newWorktreeLockFixture(t, "switch refuse")
 		headBefore := strings.TrimSpace(testgit.GitOutput(t, fx.worktreePath, "rev-parse", "HEAD"))
 		always := func(http.ResponseWriter, string, string) (*types.Task, bool) {
-			cur, err := fx.s.store.GetTaskByID(fx.taskID)
+			cur, err := fx.s.store.TaskByID(fx.taskID)
 			if err != nil {
 				return nil, false
 			}
@@ -307,7 +307,7 @@ func TestThreadSwitchCalledOffCapturesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	read := func(http.ResponseWriter, string, string) (*types.Task, bool) {
-		cur, err := fx.s.store.GetTaskByID(fx.taskID)
+		cur, err := fx.s.store.TaskByID(fx.taskID)
 		if err != nil {
 			return nil, false
 		}

@@ -588,7 +588,7 @@ type lspRegistry interface {
 
 // lspManager defines the operations the LSP handler needs from the process manager.
 type lspManager interface {
-	GetOrCreate(ctx context.Context, workspacePath, language string) (*LSPProcess, error)
+	EnsureProcess(ctx context.Context, workspacePath, language string) (*LSPProcess, error)
 	Release(workspacePath, language string)
 	SendToServer(ctx context.Context, process *LSPProcess, msg jsontext.Value) error
 	ServerMessageCh() <-chan ServerMessage
@@ -805,7 +805,7 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 		Method string `json:"method"`
 	}
 	if err := json.Unmarshal(msg, &sub); err == nil && sub.Method == "workspace/subscribe" {
-		// Off the read goroutine, bounded by the socket's context: GetOrCreate can wait seconds on a
+		// Off the read goroutine, bounded by the socket's context: EnsureProcess can wait seconds on a
 		// startSession join, and a blocked read starves every other channel on this socket. An
 		// initialize that overtakes this goroutine registers the workspace itself
 		// (lazyCreateWorkspace) and joins the same process, so the order still holds.
@@ -950,7 +950,7 @@ func (h *LSPHandler) reattach(ctx context.Context, ws *workspaceState, workspace
 	if !ws.isDetached() {
 		return
 	}
-	if _, err := h.manager.GetOrCreate(ctx, workspacePath, language); err != nil {
+	if _, err := h.manager.EnsureProcess(ctx, workspacePath, language); err != nil {
 		// The server could not be held again; the entry keeps its answers and every send against it
 		// meets the stale path, which recycles the entry.
 		logging.For(logging.LSP).Warnf("workspace=%s: could not retake the language server on re-attach: %v", ws.label(), err)
@@ -1016,7 +1016,7 @@ func (h *LSPHandler) handleSubscription(ctx context.Context, session *ClientSess
 		h.reattach(ctx, existing, sub.Params.Workspace, cfg.Language)
 	} else {
 		// Spawning happens outside h.mu: it can take seconds.
-		process, err := h.manager.GetOrCreate(ctx, sub.Params.Workspace, cfg.Language)
+		process, err := h.manager.EnsureProcess(ctx, sub.Params.Workspace, cfg.Language)
 		if err != nil {
 			logging.For(logging.LSP).Warnf("client %d: failed to spawn process: %v", session.clientID, err)
 			session.stop(websocket.StatusInternalError, fmt.Sprintf("spawn failed: %v", err))
@@ -1217,7 +1217,7 @@ func (h *LSPHandler) lazyCreateWorkspace(ctx context.Context, session *ClientSes
 	}
 	// The workspace is already allowed: this is the call that bind-mounts it into the extension sandbox
 	// (see SetWorkspaceValidator).
-	process, err := h.manager.GetOrCreate(ctx, workspacePath, cfg.Language)
+	process, err := h.manager.EnsureProcess(ctx, workspacePath, cfg.Language)
 	if err != nil {
 		logging.For(logging.LSP).Warnf("client %d: failed to spawn process for lazy init: %v", session.clientID, err)
 		h.answerError(session, clientReqID, channelID, fmt.Sprintf("failed to start language server: %v", err))

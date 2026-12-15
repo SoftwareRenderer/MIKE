@@ -65,7 +65,7 @@ func TestMessageRoutesRefuseAnotherTasksRow(t *testing.T) {
 					path(projID, taskID)+"/"+foreignID+"?full=1", nil))
 			},
 			unchanged: func(t *testing.T, s *Server) {
-				if _, err := s.store.GetTaskMessageByID(foreignID); err != nil {
+				if _, err := s.store.TaskMessageByID(foreignID); err != nil {
 					t.Errorf("the refused read took the row away: %v", err)
 				}
 			},
@@ -77,7 +77,7 @@ func TestMessageRoutesRefuseAnotherTasksRow(t *testing.T) {
 					map[string]any{"message_id": foreignID, "delete_single": true}))
 			},
 			unchanged: func(t *testing.T, s *Server) {
-				if _, err := s.store.GetTaskMessageByID(foreignID); err != nil {
+				if _, err := s.store.TaskMessageByID(foreignID); err != nil {
 					t.Errorf("the other task's message was deleted anyway: %v", err)
 				}
 			},
@@ -89,7 +89,7 @@ func TestMessageRoutesRefuseAnotherTasksRow(t *testing.T) {
 					map[string]any{"message_id": foreignID}))
 			},
 			unchanged: func(t *testing.T, s *Server) {
-				if _, err := s.store.GetTaskMessageByID(foreignID); err != nil {
+				if _, err := s.store.TaskMessageByID(foreignID); err != nil {
 					t.Errorf("the range delete removed the other task's anchor: %v", err)
 				}
 			},

@@ -153,14 +153,14 @@ func TestSupervisorPausesSmallestLiveChargeFirst(t *testing.T) {
 		t.Fatalf("expected task-light paused (120 MB live, smallest), got %v", stopped)
 	}
 
-	got, err := s.GetTaskByID("task-light")
+	got, err := s.TaskByID("task-light")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !got.MemorySupervisorPaused {
 		t.Error("MemorySupervisorPaused must be true on the paused task")
 	}
-	gotHeavy, _ := s.GetTaskByID("task-heavy")
+	gotHeavy, _ := s.TaskByID("task-heavy")
 	if gotHeavy.MemorySupervisorPaused {
 		t.Error("MemorySupervisorPaused must be false on the non-paused task")
 	}
@@ -218,7 +218,7 @@ func TestSupervisorPausesOnHostMemoryFloorWithEmptyQueue(t *testing.T) {
 	if len(stopped) != 1 || stopped[0] != "task-a" {
 		t.Fatalf("the free-memory floor must pause a task with an empty queue, got %v", stopped)
 	}
-	got, _ := s.GetTaskByID("task-a")
+	got, _ := s.TaskByID("task-a")
 	if !got.MemorySupervisorPaused {
 		t.Error("MemorySupervisorPaused must be true on the paused task")
 	}
@@ -475,7 +475,7 @@ func TestSupervisorResumeKeepsRunProvenance(t *testing.T) {
 			}
 			defer te.StopTask(taskID)
 
-			got, err := te.store.GetTaskByID(taskID)
+			got, err := te.store.TaskByID(taskID)
 			if err != nil {
 				t.Fatalf("read task row: %v", err)
 			}
@@ -526,7 +526,7 @@ func TestSupervisorNotesOnlyFollowASuccessfulTransition(t *testing.T) {
 		if notes := actions.noteKinds(); len(notes) != 0 {
 			t.Errorf("a resume that failed must record no note, got %v", notes)
 		}
-		got, err := s.GetTaskByID("task-b")
+		got, err := s.TaskByID("task-b")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -558,7 +558,7 @@ func TestMemoryTransitionNotesAreSystemRowsOnTheThread(t *testing.T) {
 	te.noteMemoryPause("task-note")
 	te.noteMemoryResume("task-note")
 
-	rows, err := s.GetTaskMessages("task-note", "thread-note")
+	rows, err := s.TaskMessages("task-note", "thread-note")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +576,7 @@ func TestMemoryTransitionNotesAreSystemRowsOnTheThread(t *testing.T) {
 		t.Errorf("resume row = role %q kind %q severity %q, want system/%s/info", resume.Role, resume.Kind, resume.Severity, memoryResumeNoteKind)
 	}
 
-	got, err := s.GetTaskByID("task-note")
+	got, err := s.TaskByID("task-note")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,14 +605,14 @@ func TestMemoryPauseNoteSkipsARowTheSupervisorNoLongerOwns(t *testing.T) {
 
 	te.noteMemoryPause("task-mine") // paused, but with no supervisor flag on the row
 
-	rows, err := s.GetTaskMessages("task-mine", "thread-mine")
+	rows, err := s.TaskMessages("task-mine", "thread-mine")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 0 {
 		t.Errorf("a pause that is not the supervisor's must record no note, got %+v", rows)
 	}
-	got, err := s.GetTaskByID("task-mine")
+	got, err := s.TaskByID("task-mine")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +638,7 @@ func TestMemoryTransitionNoteNeedsAThread(t *testing.T) {
 
 	te.noteMemoryPause("task-nothread")
 
-	rows, err := s.GetTaskMessages("task-nothread", "")
+	rows, err := s.TaskMessages("task-nothread", "")
 	if err != nil {
 		t.Fatal(err)
 	}

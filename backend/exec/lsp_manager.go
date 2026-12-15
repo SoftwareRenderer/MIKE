@@ -10,8 +10,8 @@ import (
 // lspManager is the part of *lsp.ExtensionLSPManager that TaskExecutor uses. The concrete type satisfies
 // it; tests inject fakes.
 type lspManager interface {
-	GetRegistry() *lsp.ExtensionRegistry
-	GetOrCreate(ctx context.Context, workspacePath, language string) (*lsp.LSPProcess, error)
+	Registry() *lsp.ExtensionRegistry
+	EnsureProcess(ctx context.Context, workspacePath, language string) (*lsp.LSPProcess, error)
 	Release(workspacePath, language string)
 	EnsureInitialized(ctx context.Context, workspacePath string, cfg *lsp.ServerConfig) error
 	SyncDocument(ctx context.Context, workspacePath, filePath string, cfg *lsp.ServerConfig) (string, bool, error)

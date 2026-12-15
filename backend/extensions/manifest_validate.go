@@ -41,7 +41,8 @@ type ExtensionManifest struct {
 	Image        string        `json:"image,omitempty"`
 }
 
-// Capabilities groups the functional capabilities an extension provides.
+// Capabilities groups the functional capabilities an extension provides. Its nil-safe accessors keep
+// their Get prefix: the bare noun is the field's name, so an unprefixed getter would collide with it.
 type Capabilities struct {
 	LSP     *LSPConfig     `json:"lsp,omitzero"`
 	UI      *UIConfig      `json:"ui,omitzero"`
@@ -507,8 +508,8 @@ func (s *ConfigSchema) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(raw.Properties, &s.Properties)
 }
 
-// GetProperty returns the SchemaProp with the given key, or nil if not found.
-func (s *ConfigSchema) GetProperty(key string) *SchemaProp {
+// Property returns the SchemaProp with the given key, or nil if not found.
+func (s *ConfigSchema) Property(key string) *SchemaProp {
 	if s == nil {
 		return nil
 	}
@@ -524,7 +525,7 @@ func (s *ConfigSchema) GetProperty(key string) *SchemaProp {
 // is public, so the value is no secret and the form has to be able to show which one was chosen. A
 // value the list does not declare is masked like any other.
 func (s *ConfigSchema) choiceAnswersPublicly(key string, value any) bool {
-	p := s.GetProperty(key)
+	p := s.Property(key)
 	if !p.isChoice() {
 		return false
 	}
@@ -535,7 +536,7 @@ func (s *ConfigSchema) choiceAnswersPublicly(key string, value any) bool {
 // IsSensitive reports whether this schema declares the key to hold a secret. A key it does not list,
 // or no schema at all, declares none.
 func (s *ConfigSchema) IsSensitive(key string) bool {
-	prop := s.GetProperty(key)
+	prop := s.Property(key)
 	return prop != nil && prop.Sensitive
 }
 

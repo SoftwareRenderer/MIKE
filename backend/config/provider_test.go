@@ -37,14 +37,14 @@ func TestGetProviderIDByURLReturnsID(t *testing.T) {
 		{Name: "llm", Kind: "llm", DisplayName: "Stale Display", URL: "http://localhost:8080/v1", Concurrency: 1},
 	})
 	// ProviderName attribution must use the stable provider ID, not the (uncached) display name.
-	if got := cs.GetProviderIDByURL("http://localhost:8080/v1"); got != "1" {
-		t.Errorf("GetProviderIDByURL = %q, want %q", got, "1")
+	if got := cs.ProviderIDByURL("http://localhost:8080/v1"); got != "1" {
+		t.Errorf("ProviderIDByURL = %q, want %q", got, "1")
 	}
-	if got := cs.GetProviderIDByURL("http://localhost:8080/v1/"); got != "1" {
-		t.Errorf("GetProviderIDByURL (trailing slash) = %q, want %q", got, "1")
+	if got := cs.ProviderIDByURL("http://localhost:8080/v1/"); got != "1" {
+		t.Errorf("ProviderIDByURL (trailing slash) = %q, want %q", got, "1")
 	}
-	if got := cs.GetProviderIDByURL("http://unknown/v1"); got != "" {
-		t.Errorf("GetProviderIDByURL (unknown) = %q, want empty", got)
+	if got := cs.ProviderIDByURL("http://unknown/v1"); got != "" {
+		t.Errorf("ProviderIDByURL (unknown) = %q, want empty", got)
 	}
 }
 
@@ -107,19 +107,19 @@ func TestGetProviderMaxRequestsPerSecond(t *testing.T) {
 		{ID: 2, URL: "http://other:9000/v1", Concurrency: 1}, // unset → 0
 	})
 	// The exact URL
-	if got := cs.GetProviderMaxRequestsPerSecond("http://neptune:8010/v1"); got != 4 {
+	if got := cs.ProviderMaxRequestsPerSecond("http://neptune:8010/v1"); got != 4 {
 		t.Fatalf("expected 4 for matching URL, got %d", got)
 	}
 	// A trailing slash is the same provider.
-	if got := cs.GetProviderMaxRequestsPerSecond("http://neptune:8010/v1/"); got != 4 {
+	if got := cs.ProviderMaxRequestsPerSecond("http://neptune:8010/v1/"); got != 4 {
 		t.Fatalf("expected 4 for trailing-slash URL, got %d", got)
 	}
 	// Unset on a known provider answers 0
-	if got := cs.GetProviderMaxRequestsPerSecond("http://other:9000/v1"); got != 0 {
+	if got := cs.ProviderMaxRequestsPerSecond("http://other:9000/v1"); got != 0 {
 		t.Fatalf("expected 0 for provider without the value set, got %d", got)
 	}
 	// An unknown URL answers 0
-	if got := cs.GetProviderMaxRequestsPerSecond("http://unknown/v1"); got != 0 {
+	if got := cs.ProviderMaxRequestsPerSecond("http://unknown/v1"); got != 0 {
 		t.Fatalf("expected 0 for unknown URL, got %d", got)
 	}
 }
@@ -134,19 +134,19 @@ func TestGetProviderStreamIdleIsNoCeilingUnlessConfigured(t *testing.T) {
 		{ID: 2, URL: "http://other:9000/v1", Concurrency: 1},
 		{ID: 3, URL: "http://negative:9000/v1", Concurrency: 1, StreamIdleSeconds: -7},
 	})
-	if got := cs.GetProviderStreamIdle("http://saturn:8100/v1"); got != 45*time.Second {
+	if got := cs.ProviderStreamIdle("http://saturn:8100/v1"); got != 45*time.Second {
 		t.Errorf("configured provider = %v, want 45s", got)
 	}
-	if got := cs.GetProviderStreamIdle("http://saturn:8100/v1/"); got != 45*time.Second {
+	if got := cs.ProviderStreamIdle("http://saturn:8100/v1/"); got != 45*time.Second {
 		t.Errorf("trailing-slash lookup = %v, want 45s", got)
 	}
-	if got := cs.GetProviderStreamIdle("http://other:9000/v1"); got != 0 {
+	if got := cs.ProviderStreamIdle("http://other:9000/v1"); got != 0 {
 		t.Errorf("unset provider = %v, want 0 (no ceiling)", got)
 	}
-	if got := cs.GetProviderStreamIdle("http://unknown/v1"); got != 0 {
+	if got := cs.ProviderStreamIdle("http://unknown/v1"); got != 0 {
 		t.Errorf("unknown URL = %v, want 0 (no ceiling)", got)
 	}
-	if got := cs.GetProviderStreamIdle("http://negative:9000/v1"); got != 0 {
+	if got := cs.ProviderStreamIdle("http://negative:9000/v1"); got != 0 {
 		t.Errorf("negative value = %v, want it clamped to 0 like the rate limit is", got)
 	}
 }
@@ -165,13 +165,13 @@ func TestGetModelReasoningEffort(t *testing.T) {
 			},
 		},
 	})
-	if got := cs.GetModelReasoningEffort("known"); got != "high" {
+	if got := cs.ModelReasoningEffort("known"); got != "high" {
 		t.Errorf("known model: got %q, want high", got)
 	}
-	if got := cs.GetModelReasoningEffort("empty"); got != "default" {
+	if got := cs.ModelReasoningEffort("empty"); got != "default" {
 		t.Errorf("empty-effort model: got %q, want default", got)
 	}
-	if got := cs.GetModelReasoningEffort("unknown-model"); got != "default" {
+	if got := cs.ModelReasoningEffort("unknown-model"); got != "default" {
 		t.Errorf("unknown model: got %q, want default", got)
 	}
 }

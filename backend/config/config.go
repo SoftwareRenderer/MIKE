@@ -62,8 +62,8 @@ func (cs *ConfigStore) RegistryURL() string {
 
 // configDB is config's whole persistence need: its own key/value table.
 type configDB interface {
-	GetConfigValue(key string) (string, error)
-	GetConfigValues(keys ...string) (map[string]string, error)
+	ConfigValue(key string) (string, error)
+	ConfigValues(keys ...string) (map[string]string, error)
 	SetConfigValue(key, value string) error
 	// ConfigGeneration counts config-table writes, so a cached config can tell stale from current
 	// without re-reading.
@@ -112,7 +112,7 @@ func (cs *ConfigStore) SetLLMAdapter(a *llmadapter.Adapter) {
 	cs.llmAdapter = a
 }
 
-// SetWorkspaceDirOverride sets the worktrees directory. Call it before `GetConfig()`.
+// SetWorkspaceDirOverride sets the worktrees directory. Call it before `Config()`.
 func (cs *ConfigStore) SetWorkspaceDirOverride(dir string) {
 	cs.workspaceDirOverride = dir
 }
@@ -142,7 +142,7 @@ func (cs *ConfigStore) SetGVisorVersion(version string) {
 	cs.gvisorVersion = &version
 }
 
-// WorkspaceDir returns the worktrees directory, made absolute. `GetConfig()` carries the same value;
+// WorkspaceDir returns the worktrees directory, made absolute. `Config()` carries the same value;
 // ask here when only the directory is needed.
 func (cs *ConfigStore) WorkspaceDir() string {
 	dir := cs.workspaceDirOverride
@@ -223,7 +223,7 @@ func NewConfigStore(s configDB, dbPath, version string, box *crypto.Box, mcpLock
 }
 
 // storedProviders is the provider list as stored, secrets sealed. Every read-modify-write of that row
-// goes through it, because GetConfig hands out no key and writing its result back would drop one.
+// goes through it, because Config hands out no key and writing its result back would drop one.
 func (cs *ConfigStore) storedProviders() ([]types.Provider, error) {
 	snap, err := cs.snapshot()
 	if err != nil {
@@ -232,10 +232,10 @@ func (cs *ConfigStore) storedProviders() ([]types.Provider, error) {
 	return copyProviders(snap.providers), nil
 }
 
-// GetConfig retrieves the full server configuration and hands out no plaintext secret: a provider's
+// Config retrieves the full server configuration and hands out no plaintext secret: a provider's
 // APIKey is absent, because this sits on the request path. Whoever authenticates an outbound call asks for
-// that one key, by GetProviderAPIKey or ResolveAPIKey.
-func (cs *ConfigStore) GetConfig() (*types.Config, error) {
+// that one key, by ProviderAPIKey or ResolveAPIKey.
+func (cs *ConfigStore) Config() (*types.Config, error) {
 	workspaceDir := cs.WorkspaceDir()
 	snap, err := cs.snapshot()
 	if err != nil {
@@ -371,7 +371,7 @@ func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
 func (cs *ConfigStore) HandleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		cfg, err := cs.GetConfig()
+		cfg, err := cs.Config()
 		if err != nil {
 			httputil.JSONError(w, http.StatusInternalServerError, "failed to get config")
 			return
@@ -389,7 +389,7 @@ func (cs *ConfigStore) HandleConfig(w http.ResponseWriter, r *http.Request) {
 			httputil.JSONError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		current, err := cs.GetConfig()
+		current, err := cs.Config()
 		if err != nil {
 			httputil.JSONError(w, http.StatusInternalServerError, "failed to get current config")
 			return
@@ -520,7 +520,7 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 	// shown empty.
 	stored, _ := cs.storedKeysByProviderID()
 	maskAPIKeys(providers, stored)
-	// The MCP registry is masked here as well as in `GetConfig()`, because a PUT responds from the list
+	// The MCP registry is masked here as well as in `Config()`, because a PUT responds from the list
 	// the request sent, which held plaintext headers on its way in. An unreadable row masks nothing here
 	// either.
 	mcpServers := copyMCPServers(cfg.MCPServers)
@@ -586,32 +586,32 @@ func (cs *ConfigStore) AutoSummarizeThreshold() int {
 	return v
 }
 
-// GetRunSiblingsParallel returns whether a parent's startable subtasks run in parallel rather than one
+// RunSiblingsParallel returns whether a parent's startable subtasks run in parallel rather than one
 // at a time, which is what an unset row answers.
-func (cs *ConfigStore) GetRunSiblingsParallel() bool {
+func (cs *ConfigStore) RunSiblingsParallel() bool {
 	return cs.storedFlag(prefRunSiblingsParallel)
 }
 
-// GetReclaimIdleSandbox reports whether the memory supervisor may release the container of a task idle
+// ReclaimIdleSandbox reports whether the memory supervisor may release the container of a task idle
 // past the reclaim grace.
-func (cs *ConfigStore) GetReclaimIdleSandbox() bool {
+func (cs *ConfigStore) ReclaimIdleSandbox() bool {
 	return cs.storedFlag(prefReclaimIdleSandbox)
 }
 
-// GetCollapseReasoning reports whether a turn's reasoning text is kept off the wire while it streams.
+// CollapseReasoning reports whether a turn's reasoning text is kept off the wire while it streams.
 // An absent row answers on: docs/llm-streaming.md → Collapsed Reasoning.
-func (cs *ConfigStore) GetCollapseReasoning() bool {
+func (cs *ConfigStore) CollapseReasoning() bool {
 	return cs.storedFlagOr(prefCollapseReasoning, true)
 }
 
-// GetLoopBreaker reports whether a run that reaches its consecutive-failed-turn limit is recovered from
+// LoopBreaker reports whether a run that reaches its consecutive-failed-turn limit is recovered from
 // instead of handed back.
-func (cs *ConfigStore) GetLoopBreaker() bool {
+func (cs *ConfigStore) LoopBreaker() bool {
 	return cs.storedFlag(prefLoopBreaker)
 }
 
-// GetUnpinLLMSlots reports whether a running task is freed of the provider running-task slot, so only
+// UnpinLLMSlots reports whether a running task is freed of the provider running-task slot, so only
 // the per-request gate bounds the provider. An unset row keeps the slot pinned.
-func (cs *ConfigStore) GetUnpinLLMSlots() bool {
+func (cs *ConfigStore) UnpinLLMSlots() bool {
 	return cs.storedFlag(prefUnpinLLMSlots)
 }

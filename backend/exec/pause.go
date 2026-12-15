@@ -15,11 +15,11 @@ import (
 // branchRows lists a task and its descendants, deepest first, so parents are processed after children.
 // If the descendant list cannot be read, the error is logged but the named task is still processed.
 func (te *TaskExecutor) branchRows(taskID string) ([]types.Task, error) {
-	target, err := te.store.GetTaskByID(taskID)
+	target, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return nil, err
 	}
-	descendants, err := te.store.GetAllDescendants(taskID)
+	descendants, err := te.store.AllDescendants(taskID)
 	if err != nil {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("reading the branch: %v", err)
 	}
@@ -81,7 +81,7 @@ func (te *TaskExecutor) PauseTaskAndDescendants(taskID string) error {
 
 	// Re-read the rows that refused the transition, to see whether they are now in flight.
 	for _, row := range te.moveBranch(waiting, types.ExecStateIdle, types.ExecStatePaused) {
-		if fresh, rerr := te.store.GetTaskByID(row.ID); rerr == nil && fresh.ExecutionState.InFlight() {
+		if fresh, rerr := te.store.TaskByID(row.ID); rerr == nil && fresh.ExecutionState.InFlight() {
 			held[row.ID] = true
 		}
 	}

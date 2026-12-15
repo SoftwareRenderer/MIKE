@@ -31,7 +31,7 @@ type Config struct {
 	// layout. Nil = on (default).
 	AutoMaximizeChatMobile *bool `json:"auto_maximize_chat_mobile,omitzero"`
 	// CollapseReasoning keeps a turn's reasoning text off the wire while it streams; the chat shows its rate
-	// instead. Nil = on (default); a stored false is what streams the text. GetCollapseReasoning and the
+	// instead. Nil = on (default); a stored false is what streams the text. CollapseReasoning and the
 	// chat answer an absent row alike. docs/llm-streaming.md.
 	CollapseReasoning *bool `json:"collapse_reasoning,omitzero"`
 	// FocusOnMessages folds a turn's tool calls and reasoning into one line. It changes only what the chat
@@ -48,7 +48,7 @@ type Config struct {
 	// which keeps the slot pinned to the task. backend/exec/task_gate.go.
 	UnpinLLMSlots     *bool              `json:"unpin_llm_slots,omitzero"`
 	KeyboardShortcuts *KeyboardShortcuts `json:"keyboard_shortcuts,omitzero"`
-	// MCPServers is the registered MCP registry with every header value masked: GetConfig hands out no
+	// MCPServers is the registered MCP registry with every header value masked: Config hands out no
 	// plaintext secret. The code that dials a server asks for OpenMCPServers instead.
 	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
 }

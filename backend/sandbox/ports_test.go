@@ -99,7 +99,7 @@ func TestCreate_PublishesOnConfiguredInterface(t *testing.T) {
 		t.Fatalf("assigned ports = %v, want %v", got, want)
 	}
 
-	live, err := sm.GetContainerPorts(taskID)
+	live, err := sm.ContainerPorts(taskID)
 	if err != nil {
 		t.Fatalf("read back ports: %v", err)
 	}

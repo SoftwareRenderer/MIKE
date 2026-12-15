@@ -26,7 +26,7 @@ func TestKeyboardShortcutsWithNoBindingReadsAsNil(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cs := testConfigStore(t)
 			if tc.save {
-				cfg, err := cs.GetConfig()
+				cfg, err := cs.Config()
 				if err != nil {
 					t.Fatalf("get config: %v", err)
 				}
@@ -35,7 +35,7 @@ func TestKeyboardShortcutsWithNoBindingReadsAsNil(t *testing.T) {
 					t.Fatalf("update config: %v", err)
 				}
 			}
-			read, err := cs.GetConfig()
+			read, err := cs.Config()
 			if err != nil {
 				t.Fatalf("get config: %v", err)
 			}
@@ -89,7 +89,7 @@ func TestKeyboardShortcuts_RoundTrip(t *testing.T) {
 		}{{"custom binding", b.custom}, {"disabled", ""}} {
 			t.Run(b.name+"/"+mode.label, func(t *testing.T) {
 				cs := testConfigStore(t)
-				cfg, err := cs.GetConfig()
+				cfg, err := cs.Config()
 				if err != nil {
 					t.Fatalf("get config: %v", err)
 				}
@@ -103,7 +103,7 @@ func TestKeyboardShortcuts_RoundTrip(t *testing.T) {
 					t.Fatalf("update config: %v", err)
 				}
 
-				read, err := cs.GetConfig()
+				read, err := cs.Config()
 				if err != nil {
 					t.Fatalf("get config: %v", err)
 				}
@@ -128,7 +128,7 @@ func TestKeyboardShortcuts_RoundTrip(t *testing.T) {
 func TestKeyboardShortcutsHideHints(t *testing.T) {
 	cs := testConfigStore(t)
 	for _, want := range []bool{true, false} {
-		cfg, err := cs.GetConfig()
+		cfg, err := cs.Config()
 		if err != nil {
 			t.Fatalf("get config: %v", err)
 		}
@@ -137,7 +137,7 @@ func TestKeyboardShortcutsHideHints(t *testing.T) {
 			t.Fatalf("update config: %v", err)
 		}
 
-		read, err := cs.GetConfig()
+		read, err := cs.Config()
 		if err != nil {
 			t.Fatalf("get config: %v", err)
 		}
@@ -199,7 +199,7 @@ func TestHandleConfig_KeyboardShortcutsPut(t *testing.T) {
 			cs := testConfigStore(t)
 			putConfig(t, cs, tc.bodies...)
 
-			read, err := cs.GetConfig()
+			read, err := cs.Config()
 			if err != nil {
 				t.Fatalf("get config: %v", err)
 			}

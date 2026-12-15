@@ -71,11 +71,11 @@ func TestForkRebuildsTheParentsConversation(t *testing.T) {
 	if _, err := s.CopyMessagesToThread("src", "fork", "u2"); err != nil {
 		t.Fatalf("copy: %v", err)
 	}
-	parent, err := s.GetTaskMessages("t1", "src")
+	parent, err := s.TaskMessages("t1", "src")
 	if err != nil {
 		t.Fatalf("parent messages: %v", err)
 	}
-	fork, err := s.GetTaskMessages("t1", "fork")
+	fork, err := s.TaskMessages("t1", "fork")
 	if err != nil {
 		t.Fatalf("fork messages: %v", err)
 	}

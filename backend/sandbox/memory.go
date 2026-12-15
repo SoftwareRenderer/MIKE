@@ -76,9 +76,9 @@ func (sm *SandboxManager) memoryCharges() (map[string]int64, int64) {
 	return charges, heldMB
 }
 
-// GetMemoryStats answers the live memory usage of the task's sandbox container, read from the
+// MemoryStats answers the live memory usage of the task's sandbox container, read from the
 // container's cgroup v2 memory controller.
-func (sm *SandboxManager) GetMemoryStats(taskID string) *types.SandboxMemoryStats {
+func (sm *SandboxManager) MemoryStats(taskID string) *types.SandboxMemoryStats {
 	sm.mu.Lock()
 	name, tracked := sm.active[taskID]
 	sm.mu.Unlock()

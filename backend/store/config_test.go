@@ -31,7 +31,7 @@ func TestConfigValuesAreOnePerKey(t *testing.T) {
 		{"a value stored empty reads back empty, not absent", "blank_key", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := s.GetConfigValue(tc.key)
+			got, err := s.ConfigValue(tc.key)
 			if err != nil {
 				t.Fatalf("get %s: %v", tc.key, err)
 			}
@@ -42,7 +42,7 @@ func TestConfigValuesAreOnePerKey(t *testing.T) {
 	}
 
 	t.Run("a key with no row answers an error", func(t *testing.T) {
-		if _, err := s.GetConfigValue("no_such_key"); err == nil {
+		if _, err := s.ConfigValue("no_such_key"); err == nil {
 			t.Fatal("an absent key read back as a value, which a caller cannot tell from a stored blank")
 		}
 	})
@@ -70,7 +70,7 @@ func TestInstallationSaltIsStable(t *testing.T) {
 		t.Errorf("the second read minted a fresh salt: got %x, want %x", second, first)
 	}
 
-	stored, err := s.GetConfigValue(installationSaltKey)
+	stored, err := s.ConfigValue(installationSaltKey)
 	if err != nil {
 		t.Fatalf("read the stored salt: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestConfigSeedingNeverReplacesAStoredValue(t *testing.T) {
 	}
 
 	defaults := []string{"providers", "worker_provider", "worker_model", "utility_provider", "utility_model"}
-	stored, err := s.GetConfigValues(defaults...)
+	stored, err := s.ConfigValues(defaults...)
 	if err != nil {
 		t.Fatalf("read the defaults: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestConfigSeedingNeverReplacesAStoredValue(t *testing.T) {
 
 func mustGetConfig(t *testing.T, s *Store, key string) string {
 	t.Helper()
-	value, err := s.GetConfigValue(key)
+	value, err := s.ConfigValue(key)
 	if err != nil {
 		t.Fatalf("read %s: %v", key, err)
 	}

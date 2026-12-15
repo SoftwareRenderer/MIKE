@@ -49,7 +49,7 @@ func TestFailTask_PersistsOneErrorAndStopsReplayingIt(t *testing.T) {
 		t.Errorf("frame message = %v, want %q", sent[0].Data["message"], failure)
 	}
 
-	msgs, err := e.store.GetTaskMessages(task.ID, task.CurrentThreadID)
+	msgs, err := e.store.TaskMessages(task.ID, task.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("get task messages: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestSendAgentStreamEvent_PersistsAgentError(t *testing.T) {
 		})
 	})
 
-	msgs, err := e.store.GetTaskMessages(task.ID, task.CurrentThreadID)
+	msgs, err := e.store.TaskMessages(task.ID, task.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("get task messages: %v", err)
 	}

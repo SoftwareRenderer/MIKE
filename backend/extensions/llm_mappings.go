@@ -19,7 +19,7 @@ const defaultMappingsFile = "mappings.json"
 // ordered by (author, name). A broken mappings file must never take
 // down LLM traffic, so malformed files are skipped with a warning.
 func CollectLLMMappings(store *ExtensionStore, extensionsDir string) ([]llmadapter.Mapping, error) {
-	exts, err := store.GetByType(ExtensionTypeLLM)
+	exts, err := store.ExtensionsByType(ExtensionTypeLLM)
 	if err != nil {
 		return nil, fmt.Errorf("list llm extensions: %w", err)
 	}

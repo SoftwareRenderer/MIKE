@@ -99,7 +99,7 @@ func TestTaskDeleteDropsItsStashEntries(t *testing.T) {
 		// The task has started, so it has a branch — the label a checkpoint left carries it.
 		branchName := "task/" + taskID
 		testgit.Git(t, dir, "branch", branchName)
-		task, _ := s.store.GetTask(projID, taskID)
+		task, _ := s.store.Task(projID, taskID)
 		task.Branch = branchName
 		if err := s.store.UpdateTask(task); err != nil {
 			t.Fatalf("record the branch: %v", err)

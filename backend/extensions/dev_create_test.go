@@ -129,7 +129,7 @@ func TestReserveDevNameRefusesANameSomethingStillOwns(t *testing.T) {
 			if err := h.ReserveDevName("Sidebar clock"); !errs.IsConflict(err) {
 				t.Fatalf("ReserveDevName over a row whose %s = %v, want a conflict", tt.owns, err)
 			}
-			if _, err := store.GetByID(row.ID); err != nil {
+			if _, err := store.ExtensionByID(row.ID); err != nil {
 				t.Errorf("the row a person can still point at was deleted (%v)", err)
 			}
 			stored, err := store.StorageCountAll(row.ID)
@@ -155,7 +155,7 @@ func TestReserveDevNameClearsTheRowOfAGoneProject(t *testing.T) {
 	if err := h.ReserveDevName("Sidebar clock"); err != nil {
 		t.Fatalf("ReserveDevName over an unclaimed row = %v, want the name freed", err)
 	}
-	if _, err := store.GetByID(row.ID); !errors.Is(err, ErrExtensionNotFound) {
+	if _, err := store.ExtensionByID(row.ID); !errors.Is(err, ErrExtensionNotFound) {
 		t.Errorf("the unclaimed row survived: %v", err)
 	}
 	if announced != 1 {
@@ -174,7 +174,7 @@ func TestReserveDevNameKeepsEveryRowItCannotJudge(t *testing.T) {
 	if err := h.ReserveDevName("Sidebar clock"); !errs.IsConflict(err) {
 		t.Fatalf("ReserveDevName with no project table = %v, want a conflict", err)
 	}
-	if _, err := store.GetByID(row.ID); err != nil {
+	if _, err := store.ExtensionByID(row.ID); err != nil {
 		t.Errorf("a row nobody could judge was deleted: %v", err)
 	}
 }

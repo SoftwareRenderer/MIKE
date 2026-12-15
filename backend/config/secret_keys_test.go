@@ -13,7 +13,7 @@ import (
 // firstStoredKey is the provider API key exactly as the providers row holds it.
 func firstStoredKey(t *testing.T, db *store.Store) string {
 	t.Helper()
-	raw, err := db.GetConfigValue("providers")
+	raw, err := db.ConfigValue("providers")
 	if err != nil {
 		t.Fatalf("read providers row: %v", err)
 	}
@@ -36,7 +36,7 @@ func providerConfig(key *string) *types.Config {
 	}}
 }
 
-// GetConfig is what the board, the task list and every provider lookup call, and none of them may
+// Config is what the board, the task list and every provider lookup call, and none of them may
 // receive a key.
 func TestGetConfigHandsOutNoKey(t *testing.T) {
 	cs, db := testConfigStoreWithStore(t)
@@ -45,7 +45,7 @@ func TestGetConfigHandsOutNoKey(t *testing.T) {
 		t.Fatalf("update config: %v", err)
 	}
 
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestGetConfigHandsOutNoKey(t *testing.T) {
 		t.Fatalf("want 1 provider, got %d", len(cfg.Providers))
 	}
 	if cfg.Providers[0].APIKey != nil {
-		t.Errorf("GetConfig handed out a key: %q", *cfg.Providers[0].APIKey)
+		t.Errorf("Config handed out a key: %q", *cfg.Providers[0].APIKey)
 	}
 	if stored := firstStoredKey(t, db); !sharedSecretBox().Opens(providerKeyPurpose, "1", stored) {
 		t.Errorf("stored key is not a record this box opens: %q", stored)
@@ -66,14 +66,14 @@ func TestProviderAPIKeyOpensExactlyTheOneItIsAskedFor(t *testing.T) {
 	if err := cs.UpdateConfig(providerConfig(&plain)); err != nil {
 		t.Fatalf("update config: %v", err)
 	}
-	if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != plain {
-		t.Errorf("GetProviderAPIKey = %q, want the stored key", got)
+	if got := cs.ProviderAPIKey("http://localhost:8080/v1"); got != plain {
+		t.Errorf("ProviderAPIKey = %q, want the stored key", got)
 	}
 	// A trailing slash is the same provider; an unknown URL is no key at all.
-	if got := cs.GetProviderAPIKey("http://localhost:8080/v1/"); got != plain {
+	if got := cs.ProviderAPIKey("http://localhost:8080/v1/"); got != plain {
 		t.Errorf("trailing slash: got %q, want the stored key", got)
 	}
-	if got := cs.GetProviderAPIKey("http://other:9999/v1"); got != "" {
+	if got := cs.ProviderAPIKey("http://other:9999/v1"); got != "" {
 		t.Errorf("unknown provider: got %q, want empty", got)
 	}
 }
@@ -95,7 +95,7 @@ func TestUnopenableKeyReadsAsNoKey(t *testing.T) {
 
 	// One check, because there is one answer to give: the sealed text is not a key either, so anything
 	// this returns — including it — is wrong.
-	if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != "" {
+	if got := cs.ProviderAPIKey("http://localhost:8080/v1"); got != "" {
 		t.Errorf("an unopenable key resolved to %q, want empty", got)
 	}
 }
@@ -147,8 +147,8 @@ func TestUpdateConfigKeyMeanings(t *testing.T) {
 		if after := firstStoredKey(t, db); after != before {
 			t.Errorf("the key changed on a save that carried none: %q -> %q", before, after)
 		}
-		if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != plain {
-			t.Errorf("GetProviderAPIKey = %q, want the original key", got)
+		if got := cs.ProviderAPIKey("http://localhost:8080/v1"); got != plain {
+			t.Errorf("ProviderAPIKey = %q, want the original key", got)
 		}
 	})
 
@@ -167,8 +167,8 @@ func TestUpdateConfigKeyMeanings(t *testing.T) {
 		if after := firstStoredKey(t, db); after != before {
 			t.Error("the placeholder was stored as if it were a key")
 		}
-		if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != plain {
-			t.Errorf("GetProviderAPIKey = %q, want the original key", got)
+		if got := cs.ProviderAPIKey("http://localhost:8080/v1"); got != plain {
+			t.Errorf("ProviderAPIKey = %q, want the original key", got)
 		}
 	})
 
@@ -185,8 +185,8 @@ func TestUpdateConfigKeyMeanings(t *testing.T) {
 		if stored := firstStoredKey(t, db); stored != "" {
 			t.Errorf("a cleared key is still stored: %q", stored)
 		}
-		if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != "" {
-			t.Errorf("GetProviderAPIKey = %q, want empty", got)
+		if got := cs.ProviderAPIKey("http://localhost:8080/v1"); got != "" {
+			t.Errorf("ProviderAPIKey = %q, want empty", got)
 		}
 	})
 
@@ -200,7 +200,7 @@ func TestUpdateConfigKeyMeanings(t *testing.T) {
 		if err := cs.UpdateConfig(providerConfig(&plain)); err == nil {
 			t.Fatal("a key was accepted with no key to derive")
 		}
-		raw, err := db.GetConfigValue("providers")
+		raw, err := db.ConfigValue("providers")
 		if err != nil {
 			t.Fatalf("read the providers row: %v", err)
 		}
@@ -225,7 +225,7 @@ func TestSaveModelContextWindowKeepsTheSealedKey(t *testing.T) {
 	if after := firstStoredKey(t, db); after != before {
 		t.Errorf("the key was rewritten by a context-window save: %q -> %q", before, after)
 	}
-	raw, err := db.GetConfigValue("providers")
+	raw, err := db.ConfigValue("providers")
 	if err != nil {
 		t.Fatalf("read the providers row: %v", err)
 	}
@@ -235,8 +235,8 @@ func TestSaveModelContextWindowKeepsTheSealedKey(t *testing.T) {
 	if !strings.Contains(raw, "32768") {
 		t.Error("the context window was not persisted")
 	}
-	if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != plain {
-		t.Errorf("GetProviderAPIKey = %q after the save, want the original key", got)
+	if got := cs.ProviderAPIKey("http://localhost:8080/v1"); got != plain {
+		t.Errorf("ProviderAPIKey = %q after the save, want the original key", got)
 	}
 }
 
@@ -246,17 +246,17 @@ func TestBuildConfigResponseMasksAPIKeys(t *testing.T) {
 	saveProviders(t, cs, []types.Provider{
 		{Name: "llm", Kind: "llm", URL: "http://localhost:8080/v1", Concurrency: 1, APIKey: new("super-secret-key")},
 	})
-	readCfg, err := cs.GetConfig()
+	readCfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
-	// GetConfig hands out no key; the response masking below is a second line, not the only one.
+	// Config hands out no key; the response masking below is a second line, not the only one.
 	if len(readCfg.Providers) != 1 || readCfg.Providers[0].APIKey != nil {
 		t.Fatalf("expected a provider with no APIKey, got %+v", readCfg.Providers)
 	}
 	// The key is still there for the one caller allowed to have it.
-	if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != "super-secret-key" {
-		t.Fatalf("GetProviderAPIKey = %q, want the stored key", got)
+	if got := cs.ProviderAPIKey("http://localhost:8080/v1"); got != "super-secret-key" {
+		t.Fatalf("ProviderAPIKey = %q, want the stored key", got)
 	}
 
 	// The HTTP response masks it.

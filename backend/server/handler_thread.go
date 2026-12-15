@@ -27,7 +27,7 @@ func (s *Server) handleThreads(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.taskInPath(w, projectID, taskID); !ok {
 			return
 		}
-		threads, err := s.store.GetThreadsByTask(taskID)
+		threads, err := s.store.ThreadsByTask(taskID)
 		if err != nil {
 			Fail(w, err, "get threads", "task not found")
 			return
@@ -47,7 +47,7 @@ func (s *Server) handleThreads(w http.ResponseWriter, r *http.Request) {
 func (s *Server) releaseThreadSnapshots(taskID, threadID string) {
 	wm := s.executor.WorktreeMgr()
 	var ids []string
-	if msgs, err := s.store.GetTaskMessages(taskID, threadID); err == nil {
+	if msgs, err := s.store.TaskMessages(taskID, threadID); err == nil {
 		for i := range msgs {
 			if msgs[i].GitCommitHash != "" {
 				ids = append(ids, msgs[i].ID)
@@ -90,7 +90,7 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 	}
 	// The thread a task is on cannot be deleted when it is the only one.
 	if task.CurrentThreadID == req.ThreadID {
-		threads, _ := s.store.GetThreadsByTask(taskID)
+		threads, _ := s.store.ThreadsByTask(taskID)
 		if len(threads) <= 1 {
 			JSONError(w, http.StatusBadRequest, "cannot delete the last thread")
 			return
@@ -124,9 +124,9 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 		deletedBranch = deletedThread.GitBranch
 	}
 	if task.CurrentThreadID == req.ThreadID {
-		remaining, _ := s.store.GetThreadsByTask(taskID)
+		remaining, _ := s.store.ThreadsByTask(taskID)
 		if len(remaining) > 0 {
-			targetThread, _ := s.store.GetThread(remaining[0].ID)
+			targetThread, _ := s.store.Thread(remaining[0].ID)
 			branch := s.checkoutThreadBranch(projectID, taskID, task, targetThread)
 			if err := s.applyThreadSwitch(task, remaining[0].ID, branch); err != nil {
 				httputil.Fault(w, "switch active thread", err)
@@ -141,7 +141,7 @@ func (s *Server) handleThreadDelete(w http.ResponseWriter, r *http.Request, proj
 		// The thread was not active; only its own branch is removed.
 		s.deleteThreadBranch(taskID, deletedBranch)
 	}
-	task, _ = s.store.GetTask(projectID, taskID)
+	task, _ = s.store.Task(projectID, taskID)
 	if task != nil {
 		s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
 	}
@@ -164,7 +164,7 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.taskInPath(w, projectID, taskID); !ok {
 		return
 	}
-	thread, err := s.store.GetThread(req.ThreadID)
+	thread, err := s.store.Thread(req.ThreadID)
 	if err != nil || thread.TaskID != taskID {
 		JSONError(w, http.StatusBadRequest, "thread not found")
 		return
@@ -205,7 +205,7 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 	if task.Branch != "" {
 		oldThreadID := task.CurrentThreadID
 		if oldThreadID != "" && oldThreadID != req.ThreadID {
-			oldThread, _ := s.store.GetThread(oldThreadID)
+			oldThread, _ := s.store.Thread(oldThreadID)
 			oldBranch := oldThread.GitBranch
 			if oldBranch == "" {
 				oldBranch = task.Branch
@@ -293,7 +293,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.taskInPath(w, projectID, taskID); !ok {
 		return
 	}
-	sourceThread, err := s.store.GetThread(req.FromThreadID)
+	sourceThread, err := s.store.Thread(req.FromThreadID)
 	if err != nil || sourceThread.TaskID != taskID {
 		JSONError(w, http.StatusBadRequest, "source thread not found")
 		return
@@ -301,7 +301,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	// The fork point must be a row of the thread it is named against: the copy cuts the conversation at
 	// that row's entry. Asked before anything is stopped or moved, because a fork rewinds the shared
 	// worktree and a refused one must have changed nothing.
-	forkPoint, err := s.store.GetTaskMessageByID(req.FromMessageID)
+	forkPoint, err := s.store.TaskMessageByID(req.FromMessageID)
 	switch {
 	case err != nil && !errors.Is(err, store.ErrMessageNotFound):
 		Fail(w, err, "read fork point", "fork point not found")
@@ -312,7 +312,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	}
 	// Asked before anything is stopped or moved: a replay of a lost fork would rewind the shared worktree again.
 	if existing, claimed := s.store.ClaimedWrite(req.ClientToken, taskID); claimed {
-		claimedThread, err := s.store.GetThread(existing)
+		claimedThread, err := s.store.Thread(existing)
 		if err != nil {
 			Fail(w, err, "get forked thread", "thread not found")
 			return
@@ -345,7 +345,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	newBranchName := fmt.Sprintf("thread/%s", newThreadID)
 	// The file state at the checkpoint is the last commit before the checkpoint message: the state before
 	// its tool calls ran, so the fork starts from committed work only.
-	checkpointCommit, _ := s.store.GetLastCommitHashBeforeMessage(req.FromMessageID, req.FromThreadID)
+	checkpointCommit, _ := s.store.LastCommitHashBeforeMessage(req.FromMessageID, req.FromThreadID)
 	branchPoint := checkpointCommit
 	if branchPoint == "" {
 		branchPoint = task.BaseRef
@@ -403,7 +403,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	if req.NewContent != "" {
 		newThread.Name = threadNameFromQuestion(req.NewContent)
 	} else {
-		threads, _ := s.store.GetThreadsByTask(taskID)
+		threads, _ := s.store.ThreadsByTask(taskID)
 		newThread.Name = fmt.Sprintf("Fork #%d", len(threads)+1)
 	}
 	if err := s.store.CreateThread(newThread); err != nil {
@@ -433,7 +433,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	// the new tray. The tray travels in the same step because the send that follows is a regenerate, which
 	// finds the row it stands for by comparing the question's text and its pictures.
 	if req.NewContent != "" {
-		if copiedMsgID, err := s.store.GetLastUserMessageInThread(newThreadID); err == nil && copiedMsgID != "" {
+		if copiedMsgID, err := s.store.LastUserMessageInThread(newThreadID); err == nil && copiedMsgID != "" {
 			content := req.NewContent
 			// The fork still opens; only the question keeps its old text, and that is what the row says.
 			if err := s.store.EditTaskMessage(copiedMsgID, &content, tray); err != nil {
@@ -671,7 +671,7 @@ func (s *Server) resetWorktreeToCommit(taskID, commitHash string) {
 
 // getLastCommitHashInThread returns the last commit hash in a thread.
 func (s *Server) getLastCommitHashInThread(threadID string) string {
-	messages, err := s.store.GetTaskMessages("", threadID)
+	messages, err := s.store.TaskMessages("", threadID)
 	if err != nil || len(messages) == 0 {
 		return ""
 	}
@@ -686,11 +686,11 @@ func (s *Server) getLastCommitHashInThread(threadID string) string {
 // broadcastTaskDiff sends the current diff manifest over the task stream. The manifest carries a files map
 // with per-file metadata, so the board learns staged status and per-file hashes without a refetch.
 func (s *Server) broadcastTaskDiff(taskID string) {
-	task, err := s.store.GetTaskByID(taskID)
+	task, err := s.store.TaskByID(taskID)
 	if err != nil {
 		return
 	}
-	manifest, err := s.gitHandler.GetDiffManifest(task)
+	manifest, err := s.gitHandler.DiffManifest(task)
 	if err != nil {
 		return
 	}
@@ -730,7 +730,7 @@ func (s *Server) lockProject(projectID string) func() {
 // because the next worktree switch moves what they describe; only the provider call waits, so it runs
 // detached and the fork answers without it. See docs/threads-checkpoints.md.
 func (s *Server) generateCheckpointLabelForFork(taskID, projectID, fromMessageID string) {
-	task, err := s.store.GetTaskByID(taskID)
+	task, err := s.store.TaskByID(taskID)
 	if err != nil {
 		return
 	}
@@ -738,7 +738,7 @@ func (s *Server) generateCheckpointLabelForFork(taskID, projectID, fromMessageID
 	if diffStat == "" {
 		diffStat = "no diff available"
 	}
-	taskMsgs, _ := s.store.GetTaskMessages(taskID, task.CurrentThreadID)
+	taskMsgs, _ := s.store.TaskMessages(taskID, task.CurrentThreadID)
 	conversation := exec.BuildConversationFromTaskMessages(taskMsgs)
 	turnText := exec.FormatConversationTurns(exec.ExtractLastTurns(conversation))
 

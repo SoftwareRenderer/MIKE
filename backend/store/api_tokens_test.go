@@ -47,7 +47,7 @@ func TestAPITokenLookupBySecret(t *testing.T) {
 	ctx := t.Context()
 	newAPITokenRow(t, s, "tok-1", "mike_secret-under-test", "ci runner")
 
-	info, err := s.GetAPITokenByToken(ctx, "mike_secret-under-test")
+	info, err := s.APIToken(ctx, "mike_secret-under-test")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestAPITokenLookupBySecret(t *testing.T) {
 		{"unknown", "mike_never-issued"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := s.GetAPITokenByToken(ctx, tc.secret); !errors.Is(err, sql.ErrNoRows) {
+			if _, err := s.APIToken(ctx, tc.secret); !errors.Is(err, sql.ErrNoRows) {
 				t.Errorf("lookup of %q returned %v, want sql.ErrNoRows", tc.secret, err)
 			}
 		})
@@ -77,7 +77,7 @@ func TestAPITokenLastUsedIsStampedOncePerInterval(t *testing.T) {
 	ctx := t.Context()
 	newAPITokenRow(t, s, "tok-1", "mike_stamped", "ci runner")
 
-	first, err := s.GetAPITokenByToken(ctx, "mike_stamped")
+	first, err := s.APIToken(ctx, "mike_stamped")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestAPITokenLastUsedIsStampedOncePerInterval(t *testing.T) {
 		t.Errorf("a never-used token reports last used %v", first.LastUsed)
 	}
 
-	second, err := s.GetAPITokenByToken(ctx, "mike_stamped")
+	second, err := s.APIToken(ctx, "mike_stamped")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestAPITokenLastUsedIsStampedOncePerInterval(t *testing.T) {
 		t.Fatal("the first use did not stamp last_used_at")
 	}
 
-	third, err := s.GetAPITokenByToken(ctx, "mike_stamped")
+	third, err := s.APIToken(ctx, "mike_stamped")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestAPITokenListAndRevoke(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("revoke tok-new = (%v, %v), want (true, nil)", found, err)
 	}
-	if _, err := s.GetAPITokenByToken(ctx, "mike_new"); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.APIToken(ctx, "mike_new"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("a revoked token still resolves: %v", err)
 	}
 	if found, err := s.DeleteAPITokenByID(ctx, "tok-new"); found || err != nil {
@@ -164,7 +164,7 @@ func TestAPITokenTableSurvivesReopen(t *testing.T) {
 	}
 	t.Cleanup(func() { reopened.Close() })
 
-	info, err := reopened.GetAPITokenByToken(t.Context(), "mike_across-reopen")
+	info, err := reopened.APIToken(t.Context(), "mike_across-reopen")
 	if err != nil {
 		t.Fatalf("the row did not survive the reopen: %v", err)
 	}

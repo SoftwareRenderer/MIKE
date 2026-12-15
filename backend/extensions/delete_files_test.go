@@ -85,10 +85,10 @@ func TestHandleDelete_RemovesTheMaterializedDirectory(t *testing.T) {
 	if !exists(filepath.Join(otherDir, "static", "main.js")) {
 		t.Error("another extension's files were removed along with it")
 	}
-	if _, err := store.GetByID("go-team-gopls-1"); err == nil {
+	if _, err := store.ExtensionByID("go-team-gopls-1"); err == nil {
 		t.Error("the row survived")
 	}
-	if _, err := store.GetByID("rust-analyzer-1"); err != nil {
+	if _, err := store.ExtensionByID("rust-analyzer-1"); err != nil {
 		t.Errorf("the other extension's row should be untouched: %v", err)
 	}
 
@@ -186,7 +186,7 @@ func TestHandleDelete_ReportsFilesItCouldNotRemove(t *testing.T) {
 	if !strings.Contains(leftover.(string), goplsDir) {
 		t.Errorf("leftover = %q, want it to name the path the operator has to remove by hand", leftover)
 	}
-	if _, err := h.store.GetByID("go-team-gopls-2"); err == nil {
+	if _, err := h.store.ExtensionByID("go-team-gopls-2"); err == nil {
 		t.Error("an unremovable directory must not make the extension undeletable")
 	}
 }

@@ -21,7 +21,7 @@ const loopBreakerNoteText = "Loop breaker removed the failed tool call and the t
 // when nothing was cut — preference off, no rewind hook, or the failing call no longer in the conversation
 // — and the caller then reports the failure.
 func (te *TaskExecutor) breakFailureLoop(setup *taskExecSetup, lc *loopContext) bool {
-	if !te.configStore.GetLoopBreaker() || te.rewindConversation == nil {
+	if !te.configStore.LoopBreaker() || te.rewindConversation == nil {
 		return false
 	}
 	name, rawArgs := lc.tracker.failingCall()
@@ -29,7 +29,7 @@ func (te *TaskExecutor) breakFailureLoop(setup *taskExecSetup, lc *loopContext) 
 		return false
 	}
 	taskID := setup.task.ID
-	msgs, err := te.store.GetTaskMessages(taskID, setup.task.CurrentThreadID)
+	msgs, err := te.store.TaskMessages(taskID, setup.task.CurrentThreadID)
 	if err != nil {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("loop breaker: conversation unreadable: %v", err)
 		return false

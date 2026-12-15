@@ -85,7 +85,7 @@ func createCheckpointMessage(t *testing.T, s *Server, projectID, taskID string) 
 // unnoticed.
 func storedCommitHash(t *testing.T, s *Server, messageID string) string {
 	t.Helper()
-	msg, err := s.store.GetTaskMessageByID(messageID)
+	msg, err := s.store.TaskMessageByID(messageID)
 	if err != nil {
 		t.Fatalf("read message: %v", err)
 	}

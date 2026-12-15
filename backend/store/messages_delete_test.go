@@ -74,7 +74,7 @@ func TestDeleteTaskMessagesAfterCutsItsScope(t *testing.T) {
 			}
 
 			for scope, want := range tc.want {
-				got, err := s.GetTaskMessages("task-1", scope)
+				got, err := s.TaskMessages("task-1", scope)
 				if err != nil {
 					t.Fatalf("read %q: %v", scope, err)
 				}
@@ -141,7 +141,7 @@ func TestDeleteTaskMessagesAfterTreatsSummarizationRowsAsCollateral(t *testing.T
 				t.Fatalf("delete messages after: %v", err)
 			}
 
-			remaining, err := s.GetTaskMessages("task-1", "")
+			remaining, err := s.TaskMessages("task-1", "")
 			if err != nil {
 				t.Fatalf("get messages: %v", err)
 			}
@@ -198,7 +198,7 @@ func TestDeleteTaskMessagesAfter_ReportsDeletedCheckpoints(t *testing.T) {
 		}
 	}
 
-	remaining, err := s.GetTaskMessages("task-1", "")
+	remaining, err := s.TaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}

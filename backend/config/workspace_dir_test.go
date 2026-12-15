@@ -7,7 +7,7 @@ import (
 
 // TestWorkspaceDirIsTheConfiguredDirectory is the jail base every fs path check compares against. It is
 // the configured directory, made absolute because callers compare it against absolute paths, and the same
-// answer on both read paths: GetConfig publishes it to the board and WorkspaceDir() is what the fs-path
+// answer on both read paths: Config publishes it to the board and WorkspaceDir() is what the fs-path
 // checks ask for, so one drifting from the other jails paths to a directory the app neither shows nor
 // writes to.
 func TestWorkspaceDirIsTheConfiguredDirectory(t *testing.T) {
@@ -46,12 +46,12 @@ func TestWorkspaceDirIsTheConfiguredDirectory(t *testing.T) {
 				cs.SetWorkspaceDirOverride(set)
 			}
 
-			read, err := cs.GetConfig()
+			read, err := cs.Config()
 			if err != nil {
 				t.Fatalf("get config: %v", err)
 			}
 			if read.WorkspaceDir != want {
-				t.Errorf("GetConfig().WorkspaceDir = %q, want %q", read.WorkspaceDir, want)
+				t.Errorf("Config().WorkspaceDir = %q, want %q", read.WorkspaceDir, want)
 			}
 			if got := cs.WorkspaceDir(); got != want {
 				t.Errorf("WorkspaceDir() = %q, want %q — the two readers must agree", got, want)

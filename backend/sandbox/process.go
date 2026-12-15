@@ -142,7 +142,7 @@ func (sm *SandboxManager) ensureProjectContainer(taskID string, project *types.P
 	sm.mu.Lock()
 	containerName := sm.active[taskID]
 	sm.mu.Unlock()
-	source, err := sm.rt.GetContainerMountSource(containerName, mountPath)
+	source, err := sm.rt.ContainerMountSource(containerName, mountPath)
 	if err != nil {
 		// An unreadable mount source is read as a stale one: the container is recreated rather than
 		// served with a mount nobody can verify.

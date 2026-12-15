@@ -168,7 +168,7 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 		t.Fatalf("timed out waiting for first LLM request")
 	}
 	waitFor(t, 10*time.Second, "task to reach review/idle after first response", func() bool {
-		got, err := te.store.GetTaskByID(taskID)
+		got, err := te.store.TaskByID(taskID)
 		return err == nil && got != nil && got.Status == types.StatusReview && got.ExecutionState == types.ExecStateIdle
 	})
 
@@ -194,7 +194,7 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 	}
 
 	// The task stays review/idle.
-	got, err := te.store.GetTaskByID(taskID)
+	got, err := te.store.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 	}
 
 	// The summary must be persisted, and the summarization endpoint must have been hit.
-	msgs, _ := te.store.GetTaskMessages(taskID, "thread-1")
+	msgs, _ := te.store.TaskMessages(taskID, "thread-1")
 	hasSummary := false
 	for _, m := range msgs {
 		if m.Role == "summarization" {
@@ -244,7 +244,7 @@ func TestExecuteTask_ManualSummarize_StartsWithQueuedMessage(t *testing.T) {
 		t.Fatalf("timed out waiting for first LLM request")
 	}
 	waitFor(t, 10*time.Second, "task to reach review/idle after first response", func() bool {
-		got, err := te.store.GetTaskByID(taskID)
+		got, err := te.store.TaskByID(taskID)
 		return err == nil && got != nil && got.Status == types.StatusReview && got.ExecutionState == types.ExecStateIdle
 	})
 

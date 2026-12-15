@@ -43,7 +43,7 @@ func (c *breakerCuts) rewind(projectID, taskID, messageID string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	role := "missing"
-	if row, err := c.te.store.GetTaskMessageByID(messageID); err == nil {
+	if row, err := c.te.store.TaskMessageByID(messageID); err == nil {
 		role = row.Role
 	}
 	c.named = append(c.named, cutPoint{id: messageID, role: role})
@@ -74,7 +74,7 @@ func newBreakerRun(t *testing.T, task *types.Task, cuts *breakerCuts, scripts ..
 // rowsOf lists the conversation rows of one role, oldest first.
 func rowsOf(t *testing.T, te *TaskExecutor, taskID, role, content string) []types.TaskMessage {
 	t.Helper()
-	msgs, err := te.store.GetTaskMessages(taskID, "thread-1")
+	msgs, err := te.store.TaskMessages(taskID, "thread-1")
 	if err != nil {
 		t.Fatalf("read messages: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestRewindPointNamesTheFirstFailedCall(t *testing.T) {
 	row("a3", "assistant", "", "", "", "")
 	row("t3", "tool_call", "", call("call_3", "a3"), `{"output":"fine","success":true}`, "a3")
 
-	msgs, err := s.GetTaskMessages(taskID, thread)
+	msgs, err := s.TaskMessages(taskID, thread)
 	if err != nil {
 		t.Fatalf("read messages: %v", err)
 	}

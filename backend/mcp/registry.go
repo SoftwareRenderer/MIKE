@@ -36,7 +36,7 @@ type ServerSource interface {
 
 // ProjectSource reads a project, which is where its MCP opt-in list lives. *store.Store answers it.
 type ProjectSource interface {
-	GetProject(id string) (*types.Project, error)
+	Project(id string) (*types.Project, error)
 }
 
 // Registry answers what a project may offer and which server runs a named tool, from one cache so the
@@ -216,7 +216,7 @@ func (r *Registry) toolsForProject(ctx context.Context, projectID string) []Offe
 	if r.projects == nil || projectID == "" {
 		return nil
 	}
-	project, err := r.projects.GetProject(projectID)
+	project, err := r.projects.Project(projectID)
 	if err != nil || len(project.MCPServerIDs) == 0 {
 		return nil
 	}

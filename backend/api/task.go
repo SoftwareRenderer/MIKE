@@ -49,7 +49,7 @@ func (h *TaskHandler) SetDevStagingPrune(prune func(taskID string)) {
 
 // taskSandboxOps is the sandbox operations used for port refresh.
 type taskSandboxOps interface {
-	GetContainerPorts(taskID string) ([]types.AssignedPort, error)
+	ContainerPorts(taskID string) ([]types.AssignedPort, error)
 }
 
 // TaskDeps is the dependencies for TaskHandler.
@@ -83,7 +83,7 @@ func (h *TaskHandler) refreshTaskPorts(task *types.Task) {
 	if h.sandboxMgr == nil {
 		return
 	}
-	ports, err := h.sandboxMgr.GetContainerPorts(task.ID)
+	ports, err := h.sandboxMgr.ContainerPorts(task.ID)
 	if err == nil && ports != nil {
 		task.AssignedPorts = ports
 	}
@@ -130,7 +130,7 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	switch r.Method {
 	case http.MethodGet:
-		tasks, err := h.store.GetTasksByProject(projectID)
+		tasks, err := h.store.TasksByProject(projectID)
 		if err != nil {
 			httputil.Fail(w, err, "get tasks", "project not found")
 			return
@@ -175,7 +175,7 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 		// A create whose answer was lost is answered by the task that exists; inserting it again would make two
 		// cards for one click.
 		if existing, claimed := h.store.ClaimedCreate(clientToken, projectID); claimed {
-			claimedTask, err := h.store.GetTask(projectID, existing)
+			claimedTask, err := h.store.Task(projectID, existing)
 			if err != nil {
 				httputil.Fail(w, err, "get created task", "task not found")
 				return
@@ -219,7 +219,7 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 		}
 		var parentTask *types.Task
 		if task.ParentTaskID != "" {
-			parent, err := h.store.GetTask(projectID, task.ParentTaskID)
+			parent, err := h.store.Task(projectID, task.ParentTaskID)
 			if err != nil {
 				httputil.JSONError(w, http.StatusBadRequest, "parent task not found")
 				return
@@ -349,7 +349,7 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 			skipFields := req.autoMergeFieldsSent()
 			var parentTask *types.Task
 			if task.ParentTaskID != "" {
-				parent, err := h.store.GetTask(projectID, task.ParentTaskID)
+				parent, err := h.store.Task(projectID, task.ParentTaskID)
 				if err != nil {
 					httputil.JSONError(w, http.StatusBadRequest, "parent task not found")
 					return
@@ -358,7 +358,7 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 			}
 			var cfg *types.Config
 			if h.configStore != nil {
-				if c, err := h.configStore.GetConfig(); err == nil {
+				if c, err := h.configStore.Config(); err == nil {
 					cfg = c
 				}
 			}
@@ -381,7 +381,7 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 		h.boardStreamMgr.BroadcastTaskUpdated(projectID, task)
 		httputil.JSONResponse(w, http.StatusOK, task)
 	case http.MethodDelete:
-		if _, err := h.store.GetTask(projectID, taskID); err != nil {
+		if _, err := h.store.Task(projectID, taskID); err != nil {
 			httputil.Fail(w, err, "get task", "task not found")
 			return
 		}
@@ -415,7 +415,7 @@ func (h *TaskHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 func (h *TaskHandler) HandleClearDone(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 
-	tasks, err := h.store.GetTasksByProject(projectID)
+	tasks, err := h.store.TasksByProject(projectID)
 	if err != nil {
 		httputil.Fail(w, err, "list tasks", "project not found")
 		return
@@ -497,7 +497,7 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 		}
 		// Capture branch tip for post-commit diff comparison.
 		if task.BranchTip == "" && task.Branch != "" {
-			project, pErr := h.store.GetProject(projectID)
+			project, pErr := h.store.Project(projectID)
 			if pErr == nil {
 				c := git.Command("", "-C", project.Path, "rev-parse", task.Branch)
 				if out, err := c.CombinedOutput(); err == nil {
@@ -513,7 +513,7 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	// set when the start had nothing to run; the move must not cascade into children then
 	awaitingUser := false
 	if targetStatus == types.StatusInProgress && task.ExecutionState != types.ExecStateRunning {
-		children, childErr := h.store.GetChildren(taskID)
+		children, childErr := h.store.Children(taskID)
 		if childErr != nil {
 			// An unreadable child list is not "no children". Starting here could run this
 			// task next to its own subtasks, so the move stands and the auto-start does
@@ -547,7 +547,7 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	// subtask instead of this task leaves its row's status stale. Not when the start
 	// found nothing to run and left the row in review — that is where it belongs.
 	if started {
-		reloaded, err := h.store.GetTask(projectID, taskID)
+		reloaded, err := h.store.Task(projectID, taskID)
 		if err == nil {
 			if targetStatus == types.StatusInProgress && reloaded.Status == types.StatusReview {
 				awaitingUser = true
@@ -583,10 +583,10 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 
 // eachDescendant walks a row's descendants and saves every one mutate changed. reverse walks leaves
 // first, the order a column move needs so a child is written before its parent. A row is broadcast to
-// its own project's board: GetChildren selects by parent_task_id alone, so the row, not the request,
+// its own project's board: Children selects by parent_task_id alone, so the row, not the request,
 // names the board that has to repaint.
 func (h *TaskHandler) eachDescendant(taskID string, reverse bool, mutate func(*types.Task) bool) {
-	descendants, err := h.store.GetAllDescendants(taskID)
+	descendants, err := h.store.AllDescendants(taskID)
 	if err != nil {
 		logging.For(logging.Merge).Warnf("failed to get descendants of %s: %v", taskID, err)
 		return
@@ -657,7 +657,7 @@ func (h *TaskHandler) moveAllDescendants(taskID string, targetStatus types.Statu
 
 // unfinishedDescendants counts descendants not yet done.
 func (h *TaskHandler) unfinishedDescendants(taskID string) int {
-	descendants, err := h.store.GetAllDescendants(taskID)
+	descendants, err := h.store.AllDescendants(taskID)
 	if err != nil {
 		// An unreadable subtree is not an empty one: keep the parent.
 		logging.For(logging.Managers).Warnf("descendants of %s unreadable: %v", taskID, err)
@@ -681,7 +681,7 @@ func (h *TaskHandler) checkAncestorInProgress(task *types.Task) error {
 			break // avoid infinite loop on circular references
 		}
 		visited[currentID] = struct{}{}
-		ancestor, err := h.store.GetTaskByID(currentID)
+		ancestor, err := h.store.TaskByID(currentID)
 		if err != nil {
 			break // ancestor not found, stop walking
 		}
@@ -714,7 +714,7 @@ func (h *TaskHandler) HandleCommitPreviewStream(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
-	task, err := h.store.GetTask(projectID, taskID)
+	task, err := h.store.Task(projectID, taskID)
 	if err != nil {
 		sse.EventJSON("error", map[string]string{"error": "task not found"})
 		return
@@ -723,7 +723,7 @@ func (h *TaskHandler) HandleCommitPreviewStream(w http.ResponseWriter, r *http.R
 	// Send metadata immediately (author + the branch the click hands the work to). A row that cannot be read
 	// names nobody, so the dialog shows no author.
 	var authorName, authorEmail string
-	if project, err := h.store.GetProject(projectID); err == nil {
+	if project, err := h.store.Project(projectID); err == nil {
 		authorName, authorEmail = gitAuthorOf(project)
 	}
 	publish := h.executor.PushesInsteadOfMerge(projectID, task)
@@ -869,7 +869,7 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 	// One project row read for this click: the commit below needs its identity, and the branch tip
 	// further down needs its path. The identity comes from the row rather than being remembered,
 	// because a person may have set it in Settings since this task started.
-	project, projectErr := h.store.GetProject(projectID)
+	project, projectErr := h.store.Project(projectID)
 	var authorName, authorEmail string
 	if projectErr == nil {
 		authorName, authorEmail = project.GitAuthorName, project.GitAuthorEmail
@@ -882,7 +882,7 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 				httputil.Fail(w, err, "flag merge conflict", "task not found")
 				return
 			}
-			conflicted, err := h.store.GetTask(projectID, taskID)
+			conflicted, err := h.store.Task(projectID, taskID)
 			if err != nil {
 				httputil.Fail(w, err, "reload task", "task not found")
 				return
@@ -931,7 +931,7 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 	// A child task's branch needs its parent's branch to exist. ensureParentBranch normally makes it
 	// at task start, so a subtask committed without being started is the case that finds it missing.
 	if task.ParentTaskID != "" {
-		parent, pErr := h.store.GetTaskByID(task.ParentTaskID)
+		parent, pErr := h.store.TaskByID(task.ParentTaskID)
 		if pErr == nil && parent.Branch == "" {
 			logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("parent %s has no branch, creating it", task.ParentTaskID)
 			if err := h.executor.EnsureParentBranch(projectID, parent); err != nil {
@@ -1019,7 +1019,7 @@ func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 		// Utility provider/model, falling back to the task's own values when
 		// Utility is unset (same routing as commit messages, checkpoint labels,
 		// and summarization).
-		task, err := h.store.GetTask(projectID, taskID)
+		task, err := h.store.Task(projectID, taskID)
 		if err != nil {
 			logging.For(logging.Generate).With(logging.TaskID, taskID).Infof("skipping: %v", err)
 			h.finishTitleGeneration(projectID, taskID)
@@ -1054,7 +1054,7 @@ func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 
 		// so it appears in project stats but not in the chat UI.
 		if usage != nil {
-			providerName := h.configStore.GetProviderIDByURL(serverURL)
+			providerName := h.configStore.ProviderIDByURL(serverURL)
 			if err := h.store.CreateTaskMessage(&types.TaskMessage{
 				ID:              uuid.New().String(),
 				TaskID:          taskID,
@@ -1084,7 +1084,7 @@ func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 		}
 
 		logging.For(logging.Generate).With(logging.TaskID, taskID).Infof("title updated to: %q", title)
-		if updated, err := h.store.GetTask(projectID, taskID); err == nil {
+		if updated, err := h.store.Task(projectID, taskID); err == nil {
 			h.boardStreamMgr.BroadcastTaskUpdated(projectID, updated)
 		}
 	}()
@@ -1092,7 +1092,7 @@ func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 
 // finishTitleGeneration sets title_generating to false.
 func (h *TaskHandler) finishTitleGeneration(projectID, taskID string) {
-	task, err := h.store.GetTask(projectID, taskID)
+	task, err := h.store.Task(projectID, taskID)
 	if err != nil {
 		return
 	}
@@ -1103,7 +1103,7 @@ func (h *TaskHandler) finishTitleGeneration(projectID, taskID string) {
 		logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("finish update failed: %v", err)
 		return
 	}
-	if updated, err := h.store.GetTask(projectID, taskID); err == nil {
+	if updated, err := h.store.Task(projectID, taskID); err == nil {
 		h.boardStreamMgr.BroadcastTaskUpdated(projectID, updated)
 	}
 }
@@ -1139,7 +1139,7 @@ func (h *TaskHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	children, err := h.store.GetChildren(taskID)
+	children, err := h.store.Children(taskID)
 	if err != nil {
 		httputil.Fail(w, err, "list subtasks", "task not found")
 		return
@@ -1293,7 +1293,7 @@ func (h *TaskHandler) HandleStartSubtask(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	children, err := h.store.GetChildren(taskID)
+	children, err := h.store.Children(taskID)
 	if err != nil {
 		httputil.Fail(w, err, "list subtasks", "task not found")
 		return
@@ -1342,7 +1342,7 @@ func (h *TaskHandler) markRowInProgress(w http.ResponseWriter, projectID string,
 // task deleted in another tab while the request ran — so the read and its refusal are one function: a
 // caller that ignored the error and dereferenced the result answered 500 with a nil dereference.
 func (h *TaskHandler) reloadTask(w http.ResponseWriter, projectID, taskID string) (*types.Task, bool) {
-	task, err := h.store.GetTask(projectID, taskID)
+	task, err := h.store.Task(projectID, taskID)
 	if err != nil {
 		httputil.Fail(w, err, "reload task", "task not found")
 		return nil, false

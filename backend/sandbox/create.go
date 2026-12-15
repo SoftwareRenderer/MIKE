@@ -102,7 +102,7 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	}
 	mountPath := MountPath(projectName)
 
-	agentPath, err := sm.rt.GetAgentBinaryPath()
+	agentPath, err := sm.rt.AgentBinaryPath()
 	if err != nil {
 		return nil, fmt.Errorf("sandbox-bridge binary not found: %w", err)
 	}

@@ -67,7 +67,7 @@ func newWatcherFixture(t *testing.T, projectID, projectName string) *watcherFixt
 	cfgStore.SetWorkspaceDirOverride(worktreesDir)
 	// The config row is stored: the worktree manager resolves a project's worktree path through the stored
 	// config.
-	cfg, err := cfgStore.GetConfig()
+	cfg, err := cfgStore.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}

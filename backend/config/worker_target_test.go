@@ -11,7 +11,7 @@ import (
 
 func TestGetWorkerTargetNeedsBothHalvesOfThePair(t *testing.T) {
 	cs := testConfigStore(t)
-	if _, _, ok := cs.GetWorkerTarget(); ok {
+	if _, _, ok := cs.WorkerTarget(); ok {
 		t.Fatal("an unset worker is a target")
 	}
 
@@ -24,7 +24,7 @@ func TestGetWorkerTargetNeedsBothHalvesOfThePair(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update config: %v", err)
 	}
-	if _, _, ok := cs.GetWorkerTarget(); ok {
+	if _, _, ok := cs.WorkerTarget(); ok {
 		t.Fatal("a provider with no model named is a target")
 	}
 
@@ -36,7 +36,7 @@ func TestGetWorkerTargetNeedsBothHalvesOfThePair(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update config: %v", err)
 	}
-	if _, _, ok := cs.GetWorkerTarget(); ok {
+	if _, _, ok := cs.WorkerTarget(); ok {
 		t.Fatal("a worker reference no provider answers is a target")
 	}
 }
@@ -53,9 +53,9 @@ func TestGetWorkerTargetResolvesThePairByReference(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update config: %v", err)
 	}
-	url, model, ok := cs.GetWorkerTarget()
+	url, model, ok := cs.WorkerTarget()
 	if !ok || url != "https://api.example.invalid/v1" || model != "model-b" {
-		t.Errorf("GetWorkerTarget() = (%q, %q, %v), want the worker provider's URL and the worker model", url, model, ok)
+		t.Errorf("WorkerTarget() = (%q, %q, %v), want the worker provider's URL and the worker model", url, model, ok)
 	}
 
 	// An old row stores the provider by name rather than by ID.
@@ -69,9 +69,9 @@ func TestGetWorkerTargetResolvesThePairByReference(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update config: %v", err)
 	}
-	url, model, ok = cs.GetWorkerTarget()
+	url, model, ok = cs.WorkerTarget()
 	if !ok || url != "https://api.example.invalid/v1" || model != "model-a" {
-		t.Errorf("GetWorkerTarget() by name = (%q, %q, %v), want the same pair", url, model, ok)
+		t.Errorf("WorkerTarget() by name = (%q, %q, %v), want the same pair", url, model, ok)
 	}
 }
 
@@ -84,8 +84,8 @@ func TestGetWorkerTargetTakesTheAgentItselfAsTheModel(t *testing.T) {
 	if err := cs.UpdateConfig(&types.Config{WorkerProvider: "pi"}); err != nil {
 		t.Fatalf("update config: %v", err)
 	}
-	url, model, ok := cs.GetWorkerTarget()
+	url, model, ok := cs.WorkerTarget()
 	if !ok || url != "agent://pi" || model != "pi" {
-		t.Errorf("GetWorkerTarget() = (%q, %q, %v), want agent://pi and pi", url, model, ok)
+		t.Errorf("WorkerTarget() = (%q, %q, %v), want agent://pi and pi", url, model, ok)
 	}
 }

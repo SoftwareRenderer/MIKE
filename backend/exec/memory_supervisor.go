@@ -136,7 +136,7 @@ func (s *MemorySupervisor) TickOnce() {
 		return
 	}
 
-	running, err := s.store.GetRunningSandboxedTasks()
+	running, err := s.store.RunningSandboxedTasks()
 	if err != nil {
 		logging.For(logging.Exec).Warnf("memory supervisor: reading running tasks: %v", err)
 		return
@@ -184,7 +184,7 @@ func (s *MemorySupervisor) TickOnce() {
 	}
 
 	// Resume: no queue and a paused task fits the budget.
-	paused, err := s.store.GetMemorySupervisorPausedTasks()
+	paused, err := s.store.MemorySupervisorPausedTasks()
 	if err != nil {
 		logging.For(logging.Exec).Warnf("memory supervisor: reading paused tasks: %v", err)
 		return
@@ -241,7 +241,7 @@ func (te *TaskExecutor) noteMemoryResume(taskID string) {
 
 // noteMemoryTransition re-reads the row because the preceding stop rewrote it.
 func (te *TaskExecutor) noteMemoryTransition(taskID, kind, severity, content string) {
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("memory supervisor note: task unreadable: %v", err)
 		return

@@ -231,11 +231,11 @@ func TestTaskDiffBroadcastManifestMatchesThePanelManifest(t *testing.T) {
 	f := movedBranchFixture(t, "broadcast")
 
 	rest := f.manifest(t)
-	task, err := f.store.GetTaskByID(f.taskID)
+	task, err := f.store.TaskByID(f.taskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	broadcast, err := f.h.GetDiffManifest(task)
+	broadcast, err := f.h.DiffManifest(task)
 	if err != nil {
 		t.Fatal(err)
 	}

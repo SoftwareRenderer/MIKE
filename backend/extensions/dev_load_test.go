@@ -24,7 +24,7 @@ type fakeDevSources struct {
 	worktrees map[string]string
 }
 
-func (f fakeDevSources) GetProject(id string) (*types.Project, error) {
+func (f fakeDevSources) Project(id string) (*types.Project, error) {
 	if p, ok := f.projects[id]; ok {
 		return p, nil
 	}
@@ -37,7 +37,7 @@ func (f fakeDevSources) ListProjects() ([]types.Project, error) {
 	}
 	return out, nil
 }
-func (f fakeDevSources) GetTask(id string) (*types.Task, error) {
+func (f fakeDevSources) Task(id string) (*types.Task, error) {
 	if t, ok := f.tasks[id]; ok {
 		return t, nil
 	}
@@ -217,7 +217,7 @@ func TestLoadingATaskServesThatTaskEverywhere(t *testing.T) {
 	}
 
 	// The browser's half.
-	stored, err := store.GetByID("dev-pack")
+	stored, err := store.ExtensionByID("dev-pack")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestLoadingATaskServesThatTaskEverywhere(t *testing.T) {
 
 	// The server's halves: the prompt overlay and the LLM mappings must read the same copy the
 	// browser was handed, not the repository the row also names.
-	all, err := store.GetByType("")
+	all, err := store.ExtensionsByType("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestLoadingATaskServesThatTaskEverywhere(t *testing.T) {
 	if len(mappings) == 0 {
 		t.Fatal("the loaded extension contributed no mappings, so its files were read from elsewhere")
 	}
-	mapperLoaded, err := store.GetByID("dev-mapper")
+	mapperLoaded, err := store.ExtensionByID("dev-mapper")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestLoadRefusesATaskThatIsNotTheRowsOrHasNoWorktree(t *testing.T) {
 	if _, err := loadDev(t, h, "dev1", "task-no-worktree"); err == nil || !strings.Contains(err.Error(), "no worktree") {
 		t.Fatalf("loading a task with no worktree = %v, want a refusal that says so", err)
 	}
-	stored, err := store.GetByID("dev1")
+	stored, err := store.ExtensionByID("dev1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestABadManifestLeavesTheLoadedVersionRunning(t *testing.T) {
 	if _, err := loadDev(t, h, "dev1", "task1"); err == nil {
 		t.Fatal("a manifest with no stylesheet url loaded; install would refuse it")
 	}
-	stored, err := store.GetByID("dev1")
+	stored, err := store.ExtensionByID("dev1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestLoadedCopyTakesNoDotFileAndNoLink(t *testing.T) {
 
 func mustLoaded(t *testing.T, store *ExtensionStore, id string) string {
 	t.Helper()
-	ext, err := store.GetByID(id)
+	ext, err := store.ExtensionByID(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestPruningADeletedTaskTakesItsLoadedCopy(t *testing.T) {
 	if exists(staging) {
 		t.Error("a deleted task's bytes are still being served")
 	}
-	stored, err := store.GetByID("dev1")
+	stored, err := store.ExtensionByID("dev1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +525,7 @@ func TestLoadingAVersionThatReachesTheNetworkWaitsForAPerson(t *testing.T) {
 
 	// Refused means nothing happened: the row is still the inert row it was, and the refused bytes were
 	// never copied into the tree the browser can reach.
-	row, err := store.GetByID("dev1")
+	row, err := store.ExtensionByID("dev1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +541,7 @@ func TestLoadingAVersionThatReachesTheNetworkWaitsForAPerson(t *testing.T) {
 	if _, err := loadDevWithAck(t, h, "dev1", "task1", answer.Fingerprint); err != nil {
 		t.Fatalf("the acknowledged retry: %v", err)
 	}
-	loaded, err := store.GetByID("dev1")
+	loaded, err := store.ExtensionByID("dev1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -597,7 +597,7 @@ func TestReloadingWhatThePersonAlreadyApprovedAsksNothing(t *testing.T) {
 	if required.Fingerprint == answer.Fingerprint {
 		t.Error("widening the domain list produced the fingerprint that was already acknowledged")
 	}
-	stored, err := store.GetByID("dev1")
+	stored, err := store.ExtensionByID("dev1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -666,7 +666,7 @@ func TestAVersionThatAsksForNothingIsNeverHeldUp(t *testing.T) {
 	if _, err := loadDev(t, h, "dev1", "task1"); err != nil {
 		t.Fatalf("a version asking for nothing was held up: %v", err)
 	}
-	quiet, err := store.GetByID("dev1")
+	quiet, err := store.ExtensionByID("dev1")
 	if err != nil {
 		t.Fatal(err)
 	}

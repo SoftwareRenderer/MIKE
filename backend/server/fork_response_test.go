@@ -39,7 +39,7 @@ func providerThat(t *testing.T, answer string) (string, func()) {
 
 func useProvider(t *testing.T, s *Server, projID, taskID, url string) {
 	t.Helper()
-	task, err := s.store.GetTask(projID, taskID)
+	task, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

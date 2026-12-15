@@ -31,7 +31,7 @@ func TestProjectPushLaneColumnsRoundTrip(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	got, err := s.GetProject("proj-push")
+	got, err := s.Project("proj-push")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestProjectPushLaneColumnsRoundTrip(t *testing.T) {
 		t.Fatalf("create the plain project: %v", err)
 	}
 	for _, id := range []string{"proj-old", "proj-plain"} {
-		row, err := s.GetProject(id)
+		row, err := s.Project(id)
 		if err != nil {
 			t.Fatalf("get %s: %v", id, err)
 		}
@@ -70,7 +70,7 @@ func TestProjectPushLaneColumnsRoundTrip(t *testing.T) {
 	if err := s.UpdateProjectGithubDraftPR("proj-push", false); err != nil {
 		t.Fatalf("turn the draft answer off: %v", err)
 	}
-	if got, err = s.GetProject("proj-push"); err != nil {
+	if got, err = s.Project("proj-push"); err != nil {
 		t.Fatalf("get project: %v", err)
 	}
 	if got.PushInsteadOfMerge || got.GithubDraftPR {
@@ -93,7 +93,7 @@ func TestProjectGitHubTokenIsSealedWhereItLies(t *testing.T) {
 		t.Fatalf("create the neighbouring project: %v", err)
 	}
 
-	row, err := s.GetProject("proj-gh")
+	row, err := s.Project("proj-gh")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestProjectGitHubTokenIsSealedWhereItLies(t *testing.T) {
 	}
 
 	// The row answers that a token exists, and carries nothing of the token itself.
-	row, err = s.GetProject("proj-gh")
+	row, err = s.Project("proj-gh")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestProjectGitHubTokenIsSealedWhereItLies(t *testing.T) {
 	if cleared != nil {
 		t.Errorf("clearing the token stored %q, want NULL", *cleared)
 	}
-	if row, err = s.GetProject("proj-gh"); err != nil {
+	if row, err = s.Project("proj-gh"); err != nil {
 		t.Fatalf("get project: %v", err)
 	}
 	if row.GithubTokenSet {
@@ -182,7 +182,7 @@ func TestProjectGitHubTokenWithoutAKeyDropsTheSecret(t *testing.T) {
 	if _, ok := secrets.GitHubToken("proj-nokey"); ok {
 		t.Error("with no key, a token was handed out")
 	}
-	if row, err := s.GetProject("proj-nokey"); err != nil {
+	if row, err := s.Project("proj-nokey"); err != nil {
 		t.Fatalf("get project: %v", err)
 	} else if row.GithubTokenSet {
 		t.Error("with no key, the row claims a stored token")

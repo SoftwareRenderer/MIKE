@@ -133,7 +133,7 @@ func (te *TaskExecutor) startSubtask(projectID, taskID string) error {
 
 // resumeProvenance reports whether a person's click started the task, read from the row's provenance.
 func (te *TaskExecutor) resumeProvenance(taskID string) bool {
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	return err == nil && task.Autostarted
 }
 
@@ -410,8 +410,8 @@ func (te *TaskExecutor) WorktreeMgr() *git.WorktreeManager {
 // available. When the gate cannot be acquired, for example on timeout, fn does not run and the gate
 // error is returned.
 func (te *TaskExecutor) RunWithGate(ctx context.Context, serverURL string, fn func() error) error {
-	concurrency := te.configStore.GetProviderConcurrency(serverURL)
-	maxRPS := te.configStore.GetProviderMaxRequestsPerSecond(serverURL)
+	concurrency := te.configStore.ProviderConcurrency(serverURL)
+	maxRPS := te.configStore.ProviderMaxRequestsPerSecond(serverURL)
 	if _, err := te.gate.Acquire(ctx, serverURL, concurrency, maxRPS, nil); err != nil {
 		return err
 	}
@@ -425,7 +425,7 @@ func (te *TaskExecutor) automatedAnswers(ctx context.Context, subtask *types.Tas
 	if subtask.ParentTaskID == "" {
 		return nil, errors.New("task has no parent; cannot auto-answer")
 	}
-	parent, err := te.store.GetTaskByID(subtask.ParentTaskID)
+	parent, err := te.store.TaskByID(subtask.ParentTaskID)
 	if err != nil {
 		return nil, fmt.Errorf("get parent task: %w", err)
 	}
@@ -552,7 +552,7 @@ func splitNumberedAnswers(response string, n int) ([]string, error) {
 // terminal and the file explorer before the task is started. It is idempotent: calling it on an
 // already-initialized task changes nothing.
 func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) {
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +571,7 @@ func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) 
 	}
 	if !set {
 		// Another caller won the race; read their branch name.
-		task, err = te.store.GetTaskByID(taskID)
+		task, err = te.store.TaskByID(taskID)
 		if err != nil {
 			return nil, err
 		}
@@ -614,7 +614,7 @@ func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) 
 // original commit.
 func (te *TaskExecutor) pinBaselineAndWatch(projectID string, task *types.Task) {
 	if task.BaseCommit == "" && task.BaseRef != "" {
-		if project, _ := te.store.GetProject(projectID); project != nil {
+		if project, _ := te.store.Project(projectID); project != nil {
 			c := git.Command("", "-C", project.Path, "rev-parse", task.BaseRef)
 			if out, err := c.CombinedOutput(); err == nil {
 				task.BaseCommit = strings.TrimSpace(string(out))
@@ -636,7 +636,7 @@ func (te *TaskExecutor) getAgentRunner(projectID, taskID string) (*agent.AgentRu
 	}
 	te.taskMu.Unlock()
 
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -729,7 +729,7 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, autostarted bool) er
 		return fmt.Errorf("persist autostarted flag: %w", err)
 	}
 
-	existingMsgs, _ := te.store.GetTaskMessages(taskID, task.CurrentThreadID)
+	existingMsgs, _ := te.store.TaskMessages(taskID, task.CurrentThreadID)
 	if len(existingMsgs) == 0 {
 		_ = te.store.CreateTaskMessage(&types.TaskMessage{
 			ID:        uuid.New().String(),
@@ -747,7 +747,7 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, autostarted bool) er
 	if len(existingMsgs) > 0 && existingMsgs[len(existingMsgs)-1].Role == "assistant" {
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("last message is from assistant, skipping LLM call -> review (awaiting user)")
 		te.releasePrepared(execSetup)
-		if fresh, err := te.store.GetTask(projectID, taskID); err == nil {
+		if fresh, err := te.store.Task(projectID, taskID); err == nil {
 			fresh.Status = types.StatusReview
 			fresh.ExecutionState = types.ExecStateIdle
 			fresh.Output = "Nothing to run — the agent has the last word and is waiting for your reply"
@@ -790,7 +790,7 @@ func (te *TaskExecutor) StopTask(taskID string) error {
 	// Any explicit stop drops the flag; the supervisor re-sets it after its own stopTask call.
 	_ = te.store.SetMemorySupervisorPaused(taskID, false)
 
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return err
 	}
@@ -804,7 +804,7 @@ func (te *TaskExecutor) StopTask(taskID string) error {
 // StopProjectTasks stops every actively running executor of a project's tasks, which is what a
 // project-level setting change such as sandbox needs while tasks run. It returns how many stopped.
 func (te *TaskExecutor) StopProjectTasks(projectID string) int {
-	tasks, err := te.store.GetTasksByProject(projectID)
+	tasks, err := te.store.TasksByProject(projectID)
 	if err != nil {
 		return 0
 	}
@@ -833,7 +833,7 @@ func (te *TaskExecutor) StopProjectTasks(projectID string) int {
 
 // RecoverStaleTasks moves every in-flight task row to its post-stop state at server startup.
 func (te *TaskExecutor) RecoverStaleTasks() int {
-	inFlight, err := te.store.GetInFlightTasks()
+	inFlight, err := te.store.InFlightTasks()
 	if err != nil {
 		logging.For(logging.Recovery).Warnf("list in-flight tasks failed: %v", err)
 		return 0
@@ -874,7 +874,7 @@ func (te *TaskExecutor) RecoverStaleTasks() int {
 // thread whose newest row is a user message — work that never ran is a dropped message, not a finished
 // turn, so it is only reported.
 func (te *TaskExecutor) normalizePendingTasks() {
-	pending, err := te.store.GetPendingIdleTasks()
+	pending, err := te.store.PendingIdleTasks()
 	if err != nil {
 		logging.For(logging.Recovery).Warnf("list pending tasks failed: %v", err)
 		return
@@ -887,11 +887,11 @@ func (te *TaskExecutor) normalizePendingTasks() {
 		if live {
 			continue
 		}
-		if children, cerr := te.store.GetChildren(task.ID); cerr == nil && len(children) > 0 && !ChildrenAllDone(children) {
+		if children, cerr := te.store.Children(task.ID); cerr == nil && len(children) > 0 && !ChildrenAllDone(children) {
 			logging.For(logging.Recovery).With(logging.TaskID, task.ID).Infof("pending while subtasks are unfinished — left as is")
 			continue
 		}
-		last, lerr := te.store.GetLastMessageInThread(task.CurrentThreadID)
+		last, lerr := te.store.LastMessageInThread(task.CurrentThreadID)
 		if lerr != nil {
 			logging.For(logging.Recovery).With(logging.TaskID, task.ID).Warnf("last message lookup failed: %v", lerr)
 			continue
@@ -900,7 +900,7 @@ func (te *TaskExecutor) normalizePendingTasks() {
 			logging.For(logging.Recovery).With(logging.TaskID, task.ID).Infof("pending with an unanswered user message — left as is")
 			continue
 		}
-		fresh, gerr := te.store.GetTask(task.ProjectID, task.ID)
+		fresh, gerr := te.store.Task(task.ProjectID, task.ID)
 		if gerr != nil {
 			continue
 		}
@@ -924,7 +924,7 @@ func (te *TaskExecutor) normalizePendingTasks() {
 // "in_progress" column. Only a truly active task then blocks a sandbox settings change, while a stale
 // executor for a task that has been moved is cleaned up automatically.
 func (te *TaskExecutor) HasRunningTasks(projectID string) bool {
-	tasks, err := te.store.GetTasksByProject(projectID)
+	tasks, err := te.store.TasksByProject(projectID)
 	if err != nil {
 		return false
 	}
@@ -997,7 +997,7 @@ func (te *TaskExecutor) ForwardUserMessage(projectID, taskID string, um stream.U
 	te.taskMu.Unlock()
 	// A lazy-start must not run while a summarization is in progress, because that would put two LLM calls
 	// on one conversation. The message is already in the DB from HandleSend.
-	if task, _ := te.store.GetTaskByID(taskID); task != nil && task.Summarizing {
+	if task, _ := te.store.TaskByID(taskID); task != nil && task.Summarizing {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Infof("blocking lazy-start: summarization in progress")
 		te.summarize.blockedMessages.mu.Lock()
 		te.summarize.blockedMessages.tasks[taskID] = struct{}{}
@@ -1048,7 +1048,7 @@ func (te *TaskExecutor) reclaimSandbox(taskID string) bool {
 // reclaimSandboxFrom is reclaimSandbox with the manager named, so the row guard is testable without a live
 // gVisor container — the seam recoverBridgeForTask uses for the same reason.
 func (te *TaskExecutor) reclaimSandboxFrom(mgr bridgeSandboxManager, taskID string) bool {
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil || task.ExecutionState.InFlight() {
 		return false
 	}
@@ -1063,11 +1063,11 @@ func (te *TaskExecutor) reclaimSandboxFrom(mgr bridgeSandboxManager, taskID stri
 // unfinished subtasks waits on them rather than running its own turn, so its branch resumes and the
 // schedule picks what runs.
 func (te *TaskExecutor) RetryTask(projectID, taskID string) error {
-	task, err := te.store.GetTask(projectID, taskID)
+	task, err := te.store.Task(projectID, taskID)
 	if err != nil {
 		return err
 	}
-	children, err := te.store.GetChildren(taskID)
+	children, err := te.store.Children(taskID)
 	if err != nil {
 		// A child list that cannot be read is not "no children": starting here could run a parent
 		// beside its own subtasks.
@@ -1094,7 +1094,7 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 	}
 	te.taskMu.Unlock()
 
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("get error: %v", err)
 		return

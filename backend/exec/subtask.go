@@ -26,7 +26,7 @@ func ChildrenAllDone(children []types.Task) bool {
 // AllChildrenDone reports whether the task's direct children are all done; ChildrenAllDone gives the
 // rule, including that no children counts as done.
 func (te *TaskExecutor) AllChildrenDone(taskID string) (bool, error) {
-	children, err := te.store.GetChildren(taskID)
+	children, err := te.store.Children(taskID)
 	if err != nil {
 		return false, err
 	}
@@ -61,7 +61,7 @@ func (te *TaskExecutor) startableSubtasks(tasks []types.Task) []startableSubtask
 				// Not startable (review, failed, done) — its subtree contributes nothing.
 				continue
 			}
-			children, err := te.store.GetChildren(t.ID)
+			children, err := te.store.Children(t.ID)
 			if err != nil || len(children) == 0 {
 				// A leaf, or children that cannot be read — startable as it stands.
 				found = append(found, startableSubtask{t, depth})
@@ -205,7 +205,7 @@ Return ONLY the subtask ID (e.g. "frost-amber-quartz"), nothing else.`,
 // autostarted is true when the subtask runs on its parent's behalf, with no human present to answer
 // ask_question, and false when a user started this task and is waiting on it.
 func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, autostarted bool) error {
-	subtask, err := te.store.GetTaskByID(subtaskID)
+	subtask, err := te.store.TaskByID(subtaskID)
 	if err != nil {
 		return fmt.Errorf("get subtask: %w", err)
 	}
@@ -213,7 +213,7 @@ func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, autostarted bo
 		return fmt.Errorf("task has no parent")
 	}
 
-	parent, err := te.store.GetTaskByID(subtask.ParentTaskID)
+	parent, err := te.store.TaskByID(subtask.ParentTaskID)
 	if err != nil {
 		return fmt.Errorf("get parent: %w", err)
 	}
@@ -238,7 +238,7 @@ func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, autostarted bo
 		if err := te.merge.EnsureParentBranch(projectID, parent); err != nil {
 			return fmt.Errorf("ensure parent branch: %w", err)
 		}
-		parent, _ = te.store.GetTaskByID(subtask.ParentTaskID)
+		parent, _ = te.store.TaskByID(subtask.ParentTaskID)
 		te.appStreamMgr.BroadcastTaskUpdated(projectID, parent)
 	} else {
 		// The stored branch may be stale, for example set before collision resolution, so sync it to
@@ -268,7 +268,7 @@ func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, autostarted bo
 // already in_progress. A child in review or failed halts that branch while the scheduler bubbles up to an
 // ancestor's other branches, and so does a paused parent.
 func (te *TaskExecutor) AutoStartNextSibling(projectID, finishedTaskID, parentTaskID string) error {
-	parent, err := te.store.GetTaskByID(parentTaskID)
+	parent, err := te.store.TaskByID(parentTaskID)
 	if err != nil {
 		return fmt.Errorf("get parent task: %w", err)
 	}
@@ -285,7 +285,7 @@ func (te *TaskExecutor) AutoStartNextSibling(projectID, finishedTaskID, parentTa
 		return te.autoStartAncestorSiblings(projectID, parent, finishedTaskID)
 	}
 
-	children, err := te.store.GetChildren(parent.ID)
+	children, err := te.store.Children(parent.ID)
 	if err != nil {
 		return fmt.Errorf("get children: %w", err)
 	}
@@ -333,7 +333,7 @@ func (te *TaskExecutor) AutoStartNextSibling(projectID, finishedTaskID, parentTa
 			if err := te.StartTask(projectID, parent.ID, true); err != nil {
 				logging.For(logging.Startup).With(logging.TaskID, finishedTaskID).Warnf("failed to start parent %s: %v", parent.ID, err)
 			} else {
-				started, _ := te.store.GetTaskByID(parent.ID)
+				started, _ := te.store.TaskByID(parent.ID)
 				if started != nil {
 					te.appStreamMgr.BroadcastTaskUpdated(projectID, started)
 				}
@@ -350,7 +350,7 @@ func (te *TaskExecutor) AutoStartNextSibling(projectID, finishedTaskID, parentTa
 // subtasksToStart makes the scheduling decision under a parent: every startable descendant at any depth
 // with "run subtasks in parallel", otherwise the single deepest pick. startSubtasks carries it out.
 func (te *TaskExecutor) subtasksToStart(parent *types.Task, subtasks []types.Task) []string {
-	if te.configStore.GetRunSiblingsParallel() {
+	if te.configStore.RunSiblingsParallel() {
 		startable := te.FindStartableSubtasks(subtasks)
 		ids := make([]string, 0, len(startable))
 		for _, s := range startable {
@@ -369,11 +369,11 @@ func (te *TaskExecutor) subtasksToStart(parent *types.Task, subtasks []types.Tas
 // runs. Every caller asks for this branch to run, so a pause on it is cleared here first.
 func (te *TaskExecutor) StartReadySubtasks(projectID, parentID string) (started []string, firstErr error) {
 	te.resumeBranch(parentID)
-	parent, err := te.store.GetTaskByID(parentID)
+	parent, err := te.store.TaskByID(parentID)
 	if err != nil {
 		return nil, fmt.Errorf("get parent task: %w", err)
 	}
-	subtasks, err := te.store.GetChildren(parentID)
+	subtasks, err := te.store.Children(parentID)
 	if err != nil {
 		return nil, fmt.Errorf("get children: %w", err)
 	}
@@ -390,7 +390,7 @@ func (te *TaskExecutor) startSubtasks(projectID string, parent *types.Task, ids 
 		}
 		// Read the row again: it may have moved since the schedule was built. prepareTaskExecution
 		// carries its own guard.
-		fresh, err := te.store.GetTaskByID(id)
+		fresh, err := te.store.TaskByID(id)
 		if err != nil || !te.IsStartableNow(*fresh) {
 			logging.For(logging.Startup).With(logging.TaskID, id).Infof("no longer startable, skipping (parent=%s)", parent.ID)
 			continue
@@ -423,7 +423,7 @@ func (te *TaskExecutor) autoStartAncestorSiblings(projectID string, parent *type
 	if parent.ParentTaskID == "" {
 		return nil // root parent, no more levels
 	}
-	grandparent, err := te.store.GetTaskByID(parent.ParentTaskID)
+	grandparent, err := te.store.TaskByID(parent.ParentTaskID)
 	if err != nil {
 		return nil
 	}

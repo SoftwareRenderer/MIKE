@@ -229,7 +229,7 @@ func (te *TaskExecutor) createCheckpoint(ctx context.Context, projectID, taskID,
 		default:
 		}
 
-		task, _ := te.store.GetTaskByID(taskID)
+		task, _ := te.store.TaskByID(taskID)
 		projectID := ""
 		if task != nil {
 			projectID = task.ProjectID
@@ -288,7 +288,7 @@ func (te *TaskExecutor) createCheckpoint(ctx context.Context, projectID, taskID,
 
 // GenerateCheckpointLabel generates a short label for a git stash checkpoint, falling back to task title.
 func (te *TaskExecutor) GenerateCheckpointLabel(ctx context.Context, taskID, diffStat, turnText string) string {
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return "file changes"
 	}

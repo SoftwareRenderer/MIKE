@@ -19,12 +19,12 @@ const (
 // Satisfied by *sandbox.SandboxManager.
 type SandboxStatsSource interface {
 	ActiveTaskIDs() []string
-	GetMemoryStats(taskID string) *types.SandboxMemoryStats
+	MemoryStats(taskID string) *types.SandboxMemoryStats
 }
 
 // TaskStatusLookup looks up a task by ID. Satisfied by *store.Store.
 type TaskStatusLookup interface {
-	GetTaskByID(taskID string) (*types.Task, error)
+	TaskByID(taskID string) (*types.Task, error)
 }
 
 // SandboxStatsBroadcaster sends task-scoped events. Satisfied by *AppStreamManager.
@@ -121,11 +121,11 @@ func (s *SandboxStatsSampler) Stop() {
 // budget both read these values.
 func (s *SandboxStatsSampler) SampleOnce() {
 	for _, taskID := range s.source.ActiveTaskIDs() {
-		task, err := s.tasks.GetTaskByID(taskID)
+		task, err := s.tasks.TaskByID(taskID)
 		if err != nil || task == nil {
 			continue // the project's terminal container, or a task deleted mid-sample
 		}
-		stats := s.source.GetMemoryStats(taskID)
+		stats := s.source.MemoryStats(taskID)
 		if stats == nil {
 			continue
 		}

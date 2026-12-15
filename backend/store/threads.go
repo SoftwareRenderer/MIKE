@@ -59,8 +59,8 @@ func (s *Store) queryThreads(where string, args ...any) ([]types.TaskThread, err
 	return scanRows(rows, scanInto(scanTaskThread))
 }
 
-// GetThreadsByTask returns all threads for a task ordered by creation time.
-func (s *Store) GetThreadsByTask(taskID string) ([]types.TaskThread, error) {
+// ThreadsByTask returns all threads for a task ordered by creation time.
+func (s *Store) ThreadsByTask(taskID string) ([]types.TaskThread, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryThreads(`task_id = ? ORDER BY created_at ASC`, taskID)
@@ -82,8 +82,8 @@ func (s *Store) newThreadID() string {
 	})
 }
 
-// GetThread retrieves a single thread by ID.
-func (s *Store) GetThread(threadID string) (*types.TaskThread, error) {
+// Thread retrieves a single thread by ID.
+func (s *Store) Thread(threadID string) (*types.TaskThread, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.getThreadLocked(s.db, threadID)
@@ -192,8 +192,8 @@ func (s *Store) activateThreadLocked(db execer, taskID, threadID string) error {
 	return err
 }
 
-// GetThreadsByCheckpointMessageID returns all threads whose checkpoint message matches the given ID.
-func (s *Store) GetThreadsByCheckpointMessageID(messageID string) ([]types.TaskThread, error) {
+// ThreadsByCheckpointMessageID returns all threads whose checkpoint message matches the given ID.
+func (s *Store) ThreadsByCheckpointMessageID(messageID string) ([]types.TaskThread, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryThreads(`checkpoint_message_id = ?`, messageID)
@@ -207,10 +207,10 @@ func (s *Store) DeleteThread(threadID string) error {
 	return err
 }
 
-// GetAllThreadIDs returns every thread id across all tasks. A row that will not scan
+// AllThreadIDs returns every thread id across all tasks. A row that will not scan
 // fails the call rather than being skipped: the branch GC reads a missing id as an
 // orphan and deletes the branch.
-func (s *Store) GetAllThreadIDs() ([]string, error) {
+func (s *Store) AllThreadIDs() ([]string, error) {
 	return s.queryColumn(`SELECT id FROM task_threads`)
 }
 
@@ -222,9 +222,9 @@ func (s *Store) UpdateThreadWorktreeStashHash(threadID, hash string) error {
 	return err
 }
 
-// GetThreadsByCheckpointMessageTime returns all threads whose checkpoint message time matches the given
+// ThreadsByCheckpointMessageTime returns all threads whose checkpoint message time matches the given
 // time. A copied checkpoint message has a new ID and the same created_at, so cleanup asks by time.
-func (s *Store) GetThreadsByCheckpointMessageTime(messageTime string) ([]types.TaskThread, error) {
+func (s *Store) ThreadsByCheckpointMessageTime(messageTime string) ([]types.TaskThread, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryThreads(`checkpoint_message_time = ?`, messageTime)

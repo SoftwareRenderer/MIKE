@@ -155,9 +155,9 @@ func (m *ExtensionLSPManager) deliverToRouter(workspaceKey string, msg jsontext.
 // SandboxMemory returns the memory usage of the sandbox running the language server for a workspace and
 // file. It returns zero stats when nothing is running.
 func (m *ExtensionLSPManager) SandboxMemory(workspacePath, filePath string) *types.LSPSandboxMemory {
-	cfg := m.GetRegistry().Lookup(filePath)
+	cfg := m.Registry().Lookup(filePath)
 	if cfg == nil {
-		cfg = m.GetRegistry().Lookup(workspacePath)
+		cfg = m.Registry().Lookup(workspacePath)
 	}
 	if cfg == nil {
 		return &types.LSPSandboxMemory{}
@@ -174,7 +174,7 @@ func (m *ExtensionLSPManager) SandboxMemory(workspacePath, filePath string) *typ
 	if !ok {
 		return &types.LSPSandboxMemory{}
 	}
-	out := types.LSPSandboxMemory{SandboxMemoryStats: *m.extSandbox.GetMemoryStats(extensionID)}
+	out := types.LSPSandboxMemory{SandboxMemoryStats: *m.extSandbox.MemoryStats(extensionID)}
 	// Once the container is gone the cgroup is gone with it, so the container record is asked how it ended.
 	if death, found := m.extSandbox.DeathCause(extensionID); found {
 		out.Ended = true
@@ -204,14 +204,14 @@ func (m *ExtensionLSPManager) Close() {
 	}
 }
 
-// GetRegistry returns the registry backed by this manager's extension store.
-func (m *ExtensionLSPManager) GetRegistry() *ExtensionRegistry {
+// Registry returns the registry backed by this manager's extension store.
+func (m *ExtensionLSPManager) Registry() *ExtensionRegistry {
 	return &ExtensionRegistry{extStore: m.extStore}
 }
 
-// GetOrCreate returns the connection and takes a reference; Release hands it back. The connection dies
+// EnsureProcess returns the connection and takes a reference; Release hands it back. The connection dies
 // with the last holder.
-func (m *ExtensionLSPManager) GetOrCreate(ctx context.Context, workspacePath, language string) (*LSPProcess, error) {
+func (m *ExtensionLSPManager) EnsureProcess(ctx context.Context, workspacePath, language string) (*LSPProcess, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -496,7 +496,7 @@ func (m *ExtensionLSPManager) FilesChanged(workspacePath string, changed []strin
 
 // Release hands back one holder's reference. The last one out does not kill the server: the connection is
 // kept for LSPIdleTTL so the next file open takes the server that already loaded the project, and retires
-// itself if nobody comes back. GetOrCreate() within the TTL cancels the retirement.
+// itself if nobody comes back. EnsureProcess() within the TTL cancels the retirement.
 func (m *ExtensionLSPManager) Release(workspacePath, language string) {
 	workspaceKey := ProcessKey(workspacePath, language)
 
@@ -631,7 +631,7 @@ func (m *ExtensionLSPManager) SendToServer(ctx context.Context, process *LSPProc
 	sc := m.liveClient(workspaceKey, false)
 	if sc == nil {
 		// Stale or dead. liveClient() has retired it, giving the sandbox reference back, and the caller
-		// reconnects through GetOrCreate().
+		// reconnects through EnsureProcess().
 		return fmt.Errorf("sandbox client %w for workspace=%s lang=%s", errStaleClient, process.Workspace, process.Language)
 	}
 
@@ -880,7 +880,7 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 
 	// One ServerConfig for the whole call: it is the shape the diagnostics pass gets too, so the
 	// handshake and the process key cannot disagree about which server a file belongs to.
-	cfg := m.GetRegistry().toServerConfig(ext)
+	cfg := m.Registry().toServerConfig(ext)
 	if cfg == nil {
 		return nil, fmt.Errorf("no server config for language %q", language)
 	}
@@ -1108,7 +1108,7 @@ func (m *ExtensionLSPManager) lspInitialize(ctx context.Context, sc *sandboxClie
 // true for, or nil when none does. It is the only place that reads the store to find a language server, so
 // "enabled" and "declares an LSP capability" are decided once for every caller.
 func firstEnabledLSP(extStore *extensions.ExtensionStore, pick func(*extensions.Extension, *extensions.LSPConfig) bool) (*extensions.Extension, error) {
-	items, err := extStore.GetByType(extensions.ExtensionTypeLSP)
+	items, err := extStore.ExtensionsByType(extensions.ExtensionTypeLSP)
 	if err != nil {
 		return nil, err
 	}

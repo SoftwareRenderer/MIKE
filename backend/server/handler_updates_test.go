@@ -428,8 +428,8 @@ func startRunningTask(t *testing.T, s *Server, title string) {
 	}); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	// The refusal reads GetInFlightTasks, so the fixture is only a fixture if that query agrees.
-	inFlight, err := s.store.GetInFlightTasks()
+	// The refusal reads InFlightTasks, so the fixture is only a fixture if that query agrees.
+	inFlight, err := s.store.InFlightTasks()
 	if err != nil {
 		t.Fatalf("in-flight tasks: %v", err)
 	}

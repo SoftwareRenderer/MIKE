@@ -26,7 +26,7 @@ const (
 // the parent publishes with its own click, so push mode never redirects a subtask into publishing its own
 // branch. docs/commit-and-done.md → The push lane.
 func (m *mergeOrchestrator) PushesInsteadOfMerge(projectID string, task *types.Task) bool {
-	project, err := m.store.GetProject(projectID)
+	project, err := m.store.Project(projectID)
 	if err != nil {
 		return false
 	}
@@ -80,7 +80,7 @@ func (m *mergeOrchestrator) PushBranch(projectID, taskID string, task *types.Tas
 	if syncErr := m.syncTargetIntoTask(projectID, taskID, catchUp, taskBranch, task); syncErr != nil {
 		return mergeFault(fmt.Sprintf("merge %s into the task branch %s", catchUp, taskBranch), syncErr)
 	}
-	if latest, err := m.store.GetTaskByID(taskID); err == nil && latest != nil {
+	if latest, err := m.store.TaskByID(taskID); err == nil && latest != nil {
 		task = latest
 	}
 	if task.HasMergeConflict {
@@ -123,7 +123,7 @@ func (m *mergeOrchestrator) baseBranchForPush(projectID string, task *types.Task
 // there. The explicit refspec is what makes the tracking ref move whichever fetch refspec the clone carries.
 // A failed fetch refuses nothing: the caller falls back to the local base branch.
 func (m *mergeOrchestrator) fetchBaseBranch(projectID, base string) bool {
-	project, err := m.store.GetProject(projectID)
+	project, err := m.store.Project(projectID)
 	if err != nil {
 		return false
 	}

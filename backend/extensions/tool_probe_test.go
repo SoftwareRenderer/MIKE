@@ -111,7 +111,7 @@ func TestProbeSendsTheStoredTokenForAMaskedField(t *testing.T) {
 	defer upstream.Close()
 
 	h := addProbeExtension(t, upstream.URL, map[string]string{"Authorization": "Bearer {{auth_token}}"})
-	stored, err := h.store.GetByID("search-ext")
+	stored, err := h.store.ExtensionByID("search-ext")
 	if err != nil {
 		t.Fatalf("read the row: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestProbeWithholdsTheStoredTokenFromAnotherHost(t *testing.T) {
 	defer upstream.Close()
 
 	h := addProbeExtension(t, "https://search.example", map[string]string{"Authorization": "Bearer {{auth_token}}"})
-	stored, err := h.store.GetByID("search-ext")
+	stored, err := h.store.ExtensionByID("search-ext")
 	if err != nil {
 		t.Fatalf("read the row: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestProbeWithholdsTheStoredTokenBehindAMaskOnAnotherHost(t *testing.T) {
 	defer upstream.Close()
 
 	h := addProbeExtension(t, "https://search.example", map[string]string{"Authorization": "Bearer {{auth_token}}"})
-	stored, err := h.store.GetByID("search-ext")
+	stored, err := h.store.ExtensionByID("search-ext")
 	if err != nil {
 		t.Fatalf("read the row: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestProbeSendsTheStoredTokenToAnotherLoopbackSpelling(t *testing.T) {
 
 	storedAddress := "http://localhost:" + strings.TrimPrefix(upstream.URL, "http://127.0.0.1:")
 	h := addProbeExtension(t, storedAddress, map[string]string{"Authorization": "Bearer {{auth_token}}"})
-	stored, err := h.store.GetByID("search-ext")
+	stored, err := h.store.ExtensionByID("search-ext")
 	if err != nil {
 		t.Fatalf("read the row: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestProbeSendsTheAddressItTestsEvenWhenThatPropertyIsSensitive(t *testing.T
 	defer upstream.Close()
 
 	h := addProbeExtension(t, "https://search.example", map[string]string{"Authorization": "Bearer {{auth_token}}"})
-	stored, err := h.store.GetByID("search-ext")
+	stored, err := h.store.ExtensionByID("search-ext")
 	if err != nil {
 		t.Fatalf("read the row: %v", err)
 	}
@@ -261,7 +261,7 @@ func TestProbeStoresNothing(t *testing.T) {
 	h := addProbeExtension(t, "https://stored.example", map[string]string{"Authorization": "Bearer {{auth_token}}"})
 	answerProbe(t, h, probeBody("base_url", upstream.URL, map[string]any{"auth_token": "secret", "categories": "it"}))
 
-	stored, err := h.store.GetByID("search-ext")
+	stored, err := h.store.ExtensionByID("search-ext")
 	if err != nil {
 		t.Fatalf("read the row back: %v", err)
 	}

@@ -106,7 +106,7 @@ func TestStartAnswersNetworkIsolationByProviderKind(t *testing.T) {
 			s := testServer(t)
 			projID := createTestProject(t, s)
 
-			cfg, err := s.configStore.GetConfig()
+			cfg, err := s.configStore.Config()
 			if err != nil {
 				t.Fatalf("get config: %v", err)
 			}

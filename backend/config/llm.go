@@ -291,10 +291,10 @@ func extractContextWindow(maxModelLen, maxTokens int, nContext *int, metadata ma
 	return nil
 }
 
-// GetModelReasoningEffort returns the reasoning effort stored for a model name across all providers,
+// ModelReasoningEffort returns the reasoning effort stored for a model name across all providers,
 // or types.DefaultReasoningEffort when the model is absent or names none.
-func (cs *ConfigStore) GetModelReasoningEffort(modelName string) string {
-	cfg, err := cs.GetConfig()
+func (cs *ConfigStore) ModelReasoningEffort(modelName string) string {
+	cfg, err := cs.Config()
 	if err != nil {
 		return types.DefaultReasoningEffort
 	}
@@ -311,9 +311,9 @@ func (cs *ConfigStore) GetModelReasoningEffort(modelName string) string {
 	return types.DefaultReasoningEffort
 }
 
-// GetProviderIDByURL returns the provider's stable ID as a string for a server URL, or "" when none
+// ProviderIDByURL returns the provider's stable ID as a string for a server URL, or "" when none
 // matches. It records the provider on a token row.
-func (cs *ConfigStore) GetProviderIDByURL(serverURL string) string {
+func (cs *ConfigStore) ProviderIDByURL(serverURL string) string {
 	p := cs.ResolveProviderByURL(serverURL)
 	if p == nil || p.ID == 0 {
 		return ""
@@ -323,7 +323,7 @@ func (cs *ConfigStore) GetProviderIDByURL(serverURL string) string {
 
 // ResolveProviderByURL returns a copy of the provider matching a server URL, or nil when none matches.
 func (cs *ConfigStore) ResolveProviderByURL(serverURL string) *types.Provider {
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		return nil
 	}
@@ -344,7 +344,7 @@ func (cs *ConfigStore) ResolveProvider(ref string) *types.Provider {
 	if ref == "" {
 		return nil
 	}
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		return nil
 	}
@@ -373,11 +373,11 @@ func (cs *ConfigStore) ResolveProvider(ref string) *types.Provider {
 	return nil
 }
 
-// GetWorkerTarget returns the URL and model of the configured worker pair, for a task that names no
+// WorkerTarget returns the URL and model of the configured worker pair, for a task that names no
 // pair of its own. ok is false when no provider answers the reference or the pair names no model; an
 // agent provider's model is its own name.
-func (cs *ConfigStore) GetWorkerTarget() (serverURL, model string, ok bool) {
-	cfg, err := cs.GetConfig()
+func (cs *ConfigStore) WorkerTarget() (serverURL, model string, ok bool) {
+	cfg, err := cs.Config()
 	if err != nil {
 		return "", "", false
 	}
@@ -394,9 +394,9 @@ func (cs *ConfigStore) GetWorkerTarget() (serverURL, model string, ok bool) {
 	return p.URL, cfg.WorkerModel, true
 }
 
-// GetUtility returns the configured utility provider name and model.
-func (cs *ConfigStore) GetUtility() (providerName, model string) {
-	cfg, err := cs.GetConfig()
+// Utility returns the configured utility provider name and model.
+func (cs *ConfigStore) Utility() (providerName, model string) {
+	cfg, err := cs.Config()
 	if err != nil {
 		return "", ""
 	}
@@ -404,9 +404,9 @@ func (cs *ConfigStore) GetUtility() (providerName, model string) {
 }
 
 // providerInt returns the matching provider's value from get, or def when no provider matches (a server
-// URL compared without its trailing slash) or the value is below 1. A failed GetConfig also answers def.
+// URL compared without its trailing slash) or the value is below 1. A failed Config also answers def.
 func (cs *ConfigStore) providerInt(serverURL string, get func(p types.Provider) int, def int) int {
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		return def
 	}
@@ -426,7 +426,7 @@ func (cs *ConfigStore) providerInt(serverURL string, get func(p types.Provider) 
 // the way `providerInt()` matches a provider. It is that helper's model-level twin: each per-model
 // setting is one field of the result instead of one more copy of this walk.
 func (cs *ConfigStore) providerModel(modelName, providerURL string) (types.ModelConfig, bool) {
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		return types.ModelConfig{}, false
 	}
@@ -444,24 +444,24 @@ func (cs *ConfigStore) providerModel(modelName, providerURL string) (types.Model
 	return types.ModelConfig{}, false
 }
 
-// GetProviderConcurrency returns the concurrency limit of the provider matching a server URL. The
+// ProviderConcurrency returns the concurrency limit of the provider matching a server URL. The
 // minimum of 1 answers when no provider matches or the value is unset.
-func (cs *ConfigStore) GetProviderConcurrency(serverURL string) int {
+func (cs *ConfigStore) ProviderConcurrency(serverURL string) int {
 	return cs.providerInt(serverURL, func(p types.Provider) int { return p.Concurrency }, 1)
 }
 
-// GetProviderMaxRequestsPerSecond returns the highest new-request-start rate, in requests per second,
+// ProviderMaxRequestsPerSecond returns the highest new-request-start rate, in requests per second,
 // of the provider matching a server URL. Zero (unlimited) answers when no provider matches or the value
 // is unset or invalid.
-func (cs *ConfigStore) GetProviderMaxRequestsPerSecond(serverURL string) int {
+func (cs *ConfigStore) ProviderMaxRequestsPerSecond(serverURL string) int {
 	return cs.providerInt(serverURL, func(p types.Provider) int { return p.MaxRequestsPerSecond }, 0)
 }
 
-// GetProviderStreamIdle returns how long one response may stay silent before MIKE ends it, for the
+// ProviderStreamIdle returns how long one response may stay silent before MIKE ends it, for the
 // provider matching a server URL. Zero, the unset default, means no ceiling: silence is reported and
 // waited out, because a provider that generates constrained output can hold thousands of tokens behind
 // a silent minute and then finish normally.
-func (cs *ConfigStore) GetProviderStreamIdle(serverURL string) time.Duration {
+func (cs *ConfigStore) ProviderStreamIdle(serverURL string) time.Duration {
 	return time.Duration(cs.providerInt(serverURL, func(p types.Provider) int { return p.StreamIdleSeconds }, 0)) * time.Second
 }
 
@@ -471,7 +471,7 @@ func (cs *ConfigStore) IsAgentProvider(serverURL string) bool {
 	if types.IsAgentURL(serverURL) {
 		return true
 	}
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		return false
 	}
@@ -484,9 +484,9 @@ func (cs *ConfigStore) IsAgentProvider(serverURL string) bool {
 	return false
 }
 
-// GetModelContextWindow returns the context window stored for a model name and provider URL, or nil
+// ModelContextWindow returns the context window stored for a model name and provider URL, or nil
 // when the server never reported one.
-func (cs *ConfigStore) GetModelContextWindow(modelName, providerURL string) *int {
+func (cs *ConfigStore) ModelContextWindow(modelName, providerURL string) *int {
 	m, ok := cs.providerModel(modelName, providerURL)
 	if !ok {
 		return nil

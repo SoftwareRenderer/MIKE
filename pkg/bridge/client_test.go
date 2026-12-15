@@ -107,7 +107,7 @@ func TestBashContextCancellation(t *testing.T) {
 	client.Close()
 }
 
-// TestIsAliveFalseAfterClose pins what SandboxManager.GetClient and recoverBridge read before reusing a
+// TestIsAliveFalseAfterClose pins what SandboxManager.Client and recoverBridge read before reusing a
 // stored client: a client that Close() marked closed must report itself dead at once. A client that
 // answers alive in that window is swapped back in by the recovery, the retry fails, and every later tool
 // call reports "read: client closed".

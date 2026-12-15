@@ -6,13 +6,13 @@ package extensions
 // derived-only is the architecture, and it is what keeps the client's rendered
 // language and the server's prompt locale from ever disagreeing.
 
-// GetI18N returns the translation-pack declaration if present.
+// I18N returns the translation-pack declaration if present.
 //
 // The declaration, not the Type field, makes an extension a pack: Type
 // is inferred for display and routing, so a manifest shipping a catalog
 // alongside an LSP still carries a catalog. The frontend's resolveI18NPack
 // tests the same thing (frontend/src/lib/i18n/load-pack.ts).
-func (e *Extension) GetI18N() *I18NConfig {
+func (e *Extension) I18N() *I18NConfig {
 	if e == nil {
 		return nil
 	}
@@ -29,7 +29,7 @@ func ActiveI18N(extensions []Extension) *Extension {
 	var winner *Extension
 	for i := range extensions {
 		candidate := &extensions[i]
-		if !candidate.Enabled || candidate.GetI18N() == nil {
+		if !candidate.Enabled || candidate.I18N() == nil {
 			continue
 		}
 		if winner == nil || packsOrderedBefore(candidate, winner) {

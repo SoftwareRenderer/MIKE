@@ -14,7 +14,7 @@ import (
 
 // taskGetter is the store call the shared preambles need.
 type taskGetter interface {
-	GetTask(projectID, taskID string) (*types.Task, error)
+	Task(projectID, taskID string) (*types.Task, error)
 }
 
 func resolveProject(w http.ResponseWriter, r *http.Request, store httputil.ProjectGetter) (*types.Project, bool) {
@@ -23,7 +23,7 @@ func resolveProject(w http.ResponseWriter, r *http.Request, store httputil.Proje
 
 // resolveTask returns the task the path names, having answered its failure.
 func resolveTask(w http.ResponseWriter, r *http.Request, store taskGetter) (*types.Task, bool) {
-	task, err := store.GetTask(r.PathValue("projectID"), r.PathValue("taskID"))
+	task, err := store.Task(r.PathValue("projectID"), r.PathValue("taskID"))
 	if err != nil {
 		httputil.Fail(w, err, "get task", "task not found")
 		return nil, false

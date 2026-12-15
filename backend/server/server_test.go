@@ -291,7 +291,7 @@ func addTaskWorktree(t *testing.T, s *Server, projID, taskID string) string {
 func startTaskWorktree(t *testing.T, s *Server, projID, taskID string) string {
 	t.Helper()
 	worktreePath := addTaskWorktree(t, s, projID, taskID)
-	task, err := s.store.GetTask(projID, taskID)
+	task, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -308,7 +308,7 @@ func startTaskWorktree(t *testing.T, s *Server, projID, taskID string) string {
 func startTaskWorktreeAt(t *testing.T, s *Server, projID, taskID, baseCommit string) string {
 	t.Helper()
 	worktreePath := startTaskWorktree(t, s, projID, taskID)
-	task, err := s.store.GetTask(projID, taskID)
+	task, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

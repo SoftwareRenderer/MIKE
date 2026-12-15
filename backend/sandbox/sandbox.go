@@ -123,9 +123,9 @@ func (sm *SandboxManager) checkAvailable() bool {
 	return sm.rt.GVisorAvailable("sandbox")
 }
 
-// GetClient answers the bridge client for a task, built over the agent's pipes when no live client
+// Client answers the bridge client for a task, built over the agent's pipes when no live client
 // is cached. The client speaks to the bridge over those pipes and opens no socket.
-func (sm *SandboxManager) GetClient(taskID string) (*bridge.Client, error) {
+func (sm *SandboxManager) Client(taskID string) (*bridge.Client, error) {
 	sm.mu.Lock()
 	if c, ok := sm.clients[taskID]; ok {
 		if c.IsAlive() {

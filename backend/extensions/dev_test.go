@@ -223,7 +223,7 @@ func TestEnablingAnUnloadedDevelopmentRowIsRefused(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("enabling an unloaded development row = %d, want 409: %s", rec.Code, rec.Body.String())
 	}
-	stored, err := store.GetByID("dev-unloaded")
+	stored, err := store.ExtensionByID("dev-unloaded")
 	if err != nil {
 		t.Fatal(err)
 	}

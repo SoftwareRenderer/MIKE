@@ -94,7 +94,7 @@ func TestRecoverStaleTasksNormalizesPendingRows(t *testing.T) {
 		{parent.ID, "in_progress"},   // waiting on unfinished subtasks
 		{live.ID, "in_progress"},     // live executor: queued or just accepted
 	} {
-		got, err := te.store.GetTaskByID(tc.id)
+		got, err := te.store.TaskByID(tc.id)
 		if err != nil {
 			t.Fatalf("get %s: %v", tc.id, err)
 		}
@@ -104,7 +104,7 @@ func TestRecoverStaleTasksNormalizesPendingRows(t *testing.T) {
 	}
 
 	// The in-flight recovery ran
-	if got, err := te.store.GetTaskByID(running.ID); err != nil || got.ExecutionState != types.ExecStatePaused {
+	if got, err := te.store.TaskByID(running.ID); err != nil || got.ExecutionState != types.ExecStatePaused {
 		t.Errorf("in-flight row: state=%q err=%v, want paused", got.ExecutionState, err)
 	}
 }
@@ -122,7 +122,7 @@ func TestRecoverStaleTasksLeavesPendingCountReported(t *testing.T) {
 	if n := te.RecoverStaleTasks(); n != 1 {
 		t.Fatalf("recovered = %d, want 1 (in-flight rows only; the pending normalization is logged separately)", n)
 	}
-	if got, err := te.store.GetTaskByID("cnt-pending"); err != nil || got.Status != types.StatusReview {
+	if got, err := te.store.TaskByID("cnt-pending"); err != nil || got.Status != types.StatusReview {
 		t.Errorf("pending row not normalized: status=%q err=%v", got.Status, err)
 	}
 }

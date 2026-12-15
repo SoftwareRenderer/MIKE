@@ -87,7 +87,7 @@ func TestRecoverTaskFromPanicSaysTheServerStoppedIt(t *testing.T) {
 	if row.Output != crashedOutput {
 		t.Errorf("output = %q, want %q: a server fault must not be recorded as a person's pause", row.Output, crashedOutput)
 	}
-	msgs, err := s.GetTaskMessages("crashed-task", row.CurrentThreadID)
+	msgs, err := s.TaskMessages("crashed-task", row.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("read messages: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestStopRunningTaskMidStream(t *testing.T) {
 	waitTaskState(t, s, "stop-live-1", isPaused)
 
 	// No "stopped" error entry may be persisted (paused is a normal state).
-	msgs, _ := s.GetTaskMessages("stop-live-1", "")
+	msgs, _ := s.TaskMessages("stop-live-1", "")
 	for _, m := range msgs {
 		if m.Role == "error" && strings.Contains(m.Content, "stopped") {
 			t.Fatalf("unexpected stopped error entry persisted: %q", m.Content)
@@ -186,7 +186,7 @@ func TestStopRunningTaskMidStream(t *testing.T) {
 // RetryTask → StartTask does) — without the worktree and HTTP setup the lightweight test executor lacks.
 func startExecTaskExisting(t *testing.T, te *TaskExecutor, proj *types.Project, taskID, serverURL string) *taskExecSetup {
 	t.Helper()
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestStopDoesNotClobberMovedTask(t *testing.T) {
 
 	// A person moves the task to Done (HandleMove does this: status done +
 	// execution_state completed, then stops the executor).
-	fresh, _ := s.GetTaskByID("stop-clobber-1")
+	fresh, _ := s.TaskByID("stop-clobber-1")
 	fresh.Status = types.StatusDone
 	fresh.ExecutionState = types.ExecStateCompleted
 	if err := s.UpdateTask(fresh); err != nil {
@@ -232,7 +232,7 @@ func TestStopDoesNotClobberMovedTask(t *testing.T) {
 		return st == "done" && es == "completed"
 	})
 	time.Sleep(500 * time.Millisecond) // give a (buggy) late write a chance to clobber
-	final, err := s.GetTaskByID("stop-clobber-1")
+	final, err := s.TaskByID("stop-clobber-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -361,7 +361,7 @@ func TestStopWithAssignedPortsLeavesTaskPaused(t *testing.T) {
 	}
 
 	// So the row is paused already, not "running" awaiting a stale write.
-	got, err := s.GetTaskByID("stop-ports-1")
+	got, err := s.TaskByID("stop-ports-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -382,7 +382,7 @@ func TestStopWithAssignedPortsLeavesTaskPaused(t *testing.T) {
 
 	// A late writer has had time to land, so the re-check is meaningful.
 	time.Sleep(500 * time.Millisecond)
-	after, err := s.GetTaskByID("stop-ports-1")
+	after, err := s.TaskByID("stop-ports-1")
 	if err != nil {
 		t.Fatalf("get task after exit: %v", err)
 	}
@@ -418,7 +418,7 @@ func TestStaleWriterCannotResurrectButRealClaimCan(t *testing.T) {
 	waitTaskState(t, s, "claim-1", isPaused)
 
 	// A stale full-row write, the shape of a dying executor's copy.
-	stale, err := s.GetTaskByID("claim-1")
+	stale, err := s.TaskByID("claim-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -431,7 +431,7 @@ func TestStaleWriterCannotResurrectButRealClaimCan(t *testing.T) {
 	if stale.ExecutionState != types.ExecStatePaused {
 		t.Fatalf("in-memory copy after guarded write: exec=%s, want paused", stale.ExecutionState)
 	}
-	after, err := s.GetTaskByID("claim-1")
+	after, err := s.TaskByID("claim-1")
 	if err != nil {
 		t.Fatalf("get task after stale write: %v", err)
 	}

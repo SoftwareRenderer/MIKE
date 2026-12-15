@@ -27,10 +27,11 @@ type TaskDiffSnapshot struct {
 
 const taskDiffSnapshotColumns = "task_id, project_id, base_commit, branch_tip, stats_json, diff_json, created_at"
 
-// GetTaskDiffSnapshot returns the cached snapshot for a task, or (nil, nil)
+// DiffSnapshot returns the cached snapshot for a task, or (nil, nil)
 // when no snapshot exists. Not-found is the normal cache-miss case, not an
-// error — callers branch on a nil snapshot.
-func (s *Store) GetTaskDiffSnapshot(taskID string) (*TaskDiffSnapshot, error) {
+// error — callers branch on a nil snapshot. The getter is not itself named
+// `TaskDiffSnapshot`: that name belongs to the type.
+func (s *Store) DiffSnapshot(taskID string) (*TaskDiffSnapshot, error) {
 	var snap TaskDiffSnapshot
 	var createdAt string
 	err := s.QueryRow(

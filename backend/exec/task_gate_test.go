@@ -139,7 +139,7 @@ func waitTaskState(t *testing.T, s *store.Store, taskID string, match func(statu
 	var task *types.Task
 	for time.Now().Before(deadline) {
 		var err error
-		task, err = s.GetTaskByID(taskID)
+		task, err = s.TaskByID(taskID)
 		if err == nil && task != nil && match(task.Status, task.ExecutionState) {
 			return task
 		}
@@ -283,7 +283,7 @@ func TestTaskGate_PerProviderIsolation(t *testing.T) {
 // emptyExtStore is an agent.ExtensionStore with no extensions installed.
 type emptyExtStore struct{}
 
-func (emptyExtStore) GetByType(_ string) ([]ext.Extension, error) { return nil, nil }
+func (emptyExtStore) ExtensionsByType(_ string) ([]ext.Extension, error) { return nil, nil }
 
 // TestTaskGate_AgentProviderBypasses: agent providers (agent://)
 // do not go through the LLM running-task gate — the task is routed to the
@@ -461,7 +461,7 @@ func TestPersistTaskPreservesTitle(t *testing.T) {
 	}
 
 	// The executor's copy, loaded before the title changes.
-	stale, err := s.GetTask(proj.ID, "tg-title-1")
+	stale, err := s.Task(proj.ID, "tg-title-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -473,7 +473,7 @@ func TestPersistTaskPreservesTitle(t *testing.T) {
 	// The executor's full-row write must preserve the new title...
 	stale.Output = "some output"
 	te.persistTask(&taskExecSetup{task: stale, projectID: proj.ID})
-	got, err := s.GetTask(proj.ID, "tg-title-1")
+	got, err := s.Task(proj.ID, "tg-title-1")
 	if err != nil {
 		t.Fatalf("get task after persist: %v", err)
 	}
@@ -564,7 +564,7 @@ func TestTaskGate_PrioritizeRunsTheQueuedTaskFirst(t *testing.T) {
 	waitTaskState(t, s, "tg-prio-1", isIdle)
 	waitTaskState(t, s, "tg-prio-3", isRunning)
 
-	task2, err := s.GetTaskByID("tg-prio-2")
+	task2, err := s.TaskByID("tg-prio-2")
 	if err != nil {
 		t.Fatalf("read task 2: %v", err)
 	}

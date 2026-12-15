@@ -84,7 +84,7 @@ func TestUpdateProjectRejectsABuildContextOutsideTheRepository(t *testing.T) {
 		t.Fatalf("body = %q, want it to name the field", rr.Body.String())
 	}
 
-	got, err := h.store.GetProject(projID)
+	got, err := h.store.Project(projID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestUpdateProjectRejectsABuildContextOutsideTheRepository(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("clearing the context: status = %d body = %q", rr.Code, rr.Body.String())
 	}
-	got, _ = h.store.GetProject(projID)
+	got, _ = h.store.Project(projID)
 	if got.SandboxBuildContext != "" {
 		t.Fatalf("context = %q after clearing it, want empty", got.SandboxBuildContext)
 	}

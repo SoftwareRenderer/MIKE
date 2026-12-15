@@ -214,7 +214,7 @@ func TestAutoSummarizeThreshold(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cs := testConfigStore(t)
 			if tc.store != nil {
-				cfg, err := cs.GetConfig()
+				cfg, err := cs.Config()
 				if err != nil {
 					t.Fatalf("get config: %v", err)
 				}
@@ -257,7 +257,7 @@ func TestUIFlagPreferences(t *testing.T) {
 			name:     "run_siblings_parallel",
 			set:      func(c *types.Config, v *bool) { c.RunSiblingsParallel = v },
 			get:      func(c *types.Config) *bool { return c.RunSiblingsParallel },
-			accessor: func(cs *ConfigStore) bool { return cs.GetRunSiblingsParallel() },
+			accessor: func(cs *ConfigStore) bool { return cs.RunSiblingsParallel() },
 		},
 		{
 			name: "sort_oldest_first",
@@ -275,7 +275,7 @@ func TestUIFlagPreferences(t *testing.T) {
 			name:     "collapse_reasoning",
 			set:      func(c *types.Config, v *bool) { c.CollapseReasoning = v },
 			get:      func(c *types.Config) *bool { return c.CollapseReasoning },
-			accessor: func(cs *ConfigStore) bool { return cs.GetCollapseReasoning() },
+			accessor: func(cs *ConfigStore) bool { return cs.CollapseReasoning() },
 			unset:    true,
 		},
 		{
@@ -289,21 +289,21 @@ func TestUIFlagPreferences(t *testing.T) {
 			name:     "reclaim_idle_sandbox",
 			set:      func(c *types.Config, v *bool) { c.ReclaimIdleSandbox = v },
 			get:      func(c *types.Config) *bool { return c.ReclaimIdleSandbox },
-			accessor: func(cs *ConfigStore) bool { return cs.GetReclaimIdleSandbox() },
+			accessor: func(cs *ConfigStore) bool { return cs.ReclaimIdleSandbox() },
 		},
 		{
 			// A run that hit its failed-turn limit is handed back until this is on.
 			name:     "loop_breaker",
 			set:      func(c *types.Config, v *bool) { c.LoopBreaker = v },
 			get:      func(c *types.Config) *bool { return c.LoopBreaker },
-			accessor: func(cs *ConfigStore) bool { return cs.GetLoopBreaker() },
+			accessor: func(cs *ConfigStore) bool { return cs.LoopBreaker() },
 		},
 		{
 			// A run keeps its provider's slot until this is on.
 			name:     "unpin_llm_slots",
 			set:      func(c *types.Config, v *bool) { c.UnpinLLMSlots = v },
 			get:      func(c *types.Config) *bool { return c.UnpinLLMSlots },
-			accessor: func(cs *ConfigStore) bool { return cs.GetUnpinLLMSlots() },
+			accessor: func(cs *ConfigStore) bool { return cs.UnpinLLMSlots() },
 		},
 		{
 			// Unset is "never asked", not "off": a stored answer must not dissolve back into
@@ -317,7 +317,7 @@ func TestUIFlagPreferences(t *testing.T) {
 	for _, f := range flags {
 		t.Run(f.name+" is unset and omitted from the response", func(t *testing.T) {
 			cs := testConfigStore(t)
-			cfg, err := cs.GetConfig()
+			cfg, err := cs.Config()
 			if err != nil {
 				t.Fatalf("get config: %v", err)
 			}
@@ -344,7 +344,7 @@ func TestUIFlagPreferences(t *testing.T) {
 			cs := testConfigStore(t)
 			// true → false → true also proves an explicit value overwrites the previous one.
 			for _, want := range []bool{true, false, true} {
-				cfg, err := cs.GetConfig()
+				cfg, err := cs.Config()
 				if err != nil {
 					t.Fatalf("get config: %v", err)
 				}
@@ -353,7 +353,7 @@ func TestUIFlagPreferences(t *testing.T) {
 					t.Fatalf("update config: %v", err)
 				}
 
-				read, err := cs.GetConfig()
+				read, err := cs.Config()
 				if err != nil {
 					t.Fatalf("get config: %v", err)
 				}

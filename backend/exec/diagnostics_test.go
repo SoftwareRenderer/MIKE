@@ -33,7 +33,7 @@ func diagTestSetup(t *testing.T, s *store.Store, projectID, taskID string) *task
 	if err := s.CreateTask(task); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	stored, err := s.GetTaskByID(taskID)
+	stored, err := s.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestFlushAdvisories_PersistsAdvisoryRoleAndKeepsOrder(t *testing.T) {
 		t.Errorf("queue not drained: %d left", len(lc.pendingAdvisories))
 	}
 
-	msgs, err := s.GetTaskMessages(setup.task.ID, "")
+	msgs, err := s.TaskMessages(setup.task.ID, "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestFlushAdvisories_EmptyAndBlank(t *testing.T) {
 	queueAdvisory(lc, advisory{kind: advisoryDiagnostics, text: "   \n  "})
 	te.flushAdvisories(setup, lc)
 
-	msgs, err := s.GetTaskMessages(setup.task.ID, "")
+	msgs, err := s.TaskMessages(setup.task.ID, "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestPrepareMergeConflictTurn_DeliversBeforeTheNextCall(t *testing.T) {
 		t.Errorf("pendingToolCalls not reset: %+v", lc.pendingToolCalls)
 	}
 
-	rows, err := s.GetTaskMessages(setup.task.ID, "")
+	rows, err := s.TaskMessages(setup.task.ID, "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -276,7 +276,7 @@ func lspRegistryWith(t *testing.T, exts ...*extensions.Extension) *lsp.Extension
 			t.Fatalf("create ext: %v", err)
 		}
 	}
-	return lsp.NewExtensionLSPManager(es, nil, s, 0).GetRegistry()
+	return lsp.NewExtensionLSPManager(es, nil, s, 0).Registry()
 }
 
 func TestFilterDiagnosticFiles(t *testing.T) {
@@ -382,7 +382,7 @@ func TestTurnDiagnosticFiles_AskGitWhatTheShellChanged(t *testing.T) {
 
 	// The extension never opted into the post-edit pass, so the same turn asks about nothing —
 	// and therefore attaches no server.
-	ext, err := es.GetByID("gopls")
+	ext, err := es.ExtensionByID("gopls")
 	if err != nil {
 		t.Fatalf("get extension: %v", err)
 	}
@@ -461,7 +461,7 @@ func TestAdvisoriesWrittenAfterToolRowsSurviveTheRebuild(t *testing.T) {
 	queueAdvisory(lc, advisory{kind: advisoryDiagnostics, severity: "error", text: "diagnostics"})
 	te.flushAdvisories(setup, lc)
 
-	rows, err := s.GetTaskMessages(setup.task.ID, "")
+	rows, err := s.TaskMessages(setup.task.ID, "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -484,7 +484,7 @@ func TestAdvisoriesWrittenAfterToolRowsSurviveTheRebuild(t *testing.T) {
 	}
 }
 
-// wedgedLSPManager blocks in GetOrCreate until its context ends, recording that context. It models a
+// wedgedLSPManager blocks in EnsureProcess until its context ends, recording that context. It models a
 // bridge that accepts `lsp_start` and never answers.
 type wedgedLSPManager struct {
 	lspManager
@@ -492,7 +492,7 @@ type wedgedLSPManager struct {
 	gotCtx   chan context.Context
 }
 
-func (m *wedgedLSPManager) GetRegistry() *lsp.ExtensionRegistry { return m.registry }
+func (m *wedgedLSPManager) Registry() *lsp.ExtensionRegistry { return m.registry }
 
 // FilesChanged reports that no file needs re-reading: the fake exists to be wedged in `lsp_start`, so the
 // rest of its contract answers the benign thing.
@@ -500,7 +500,7 @@ func (m *wedgedLSPManager) FilesChanged(string, []string) bool { return false }
 
 func (m *wedgedLSPManager) Release(string, string) {}
 
-func (m *wedgedLSPManager) GetOrCreate(ctx context.Context, _, _ string) (*lsp.LSPProcess, error) {
+func (m *wedgedLSPManager) EnsureProcess(ctx context.Context, _, _ string) (*lsp.LSPProcess, error) {
 	select {
 	case m.gotCtx <- ctx:
 	default:
@@ -574,12 +574,12 @@ func TestCollectTurnDiagnostics_BoundedAndCancellable(t *testing.T) {
 	select {
 	case got = <-fake.gotCtx:
 	case <-time.After(10 * time.Second):
-		t.Fatal("diagnostics pass never reached GetOrCreate")
+		t.Fatal("diagnostics pass never reached EnsureProcess")
 	}
 
 	dl, ok := got.Deadline()
 	if !ok {
-		t.Fatal("GetOrCreate was handed a context with no deadline; a silent language server would park the executor forever")
+		t.Fatal("EnsureProcess was handed a context with no deadline; a silent language server would park the executor forever")
 	}
 	if left := time.Until(dl); left > lspDiagnosticsBudget+5*time.Second {
 		t.Errorf("per-file deadline = %v, want at most %v", left, lspDiagnosticsBudget)

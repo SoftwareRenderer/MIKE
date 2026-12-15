@@ -6,7 +6,7 @@ import (
 
 func TestTaskAutostartedPersistence(t *testing.T) {
 	s := testStoreWithTask(t, "proj-autostart", "task-default")
-	got, err := s.GetTask("proj-autostart", "task-default")
+	got, err := s.Task("proj-autostart", "task-default")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -18,7 +18,7 @@ func TestTaskAutostartedPersistence(t *testing.T) {
 	if err := s.UpdateTask(got); err != nil {
 		t.Fatalf("update task: %v", err)
 	}
-	got2, err := s.GetTaskByID("task-default")
+	got2, err := s.TaskByID("task-default")
 	if err != nil {
 		t.Fatalf("get task by ID: %v", err)
 	}
@@ -31,7 +31,7 @@ func TestTaskAutostartedPersistence(t *testing.T) {
 	if err := s.CreateTask(autoTask); err != nil {
 		t.Fatalf("create auto task: %v", err)
 	}
-	autoGot, err := s.GetTask("proj-autostart", "task-auto")
+	autoGot, err := s.Task("proj-autostart", "task-auto")
 	if err != nil {
 		t.Fatalf("get auto task: %v", err)
 	}

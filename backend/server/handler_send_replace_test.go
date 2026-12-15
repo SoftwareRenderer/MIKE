@@ -19,7 +19,7 @@ func seedThread(t *testing.T, s *Server, projectID, taskID string, rows ...types
 	if err := s.store.CreateThread(&types.TaskThread{ID: threadID, TaskID: taskID, Name: "Main", IsActive: true}); err != nil {
 		t.Fatalf("create thread: %v", err)
 	}
-	task, err := s.store.GetTask(projectID, taskID)
+	task, err := s.store.Task(projectID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -45,7 +45,7 @@ func seedThread(t *testing.T, s *Server, projectID, taskID string, rows ...types
 // lazy start that cannot reach its LLM persists its own error row, and that lands whenever it likes.
 func threadRows(t *testing.T, s *Server, taskID, threadID, role string) []types.TaskMessage {
 	t.Helper()
-	msgs, err := s.store.GetTaskMessages(taskID, threadID)
+	msgs, err := s.store.TaskMessages(taskID, threadID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}

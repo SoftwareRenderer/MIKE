@@ -96,8 +96,8 @@ func scanProject(s scanner, p *types.Project) error {
 	return nil
 }
 
-// GetProject retrieves a project by ID.
-func (s *Store) GetProject(id string) (*types.Project, error) {
+// Project retrieves a project by ID.
+func (s *Store) Project(id string) (*types.Project, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryProject(id)
@@ -272,9 +272,9 @@ func (s *Store) DeleteProject(id string) error {
 	return err
 }
 
-// GetAllProjectCounts returns task counts grouped by project and status.
+// AllProjectCounts returns task counts grouped by project and status.
 // Only counts backlog, in_progress, and review (not done).
-func (s *Store) GetAllProjectCounts() map[string]types.ProjectCounts {
+func (s *Store) AllProjectCounts() map[string]types.ProjectCounts {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	counts := make(map[string]types.ProjectCounts)

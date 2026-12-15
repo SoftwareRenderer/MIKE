@@ -198,7 +198,7 @@ func TestStopRecordsHighWaterNotLastSample(t *testing.T) {
 		deadline := time.Now().Add(within)
 		var stats *types.SandboxMemoryStats
 		for time.Now().Before(deadline) {
-			stats = sm.GetMemoryStats(taskID)
+			stats = sm.MemoryStats(taskID)
 			if want(stats) {
 				return stats
 			}

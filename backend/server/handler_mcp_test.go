@@ -150,7 +150,7 @@ func TestRestrictedRegistryIsListedAndWritableAroundTheFreeze(t *testing.T) {
 	if message := mustJSON[map[string]any](t, rec.Body)["error"]; !strings.Contains(fmt.Sprint(message), "MIKE_RESTRICT_MCP") {
 		t.Errorf("refusal %v does not name the variable", message)
 	}
-	stored, err := s.store.GetConfigValue("mcp_servers")
+	stored, err := s.store.ConfigValue("mcp_servers")
 	if err != nil {
 		t.Fatalf("read the registry row: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestRestrictedRegistryIsListedAndWritableAroundTheFreeze(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("a project opt-in was refused with %d: %s", rec.Code, rec.Body)
 	}
-	project, err := s.store.GetProject("mcp-proj")
+	project, err := s.store.Project("mcp-proj")
 	if err != nil {
 		t.Fatalf("read the project: %v", err)
 	}

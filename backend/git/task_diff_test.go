@@ -1,6 +1,6 @@
 package git
 
-// GetTaskDiff's own answer: what one comparison carries, which half of it is the committed work,
+// Diff's own answer: what one comparison carries, which half of it is the committed work,
 // and what a base ref the caller invented must not become.
 
 import (
@@ -23,9 +23,9 @@ func TestGetTaskDiff_RejectsFatalBaseRef(t *testing.T) {
 	writeFile(t, wtPath, "README.md", "# Test changed\n")
 
 	// With a "fatal:" baseRef, it should fall back to HEAD and succeed
-	result, err := wm.GetTaskDiff(taskID, "fatal: Needed a single revision", "")
+	result, err := wm.Diff(taskID, "fatal: Needed a single revision", "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff should succeed with fatal baseRef (fallback to HEAD): %v", err)
+		t.Fatalf("Diff should succeed with fatal baseRef (fallback to HEAD): %v", err)
 	}
 	// The file was modified, so the comparison holds content.
 	if result.Diff == "" {
@@ -47,9 +47,9 @@ func TestGetTaskDiff_LargeTextFile(t *testing.T) {
 		t.Fatalf("write large file: %v", err)
 	}
 
-	result, err := wm.GetTaskDiff(taskID, "", "")
+	result, err := wm.Diff(taskID, "", "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 
 	if len(result.Untracked) != 1 {
@@ -86,9 +86,9 @@ func TestGetTaskDiff_StagedFileWithBaseRef(t *testing.T) {
 	t.Logf("staged diff:\n%s", staged)
 
 	// Use "master" as baseRef (like resolveDiffBaseline returns)
-	result, err := wm.GetTaskDiff(taskID, "master", "")
+	result, err := wm.Diff(taskID, "master", "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 
 	file, ok := result.Tracked["hello.txt"]
@@ -139,9 +139,9 @@ func TestGetTaskDiffCountsStagedAndUnstagedWork(t *testing.T) {
 			map[string]string{"hello.txt": "line1\nline2\n"},
 			map[string]string{"hello.txt": "line1\nline2\nline3\nline4\n"}, nil)
 
-		result, err := wm.GetTaskDiff(taskID, "", "")
+		result, err := wm.Diff(taskID, "", "")
 		if err != nil {
-			t.Fatalf("GetTaskDiff: %v", err)
+			t.Fatalf("Diff: %v", err)
 		}
 		file, ok := result.Tracked["hello.txt"]
 		if !ok {
@@ -157,9 +157,9 @@ func TestGetTaskDiffCountsStagedAndUnstagedWork(t *testing.T) {
 			map[string]string{"readme.md": "# README\n"},
 			map[string]string{"new.txt": "new line 1\nnew line 2\nnew line 3\n"}, nil)
 
-		result, err := wm.GetTaskDiff(taskID, "", "")
+		result, err := wm.Diff(taskID, "", "")
 		if err != nil {
-			t.Fatalf("GetTaskDiff: %v", err)
+			t.Fatalf("Diff: %v", err)
 		}
 		file, ok := result.Tracked["new.txt"]
 		if !ok {
@@ -181,9 +181,9 @@ func TestGetTaskDiffCountsStagedAndUnstagedWork(t *testing.T) {
 			map[string]string{"hello.txt": "line1\nline2\nline3\n"},
 			map[string]string{"hello.txt": "line1\nline2\nline3\nline4\n"})
 
-		result, err := wm.GetTaskDiff(taskID, "", "")
+		result, err := wm.Diff(taskID, "", "")
 		if err != nil {
-			t.Fatalf("GetTaskDiff: %v", err)
+			t.Fatalf("Diff: %v", err)
 		}
 		file, ok := result.Tracked["hello.txt"]
 		if !ok {
@@ -210,9 +210,9 @@ func TestGetTaskDiffKeepsABlankNewFile(t *testing.T) {
 		writeFile(t, wt, "blank.txt", "")
 		runGit(t, wt, "add", "blank.txt")
 
-		result, err := wm.GetTaskDiff(taskID, "", "")
+		result, err := wm.Diff(taskID, "", "")
 		if err != nil {
-			t.Fatalf("GetTaskDiff: %v", err)
+			t.Fatalf("Diff: %v", err)
 		}
 		file, ok := result.Tracked["blank.txt"]
 		if !ok {
@@ -237,9 +237,9 @@ func TestGetTaskDiffKeepsABlankNewFile(t *testing.T) {
 		wt, _ := wm.WorktreePath(taskID)
 		writeFile(t, wt, "blank_untracked.txt", "")
 
-		result, err := wm.GetTaskDiff(taskID, "", "")
+		result, err := wm.Diff(taskID, "", "")
 		if err != nil {
-			t.Fatalf("GetTaskDiff: %v", err)
+			t.Fatalf("Diff: %v", err)
 		}
 		for _, u := range result.Untracked {
 			if u.Path == "blank_untracked.txt" {

@@ -76,9 +76,9 @@ func TestGitSourceRoundTrip(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	got, err := es.GetByID("ext-1")
+	got, err := es.ExtensionByID("ext-1")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if got.Repo != ext.Repo || got.Commit != ext.Commit || got.Subdir != ext.Subdir {
 		t.Errorf("git source roundtrip: repo=%q commit=%q subdir=%q", got.Repo, got.Commit, got.Subdir)
@@ -95,9 +95,9 @@ func TestGitSourceRoundTrip(t *testing.T) {
 
 func TestGetByIDNotFound(t *testing.T) {
 	es := testStore(t)
-	_, err := es.GetByID("nonexistent")
+	_, err := es.ExtensionByID("nonexistent")
 	if err == nil {
-		t.Error("GetByID(nil) = nil, want error")
+		t.Error("ExtensionByID(nil) = nil, want error")
 	}
 	// The handler answers this with 404 only because the error says so; the ID
 	// stays in the message because callers show it.
@@ -124,24 +124,24 @@ func TestGetByAuthorName(t *testing.T) {
 		t.Fatalf("Create(dev-1): %v", err)
 	}
 
-	got, err := es.GetByAuthorName("unknown", "markdown-preview")
+	got, err := es.ExtensionByAuthorName("unknown", "markdown-preview")
 	if err != nil {
-		t.Fatalf("GetByAuthorName(unknown, markdown-preview): %v", err)
+		t.Fatalf("ExtensionByAuthorName(unknown, markdown-preview): %v", err)
 	}
 	if got.ID != "a-1" {
-		t.Errorf("GetByAuthorName(unknown) ID = %q, want a-1", got.ID)
+		t.Errorf("ExtensionByAuthorName(unknown) ID = %q, want a-1", got.ID)
 	}
 
-	got, err = es.GetByAuthorName("dev", "markdown-preview")
+	got, err = es.ExtensionByAuthorName("dev", "markdown-preview")
 	if err != nil {
-		t.Fatalf("GetByAuthorName(dev, markdown-preview): %v", err)
+		t.Fatalf("ExtensionByAuthorName(dev, markdown-preview): %v", err)
 	}
 	if got.ID != "dev-1" {
-		t.Errorf("GetByAuthorName(dev) ID = %q, want dev-1", got.ID)
+		t.Errorf("ExtensionByAuthorName(dev) ID = %q, want dev-1", got.ID)
 	}
 
-	if _, err := es.GetByAuthorName("dev", "nonexistent"); err == nil {
-		t.Error("GetByAuthorName(dev, nonexistent) = nil, want error")
+	if _, err := es.ExtensionByAuthorName("dev", "nonexistent"); err == nil {
+		t.Error("ExtensionByAuthorName(dev, nonexistent) = nil, want error")
 	} else if !errs.IsNotFound(err) {
 		t.Errorf("errs.IsNotFound(%v) = false, want true", err)
 	}
@@ -184,17 +184,17 @@ func TestGetByType(t *testing.T) {
 		}
 	}
 
-	lspExts, err := es.GetByType(ExtensionTypeLSP)
+	lspExts, err := es.ExtensionsByType(ExtensionTypeLSP)
 	if err != nil {
-		t.Fatalf("GetByType(lsp): %v", err)
+		t.Fatalf("ExtensionsByType(lsp): %v", err)
 	}
 	if len(lspExts) != 2 {
 		t.Errorf("LSP count = %v, want 2", len(lspExts))
 	}
 
-	uiExts, err := es.GetByType(ExtensionTypeUI)
+	uiExts, err := es.ExtensionsByType(ExtensionTypeUI)
 	if err != nil {
-		t.Fatalf("GetByType(ui): %v", err)
+		t.Fatalf("ExtensionsByType(ui): %v", err)
 	}
 	if len(uiExts) != 1 {
 		t.Errorf("UI count = %v, want 1", len(uiExts))
@@ -215,9 +215,9 @@ func TestUpdateExtension(t *testing.T) {
 		t.Fatalf("Update: %v", err)
 	}
 
-	got, err := es.GetByID("ext-1")
+	got, err := es.ExtensionByID("ext-1")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if got.Version != "2.0.0" {
 		t.Errorf("Version = %v, want 2.0.0", got.Version)
@@ -270,9 +270,9 @@ func TestDeleteExtension(t *testing.T) {
 		t.Fatalf("Delete: %v", err)
 	}
 
-	_, err := es.GetByID("ext-1")
+	_, err := es.ExtensionByID("ext-1")
 	if err == nil {
-		t.Error("GetByID after Delete = nil, want error")
+		t.Error("ExtensionByID after Delete = nil, want error")
 	}
 
 	extensions, _ := es.List()
@@ -291,7 +291,7 @@ func TestSetEnabled(t *testing.T) {
 	if err := es.SetEnabled("ext-1", false); err != nil {
 		t.Fatalf("SetEnabled(false): %v", err)
 	}
-	got, _ := es.GetByID("ext-1")
+	got, _ := es.ExtensionByID("ext-1")
 	if got.Enabled {
 		t.Error("Enabled = true, want false")
 	}
@@ -299,7 +299,7 @@ func TestSetEnabled(t *testing.T) {
 	if err := es.SetEnabled("ext-1", true); err != nil {
 		t.Fatalf("SetEnabled(true): %v", err)
 	}
-	got, _ = es.GetByID("ext-1")
+	got, _ = es.ExtensionByID("ext-1")
 	if !got.Enabled {
 		t.Error("Enabled = false, want true")
 	}
@@ -364,9 +364,9 @@ func TestExtensionWithFullConfig(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	got, err := es.GetByID("full-ext")
+	got, err := es.ExtensionByID("full-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 
 	lsp := got.Manifest.Capabilities.GetLSP()

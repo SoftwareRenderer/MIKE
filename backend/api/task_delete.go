@@ -25,7 +25,7 @@ func (h *TaskHandler) deleteTaskTrees(projectID string, taskIDs ...string) {
 	for _, taskID := range taskIDs {
 		// Read before anything is deleted: parent_task_id is ON DELETE SET NULL, so a descendant's row
 		// goes only because cleanupSingleTask deletes it.
-		descendants, _ := h.store.GetAllDescendants(taskID)
+		descendants, _ := h.store.AllDescendants(taskID)
 		h.broadcastTaskDeleted(projectID, taskID, descendants)
 		h.cleanupTask(taskID, descendants)
 		// A subtask may name a parent in another project, so its own project needs the sweep too.
@@ -59,7 +59,7 @@ func (h *TaskHandler) cleanupTask(taskID string, descendants []types.Task) {
 	for i := len(descendants) - 1; i >= 0; i-- {
 		h.cleanupSingleTask(&descendants[i])
 	}
-	task, err := h.store.GetTaskByID(taskID)
+	task, err := h.store.TaskByID(taskID)
 	if err != nil {
 		// The row names the project and the branch, so an unreadable row cannot be torn down; what
 		// needs no row still goes.
@@ -96,7 +96,7 @@ func (h *TaskHandler) cleanupSingleTask(task *types.Task) {
 			logging.For(logging.Managers).Warnf("task delete: worktree cleanup failed for %s: %v", taskID, err)
 		}
 		// Clean up fork thread branches (thread/<threadID>) before DB CASCADE deletes thread rows.
-		threads, _ := h.store.GetThreadsByTask(taskID)
+		threads, _ := h.store.ThreadsByTask(taskID)
 		for _, th := range threads {
 			if th.GitBranch != "" {
 				h.worktreeMgr.GitRunInProject(task.ProjectID, "branch", "-D", th.GitBranch)

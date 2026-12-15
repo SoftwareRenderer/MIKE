@@ -60,7 +60,7 @@ func (e *watcherBaselineEnv) commitOnTaskBranch(t *testing.T, name, content, mes
 // forkThread points the task's current thread at a branch forked off its own.
 func (e *watcherBaselineEnv) forkThread(t *testing.T, threadID, forkBranch string) {
 	t.Helper()
-	task, err := e.store.GetTaskByID(e.taskID)
+	task, err := e.store.TaskByID(e.taskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestWatcherKeepsADoneTaskDiffOutOfTheFileCache(t *testing.T) {
 		t.Fatalf("watch task: %v", err)
 	}
 
-	task, err := e.store.GetTaskByID(e.taskID)
+	task, err := e.store.TaskByID(e.taskID)
 	if err != nil {
 		t.Fatal(err)
 	}

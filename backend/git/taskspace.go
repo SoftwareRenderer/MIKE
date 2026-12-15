@@ -56,7 +56,7 @@ func (wm *WorktreeManager) MeasureProjectTaskSpace(projectID string) (TaskWorktr
 // Only a <root>/<projectID>/<taskID> directory under a project row that still exists is priced — the
 // guard GarbageCollect sweeps by, and what keeps MIKE's build scratch tree out of a task's figure.
 func (wm *WorktreeManager) walkProjectTaskSpace(projectID string) (TaskWorktreeUsage, error) {
-	_, err := wm.store.GetProject(projectID)
+	_, err := wm.store.Project(projectID)
 	if errors.Is(err, store.ErrProjectNotFound) {
 		return TaskWorktreeUsage{}, nil
 	}

@@ -30,7 +30,7 @@ func setupDoneSnapshotTest(t *testing.T) (string, *store.Store, *config.ConfigSt
 	s := teststore.StoreIn(t, filepath.Join(tmpDir, "test.db"))
 	cfgStore := teststore.ConfigStore(t, s, filepath.Join(tmpDir, "cfg.db"))
 	cfgStore.SetWorkspaceDirOverride(worktreesDir)
-	cfg, err := cfgStore.GetConfig()
+	cfg, err := cfgStore.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestMaterializeDoneTaskDiff_EmptyDiffNotPersisted(t *testing.T) {
 	if got == nil || got.HasChanges {
 		t.Fatalf("expected no changes, got %+v", got)
 	}
-	if snap, _ := s.GetTaskDiffSnapshot("task-1"); snap != nil {
+	if snap, _ := s.DiffSnapshot("task-1"); snap != nil {
 		t.Fatalf("expected no persisted snapshot for an empty diff, got %+v", snap)
 	}
 }
@@ -284,7 +284,7 @@ func TestMaterializeDoneTaskDiff_BodyCarriesParsedFiles(t *testing.T) {
 		t.Fatalf("parsed entry does not describe the commit: %+v", file)
 	}
 
-	snap, err := s.GetTaskDiffSnapshot("task-1")
+	snap, err := s.DiffSnapshot("task-1")
 	if err != nil {
 		t.Fatalf("read snapshot: %v", err)
 	}

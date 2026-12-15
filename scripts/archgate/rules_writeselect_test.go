@@ -55,7 +55,7 @@ import "net/http"
 type BoardHandler struct{ store any }
 
 func (h *BoardHandler) HandleBoard(w http.ResponseWriter, r *http.Request) {
-	h.store.GetProject("x")
+	h.store.Project("x")
 }
 `,
 		"backend/api/task.go": `package api
@@ -83,7 +83,7 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 	if contains(got, "CreateTask") {
 		t.Errorf("a POST write is not a cancellable-GET violation: %v", got)
 	}
-	if contains(got, "GetProject") {
+	if contains(got, "Project") {
 		t.Errorf("a read-only GET was reported: %v", got)
 	}
 }

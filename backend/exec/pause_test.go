@@ -12,7 +12,7 @@ import (
 
 func mustTask(t *testing.T, s *store.Store, id string) *types.Task {
 	t.Helper()
-	task, err := s.GetTaskByID(id)
+	task, err := s.TaskByID(id)
 	if err != nil {
 		t.Fatalf("get task %s: %v", id, err)
 	}

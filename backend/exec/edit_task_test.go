@@ -33,7 +33,7 @@ func TestHandleEditTask_TitleEditSetsTheMark(t *testing.T) {
 	}, parent); err != nil {
 		t.Fatalf("prompt-only edit: %v", err)
 	}
-	unmarked, err := te.store.GetTaskByID("target-mark-1")
+	unmarked, err := te.store.TaskByID("target-mark-1")
 	if err != nil {
 		t.Fatalf("get edited task: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestHandleEditTask_TitleEditSetsTheMark(t *testing.T) {
 	}, parent); err != nil {
 		t.Fatalf("title edit: %v", err)
 	}
-	marked, err := te.store.GetTaskByID("target-mark-1")
+	marked, err := te.store.TaskByID("target-mark-1")
 	if err != nil {
 		t.Fatalf("get edited task: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestHandleEditTask_NestingRespectsParentSubtasksAutoMerge_False(t *testing.
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-nest-1")
+	updated, err := te.store.TaskByID("target-nest-1")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestHandleEditTask_NestingInheritsSubtasksAutoMergeTrue(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-nest-2")
+	updated, err := te.store.TaskByID("target-nest-2")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestHandleEditTask_UnnestResetsToConfigDefaults(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-unnest-3")
+	updated, err := te.store.TaskByID("target-unnest-3")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestHandleEditTask_UnchangedParentDoesNotClobberAutoMerge(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-same-4")
+	updated, err := te.store.TaskByID("target-same-4")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestHandleEditTask_UnnestWhenAlreadyIndependent(t *testing.T) {
 	createProject(t, te.store, "proj-ind-5", "proj-ind-5")
 	editTaskTarget(t, te.store, "proj-ind-5", "target-ind-5", true, true, true, "")
 
-	current, err := te.store.GetTaskByID("target-ind-5")
+	current, err := te.store.TaskByID("target-ind-5")
 	if err != nil {
 		t.Fatalf("get current task: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestHandleEditTask_UnnestWhenAlreadyIndependent(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-ind-5")
+	updated, err := te.store.TaskByID("target-ind-5")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestHandleEditTask_TitleOnlyEditKeepsAutoMerge(t *testing.T) {
 	createProject(t, te.store, "proj-title-6", "proj-title-6")
 	editTaskTarget(t, te.store, "proj-title-6", "target-title-6", true, true, true, "")
 
-	current, err := te.store.GetTaskByID("target-title-6")
+	current, err := te.store.TaskByID("target-title-6")
 	if err != nil {
 		t.Fatalf("get current task: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestHandleEditTask_TitleOnlyEditKeepsAutoMerge(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-title-6")
+	updated, err := te.store.TaskByID("target-title-6")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}
@@ -274,7 +274,7 @@ func TestHandleEditTask_StartedParentAccepted(t *testing.T) {
 		t.Fatalf("a started parent must accept the nesting: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-nb-7")
+	updated, err := te.store.TaskByID("target-nb-7")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestHandleEditTask_NestingClearsBaseBranch(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-base-1")
+	updated, err := te.store.TaskByID("target-base-1")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestHandleEditTask_TitleOnlyEditKeepsBaseBranch(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	updated, err := te.store.GetTaskByID("target-base-2")
+	updated, err := te.store.TaskByID("target-base-2")
 	if err != nil {
 		t.Fatalf("get updated task: %v", err)
 	}

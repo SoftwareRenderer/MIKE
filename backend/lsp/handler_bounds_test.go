@@ -36,7 +36,7 @@ func newDeafManager() *deafManager {
 	}
 }
 
-func (m *deafManager) GetOrCreate(_ context.Context, workspacePath, language string) (*LSPProcess, error) {
+func (m *deafManager) EnsureProcess(_ context.Context, workspacePath, language string) (*LSPProcess, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := ProcessKey(workspacePath, language)

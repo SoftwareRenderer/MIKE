@@ -214,8 +214,8 @@ func TestGetOrCreateRetriesThroughADeadConnection(t *testing.T) {
 	m.clients[key] = sc
 	_ = cl.Close() // the bridge connection died (its exec went away with the sandbox)
 
-	if _, err := m.GetOrCreate(t.Context(), "/work/tree", "go"); err == nil {
-		t.Fatal("GetOrCreate succeeded — this fixture has no installable extension")
+	if _, err := m.EnsureProcess(t.Context(), "/work/tree", "go"); err == nil {
+		t.Fatal("EnsureProcess succeeded — this fixture has no installable extension")
 	}
 	if _, ok := m.clients[key]; ok {
 		t.Error("the dead connection was left registered for the next caller to trust")
@@ -261,8 +261,8 @@ func TestGetOrCreateReusesTheServerItStarted(t *testing.T) {
 	sc.refs = 1
 	m.clients[key] = sc
 
-	if _, err := m.GetOrCreate(t.Context(), "/work/tree", "go"); err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
+	if _, err := m.EnsureProcess(t.Context(), "/work/tree", "go"); err != nil {
+		t.Fatalf("EnsureProcess: %v", err)
 	}
 	if m.clients[key] != sc {
 		t.Error("the live connection was replaced even though it is still standing")

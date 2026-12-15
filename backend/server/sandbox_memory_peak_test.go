@@ -63,7 +63,7 @@ func TestSandboxMemoryPeakSinkWritesOnlyTheRowItsContainerNames(t *testing.T) {
 			for _, w := range tc.writes {
 				sink(container, w[0], w[1])
 			}
-			got, err := st.GetTaskByID(task.ID)
+			got, err := st.TaskByID(task.ID)
 			if err != nil {
 				t.Fatalf("get task: %v", err)
 			}

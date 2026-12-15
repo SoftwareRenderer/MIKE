@@ -128,9 +128,9 @@ func TestInstall_SanitizesTheCheckedOutManifestURLs(t *testing.T) {
 		t.Errorf("the installed row kept a manifest URL: homepage=%q license=%q",
 			last.Result.Manifest.Homepage, last.Result.Manifest.LicenseURL)
 	}
-	stored, err := h.store.GetByID(last.Result.ID)
+	stored, err := h.store.ExtensionByID(last.Result.ID)
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if stored.Manifest.Homepage != "" || stored.Manifest.LicenseURL != "" {
 		t.Errorf("the stored row kept a manifest URL: homepage=%q license=%q",

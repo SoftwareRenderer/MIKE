@@ -400,7 +400,7 @@ func memSlotFixture(t *testing.T, sandboxed bool, limitMB int) (*TaskExecutor, *
 		}
 	}
 	// The executor reads the row, so the setup works from it.
-	project, err := s.GetProject(project.ID)
+	project, err := s.Project(project.ID)
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -412,7 +412,7 @@ func memSlotFixture(t *testing.T, sandboxed bool, limitMB int) (*TaskExecutor, *
 	if err := s.CreateTask(task); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	stored, err := s.GetTaskByID(task.ID)
+	stored, err := s.TaskByID(task.ID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

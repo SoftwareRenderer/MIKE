@@ -89,7 +89,7 @@ func TestProjectDeleteNamesOnlyTheRootTasks(t *testing.T) {
 			t.Errorf("%s was deleted on its own, so its subtree is torn down twice", unwanted)
 		}
 	}
-	if _, err := s.GetProject(projID); err == nil {
+	if _, err := s.Project(projID); err == nil {
 		t.Error("the project row survived the delete")
 	}
 }
@@ -104,10 +104,10 @@ func TestProjectDeleteWithoutTaskPathStillDeletesTheRow(t *testing.T) {
 	if rr.Code != http.StatusNoContent {
 		t.Fatalf("delete project with no task path = %d: %s", rr.Code, rr.Body.String())
 	}
-	if _, err := s.GetProject(projID); err == nil {
+	if _, err := s.Project(projID); err == nil {
 		t.Error("the project row survived the delete")
 	}
-	tasks, err := s.GetTasksByProject(projID)
+	tasks, err := s.TasksByProject(projID)
 	if err != nil {
 		t.Fatal(err)
 	}

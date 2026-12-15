@@ -39,7 +39,7 @@ func TestAddedProjectIsNotStampedAsCloned(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	stored, err := st.GetProject(created.ID)
+	stored, err := st.Project(created.ID)
 	if err != nil {
 		t.Fatalf("read the row back: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestHandleCloneStampsTheProjectFolderAsItsOwn(t *testing.T) {
 		t.Fatalf("the cloned project the stream answered with: %v", done["project"])
 	}
 
-	stored, err := st.GetProject(project["id"].(string))
+	stored, err := st.Project(project["id"].(string))
 	if err != nil {
 		t.Fatalf("read the row back: %v", err)
 	}

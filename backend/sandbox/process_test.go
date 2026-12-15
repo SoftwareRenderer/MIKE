@@ -315,9 +315,9 @@ func TestEnsureProjectContainerRecreatesAContainerThatNoLongerMatches(t *testing
 			sm.mu.Lock()
 			containerName := sm.active[taskID]
 			sm.mu.Unlock()
-			got, err := sm.rt.GetContainerMountSource(containerName, mountPath)
+			got, err := sm.rt.ContainerMountSource(containerName, mountPath)
 			if err != nil {
-				t.Fatalf("GetContainerMountSource: %v", err)
+				t.Fatalf("ContainerMountSource: %v", err)
 			}
 			return got
 		}

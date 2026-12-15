@@ -204,7 +204,7 @@ func (p shortcutsPref) merge(u *configUpdates, cfg *types.Config) {
 }
 
 // The table. Each entry is the only place its key is written, and the three ways its value crosses are
-// the three paths a preference takes: configRowKeys lists the rows a full read fetches, GetConfig()
+// the three paths a preference takes: configRowKeys lists the rows a full read fetches, Config()
 // decodes them, UpdateConfig() writes them, and HandleConfig() merges a PUT over them. A preference has
 // one entry to add.
 var (
@@ -350,7 +350,7 @@ func (cs *ConfigStore) storedFlag(p flagPref) bool {
 // preference that is on until a person turns it off names its default here, at the accessor, so server and
 // browser do not each invent one. The row stays absent, so /api/config still omits it.
 func (cs *ConfigStore) storedFlagOr(p flagPref, def bool) bool {
-	raw, _ := cs.db.GetConfigValue(p.key)
+	raw, _ := cs.db.ConfigValue(p.key)
 	v, err := parseBoolPtr(raw)
 	if err != nil || v == nil {
 		return def
@@ -361,7 +361,7 @@ func (cs *ConfigStore) storedFlagOr(p flagPref, def bool) bool {
 // storedInt reads one int row. ok=false covers both the absent row and the row that is not a number,
 // so what to answer with stays the caller's decision.
 func (cs *ConfigStore) storedInt(p intPref) (int, bool) {
-	raw, err := cs.db.GetConfigValue(p.key)
+	raw, err := cs.db.ConfigValue(p.key)
 	if err != nil {
 		return 0, false
 	}

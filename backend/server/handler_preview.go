@@ -649,7 +649,7 @@ func (s *Server) resolveFSFilePath(projectID, taskID, filePath string) (worktree
 	if projectID == "" || filePath == "" {
 		return "", "", "", errors.New("project and path are required")
 	}
-	project, err := s.store.GetProject(projectID)
+	project, err := s.store.Project(projectID)
 	if err != nil {
 		// Propagated as a classified not-found (message unchanged) rather than a fresh
 		// errors.New, so a caller can still tell "absent" from "database fault".

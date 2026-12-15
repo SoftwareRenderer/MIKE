@@ -247,7 +247,7 @@ func TestSchemaUpgradesAnOlderTableInPlace(t *testing.T) {
 		t.Errorf("the added columns = (%q, %d), want (idle, 0) as the DDL defaults them", execution, titleLLM)
 	}
 
-	tasks, err := s.GetTasksByProject("old-proj")
+	tasks, err := s.TasksByProject("old-proj")
 	if err != nil {
 		t.Fatalf("the board read on the upgraded file: %v", err)
 	}
@@ -391,7 +391,7 @@ func TestAV011DatabaseBootsAndIsStamped(t *testing.T) {
 	if titleLLM != 0 {
 		t.Errorf("title_llm = %d on a row that predates it, want its declared default 0", titleLLM)
 	}
-	tasks, err := s.GetTasksByProject("v011-proj")
+	tasks, err := s.TasksByProject("v011-proj")
 	if err != nil || len(tasks) != 1 || tasks[0].Title != "written in v0.1.1" {
 		t.Fatalf("the board read on the released file: %d tasks, err %v", len(tasks), err)
 	}

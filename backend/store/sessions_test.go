@@ -73,7 +73,7 @@ func TestSessionStoresHashOnly(t *testing.T) {
 	}
 
 	// The raw token the client holds still validates, with the row's own identity, CSRF token and expiry.
-	gotID, gotCsrf, gotExpires, err := s.GetSessionByToken(ctx, rawToken)
+	gotID, gotCsrf, gotExpires, err := s.SessionByToken(ctx, rawToken)
 	if err != nil {
 		t.Fatalf("presented raw token must validate: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestSessionStoresHashOnly(t *testing.T) {
 	}
 
 	// The digest is not a credential: replaying it authenticates nothing.
-	if _, _, _, err := s.GetSessionByToken(ctx, wantHash); err == nil {
+	if _, _, _, err := s.SessionByToken(ctx, wantHash); err == nil {
 		t.Error("presenting the stored hash validated a session; lookups must be one-way")
 	}
 }
@@ -126,7 +126,7 @@ func TestSessionDelete(t *testing.T) {
 		t.Fatalf("delete session: %v", err)
 	}
 
-	if _, _, _, err := s.GetSessionByToken(ctx, token); err == nil {
+	if _, _, _, err := s.SessionByToken(ctx, token); err == nil {
 		t.Fatal("expected error after delete")
 	}
 }
@@ -150,11 +150,11 @@ func TestSessionDeleteExpired(t *testing.T) {
 		t.Errorf("deleted = %d; want 1", n)
 	}
 
-	if _, _, _, err = s.GetSessionByToken(ctx, "expired-token"); err == nil {
+	if _, _, _, err = s.SessionByToken(ctx, "expired-token"); err == nil {
 		t.Fatal("expected error for expired session")
 	}
 
-	if _, _, _, err = s.GetSessionByToken(ctx, "valid-token"); err != nil {
+	if _, _, _, err = s.SessionByToken(ctx, "valid-token"); err != nil {
 		t.Fatalf("valid session should still exist: %v", err)
 	}
 }
@@ -199,7 +199,7 @@ func TestSessionLastSeenThrottle(t *testing.T) {
 	if _, err := s.Exec(`UPDATE sessions SET last_seen = ? WHERE id = ?`, stale, "sess-seen"); err != nil {
 		t.Fatalf("backdate: %v", err)
 	}
-	if _, _, _, err := s.GetSessionByToken(ctx, "seen-token"); err != nil {
+	if _, _, _, err := s.SessionByToken(ctx, "seen-token"); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
 	refreshed := lastSeen()
@@ -210,7 +210,7 @@ func TestSessionLastSeenThrottle(t *testing.T) {
 	// Repeated validations inside the same minute must not write again —
 	// the store runs on a single connection, so per-request writes are costly.
 	for i := range 3 {
-		if _, _, _, err := s.GetSessionByToken(ctx, "seen-token"); err != nil {
+		if _, _, _, err := s.SessionByToken(ctx, "seen-token"); err != nil {
 			t.Fatalf("validate %d: %v", i, err)
 		}
 	}

@@ -29,7 +29,7 @@ func TestHandleCommitAndDone_ExcludesUnstagedFiles(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
 
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestHandleCommitAndDone_ExcludesUnstagedFiles(t *testing.T) {
 		t.Fatalf("commit-and-done status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 
-	updated, err := s.GetTask(projID, task.ID)
+	updated, err := s.Task(projID, task.ID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestHandleCommitAndDone_ArmsClickForConflictResolution(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
 
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestHandleCommitAndDone_ArmsClickForConflictResolution(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("commit-and-done status = %d, body=%s", rr.Code, rr.Body.String())
 	}
-	updated, err := s.GetTask(projID, task.ID)
+	updated, err := s.Task(projID, task.ID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestHandleCommitAndDone_ArmsClickForConflictResolution(t *testing.T) {
 func TestHandleCommitAndDone_CommitsTheParentsOwnWorkAfterASubtaskMerge(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestHandleCommitAndDone_CommitsTheParentsOwnWorkAfterASubtaskMerge(t *testi
 func TestHandleCommitAndDone_HandsWorktreeConflictToTheResolver(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestHandleCommitAndDone_HandsWorktreeConflictToTheResolver(t *testing.T) {
 		t.Fatalf("commit-and-done status = %d, want 200; body=%s", rr.Code, rr.Body.String())
 	}
 
-	updated, err := s.GetTask(projID, parent.ID)
+	updated, err := s.Task(projID, parent.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestHandleCommitAndDone_HandsWorktreeConflictToTheResolver(t *testing.T) {
 		t.Error("the click must stay armed so the resolving turn completes it")
 	}
 	var handedToModel bool
-	msgs, err := h.store.GetTaskMessages(parent.ID, parent.CurrentThreadID)
+	msgs, err := h.store.TaskMessages(parent.ID, parent.CurrentThreadID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestHandleCommitAndDone_HandsWorktreeConflictToTheResolver(t *testing.T) {
 func TestHandleCommitAndDone_ReportsACommitThatGitRefused(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestHandleCommitAndDone_ReportsACommitThatGitRefused(t *testing.T) {
 	if rr.Code == http.StatusOK {
 		t.Fatal("a refused commit answered OK: the task would be merged, marked Done and its worktree deleted")
 	}
-	updated, err := s.GetTask(projID, parent.ID)
+	updated, err := s.Task(projID, parent.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestHandleCommitAndDone_DoneWhenOnlyTheProjectOwnsTheConflict(t *testing.T)
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
 
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -387,7 +387,7 @@ func TestHandleCommitAndDone_DoneWhenOnlyTheProjectOwnsTheConflict(t *testing.T)
 		t.Fatalf("commit-and-done status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 
-	updated, err := s.GetTask(projID, task.ID)
+	updated, err := s.Task(projID, task.ID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -413,7 +413,7 @@ func TestHandleCommitAndDone_DoneWhenOnlyTheProjectOwnsTheConflict(t *testing.T)
 	if out := testgit.GitOutput(t, proj.Path, "stash", "list"); !strings.Contains(out, label) {
 		t.Errorf("the entry holding the project's own wording was dropped: %q", out)
 	}
-	msgs, err := s.GetTaskMessages(task.ID, task.CurrentThreadID)
+	msgs, err := s.TaskMessages(task.ID, task.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -471,7 +471,7 @@ func leaveProjectCheckoutMidConflict(t *testing.T, dir string) {
 func TestHandleCommitAndDoneNamesTheCheckoutThatCannotBeParked(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +503,7 @@ func TestHandleCommitAndDoneNamesTheCheckoutThatCannotBeParked(t *testing.T) {
 	if strings.Contains(answer, "internal error") {
 		t.Errorf("the person's own checkout is reported as a server fault: %q", answer)
 	}
-	updated, err := s.GetTask(projID, task.ID)
+	updated, err := s.Task(projID, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +521,7 @@ func TestHandleCommitAndDoneNamesTheCheckoutThatCannotBeParked(t *testing.T) {
 func TestHandleCommitAndDoneNamesTheStrandedParkedWork(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +559,7 @@ func TestHandleCommitAndDoneNamesTheStrandedParkedWork(t *testing.T) {
 	if out := testgit.GitOutput(t, proj.Path, "stash", "list"); !strings.Contains(out, git.StashMessageForAutoMerge(task.ID)) {
 		t.Errorf("the parked work is gone from the stack: %q", out)
 	}
-	updated, err := s.GetTask(projID, task.ID)
+	updated, err := s.Task(projID, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +575,7 @@ func TestHandleCommitAndDone_BoundsTheNextCommitMessage(t *testing.T) {
 	t.Run("a landed commit stamps the row", func(t *testing.T) {
 		h, s, projID := newTaskHandlerWithExecutor(t)
 		h.commitQueue = exec.NewCommitQueue()
-		proj, err := s.GetProject(projID)
+		proj, err := s.Project(projID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -587,7 +587,7 @@ func TestHandleCommitAndDone_BoundsTheNextCommitMessage(t *testing.T) {
 			t.Fatalf("commit-and-done status = %d, body=%s", rr.Code, rr.Body.String())
 		}
 
-		updated, err := s.GetTask(projID, parent.ID)
+		updated, err := s.Task(projID, parent.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -602,7 +602,7 @@ func TestHandleCommitAndDone_BoundsTheNextCommitMessage(t *testing.T) {
 	t.Run("a refused commit stamps nothing", func(t *testing.T) {
 		h, s, projID := newTaskHandlerWithExecutor(t)
 		h.commitQueue = exec.NewCommitQueue()
-		proj, err := s.GetProject(projID)
+		proj, err := s.Project(projID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -622,7 +622,7 @@ func TestHandleCommitAndDone_BoundsTheNextCommitMessage(t *testing.T) {
 		if rr.Code == http.StatusOK {
 			t.Fatal("a refused commit answered OK")
 		}
-		updated, err := s.GetTask(projID, parent.ID)
+		updated, err := s.Task(projID, parent.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -102,7 +102,7 @@ func TestUpdateProjectRefusesWideningSandboxSettings(t *testing.T) {
 		if rr.Code != http.StatusBadRequest {
 			t.Fatalf("PUT %s: status = %d, want %d (%s)", body, rr.Code, http.StatusBadRequest, rr.Body.String())
 		}
-		p, err := h.store.GetProject(projID)
+		p, err := h.store.Project(projID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func TestUpdateProjectRefusesWideningSandboxSettings(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (%s)", rr.Code, http.StatusOK, rr.Body.String())
 	}
-	p, _ := h.store.GetProject(projID)
+	p, _ := h.store.Project(projID)
 	if len(p.SandboxCapabilities) != 1 || p.SandboxCapabilities[0] != "CHOWN" || len(p.SandboxMounts) != 1 {
 		t.Fatalf("settings not stored: caps=%v mounts=%+v", p.SandboxCapabilities, p.SandboxMounts)
 	}

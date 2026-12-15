@@ -12,7 +12,7 @@ func TestMessagesRouteHeadAnswersTheOpeningPage(t *testing.T) {
 	taskID := createTestTask(t, s, projID, "Headed")
 	path := "/api/projects/" + projID + "/tasks/" + taskID + "/messages"
 	seedWindow(t, s, projID, taskID, 9)
-	all, err := s.store.GetTaskMessages(taskID, "")
+	all, err := s.store.TaskMessages(taskID, "")
 	if err != nil || len(all) < 10 {
 		t.Fatalf("seed a thread: %d rows, %v", len(all), err)
 	}
@@ -48,7 +48,7 @@ func TestMessagesRouteHeadAnswersAShortThreadWhole(t *testing.T) {
 	taskID := createTestTask(t, s, projID, "Short head")
 	path := "/api/projects/" + projID + "/tasks/" + taskID + "/messages"
 	seedWindow(t, s, projID, taskID, 2)
-	all, err := s.store.GetTaskMessages(taskID, "")
+	all, err := s.store.TaskMessages(taskID, "")
 	if err != nil {
 		t.Fatalf("read thread: %v", err)
 	}

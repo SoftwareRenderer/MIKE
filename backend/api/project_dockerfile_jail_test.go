@@ -46,7 +46,7 @@ func TestUpdateProjectJailsTheSandboxDockerfile(t *testing.T) {
 	if !strings.Contains(rr.Body.String(), fsutil.AllowRootFSEnv) {
 		t.Errorf("refusal must name %s, got %s", fsutil.AllowRootFSEnv, rr.Body.String())
 	}
-	if p, err := s.GetProject(id); err != nil || p.SandboxDockerfilePath != previous {
+	if p, err := s.Project(id); err != nil || p.SandboxDockerfilePath != previous {
 		t.Errorf("a refused PUT wrote the path: stored=%q err=%v", p.SandboxDockerfilePath, err)
 	}
 
@@ -54,7 +54,7 @@ func TestUpdateProjectJailsTheSandboxDockerfile(t *testing.T) {
 	if rr = putDockerfile(t, h, id, filepath.Join(inside, "Dockerfile")); rr.Code != http.StatusOK {
 		t.Fatalf("PUT a dockerfile inside the roots: status = %d, want 200 (%s)", rr.Code, rr.Body.String())
 	}
-	p, err := s.GetProject(id)
+	p, err := s.Project(id)
 	if err != nil || p.SandboxDockerfilePath != filepath.Join(inside, "Dockerfile") {
 		t.Errorf("the dockerfile path was not stored: %q err=%v", p.SandboxDockerfilePath, err)
 	}
@@ -63,7 +63,7 @@ func TestUpdateProjectJailsTheSandboxDockerfile(t *testing.T) {
 	if rr = putDockerfile(t, h, id, ""); rr.Code != http.StatusOK {
 		t.Fatalf("PUT an empty dockerfile path: status = %d, want 200 (%s)", rr.Code, rr.Body.String())
 	}
-	if p, err := s.GetProject(id); err != nil || p.SandboxDockerfilePath != "" {
+	if p, err := s.Project(id); err != nil || p.SandboxDockerfilePath != "" {
 		t.Errorf("clearing the setting left %q (err=%v)", p.SandboxDockerfilePath, err)
 	}
 

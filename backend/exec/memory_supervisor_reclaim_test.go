@@ -88,7 +88,7 @@ func TestSupervisorReclaimsIdleContainerWhenNothingInFlight(t *testing.T) {
 		t.Fatalf("a container idle past the grace must be released, got %v", got)
 	}
 
-	row, err := s.GetTaskByID("task-wait")
+	row, err := s.TaskByID("task-wait")
 	if err != nil {
 		t.Fatal(err)
 	}

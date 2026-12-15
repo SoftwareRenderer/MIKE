@@ -16,7 +16,7 @@ import (
 // must leave untouched.
 func storedGitAuthor(t *testing.T, h *ProjectHandler, projID string) (string, string) {
 	t.Helper()
-	p, err := h.store.GetProject(projID)
+	p, err := h.store.Project(projID)
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}

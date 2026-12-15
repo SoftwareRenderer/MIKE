@@ -49,7 +49,7 @@ func PromptOverlayFor(exts []Extension, extensionsDir string) PromptOverlay {
 	if pack == nil {
 		return PromptOverlay{}
 	}
-	i18n := pack.GetI18N()
+	i18n := pack.I18N()
 	answer := PromptOverlay{Locale: i18n.Locale}
 	if i18n.PromptsDir == "" {
 		return answer

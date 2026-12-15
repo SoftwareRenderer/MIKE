@@ -145,7 +145,7 @@ func readNamedSSE(t *testing.T, body io.Reader) []sseFrame {
 // of the server rather than from the environment.
 func taskWorktreePath(t *testing.T, s *Server, projID, taskID string) string {
 	t.Helper()
-	cfg, err := s.configStore.GetConfig()
+	cfg, err := s.configStore.Config()
 	if err != nil {
 		t.Fatalf("workspace dir: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestCommitAndDoneIncludesManualEditsAfterStaging(t *testing.T) {
 	wtPath := taskWorktreePath(t, s, projID, taskID)
 	testgit.Git(t, tmpDir, "worktree", "add", wtPath, branchName)
 
-	taskDB, _ := s.store.GetTask(projID, taskID)
+	taskDB, _ := s.store.Task(projID, taskID)
 	taskDB.Branch = branchName
 	taskDB.BaseRef = "master"
 	if err := s.store.UpdateTask(taskDB); err != nil {
@@ -275,7 +275,7 @@ func conflictTask(t *testing.T, name string, autoMerge bool) (*Server, string, s
 		t.Fatalf("worktree does not exist at %q: %v", wtPath, err)
 	}
 
-	taskDB, _ := s.store.GetTask(projID, taskID)
+	taskDB, _ := s.store.Task(projID, taskID)
 	taskDB.Branch = branchName
 	taskDB.BaseRef = "master"
 	if err := s.store.UpdateTask(taskDB); err != nil {
@@ -336,7 +336,7 @@ func TestCommitAndDoneReportsTheConflictInTheConversation(t *testing.T) {
 		t.Fatalf("commit-and-done: %d %s", rr.Code, rr.Body.String())
 	}
 
-	msgs, err := s.store.GetTaskMessages(taskID, "")
+	msgs, err := s.store.TaskMessages(taskID, "")
 	if err != nil {
 		t.Fatalf("get task messages: %v", err)
 	}

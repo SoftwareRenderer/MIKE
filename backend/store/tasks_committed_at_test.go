@@ -33,8 +33,8 @@ func TestTaskCommittedAtIsNilUntilACommit(t *testing.T) {
 		name string
 		fn   func(string) (*types.Task, error)
 	}{
-		{"by project and id", func(id string) (*types.Task, error) { return s.GetTask("proj-cmt", id) }},
-		{"by id alone", s.GetTaskByID},
+		{"by project and id", func(id string) (*types.Task, error) { return s.Task("proj-cmt", id) }},
+		{"by id alone", s.TaskByID},
 	} {
 		got, err := read.fn("task-uncmitted")
 		if err != nil {
@@ -52,12 +52,12 @@ func TestTaskCommittedAtIsNilUntilACommit(t *testing.T) {
 		}
 	}
 
-	listed, err := s.GetTasksByProject("proj-cmt")
+	listed, err := s.TasksByProject("proj-cmt")
 	if err != nil {
 		t.Fatalf("list the project's tasks: %v", err)
 	}
 	if len(listed) != 2 {
-		t.Fatalf("GetTasksByProject = %d rows, want 2", len(listed))
+		t.Fatalf("TasksByProject = %d rows, want 2", len(listed))
 	}
 	for _, task := range listed {
 		stampedRow := task.ID == "task-cmitted"
@@ -91,7 +91,7 @@ func TestTaskCommittedAtKeepsTheSubSecondFloor(t *testing.T) {
 		t.Errorf("committed_at is stored as %q, want the message instant's form %q", stored, want)
 	}
 
-	got, err := s.GetTaskByID("task-cmt-ns")
+	got, err := s.TaskByID("task-cmt-ns")
 	if err != nil {
 		t.Fatalf("get the task: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestUpdateTaskKeepsTheCommitBoundary(t *testing.T) {
 	if err := s.CreateTask(newTask("task-cmt-copy", "proj-cmt-copy")); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	before, err := s.GetTask("proj-cmt-copy", "task-cmt-copy")
+	before, err := s.Task("proj-cmt-copy", "task-cmt-copy")
 	if err != nil {
 		t.Fatalf("get the task: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestUpdateTaskKeepsTheCommitBoundary(t *testing.T) {
 		t.Fatalf("update from the stale copy: %v", err)
 	}
 
-	got, err := s.GetTask("proj-cmt-copy", "task-cmt-copy")
+	got, err := s.Task("proj-cmt-copy", "task-cmt-copy")
 	if err != nil {
 		t.Fatalf("get the task back: %v", err)
 	}

@@ -76,12 +76,12 @@ func (te *TaskExecutor) acquireTaskSlot(setup *taskExecSetup, providerURL string
 
 	// No slot, so no wait and no Pending badge for a saturated provider: the run's admission was the
 	// memory budget, and streamTurn still takes a per-request slot for the length of each call.
-	if te.configStore.GetUnpinLLMSlots() {
+	if te.configStore.UnpinLLMSlots() {
 		te.markTaskRunning(setup)
 		return true
 	}
 
-	concurrency := te.configStore.GetProviderConcurrency(providerURL)
+	concurrency := te.configStore.ProviderConcurrency(providerURL)
 
 	// A task queued for a slot is real pending work, so it shows started-but-pending: the In Progress
 	// column with the "Pending" badge.
@@ -145,7 +145,7 @@ func memoryReserveMB(limitMB int) int64 {
 
 // reserveForTask answers the same question from a task row, for callers holding no sandbox options.
 func reserveForTask(st *store.Store, task types.Task) int64 {
-	project, err := st.GetProject(task.ProjectID)
+	project, err := st.Project(task.ProjectID)
 	if err != nil || project == nil {
 		return 0
 	}

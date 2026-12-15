@@ -429,7 +429,7 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 		}
 	}
 
-	agentPath, err := sm.rt.GetAgentBinaryPath()
+	agentPath, err := sm.rt.AgentBinaryPath()
 	if err != nil {
 		return nil, fmt.Errorf("sandbox-bridge binary not found: %w", err)
 	}
@@ -689,7 +689,7 @@ func (sm *ExtensionSandboxManager) Destroy(extID string) error {
 	if sm.store == nil {
 		return nil
 	}
-	if ext, err := sm.store.GetByID(extID); err == nil && ext.IsLocalInstalled() && ext.ImageRef != "" {
+	if ext, err := sm.store.ExtensionByID(extID); err == nil && ext.IsLocalInstalled() && ext.ImageRef != "" {
 		// Best-effort: an image a container elsewhere still references cannot be removed, and a leftover
 		// is the host's to reclaim, not a reason to report the extension as still installed.
 		if !strings.HasPrefix(ext.ImageRef, "-") {
@@ -799,7 +799,7 @@ func (sm *ExtensionSandboxManager) DeathCause(extID string) (ExtensionDeath, boo
 
 	limit := 0
 	name := ""
-	if ext, err := sm.store.GetByID(extID); err == nil && ext != nil {
+	if ext, err := sm.store.ExtensionByID(extID); err == nil && ext != nil {
 		limit = ext.SandboxConfig.MemoryLimit
 		name = ext.Manifest.DisplayName
 		if name == "" {
@@ -816,11 +816,11 @@ func (sm *ExtensionSandboxManager) DeathCause(extID string) (ExtensionDeath, boo
 	}, true
 }
 
-// GetMemoryStats reads the extension sandbox's cgroup v2 memory controller, returning zero stats
+// MemoryStats reads the extension sandbox's cgroup v2 memory controller, returning zero stats
 // (Running: false) when it was never created, is not running, or cannot be read.
 //
 // The resolved cgroup directory is cached per extension and invalidated on a failed read.
-func (sm *ExtensionSandboxManager) GetMemoryStats(extID string) *types.SandboxMemoryStats {
+func (sm *ExtensionSandboxManager) MemoryStats(extID string) *types.SandboxMemoryStats {
 	sm.mu.Lock()
 	state, ok := sm.states[extID]
 	var containerName string

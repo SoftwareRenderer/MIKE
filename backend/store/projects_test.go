@@ -17,7 +17,7 @@ func TestCreateAndGetProject(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	got, err := s.GetProject("proj-1")
+	got, err := s.Project("proj-1")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestGetAllProjectCounts(t *testing.T) {
 		}
 	}
 
-	counts := s.GetAllProjectCounts()
+	counts := s.AllProjectCounts()
 	for _, want := range []struct {
 		project string
 		c       types.ProjectCounts
@@ -131,11 +131,11 @@ func TestProjectUniquePath(t *testing.T) {
 	}
 }
 
-// checkProjectReads holds both reads of one row to the same reading: GetProject for the settings dialog,
+// checkProjectReads holds both reads of one row to the same reading: Project for the settings dialog,
 // ListProjects for the sidebar, which builds its own rows from the same column list.
 func checkProjectReads(t *testing.T, s *Store, id string, want func(*testing.T, *types.Project)) {
 	t.Helper()
-	got, err := s.GetProject(id)
+	got, err := s.Project(id)
 	if err != nil {
 		t.Fatalf("get %s: %v", id, err)
 	}

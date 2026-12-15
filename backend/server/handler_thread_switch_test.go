@@ -163,7 +163,7 @@ func TestThreadSwitchRestoresForkCheckpoint(t *testing.T) {
 	}
 	mainThreadID := threads[0]["id"].(string)
 
-	// GetLastCommitHashBeforeMessage uses created_at < cutoff, so the commit hash sits on a message
+	// LastCommitHashBeforeMessage uses created_at < cutoff, so the commit hash sits on a message
 	// strictly before the checkpoint message: an assistant message carrying the hash, then a later user
 	// checkpoint message.
 	base := time.Now().UTC()
@@ -187,7 +187,7 @@ func TestThreadSwitchRestoresForkCheckpoint(t *testing.T) {
 		"from_message_id": checkpointMsg.ID,
 	})).Body)
 	forkThreadID := forkData["id"].(string)
-	forkThread, err := s.store.GetThread(forkThreadID)
+	forkThread, err := s.store.Thread(forkThreadID)
 	if err != nil {
 		t.Fatalf("get fork thread: %v", err)
 	}
@@ -357,7 +357,7 @@ func TestSwitchToMainRecoversSlugBranchPreservesFork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
-	task, err := s.store.GetTask(projID, taskID)
+	task, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

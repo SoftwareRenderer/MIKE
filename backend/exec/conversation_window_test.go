@@ -48,11 +48,11 @@ func TestConversationWindowSendsWhatTheWholeThreadSends(t *testing.T) {
 	te := newTestExecutorWith(t, Deps{Store: s})
 	scope := promptScope{projectName: "p1"}
 	worktree := t.TempDir()
-	stored, err := s.GetTaskByID(task.ID)
+	stored, err := s.TaskByID(task.ID)
 	if err != nil {
 		t.Fatalf("read task: %v", err)
 	}
-	wholeRows, err := s.GetTaskMessages(task.ID, task.CurrentThreadID)
+	wholeRows, err := s.TaskMessages(task.ID, task.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("read the whole thread: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestConversationWindowSendsWhatTheWholeThreadSends(t *testing.T) {
 	if got := extractPrevSummary(windowed); got != summaryText {
 		t.Errorf("the windowed conversation carries summary %q, want %q", got, summaryText)
 	}
-	if got, err := s.GetTaskMessagesFromSummary(task.ID, task.CurrentThreadID); err != nil || len(got) != 3 {
+	if got, err := s.TaskMessagesFromSummary(task.ID, task.CurrentThreadID); err != nil || len(got) != 3 {
 		t.Errorf("the bounded read returned %d rows (err %v), want the summary and the two turns after it", len(got), err)
 	}
 }

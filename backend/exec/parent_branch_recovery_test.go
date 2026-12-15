@@ -60,7 +60,7 @@ func TestBranchChildFrom_RecreatesMissingParentBranch(t *testing.T) {
 	}
 
 	// The ref comes back under the same name.
-	reloaded, err := te.store.GetTaskByID(parentID)
+	reloaded, err := te.store.TaskByID(parentID)
 	if err != nil || reloaded.Branch != parentBranch {
 		t.Errorf("parent branch = %q (err %v), want %s", reloaded.Branch, err, parentBranch)
 	}

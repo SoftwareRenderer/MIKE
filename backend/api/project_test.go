@@ -341,7 +341,7 @@ func TestUpdateProjectCommitTrailer(t *testing.T) {
 	}
 	stored := func() *bool {
 		t.Helper()
-		p, err := h.store.GetProject(projID)
+		p, err := h.store.Project(projID)
 		if err != nil {
 			t.Fatalf("get project: %v", err)
 		}

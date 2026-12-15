@@ -410,7 +410,7 @@ func (s *Server) requireExtensionReadSuffix(w http.ResponseWriter, rel string) b
 		JSONError(w, http.StatusNotFound, "file has no suffix to declare")
 		return false
 	}
-	installed, err := s.extStore.GetByType(extensions.ExtensionTypeUI)
+	installed, err := s.extStore.ExtensionsByType(extensions.ExtensionTypeUI)
 	if err != nil {
 		// Refuse rather than guess, and log the cause: a bare 503 explains nothing to an operator who
 		// installed a viewer a minute ago.

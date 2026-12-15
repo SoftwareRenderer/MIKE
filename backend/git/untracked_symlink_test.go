@@ -51,9 +51,9 @@ func worktreeWithSecretLink(t *testing.T) (wm *WorktreeManager, taskID, worktree
 func TestUntrackedSymlinkOutsideIsNeverReadIntoTheDiff(t *testing.T) {
 	wm, taskID, _, secretPath := worktreeWithSecretLink(t)
 
-	diff, err := wm.GetTaskDiff(taskID, "", "")
+	diff, err := wm.Diff(taskID, "", "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 
 	names := make([]string, 0, len(diff.Untracked))

@@ -24,13 +24,13 @@ func setOf(names []string) map[string]bool {
 
 // liveBranchAndThreadRefs returns the branch and thread references GC must preserve.
 func (wm *WorktreeManager) liveBranchAndThreadRefs() (branches, threads map[string]bool) {
-	activeBranches, err := wm.store.GetAllTaskBranches()
+	activeBranches, err := wm.store.AllTaskBranches()
 	if err != nil {
 		logging.For(logging.Worktree).Warnf("error getting task branches: %v", err)
 	}
 	branches = setOf(activeBranches)
 
-	activeThreadIDs, err := wm.store.GetAllThreadIDs()
+	activeThreadIDs, err := wm.store.AllThreadIDs()
 	if err != nil {
 		logging.For(logging.Worktree).Warnf("error getting thread IDs: %v", err)
 	}
@@ -46,7 +46,7 @@ func (wm *WorktreeManager) GarbageCollect(dryRun bool) (int, error) {
 		return 0, nil
 	}
 
-	activeTaskIDs, err := wm.store.GetAllTaskIDs()
+	activeTaskIDs, err := wm.store.AllTaskIDs()
 	if err != nil {
 		return 0, fmt.Errorf("get task IDs: %w", err)
 	}
@@ -198,13 +198,13 @@ func (wm *WorktreeManager) GarbageCollect(dryRun bool) (int, error) {
 
 // PruneOrphanedBranches deletes orphaned task/* and thread/* branches from a project.
 func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
-	project, err := wm.store.GetProject(projectID)
+	project, err := wm.store.Project(projectID)
 	if err != nil {
 		logging.For(logging.Worktree).Warnf("error getting project %s: %v", projectID, err)
 		return 0
 	}
 
-	activeTaskIDs, err := wm.store.GetAllTaskIDs()
+	activeTaskIDs, err := wm.store.AllTaskIDs()
 	if err != nil {
 		logging.For(logging.Worktree).Warnf("error getting task IDs: %v", err)
 		return 0
@@ -258,7 +258,7 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 // taskSlugPrefixSet returns the slug prefixes of a project's active titled tasks, which GC must keep.
 func taskSlugPrefixSet(store *store.Store, projectID string) map[string]bool {
 	set := make(map[string]bool)
-	tasks, err := store.GetTasksByProject(projectID)
+	tasks, err := store.TasksByProject(projectID)
 	if err != nil {
 		return set
 	}

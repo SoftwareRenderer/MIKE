@@ -97,7 +97,7 @@ func TestARowThatArrivedWithNullsBootsAndReads(t *testing.T) {
 	defer restore()
 	s := openStore(t, path)
 
-	tasks, err := s.GetTasksByProject("np")
+	tasks, err := s.TasksByProject("np")
 	if err != nil {
 		t.Fatalf("the board read over the row that arrived with NULLs: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestSchemaStepDropsAProjectColumnAnOlderReleaseHad(t *testing.T) {
 			if _, err := s.db.Exec(`SELECT ` + tc.column + ` FROM projects`); err == nil {
 				t.Errorf("the column survived the boot that dropped it")
 			}
-			p, err := s.GetProject(tc.id)
+			p, err := s.Project(tc.id)
 			if err != nil {
 				t.Fatalf("the project row did not survive its column: %v", err)
 			}

@@ -35,7 +35,7 @@ func (asm *AppStreamManager) subscribeProject(conn *websocket.Conn, projectID st
 	asm.mu.Unlock()
 
 	// The project directory is watched for branch switches and file create and delete events.
-	project, err := asm.store.GetProject(projectID)
+	project, err := asm.store.Project(projectID)
 	if err == nil && project != nil && project.Path != "" {
 		if asm.branchWatcher != nil {
 			_ = asm.branchWatcher.Watch(projectID, project.Path)

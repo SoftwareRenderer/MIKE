@@ -82,9 +82,9 @@ func NewWorktreeManager(store *store.Store, configStore *config.ConfigStore) *Wo
 	return wm
 }
 
-// GetTaskByID reads a task by its ID, which is unique across projects.
-func (wm *WorktreeManager) GetTaskByID(taskID string) (*types.Task, error) {
-	return wm.store.GetTaskByID(taskID)
+// TaskByID reads a task by its ID, which is unique across projects.
+func (wm *WorktreeManager) TaskByID(taskID string) (*types.Task, error) {
+	return wm.store.TaskByID(taskID)
 }
 
 // worktreesRoot is the directory every task worktree lives under.
@@ -112,7 +112,7 @@ func (wm *WorktreeManager) RemoveProjectWorktrees(projectID string) error {
 
 // WorktreePath returns the path of a task's worktree: <worktreesDir>/<projectID>/<taskID>.
 func (wm *WorktreeManager) WorktreePath(taskID string) (string, error) {
-	task, err := wm.store.GetTaskByID(taskID)
+	task, err := wm.store.TaskByID(taskID)
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +128,7 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 		branchName = "task/" + taskID
 	}
 
-	project, err := wm.store.GetProject(projectID)
+	project, err := wm.store.Project(projectID)
 	if err != nil {
 		return "", "", fmt.Errorf("get project: %w", err)
 	}
@@ -217,7 +217,7 @@ func (wm *WorktreeManager) RemoveWorktree(projectID, taskID, branchName string) 
 	if err := os.RemoveAll(worktreePath); err != nil {
 		errs = append(errs, fmt.Errorf("remove worktree dir: %w", err))
 	}
-	project, err := wm.store.GetProject(projectID)
+	project, err := wm.store.Project(projectID)
 	if err != nil {
 		return errors.Join(append(errs, fmt.Errorf("get project: %w", err))...)
 	}

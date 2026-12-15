@@ -26,7 +26,7 @@ func TestTaskDiffFallbackDivergenceBaseline(t *testing.T) {
 	if _, _, err := wm.CreateWorktree(projID, taskID, branchName, ""); err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
-	task, err := s.store.GetTask(projID, taskID)
+	task, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestTaskDiffUnusableBaselineFallsBack(t *testing.T) {
 			testgit.Git(t, wtPath, "add", "merged-file.txt")
 			testgit.Git(t, wtPath, "commit", "-m", "Merged subtask work")
 
-			task, err := s.store.GetTask(projID, taskID)
+			task, err := s.store.Task(projID, taskID)
 			if err != nil {
 				t.Fatalf("get task: %v", err)
 			}
@@ -179,7 +179,7 @@ func TestTaskDiffLiveBaseRefOmitsAnotherTasksWork(t *testing.T) {
 	if _, _, err := wm.CreateWorktree(projID, taskID, branchName, ""); err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
-	task, err := s.store.GetTask(projID, taskID)
+	task, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

@@ -9,7 +9,7 @@ import (
 
 func TestGetProjectStatsEmpty(t *testing.T) {
 	s := testStoreWithProject(t, "proj-1")
-	stats, err := s.GetProjectStats("proj-1")
+	stats, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestGetProjectStatsBasic(t *testing.T) {
 		}
 	}
 
-	stats, err := s.GetProjectStats("proj-1")
+	stats, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestGetProjectStatsExcludesUserMessages(t *testing.T) {
 		}
 	}
 
-	stats, err := s.GetProjectStats("proj-1")
+	stats, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestGetProjectStatsThroughputExcludesNoTimingData(t *testing.T) {
 		}
 	}
 
-	stats, err := s.GetProjectStats("proj-1")
+	stats, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestDeleteProjectStats(t *testing.T) {
 				t.Fatalf("delete stats: %v", err)
 			}
 
-			stats, err := s.GetProjectStats("proj-1")
+			stats, err := s.ProjectStats("proj-1")
 			if err != nil {
 				t.Fatalf("get stats: %v", err)
 			}
@@ -276,7 +276,7 @@ func TestDeleteProjectStats(t *testing.T) {
 				}
 			}
 
-			msgs, err := s.GetTaskMessages("task-1", "")
+			msgs, err := s.TaskMessages("task-1", "")
 			if err != nil {
 				t.Fatalf("get messages: %v", err)
 			}
@@ -310,7 +310,7 @@ func TestGetProjectStatsTitleMessages(t *testing.T) {
 		t.Fatalf("create message: %v", err)
 	}
 
-	stats, err := s.GetProjectStats("proj-1")
+	stats, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}
@@ -339,11 +339,11 @@ func TestGetProjectStatsIsolatedByProject(t *testing.T) {
 		}
 	}
 
-	stats1, err := s.GetProjectStats("proj-1")
+	stats1, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats proj-1: %v", err)
 	}
-	stats2, err := s.GetProjectStats("proj-2")
+	stats2, err := s.ProjectStats("proj-2")
 	if err != nil {
 		t.Fatalf("get stats proj-2: %v", err)
 	}
@@ -395,7 +395,7 @@ func TestStatsCumulativeAcrossTasks(t *testing.T) {
 		}
 	}
 
-	stats, err := s.GetProjectStats("proj-1")
+	stats, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}
@@ -404,7 +404,7 @@ func TestStatsCumulativeAcrossTasks(t *testing.T) {
 	if err := s.DeleteTask("proj-1", "task-1"); err != nil {
 		t.Fatalf("delete the task whose messages made the totals: %v", err)
 	}
-	stats, err = s.GetProjectStats("proj-1")
+	stats, err = s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats after the delete: %v", err)
 	}
@@ -435,7 +435,7 @@ func TestGetProjectStatsTotalTasksExcludesLLMFreeTasks(t *testing.T) {
 		}
 	}
 
-	stats, err := s.GetProjectStats("proj-1")
+	stats, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}
@@ -470,7 +470,7 @@ func TestAccumulateProjectStats(t *testing.T) {
 	s.AccumulateProjectStats("proj-1", "model-a", "provider-x", 0.45)
 	s.AccumulateProjectStats("proj-1", "model-a", "provider-x", 0.55)
 
-	stats, err := s.GetProjectStats("proj-1")
+	stats, err := s.ProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}

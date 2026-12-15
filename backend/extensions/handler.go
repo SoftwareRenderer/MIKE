@@ -195,7 +195,7 @@ func (h *ExtensionHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 // extensionOr404 returns the stored record for an extension ID, answering 404 (500, logged,
 // for any other store failure) and returning false when it is not there.
 func (h *ExtensionHandler) extensionOr404(w http.ResponseWriter, id string) (*Extension, bool) {
-	ext, err := h.store.GetByID(id)
+	ext, err := h.store.ExtensionByID(id)
 	if err != nil {
 		httputil.Fail(w, err, "get extension", "extension not found")
 		return nil, false
@@ -467,7 +467,7 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 func (h *ExtensionHandler) HandleDelete(w http.ResponseWriter, r *http.Request, id string) {
 
 	// Read the record first: the files to delete are derived from its author and name.
-	ext, _ := h.store.GetByID(id)
+	ext, _ := h.store.ExtensionByID(id)
 
 	leftover, rowErr := h.deleteExtension(id, ext)
 	if rowErr != nil {
@@ -984,7 +984,7 @@ func (h *ExtensionHandler) HandleInstall(w http.ResponseWriter, r *http.Request)
 	// Check by identity — records use timestamped IDs, so an ID lookup misses
 	// duplicates. Author is normalized to the on-disk namespace slug.
 	author := authorDir(entry.Author)
-	if existing, _ := h.store.GetByAuthorName(author, entry.Name); existing != nil {
+	if existing, _ := h.store.ExtensionByAuthorName(author, entry.Name); existing != nil {
 		httputil.JSONError(w, http.StatusConflict, "extension already installed: "+author+"/"+entry.Name)
 		return
 	}
@@ -1029,7 +1029,7 @@ func (h *ExtensionHandler) HandleInstallLocal(w http.ResponseWriter, r *http.Req
 
 	entry := localRegistryEntry(*local)
 
-	if existing, _ := h.store.GetByAuthorName(entry.Author, entry.Name); existing != nil {
+	if existing, _ := h.store.ExtensionByAuthorName(entry.Author, entry.Name); existing != nil {
 		httputil.JSONError(w, http.StatusConflict, "extension already installed: "+entry.Author+"/"+entry.Name)
 		return
 	}
@@ -1245,7 +1245,7 @@ func (h *ExtensionHandler) installDockerfile(entry *RegistryEntry, registryURL, 
 }
 
 // installNeedsImage reports whether an extension cannot be installed without an image. That is the type
-// that gets a container: sandboxes are created for rows of type lsp (GetByType); every other type is
+// that gets a container: sandboxes are created for rows of type lsp (ExtensionsByType); every other type is
 // files alone.
 func installNeedsImage(entry *RegistryEntry) bool {
 	if entry.Type == ExtensionTypeLSP {
@@ -1461,7 +1461,7 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 		return
 	}
 
-	ext, err := h.store.GetByID(id)
+	ext, err := h.store.ExtensionByID(id)
 	if err != nil {
 		fail(fmt.Errorf("extension not found: %w", err))
 		return
@@ -1621,7 +1621,7 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 	}
 
 	statuses := h.sandbox.ListRunning()
-	if updated, _ := h.store.GetByID(id); updated != nil {
+	if updated, _ := h.store.ExtensionByID(id); updated != nil {
 		ext = updated
 	}
 	result := h.toResponse(ext, statuses)
@@ -1723,7 +1723,7 @@ func (h *ExtensionHandler) HandleTestURL(w http.ResponseWriter, r *http.Request,
 // namespace) so extensions cannot read or write each other's data. The namespace comes from the
 // host injection context (project, task), which keeps the server feature-agnostic.
 func (h *ExtensionHandler) HandleStorage(w http.ResponseWriter, r *http.Request, id string) {
-	if _, err := h.store.GetByID(id); err != nil {
+	if _, err := h.store.ExtensionByID(id); err != nil {
 		httputil.Fail(w, err, "get extension", "extension not found")
 		return
 	}

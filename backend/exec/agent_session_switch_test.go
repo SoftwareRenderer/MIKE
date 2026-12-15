@@ -66,7 +66,7 @@ func TestAgentRunStoppedDuringSessionSettleNeverPrompts(t *testing.T) {
 		t.Errorf("encoded commands = %v: a stopped task sent its prompt to the agent the person stopped", encoded)
 	}
 
-	row, err := s.GetTaskByID("session-settle-task")
+	row, err := s.TaskByID("session-settle-task")
 	if err != nil {
 		t.Fatalf("read task: %v", err)
 	}

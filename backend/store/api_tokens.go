@@ -65,10 +65,10 @@ type APITokenInfo struct {
 	LastUsed  time.Time // zero when the token has never authenticated a request
 }
 
-// GetAPITokenByToken returns the token a presented secret belongs to, or sql.ErrNoRows when
+// APIToken returns the token a presented secret belongs to, or sql.ErrNoRows when
 // nothing matches. The lookup is by digest only. It stamps last_used_at, throttled by the same
 // interval as a session's last_seen.
-func (s *Store) GetAPITokenByToken(ctx context.Context, token string) (APITokenInfo, error) {
+func (s *Store) APIToken(ctx context.Context, token string) (APITokenInfo, error) {
 	var info APITokenInfo
 	if token == "" {
 		return info, sql.ErrNoRows

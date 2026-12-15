@@ -415,7 +415,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 		// No merge conflict — normal auto-commit path
 		commitMsg := te.merge.GenerateCommitMessage(setup.ctx, setup.task)
 		mergeErr := te.merge.CommitAndMerge(setup.projectID, setup.task.ID, setup.worktreePath, commitMsg, setup.task.AutoMerge)
-		setup.task, _ = te.store.GetTaskByID(setup.task.ID)
+		setup.task, _ = te.store.TaskByID(setup.task.ID)
 		if setup.task.HasMergeConflict {
 			te.prepareMergeConflictTurn(setup, lc, GetResolvedConflictedFiles(setup.worktreePath))
 			return turnNextLLMCall

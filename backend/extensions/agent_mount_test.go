@@ -201,7 +201,7 @@ func TestHandleSetAgentMount_GrantsAndRevokes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("grant = %d %s, want 200", rec.Code, rec.Body)
 	}
-	stored, err := store.GetByID(ext.ID)
+	stored, err := store.ExtensionByID(ext.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestHandleSetAgentMount_GrantsAndRevokes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("revoke = %d %s, want 200", rec.Code, rec.Body)
 	}
-	stored, _ = store.GetByID(ext.ID)
+	stored, _ = store.ExtensionByID(ext.ID)
 	if _, present := stored.Config[AgentMountConfigKey]; present {
 		t.Errorf("after revoke the config still carries %q: %v", AgentMountConfigKey, stored.Config)
 	}
@@ -247,7 +247,7 @@ func TestHandleSetAgentMount_RefusesWithoutWriting(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("a refused entry = %d %s, want 400", rec.Code, rec.Body)
 	}
-	stored, err := store.GetByID(ext.ID)
+	stored, err := store.ExtensionByID(ext.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestHandleUpdate_CannotWriteTheMountGrant(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("config write of the grant = %d %s, want 400", rec.Code, rec.Body)
 	}
-	stored, err := store.GetByID(ext.ID)
+	stored, err := store.ExtensionByID(ext.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestHandleSetAgentMount_AbsentKeyIsNotARevoke(t *testing.T) {
 	if rec := sendAgentMount(t, h, ext.ID, `{}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("absent mounts key = %d %s, want 400", rec.Code, rec.Body)
 	}
-	stored, _ := store.GetByID(ext.ID)
+	stored, _ := store.ExtensionByID(ext.ID)
 	if len(agentMountGrant(stored)) != 1 {
 		t.Errorf("the grant was changed by a request that named none: %v", stored.Config)
 	}
