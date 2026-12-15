@@ -2,8 +2,11 @@ package exec
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"time"
 
+	"mike/backend/llama"
 	"mike/backend/stream"
 	"mike/backend/types"
 
@@ -69,10 +72,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 	llmMessages := te.fitRequestToWindow(setup, lc, activeModel)
 
 	// Set status before the LLM call so the frontend picks up streaming tokens.
-	setup.task.Status = types.StatusInProgress
-	setup.task.ExecutionState = types.ExecStateRunning
-	te.persistTaskClaiming(setup)
-	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+	te.markTaskRunning(setup)
 
 	// The stream flusher batches streaming events, which keeps the WebSocket write count down.
 	flusher := newStreamFlusher(setup.projectID, setup.task.ID,
@@ -214,11 +214,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 				logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf("LLM call retry %d/%d after: %v", i+1, llmRetryAttempts, streamErr)
 				// Buffered events go out before the retry.
 				flusher.flush()
-				// The builders are emptied, so the retry does not concatenate onto partial content.
-				lc.assistantContent.Reset()
-				lc.reasoningContent.Reset()
-				lc.clearToolCalls()
-				lc.finishReason = ""
+				lc.resetTurnOutput()
 				flusher.reset()
 				lc.callStartTime = time.Now()
 				lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
@@ -267,10 +263,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 			lc.detector.clearHints()
 			callCancel()
 			releaseAfterStreamEnd()
-			lc.assistantContent.Reset()
-			lc.reasoningContent.Reset()
-			lc.clearToolCalls()
-			lc.finishReason = ""
+			lc.resetTurnOutput()
 			lc.messages, setup.task, _ = te.conversationFromDB(setup.task, setup.worktreePath, setup.promptScope())
 			return streamContinue
 		}
@@ -294,11 +287,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		}
 	drainDone:
 
-		// Clear partial assistant state.
-		lc.assistantContent.Reset()
-		lc.reasoningContent.Reset()
-		lc.clearToolCalls()
-		lc.finishReason = ""
+		lc.resetTurnOutput()
 
 		// A queued regenerate truncates the stale assistant messages; anything else is rebuilt from the
 		// DB.
@@ -329,8 +318,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		}
 		// The queued messages may have moved the task to another provider, so the running-task slot
 		// follows (a no-op when the URL is unchanged).
-		if curURL, _ := lc.mc.get(); curURL != "" && !te.syncTaskSlot(setup, curURL) {
-			te.handleCancelledTask(setup.task.ID, setup.projectID)
+		if te.claimProviderSlot(setup, lc) {
 			return streamStopped
 		}
 
@@ -353,4 +341,235 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 	// The gate slot goes back once the call is over, before tool execution.
 	te.gate.Release(gateURL)
 	return streamSettled
+}
+
+// streamSilenceDomain is the wait domain a quiet provider announces under; the frontend owns the
+// sentence shown for it.
+const streamSilenceDomain = "model"
+
+// streamSilenceWatcher announces a quiet provider and withdraws the notice when the stream speaks or the call ends. Silence means a slow provider, not a broken link.
+type streamSilenceWatcher struct {
+	mu        sync.Mutex
+	send      func(string, string, types.StreamEvent)
+	projectID string
+	taskID    string
+	every     time.Duration
+	last      time.Time
+	phase     string
+	reported  bool
+}
+
+func (te *TaskExecutor) newStreamSilenceWatcher(projectID, taskID string) *streamSilenceWatcher {
+	return &streamSilenceWatcher{
+		send:      te.appStreamMgr.SendTaskEvent,
+		projectID: projectID,
+		taskID:    taskID,
+		every:     stream.LockWaitNoticeEvery,
+	}
+}
+
+// notice sends a lock-wait event for the current silence phase.
+func (w *streamSilenceWatcher) notice(waited time.Duration, acquired bool, phase string) {
+	w.send(w.projectID, w.taskID, types.StreamEvent{Type: types.WSTypeLockWait, Data: map[string]any{
+		"domain":         streamSilenceDomain,
+		"waited_seconds": int(waited.Seconds()),
+		"acquired":       acquired,
+		"phase":          phase,
+	}})
+}
+
+// onSilence is the callback the client calls once per second while a stream stays quiet.
+func (w *streamSilenceWatcher) onSilence(silent time.Duration, phase string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.last.IsZero() && time.Since(w.last) < w.every {
+		return
+	}
+	w.last = time.Now()
+	w.phase = phase
+	w.reported = true
+	w.notice(silent, false, phase)
+}
+
+// clear withdraws the announcement. Calling it when nothing was announced costs nothing, so every exit
+// from a call calls it.
+func (w *streamSilenceWatcher) clear() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.reported {
+		return
+	}
+	w.reported = false
+	w.last = time.Time{}
+	w.notice(0, true, w.phase)
+}
+
+// onWait gives the callback shape the LLM client wants, or nil when nobody watches this call.
+func (w *streamSilenceWatcher) onWait() llama.SilenceCallback {
+	if w == nil {
+		return nil
+	}
+	return w.onSilence
+}
+
+// streamFlusher batches streaming events to cut WebSocket write overhead.
+type streamFlusher struct {
+	mu             sync.Mutex
+	tokenBuf       strings.Builder
+	reasoningBuf   strings.Builder
+	toolCallDeltas map[string]toolCallDelta // tool_id -> delta info
+	projectID      string
+	taskID         string
+	send           func(projectID, taskID string, event types.StreamEvent)
+	loopDetector   *loopDetector // for phrase repetition detection on tokens
+	// collapsedReasoning is this run's decision, handed in — see loopContext.collapsedReasoning.
+	collapsedReasoning bool
+	reasoningChars     int
+	reasoningAnnounced int
+}
+
+// toolCallDelta holds the buffered delta state of one tool call.
+type toolCallDelta struct {
+	toolName      string
+	displayName   string
+	path          string
+	sandbox       bool
+	startArgLen   int    // arg length when first seen (0 = new, send full raw_args)
+	currentArgLen int    // latest arg length
+	args          string // full args string at currentArgLen
+}
+
+const streamThrottleInterval = 100 * time.Millisecond
+
+func newStreamFlusher(projectID, taskID string, send func(projectID, taskID string, event types.StreamEvent), detector *loopDetector, collapsedReasoning bool) *streamFlusher {
+	return &streamFlusher{
+		toolCallDeltas:     make(map[string]toolCallDelta),
+		projectID:          projectID,
+		taskID:             taskID,
+		send:               send,
+		loopDetector:       detector,
+		collapsedReasoning: collapsedReasoning,
+	}
+}
+
+func (f *streamFlusher) appendToken(text string) {
+	f.loopDetector.checkStreamingText(text)
+	f.mu.Lock()
+	f.tokenBuf.WriteString(text)
+	f.mu.Unlock()
+}
+
+func (f *streamFlusher) appendReasoning(text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.collapsedReasoning {
+		f.reasoningChars += len(text)
+		return
+	}
+	f.reasoningBuf.WriteString(text)
+}
+
+func (f *streamFlusher) appendToolCall(toolID, toolName, displayName, path, args string, argLen, prevLen int, sandbox bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	existing, ok := f.toolCallDeltas[toolID]
+	if !ok {
+		f.toolCallDeltas[toolID] = toolCallDelta{
+			toolName:      toolName,
+			displayName:   displayName,
+			path:          path,
+			sandbox:       sandbox,
+			startArgLen:   prevLen,
+			currentArgLen: argLen,
+			args:          args,
+		}
+	} else if argLen > existing.currentArgLen {
+		existing.currentArgLen = argLen
+		existing.args = args
+		existing.path = path
+		f.toolCallDeltas[toolID] = existing
+	}
+}
+
+// flush sends every buffered event; it takes f.mu itself.
+func (f *streamFlusher) flush() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.tokenBuf.Len() > 0 {
+		text := f.tokenBuf.String()
+		f.tokenBuf.Reset()
+		f.send(f.projectID, f.taskID, types.StreamEvent{Type: types.WSTypeToken, Data: map[string]string{"text": text}})
+	}
+
+	if f.reasoningBuf.Len() > 0 {
+		text := f.reasoningBuf.String()
+		f.reasoningBuf.Reset()
+		f.send(f.projectID, f.taskID, types.StreamEvent{Type: types.WSTypeReasoning, Data: map[string]string{"text": text}})
+	}
+	f.announceReasoningLocked()
+
+	if len(f.toolCallDeltas) > 0 {
+		for toolID, d := range f.toolCallDeltas {
+			data := map[string]any{
+				"tool_id":           toolID,
+				"tool_name":         d.toolName,
+				"tool_display_name": d.displayName,
+				"args":              nil,
+				"path":              d.path,
+				"sandbox":           d.sandbox,
+			}
+			if d.startArgLen == 0 {
+				data["raw_args"] = d.args
+			} else if d.currentArgLen <= d.startArgLen || d.currentArgLen > len(d.args) {
+				// The delta bounds do not describe this args string, so no slice of it means
+				// anything; send the whole string.
+				data["raw_args"] = d.args
+			} else {
+				data["raw_args_delta"] = d.args[d.startArgLen:d.currentArgLen]
+			}
+			// The edit line counts ride on the tool_call frame, so the card shows them before the
+			// result arrives.
+			if d.toolName == types.ToolEditFile {
+				added, removed := countEditLines(d.args)
+				data["lines_added"] = added
+				data["lines_removed"] = removed
+			}
+			f.send(f.projectID, f.taskID, types.StreamEvent{Type: types.WSTypeToolCall, Data: data})
+		}
+		f.toolCallDeltas = make(map[string]toolCallDelta)
+	}
+}
+
+// announceReasoningLocked reports how much the call has reasoned, and only when that number moved. The
+// caller holds f.mu, which is what keeps a fast provider to one count frame per tick.
+func (f *streamFlusher) announceReasoningLocked() {
+	if !f.collapsedReasoning || f.reasoningChars == f.reasoningAnnounced {
+		return
+	}
+	f.reasoningAnnounced = f.reasoningChars
+	f.send(f.projectID, f.taskID, types.StreamEvent{Type: types.WSTypeReasoningProgress, Data: map[string]any{"chars": f.reasoningChars}})
+}
+
+// sendHeldReasoning sends the reasoning the collapse held back, once the call is over and only when it is
+// that call's whole answer. It runs after the final flush, so the cards it carried are already on screen.
+func (f *streamFlusher) sendHeldReasoning(reasoning, content string, hasToolCalls bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.collapsedReasoning || types.ShouldHideReasoning(reasoning, content, hasToolCalls) {
+		return
+	}
+	f.send(f.projectID, f.taskID, types.StreamEvent{Type: types.WSTypeReasoning, Data: map[string]string{"text": reasoning}})
+}
+
+// reset drops every buffered value, which a retry does before issuing the call again.
+func (f *streamFlusher) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokenBuf.Reset()
+	f.reasoningBuf.Reset()
+	// A retry re-reasons from nothing, so the count the client follows restarts with it.
+	f.reasoningChars = 0
+	f.reasoningAnnounced = 0
+	f.toolCallDeltas = make(map[string]toolCallDelta)
 }

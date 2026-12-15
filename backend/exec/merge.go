@@ -18,6 +18,7 @@ import (
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
+
 	"mike/pkg/logging"
 	"mike/pkg/subproc"
 )
@@ -1031,34 +1032,6 @@ func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetRef, tas
 		return refusal
 	}
 	return syncErr
-}
-
-// conflictResolution is the outcome of commitConflictResolution, used to decide the task's fate.
-type conflictResolution struct {
-	// task is the task as the store holds it now. Never nil.
-	task *types.Task
-	// committed records that the resolution became a commit. Nothing merges without it.
-	committed bool
-	// mergeErr is the error from the merge into the target branch, nil when it ran cleanly or was not
-	// wanted (see mergeWanted).
-	mergeErr error
-	// commitDone says a "Commit and move to done" click produced this conflict.
-	commitDone bool
-	// publishes is the project's push answer while this resolution ran: where it is on, a run publishes
-	// nothing and only the person's click does.
-	publishes bool
-}
-
-// mergeWanted reports whether the work should land in the target branch: a user click always, auto_merge
-// only where the project merges.
-func (r conflictResolution) mergeWanted() bool {
-	return r.commitDone || (r.task != nil && r.task.AutoMerge && !r.publishes)
-}
-
-// finishesTask reports whether the resolution delivered the requested merge: committed, landed in target, and
-// not re-conflicted.
-func (r conflictResolution) finishesTask() bool {
-	return r.committed && r.mergeWanted() && MergedDelivered(r.mergeErr) && r.task != nil && !r.task.HasMergeConflict
 }
 
 // tryResolveMergeConflicts classifies a failed merge in dir. With no conflicted files it tries merge

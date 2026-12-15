@@ -530,3 +530,18 @@ func (r *toolRunner) runLSPHover(ctx context.Context, args map[string]any, env *
 func (r *toolRunner) runLSPRename(ctx context.Context, args map[string]any, env *toolEnv) (string, bool) {
 	return orFail(r.handleLSPRename(ctx, args, env.worktreePath, env.reader(), env.writer()))
 }
+
+// toolResult holds one executed tool call's outcome. Incomplete calls (empty ID/name) are skipped during
+// execution, so toolResults is not index-aligned with lc.pendingToolCalls.
+type toolResult struct {
+	toolCallID string
+	output     string
+	messageID  string         // persisted tool_call message ID
+	args       map[string]any // parsed tool args
+	rawArgs    string         // raw tool args JSON
+	success    bool
+	duration   int64
+	// mcpAsk is set when an MCP server would not run the call until a person answers it. The turn
+	// settles it as a question; answering it completes the call instead of ending the turn.
+	mcpAsk *mcpAsk
+}
