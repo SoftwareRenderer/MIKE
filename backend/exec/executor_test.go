@@ -73,7 +73,7 @@ func TestPrepareTaskExecution_BaseRefIsWrittenOnce(t *testing.T) {
 			t.Fatalf("create task: %v", err)
 		}
 
-		setup, err := te.prepareTaskExecution(projectID, taskID, "", "", true)
+		setup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
 		if err != nil {
 			t.Fatalf("prepare task execution: %v", err)
 		}
@@ -105,7 +105,7 @@ func TestPrepareTaskExecution_BaseRefIsWrittenOnce(t *testing.T) {
 			t.Fatalf("create worktree: %v", err)
 		}
 
-		setup, err := te.prepareTaskExecution(projectID, taskID, "", "", true)
+		setup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
 		if err != nil {
 			t.Fatalf("prepare task execution: %v", err)
 		}
@@ -228,7 +228,7 @@ func TestInitTask_ThenPrepareTaskExecution(t *testing.T) {
 	}
 	initBranch := initResult.Branch
 
-	setup, err := te.prepareTaskExecution(projectID, taskID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution after init failed: %v", err)
 	}
@@ -698,7 +698,7 @@ func TestPrepareTaskExecutionRefusesARunningTaskWithTheSentinel(t *testing.T) {
 	te.tasks[taskID] = &executionState{ctx: ctx, cancel: cancel, executorType: "llm"}
 	t.Cleanup(func() { cancel() })
 
-	setup, err := te.prepareTaskExecution(projectID, taskID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
 	if setup != nil {
 		t.Error("a task that is actively running was prepared anyway")
 	}

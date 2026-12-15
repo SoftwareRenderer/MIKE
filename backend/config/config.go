@@ -213,13 +213,21 @@ func assignProviderIDs(providers []types.Provider) {
 	}
 }
 
-// NewConfigStore creates a ConfigStore. box comes from crypto.New at startup, and mcpLocked and
-// statResetLocked are the resolved MIKE_RESTRICT_MCP and MIKE_RESTRICT_STAT_RESET decisions.
-func NewConfigStore(s configDB, dbPath, version string, box *crypto.Box, mcpLocked, statResetLocked bool) *ConfigStore {
+// Restrictions are the config surfaces the operator froze at startup: a save from Settings cannot widen
+// them while the process runs. Each field is one resolved MIKE_RESTRICT_* decision, so a caller states
+// which surface it freezes rather than holding a pair of positional flags.
+type Restrictions struct {
+	MCP       bool // MIKE_RESTRICT_MCP
+	StatReset bool // MIKE_RESTRICT_STAT_RESET
+}
+
+// NewConfigStore creates a ConfigStore. box comes from crypto.New at startup.
+func NewConfigStore(s configDB, dbPath, version string, box *crypto.Box, restrictions Restrictions) *ConfigStore {
 	// Abs reports an error only where the working directory is unreadable, which a server that booted
 	// from it cannot be; an unqualified path still resolves against that directory.
 	abs, _ := filepath.Abs(dbPath)
-	return &ConfigStore{db: s, dbPath: abs, version: version, box: box, mcpLocked: mcpLocked, statResetLocked: statResetLocked}
+	return &ConfigStore{db: s, dbPath: abs, version: version, box: box,
+		mcpLocked: restrictions.MCP, statResetLocked: restrictions.StatReset}
 }
 
 // storedProviders is the provider list as stored, secrets sealed. Every read-modify-write of that row

@@ -38,13 +38,22 @@ func (s *Server) messageInTask(w http.ResponseWriter, projectID, taskID, message
 	return msg, true
 }
 
+// truncateKind is why a conversation is being truncated, which decides who is told the tail moved.
+type truncateKind int
+
+const (
+	// plainDelete removes the tail for good: a running executor is told the conversation moved, and the
+	// deleted rows' forks are cleaned up.
+	plainDelete truncateKind = iota
+	// regenerating removes the tail a new answer is about to replace: the send that follows wakes the
+	// executor itself, and the deleted rows keep the checkpoints their forks were made from.
+	regenerating
+)
+
 // truncateMessagesFrom deletes a message and every message after it in its thread, releasing the
 // snapshots they pinned, cleaning up orphan forks and clearing the replay buffer. No caller may state a
 // subset of those steps.
-//
-// regenerate says the thread is about to be answered again, so the executor re-syncs and fork cleanup is
-// skipped.
-func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID string, msg *types.TaskMessage, regenerate bool) error {
+func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID string, msg *types.TaskMessage, kind truncateKind) error {
 	// Deleting the conversation rewinds the files, which is the same rewrite a thread switch performs, so this
 	// holds the worktree lock for all of it. The diff broadcast at the end goes out under the same lock.
 	unlockWorktree, ok := s.lockWorktreeWatched(ctx, projectID, taskID)
@@ -72,13 +81,13 @@ func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID str
 	s.releaseMessageSnapshots(taskID, deletedCheckpoints)
 	// Waking an idle executor would start an unwanted LLM call; a running one picks the change up before its
 	// next call anyway, so this only resets the loop detector.
-	if !regenerate && s.executor != nil && task.ExecutionState == types.ExecStateRunning {
+	if kind == plainDelete && s.executor != nil && task.ExecutionState == types.ExecStateRunning {
 		s.executor.NotifyContextChanged(taskID)
 	}
 	s.appStreamMgr.ClearTaskBuffer(projectID, taskID)
 	// Removing rows moved the conversation too.
 	s.appStreamMgr.DurableThrough(projectID, taskID)
-	if !regenerate && msg.Role != "summarization" {
+	if kind == plainDelete && msg.Role != "summarization" {
 		if err := s.cleanupDeletedMessageForks(task, msg.ThreadID, msg.ID, msgCreatedAt); err != nil {
 			return err
 		}
@@ -102,7 +111,7 @@ func (s *Server) rewindConversationForRow(projectID, taskID, messageID string) e
 	// bounds this by the server rather than by the turn that asked for it.
 	ctx, cancel := s.Detached()
 	defer cancel()
-	return s.truncateMessagesFrom(ctx, projectID, taskID, msg, false)
+	return s.truncateMessagesFrom(ctx, projectID, taskID, msg, plainDelete)
 }
 
 func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +161,11 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		if err := s.truncateMessagesFrom(r.Context(), projectID, taskID, msg, req.Regenerate); err != nil {
+		truncate := plainDelete
+		if req.Regenerate {
+			truncate = regenerating
+		}
+		if err := s.truncateMessagesFrom(r.Context(), projectID, taskID, msg, truncate); err != nil {
 			Fail(w, err, "delete messages", "message not found")
 			return
 		}

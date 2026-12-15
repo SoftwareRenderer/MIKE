@@ -202,9 +202,7 @@ Return ONLY the subtask ID (e.g. "frost-amber-quartz"), nothing else.`,
 
 // StartSubtask starts the executor for one subtask, inheriting the parent's LLM config and ensuring the
 // parent's branch. It does not move the parent or its siblings — the caller places the chain.
-// autostarted is true when the subtask runs on its parent's behalf, with no human present to answer
-// ask_question, and false when a user started this task and is waiting on it.
-func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, autostarted bool) error {
+func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, origin StartOrigin) error {
 	subtask, err := te.store.TaskByID(subtaskID)
 	if err != nil {
 		return fmt.Errorf("get subtask: %w", err)
@@ -260,7 +258,7 @@ func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, autostarted bo
 
 	te.appStreamMgr.BroadcastTaskUpdated(projectID, subtask)
 
-	return te.StartTask(projectID, subtaskID, autostarted)
+	return te.StartTask(projectID, subtaskID, origin)
 }
 
 // AutoStartNextSibling continues the autostart chain after a task finishes: it starts the subtasks
@@ -330,7 +328,7 @@ func (te *TaskExecutor) AutoStartNextSibling(projectID, finishedTaskID, parentTa
 		// All children are done: autostart the parent only if the user started it.
 		if parent.Status == types.StatusInProgress {
 			logging.For(logging.Startup).With(logging.TaskID, finishedTaskID).Infof("all children done, starting parent %s", parent.ID)
-			if err := te.StartTask(projectID, parent.ID, true); err != nil {
+			if err := te.StartTask(projectID, parent.ID, StartedByServer); err != nil {
 				logging.For(logging.Startup).With(logging.TaskID, finishedTaskID).Warnf("failed to start parent %s: %v", parent.ID, err)
 			} else {
 				started, _ := te.store.TaskByID(parent.ID)
@@ -395,7 +393,7 @@ func (te *TaskExecutor) startSubtasks(projectID string, parent *types.Task, ids 
 			logging.For(logging.Startup).With(logging.TaskID, id).Infof("no longer startable, skipping (parent=%s)", parent.ID)
 			continue
 		}
-		if err := te.StartSubtask(projectID, id, true); err != nil {
+		if err := te.StartSubtask(projectID, id, StartedByServer); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}

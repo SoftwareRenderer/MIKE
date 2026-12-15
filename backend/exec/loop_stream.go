@@ -311,7 +311,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 				lc.messages = append(lc.messages, userMessageToChatMessage(qm))
 			}
 			if qm.ModelName != "" {
-				switched := te.applyModelSwitch(lc.mc, setup.task, setup.projectID, qm.ServerURL, qm.ModelName, true, false, lc.silence)
+				switched := te.applyModelSwitch(lc.mc, setup.task, setup.projectID, qm.ServerURL, qm.ModelName, switchFromMessage, lc.silence)
 				lc.client = switched.client
 				lc.providerName = switched.providerName
 			}

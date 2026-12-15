@@ -156,5 +156,5 @@ func (m *mergeOrchestrator) runPush(projectID, projectPath, taskBranch string) (
 // the remote, and the base branch still holds whatever it held.
 func (m *mergeOrchestrator) logPushComplete(taskID, threadID, taskBranch string) {
 	m.persistAndBroadcastMergeMessage(taskID, threadID,
-		fmt.Sprintf("Branch %s pushed to %s", taskBranch, git.RemoteName), "Pushed", false)
+		fmt.Sprintf("Branch %s pushed to %s", taskBranch, git.RemoteName), "Pushed")
 }

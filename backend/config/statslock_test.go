@@ -8,7 +8,7 @@ import (
 func statResetLockedStore(t *testing.T) *ConfigStore {
 	t.Helper()
 	_, db := testConfigStoreWithStore(t)
-	return NewConfigStore(db, "", "test", sharedSecretBox(), false, true)
+	return NewConfigStore(db, "", "test", sharedSecretBox(), Restrictions{StatReset: true})
 }
 
 // The flag rides the config view, because that is where the UI learns to hide the reset.

@@ -13,10 +13,13 @@ import (
 // it.
 func TestBuildToolResultEvent_Interrupted(t *testing.T) {
 	t.Parallel()
-	interrupted := buildToolResultEvent("call_i", "bash", interruptedToolResult, false, true, 12,
-		map[string]any{"command": "sleep 120"},
-		`{"command":"sleep 120"}`,
-		"", false, true, "msg-i")
+	interrupted := buildToolResultEvent(toolResultFrame{
+		toolID: "call_i", toolName: "bash", result: interruptedToolResult,
+		interrupted: true, duration: 12,
+		args:     map[string]any{"command": "sleep 120"},
+		rawArgs:  `{"command":"sleep 120"}`,
+		streamed: true, messageID: "msg-i",
+	})
 	if interrupted["interrupted"] != true {
 		t.Errorf("interrupted = %v, want true", interrupted["interrupted"])
 	}
@@ -24,10 +27,11 @@ func TestBuildToolResultEvent_Interrupted(t *testing.T) {
 		t.Error("an interrupted call is not a successful one")
 	}
 
-	settled := buildToolResultEvent("call_ok", "bash", "done", true, false, 12,
-		map[string]any{"command": "true"},
-		`{"command":"true"}`,
-		"", false, false, "msg-ok")
+	settled := buildToolResultEvent(toolResultFrame{
+		toolID: "call_ok", toolName: "bash", result: "done", success: true, duration: 12,
+		args:    map[string]any{"command": "true"},
+		rawArgs: `{"command":"true"}`, messageID: "msg-ok",
+	})
 	if settled["interrupted"] != false {
 		t.Errorf("interrupted = %v, want false: the key is always present so the frame shape is stable",
 			settled["interrupted"])
@@ -136,8 +140,11 @@ func TestBuildToolResultEvent_Frame(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			toolID := "call_" + strings.ReplaceAll(tc.name, " ", "_")
-			data := buildToolResultEvent(toolID, tc.toolName, tc.result, tc.success, false, tc.duration,
-				tc.args, tc.rawArgs, tc.path, tc.sandbox, tc.streamed, tc.messageID)
+			data := buildToolResultEvent(toolResultFrame{
+				toolID: toolID, toolName: tc.toolName, result: tc.result, success: tc.success,
+				duration: tc.duration, args: tc.args, rawArgs: tc.rawArgs, path: tc.path,
+				sandbox: tc.sandbox, streamed: tc.streamed, messageID: tc.messageID,
+			})
 
 			if data["tool_id"] != toolID {
 				t.Errorf("tool_id = %v, want %v", data["tool_id"], toolID)

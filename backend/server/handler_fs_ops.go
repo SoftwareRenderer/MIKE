@@ -51,8 +51,16 @@ type fsOpsResponse struct {
 	Failed []fsOpsItem `json:"failed"`
 }
 
-func (r *fsOpsResponse) addDone(from, to string, renamed bool) {
-	r.Done = append(r.Done, fsOpsItem{From: from, To: to, Renamed: renamed})
+// addDone records one item that landed. to is where it ended up, and empty for an operation with no
+// destination — a delete, or a move into the folder the path already sits in.
+func (r *fsOpsResponse) addDone(from, to string) {
+	r.Done = append(r.Done, fsOpsItem{From: from, To: to})
+}
+
+// addRenamed records an item that landed in to under a name the destination folder chose, because the
+// asked name was taken there.
+func (r *fsOpsResponse) addRenamed(from, to string) {
+	r.Done = append(r.Done, fsOpsItem{From: from, To: to, Renamed: true})
 }
 
 func (r *fsOpsResponse) addFailure(from, op string, err error) {
@@ -113,8 +121,20 @@ func (s *Server) fsSourceScope(w http.ResponseWriter, req fsOpsRequest, into fsS
 	return s.fsScopeForTask(w, project, req.FromTask)
 }
 
+// decodeFSOpsDeleteBatch decodes a delete: paths alone, read from and written into the request's own tree.
+func (s *Server) decodeFSOpsDeleteBatch(w http.ResponseWriter, r *http.Request) (fsOpsBatch, bool) {
+	return s.decodeFSOpsBatch(w, r, false, false)
+}
+
+// decodeFSOpsPasteBatch decodes a copy or a move: a destination is required, and the paths may come from
+// another tree.
+func (s *Server) decodeFSOpsPasteBatch(w http.ResponseWriter, r *http.Request) (fsOpsBatch, bool) {
+	return s.decodeFSOpsBatch(w, r, true, true)
+}
+
 // decodeFSOpsBatch decodes a batch and resolves every path against its own scope's jail before any of them
-// is touched. allowFrom is set by the operations that read and write different trees.
+// is touched. The two flags say what the endpoint's own verb requires of the body; the named entry points
+// above are the only ones that pick them.
 func (s *Server) decodeFSOpsBatch(w http.ResponseWriter, r *http.Request, needDest, allowFrom bool) (fsOpsBatch, bool) {
 	var req fsOpsRequest
 	if !httputil.DecodeJSON(w, r, &req) {
@@ -193,7 +213,7 @@ func (s *Server) decodeFSOpsBatch(w http.ResponseWriter, r *http.Request, needDe
 
 // handleFSDelete removes every path it is given, a folder together with everything under it.
 func (s *Server) handleFSDelete(w http.ResponseWriter, r *http.Request) {
-	batch, ok := s.decodeFSOpsBatch(w, r, false, false)
+	batch, ok := s.decodeFSOpsDeleteBatch(w, r)
 	if !ok {
 		return
 	}
@@ -209,30 +229,38 @@ func (s *Server) handleFSDelete(w http.ResponseWriter, r *http.Request) {
 			res.addFailure(p.asked, "delete", err)
 			continue
 		}
-		res.addDone(p.asked, "", false)
+		res.addDone(p.asked, "")
 	}
 	JSONResponse(w, http.StatusOK, res)
 }
 
+// pasteMode is which half of the paste a request asked for.
+type pasteMode int
+
+const (
+	pasteCopy pasteMode = iota // the sources stay where they are
+	pasteMove                  // the destination takes them away
+)
+
 // handleFSCopyPaths copies every path it is given into the destination folder.
 func (s *Server) handleFSCopyPaths(w http.ResponseWriter, r *http.Request) {
-	s.fsOpsPaste(w, r, false)
+	s.fsOpsPaste(w, r, pasteCopy)
 }
 
 // handleFSMovePaths moves every path it is given into the destination folder.
 func (s *Server) handleFSMovePaths(w http.ResponseWriter, r *http.Request) {
-	s.fsOpsPaste(w, r, true)
+	s.fsOpsPaste(w, r, pasteMove)
 }
 
 // fsOpsPaste is the paste. A name the destination already has is neither an error nor an overwrite:
 // the item lands as `name copy`, `name copy2`, … and the answer says which.
-func (s *Server) fsOpsPaste(w http.ResponseWriter, r *http.Request, moveAll bool) {
-	batch, ok := s.decodeFSOpsBatch(w, r, true, true)
+func (s *Server) fsOpsPaste(w http.ResponseWriter, r *http.Request, mode pasteMode) {
+	batch, ok := s.decodeFSOpsPasteBatch(w, r)
 	if !ok {
 		return
 	}
 	op, run := "copy", fsutil.CopyTree
-	if moveAll {
+	if mode == pasteMove {
 		op = "move"
 		if batch.sameTree {
 			run = func(src, dst string) error { return fsutil.MovePath(src, dst, batch.protected) }
@@ -248,8 +276,8 @@ func (s *Server) fsOpsPaste(w http.ResponseWriter, r *http.Request, moveAll bool
 		}
 		// Moving a file into the folder it is already in does nothing. Copying it there makes a
 		// duplicate, so only the move stops here.
-		if moveAll && filepath.Dir(p.target.path) == batch.dest.target.path {
-			res.addDone(p.asked, "", false)
+		if mode == pasteMove && filepath.Dir(p.target.path) == batch.dest.target.path {
+			res.addDone(p.asked, "")
 			continue
 		}
 		finalName, renamed, err := fsutil.UniqueName(batch.dest.target.path, filepath.Base(p.target.path))
@@ -261,7 +289,12 @@ func (s *Server) fsOpsPaste(w http.ResponseWriter, r *http.Request, moveAll bool
 			res.addFailure(p.asked, op, err)
 			continue
 		}
-		res.addDone(p.asked, path.Join(batch.dest.asked, finalName), renamed)
+		placed := path.Join(batch.dest.asked, finalName)
+		if renamed {
+			res.addRenamed(p.asked, placed)
+		} else {
+			res.addDone(p.asked, placed)
+		}
 	}
 	JSONResponse(w, http.StatusOK, res)
 }

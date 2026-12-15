@@ -98,9 +98,8 @@ func (s *Server) truncateForReplace(ctx context.Context, w http.ResponseWriter, 
 		Fail(w, errReplacedElsewhere, "replace message", errReplacedElsewhere.Error())
 		return false
 	}
-	// Not a regenerate: a new message is arriving, so the executor is woken and the forks whose checkpoint
-	// rows are being deleted are cleaned up.
-	if err := s.truncateMessagesFrom(ctx, projectID, taskID, msg, false); err != nil {
+	// A new message is arriving to replace this one, so this is no different from any other delete.
+	if err := s.truncateMessagesFrom(ctx, projectID, taskID, msg, plainDelete); err != nil {
 		Fail(w, err, "delete messages", "message not found")
 		return false
 	}

@@ -81,7 +81,7 @@ func TestPrepareTaskExecution_SubtaskCreatesParentBranch(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, subtaskID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
 	}
@@ -642,7 +642,7 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 	te.store.CreateTask(subtask)
 
 	// Preparing the subtask creates the parent's branch.
-	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, subtaskID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
 	}
@@ -685,7 +685,7 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 		t.Error("subtask file should NOT be on master yet")
 	}
 
-	parentSetup, err := te.prepareTaskExecution(projectID, parentID, "", "", true)
+	parentSetup, err := te.prepareClaimedExecution(projectID, parentID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution for parent failed: %v", err)
 	}
@@ -753,7 +753,7 @@ func TestMergeBranch_ConflictDetection(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, subtaskID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
 	}
@@ -1008,7 +1008,7 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 		t.Fatalf("UpdateTask failed: %v", err)
 	}
 
-	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, subtaskID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
 	}

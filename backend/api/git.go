@@ -1327,14 +1327,14 @@ func (h *GitHandler) HandleProjectRevertBlocksUndo(w http.ResponseWriter, r *htt
 	// Checked whole before anything is written, so an Undo that cannot land leaves the tree where the revert
 	// left it.
 	for _, step := range entry.steps {
-		if err := applyReverted(project.Path, step.patch, step.cached, false, true); err != nil {
+		if err := applyReverted(project.Path, step.patch, applyPatch{Cached: step.cached, Check: true}); err != nil {
 			logging.For(logging.Git).Warnf("git revert undo refused %s: %v", entry.path, err)
 			httputil.JSONError(w, http.StatusConflict, "That change cannot be put back — the file has changed since.")
 			return
 		}
 	}
 	for _, step := range entry.steps {
-		if err := applyReverted(project.Path, step.patch, step.cached, false, false); err != nil {
+		if err := applyReverted(project.Path, step.patch, applyPatch{Cached: step.cached}); err != nil {
 			logging.For(logging.Git).Errorf("git revert undo failed %s: %v", entry.path, err)
 			httputil.Fault(w, "git revert undo", err)
 			return

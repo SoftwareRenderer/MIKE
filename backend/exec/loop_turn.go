@@ -110,7 +110,7 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 	// Auto-commit file changes as a checkpoint.
 	te.createCheckpoint(setup.ctx, setup.projectID, setup.task.ID, assistantMsgID)
 
-	te.summarize.maybeAutoSummarize(setup, lc, activeModel, true)
+	te.summarize.maybeAutoSummarize(setup, lc, activeModel, nextCallProceeds)
 
 	// The turn continues into another LLM call with the tool results; it does not fall through to the
 	// blocking select.
@@ -232,7 +232,12 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 		toolDuration := time.Since(toolStart).Milliseconds()
 		result = toolResultText(result)
 		isSandboxed := (lc.sandboxEnabled && isSandboxableTool(tc.Function.Name)) || isLSPTool(tc.Function.Name)
-		te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolResult, Data: buildToolResultEvent(tc.ID, tc.Function.Name, result, success, wasInterrupted, toolDuration, args, tc.Function.Arguments, extractPathFromArgs(tc.Function.Arguments), isSandboxed, streamed, toolCallMsgID)})
+		te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolResult, Data: buildToolResultEvent(toolResultFrame{
+			toolID: tc.ID, toolName: tc.Function.Name, result: result, success: success,
+			interrupted: wasInterrupted, duration: toolDuration, args: args,
+			rawArgs: tc.Function.Arguments, path: extractPathFromArgs(tc.Function.Arguments),
+			sandbox: isSandboxed, streamed: streamed, messageID: toolCallMsgID,
+		})})
 		toolResults = append(toolResults, toolResult{toolCallID: tc.ID, output: result, messageID: toolCallMsgID, args: args, rawArgs: tc.Function.Arguments, success: success, duration: toolDuration, mcpAsk: ask})
 
 		// Update tool_call message with result after execution completes.
@@ -333,7 +338,10 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 						te.rowsDurable(setup.projectID, setup.task.ID)
 					}
 					// Re-broadcast so the UI shows the answer in place.
-					te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolResult, Data: buildToolResultEvent(tr.toolCallID, name, tr.output, tr.success, false, tr.duration, tr.args, tr.rawArgs, "", false, false, tr.messageID)})
+					te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolResult, Data: buildToolResultEvent(toolResultFrame{
+						toolID: tr.toolCallID, toolName: name, result: tr.output, success: tr.success,
+						duration: tr.duration, args: tr.args, rawArgs: tr.rawArgs, messageID: tr.messageID,
+					})})
 				}
 				autoAnswered = !unanswered
 				logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Infof("auto-answered %d question(s) from parent context", len(answers))
@@ -576,7 +584,7 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 	// Auto-summarize runs right after the message completes, without waiting for the task transition. The
 	// task goes idle here (the context is not fed back to the LLM), so no "Proceed" is injected — a queued
 	// real user message supersedes it.
-	te.summarize.maybeAutoSummarize(setup, lc, activeModel, false)
+	te.summarize.maybeAutoSummarize(setup, lc, activeModel, compactionOnly)
 
 	select {
 	case um := <-setup.userMsgChan:
@@ -654,7 +662,7 @@ func (te *TaskExecutor) finalizeReasoningTurn(setup *taskExecSetup, lc *loopCont
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Reasoning-only response, requesting action"))
 
 	// The reasoning turn goes on to another call, so the auto triggers run before it.
-	te.summarize.maybeAutoSummarize(setup, lc, activeModel, true)
+	te.summarize.maybeAutoSummarize(setup, lc, activeModel, nextCallProceeds)
 
 	return turnNextLLMCall
 }

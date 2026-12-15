@@ -261,14 +261,23 @@ func (ps *previewStore) delete(token string) {
 	delete(ps.docs, token)
 }
 
+// navKind is which page a committed navigation served — see previewNavRecord's isDoc, the field the
+// browser reads back.
+type navKind int
+
+const (
+	navDoc         navKind = iota // the doc's own content, by dir URL or self-reference
+	navSiblingPage                // a sibling page the doc navigated to, served under the doc's CSP
+)
+
 // recordNav notes a committed page load. Only the success paths reach it, so a record always says
 // the response committed.
-func (ps *previewStore) recordNav(token, rel string, isDoc bool) {
+func (ps *previewStore) recordNav(token, rel string, kind navKind) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	if doc, exists := ps.docs[token]; exists {
 		doc.navSeq++
-		doc.lastNav = previewNavRecord{path: rel, isDoc: isDoc}
+		doc.lastNav = previewNavRecord{path: rel, isDoc: kind == navDoc}
 	}
 }
 
@@ -440,7 +449,7 @@ func (s *Server) HandlePreviewGet(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, doc.content)
 		}
 		if isDocNav() {
-			s.previewStore.recordNav(token, rel, true)
+			s.previewStore.recordNav(token, rel, navDoc)
 		}
 	}
 
@@ -535,7 +544,7 @@ func (s *Server) HandlePreviewGet(w http.ResponseWriter, r *http.Request) {
 		// otherwise the posture could be skipped by linking to a sibling .html.
 		w.Header().Set("Content-Security-Policy", previewDocCSP(doc))
 		if isDocNav() {
-			s.previewStore.recordNav(token, rel, false)
+			s.previewStore.recordNav(token, rel, navSiblingPage)
 		}
 	}
 	w.WriteHeader(http.StatusOK)

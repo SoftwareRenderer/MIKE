@@ -306,7 +306,7 @@ func TestStartTaskAssistantLastSettleIdle(t *testing.T) {
 		}
 	}
 
-	if err := te.StartTask(projectID, task.ID, false); err != nil {
+	if err := te.StartTask(projectID, task.ID, StartedByPerson); err != nil {
 		t.Fatalf("StartTask: %v", err)
 	}
 

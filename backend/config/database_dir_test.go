@@ -16,7 +16,7 @@ func TestDatabaseDirNamesTheDirectoryHoldingTheDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create test store: %v", err)
 	}
-	cs := NewConfigStore(db, filepath.Join(dir, "kanban.db"), "test", sharedSecretBox(), false, false)
+	cs := NewConfigStore(db, filepath.Join(dir, "kanban.db"), "test", sharedSecretBox(), Restrictions{})
 
 	got := cs.DatabaseDir()
 	if got != dir {

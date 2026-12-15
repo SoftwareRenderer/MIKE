@@ -120,14 +120,14 @@ func contextTokensUsed(lc *loopContext) int {
 	return conversationTokens(buildLLMContext(lc.messages))
 }
 
-// summarizeContext produces the rolling summary and never modifies the messages slice. interrupted says the
-// run was cut off by the context limit, which is what makes the summary say where the work stopped.
-func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, taskID string, messages []types.ChatMessage, serverURL, modelName, previousSummary string, interrupted bool) (summarizeResult, error) {
+// summarizeContext produces the rolling summary and never modifies the messages slice. cut is what the
+// summary is written to say about where the work stopped — see summarizeCut.
+func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, taskID string, messages []types.ChatMessage, serverURL, modelName, previousSummary string, cut summarizeCut) (summarizeResult, error) {
 	chatHistory := formatChatHistory(buildLLMContext(messages), previousSummary != "")
 	systemPrompt, userPrompt, err := prompts.RenderSummarizePrompt(prompts.SummarizeData{
 		ChatHistory:     chatHistory,
 		PreviousSummary: previousSummary,
-		Interrupted:     interrupted,
+		Interrupted:     cut == cutByContextLimit,
 	})
 	if err != nil {
 		return summarizeResult{}, fmt.Errorf("load summarize prompt: %w", err)
@@ -371,11 +371,24 @@ func (s *summarizeOrchestrator) recordSummary(projectID, taskID, threadID, model
 	return createdAt
 }
 
-// setSummarizing is the only writer of tasks.summarizing. A refused write is logged, not discarded: the
+// setSummarizing marks the row's summarizing flag and publishes the caller's copy of the row. It is the
+// writer of tasks.summarizing through writeSummarizing; a caller whose copy may have moved under it
+// reads it back first with publishStoredSummarizing.
+func setSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, projectID string, task *types.Task, on bool) *types.Task {
+	return writeSummarizing(st, appStreamMgr, projectID, task, on, false)
+}
+
+// publishStoredSummarizing clears the flag and publishes the row as stored now rather than the caller's
+// copy, which a compaction may have rewritten mid-flight.
+func publishStoredSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, projectID string, task *types.Task) *types.Task {
+	return writeSummarizing(st, appStreamMgr, projectID, task, false, true)
+}
+
+// writeSummarizing is the only writer of tasks.summarizing. A refused write is logged, not discarded: the
 // board and the turn gates keep reading the column, so the log is the only place that says why the flag
 // stayed set. reloadRow publishes the row as it stands now instead of the caller's stale copy; the
 // published row is returned, so that caller can keep its reference on it.
-func setSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, projectID string, task *types.Task, on, reloadRow bool) *types.Task {
+func writeSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, projectID string, task *types.Task, on, reloadRow bool) *types.Task {
 	task.Summarizing = on
 	if err := st.SetTaskSummarizing(task.ID, on); err != nil {
 		logging.For(logging.Summarize).With(logging.TaskID, task.ID).Warnf("summarizing flag not persisted (on=%t): %v", on, err)
@@ -391,6 +404,25 @@ func setSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, proj
 	return published
 }
 
+// summarizeCut is why a conversation is being compacted, which is what the summary is written to say.
+type summarizeCut int
+
+const (
+	// cutByContextLimit says the limit ended the run: the summary names where the work stopped.
+	cutByContextLimit summarizeCut = iota
+	// conversationIntact says nothing was cut off — a compaction asked for by name.
+	conversationIntact
+)
+
+// proceedRow is whether another model call follows this summarization in the same turn. The persisted
+// "Proceed" user row answers the summary for that call; a compaction nobody continues must not write one.
+type proceedRow int
+
+const (
+	nextCallProceeds proceedRow = iota
+	compactionOnly
+)
+
 // applySummarization summarizes, persists the summary, installs it in the system prompt and
 // broadcasts the event. It returns the conversation for the next call, the installed summary and the
 // instant of its marker row. A failed summarization leaves the messages untouched and answers with an
@@ -399,7 +431,7 @@ func setSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, proj
 // The summary row is persisted before anything is published, so a restart at any point resumes
 // with it. The prompt is rewritten in place rather than rebuilt from the DB, because the
 // in-memory conversation is a superset of the persisted one.
-func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx context.Context, messages []types.ChatMessage, serverURL, modelName string, resultCh chan error, interrupted bool) ([]types.ChatMessage, string, time.Time) {
+func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx context.Context, messages []types.ChatMessage, serverURL, modelName string, resultCh chan error, cut summarizeCut) ([]types.ChatMessage, string, time.Time) {
 	task := setup.task
 	taskID := setup.task.ID
 	projectID := setup.projectID
@@ -409,12 +441,12 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 	// `task.UpdatedAt`: that column stores whole seconds while a message row stores nanoseconds, so the
 	// value lands before the turn being cut and moves that turn below the marker.
 	started := time.Now().UTC()
-	setSummarizing(s.store, s.appStreamMgr, projectID, task, true, false)
+	setSummarizing(s.store, s.appStreamMgr, projectID, task, true)
 
 	clearFlag := func() {
 		// Clear the caller's reference too: `task` may have been reloaded below.
 		origTask.Summarizing = false
-		setSummarizing(s.store, s.appStreamMgr, projectID, task, false, false)
+		setSummarizing(s.store, s.appStreamMgr, projectID, task, false)
 	}
 
 	prevSummary := extractPrevSummary(messages)
@@ -423,7 +455,7 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 		serverURL = utilURL
 		modelName = utilModel
 	}
-	sumResult, err := s.summarizeContext(ctx, taskID, messages, serverURL, modelName, prevSummary, interrupted)
+	sumResult, err := s.summarizeContext(ctx, taskID, messages, serverURL, modelName, prevSummary, cut)
 	if err != nil {
 		logging.For(logging.Summarize).With(logging.TaskID, taskID).Warnf("summarization failed: %v", err)
 		clearFlag()
@@ -452,21 +484,20 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 }
 
 // maybeAutoSummarize summarizes when usage crosses the threshold. It runs right after an assistant message
-// is appended, so it acts on the crossing rather than when the task goes idle. With injectProceed it appends
-// a persisted "Proceed" user message for the next call.
-func (s *summarizeOrchestrator) maybeAutoSummarize(setup *taskExecSetup, lc *loopContext, activeModel string, injectProceed bool) {
+// is appended, so it acts on the crossing rather than when the task goes idle.
+func (s *summarizeOrchestrator) maybeAutoSummarize(setup *taskExecSetup, lc *loopContext, activeModel string, proceed proceedRow) {
 	if lc.contextWindow == nil {
 		return
 	}
 	if !shouldSummarize(contextTokensUsed(lc), *lc.contextWindow, s.configStore.AutoSummarizeThreshold()) {
 		return
 	}
-	s.summarizeNow(setup, lc, activeModel, injectProceed)
+	s.summarizeNow(setup, lc, activeModel, proceed)
 }
 
 // summarizeNow compacts the conversation and installs the summary for the loop's next call. Both triggers
 // come here, and neither gets a second summary out of a conversation that has not grown.
-func (s *summarizeOrchestrator) summarizeNow(setup *taskExecSetup, lc *loopContext, activeModel string, injectProceed bool) {
+func (s *summarizeOrchestrator) summarizeNow(setup *taskExecSetup, lc *loopContext, activeModel string, proceed proceedRow) {
 	if len(lc.messages) == lc.summarizedAtLen {
 		return
 	}
@@ -475,13 +506,13 @@ func (s *summarizeOrchestrator) summarizeNow(setup *taskExecSetup, lc *loopConte
 	// Summarization goes to the task's CURRENT provider — lc.mc follows mid-run switches, setup.serverURL
 	// does not.
 	serverURL, _ := lc.mc.get()
-	messages, summary, markerAt := s.applySummarization(setup, setup.ctx, lc.messages, serverURL, activeModel, nil, true)
+	messages, summary, markerAt := s.applySummarization(setup, setup.ctx, lc.messages, serverURL, activeModel, nil, cutByContextLimit)
 	if summary != "" {
 		lc.messages = messages
 		// The note belongs to the compaction, so it carries the marker's instant. Anything that arrived
 		// while the summary was being answered lands after both, and never between them.
 		s.injectAdvisory(setup, lc, advisory{kind: advisoryContextCut, text: cutNote, at: markerAt})
-		if injectProceed {
+		if proceed == nextCallProceeds {
 			s.injectProceedMessage(setup, lc)
 		}
 		// The Proceed instruction belongs to what this summarization left behind.
@@ -530,19 +561,19 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 	if task.Summarizing {
 		logging.For(logging.Summarize).With(logging.TaskID, taskID).Infof("cancelling in-progress summarization")
 		s.cancelSummarize(taskID)
-		setSummarizing(s.store, s.appStreamMgr, projectID, task, false, false)
+		setSummarizing(s.store, s.appStreamMgr, projectID, task, false)
 		httputil.JSONResponse(w, http.StatusOK, map[string]any{"status": "cancelled"})
 		return
 	}
 
 	// Set summarizing flag so the UI survives refresh and ForwardUserMessage blocks lazy-start.
-	setSummarizing(s.store, s.appStreamMgr, projectID, task, true, false)
+	setSummarizing(s.store, s.appStreamMgr, projectID, task, true)
 
 	state := s.runningState(taskID)
 
 	if state != nil {
 		defer func() {
-			task = setSummarizing(s.store, s.appStreamMgr, projectID, task, false, true)
+			task = publishStoredSummarizing(s.store, s.appStreamMgr, projectID, task)
 		}()
 		// A background context: the summarize must survive the browser going away. A newer
 		// request or the timeout cancels it.
@@ -606,7 +637,7 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		}()
 
 		clearFlag := func() {
-			task = setSummarizing(s.store, s.appStreamMgr, projectID, task, false, true)
+			task = publishStoredSummarizing(s.store, s.appStreamMgr, projectID, task)
 		}
 
 		taskMsgs, _ := s.store.TaskMessages(task.ID, task.CurrentThreadID)
@@ -618,7 +649,7 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		previousSummary := extractPrevSummary(messages)
 
 		serverURL, modelName, _ := s.utilityTarget(task)
-		sumResult, err := s.summarizeContext(ctx, taskID, messages, serverURL, modelName, previousSummary, false)
+		sumResult, err := s.summarizeContext(ctx, taskID, messages, serverURL, modelName, previousSummary, conversationIntact)
 		if err != nil {
 			logging.For(logging.Summarize).With(logging.TaskID, taskID).Warnf("manual summarization failed: %v", err)
 			clearFlag()

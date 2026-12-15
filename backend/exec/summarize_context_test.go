@@ -113,7 +113,7 @@ func TestMaybeAutoSummarize_SummaryReachesLLMContext(t *testing.T) {
 	chdirRepoRoot(t)
 	te, setup, lc, _ := summarizeSetup(t, "SUMMARY-ONE: build the widget")
 
-	te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	if !strings.Contains(lc.messages[0].Content, "SUMMARY-ONE") {
 		t.Fatalf("system message does not embed the new summary:\n%s", lc.messages[0].Content)
@@ -152,7 +152,7 @@ func TestMaybeAutoSummarize_RestartResumesWithSameSummary(t *testing.T) {
 	chdirRepoRoot(t)
 	te, setup, lc, proj := summarizeSetup(t, "SUMMARY-PERSISTED")
 
-	te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	rows, err := te.store.TaskMessages(setup.task.ID, "thread-1")
 	if err != nil {
@@ -545,15 +545,15 @@ func TestMaybeAutoSummarize(t *testing.T) {
 	chdirToRepoRoot(t)
 
 	for _, tc := range []struct {
-		name          string
-		promptTokens  int
-		injectProceed bool
-		wantSummary   bool
-		wantProceed   bool
+		name         string
+		promptTokens int
+		proceed      proceedRow
+		wantSummary  bool
+		wantProceed  bool
 	}{
-		{"below the threshold nothing happens", 5000, false, false, false},
-		{"above the threshold, not fed back", 9200, false, true, false},
-		{"above the threshold, fed back to the loop", 9200, true, true, true},
+		{"below the threshold nothing happens", 5000, compactionOnly, false, false},
+		{"above the threshold, not fed back", 9200, compactionOnly, true, false},
+		{"above the threshold, fed back to the loop", 9200, nextCallProceeds, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			te := newTestExecutor(t)
@@ -565,7 +565,7 @@ func TestMaybeAutoSummarize(t *testing.T) {
 			defer server.Close()
 
 			now := time.Now().UTC()
-			taskID := "sum-" + fmt.Sprint(tc.promptTokens) + "-" + fmt.Sprint(tc.injectProceed)
+			taskID := "sum-" + fmt.Sprint(tc.promptTokens) + "-" + fmt.Sprint(tc.proceed)
 			task := &types.Task{
 				ID:              taskID,
 				ProjectID:       proj.ID,
@@ -599,7 +599,7 @@ func TestMaybeAutoSummarize(t *testing.T) {
 				modelName: "test-model",
 			}
 
-			te.summarize.maybeAutoSummarize(setup, lc, "test-model", tc.injectProceed)
+			te.summarize.maybeAutoSummarize(setup, lc, "test-model", tc.proceed)
 
 			summaryIdx, proceedIdx, proceedStored := -1, -1, false
 			for i, m := range lc.messages {

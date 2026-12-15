@@ -777,7 +777,7 @@ func buildContextReplay(messages []types.TaskMessage) string {
 // sendAgentStreamEvent forwards an agent event to the client.
 func (te *TaskExecutor) sendAgentStreamEvent(projectID, taskID string, event types.StreamEvent) {
 	if data, ok := event.Data.(map[string]string); ok && event.Type == types.WSTypeError {
-		te.persistAndSendError(taskID, data["message"], data["code"], false)
+		te.persistAndSendError(taskID, data["message"], data["code"])
 		return
 	}
 	te.appStreamMgr.SendTaskEvent(projectID, taskID, event)

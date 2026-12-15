@@ -141,7 +141,7 @@ func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext
 		return llmMessages
 	}
 	if cause == causeHistory {
-		te.summarize.summarizeNow(setup, lc, activeModel, true)
+		te.summarize.summarizeNow(setup, lc, activeModel, nextCallProceeds)
 		llmMessages = buildLLMContext(lc.messages)
 		extra = 0
 	}

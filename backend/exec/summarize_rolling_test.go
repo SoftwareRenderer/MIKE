@@ -140,7 +140,7 @@ func TestSummarizeContext_UsesCompressedHistoryOnly(t *testing.T) {
 		{Role: "assistant", Content: "SECOND-WORK-UNIQUETOKEN"},
 	}
 
-	if _, err := te.summarize.summarizeContext(t.Context(), "", messages, llm.server.URL, "test-model", extractPrevSummary(messages), false); err != nil {
+	if _, err := te.summarize.summarizeContext(t.Context(), "", messages, llm.server.URL, "test-model", extractPrevSummary(messages), conversationIntact); err != nil {
 		t.Fatalf("summarize: %v", err)
 	}
 
@@ -169,7 +169,7 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 		types.ChatMessage{Role: "assistant", Content: "ROUND-ONE-WORK-UNIQUETOKEN"},
 	)
 
-	te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	first := llm.last(t)
 	mustContain(t, first, "first pass", "ROUND-ONE-REQUEST-UNIQUETOKEN")
@@ -213,7 +213,7 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 		}
 	}
 
-	te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	if len(llm.requests()) != 2 {
 		t.Fatalf("expected two summarization calls, got %d", len(llm.requests()))

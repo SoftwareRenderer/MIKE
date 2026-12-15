@@ -113,7 +113,7 @@ func MessageBodyBytes(fileLimitBytes int64) int64 {
 //
 // It checks nothing else: the verb and the required fields stay with the handler.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	return decodeJSON(w, r, v, MaxRequestBodyBytes, false)
+	return decodeJSON(w, r, v, MaxRequestBodyBytes)
 }
 
 // messageBodyCeiling is the one message ceiling this process enforces.
@@ -134,33 +134,42 @@ func MessageBodyLimit() int64 {
 // DecodeMessageJSON is DecodeJSON at MessageBodyLimit, for the routes that carry a
 // person's message. A route may not pick its own bound.
 func DecodeMessageJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	return decodeJSON(w, r, v, MessageBodyLimit(), false)
+	return decodeJSON(w, r, v, MessageBodyLimit())
 }
 
 // DecodeJSONOrEmpty is DecodeJSON for a route whose fields are all optional: a request
 // with no body carries no fields, so `v` is left as the handler built it. A body that
-// is present and is not JSON still gets the 400 DecodeJSON gives.
+// is present and is not JSON still gets the 400 DecodeJSON gives. The bytes decide which
+// of the two it was: a body that never arrived and one that stopped half way through a
+// value both arrive as io.ErrUnexpectedEOF, so only their length tells them apart.
 func DecodeJSONOrEmpty(w http.ResponseWriter, r *http.Request, v any) bool {
-	return decodeJSON(w, r, v, MaxRequestBodyBytes, true)
+	raw, ok := readBody(w, r, MaxRequestBodyBytes)
+	if !ok {
+		return false
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return true
+	}
+	return decodeBody(w, raw, v)
 }
 
 // decodeJSON is DecodeJSON with the limit injected, so the 413 path is testable without
-// building a 32 MB body. The body is read before it is decoded because the reader
-// cannot tell the two failures apart: a body that never arrived and one that stopped
-// half way through a value both arrive as io.ErrUnexpectedEOF. `emptyOK` means "no
-// body", not "unreadable body", so the bytes decide.
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, emptyOK bool) bool {
+// building a 32 MB body. A route whose fields are optional reads through DecodeJSONOrEmpty
+// instead, which is where "no body" is an answer rather than a 400.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	raw, ok := readBody(w, r, limit)
 	if !ok {
 		return false
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		if emptyOK {
-			return true
-		}
 		JSONError(w, http.StatusBadRequest, "invalid request body")
 		return false
 	}
+	return decodeBody(w, raw, v)
+}
+
+// decodeBody answers the one 400 both decoders give: bytes arrived, and they are not JSON.
+func decodeBody(w http.ResponseWriter, raw []byte, v any) bool {
 	if err := json.Unmarshal(raw, v); err != nil {
 		JSONError(w, http.StatusBadRequest, "invalid request body")
 		return false

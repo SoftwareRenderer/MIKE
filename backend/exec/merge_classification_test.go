@@ -97,7 +97,7 @@ func TestParkedWorkRefusalSaysWhereTheStrandedWorkIs(t *testing.T) {
 	t.Parallel()
 
 	refused := &git.RestoreRefusedError{Hash: "0f1e2d3c4b5a", GitMessage: "could not restore untracked files from stash"}
-	err := parkedWorkRefusal("the project's checkout", "master", "mike-auto-merge-task-1", true,
+	err := parkedWorkRefusal("the project's checkout", "master", "mike-auto-merge-task-1", afterLanding,
 		fmt.Errorf("restore the stashed work: %w", refused))
 
 	if !errs.IsConflict(err) {
@@ -123,7 +123,7 @@ func TestParkedWorkRefusalListsConflictedFilesButStatesTheirCount(t *testing.T) 
 	for i := range 7 {
 		paths = append(paths, fmt.Sprintf("file%d.go", i))
 	}
-	err := parkedWorkRefusal("the project's checkout", "master", "mike-auto-merge-task-1", false,
+	err := parkedWorkRefusal("the project's checkout", "master", "mike-auto-merge-task-1", beforeLanding,
 		&git.PushConflictError{Paths: paths})
 
 	sentence := errs.Message(err)
