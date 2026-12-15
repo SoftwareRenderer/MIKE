@@ -38,9 +38,9 @@ const lspInitReplyTimeout = 5 * time.Second
 
 // LSPIdleTTL is how long a language server is kept after its last holder leaves. Killing it at the door
 // makes the next file open repay the whole cold load, and the container's build cache cannot shorten it for
-// a process that no longer exists. The container already survives this long
-// (extensions.ExtensionStopGracePeriod); the connection is what has to survive with it.
-const LSPIdleTTL = 15 * time.Minute
+// a process that no longer exists. The container already survives this long — the extension sandbox's
+// grace period — so this is that same window, named once: a connection never outlives the server inside it.
+const LSPIdleTTL = extensions.ExtensionStopGracePeriod
 
 // ExtensionLSPManager holds the LSP connections running in extension sandboxes, which the extension
 // system discovers.

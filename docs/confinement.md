@@ -184,7 +184,7 @@ projects too because the server process enforces them.
   writes: the walk is the refusal, and the running total is the bound against a tree a task is still writing
   into. A copy that fails removes what it wrote, so a refused copy leaves no half-tree behind. The request's own bound
   sits beside it: at most `maxFSOpsBatch` (100) paths, and the `name copy`, `name copy2` search stops at
-  `UniqueNameMaxTries` (200). Without them a paste of `node_modules` is unbounded work inside one HTTP request.
+  `uniqueNameMaxTries` (200). Without them a paste of `node_modules` is unbounded work inside one HTTP request.
 - **The one file route with no size refusal is the one that captures nothing.** `GET /api/fs/download`
   answers a folder with a tar.gz written straight to the response through one 32 KiB buffer, and the
   compression middleware passes it through. The tree's size decides how long that takes, not how much the

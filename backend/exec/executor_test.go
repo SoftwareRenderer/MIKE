@@ -408,7 +408,8 @@ func TestCommitAndMerge_SerializesPerProject(t *testing.T) {
 func TestGenerateBranchName(t *testing.T) {
 	t.Parallel()
 	const taskID = "frost-amber-quartz"
-	// A title that slugifies to more than types.BranchSlugMaxLen characters.
+	// A title long enough that its slug runs past types.MaxBranchName, the cap `SlugifyBranchName`
+	// applies.
 	longTitle := "Fix a very long bug description that exceeds the maximum allowed branch name length limit"
 
 	for _, tc := range []struct {

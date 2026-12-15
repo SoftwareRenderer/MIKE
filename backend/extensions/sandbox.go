@@ -25,9 +25,10 @@ const (
 	// of slowing it. The value is what gopls needs with a granted dependency directory; a peak measured
 	// without one is too low. A negative limit in the manifest means no bound.
 	DefaultExtensionMemory = 4096
-	// ExtensionLivenessTTL is the cache duration for liveness check results.
-	ExtensionLivenessTTL = 5 * time.Minute
+	// extensionLivenessTTL is the cache duration for liveness check results.
+	extensionLivenessTTL = 5 * time.Minute
 	// ExtensionStopGracePeriod lets a quick reconnect avoid the cost of restarting the container.
+	// backend/lsp's LSPIdleTTL is defined from it, so a connection never outlives the server in it.
 	ExtensionStopGracePeriod = 15 * time.Minute
 )
 
@@ -837,7 +838,7 @@ func (sm *ExtensionSandboxManager) MemoryStats(extID string) *types.SandboxMemor
 }
 
 // IsRunning reports whether the extension's container is up, answering from the cached verdict
-// inside ExtensionLivenessTTL.
+// inside extensionLivenessTTL.
 func (sm *ExtensionSandboxManager) IsRunning(extID string) bool {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -847,7 +848,7 @@ func (sm *ExtensionSandboxManager) IsRunning(extID string) bool {
 		return false
 	}
 
-	if time.Since(state.lastCheckedAt) < ExtensionLivenessTTL {
+	if time.Since(state.lastCheckedAt) < extensionLivenessTTL {
 		return state.isAlive
 	}
 

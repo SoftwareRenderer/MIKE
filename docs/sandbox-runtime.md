@@ -580,7 +580,7 @@ This section is the mechanism.
   `OOMKilled`, exit code, status and finish time. The limit it reports is the *configured* one, the only one
   still knowable. The operator is told which extension to open in Settings, and the footer's memory row
   carries the limit. A container that stopped for another reason keeps its own wording: only the kernel's
-  verdict is reported. A proved death also clears the cached liveness verdict, or `ExtensionLivenessTTL`
+  verdict is reported. A proved death also clears the cached liveness verdict, or `extensionLivenessTTL`
   keeps handing the dead container to every later caller.
   `go test ./backend/lsp/ -run TestAKilledLanguageServer` kills a container at a 32 MB limit and checks all
   of it.

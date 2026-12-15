@@ -22,8 +22,8 @@ const (
 	CopyMaxDepth         = 32
 )
 
-// UniqueNameMaxTries is how many names `UniqueName()` attempts before it gives up.
-const UniqueNameMaxTries = 200
+// uniqueNameMaxTries is how many names `UniqueName()` attempts before it gives up.
+const uniqueNameMaxTries = 200
 
 // GitDirName is the name that takes a path out of the file operations.
 const GitDirName = ".git"
@@ -77,7 +77,7 @@ func UniqueName(dir, name string) (string, bool, error) {
 		return name, false, nil
 	}
 	stem, ext := splitName(name)
-	for i := 1; i <= UniqueNameMaxTries; i++ {
+	for i := 1; i <= uniqueNameMaxTries; i++ {
 		candidate := stem + " copy" + ext
 		if i > 1 {
 			candidate = stem + " copy" + strconv.Itoa(i) + ext

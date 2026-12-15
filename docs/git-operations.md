@@ -477,7 +477,7 @@ reached git as an option. Tests: `backend/server/handler_message_commit_hash_tes
 ## One slugifier for every name derived from user text
 
 `types.Slugify` / `types.SlugifyBranchName` (`backend/types/slug.go`, `MaxBranchName` /
-`BranchSlugMaxLen`) back task branch names, the branch GC and Main-thread recovery, and project IDs. The
+`branchSlugMaxLen`) back task branch names, the branch GC and Main-thread recovery, and project IDs. The
 matching *parser* `types.TaskBranchSlugPrefix` (with `TaskBranchSuffixLen`, the random tail `exec`
 appends) lives beside them — a GC that parses a different shape than the executor writes deletes live
 branches. Never add a second copy of either. Non-ASCII letters are dropped, not transliterated.
