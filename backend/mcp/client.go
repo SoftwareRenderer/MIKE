@@ -68,8 +68,8 @@ const (
 	FailureRefused Failure = "refused"
 	// FailureTimeout: the server did not answer inside its own deadline.
 	FailureTimeout Failure = "timeout"
-	// FailureTooBig: the server answered with more bytes than this process will hold.
-	FailureTooBig Failure = "too_big"
+	// failureTooBig: the server answered with more bytes than this process will hold.
+	failureTooBig Failure = "too_big"
 	// FailureToolError: the tool ran and reported its own failure.
 	FailureToolError Failure = "tool_error"
 	// FailureProtocol: an MCP server that refused this request in words MIKE has no more specific word
@@ -105,7 +105,7 @@ func (e *Error) detail() string {
 		return "refused the request — its headers or token are set under Settings → MCP"
 	case FailureTimeout:
 		return "did not answer in time; its timeout is set under Settings → MCP"
-	case FailureTooBig:
+	case failureTooBig:
 		return fmt.Sprintf("sent more than %d bytes in one answer", maxEventBytes)
 	case FailureToolError:
 		// The tool's own sentence is the answer the model can act on.
@@ -570,7 +570,7 @@ func classify(server string, err error) error {
 	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):
 		kind = FailureTimeout
 	case errors.Is(err, httputil.ErrUpstreamTooLarge), isTooBig(err):
-		kind = FailureTooBig
+		kind = failureTooBig
 	case hasRPC && rpcErr.Code == codeUnsupportedVersion:
 		kind = FailureWrongEra
 	case hasRPC && rpcErr.Code == codeMissingClientCapability:

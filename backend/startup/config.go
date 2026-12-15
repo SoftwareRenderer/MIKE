@@ -270,8 +270,8 @@ func Resolve(f Flags) (Config, error) {
 	if c.EncryptionKey == "" {
 		return Config{}, fmt.Errorf("%s environment variable is not set", EnvEncryptionKey)
 	}
-	// Empty means "not given": the hosted index is the config package's default
-	// (config.DefaultRegistryURL), and this package does not duplicate the URL.
+	// Empty means "not given": the hosted index's URL belongs to the config package alone, so this
+	// package never duplicates it and never decides the fallback itself.
 	c.RegistryURL = resolveString("", EnvRegistryURL, "")
 	// The manifest is the channel a newer binary is announced over, so its scheme is checked at boot.
 	c.UpdateManifestURL, err = resolveUpdateURL(os.Getenv(EnvUpdateURL))

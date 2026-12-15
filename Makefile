@@ -206,6 +206,14 @@ archgate: ## Report structural debt against its frozen baselines (~0.2s)
 test-archgate: ## Test the structural gate itself, both directions (~0.2s)
 	@go test ./scripts/archgate/ -count=1
 
+# The dead-code gate has three passes, and the third one is text-matched rather than graph-walked:
+# an exported const, var or field nobody outside its own file names. A text matcher fails silently by
+# matching nothing, so scripts/deadcode-check_test.sh plants each shape and asserts the count it must
+# produce, in both directions, the way scripts/archgate/archgate_test.go pins the rules.
+.PHONY: test-deadcode
+test-deadcode: ## Test the dead-code gate's three passes, both directions (~10s)
+	@bash scripts/deadcode-check_test.sh
+
 .PHONY: test-i18n-parity
 test-i18n-parity: ## Run the i18n parity checker's own tests (~0.2s)
 	go test ./scripts/i18nparity/ -count=1
@@ -250,7 +258,7 @@ test-podman-state: ## Test the entrypoint's sweep of podman's transient state (~
 # into an error carrying its install command, because a gate that passes an unrun check is the same
 # false "done" with better formatting.
 .PHONY: lint
-lint: ## gofmt + scoped vet + go fix + staticcheck (all checks) + deadcode and the selector pass
+lint: ## gofmt + scoped vet + go fix + staticcheck (all checks) + the three dead-code passes
 	@echo "==> gofmt"
 	@# stderr is folded in on purpose: gofmt reports an unreadable path on stderr and exits non-zero,
 	@# while the list on stdout stays empty — so a deleted or renamed entry used to leave this step
@@ -276,7 +284,7 @@ lint: ## gofmt + scoped vet + go fix + staticcheck (all checks) + deadcode and t
 	fi
 	@echo "==> staticcheck -checks=all"
 	@$$(scripts/lint-tools.sh path staticcheck) -checks=all $(LINT_SCOPE)
-	@echo "==> deadcode"
+	@echo "==> dead code (the call graph, the never-called method, the over-broad exported name)"
 	@scripts/deadcode-check.sh
 
 .PHONY: check-release
@@ -292,6 +300,8 @@ check-release: ## Compile and test the -tags release variant that make package s
 .PHONY: check
 check: ## THE GATE: lint + archgate + docs-check + bridge-check + build + sandbox probe + Go tests + frontend gates
 	@$(MAKE) --no-print-directory lint
+	@echo "==> test-deadcode (a text matcher that stops matching reads as clean)"
+	@$(MAKE) --no-print-directory test-deadcode
 	@echo "==> archgate (structural debt against its baselines)"
 	@$(MAKE) --no-print-directory archgate
 	@$(MAKE) --no-print-directory test-archgate

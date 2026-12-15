@@ -1822,11 +1822,11 @@ overturns, it never drops it silently.
 | Bound | Default | Counts | When it is reached |
 |---|---|---|---|
 | `stream.DefaultMaxConnections` | 256 | live `/api/stream` sockets | 503 before the upgrade, and a `StatusTryAgainLater` close for the handshakes that arrive during the gap (see below) |
-| `lsp.DefaultMaxSessions` | 64 | live `/api/lsp` sessions | 503 before the upgrade |
+| `lsp.defaultMaxSessions` | 64 | live `/api/lsp` sessions | 503 before the upgrade |
 | `term.DefaultMaxConnections` | 64 | live terminal sockets, across every session | 503 before the upgrade |
-| `lsp.DefaultMaxPendingRequests` | 256 | requests one session has waiting for an answer | the oldest is answered with a JSON-RPC error and loses its slot; an answer that does arrive frees its slot first |
-| `lsp.DefaultMaxQueuedInitializes` | 64 | `initialize` requests waiting behind the one in flight | the whole queue is failed as a failed send fails it, the overflowing request in the same sentence, so a later `initialize` is forwarded |
-| `lsp.DefaultMaxQueuedMessages` | 128 | messages waiting for one workspace's language server | a request is answered with a JSON-RPC error; a notification is logged, because the server's copy of that document is then unknown |
+| `lsp.defaultMaxPendingRequests` | 256 | requests one session has waiting for an answer | the oldest is answered with a JSON-RPC error and loses its slot; an answer that does arrive frees its slot first |
+| `lsp.defaultMaxQueuedInitializes` | 64 | `initialize` requests waiting behind the one in flight | the whole queue is failed as a failed send fails it, the overflowing request in the same sentence, so a later `initialize` is forwarded |
+| `lsp.defaultMaxQueuedMessages` | 128 | messages waiting for one workspace's language server | a request is answered with a JSON-RPC error; a notification is logged, because the server's copy of that document is then unknown |
 | `lsp.DefaultMaxQueuedFrames` | 128 | frames one browser has not read off its `/api/lsp` socket | that socket is ended with `StatusTryAgainLater`, so the browser reconnects and resyncs |
 
 Terminal counts connections rather than PTYs because a session is per task or project and every client of
@@ -1844,7 +1844,7 @@ the server hold thousands, not an exact admission control. Tests: `backend/strea
 ### Which socket carries the app-level ping
 
 Every upgraded connection is kept alive by `httputil.Keepalive` (`backend/httputil/ws.go`), whose control
-ping runs every 27 s (`KeepaliveInterval`) — under the 30–60 s idle timeout a proxy or VPN enforces.
+ping runs every 27 s (`keepaliveInterval`) — under the 30–60 s idle timeout a proxy or VPN enforces.
 Control frames are invisible to JavaScript, so they never fire `onmessage` and never reset a browser's
 own silence timer. The app-level frame `{"type":"ping"}` (`KeepaliveFrame`) rides beside the control ping
 on **`/api/stream` only**, because that client stamps `lastActivityAt` from `onmessage` and retires a
@@ -1859,7 +1859,7 @@ pinger holds so a ping cannot interleave with the frames of the one endpoint tha
 `/api/lsp` and the terminals pass nil: there a frame is written by whichever goroutine produced it, the
 session's own writer for `/api/lsp` and the connection's read loop for a terminal, each under its own
 `WriteTimeout`. The pinger therefore has no lock of ours to refuse to wait behind.
-The ping's deadline is built *after* the lock is taken, so `KeepaliveTimeout` bounds the ping and never the
+The ping's deadline is built *after* the lock is taken, so `keepaliveTimeout` bounds the ping and never the
 queue in front of it. The lock is taken with `TryLock`, because a lock another writer holds is a frame on
 its way out — liveness evidence — so that tick is skipped. Queuing
 instead was measurable: holding `writeMu` longer than the ping timeout lets a queued tick's deadline expire
@@ -1876,7 +1876,7 @@ One goroutine per connection (`runSender`) is the only writer to its socket besi
 pinger. Everything else hands its frame to that connection's bounded queue (`sendQueue`) and returns, so
 the goroutine producing a frame never waits on a browser. That covers a turn's `SendTaskEvent`, the board
 broadcasts, a task's replay and the sandbox-stats frame that extends it, and a project's initial diff data.
-The queue is bounded by frame count and bytes (`DefaultBufferSize`, `DefaultBufferBytes`)
+The queue is bounded by frame count and bytes (`defaultBufferSize`, `defaultBufferBytes`)
 and overflows by dropping **the oldest** frames, never the newest: a client that stopped reading is
 caught up on the tail.
 

@@ -39,15 +39,15 @@ type ServerToolLister interface {
 // flag nor MIKE_WORKTREES_DIR names one.
 const DefaultWorkspaceDir = "./.worktrees"
 
-// DefaultRegistryURL is the hosted extension registry index this store falls back to when
+// defaultRegistryURL is the hosted extension registry index this store falls back to when
 // MIKE_REGISTRY_URL names none.
-const DefaultRegistryURL = "https://registry.getmike.dev/registry.json"
+const defaultRegistryURL = "https://registry.getmike.dev/registry.json"
 
 // SetRegistryURL wires the resolved registry index (startup.Config.RegistryURL) into the store.
 // It runs at wiring time, before the server serves, and the index is never stored in the database.
 func (cs *ConfigStore) SetRegistryURL(url string) {
 	if url == "" {
-		url = DefaultRegistryURL
+		url = defaultRegistryURL
 	}
 	cs.registryURL = url
 }
@@ -55,7 +55,7 @@ func (cs *ConfigStore) SetRegistryURL(url string) {
 // RegistryURL returns the extension registry index URL this store was wired with.
 func (cs *ConfigStore) RegistryURL() string {
 	if cs.registryURL == "" {
-		return DefaultRegistryURL
+		return defaultRegistryURL
 	}
 	return cs.registryURL
 }
@@ -83,7 +83,7 @@ type ConfigStore struct {
 	workspaceDirOverride string
 	llmAdapter           *llmadapter.Adapter
 	tlsCAAvailable       bool
-	registryURL          string // empty means DefaultRegistryURL
+	registryURL          string // empty means defaultRegistryURL
 	// The admission gate's numbers as the process started them, for the About tab to state.
 	// They are facts about the running process, never stored preferences.
 	memoryBudgetMB  int64

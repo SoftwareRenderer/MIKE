@@ -12,9 +12,9 @@ const MaxBranchName = 50
 // TaskBranchPrefix is the branch namespace every task branch lives in.
 const TaskBranchPrefix = "task/"
 
-// BranchSlugMaxLen is the longest title slug that still fits behind
+// branchSlugMaxLen is the longest title slug that still fits behind
 // TaskBranchPrefix inside MaxBranchName.
-const BranchSlugMaxLen = MaxBranchName - len(TaskBranchPrefix)
+const branchSlugMaxLen = MaxBranchName - len(TaskBranchPrefix)
 
 // Slugify turns s into a lowercase slug of ASCII letters and digits
 func Slugify(s string, maxLen int) string {
@@ -40,7 +40,7 @@ func Slugify(s string, maxLen int) string {
 // start with '-' (see ValidateBranchName: a leading '-' would read as a git
 // option).
 func SlugifyBranchName(title string) string {
-	return Slugify(title, BranchSlugMaxLen)
+	return Slugify(title, branchSlugMaxLen)
 }
 
 // TaskBranchSuffixLen is the length of the random suffix every task branch name

@@ -26,10 +26,10 @@ import (
 )
 
 const (
-	// DefaultBufferSize and DefaultBufferBytes bound the task replay buffer and the connection send queue.
+	// defaultBufferSize and defaultBufferBytes bound the task replay buffer and the connection send queue.
 	// A frame count is the secondary bound, because a frame can reach maxFrameBufferSize.
-	DefaultBufferSize  = 5000
-	DefaultBufferBytes = 16 << 20
+	defaultBufferSize  = 5000
+	defaultBufferBytes = 16 << 20
 
 	// DefaultTaskBufferKeys is the maximum number of concurrent task replay buffers.
 	DefaultTaskBufferKeys = 64
@@ -130,11 +130,11 @@ func NewAppStreamManager(store *store.Store, worktreeMgr *git.WorktreeManager) *
 		taskSpace:      make(map[string]*git.TaskWorktreeUsage),
 		taskSpaceAt:    make(map[string]time.Time),
 		taskSpaceBusy:  make(map[string]bool),
-		taskBufSize:    DefaultBufferSize,
-		taskBufBound:   DefaultBufferBytes,
+		taskBufSize:    defaultBufferSize,
+		taskBufBound:   defaultBufferBytes,
 		taskBufKeys:    DefaultTaskBufferKeys,
-		queueFrames:    DefaultBufferSize,
-		queueBytes:     DefaultBufferBytes,
+		queueFrames:    defaultBufferSize,
+		queueBytes:     defaultBufferBytes,
 		maxConns:       DefaultMaxConnections,
 		maxTaskSubs:    defaultMaxTaskSubs,
 		maxProjectSubs: defaultMaxProjectSubs,

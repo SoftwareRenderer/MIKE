@@ -83,11 +83,11 @@ func WriteText(ctx context.Context, conn *websocket.Conn, frame []byte, timeout 
 }
 
 const (
-	// KeepaliveInterval stays under the 30-60 s idle timeout a proxy or VPN enforces.
-	KeepaliveInterval = 27 * time.Second
+	// keepaliveInterval stays under the 30-60 s idle timeout a proxy or VPN enforces.
+	keepaliveInterval = 27 * time.Second
 
-	// KeepaliveTimeout is the time to wait for a pong before the peer counts as dead.
-	KeepaliveTimeout = 10 * time.Second
+	// keepaliveTimeout is the time to wait for a pong before the peer counts as dead.
+	keepaliveTimeout = 10 * time.Second
 
 	// KeepaliveFrame is the JSON payload sent as an application-level ping, so the
 	// browser's connection timer is reset.
@@ -116,7 +116,7 @@ func WithAppFrame() KeepaliveOption {
 // writeMu, when provided, keeps a control ping from racing another writer. TryLock is
 // used so a ping never queues behind a slow write.
 func Keepalive(ctx context.Context, conn *websocket.Conn, writeMu *sync.Mutex, onDead func(), opts ...KeepaliveOption) {
-	keepalive(ctx, conn, KeepaliveInterval, KeepaliveTimeout, writeMu, onDead, opts...)
+	keepalive(ctx, conn, keepaliveInterval, keepaliveTimeout, writeMu, onDead, opts...)
 }
 
 // keepalive is Keepalive with the timings injected, so tests need not wait 27 s.

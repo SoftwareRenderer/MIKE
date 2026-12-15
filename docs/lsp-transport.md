@@ -94,7 +94,7 @@ It does **not** handle:
 
 **Server-side**:
 - **Goroutines**: One goroutine per browser (`ClientSession.serve`) and one ordered writer per workspace (`serveWorkspaceWrites`) meet in `writeJob`.
-- **Request Tracking**: `nextBackendID` numbers requests; `track` records the return path. If `DefaultMaxPendingRequests` is exceeded, the oldest request is evicted and an error is sent.
+- **Request Tracking**: `nextBackendID` numbers requests; `track` records the return path. If `defaultMaxPendingRequests` is exceeded, the oldest request is evicted and an error is sent.
 - **Initialization**: `workspaceState.decideInitialize` caches the `initialize` result for its entry and
   signals `$/lspReady` to the browser; a fresh entry on an already-initialized connection is seeded from
   the connection's answer (invariant 14) instead of forwarding a second `initialize`. `cacheInitResponse`

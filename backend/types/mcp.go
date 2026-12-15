@@ -17,11 +17,11 @@ const MaxMCPServers = 16
 // MaxToolsPerServer bounds how many of one server's tools are offered; the rest are reported as dropped.
 const MaxToolsPerServer = 32
 
-// MaxMCPHeaders bounds one server's request headers.
-const MaxMCPHeaders = 8
+// maxMCPHeaders bounds one server's request headers.
+const maxMCPHeaders = 8
 
-// MCPServerIDBytes is the entropy behind a server's ID.
-const MCPServerIDBytes = 8
+// mcpServerIDBytes is the entropy behind a server's ID.
+const mcpServerIDBytes = 8
 
 // MCPServerSlugLen caps the server half of an offered tool name. The save uses the same cap to refuse
 // two servers whose names would name their tools alike.
@@ -87,8 +87,8 @@ func ValidateMCPServer(name, rawURL string, timeoutSeconds int, headers []MCPHea
 	if timeoutSeconds < 0 {
 		return fmt.Errorf("MCP server %q has a timeout of %d seconds; it must be 0 (no deadline) or more", name, timeoutSeconds)
 	}
-	if len(headers) > MaxMCPHeaders {
-		return fmt.Errorf("MCP server %q declares %d headers; the most is %d", name, len(headers), MaxMCPHeaders)
+	if len(headers) > maxMCPHeaders {
+		return fmt.Errorf("MCP server %q declares %d headers; the most is %d", name, len(headers), maxMCPHeaders)
 	}
 	names := make(map[string]bool, len(headers))
 	for _, h := range headers {
@@ -154,7 +154,7 @@ func shortenForReport(raw string) string {
 // NewMCPServerID returns the ID a newly registered server gets. It is random rather than a slug of
 // the name so a rename keeps every project's enable list pointing at the server it named.
 func NewMCPServerID() (string, error) {
-	var b [MCPServerIDBytes]byte
+	var b [mcpServerIDBytes]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}

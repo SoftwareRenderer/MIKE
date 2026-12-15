@@ -30,19 +30,19 @@ import (
 // The handler's bounds are counts, not deadlines: nothing here waits on a language server. They are the
 // ceilings docs/lsp-transport.md and docs/api-contract.md list.
 const (
-	// DefaultMaxSessions bounds live /api/lsp sockets.
-	DefaultMaxSessions = 64
+	// defaultMaxSessions bounds live /api/lsp sockets.
+	defaultMaxSessions = 64
 
-	// DefaultMaxPendingRequests bounds the requests one session has waiting for an answer, and so
+	// defaultMaxPendingRequests bounds the requests one session has waiting for an answer, and so
 	// the goroutines waiting with them.
-	DefaultMaxPendingRequests = 256
+	defaultMaxPendingRequests = 256
 
-	// DefaultMaxQueuedInitializes bounds the initialize requests waiting behind the one in flight.
-	DefaultMaxQueuedInitializes = 64
+	// defaultMaxQueuedInitializes bounds the initialize requests waiting behind the one in flight.
+	defaultMaxQueuedInitializes = 64
 
-	// DefaultMaxQueuedMessages bounds one workspace's queue in front of its language server's
+	// defaultMaxQueuedMessages bounds one workspace's queue in front of its language server's
 	// stdin. A full queue means the server has stopped reading.
-	DefaultMaxQueuedMessages = 128
+	defaultMaxQueuedMessages = 128
 
 	// DefaultMaxQueuedFrames bounds one browser's outbound queue. Overflow ends the socket, so a
 	// browser that cannot drain reconnects rather than losing an answer.
@@ -634,10 +634,10 @@ func NewLSPHandler(reg lspRegistry, mgr lspManager) *LSPHandler {
 		clients:           make(map[*websocket.Conn]*ClientSession),
 		workspaces:        make(map[string]*workspaceState),
 		serverRouterDone:  make(chan struct{}),
-		maxSessions:       DefaultMaxSessions,
-		maxPendingReqs:    DefaultMaxPendingRequests,
-		maxQueuedInit:     DefaultMaxQueuedInitializes,
-		maxQueuedMessages: DefaultMaxQueuedMessages,
+		maxSessions:       defaultMaxSessions,
+		maxPendingReqs:    defaultMaxPendingRequests,
+		maxQueuedInit:     defaultMaxQueuedInitializes,
+		maxQueuedMessages: defaultMaxQueuedMessages,
 		maxQueuedFrames:   DefaultMaxQueuedFrames,
 		reapTTL:           LSPIdleTTL,
 	}
@@ -1113,7 +1113,7 @@ func (h *LSPHandler) registerWorkspace(workspaceKey string, process *LSPProcess,
 	ws = &workspaceState{
 		process: process,
 		cfg:     cfg,
-		writes:  make(chan *writeJob, DefaultMaxQueuedMessages),
+		writes:  make(chan *writeJob, defaultMaxQueuedMessages),
 		quit:    make(chan struct{}),
 	}
 	h.workspaces[workspaceKey] = ws

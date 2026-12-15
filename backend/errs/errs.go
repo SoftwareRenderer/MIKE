@@ -51,16 +51,16 @@ func IsCanceled(err error) bool {
 	return errors.Is(err, ErrCanceled)
 }
 
-// ErrOperation is the outcome where MIKE could not do what the request asked: a git subprocess failed,
+// errOperation is the outcome where MIKE could not do what the request asked: a git subprocess failed,
 // the store refused a read, a registry did not answer. It is a server fault, so the transport answers
 // 500, and MIKE writes the browser's sentence itself: the cause carries git's stderr, a driver message and
-// absolute host paths, which belong in the log. A producer reaches for this instead of choosing a status
-// code.
-var ErrOperation = errors.New("operation failed")
+// absolute host paths, which belong in the log. Unlike the sentinels above, which a producer wraps onto
+// its own entity name, this one has one producer, `Operation()`, and one read, `IsOperation()`.
+var errOperation = errors.New("operation failed")
 
 // IsOperation reports whether err declares a server fault.
 func IsOperation(err error) bool {
-	return errors.Is(err, ErrOperation)
+	return errors.Is(err, errOperation)
 }
 
 // Operation states a server fault in the words the caller may see: "<operation>
@@ -72,7 +72,7 @@ func IsOperation(err error) bool {
 // nothing still failed, and answering 404 would report a broken repository as "no
 // such task".
 func Operation(operation string, cause error) error {
-	return &classifiedError{message: operation + " failed", class: ErrOperation, cause: cause}
+	return &classifiedError{message: operation + " failed", class: errOperation, cause: cause}
 }
 
 // Cause returns what `Operation()` wrapped, or nil when err carries no cause. A

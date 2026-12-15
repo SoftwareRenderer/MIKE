@@ -95,6 +95,7 @@ cd frontend && npm run check:e2e-ownership               # a spec that starts a 
 python3 scripts/gen-registry.py --check                  # registry.json matches the manifests and pins
 make test-gen-registry                                   # the generator's own tests, both directions
 make test-podman-state                                   # the image entrypoint's sweep of podman's transient state
+make test-deadcode                                       # the dead-code gate's three passes, both directions
 ```
 
 - **Frontend:** edit `frontend/src/` →
@@ -158,6 +159,10 @@ make test-podman-state                                   # the image entrypoint'
   `msg.task_id`, not `msg.data.task_id`. **`docs/api-contract.md`**.
 - **A multi-statement write that must land entirely runs in `Store.tx`**; anything outside `tx`
   states its reason at its definition. **`docs/storage.md`**.
+- **An exported declaration has a reader outside the file that declares it.** Unexport it, or list the
+  reader — the one sentence naming what reads it — in `OVERBROAD_ALLOWLIST` at
+  `scripts/deadcode-check.sh`. That list is the reason's only home; a comment beside the declaration is
+  a second one. Pass 3 measures it, and `make test-deadcode` holds the measure.
 - **One slugifier** turns text the operator typed into a name, and its matching parser sits beside
   it. **`docs/git-operations.md`**.
 
