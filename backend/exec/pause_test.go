@@ -1,14 +1,12 @@
 package exec
 
 import (
-	"context"
 	"net/http/httptest"
 	"testing"
 	"time"
 	"uuid"
 
 	"mike/backend/store"
-	"mike/backend/stream"
 	"mike/backend/types"
 )
 
@@ -291,21 +289,8 @@ func runHeldSubtask(t *testing.T, te *TaskExecutor, projectID, taskID, parentID,
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	done := make(chan struct{})
-	finished := make(chan struct{})
-	setup := &taskExecSetup{
-		task: task, project: &types.Project{ID: projectID}, projectID: projectID,
-		worktreePath: t.TempDir(), serverURL: serverURL, modelName: "test-model",
-		ctx: ctx, cancel: cancel,
-		userMsgChan: make(chan stream.UserMessage, 16),
-		summarizeCh: make(chan *summarizeRequest, 16),
-		done:        done, finished: finished,
-	}
-	te.taskMu.Lock()
-	te.tasks[taskID] = &executionState{ctx: ctx, cancel: cancel, userMsgChan: setup.userMsgChan,
-		summarizeCh: setup.summarizeCh, executorType: "llm", done: done, finished: finished}
-	te.taskMu.Unlock()
+	setup := newExecRun(t, te, task, &types.Project{ID: projectID},
+		serverURL, "test-model", t.TempDir(), make(chan struct{}))
+	t.Cleanup(setup.cancel)
 	go te.executeTask(setup)
 }

@@ -132,39 +132,14 @@ func summarizeIdleSetup(t *testing.T, projID, projName, taskID string, serverURL
 		t.Fatalf("create message: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	done := make(chan struct{})
-	setup := &taskExecSetup{
-		task:           task,
-		project:        proj,
-		projectID:      proj.ID,
-		worktreePath:   t.TempDir(),
-		serverURL:      serverURL,
-		modelName:      "test-model",
-		ctx:            ctx,
-		cancel:         cancel,
-		userMsgChan:    make(chan stream.UserMessage, 16),
-		summarizeCh:    make(chan *summarizeRequest, 16),
-		sandboxEnabled: false,
-		done:           done,
-	}
-	te.taskMu.Lock()
-	te.tasks[taskID] = &executionState{
-		ctx:          ctx,
-		cancel:       cancel,
-		userMsgChan:  setup.userMsgChan,
-		summarizeCh:  setup.summarizeCh,
-		executorType: "llm",
-		done:         done,
-	}
-	te.taskMu.Unlock()
+	setup := newExecRun(t, te, task, proj, serverURL, "test-model", t.TempDir(), nil)
+	t.Cleanup(setup.cancel)
 
 	go te.executeTask(setup)
 	t.Cleanup(func() {
-		cancel()
+		setup.cancel()
 		select {
-		case <-done:
+		case <-setup.done:
 		case <-time.After(10 * time.Second):
 			t.Log("executor did not stop after cancel")
 		}

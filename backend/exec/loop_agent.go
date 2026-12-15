@@ -501,14 +501,7 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 		task, _ = te.store.GetTaskByID(task.ID)
 		if task.HasMergeConflict {
 			conflictedFiles := GetConflictedFiles(worktreePath)
-			prompt, promptErr := prompts.RenderMergeConflictPrompt(prompts.MergeConflictData{
-				TaskBranch:      task.Branch,
-				TargetBranch:    te.merge.ResolveMergeTarget(projectID, task),
-				ReviewContext:   te.ReviewContextFor(task),
-				TaskTitle:       task.Title,
-				TaskDescription: task.Prompt,
-				ConflictedFiles: conflictedFiles,
-			})
+			prompt, promptErr := prompts.RenderMergeConflictPrompt(te.mergeConflictData(task, projectID, conflictedFiles))
 			if promptErr != nil {
 				// The agent is still told about the conflict, just without the files: a run that never
 				// hears of the conflict at all is the worse answer.

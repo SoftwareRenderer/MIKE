@@ -567,13 +567,8 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 
 	// The response is marked complete and the task idle first, so the assistant message renders as finished
 	// and the streaming cursor stops before any auto-summarization runs; otherwise the message looks like it
-	// is still generating while the summary is produced. The running-task slot goes too: an idle task no
-	// longer blocks other tasks.
-	te.releaseTaskSlot(setup)
-	setup.task.Status = types.StatusReview
-	setup.task.ExecutionState = types.ExecStateIdle
-	te.persistTask(setup)
-	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+	// is still generating while the summary is produced.
+	te.finishIdleTask(setup)
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: turnStatsFrame(
 		"idle", assistantMsgID, promptTokens, predictedTokens, cacheTokens,
 		activeModel, map[string]any{"summary": "Agent finished responding"})})

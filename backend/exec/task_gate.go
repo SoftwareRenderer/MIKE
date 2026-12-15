@@ -77,10 +77,7 @@ func (te *TaskExecutor) acquireTaskSlot(setup *taskExecSetup, providerURL string
 	// No slot, so no wait and no Pending badge for a saturated provider: the run's admission was the
 	// memory budget, and streamTurn still takes a per-request slot for the length of each call.
 	if te.configStore.GetUnpinLLMSlots() {
-		setup.task.Status = types.StatusInProgress
-		setup.task.ExecutionState = types.ExecStateRunning
-		te.persistTaskClaiming(setup)
-		te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+		te.markTaskRunning(setup)
 		return true
 	}
 

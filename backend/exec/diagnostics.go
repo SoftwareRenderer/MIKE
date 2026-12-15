@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"mike/backend/git"
 	"mike/backend/lsp"
+
 	"mike/pkg/logging"
 )
 
@@ -485,4 +487,86 @@ func diagnosticsChanged(lc *loopContext, text string) bool {
 	}
 	lc.lastDiagnosticsText = text
 	return true
+}
+
+// LSPDiagnosticPosition is one point of a diagnostic's range, in the LSP wire
+// shape (line and character, both 0-based) the language server publishes.
+type LSPDiagnosticPosition struct {
+	Line      int `json:"line"`
+	Character int `json:"character"`
+}
+
+// LSPDiagnosticRange is the span a diagnostic covers, in the same wire shape.
+type LSPDiagnosticRange struct {
+	Start LSPDiagnosticPosition `json:"start"`
+	End   LSPDiagnosticPosition `json:"end"`
+}
+
+// LSPRelatedInformation is one related location attached to a diagnostic, in the same wire shape.
+type LSPRelatedInformation struct {
+	Location struct {
+		URI   string             `json:"uri"`
+		Range LSPDiagnosticRange `json:"range"`
+	} `json:"location"`
+	Message string `json:"message"`
+}
+
+// LSPDiagnostic is one diagnostic as the language server publishes it, in the LSP wire shape.
+type LSPDiagnostic struct {
+	Range              LSPDiagnosticRange      `json:"range"`
+	Message            string                  `json:"message"`
+	Severity           int                     `json:"severity"`
+	Source             string                  `json:"source"`
+	Code               any                     `json:"code"`
+	RelatedInformation []LSPRelatedInformation `json:"relatedInformation"`
+}
+
+// formatLSPDiagnostics renders a file's diagnostics as follow-up work for the model to act on.
+func (te *TaskExecutor) formatLSPDiagnostics(filePath string, diagnostics []LSPDiagnostic) string {
+	var issues []string
+	for i, d := range diagnostics {
+		// Errors (1) and warnings (2) are work; info (3) and hints (4) are not.
+		if d.Severity > 2 {
+			continue
+		}
+		label := "error"
+		if d.Severity == 2 {
+			label = "warning"
+		}
+		// The source and code tag reads "[gopls S1002]" or "[eslint]".
+		var tag string
+		parts := []string{}
+		if d.Source != "" {
+			parts = append(parts, d.Source)
+		}
+		if d.Code != nil {
+			switch c := d.Code.(type) {
+			case string:
+				parts = append(parts, c)
+			case float64:
+				parts = append(parts, fmt.Sprintf("%d", int(c)))
+			}
+		}
+		if len(parts) > 0 {
+			tag = " [" + strings.Join(parts, " ") + "]"
+		}
+		var msg strings.Builder
+		msg.WriteString(d.Message)
+		// A related location says where the cause sits, e.g. " (see foo.go:10: type defined here)".
+		if len(d.RelatedInformation) > 0 {
+			for _, r := range d.RelatedInformation {
+				if r.Message != "" {
+					relLine := r.Location.Range.Start.Line + 1
+					relFile := filepath.Base(r.Location.URI)
+					msg.WriteString(fmt.Sprintf(" (see %s:%d: %s)", relFile, relLine, r.Message))
+				}
+			}
+		}
+		issues = append(issues, fmt.Sprintf("%d. line %d, col %d %s: %s (%s)", i+1, d.Range.Start.Line+1, d.Range.Start.Character+1, tag, msg.String(), label))
+	}
+	if len(issues) == 0 {
+		return ""
+	}
+	header := fmt.Sprintf("Fix issues in %s:", filePath)
+	return header + "\n" + strings.Join(issues, "\n")
 }

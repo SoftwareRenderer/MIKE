@@ -8,8 +8,8 @@ backend/agent/loader.go|wasmAdapter.freeString|legacy|x1
 backend/agent/runner.go|AgentRunner.Close|legacy|x1
 backend/agent/runner.go|Prepared.Start|legacy|x1
 backend/api/task.go|TaskHandler.startTitleGeneration|detached|x1
-backend/exec/executor.go|TaskExecutor.SelectSubtaskToStart|legacy|x1
-backend/exec/executor.go|TaskExecutor.prepareTaskExecution|legacy|x1
+backend/exec/subtask.go|TaskExecutor.SelectSubtaskToStart|legacy|x1
+backend/exec/exec_setup.go|TaskExecutor.prepareTaskExecution|legacy|x1
 backend/exec/loop_agent.go|TaskExecutor.handleAgentTurnComplete|detached|x2
 backend/exec/merge.go|mergeOrchestrator.StreamCommitMessage|detached|x1
 backend/exec/summarize.go|summarizeOrchestrator.HandleSummarize|root|x2
