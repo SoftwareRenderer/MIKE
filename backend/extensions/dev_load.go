@@ -181,6 +181,7 @@ func copyLoadedFiles(src, dst string) error {
 		return err
 	}
 	tmp := dst + ".tmp"
+	// Clearing the name is best-effort: what cannot be replaced shows up as the write failure below.
 	_ = os.RemoveAll(tmp)
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return fmt.Errorf("cannot prepare %s: %w", tmp, err)

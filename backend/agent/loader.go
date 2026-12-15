@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -77,6 +78,8 @@ func loadWasmAdapter(ext *extensions.Extension) (agent.AgentAdapter, error) {
 		return nil, fmt.Errorf("read wasm module %s: %w", wasmPath, err)
 	}
 
+	// wazero names a context per call. Compiling and instantiating are synchronous in-process work with
+	// nothing to cancel, so they run detached from the turn that asked for the adapter.
 	ctx := context.Background()
 	runtime := wazero.NewRuntimeWithConfig(ctx,
 		wazero.NewRuntimeConfig().
@@ -85,13 +88,13 @@ func loadWasmAdapter(ext *extensions.Extension) (agent.AgentAdapter, error) {
 	)
 
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, runtime); err != nil {
-		runtime.Close(ctx)
+		_ = runtime.Close(ctx)
 		return nil, fmt.Errorf("inject wasi: %w", err)
 	}
 
 	compiled, err := runtime.CompileModule(ctx, wasmBytes)
 	if err != nil {
-		runtime.Close(ctx)
+		_ = runtime.Close(ctx)
 		return nil, fmt.Errorf("compile wasm module: %w", err)
 	}
 
@@ -115,7 +118,7 @@ func loadWasmAdapter(ext *extensions.Extension) (agent.AgentAdapter, error) {
 		Export("store_result").
 		Instantiate(ctx)
 	if err != nil {
-		runtime.Close(ctx)
+		_ = runtime.Close(ctx)
 		return nil, fmt.Errorf("instantiate env host module: %w", err)
 	}
 
@@ -125,14 +128,14 @@ func loadWasmAdapter(ext *extensions.Extension) (agent.AgentAdapter, error) {
 
 	inst, err := runtime.InstantiateModule(ctx, compiled, config)
 	if err != nil {
-		runtime.Close(ctx)
+		_ = runtime.Close(ctx)
 		return nil, fmt.Errorf("instantiate wasm module: %w", err)
 	}
 
 	mem := inst.Memory()
 	if mem == nil {
-		runtime.Close(ctx)
-		return nil, fmt.Errorf("wasm module has no exported memory")
+		_ = runtime.Close(ctx)
+		return nil, errors.New("wasm module has no exported memory")
 	}
 
 	return &wasmAdapter{
@@ -189,7 +192,9 @@ func (a *wasmAdapter) allocString(data []byte) (int32, error) {
 func (a *wasmAdapter) freeString(ptr int32) {
 	freeFn := a.module.ExportedFunction(agent.WasmFnFree)
 	if freeFn != nil {
-		freeFn.Call(context.Background(), api.EncodeI32(ptr))
+		// A failed free leaks guest bytes until the module is released; the caller has nothing to do
+		// with that, and every path that frees is already answering someone else.
+		_, _ = freeFn.Call(context.Background(), api.EncodeI32(ptr))
 	}
 }
 
@@ -271,7 +276,7 @@ func (a *wasmAdapter) Init(ctx context.Context, config []byte) error {
 		return fmt.Errorf("call %s: %w", agent.WasmFnInit, err)
 	}
 	if api.DecodeI32(result[0]) != 0 {
-		return fmt.Errorf("adapter init returned error")
+		return errors.New("adapter init returned error")
 	}
 
 	cfgData, err := a.callFnStringsLocked(ctx, agent.WasmFnSubprocessConfig)
@@ -279,11 +284,10 @@ func (a *wasmAdapter) Init(ctx context.Context, config []byte) error {
 		return fmt.Errorf("validate SubprocessConfig: %w", err)
 	}
 	var cfg agent.SubprocessConfig
-	if len(cfgData) > 0 {
-		json.Unmarshal(cfgData, &cfg)
-	}
+	// An undecodable answer leaves the zero config, which the refusal below names.
+	_ = json.Unmarshal(cfgData, &cfg)
 	if cfg.Binary == "" {
-		return fmt.Errorf("adapter init succeeded but SubprocessConfig returned empty binary (stale WASM?)")
+		return errors.New("adapter init succeeded but SubprocessConfig returned empty binary (stale WASM?)")
 	}
 
 	return nil
@@ -346,13 +350,15 @@ func (a *wasmAdapter) Close() {
 
 	fn := a.module.ExportedFunction(agent.WasmFnClose)
 	if fn != nil {
-		fn.Call(context.Background())
+		_, _ = fn.Call(context.Background())
 	}
+	// Teardown keeps no error to report: the adapter is gone either way, and a leaked runtime would
+	// still be released with the process.
 	if a.module != nil {
-		a.module.Close(context.Background())
+		_ = a.module.Close(context.Background())
 	}
 	if a.runtime != nil {
-		a.runtime.Close(context.Background())
+		_ = a.runtime.Close(context.Background())
 	}
 }
 
@@ -397,7 +403,7 @@ func (a *wasmAdapter) ListModels(ctx context.Context) []agent.AgentModel {
 func parseContextWindow(s string) (int, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return 0, fmt.Errorf("empty string")
+		return 0, errors.New("empty string")
 	}
 
 	var multiplier int64

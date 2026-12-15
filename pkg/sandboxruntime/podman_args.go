@@ -9,6 +9,7 @@ package sandboxruntime
 // each one is the boundary it is.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -43,7 +44,7 @@ func HasDotDotSegment(p string) bool {
 // ",rw" inside the path would turn a read-only mount into a writable one.
 func ValidateContainerPath(containerPath string) error {
 	if containerPath == "" {
-		return fmt.Errorf("mount container path is empty")
+		return errors.New("mount container path is empty")
 	}
 	if !strings.HasPrefix(containerPath, "/") {
 		return fmt.Errorf("mount container path %q is not absolute", containerPath)
@@ -91,7 +92,7 @@ func WorktreeGitPointerMount(worktreePath, mountPath string) ([]string, error) {
 	info, err := os.Lstat(pointer)
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("worktree %s has no git pointer to pin (%v): a task worktree is a linked worktree, so its %s file must exist before a container is created around it",
+		return nil, fmt.Errorf("worktree %s has no git pointer to pin (%w): a task worktree is a linked worktree, so its %s file must exist before a container is created around it",
 			worktreePath, err, GitPointerFile)
 	case !info.Mode().IsRegular():
 		return nil, fmt.Errorf("worktree %s has a %s where its git pointer should be; only a regular file can be pinned read-only",
@@ -161,7 +162,7 @@ func withinDir(root, target string) bool {
 // GVisorIsolationForCaps is what holds the caller to that.
 func ValidateCapability(cap string) error {
 	if strings.TrimSpace(cap) == "" {
-		return fmt.Errorf("capability is empty")
+		return errors.New("capability is empty")
 	}
 	if !capabilityPattern.MatchString(cap) {
 		return fmt.Errorf("capability %q is invalid: only letters, digits and '_' are allowed", cap)
@@ -195,10 +196,10 @@ func GVisorCreateArgs(containerName string) []string {
 // add one.
 func GVisorIsolationForCaps(args []string) error {
 	if !hasArgPair(args, "--runtime", "runsc") {
-		return fmt.Errorf("capabilities may only be granted to a gVisor (runsc) container; this command line does not select that runtime")
+		return errors.New("capabilities may only be granted to a gVisor (runsc) container; this command line does not select that runtime")
 	}
 	if !hasArgPair(args, "--cap-drop", "ALL") {
-		return fmt.Errorf("capabilities may only be granted on top of a full `--cap-drop ALL`; this command line does not drop the default set first")
+		return errors.New("capabilities may only be granted on top of a full `--cap-drop ALL`; this command line does not drop the default set first")
 	}
 	return nil
 }

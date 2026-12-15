@@ -114,8 +114,8 @@ func TestDrainEndsByEOFOrByDeadline(t *testing.T) {
 
 // TestDrainUsesDocumentedBounds pins the shared timings both bash runners rely on.
 func TestDrainUsesDocumentedBounds(t *testing.T) {
-	if DrainGrace != 250*time.Millisecond || DrainCap != 2*time.Second {
-		t.Fatalf("unexpected drain bounds: grace=%s cap=%s", DrainGrace, DrainCap)
+	if drainGrace != 250*time.Millisecond || drainCap != 2*time.Second {
+		t.Fatalf("unexpected drain bounds: grace=%s cap=%s", drainGrace, drainCap)
 	}
 }
 

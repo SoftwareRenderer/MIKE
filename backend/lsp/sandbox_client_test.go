@@ -1,6 +1,27 @@
 package lsp
 
-import "testing"
+import (
+	"io"
+	"testing"
+
+	"mike/pkg/bridge"
+)
+
+// stubBridge wires a bridge client to a stand-in bridge and hands back the two ends that stand-in
+// reads from and writes to, so every fake decides only how it answers. The client and both pipes
+// close when the test ends.
+func stubBridge(t *testing.T) (cl *bridge.Client, fromClient io.Reader, toClient io.Writer) {
+	t.Helper()
+	bridgeRead, hostWrite := io.Pipe() // the client writes, the stand-in bridge reads
+	hostRead, bridgeWrite := io.Pipe() // the stand-in bridge writes, the client reads
+	cl = bridge.NewClient(hostWrite, hostRead)
+	t.Cleanup(func() {
+		_ = cl.Close()
+		_ = hostWrite.Close()
+		_ = bridgeWrite.Close()
+	})
+	return cl, bridgeRead, bridgeWrite
+}
 
 // TestNewSandboxClientCachesWithoutBeingBuilt: ensureDocSync records what it sent on every tool call, so a
 // client built with a struct literal dies on the first one if the document cache needs constructing first.

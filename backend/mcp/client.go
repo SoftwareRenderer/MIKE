@@ -145,6 +145,8 @@ type Tool struct {
 type session struct {
 	server types.MCPServer
 	sess   *mcp.ClientSession
+	// ctx and cancel are the deadline connect() opened, not a caller's: they outlive the call that
+	// built the session, and close() is the only thing that ends them.
 	ctx    context.Context
 	cancel context.CancelFunc
 }
@@ -207,6 +209,8 @@ func connect(ctx context.Context, server types.MCPServer, id Identity) (*session
 		got = res.ProtocolVersion
 	}
 	if got != Era {
+		// cancel() below ends the context the transport runs on, so a close that fails leaves nothing
+		// running.
 		_ = sess.Close()
 		cancel()
 		return nil, &Error{Server: server.Name, Kind: FailureWrongEra, Cause: fmt.Errorf("negotiated %q", got)}

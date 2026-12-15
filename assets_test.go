@@ -34,6 +34,20 @@ func readDocument(t *testing.T, assets fs.FS) string {
 	return string(body)
 }
 
+// chooseCompiledIn asks what a boot would serve and holds the claim both fallback cases make: the
+// document is the one compiled into the binary. What the boot says it served is the caller's to check.
+func chooseCompiledIn(t *testing.T, devDir string, embedded fs.FS) string {
+	t.Helper()
+	assets, source, err := chooseAssets(devDir, embedded)
+	if err != nil {
+		t.Fatalf("chooseAssets: %v", err)
+	}
+	if got := readDocument(t, assets); got != "<html>compiled in</html>" {
+		t.Errorf("served %q, want the compiled-in document", got)
+	}
+	return source
+}
+
 // The dev loop is `npm run build` with no Go rebuild, which needs the directory to win over the
 // compiled-in copy.
 func TestDevDirectoryIsTheOneServed(t *testing.T) {
@@ -63,13 +77,7 @@ func TestMissingDevDirectoryFallsBackToTheCompiledCopy(t *testing.T) {
 		"index.html is a dir": writeDistDir(t, "index.html/not-a-document"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			assets, source, err := chooseAssets(devDir, embedded)
-			if err != nil {
-				t.Fatalf("chooseAssets: %v", err)
-			}
-			if got := readDocument(t, assets); got != "<html>compiled in</html>" {
-				t.Errorf("served %q, want the compiled-in document", got)
-			}
+			source := chooseCompiledIn(t, devDir, embedded)
 			if !strings.Contains(source, devDir) || !strings.Contains(source, "make frontend") {
 				t.Errorf("source = %q, want it to name the directory and the command that fixes it", source)
 			}
@@ -101,13 +109,7 @@ func TestNoDocumentAnywhereIsABootError(t *testing.T) {
 func TestReleaseBuildServesTheCompiledCopy(t *testing.T) {
 	embedded := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>compiled in</html>")}}
 
-	assets, source, err := chooseAssets("", embedded)
-	if err != nil {
-		t.Fatalf("chooseAssets: %v", err)
-	}
-	if got := readDocument(t, assets); got != "<html>compiled in</html>" {
-		t.Errorf("served %q, want the compiled-in document", got)
-	}
+	source := chooseCompiledIn(t, "", embedded)
 	if source != "compiled in" {
 		t.Errorf("source = %q, want it to say where the document came from", source)
 	}

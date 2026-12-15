@@ -213,11 +213,7 @@ func New(o Options) (*Service, error) {
 		}
 		if s.state.PreparedVersion != "" {
 			if same, err := CompareVersions(s.state.PreparedVersion, o.Version); err == nil && same <= 0 {
-				s.state.PreparedVersion = ""
-				s.state.PreparedSHA256 = ""
-				s.state.PreparedBytes = 0
-				s.state.PreparedFiles = 0
-				s.state.PreparedAt = ""
+				s.clearPreparedState()
 				settled = true
 			}
 		}

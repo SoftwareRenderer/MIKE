@@ -7,6 +7,7 @@ package extensions
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -23,12 +24,12 @@ func TestBuildExtensionCreateArgs_ProjectMountOutsidePolicyIsSkipped(t *testing.
 	args, mounted := buildExtensionCreateArgs(ext, "kanban-ext-ext-proj-mount", "ubuntu:latest",
 		map[string]string{link: "/mnt/link"}, policy)
 
-	if hasElem(mountSpecs(args), link+":/mnt/link:rprivate,ro") {
+	if slices.Contains(mountSpecs(args), link+":/mnt/link:rprivate,ro") {
 		t.Errorf("a workspace resolving to %q was mounted: %v", outside, mountSpecs(args))
 	}
 	// Refused, but recorded: the record is what MountsCompatible compares the desired set
 	// against, and a set that never matches recreates the sandbox on every request.
-	if !hasElem(mounted, link) {
+	if !slices.Contains(mounted, link) {
 		t.Errorf("the refused source is missing from the compatibility snapshot %v, which makes every later request look like a mount change", mounted)
 	}
 }
@@ -47,10 +48,10 @@ func TestBuildExtensionCreateArgs_ProjectMountInsidePolicyIsMounted(t *testing.T
 		map[string]string{worktree: "/mnt/task-1"}, newMountPolicy([]string{allowed}))
 
 	spec := worktree + ":/mnt/task-1:rprivate,ro"
-	if !hasElem(mountSpecs(args), spec) {
+	if !slices.Contains(mountSpecs(args), spec) {
 		t.Errorf("a workspace inside the policy roots is not mounted: %v", mountSpecs(args))
 	}
-	if !hasElem(mounted, worktree) {
+	if !slices.Contains(mounted, worktree) {
 		t.Errorf("the mounted source is missing from the compatibility snapshot: %v", mounted)
 	}
 }

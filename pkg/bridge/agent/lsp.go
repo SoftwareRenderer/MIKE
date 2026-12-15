@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -180,7 +181,7 @@ func (s *lspSession) send(ctx context.Context, raw jsontext.Value) ([]byte, erro
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("lsp session closed")
+		return nil, errors.New("lsp session closed")
 	}
 	s.mu.Unlock()
 
@@ -189,7 +190,8 @@ func (s *lspSession) send(ctx context.Context, raw jsontext.Value) ([]byte, erro
 		ID *jsontext.Value `json:"id"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil || envelope.ID == nil {
-		// A notification expects no response.
+		// A notification expects no response, so the write's error has no reply to travel back on. A
+		// dead server reports itself: the next send() fails, or readLoop closes the session.
 		s.mu.Lock()
 		_ = sendJSONRPC(s.stdin, raw)
 		s.mu.Unlock()
@@ -234,7 +236,7 @@ func (s *lspSession) write(raw jsontext.Value) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return fmt.Errorf("lsp session closed")
+		return errors.New("lsp session closed")
 	}
 	return sendJSONRPC(s.stdin, raw)
 }
@@ -249,6 +251,8 @@ func (s *lspSession) close() {
 	s.closed = true
 	s.mu.Unlock()
 
+	// Every step is best-effort: the server is being killed, so a close or a kill that fails names a
+	// pipe or a process that is already gone, which is the outcome wanted.
 	if s.stdin != nil {
 		_ = s.stdin.Close()
 	}
@@ -257,7 +261,7 @@ func (s *lspSession) close() {
 	}
 	if s.cmd != nil && s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
-		s.cmd.Process.Wait() // ignore ProcessState
+		s.cmd.Process.Wait() // the reap is the point; a killed server's exit status says nothing
 	}
 }
 
@@ -341,6 +345,8 @@ func (h *handler) handleLSP(out io.Writer, req *protocol.Request) {
 		return
 	}
 
+	// handleConn dispatched this goroutine, so it is a root: nothing above it can call the wait off, and
+	// the ceiling at lspSessionReplyTimeout is the only bound the request will ever have.
 	ctx, cancel := context.WithTimeout(context.Background(), lspSessionReplyTimeout)
 	defer cancel()
 	resp, err := lsp.session.send(ctx, p.Raw)
