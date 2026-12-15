@@ -23,7 +23,7 @@
     import closeIcon from '$lib/assets/icons/close.svg?raw';
     import fileTextIcon from '$lib/assets/icons/file-text.svg?raw';
     import ResizeHandle from './ResizeHandle.svelte';
-    import DiscardSign from './DiscardSign.svelte';
+    import UndoSign from './UndoSign.svelte';
 
     const diffViewer = useLazyComponent(() => import('./DiffViewer.svelte'));
 
@@ -1279,7 +1279,7 @@
                                             {#if rowRings(row.path, 'discard')}
                                                 <Spinner size={12} decorative />
                                             {:else}
-                                                <DiscardSign size={10} />
+                                                <UndoSign size={10} />
                                             {/if}
                                         </button>
                                     </div>
@@ -1339,7 +1339,7 @@
                                 {#if barRings('discard')}
                                     <Spinner size={14} decorative />
                                 {:else}
-                                    <DiscardSign size={14} />
+                                    <UndoSign size={14} />
                                 {/if}
                             </button>
                         {/snippet}

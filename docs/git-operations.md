@@ -351,8 +351,9 @@ every other Review Changes button writes to.
   equivalent. Both read the listing's one answer, `canDiscardSelection`, so the two never disagree about a
   selection. That answer applies `gitStatusAbsentFromHead` to every selected row, so no control can offer an
   untracked file's quiet deletion.
-- **A discard is drawn as a revert, never as a trash can.** `DiscardSign.svelte` is the shape every discard
-  control draws; `discard.svg` is this app's Delete shape and stays on delete controls only.
+- **A discard is drawn as a revert, never as a trash can.** `UndoSign.svelte` is the shape every discard
+  control draws — the same undo arrow the editor's Undo and a diff block's revert wear. `discard.svg` is this
+  app's Delete shape and stays on delete controls only.
 - Tests: `backend/api/git_discard_test.go`, the discard block of `git-status-panel.unit.svelte.ts`,
   `review-changes-discard.spec.ts`, `file-browser-discard-changes.unit.svelte.ts`, and the discard-shape
   cases of `changes-sidebar-context-menu.unit.svelte.ts`.

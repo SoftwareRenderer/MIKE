@@ -12,7 +12,7 @@
     import { t } from '$lib/i18n';
     import Spinner from './Spinner.svelte';
     import StageSign from './StageSign.svelte';
-    import DiscardSign from './DiscardSign.svelte';
+    import UndoSign from './UndoSign.svelte';
     import ImageDiffModal from './ImageDiffModal.svelte';
     import BinaryPreviewModal from './BinaryPreviewModal.svelte';
     import { previewableBinary } from '$lib/utils/binary-preview';
@@ -547,7 +547,7 @@ import { slide } from 'svelte/transition';
                                     {#if running}
                                         <Spinner size={10} decorative />
                                     {:else}
-                                        <DiscardSign size={10} />
+                                        <UndoSign size={10} />
                                     {/if}
                                 </button>
                             {/if}
