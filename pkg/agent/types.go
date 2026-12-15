@@ -43,11 +43,13 @@ type StatusData struct {
 
 // SessionStatsData describes agent session/token usage stats.
 type SessionStatsData struct {
-	ContextTokens   int     `json:"context_tokens"`
-	ContextWindow   int     `json:"context_window"`
-	ContextPercent  float64 `json:"context_percent"`
-	TotalInput      int     `json:"total_input"`
-	TotalOutput     int     `json:"total_output"`
+	ContextTokens  int     `json:"context_tokens"`
+	ContextWindow  int     `json:"context_window"`
+	ContextPercent float64 `json:"context_percent"`
+	TotalInput     int     `json:"total_input"`
+	TotalOutput    int     `json:"total_output"`
+	// The two cache counters are set by the adapters in ../MIKE-extensions/agent/*, which report the
+	// provider's cached-token usage; no code in this module writes them.
 	TotalCacheRead  int     `json:"total_cache_read"`
 	TotalCacheWrite int     `json:"total_cache_write"`
 	Cost            float64 `json:"cost"`

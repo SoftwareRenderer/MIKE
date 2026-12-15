@@ -135,7 +135,7 @@ func TestLogout(t *testing.T) {
 	}
 
 	_, _, err = m.Validate(t.Context(), token)
-	if err != ErrInvalidToken {
+	if !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("expected ErrInvalidToken after logout, got: %v", err)
 	}
 }
@@ -144,7 +144,7 @@ func TestLogoutEmptyToken(t *testing.T) {
 	m := testManager(t)
 
 	err := m.Logout(t.Context(), "")
-	if err != ErrInvalidToken {
+	if !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("expected ErrInvalidToken for empty token, got: %v", err)
 	}
 }
@@ -173,7 +173,7 @@ func TestMultipleSessions(t *testing.T) {
 	}
 
 	_, _, err = m.Validate(t.Context(), token1)
-	if err != ErrInvalidToken {
+	if !errors.Is(err, ErrInvalidToken) {
 		t.Errorf("token1 should be invalid after logout, got: %v", err)
 	}
 	if _, _, err := m.Validate(t.Context(), token2); err != nil {

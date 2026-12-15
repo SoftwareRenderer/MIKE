@@ -48,8 +48,8 @@ type Frame struct {
 	Payload []byte
 }
 
-// HeaderSize is the fixed frame header: MsgID (4 bytes) + Type (1) + Length (4).
-const HeaderSize = 9
+// headerSize is the fixed frame header: MsgID (4 bytes) + Type (1) + Length (4).
+const headerSize = 9
 
 // MaxFramePayload bounds the payload of one frame. The length field is 4 bytes wide, so
 // allocating from it before reading the bytes sizes the memory of the host by a number a peer
@@ -61,7 +61,10 @@ const MaxFramePayload = 64 << 20
 // container is no bound: an older bridge keeps streaming past it.
 const MaxReadBytes = 16 << 20
 
-// The two size refusals: a frame too large to read, and a response too large to send.
+// The two size refusals: a frame too large to read, and a response too large to send. Each is a
+// sentinel so the reader on the other end of a pipe can tell a bound from a broken connection —
+// backend/exec and the host client match ErrResponseTooLarge, and ReadFrame hands ErrFrameTooLarge to
+// whichever half read the frame.
 var (
 	ErrFrameTooLarge    = errors.New("frame payload exceeds the bridge limit")
 	ErrResponseTooLarge = errors.New("response exceeds the bridge limit")
@@ -70,9 +73,9 @@ var (
 // ReadFrame reads one frame from r. It returns io.ErrUnexpectedEOF when the reader ends in the
 // middle of a frame.
 func ReadFrame(r io.Reader) (*Frame, error) {
-	header := make([]byte, HeaderSize)
+	header := make([]byte, headerSize)
 	if _, err := io.ReadFull(r, header); err != nil {
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil, io.ErrUnexpectedEOF
 		}
 		return nil, fmt.Errorf("read header: %w", err)
@@ -89,7 +92,7 @@ func ReadFrame(r io.Reader) (*Frame, error) {
 	payload := make([]byte, length)
 	if length > 0 {
 		if _, err := io.ReadFull(r, payload); err != nil {
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				return nil, io.ErrUnexpectedEOF
 			}
 			return nil, fmt.Errorf("read payload (%d bytes): %w", length, err)
@@ -101,7 +104,7 @@ func ReadFrame(r io.Reader) (*Frame, error) {
 
 // WriteFrame writes one frame to w.
 func WriteFrame(w io.Writer, f *Frame) error {
-	header := make([]byte, HeaderSize)
+	header := make([]byte, headerSize)
 	binary.BigEndian.PutUint32(header[0:4], f.MsgID)
 	header[4] = f.Type
 	binary.BigEndian.PutUint32(header[5:9], uint32(len(f.Payload)))

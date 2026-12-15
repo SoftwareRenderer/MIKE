@@ -39,7 +39,9 @@ type TestAnswer struct {
 	Kind    string `json:"kind,omitempty"`
 	Message string `json:"message"`
 	Tools   int    `json:"tools"`
-	Dropped int    `json:"dropped,omitzero"`
+	// Dropped is read by name, not by a Go selector: the MCP test card in
+	// frontend/src/lib/components/ConfigModal.svelte writes its "N tools, M dropped" line from it.
+	Dropped int `json:"dropped,omitzero"`
 }
 
 // ProbeForm dials the server the form describes and lists its tools. A server that cannot be reached

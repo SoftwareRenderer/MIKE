@@ -136,11 +136,12 @@ func stageFixtureFor(t *testing.T, version string, archive []byte) *stageFixture
 	return f
 }
 
-// theService runs the staging steps with a release that was built for linux/amd64, which is the arch the
-// fixture's manifest names.
-func (f *stageFixture) check(t *testing.T) {
+// newService builds another service over this fixture's directory, store and fetcher: the process
+// that comes after a restart, which re-reads the stored answer instead of inheriting this one's.
+// mutate is where a test turns a switch the fixture leaves at its default.
+func (f *stageFixture) newService(t *testing.T, mutate func(*Options)) *Service {
 	t.Helper()
-	svc, err := New(Options{
+	o := Options{
 		Version:          "1.4.0",
 		Store:            f.service.store,
 		Fetcher:          f.fetcher,
@@ -149,10 +150,22 @@ func (f *stageFixture) check(t *testing.T) {
 		ContainerMarkers: []string{},
 		Now:              fixedClock(),
 		Bridge:           func() (string, error) { return f.bridge, nil },
-	})
+	}
+	if mutate != nil {
+		mutate(&o)
+	}
+	svc, err := New(o)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	return svc
+}
+
+// theService runs the staging steps with a release that was built for linux/amd64, which is the arch the
+// fixture's manifest names.
+func (f *stageFixture) check(t *testing.T) {
+	t.Helper()
+	svc := f.newService(t, nil)
 	f.service = svc
 	if _, err := svc.Check(t.Context(), Settings{Enabled: true}); err != nil {
 		t.Fatalf("Check: %v", err)

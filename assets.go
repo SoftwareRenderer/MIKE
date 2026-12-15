@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -35,7 +36,7 @@ func chooseAssets(devDir string, embedded fs.FS) (fs.FS, string, error) {
 		return nil, "", fmt.Errorf("no frontend to serve: neither %s nor this binary holds an index.html; run `make frontend` before building", devDir)
 	}
 	if !hasDocument(embedded) {
-		return nil, "", fmt.Errorf("no frontend to serve: this binary was compiled without one; run `make frontend` before building")
+		return nil, "", errors.New("no frontend to serve: this binary was compiled without one; run `make frontend` before building")
 	}
 	return embedded, "compiled in", nil
 }

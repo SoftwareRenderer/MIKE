@@ -200,7 +200,7 @@ func scanExecSeam(root string) ([]Finding, int, error) {
 		if err != nil {
 			// This package has to compile for the server to build, so a file the rule cannot parse
 			// is the rule going blind on the one package it exists for.
-			return nil, 0, fmt.Errorf("%s: parse: %v", rel, err)
+			return nil, 0, fmt.Errorf("%s: parse: %w", rel, err)
 		}
 		s.file = rel
 		s.fset = fset

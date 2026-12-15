@@ -4,11 +4,10 @@ import (
 	"testing"
 	"time"
 
-	"mike/backend/extensions"
-	"mike/pkg/bridge"
-
 	"github.com/coder/websocket"
 
+	"mike/backend/extensions"
+	"mike/pkg/bridge"
 	"mike/pkg/sandboxruntime"
 )
 

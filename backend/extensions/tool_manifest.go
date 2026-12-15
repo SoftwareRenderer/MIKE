@@ -1,13 +1,15 @@
 package extensions
 
 import (
+	"errors"
 	"fmt"
 	"maps"
-	"mike/backend/types"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+
+	"mike/backend/types"
 )
 
 // A tool declaration is data, so validation happens when the manifest is stored, not at run time.
@@ -53,7 +55,7 @@ func validateTools(caps *Capabilities, schema *ConfigSchema) error {
 			strings.Join(peers, ", "))
 	}
 	if caps.GetNetwork() == nil {
-		return fmt.Errorf("capabilities.tools: a contributed tool reaches its upstream through the extension egress path, which requires capabilities.network (allowed_domains may stay empty — the target comes from the configuration)")
+		return errors.New("capabilities.tools: a contributed tool reaches its upstream through the extension egress path, which requires capabilities.network (allowed_domains may stay empty — the target comes from the configuration)")
 	}
 	if len(tools) > MaxToolsPerExtension {
 		return fmt.Errorf("capabilities.tools: %d tools declared, at most %d — every definition rides on every request to the provider", len(tools), MaxToolsPerExtension)
@@ -162,7 +164,7 @@ func (t *ToolConfig) declaredParameters() (map[string]bool, error) {
 		return params, nil
 	}
 	if typ, _ := t.Parameters["type"].(string); typ != "object" {
-		return nil, fmt.Errorf("parameters.type must be \"object\"")
+		return nil, errors.New("parameters.type must be \"object\"")
 	}
 	raw, ok := t.Parameters["properties"]
 	if !ok || raw == nil {
@@ -170,7 +172,7 @@ func (t *ToolConfig) declaredParameters() (map[string]bool, error) {
 	}
 	props, ok := raw.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("parameters.properties must be an object of parameter definitions")
+		return nil, errors.New("parameters.properties must be an object of parameter definitions")
 	}
 	for name, def := range props {
 		if _, ok := def.(map[string]any); !ok {
@@ -181,7 +183,7 @@ func (t *ToolConfig) declaredParameters() (map[string]bool, error) {
 	if req, ok := t.Parameters["required"]; ok {
 		list, ok := req.([]any)
 		if !ok {
-			return nil, fmt.Errorf("parameters.required must be a list of names")
+			return nil, errors.New("parameters.required must be a list of names")
 		}
 		for _, entry := range list {
 			name, ok := entry.(string)
@@ -198,7 +200,7 @@ func (r ToolResponse) validate() error {
 		return err
 	}
 	if len(r.Fields) == 0 {
-		return fmt.Errorf("response.fields declares nothing to show — name at least one field of a result item")
+		return errors.New("response.fields declares nothing to show — name at least one field of a result item")
 	}
 	if len(r.Fields) > maxResponseFields {
 		return fmt.Errorf("response.fields declares %d fields, at most %d", len(r.Fields), maxResponseFields)
@@ -276,6 +278,8 @@ func validateURLTemplate(raw string, schema *ConfigSchema, params map[string]boo
 	return nil
 }
 
+// RequestSuffix is the literal part of request.url that follows the last placeholder; the configured
+// origin is written in front of it.
 func (t *ToolConfig) RequestSuffix() string {
 	if t == nil {
 		return ""
@@ -499,7 +503,7 @@ func ConfiguredURLOf(key string, config map[string]any) (string, error) {
 func ParseTargetURL(raw string) (host, origin string, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", "", fmt.Errorf("is empty")
+		return "", "", errors.New("is empty")
 	}
 	if strings.ContainsAny(raw, " \t\n\r") {
 		return "", "", fmt.Errorf("%q contains whitespace", raw)
@@ -609,7 +613,7 @@ func sortedToolKeys(m map[string]string) []string {
 
 func checkDescription(value string) error {
 	if strings.TrimSpace(value) == "" {
-		return fmt.Errorf("description is empty")
+		return errors.New("description is empty")
 	}
 	if len(value) > maxToolDescriptionLen {
 		return fmt.Errorf("description is longer than %d characters", maxToolDescriptionLen)
@@ -619,11 +623,12 @@ func checkDescription(value string) error {
 
 func checkNoControl(value string) error {
 	if strings.IndexFunc(value, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-		return fmt.Errorf("contains a control character")
+		return errors.New("contains a control character")
 	}
 	return nil
 }
 
+// ResultLimit is the manifest's result cap, defaulted and clamped to MaxToolResults.
 func (r ToolResponse) ResultLimit() int {
 	if r.MaxResults <= 0 {
 		return defaultToolResults
@@ -634,6 +639,7 @@ func (r ToolResponse) ResultLimit() int {
 	return r.MaxResults
 }
 
+// SnippetLimit is the manifest's snippet cap, defaulted and clamped to MaxToolSnippetChars.
 func (r ToolResponse) SnippetLimit() int {
 	if r.MaxSnippetChars <= 0 {
 		return defaultToolSnippetChars
@@ -644,6 +650,7 @@ func (r ToolResponse) SnippetLimit() int {
 	return r.MaxSnippetChars
 }
 
+// TimeoutSecondsOrDefault is the manifest's timeout, defaulted and clamped to MaxToolTimeoutSecs.
 func (q ToolRequest) TimeoutSecondsOrDefault() int {
 	if q.TimeoutSeconds <= 0 {
 		return defaultToolTimeoutSecs

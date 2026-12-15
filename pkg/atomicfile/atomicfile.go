@@ -46,27 +46,33 @@ func Write(path string, content []byte, mode os.FileMode) (int, error) {
 
 	n, err := tmp.Write(content)
 	if err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
+		discard(tmp, tmpName)
 		return 0, fmt.Errorf("write content: %w", err)
 	}
 	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
+		discard(tmp, tmpName)
 		return 0, fmt.Errorf("chmod temp file: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
+		discard(tmp, tmpName)
 		return 0, fmt.Errorf("sync temp file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
+		discard(tmp, tmpName)
 		return 0, fmt.Errorf("close temp file: %w", err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
+		discard(tmp, tmpName)
 		return 0, fmt.Errorf("rename to %s: %w", path, err)
 	}
 	return n, nil
+}
+
+// discard drops the temporary file of a step that failed. The step's own error is what the caller gets,
+// because a cleanup error describes a file nobody is about to read. An unlink that itself fails leaves a
+// name carrying TempPrefix, which is the name both the host's ignore rules and the guest's git status
+// already drop.
+func discard(tmp *os.File, tmpName string) {
+	_ = tmp.Close()
+	_ = os.Remove(tmpName)
 }
