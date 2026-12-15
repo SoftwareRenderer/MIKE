@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,6 +36,9 @@ func (sm *ExtensionSandboxManager) memory() sandboxruntime.MemoryUsage {
 	return sandboxruntime.MemoryOrDefault(sm.mem)
 }
 
+// ExtensionSandboxManager runs one container per extension and keeps it alive for as long as a bridge
+// session holds it. Sessions are counted; the last one out starts a grace period, after which the
+// container is stopped. docs/sandbox-runtime.md.
 type ExtensionSandboxManager struct {
 	mu            sync.Mutex
 	rt            *sandboxruntime.Runtime
@@ -185,11 +189,11 @@ func (sm *ExtensionSandboxManager) mountPolicy(grantHostPath string) *MountPolic
 		extraRoots = append(extraRoots, sm.extraMountRoots...)
 		var err error
 		if projectPaths, err = sm.store.ListProjectPaths(); err != nil {
-			logging.For(logging.Sandbox).Infof("WARNING: cannot list project paths for the mount allowlist: %v", err)
+			logging.For(logging.Sandbox).Warnf("cannot list project paths for the mount allowlist: %v", err)
 			projectPaths = nil
 		}
 		if projectMounts, err = sm.store.ListProjectSandboxMountPaths(); err != nil {
-			logging.For(logging.Sandbox).Infof("WARNING: cannot list project sandbox mounts for the mount allowlist: %v", err)
+			logging.For(logging.Sandbox).Warnf("cannot list project sandbox mounts for the mount allowlist: %v", err)
 			projectMounts = nil
 		}
 	}
@@ -397,12 +401,15 @@ func buildExtensionCreateArgs(ext *Extension, containerName, image string, proje
 	return createArgs, mountedProjects
 }
 
+// Create brings the extension's container up and starts it, copying the bridge in first. It answers the
+// ports the extension's container was given, and replaces a sandbox whose mounts, project set or envs no
+// longer match what a create would build.
 func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[string]string) ([]types.AssignedPort, error) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 
 	if !sm.available {
-		return nil, fmt.Errorf("gVisor not available (runsc not installed)")
+		return nil, errors.New("gVisor not available (runsc not installed)")
 	}
 
 	safeID, err := sm.rt.SanitizeID(ext.ID)
@@ -458,6 +465,8 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 
 	cpOut, cpErr := sm.rt.PodmanExec("cp", agentPath, containerName+":"+"/sandbox-bridge")
 	if cpErr != nil {
+		// Both failure paths below drop the half-built container best-effort: the returned error is the
+		// answer, and a leftover is reaped by the boot sweep.
 		_ = sm.rt.RemoveContainer(containerName)
 		return nil, fmt.Errorf("copy agent to container: %w (%s)", cpErr, cpOut)
 	}
@@ -473,7 +482,7 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 	// limits itself (see sandboxruntime.ApplyMemoryLimit). Fail open, and 0 needs no write.
 	if memLimit := extensionMemoryLimit(ext); memLimit > 0 {
 		if memErr := sm.rt.ApplyMemoryLimit(containerName, memLimit); memErr != nil {
-			logging.For(logging.Sandbox).Warnf("ext=%s WARNING: memory limit %dMB not enforced (cgroup write failed): %v", ext.ID, memLimit, memErr)
+			logging.For(logging.Sandbox).Warnf("ext=%s memory limit %dMB not enforced (cgroup write failed): %v", ext.ID, memLimit, memErr)
 		}
 	}
 
@@ -579,6 +588,8 @@ func (sm *ExtensionSandboxManager) ReleaseSession(extID string, client *bridge.C
 
 	state, ok := sm.states[extID]
 	if !ok {
+		// A client the manager never took a reference for: closing it is the caller's cleanup, and there
+		// is no state left to correct.
 		_ = client.Close()
 		return false
 	}
@@ -588,6 +599,8 @@ func (sm *ExtensionSandboxManager) ReleaseSession(extID string, client *bridge.C
 		return false
 	}
 	delete(state.sessions, client)
+	// The kill and wait that follow are what end the bridge, so a close that reports nothing holds
+	// nothing back.
 	_ = client.Close()
 	if agentCmd != nil && agentCmd.Process != nil {
 		_ = agentCmd.Process.Kill()
@@ -639,6 +652,9 @@ func (sm *ExtensionSandboxManager) stopLocked(extID string) {
 
 	_, _ = sm.rt.PodmanExec("stop", "-t", "5", state.containerName)
 
+	// Forgotten either way: a state kept for a container that will not stop promises a sandbox no
+	// session can reach, and Create would reuse its name.
+
 	delete(sm.refs, extID)
 	delete(sm.states, extID)
 	sm.memory().Forget(state.containerName)
@@ -674,6 +690,8 @@ func (sm *ExtensionSandboxManager) Destroy(extID string) error {
 		return nil
 	}
 	if ext, err := sm.store.GetByID(extID); err == nil && ext.IsLocalInstalled() && ext.ImageRef != "" {
+		// Best-effort: an image a container elsewhere still references cannot be removed, and a leftover
+		// is the host's to reclaim, not a reason to report the extension as still installed.
 		if !strings.HasPrefix(ext.ImageRef, "-") {
 			_, _ = sm.rt.PodmanExec("rmi", ext.ImageRef)
 		}
@@ -683,6 +701,7 @@ func (sm *ExtensionSandboxManager) Destroy(extID string) error {
 	return nil
 }
 
+// Close stops every container this manager still believes exists.
 func (sm *ExtensionSandboxManager) Close() {
 	sm.mu.Lock()
 	extIDs := make([]string, 0, len(sm.states))
@@ -984,7 +1003,7 @@ func (sm *ExtensionSandboxManager) persistDerivedImage(ext *Extension, image str
 	cc := ext.ContainerConfig
 	cc.Image = image
 	if err := sm.store.SetImageRef(ext.ID, image, cc); err != nil {
-		logging.For(logging.Sandbox).Warnf("ext=%s WARNING: derived image %s could not be recorded: %v", ext.ID, image, err)
+		logging.For(logging.Sandbox).Warnf("ext=%s derived image %s could not be recorded: %v", ext.ID, image, err)
 		return
 	}
 	ext.ContainerConfig.Image = image

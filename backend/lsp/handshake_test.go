@@ -1,7 +1,6 @@
 package lsp
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -19,33 +18,24 @@ import (
 // answered, which is the only distinction the code under test makes.
 func bridgePair(t *testing.T) (*bridge.Client, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
-	bridgeRead, hostWrite := io.Pipe() // the client writes, the stand-in bridge reads
-	hostRead, bridgeWrite := io.Pipe() // the stand-in bridge writes, the client reads
-
-	cl := bridge.NewClient(hostWrite, hostRead)
+	cl, fromClient, toClient := stubBridge(t)
 	var requests, notifications atomic.Int32
 
 	go func() {
 		for {
-			frame, err := protocol.ReadFrame(bridgeRead)
+			frame, err := protocol.ReadFrame(fromClient)
 			if err != nil {
 				return
 			}
 			switch frame.Type {
 			case protocol.TypeRequest:
 				requests.Add(1)
-				_ = protocol.WriteFrame(bridgeWrite, protocol.NewResult(frame.MsgID, []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)))
+				_ = protocol.WriteFrame(toClient, protocol.NewResult(frame.MsgID, []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)))
 			case protocol.TypeNotification:
 				notifications.Add(1)
 			}
 		}
 	}()
-
-	t.Cleanup(func() {
-		_ = cl.Close()
-		_ = hostWrite.Close()
-		_ = bridgeWrite.Close()
-	})
 	return cl, &requests, &notifications
 }
 

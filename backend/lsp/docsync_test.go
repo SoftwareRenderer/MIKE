@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -301,17 +300,14 @@ func TestTheSizedReadNeverReturnsATruncatedDocument(t *testing.T) {
 // a test that has to tell a didOpen from a didChange reads the method back out of the frames.
 func recordingBridge(t *testing.T) (*bridge.Client, func() []string) {
 	t.Helper()
-	bridgeRead, hostWrite := io.Pipe() // the client writes, the stand-in bridge reads
-	hostRead, bridgeWrite := io.Pipe() // the stand-in bridge writes, the client reads
-
-	cl := bridge.NewClient(hostWrite, hostRead)
+	cl, fromClient, _ := stubBridge(t)
 	var (
 		mu      sync.Mutex
 		methods []string
 	)
 	go func() {
 		for {
-			frame, err := protocol.ReadFrame(bridgeRead)
+			frame, err := protocol.ReadFrame(fromClient)
 			if err != nil {
 				return
 			}
@@ -336,11 +332,6 @@ func recordingBridge(t *testing.T) (*bridge.Client, func() []string) {
 			mu.Unlock()
 		}
 	}()
-	t.Cleanup(func() {
-		_ = cl.Close()
-		_ = hostWrite.Close()
-		_ = bridgeWrite.Close()
-	})
 	return cl, func() []string {
 		mu.Lock()
 		defer mu.Unlock()

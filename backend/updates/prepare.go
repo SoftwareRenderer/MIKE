@@ -41,13 +41,13 @@ type PreparedInfo struct {
 }
 
 // preparedRecord is what .update-prepared/prepared.json holds: enough to tell an archive on disk from a
-// stranger's file when the process that wrote it is long gone.
+// stranger's file when the process that wrote it is long gone. When it was downloaded lives in the state
+// row, which is where any reader of a prepared release looks.
 type preparedRecord struct {
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
 	Bytes   int64  `json:"bytes"`
 	Files   int    `json:"files"`
-	At      string `json:"at"`
 }
 
 func (s *Service) preparedDir() string {
@@ -124,16 +124,17 @@ func (s *Service) Prepare(ctx context.Context) (PreparedInfo, error) {
 	}
 	part := filepath.Join(dir, preparedArchive+partSuffix)
 	// The archive is written under a name nothing reads and renamed only once it has verified, so an
-	// interrupted download cannot be mistaken for a prepared release.
-	os.Remove(part)
+	// interrupted download cannot be mistaken for a prepared release. Every drop of that name below is
+	// best-effort: it may never have been written, and a leftover is reaped by reapWorkDirs at boot.
+	_ = os.Remove(part)
 
 	size, digest, err := s.fetcher.Download(ctx, asset.URL, part, MaxPackageBytes)
 	if err != nil {
-		os.Remove(part)
+		_ = os.Remove(part)
 		return PreparedInfo{}, fault("download the release", err)
 	}
 	if !strings.EqualFold(digest, asset.SHA256) {
-		os.Remove(part)
+		_ = os.Remove(part)
 		return PreparedInfo{}, fault("verify the release", fmt.Errorf("%s is not the archive the manifest described: sha256 %s, expected %s", asset.URL, digest, asset.SHA256))
 	}
 
@@ -141,7 +142,7 @@ func (s *Service) Prepare(ctx context.Context) (PreparedInfo, error) {
 	// install time is refused now, before anyone is promised they can install it.
 	files, notes, err := s.verifyArchive(part, version)
 	if err != nil {
-		os.Remove(part)
+		_ = os.Remove(part)
 		return PreparedInfo{}, err
 	}
 	if err := os.Rename(part, s.preparedArchivePath()); err != nil {
@@ -149,7 +150,7 @@ func (s *Service) Prepare(ctx context.Context) (PreparedInfo, error) {
 	}
 
 	at := s.now().UTC().Format(time.RFC3339)
-	record := preparedRecord{Version: version, SHA256: digest, Bytes: size, Files: files, At: at}
+	record := preparedRecord{Version: version, SHA256: digest, Bytes: size, Files: files}
 	if raw, err := json.Marshal(record); err != nil {
 		os.RemoveAll(dir)
 		return PreparedInfo{}, err
@@ -222,16 +223,23 @@ func (s *Service) verifyPrepared(p PreparedInfo) error {
 	return nil
 }
 
-// clearPrepared forgets a downloaded release and removes it from disk.
-func (s *Service) clearPrepared() {
-	os.RemoveAll(s.preparedDir())
-	s.mu.Lock()
-	cleared := s.state.PreparedVersion != ""
+// clearPreparedState drops the five prepared fields from the state row. Every path that forgets a
+// downloaded release goes through here, so none can leave a digest or a byte count beside an empty
+// version. The caller holds s.mu; removing the archive from disk is clearPrepared's, not this.
+func (s *Service) clearPreparedState() {
 	s.state.PreparedVersion = ""
 	s.state.PreparedSHA256 = ""
 	s.state.PreparedBytes = 0
 	s.state.PreparedFiles = 0
 	s.state.PreparedAt = ""
+}
+
+// clearPrepared forgets a downloaded release and removes it from disk.
+func (s *Service) clearPrepared() {
+	os.RemoveAll(s.preparedDir())
+	s.mu.Lock()
+	cleared := s.state.PreparedVersion != ""
+	s.clearPreparedState()
 	s.mu.Unlock()
 	if cleared {
 		s.persist()
