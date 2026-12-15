@@ -239,7 +239,7 @@ func TestPopStashByHashKeepsTheStagedSplit(t *testing.T) {
 		t.Fatalf("restore: found=%v err=%v", found, err)
 	}
 
-	staged := strings.Fields(runGitOutput(t, wt, "diff", "--cached", "--name-only", "HEAD"))
+	staged := strings.Fields(runGit(t, wt, "diff", "--cached", "--name-only", "HEAD"))
 	if !slices.Contains(staged, "base.txt") {
 		t.Errorf("the task's edit came back unstaged and its own commit would skip it; staged=%q", staged)
 	}
@@ -250,7 +250,7 @@ func TestPopStashByHashKeepsTheStagedSplit(t *testing.T) {
 		t.Errorf("restored content lost: %q", content)
 	}
 	// Untracked work stays untracked: restoring it into the index would put it in the commit.
-	if status := runGitOutput(t, wt, "status", "--porcelain", "--", "scratch.txt"); !strings.HasPrefix(status, "?? ") {
+	if status := runGit(t, wt, "status", "--porcelain", "--", "scratch.txt"); !strings.HasPrefix(status, "?? ") {
 		t.Errorf("scratch.txt should still be untracked, status=%q", status)
 	}
 }
@@ -284,10 +284,10 @@ func TestPopStashByHashRestoresEvenWhenTheIndexCannotBeRebuilt(t *testing.T) {
 	if content := mustReadFile(t, wt, "base.txt"); !strings.Contains(content, "the task's own edit") {
 		t.Errorf("the refused --index apply swallowed the task's work; file=%q", content)
 	}
-	if status := runGitOutput(t, wt, "status", "--porcelain", "--", "base.txt"); !strings.HasPrefix(status, "UU") {
+	if status := runGit(t, wt, "status", "--porcelain", "--", "base.txt"); !strings.HasPrefix(status, "UU") {
 		t.Errorf("the clash must stay visible as an unresolved conflict, status=%q", status)
 	}
-	if list := runGitOutput(t, wt, "stash", "list"); !strings.Contains(list, hash) && !strings.Contains(list, StashMessageForAutoMerge("staged-clash-one")) {
+	if list := runGit(t, wt, "stash", "list"); !strings.Contains(list, hash) && !strings.Contains(list, StashMessageForAutoMerge("staged-clash-one")) {
 		t.Errorf("an entry that could not be applied must stay on the stack, list=%q", list)
 	}
 }

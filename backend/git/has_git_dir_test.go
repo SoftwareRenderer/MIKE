@@ -2,7 +2,6 @@ package git
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -63,9 +62,7 @@ func TestHasGitDirNarrowerThanIsGitRepo(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repo, "internal"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v: %s", err, out)
-	}
+	runGit(t, base, "init", "-q", repo)
 
 	if !IsGitRepo(filepath.Join(repo, "internal")) {
 		t.Fatal("fixture: rev-parse should report a subdirectory as inside a repo")

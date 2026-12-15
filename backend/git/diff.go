@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1072,4 +1073,311 @@ func annotationsToFiles(annotations map[string]*fileAnnotation) map[string]*Trac
 		files[path] = f
 	}
 	return files
+}
+
+// UntrackedFile carries raw content lines: an untracked file is always new, so it has no diff.
+type UntrackedFile struct {
+	Path      string   `json:"path"`
+	Lines     []string `json:"lines,omitempty"`     // file content lines (set for text files)
+	LineCount int      `json:"line_count,omitzero"` // total line count (set when Lines is omitted)
+	FileSize  int64    `json:"file_size,omitzero"`  // set when file is binary or >1MB (lines omitted)
+	IsBinary  bool     `json:"is_binary,omitzero"`  // true when file is detected as binary
+	Truncated bool     `json:"truncated,omitzero"`  // true when lines were truncated to maxChangeLines
+	OrigAdded int      `json:"orig_added,omitzero"` // original line count before truncation
+}
+
+// DiffRow is one line of a parsed diff. Word-level inline highlighting is not modelled here: the
+// frontend derives those segments itself from paired removed/added rows, in
+// frontend/src/lib/utils/diff-parser.ts.
+type DiffRow struct {
+	LineNumber *int   `json:"lineNumber"` // null for non-code rows
+	Variant    string `json:"variant"`    // "context", "added", "removed"
+	Text       string `json:"text"`       // empty string for blank lines
+	// Block names the run of changed rows this row starts, and sits on no other row: a row dropped by
+	// truncation takes its block with it, so no control is left naming lines the reader never saw.
+	Block *DiffBlock `json:"block,omitempty"`
+}
+
+// DiffBlock is one contiguous run of changed rows inside a hunk, in the coordinates the hunk's own @@
+// header uses: a run with nothing on one side reports 0 lines there and a start naming the line it sits
+// against. A block revert is asked for by these numbers, and the server matches them against the patch it
+// reads itself (docs/git-operations.md → Revert one change block).
+type DiffBlock struct {
+	OldStart int `json:"oldStart"`
+	OldLines int `json:"oldLines"`
+	NewStart int `json:"newStart"`
+	NewLines int `json:"newLines"`
+}
+
+// TrackedDiffFile holds the parsed diff of one tracked file.
+//
+// HasWorking and HasCommitted say which comparison the change is in — the working tree against HEAD, or
+// HEAD against the base. A text file's rows say that by themselves; these two are for files that have
+// none.
+type TrackedDiffFile struct {
+	Path          string    `json:"path"`
+	OrigPath      string    `json:"origPath,omitempty"`      // original path for renames (a/ path when different from b/)
+	CommittedRows []DiffRow `json:"committedRows,omitempty"` // changes committed to branch since baseRef
+	Rows          []DiffRow `json:"rows"`
+	Added         int       `json:"added"`
+	Removed       int       `json:"removed"`
+	FileSize      *int64    `json:"fileSize,omitzero"`  // set for binary/large files
+	IsBinary      bool      `json:"isBinary,omitzero"`  // true when file is binary (git-detected)
+	IsNew         bool      `json:"isNew,omitzero"`     // true when file is newly created (from "new file mode" marker)
+	IsDeleted     bool      `json:"isDeleted,omitzero"` // true when file is deleted (from "deleted file mode" marker)
+	// Truncated and the two original counts are the truncation record: when the rows were cut to
+	// maxChangeLines, they are what the full patch held. No Go reader — the panel shows "N of M" from them.
+	Truncated    bool `json:"truncated,omitzero"`
+	OrigAdded    int  `json:"origAdded,omitzero"`
+	OrigRemoved  int  `json:"origRemoved,omitzero"`
+	HasWorking   bool `json:"hasWorking,omitzero"`   // true when the working tree changes this file
+	HasCommitted bool `json:"hasCommitted,omitzero"` // true when the branch changes this file since the base
+	// BlobHash is the blob git names as the new side in the patch's index line. ComputeFileHash() hashes it.
+	BlobHash string `json:"-"`
+}
+
+// TaskDiff carries two shapes: Tracked is a per-file map, for incremental updates, and Diff is the
+// legacy monolithic unified diff string.
+type TaskDiff struct {
+	Diff          string                      `json:"diff"`
+	CommittedDiff string                      `json:"-"` // committed half of a working-tree comparison: baseRef..HEAD
+	Tracked       map[string]*TrackedDiffFile `json:"-"` // per-file parsed diffs (not JSON-serialized in legacy format)
+	// ComparesRefs is set when the diff compares two named refs rather than the working tree. Such a
+	// diff's patch is already the committed work.
+	ComparesRefs bool `json:"-"`
+	// ParsedFiles is the diff as an ordered array, present only when the caller asked for ?parsed=1, so
+	// the browser does not run a second grammar over the same patch text. It is not named `files`: this
+	// route's manifest response already uses that key for a keyed map of hashes.
+	ParsedFiles       []TrackedDiffFile          `json:"parsed_files,omitempty"`
+	Untracked         []UntrackedFile            `json:"untracked"`
+	ShortStat         string                     `json:"short_stat"`
+	TruncatedFiles    []string                   `json:"truncated_files,omitempty"`
+	OriginalFileStats map[string]FileChangeStats `json:"original_file_stats,omitempty"`
+	// BaseRef names the commit this comparison measured from. The panel shows it beside the head, so a
+	// historical view says what it compared instead of leaving the reader to guess the baseline.
+	BaseRef     string   `json:"base_ref,omitempty"`
+	StagedHash  string   `json:"-"` // SHA-256 of staged state; changes diff hash when files are staged/unstaged
+	StagedPaths []string `json:"-"` // paths currently staged in the index
+}
+
+// CommittedHalf is the patch that counts as committed work: the baseRef..HEAD overlay of a
+// working-tree diff, and the comparison itself for a ref comparison. Every task_diff_stats producer
+// takes its one hash for one diff from this one answer.
+func (d *TaskDiff) CommittedHalf() string {
+	if d.ComparesRefs {
+		return d.Diff
+	}
+	return d.CommittedDiff
+}
+
+// HasCommittedWork reports committed work past the baseline — what the stats frame answers as
+// has_committed_changes.
+func (d *TaskDiff) HasCommittedWork() bool { return d.CommittedHalf() != "" }
+
+// HasChanges reports that the comparison holds anything to show.
+func (d *TaskDiff) HasChanges() bool {
+	return d.Diff != "" || d.CommittedHalf() != "" || len(d.Untracked) > 0
+}
+
+// FileChangeStats holds the added and removed line counts of one file's comparison.
+type FileChangeStats struct {
+	Added   int `json:"added"`
+	Removed int `json:"removed"`
+}
+
+// ComputeFileHash hashes a tracked diff file's rows, so a panel reload refetches only what changed.
+func ComputeFileHash(f *TrackedDiffFile) string {
+	var sb strings.Builder
+	// Without the blob, replacing a picture with one of the same size changes no hash, and nothing
+	// refetches the new bytes.
+	if f.IsBinary || f.FileSize != nil {
+		fmt.Fprintf(&sb, "blob:%s\n", f.BlobHash)
+		if f.FileSize != nil {
+			fmt.Fprintf(&sb, "size:%d\n", *f.FileSize)
+		}
+	}
+	// A hunkless move has no rows, so its old name is the only thing that can mark it changed.
+	if f.OrigPath != "" {
+		fmt.Fprintf(&sb, "rename:%s\n", f.OrigPath)
+	}
+	for _, row := range f.Rows {
+		fmt.Fprintf(&sb, "%s:%s\n", row.Variant, row.Text)
+	}
+	for _, row := range f.CommittedRows {
+		fmt.Fprintf(&sb, "c:%s:%s\n", row.Variant, row.Text)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(sb.String())))
+}
+
+// GetPerFileHashes returns one hash per file path for the tracked and untracked files. A tracked entry
+// wins: an untracked file the tracked section already holds is skipped.
+func (d *TaskDiff) GetPerFileHashes() map[string]string {
+	hashes := make(map[string]string)
+	for path, f := range d.Tracked {
+		hashes[path] = ComputeFileHash(f)
+	}
+	for _, u := range d.Untracked {
+		if _, exists := hashes[u.Path]; !exists {
+			hashes[u.Path] = ComputeUntrackedHash(u)
+		}
+	}
+	return hashes
+}
+
+// defaultMaxChangeLines is how many change lines of one file a diff carries before truncating.
+const defaultMaxChangeLines = 60
+
+// countFileChanges counts added and removed lines per file in a unified diff.
+func countFileChanges(diff string) map[string]FileChangeStats {
+	stats := make(map[string]FileChangeStats)
+	if !strings.Contains(diff, "\n") {
+		return stats
+	}
+
+	var currentPath string
+	for line := range strings.SplitSeq(diff, "\n") {
+		if strings.HasPrefix(line, "diff --git ") {
+			// diffBlockPath keeps these counts and the parser's file keys agreeing.
+			currentPath = diffBlockPath(line)
+			continue
+		}
+		if currentPath == "" {
+			continue
+		}
+		// A move or copy git pairs without a hunk carries no +/- row. git's --stat still counts it.
+		if strings.HasPrefix(line, "rename from ") || strings.HasPrefix(line, "copy from ") {
+			if _, ok := stats[currentPath]; !ok {
+				stats[currentPath] = FileChangeStats{}
+			}
+		}
+		if len(line) > 0 && line[0] == '+' && !strings.HasPrefix(line, "+++") {
+			s := stats[currentPath]
+			s.Added++
+			stats[currentPath] = s
+		} else if len(line) > 0 && line[0] == '-' && !strings.HasPrefix(line, "---") {
+			s := stats[currentPath]
+			s.Removed++
+			stats[currentPath] = s
+		}
+	}
+	return stats
+}
+
+// hunkRe parses a unified diff hunk header: 1=oldStart, 2=oldCount, 3=newStart, 4=newCount, 5=context.
+var hunkRe = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?(.*)@@`)
+
+// fileAnnotation holds the metadata of a file whose diff was replaced with an annotation.
+type fileAnnotation struct {
+	path     string // b/ path (current name)
+	origPath string // a/ path (empty if same as path)
+	size     int64
+	isBinary bool
+}
+
+// getFileSize returns the size of a diff-side file: from the working tree where the file exists, and
+// from the blob otherwise.
+func getFileSize(worktreePath, filePath, blobHash string, wm *WorktreeManager) (int64, bool) {
+	if filePath != "" {
+		fullPath := filepath.Join(worktreePath, filePath)
+		if info, err := os.Stat(fullPath); err == nil && info.Mode().IsRegular() {
+			return info.Size(), true
+		}
+	}
+	if blobHash != "" {
+		if size, err := wm.gitCatFileSize(blobHash); err == nil {
+			return size, true
+		}
+	}
+	return 0, false
+}
+
+// gitCatFileSize returns the size of a git blob object.
+func (wm *WorktreeManager) gitCatFileSize(hash string) (int64, error) {
+	out, err := Run("", "cat-file", "-s", hash)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+}
+
+// extractBinarySize exists because the "Binary files a/X and b/Y differ" line carries no size; the
+// caller resolves the size through os.Stat() or git cat-file.
+func extractBinarySize(_ string) int64 {
+	return 0
+}
+
+// splitQuotedPathPair divides `"a/x" "b/x"` into its two raw quoted tokens, honouring backslash escapes
+// so an escaped quote inside the first path is not mistaken for its end.
+func splitQuotedPathPair(s string) (string, string) {
+	for i := 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++ // the escaped byte is part of the token, whatever it is
+		case '"':
+			return s[:i+1], strings.TrimSpace(s[i+1:])
+		}
+	}
+	return s, ""
+}
+
+// unquoteGitPath turns a git C-quoted path token into the path. strconv.Unquote speaks the same escape
+// language git writes, so it is used rather than a hand-rolled subset.
+func unquoteGitPath(tok string) string {
+	tok = strings.TrimSpace(tok)
+	if len(tok) < 2 || tok[0] != '"' || tok[len(tok)-1] != '"' {
+		return tok
+	}
+	if unq, err := strconv.Unquote(tok); err == nil {
+		return unq
+	}
+	// An escape strconv rejects (git writes \a, for instance) must not lose the path. The token without
+	// its outer quotes is still a usable path, and beats the empty string.
+	return tok[1 : len(tok)-1]
+}
+
+// binaryExts lists extensions unreadable as text; it is what labels a new file "Binary file — N bytes"
+// in the diff panel. SVG is absent: it is XML source, and the separate imageExts allowlist
+// in backend/exec/loop.go is what includes it.
+var binaryExts = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
+	".bmp": true, ".ico": true, ".tiff": true, ".tif": true,
+	".avif": true, ".heic": true, ".heif": true, ".psd": true, ".ai": true,
+	".raw": true, ".cr2": true, ".nef": true,
+	".zip": true, ".tar": true, ".gz": true, ".bz2": true, ".xz": true,
+	".7z": true, ".rar": true, ".tz": true, ".tgz": true, ".txz": true,
+	".deb": true, ".rpm": true, ".jar": true, ".war": true, ".ear": true,
+	".woff": true, ".woff2": true, ".ttf": true, ".otf": true, ".eot": true,
+	".mp3": true, ".mp4": true, ".avi": true, ".mov": true, ".wav": true,
+	".webm": true, ".ogg": true, ".flac": true, ".m4a": true, ".wmv": true,
+	".mkv": true, ".flv": true, ".wma": true, ".aac": true, ".ogv": true,
+	".dll": true, ".so": true, ".dylib": true, ".exe": true, ".bin": true,
+	".msi": true, ".dmg": true, ".appimage": true,
+	".class": true, ".pyc": true, ".o": true, ".a": true, ".lib": true,
+	".pdb": true, ".pyo": true,
+	".pdf": true, ".doc": true, ".docx": true, ".xls": true, ".xlsx": true,
+	".ppt": true, ".pptx": true,
+	".sqlite": true, ".sqlite3": true, ".db": true,
+	".DS_Store": true, ".git": true, ".lock": true,
+}
+
+// isBinaryExtension reports whether the path's extension is in binaryExts.
+func isBinaryExtension(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return binaryExts[ext]
+}
+
+// isBinaryContent reports whether the first 1KB holds a null byte. It reads through the caller's open
+// file at an offset, so the caller's own read still starts at the beginning.
+func isBinaryContent(f io.ReaderAt, size int64) bool {
+	if size == 0 {
+		return false
+	}
+	buf := make([]byte, min(size, int64(1024)))
+	n, _ := f.ReadAt(buf, 0)
+	for i := range n {
+		if buf[i] == 0 {
+			return true
+		}
+	}
+	return false
 }

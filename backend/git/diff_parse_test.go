@@ -1,14 +1,15 @@
 package git
 
-// The one diff grammar. `git.ParseUnifiedDiff` is what every diff path — the panel, the stats frame,
-// the editor gutter — reads, so these are the shapes it has to answer. The wire shape of the parsed
-// rows is pinned beside the diff structs in worktree_test.go, and the route that serves them
-// (`?parsed=1`) is owned by backend/api.
-
 import (
+	"encoding/json/v2"
 	"strings"
 	"testing"
 )
+
+// The one diff grammar. `git.ParseUnifiedDiff` is what every diff path — the panel, the stats frame,
+// the editor gutter — reads, so these are the shapes it has to answer. The wire shape of the parsed
+// rows is pinned beside the diff structs in diff.go, and the route that serves them
+// (`?parsed=1`) is owned by backend/api.
 
 // parseForTest is the grammar's entry point: one file per diff header, in path order.
 func parseForTest(t *testing.T, patch string) []TrackedDiffFile {
@@ -430,4 +431,49 @@ index 333..444 100644
 			}
 		}
 	})
+}
+
+func TestParseUnifiedDiffToFiles_BlankLinesHaveTextField(t *testing.T) {
+	// A blank diff row keeps Text as an empty string rather than omitting it: the frontend's
+	// enrichRowsWithInlineSegments pairs removed/added rows and reads row.text.
+	diff := `diff --git a/file.go b/file.go
+index abc1234..def5678 100644
+--- a/file.go
++++ b/file.go
+@@ -1,6 +1,4 @@
+ line1
+-
+-oldLine
+-
+ line2
++
++newLine
+ line3`
+
+	files := parseUnifiedDiffToFiles(diff, nil, nil, nil)
+
+	if len(files) != 1 {
+		t.Fatalf("expected 1 file, got %d", len(files))
+	}
+	file := files["file.go"]
+
+	if len(file.Rows) == 0 {
+		t.Fatal("expected non-zero rows")
+	}
+
+	jsonBytes, err := json.Marshal(file.Rows)
+	if err != nil {
+		t.Fatalf("failed to marshal rows: %v", err)
+	}
+
+	var rows []map[string]any
+	if err := json.Unmarshal(jsonBytes, &rows); err != nil {
+		t.Fatalf("failed to unmarshal rows: %v", err)
+	}
+
+	for i, row := range rows {
+		if _, ok := row["text"]; !ok {
+			t.Errorf("row %d (variant=%q): missing 'text' field in JSON — frontend will crash on undefined.text", i, row["variant"])
+		}
+	}
 }

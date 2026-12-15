@@ -9,10 +9,10 @@ import (
 	"testing"
 )
 
-// gitTrim runs git for an assertion and trims the trailing newline runGitOutput leaves in place.
+// gitTrim runs git for an assertion and trims the trailing newline runGit leaves in place.
 func gitTrim(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	return strings.TrimSpace(runGitOutput(t, dir, args...))
+	return strings.TrimSpace(runGit(t, dir, args...))
 }
 
 // A file restore must not rewrite history. `git reset --hard <snapshot>` would move the branch, and a
@@ -81,7 +81,7 @@ func TestResetWorktreeTo_BinarySnapshotKeepsBranchAndBytes(t *testing.T) {
 		t.Errorf("branch %s was moved onto the snapshot commit (%s)", branch, tip)
 	}
 	// The restored work reads as the task's own changes, not a commit someone has to undo.
-	if staged := runGitOutput(t, wt, "diff", "--cached", "--name-only"); staged != "" {
+	if staged := runGit(t, wt, "diff", "--cached", "--name-only"); staged != "" {
 		t.Errorf("a restore must not stage anything, staged: %q", staged)
 	}
 }

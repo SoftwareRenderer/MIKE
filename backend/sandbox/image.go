@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"mike/backend/types"
+	"mike/pkg/logging"
+	"mike/pkg/sandboxruntime"
 )
 
 // buildCeiling bounds a build started by a turn or a terminal, which has no request context to cancel it.
@@ -411,4 +414,65 @@ func (sm *SandboxManager) CancelImagePreparation(project *types.Project) bool {
 	op := sm.imageOps[image]
 	sm.imageOpsMu.Unlock()
 	return op != nil && op.stopWork()
+}
+
+// ImageReady reports whether image is available locally. An empty image means the app-wide
+// default; a reference podman could misread as a flag is refused without asking it.
+func (sm *SandboxManager) ImageReady(image string) bool {
+	if image == "" {
+		image = BaseImage
+	}
+	return sm.rt.ImageExists(image)
+}
+
+// PullImageWithProgress downloads a container image, streaming progress lines via onProgress. A pull is a
+// podman subprocess and only a cancelled context ends one, so a caller whose work a person can stop passes the
+// context that stops it.
+func (sm *SandboxManager) PullImageWithProgress(ctx context.Context, image string, onProgress func(line string)) error {
+	if image == "" {
+		image = BaseImage
+	}
+	// A short name cannot be pulled either: podman asks which registry it means and has no TTY to ask
+	// on.
+	if err := sandboxruntime.ValidateImageRef(image); err != nil {
+		return err
+	}
+	image = sm.rt.ResolveImageRef(image)
+	logging.For(logging.Sandbox).Infof("pulling image %s", image)
+
+	if err := sm.streamPodman(podmanCommandContext(ctx, "pull", image), "pull", image, "pull", onProgress); err != nil {
+		return err
+	}
+	logging.For(logging.Sandbox).Infof("image %s pulled", image)
+	return nil
+}
+
+// ProjectImageName is the image name a project's Dockerfile image is built under, with a
+// sanitized project name for readability.
+//
+// It is qualified with the local registry on purpose: a project name may contain a dot, so
+// "sandbox-getmike.dev" looks like a host but is a short name to podman (see image_ref.go) -
+// and `podman build -t sandbox-x` stores the result as "localhost/sandbox-x" anyway.
+func ProjectImageName(projectName string) string {
+	safeName := strings.ReplaceAll(projectName, " ", "-")
+	safeName = strings.ReplaceAll(safeName, "/", "-")
+	safeName = strings.ToLower(safeName)
+	return sandboxruntime.QualifyLocalImageRef(projectImagePrefix + "-" + safeName)
+}
+
+// RemoveProjectImage retires the name ProjectImageName gives a project's own build. `images -q` is asked
+// first because most projects never built one; a podman that cannot answer is a failure.
+func (sm *SandboxManager) RemoveProjectImage(projectName string) error {
+	ref := ProjectImageName(projectName)
+	out, err := sm.podmanExec("images", "-q", ref)
+	if err != nil {
+		return fmt.Errorf("look up project image %s: %w", ref, err)
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return nil
+	}
+	if out, err := sm.podmanExec("rmi", ref); err != nil {
+		return fmt.Errorf("remove project image %s: %w (%s)", ref, err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }

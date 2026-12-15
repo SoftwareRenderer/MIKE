@@ -2,54 +2,10 @@ package git
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"mike/backend/config"
-	"mike/backend/store"
 )
-
-// newBareDiffTestRepo creates a temp git repo with an initial commit and
-// returns the repo dir, the worktree manager, and a helper to read HEAD.
-func newBareDiffTestRepo(t *testing.T) (string, *WorktreeManager, func() string) {
-	t.Helper()
-	tmpDir := t.TempDir()
-	repoDir := filepath.Join(tmpDir, "repo")
-	os.MkdirAll(repoDir, 0o755)
-	runGit(t, repoDir, "init")
-	runGit(t, repoDir, "config", "user.email", "test@test.com")
-	runGit(t, repoDir, "config", "user.name", "Test")
-	writeFile(t, repoDir, "README.md", "# Test\nOld line\n")
-	runGit(t, repoDir, "add", "README.md")
-	runGit(t, repoDir, "commit", "-m", "Initial")
-
-	dbPath := filepath.Join(tmpDir, "test.db")
-	s, err := store.NewStore(dbPath)
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	cfgStore := config.NewConfigStore(s, dbPath, "test", nil, false, false)
-	cfg, err := cfgStore.GetConfig()
-	if err != nil {
-		t.Fatalf("get config: %v", err)
-	}
-	if err := cfgStore.UpdateConfig(cfg); err != nil {
-		t.Fatalf("update config: %v", err)
-	}
-	wm := NewWorktreeManager(s, cfgStore)
-
-	head := func() string {
-		out, err := exec.Command("git", "-C", repoDir, "rev-parse", "HEAD").CombinedOutput()
-		if err != nil {
-			t.Fatalf("rev-parse HEAD: %s", string(out))
-		}
-		return strings.TrimSpace(string(out))
-	}
-	return repoDir, wm, head
-}
 
 func TestTaskDiffFromRepo_NormalDiff(t *testing.T) {
 	repoDir, wm, head := newBareDiffTestRepo(t)

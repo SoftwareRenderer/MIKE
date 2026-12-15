@@ -3,7 +3,6 @@ package git
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,9 +16,7 @@ func makeCloneSource(t *testing.T, path string, commits int) {
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatalf("mkdir source: %v", err)
 	}
-	runGit(t, path, "init")
-	runGit(t, path, "config", "user.email", "test@test.com")
-	runGit(t, path, "config", "user.name", "Test")
+	initGitRepo(t, path)
 	for i := 0; i < commits; i++ {
 		line := fmt.Sprintf("line %d %s", i, strings.Repeat("x", 1020))
 		writeFile(t, path, "data.txt", line)
@@ -205,7 +202,7 @@ func TestClone_HostileEnvironment(t *testing.T) {
 	// A later -c wins in git, so MIKE's `protocol.ext.allow=never` (from CloneArgs) overrides the hostile one
 	// placed ahead of it.
 	args := append([]string{"-c", "protocol.ext.allow=always"}, CloneArgs("ext::sh -c 'touch "+canary+"'", filepath.Join(tmp, "dst"))...)
-	cmd := exec.Command("git", args...)
+	cmd := Command("", args...)
 	// Go keeps the last duplicate of an env var, so this opens the allowlist...
 	cmd.Env = append(CloneEnv(), "GIT_ALLOW_PROTOCOL=ext:http:https:git:ssh:file")
 	out, err := cmd.CombinedOutput()

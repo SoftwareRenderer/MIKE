@@ -75,3 +75,24 @@ func TaskCommitsIn(dir, baseRef, headRef string) (*TaskCommitsResult, error) {
 	result.Commits = parseTaskCommits(out)
 	return result, nil
 }
+
+// GetTaskCommits returns the commit log of a task's branch. With a baseRef it returns only the commits
+// after the divergence from that ref (baseRef..HEAD), plus the commit at baseRef for display.
+func (wm *WorktreeManager) GetTaskCommits(taskID, baseRef string) (*TaskCommitsResult, error) {
+	worktreePath, err := wm.taskWorktree(taskID)
+	if err != nil {
+		return nil, err
+	}
+
+	return TaskCommitsIn(worktreePath, baseRef, "")
+}
+
+// IsHeadAncestor reports whether the worktree's HEAD is an ancestor of, or equal to, descendant.
+func (wm *WorktreeManager) IsHeadAncestor(taskID, descendant string) bool {
+	worktreePath, err := wm.WorktreePath(taskID)
+	if err != nil {
+		return false
+	}
+	cmd := Command("", "-C", worktreePath, "merge-base", "--is-ancestor", "HEAD", descendant)
+	return cmd.Run() == nil
+}
