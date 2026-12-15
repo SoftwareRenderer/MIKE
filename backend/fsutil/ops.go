@@ -257,7 +257,7 @@ func copyFile(src, dst string, info fs.FileInfo) (err error) {
 				return writeErr
 			}
 		}
-		if readErr == io.EOF {
+		if errors.Is(readErr, io.EOF) {
 			return nil
 		}
 		if readErr != nil {
@@ -321,6 +321,8 @@ func ContextReadCloser(ctx context.Context, rc io.ReadCloser) io.ReadCloser {
 }
 
 type ctxReader struct {
+	// ctx is held because io.Reader takes no context parameter; it arrives per call through
+	// ContextReader, never from the caller's struct.
 	ctx context.Context
 	r   io.Reader
 }

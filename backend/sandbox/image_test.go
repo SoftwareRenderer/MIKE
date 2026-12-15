@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -139,11 +140,11 @@ func TestImageOpJoinersShareTheInFlightResult(t *testing.T) {
 	if runs != 1 {
 		t.Fatalf("prepare ran %d times, want 1 — concurrent callers must share one build", runs)
 	}
-	if err1 != boom {
+	if !errors.Is(err1, boom) {
 		t.Errorf("the caller that ran the build got %v, want its own error", err1)
 	}
 	for i, err := range joined {
-		if err != boom {
+		if !errors.Is(err, boom) {
 			t.Errorf("joiner %d got %v, want the in-flight call's error", i, err)
 		}
 	}
@@ -251,7 +252,7 @@ func TestEnsureImageForProjectWaitsForTheImagePreparationAlreadyRunning(t *testi
 
 	boom := fmt.Errorf("boom")
 	sm.finishImageOp(image, op, nil, boom)
-	if err := <-done; err != boom {
+	if err := <-done; !errors.Is(err, boom) {
 		t.Errorf("error = %v, want the waiting build's own error", err)
 	}
 	if got := <-phase; got != types.SandboxImagePhaseFailed {

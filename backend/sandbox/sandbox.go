@@ -22,8 +22,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/creack/pty"
-
 	"mike/backend/fsutil"
 	"mike/backend/prompts"
 	"mike/backend/toolresult"
@@ -31,13 +29,16 @@ import (
 	"mike/pkg/bridge"
 	"mike/pkg/logging"
 	"mike/pkg/sandboxruntime"
+
+	"github.com/creack/pty"
 )
 
 const (
 	// ContainerNamePrefix is the prefix for sandbox container names.
 	ContainerNamePrefix = "kanban-sandbox"
-	// ProjectImagePrefix is the prefix of the name a project's own build is tagged with.
-	ProjectImagePrefix = "sandbox"
+	// projectImagePrefix is the prefix of the name a project's own build is tagged with. The
+	// cross-package contract is ProjectImageName(), which is the only reader.
+	projectImagePrefix = "sandbox"
 	// BaseImage is the image a project with no image of its own runs on.
 	BaseImage = "docker.io/library/ubuntu:latest"
 	// SkillsMount is where the prompts/skills/ directory is bind-mounted read-only.
@@ -725,15 +726,15 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	}
 	stdout, err := agentCmd.StdoutPipe()
 	if err != nil {
-		stdin.Close()
+		_ = stdin.Close() // an os.Pipe half this process never wrote to
 		_, _ = sm.podmanExec("rm", "-f", containerName)
 		return nil, fmt.Errorf("create stdout pipe: %w", err)
 	}
 	agentCmd.Stderr = nil // agent logs go to container stderr
 
 	if err := agentCmd.Start(); err != nil {
-		stdin.Close()
-		stdout.Close()
+		_ = stdin.Close()
+		_ = stdout.Close()
 		_, _ = sm.podmanExec("rm", "-f", containerName)
 		return nil, fmt.Errorf("start agent: %w", err)
 	}
@@ -973,14 +974,14 @@ func (sm *SandboxManager) StartProcess(taskID, command string, args []string) (*
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		stdin.Close()
+		_ = stdin.Close()
 		return nil, fmt.Errorf("create stdout pipe: %w", err)
 	}
 	cmd.Stderr = nil
 
 	if err := cmd.Start(); err != nil {
-		stdin.Close()
-		stdout.Close()
+		_ = stdin.Close()
+		_ = stdout.Close()
 		return nil, fmt.Errorf("start process in container: %w", err)
 	}
 
@@ -1304,8 +1305,8 @@ func (sm *SandboxManager) streamPodman(cmd *exec.Cmd, op, image, logTag string, 
 	cmd.Stderr = pw
 
 	if err := cmd.Start(); err != nil {
-		pw.Close()
-		pr.Close()
+		_ = pw.Close() // an io.Pipe close never fails; this only releases the reader
+		_ = pr.Close()
 		return fmt.Errorf("start %s: %w", op, err)
 	}
 
@@ -1322,7 +1323,7 @@ func (sm *SandboxManager) streamPodman(cmd *exec.Cmd, op, image, logTag string, 
 	}()
 
 	waitErr := cmd.Wait()
-	pw.Close() // signal EOF to reader goroutine
+	_ = pw.Close() // signal EOF to reader goroutine
 	if waitErr != nil {
 		return fmt.Errorf("%s image %s: %w", op, image, waitErr)
 	}
@@ -1339,10 +1340,7 @@ func ProjectImageName(projectName string) string {
 	safeName := strings.ReplaceAll(projectName, " ", "-")
 	safeName = strings.ReplaceAll(safeName, "/", "-")
 	safeName = strings.ToLower(safeName)
-	if ProjectImagePrefix == "" {
-		return sandboxruntime.QualifyLocalImageRef(safeName)
-	}
-	return sandboxruntime.QualifyLocalImageRef(fmt.Sprintf("%s-%s", ProjectImagePrefix, safeName))
+	return sandboxruntime.QualifyLocalImageRef(projectImagePrefix + "-" + safeName)
 }
 
 // RemoveProjectImage retires the name ProjectImageName gives a project's own build. `images -q` is asked

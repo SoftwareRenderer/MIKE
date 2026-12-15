@@ -21,15 +21,15 @@ import (
 	"mike/backend/sandbox"
 	"mike/backend/store"
 	"mike/backend/types"
+	"mike/pkg/logging"
 
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
-	"mike/pkg/logging"
 )
 
 const (
-	// TerminalBufferSize is the max number of output frames to keep when no clients are connected.
-	TerminalBufferSize = 4096
+	// terminalBufferSize is the max number of output frames to keep when no clients are connected.
+	terminalBufferSize = 4096
 
 	// DefaultMaxConnections bounds live terminal sockets across every session. Sessions are per
 	// task or project and reused, so connections are what a client can multiply: each one costs a
@@ -337,8 +337,6 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 			return nil, fmt.Errorf("sandbox not available: %w", imgErr)
 		}
 		agentSandbox := tm.agentGrantForShell(projectID, taskID)
-		var shell *sandbox.ShellProcess
-		var err error
 		// The container is created on demand: a terminal may be opened before the task starts.
 		// Only .git/ is mounted for a task-level container, never for a project-level terminal.
 		shellProject := proj
@@ -496,7 +494,9 @@ func (t *taskTerminal) readLoop() {
 			ctx := context.Background()
 			for _, c := range conns {
 				_ = httputil.WriteText(ctx, c, closedMsg, httputil.WriteTimeout)
-				c.Close(websocket.StatusNormalClosure, "shell exited")
+				// A close frame that cannot be written is the peer already being gone, which is the
+				// state this loop is announcing.
+				_ = c.Close(websocket.StatusNormalClosure, "shell exited")
 			}
 			logging.For(logging.Terminal).Infof("shell exited, notified %d client(s)", len(conns))
 			if t.onExit != nil {
@@ -509,8 +509,8 @@ func (t *taskTerminal) readLoop() {
 
 		t.mu.Lock()
 		t.buf = append(t.buf, encoded)
-		if len(t.buf) > TerminalBufferSize {
-			t.buf = t.buf[len(t.buf)-TerminalBufferSize:]
+		if len(t.buf) > terminalBufferSize {
+			t.buf = t.buf[len(t.buf)-terminalBufferSize:]
 		}
 		conns := make([]*websocket.Conn, 0, len(t.conns))
 		for c := range t.conns {
@@ -535,7 +535,7 @@ func (t *taskTerminal) readLoop() {
 func (t *taskTerminal) close() {
 	t.mu.Lock()
 	for c := range t.conns {
-		c.Close(websocket.StatusNormalClosure, "closed")
+		_ = c.Close(websocket.StatusNormalClosure, "closed")
 	}
 	// Dropping the clients here keeps the read loop's own exit path from announcing connections that
 	// are already hung up.
@@ -552,9 +552,15 @@ func (t *taskTerminal) close() {
 
 	if t.shell != nil {
 		_ = t.shell.Close()
-	} else {
-		t.cmd.Process.Kill()
-		t.cmd.Wait()
+	} else if t.cmd != nil && t.cmd.Process != nil {
+		// The host shell is this process's own child, so a kill that fails leaves a shell alive on
+		// the operator's machine. The leftover is reported by name, as the sandbox path reports its own.
+		if err := t.cmd.Process.Kill(); err != nil {
+			logging.For(logging.Terminal).Warnf("host shell pid %d survived the session close: %v", t.cmd.Process.Pid, err)
+		}
+		if err := t.cmd.Wait(); err != nil && t.cmd.ProcessState == nil {
+			logging.For(logging.Terminal).Warnf("host shell pid %d was never reaped: %v", t.cmd.Process.Pid, err)
+		}
 	}
 }
 
@@ -695,7 +701,12 @@ func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *h
 
 		switch msg.Type {
 		case "input":
-			session.ptmx.Write([]byte(msg.Data))
+			// A write that fails is a keystroke the shell never saw, which the browser cannot tell
+			// from a shell that ignored it. The read loop reports the shell's own exit; this is the
+			// only place the other direction can fail quietly.
+			if _, err := session.ptmx.Write([]byte(msg.Data)); err != nil {
+				logging.For(logging.Terminal).Warnf("terminal input for %s dropped: %v", sessionKey, err)
+			}
 		case "resize":
 			session.handleResize(conn, clampDim(msg.Rows), clampDim(msg.Cols))
 		}
