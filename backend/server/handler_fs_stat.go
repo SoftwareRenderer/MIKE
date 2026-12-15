@@ -37,9 +37,10 @@ const (
 	fsStatKindUnknown = "unknown"
 )
 
-// One path of the answer. `path` repeats what the caller asked for rather than the host file it resolved
-// to, so a sandboxed project is never handed a host path. An absent Bytes or Items was not measured,
-// which is not the same answer as a zero one.
+// fsStatRow is one path of the answer. `path` repeats what the caller asked for rather than the host file it
+// resolved to, so a sandboxed project is never handed a host path. An absent Bytes or Items was not measured,
+// which is not the same answer as a zero one. The browser's copy of these keys is FsStatRow in
+// frontend/src/lib/api/fs.ts.
 type fsStatRow struct {
 	Name string `json:"name"`
 	Path string `json:"path"`

@@ -21,6 +21,8 @@ type taskSyncResponse struct {
 	Diff         taskSyncDiff         `json:"diff"`
 }
 
+// taskSyncConversation is the conversation half of the digest. The browser's copy of the digest's keys is
+// TaskSyncDigest in frontend/src/lib/types/index.ts, read by utils/task-sync.ts.
 type taskSyncConversation struct {
 	// Epoch names this server process, so a revision the client cannot match is a re-read.
 	Epoch string `json:"epoch"`

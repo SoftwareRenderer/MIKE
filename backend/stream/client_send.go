@@ -7,9 +7,9 @@ import (
 	"context"
 	"sync"
 
-	"mike/backend/httputil"
-
 	"github.com/coder/websocket"
+
+	"mike/backend/httputil"
 	"mike/pkg/logging"
 )
 
@@ -191,7 +191,8 @@ func (asm *AppStreamManager) deliver(targets []*clientState, frame []byte, bucke
 }
 
 // runSender writes the queued frames to the connection, under writeMu, which the keepalive pinger also
-// takes.
+// takes. It is the connection's only writer besides that pinger, and it runs until ctx is cancelled with
+// the connection or one write fails.
 func (asm *AppStreamManager) runSender(ctx context.Context, client *clientState) {
 	defer client.out.close()
 	for {
@@ -225,5 +226,7 @@ func endConnectionForResync(client *clientState, missed int) {
 	logging.For(logging.Stream).Warnf("dropped %d frame(s) for a connection that stopped reading; ending it so the client resyncs", missed)
 	client.writeMu.Lock()
 	defer client.writeMu.Unlock()
+	// The close is the whole remedy — the client resyncs on a new socket whether or not this frame was
+	// delivered, and the TCP close below it happens either way.
 	_ = client.conn.Close(websocket.StatusTryAgainLater, "too far behind")
 }

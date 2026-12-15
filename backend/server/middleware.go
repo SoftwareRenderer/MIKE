@@ -13,10 +13,9 @@ import (
 	"strings"
 
 	"mike/backend/httputil"
+	"mike/backend/startup"
 	"mike/backend/types"
 	"mike/pkg/logging"
-
-	"mike/backend/startup"
 )
 
 // passThroughWriter forwards Flush and Hijack, which a middleware wrapper must not drop: without them

@@ -51,7 +51,7 @@ func (bw *BranchWatcher) Watch(projectID, path string) error {
 	// A re-watch removes the previous directory by the name it was added under, which is the .git
 	// directory, not HEAD.
 	if existing, exists := bw.projects[projectID]; exists {
-		_ = bw.watcher.Remove(gitDirOf(existing.path))
+		unwatch(bw.watcher, gitDirOf(existing.path))
 	}
 
 	branch := readBranchFile(headPath)
@@ -85,7 +85,7 @@ func (bw *BranchWatcher) Unwatch(projectID string) {
 		return
 	}
 
-	_ = bw.watcher.Remove(gitDirOf(info.path))
+	unwatch(bw.watcher, gitDirOf(info.path))
 	delete(bw.projects, projectID)
 
 	logging.For(logging.Watcher).With(logging.ProjectID, projectID).Infof("stopped watching")

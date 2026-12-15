@@ -17,14 +17,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"mike/backend/fsutil"
 	"mike/backend/git"
 	"mike/backend/httputil"
 	"mike/backend/store"
 	"mike/backend/types"
 	"mike/pkg/keylock"
-
-	"github.com/coder/websocket"
 	"mike/pkg/logging"
 )
 
@@ -79,9 +79,9 @@ const (
 	// DefaultMaxConnections bounds live /api/stream sockets.
 	DefaultMaxConnections = 256
 
-	// DefaultMaxTaskSubs and DefaultMaxProjectSubs bound the subscriptions one connection holds.
-	DefaultMaxTaskSubs    = 1024
-	DefaultMaxProjectSubs = 256
+	// defaultMaxTaskSubs and defaultMaxProjectSubs bound the subscriptions one connection holds.
+	defaultMaxTaskSubs    = 1024
+	defaultMaxProjectSubs = 256
 )
 
 // UserMessage carries a user message and optional model override.
@@ -216,10 +216,14 @@ func NewAppStreamManager(store *store.Store, worktreeMgr *git.WorktreeManager) *
 		queueFrames:    DefaultBufferSize,
 		queueBytes:     DefaultBufferBytes,
 		maxConns:       DefaultMaxConnections,
-		maxTaskSubs:    DefaultMaxTaskSubs,
-		maxProjectSubs: DefaultMaxProjectSubs,
+		maxTaskSubs:    defaultMaxTaskSubs,
+		maxProjectSubs: defaultMaxProjectSubs,
 		writeTimeout:   httputil.WriteTimeout,
 	}
+	// Each watcher's event loop belongs to the process, not to a request: it runs until Close closes that
+	// watcher's fsnotify set. A watcher that failed to be built stays absent, and the reads it would have
+	// served answer from what is already stored.
+
 	// SetDiffCacheUpdate sets the diff cache callback later, once GitHandler exists.
 	var err error
 	asm.watcher, err = NewWorktreeWatcher(worktreeMgr, asm.BroadcastDiffStats, nil, asm.BroadcastFsEvent)
@@ -670,6 +674,8 @@ func (asm *AppStreamManager) taskSpaceFigure(projectID string) *git.TaskWorktree
 	if asm.taskSpaceProbe != nil && !asm.taskSpaceBusy[projectID] &&
 		time.Since(asm.taskSpaceAt[projectID]) > defaultTaskSpaceTTL {
 		asm.taskSpaceBusy[projectID] = true
+		// The latch above admits one walk per project, and that walk's goroutine ends when the probe
+		// returns: it holds no lock and is waited on by nobody.
 		go asm.refreshTaskSpace(projectID, asm.taskSpaceProbe)
 	}
 	return asm.taskSpace[projectID]
@@ -1258,7 +1264,9 @@ func (asm *AppStreamManager) HandleStream(w http.ResponseWriter, r *http.Request
 		asm.mu.Lock()
 		delete(asm.clients, conn)
 		asm.mu.Unlock()
-		conn.Close(websocket.StatusNormalClosure, "closed")
+		// The socket is going away whatever the close frame costs, and a peer that already stopped reading
+		// cannot be asked to acknowledge it.
+		_ = conn.Close(websocket.StatusNormalClosure, "closed")
 
 		for projectID := range client.projectSub {
 			asm.releaseProjectWatchers(projectID)

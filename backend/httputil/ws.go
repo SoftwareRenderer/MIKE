@@ -110,6 +110,9 @@ func WithAppFrame() KeepaliveOption {
 // called and the loop stops. The caller must be reading from the connection to process
 // pongs.
 //
+// The goroutine the call starts is never joined: it runs until ctx is done or a ping fails,
+// which is why onDead is the only way back to the caller.
+//
 // writeMu, when provided, keeps a control ping from racing another writer. TryLock is
 // used so a ping never queues behind a slow write.
 func Keepalive(ctx context.Context, conn *websocket.Conn, writeMu *sync.Mutex, onDead func(), opts ...KeepaliveOption) {
@@ -135,6 +138,8 @@ func keepalive(ctx context.Context, conn *websocket.Conn, interval, timeout time
 				err := conn.Ping(pingCtx)
 				pingCancel()
 				if err == nil && options.appFrame {
+					// The control ping above decided liveness, so a failed application frame is a peer
+					// already going away; the read loop ends that connection and nobody is left to tell.
 					_ = WriteText(ctx, conn, []byte(KeepaliveFrame), WriteTimeout)
 				}
 				if writeMu != nil {

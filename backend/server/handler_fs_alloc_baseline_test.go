@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"encoding/base64"
-	"mike/backend/testutil/testgit"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"mike/backend/testutil/testgit"
 )
 
 // baselineRounds is how often each read is repeated for the figure. The smallest measurement is the one

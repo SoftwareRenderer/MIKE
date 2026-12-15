@@ -20,12 +20,11 @@ import (
 	"mike/backend/crypto"
 	"mike/backend/fsutil"
 	"mike/backend/git"
+	"mike/backend/sandbox"
 	"mike/backend/store"
 	"mike/backend/testutil/teststore"
 	"mike/backend/types"
 	"mike/pkg/subproc"
-
-	"mike/backend/sandbox"
 )
 
 // createBareRepo creates a bare git repository at the given path to act as a

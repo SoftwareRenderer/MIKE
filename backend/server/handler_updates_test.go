@@ -11,9 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"mike/backend/types"
-
 	"mike/backend/startup"
+	"mike/backend/types"
 	"mike/backend/updates"
 )
 

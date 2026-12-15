@@ -34,6 +34,7 @@ import (
 	"mike/backend/mcp"
 	"mike/backend/prompts"
 	"mike/backend/sandbox"
+	"mike/backend/startup"
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/term"
@@ -42,9 +43,6 @@ import (
 	"mike/backend/updates"
 	"mike/pkg/keylock"
 	"mike/pkg/logging"
-
-	"mike/backend/startup"
-
 	"mike/pkg/sandboxruntime"
 )
 
@@ -920,6 +918,7 @@ func (l *hybridListener) acceptLoop() {
 			l.shutdown(err)
 			return
 		}
+		// One goroutine per accepted connection; it ends when the sniff answers or its deadline fires.
 		go l.identify(conn)
 	}
 }
@@ -1055,8 +1054,9 @@ func (p *peekConn) Read(b []byte) (n int, err error) {
 	return p.Conn.Read(b)
 }
 
-func AddMiddleware(h http.Handler, middleware ...Middleware) http.Handler {
-
+// addMiddleware wraps h in each middleware, the last entry innermost, so the first entry is the
+// outermost handler a request meets.
+func addMiddleware(h http.Handler, middleware ...Middleware) http.Handler {
 	for _, m := range slices.Backward(middleware) {
 		h = m(h)
 	}
@@ -1067,7 +1067,7 @@ func AddMiddleware(h http.Handler, middleware ...Middleware) http.Handler {
 // middlewareChain is the middleware Serve installs, in order. It is a method so a test
 // can drive the chain that runs: an entry missing here protects nothing.
 func (s *Server) middlewareChain(h http.Handler) http.Handler {
-	return AddMiddleware(h,
+	return addMiddleware(h,
 		// Outermost: every request — including the /api/stream, /api/lsp and
 		// terminal WebSocket upgrades and the HTTPS redirect — is origin-checked
 		// before it reaches a route.

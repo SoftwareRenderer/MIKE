@@ -14,9 +14,8 @@ import (
 	"time"
 )
 
-// A request to an external URL. It says how the request is constructed: one attempt, using
-// caller-provided headers, with the response read under the upstream size limit.
-
+// OutboundRequest is a request to an external URL. It says how the request is constructed: one
+// attempt, using caller-provided headers, with the response read under the upstream size limit.
 type OutboundRequest struct {
 	Method string
 	URL    string
@@ -81,8 +80,9 @@ func DoOutboundWith(ctx context.Context, client *http.Client, r OutboundRequest)
 func (a *OutboundAnswer) OK() bool          { return a.StatusCode >= 200 && a.StatusCode < 300 }
 func (a *OutboundAnswer) RateLimited() bool { return a.StatusCode == http.StatusTooManyRequests }
 
-// ErrDownloadTooLarge says a download went past its byte limit.
-var ErrDownloadTooLarge = errors.New("download exceeds its limit")
+// errDownloadTooLarge says a download went past its byte limit. It is unexported because no caller
+// classifies it: the text rides in the chain to the log, and nothing branches on it.
+var errDownloadTooLarge = errors.New("download exceeds its limit")
 
 // DownloadToFileGranting streams one GET into dest with a client that dials the named
 // hosts, and returns the byte count and the SHA256 digest of what arrived.
@@ -113,7 +113,7 @@ func DownloadToFileGranting(ctx context.Context, rawURL, dest string, limit int6
 		return 0, "", err
 	}
 	if n > limit {
-		return 0, "", fmt.Errorf("%w: %s sent more than %d bytes", ErrDownloadTooLarge, rawURL, limit)
+		return 0, "", fmt.Errorf("%w: %s sent more than %d bytes", errDownloadTooLarge, rawURL, limit)
 	}
 	return n, hex.EncodeToString(hasher.Sum(nil)), nil
 }

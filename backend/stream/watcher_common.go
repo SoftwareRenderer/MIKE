@@ -30,6 +30,13 @@ func runWatcherEventLoop(w *fsnotify.Watcher, prefix string, handleEvent func(fs
 	}
 }
 
+// unwatch stops watching path. "Not watched" is the outcome every caller of this is already reaching for
+// — a re-watch, an unwatch, or a path the watcher refused when it was added — so fsnotify's refusal is the
+// result, not a failure to report.
+func unwatch(w *fsnotify.Watcher, path string) {
+	_ = w.Remove(path)
+}
+
 // addRecursiveWatcher adds dir and every subdirectory to the watcher and records each path in pathCache.
 // A directory that skipDir names is skipped with its subtree.
 //

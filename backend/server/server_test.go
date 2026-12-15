@@ -18,11 +18,10 @@ import (
 	"testing/fstest"
 
 	"mike/backend/git"
+	"mike/backend/startup"
 	"mike/backend/testutil/testgit"
 	"mike/backend/tls"
 	"mike/backend/types"
-
-	"mike/backend/startup"
 )
 
 // testServer is the one place the suite builds a server, on a temporary database that t.Cleanup

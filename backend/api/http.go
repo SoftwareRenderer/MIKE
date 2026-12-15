@@ -7,10 +7,9 @@ package api
 import (
 	"net/http"
 
+	"mike/backend/git"
 	"mike/backend/httputil"
 	"mike/backend/types"
-
-	"mike/backend/git"
 )
 
 // taskGetter is the store call the shared preambles need.

@@ -9,13 +9,12 @@ import (
 	"sync"
 	"time"
 
-	"mike/backend/fsutil"
-	"mike/backend/types"
-
-	"mike/backend/git"
-	"mike/pkg/logging"
-
 	"github.com/fsnotify/fsnotify"
+
+	"mike/backend/fsutil"
+	"mike/backend/git"
+	"mike/backend/types"
+	"mike/pkg/logging"
 )
 
 // DiffStatsEvent carries the values of one task_diff_stats broadcast.
@@ -121,10 +120,10 @@ func (ww *WorktreeWatcher) Watch(taskID, projectID string) error {
 	defer ww.mu.Unlock()
 
 	if info, exists := ww.worktrees[taskID]; exists {
-		_ = ww.watcher.Remove(info.path)
+		unwatch(ww.watcher, info.path)
 		delete(ww.pathCache, info.path+string(filepath.Separator))
 		if info.gitIndexDir != "" {
-			_ = ww.watcher.Remove(info.gitIndexDir)
+			unwatch(ww.watcher, info.gitIndexDir)
 			delete(ww.indexDirToTask, info.gitIndexDir)
 		}
 		dropWatchedTree(ww.pathCache, info.path)
@@ -175,10 +174,10 @@ func (ww *WorktreeWatcher) Unwatch(taskID string) {
 		return
 	}
 
-	_ = ww.watcher.Remove(info.path)
+	unwatch(ww.watcher, info.path)
 	dropWatchedTree(ww.pathCache, info.path)
 	if info.gitIndexDir != "" {
-		_ = ww.watcher.Remove(info.gitIndexDir)
+		unwatch(ww.watcher, info.gitIndexDir)
 		delete(ww.indexDirToTask, info.gitIndexDir)
 	}
 	delete(ww.worktrees, taskID)
@@ -611,6 +610,8 @@ func loadIgnoredDirs(repoRoot string) map[string]struct{} {
 	for _, name := range dirNames {
 		fmt.Fprintln(stdin, name)
 	}
+	// Closing the write end is what ends git's --stdin; a close that fails belongs to a child already
+	// gone, and cmd.Run() below is what reports that.
 	_ = stdin.Close()
 
 	if err := cmd.Run(); err != nil {

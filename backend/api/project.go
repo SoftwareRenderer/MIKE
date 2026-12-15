@@ -507,7 +507,10 @@ func (h *ProjectHandler) createProjectFromRequest(req types.CreateProjectRequest
 	}
 
 	if err := h.store.CreateProject(p); err != nil {
-		return nil, http.StatusInternalServerError, "failed to create project: " + err.Error()
+		// The driver's words are this server's log line, not the browser's answer: they carry paths and SQL
+		// that describe no action the person can take.
+		logging.For(logging.Store).With(logging.ProjectID, p.ID).Errorf("create project failed: %v", err)
+		return nil, http.StatusInternalServerError, "failed to create project"
 	}
 	return p, http.StatusCreated, ""
 }
@@ -699,7 +702,9 @@ func (h *ProjectHandler) applyPricing(stats *types.ProjectStats) {
 
 // buildResultFrame is the build stream's last frame: the build's own fields flattened beside the `status` the
 // reader picks the result out by. Every other frame of that stream is a line for the log, so a result the reader
-// cannot tell from a line is a build that finished and reads as one that never answered.
+// cannot tell from a line is a build that finished and reads as one that never answered. The reader is
+// buildSandboxImageStream in frontend/src/lib/api/raw/projects.ts, which picks the result out by a `status`
+// string.
 type buildResultFrame struct {
 	Status string `json:"status"`
 	*sandbox.BuildResult
@@ -731,7 +736,8 @@ func (h *ProjectHandler) HandleSandboxBuild(w http.ResponseWriter, r *http.Reque
 	}
 	sendLine("Building the sandbox image…")
 
-	// The request's context bounds the build: closing the tab stops the container.
+	// The request's context bounds the build: closing the tab stops the container. A line that could not
+	// be written is therefore a peer already gone, and the same disconnect ends the build below.
 	result, err := h.sandboxMgr.BuildProjectImage(r.Context(), project, func(line string) {
 		_ = sendLine(line)
 	})

@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"mike/backend/stream"
 	"mike/backend/testutil/testgit"
 	"mike/backend/types"
-
-	"github.com/coder/websocket"
 )
 
 // worktreeLockFixture is a task with a worktree holding one untracked file, a base commit a rewind can go back

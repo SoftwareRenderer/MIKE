@@ -57,7 +57,7 @@ func (pw *ProjectWatcher) Watch(projectID, path string) error {
 	defer pw.mu.Unlock()
 
 	if existingPath, exists := pw.projects[projectID]; exists {
-		_ = pw.watcher.Remove(existingPath)
+		unwatch(pw.watcher, existingPath)
 		dropWatchedTree(pw.pathCache, existingPath)
 	}
 
@@ -84,7 +84,7 @@ func (pw *ProjectWatcher) Unwatch(projectID string) {
 		return
 	}
 
-	_ = pw.watcher.Remove(path)
+	unwatch(pw.watcher, path)
 	delete(pw.projects, projectID)
 	dropWatchedTree(pw.pathCache, path)
 

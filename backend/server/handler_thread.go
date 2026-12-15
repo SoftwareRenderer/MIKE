@@ -5,13 +5,13 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"mike/backend/httputil"
 	"net/http"
 	"strings"
 	"time"
 
 	"mike/backend/exec"
 	"mike/backend/git"
+	"mike/backend/httputil"
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
@@ -210,7 +210,9 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 			if oldBranch == "" {
 				oldBranch = task.Branch
 			}
-			_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "checkout", oldBranch)
+			// The checkout moves the worktree to the branch whose state is about to be saved; a refusal
+			// is named here because the stash below then captures this branch instead.
+			s.runInWorktreeOrLog(taskID, "checkout", oldBranch)
 			// Save the worktree as it is so switching back can restore it — and if it cannot be saved,
 			// leave both threads exactly as they are.
 			stashHash, err := s.stashWorktreeState(r.Context(), projectID, taskID, oldThreadID, git.StashMessageForSwitch(taskID))
@@ -219,7 +221,10 @@ func (s *Server) handleThreadSwitch(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if stashHash != "" {
-				_ = s.store.UpdateThreadWorktreeStashHash(oldThreadID, stashHash)
+				// A lost hash is a worktree state nobody can restore, so it is said out loud.
+				if err := s.store.UpdateThreadWorktreeStashHash(oldThreadID, stashHash); err != nil {
+					logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("thread=%s saved %.12s but the row did not record it: %v", oldThreadID, stashHash, err)
+				}
 			}
 		}
 		// Check out the thread's branch — resolving it for Main, whose branch is slug-named for a
@@ -320,6 +325,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	// instead of the stale original thread. Asked outside the worktree lock below: a stop waits for the run
 	// to finish writing.
 	if req.NewContent != "" {
+		// A stop whose row read failed has still cancelled the run, which is what this asks for.
 		_ = s.executor.StopTask(taskID)
 	}
 
@@ -348,7 +354,7 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	// FromThreadID: a fork taken from an inactive thread must not overwrite the stash that thread already
 	// holds.
 	if task.Branch != "" {
-		_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "checkout", task.Branch)
+		s.runInWorktreeOrLog(taskID, "checkout", task.Branch)
 		// Save the worktree as it is: this thread's in-flight work has to survive the rewind below, and
 		// switching back has to be able to put it back. If it cannot be saved, the fork does not happen.
 		stashHash, err := s.stashWorktreeState(r.Context(), projectID, taskID, task.CurrentThreadID, git.StashMessageForFork(taskID))
@@ -357,10 +363,12 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if stashHash != "" {
-			_ = s.store.UpdateThreadWorktreeStashHash(task.CurrentThreadID, stashHash)
+			if err := s.store.UpdateThreadWorktreeStashHash(task.CurrentThreadID, stashHash); err != nil {
+				logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("thread=%s saved %.12s but the row did not record it: %v", task.CurrentThreadID, stashHash, err)
+			}
 		}
-		_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "branch", newBranchName, branchPoint)
-		_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "checkout", newBranchName)
+		s.runInWorktreeOrLog(taskID, "branch", newBranchName, branchPoint)
+		s.runInWorktreeOrLog(taskID, "checkout", newBranchName)
 		task.Branch = newBranchName
 		if branchPoint != "" {
 			if err := s.executor.WorktreeMgr().ResetWorktreeTo(taskID, branchPoint); err != nil {
@@ -372,8 +380,10 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 			if baseRef == "" {
 				baseRef = "master"
 			}
-			_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "reset", "--hard", baseRef)
-			_ = s.executor.WorktreeMgr().GitRunInWorktree(taskID, "clean", "-fd")
+			// The rewind discards the working state either way, so a step that refused says so and the
+			// other one still runs.
+			s.runInWorktreeOrLog(taskID, "reset", "--hard", baseRef)
+			s.runInWorktreeOrLog(taskID, "clean", "-fd")
 		}
 	}
 	now := time.Now().UTC()
@@ -425,7 +435,10 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 	if req.NewContent != "" {
 		if copiedMsgID, err := s.store.GetLastUserMessageInThread(newThreadID); err == nil && copiedMsgID != "" {
 			content := req.NewContent
-			_ = s.store.EditTaskMessage(copiedMsgID, &content, tray)
+			// The fork still opens; only the question keeps its old text, and that is what the row says.
+			if err := s.store.EditTaskMessage(copiedMsgID, &content, tray); err != nil {
+				logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("forked question %s kept its old text: %v", copiedMsgID, err)
+			}
 		}
 	}
 	if err := s.store.SetActiveThread(newThreadID); err != nil {
@@ -554,8 +567,18 @@ func (s *Server) stashWorktreeState(ctx context.Context, projectID, taskID, thre
 		logging.For(logging.Worktree).With(logging.TaskID, taskID).Warnf("thread=%s saved %.12s but could not pin it, so it stays in the stash list: %v", threadID, stashHash, pinErr)
 		return stashHash, nil
 	}
+	// A drop that refused leaves the pinned entry in the stash list, which is the lesser evil stated above.
 	_ = wm.DropStashByHash(worktreePath, stashHash)
 	return stashHash, nil
+}
+
+// runInWorktreeOrLog runs one git step of a thread switch or fork and reports what git refused.
+// Each caller continues whatever git answered: these steps prepare a worktree another step finishes, so a
+// refusal costs the operator an explanation, not the request.
+func (s *Server) runInWorktreeOrLog(taskID string, args ...string) {
+	if err := s.executor.WorktreeMgr().GitRunInWorktree(taskID, args...); err != nil {
+		logging.For(logging.Thread).With(logging.TaskID, taskID).Warnf("git %s in the worktree failed: %v", strings.Join(args, " "), err)
+	}
 }
 
 // errTurnStartedInGap is the cause a refusal names when a turn began between the stop and the worktree lock.
@@ -581,6 +604,7 @@ func (s *Server) quietWorktreeFrom(ctx context.Context, w http.ResponseWriter, p
 			return nil, stopped, nil
 		}
 		if task.ExecutionState == types.ExecStateRunning {
+			// A stop whose row read failed has still cancelled the run, and the row is read again below.
 			_ = s.executor.StopTask(taskID)
 			stopped = true
 		}
@@ -719,6 +743,8 @@ func (s *Server) generateCheckpointLabelForFork(taskID, projectID, fromMessageID
 	turnText := exec.FormatConversationTurns(exec.ExtractLastTurns(conversation))
 
 	ctx, cancel := s.Detached()
+	// Ends with the provider call, or with the base context when the process is shutting down; nobody
+	// waits for it, because the fork has already answered.
 	go func() {
 		defer cancel()
 		label := s.executor.GenerateCheckpointLabel(ctx, taskID, diffStat, turnText)

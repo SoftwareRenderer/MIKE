@@ -36,7 +36,8 @@ type fsOpsRequest struct {
 }
 
 // fsOpsItem is one path of the answer, named the way the caller named it, so a caller browsing a
-// sandboxed project never gets a host path back.
+// sandboxed project never gets a host path back. The browser's copy of these keys is FsOpsItem in
+// frontend/src/lib/api/fs-ops.ts.
 type fsOpsItem struct {
 	From    string `json:"from"`
 	To      string `json:"to,omitempty"`
