@@ -6,6 +6,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
 	"mike/backend/config"
 	"mike/backend/extensions"
 	"mike/backend/fsutil"
@@ -14,12 +19,10 @@ import (
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
+
 	"mike/pkg/bridge/protocol"
 	"mike/pkg/logging"
 	"mike/pkg/textedit"
-	"os"
-	"path/filepath"
-	"strings"
 )
 
 // toolRunner dispatches a tool call to the handler registered under its name.
@@ -335,7 +338,7 @@ func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *
 	}
 	var edits []protocol.Edit
 	if err := json.Unmarshal(editsRaw, &edits); err != nil {
-		return failed(fmt.Errorf("failed to parse edits: %v", err))
+		return failed(fmt.Errorf("parse edits: %w", err))
 	}
 	if len(edits) == 0 {
 		return failed(textedit.ErrNoEdits)
@@ -396,22 +399,24 @@ func (r *toolRunner) runBash(ctx context.Context, args map[string]any, env *tool
 		// An empty command is a call that lost its argument, not a command that printed nothing.
 		return failed(errors.New("command is required"))
 	}
-	timeout := int64(5)
+	// The tool's argument and the bridge's unit are both whole seconds; the host bash path is given a
+	// time.Duration, so the two meet at its call below.
+	timeoutSecs := int64(5)
 	if t, ok := args["timeout"].(float64); ok {
-		timeout = int64(t)
+		timeoutSecs = int64(t)
 	}
-	if timeout > 300 {
-		timeout = 300
+	if timeoutSecs > 300 {
+		timeoutSecs = 300
 	}
 
 	// The snapshot, until a recovery replaces both callbacks together.
 	run := func(exec execFunc, stream execStreamFunc) (string, error) {
 		// Bridge errors mean the command never reached the agent, so retrying is safe.
 		if stream != nil && env.output != nil {
-			return stream(ctx, cmd, timeout, func(text string) { env.output(env.task.ID, text) })
+			return stream(ctx, cmd, timeoutSecs, func(text string) { env.output(env.task.ID, text) })
 		} else if exec != nil {
 			// ctx propagates task cancellation
-			return exec(ctx, cmd, timeout)
+			return exec(ctx, cmd, timeoutSecs)
 		}
 		if err := env.hostGuard("run commands"); err != nil {
 			return "", err
@@ -422,7 +427,7 @@ func (r *toolRunner) runBash(ctx context.Context, args map[string]any, env *tool
 		if env.output != nil {
 			onLine = func(text string) { env.output(env.task.ID, text) }
 		}
-		return execCommandStream(ctx, env.worktreePath, cmd, timeout, onLine)
+		return execCommandStream(ctx, env.worktreePath, cmd, time.Duration(timeoutSecs)*time.Second, onLine)
 	}
 
 	out, err := run(env.sb.exec, env.sb.execStream)

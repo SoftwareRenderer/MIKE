@@ -15,7 +15,6 @@ import (
 	"mike/backend/types"
 
 	"mike/pkg/bridge"
-
 	"mike/pkg/logging"
 )
 
@@ -127,7 +126,8 @@ func (te *TaskExecutor) persistTaskClaiming(setup *taskExecSetup) {
 }
 
 // startGateQueuePoller reports queue position and wait estimate once a second.
-// The returned onEnqueued callback must be passed to gate.Acquire.
+// The returned onEnqueued callback must be passed to gate.Acquire. The poller goroutine it starts ends when
+// the caller closes done, or when ctx ends first — an unclosed done outlives the call it was reporting.
 func (te *TaskExecutor) startGateQueuePoller(gate *ConcurrencyGate, providerURL, projectID, taskID string, ctx context.Context) (onEnqueued func(*queueEntry), done chan struct{}) {
 	entries := make(chan *queueEntry, 1)
 	done = make(chan struct{})

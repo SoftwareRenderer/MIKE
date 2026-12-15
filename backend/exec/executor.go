@@ -20,6 +20,7 @@ import (
 
 	"mike/backend/agent"
 	"mike/backend/config"
+	"mike/backend/errs"
 	"mike/backend/extensions"
 	"mike/backend/git"
 	"mike/backend/llama"
@@ -33,7 +34,6 @@ import (
 	"mike/backend/stream"
 	"mike/backend/types"
 
-	"mike/backend/errs"
 	"mike/pkg/keylock"
 	"mike/pkg/logging"
 )
@@ -156,7 +156,10 @@ func (te *TaskExecutor) newLlamaClient(serverURL, modelName, reasoningEffort, ap
 //     setSandbox().
 //   - activeSummarize.mu: guards the in-flight summarize request.
 //   - taskMu (TaskExecutor): guards every other field and the tasks map.
-//   - Immutable fields: ctx, cancel and the channels need no lock.
+//   - Immutable fields: ctx, cancel and the channels need no lock. ctx is one run's lifetime, and
+//     cancel is the handle a stop reaches the running loop through; prepareTaskExecution makes the pair
+//     once per run, so ctx also identifies it — releasePrepared compares it to tell its own run from a
+//     newer one on the same task.
 type executionState struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -356,9 +359,6 @@ type Deps struct {
 	// MCP is the registered-server registry: what a project may offer, and which server runs a name.
 	// Nil means no MCP support was wired, which offers nothing and dispatches nothing.
 	MCP *mcp.Registry
-	// LLMBackoff decides how long a failed stream waits before its next attempt. Nil is the
-	// production ladder.
-	LLMBackoff func(attempt int, err error) time.Duration
 	// RewindConversation deletes one message and every row after it in its thread, undoing what that
 	// implies for the pinned snapshots, the fork threads and the worktree — steps that belong to the
 	// server's "delete message" path alone. Nil means nothing can rewind, so the loop breaker never fires.
@@ -368,8 +368,6 @@ type Deps struct {
 	AllowPrivateSubmoduleHosts bool
 	// Secrets opens the project credential a draft pull request spends. Nil opens no draft.
 	Secrets *store.ProjectSecrets
-	// OpenPullRequest opens the draft a push-mode project asked for. Nil is the GitHub API call.
-	OpenPullRequest PullRequestOpener
 	// FileSizeLimitBytes bounds one uploaded file. Zero is "not given", not "unlimited":
 	// NewTaskExecutor falls to the default ceiling.
 	FileSizeLimitBytes int64
@@ -378,10 +376,6 @@ type Deps struct {
 // NewTaskExecutor wires an executor and the collaborators split out of it. Every TaskExecutor in
 // the repo, tests included, is built here: the worktree lock's slow-wait report is configured here.
 func NewTaskExecutor(deps Deps) *TaskExecutor {
-	llmBackoff := deps.LLMBackoff
-	if llmBackoff == nil {
-		llmBackoff = backoffFor
-	}
 	// Normalize a nil concrete value to a nil interface, so the te.lspMgr == nil guards hold.
 	var lspMgrI lspManager
 	if deps.LSPMgr != nil {
@@ -397,11 +391,6 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 	if fileSizeLimitBytes <= 0 {
 		fileSizeLimitBytes = startup.DefaultFileSizeLimitBytes
 	}
-	// githubPullRequests answers when nobody injected an opener.
-	openPR := deps.OpenPullRequest
-	if openPR == nil {
-		openPR = githubPullRequests{}
-	}
 	te := &TaskExecutor{
 		store:              deps.Store,
 		configStore:        deps.ConfigStore,
@@ -415,11 +404,11 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 		mcpReg:             deps.MCP,
 		commitQueue:        deps.CommitQueue,
 		fileSizeLimitBytes: fileSizeLimitBytes,
-		llmBackoff:         llmBackoff,
+		llmBackoff:         backoffFor,
 		rewindConversation: deps.RewindConversation,
 		submoduleFetch:     git.SubmoduleFetch{AllowPrivateHosts: deps.AllowPrivateSubmoduleHosts},
 		secrets:            deps.Secrets,
-		openPR:             openPR,
+		openPR:             githubPullRequests{},
 		gate:               NewConcurrencyGate(),
 		taskGate:           NewConcurrencyGate(),
 		memGate:            &MemoryGate{},
@@ -1214,10 +1203,12 @@ type taskExecSetup struct {
 	projectID string
 	// cost is the run's price ledger, set by newLoopContext(). syncCost() writes this copy from it before a
 	// whole-row write.
-	cost           *sessionCostLedger
-	worktreePath   string
-	serverURL      string
-	modelName      string
+	cost         *sessionCostLedger
+	worktreePath string
+	serverURL    string
+	modelName    string
+	// ctx and cancel are the run's pair, shared with the executionState of the same ID: ctx bounds every
+	// wait the loop takes, and cancel is what StopTask, a takeover and releasePrepared end the run with.
 	ctx            context.Context
 	cancel         context.CancelFunc
 	userMsgChan    chan stream.UserMessage
@@ -1261,9 +1252,9 @@ func (s *taskExecSetup) providerURL() string {
 // errs.ErrConflict, which the transport maps to 409.
 var ErrTaskAlreadyRunning = errs.Conflict("task already running")
 
-// ErrAgentNeedsNetwork names a configuration the person using MIKE can change — enable network for the
+// errAgentNeedsNetwork names a configuration the person using MIKE can change — enable network for the
 // sandboxed project — so it declares a conflict and its sentence reaches the browser.
-var ErrAgentNeedsNetwork = errs.Conflict("agent requires network to be enabled")
+var errAgentNeedsNetwork = errs.Conflict("agent requires network to be enabled")
 
 // prepareTaskExecution sets up the shared infrastructure for one task execution: worktree creation, branch
 // watching, status updates and sandbox configuration. StartTask and handleLazyStart both use it. It
@@ -1388,7 +1379,7 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID string, overrideS
 		task.Status = types.StatusBacklog
 		task.UpdatedAt = time.Now().UTC()
 		_ = te.storeTask(task, projectID)
-		return nil, ErrAgentNeedsNetwork
+		return nil, errAgentNeedsNetwork
 	}
 
 	te.taskMu.Lock()
@@ -1882,7 +1873,8 @@ func (te *TaskExecutor) RetryTask(projectID, taskID string) error {
 	return te.StartTask(projectID, taskID, false)
 }
 
-// handleLazyStart runs when a user message arrives for a task with no active executor.
+// handleLazyStart runs when a user message arrives for a task with no active executor. It is launched with
+// `go` and ends once the run is launched — executeTask owns it from there — or refused.
 func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, serverURL, reasoningEffort string, regenerate bool) {
 	logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("project=%s (override: model=%s, url=%s, effort=%s, regenerate=%v)", projectID, modelName, serverURL, reasoningEffort, regenerate)
 
