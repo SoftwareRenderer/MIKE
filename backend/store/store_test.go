@@ -22,6 +22,42 @@ func testStore(t *testing.T) *Store {
 	return s
 }
 
+// seedProject creates the one project a test's rows hang off, on a store the caller already holds. The
+// path is a placeholder: a test that reads a project's path back creates the project itself.
+func seedProject(t *testing.T, s *Store, projectID string) {
+	t.Helper()
+	if err := s.CreateProject(newProject(projectID, "test", "/tmp/test")); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+}
+
+// seedTask creates that project and the one task inside it — the two rows every task, thread, message
+// and stats read is keyed by.
+func seedTask(t *testing.T, s *Store, projectID, taskID string) {
+	t.Helper()
+	seedProject(t, s, projectID)
+	if err := s.CreateTask(newTask(taskID, projectID)); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+}
+
+// testStoreWithProject opens a store holding one project, so a test's first statement is the row it is
+// really about.
+func testStoreWithProject(t *testing.T, projectID string) *Store {
+	t.Helper()
+	s := testStore(t)
+	seedProject(t, s, projectID)
+	return s
+}
+
+// testStoreWithTask opens a store holding one project and one task in it.
+func testStoreWithTask(t *testing.T, projectID, taskID string) *Store {
+	t.Helper()
+	s := testStore(t)
+	seedTask(t, s, projectID, taskID)
+	return s
+}
+
 // newTask returns a Task with default values.
 func newTask(id, projectID string) *types.Task {
 	now := time.Now().UTC()

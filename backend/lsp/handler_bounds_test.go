@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"mike/backend/types"
-
 	"github.com/coder/websocket"
+
+	"mike/backend/types"
 )
 
 // deafManager stands in for a language server that accepts every request and answers none. A send
@@ -153,25 +153,6 @@ func bookkeepingAgrees(s *ClientSession) bool {
 	return s.pendingOrder.Len() == len(s.incomingIDs) && len(s.pendingElems) == len(s.incomingIDs)
 }
 
-func sendRequest(t *testing.T, c *testClient, id int) {
-	t.Helper()
-	c.sendLSP(t, map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"method":  "textDocument/hover",
-		"params":  map[string]any{"textDocument": map[string]any{"uri": "file:///main.go"}},
-	})
-}
-
-func sendInitialize(t *testing.T, c *testClient, id int) {
-	t.Helper()
-	c.sendLSP(t, map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"method":  "initialize",
-	})
-}
-
 // TestRequestMapsStopAtTheirBound: the maps that route answers back stay finite when the server
 // answers nothing. Past the bound the oldest request loses its slot, and it is answered rather than
 // dropped.
@@ -186,7 +167,7 @@ func TestRequestMapsStopAtTheirBound(t *testing.T) {
 
 	const total = 12
 	for i := 1; i <= total; i++ {
-		sendRequest(t, client, i)
+		sendHover(t, client, i)
 	}
 	waitUntil(t, func() bool { return len(mgr.forwarded("textDocument/hover")) == total },
 		"every request forwarded to the language server")
@@ -220,7 +201,7 @@ func TestRequestMapsStopAtTheirBound(t *testing.T) {
 
 	// The socket survived: a request sent after the burst is forwarded, and it evicts the next
 	// oldest — which the client is told about under the id it asked with.
-	sendRequest(t, client, 100)
+	sendHover(t, client, 100)
 	waitUntil(t, func() bool { return len(mgr.forwarded("textDocument/hover")) == total+1 },
 		"the request sent after the burst forwarded")
 	next := client.receiveJSON(t)
@@ -240,8 +221,8 @@ func TestAnAnswerFreesASlotUnderTheBound(t *testing.T) {
 	url := startTestServer(t, handler)
 	client := subscribeClientDefault(t, url, "/tmp/freed-project", "main.go")
 
-	sendRequest(t, client, 1)
-	sendRequest(t, client, 2)
+	sendHover(t, client, 1)
+	sendHover(t, client, 2)
 	waitUntil(t, func() bool { return len(mgr.forwarded("textDocument/hover")) == 2 },
 		"both requests forwarded")
 
@@ -262,7 +243,7 @@ func TestAnAnswerFreesASlotUnderTheBound(t *testing.T) {
 	waitUntil(t, func() bool { return outstanding(loneSession(t, handler)) == 1 },
 		"the answered request's slot freed")
 
-	sendRequest(t, client, 3)
+	sendHover(t, client, 3)
 	waitUntil(t, func() bool { return len(mgr.forwarded("textDocument/hover")) == 3 },
 		"the third request forwarded")
 

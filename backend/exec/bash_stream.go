@@ -20,17 +20,17 @@ import (
 
 // Bash timeout bounds. pkg/procterm handles process group killing and output flushing.
 const (
-	defaultBashTimeoutSec = 5
-	maxBashTimeoutSec     = 300
+	defaultBashTimeout = 5 * time.Second
+	maxBashTimeout     = 300 * time.Second
 )
 
 // normalizeBashTimeout clamps a supplied timeout to the supported range and defaults it when unset.
-func normalizeBashTimeout(timeout int64) int64 {
+func normalizeBashTimeout(timeout time.Duration) time.Duration {
 	switch {
 	case timeout <= 0:
-		return defaultBashTimeoutSec
-	case timeout > maxBashTimeoutSec:
-		return maxBashTimeoutSec
+		return defaultBashTimeout
+	case timeout > maxBashTimeout:
+		return maxBashTimeout
 	default:
 		return timeout
 	}
@@ -98,9 +98,9 @@ func (w *streamLineWriter) emitLocked(chunk string) {
 // Process group is killed on timeout, but detached children continue.
 //
 // Only allowlisted environment variables are used to prevent leaking secrets and avoid credential prompts.
-func execCommandStream(ctx context.Context, dir, command string, timeout int64, onLine func(text string)) (string, error) {
-	secs := normalizeBashTimeout(timeout)
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(secs)*time.Second)
+func execCommandStream(ctx context.Context, dir, command string, timeout time.Duration, onLine func(text string)) (string, error) {
+	limit := normalizeBashTimeout(timeout)
+	runCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	c := exec.CommandContext(runCtx, "bash", "-c", command)
@@ -155,7 +155,7 @@ func execCommandStream(ctx context.Context, dir, command string, timeout int64, 
 	case waitErr == nil:
 		return out, nil
 	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
-		return out, fmt.Errorf("timed out after %ds and was killed — pass a larger timeout (max %ds) if the command needs longer", secs, maxBashTimeoutSec)
+		return out, fmt.Errorf("timed out after %ds and was killed — pass a larger timeout (max %ds) if the command needs longer", int(limit/time.Second), int(maxBashTimeout/time.Second))
 	default:
 		return out, waitErr
 	}

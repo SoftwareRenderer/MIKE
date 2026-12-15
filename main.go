@@ -1,3 +1,7 @@
+// Command mike is the one binary MIKE ships: it serves the API, the board's WebSocket and the SPA,
+// and runs the executor that takes a coding task through an LLM turn inside its own git worktree and
+// a sandbox container. It is TLS-only, keeps its state in one data directory, and authorizes every
+// operator through passkeys — it stores no password.
 package main
 
 import (
@@ -6,6 +10,8 @@ import (
 	"flag"
 	"log"
 	"net"
+	"net/http"
+	_ "net/http/pprof"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -16,14 +22,10 @@ import (
 	"mike/backend/git"
 	"mike/backend/prompts"
 	"mike/backend/server"
+	"mike/backend/startup"
 	"mike/backend/store"
 	"mike/backend/tls"
-
 	"mike/pkg/logging"
-	"net/http"
-	_ "net/http/pprof"
-
-	"mike/backend/startup"
 )
 
 func main() {
@@ -83,7 +85,8 @@ func main() {
 	}
 	prompts.SetCoreFS(promptTemplates)
 
-	// Potentially contains API keys and passwords, so this is never on by default.
+	// Potentially contains API keys and passwords, so this is never on by default. The listener has no
+	// shutdown of its own, so its lifetime is the process's.
 	if cfg.PProf {
 		go func() {
 			logging.For(logging.Main).Info("pprof server starting on localhost:6060")
@@ -111,6 +114,8 @@ func main() {
 	}
 	logging.For(logging.Main).Infof("Flight recorder started -> %s", tracePath)
 
+	// The flight recorder rotates on its own clock and ends when close(rotationDone) reaches the case
+	// below; nothing joins a rotation in progress.
 	rotationDone := make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -121,6 +126,8 @@ func main() {
 				trace.Stop()
 				traceFile.Close()
 				oldName := tracePath + ".old"
+				// A trace file that will not move aside costs nothing: the new trace opens over the
+				// current name either way, and the .old copy is a convenience for whoever reads it next.
 				_ = os.Rename(tracePath, oldName)
 				f, err := openTraceFile(tracePath)
 				if err != nil {

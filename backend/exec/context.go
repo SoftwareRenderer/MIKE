@@ -220,7 +220,8 @@ func (te *TaskExecutor) createCheckpoint(ctx context.Context, projectID, taskID,
 
 	te.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeCheckpointPending, Data: map[string]string{"message_id": assistantMsgID}})
 
-	// The snapshot runs in the background, so a slow git never delays the turn.
+	// The snapshot runs in the background, so a slow git never delays the turn. It ends when the snapshot
+	// and its pin finish: ctx is checked only before it starts, because a git-family hold is never bounded.
 	go func() {
 		select {
 		case <-ctx.Done():

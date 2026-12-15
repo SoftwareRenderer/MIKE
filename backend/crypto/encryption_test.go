@@ -50,8 +50,14 @@ func TestRoundTrip(t *testing.T) {
 func TestTwoSealsOfOneValueDiffer(t *testing.T) {
 	// Encrypt draws a fresh nonce, so two identical secrets never share a row.
 	box := testBox(t)
-	a, _ := box.Encrypt(purpose, record, "same")
-	b, _ := box.Encrypt(purpose, record, "same")
+	a, err := box.Encrypt(purpose, record, "same")
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+	b, err := box.Encrypt(purpose, record, "same")
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
 	if a == b {
 		t.Error("two seals of one value are byte-identical: no per-value nonce")
 	}
@@ -135,7 +141,10 @@ func TestNotARecord(t *testing.T) {
 	if box.Opens(purpose, record, "sk-plain-old-key") {
 		t.Error("Opens answered true for plain text")
 	}
-	sealed, _ := box.Encrypt(purpose, record, "sk-secret-value")
+	sealed, err := box.Encrypt(purpose, record, "sk-secret-value")
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
 	if box.Opens(purpose, "8", sealed) || box.Opens("extension-config", record, sealed) {
 		t.Error("Opens answered true for a record sealed under another identity")
 	}
@@ -150,7 +159,10 @@ func TestAnotherSaltIsAnotherKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	sealed, _ := a.Encrypt(purpose, record, "x")
+	sealed, err := a.Encrypt(purpose, record, "x")
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
 	if _, err := b.Decrypt(purpose, record, sealed); !errors.Is(err, ErrNotAuthentic) {
 		t.Errorf("a different installation salt opened the record: err = %v", err)
 	}

@@ -2,7 +2,8 @@ package exec
 
 import (
 	"context"
-	"encoding/json/v2"
+	json "encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"errors"
 	"mike/backend/errs"
 	"mike/backend/git"
 	"mike/backend/stream"
 	"mike/backend/testutil/testgit"
 	"mike/backend/testutil/teststore"
 	"mike/backend/types"
+
 	pkgagent "mike/pkg/agent"
 )
 
@@ -715,5 +716,157 @@ func TestErrTaskAlreadyRunningClassifiesAsConflict(t *testing.T) {
 	}
 	if got := ErrTaskAlreadyRunning.Error(); got != "task already running" {
 		t.Errorf("message = %q, want %q — it is the browser's text", got, "task already running")
+	}
+}
+
+func TestStopProjectTasks(t *testing.T) {
+	t.Parallel()
+	te := newTestExecutor(t)
+	now := time.Now().UTC()
+
+	proj := &types.Project{ID: "proj-test", Name: "Test Project", Path: t.TempDir(), CreatedAt: now, UpdatedAt: now}
+	if err := te.store.CreateProject(proj); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
+	task1 := createTaskInProject(t, te.store, proj.ID, "task-1")
+	task2 := createTaskInProject(t, te.store, proj.ID, "task-2")
+	// The second project is the control: its task must survive.
+	otherProj := &types.Project{ID: "proj-other", Name: "Other Project", Path: t.TempDir(), CreatedAt: now, UpdatedAt: now}
+	if err := te.store.CreateProject(otherProj); err != nil {
+		t.Fatalf("create other project: %v", err)
+	}
+	_ = createTaskInProject(t, te.store, otherProj.ID, "task-other")
+
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	te.taskMu.Lock()
+	te.tasks[task1.ID] = &executionState{ctx: ctx1, cancel: cancel1, userMsgChan: make(chan stream.UserMessage, 16)}
+	te.tasks[task2.ID] = &executionState{ctx: ctx2, cancel: cancel2, userMsgChan: make(chan stream.UserMessage, 16)}
+	// An entry whose task belongs to no project is left alone.
+	te.tasks["orphan-task"] = &executionState{
+		ctx:         t.Context(),
+		cancel:      func() {},
+		userMsgChan: make(chan stream.UserMessage, 16),
+	}
+	te.taskMu.Unlock()
+
+	stopped := te.StopProjectTasks(proj.ID)
+	if stopped != 2 {
+		t.Fatalf("expected 2 tasks stopped, got %d", stopped)
+	}
+
+	te.taskMu.Lock()
+	_, hasTask1 := te.tasks[task1.ID]
+	_, hasTask2 := te.tasks[task2.ID]
+	_, hasOrphan := te.tasks["orphan-task"]
+	te.taskMu.Unlock()
+	if hasTask1 {
+		t.Error("expected task1 executor to be stopped")
+	}
+	if hasTask2 {
+		t.Error("expected task2 executor to be stopped")
+	}
+	if !hasOrphan {
+		t.Error("expected orphan task executor to still exist (different project)")
+	}
+
+	t1, _ := te.store.GetTaskByID(task1.ID)
+	if t1.ExecutionState != types.ExecStateIdle {
+		t.Errorf("expected task1 execution_state='idle', got %q", t1.ExecutionState)
+	}
+	t2, _ := te.store.GetTaskByID(task2.ID)
+	if t2.ExecutionState != types.ExecStateIdle {
+		t.Errorf("expected task2 execution_state='idle', got %q", t2.ExecutionState)
+	}
+}
+
+func TestStopProjectTasks_DoesNotAffectNonRunningTasks(t *testing.T) {
+	t.Parallel()
+	te := newTestExecutor(t)
+	now := time.Now().UTC()
+	proj := &types.Project{ID: "proj-mixed", Name: "Mixed Project", Path: t.TempDir(), CreatedAt: now, UpdatedAt: now}
+	if err := te.store.CreateProject(proj); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
+	runningTask := createTaskInProject(t, te.store, proj.ID, "running-task")
+	reviewTask := createTaskInProject(t, te.store, proj.ID, "review-task")
+	reviewTask.Status = types.StatusReview
+	reviewTask.ExecutionState = types.ExecStateIdle
+	_ = te.store.UpdateTask(reviewTask)
+
+	// Only runningTask holds an active executor.
+	ctx, cancel := context.WithCancel(t.Context())
+	te.taskMu.Lock()
+	te.tasks[runningTask.ID] = &executionState{ctx: ctx, cancel: cancel, userMsgChan: make(chan stream.UserMessage, 16)}
+	te.taskMu.Unlock()
+
+	stopped := te.StopProjectTasks(proj.ID)
+	if stopped != 1 {
+		t.Fatalf("expected 1 task stopped, got %d", stopped)
+	}
+
+	runningTaskAfter, _ := te.store.GetTaskByID(runningTask.ID)
+	if runningTaskAfter.ExecutionState != types.ExecStateIdle {
+		t.Errorf("expected running task execution_state='idle', got %q", runningTaskAfter.ExecutionState)
+	}
+
+	reviewTaskAfter, _ := te.store.GetTaskByID(reviewTask.ID)
+	if reviewTaskAfter.Status != types.StatusReview {
+		t.Errorf("expected review task status='review', got %q", reviewTaskAfter.Status)
+	}
+	if reviewTaskAfter.ExecutionState != types.ExecStateIdle {
+		t.Errorf("expected review task execution_state='idle', got %q", reviewTaskAfter.ExecutionState)
+	}
+}
+
+// TestNotifyContextChanged_SendsToChannel sends a UserMessage with ContextChanged=true to the executor
+// channel.
+func TestNotifyContextChanged_SendsToChannel(t *testing.T) {
+	t.Parallel()
+	te := newTestExecutor(t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	userMsgChan := make(chan stream.UserMessage, 16)
+
+	te.taskMu.Lock()
+	te.tasks["test-task"] = &executionState{
+		ctx:         ctx,
+		cancel:      cancel,
+		userMsgChan: userMsgChan,
+		summarizeCh: make(chan *summarizeRequest, 16),
+	}
+	te.taskMu.Unlock()
+
+	te.NotifyContextChanged("test-task")
+
+	select {
+	case um := <-userMsgChan:
+		if !um.ContextChanged {
+			t.Error("expected ContextChanged=true")
+		}
+		if um.Content != "" {
+			t.Errorf("expected empty content, got %q", um.Content)
+		}
+	default:
+		t.Fatal("no message sent to channel")
+	}
+}
+
+// TestNotifyContextChanged_NoOpWhenNoTask sends nothing when no executor runs for the task.
+func TestNotifyContextChanged_NoOpWhenNoTask(t *testing.T) {
+	t.Parallel()
+	te := newTestExecutor(t)
+
+	// No panic is the expectation when no task is running.
+	te.NotifyContextChanged("nonexistent-task")
+
+	te.taskMu.Lock()
+	_, exists := te.tasks["nonexistent-task"]
+	te.taskMu.Unlock()
+	if exists {
+		t.Error("a notification for an unstarted task created execution state for it")
 	}
 }

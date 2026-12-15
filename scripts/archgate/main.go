@@ -1,6 +1,4 @@
-package main
-
-// archgate measures structural debt in the Go tree and refuses to let it grow.
+// Command archgate measures structural debt in the Go tree and refuses to let it grow.
 //
 // Every rule here describes a shape the codebase is moving away from, not a shape that is illegal
 // today: HTTP decisions in domain packages, environment reads below startup, keyed mutex tables
@@ -10,7 +8,7 @@ package main
 //
 // Both directions are enforced, because a check that stopped matching prints the same clean line as
 // clean code: a baseline entry whose violation no longer exists is itself a failure (shrink it), and
-// a rule that finds zero findings anywhere is reported, not celebrated — see TestRuleFindingNothing.
+// a rule that finds zero findings anywhere is reported, not celebrated — see TestRuleFindingNothing().
 //
 // Keys carry no line numbers (file|detail), so an unrelated edit above a violation does not churn
 // the baseline.
@@ -23,8 +21,10 @@ package main
 //	go run ./scripts/archgate -v              # list every baselined violation, not only the count
 //
 // Exit codes: 0 clean, 1 findings, 2 inputs missing (a scanned directory is gone).
+package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -86,7 +86,7 @@ func run(opts Options) int {
 // report compares one rule's findings to its baseline and prints the verdict.
 func report(rule Rule, findings []Finding, checked int, opts Options) int {
 	baseline, err := LoadBaseline(filepath.Join(opts.Root, BaselinePath(rule.Name)))
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintf(os.Stderr, "archgate: %s: baseline: %v\n", rule.Name, err)
 		return 1
 	}

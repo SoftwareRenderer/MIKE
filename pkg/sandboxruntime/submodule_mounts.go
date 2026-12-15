@@ -35,7 +35,7 @@ func SubmoduleMounts(worktreePath, mountPath string, submodules []string, conten
 
 	ancestors := map[string]bool{}
 	for _, sub := range submodules {
-		if err := ValidateSubmodulePath(sub); err != nil {
+		if err := validateSubmodulePath(sub); err != nil {
 			return nil, err
 		}
 		segs := strings.Split(sub, "/")
@@ -63,7 +63,7 @@ func SubmoduleMounts(worktreePath, mountPath string, submodules []string, conten
 		}
 		info, err := os.Stat(host)
 		if err != nil {
-			return nil, fmt.Errorf("submodule ancestor %s is missing from the worktree (%v): its mount cannot be established", anc, err)
+			return nil, fmt.Errorf("submodule ancestor %s is missing from the worktree (%w): its mount cannot be established", anc, err)
 		}
 		if !info.IsDir() {
 			return nil, fmt.Errorf("submodule ancestor %s is not a directory; only a directory can be pinned in place", anc)
@@ -79,7 +79,7 @@ func SubmoduleMounts(worktreePath, mountPath string, submodules []string, conten
 		}
 		info, err := os.Lstat(host)
 		if err != nil {
-			return nil, fmt.Errorf("submodule %s has no git pointer to pin (%v): a populated submodule is a linked worktree, so its %s file must exist before a container is created around it",
+			return nil, fmt.Errorf("submodule %s has no git pointer to pin (%w): a populated submodule is a linked worktree, so its %s file must exist before a container is created around it",
 				sub, err, GitPointerFile)
 		}
 		if !info.Mode().IsRegular() {
@@ -91,11 +91,11 @@ func SubmoduleMounts(worktreePath, mountPath string, submodules []string, conten
 	return args, nil
 }
 
-// ValidateSubmodulePath accepts a workspace-relative submodule path only if it names one directory inside
+// validateSubmodulePath accepts a workspace-relative submodule path only if it names one directory inside
 // the worktree: no escaping, no empty or dotted segment, and no segment that is itself a git pointer. The
 // charset is the container path's own, and the check is on the relative form because path.Join would clean a
 // `..` out of the destination.
-func ValidateSubmodulePath(sub string) error {
+func validateSubmodulePath(sub string) error {
 	if sub == "" || strings.HasPrefix(sub, "/") {
 		return fmt.Errorf("submodule path %q is not a workspace-relative path", sub)
 	}
@@ -117,7 +117,7 @@ func ValidateSubmodulePath(sub string) error {
 // <projectGitDir>/modules/, the tree only the person's own checkout and MIKE's shared store write. Like
 // the worktree pointer's check, it judges the cleaned path and ignores the admin directory's name.
 func VerifySubmoduleGitPointer(worktreePath, subPath, projectGitDir string) error {
-	if err := ValidateSubmodulePath(subPath); err != nil {
+	if err := validateSubmodulePath(subPath); err != nil {
 		return err
 	}
 	target, err := gitPointerTarget(worktreePath, subPath)

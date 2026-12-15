@@ -67,8 +67,8 @@ const (
 	BuildProbeTimeout = 5*time.Minute + 4*BuildProbeStageTimeout
 )
 
-// BuildProbeStage is one rung of the ladder: the container's grant set, and the build text it runs.
-type BuildProbeStage struct {
+// buildProbeStage is one rung of the ladder: the container's grant set, and the build text it runs.
+type buildProbeStage struct {
 	// Name is both the report's label and part of the container name, so it stays in podman's
 	// container-name charset: lowercase, digits, dashes.
 	Name string
@@ -154,11 +154,11 @@ var BuilderGrant = []string{
 // with the set a measured nested build needed. The second stage only matters if the first failed, and
 // it is reported either way because "the grant is what was missing" is a different answer from
 // "nothing works under runsc".
-func buildProbeOfflineStages() []BuildProbeStage {
+func buildProbeOfflineStages() []buildProbeStage {
 	// COPY-only, and `FROM scratch`, so the stage needs no image in the guest's own store and no
 	// network: it measures storage, the copy pass and the commit, nothing else.
 	copyOnly := "FROM scratch\nCOPY " + buildProbePayloadName + " /" + buildProbePayloadName + "\n"
-	return []BuildProbeStage{
+	return []buildProbeStage{
 		{Name: "offline", Dockerfile: copyOnly},
 		{Name: "offline-granted", Caps: BuildGrant, Dockerfile: copyOnly},
 	}
@@ -167,8 +167,8 @@ func buildProbeOfflineStages() []BuildProbeStage {
 // buildProbeRunStage is the decisive rung, and it runs only after a build worked offline: a base image
 // pulled from inside the guest, then one command executed in it. It measures the shipped grant, so a green
 // here is the product's own argv rather than a subset of it.
-func buildProbeRunStage() BuildProbeStage {
-	return BuildProbeStage{
+func buildProbeRunStage() buildProbeStage {
+	return buildProbeStage{
 		Name:    "run-step",
 		Caps:    BuilderGrant,
 		Network: true,
@@ -211,8 +211,8 @@ var buildProbeGrantWithoutCHOWN = func() []string {
 // the same work does on the measured minimum, then the grants known to answer the non-monotonicity question.
 // `grant-without-chown` is the interesting one: if it ever builds, the finding recorded in docs/adr/0002 about
 // CHOWN has stopped being true of this host and that record owes an update.
-func buildProbeHardeningStages() []BuildProbeStage {
-	return []BuildProbeStage{
+func buildProbeHardeningStages() []buildProbeStage {
+	return []buildProbeStage{
 		{
 			Name: "heavy-run", Caps: BuilderGrant, Network: true,
 			Dockerfile: buildProbeHeavyDockerfile, MeasuresRun: true,
@@ -278,7 +278,7 @@ func buildProbeTempHost() (string, error) {
 // No port, no inherited environment, no device — a stage that needed one of those would be measuring a
 // container the product cannot make, since a build container is created by the same preface with the project's
 // own configuration.
-func buildProbeCreateArgs(name, image string, st BuildProbeStage, tempHost string) ([]string, error) {
+func buildProbeCreateArgs(name, image string, st buildProbeStage, tempHost string) ([]string, error) {
 	args := GVisorCreateArgs(name)
 	var err error
 	if len(st.Caps) > 0 {
@@ -410,7 +410,7 @@ func (r *Runtime) ProbeBuild(ctx context.Context, image string) (BuildProbeRepor
 	if err != nil {
 		return rep, err
 	}
-	for _, st := range append([]BuildProbeStage{buildProbeRunStage()}, buildProbeHardeningStages()...) {
+	for _, st := range append([]buildProbeStage{buildProbeRunStage()}, buildProbeHardeningStages()...) {
 		res := r.probeBuildStage(ctx, image, st)
 		rep.Results = append(rep.Results, res)
 		if !res.OK && !st.Informational {
@@ -429,7 +429,7 @@ func buildProbeContainerName(stage string) string {
 // probeBuildStage runs one stage end to end: create, start, stage the context in, build, remove. Each
 // podman call is bounded by a context of its own derived from the caller's, so a wedged child is
 // cancelled rather than left holding its output pipes.
-func (r *Runtime) probeBuildStage(ctx context.Context, image string, st BuildProbeStage) BuildProbeResult {
+func (r *Runtime) probeBuildStage(ctx context.Context, image string, st buildProbeStage) BuildProbeResult {
 	res := BuildProbeResult{Stage: st.Name, Caps: st.Caps, Network: st.Network, MeasuresRun: st.MeasuresRun, Informational: st.Informational}
 	name := buildProbeContainerName(st.Name)
 

@@ -153,8 +153,7 @@ func fillBlankWhereNull(s *Store) error {
 			if err != nil {
 				return fmt.Errorf("blank out NULL %s: %w", column, err)
 			}
-			rows, _ := res.RowsAffected()
-			filled += int(rows)
+			filled += int(rowsAffected(res))
 		}
 		return nil
 	})

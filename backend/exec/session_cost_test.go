@@ -4,15 +4,16 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"mike/backend/store"
-	"mike/backend/stream"
-	"mike/backend/types"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
+
+	"mike/backend/store"
+	"mike/backend/stream"
+	"mike/backend/types"
 )
 
 // newSessionCostTestExecutor builds a TaskExecutor ready for executeTask (LLM path)
@@ -96,34 +97,8 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 		t.Fatalf("create message: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan struct{})
-	setup := &taskExecSetup{
-		task:           task,
-		project:        proj,
-		projectID:      proj.ID,
-		worktreePath:   t.TempDir(),
-		serverURL:      server.URL,
-		modelName:      "test-model",
-		ctx:            ctx,
-		cancel:         cancel,
-		userMsgChan:    make(chan stream.UserMessage, 16),
-		summarizeCh:    make(chan *summarizeRequest, 16),
-		sandboxEnabled: false,
-		done:           done,
-	}
-
-	te.taskMu.Lock()
-	te.tasks[taskID] = &executionState{
-		ctx:          ctx,
-		cancel:       cancel,
-		userMsgChan:  setup.userMsgChan,
-		summarizeCh:  setup.summarizeCh,
-		executorType: "llm",
-		done:         done,
-	}
-	te.taskMu.Unlock()
+	setup := newExecRun(t, te, task, proj, server.URL, "test-model", t.TempDir(), nil)
+	defer setup.cancel()
 
 	go te.executeTask(setup)
 
@@ -134,10 +109,10 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatalf("timed out waiting for LLM request")
 	}
-	cancel()
+	setup.cancel()
 
 	select {
-	case <-done:
+	case <-setup.done:
 	case <-time.After(10 * time.Second):
 		t.Fatalf("timed out waiting for executor to finish")
 	}

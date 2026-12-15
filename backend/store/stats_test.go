@@ -2,17 +2,13 @@ package store
 
 import (
 	"math"
-	"mike/backend/types"
 	"testing"
+
+	"mike/backend/types"
 )
 
 func TestGetProjectStatsEmpty(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-
+	s := testStoreWithProject(t, "proj-1")
 	stats, err := s.GetProjectStats("proj-1")
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
@@ -28,13 +24,7 @@ func TestGetProjectStatsEmpty(t *testing.T) {
 // One project's totals, and the model/provider groups the dialog breaks them into: a group is one row of
 // the cumulative table, so two models are two rows and never one sum.
 func TestGetProjectStatsBasic(t *testing.T) {
-	s := testStore(t)
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	seed := []struct {
 		id, model, provider                       string
@@ -99,15 +89,7 @@ func TestGetProjectStatsBasic(t *testing.T) {
 }
 
 func TestGetProjectStatsExcludesUserMessages(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	userMsg := newMessage("m1", "task-1", "user", "hello")
 	userMsg.PromptTokens = 999
@@ -137,15 +119,7 @@ func TestGetProjectStatsExcludesUserMessages(t *testing.T) {
 }
 
 func TestGetProjectStatsThroughputExcludesNoTimingData(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	// Provider with timing data: 500 gen tokens in 2000ms → 250 tok/s
 	msg1 := newMessage("m1", "task-1", "assistant", "provider response")
@@ -219,13 +193,7 @@ func TestGetProjectStatsThroughputExcludesNoTimingData(t *testing.T) {
 // behind them together, and never the messages that made them.
 func TestDeleteProjectStats(t *testing.T) {
 	seed := func(t *testing.T) *Store {
-		s := testStore(t)
-		if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-			t.Fatalf("create project: %v", err)
-		}
-		if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-			t.Fatalf("create task: %v", err)
-		}
+		s := testStoreWithTask(t, "proj-1", "task-1")
 		for _, m := range []struct {
 			id, role, model, provider string
 			prompt, predicted         int
@@ -331,15 +299,7 @@ func statsGroup(t *testing.T, stats *types.ProjectStats, model, provider string)
 }
 
 func TestGetProjectStatsTitleMessages(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	// A title message counts the same as an assistant one
 	titleMsg := newMessage("m1", "task-1", "title", "generated title")
@@ -406,11 +366,7 @@ func floatEquals(a, b, tol float64) bool {
 // deleting a task does not silently rewrite what the project has already spent. task_count travels with
 // them for the same reason — it counts the tasks that ran, not the rows still standing.
 func TestStatsCumulativeAcrossTasks(t *testing.T) {
-	s := testStore(t)
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-
+	s := testStoreWithProject(t, "proj-1")
 	for _, taskID := range []string{"task-1", "task-2"} {
 		if err := s.CreateTask(newTask(taskID, "proj-1")); err != nil {
 			t.Fatalf("create %s: %v", taskID, err)
@@ -499,15 +455,7 @@ func TestGetProjectStatsTotalTasksExcludesLLMFreeTasks(t *testing.T) {
 }
 
 func TestAccumulateProjectStats(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	// An assistant message seeds the project_token_stats row
 	msg := newMessage("m1", "task-1", "assistant", "response")

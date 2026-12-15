@@ -41,6 +41,8 @@ type Table struct {
 type WaitReport func(key string, waited time.Duration)
 
 // WaitOutcome is why a wait was reported. A wait ends two ways, and only the caller knows which.
+// Every report names one of the three explicitly, and nothing holds an outcome before it is reported,
+// so the zero value is a real state rather than an unknown one.
 type WaitOutcome int
 
 const (

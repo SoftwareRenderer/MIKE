@@ -121,6 +121,8 @@ func githubRefusal(answer *httputil.OutboundAnswer) error {
 	var body struct {
 		Message string `json:"message"`
 	}
+	// A body that is not JSON leaves Reason empty, which is the honest answer: the server said nothing
+	// readable, and the status is what the caller decides from.
 	_ = json.Unmarshal(answer.Body, &body)
 	return &GitHubRefusal{
 		Status: answer.StatusCode,

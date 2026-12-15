@@ -17,11 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"mike/backend/types"
+	_ "modernc.org/sqlite"
 
 	"mike/pkg/logging"
-
-	_ "modernc.org/sqlite"
 )
 
 // Store provides thread-safe access to the SQLite database.
@@ -247,6 +245,22 @@ func ptrStr(s string) *string {
 	return &s
 }
 
+// nullStr is the value of a column that may hold NULL: nil when it does, the text when it does not.
+func nullStr(n sql.NullString) *string {
+	if !n.Valid {
+		return nil
+	}
+	return &n.String
+}
+
+// optStr is the inverse of `nullStr()`: the empty string for a NULL column.
+func optStr(n sql.NullString) string {
+	if n.Valid {
+		return n.String
+	}
+	return ""
+}
+
 // ptrTime formats a time pointer as an RFC3339 UTC string, or nil when it is zero. UTC because the
 // stored text is compared as text: task_threads.checkpoint_message_time is matched against a message's
 // created_at rendered by the caller, and that one is UTC too (see messageTimeLayout).
@@ -282,53 +296,6 @@ func scanTime(s string) time.Time {
 	return t
 }
 
-// scanTask scans a row into a Task, handling bool/time conversions.
-func scanTask(s scanner, t *types.Task) error {
-	var autoCommit, autoMerge, subtasksAutoMerge, titleGenerating, titleLLM, summarizing, hasMergeConflict, autostarted, memSupPaused int
-	var memAlertAcked int
-	var ackPeakMB, ackOOMKills, ackLimitMB int64
-	var createdAt, updatedAt, movedAt string
-	var parentTaskID, currentThreadID, reasoningEffort, baseRef, baseCommit, branchTip, committedAt, assignedPortsJSON sql.NullString
-	err := s.Scan(&t.ID, &t.ProjectID, &t.Title, &t.Prompt, &t.Status,
-		&t.SessionID, &t.Branch, &baseRef, &baseCommit, &branchTip, &committedAt, &t.Output, &t.ExecutionState, &hasMergeConflict,
-		&t.LlamaServerURL, &t.ModelName, &reasoningEffort, &t.MaxConsecutiveFailedTurns,
-		&autoCommit, &autoMerge, &subtasksAutoMerge, &t.OperatingMode, &parentTaskID, &autostarted, &titleGenerating, &titleLLM, &summarizing, &currentThreadID, &createdAt, &updatedAt, &movedAt, &assignedPortsJSON, &t.SessionCost, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &memSupPaused,
-		&memAlertAcked, &ackPeakMB, &ackOOMKills, &ackLimitMB)
-	if err != nil {
-		return err
-	}
-	t.MemoryAlertAck = memoryAlertAck(memAlertAcked, ackPeakMB, ackOOMKills, ackLimitMB)
-	t.AutoCommit = I2B(autoCommit)
-	t.AutoMerge = I2B(autoMerge)
-	t.SubtasksAutoMerge = I2B(subtasksAutoMerge)
-	t.HasMergeConflict = I2B(hasMergeConflict)
-	t.ParentTaskID = parentTaskID.String
-	t.Autostarted = I2B(autostarted)
-	t.TitleGenerating = I2B(titleGenerating)
-	t.TitleLLM = I2B(titleLLM)
-	t.Summarizing = I2B(summarizing)
-	t.MemorySupervisorPaused = I2B(memSupPaused)
-	t.CurrentThreadID = currentThreadID.String
-	t.ReasoningEffort = reasoningEffort.String
-	t.BaseRef = baseRef.String
-	t.BaseCommit = baseCommit.String
-	t.BranchTip = branchTip.String
-	if committedAt.Valid {
-		if at := scanTime(committedAt.String); !at.IsZero() {
-			t.CommittedAt = &at
-		}
-	}
-	t.CreatedAt = scanTime(createdAt)
-	t.UpdatedAt = scanTime(updatedAt)
-	// A row with no moved_at keeps created_at as its board position, so it never sorts as the epoch.
-	if movedAt == "" {
-		movedAt = createdAt
-	}
-	t.MovedAt = scanTime(movedAt)
-	scanJSONColumn(assignedPortsJSON, &t.AssignedPorts)
-	return nil
-}
-
 // scanJSONColumn reads a column holding one JSON value into dest. A value that does not decode leaves
 // dest as the row left it: the reader writes what it reached before it fails, and a half-read column
 // must not become members no one wrote.
@@ -342,27 +309,6 @@ func scanJSONColumn[T any](raw sql.NullString, dest *T) {
 	}
 }
 
-// scanTaskThread scans a row into a TaskThread.
-func scanTaskThread(s scanner, th *types.TaskThread) error {
-	var parentThreadID, gitBranch, checkpointMsgID, checkpointMsgTime, checkpointCommitHash, worktreeStashHash sql.NullString
-	var createdAt string
-	err := s.Scan(&th.ID, &th.TaskID, &parentThreadID, &th.Name, &th.IsActive, &gitBranch, &checkpointMsgID, &checkpointMsgTime, &checkpointCommitHash, &worktreeStashHash, &createdAt)
-	if err != nil {
-		return err
-	}
-	th.ParentThreadID = parentThreadID.String
-	th.GitBranch = gitBranch.String
-	th.CheckpointMessageID = checkpointMsgID.String
-	if checkpointMsgTime.Valid {
-		t := scanTime(checkpointMsgTime.String)
-		th.CheckpointMessageTime = &t
-	}
-	th.CheckpointCommitHash = checkpointCommitHash.String
-	th.WorktreeStashHash = worktreeStashHash.String
-	th.CreatedAt = scanTime(createdAt)
-	return nil
-}
-
 // tx runs a multi-statement write as one transaction: every statement lands, or none does. The pool
 // is one connection and s.mu is held across the section, so this buys failure atomicity, not
 // isolation - a reader outside the section never sees a half-applied write, and never sees an
@@ -372,6 +318,23 @@ func scanTaskThread(s scanner, th *types.TaskThread) error {
 // section that must land entirely says why.
 func (s *Store) tx(fn func(tx *sql.Tx) error) error {
 	return s.txContext(context.Background(), fn)
+}
+
+// txValue runs one tx section that reports what it did — the ids it removed, the rows it wrote — so the
+// answer comes from the same transaction as the write. A failed section answers the zero value, never a
+// partial result: its statements are rolled back.
+func txValue[T any](s *Store, section func(tx *sql.Tx) (T, error)) (T, error) {
+	var out T
+	err := s.tx(func(tx *sql.Tx) error {
+		var err error
+		out, err = section(tx)
+		return err
+	})
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return out, nil
 }
 
 // txContext is tx with a deadline from ctx. If the deadline passes, the whole section is rolled back and
@@ -407,8 +370,7 @@ func (s *Store) deleteRows(ctx context.Context, query, op string, arg string) (i
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", op, err)
 	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	return rowsAffected(res), nil
 }
 
 // execer is satisfied by both *sql.DB and *sql.Tx for the three entry points this package uses. A

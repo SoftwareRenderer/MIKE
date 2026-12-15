@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -36,12 +37,15 @@ func (s *Store) GetTaskDiffSnapshot(taskID string) (*TaskDiffSnapshot, error) {
 		`SELECT `+taskDiffSnapshotColumns+` FROM task_diff_snapshots WHERE task_id = ?`,
 		taskID,
 	).Scan(&snap.TaskID, &snap.ProjectID, &snap.BaseCommit, &snap.BranchTip, &snap.StatsJSON, &snap.DiffJSON, &createdAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get task diff snapshot: %w", err)
 	}
+	// The column is written by UpsertTaskDiffSnapshot in this file's own RFC 3339 spelling; a value that
+	// will not parse predates that writer, and a zero CreatedAt reads as "no stamp", which is what the
+	// cache does with a snapshot it cannot date.
 	snap.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 	return &snap, nil
 }

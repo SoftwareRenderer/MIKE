@@ -45,6 +45,8 @@ func (c *Capture) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	room := MaxCaptureBytes - c.buf.Len()
+	// bytes.Buffer.Write reports an error only for a nil buffer; the count it returns is not this
+	// method's, which answers with the bytes the caller handed it.
 	switch {
 	case room <= 0:
 		c.dropped += len(p)
