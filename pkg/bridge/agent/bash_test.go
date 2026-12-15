@@ -86,10 +86,11 @@ func (bh *bashHarness) collect(deadline time.Duration) []*protocol.Frame {
 	}
 }
 
-// stdoutOf joins the payload of every stdout chunk, in arrival order.
-func stdoutOf(t *testing.T, frames []*protocol.Frame) string {
+// chunksByStream splits one run's chunk frames into what the command wrote to each stream, in arrival
+// order. A chunk that does not parse is a protocol fault, so it ends the test rather than the run.
+func chunksByStream(t *testing.T, frames []*protocol.Frame) (stdout, stderr string) {
 	t.Helper()
-	var b strings.Builder
+	var out, errOut strings.Builder
 	for _, f := range frames {
 		if f.Type != protocol.TypeChunk {
 			continue
@@ -98,11 +99,31 @@ func stdoutOf(t *testing.T, frames []*protocol.Frame) string {
 		if err != nil {
 			t.Fatalf("parse chunk: %v", err)
 		}
-		if c.Stream == bashStreamStdout {
-			b.Write(c.Data)
+		if c.Stream == bashStreamStderr {
+			errOut.Write(c.Data)
+		} else {
+			out.Write(c.Data)
 		}
 	}
-	return b.String()
+	return out.String(), errOut.String()
+}
+
+// stdoutOf joins the payload of every stdout chunk, in arrival order.
+func stdoutOf(t *testing.T, frames []*protocol.Frame) string {
+	t.Helper()
+	stdout, _ := chunksByStream(t, frames)
+	return stdout
+}
+
+// resultMeta is what the trailing Result frame says about the run. The frame's shape is the protocol's,
+// so a result that does not parse ends the test.
+func resultMeta(t *testing.T, frames []*protocol.Frame) protocol.BashResult {
+	t.Helper()
+	br, err := protocol.ParseBashResult(resultOf(t, frames).Payload)
+	if err != nil {
+		t.Fatalf("parse result: %v", err)
+	}
+	return br
 }
 
 // resultOf returns the trailing Result frame.
@@ -127,11 +148,7 @@ func TestHandleBash_AllOutputFlushedBeforeResult(t *testing.T) {
 	bh.run(1, fmt.Sprintf("seq 1 %d", lines), 30)
 	frames := bh.collect(20 * time.Second)
 
-	result := resultOf(t, frames)
-	br, err := protocol.ParseBashResult(result.Payload)
-	if err != nil {
-		t.Fatalf("parse result: %v", err)
-	}
+	br := resultMeta(t, frames)
 	if br.ExitCode != 0 {
 		t.Fatalf("exit code = %d, want 0", br.ExitCode)
 	}
@@ -170,7 +187,7 @@ func TestHandleBash_BackgroundChildDoesNotPinHandler(t *testing.T) {
 	if !strings.Contains(stdoutOf(t, frames), "ready") {
 		t.Errorf("output before the background child was lost: %q", stdoutOf(t, frames))
 	}
-	br, _ := protocol.ParseBashResult(resultOf(t, frames).Payload)
+	br := resultMeta(t, frames)
 	if br.ExitCode != 0 {
 		t.Errorf("exit code = %d, want 0", br.ExitCode)
 	}
@@ -188,10 +205,7 @@ func TestHandleBash_TimeoutKillsProcessGroup(t *testing.T) {
 	bh.run(1, cmd, 1)
 
 	frames := bh.collect(15 * time.Second)
-	br, err := protocol.ParseBashResult(resultOf(t, frames).Payload)
-	if err != nil {
-		t.Fatalf("parse result: %v", err)
-	}
+	br := resultMeta(t, frames)
 	if br.ExitCode != 124 {
 		t.Errorf("exit code = %d, want 124 (timeout)", br.ExitCode)
 	}
@@ -223,10 +237,7 @@ func TestHandleBash_ResultReportsDuration(t *testing.T) {
 	bh.run(1, "sleep 0.4", 10)
 	frames := bh.collect(15 * time.Second)
 
-	br, err := protocol.ParseBashResult(resultOf(t, frames).Payload)
-	if err != nil {
-		t.Fatalf("parse result: %v", err)
-	}
+	br := resultMeta(t, frames)
 	var meta struct {
 		DurationMS int64 `json:"duration_ms"`
 		Cancelled  bool  `json:"cancelled"`
@@ -249,20 +260,9 @@ func TestHandleBash_StderrStreamedBeforeResult(t *testing.T) {
 	frames := bh.collect(15 * time.Second)
 
 	var out, errOut strings.Builder
-	for _, f := range frames {
-		if f.Type != protocol.TypeChunk {
-			continue
-		}
-		c, err := protocol.ParseBashChunk(f.Payload)
-		if err != nil {
-			t.Fatalf("parse chunk: %v", err)
-		}
-		if c.Stream == bashStreamStderr {
-			errOut.Write(c.Data)
-		} else {
-			out.Write(c.Data)
-		}
-	}
+	outStr, errStr := chunksByStream(t, frames)
+	out.WriteString(outStr)
+	errOut.WriteString(errStr)
 	if !strings.Contains(errOut.String(), "to-err") {
 		t.Errorf("stderr not streamed on the stderr stream: %q", errOut.String())
 	}

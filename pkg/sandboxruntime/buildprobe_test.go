@@ -51,7 +51,11 @@ func TestBuildProbeTempHostIsWhatTheGuestIsToldToExpect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildProbeTempHost: %v", err)
 	}
-	defer os.RemoveAll(dir)
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove the host build temp %s: %v", dir, err)
+		}
+	})
 	if info, statErr := os.Stat(BuildTempHostDir(dir)); statErr != nil || !info.IsDir() {
 		t.Fatalf("the host temp directory holds no %q: %v", BuildTempDir, statErr)
 	}

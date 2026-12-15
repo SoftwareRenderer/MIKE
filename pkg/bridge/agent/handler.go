@@ -5,13 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"sync"
 	"sync/atomic"
 
 	"mike/pkg/bridge/protocol"
 	"mike/pkg/logging"
-	"mike/pkg/procterm"
 )
 
 // handler dispatches the requests of one bridge connection.
@@ -44,49 +42,6 @@ func (h *handler) lockFile(path string) func() {
 	mtx := lock.(*sync.Mutex)
 	mtx.Lock()
 	return func() { mtx.Unlock() }
-}
-
-// bashProc tracks a running bash command so bash_cancel can kill it.
-type bashProc struct {
-	cmd  *exec.Cmd
-	done chan struct{} // closed when the process exits (normal, killed, or cancelled)
-
-	// reaped is set once cmd.Wait() has returned. Signalling the process group is safe only while
-	// the leader is alive: after the reap its pid, which is the group id, can be recycled by an
-	// unrelated process.
-	reaped atomic.Bool
-
-	// mu guards cmd, because cmd.Start() writes cmd.Process while a bash_cancel may be reading it,
-	// and, together with finished, orders the output frames: no Chunk may follow the Result frame,
-	// because the client drops it.
-	mu       sync.Mutex
-	finished bool
-}
-
-// kill stops the whole process group of the command. The reaped guard is the business of this
-// caller; procterm.KillGroup() holds why. Its error is dropped because the decision is already made:
-// KillGroup falls back to the direct child, and procterm.Drain bounds the output whether the signal
-// landed or not.
-func (bp *bashProc) kill() {
-	if bp.cmd == nil {
-		return
-	}
-	bp.mu.Lock()
-	defer bp.mu.Unlock()
-	if bp.reaped.Load() {
-		return
-	}
-	_ = procterm.KillGroup(bp.cmd.Process)
-}
-
-// pid returns the pid of the command, or 0 before it started.
-func (bp *bashProc) pid() int {
-	bp.mu.Lock()
-	defer bp.mu.Unlock()
-	if bp.cmd == nil || bp.cmd.Process == nil {
-		return 0
-	}
-	return bp.cmd.Process.Pid
 }
 
 func newHandler() *handler {
@@ -219,38 +174,5 @@ func (h *handler) dispatch(out io.Writer, req *protocol.Request) {
 	if err != nil {
 		logging.For(logging.Bridge).Warnf("agent: MsgID %d method %s error: %v", req.MsgID, req.MethodString(), err)
 		_ = h.writeFrame(out, protocol.NewError(req.MsgID, err.Error()))
-	}
-}
-
-// handleBashCancel kills a running bash command by its message ID. No response frame is sent.
-func (h *handler) handleBashCancel(frame *protocol.Frame) {
-	params, err := protocol.ParseBashCancelParams(frame)
-	if err != nil {
-		logging.For(logging.Bridge).Warnf("agent: bash_cancel parse error: %v", err)
-		return
-	}
-
-	h.mu.Lock()
-	bp, ok := h.bashProcs[params.TargetMsgID]
-	if ok {
-		delete(h.bashProcs, params.TargetMsgID)
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		logging.For(logging.Bridge).Infof("agent: bash_cancel MsgID=%d not found (already completed)", params.TargetMsgID)
-		return
-	}
-
-	if pid := bp.pid(); pid > 0 {
-		logging.For(logging.Bridge).Infof("agent: bash_cancel MsgID=%d killing process group pgid=%d", params.TargetMsgID, pid)
-	}
-	bp.kill()
-	// Closing done releases the handleBash goroutine that waits on it.
-	select {
-	case <-bp.done:
-		// handleBash closed it already
-	default:
-		close(bp.done)
 	}
 }

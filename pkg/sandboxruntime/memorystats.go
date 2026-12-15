@@ -1,6 +1,16 @@
 package sandboxruntime
 
-import "sync"
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+
+	"mike/pkg/logging"
+)
 
 // MemoryUsageMB is one container's memory usage in whole megabytes — the unit every caller shows a human.
 // The byte-to-MB conversion happens here and nowhere else.
@@ -157,4 +167,185 @@ func (t *MemoryTracker) Forget(containerName string) {
 	delete(t.dirs, containerName)
 	delete(t.peak, containerName)
 	t.mu.Unlock()
+}
+
+// cgroupRoot is the mount point of the cgroup v2 (unified) hierarchy.
+const cgroupRoot = "/sys/fs/cgroup"
+
+// parseUnifiedCgroupPath picks the cgroup v2 (unified hierarchy) path out of /proc/<pid>/cgroup content.
+// On a cgroup v2 host that file holds a line of the form "0::<path>" (for example
+// "0::/user.slice/.../libpod-conmon-<id>.scope"). A host with no unified line is pure cgroup v1 and is an
+// error.
+func parseUnifiedCgroupPath(contents string) (string, error) {
+	for _, line := range strings.Split(contents, "\n") {
+		line = strings.TrimSpace(line)
+		if path, ok := strings.CutPrefix(line, "0::"); ok {
+			if path == "" {
+				return "/", nil // process is in the cgroup root
+			}
+			return path, nil
+		}
+	}
+	return "", errors.New("no cgroup v2 (unified) entry found")
+}
+
+// ContainerCgroupDir answers the host cgroup v2 directory of the container's init process, for example
+// /sys/fs/cgroup/user.slice/.../libpod-conmon-<id>.scope. The container must be running.
+func (r *Runtime) ContainerCgroupDir(name string) (string, error) {
+	out, err := r.PodmanExec("inspect", "-f", "{{.State.Pid}}", name)
+	if err != nil {
+		return "", fmt.Errorf("inspect container %s: %w", name, err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 0 {
+		return "", fmt.Errorf("container %s is not running (pid %q)", name, strings.TrimSpace(string(out)))
+	}
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	if err != nil {
+		return "", fmt.Errorf("read cgroup for pid %d: %w", pid, err)
+	}
+	path, err := parseUnifiedCgroupPath(string(data))
+	if err != nil {
+		return "", fmt.Errorf("container %s: %w", name, err)
+	}
+	if !filepath.IsAbs(path) {
+		path = "/" + path
+	}
+	return filepath.Join(cgroupRoot, filepath.Clean(path)), nil
+}
+
+// CgroupMemory holds memory statistics read from a cgroup v2 memory controller.
+type CgroupMemory struct {
+	AnonBytes  int64  // memory.stat "anon": host-side heaps of the processes in the cgroup
+	ShmemBytes int64  // memory.stat "shmem": tmpfs, shared memory, and the RAM behind a gVisor guest
+	MaxBytes   int64  // memory.max, 0 when unlimited or absent
+	OOMKills   uint64 // memory.events oom_kill counter
+}
+
+// HeldBytes is the memory the sandbox holds. gVisor backs the guest's RAM with a file, so the memory a
+// task allocates is charged to the cgroup as shmem rather than anon. The host's page cache is not held
+// memory, because the kernel can reclaim it.
+func (m CgroupMemory) HeldBytes() int64 { return m.AnonBytes + m.ShmemBytes }
+
+// ReadCgroupMemory reads one container's memory controller files. A missing anon line is an error,
+// because every caller's number depends on it; every other missing or unparsable value reads as zero.
+func ReadCgroupMemory(dir string) (CgroupMemory, error) {
+	var m CgroupMemory
+
+	stat, err := os.ReadFile(filepath.Join(dir, "memory.stat"))
+	if err != nil {
+		return m, fmt.Errorf("read memory.stat: %w", err)
+	}
+	statContents := string(stat)
+	if m.AnonBytes, err = cgroupStatValue(statContents, "anon"); err != nil {
+		return m, err
+	}
+	if shmem, serr := cgroupStatValue(statContents, "shmem"); serr == nil {
+		m.ShmemBytes = shmem
+	}
+
+	// An unlimited "max" and a missing file both read as 0, because callers only ask whether the
+	// container is limited at all.
+	if maxData, err := os.ReadFile(filepath.Join(dir, "memory.max")); err == nil {
+		if s := strings.TrimSpace(string(maxData)); s != "max" {
+			if v, verr := strconv.ParseInt(s, 10, 64); verr == nil {
+				m.MaxBytes = v
+			}
+		}
+	}
+
+	if events, err := os.ReadFile(filepath.Join(dir, "memory.events")); err == nil {
+		for _, line := range strings.Split(string(events), "\n") {
+			if count, ok := strings.CutPrefix(strings.TrimSpace(line), "oom_kill "); ok {
+				if n, nerr := strconv.ParseUint(strings.TrimSpace(count), 10, 64); nerr == nil {
+					m.OOMKills = n
+				}
+				break
+			}
+		}
+	}
+
+	return m, nil
+}
+
+// cgroupStatValue reads one "<key> <bytes>" line from memory.stat. The key is matched with a
+// trailing space so that "anon" cannot match the "anon_thp" line.
+func cgroupStatValue(contents, key string) (int64, error) {
+	for _, line := range strings.Split(contents, "\n") {
+		value, ok := strings.CutPrefix(strings.TrimSpace(line), key+" ")
+		if !ok {
+			continue
+		}
+		v, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("parse memory.stat %s: %w", key, err)
+		}
+		return v, nil
+	}
+	return 0, fmt.Errorf("memory.stat has no %s line", key)
+}
+
+// ApplyMemoryLimit enforces a hard memory limit on a running container by writing into its cgroup,
+// because runsc — which needs --runtime-flag ignore-cgroups under rootless — ignores the OCI spec's
+// linux.resources, so podman's --memory alone is never enforced.
+//
+// It writes memory.max = limitMB MiB and, best-effort, memory.swap.max = 0: with swap available the host
+// reclaims the overshoot instead of OOM-killing, which would make the limit soft. On error the caller
+// decides whether to fail open or closed.
+func (r *Runtime) ApplyMemoryLimit(name string, limitMB int) error {
+	dir, err := r.ContainerCgroupDir(name)
+	if err != nil {
+		return err
+	}
+	return applyMemoryLimitAt(dir, name, limitMB)
+}
+
+// applyMemoryLimitAt writes the cap into an already-resolved cgroup directory. It takes the directory
+// so that the writes can be tested without a container.
+func applyMemoryLimitAt(dir, name string, limitMB int) error {
+	if limitMB <= 0 {
+		return fmt.Errorf("memory limit must be positive, got %d", limitMB)
+	}
+	maxBytes := int64(limitMB) << 20
+	// memory.high is set to "max", which disables it. A throttle cannot work here: the guest's memory
+	// is unreclaimable while swap is off, so writing it stalls the guest and then kills it anyway. This
+	// write also clears a value left by an older build.
+	if err := os.WriteFile(filepath.Join(dir, "memory.high"), []byte("max"), 0); err != nil {
+		logging.For(logging.Runtime).Warnf("%s: could not clear memory.high: %v", name, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "memory.max"), []byte(strconv.FormatInt(maxBytes, 10)), 0); err != nil {
+		return fmt.Errorf("set memory.max in %s: %w", dir, err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "memory.swap.max"), []byte("0"), 0); err != nil {
+		// A host with no swap controller still enforces memory.max as a hard cap: there is no swap to
+		// absorb the overshoot.
+		logging.For(logging.Runtime).Warnf("%s: could not set memory.swap.max=0 (swap not isolated): %v", name, err)
+	}
+	return nil
+}
+
+// ClearMemoryLimit removes any memory limit from a running container by writing "max" into its cgroup. A
+// caller that cannot clear it decides whether to keep the container's old limit or refuse the operation.
+func (r *Runtime) ClearMemoryLimit(name string) error {
+	dir, err := r.ContainerCgroupDir(name)
+	if err != nil {
+		return err
+	}
+	return clearCgroupMemoryLimit(dir)
+}
+
+// clearCgroupMemoryLimit writes "max" into the cgroup's memory.max, memory.high and memory.swap.max
+// files, which removes any memory limit.
+func clearCgroupMemoryLimit(dir string) error {
+	if err := os.WriteFile(filepath.Join(dir, "memory.high"), []byte("max"), 0); err != nil {
+		logging.For(logging.Runtime).Warnf("could not clear memory.high in %s: %v", dir, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "memory.max"), []byte("max"), 0); err != nil {
+		return fmt.Errorf("clear memory.max in %s: %w", dir, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "memory.swap.max"), []byte("max"), 0); err != nil {
+		logging.For(logging.Runtime).Warnf("could not set memory.swap.max=max in %s: %v", dir, err)
+	}
+	return nil
 }
