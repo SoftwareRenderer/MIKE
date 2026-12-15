@@ -34,30 +34,38 @@ const fixtureStampText = "2023-11-14T22:13:20Z"
 // the bytes are a fixture.
 const tarBz2Fixture = "QlpoOTFBWSZTWZH1uYMAANXfgMrQSAH3gAMECMR+Z59AzAgwAMzYJSKPIRp5AgDRpoeo0H6oJVNM1RoaNMmTBMAAEwlNUn6k9TJtQ0NqAaABkFi+eeMI2sJ5mgwwg0QShyCIhrm2MkG1GxA0hWpPMFDDMIGUUHiUfs71HnW1AG1AFIZQmAC23jywgGkM8GS3uCNAUg7EmhAHqCKngiB0FsV2aU4iA2xSw3ssQCE+h5/xaWy4G7BDQofjllIfhEkenHu3OPp7Vg8Zcv4FJ1B1kFDRTVdUCB/F3JFOFCQkfW5gwA=="
 
-func buildTar(t *testing.T) []byte {
+// withTar builds one tar archive from the members write lays down, gzipped when asked. Every tar
+// fixture is this, whatever the members are.
+func withTar(t *testing.T, compressed bool, write func(*tar.Writer)) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	writeTarMembers(t, tw)
+	var dst io.Writer = &buf
+	var zw *gzip.Writer
+	if compressed {
+		zw = gzip.NewWriter(&buf)
+		dst = zw
+	}
+	tw := tar.NewWriter(dst)
+	write(tw)
 	if err := tw.Close(); err != nil {
 		t.Fatalf("close tar: %v", err)
+	}
+	if zw != nil {
+		if err := zw.Close(); err != nil {
+			t.Fatalf("close gzip: %v", err)
+		}
 	}
 	return buf.Bytes()
 }
 
+func buildTar(t *testing.T) []byte {
+	t.Helper()
+	return withTar(t, false, func(tw *tar.Writer) { writeTarMembers(t, tw) })
+}
+
 func buildTarGz(t *testing.T) []byte {
 	t.Helper()
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(zw)
-	writeTarMembers(t, tw)
-	if err := tw.Close(); err != nil {
-		t.Fatalf("close tar: %v", err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatalf("close gzip: %v", err)
-	}
-	return buf.Bytes()
+	return withTar(t, true, func(tw *tar.Writer) { writeTarMembers(t, tw) })
 }
 
 func writeTarMembers(t *testing.T, tw *tar.Writer) {
@@ -83,29 +91,37 @@ func writeTarMembers(t *testing.T, tw *tar.Writer) {
 	}
 }
 
-func buildZip(t *testing.T) []byte {
+// withZip builds one zip archive from whatever write lays down.
+func withZip(t *testing.T, write func(*zip.Writer)) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	for _, m := range fixtureMembers {
-		name := m.name
-		if m.dir {
-			name += "/"
-		}
-		fw, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: fixtureStamp})
-		if err != nil {
-			t.Fatalf("zip header %s: %v", m.name, err)
-		}
-		if !m.dir {
-			if _, err := fw.Write([]byte(m.body)); err != nil {
-				t.Fatalf("zip %s: %v", m.name, err)
-			}
-		}
-	}
+	write(zw)
 	if err := zw.Close(); err != nil {
 		t.Fatalf("close zip: %v", err)
 	}
 	return buf.Bytes()
+}
+
+func buildZip(t *testing.T) []byte {
+	t.Helper()
+	return withZip(t, func(zw *zip.Writer) {
+		for _, m := range fixtureMembers {
+			name := m.name
+			if m.dir {
+				name += "/"
+			}
+			fw, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: fixtureStamp})
+			if err != nil {
+				t.Fatalf("zip header %s: %v", m.name, err)
+			}
+			if !m.dir {
+				if _, err := fw.Write([]byte(m.body)); err != nil {
+					t.Fatalf("zip %s: %v", m.name, err)
+				}
+			}
+		}
+	})
 }
 
 func tarBz2Bytes(t *testing.T) []byte {
@@ -413,49 +429,29 @@ func writeTarMember(t *testing.T, tw *tar.Writer, name, body string) {
 
 func buildTarTwice(t *testing.T) []byte {
 	t.Helper()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	writeTwice(t, func(name, body string) {
-		writeTarMember(t, tw, name, body)
+	return withTar(t, false, func(tw *tar.Writer) {
+		writeTwice(t, func(name, body string) { writeTarMember(t, tw, name, body) })
 	})
-	if err := tw.Close(); err != nil {
-		t.Fatalf("close tar: %v", err)
-	}
-	return buf.Bytes()
 }
 
 func buildTarGzTwice(t *testing.T) []byte {
 	t.Helper()
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(zw)
-	writeTwice(t, func(name, body string) {
-		writeTarMember(t, tw, name, body)
+	return withTar(t, true, func(tw *tar.Writer) {
+		writeTwice(t, func(name, body string) { writeTarMember(t, tw, name, body) })
 	})
-	if err := tw.Close(); err != nil {
-		t.Fatalf("close tar: %v", err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatalf("close gzip: %v", err)
-	}
-	return buf.Bytes()
 }
 
 func buildZipTwice(t *testing.T) []byte {
 	t.Helper()
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	writeTwice(t, func(name, body string) {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatalf("zip create %s: %v", name, err)
-		}
-		if _, err := w.Write([]byte(body)); err != nil {
-			t.Fatalf("zip write %s: %v", name, err)
-		}
+	return withZip(t, func(zw *zip.Writer) {
+		writeTwice(t, func(name, body string) {
+			w, err := zw.Create(name)
+			if err != nil {
+				t.Fatalf("zip create %s: %v", name, err)
+			}
+			if _, err := w.Write([]byte(body)); err != nil {
+				t.Fatalf("zip write %s: %v", name, err)
+			}
+		})
 	})
-	if err := zw.Close(); err != nil {
-		t.Fatalf("close zip: %v", err)
-	}
-	return buf.Bytes()
 }

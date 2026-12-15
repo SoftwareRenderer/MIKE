@@ -1,9 +1,10 @@
 package toolresult_test
 
 import (
-	"mike/backend/toolresult"
 	"strings"
 	"testing"
+
+	"mike/backend/toolresult"
 )
 
 // marker is the string the client looks for to know the output was cut.

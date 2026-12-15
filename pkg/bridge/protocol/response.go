@@ -2,7 +2,7 @@ package protocol
 
 import (
 	"encoding/binary"
-	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 )
 
@@ -23,11 +23,11 @@ func ParseBashResult(payload []byte) (BashResult, error) {
 		return BashResult{ExitCode: exitCode}, nil
 	}
 	if len(payload) < 8 {
-		return BashResult{}, fmt.Errorf("bash result meta header too short")
+		return BashResult{}, errors.New("bash result meta header too short")
 	}
 	metaLen := binary.BigEndian.Uint32(payload[4:8])
 	if uint32(len(payload)) < 8+metaLen {
-		return BashResult{}, fmt.Errorf("bash result meta truncated")
+		return BashResult{}, errors.New("bash result meta truncated")
 	}
 	return BashResult{
 		ExitCode: exitCode,
@@ -55,7 +55,7 @@ type BashChunk struct {
 // Format: [stream:1][data bytes]
 func ParseBashChunk(payload []byte) (BashChunk, error) {
 	if len(payload) < 1 {
-		return BashChunk{}, fmt.Errorf("bash chunk too short")
+		return BashChunk{}, errors.New("bash chunk too short")
 	}
 	return BashChunk{
 		Stream: payload[0],
@@ -84,40 +84,4 @@ func NewUint64Result(n uint64) []byte {
 	payload := make([]byte, 8)
 	binary.BigEndian.PutUint64(payload, n)
 	return payload
-}
-
-// Edit is one text replacement as it travels on the wire. textedit.Edit is the same pair once decoded.
-type Edit struct {
-	OldText string `json:"oldText"`
-	NewText string `json:"newText"`
-}
-
-// EditParams are the parameters of an edit request.
-type EditParams struct {
-	Path  string `json:"path"`
-	Edits []Edit `json:"edits"`
-}
-
-// ReadParams are the parameters of a read request.
-type ReadParams struct {
-	Path string `json:"path"`
-}
-
-// WriteParams are the parameters of a write request.
-type WriteParams struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-}
-
-// BashParams are the parameters of a bash request.
-type BashParams struct {
-	Command string `json:"command"`
-	Timeout int64  `json:"timeout"`
-}
-
-// LSPParams are the parameters of an LSP request.
-type LSPParams struct {
-	Raw     jsontext.Value `json:"raw"`               // raw JSON-RPC message
-	Command string         `json:"command,omitempty"` // LSP server command (first request only)
-	Args    []string       `json:"args,omitempty"`    // LSP server args (first request only)
 }

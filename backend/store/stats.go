@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+
 	"mike/backend/types"
 	"mike/pkg/logging"
 )
@@ -113,7 +114,9 @@ func (s *Store) GetProjectStats(projectID string) (*types.ProjectStats, error) {
 }
 
 // AccumulateProjectStats adds to the cost one model/provider holds in a project. An agent reports its
-// own cost, so it arrives here rather than being computed from token counts.
+// own cost, so it arrives here rather than being computed from token counts. A row that will not take
+// the figure leaves the project's total short by one agent's own number, which is why this reports no
+// error: the counter is not worth failing the turn that reported it.
 func (s *Store) AccumulateProjectStats(projectID, modelName, providerName string, cost float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

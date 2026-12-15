@@ -13,15 +13,15 @@ import (
 )
 
 func TestNormalizeBashTimeout(t *testing.T) {
-	for _, tc := range []struct{ in, want int64 }{
-		{0, defaultBashTimeoutSec}, // unset → default
-		{-3, defaultBashTimeoutSec},
-		{30, 30},
-		{maxBashTimeoutSec, maxBashTimeoutSec},
-		{9999, maxBashTimeoutSec}, // clamped
+	for _, tc := range []struct{ in, want time.Duration }{
+		{0, defaultBashTimeout}, // unset → default
+		{-3 * time.Second, defaultBashTimeout},
+		{30 * time.Second, 30 * time.Second},
+		{maxBashTimeout, maxBashTimeout},
+		{9999 * time.Second, maxBashTimeout}, // clamped
 	} {
 		if got := normalizeBashTimeout(tc.in); got != tc.want {
-			t.Errorf("normalizeBashTimeout(%d) = %d, want %d", tc.in, got, tc.want)
+			t.Errorf("normalizeBashTimeout(%v) = %v, want %v", tc.in, got, tc.want)
 		}
 	}
 }
@@ -30,7 +30,7 @@ func TestNormalizeBashTimeout(t *testing.T) {
 // of pinning it in the bash tool until the task is stopped.
 func TestExecCommandStream_HonoursTimeout(t *testing.T) {
 	start := time.Now()
-	out, err := execCommandStream(t.Context(), t.TempDir(), "echo working; sleep 30", 1, nil)
+	out, err := execCommandStream(t.Context(), t.TempDir(), "echo working; sleep 30", time.Second, nil)
 	elapsed := time.Since(start)
 
 	if elapsed > 4*time.Second {
@@ -54,7 +54,7 @@ func TestExecCommandStream_HonoursTimeout(t *testing.T) {
 func TestExecCommandStream_BackgroundChildDoesNotHang(t *testing.T) {
 	start := time.Now()
 	// Short sleep: the detached child would otherwise linger in the test env.
-	out, err := execCommandStream(t.Context(), t.TempDir(), "echo ready; sleep 5 &", 10, nil)
+	out, err := execCommandStream(t.Context(), t.TempDir(), "echo ready; sleep 5 &", 10*time.Second, nil)
 	elapsed := time.Since(start)
 
 	if elapsed > 3*time.Second {
@@ -76,7 +76,7 @@ func TestExecCommandStream_KillsProcessGroupOnTimeout(t *testing.T) {
 	pidFile := filepath.Join(dir, "grandchild.pid")
 	command := fmt.Sprintf("sleep 60 & echo $! > %s; wait", pidFile)
 
-	_, err := execCommandStream(t.Context(), dir, command, 1, nil)
+	_, err := execCommandStream(t.Context(), dir, command, time.Second, nil)
 	if err == nil {
 		t.Fatal("expected a timeout error")
 	}
@@ -106,7 +106,7 @@ func TestExecCommandStream_StreamsLinesInOrder(t *testing.T) {
 	dir := t.TempDir()
 	var streamed []string
 	out, err := execCommandStream(t.Context(), dir,
-		"echo one; echo two >&2; echo three", 10, func(text string) { streamed = append(streamed, text) })
+		"echo one; echo two >&2; echo three", 10*time.Second, func(text string) { streamed = append(streamed, text) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestExecCommandStream_StreamsLinesInOrder(t *testing.T) {
 
 func TestExecCommandStream_UsesWorktreeDir(t *testing.T) {
 	dir := t.TempDir()
-	out, err := execCommandStream(t.Context(), dir, "pwd", 10, nil)
+	out, err := execCommandStream(t.Context(), dir, "pwd", 10*time.Second, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestExecCommandStream_UsesWorktreeDir(t *testing.T) {
 // TestExecCommandStream_TrailingLineWithoutNewline reports a command whose last line has no newline.
 func TestExecCommandStream_TrailingLineWithoutNewline(t *testing.T) {
 	var streamed []string
-	out, err := execCommandStream(t.Context(), t.TempDir(), "printf 'no-newline'", 10,
+	out, err := execCommandStream(t.Context(), t.TempDir(), "printf 'no-newline'", 10*time.Second,
 		func(text string) { streamed = append(streamed, text) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -176,7 +176,7 @@ func TestExecCommandStream_EnvIsAllowlisted(t *testing.T) {
 
 	out, err := execCommandStream(t.Context(), t.TempDir(),
 		"echo key=[${MIKE_ENCRYPTION_KEY}] path=[${#PATH}] prompt=[${GIT_TERMINAL_PROMPT}]",
-		10, nil)
+		10*time.Second, nil)
 	if err != nil {
 		t.Fatalf("execCommandStream: %v (%s)", err, out)
 	}

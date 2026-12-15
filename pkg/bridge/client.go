@@ -148,9 +148,9 @@ func (c *Client) writeFrame(frame *protocol.Frame) error {
 // stopped reading. The caller decides whether to retire the client.
 var ErrWriteStalled = errors.New("bridge write stalled past its deadline")
 
-// ErrStreamOverflow reports that frames arrived faster than this process could queue them. The lost bytes
+// errStreamOverflow reports that frames arrived faster than this process could queue them. The lost bytes
 // cannot be recovered, so the request fails; a short body is not an answer.
-var ErrStreamOverflow = errors.New("bridge stream overflowed the client buffer")
+var errStreamOverflow = errors.New("bridge stream overflowed the client buffer")
 
 // writeFrameCtx writes one frame, giving up when ctx is done. Giving up does not close the connection,
 // even though the abandoned Write holds writeMu until the peer drains: closing would let a task sandbox
@@ -213,7 +213,7 @@ func (c *Client) readLoop() {
 					logging.For(logging.Bridge).Warnf("chunk channel full for MsgID=%d, failing the request", frame.MsgID)
 					p.closeChunk()
 					select {
-					case p.done <- protocol.NewError(frame.MsgID, ErrStreamOverflow.Error()):
+					case p.done <- protocol.NewError(frame.MsgID, errStreamOverflow.Error()):
 					default:
 					}
 					delete(c.pending, frame.MsgID)
@@ -299,7 +299,7 @@ func (c *Client) waitForCtx(ctx context.Context, frame *protocol.Frame, timeout 
 			return final, chunks, nil
 		case <-timeoutC:
 			c.cleanup(msgID)
-			return nil, chunks, fmt.Errorf("timeout waiting for result")
+			return nil, chunks, errors.New("timeout waiting for result")
 		case <-ctx.Done():
 			c.cleanup(msgID)
 			return nil, chunks, ctx.Err()
@@ -316,7 +316,7 @@ waitDone:
 		return final, chunks, nil
 	case <-timeoutC:
 		c.cleanup(msgID)
-		return nil, chunks, fmt.Errorf("timeout waiting for result")
+		return nil, chunks, errors.New("timeout waiting for result")
 	case <-ctx.Done():
 		c.cleanup(msgID)
 		return nil, nil, ctx.Err()
@@ -432,14 +432,17 @@ func (c *Client) EditFile(ctx context.Context, path string, edits []protocol.Edi
 	return c.sendUint64(ctx, "edit", protocol.MethodEdit, protocol.EditParams{Path: path, Edits: edits})
 }
 
-// Output returns an io.Reader that yields bash output as it arrives.
+// Output returns an io.Reader that yields bash output as it arrives. The pump ends when the request's
+// cleanup closes outputCh.
 func (b *BashResultHolder) Output() io.Reader {
 	pr, pw := io.Pipe()
 	go func() {
 		for data := range b.outputCh {
+			// A write fails only because the reader went away, and there is then nobody left to report
+			// to: the rest of the stream is of no use to a caller that stopped reading.
 			_, _ = pw.Write(data)
 		}
-		pw.Close()
+		pw.Close() // ends the reader's Read with io.EOF, which is how the stream is known to be over
 	}()
 	return pr
 }
@@ -490,6 +493,8 @@ func (c *Client) Bash(ctx context.Context, command string, timeout int64) (*Bash
 		select {
 		case <-ctx.Done():
 			cancelFrame := protocol.NewBashCancelRequest(c.nextMsgID(), msgID)
+			// Nothing waits for this frame and nothing can act on a failed write: the caller has already
+			// left, and a bridge that will not take it is a bridge whose pipes are gone.
 			_ = c.writeFrame(cancelFrame)
 		case <-cancelled:
 		}

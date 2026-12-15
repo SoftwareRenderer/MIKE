@@ -1,13 +1,10 @@
 package types
 
 import (
+	"errors"
 	"fmt"
-	"net"
 	"net/mail"
-	"path/filepath"
 	"strings"
-
-	"mike/pkg/sandboxruntime"
 )
 
 // charTable marks ASCII alphanumeric plus the given extras, as a lookup table for the
@@ -37,10 +34,10 @@ var allowedBranchChars = charTable('-', '_', '.', '/', '+')
 // option such as "-f", and ".." is git range syntax and invalid in a branch name.
 func ValidateBranchName(name string) error {
 	if len(name) == 0 {
-		return fmt.Errorf("branch name is empty")
+		return errors.New("branch name is empty")
 	}
 	if name[0] == '-' {
-		return fmt.Errorf("branch name must not start with a hyphen")
+		return errors.New("branch name must not start with a hyphen")
 	}
 	for i := range len(name) {
 		if !allowedBranchChars[name[i]] {
@@ -48,7 +45,7 @@ func ValidateBranchName(name string) error {
 		}
 	}
 	if strings.Contains(name, "..") {
-		return fmt.Errorf("branch name must not contain '..'")
+		return errors.New("branch name must not contain '..'")
 	}
 	return nil
 }
@@ -68,16 +65,16 @@ var allowedRefChars = charTable('-', '_', '.', '/')
 // through is never parsed as an option.
 func ValidateGitRef(ref string) error {
 	if len(ref) == 0 {
-		return fmt.Errorf("ref is empty")
+		return errors.New("ref is empty")
 	}
 	if ref[0] == '-' {
-		return fmt.Errorf("ref must not start with a hyphen")
+		return errors.New("ref must not start with a hyphen")
 	}
 	if strings.ContainsAny(ref, " \t\n\r\v\f\x00") {
-		return fmt.Errorf("ref must not contain whitespace")
+		return errors.New("ref must not contain whitespace")
 	}
 	if strings.Contains(ref, "..") {
-		return fmt.Errorf("ref must not contain '..'")
+		return errors.New("ref must not contain '..'")
 	}
 	for i := range len(ref) {
 		if !allowedRefChars[ref[i]] {
@@ -96,7 +93,7 @@ func ValidateGitRef(ref string) error {
 // discards the task's work to restore a different commit.
 func ValidateCommitHash(hash string) error {
 	if hash == "" {
-		return fmt.Errorf("commit hash is empty")
+		return errors.New("commit hash is empty")
 	}
 	if len(hash) < 4 || len(hash) > 64 {
 		return fmt.Errorf("commit hash %q must be 4 to 64 hexadecimal characters", hash)
@@ -181,7 +178,7 @@ func ValidateGitHubToken(token string) error {
 		return fmt.Errorf("github token must be at most %d characters", gitTokenMaxLen)
 	}
 	if strings.IndexFunc(token, gitIdentityControl) >= 0 {
-		return fmt.Errorf("github token contains a control character")
+		return errors.New("github token contains a control character")
 	}
 	return nil
 }
@@ -198,117 +195,6 @@ func ValidateAssistedByLine(line string) error {
 	}
 	if strings.IndexFunc(line, gitIdentityControl) >= 0 {
 		return fmt.Errorf("assisted-by line %q contains a control character", line)
-	}
-	return nil
-}
-
-// ValidateTaskID refuses a task ID that starts with a hyphen, which would reach git as an option
-// when the ID is used in a branch name.
-func ValidateTaskID(id string) error {
-	if len(id) == 0 {
-		return fmt.Errorf("task ID is empty")
-	}
-	if id[0] == '-' {
-		return fmt.Errorf("task ID must not start with a hyphen")
-	}
-	return nil
-}
-
-// NormalizeSandboxHostIP canonicalizes the host address a port is published on. "" means
-// every interface, and so do 0.0.0.0 and ::. Anything that is not an IP address is an error.
-func NormalizeSandboxHostIP(ip string) (string, error) {
-	trimmed := strings.TrimSpace(ip)
-	if trimmed == "" {
-		return "", nil
-	}
-	parsed := net.ParseIP(trimmed)
-	if parsed == nil {
-		return "", fmt.Errorf("host address %q is not an IP address", trimmed)
-	}
-	if v4 := parsed.To4(); v4 != nil {
-		if v4.Equal(net.IPv4zero) {
-			return "", nil
-		}
-		return v4.String(), nil
-	}
-	if parsed.Equal(net.IPv6zero) {
-		return "", nil
-	}
-	return parsed.String(), nil
-}
-
-// ValidateSandboxForwardPorts checks what a project asks to publish: a container port in range,
-// and a bind address that is an IP address. Nothing else is judged — the address reaches podman
-// as written.
-func ValidateSandboxForwardPorts(ports []PortForward) error {
-	for _, pf := range ports {
-		if pf.ContainerPort < 1 || pf.ContainerPort > 65535 {
-			return fmt.Errorf("forward port: container port %d is out of range 1-65535", pf.ContainerPort)
-		}
-		if _, err := NormalizeSandboxHostIP(pf.HostIP); err != nil {
-			return fmt.Errorf("forward port %d: %w", pf.ContainerPort, err)
-		}
-	}
-	return nil
-}
-
-// NormalizeSandboxForwardPorts validates a forwarded-port list and returns it with each bind
-// address canonicalized, so "0.0.0.0" is never stored where "" says the same thing.
-func NormalizeSandboxForwardPorts(ports []PortForward) ([]PortForward, error) {
-	if err := ValidateSandboxForwardPorts(ports); err != nil {
-		return nil, err
-	}
-	out := make([]PortForward, len(ports))
-	for i, pf := range ports {
-		ip, _ := NormalizeSandboxHostIP(pf.HostIP)
-		out[i] = PortForward{ContainerPort: pf.ContainerPort, HostIP: ip}
-	}
-	return out, nil
-}
-
-// ValidateSandboxMount checks one project mount before it can reach podman.
-//
-// The host path is not restricted to an allowlist — "mount this host directory into the project's
-// sandbox" is the feature, and a person picks it. What is checked are the two ways a mount becomes
-// something else without saying so: a container path carrying ":" or ",", which rewrites the mount
-// spec and turns "ro" into "rw", and a host path that is relative (podman resolves it against the
-// server's working directory) or walks up.
-func ValidateSandboxMount(m SandboxMount) error {
-	if err := sandboxruntime.ValidateContainerPath(m.ContainerPath); err != nil {
-		return err
-	}
-	if m.HostPath == "" {
-		return fmt.Errorf("mount host path is empty")
-	}
-	if !filepath.IsAbs(m.HostPath) {
-		return fmt.Errorf("mount host path %q is not absolute", m.HostPath)
-	}
-	if sandboxruntime.HasDotDotSegment(m.HostPath) {
-		return fmt.Errorf("mount host path %q must not contain '..'", m.HostPath)
-	}
-	// The host root is refused for the same reason a container path may not be "/": the operator
-	// picks which directories the sandbox sees, and "the whole filesystem, read-write" is not a
-	// directory choice.
-	if cleaned := filepath.Clean(m.HostPath); cleaned == string(filepath.Separator) {
-		return fmt.Errorf("mount host path %q must not be the host filesystem root", m.HostPath)
-	}
-	if m.Mode != "" && m.Mode != "ro" && m.Mode != "rw" {
-		return fmt.Errorf("mount mode %q is invalid: must be \"ro\" or \"rw\"", m.Mode)
-	}
-	return nil
-}
-
-// ValidateSandboxAdditions checks the two project settings that widen its container: the mounts
-// above, and the capabilities re-added after `--cap-drop ALL`. The capability rules are
-// sandboxruntime's, the same ones an extension manifest is measured against.
-func ValidateSandboxAdditions(mounts []SandboxMount, capabilities []string) error {
-	for i, m := range mounts {
-		if err := ValidateSandboxMount(m); err != nil {
-			return fmt.Errorf("mount %d: %w", i, err)
-		}
-	}
-	if err := sandboxruntime.ValidateCapabilities(capabilities); err != nil {
-		return fmt.Errorf("capabilities: %w", err)
 	}
 	return nil
 }

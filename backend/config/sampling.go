@@ -70,13 +70,13 @@ func validateModelSampling(providers []types.Provider) error {
 			for _, b := range samplerFloatBounds {
 				if v := b.pick(m.Sampling); v != nil && !b.accepts(*v) {
 					return fmt.Errorf("%w: %s: %s must be %s, got %s",
-						ErrInvalidConfig, samplingRowLabel(p, m.Name), b.name, b.String(), trimNum(*v))
+						ErrInvalidConfig, providerRowLabel(p, m.Name), b.name, b.String(), trimNum(*v))
 				}
 			}
 			for _, b := range samplerIntBounds {
 				if v := b.pick(m.Sampling); v != nil && *v < b.lo {
 					return fmt.Errorf("%w: %s: %s must be %d or more, got %d",
-						ErrInvalidConfig, samplingRowLabel(p, m.Name), b.name, b.lo, *v)
+						ErrInvalidConfig, providerRowLabel(p, m.Name), b.name, b.lo, *v)
 				}
 			}
 		}
@@ -84,11 +84,16 @@ func validateModelSampling(providers []types.Provider) error {
 	return nil
 }
 
-// samplingRowLabel identifies a provider by name, or by URL when the name is missing.
-func samplingRowLabel(p types.Provider, modelName string) string {
+// providerRowLabel identifies the stored row a refusal names: the provider by name, or by URL when
+// it has no name, and the model whose override it is. A model of no name is left out, so the sentence
+// still reads.
+func providerRowLabel(p types.Provider, modelName string) string {
 	owner := strings.TrimSpace(p.Name)
 	if owner == "" {
 		owner = p.URL
+	}
+	if modelName == "" {
+		return fmt.Sprintf("provider %q", owner)
 	}
 	return fmt.Sprintf("provider %q model %q", owner, modelName)
 }

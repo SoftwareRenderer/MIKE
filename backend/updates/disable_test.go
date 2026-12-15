@@ -19,21 +19,10 @@ func TestADisabledDeploymentRefusesEveryStep(t *testing.T) {
 	}
 
 	restarts := 0
-	svc, err := New(Options{
-		Version:          "1.4.0",
-		Store:            f.service.store,
-		Fetcher:          f.fetcher,
-		InstallDir:       f.dir,
-		Executable:       f.exe,
-		ContainerMarkers: []string{},
-		Now:              fixedClock(),
-		Bridge:           func() (string, error) { return f.bridge, nil },
-		DisableUpdates:   true,
-		Restart:          func() error { restarts++; return nil },
+	svc := f.newService(t, func(o *Options) {
+		o.DisableUpdates = true
+		o.Restart = func() error { restarts++; return nil }
 	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
 	if !svc.Status(Settings{}).Managed {
 		t.Errorf("the answer does not say updates are managed")
 	}

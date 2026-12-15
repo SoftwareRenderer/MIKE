@@ -31,6 +31,8 @@ Available tools:
 	"summarize_user.tmpl":       "Conversation:\n{{ .Text }}",
 	"answer_question.tmpl":      "Answer the question asked.",
 	"answer_question_user.tmpl": "Question: {{ .Question }}\n",
+	"commit_message.tmpl":       "Write the commit message: Conventional Commits, subject within 80 characters.",
+	"commit_message_user.tmpl":  "Conversation:\n{{ .Conversation }}\n",
 }
 
 // zhTmpl is the same templates with the prose in Chinese and every directive untouched.
@@ -54,6 +56,26 @@ var zhTmpl = map[string]string{
 	"summarize_user.tmpl":       "对话内容：\n{{ .Text }}",
 	"answer_question.tmpl":      "回答用户提出的问题。",
 	"answer_question_user.tmpl": "问题：{{ .Question }}\n",
+	"commit_message.tmpl":       "撰写提交信息：Conventional Commits，主题行不超过 80 个字符。",
+	"commit_message_user.tmpl":  "对话内容：\n{{ .Conversation }}\n",
+}
+
+// TestFixtureCoversEveryCheckedTemplate: promptTemplates is the English set an overlay must mirror,
+// and Run answers a template the English directory lacks by calling the checker out of date — which is
+// what a fixture that fell behind that list looks like.
+func TestFixtureCoversEveryCheckedTemplate(t *testing.T) {
+	var missing []string
+	for _, name := range promptTemplates {
+		if _, ok := enTmpl[name]; !ok {
+			missing = append(missing, name)
+		}
+		if _, ok := zhTmpl[name]; !ok {
+			missing = append(missing, "pack/"+name)
+		}
+	}
+	if len(missing) > 0 {
+		t.Fatalf("the fixture lacks %s; promptTemplates is the English contract it mirrors", strings.Join(missing, ", "))
+	}
 }
 
 func tmplSetFrom(t *testing.T, bodies map[string]string) *TmplSet {

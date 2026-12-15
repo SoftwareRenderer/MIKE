@@ -84,8 +84,10 @@ func (te *TaskExecutor) newSummarizeOrchestrator() *summarizeOrchestrator {
 // summarizeRequest is one manual summarization ask, sent to the running loop over its
 // channel and answered on resultCh rather than by a return value.
 type summarizeRequest struct {
-	ctx      context.Context // cancelled when user clicks ✕ or new request arrives
-	resultCh chan error      // receives ok/err from the loop
+	// ctx is this request's own cancellation, and the handle a ✕ click or a newer request ends it with:
+	// the loop checks it before applying anything, so a cancelled summary writes no row.
+	ctx      context.Context
+	resultCh chan error // receives ok/err from the loop
 	cancel   context.CancelFunc
 }
 

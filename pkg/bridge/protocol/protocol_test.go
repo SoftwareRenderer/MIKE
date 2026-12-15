@@ -63,7 +63,7 @@ func TestReadFrameRefusesATruncatedFrame(t *testing.T) {
 		truncate int
 	}{
 		{"header", NewResult(1, []byte("payload")), 3},
-		{"payload", NewResult(1, make([]byte, 100)), HeaderSize + 10},
+		{"payload", NewResult(1, make([]byte, 100)), headerSize + 10},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

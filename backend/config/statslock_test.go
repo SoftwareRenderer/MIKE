@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json/v2"
 	"testing"
 )
 
@@ -14,27 +13,10 @@ func statResetLockedStore(t *testing.T) *ConfigStore {
 
 // The flag rides the config view, because that is where the UI learns to hide the reset.
 func TestConfigViewReportsTheStatResetLock(t *testing.T) {
-	marshal := func(t *testing.T, cs *ConfigStore) any {
-		t.Helper()
-		cfg, err := cs.GetConfig()
-		if err != nil {
-			t.Fatalf("get config: %v", err)
-		}
-		raw, err := json.Marshal(cs.buildConfigResponse(cfg))
-		if err != nil {
-			t.Fatalf("marshal: %v", err)
-		}
-		var out map[string]any
-		if err := json.Unmarshal(raw, &out); err != nil {
-			t.Fatalf("unmarshal: %v", err)
-		}
-		return out["stats_reset_restricted"]
-	}
-
-	if got := marshal(t, testConfigStore(t)); got != false {
+	if got := marshalConfigResponse(t, testConfigStore(t))["stats_reset_restricted"]; got != false {
 		t.Errorf("stats_reset_restricted on a store booted without the switch = %v, want false", got)
 	}
-	if got := marshal(t, statResetLockedStore(t)); got != true {
+	if got := marshalConfigResponse(t, statResetLockedStore(t))["stats_reset_restricted"]; got != true {
 		t.Errorf("stats_reset_restricted under %s = %v, want true", EnvRestrictStatReset, got)
 	}
 }

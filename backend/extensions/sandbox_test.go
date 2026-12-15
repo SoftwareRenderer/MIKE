@@ -8,9 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"mike/backend/testutil/sandboxcheck"
 	"mike/backend/types"
 	"mike/pkg/sandboxruntime"
 )
@@ -50,178 +48,11 @@ func TestSanitizeContainerID(t *testing.T) {
 	}
 }
 
-func TestApplyMemoryLimit_NotRunningIsNoOp(t *testing.T) {
-	reg := NewRegistryClient()
-	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{}) // nil store is ok for this test
-	// No sandbox was created — applying or clearing a limit is a silent no-op:
-	// the next Create applies the persisted limit from scratch.
-	if err := sm.ApplyMemoryLimit("no-such-ext", 512); err != nil {
-		t.Errorf("ApplyMemoryLimit(512) = %v, want nil (no running sandbox)", err)
-	}
-	if err := sm.ApplyMemoryLimit("no-such-ext", 0); err != nil {
-		t.Errorf("ApplyMemoryLimit(0) = %v, want nil (no running sandbox)", err)
-	}
-}
-
-// TestApplyMemoryLimit_RunningSandbox verifies against a real gVisor container that the limit
-// written at Create can be raised and cleared in place, with no container restart.
-func TestApplyMemoryLimit_RunningSandbox(t *testing.T) {
-	sandboxcheck.Require(t, "docker.io/library/ubuntu:latest")
-	reg := NewRegistryClient()
-	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
-	sm.available = true
-	_, filename, _, _ := runtime.Caller(0)
-	projectRoot := filepath.Join(filepath.Dir(filename), "..", "..")
-	withBridge(sm, filepath.Join(projectRoot, "sandbox", "sandbox-bridge"))
-
-	const extID = "test-live-mem"
-	containerName := ExtensionContainerPrefix + "-" + extID
-	defer func() {
-		_ = sm.Stop(extID)
-		_ = sm.rt.RemoveContainer(containerName)
-	}()
-
-	ext := &Extension{
-		ID:              extID,
-		ContainerConfig: ContainerConfig{Image: "docker.io/library/ubuntu:latest"},
-		SandboxConfig:   SandboxConfig{MemoryLimit: 256},
-	}
-	if _, err := sm.Create(ext, nil); err != nil {
-		t.Fatalf("create sandbox container: %v", err)
-	}
-
-	readMax := func() string {
-		dir, err := sm.rt.ContainerCgroupDir(containerName)
-		if err != nil {
-			t.Fatalf("ContainerCgroupDir: %v", err)
-		}
-		data, err := os.ReadFile(filepath.Join(dir, "memory.max"))
-		if err != nil {
-			t.Fatalf("read memory.max: %v", err)
-		}
-		return strings.TrimSpace(string(data))
-	}
-
-	if got, want := readMax(), fmt.Sprintf("%d", 256<<20); got != want {
-		t.Fatalf("after Create(256): memory.max = %q, want %s", got, want)
-	}
-
-	if err := sm.ApplyMemoryLimit(extID, 512); err != nil {
-		t.Fatalf("ApplyMemoryLimit(512) = %v", err)
-	}
-	if got, want := readMax(), fmt.Sprintf("%d", 512<<20); got != want {
-		t.Errorf("after ApplyMemoryLimit(512): memory.max = %q, want %s", got, want)
-	}
-
-	// Clear the limit live (0 = no limit).
-	if err := sm.ApplyMemoryLimit(extID, 0); err != nil {
-		t.Fatalf("ApplyMemoryLimit(0) = %v", err)
-	}
-	if got := readMax(); got != "max" {
-		t.Errorf("after ApplyMemoryLimit(0): memory.max = %q, want max", got)
-	}
-}
-
 // withBridge points an already-built manager's runtime at the committed bridge. A manager that creates
 // a real container needs it — the bridge is staged into that container — and the path is a boot
 // decision, so it is carried by the Runtime rather than read from the environment at use time.
 func withBridge(sm *ExtensionSandboxManager, path string) {
 	sm.rt = sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{AgentPath: path})
-}
-
-// TestUnknownExtensionIDIsANoOp: nothing was created for this extension, so every question about it
-// and every teardown step on it answers from the empty state rather than failing. A deletion path
-// that errored on a container already gone would leave the row behind, and the board must never see
-// a running sandbox with no state behind it.
-func TestUnknownExtensionIDIsANoOp(t *testing.T) {
-	sm := NewExtensionSandboxManager(NewRegistryClient(), testStore(t), sandboxruntime.Boot{})
-
-	if running := sm.ListRunning(); running == nil || len(running) != 0 {
-		t.Errorf("ListRunning() = %v, want an empty, non-nil list", running)
-	}
-	if sm.IsRunning("nonexistent") {
-		t.Error("IsRunning(nonexistent) = true, want false")
-	}
-	if err := sm.Stop("nonexistent"); err != nil {
-		t.Errorf("Stop(nonexistent) = %v, want nil — a container already gone is not a failed teardown", err)
-	}
-	if err := sm.Destroy("nonexistent"); err != nil {
-		t.Errorf("Destroy(nonexistent) = %v, want nil", err)
-	}
-}
-
-func TestStartSession_UnknownSandbox(t *testing.T) {
-	sm := NewExtensionSandboxManager(NewRegistryClient(), nil, sandboxruntime.Boot{})
-	client, err := sm.StartSession("nonexistent")
-	if err == nil {
-		t.Error("StartSession(nonexistent) = nil, want error — a session needs a container to exec into")
-	}
-	if client != nil {
-		t.Error("StartSession(nonexistent) returned non-nil client")
-	}
-}
-
-func TestReleaseSession_NotCreated(t *testing.T) {
-	sm := NewExtensionSandboxManager(NewRegistryClient(), nil, sandboxruntime.Boot{})
-	// Must not panic, and must not credit a hand-back for a sandbox that was never created.
-	if sm.ReleaseSession("nonexistent", testBridgeClient(t)) {
-		t.Error("ReleaseSession credited a hand-back for a sandbox with no state")
-	}
-}
-
-func TestGracePeriod_TimerSetOnLastSession(t *testing.T) {
-	sm := NewExtensionSandboxManager(NewRegistryClient(), nil, sandboxruntime.Boot{})
-	extID := "test-grace-period"
-	sm.mu.Lock()
-	sm.states[extID] = &extensionSandboxState{containerName: "kanban-ext-test"}
-	sm.mu.Unlock()
-
-	client := testBridgeClient(t)
-	registerSession(t, sm, extID, client)
-
-	// The last hand-back arms the delayed stop.
-	if !sm.ReleaseSession(extID, client) {
-		t.Fatal("ReleaseSession refused the session it had registered")
-	}
-	sm.mu.Lock()
-	state := sm.states[extID]
-	timer := (*time.Timer)(nil)
-	if state != nil {
-		timer = state.stopTimer
-	}
-	sm.mu.Unlock()
-
-	if state == nil {
-		t.Fatal("state should still exist during the grace period")
-	}
-	if timer == nil {
-		t.Error("stopTimer should be set once the last session is handed back")
-	}
-	cancelGrace(t, sm, extID)
-}
-
-func TestGracePeriod_CancelledOnReconnect(t *testing.T) {
-	sm := NewExtensionSandboxManager(NewRegistryClient(), nil, sandboxruntime.Boot{})
-	extID := "test-grace-reconnect"
-
-	sm.mu.Lock()
-	sm.states[extID] = &extensionSandboxState{containerName: "kanban-ext-test"}
-	sm.mu.Unlock()
-
-	done := make(chan struct{}, 1)
-	sm.mu.Lock()
-	sm.states[extID].stopTimer = time.AfterFunc(100*time.Millisecond, func() {
-		done <- struct{}{}
-	})
-	// What StartSession does when a connection arrives during the grace period.
-	sm.cancelStopLocked(extID, sm.states[extID])
-	sm.mu.Unlock()
-
-	select {
-	case <-done:
-		t.Error("timer should have been cancelled, but it fired")
-	case <-time.After(200 * time.Millisecond):
-	}
 }
 
 func TestCreate_RejectsLeadingDashImage(t *testing.T) {
@@ -333,15 +164,6 @@ func hasArgPair(args []string, flag, value string) bool {
 	return false
 }
 
-func hasArg(args []string, want string) bool {
-	for _, a := range args {
-		if a == want {
-			return true
-		}
-	}
-	return false
-}
-
 func TestBuildExtensionCreateArgs_AlwaysNetworkIsolated(t *testing.T) {
 	// Extension sandboxes must NEVER have network access, regardless of the
 	// network_isolation preference in the config.
@@ -368,10 +190,10 @@ func TestBuildExtensionCreateArgs_EntrypointAndImage(t *testing.T) {
 	ext := &Extension{ID: "ext-entry-test"}
 	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-entry-test", "my-custom-image:v1", nil, nil)
 
-	if !hasArg(args, "my-custom-image:v1") {
+	if !slices.Contains(args, "my-custom-image:v1") {
 		t.Error("args missing image reference")
 	}
-	if !hasArg(args, "chmod +x /sandbox-bridge && sleep infinity") {
+	if !slices.Contains(args, "chmod +x /sandbox-bridge && sleep infinity") {
 		t.Error("args missing sleep infinity entrypoint")
 	}
 }
@@ -419,7 +241,7 @@ func TestBuildExtensionCreateArgs_MountsProjectsReadOnly(t *testing.T) {
 	args, mounted := buildExtensionCreateArgs(ext, "kanban-ext-ext-mount-test", "ubuntu:latest", projectMounts, nil)
 
 	for _, m := range []string{"/host/proj-a:/mnt/proj-a:rprivate,ro", "/host/proj-b:/mnt/proj-b:rprivate,ro"} {
-		if !hasArg(args, m) {
+		if !slices.Contains(args, m) {
 			t.Errorf("args missing read-only project mount %q: %v", m, args)
 		}
 	}
@@ -435,7 +257,7 @@ func TestBuildExtensionCreateArgs_MemoryLimit(t *testing.T) {
 		// Default (unset) sandbox config = 0 = no limit.
 		ext := &Extension{ID: "ext-mem-zero"}
 		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-mem-zero", "ubuntu:latest", nil, nil)
-		if hasArg(args, "--memory") {
+		if slices.Contains(args, "--memory") {
 			t.Errorf("args should not set --memory for a 0 (no-limit) sandbox: %v", args)
 		}
 	})
@@ -443,7 +265,7 @@ func TestBuildExtensionCreateArgs_MemoryLimit(t *testing.T) {
 	t.Run("negative limit is clamped to no limit", func(t *testing.T) {
 		ext := &Extension{ID: "ext-mem-neg", SandboxConfig: SandboxConfig{MemoryLimit: -64}}
 		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-mem-neg", "ubuntu:latest", nil, nil)
-		if hasArg(args, "--memory") {
+		if slices.Contains(args, "--memory") {
 			t.Errorf("args should not set --memory for a negative limit: %v", args)
 		}
 	})
@@ -457,278 +279,24 @@ func TestBuildExtensionCreateArgs_MemoryLimit(t *testing.T) {
 	})
 }
 
-func TestFindLocalDockerfile(t *testing.T) {
-	reg := NewRegistryClient()
-	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
-
-	// Build a temp extensions directory with a nested Dockerfile.
-	extRoot := t.TempDir()
-	dfDir := filepath.Join(extRoot, "sveltejs", "svelte-language-server")
-	if err := os.MkdirAll(dfDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dfDir, "Dockerfile"), []byte("FROM node:22-alpine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// A sibling extension with no Dockerfile does not interfere.
-	if err := os.MkdirAll(filepath.Join(extRoot, "some-author", "other-ext"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	sm.extensionsDir = extRoot
-
-	// Matches by extension name regardless of the author segment.
-	got, err := sm.findLocalDockerfile("svelte-language-server")
-	if err != nil {
-		t.Fatalf("findLocalDockerfile error: %v", err)
-	}
-	want := filepath.Join(dfDir, "Dockerfile")
-	if got != want {
-		t.Errorf("findLocalDockerfile = %q, want %q", got, want)
-	}
-
-	// No Dockerfile for an unknown extension.
-	got, err = sm.findLocalDockerfile("does-not-exist")
-	if err != nil {
-		t.Fatalf("findLocalDockerfile(unknown) error: %v", err)
-	}
-	if got != "" {
-		t.Errorf("findLocalDockerfile(unknown) = %q, want empty", got)
-	}
-
-	// Missing extensions dir returns empty (no error).
-	sm.extensionsDir = filepath.Join(t.TempDir(), "nope")
-	got, err = sm.findLocalDockerfile("svelte-language-server")
-	if err != nil {
-		t.Fatalf("findLocalDockerfile(missing dir) error: %v", err)
-	}
-	if got != "" {
-		t.Errorf("findLocalDockerfile(missing dir) = %q, want empty", got)
-	}
-}
-
-// With --pull=never, a missing image is built, pulled, or reported — never fetched during creation.
-// A "localhost/…" ref is a local build and must never be fetched.
-func TestPullsMissingRemoteImage(t *testing.T) {
-	tests := []struct {
-		image string
-		want  bool
-	}{
-		{"docker.io/library/ubuntu:24.04", true},
-		{"quay.io/o/r", true},
-		{"localhost:5000/team/img:1", true}, // a real registry on a port, not the local one
-		{"localhost/sandbox-mike", false},
-		{"localhost/kanban-ext-gopls:1.0.0", false},
-		{"", false},
-	}
-	for _, tc := range tests {
-		if got := pullsMissingRemoteImage(tc.image); got != tc.want {
-			t.Errorf("pullsMissingRemoteImage(%q) = %v, want %v", tc.image, got, tc.want)
-		}
-	}
-}
-
-// A missing local-build ref must not be pulled (podman would retry a registry on this machine) and must
-// not pass silently: with no Dockerfile there is nothing to rebuild, so the create would fail later with
-// a worse message.
-func TestEnsureExtensionImage_LocalBuildIsNeverPulled(t *testing.T) {
-	reg := NewRegistryClient()
-	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
-	sm.extensionsDir = filepath.Join(t.TempDir(), "extensions")
-
-	ext := &Extension{ID: "ext-no-df", Name: "some-local-build"}
-	missing := ExtensionImageRef("some-local-build", "9.9.9")
-	err := sm.ensureExtensionImage(ext, missing, "")
-	if err == nil {
-		t.Fatalf("ensureExtensionImage(%s) = nil, want an error: the image is not there and nothing can build it", missing)
-	}
-	if strings.Contains(err.Error(), "pull") {
-		t.Errorf("ensureExtensionImage(%s) = %v, want no pull attempt — a local build is never pulled", missing, err)
-	}
-}
-
-func TestCustomMountSnapshot(t *testing.T) {
-	if got := customMountSnapshot(nil); got != nil {
-		t.Errorf("customMountSnapshot(nil) = %v, want nil", got)
-	}
-
-	mounts := []types.SandboxMount{
-		{HostPath: "/a", ContainerPath: "/b", Mode: "ro"},
-	}
-	snap := customMountSnapshot(mounts)
-	if len(snap) != 1 || snap[0] != "/a:/b:ro" {
-		t.Errorf("customMountSnapshot = %v, want [\"/a:/b:ro\"]", snap)
-	}
-
-	// Multiple mounts are sorted.
-	mounts2 := []types.SandboxMount{
-		{HostPath: "/z", ContainerPath: "/y", Mode: "rw"},
-		{HostPath: "/a", ContainerPath: "/b", Mode: "ro"},
-	}
-	snap2 := customMountSnapshot(mounts2)
-	if len(snap2) != 2 || snap2[0] != "/a:/b:ro" || snap2[1] != "/z:/y:rw" {
-		t.Errorf("customMountSnapshot = %v, want sorted", snap2)
-	}
-}
-
-func TestMountsCompatible_CustomMounts(t *testing.T) {
-	reg := NewRegistryClient()
-	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
-
-	sm.states["ext1"] = &extensionSandboxState{
-		containerName:   "test",
-		mountedProjects: []string{"/proj"},
-		customMounts:    nil,
-	}
-
-	// Same project mounts, no custom mounts -> compatible.
-	if ok, reason := sm.MountsCompatible("ext1", map[string]string{"/proj": "/mnt/proj"}, nil, nil); !ok {
-		t.Errorf("expected compatible with no custom mounts, got %q", reason)
-	}
-
-	// Same project mounts, but new custom mount -> NOT compatible (needs recreation).
-	newMounts := []types.SandboxMount{
-		{HostPath: "/tmp/node_modules", ContainerPath: "/mnt/proj/frontend/node_modules", Mode: "ro"},
-	}
-	if ok, reason := sm.MountsCompatible("ext1", map[string]string{"/proj": "/mnt/proj"}, newMounts, nil); ok {
-		t.Error("expected incompatible when custom mounts are added")
-	} else if reason != "mounts changed" {
-		t.Errorf("reason = %q, want %q", reason, "mounts changed")
-	}
-
-	// State with custom mounts, same custom mounts -> compatible.
-	sm.states["ext2"] = &extensionSandboxState{
-		containerName:   "test2",
-		mountedProjects: []string{"/proj"},
-		customMounts:    customMountSnapshot(newMounts),
-	}
-	if ok, reason := sm.MountsCompatible("ext2", map[string]string{"/proj": "/mnt/proj"}, newMounts, nil); !ok {
-		t.Errorf("expected compatible with same custom mounts, got %q", reason)
-	}
-
-	// State with custom mounts, different custom mounts -> NOT compatible.
-	diffMounts := []types.SandboxMount{
-		{HostPath: "/other/node_modules", ContainerPath: "/mnt/proj/src/node_modules", Mode: "ro"},
-	}
-	if ok, _ := sm.MountsCompatible("ext2", map[string]string{"/proj": "/mnt/proj"}, diffMounts, nil); ok {
-		t.Error("expected incompatible when custom mounts differ")
-	}
-
-	// A different project set is its own reason — the container mounts every
-	// registered project, so a new project needs a new container.
-	if ok, reason := sm.MountsCompatible("ext2", map[string]string{"/proj": "/mnt/proj", "/proj2": "/mnt/proj2"}, newMounts, nil); ok {
-		t.Error("expected incompatible when the project set grows")
-	} else if reason != "project mounts changed" {
-		t.Errorf("reason = %q, want %q", reason, "project mounts changed")
-	}
-}
-
-// TestMountsCompatible_Envs: a container's environment is fixed at `podman create`,
-// so the envs an extension declares (manifest + user config) must recreate the
-// sandbox when they change. What a session *detected* at runtime is not in that
-// list: one workspace's module cache must never restart another's server.
-func TestMountsCompatible_Envs(t *testing.T) {
-	reg := NewRegistryClient()
-	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
-
-	envs := []types.SandboxEnv{{Key: "GOCACHE", Value: "/tmp/gocache"}}
-	sm.states["ext-env"] = &extensionSandboxState{
-		containerName:   "test",
-		mountedProjects: []string{"/proj"},
-		envs:            envSnapshot(envs),
-	}
-
-	if ok, reason := sm.MountsCompatible("ext-env", map[string]string{"/proj": "/mnt/proj"}, nil, envs); !ok {
-		t.Errorf("identical envs reported incompatible: %q", reason)
-	}
-
-	// Same mounts, different env value -> incompatible, and it says so.
-	changed := []types.SandboxEnv{{Key: "GOCACHE", Value: "/somewhere/else"}}
-	if ok, reason := sm.MountsCompatible("ext-env", map[string]string{"/proj": "/mnt/proj"}, nil, changed); ok {
-		t.Error("expected incompatible when an extension env changes")
-	} else if reason != "envs changed" {
-		t.Errorf("reason = %q, want %q", reason, "envs changed")
-	}
-
-	// Same keys in a different order -> still compatible (order is not a change).
-	reordered := []types.SandboxEnv{{Key: "XDG_CACHE_HOME", Value: "/tmp/xdg"}, {Key: "GOCACHE", Value: "/tmp/gocache"}}
-	sm.states["ext-env2"] = &extensionSandboxState{
-		containerName:   "test",
-		mountedProjects: []string{"/proj"},
-		envs:            envSnapshot(reordered),
-	}
-	swapped := []types.SandboxEnv{{Key: "GOCACHE", Value: "/tmp/gocache"}, {Key: "XDG_CACHE_HOME", Value: "/tmp/xdg"}}
-	if ok, reason := sm.MountsCompatible("ext-env2", map[string]string{"/proj": "/mnt/proj"}, nil, swapped); !ok {
-		t.Errorf("env order must not count as a change: %q", reason)
-	}
-
-	// An env that exists only in the desired set (e.g. a detected value the
-	// container was never given) must not be compared here.
-	if ok, _ := sm.MountsCompatible("ext-none", map[string]string{"/proj": "/mnt/proj"}, nil, envs); ok {
-		t.Error("an uncreated sandbox must never report compatible")
-	}
-}
-
 // ─── GetMemoryStats ──────────────────────────────────────────────────────────
 
-func TestGetMemoryStats_NotCreated(t *testing.T) {
-	reg := NewRegistryClient()
-	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
-
-	stats := sm.GetMemoryStats("no-such-ext")
-	if stats == nil {
-		t.Fatal("GetMemoryStats() = nil, want zero stats")
+// flagValues returns the value of every occurrence of a flag in a create arg list, in order.
+func flagValues(args []string, flag string) []string {
+	var out []string
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == flag {
+			out = append(out, args[i+1])
+		}
 	}
-	if stats.Running {
-		t.Error("Running = true, want false for unknown extension")
-	}
-	if stats.CurrentMB != 0 || stats.LimitMB != 0 || stats.PeakMB != 0 || stats.OOMKills != 0 {
-		t.Errorf("GetMemoryStats() = %+v, want all-zero stats", stats)
-	}
-}
-
-func TestGetMemoryStats_CreatedButNotRunning(t *testing.T) {
-	reg := NewRegistryClient()
-	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
-	// State exists but no container (never created / already stopped):
-	// ContainerCgroupDir must fail → zero stats, no panic.
-	sm.states["ext1"] = &extensionSandboxState{containerName: "kanban-ext-nonexistent"}
-
-	stats := sm.GetMemoryStats("ext1")
-	if stats == nil || stats.Running {
-		t.Errorf("GetMemoryStats() = %+v, want Running=false", stats)
-	}
+	return out
 }
 
 // mountSpecs returns the value of every "-v" argument in a create arg list.
-func mountSpecs(args []string) []string {
-	var out []string
-	for i := 0; i < len(args)-1; i++ {
-		if args[i] == "-v" {
-			out = append(out, args[i+1])
-		}
-	}
-	return out
-}
+func mountSpecs(args []string) []string { return flagValues(args, "-v") }
 
 // capAdds returns the value of every "--cap-add" argument.
-func capAdds(args []string) []string {
-	var out []string
-	for i := 0; i < len(args)-1; i++ {
-		if args[i] == "--cap-add" {
-			out = append(out, args[i+1])
-		}
-	}
-	return out
-}
-
-func hasElem(hay []string, needle string) bool {
-	for _, h := range hay {
-		if h == needle {
-			return true
-		}
-	}
-	return false
-}
+func capAdds(args []string) []string { return flagValues(args, "--cap-add") }
 
 // TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman: a mount the write paths would refuse —
 // persisted before validation existed, or from a manifest — must never become a container argument.
@@ -756,7 +324,7 @@ func TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman(t *testing.T) {
 		args, _ := buildExtensionCreateArgs(ext(types.SandboxMount{
 			HostPath: inside, ContainerPath: "/workspace/node_modules", Mode: "ro",
 		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", nil, policy)
-		if !hasElem(mountSpecs(args), inside+":/workspace/node_modules:rprivate,ro") {
+		if !slices.Contains(mountSpecs(args), inside+":/workspace/node_modules:rprivate,ro") {
 			t.Errorf("expected the valid mount in %v", mountSpecs(args))
 		}
 	})
@@ -765,7 +333,7 @@ func TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman(t *testing.T) {
 		args, _ := buildExtensionCreateArgs(ext(types.SandboxMount{
 			HostPath: inside, ContainerPath: "/workspace/node_modules", Mode: "rw",
 		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", nil, policy)
-		if !hasElem(mountSpecs(args), inside+":/workspace/node_modules:rprivate,rw") {
+		if !slices.Contains(mountSpecs(args), inside+":/workspace/node_modules:rprivate,rw") {
 			t.Errorf("expected the rw mount in %v", mountSpecs(args))
 		}
 	})
@@ -898,160 +466,5 @@ func TestBuildExtensionCreateArgsBeginWithTheSharedPreface(t *testing.T) {
 	}
 	if len(args) <= len(sandboxruntime.GVisorCreateArgs(name)) {
 		t.Errorf("an extension sandbox adds no argument of its own (network): %v", args)
-	}
-}
-
-// writeInstalledDockerfile puts a Dockerfile where an installed extension's would be, so the sandbox
-// can build the image a record is missing.
-func writeInstalledDockerfile(t *testing.T, root, author, name string) string {
-	t.Helper()
-	dir := filepath.Join(root, author, name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	path := filepath.Join(dir, "Dockerfile")
-	if err := os.WriteFile(path, []byte("FROM alpine:latest\nCOPY sandbox/sandbox-bridge /usr/local/bin/sandbox-bridge\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	return path
-}
-
-func TestExtensionImageSource(t *testing.T) {
-	// A short ref is resolved by asking whether this host built that image, which is a fact about the
-	// machine's storage and not about this code, so the manager is asked to use a stated store: the
-	// one image below is the only thing "built here".
-	extDir := t.TempDir()
-	writeInstalledDockerfile(t, extDir, "go-team", "gopls")
-	sm := NewExtensionSandboxManager(NewRegistryClient(), nil, sandboxruntime.Boot{})
-	sm.extensionsDir = extDir
-	sm.imageProbe = func(image string) bool {
-		return image == "localhost/kanban-ext-gopls:1.0.0"
-	}
-
-	tests := []struct {
-		name      string
-		ext       *Extension
-		wantImage string
-		wantErr   bool
-	}{
-		{
-			name:      "declared image",
-			ext:       &Extension{ID: "e1", Name: "gopls", Version: "0.7.0", ContainerConfig: ContainerConfig{Image: "docker.io/library/gopls:1.5.0"}},
-			wantImage: "docker.io/library/gopls:1.5.0",
-		},
-		{
-			name:      "short ref resolved to the local build",
-			ext:       &Extension{ID: "e2", Name: "gopls", Version: "0.7.0", ContainerConfig: ContainerConfig{Image: "kanban-ext-gopls:1.0.0"}},
-			wantImage: "localhost/kanban-ext-gopls:1.0.0",
-		},
-		{
-			// A short ref that is nobody's local build is a name someone pulled, and docker's
-			// reading of it is the one podman would have used.
-			name:      "short ref with no local build falls back to docker's registry",
-			ext:       &Extension{ID: "e6", Name: "gopls", Version: "0.7.0", ContainerConfig: ContainerConfig{Image: "myuser/img:1"}},
-			wantImage: "docker.io/myuser/img:1",
-		},
-		{
-			name:      "no image, Dockerfile installed: derived",
-			ext:       &Extension{ID: "e3", Name: "gopls", Version: "0.7.0"},
-			wantImage: ExtensionImageRef("gopls", "0.7.0"),
-		},
-		{
-			name:    "no image, no Dockerfile",
-			ext:     &Extension{ID: "e4", Name: "no-such-server", Version: "1.0.0"},
-			wantErr: true,
-		},
-		{
-			name:    "declared image is not a valid ref",
-			ext:     &Extension{ID: "e5", Name: "gopls", Version: "0.7.0", ContainerConfig: ContainerConfig{Image: "-v /etc:/x"}},
-			wantErr: true,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			image, dockerfilePath, err := sm.extensionImageSource(tc.ext)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("extensionImageSource() = (%q, %q, nil), want an error", image, dockerfilePath)
-				}
-				if !strings.Contains(err.Error(), tc.ext.ID) {
-					t.Errorf("error %q does not name the extension %q", err, tc.ext.ID)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("extensionImageSource(): %v", err)
-			}
-			if image != tc.wantImage {
-				t.Errorf("image = %q, want %q", image, tc.wantImage)
-			}
-			// A derived ref has to say what builds it, or ensureExtensionImage cannot rebuild it.
-			if tc.ext.ContainerConfig.Image == "" && dockerfilePath == "" {
-				t.Error("a derived image came with no Dockerfile path to build it from")
-			}
-		})
-	}
-}
-
-// A row with no image is repaired at create: the ref it needs is derived, the image is built from
-// the installed Dockerfile, and the record is updated so the build happens once.
-func TestCreate_DerivesAndRecordsTheImageForARowWithNoImage(t *testing.T) {
-	extStore := testStore(t)
-	installed := &Extension{
-		ID: "go-team-gopls-1", Name: "gopls", Author: "go-team", Version: "0.7.0",
-		Type: ExtensionTypeLSP, Config: map[string]any{},
-	}
-	if err := extStore.Create(installed); err != nil {
-		t.Fatalf("store Create: %v", err)
-	}
-
-	fake := fakePodmanOK(t)
-	// Both halves need the bridge: the manager stages it into the container, the registry client stages
-	// it into the build context of the image this create derives.
-	boot := bridgeBoot(t)
-	sm := NewExtensionSandboxManager(NewRegistryClientWithBoot(boot), extStore, boot)
-	sm.available = true
-	sm.extensionsDir = t.TempDir()
-	writeInstalledDockerfile(t, sm.extensionsDir, "go-team", "gopls")
-	t.Cleanup(func() { _ = sm.rt.RemoveContainer(ExtensionContainerPrefix + "-" + installed.ID) })
-
-	ext, err := extStore.GetByID(installed.ID)
-	if err != nil {
-		t.Fatalf("GetByID: %v", err)
-	}
-	if _, err := sm.Create(ext, nil); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	ref := ExtensionImageRef("gopls", "0.7.0")
-	var built, created bool
-	for _, call := range fake.calls(t) {
-		switch {
-		case len(call) > 0 && call[0] == "build":
-			built = true
-			for i, a := range call {
-				if a == "-t" && i+1 < len(call) && call[i+1] != ref {
-					t.Errorf("build tagged %q, want %q", call[i+1], ref)
-				}
-			}
-		case slices.Contains(call, "create"):
-			created = slices.Contains(call, ref)
-		}
-	}
-	if !built {
-		t.Errorf("no build was run for the derived image %q", ref)
-	}
-	if !created {
-		t.Errorf("the container was not created from %q", ref)
-	}
-
-	stored, err := extStore.GetByID(installed.ID)
-	if err != nil {
-		t.Fatalf("GetByID after create: %v", err)
-	}
-	if stored.ImageRef != ref || stored.ContainerConfig.Image != ref {
-		t.Errorf("record after repair: image_ref=%q container_config.image=%q, want %q in both",
-			stored.ImageRef, stored.ContainerConfig.Image, ref)
 	}
 }

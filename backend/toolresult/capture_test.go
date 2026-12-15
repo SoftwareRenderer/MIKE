@@ -3,10 +3,11 @@ package toolresult_test
 import (
 	"fmt"
 	"io"
-	"mike/backend/toolresult"
 	"strings"
 	"sync"
 	"testing"
+
+	"mike/backend/toolresult"
 )
 
 // TestCapture* pins the cap that runs while output is still arriving; Truncate runs later, once the

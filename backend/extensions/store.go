@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
+	sqlite "modernc.org/sqlite"
+
 	"mike/backend/crypto"
 	"mike/backend/errs"
 	"mike/backend/store"
 	"mike/backend/types"
 	"mike/pkg/logging"
-
-	sqlite "modernc.org/sqlite"
 )
 
 // mapSensitiveConfig applies transform to every config value the schema declares sensitive. The
@@ -48,7 +48,7 @@ const extensionKeyPurpose = "extension-config"
 // box a secret is dropped rather than stored in the clear.
 func encryptConfigValues(box *crypto.Box, extID string, config map[string]any, schema *ConfigSchema) map[string]any {
 	return mapSensitiveConfig(config, schema, func(key string, v any) (any, bool) {
-		plain := fmt.Sprintf("%v", v)
+		plain := fmt.Sprint(v)
 		if plain == "" {
 			return nil, false
 		}
@@ -271,7 +271,7 @@ var ErrExtensionNotFound = fmt.Errorf("extension %w", errs.ErrNotFound)
 // GetByID retrieves an extension by ID.
 func (es *ExtensionStore) GetByID(id string) (*Extension, error) {
 	ext, err := es.queryOne(`WHERE id = ?`, id)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrExtensionNotFound, id)
 	}
 	if err != nil {
@@ -284,7 +284,7 @@ func (es *ExtensionStore) GetByID(id string) (*Extension, error) {
 // identity across timestamped IDs.
 func (es *ExtensionStore) GetByAuthorName(author, name string) (*Extension, error) {
 	ext, err := es.queryOne(`WHERE author = ? AND name = ?`, author, name)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s/%s", ErrExtensionNotFound, author, name)
 	}
 	if err != nil {
@@ -298,10 +298,10 @@ func (es *ExtensionStore) GetByAuthorName(author, name string) (*Extension, erro
 func (es *ExtensionStore) queryOne(where string, args ...any) (*Extension, error) {
 	ext, err := es.scanExtension(es.db.QueryRow(
 		`SELECT `+extensionColumns+` FROM extensions `+where, args...))
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("query extension: %w", err)
 	}
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	return ext, nil
@@ -456,7 +456,7 @@ func (es *ExtensionStore) StorageGet(extID, namespace, key string) (*KVEntry, er
 		`SELECT value, updated_at FROM extension_storage WHERE ext_id = ? AND namespace = ? AND key = ?`,
 		extID, namespace, key,
 	).Scan(&value, &updatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -505,7 +505,7 @@ func (es *ExtensionStore) StorageList(extID, namespace, prefix string) ([]KVEntr
 // be valid JSON.
 func (es *ExtensionStore) StorageSet(extID, namespace, key string, value jsontext.Value) (*KVEntry, error) {
 	if len(value) == 0 || !value.IsValid() {
-		return nil, fmt.Errorf("value must be valid JSON")
+		return nil, errors.New("value must be valid JSON")
 	}
 	if len(value) > maxExtensionValueBytes {
 		return nil, fmt.Errorf("value exceeds %d bytes", maxExtensionValueBytes)
