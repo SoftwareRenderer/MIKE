@@ -6,6 +6,12 @@ import (
 	"strings"
 )
 
+// SandboxEnv specifies an environment variable to set in sandbox containers.
+type SandboxEnv struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
 // One rule, with the argument shape making it unforgeable:
 //
 //	The container's environment is the image's plus what the project declared. Never the host's.

@@ -39,6 +39,53 @@ func aliasedTaskColumns() string {
 	return strings.Join(names, ", ")
 }
 
+// scanTask scans a row into a Task, handling bool/time conversions.
+func scanTask(s scanner, t *types.Task) error {
+	var autoCommit, autoMerge, subtasksAutoMerge, titleGenerating, titleLLM, summarizing, hasMergeConflict, autostarted, memSupPaused int
+	var memAlertAcked int
+	var ackPeakMB, ackOOMKills, ackLimitMB int64
+	var createdAt, updatedAt, movedAt string
+	var parentTaskID, currentThreadID, reasoningEffort, baseRef, baseCommit, branchTip, committedAt, assignedPortsJSON sql.NullString
+	err := s.Scan(&t.ID, &t.ProjectID, &t.Title, &t.Prompt, &t.Status,
+		&t.SessionID, &t.Branch, &baseRef, &baseCommit, &branchTip, &committedAt, &t.Output, &t.ExecutionState, &hasMergeConflict,
+		&t.LlamaServerURL, &t.ModelName, &reasoningEffort, &t.MaxConsecutiveFailedTurns,
+		&autoCommit, &autoMerge, &subtasksAutoMerge, &t.OperatingMode, &parentTaskID, &autostarted, &titleGenerating, &titleLLM, &summarizing, &currentThreadID, &createdAt, &updatedAt, &movedAt, &assignedPortsJSON, &t.SessionCost, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &memSupPaused,
+		&memAlertAcked, &ackPeakMB, &ackOOMKills, &ackLimitMB)
+	if err != nil {
+		return err
+	}
+	t.MemoryAlertAck = memoryAlertAck(memAlertAcked, ackPeakMB, ackOOMKills, ackLimitMB)
+	t.AutoCommit = I2B(autoCommit)
+	t.AutoMerge = I2B(autoMerge)
+	t.SubtasksAutoMerge = I2B(subtasksAutoMerge)
+	t.HasMergeConflict = I2B(hasMergeConflict)
+	t.ParentTaskID = parentTaskID.String
+	t.Autostarted = I2B(autostarted)
+	t.TitleGenerating = I2B(titleGenerating)
+	t.TitleLLM = I2B(titleLLM)
+	t.Summarizing = I2B(summarizing)
+	t.MemorySupervisorPaused = I2B(memSupPaused)
+	t.CurrentThreadID = currentThreadID.String
+	t.ReasoningEffort = reasoningEffort.String
+	t.BaseRef = baseRef.String
+	t.BaseCommit = baseCommit.String
+	t.BranchTip = branchTip.String
+	if committedAt.Valid {
+		if at := scanTime(committedAt.String); !at.IsZero() {
+			t.CommittedAt = &at
+		}
+	}
+	t.CreatedAt = scanTime(createdAt)
+	t.UpdatedAt = scanTime(updatedAt)
+	// A row with no moved_at keeps created_at as its board position, so it never sorts as the epoch.
+	if movedAt == "" {
+		movedAt = createdAt
+	}
+	t.MovedAt = scanTime(movedAt)
+	scanJSONColumn(assignedPortsJSON, &t.AssignedPorts)
+	return nil
+}
+
 // CreateTask inserts a new task. With no ID it mints one here, beside the insert that claims it, so
 // no other writer can take it first; callers read the ID back from the struct.
 func (s *Store) CreateTask(t *types.Task) error {
@@ -443,26 +490,14 @@ func (s *Store) DeleteTask(projectID, taskID string) error {
 	return err
 }
 
-// queryTaskStrings runs a single-column string query against tasks and
-// collects all rows.
-func (s *Store) queryTaskStrings(query string) ([]string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	rows, err := s.db.Query(query)
-	if err != nil {
-		return nil, err
-	}
-	return scanColumn[string](rows)
-}
-
 // GetAllTaskIDs returns all task IDs across all projects.
 func (s *Store) GetAllTaskIDs() ([]string, error) {
-	return s.queryTaskStrings(`SELECT id FROM tasks`)
+	return s.queryColumn(`SELECT id FROM tasks`)
 }
 
 // GetAllTaskBranches returns all non-empty branch names referenced by tasks.
 func (s *Store) GetAllTaskBranches() ([]string, error) {
-	return s.queryTaskStrings(`SELECT DISTINCT branch FROM tasks WHERE branch != ''`)
+	return s.queryColumn(`SELECT DISTINCT branch FROM tasks WHERE branch != ''`)
 }
 
 // GetChildren returns all tasks whose parent_task_id matches the given taskID.
@@ -476,7 +511,7 @@ func (s *Store) GetChildren(taskID string) ([]types.Task, error) {
 // subtree walk for a task that has no child. It is not scoped to a project: a task can name a parent
 // in another project (see GetAllDescendants).
 func (s *Store) ParentTaskIDs() (map[string]bool, error) {
-	ids, err := s.queryTaskStrings(`SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL`)
+	ids, err := s.queryColumn(`SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}

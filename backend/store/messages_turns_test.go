@@ -17,12 +17,7 @@ import (
 // shape of a long agent turn, where every answer is its own unit of the window count.
 func seedTurns(t *testing.T, s *Store, taskID, threadID string, turns, answers int) []string {
 	t.Helper()
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask(taskID, "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	seedTask(t, s, "proj-1", taskID)
 	base := time.Now().UTC().Add(-time.Hour)
 	at := base
 	var prompts []string

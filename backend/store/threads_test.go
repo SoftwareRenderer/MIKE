@@ -10,14 +10,7 @@ import (
 )
 
 func TestCreateAndGetThread(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	// A fork's own columns ride the same positional scan as its name, so one row carries them all.
 	if err := s.CreateThread(newThread("parent-th", "task-1", "Main")); err != nil {
@@ -46,15 +39,7 @@ func TestCreateAndGetThread(t *testing.T) {
 }
 
 func TestGetThreadsByTask(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	baseTime := time.Date(2024, 6, 15, 12, 0, 0, 0, time.UTC)
 	threads := []*types.TaskThread{
@@ -93,15 +78,7 @@ func TestGetThreadsByTask(t *testing.T) {
 }
 
 func TestSetActiveThread(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	// Three threads, the first one active
 	th1 := newThread("th-1", "task-1", "Main")
@@ -141,15 +118,7 @@ func TestSetActiveThread(t *testing.T) {
 }
 
 func TestDeleteThread(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	th := newThread("th-1", "task-1", "Main")
 	if err := s.CreateThread(th); err != nil {
@@ -167,15 +136,7 @@ func TestDeleteThread(t *testing.T) {
 }
 
 func TestGetThreadsByCheckpointMessageID(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	th1 := newThread("th-1", "task-1", "Main")
 	th1.CheckpointMessageID = "checkpoint-msg-1"
@@ -200,15 +161,7 @@ func TestGetThreadsByCheckpointMessageID(t *testing.T) {
 }
 
 func TestGetThreadsByCheckpointMessageTime(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	task := newTask("task-1", "proj-1")
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	checkpointTime := time.Date(2024, 6, 15, 12, 0, 0, 0, time.UTC)
 	for _, id := range []string{"th-1", "th-2"} {
@@ -243,13 +196,7 @@ func TestGetThreadsByCheckpointMessageTime(t *testing.T) {
 // TestCopyMessagesToThread_EntryBoundary pins that an assistant row and the tool calls it issued are one
 // entry, and a fork contains whole entries — never half of one, never a row from the next.
 func TestCopyMessagesToThread_EntryBoundary(t *testing.T) {
-	s := testStore(t)
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 	if err := s.CreateThread(newThread("src-thread", "task-1", "Main")); err != nil {
 		t.Fatalf("create source thread: %v", err)
 	}
@@ -322,13 +269,7 @@ func TestCopyMessagesToThread_EntryBoundary(t *testing.T) {
 // TestCopyMessagesToThread_PayloadFidelity pins that every column that gives a row its meaning travels,
 // and the copied tool_call row points at the copied assistant row, not the parent's.
 func TestCopyMessagesToThread_PayloadFidelity(t *testing.T) {
-	s := testStore(t)
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 	if err := s.CreateThread(newThread("src-thread", "task-1", "Main")); err != nil {
 		t.Fatalf("create source thread: %v", err)
 	}
@@ -438,13 +379,7 @@ func roleSeq(msgs []types.TaskMessage) string {
 // running it. The timeout only catches a hang; a copy that works takes milliseconds.
 func TestCopyMessagesToThread_CutRowNotInSourceThread(t *testing.T) {
 	const watchdog = 30 * time.Second
-	s := testStore(t)
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 	for _, th := range []*types.TaskThread{
 		newThread("src-thread", "task-1", "Main"),
 		newThread("other-thread", "task-1", "Fork #1"),

@@ -57,3 +57,15 @@ func scanColumn[T any](rows *sql.Rows) ([]T, error) {
 		return v, err
 	})
 }
+
+// queryColumn runs a single-column string query and collects its rows. These are the ID and name
+// lists the worktree and branch GC asks for, and the read takes the same lock as any other.
+func (s *Store) queryColumn(query string, args ...any) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanColumn[string](rows)
+}
