@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import BranchFileBrowser from '$lib/components/BranchFileBrowser.svelte';
-import DiscardSign from '$lib/components/DiscardSign.svelte';
+import UndoSign from '$lib/components/UndoSign.svelte';
 import { dialogStore } from '$lib/stores';
 import { t } from '$lib/i18n';
 
@@ -282,10 +282,10 @@ describe('the explorer\'s selection bar reaches the same discard as its menu', (
         }
     });
 
-    it('draws the control with the discard shape, never the delete shape', async () => {
-        const { container } = render(DiscardSign, { props: { size: 14 } });
+    it('draws the control with the undo shape, never the delete shape', async () => {
+        const { container } = render(UndoSign, { props: { size: 14 } });
         const shape = container.querySelector('svg path')?.getAttribute('d');
-        expect(shape, 'the discard shape exists').toBeTruthy();
+        expect(shape, 'the undo shape exists').toBeTruthy();
 
         const explorer = await loadExplorer();
 

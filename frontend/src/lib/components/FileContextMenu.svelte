@@ -17,7 +17,7 @@
     import { useClickOutside } from '$lib/composables/use-click-outside.svelte';
     import { onEventOn } from '$lib/composables/attachments';
     import StageSign from './StageSign.svelte';
-    import DiscardSign from './DiscardSign.svelte';
+    import UndoSign from './UndoSign.svelte';
 
     let {
         x,
@@ -182,7 +182,7 @@
                 {:else if item.icon === 'stage' || item.icon === 'unstage'}
                     <StageSign stage={item.icon === 'stage'} size={14} />
                 {:else if item.icon === 'discard'}
-                    <DiscardSign size={14} />
+                    <UndoSign size={14} />
                 {/if}
             </span>
             <span class="menu-label">{item.label}</span>

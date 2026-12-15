@@ -14,7 +14,7 @@
     import EmptyState from '$lib/components/EmptyState.svelte';
     import Icon from '$lib/components/Icon.svelte';
     import SelectionActionBar from '$lib/components/SelectionActionBar.svelte';
-    import DiscardSign from '$lib/components/DiscardSign.svelte';
+    import UndoSign from '$lib/components/UndoSign.svelte';
     import folderIcon from '$lib/assets/icons/folder.svg?raw';
     import fileIcon from '$lib/assets/icons/file.svg?raw';
     import checkIcon from '$lib/assets/icons/check-circle.svg?raw';
@@ -1062,7 +1062,7 @@
                         title={t('explorer.shared.menuDiscard')}
                         aria-label={t('explorer.shared.menuDiscard')}
                         onclick={() => void runDiscard(selectedPaths)}
-                    ><DiscardSign size={14} /></button>
+                    ><UndoSign size={14} /></button>
                 {/if}
                 <button
                     type="button"
