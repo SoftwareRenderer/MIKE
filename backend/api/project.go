@@ -531,9 +531,8 @@ func (h *ProjectHandler) HandleClone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sse, ok := httputil.NewSSE(w)
+	sse, ok := httputil.StartSSE(w)
 	if !ok {
-		httputil.JSONError(w, http.StatusInternalServerError, "streaming not supported")
 		return
 	}
 	sendEvent := sse.JSON
@@ -722,9 +721,8 @@ func (h *ProjectHandler) HandleSandboxBuild(w http.ResponseWriter, r *http.Reque
 		httputil.JSONError(w, http.StatusBadRequest, "no Dockerfile path configured for this project")
 		return
 	}
-	sse, ok := httputil.NewSSE(w)
+	sse, ok := httputil.StartSSE(w)
 	if !ok {
-		httputil.JSONError(w, http.StatusInternalServerError, "streaming not supported")
 		return
 	}
 	// Each frame is one raw progress line, not JSON: this stream's reader shows the lines.
@@ -782,9 +780,8 @@ func (h *ProjectHandler) HandleSandboxBuildWatch(w http.ResponseWriter, r *http.
 		httputil.JSONError(w, http.StatusNotFound, noBuildRunningMessage)
 		return
 	}
-	sse, ok := httputil.NewSSE(w)
+	sse, ok := httputil.StartSSE(w)
 	if !ok {
-		httputil.JSONError(w, http.StatusInternalServerError, "streaming not supported")
 		return
 	}
 	// The build's own goroutine only put statuses into the channel, so this loop stays the one writer of this

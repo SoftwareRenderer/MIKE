@@ -174,10 +174,7 @@ func TestFSDeleteRefusesWorktreeGitPointer(t *testing.T) {
 	fsOpsGitRepo(t, s, projID, map[string]string{"f.txt": "base"})
 
 	taskID := createTestTask(t, s, projID, "delete pointer")
-	worktree, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	worktree := addTaskWorktree(t, s, projID, taskID)
 
 	_, res := fsOpsPost(t, s, "delete", projID, taskID, map[string]any{
 		"paths": []string{filepath.Join(worktree, ".git")},
@@ -331,10 +328,7 @@ func TestFSMoveBetweenCheckoutAndWorktree(t *testing.T) {
 	projID := "fs-ops-wt-move"
 	repo := fsOpsGitRepo(t, s, projID, map[string]string{"seed.txt": "seed", "notes.md": "notes"})
 	taskID := createTestTask(t, s, projID, "cross-tree move")
-	worktree, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	worktree := addTaskWorktree(t, s, projID, taskID)
 
 	status, res := fsOpsPost(t, s, "move", projID, taskID, map[string]any{
 		"paths": []string{filepath.Join(repo, "notes.md")},
@@ -369,10 +363,7 @@ func TestFSMoveRefusesTheProjectCheckoutRoot(t *testing.T) {
 	projID := "fs-ops-move-root"
 	repo := fsOpsGitRepo(t, s, projID, map[string]string{"seed.txt": "seed", "keep.txt": "keep"})
 	taskID := createTestTask(t, s, projID, "move the root")
-	worktree, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	worktree := addTaskWorktree(t, s, projID, taskID)
 
 	for _, route := range []string{"move", "delete"} {
 		status, res := fsOpsPost(t, s, route, projID, taskID, map[string]any{
@@ -461,10 +452,7 @@ func TestFSMoveNeedsItsOwnTask(t *testing.T) {
 func fsOpsWorktree(t *testing.T, s *Server, projID, prompt string, files map[string]string) (string, string) {
 	t.Helper()
 	taskID := createTestTask(t, s, projID, prompt)
-	worktree, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	worktree := addTaskWorktree(t, s, projID, taskID)
 	for rel, body := range files {
 		fsOpsWriteFile(t, filepath.Join(worktree, rel), body)
 	}

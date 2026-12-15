@@ -489,39 +489,11 @@ func TestDeleteFirstRequestRollsBackToBase(t *testing.T) {
 	testgit.Git(t, tmpDir, "commit", "-m", "Add file.txt")
 	baseCommit := testgit.GitOutput(t, tmpDir, "rev-parse", "HEAD")
 
-	cookie, csrfToken := loginTestCSRF(t, s)
-	proj := map[string]any{"name": "base-rollback-test", "path": tmpDir}
-	req := testRequest("POST", "/api/projects", proj)
-	withAuthCSRF(req, cookie, csrfToken)
-	rr := testResponse(t, s, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create project: %d %s", rr.Code, rr.Body.String())
-	}
-	projID := mustJSON[map[string]any](t, rr.Body)["id"].(string)
+	projID := createProjectRow(t, s, "base-rollback-test", tmpDir)
 
-	taskReq := testRequest("POST", "/api/projects/"+projID+"/tasks", map[string]any{"prompt": "test task"})
-	withAuthCSRF(taskReq, cookie, csrfToken)
-	taskRR := testResponse(t, s, taskReq)
-	if taskRR.Code != http.StatusCreated {
-		t.Fatalf("create task: %d %s", taskRR.Code, taskRR.Body.String())
-	}
-	taskData := mustJSON[map[string]any](t, taskRR.Body)
-	taskID := taskData["id"].(string)
+	taskID := createTestTask(t, s, projID, "test task")
 
-	worktreePath, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
-	task, err := s.store.GetTask(projID, taskID)
-	if err != nil {
-		t.Fatalf("get task: %v", err)
-	}
-	task.Branch = "task/" + taskID
-	task.BaseRef = "master"
-	task.BaseCommit = baseCommit
-	if err := s.store.UpdateTask(task); err != nil {
-		t.Fatalf("update task branch: %v", err)
-	}
+	worktreePath := startTaskWorktreeAt(t, s, projID, taskID, baseCommit)
 
 	listReq := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)
 	listRR := testResponseAuth(t, s, listReq)
@@ -559,8 +531,7 @@ func TestDeleteFirstRequestRollsBackToBase(t *testing.T) {
 	delReq := testRequest("DELETE", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{
 		"message_id": "req-msg",
 	})
-	withAuthCSRF(delReq, cookie, csrfToken)
-	delRR := testResponse(t, s, delReq)
+	delRR := testResponseAuth(t, s, delReq)
 	if delRR.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", delRR.Code, delRR.Body.String())
 	}
@@ -586,39 +557,11 @@ func TestDeleteCounterRequestRollsBackToPriorCheckpoint(t *testing.T) {
 	initGitRepo(t, tmpDir)
 	baseCommit := testgit.GitOutput(t, tmpDir, "rev-parse", "HEAD")
 
-	cookie, csrfToken := loginTestCSRF(t, s)
-	proj := map[string]any{"name": "prior-checkpoint-test", "path": tmpDir}
-	req := testRequest("POST", "/api/projects", proj)
-	withAuthCSRF(req, cookie, csrfToken)
-	rr := testResponse(t, s, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create project: %d %s", rr.Code, rr.Body.String())
-	}
-	projID := mustJSON[map[string]any](t, rr.Body)["id"].(string)
+	projID := createProjectRow(t, s, "prior-checkpoint-test", tmpDir)
 
-	taskReq := testRequest("POST", "/api/projects/"+projID+"/tasks", map[string]any{"prompt": "test task"})
-	withAuthCSRF(taskReq, cookie, csrfToken)
-	taskRR := testResponse(t, s, taskReq)
-	if taskRR.Code != http.StatusCreated {
-		t.Fatalf("create task: %d %s", taskRR.Code, taskRR.Body.String())
-	}
-	taskData := mustJSON[map[string]any](t, taskRR.Body)
-	taskID := taskData["id"].(string)
+	taskID := createTestTask(t, s, projID, "test task")
 
-	worktreePath, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
-	task, err := s.store.GetTask(projID, taskID)
-	if err != nil {
-		t.Fatalf("get task: %v", err)
-	}
-	task.Branch = "task/" + taskID
-	task.BaseRef = "master"
-	task.BaseCommit = baseCommit
-	if err := s.store.UpdateTask(task); err != nil {
-		t.Fatalf("update task: %v", err)
-	}
+	worktreePath := startTaskWorktreeAt(t, s, projID, taskID, baseCommit)
 
 	listReq := testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)
 	listRR := testResponseAuth(t, s, listReq)
@@ -656,8 +599,7 @@ func TestDeleteCounterRequestRollsBackToPriorCheckpoint(t *testing.T) {
 	delReq := testRequest("DELETE", "/api/projects/"+projID+"/tasks/"+taskID+"/messages", map[string]any{
 		"message_id": "user-b",
 	})
-	withAuthCSRF(delReq, cookie, csrfToken)
-	delRR := testResponse(t, s, delReq)
+	delRR := testResponseAuth(t, s, delReq)
 	if delRR.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", delRR.Code, delRR.Body.String())
 	}

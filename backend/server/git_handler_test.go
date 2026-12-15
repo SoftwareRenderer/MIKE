@@ -15,19 +15,7 @@ func createTestProjectWithPath(t *testing.T, s *Server) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	initGitRepo(t, dir)
-	cookie, csrfToken := loginTestCSRF(t, s)
-	proj := map[string]any{
-		"name": "test-project",
-		"path": dir,
-	}
-	req := testRequest("POST", "/api/projects", proj)
-	withAuthCSRF(req, cookie, csrfToken)
-	rr := testResponse(t, s, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create project: %d %s", rr.Code, rr.Body.String())
-	}
-	result := mustJSON[map[string]any](t, rr.Body)
-	return result["id"].(string), dir
+	return createProjectRow(t, s, "test-project", dir), dir
 }
 
 // gitLogRepo is one repository shaped for the history panel: three commits on master, and a release

@@ -104,3 +104,29 @@ func TestUpdateProjectRejectsABuildContextOutsideTheRepository(t *testing.T) {
 		t.Fatalf("context = %q after clearing it, want empty", got.SandboxBuildContext)
 	}
 }
+
+// TestRejectBuildQuery checks the build route's one control: a key it cannot honour is refused by name, and an
+// unrelated parameter is left alone.
+func TestRejectBuildQuery(t *testing.T) {
+	// An absent query, and an unrelated parameter, are nobody's business.
+	for _, query := range []string{"", "other=1"} {
+		if err := rejectBuildQuery(buildRequestWithQuery(t, query)); err != nil {
+			t.Errorf("query %q refused: %v", query, err)
+		}
+	}
+
+	// There is no build cache to skip, so the key is refused by name — by presence, not by value: a request that
+	// sent it asked for something.
+	for _, gone := range []string{"no_cache=", "no_cache=1", "no_cache=maybe"} {
+		err := rejectBuildQuery(buildRequestWithQuery(t, gone))
+		if err == nil || !strings.Contains(err.Error(), "no_cache") {
+			t.Errorf("%q: err = %v, want a refusal naming no_cache", gone, err)
+		}
+	}
+}
+
+// buildRequestWithQuery is the build route with a query string, which every option test reads.
+func buildRequestWithQuery(t *testing.T, query string) *http.Request {
+	t.Helper()
+	return httptest.NewRequest(http.MethodPost, "/api/projects/p1/sandbox/build?"+query, nil)
+}

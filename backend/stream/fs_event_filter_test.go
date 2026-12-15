@@ -1,7 +1,6 @@
 package stream
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -13,7 +12,7 @@ import (
 func TestShouldSkipFsEvent(t *testing.T) {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
-	os.MkdirAll(repo, 0o755)
+	mkdirTestTree(t, repo)
 	testgit.Git(t, repo, "init")
 	testgit.Git(t, repo, "config", "user.email", "test@test.com")
 	testgit.Git(t, repo, "config", "user.name", "Test")

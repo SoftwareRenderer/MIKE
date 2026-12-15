@@ -22,8 +22,8 @@ func setupDoneSnapshotTest(t *testing.T) (string, *store.Store, *config.ConfigSt
 	tmpDir := t.TempDir()
 	repoDir := filepath.Join(tmpDir, "repo")
 	worktreesDir := filepath.Join(tmpDir, "worktrees")
-	os.MkdirAll(repoDir, 0o755)
-	os.MkdirAll(worktreesDir, 0o755)
+	mkdirTestTree(t, repoDir)
+	mkdirTestTree(t, worktreesDir)
 
 	testgit.RepoAtMessage(t, repoDir, "initial")
 

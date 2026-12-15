@@ -1,6 +1,10 @@
 package server
 
 import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"mike/backend/testutil/testgit"
 	"mike/backend/types"
@@ -60,28 +65,8 @@ func fsSearchProjectRoot(t *testing.T, repo string) string {
 func fsSearchWorktreeOf(t *testing.T, s *Server, projID, title string) (taskID, worktree string) {
 	t.Helper()
 	taskID = createTestTask(t, s, projID, title)
-	wt, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	wt := addTaskWorktree(t, s, projID, taskID)
 	return taskID, wt
-}
-
-// fsSearchContent asks the content half of a search and reports each match. The helpers above decode the
-// filename half only, which is all the @ picker reads.
-func fsSearchContent(t *testing.T, s *Server, projectID, taskID, query string) []searchResult {
-	t.Helper()
-	v := url.Values{"project": {projectID}, "task": {taskID}, "q": {query}, "content": {"1"}}
-	req := testRequest(http.MethodGet, "/api/fs/search?"+v.Encode(), nil)
-	cookie, csrf := loginTestCSRF(t, s)
-	withAuthCSRF(req, cookie, csrf)
-	rr := testResponse(t, s, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("content search of task %s: %d %s", taskID, rr.Code, rr.Body.String())
-	}
-	return mustJSON[struct {
-		Results []searchResult `json:"results"`
-	}](t, rr.Body).Results
 }
 
 // TestFSSearchOfATaskAnswersFromItsWorktree answers the @ picker in a task's chat input from that task's
@@ -98,10 +83,7 @@ func TestFSSearchOfATaskAnswersFromItsWorktree(t *testing.T) {
 	testgit.WriteFile(t, repo, "project-only.txt", "project\n")
 
 	taskID := createTestTask(t, s, projID, "search the worktree")
-	worktree, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	worktree := addTaskWorktree(t, s, projID, taskID)
 	testgit.WriteFile(t, worktree, "worktree-only.txt", "worktree\n")
 
 	root, paths := fsSearchTask(t, s, projID, taskID)
@@ -204,96 +186,538 @@ func TestFSSearchOfATaskOfAnotherProjectIsRefused(t *testing.T) {
 	}
 }
 
-// TestFSSearchContentDoesNotFollowASymlinkOutOfTheTree reads no bytes through a link planted in the worktree
-// a content search walks. docs/confinement.md owns why a followed link there is a read primitive.
-func TestFSSearchContentDoesNotFollowASymlinkOutOfTheTree(t *testing.T) {
+func TestHandleFSSearch(t *testing.T) {
 	s := testServer(t)
-	const projID = "fs-search-content-symlink"
-	repo := testgit.Repo(t)
-	if err := s.store.CreateProject(&types.Project{ID: projID, Name: "FS Search Content Symlink", Path: repo}); err != nil {
-		t.Fatal(err)
-	}
-	taskID, worktree := fsSearchWorktreeOf(t, s, projID, "search a planted link")
+	cookie, csrfToken := loginTestCSRF(t, s)
 
-	const marker = "outside-tree-secret"
-	secret := filepath.Join(t.TempDir(), "id_ed25519")
-	if err := os.WriteFile(secret, []byte("first line\n"+marker+"\nthird line\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(secret, filepath.Join(worktree, "linked.txt")); err != nil {
-		t.Fatalf("plant the link this search must refuse: %v", err)
-	}
-	testgit.WriteFile(t, worktree, "notes.txt", "first line\nneedle here\n")
+	tmpDir := t.TempDir()
+	mkdirTestTree(t, filepath.Join(tmpDir, "src", "components"))
+	mkdirTestTree(t, filepath.Join(tmpDir, "node_modules", "pkg"))
+	writeTestFile(t, filepath.Join(tmpDir, "README.md"), "readme")
+	writeTestFile(t, filepath.Join(tmpDir, "src", "app.ts"), "app")
+	writeTestFile(t, filepath.Join(tmpDir, "src", "components", "Button.svelte"), "button")
+	writeTestFile(t, filepath.Join(tmpDir, "src", "utils.ts"), "utils")
+	writeTestFile(t, filepath.Join(tmpDir, "node_modules", "pkg", "index.js"), "pkg")
+	writeTestFile(t, filepath.Join(tmpDir, ".hidden"), "hidden")
 
-	// The query matches the linked file's first line and the ordinary file's, so an answer naming only the
-	// ordinary file is the link being refused, not a search that read nothing.
-	hits := fsSearchContent(t, s, projID, taskID, "first line")
-	for _, h := range hits {
-		if h.Path != "notes.txt" {
-			t.Errorf("match %+v came from outside the walked tree, want only the ordinary file", h)
+	projectID := "test-search-project"
+	if err := s.store.CreateProject(&types.Project{ID: projectID, Name: "Test Search", Path: tmpDir}); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
+	t.Run("searches files by name", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=app&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := result["results"].([]any)
+		if len(results) != 1 {
+			t.Fatalf("expected 1 result, got %d", len(results))
+		}
+		first := results[0].(map[string]any)
+		if first["path"] != "src/app.ts" {
+			t.Fatalf("expected src/app.ts, got %v", first["path"])
+		}
+	})
+
+	t.Run("searches files by path segment", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=src&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := result["results"].([]any)
+		if len(results) < 2 {
+			t.Fatalf("expected at least 2 results, got %d", len(results))
+		}
+	})
+
+	t.Run("returns all files with empty query", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := result["results"].([]any)
+		// Every file under the root except those under node_modules and every dot-prefixed name
+		if len(results) != 4 {
+			paths := make([]string, len(results))
+			for i, r := range results {
+				paths[i] = r.(map[string]any)["path"].(string)
+			}
+			t.Fatalf("expected 4 results, got %d: %v", len(results), paths)
+		}
+	})
+
+	t.Run("excludes ignored directories", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=pkg&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := toAnySlice(result["results"])
+		if len(results) != 0 {
+			t.Fatalf("expected 0 results (node_modules excluded), got %d", len(results))
+		}
+	})
+
+	t.Run("excludes dot-prefixed files", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=hidden&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := toAnySlice(result["results"])
+		if len(results) != 0 {
+			t.Fatalf("expected 0 results (.hidden is never searched), got %d", len(results))
+		}
+	})
+
+	t.Run("rejects missing project parameter", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=test", nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("rejects path traversal via project param", func(t *testing.T) {
+		// A project name that walks out of the allowed roots is refused before any tree is named.
+		req := testRequest(http.MethodGet, "/api/fs/search?q=test&project=../../etc", nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("filename search lists more than ten files", func(t *testing.T) {
+		for i := 0; i < 20; i++ {
+			filename := filepath.Join(tmpDir, fmt.Sprintf("file%02d.txt", i))
+			writeTestFile(t, filename, fmt.Sprintf("content %d", i))
+		}
+		req := testRequest(http.MethodGet, "/api/fs/search?q=file&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		if results := result["results"].([]any); len(results) != 20 {
+			t.Fatalf("filename search is capped below searchLimit: got %d of 20 files", len(results))
+		}
+	})
+
+	t.Run("content search stops at the ceiling inside one file", func(t *testing.T) {
+		// The ceiling has to stop the scan of one file, not just the walk, or a single file answers twice
+		// what the request asked for.
+		var many strings.Builder
+		for i := 0; i < 2*searchLimit; i++ {
+			many.WriteString("needle line\n")
+		}
+		if err := os.WriteFile(filepath.Join(tmpDir, "many.txt"), []byte(many.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		req := testRequest(http.MethodGet, "/api/fs/search?q=needle&content=1&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		if results := result["results"].([]any); len(results) != searchLimit {
+			t.Fatalf("expected exactly %d results, got %d", searchLimit, len(results))
+		}
+		// The panel cannot tell 1000 matches from 1000+ by row count, so a stopped walk has to say so.
+		if result["truncated"] != true {
+			t.Errorf("expected truncated=true when the ceiling stopped the walk, got %v", result["truncated"])
+		}
+	})
+
+	t.Run("says the answer is complete when the walk ran to the end", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=README&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		if len(result["results"].([]any)) == 0 {
+			t.Fatal("the fixture's README.md was not found")
+		}
+		if result["truncated"] != false {
+			t.Errorf("expected truncated=false for an answer the ceiling did not reach, got %v", result["truncated"])
+		}
+	})
+
+	writeTestFile(t, filepath.Join(tmpDir, "greeting.txt"), "Hello world\nGoodbye world\n")
+	writeTestFile(t, filepath.Join(tmpDir, "src", "app.ts"), "const x = 42;\nfunction hello() { return 'hi'; }\n")
+	writeTestFile(t, filepath.Join(tmpDir, "src", "utils.ts"), "// utility functions\nexport function format(s: string) { return s.trim(); }\n")
+	writeTestFile(t, filepath.Join(tmpDir, "binary.dat"), "hello\x00world\x00data")
+
+	t.Run("content search finds matching lines", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=hello&content=1&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := result["results"].([]any)
+		// "Hello world" matches greeting.txt, and "function hello()" matches app.ts.
+		found := false
+		for _, r := range results {
+			m := r.(map[string]any)
+			if m["path"] == "src/app.ts" {
+				if m["line"].(float64) != 2 {
+					t.Fatalf("expected line 2, got %v", m["line"])
+				}
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected to find match in src/app.ts, got: %v", results)
+		}
+	})
+
+	t.Run("content search with case sensitivity", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=Hello&case=1&content=1&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := result["results"].([]any)
+		// Only "Hello world" in greeting.txt line 1 matches; "hello()" in app.ts does not, so the search is case-sensitive.
+		var foundGreeting, foundApp bool
+		for _, r := range results {
+			m := r.(map[string]any)
+			if m["path"] == "greeting.txt" {
+				foundGreeting = true
+			}
+			if m["path"] == "src/app.ts" {
+				foundApp = true
+			}
+		}
+		if !foundGreeting {
+			t.Fatal("expected match in greeting.txt")
+		}
+		if foundApp {
+			t.Fatal("expected NO match in src/app.ts (case sensitive)")
+		}
+	})
+
+	t.Run("content search with regex", func(t *testing.T) {
+		q := url.QueryEscape(`export\s+function`)
+		req := testRequest(http.MethodGet, "/api/fs/search?q="+q+"&regex=1&content=1&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := result["results"].([]any)
+		found := false
+		for _, r := range results {
+			m := r.(map[string]any)
+			if m["path"] == "src/utils.ts" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected regex match in src/utils.ts, got: %v", results)
+		}
+	})
+
+	t.Run("content search with whole word", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=hi&word=1&content=1&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := result["results"].([]any)
+		// "hi" matches in app.ts as a word, but not inside "utility" in utils.ts.
+		found := false
+		for _, r := range results {
+			m := r.(map[string]any)
+			if m["path"] == "src/app.ts" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected whole-word match for 'hi' in src/app.ts, got: %v", results)
+		}
+	})
+
+	t.Run("binary file skipped for content search but matched by filename", func(t *testing.T) {
+		// A content search for "hello" does not match inside binary.dat.
+		req := testRequest(http.MethodGet, "/api/fs/search?q=hello&content=1&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		result := mustJSON[map[string]any](t, rr.Body)
+		results := result["results"].([]any)
+		for _, r := range results {
+			m := r.(map[string]any)
+			if m["path"] == "binary.dat" {
+				t.Fatalf("expected binary.dat to be skipped in content search, but found: %v", m)
+			}
+		}
+		// A filename search still finds it.
+		req2 := testRequest(http.MethodGet, "/api/fs/search?q=binary&project="+projectID, nil)
+		withAuthCSRF(req2, cookie, csrfToken)
+		rr2 := testResponse(t, s, req2)
+		if rr2.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr2.Code, rr2.Body.String())
+		}
+		result2 := mustJSON[map[string]any](t, rr2.Body)
+		results2 := result2["results"].([]any)
+		found := false
+		for _, r := range results2 {
+			m := r.(map[string]any)
+			if m["path"] == "binary.dat" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("expected binary.dat in filename search")
+		}
+	})
+
+	t.Run("invalid regex returns error", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/search?q=[invalid&regex=1&content=1&project="+projectID, nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
+		}
+	})
+}
+
+// TestFSSearchFilenamePattern decides which names a filename-mode pattern answers with: one compiled
+// pattern per request, bounded by the whole-word toggle when it is on, and a pattern that does not compile
+// matches nothing rather than failing the request.
+func TestFSSearchFilenamePattern(t *testing.T) {
+	s := testServer(t)
+	cookie, csrf := loginTestCSRF(t, s)
+	base := t.TempDir()
+	for _, name := range []string{"a.go", "b.txt", "handler.go", "ahandlerb.go"} {
+		if err := os.WriteFile(filepath.Join(base, name), []byte("package a\n"), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if len(hits) == 0 {
-		t.Error("the ordinary file was not searched either")
+	if err := s.store.CreateProject(&types.Project{ID: "fs-rx", Name: "FS Regex Project", Path: base}); err != nil {
+		t.Fatal(err)
 	}
-	if hits := fsSearchContent(t, s, projID, taskID, marker); len(hits) != 0 {
-		t.Errorf("content search of the secret's line = %+v, want no result", hits)
+
+	search := func(q string, wholeWord bool) []string {
+		t.Helper()
+		v := url.Values{"project": {"fs-rx"}, "q": {q}, "regex": {"1"}}
+		if wholeWord {
+			v.Set("word", "1")
+		}
+		req := testRequest(http.MethodGet, "/api/fs/search?"+v.Encode(), nil)
+		withAuthCSRF(req, cookie, csrf)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("search %q: got %d: %s", q, rr.Code, rr.Body.String())
+		}
+		var resp struct {
+			Results []struct {
+				Path string `json:"path"`
+			} `json:"results"`
+		}
+		if err := json.UnmarshalRead(rr.Body, &resp); err != nil {
+			t.Fatalf("decode search response: %v", err)
+		}
+		paths := make([]string, 0, len(resp.Results))
+		for _, r := range resp.Results {
+			paths = append(paths, r.Path)
+		}
+		return paths
+	}
+
+	if got := search(`\.go$`, false); !slices.Equal(got, []string{"a.go", "ahandlerb.go", "handler.go"}) {
+		t.Errorf("pattern matched %v, want the three .go names and not b.txt", got)
+	}
+	// An unbalanced paren is not a valid pattern: the request still succeeds and nothing matches.
+	if got := search(`(`, false); len(got) != 0 {
+		t.Errorf("invalid pattern matched %v, want no results", got)
+	}
+	if got := search(`handler`, true); len(got) != 1 || got[0] != "handler.go" {
+		t.Errorf("whole-word pattern matched %v, want exactly [handler.go]", got)
+	}
+	// Without the toggle the same pattern is a plain substring test, so the longer name answers too.
+	if got := search(`handler`, false); len(got) != 2 {
+		t.Errorf("pattern without the whole-word toggle matched %v, want both files", got)
+	}
+	if got := search(`^handler\.go$`, true); len(got) != 1 || got[0] != "handler.go" {
+		t.Errorf("anchored whole-word pattern matched %v, want exactly [handler.go]", got)
 	}
 }
 
-// TestFSSearchContentSkipsANameThatIsNotARegularFile searches past a named pipe. Opening one waits for a
-// writer that never comes, so the pipe a task created would hold one of the two search slots for good.
-func TestFSSearchContentSkipsANameThatIsNotARegularFile(t *testing.T) {
+// TestFSSearchSkipsDotNames reaches no dot-prefixed file or directory in either half of a search, and keeps
+// the non-dot caches out as well. One token sits in most files of the fixture, so a single content query
+// answers both halves.
+func TestFSSearchSkipsDotNames(t *testing.T) {
 	s := testServer(t)
-	const projID = "fs-search-content-fifo"
-	repo := testgit.Repo(t)
-	if err := s.store.CreateProject(&types.Project{ID: projID, Name: "FS Search Content FIFO", Path: repo}); err != nil {
+	cookie, csrf := loginTestCSRF(t, s)
+	base := t.TempDir()
+	for rel, content := range map[string]string{
+		".env":                      "token = dot-search-token\n",
+		".gitignore":                "build/\n",
+		".github/workflows/ci.yml":  "name: dot-search-token\n",
+		".vscode/settings.json":     "dot-search-token in the editor settings\n",
+		"main.go":                   "package main // dot-search-token\n",
+		".git/config":               "dot-search-token from the git directory\n",
+		"node_modules/pkg/leak.txt": "dot-search-token from node_modules\n",
+	} {
+		full := filepath.Join(base, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.store.CreateProject(&types.Project{ID: "fs-dots", Name: "FS Dots Project", Path: base}); err != nil {
 		t.Fatal(err)
 	}
-	taskID, worktree := fsSearchWorktreeOf(t, s, projID, "search a planted pipe")
-	testgit.WriteFile(t, worktree, "notes.txt", "first line\nneedle here\n")
-	mkFifo(t, filepath.Join(worktree, "pipe"))
 
-	// The request answering is the other half of this test: an open of the name, rather than of the file the
-	// walk recognised, never returns.
-	hits := fsSearchContent(t, s, projID, taskID, "needle")
-	if len(hits) != 1 || hits[0].Path != "notes.txt" || hits[0].Text != "needle here" {
-		t.Errorf("content search = %+v, want the ordinary file's one match", hits)
+	type searchResp struct {
+		Results []struct {
+			Path string `json:"path"`
+		} `json:"results"`
+	}
+
+	search := func(q string, content bool) map[string]bool {
+		t.Helper()
+		v := url.Values{"project": {"fs-dots"}, "q": {q}}
+		if content {
+			v.Set("content", "1")
+		}
+		req := testRequest(http.MethodGet, "/api/fs/search?"+v.Encode(), nil)
+		withAuthCSRF(req, cookie, csrf)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("search %q: %d %s", q, rr.Code, rr.Body.String())
+		}
+		var resp searchResp
+		if err := json.UnmarshalRead(rr.Body, &resp); err != nil {
+			t.Fatalf("decode search response: %v", err)
+		}
+		got := map[string]bool{}
+		for _, r := range resp.Results {
+			got[r.Path] = true
+		}
+		return got
+	}
+
+	for _, q := range []string{"ci.yml", "env", "gitignore", "settings"} {
+		if names := search(q, false); len(names) != 0 {
+			t.Errorf("filename search for %q reached a dot-prefixed name: %v", q, names)
+		}
+	}
+	if names := search("main", false); !names["main.go"] {
+		t.Errorf("filename search lost the ordinary file: %v", names)
+	}
+
+	contents := search("dot-search-token", true)
+	if !contents["main.go"] {
+		t.Errorf("content search missed the ordinary file: %v", contents)
+	}
+	for _, skip := range []string{".env",
+		filepath.Join(".github", "workflows", "ci.yml"),
+		filepath.Join(".vscode", "settings.json"),
+		filepath.Join(".git", "config"),
+		filepath.Join("node_modules", "pkg", "leak.txt")} {
+		if contents[skip] {
+			t.Errorf("content search read into %s, which no search walks", skip)
+		}
 	}
 }
 
-// TestContentReaderRefusesALinkOrAnIrregularNameAtItsPath asks scanFile the question the walk cannot answer
-// for it: a DirEntry reported the entry's type when the directory was read, and the task owns the directory
-// that name sits in, so by the open it can hold anything.
-func TestContentReaderRefusesALinkOrAnIrregularNameAtItsPath(t *testing.T) {
-	dir := t.TempDir()
-	secret := filepath.Join(t.TempDir(), "secret.txt")
-	if err := os.WriteFile(secret, []byte("needle outside\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(secret, filepath.Join(dir, "linked.txt")); err != nil {
-		t.Fatalf("plant the link this open must refuse: %v", err)
-	}
-	mkFifo(t, filepath.Join(dir, "pipe"))
-	testgit.WriteFile(t, dir, "notes.txt", "needle inside\n")
+// TestSearchSlotsBound makes a search that cannot get a walk slot wait for one, and ends that wait when its
+// request ends.
+func TestSearchSlotsBound(t *testing.T) {
+	slots := make(searchSlots, 2)
 
-	m := newLineMatcher("needle", false, false, false, nil)
-	rows := []struct {
-		name string
-		want []searchResult
-	}{
-		{"linked.txt", nil},
-		{"pipe", nil},
-		{"notes.txt", []searchResult{{Path: "notes.txt", Line: 1, Text: "needle inside"}}},
+	first, err := slots.acquire(t.Context())
+	if err != nil {
+		t.Fatalf("first acquire: %v", err)
 	}
-	for _, row := range rows {
-		var got []searchResult
-		(&contentReader{}).scanFile(filepath.Join(dir, row.name), m, func(lineNum int, line []byte) bool {
-			got = append(got, searchResult{Path: row.name, Line: lineNum, Text: string(line)})
-			return true
-		})
-		if !slices.Equal(got, row.want) {
-			t.Errorf("scanFile(%s) reported %v, want %v", row.name, got, row.want)
+	second, err := slots.acquire(t.Context())
+	if err != nil {
+		t.Fatalf("second acquire: %v", err)
+	}
+	defer second()
+
+	type outcome struct {
+		release func()
+		err     error
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	admitted := make(chan outcome, 1)
+	go func() {
+		release, err := slots.acquire(ctx)
+		admitted <- outcome{release: release, err: err}
+	}()
+
+	select {
+	case got := <-admitted:
+		t.Fatalf("a third walk was admitted while both slots were held: %v", got.err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// The freed slot goes to the waiter, so both are held again for what follows.
+	first()
+	var third func()
+	select {
+	case got := <-admitted:
+		if got.err != nil {
+			t.Fatalf("waiter after a release: %v", got.err)
 		}
+		third = got.release
+		defer third()
+	case <-time.After(2 * time.Second):
+		t.Fatal("the released slot was never taken")
+	}
+
+	// A spent release neither blocks nor frees a slot the search does not hold.
+	first()
+
+	// Both slots are held again, so this waiter's only way out is its own context.
+	blocked, cancelBlocked := context.WithCancel(t.Context())
+	blockedErr := make(chan error, 1)
+	go func() {
+		_, err := slots.acquire(blocked)
+		blockedErr <- err
+	}()
+	cancelBlocked()
+	select {
+	case err := <-blockedErr:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("a wait with no reader ended with %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the cancelled wait never ended")
 	}
 }

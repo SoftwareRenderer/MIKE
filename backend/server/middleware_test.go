@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"mike/backend/startup"
+	"mike/backend/tls"
 	"mike/pkg/logging"
 )
 
@@ -467,5 +468,51 @@ func TestHostPinMiddlewareCoversUpgradesAndPublicPaths(t *testing.T) {
 	s.HostPinMiddleware(s.mux).ServeHTTP(rr, req)
 	if rr.Code != http.StatusMisdirectedRequest {
 		t.Fatalf("websocket upgrade with foreign Host: status = %d, want 421", rr.Code)
+	}
+}
+
+func TestRedirectHTTPSMiddleware_IgnoresXForwardedProtoByDefault(t *testing.T) {
+	// No proxy trust: a client-written X-Forwarded-Proto is not evidence.
+	s := &Server{tlsConfig: &tls.Config{CertFile: "cert", KeyFile: "key"}}
+	var passed bool
+	h := s.RedirectHTTPSMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		passed = true
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// A client-written X-Forwarded-Proto claims HTTPS. With proxy trust off the request is still
+	// redirected to HTTPS, not passed through.
+	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+
+	if passed {
+		t.Fatal("request with spoofed X-Forwarded-Proto was passed through; expected HTTPS redirect")
+	}
+	if rr.Code != http.StatusMovedPermanently {
+		t.Fatalf("expected 301 redirect, got %d", rr.Code)
+	}
+}
+
+func TestRedirectHTTPSMiddleware_TrustsXForwardedProtoWhenProxyEnabled(t *testing.T) {
+	// The resolved MIKE_TRUST_PROXY decision is a field, not an environment lookup.
+	s := &Server{tlsConfig: &tls.Config{CertFile: "cert", KeyFile: "key"}, settings: startup.Config{TrustProxy: true}}
+	var passed bool
+	h := s.RedirectHTTPSMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		passed = true
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+
+	if !passed {
+		t.Fatal("request with X-Forwarded-Proto=https (proxy enabled) should pass through")
+	}
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
 	}
 }

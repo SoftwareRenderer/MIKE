@@ -21,8 +21,7 @@ func pinFixtureRepo(t *testing.T, s *Server, name string) (projID, repoPath, hea
 		t.Fatalf("write: %v", err)
 	}
 	initGitRepo(t, tmpDir)
-	projID = mustJSON[map[string]any](t, testResponseAuth(t, s, testRequest("POST", "/api/projects",
-		map[string]any{"name": name, "path": tmpDir})).Body)["id"].(string)
+	projID = createProjectRow(t, s, name, tmpDir)
 	return projID, tmpDir, strings.TrimSpace(testgit.GitOutput(t, tmpDir, "rev-parse", "HEAD"))
 }
 

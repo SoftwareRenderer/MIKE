@@ -1,12 +1,5 @@
 package api
 
-// Reverting one change inside a file — the Review Changes panel's per-block control — writes a run of lines
-// back to HEAD while the rest of the file's edit stays. It is `git apply --reverse` over a patch cut to the
-// runs the request named, so git is the one that matches the lines. The request carries no content: a run is
-// named by the line spans the panel read out of the parsed diff, and a span the freshly-read patch does not
-// hold is refused rather than rounded to the nearest thing that fits.
-// docs/git-operations.md → Revert one change block.
-
 import (
 	"errors"
 	"strings"
@@ -14,6 +7,13 @@ import (
 	"mike/backend/git"
 	"mike/pkg/logging"
 )
+
+// Reverting one change inside a file — the Review Changes panel's per-block control — writes a run of lines
+// back to HEAD while the rest of the file's edit stays. It is `git apply --reverse` over a patch cut to the
+// runs the request named, so git is the one that matches the lines. The request carries no content: a run is
+// named by the line spans the panel read out of the parsed diff, and a span the freshly-read patch does not
+// hold is refused rather than rounded to the nearest thing that fits.
+// docs/git-operations.md → Revert one change block.
 
 const (
 	// maxRevertBlocks bounds one click's selection. A file's whole change is a discard, which the panel
@@ -64,6 +64,13 @@ func applyReverted(dir, patch string, cached, reverse, check bool) error {
 		return gitStepError("git apply", err, out)
 	}
 	return nil
+}
+
+// revertAnswer is a batch answer plus the token a revert's Undo is held under. An empty token means no Undo
+// is offered, and the revert stands on its own.
+type revertAnswer struct {
+	gitBatchAnswer
+	UndoToken string `json:"undo_token,omitempty"`
 }
 
 // revertBlocks writes the named runs of one file back to HEAD, in the index and in the worktree, and returns
