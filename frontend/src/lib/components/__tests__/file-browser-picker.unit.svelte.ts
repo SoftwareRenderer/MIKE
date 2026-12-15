@@ -238,22 +238,21 @@ describe('a stale directory listing must not win', () => {
  * Which button the picker offers decides who writes the folder. A directory with nothing in it holds no
  * file of the person's, so the server writes the repository there and may delete the folder with the
  * project; a directory that holds files is initialized by git and stays the person's.
+ *
+ * The button branches on the server's `isEmpty`, never on the rows: without `files=1` the rows
+ * are directories-only, so they cannot tell an empty folder from one that holds only files.
  */
 describe('the create button belongs to an empty directory', () => {
-    const EMPTY = [{ name: '..', isDir: true, path: HOME, isGitRepo: false }];
-    const FILLED = [
-        { name: '..', isDir: true, path: HOME, isGitRepo: false },
-        { name: 'notes.txt', isDir: false, path: `${HOME}/notes.txt`, isGitRepo: false },
-    ];
+    const PARENT_ONLY = [{ name: '..', isDir: true, path: HOME, isGitRepo: false }];
 
-    function stubServer(entries: unknown[]) {
+    function stubServer(entries: unknown[], isEmpty: boolean) {
         vi.stubGlobal('fetch', vi.fn(async (input: string) => {
             const url = new URL(String(input), 'http://localhost');
             if (url.pathname === '/api/home') return json({ home: HOME });
             if (url.pathname === '/api/fs/init-git') return json({ status: 'ok', path: url.searchParams.get('path') });
             if (url.pathname === '/api/fs') {
                 const path = url.searchParams.get('path') || '';
-                return json({ path, isGitRepo: false, entries });
+                return json({ path, isGitRepo: false, isEmpty, entries });
             }
             return json({ error: 'unexpected request' }, 404);
         }));
@@ -266,9 +265,9 @@ describe('the create button belongs to an empty directory', () => {
         return found as HTMLButtonElement;
     }
 
-    /** Open the picker on a directory whose listing is `entries`, and record what it asked for. */
-    async function openPickerOn(entries: unknown[]) {
-        stubServer(entries);
+    /** Open the picker on a directory the server answers with these rows and this emptiness. */
+    async function openPickerOn(entries: unknown[], isEmpty: boolean) {
+        stubServer(entries, isEmpty);
         const added: Array<{ path: string; initRepo: boolean }> = [];
         const utils = openPicker({
             onAddProject: async (path: string, _sandbox: boolean, initRepo?: boolean) => {
@@ -281,7 +280,7 @@ describe('the create button belongs to an empty directory', () => {
     }
 
     it('asks the server to write the folder rather than git to initialize one', async () => {
-        const { container, added } = await openPickerOn(EMPTY);
+        const { container, added } = await openPickerOn(PARENT_ONLY, true);
 
         await fireEvent.click(footerButton(container, t('explorer.fileBrowser.createProject')));
 
@@ -289,8 +288,8 @@ describe('the create button belongs to an empty directory', () => {
         expect(calls().some((c) => c.includes('/api/fs/init-git'))).toBe(false);
     });
 
-    it('leaves a directory that holds files to Initialize Git, and to the person', async () => {
-        const { container, added } = await openPickerOn(FILLED);
+    it('offers Initialize Git, not Create, when the rows show only the parent but the server says files are there', async () => {
+        const { container, added } = await openPickerOn(PARENT_ONLY, false);
 
         await fireEvent.click(footerButton(container, t('explorer.fileBrowser.initGit')));
 
