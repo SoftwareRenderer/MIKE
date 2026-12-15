@@ -27,27 +27,6 @@ import (
 	"mike/pkg/logging"
 )
 
-// jsonRPCMessage is the routing view of a JSON-RPC 2.0 message. Only id, method,
-// result, and error are read; others are forwarded unchanged.
-type jsonRPCMessage struct {
-	ID     *jsontext.Value `json:"id,omitzero"`
-	Method string          `json:"method,omitempty"`
-	Result jsontext.Value  `json:"result,omitempty"`
-	Error  *rpcError       `json:"error,omitzero"`
-}
-
-// rpcError is a JSON-RPC error object. The code is read because one refusal is a contract the browser acts
-// on, not a sentence it only shows: see serverGoneCode.
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-type subscribeParams struct {
-	Workspace string `json:"workspace"`
-	File      string `json:"file"`
-}
-
 // The handler's bounds are counts, not deadlines: nothing here waits on a language server. They are the
 // ceilings docs/lsp-transport.md and docs/api-contract.md list.
 const (
@@ -881,15 +860,6 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 	h.forwardRaw(ctx, session, stripped, rpc.Method, workspaceKey)
 }
 
-// cancelMethod is the JSON-RPC request-cancel notification. Its params name a request by the id the
-// browser used, not the one this handler sent.
-const cancelMethod = "$/cancelRequest"
-
-// initMethod is the one request whose answer a workspace remembers: it is forwarded once, cached, and
-// replayed to whoever queues behind it. The router reads it off the tracked request, because a response
-// names no method.
-const initMethod = "initialize"
-
 // forwardCancel forwards a cancel that still names work the server is doing, with the id the server
 // knows. The two sides number requests independently, so the browser's number is never passed through.
 func (h *LSPHandler) forwardCancel(ctx context.Context, session *ClientSession, msg jsontext.Value, workspaceKey string) {
@@ -1298,35 +1268,6 @@ func (h *LSPHandler) pendingBound() int { return boundFloor(h.maxPendingReqs) }
 
 // queuedInitBound is the bound on initialize requests waiting behind the one in flight.
 func (h *LSPHandler) queuedInitBound() int { return boundFloor(h.maxQueuedInit) }
-
-// pendingOverflowMessage answers a request that crossed the session's bound. The bound is named because
-// the editor shows the sentence to a person.
-func pendingOverflowMessage(bound int) string {
-	return fmt.Sprintf("too many requests waiting for the language server (%d); this one was dropped", bound)
-}
-
-// requestNotAnsweredMessage answers a forwarded request whose write or answer never happened. The cause
-// goes to the log; this is the sentence a person reads.
-const requestNotAnsweredMessage = "the language server did not answer this request"
-
-// serverGoneMessage is the one sentence for the fault "this channel has no language server", whether the
-// server died under a request in flight or its entry was already gone. It names no chore: the editor opens
-// the file on a new server itself.
-const serverGoneMessage = "the language server for this file stopped; the editor is opening it on a new one"
-
-// serverGoneCode is the refusal code the browser acts on: it hands the channel back and asks for a new one.
-// Its twin is LSP_SERVER_GONE_CODE in frontend/src/lib/utils/lsp-connection-manager.ts. The number is a
-// contract between the two languages, and sits outside LSP's -320xx and -328xx ranges.
-const serverGoneCode = -32999
-
-// refusalCode is the code of every refusal the person only reads.
-const refusalCode = -32000
-
-// notReadingMessage answers a message refused by a full queue, which means the server stopped
-// reading its stdin.
-func notReadingMessage(bound int) string {
-	return fmt.Sprintf("the language server is not reading (%d messages waiting); this one was not sent", bound)
-}
 
 // framesBound is how many frames one browser may leave unread before its socket is ended.
 func (h *LSPHandler) framesBound() int { return boundFloor(h.maxQueuedFrames) }
