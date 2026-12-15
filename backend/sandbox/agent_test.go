@@ -8,7 +8,6 @@ import (
 )
 
 func TestAgentClient(t *testing.T) {
-
 	sm := NewSandboxManager(bootWithBridge(t))
 	sandboxcheck.Require(t, BaseImage)
 

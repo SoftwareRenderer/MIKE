@@ -73,3 +73,11 @@ func GitExitCode(err error) (int, bool) {
 	}
 	return 0, false
 }
+
+// shortHash renders a commit hash for a log line or an error message.
+func shortHash(hash string) string {
+	if len(hash) <= 8 {
+		return hash
+	}
+	return hash[:8]
+}

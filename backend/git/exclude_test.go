@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"mike/backend/config"
-	"mike/backend/store"
 	"mike/backend/types"
 )
 
@@ -69,13 +67,7 @@ func TestEnsureExcludedAppendsThePatternOnce(t *testing.T) {
 // A project that is itself a worktree has a .git file, not a .git directory; the pattern has to land in the
 // git dir the checkouts share.
 func TestEnsureExcludedFollowsAGitdirPointerToTheSharedGitDir(t *testing.T) {
-	repoDir := t.TempDir()
-	runGit(t, repoDir, "init")
-	runGit(t, repoDir, "config", "user.email", "test@test.com")
-	runGit(t, repoDir, "config", "user.name", "Test")
-	writeFile(t, repoDir, "README.md", "# Test\n")
-	runGit(t, repoDir, "add", "README.md")
-	runGit(t, repoDir, "commit", "-m", "Initial")
+	repoDir := newGitRepo(t)
 
 	nested := filepath.Join(repoDir, "nested")
 	runGit(t, repoDir, "worktree", "add", "-b", "nested-branch", nested)
@@ -96,7 +88,7 @@ func TestEnsureExcludedFollowsAGitdirPointerToTheSharedGitDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, uploads, "report.pdf", "%PDF-1.7\n")
-	if out := strings.TrimSpace(runGitOutput(t, nested, "status", "--porcelain")); out != "" {
+	if out := strings.TrimSpace(runGit(t, nested, "status", "--porcelain")); out != "" {
 		t.Errorf("the nested checkout does not obey the exclusion:\n%s", out)
 	}
 }
@@ -104,43 +96,12 @@ func TestEnsureExcludedFollowsAGitdirPointerToTheSharedGitDir(t *testing.T) {
 // The pattern is unanchored: exclude patterns are relative to the checkout root, and a task's
 // worktree lives below it at `.worktrees/<taskID>/`. This is the fixture that reproduces that shape.
 func TestExcludedUploadsAreHiddenInAWorktreeInsideTheProject(t *testing.T) {
-	tmpDir := t.TempDir()
-	repoDir := filepath.Join(tmpDir, "repo")
-	if err := os.MkdirAll(repoDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	runGit(t, repoDir, "init")
-	runGit(t, repoDir, "config", "user.email", "test@test.com")
-	runGit(t, repoDir, "config", "user.name", "Test")
-	writeFile(t, repoDir, "README.md", "# Test\n")
-	runGit(t, repoDir, "add", "README.md")
-	runGit(t, repoDir, "commit", "-m", "Initial")
+	// The worktrees dir lives INSIDE the project, which is the layout that puts the uploads dir below
+	// the root the pattern is relative to.
+	f := newGitFixture(t, fixtureSpec{worktreesInsideRepo: true, projectID: "proj-in-repo", taskID: "in-repo-task"})
+	repoDir := f.RepoDir
 
-	dbPath := filepath.Join(tmpDir, "test.db")
-	s, err := store.NewStore(dbPath)
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-
-	// Worktrees dir INSIDE the project, which is the layout that puts the uploads dir below the root the
-	// pattern is relative to.
-	worktreesDir := filepath.Join(repoDir, ".worktrees")
-	if err := os.MkdirAll(worktreesDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cfgStore := config.NewConfigStore(s, dbPath, "test", nil, false, false)
-	cfgStore.SetWorkspaceDirOverride(worktreesDir)
-
-	if err := s.CreateProject(&types.Project{ID: "proj-in-repo", Name: "in-repo", Path: repoDir}); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(&types.Task{ID: "in-repo-task", ProjectID: "proj-in-repo", Title: "t", Status: types.StatusInProgress}); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
-
-	wm := NewWorktreeManager(s, cfgStore)
-	wtPath, _, err := wm.CreateWorktree("proj-in-repo", "in-repo-task", "task/in-repo-task", "")
+	wtPath, _, err := f.Manager.CreateWorktree("proj-in-repo", "in-repo-task", "task/in-repo-task", "")
 	if err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
@@ -157,7 +118,7 @@ func TestExcludedUploadsAreHiddenInAWorktreeInsideTheProject(t *testing.T) {
 	if rel, err := filepath.Rel(repoDir, uploads); err != nil || strings.HasPrefix(rel, "..") {
 		t.Fatalf("the uploads dir is not below the checkout root, so this fixture proves nothing: %q", rel)
 	}
-	if out := strings.TrimSpace(runGitOutput(t, wtPath, "status", "--porcelain")); out != "" {
+	if out := strings.TrimSpace(runGit(t, wtPath, "status", "--porcelain")); out != "" {
 		t.Errorf("the upload shows in git status below the checkout root:\n%s", out)
 	}
 }
@@ -167,7 +128,7 @@ func TestExcludedUploadsAreHiddenInAWorktreeInsideTheProject(t *testing.T) {
 func TestExcludedUploadsDoNotShowInTheTasksStatus(t *testing.T) {
 	_, wtPath, _ := excludedUploadWorktree(t, "wt-status")
 
-	if out := strings.TrimSpace(runGitOutput(t, wtPath, "status", "--porcelain")); out != "" {
+	if out := strings.TrimSpace(runGit(t, wtPath, "status", "--porcelain")); out != "" {
 		t.Errorf("the upload shows in git status, want it invisible:\n%s", out)
 	}
 }
@@ -176,9 +137,9 @@ func TestExcludedUploadsAreNotStagedByAddAll(t *testing.T) {
 	_, wtPath, _ := excludedUploadWorktree(t, "wt-add")
 
 	writeFile(t, wtPath, "work.txt", "the agent's own file\n")
-	runGitOutput(t, wtPath, "add", "-A")
+	runGit(t, wtPath, "add", "-A")
 
-	staged := strings.TrimSpace(runGitOutput(t, wtPath, "diff", "--cached", "--name-only"))
+	staged := strings.TrimSpace(runGit(t, wtPath, "diff", "--cached", "--name-only"))
 	if strings.Contains(staged, ".mike-uploads") {
 		t.Errorf("git add -A staged the upload, want it skipped:\n%s", staged)
 	}
@@ -192,7 +153,7 @@ func TestExcludedUploadsAreNotSweptIntoAStash(t *testing.T) {
 
 	writeFile(t, wtPath, "README.md", "# changed\n")
 	writeFile(t, wtPath, "scratch.txt", "untracked\n")
-	runGitOutput(t, wtPath, "stash", "push", "-u", "-m", "wip")
+	runGit(t, wtPath, "stash", "push", "-u", "-m", "wip")
 
 	if _, err := os.Stat(filepath.Join(wtPath, ".mike-uploads", "report.pdf")); err != nil {
 		t.Errorf("git stash -u took the upload: %v", err)
@@ -203,16 +164,16 @@ func TestExcludedUploadsSurviveACleanAndARestore(t *testing.T) {
 	_, wtPath, wm := excludedUploadWorktree(t, "wt-clean")
 
 	upload := filepath.Join(wtPath, ".mike-uploads", "report.pdf")
-	runGitOutput(t, wtPath, "clean", "-fd")
+	runGit(t, wtPath, "clean", "-fd")
 	if _, err := os.Stat(upload); err != nil {
 		t.Errorf("git clean -fd deleted the upload: %v", err)
 	}
 
 	// A restore resets index and working tree to a snapshot; the snapshot has no upload in it.
 	writeFile(t, wtPath, "work.txt", "committed work\n")
-	runGitOutput(t, wtPath, "add", "work.txt")
-	runGitOutput(t, wtPath, "commit", "-m", "work")
-	snapshot := strings.TrimSpace(runGitOutput(t, wtPath, "rev-parse", "HEAD"))
+	runGit(t, wtPath, "add", "work.txt")
+	runGit(t, wtPath, "commit", "-m", "work")
+	snapshot := strings.TrimSpace(runGit(t, wtPath, "rev-parse", "HEAD"))
 
 	writeFile(t, wtPath, "work.txt", "dirty again\n")
 	writeFile(t, wtPath, "scratch.txt", "untracked\n")
@@ -238,7 +199,7 @@ func TestExcludingUploadsLeavesTheProjectsOwnDirectoriesAlone(t *testing.T) {
 		}
 		writeFile(t, filepath.Join(wtPath, dir), "notes.txt", "the project's own file\n")
 	}
-	out := runGitOutput(t, wtPath, "status", "--porcelain")
+	out := runGit(t, wtPath, "status", "--porcelain")
 	for _, dir := range []string{"uploads", ".uploads", "mike-uploads"} {
 		if !strings.Contains(out, "?? "+dir+"/") {
 			t.Errorf("%s/ is missing from git status, want only .mike-uploads/ excluded:\n%s", dir, out)
@@ -254,39 +215,10 @@ func TestExcludingUploadsLeavesTheProjectsOwnDirectoriesAlone(t *testing.T) {
 // exclude file that takes it, never the project's .gitignore.
 func TestCreateWorktreeExcludesTheWorktreesDirOnlyFromTheInside(t *testing.T) {
 	t.Run("worktrees inside the project", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		repoDir := filepath.Join(tmpDir, "repo")
-		os.MkdirAll(repoDir, 0o755)
-		runGit(t, repoDir, "init")
-		runGit(t, repoDir, "config", "user.email", "test@test.com")
-		runGit(t, repoDir, "config", "user.name", "Test")
-		writeFile(t, repoDir, "README.md", "# Test\n")
-		runGit(t, repoDir, "add", "README.md")
-		runGit(t, repoDir, "commit", "-m", "Initial")
+		f := newGitFixture(t, fixtureSpec{worktreesInsideRepo: true, projectID: "proj-in-repo", taskID: "wt-exclude-task"})
+		repoDir := f.RepoDir
 
-		dbPath := filepath.Join(tmpDir, "test.db")
-		s, err := store.NewStore(dbPath)
-		if err != nil {
-			t.Fatalf("create store: %v", err)
-		}
-		t.Cleanup(func() { s.Close() })
-
-		worktreesDir := filepath.Join(repoDir, ".worktrees")
-		os.MkdirAll(worktreesDir, 0o755)
-		cfgStore := config.NewConfigStore(s, dbPath, "test", nil, false, false)
-		cfgStore.SetWorkspaceDirOverride(worktreesDir)
-
-		projID := "proj-in-repo"
-		if err := s.CreateProject(&types.Project{ID: projID, Name: "in-repo", Path: repoDir}); err != nil {
-			t.Fatalf("create project: %v", err)
-		}
-		task := &types.Task{ID: "wt-exclude-task", ProjectID: projID, Title: "t", Status: types.StatusInProgress}
-		if err := s.CreateTask(task); err != nil {
-			t.Fatalf("create task: %v", err)
-		}
-
-		wm := NewWorktreeManager(s, cfgStore)
-		wtPath, _, err := wm.CreateWorktree(projID, task.ID, "task/wt-exclude", "")
+		wtPath, _, err := f.Manager.CreateWorktree("proj-in-repo", "wt-exclude-task", "task/wt-exclude", "")
 		if err != nil {
 			t.Fatalf("create worktree: %v", err)
 		}
@@ -298,7 +230,7 @@ func TestCreateWorktreeExcludesTheWorktreesDirOnlyFromTheInside(t *testing.T) {
 		} else if !strings.Contains(string(data), ".worktrees/\n") {
 			t.Errorf("info/exclude should contain .worktrees/, got:\n%s", data)
 		}
-		if out := runGitOutput(t, repoDir, "status", "--porcelain"); strings.Contains(out, ".worktrees") {
+		if out := runGit(t, repoDir, "status", "--porcelain"); strings.Contains(out, ".worktrees") {
 			t.Errorf("project status should not mention the worktrees dir, got:\n%s", out)
 		}
 	})

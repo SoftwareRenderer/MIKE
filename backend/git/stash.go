@@ -220,3 +220,113 @@ func (wm *WorktreeManager) DropStashEntriesForBranch(projectID string, branchNam
 		return strings.Contains(subject, branchMarker)
 	})
 }
+
+// Stash message label prefixes MIKE writes.
+const (
+	stashLabelSwitch = "mike-switch-"
+	stashLabelFork   = "mike-fork-"
+	// Nothing writes this any more: a checkpoint is a snapshot pinned under a ref (snapshots.go). The
+	// sweep still needs the prefix to clear the entries an older build left behind.
+	stashLabelCheckpoint = "mike-checkpoint-"
+	stashLabelSyncMerge  = "mike-sync-merge-"
+	stashLabelAutoMerge  = "mike-auto-merge-"
+)
+
+// kanbanLabelPrefixes is every prefix in the group above, which is how a subject is recognised as
+// MIKE's own.
+var kanbanLabelPrefixes = []string{
+	stashLabelSwitch,
+	stashLabelFork,
+	stashLabelCheckpoint,
+	stashLabelSyncMerge,
+	stashLabelAutoMerge,
+}
+
+// hasKanbanLabel reports whether the subject carries any prefix from kanbanLabelPrefixes, whatever task
+// it names.
+func hasKanbanLabel(subject string) bool { return matchKanbanTaskID(subject, "") }
+
+// matchKanbanTaskID reports whether the subject is MIKE's stash label for taskID.
+func matchKanbanTaskID(subject, taskID string) bool {
+	for _, p := range kanbanLabelPrefixes {
+		if strings.Contains(subject, p+taskID) {
+			return true
+		}
+	}
+	return false
+}
+
+// DropStashEntriesForTask drops the MIKE-labelled stash entries naming this task. It drops by commit
+// hash, because a position names a different entry as soon as another worktree pushes.
+func (wm *WorktreeManager) DropStashEntriesForTask(projectID, taskID string) error {
+	defer wm.LockProjectStash(projectID)()
+	return wm.dropMatchingStashes(projectID, func(subject string) bool {
+		return matchKanbanTaskID(subject, taskID)
+	})
+}
+
+// StashEntry is one entry of `git stash list`.
+type StashEntry struct {
+	Ref     string // stash@{N}
+	Hash    string // commit hash
+	Subject string // reflog subject
+}
+
+// stashHashSet snapshots the stash list as a set of commit hashes, so a later list can be diffed against
+// it to find what a push added.
+func (wm *WorktreeManager) stashHashSet(repoPath string) (map[string]bool, error) {
+	entries, err := wm.listStashEntries(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	set := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		set[e.Hash] = true
+	}
+	return set, nil
+}
+
+// RestoreStashForTask restores the stash entry pushed under label (a StashMessageFor* value), if one is
+// on the stack; found reports whether anything of ours was there. It exists so no caller reaches for
+// `git stash pop`, which ignores who pushed it. The caller holds the project's stash mutex — see
+// PushStash().
+func (wm *WorktreeManager) RestoreStashForTask(dir, label string) (bool, error) {
+	hash, found, err := wm.NewestStashHashForMessage(dir, label)
+	if err != nil || !found {
+		return false, err
+	}
+	return wm.PopStashByHash(dir, hash)
+}
+
+// DropStashForTask discards the stash entry pushed under label (a StashMessageFor* value), if present:
+// the conflict-resolution path discards stashed pre-sync work instead of re-applying it, because that
+// work is committed by then. The caller holds the project's stash mutex — see PushStash().
+func (wm *WorktreeManager) DropStashForTask(dir, label string) (bool, error) {
+	hash, found, err := wm.NewestStashHashForMessage(dir, label)
+	if err != nil || !found {
+		return false, err
+	}
+	return true, wm.DropStashByHash(dir, hash)
+}
+
+// maxStashMessage is the length every stash message is cut to.
+const maxStashMessage = 50
+
+// stashMessageWithPrefix builds a stash message from a prefix and a task ID, cut to maxStashMessage.
+func stashMessageWithPrefix(prefix, taskID string) string {
+	msg := prefix + taskID
+	if len(msg) > maxStashMessage {
+		msg = msg[:maxStashMessage]
+	}
+	return msg
+}
+
+// StashMessageForSwitch returns the stash label for a thread switch.
+func StashMessageForSwitch(taskID string) string {
+	return stashMessageWithPrefix(stashLabelSwitch, taskID)
+}
+
+// StashMessageForFork returns the stash label for a thread fork.
+func StashMessageForFork(taskID string) string {
+	return stashMessageWithPrefix(stashLabelFork, taskID)
+}

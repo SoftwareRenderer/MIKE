@@ -29,7 +29,7 @@ func writePNG(t *testing.T, dir, name string, tail ...byte) {
 // here is the shape of the answer — a comparison of two named refs has no committed half and says so.
 func TestGetTaskDiff_RefComparisonExcludesWorkCommittedAfterItsHead(t *testing.T) {
 	repoDir, taskID, _, _, wm := setupTestRepo(t)
-	base := strings.TrimSpace(runGitOutput(t, repoDir, "rev-parse", "HEAD"))
+	base := strings.TrimSpace(runGit(t, repoDir, "rev-parse", "HEAD"))
 
 	if _, _, err := wm.CreateWorktree("test-project", taskID, "task/test-task", ""); err != nil {
 		t.Fatalf("create worktree: %v", err)
@@ -42,7 +42,7 @@ func TestGetTaskDiff_RefComparisonExcludesWorkCommittedAfterItsHead(t *testing.T
 	writeFile(t, wt, "early.txt", "early\n")
 	runGit(t, wt, "add", "-A")
 	runGit(t, wt, "commit", "-m", "early work")
-	at := strings.TrimSpace(runGitOutput(t, wt, "rev-parse", "HEAD"))
+	at := strings.TrimSpace(runGit(t, wt, "rev-parse", "HEAD"))
 
 	// Work committed after that ref: HEAD holds it, the comparison does not.
 	writeFile(t, wt, "late.txt", "late\n")
@@ -97,7 +97,7 @@ func TestGetTaskDiff_CommittedHalfKeepsWhatOnlyTheCommittedSideKnows(t *testing.
 	writeFile(t, repoDir, "notes.txt", "one\ntwo\nthree\nfour\nfive\n")
 	runGit(t, repoDir, "add", "-A")
 	runGit(t, repoDir, "commit", "-m", "images in the base")
-	base := strings.TrimSpace(runGitOutput(t, repoDir, "rev-parse", "HEAD"))
+	base := strings.TrimSpace(runGit(t, repoDir, "rev-parse", "HEAD"))
 
 	if _, _, err := wm.CreateWorktree("test-project", taskID, "task/test-task", ""); err != nil {
 		t.Fatalf("create worktree: %v", err)

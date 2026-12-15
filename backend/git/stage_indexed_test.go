@@ -1,7 +1,6 @@
 package git
 
 import (
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -28,7 +27,7 @@ func conflictedWorktree(t *testing.T, wm *WorktreeManager, repoDir, projID, task
 	if found, err := wm.PopStashByHash(wt, hash); err == nil || !found {
 		t.Fatalf("the clash must reach the caller as a failed restore: found=%v err=%v", found, err)
 	}
-	if status := runGitOutput(t, wt, "status", "--porcelain", "--", "base.txt"); !strings.HasPrefix(status, "UU") {
+	if status := runGit(t, wt, "status", "--porcelain", "--", "base.txt"); !strings.HasPrefix(status, "UU") {
 		t.Fatalf("fixture did not produce a conflict, status=%q", status)
 	}
 	return wt
@@ -48,17 +47,16 @@ func TestStageIndexedFilesLeavesAnUnmergedFileUnmerged(t *testing.T) {
 	if !slices.Contains(skipped, "base.txt") {
 		t.Errorf("the caller must be told which files were left for a person, got %q", skipped)
 	}
-	if out := runGitOutput(t, wt, "ls-files", "--unmerged", "--", "base.txt"); out == "" {
+	if out := runGit(t, wt, "ls-files", "--unmerged", "--", "base.txt"); out == "" {
 		t.Error("base.txt was marked resolved; its conflict markers are now committable")
 	}
 	// The guard is about the conflicted file alone; the rest stays staged.
-	if out := runGitOutput(t, wt, "diff", "--cached", "--name-only", "HEAD"); !strings.Contains(out, "extra.txt") {
+	if out := runGit(t, wt, "diff", "--cached", "--name-only", "HEAD"); !strings.Contains(out, "extra.txt") {
 		t.Errorf("extra.txt should still be staged, staged=%q", out)
 	}
 
 	// git still refuses, so nothing lands on the branch.
-	cmd := exec.Command("git", "commit", "-m", "commit and done")
-	cmd.Dir = wt
+	cmd := Command(wt, "commit", "-m", "commit and done")
 	if out, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("commit should have been refused; it succeeded instead:\n%s", out)
 	} else if !strings.Contains(string(out), "unmerged") {
@@ -90,7 +88,7 @@ func TestStageIndexedFiles_RefreshesStagedFiles(t *testing.T) {
 	writeFile(t, worktreePath, "untouched.txt", "base\nedited\n")
 
 	// hello.txt is in MM state before the refresh.
-	status := runGitOutput(t, worktreePath, "status", "--porcelain")
+	status := runGit(t, worktreePath, "status", "--porcelain")
 	if !strings.Contains(status, "MM hello.txt") {
 		t.Fatalf("expected hello.txt in MM state, got:\n%s", status)
 	}
@@ -98,23 +96,23 @@ func TestStageIndexedFiles_RefreshesStagedFiles(t *testing.T) {
 	wm.StageIndexedFiles(taskID)
 
 	// hello.txt: staged diff includes both line3 and line4; no unstaged diff left.
-	stagedDiff := runGitOutput(t, worktreePath, "diff", "--staged", "--", "hello.txt")
+	stagedDiff := runGit(t, worktreePath, "diff", "--staged", "--", "hello.txt")
 	if !strings.Contains(stagedDiff, "+line3") || !strings.Contains(stagedDiff, "+line4") {
 		t.Fatalf("expected staged diff to include line3 and line4, got:\n%s", stagedDiff)
 	}
-	if unstaged := runGitOutput(t, worktreePath, "diff", "--", "hello.txt"); unstaged != "" {
+	if unstaged := runGit(t, worktreePath, "diff", "--", "hello.txt"); unstaged != "" {
 		t.Fatalf("expected no unstaged diff for hello.txt, got:\n%s", unstaged)
 	}
 
 	// untouched.txt still has only unstaged changes.
-	status = runGitOutput(t, worktreePath, "status", "--porcelain")
+	status = runGit(t, worktreePath, "status", "--porcelain")
 	if !strings.Contains(status, " M untouched.txt") {
 		t.Fatalf("expected untouched.txt to remain unstaged-only, got:\n%s", status)
 	}
 
 	// A commit captures the manual edit.
 	runGit(t, worktreePath, "commit", "-m", "commit after manual edit")
-	content := runGitOutput(t, worktreePath, "show", "HEAD:hello.txt")
+	content := runGit(t, worktreePath, "show", "HEAD:hello.txt")
 	if !strings.Contains(content, "line4") {
 		t.Fatalf("expected commit to include manual edit line4, got:\n%s", content)
 	}

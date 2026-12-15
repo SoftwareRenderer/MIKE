@@ -2,78 +2,16 @@ package git
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"mike/backend/config"
-	"mike/backend/store"
 	"mike/backend/types"
 )
-
-// setupStashTest creates a repo with an initial commit and a worktree manager.
-func setupStashTest(t *testing.T) (string, string, string, *store.Store, *config.ConfigStore, *WorktreeManager) {
-	t.Helper()
-
-	tmpDir := t.TempDir()
-	repoDir := filepath.Join(tmpDir, "repo")
-	worktreesDir := filepath.Join(tmpDir, "worktrees")
-	os.MkdirAll(repoDir, 0o755)
-	os.MkdirAll(worktreesDir, 0o755)
-
-	runGit(t, repoDir, "init")
-	runGit(t, repoDir, "config", "user.email", "test@test.com")
-	runGit(t, repoDir, "config", "user.name", "Test")
-	writeFile(t, repoDir, "README.md", "# Test\n")
-	runGit(t, repoDir, "add", "README.md")
-	runGit(t, repoDir, "commit", "-m", "Initial")
-
-	dbPath := filepath.Join(tmpDir, "test.db")
-	s, err := store.NewStore(dbPath)
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-
-	cfgStore := config.NewConfigStore(s, dbPath, "test", nil, false, false)
-	cfgStore.SetWorkspaceDirOverride(worktreesDir)
-	cfg, err := cfgStore.GetConfig()
-	if err != nil {
-		t.Fatalf("get config: %v", err)
-	}
-	if err := cfgStore.UpdateConfig(cfg); err != nil {
-		t.Fatalf("update config: %v", err)
-	}
-
-	projID := "test-project"
-	proj := &types.Project{ID: projID, Name: "test", Path: repoDir}
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-
-	taskID := "test-task-id"
-	task := &types.Task{
-		ID:        taskID,
-		ProjectID: projID,
-		Title:     "Test task",
-		Status:    types.StatusInProgress,
-		Branch:    "task/" + taskID,
-	}
-	if err := s.CreateTask(task); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
-
-	wm := NewWorktreeManager(s, cfgStore)
-
-	return repoDir, projID, taskID, s, cfgStore, wm
-}
 
 // countStashEntries returns the number of stash entries in the repo.
 func countStashEntries(t *testing.T, repoDir string) int {
 	t.Helper()
-	out, err := exec.Command("git", "-C", repoDir, "stash", "list").CombinedOutput()
+	out, err := Command(repoDir, "stash", "list").CombinedOutput()
 	if err != nil {
 		return 0
 	}
@@ -87,7 +25,7 @@ func countStashEntries(t *testing.T, repoDir string) int {
 // stashSubjects returns the subject lines from the stash list.
 func stashSubjects(t *testing.T, repoDir string) []string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", repoDir, "stash", "list", "--format=%gs").CombinedOutput()
+	out, err := Command(repoDir, "stash", "list", "--format=%gs").CombinedOutput()
 	if err != nil {
 		t.Fatalf("git stash list: %s: %v", string(out), err)
 	}
