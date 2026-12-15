@@ -3,7 +3,7 @@ package types
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
+	"errors"
 	"strings"
 )
 
@@ -61,5 +61,5 @@ func (p *Provider) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	return fmt.Errorf("invalid models format")
+	return errors.New("invalid models format")
 }

@@ -1,6 +1,7 @@
 package types
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -21,7 +22,7 @@ import (
 // variable is a container that starts with the wrong environment and no explanation.
 func ValidateSandboxEnv(e SandboxEnv) error {
 	if e.Key == "" {
-		return fmt.Errorf("sandbox env: empty variable name")
+		return errors.New("sandbox env: empty variable name")
 	}
 	// `=` is the delimiter: `A=B=C` would be handed to podman as an assignment whose NAME contains
 	// `=`, which podman rejects, failing the whole container create with a message about arguments

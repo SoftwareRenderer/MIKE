@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"mike/backend/types"
-
 	"mike/pkg/logging"
 )
 
@@ -450,7 +449,9 @@ func scanTaskMessage(s interface{ Scan(...any) error }) (types.TaskMessage, erro
 	return m, nil
 }
 
-// CreateTaskMessage inserts a task chat message and accumulates token stats.
+// CreateTaskMessage inserts a task chat message and accumulates token stats. The message row is the
+// statement that must land, so it is not one tx with the counters: a counter that misses leaves the
+// project's rollup short by one turn's tokens, and the turn itself is not owed back over it.
 func (s *Store) CreateTaskMessage(m *types.TaskMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -796,7 +797,7 @@ func (s *Store) GetLastCommitHashBeforeMessage(messageID, threadID string) (stri
 	var hash string
 	query := `SELECT git_commit_hash FROM task_messages WHERE task_id = (SELECT task_id FROM task_messages WHERE id = ?) AND thread_id = ? AND created_at < ? AND git_commit_hash IS NOT NULL AND git_commit_hash != '' ORDER BY created_at DESC LIMIT 1`
 	err = s.db.QueryRow(query, messageID, threadID, cutoffTime).Scan(&hash)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return hash, err

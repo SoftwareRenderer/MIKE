@@ -36,7 +36,7 @@ func IsConflict(err error) bool {
 //
 //	var ErrTaskAlreadyRunning = errs.Conflict("task already running")
 func Conflict(message string) error {
-	return &classified{message: message, class: ErrConflict}
+	return &classifiedError{message: message, class: ErrConflict}
 }
 
 // ErrCanceled is spelled context.Canceled so a producer that already returns it
@@ -72,28 +72,28 @@ func IsOperation(err error) bool {
 // nothing still failed, and answering 404 would report a broken repository as "no
 // such task".
 func Operation(operation string, cause error) error {
-	return &classified{message: operation + " failed", class: ErrOperation, cause: cause}
+	return &classifiedError{message: operation + " failed", class: ErrOperation, cause: cause}
 }
 
 // Cause returns what `Operation()` wrapped, or nil when err carries no cause. A
 // transport logs this; a handler must not answer with it.
 func Cause(err error) error {
-	if c, ok := errors.AsType[*classified](err); ok {
+	if c, ok := errors.AsType[*classifiedError](err); ok {
 		return c.cause
 	}
 	return nil
 }
 
-// classified carries one classification and the sentence the caller sees, and
+// classifiedError carries one classification and the sentence the caller sees, and
 // keeps them apart: errors.Is matches the class, Error returns the message.
-type classified struct {
+type classifiedError struct {
 	message string
 	class   error
 	cause   error
 }
 
-func (c *classified) Error() string { return c.message }
-func (c *classified) Unwrap() error { return c.class }
+func (c *classifiedError) Error() string { return c.message }
+func (c *classifiedError) Unwrap() error { return c.class }
 
 // Message returns the sentence a classified error carries for the caller, or ""
 // when err is not one of this package's classified errors. A transport answers
@@ -101,7 +101,7 @@ func (c *classified) Unwrap() error { return c.class }
 // /home/x/.git/index.lock: file exists") carries paths and driver text that belong
 // in the log, not the browser.
 func Message(err error) string {
-	if c, ok := errors.AsType[*classified](err); ok {
+	if c, ok := errors.AsType[*classifiedError](err); ok {
 		return c.message
 	}
 	return ""

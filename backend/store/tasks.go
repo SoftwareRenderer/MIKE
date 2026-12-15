@@ -106,7 +106,7 @@ func (s *Store) GetTaskByID(taskID string) (*types.Task, error) {
 func (s *Store) queryTask(where string, args ...any) (*types.Task, error) {
 	var t types.Task
 	err := scanTask(s.db.QueryRow(`SELECT `+taskColumns+` FROM tasks WHERE `+where, args...), &t)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrTaskNotFound
 	}
 	if err != nil {
@@ -199,8 +199,7 @@ func (s *Store) SetMemoryPressurePausedOutput(taskID, text string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	return rowsAffected(res) > 0, nil
 }
 
 // GetRunningSandboxedTasks returns running/pulling_image tasks in sandbox-enabled projects,
@@ -366,8 +365,7 @@ func (s *Store) TransitionInFlightTask(taskID, projectID string, executionState 
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	return rowsAffected(res) > 0, nil
 }
 
 // TransitionTaskExecution moves a task from one execution_state to another, reporting whether the row
@@ -381,8 +379,7 @@ func (s *Store) TransitionTaskExecution(taskID, projectID string, from, to types
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	return rowsAffected(res) > 0, nil
 }
 
 // SetTaskTitle updates the task title and clears the title_generating flag
@@ -412,8 +409,7 @@ func (s *Store) SetTaskBranchIfEmpty(taskID, projectID, branch string) (bool, er
 	if err != nil {
 		return false, err
 	}
-	rows, _ := res.RowsAffected()
-	return rows > 0, nil
+	return rowsAffected(res) > 0, nil
 }
 
 // ClearTaskBranch clears the branch field of a task, to roll back an orphaned branch name when

@@ -200,7 +200,11 @@ func TestUpdateConfigKeyMeanings(t *testing.T) {
 		if err := cs.UpdateConfig(providerConfig(&plain)); err == nil {
 			t.Fatal("a key was accepted with no key to derive")
 		}
-		if raw, _ := db.GetConfigValue("providers"); strings.Contains(raw, plain) {
+		raw, err := db.GetConfigValue("providers")
+		if err != nil {
+			t.Fatalf("read the providers row: %v", err)
+		}
+		if strings.Contains(raw, plain) {
 			t.Error("the plaintext reached the providers row")
 		}
 	})
@@ -221,7 +225,10 @@ func TestSaveModelContextWindowKeepsTheSealedKey(t *testing.T) {
 	if after := firstStoredKey(t, db); after != before {
 		t.Errorf("the key was rewritten by a context-window save: %q -> %q", before, after)
 	}
-	raw, _ := db.GetConfigValue("providers")
+	raw, err := db.GetConfigValue("providers")
+	if err != nil {
+		t.Fatalf("read the providers row: %v", err)
+	}
 	if strings.Contains(raw, plain) {
 		t.Error("the plaintext reached the providers row")
 	}
