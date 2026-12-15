@@ -4,15 +4,16 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"mike/backend/store"
-	"mike/backend/stream"
-	"mike/backend/types"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
+
+	"mike/backend/store"
+	"mike/backend/stream"
+	"mike/backend/types"
 )
 
 // newSessionCostTestExecutor builds a TaskExecutor ready for executeTask (LLM path)

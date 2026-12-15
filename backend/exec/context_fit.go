@@ -29,7 +29,11 @@ func promptBudget(contextWindow, thresholdPct int) int {
 type overflowCause int
 
 const (
-	causeFits overflowCause = iota
+	// causeUnknown: nothing was measured against a budget, because no window was reported. It asks for
+	// nothing, as causeFits does, and an unset cause is never mistaken for a request that was checked.
+	causeUnknown overflowCause = iota
+	// causeFits: the request sits inside the budget the model's reported window allows.
+	causeFits
 	// causeHistory: the conversation alone is past the budget, and only a summary moves it — everything
 	// older than the summary stops being sent.
 	causeHistory
@@ -39,7 +43,9 @@ const (
 
 func classifyOverflow(requestTokens, historyTokens, budget int) overflowCause {
 	switch {
-	case budget <= 0, requestTokens <= budget:
+	case budget <= 0:
+		return causeUnknown // a window nobody reported is no judgement at all
+	case requestTokens <= budget:
 		return causeFits
 	case historyTokens > budget:
 		return causeHistory
@@ -131,7 +137,7 @@ func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext
 	// extra is the part of the conversation the provider counted and the estimate did not.
 	extra := max(reportedConversation(lc)-history, 0)
 	cause := classifyOverflow(estimated+extra, history+extra, budget)
-	if cause == causeFits {
+	if cause == causeFits || cause == causeUnknown {
 		return llmMessages
 	}
 	if cause == causeHistory {

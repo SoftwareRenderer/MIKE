@@ -18,7 +18,7 @@ func TestClassifyOverflow(t *testing.T) {
 		want    overflowCause
 	}{
 		{name: "inside the budget", request: 1000, history: 900, budget: 2000, want: causeFits},
-		{name: "no window reported", request: 100000, history: 900, budget: 0, want: causeFits},
+		{name: "no window reported", request: 100000, history: 900, budget: 0, want: causeUnknown},
 		{name: "the batch is what does not fit", request: 3000, history: 1500, budget: 2000, want: causeToolOutput},
 		{name: "the conversation alone is over", request: 5000, history: 2500, budget: 2000, want: causeHistory},
 	}

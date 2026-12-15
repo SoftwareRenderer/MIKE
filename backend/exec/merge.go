@@ -534,7 +534,11 @@ func (m *mergeOrchestrator) CommitAndMerge(projectID, taskID, worktreePath, comm
 	release := m.commitQueue.Acquire(projectID)
 	defer release()
 
-	_, _ = git.RunWithIdentity(worktreePath, m.authorIdentity(projectID), "commit", "-m", commitMsg, "--allow-empty")
+	if _, commitErr := git.RunWithIdentity(worktreePath, m.authorIdentity(projectID), "commit", "-m", commitMsg, "--allow-empty"); commitErr != nil {
+		// Reported, not fatal: the merge below runs on whatever the branch already holds, and its own
+		// failure is what decides the task's fate.
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("commit of the staged work did not land: %v", commitErr)
+	}
 
 	if autoMerge {
 		task, _ := m.store.GetTaskByID(taskID)
@@ -1077,7 +1081,9 @@ func (m *mergeOrchestrator) tryResolveMergeConflicts(dir, taskID, targetBranch, 
 		}
 		statusOutput := getMergeStatusOutput(dir)
 		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge --continue failed: %v. Status: %s", continueErr, statusOutput)
-		_, _ = git.Run(dir, "merge", "--abort")
+		if _, abortErr := git.Run(dir, "merge", "--abort"); abortErr != nil {
+			logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge --abort after a failed --continue left the merge in place: %v", abortErr)
+		}
 		return fmt.Errorf("merge conflict but no conflicted files found (status: %s)", statusOutput)
 	}
 
@@ -1086,7 +1092,9 @@ func (m *mergeOrchestrator) tryResolveMergeConflicts(dir, taskID, targetBranch, 
 	m.logSystemMessage(taskID, task.CurrentThreadID, "error",
 		fmt.Sprintf("Merge conflict detected in: %s", strings.Join(conflictedFiles, ", ")))
 
-	_, _ = git.Run(dir, "merge", "--abort")
+	if _, abortErr := git.Run(dir, "merge", "--abort"); abortErr != nil {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge --abort left the conflicted merge in place: %v", abortErr)
+	}
 	return fmt.Errorf("merge conflict in %d file(s): %s", len(conflictedFiles), strings.Join(conflictedFiles, ", "))
 }
 

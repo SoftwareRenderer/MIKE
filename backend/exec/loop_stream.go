@@ -16,8 +16,11 @@ import (
 type streamOutcome int
 
 const (
+	// streamOutcomeUnknown is what an unset streamOutcome reads as: the call left no verdict, so the loop
+	// ends rather than settling a turn whose answer is not in lc. streamTurn never returns it.
+	streamOutcomeUnknown streamOutcome = iota
 	// streamSettled: the call is over and its answer is in lc; finalizeTurn owns the rest of the turn.
-	streamSettled streamOutcome = iota
+	streamSettled
 	// streamContinue: a user message or a context change replaced the turn, so the loop makes the
 	// next LLM call rather than settling this one.
 	streamContinue

@@ -487,7 +487,9 @@ func askQuestionResults(pending []types.ChatToolCall, results []toolResult) map[
 	return m
 }
 
-// executeTask runs one task's LLM loop. It copies the setup because prepareTaskExecution's caller keeps
+// executeTask runs one task's LLM loop. It is launched with `go` and owns the run from there: it ends when
+// the loop returns, and the defer below is the run's exit — done for the message type switch, finished for
+// whoever waits to read this run's last write. It copies the setup because prepareTaskExecution's caller keeps
 // using the struct afterwards (handleLazyStart, recovery, tests) while this loop reassigns setup.task and
 // setup.taskSlotURL. The copy is the ownership rule, not a convenience — the pointers inside stay shared.
 func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
@@ -593,24 +595,29 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 		// setup.serverURL is only the start-time URL.
 		gateURL, activeModel := lc.mc.get()
 
-		// One LLM call: the gate slot, the stream, and the wait for its end.
+		// One LLM call: the gate slot, the stream, and the wait for its end. Every outcome is named, so an
+		// unset one ends the run instead of settling a turn whose answer never arrived.
 		switch te.streamTurn(setup, lc, gateURL, activeModel) {
-		case streamStopped:
-			return
 		case streamContinue:
 			continue
+		case streamStopped, streamOutcomeUnknown:
+			return
 		}
 
 		// Everything that follows an LLM call: persist the assistant turn and run its tool calls, settle
 		// for the text answer, or record a reasoning-only turn.
 		switch te.finalizeTurn(setup, lc, activeModel, maxFailures) {
-		case turnStop:
-			return
 		case turnNextLLMCall:
 			continue
+		case turnStop, turnOutcomeUnknown:
+			return
 		}
 
-		if te.waitForIdleInput(setup, lc, activeModel) == idleStopped {
+		switch te.waitForIdleInput(setup, lc, activeModel) {
+		case idleResume:
+		// idleStopped: handleCancelledTask already ran. idleOutcomeUnknown: nothing was decided, so there
+		// is no queued input to make a call from.
+		case idleStopped, idleOutcomeUnknown:
 			return
 		}
 	}
@@ -623,8 +630,11 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 type turnOutcome int
 
 const (
+	// turnOutcomeUnknown is what an unset turnOutcome reads as: no branch decided anything, so the loop
+	// ends the run rather than waiting for a user on a turn that never settled. finalizeTurn never returns it.
+	turnOutcomeUnknown turnOutcome = iota
 	// turnWaitIdle: the turn is settled; block for the user before the next LLM call.
-	turnWaitIdle turnOutcome = iota
+	turnWaitIdle
 	// turnNextLLMCall: the context is ready for another call — tool results or a summarization landed, or a
 	// user message interrupted the turn's tool calls and the loop folds it in next.
 	turnNextLLMCall
@@ -806,9 +816,12 @@ func (te *TaskExecutor) intakeUserMessage(setup *taskExecSetup, lc *loopContext)
 type idleOutcome int
 
 const (
+	// idleOutcomeUnknown is what an unset idleOutcome reads as: the wait decided nothing, so the loop ends
+	// rather than making a call from input nothing queued. waitForIdleInput never returns it.
+	idleOutcomeUnknown idleOutcome = iota
 	// idleResume: the user sent something, or a summarization found queued input, so the outer loop makes
 	// the next LLM call.
-	idleResume idleOutcome = iota
+	idleResume
 	// idleStopped means setup.ctx was cancelled and handleCancelledTask has already run, so executeTask must
 	// return.
 	idleStopped

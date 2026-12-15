@@ -462,9 +462,9 @@ func TestDiagnosticsPass_SilentServerIsReported(t *testing.T) {
 	// A short pass budget stands in for the 15s one expiring; the file budget derives from it.
 	passCtx, cancel := context.WithTimeout(setup.ctx, 150*time.Millisecond)
 	defer cancel()
-	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", passCtx: passCtx, taskCtx: setup.ctx}
+	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", taskCtx: setup.ctx}
 
-	blocks, report := pass.run(registry, []string{"pkg/dead.go", "pkg/next.go"})
+	blocks, report := pass.run(passCtx, registry, []string{"pkg/dead.go", "pkg/next.go"})
 	if len(blocks) != 0 {
 		t.Errorf("blocks = %v, want none from a silent server", blocks)
 	}
@@ -493,9 +493,9 @@ func TestDiagnosticsPass_StoppedTaskStaysQuiet(t *testing.T) {
 
 	taskCtx, cancel := context.WithCancel(setup.ctx)
 	cancel() // the task is already stopped when the pass runs
-	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", passCtx: taskCtx, taskCtx: taskCtx}
+	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", taskCtx: taskCtx}
 
-	blocks, report := pass.run(registry, []string{"a.go"})
+	blocks, report := pass.run(taskCtx, registry, []string{"a.go"})
 	if len(blocks) != 0 {
 		t.Errorf("blocks = %v, want nothing after the task stopped", blocks)
 	}
@@ -526,8 +526,8 @@ func TestDiagnosticsPass_LoaderStateYieldsToTheSettledPublish(t *testing.T) {
 	}
 	te := passExecutor(t, s, fake)
 
-	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", passCtx: setup.ctx, taskCtx: setup.ctx}
-	blocks, report := pass.run(registry, []string{"a.go"})
+	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", taskCtx: setup.ctx}
+	blocks, report := pass.run(setup.ctx, registry, []string{"a.go"})
 
 	if len(blocks) != 1 || !strings.Contains(blocks[0], "found '++'") {
 		t.Fatalf("blocks = %v, want the settled finding the second publish carried", blocks)
@@ -555,8 +555,8 @@ func TestDiagnosticsPass_LoaderStateOnlyIsUnknownNotClean(t *testing.T) {
 	}
 	te := passExecutor(t, s, fake)
 
-	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", passCtx: setup.ctx, taskCtx: setup.ctx, loaderSettleGrace: 80 * time.Millisecond}
-	blocks, report := pass.run(registry, []string{"a.go"})
+	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", taskCtx: setup.ctx, loaderSettleGrace: 80 * time.Millisecond}
+	blocks, report := pass.run(setup.ctx, registry, []string{"a.go"})
 
 	if len(blocks) != 0 {
 		t.Errorf("blocks = %v, want nothing injected for a file the server cannot load", blocks)
@@ -589,8 +589,8 @@ func TestDiagnosticsPass_LoaderStateIsFilteredOutOfARealPublish(t *testing.T) {
 	}
 	te := passExecutor(t, s, fake)
 
-	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", passCtx: setup.ctx, taskCtx: setup.ctx}
-	blocks, report := pass.run(registry, []string{"a.go"})
+	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", taskCtx: setup.ctx}
+	blocks, report := pass.run(setup.ctx, registry, []string{"a.go"})
 
 	if len(blocks) != 1 || !strings.Contains(blocks[0], "as int value") {
 		t.Fatalf("blocks = %v, want the real finding reported", blocks)
@@ -643,9 +643,9 @@ func TestDiagnosticsPass_IgnoresAFrameStampedWithAnotherWorkspace(t *testing.T) 
 	// file is the one the pass must not accept.
 	passCtx, cancel := context.WithTimeout(setup.ctx, 150*time.Millisecond)
 	defer cancel()
-	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", passCtx: passCtx, taskCtx: setup.ctx}
+	pass := &diagnosticsPass{te: te, mgr: fake, taskID: setup.task.ID, worktree: "/work/tree", taskCtx: setup.ctx}
 
-	blocks, report := pass.run(registry, []string{"a.go"})
+	blocks, report := pass.run(passCtx, registry, []string{"a.go"})
 	if len(blocks) != 0 {
 		t.Errorf("blocks = %v, want none: the only publish came from another workspace", blocks)
 	}
