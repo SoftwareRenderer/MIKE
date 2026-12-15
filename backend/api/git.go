@@ -863,165 +863,6 @@ func (h *GitHandler) HandleTaskDiff(w http.ResponseWriter, r *http.Request) {
 	httputil.JSONResponse(w, http.StatusOK, taskDiff)
 }
 
-// stripUntrackedLines copies d without untracked file content, keeping LineCount for size reporting.
-func stripUntrackedLines(d *git.TaskDiff) *git.TaskDiff {
-	copy := *d
-	copy.Untracked = make([]git.UntrackedFile, len(d.Untracked))
-	for i, u := range d.Untracked {
-		entry := u
-		if len(u.Lines) > 0 {
-			entry.LineCount = len(u.Lines)
-			entry.Lines = nil
-		}
-		copy.Untracked[i] = entry
-	}
-	return &copy
-}
-
-// diffManifestFile is a single file entry in the diff manifest.
-type diffManifestFile struct {
-	Hash         string `json:"hash"`
-	Type         string `json:"type"` // "tracked" or "untracked"
-	Added        int    `json:"added,omitzero"`
-	Removed      int    `json:"removed,omitzero"`
-	Truncated    bool   `json:"truncated,omitzero"`
-	OrigAdded    int    `json:"origAdded,omitzero"`
-	OrigRemoved  int    `json:"origRemoved,omitzero"`
-	LineCount    int    `json:"line_count,omitzero"`   // for untracked files
-	FileSize     int64  `json:"file_size,omitzero"`    // for binary/large files
-	IsBinary     bool   `json:"is_binary,omitzero"`    // true for binary files
-	IsNew        bool   `json:"isNew,omitzero"`        // true when file is newly created
-	IsDeleted    bool   `json:"isDeleted,omitzero"`    // true when file is deleted
-	OrigPath     string `json:"origPath,omitzero"`     // the side a rename moved from
-	Staged       bool   `json:"staged,omitzero"`       // true if file is staged in the index
-	HasWorking   bool   `json:"hasWorking,omitzero"`   // true when the working tree changes the file
-	HasCommitted bool   `json:"hasCommitted,omitzero"` // true when the branch changes the file since the base
-}
-
-// diffManifest is per-file metadata without diff content.
-type diffManifest struct {
-	Files     map[string]diffManifestFile `json:"files"`
-	ShortStat string                      `json:"short_stat"`
-	BaseRef   string                      `json:"base_ref,omitempty"`
-}
-
-// getStagedPaths returns the paths the index holds against HEAD.
-func getStagedPaths(wm *git.WorktreeManager, taskID string) map[string]struct{} {
-	if wm == nil {
-		return nil
-	}
-	worktreePath, err := wm.WorktreePath(taskID)
-	if err != nil {
-		return nil
-	}
-	cmd := git.Command("", "-C", worktreePath, "diff", "--staged", "--name-only", "HEAD")
-	out, err := cmd.CombinedOutput()
-	if err != nil && !diffExitedWithChanges(err) {
-		return nil
-	}
-	paths := make(map[string]struct{})
-	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		p := strings.TrimSpace(line)
-		if p != "" {
-			paths[p] = struct{}{}
-		}
-	}
-	return paths
-}
-
-// buildDiffManifest builds the per-file manifest from a TaskDiff, with one hash per file.
-func buildDiffManifest(d *git.TaskDiff, stagedPaths map[string]struct{}, baseRef string) diffManifest {
-	manifest := diffManifest{
-		Files:     make(map[string]diffManifestFile),
-		ShortStat: d.ShortStat,
-		BaseRef:   baseRef,
-	}
-	for path, f := range d.Tracked {
-		if git.IsInternalFile(path) {
-			continue
-		}
-		_, ok := stagedPaths[path]
-		staged := stagedPaths != nil && ok
-		entry := diffManifestFile{
-			Hash:        git.ComputeFileHash(f),
-			Type:        "tracked",
-			Added:       f.Added,
-			Removed:     f.Removed,
-			Truncated:   f.Truncated,
-			OrigAdded:   f.OrigAdded,
-			OrigRemoved: f.OrigRemoved,
-			IsNew:       f.IsNew,
-			IsDeleted:   f.IsDeleted,
-			OrigPath:    f.OrigPath,
-			Staged:      staged,
-		}
-		if f.FileSize != nil {
-			entry.FileSize = *f.FileSize
-		}
-		entry.IsBinary = f.IsBinary
-		entry.HasWorking = f.HasWorking
-		entry.HasCommitted = f.HasCommitted
-		manifest.Files[path] = entry
-	}
-	for _, u := range d.Untracked {
-		if git.IsInternalFile(u.Path) {
-			continue
-		}
-		// A new file is both an addition in git diff and untracked; the tracked section wins.
-		if _, exists := manifest.Files[u.Path]; exists {
-			continue
-		}
-		lineCount := len(u.Lines)
-		if u.OrigAdded > 0 {
-			lineCount = u.OrigAdded
-		}
-		manifest.Files[u.Path] = diffManifestFile{
-			Hash:      git.ComputeUntrackedHash(u),
-			Type:      "untracked",
-			LineCount: lineCount,
-			FileSize:  u.FileSize,
-			Added:     lineCount,
-			Truncated: u.Truncated,
-			OrigAdded: u.OrigAdded,
-			IsBinary:  u.IsBinary,
-		}
-	}
-	return manifest
-}
-
-// trackedFileResponse builds a tracked file's diff answer.
-func trackedFileResponse(f *git.TrackedDiffFile) map[string]any {
-	resp := map[string]any{
-		"rows":      f.Rows,
-		"truncated": f.Truncated,
-	}
-	if len(f.CommittedRows) > 0 {
-		resp["committedRows"] = f.CommittedRows
-	}
-	if f.OrigAdded > 0 {
-		resp["origAdded"] = f.OrigAdded
-	}
-	if f.OrigRemoved > 0 {
-		resp["origRemoved"] = f.OrigRemoved
-	}
-	if f.IsBinary {
-		resp["isBinary"] = true
-	}
-	if f.OrigPath != "" {
-		resp["origPath"] = f.OrigPath
-	}
-	if f.FileSize != nil {
-		resp["fileSize"] = *f.FileSize
-	}
-	if f.HasWorking {
-		resp["hasWorking"] = true
-	}
-	if f.HasCommitted {
-		resp["hasCommitted"] = true
-	}
-	return resp
-}
-
 // diffBaseline returns the commit to measure from: customBase, or the task's pinned base.
 func (h *GitHandler) diffBaseline(task *types.Task, customBase string) string {
 	if customBase != "" {
@@ -1173,21 +1014,100 @@ func (h *GitHandler) getTaskDiffFromProject(task *types.Task, baseRef, headRef s
 	return h.worktreeMgr.TaskDiffFromRepo(project.Path, baseRef, target, fullDiff)
 }
 
-// gitBatchFailure is one path a batch write did not land on. Error is MIKE's own sentence; git's words go to
-// the log.
-type gitBatchFailure struct {
-	Path  string `json:"path"`
-	Error string `json:"error"`
+// headPaths reports which of the paths HEAD holds, which is what decides a revert from a removal; the index
+// cannot answer it, because a staged deletion holds no entry there. `-z` keeps the names comparable: ls-tree
+// quotes a path outside ASCII, and a quoted name never equals the path that was asked for.
+func headPaths(dir string, paths []string) (map[string]bool, error) {
+	// An unborn HEAD fails this with exit 1, which is an answer rather than a fault.
+	if _, err := git.Command("", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD").Output(); err != nil {
+		if code, ok := git.GitExitCode(err); ok && code == 1 {
+			return map[string]bool{}, nil
+		}
+		return nil, gitStepError("git rev-parse", err, nil)
+	}
+	out, err := git.Command("", append([]string{"-C", dir, "ls-tree", "-z", "--name-only", "HEAD", "--"}, paths...)...).Output()
+	if err != nil {
+		return nil, gitStepError("git ls-tree", err, nil)
+	}
+	inHead := make(map[string]bool, len(paths))
+	for name := range strings.SplitSeq(string(out), "\x00") {
+		if name != "" {
+			inHead[name] = true
+		}
+	}
+	return inHead, nil
 }
 
-// gitBatchAnswer is what a batch write answers. A refusal on some paths is still a 200, because the panel
-// reports the counts and rereads git's own state; Applied and Failed are never null. The browser's copy of
-// these keys is GitBatchResult in frontend/src/lib/api/git.ts.
-type gitBatchAnswer struct {
-	Status  string            `json:"status"`
-	Action  string            `json:"action"`
-	Applied []string          `json:"applied"`
-	Failed  []gitBatchFailure `json:"failed"`
+// gitStepError names the failed git step and carries git's own words for the log; the response never
+// repeats them.
+func gitStepError(step string, err error, out []byte) error {
+	if len(out) == 0 {
+		return fmt.Errorf("%s: %w", step, err)
+	}
+	return fmt.Errorf("%s: %w: %s", step, err, strings.TrimSpace(string(out)))
+}
+
+// HandleProjectCommit commits staged changes in the project repo.
+// Body: {"message": "commit message"}
+func (h *GitHandler) HandleProjectCommit(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("projectID")
+	project, ok := resolveProject(w, r, h.store)
+	if !ok {
+		return
+	}
+	var req struct {
+		Message string `json:"message"`
+	}
+	if !httputil.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.Message == "" {
+		httputil.JSONError(w, http.StatusBadRequest, "message required")
+		return
+	}
+	defer h.lockProject(projectID)()
+	cmd := git.Command("", "-C", project.Path, "diff", "--cached", "--quiet")
+	if err := cmd.Run(); err == nil {
+		// Exit 0 is the refusal: nothing is staged.
+		httputil.JSONError(w, http.StatusBadRequest, "no staged changes to commit")
+		return
+	}
+	// The identity goes on the command line and into the child's environment, because a checkout with
+	// no user.name of its own has nothing else to commit under and would be refused.
+	cmd = git.CommandWithIdentity("", git.ProjectIdentity(project.GitAuthorName, project.GitAuthorEmail),
+		"-C", project.Path, "commit", "-m", req.Message)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		logging.For(logging.Managers).Errorf("git commit failed: %v: %s", err, out)
+		httputil.JSONError(w, http.StatusInternalServerError, "git commit failed")
+		return
+	}
+	httputil.JSONResponse(w, http.StatusOK, map[string]string{"status": "committed"})
+}
+
+// HandleTaskLog returns a task's commit log, in the same shape as the project log. The branch defaults
+// to the task's own.
+func (h *GitHandler) HandleTaskLog(w http.ResponseWriter, r *http.Request) {
+	task, ok := resolveTask(w, r, h.store)
+	if !ok {
+		return
+	}
+
+	worktreePath, ok := resolveWorktree(w, r, h.worktreeMgr)
+	if !ok {
+		return
+	}
+
+	branch, ok := refParam(w, r, "branch", task.Branch)
+	if !ok {
+		return
+	}
+	if branch == "" {
+		branch = "HEAD"
+	}
+
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	h.writeFullGitLog(w, worktreePath, branch, "", limit, offset)
 }
 
 func answerBatch(w http.ResponseWriter, action string, applied []string, failed []gitBatchFailure) {
@@ -1198,82 +1118,6 @@ func answerBatch(w http.ResponseWriter, action string, applied []string, failed 
 		failed = []gitBatchFailure{}
 	}
 	httputil.JSONResponse(w, http.StatusOK, gitBatchAnswer{Status: "ok", Action: action, Applied: applied, Failed: failed})
-}
-
-// batchPaths is a request's path list as this package uses it: at least one entry, none empty, duplicates
-// collapsed so a repeated path is one write and one entry in the answer.
-func batchPaths(raw []string) ([]string, error) {
-	seen := make(map[string]struct{}, len(raw))
-	paths := make([]string, 0, len(raw))
-	for _, path := range raw {
-		if path == "" {
-			return nil, fmt.Errorf("paths must not contain an empty path")
-		}
-		if _, dup := seen[path]; dup {
-			continue
-		}
-		seen[path] = struct{}{}
-		paths = append(paths, path)
-	}
-	if len(paths) == 0 {
-		return nil, fmt.Errorf("paths required")
-	}
-	return paths, nil
-}
-
-// stageOnce moves the paths between the index and HEAD in one git call. On failure the string is the sentence
-// for the response and the error carries git's words for the log.
-func stageOnce(dir string, paths []string, stage bool) (string, error) {
-	step, argv := "add", []string{"-C", dir, "add", "--"}
-	if !stage {
-		step, argv = "reset", []string{"-C", dir, "reset", "HEAD", "--"}
-	}
-	out, err := git.Command("", append(argv, paths...)...).CombinedOutput()
-	if err != nil {
-		return "git " + step + " failed", gitStepError("git "+step, err, out)
-	}
-	return "", nil
-}
-
-// stagePaths applies one stage decision to every path in dir and says which ones landed. git refuses `add`
-// outright when any pathspec matches nothing, so a refused group is retried path by path.
-func stagePaths(dir string, paths []string, stage bool) ([]string, []gitBatchFailure) {
-	log := logging.For(logging.Managers)
-	var applied []string
-	var failed []gitBatchFailure
-	if _, err := stageOnce(dir, paths, stage); err != nil {
-		log.Warnf("git stage refused the group, retrying each path: %v", err)
-		for _, path := range paths {
-			msg, err := stageOnce(dir, []string{path}, stage)
-			if err != nil {
-				log.Errorf("git stage failed: %v", err)
-				failed = append(failed, gitBatchFailure{Path: path, Error: msg})
-				continue
-			}
-			applied = append(applied, path)
-		}
-	} else {
-		applied = append(applied, paths...)
-	}
-	// Unstaging a tracked file that is gone from disk brings it back from HEAD. A path staged as new is in no
-	// commit, so git fails there and that error is ignored.
-	if !stage {
-		for _, path := range applied {
-			if _, statErr := os.Stat(filepath.Join(dir, path)); !os.IsNotExist(statErr) {
-				continue
-			}
-			_, _ = git.Command("", "-C", dir, "checkout", "HEAD", "--", path).CombinedOutput()
-		}
-	}
-	return applied, failed
-}
-
-// stageActionName is the "action" field both stage endpoints report.
-func stageActionName(stage bool) string {
-	if stage {
-		return "staged"
-	}
-	return "unstaged"
 }
 
 // stageBody reads the body both stage endpoints answer. A false ok means the refusal is already written.
@@ -1339,114 +1183,6 @@ func (h *GitHandler) HandleProjectStagePaths(w http.ResponseWriter, r *http.Requ
 	answerStage(w, project.Path, paths, stage)
 }
 
-// discardFault is what every refused discard answers with; git's own words stay in the log.
-const discardFault = "git discard failed"
-
-// discardPaths reverts each path to HEAD, or removes the ones HEAD never held (docs/git-operations.md →
-// Discard). A git call fails the whole group without naming the path that caused it, so a refused group is
-// retried path by path.
-func discardPaths(dir string, paths []string) ([]string, []gitBatchFailure) {
-	log := logging.For(logging.Managers)
-	inHead, err := headPaths(dir, paths)
-	if err != nil {
-		log.Errorf("git discard could not read HEAD: %v", err)
-		// With HEAD unreadable nothing can be told a revert from a removal, so no path is touched.
-		failed := make([]gitBatchFailure, 0, len(paths))
-		for _, path := range paths {
-			failed = append(failed, gitBatchFailure{Path: path, Error: discardFault})
-		}
-		return nil, failed
-	}
-	var revert, remove []string
-	for _, path := range paths {
-		if inHead[path] {
-			revert = append(revert, path)
-		} else {
-			remove = append(remove, path)
-		}
-	}
-	err = discardGrouped(dir, revert, remove)
-	if err == nil {
-		return paths, nil
-	}
-	log.Warnf("git discard refused the group, retrying each path: %v", err)
-	var applied []string
-	var failed []gitBatchFailure
-	for _, path := range paths {
-		if err := discardOne(dir, path, inHead[path]); err != nil {
-			log.Errorf("git discard failed: %v", err)
-			failed = append(failed, gitBatchFailure{Path: path, Error: discardFault})
-			continue
-		}
-		applied = append(applied, path)
-	}
-	return applied, failed
-}
-
-// discardOne is a group of one: the per-path retry of whatever discardGrouped refused.
-func discardOne(dir, path string, inHead bool) error {
-	if inHead {
-		return discardGrouped(dir, []string{path}, nil)
-	}
-	return discardGrouped(dir, nil, []string{path})
-}
-
-// discardGrouped reverts the inHead paths with `checkout HEAD`, which writes the index along with the
-// worktree, so the staged half of an edit goes too. The rest are removed by `reset -q HEAD` (a file staged as
-// new leaves the index here) and then `clean -f -q`.
-func discardGrouped(dir string, inHead, notInHead []string) error {
-	if len(inHead) > 0 {
-		if out, err := git.Command("", append([]string{"-C", dir, "checkout", "HEAD", "--"}, inHead...)...).CombinedOutput(); err != nil {
-			return gitStepError("git checkout", err, out)
-		}
-	}
-	if len(notInHead) == 0 {
-		return nil
-	}
-	// clean rather than deleting the path: it leaves ignored files alone, and a folder another repository
-	// owns is not this one's to delete.
-	for _, step := range [][]string{{"reset", "-q", "HEAD", "--"}, {"clean", "-f", "-q", "--"}} {
-		argv := append([]string{"-C", dir}, step...)
-		if out, err := git.Command("", append(argv, notInHead...)...).CombinedOutput(); err != nil {
-			return gitStepError("git "+step[0], err, out)
-		}
-	}
-	return nil
-}
-
-// headPaths reports which of the paths HEAD holds, which is what decides a revert from a removal; the index
-// cannot answer it, because a staged deletion holds no entry there. `-z` keeps the names comparable: ls-tree
-// quotes a path outside ASCII, and a quoted name never equals the path that was asked for.
-func headPaths(dir string, paths []string) (map[string]bool, error) {
-	// An unborn HEAD fails this with exit 1, which is an answer rather than a fault.
-	if _, err := git.Command("", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD").Output(); err != nil {
-		if code, ok := git.GitExitCode(err); ok && code == 1 {
-			return map[string]bool{}, nil
-		}
-		return nil, gitStepError("git rev-parse", err, nil)
-	}
-	out, err := git.Command("", append([]string{"-C", dir, "ls-tree", "-z", "--name-only", "HEAD", "--"}, paths...)...).Output()
-	if err != nil {
-		return nil, gitStepError("git ls-tree", err, nil)
-	}
-	inHead := make(map[string]bool, len(paths))
-	for name := range strings.SplitSeq(string(out), "\x00") {
-		if name != "" {
-			inHead[name] = true
-		}
-	}
-	return inHead, nil
-}
-
-// gitStepError names the failed git step and carries git's own words for the log; the response never
-// repeats them.
-func gitStepError(step string, err error, out []byte) error {
-	if len(out) == 0 {
-		return fmt.Errorf("%s: %w", step, err)
-	}
-	return fmt.Errorf("%s: %w: %s", step, err, strings.TrimSpace(string(out)))
-}
-
 // HandleProjectDiscardPaths reverts every named file in the project repo to HEAD, removing the ones HEAD
 // does not hold.
 // Body: {"paths": ["file.c", "other.c"]}
@@ -1495,13 +1231,6 @@ var (
 	revertRefusalShape = &revertRefusal{http.StatusBadRequest, "Only a modified file can be reverted one change at a time."}
 	revertRefusalSize  = &revertRefusal{http.StatusBadRequest, "That change is too large to revert at once. Revert the file instead."}
 )
-
-// revertAnswer is a batch answer plus the token a revert's Undo is held under. An empty token means no Undo
-// is offered, and the revert stands on its own.
-type revertAnswer struct {
-	gitBatchAnswer
-	UndoToken string `json:"undo_token,omitempty"`
-}
 
 // answerRevert reports one reverted path. A revert is all of one file or none, so a 200 carries one applied
 // path and no failures: a refusal is a status, not a partial success.
@@ -1613,67 +1342,4 @@ func (h *GitHandler) HandleProjectRevertBlocksUndo(w http.ResponseWriter, r *htt
 	}
 	h.revertUndo.spend(req.Token)
 	answerRevert(w, "undone", entry.path, "")
-}
-
-// HandleProjectCommit commits staged changes in the project repo.
-// Body: {"message": "commit message"}
-func (h *GitHandler) HandleProjectCommit(w http.ResponseWriter, r *http.Request) {
-	projectID := r.PathValue("projectID")
-	project, ok := resolveProject(w, r, h.store)
-	if !ok {
-		return
-	}
-	var req struct {
-		Message string `json:"message"`
-	}
-	if !httputil.DecodeJSON(w, r, &req) {
-		return
-	}
-	if req.Message == "" {
-		httputil.JSONError(w, http.StatusBadRequest, "message required")
-		return
-	}
-	defer h.lockProject(projectID)()
-	cmd := git.Command("", "-C", project.Path, "diff", "--cached", "--quiet")
-	if err := cmd.Run(); err == nil {
-		// Exit 0 is the refusal: nothing is staged.
-		httputil.JSONError(w, http.StatusBadRequest, "no staged changes to commit")
-		return
-	}
-	// The identity goes on the command line and into the child's environment, because a checkout with
-	// no user.name of its own has nothing else to commit under and would be refused.
-	cmd = git.CommandWithIdentity("", git.ProjectIdentity(project.GitAuthorName, project.GitAuthorEmail),
-		"-C", project.Path, "commit", "-m", req.Message)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		logging.For(logging.Managers).Errorf("git commit failed: %v: %s", err, out)
-		httputil.JSONError(w, http.StatusInternalServerError, "git commit failed")
-		return
-	}
-	httputil.JSONResponse(w, http.StatusOK, map[string]string{"status": "committed"})
-}
-
-// HandleTaskLog returns a task's commit log, in the same shape as the project log. The branch defaults
-// to the task's own.
-func (h *GitHandler) HandleTaskLog(w http.ResponseWriter, r *http.Request) {
-	task, ok := resolveTask(w, r, h.store)
-	if !ok {
-		return
-	}
-
-	worktreePath, ok := resolveWorktree(w, r, h.worktreeMgr)
-	if !ok {
-		return
-	}
-
-	branch, ok := refParam(w, r, "branch", task.Branch)
-	if !ok {
-		return
-	}
-	if branch == "" {
-		branch = "HEAD"
-	}
-
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	h.writeFullGitLog(w, worktreePath, branch, "", limit, offset)
 }

@@ -33,24 +33,10 @@ func setupForkWithCheckpoint(t *testing.T, s *Server, name string) forkFixture {
 	}
 	initGitRepo(t, tmpDir)
 
-	projID := mustJSON[map[string]any](t, testResponseAuth(t, s, testRequest("POST", "/api/projects",
-		map[string]any{"name": name, "path": tmpDir})).Body)["id"].(string)
-	taskID := mustJSON[map[string]any](t, testResponseAuth(t, s, testRequest("POST", "/api/projects/"+projID+"/tasks",
-		map[string]any{"prompt": "count with me"})).Body)["id"].(string)
+	projID := createProjectRow(t, s, name, tmpDir)
+	taskID := createTestTask(t, s, projID, "count with me")
 
-	wt, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
-	task, err := s.store.GetTask(projID, taskID)
-	if err != nil {
-		t.Fatalf("get task: %v", err)
-	}
-	task.Branch = "task/" + taskID
-	task.BaseRef = "master"
-	if err := s.store.UpdateTask(task); err != nil {
-		t.Fatalf("update task: %v", err)
-	}
+	wt := startTaskWorktree(t, s, projID, taskID)
 
 	threads := mustJSON[[]map[string]any](t, testResponseAuth(t, s,
 		testRequest("GET", "/api/projects/"+projID+"/tasks/"+taskID+"/threads", nil)).Body)

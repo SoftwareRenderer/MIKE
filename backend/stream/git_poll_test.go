@@ -7,7 +7,6 @@ package stream
 // directories, is pinned deterministically in branch_watcher_watch_test.go.
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -45,10 +44,7 @@ func TestBranchWatcherLifecycle(t *testing.T) {
 
 	// Writing .git/HEAD is how a branch switch arrives.
 	headPath := filepath.Join(repoDir, ".git", "HEAD")
-	err = os.WriteFile(headPath, []byte("ref: refs/heads/feature-test\n"), 0o644)
-	if err != nil {
-		t.Fatalf("write HEAD: %v", err)
-	}
+	writeTestFile(t, headPath, "ref: refs/heads/feature-test\n")
 
 	timeout := time.After(2 * time.Second)
 	detected := false
@@ -83,7 +79,7 @@ func TestBranchWatcherLifecycle(t *testing.T) {
 func TestBranchWatcherHandlesNonGitDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	nonGitDir := filepath.Join(tmpDir, "not-a-repo")
-	os.MkdirAll(nonGitDir, 0o755)
+	mkdirTestTree(t, nonGitDir)
 
 	var mu sync.Mutex
 	var broadcastCount int
@@ -149,10 +145,7 @@ func TestBranchWatcherDetectsDetachedHEAD(t *testing.T) {
 
 	// A raw SHA in .git/HEAD is a detached HEAD.
 	headPath := filepath.Join(repoDir, ".git", "HEAD")
-	err = os.WriteFile(headPath, []byte(fullSHA+"\n"), 0o644)
-	if err != nil {
-		t.Fatalf("write detached HEAD: %v", err)
-	}
+	writeTestFile(t, headPath, fullSHA+"\n")
 
 	timeout := time.After(2 * time.Second)
 	detected := false
@@ -205,10 +198,7 @@ func TestBranchWatcherDuplicateEvents(t *testing.T) {
 
 	headPath := filepath.Join(repoDir, ".git", "HEAD")
 	for range 3 {
-		err = os.WriteFile(headPath, []byte("ref: refs/heads/same-branch\n"), 0o644)
-		if err != nil {
-			t.Fatalf("write HEAD: %v", err)
-		}
+		writeTestFile(t, headPath, "ref: refs/heads/same-branch\n")
 		time.Sleep(50 * time.Millisecond)
 	}
 

@@ -5,7 +5,13 @@ package server
 // These cases cover the shapes that grammar answers.
 
 import (
+	"encoding/json/v2"
+	"net/http"
+	"path/filepath"
 	"testing"
+
+	"mike/backend/testutil/testgit"
+	"mike/backend/types"
 )
 
 // diffHeader is the lines every patch below repeats: git writes them before the first hunk.
@@ -142,4 +148,122 @@ index 1234567..89abcde 100644
 			}
 		})
 	}
+}
+
+func TestHandleFSReadGutterMarkers(t *testing.T) {
+	s := testServer(t)
+
+	tmpDir := t.TempDir()
+	project := &types.Project{
+		ID:   "test-project-gutter",
+		Name: "Gutter Test Project",
+		Path: tmpDir,
+	}
+	if err := s.store.CreateProject(project); err != nil {
+		t.Fatal(err)
+	}
+
+	testgit.Git(t, tmpDir, "init")
+	testgit.Git(t, tmpDir, "config", "user.email", "test@test.com")
+	testgit.Git(t, tmpDir, "config", "user.name", "Test")
+
+	originalContent := "line1\nline2\nline3\nline4\nline5\n"
+	testFile := filepath.Join(tmpDir, "test.txt")
+	writeTestFile(t, testFile, originalContent)
+	testgit.Git(t, tmpDir, "add", "test.txt")
+	testgit.Git(t, tmpDir, "commit", "-m", "initial")
+
+	cookie, csrfToken := loginTestCSRF(t, s)
+
+	t.Run("modified file returns gutter markers", func(t *testing.T) {
+		modifiedContent := "line1\nline2-changed\nline3\nline5\nline6-new\n"
+		writeTestFile(t, testFile, modifiedContent)
+
+		req := testRequest(http.MethodGet, "/api/fs/read?path=test.txt&project=test-project-gutter", nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+
+		var resp fsReadResponse
+		if err := json.UnmarshalRead(rr.Body, &resp); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if resp.GutterMarkers == nil {
+			t.Fatal("expected gutter markers, got nil")
+		}
+
+		if markers, ok := resp.GutterMarkers[2]; !ok || len(markers) == 0 {
+			t.Errorf("expected marker on line 2, got %v", resp.GutterMarkers)
+		} else if markers[0] != "modified" {
+			t.Errorf("expected 'modified' on line 2, got %v", markers)
+		}
+
+		// Line 4 was deleted, so its "removed" marker sits on line 3, before the gap.
+		if markers, ok := resp.GutterMarkers[5]; !ok || len(markers) == 0 {
+			t.Errorf("expected marker on line 5 (added), got %v", resp.GutterMarkers)
+		} else if markers[0] != "added" {
+			t.Errorf("expected 'added' on line 5, got %v", markers)
+		}
+	})
+
+	t.Run("unmodified file returns no markers", func(t *testing.T) {
+		writeTestFile(t, testFile, originalContent)
+
+		req := testRequest(http.MethodGet, "/api/fs/read?path=test.txt&project=test-project-gutter", nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+
+		var resp fsReadResponse
+		if err := json.UnmarshalRead(rr.Body, &resp); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if resp.GutterMarkers != nil {
+			t.Errorf("expected no markers for unmodified file, got %v", resp.GutterMarkers)
+		}
+	})
+
+	t.Run("untracked file returns no markers", func(t *testing.T) {
+		untrackedFile := filepath.Join(tmpDir, "untracked.txt")
+		writeTestFile(t, untrackedFile, "new content\n")
+
+		req := testRequest(http.MethodGet, "/api/fs/read?path=untracked.txt&project=test-project-gutter", nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+
+		var resp fsReadResponse
+		if err := json.UnmarshalRead(rr.Body, &resp); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if resp.GutterMarkers != nil {
+			t.Errorf("expected no markers for untracked file, got %v", resp.GutterMarkers)
+		}
+	})
+
+	t.Run("ref parameter returns no gutter markers", func(t *testing.T) {
+		req := testRequest(http.MethodGet, "/api/fs/read?path=test.txt&project=test-project-gutter&ref=HEAD", nil)
+		withAuthCSRF(req, cookie, csrfToken)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+
+		var resp fsReadResponse
+		if err := json.UnmarshalRead(rr.Body, &resp); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if resp.Content != originalContent {
+			t.Errorf("expected original content, got %q", resp.Content)
+		}
+		if resp.GutterMarkers != nil {
+			t.Errorf("expected no markers with ref param, got %v", resp.GutterMarkers)
+		}
+	})
 }

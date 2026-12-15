@@ -16,6 +16,23 @@ import (
 	"mike/backend/types"
 )
 
+// writeTestFile puts bytes where a test needs them and answers the failure. A write that failed leaves the
+// tree the test believes it owns, and every assertion after it reads a file nobody wrote.
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// mkdirTestTree creates the directory a test plants files in.
+func mkdirTestTree(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("create %s: %v", path, err)
+	}
+}
+
 // watcherFixture is one project on one committed repository, with nowhere to put worktrees until the
 // test asks for one.
 type watcherFixture struct {

@@ -1,9 +1,5 @@
 package api
 
-// The Undo beside a reverted change parks nothing in git: no stash entry, no checkpoint ref, no file under
-// data/. What it needs to put back is the patch text the revert cut, so that is what is kept — in this
-// process, under a token. A revert nobody undoes leaves nothing behind; a restart loses the open offers.
-
 import (
 	"crypto/rand"
 	"encoding/hex"
@@ -12,6 +8,10 @@ import (
 
 	"mike/pkg/logging"
 )
+
+// The Undo beside a reverted change parks nothing in git: no stash entry, no checkpoint ref, no file under
+// data/. What it needs to put back is the patch text the revert cut, so that is what is kept — in this
+// process, under a token. A revert nobody undoes leaves nothing behind; a restart loses the open offers.
 
 const (
 	// revertUndoTTL outlives the toast that offers the Undo by a wide margin, so an offer cannot expire

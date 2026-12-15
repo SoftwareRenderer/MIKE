@@ -412,10 +412,7 @@ func TestFSUploadIntoTaskWorktree(t *testing.T) {
 	testgit.Git(t, repo, "commit", "-m", "seed")
 
 	taskID := createTestTask(t, s, projID, "upload task")
-	worktreePath, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	worktreePath := addTaskWorktree(t, s, projID, taskID)
 
 	rr := uploadFile(t, s, uploadArgs{projectID: projID, taskID: taskID, dir: worktreePath, relpath: "fixtures/dropped.json", filename: "dropped.json", content: []byte(`{"a":1}`)})
 	if rr.Code != http.StatusOK {

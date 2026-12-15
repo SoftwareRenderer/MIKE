@@ -38,25 +38,10 @@ func newWorktreeLockFixture(t *testing.T, name string) worktreeLockFixture {
 	initGitRepo(t, tmpDir)
 	base := strings.TrimSpace(testgit.GitOutput(t, tmpDir, "rev-parse", "HEAD"))
 
-	projID := mustJSON[map[string]any](t, testResponseAuth(t, s, testRequest("POST", "/api/projects",
-		map[string]any{"name": name, "path": tmpDir})).Body)["id"].(string)
-	taskID := mustJSON[map[string]any](t, testResponseAuth(t, s, testRequest("POST",
-		"/api/projects/"+projID+"/tasks", map[string]any{"prompt": "keep or lose"})).Body)["id"].(string)
+	projID := createProjectRow(t, s, name, tmpDir)
+	taskID := createTestTask(t, s, projID, "keep or lose")
 
-	wt, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
-	task, err := s.store.GetTask(projID, taskID)
-	if err != nil {
-		t.Fatalf("get task: %v", err)
-	}
-	task.Branch = "task/" + taskID
-	task.BaseRef = "master"
-	task.BaseCommit = base
-	if err := s.store.UpdateTask(task); err != nil {
-		t.Fatalf("update task: %v", err)
-	}
+	wt := startTaskWorktreeAt(t, s, projID, taskID, base)
 	file := filepath.Join(wt, "keep-or-lose.txt")
 	if err := os.WriteFile(file, []byte("still here\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)

@@ -31,6 +31,17 @@ func NewSSE(w http.ResponseWriter) (s *SSE, ok bool) {
 	return &SSE{w: w, flusher: flusher}, true
 }
 
+// StartSSE is NewSSE plus the refusal every stream route gives a non-flushable writer: the status
+// and the sentence live here so a call site does not repeat them. A route that answers
+// differently — one that owes a typed frame first — uses NewSSE.
+func StartSSE(w http.ResponseWriter) (*SSE, bool) {
+	sse, ok := NewSSE(w)
+	if !ok {
+		JSONError(w, http.StatusInternalServerError, "streaming not supported")
+	}
+	return sse, ok
+}
+
 // Data writes a single frame with the given payload. A write error usually means the
 // client has disconnected.
 func (s *SSE) Data(payload string) error {

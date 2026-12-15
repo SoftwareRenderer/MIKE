@@ -90,10 +90,7 @@ func TestThreadDeleteThatCannotSwitchTheActiveThreadAnswersAFault(t *testing.T) 
 	projID := createTestProject(t, s)
 	taskID := createTestTask(t, s, projID, "count to 10")
 
-	wt, _, err := s.executor.WorktreeMgr().CreateWorktree(projID, taskID, "task/"+taskID, "HEAD")
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	wt := addTaskWorktree(t, s, projID, taskID)
 	task, err := s.store.GetTask(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
