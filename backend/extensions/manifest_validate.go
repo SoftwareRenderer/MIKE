@@ -3,12 +3,10 @@ package extensions
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
-	"mike/backend/fsutil"
-	"mike/backend/prompts"
-	"mike/pkg/sandboxruntime"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +14,10 @@ import (
 	"strings"
 	"text/template"
 	"unicode/utf8"
+
+	"mike/backend/fsutil"
+	"mike/backend/prompts"
+	"mike/pkg/sandboxruntime"
 )
 
 // Manifest validation refuses a malformed syntax profile or a duplicated file type at install,
@@ -28,7 +30,7 @@ func (c *LSPConfig) Validate() error {
 		return nil
 	}
 	if len(c.FileTypes) == 0 {
-		return fmt.Errorf("capabilities.lsp.file_types must declare at least one file type")
+		return errors.New("capabilities.lsp.file_types must declare at least one file type")
 	}
 
 	seen := map[string]bool{}
@@ -105,7 +107,7 @@ func (d *DependencyCache) Validate() error {
 		return nil
 	}
 	if strings.TrimSpace(d.ContainerPath) == "" {
-		return fmt.Errorf("container_path is required (where this server reads its dependencies from)")
+		return errors.New("container_path is required (where this server reads its dependencies from)")
 	}
 	if err := sandboxruntime.ValidateContainerPath(d.ContainerPath); err != nil {
 		return err
@@ -131,7 +133,7 @@ func validateReloadFiles(files []string) error {
 	for _, f := range files {
 		trimmed := strings.TrimSpace(f)
 		if trimmed == "" {
-			return fmt.Errorf("an entry is blank")
+			return errors.New("an entry is blank")
 		}
 		if strings.HasPrefix(trimmed, "/") {
 			return fmt.Errorf("%q is absolute — these are workspace-relative paths", trimmed)
@@ -155,11 +157,11 @@ func (g *EnvironmentGate) Validate() error {
 		return nil
 	}
 	if _, ok := g.Check.Argv(); !ok {
-		return fmt.Errorf("check.command is empty — declare the command that answers whether this server can resolve the workspace, or omit environment entirely")
+		return errors.New("check.command is empty — declare the command that answers whether this server can resolve the workspace, or omit environment entirely")
 	}
 	for _, code := range g.SuppressCodes {
 		if strings.TrimSpace(code) == "" {
-			return fmt.Errorf("suppress_codes contains a blank entry")
+			return errors.New("suppress_codes contains a blank entry")
 		}
 	}
 	return nil
@@ -177,7 +179,7 @@ func (s SyntaxSpec) declaresNames() bool {
 func (s SyntaxSpec) Validate() error {
 	if s.LineComment == "" && len(s.LineComments) == 0 && s.BlockComment == nil && len(s.Strings) == 0 && len(s.Pairs) == 0 &&
 		len(s.Keywords) == 0 && len(s.Types) == 0 && len(s.Constants) == 0 && len(s.Builtins) == 0 && !s.Numbers && !s.declaresNames() {
-		return fmt.Errorf("declares nothing to tokenize — at least one of line_comment, block_comment, strings, pairs, keywords, types, constants, builtins, numbers, capitalized_types or call_as_function is required")
+		return errors.New("declares nothing to tokenize — at least one of line_comment, block_comment, strings, pairs, keywords, types, constants, builtins, numbers, capitalized_types or call_as_function is required")
 	}
 	for i, marker := range s.LineComments {
 		if strings.TrimSpace(marker) == "" {
@@ -322,7 +324,7 @@ func (c *UIConfig) Validate() error {
 // against the index — mean the same thing on both sides.
 func validateLocale(locale string) error {
 	if strings.TrimSpace(locale) == "" {
-		return fmt.Errorf("capabilities.i18n.locale is required — a bare language subtag such as \"zh\", \"fr\" or \"ko\"")
+		return errors.New("capabilities.i18n.locale is required — a bare language subtag such as \"zh\", \"fr\" or \"ko\"")
 	}
 	if langSubtag.MatchString(locale) {
 		return nil

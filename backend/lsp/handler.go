@@ -27,28 +27,29 @@ import (
 	"mike/pkg/logging"
 )
 
-// JSONRPCMessage is the routing view of a JSON-RPC 2.0 message. Only id, method,
+// jsonRPCMessage is the routing view of a JSON-RPC 2.0 message. Only id, method,
 // result, and error are read; others are forwarded unchanged.
-type JSONRPCMessage struct {
+type jsonRPCMessage struct {
 	ID     *jsontext.Value `json:"id,omitzero"`
 	Method string          `json:"method,omitempty"`
 	Result jsontext.Value  `json:"result,omitempty"`
-	Error  *RPCError       `json:"error,omitzero"`
+	Error  *rpcError       `json:"error,omitzero"`
 }
 
-// RPCError is a JSON-RPC error object. The code is read because one refusal is a contract the browser acts
+// rpcError is a JSON-RPC error object. The code is read because one refusal is a contract the browser acts
 // on, not a sentence it only shows: see serverGoneCode.
-type RPCError struct {
+type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
 
-type SubscribeParams struct {
+type subscribeParams struct {
 	Workspace string `json:"workspace"`
 	File      string `json:"file"`
 }
 
-// The handler's bounds are counts, not deadlines: nothing here waits on a language server.
+// The handler's bounds are counts, not deadlines: nothing here waits on a language server. They are the
+// ceilings docs/lsp-transport.md and docs/api-contract.md list.
 const (
 	// DefaultMaxSessions bounds live /api/lsp sockets.
 	DefaultMaxSessions = 64
@@ -281,8 +282,9 @@ type workspaceState struct {
 	closed bool
 }
 
-// writeJob is a message waiting for the server's stdin, with the context needed to answer a failure.
-// clientReqID is empty for a notification.
+// writeJob is a message waiting for the server's stdin. ctx is the enqueuing caller's, kept with the
+// request so the writer answers the caller that made it rather than the queue; clientReqID is empty for a
+// notification.
 type writeJob struct {
 	ctx          context.Context
 	msg          jsontext.Value
@@ -429,7 +431,9 @@ func (ws *workspaceState) seedInit(reply jsontext.Value) {
 	ws.initResponse = reply
 }
 
-// initDecision is the result of an initialize request check.
+// initDecision is the result of an initialize request check. decideInitialize answers one of these four
+// for every request, so a caller has no unknown value to handle — which is why its switch needs no
+// default.
 type initDecision int
 
 const (
@@ -467,7 +471,7 @@ func (ws *workspaceState) decideInitialize(session *ClientSession, clientReqID s
 // result with no capabilities, or an unreadable frame. Whoever queued is always answered here. Left
 // waiting, they would sit behind a pendingInitialize that no later request clears.
 func (ws *workspaceState) cacheInitResponse(serverMsg jsontext.Value) (queued []*queuedInit, refusal string) {
-	var rpc JSONRPCMessage
+	var rpc jsonRPCMessage
 	var result struct {
 		Capabilities jsontext.Value `json:"capabilities"`
 	}
@@ -493,7 +497,7 @@ func (ws *workspaceState) cacheInitResponse(serverMsg jsontext.Value) (queued []
 
 // initRefusalSentence is what everyone waiting on a failed initialize is told. The server's own words are
 // used when it sent them; a frame that is no answer gets MIKE's sentence and its cause goes to the log.
-func initRefusalSentence(rpc JSONRPCMessage) string {
+func initRefusalSentence(rpc jsonRPCMessage) string {
 	if rpc.Error != nil {
 		if message := strings.TrimSpace(rpc.Error.Message); message != "" {
 			return message
@@ -832,7 +836,7 @@ func (h *LSPHandler) handleClientMessage(ctx context.Context, session *ClientSes
 
 	channelID, workspace, lang, file, stripped := extractHints(msg)
 
-	var rpc JSONRPCMessage
+	var rpc jsonRPCMessage
 	if err := json.Unmarshal(stripped, &rpc); err != nil {
 		logging.For(logging.LSP).Warnf("client %d: invalid JSON: %v", session.clientID, err)
 		return
@@ -1006,7 +1010,7 @@ func (h *LSPHandler) reattach(ctx context.Context, ws *workspaceState, workspace
 func (h *LSPHandler) handleSubscription(ctx context.Context, session *ClientSession, msg jsontext.Value) {
 	var sub struct {
 		ChannelID int64           `json:"_ch"`
-		Params    SubscribeParams `json:"params"`
+		Params    subscribeParams `json:"params"`
 	}
 	if err := json.Unmarshal(msg, &sub); err != nil {
 		logging.For(logging.LSP).Warnf("client %d: invalid subscribe message: %v", session.clientID, err)
@@ -1465,7 +1469,7 @@ func (h *LSPHandler) forwardRaw(ctx context.Context, session *ClientSession, msg
 // routeServerMessage sends a message from a language server to the client that needs it: an answer goes
 // by its id to one session, a notification to every session holding the workspace that produced it.
 func (h *LSPHandler) routeServerMessage(serverMsg ServerMessage) {
-	var rpc JSONRPCMessage
+	var rpc jsonRPCMessage
 	if err := json.Unmarshal(serverMsg.Msg, &rpc); err != nil {
 		logging.For(logging.LSP).Warnf("invalid server message: %v", err)
 		return

@@ -461,7 +461,7 @@ func (m *ExtensionLSPManager) startSession(ctx context.Context, ext *extensions.
 		if notice := m.containerDeathError(ctx, client.extensionID); notice != nil {
 			return nil, notice
 		}
-		return nil, fmt.Errorf("start LSP server in sandbox: the language server exited before it was put to work")
+		return nil, errors.New("start LSP server in sandbox: the language server exited before it was put to work")
 	}
 	stale, joined := m.installConnection(workspaceKey, client, refs)
 	if joined != nil {
@@ -745,8 +745,9 @@ func (m *ExtensionLSPManager) ensureSandbox(ext *extensions.Extension, workspace
 			return nil
 		} else {
 			logging.For(logging.LSP).Infof("sandbox %s: %s — recreating", ext.ID, why)
-			_ = m.extSandbox.Stop(ext.ID)
 		}
+		// A sandbox podman will not stop is answered by the create below, which cannot make a second one
+		// under the same name.
 		_ = m.extSandbox.Stop(ext.ID)
 	}
 
@@ -964,7 +965,7 @@ func (m *ExtensionLSPManager) collectProjectMounts(workspacePath string) map[str
 // main project directory.
 func (m *ExtensionLSPManager) findProjectForWorkspace(workspacePath string) (*types.Project, error) {
 	if m.projects == nil {
-		return nil, fmt.Errorf("no project store")
+		return nil, errors.New("no project store")
 	}
 	projects, err := m.projects.ListProjects()
 	if err != nil {
@@ -1114,7 +1115,7 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 		return nil, fmt.Errorf("LSP request failed: %w", err)
 	}
 	if len(response) == 0 {
-		return nil, fmt.Errorf("empty LSP response")
+		return nil, errors.New("empty LSP response")
 	}
 	// The bridge hands back one frame, and a frame of the server's own choosing is not this call's
 	// answer. It is answered rather than swallowed, then reported: the caller's answer is gone.
@@ -1270,6 +1271,7 @@ func (m *ExtensionLSPManager) lspInitialize(ctx context.Context, sc *sandboxClie
 		"params":  map[string]any{},
 	}
 	notifyBytes, _ := json.Marshal(notify)
+	// A write that fails means the connection is already gone, and the next request retires it.
 	_ = sc.bridgeClient.LSPWrite(ctx, notifyBytes)
 
 	return nil

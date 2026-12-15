@@ -81,5 +81,3 @@ func BuildSystemPrompt(worktreePath, cwd, summary string, skillRoots []prompts.S
 	}
 	return result
 }
-
-var _ = types.ChatMessage{}

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"mike/backend/types"
-
 	"github.com/coder/websocket"
+
+	"mike/backend/types"
 )
 
 // deafManager stands in for a language server that accepts every request and answers none. A send
