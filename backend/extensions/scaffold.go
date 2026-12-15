@@ -6,6 +6,7 @@ package extensions
 // embeds it — so this package never reaches for the source tree.
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -33,7 +34,7 @@ func (h *ExtensionHandler) SetAuthoringBundle(bundle fs.FS) { h.authoring = bund
 func (h *ExtensionHandler) ScaffoldDevRepo(name string) (dir string, files []string, err error) {
 	bundle := h.authoring
 	if bundle == nil {
-		return "", nil, fmt.Errorf("this build carries no authoring bundle, so no extension can be created")
+		return "", nil, errors.New("this build carries no authoring bundle, so no extension can be created")
 	}
 	slug, err := DevSlug(name)
 	if err != nil {
@@ -122,7 +123,7 @@ func writeBundle(bundle fs.FS, dst, name string) ([]string, error) {
 		return nil, err
 	}
 	if len(written) == 0 {
-		return nil, fmt.Errorf("the authoring bundle holds no files")
+		return nil, errors.New("the authoring bundle holds no files")
 	}
 	return written, nil
 }

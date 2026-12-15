@@ -238,10 +238,10 @@ func (c *testClient) receive(t *testing.T) jsontext.Value {
 }
 
 // receiveJSON reads one message and unmarshals it as JSON-RPC.
-func (c *testClient) receiveJSON(t *testing.T) JSONRPCMessage {
+func (c *testClient) receiveJSON(t *testing.T) jsonRPCMessage {
 	t.Helper()
 	data := c.receive(t)
-	var msg JSONRPCMessage
+	var msg jsonRPCMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
 		t.Fatalf("unmarshal error: %v, data: %s", err, data)
 	}
@@ -547,11 +547,11 @@ func awaitSentMethodID(t *testing.T, mgr *mockProcessManager, method string) any
 
 // receiveResponseFor reads until the client gets a response, because $/lspReady may arrive on either side
 // of it, and fails when the response is not the client's own id and channel, or carries no result.
-func receiveResponseFor(t *testing.T, c *testClient, wantID string, wantCh int64) JSONRPCMessage {
+func receiveResponseFor(t *testing.T, c *testClient, wantID string, wantCh int64) jsonRPCMessage {
 	t.Helper()
 	for range 4 {
 		data := c.receive(t)
-		var msg JSONRPCMessage
+		var msg jsonRPCMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
 			t.Fatalf("unmarshal error: %v, data: %s", err, data)
 		}
@@ -576,7 +576,7 @@ func receiveResponseFor(t *testing.T, c *testClient, wantID string, wantCh int64
 		return msg
 	}
 	t.Fatalf("client %d: no response for id=%s among the first 4 messages", c.channelID, wantID)
-	return JSONRPCMessage{}
+	return jsonRPCMessage{}
 }
 
 func countSentMethods(sent []jsontext.Value, method string) int {

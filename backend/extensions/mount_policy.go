@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,6 +43,7 @@ func newMountPolicyWithReadOnly(roots, readOnlyRoots []string) *MountPolicy {
 	return &MountPolicy{roots: fsutil.NormalizeRoots(roots), readOnlyRoots: fsutil.NormalizeRoots(readOnlyRoots)}
 }
 
+// Roots are the host directories this policy may bind, copied so a caller cannot append to them.
 func (p *MountPolicy) Roots() []string {
 	if p == nil {
 		return nil
@@ -94,7 +96,7 @@ func (p *MountPolicy) ForceReadOnly(resolved string) bool {
 // binding that path binds wherever the link points.
 func (p *MountPolicy) ValidateHostPath(hostPath string) (string, error) {
 	if hostPath == "" {
-		return "", fmt.Errorf("mount host path is empty")
+		return "", errors.New("mount host path is empty")
 	}
 	if !filepath.IsAbs(hostPath) {
 		return "", fmt.Errorf("mount host path %q is not absolute", hostPath)
@@ -121,6 +123,8 @@ func (p *MountPolicy) withExtraRoots(roots ...string) *MountPolicy {
 	return newMountPolicyWithReadOnly(append(p.Roots(), roots...), p.readOnlyRoots)
 }
 
+// ValidateMount judges both halves of one mount: the container path's grammar, and the host path
+// against the roots this policy was given.
 func (p *MountPolicy) ValidateMount(m types.SandboxMount) error {
 	if err := sandboxruntime.ValidateContainerPath(m.ContainerPath); err != nil {
 		return err
@@ -185,7 +189,7 @@ func ShadowsToolState(containerPath string) bool {
 func ValidateDependencyGrant(hostPath string) (string, error) {
 	trimmed := strings.TrimSpace(hostPath)
 	if trimmed == "" {
-		return "", fmt.Errorf("no directory given")
+		return "", errors.New("no directory given")
 	}
 	if !strings.HasPrefix(trimmed, "/") {
 		return "", fmt.Errorf("%q is not an absolute path — give the full path to the directory", trimmed)
@@ -198,7 +202,7 @@ func ValidateDependencyGrant(hostPath string) (string, error) {
 		return "", err
 	}
 	if resolved == "/" {
-		return "", fmt.Errorf("the filesystem root is not a dependency directory")
+		return "", errors.New("the filesystem root is not a dependency directory")
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
@@ -218,7 +222,7 @@ func ValidateDependencyGrant(hostPath string) (string, error) {
 func ValidateAgentMountGrant(mount types.SandboxMount) (types.SandboxMount, error) {
 	expanded := ExpandHostPath(strings.TrimSpace(mount.HostPath))
 	if expanded == "" {
-		return mount, fmt.Errorf("no directory given")
+		return mount, errors.New("no directory given")
 	}
 	candidate := mount
 	candidate.HostPath = expanded

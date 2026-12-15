@@ -184,7 +184,7 @@ func (s *Service) bridgeTarget() (string, bool) {
 func templateSwap(release, installDir string) ([]swapFile, []string, error) {
 	newOnes, err := filepath.Glob(filepath.Join(release, "prompts", "*.tmpl"))
 	if err != nil || len(newOnes) == 0 {
-		return nil, nil, fmt.Errorf("the release carries no prompt templates")
+		return nil, nil, errors.New("the release carries no prompt templates")
 	}
 	if _, err := os.Stat(filepath.Join(installDir, "prompts")); err != nil {
 		return nil, nil, fmt.Errorf("this install has no prompts directory to update: %w", err)

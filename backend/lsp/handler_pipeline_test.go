@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"mike/backend/types"
-
 	"github.com/coder/websocket"
+
+	"mike/backend/types"
 )
 
 // gateManager stands in for a language server that can be made to take its time with one method.

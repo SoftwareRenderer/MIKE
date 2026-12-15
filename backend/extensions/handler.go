@@ -451,7 +451,7 @@ func (h *ExtensionHandler) HandleUpdate(w http.ResponseWriter, r *http.Request, 
 
 	if ext.IsLSP() && ext.SandboxConfig.MemoryLimit != oldMemoryLimit {
 		if memErr := h.sandbox.ApplyMemoryLimit(id, ext.SandboxConfig.MemoryLimit); memErr != nil {
-			logging.For(logging.Extensions).Infof("ext=%s WARNING: memory limit %dMB not applied to running sandbox: %v", id, ext.SandboxConfig.MemoryLimit, memErr)
+			logging.For(logging.Extensions).Warnf("ext=%s memory limit %dMB not applied to running sandbox: %v", id, ext.SandboxConfig.MemoryLimit, memErr)
 		}
 	}
 
@@ -495,12 +495,18 @@ func (h *ExtensionHandler) HandleDelete(w http.ResponseWriter, r *http.Request, 
 func (h *ExtensionHandler) deleteExtension(id string, ext *Extension) (leftover string, rowErr error) {
 	// No sandbox manager means no container to stop.
 	if h.sandbox != nil {
-		_ = h.sandbox.Destroy(id)
+		if err := h.sandbox.Destroy(id); err != nil {
+			// Reported, not fatal: the row and its files still go, and the leftover is named for the
+			// operator to reclaim.
+			logging.For(logging.Extensions).Warnf("ext=%s container not removed: %v", id, err)
+		}
 	}
 
 	// Scoped storage goes even when the record is already gone, so an extension that vanished halfway
 	// leaves no data behind its name.
-	_ = h.store.StorageDeleteAll(id)
+	if err := h.store.StorageDeleteAll(id); err != nil {
+		logging.For(logging.Extensions).Warnf("ext=%s scoped storage not cleared: %v", id, err)
+	}
 
 	if rowErr = h.store.Delete(id); rowErr != nil {
 		return "", rowErr
@@ -538,6 +544,8 @@ func (h *ExtensionHandler) HandleSetEnabled(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Disabling stops the sandbox. Enabling needs nothing here: an LSP sandbox starts lazily on first use.
+	// A stop that fails is not retried: the row already decides what the operator is offered, and the
+	// container is destroyed when the extension is deleted.
 	if !req.Enabled {
 		_ = h.sandbox.Stop(id)
 	}
@@ -1587,7 +1595,7 @@ func (h *ExtensionHandler) updateImageInBackground(id, name, url string, ackNewD
 			}
 			imageRef = entry.Image
 		} else {
-			fail(fmt.Errorf("extension has no image or dockerfile to update"))
+			fail(errors.New("extension has no image or dockerfile to update"))
 			return
 		}
 	}
@@ -1786,7 +1794,7 @@ func (h *ExtensionHandler) HandleStorage(w http.ResponseWriter, r *http.Request,
 func resolveProxyTemplate(template string, config map[string]any) string {
 	for k, v := range config {
 		placeholder := "{{" + k + "}}"
-		template = strings.ReplaceAll(template, placeholder, fmt.Sprintf("%v", v))
+		template = strings.ReplaceAll(template, placeholder, fmt.Sprint(v))
 	}
 	return template
 }
@@ -1876,7 +1884,7 @@ type ExtensionUpdate struct {
 // through — a mask in a blank field reads as if a secret were set.
 func maskConfig(config map[string]any, schema *ConfigSchema) map[string]any {
 	return mapSensitiveConfig(config, schema, func(key string, v any) (any, bool) {
-		if fmt.Sprintf("%v", v) == "" {
+		if fmt.Sprint(v) == "" {
 			return nil, false
 		}
 		if schema.choiceAnswersPublicly(key, v) {
