@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mike/backend/git"
@@ -60,6 +61,74 @@ func fsListing(t *testing.T, s *Server, projectID, dir string) (bool, map[string
 		rows[e.Name] = fsRow{isDir: e.IsDir, isGitRepo: e.IsGitRepo, ignored: e.Ignored}
 	}
 	return isGitRepo, rows
+}
+
+// TestFSListIsEmptyMatchesTheInitRepoCreateCheck keeps two answers in step. The add-project
+// picker offers its Create button from isEmpty, and the init_repo create must refuse a folder the
+// same ReadDir called non-empty. If they drift, a files-only folder has no working button.
+func TestFSListIsEmptyMatchesTheInitRepoCreateCheck(t *testing.T) {
+	s := testServer(t)
+	cookie, csrf := loginTestCSRF(t, s)
+	// The init_repo create refuses a folder until an identity answers for its first commit.
+	t.Setenv("GIT_AUTHOR_NAME", "MIKE Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@kanban.local")
+
+	base := t.TempDir()
+	filesOnly := filepath.Join(base, "files-only")
+	empty := filepath.Join(base, "empty")
+	for _, d := range []string{filesOnly, empty} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(filesOnly, "README.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Ask the way the picker does: no files=1, so the rows list directories only.
+	listing := func(dir string) (bool, []fsEntry) {
+		t.Helper()
+		req := testRequest(http.MethodGet, "/api/fs?path="+url.QueryEscape(dir), nil)
+		withAuthCSRF(req, cookie, csrf)
+		rr := testResponse(t, s, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET /api/fs %s: %d %s", dir, rr.Code, rr.Body.String())
+		}
+		var body struct {
+			IsEmpty bool      `json:"isEmpty"`
+			Entries []fsEntry `json:"entries"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.IsEmpty, body.Entries
+	}
+
+	filesEmpty, filesRows := listing(filesOnly)
+	if filesEmpty {
+		t.Error("isEmpty = true for a folder holding README.txt: the picker would offer Create Project Here on a folder the create must refuse")
+	}
+	for _, e := range filesRows {
+		if e.Name != ".." {
+			t.Errorf("directories-only listing leaked %q", e.Name)
+		}
+	}
+	if emptyEmpty, _ := listing(empty); !emptyEmpty {
+		t.Error("isEmpty = false for a folder with nothing in it: the picker would hide Create Project Here")
+	}
+
+	initRepo := func(dir string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := testRequest(http.MethodPost, "/api/projects", map[string]any{"path": dir, "init_repo": true})
+		withAuthCSRF(req, cookie, csrf)
+		return testResponse(t, s, req)
+	}
+	if rr := initRepo(filesOnly); rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "is not empty") {
+		t.Errorf("init_repo create on the files-only folder = %d %s, want 400 naming the emptiness refusal", rr.Code, rr.Body.String())
+	}
+	if rr := initRepo(empty); rr.Code != http.StatusCreated {
+		t.Errorf("init_repo create on the empty folder = %d %s, want 201", rr.Code, rr.Body.String())
+	}
 }
 
 // TestFSInitGitRejectsPathOutsideProject keeps POST /api/fs/init-git inside the project and the workspace,

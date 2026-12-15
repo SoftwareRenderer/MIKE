@@ -307,17 +307,27 @@ async function openFile(page: Page, parts: string[]): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.locator('.explorer-btn').click();
     await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 20000 });
-    // Listing AND directory: `.file-browser-list` alone can describe another project's directory. The
-    // explorer takes its path from whatever the app has selected, and `/api/fs` resolves the project from the
-    // path, so a stale selection is refused with 400 "path outside allowed project directory" and no list.
-    const [listed, shownPath] = await Promise.all([
-      page.locator('.file-browser-list').waitFor({ timeout: 10000 }).then(() => true).catch(() => false),
-      page.locator('.file-browser-path-input').waitFor({ timeout: 10000 })
-        .then(() => page.locator('.file-browser-path-input').inputValue())
-        .catch(() => ''),
-    ]);
-    lastPath = shownPath;
-    if (listed && shownPath === TEST_REPO) {
+    // The listing follows the folder the address bar names (docs/link-rows.md → The folder being
+    // browsed), and an arriving explorer restores its saved tabs, so a reopened explorer can name
+    // the last file's folder instead of the root. Committing the path field moves the listing the
+    // way a person's own move does.
+    const pathInput = page.locator('.file-browser-path-input');
+    let shownPath = '';
+    try {
+      await pathInput.waitFor({ timeout: 10000 });
+      await pathInput.fill(TEST_REPO);
+      await pathInput.press('Enter');
+      await expect(pathInput).toHaveValue(TEST_REPO, { timeout: 10000 });
+      // The rows update after the address bar, so the listing may still hold the restored tab's
+      // folder; wait for the row this walk starts from. The field is read again because the
+      // restored tab can claim the address again while the rows update. A stale project selection
+      // never lets the committed root arrive, so these waits time out and the attempt retries.
+      await expect(page.locator('.file-browser-item', { hasText: parts[0] }).first()).toBeVisible({ timeout: 10000 });
+      await expect(pathInput).toHaveValue(TEST_REPO, { timeout: 10000 });
+      shownPath = await pathInput.inputValue();
+    } catch { /* the throw below reports the last value the field held */ }
+    lastPath = shownPath || lastPath;
+    if (shownPath === TEST_REPO) {
       await openParts(page, parts);
       return;
     }

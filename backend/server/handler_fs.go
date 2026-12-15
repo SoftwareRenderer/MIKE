@@ -308,9 +308,13 @@ func (s *Server) handleFS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var result struct {
-		Path      string    `json:"path"`
-		IsGitRepo bool      `json:"isGitRepo"`
-		Entries   []fsEntry `json:"entries"`
+		Path      string `json:"path"`
+		IsGitRepo bool   `json:"isGitRepo"`
+		// IsEmpty is the ReadDir answer before any filter. The rows cannot say whether a folder
+		// holds files when the listing omits them, and the picker's create check in
+		// backend/api/project.go measures the folder the same way.
+		IsEmpty bool      `json:"isEmpty"`
+		Entries []fsEntry `json:"entries"`
 	}
 	result.Path = path
 	result.Entries = []fsEntry{}
@@ -343,6 +347,7 @@ func (s *Server) handleFS(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusNotFound, "directory not found")
 		return
 	}
+	result.IsEmpty = len(entries) == 0
 
 	// One git process for the directory itself answers it for every entry too:
 	// `git rev-parse` walks up the tree, so if this directory is inside a
