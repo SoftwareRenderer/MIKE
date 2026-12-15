@@ -42,19 +42,8 @@ func seedSummary(t *testing.T, s *Store, taskID, threadID, id string, at time.Ti
 	}
 }
 
-func threadAndProject(t *testing.T, s *Store, taskID string) {
-	t.Helper()
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask(taskID, "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
-}
-
 func TestGetTaskMessagesFromSummaryStartsAtTheNewestSummary(t *testing.T) {
-	s := testStore(t)
-	threadAndProject(t, s, "task-1")
+	s := testStoreWithTask(t, "proj-1", "task-1")
 	seedMessages(t, s, "task-1", "thr-1", 0, 6) // 6 turns before the first summary
 	seedSummary(t, s, "task-1", "thr-1", "sum-1", summarySeedBase.Add(6*time.Second))
 	seedMessages(t, s, "task-1", "thr-1", 6, 3)
@@ -110,8 +99,7 @@ func TestGetTaskMessagesFromSummaryCutsOnlyItsOwnScope(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := testStore(t)
-			threadAndProject(t, s, "task-1")
+			s := testStoreWithTask(t, "proj-1", "task-1")
 			want := tc.seed(t, s)
 
 			got, err := s.GetTaskMessagesFromSummary("task-1", tc.thread)

@@ -2,6 +2,7 @@ package types
 
 import (
 	"crypto/rand"
+	"errors"
 	"math/big"
 )
 
@@ -87,4 +88,16 @@ func GenerateTaskID() string {
 // GenerateThreadID returns a human-readable thread ID (e.g., "voice-ash").
 func GenerateThreadID() string {
 	return pickTaskWord() + "-" + pickTaskWord()
+}
+
+// ValidateTaskID refuses a task ID that starts with a hyphen, which would reach git as an option
+// when the ID is used in a branch name.
+func ValidateTaskID(id string) error {
+	if len(id) == 0 {
+		return errors.New("task ID is empty")
+	}
+	if id[0] == '-' {
+		return errors.New("task ID must not start with a hyphen")
+	}
+	return nil
 }

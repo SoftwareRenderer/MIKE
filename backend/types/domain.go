@@ -6,8 +6,6 @@ package types
 
 import (
 	"time"
-
-	"mike/pkg/sandboxruntime"
 )
 
 // Task represents a card on the Kanban board.
@@ -95,247 +93,6 @@ type TaskThread struct {
 	CreatedAt             time.Time  `json:"created_at"`
 }
 
-// Config represents global server configuration.
-type Config struct {
-	WorkspaceDir                  string         `json:"workspace_dir"`
-	DatabasePath                  string         `json:"database_path"`
-	RegistryURL                   string         `json:"registry_url"`
-	Providers                     []Provider     `json:"providers"`
-	WorkerProvider                string         `json:"worker_provider"`
-	WorkerModel                   string         `json:"worker_model"`
-	UtilityProvider               string         `json:"utility_provider"`
-	UtilityModel                  string         `json:"utility_model"`
-	DefaultAutoCommit             *bool          `json:"default_auto_commit"`
-	DefaultAutoMerge              *bool          `json:"default_auto_merge"`
-	DefaultSubtasksAutoMerge      *bool          `json:"default_subtasks_auto_merge"`
-	DefaultOperatingMode          *OperatingMode `json:"default_operating_mode"`
-	DefaultMaxFailedTurns         *int           `json:"default_max_failed_turns,omitzero"`
-	DefaultAutoSummarizeThreshold *int           `json:"default_auto_summarize_threshold,omitzero"`
-	// HideModelBadge hides the model badge on board task cards. Nil = visible (default).
-	HideModelBadge *bool `json:"hide_model_badge,omitzero"`
-	// UpdateCheckEnabled is the operator's answer to "may MIKE ask whether a newer release exists".
-	// Nil means never answered — off, and still owed the first-run question. docs/auto-update.md.
-	UpdateCheckEnabled *bool `json:"update_check_enabled,omitzero"`
-	// RunSiblingsParallel starts all of a parent's startable subtasks at once. Nil = off, which
-	// starts one at a time.
-	RunSiblingsParallel *bool `json:"run_siblings_parallel,omitzero"`
-	// SortOldestFirst puts the least recently moved card at the top of a board column. Nil = off,
-	// which keeps the newest move on top.
-	SortOldestFirst *bool `json:"sort_oldest_first,omitzero"`
-	// AutoMaximizeChatMobile maximizes the task chat while its input holds focus on the mobile
-	// layout. Nil = on (default).
-	AutoMaximizeChatMobile *bool `json:"auto_maximize_chat_mobile,omitzero"`
-	// CollapseReasoning keeps a turn's reasoning text off the wire while it streams; the chat shows its rate
-	// instead. Nil = on (default); a stored false is what streams the text. GetCollapseReasoning and the
-	// chat answer an absent row alike. docs/llm-streaming.md.
-	CollapseReasoning *bool `json:"collapse_reasoning,omitzero"`
-	// FocusOnMessages folds a turn's tool calls and reasoning into one line. It changes only what the chat
-	// draws; every byte still reaches the browser. Nil = on (default). docs/api-contract.md.
-	FocusOnMessages *bool `json:"focus_on_messages,omitzero"`
-	// ReclaimIdleSandbox lets the memory supervisor release the container of a task idle past the
-	// reclaim grace. Nil = off. docs/sandbox-runtime.md.
-	ReclaimIdleSandbox *bool `json:"reclaim_idle_sandbox,omitzero"`
-	// LoopBreaker recovers from a run that reached its consecutive-failed-turn limit instead of stopping
-	// it: cut the failed call and the turns after it, then send "Proceed". Nil = off.
-	LoopBreaker *bool `json:"loop_breaker,omitzero"`
-	// UnpinLLMSlots lets a running task reach its provider without holding one of that provider's
-	// concurrency slots for the whole run; only the per-request gate is left to bound it. Nil = off,
-	// which keeps the slot pinned to the task. backend/exec/task_gate.go.
-	UnpinLLMSlots     *bool              `json:"unpin_llm_slots,omitzero"`
-	KeyboardShortcuts *KeyboardShortcuts `json:"keyboard_shortcuts,omitzero"`
-	// MCPServers is the registered MCP registry with every header value masked: GetConfig hands out no
-	// plaintext secret. The code that dials a server asks for OpenMCPServers instead.
-	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
-}
-
-// KeyboardShortcuts holds the shortcut bindings a person customizes. A nil binding means "use
-// the default"; "" means disabled. Values are normalized: modifiers in fixed order (control,
-// meta, shift, alt) joined with "+" then the key, which may be the pseudo-key "click"
-// ("meta+click").
-type KeyboardShortcuts struct {
-	// CreateTask opens the create-task dialog on the project board.
-	CreateTask *string `json:"create_task,omitzero"`
-	// CreateTaskSubmit creates the task inside the create-task dialog.
-	CreateTaskSubmit *string `json:"create_task_submit,omitzero"`
-	// OpenTerminal opens the terminal panel on pages with a terminal button.
-	OpenTerminal *string `json:"open_terminal,omitzero"`
-	// StartTask starts the task in the task view while the Start Task button is shown.
-	StartTask *string `json:"start_task,omitzero"`
-	// ToggleFullscreen maximizes or minimizes the focused area (chat, diff, file editor, terminal
-	// panel) in the task view / explorer views.
-	ToggleFullscreen *string `json:"toggle_fullscreen,omitzero"`
-	// MultiSelectClick is the modifier+click combo that toggles task-card multi-select (e.g.
-	// "meta+click"). Other modifier clicks on a card are left to the browser, which opens the
-	// card's link in a new tab or window.
-	MultiSelectClick *string `json:"multi_select_click,omitzero"`
-	// HideHints hides the keycap hints on shortcut buttons (tooltips stay).
-	HideHints *bool `json:"hide_hints,omitzero"`
-}
-
-// Empty reports whether no binding is set at all, which is how "all defaults" reaches the API: a
-// caller drops the whole object rather than answering an empty one. A binding counts by presence, not
-// by value — HideHints=false is a preference someone chose. TestKeyboardShortcutsEmptyCoversEveryField
-// fails when a field joins the struct and is left out here. A nil receiver is empty.
-func (k *KeyboardShortcuts) Empty() bool {
-	if k == nil {
-		return true
-	}
-	return k.CreateTask == nil && k.CreateTaskSubmit == nil && k.OpenTerminal == nil &&
-		k.StartTask == nil && k.ToggleFullscreen == nil && k.MultiSelectClick == nil && k.HideHints == nil
-}
-
-// ModelSampling holds a model's sampler overrides. A nil field is left out of the request body, so
-// the provider samples its own way; the bounds on a typed value are judged where the row is saved.
-type ModelSampling struct {
-	Temperature       *float64 `json:"temperature,omitzero"`
-	TopP              *float64 `json:"top_p,omitzero"`
-	TopK              *int     `json:"top_k,omitzero"`
-	MinP              *float64 `json:"min_p,omitzero"`
-	FrequencyPenalty  *float64 `json:"frequency_penalty,omitzero"`
-	PresencePenalty   *float64 `json:"presence_penalty,omitzero"`
-	RepetitionPenalty *float64 `json:"repetition_penalty,omitzero"`
-	Seed              *int     `json:"seed,omitzero"`
-}
-
-type ModelConfig struct {
-	Name              string         `json:"name"`
-	ReasoningEffort   string         `json:"reasoning_effort"`
-	ContextWindow     *int           `json:"context_window,omitzero"`      // nil if not reported by LLM
-	InputPrice        *float64       `json:"input_price,omitzero"`         // USD per 1M input (non-cached) tokens; nil = inherit provider default
-	OutputPrice       *float64       `json:"output_price,omitzero"`        // USD per 1M output tokens; nil = inherit provider default
-	CacheReadPrice    *float64       `json:"cache_read_price,omitzero"`    // USD per 1M cache-read tokens; nil = inherit provider default
-	CacheWritePrice   *float64       `json:"cache_write_price,omitzero"`   // USD per 1M cache-write tokens; nil = inherit provider default
-	PowerConsumptionW *float64       `json:"power_consumption_w,omitzero"` // Watts override; nil = inherit provider default
-	Sampling          *ModelSampling `json:"sampling,omitzero"`            // nil = the model sends no sampler override at all
-}
-
-// ProviderKind distinguishes between standard LLM providers and coding agents.
-const (
-	ProviderKindLLM   = "llm"
-	ProviderKindAgent = "agent"
-)
-
-// AgentSandbox describes mounts and env vars for an agent sandbox container.
-type AgentSandbox struct {
-	Mounts []SandboxMount `json:"mount"` // bind mounts into the container
-	Envs   []SandboxEnv   `json:"env"`   // env vars for the agent process
-}
-
-// Provider is a named LLM server preset with a list of available models.
-type Provider struct {
-	ID                    int           `json:"id"`   // stable identifier for LLM providers (agents use Name); URL stays editable
-	Name                  string        `json:"name"` // agent provider name (manifest-derived); empty for LLM providers
-	DisplayName           string        `json:"display_name"`
-	Kind                  string        `json:"kind"` // "llm" (default) or "agent"
-	URL                   string        `json:"url"`
-	APIKey                *string       `json:"api_key,omitzero"` // nil=preserve, ""=clear, value=set; encrypted in DB, masked in API responses
-	Models                []ModelConfig `json:"models"`
-	Concurrency           int           `json:"concurrency"`
-	MaxRequestsPerSecond  int           `json:"max_requests_per_second"`    // 0 = unlimited; max new LLM request starts per second
-	StreamIdleSeconds     int           `json:"stream_idle_seconds"`        // 0 = no ceiling: a provider that goes quiet mid-stream is waited out, not dropped
-	AgentConfigDir        string        `json:"agent_config_dir,omitempty"` // optional host path override for the agent config dir; empty means use extension default
-	InputPrice            float64       `json:"input_price"`                // USD per 1M input (non-cached) tokens
-	OutputPrice           float64       `json:"output_price"`               // USD per 1M output tokens
-	CacheReadPrice        float64       `json:"cache_read_price"`           // USD per 1M cache-read tokens
-	CacheWritePrice       float64       `json:"cache_write_price"`          // USD per 1M cache-write tokens (overrides input_price when set)
-	PowerConsumptionW     float64       `json:"power_consumption_w"`        // Watts
-	ElectricityCostPerKwh float64       `json:"electricity_cost_per_kwh"`   // USD per kWh
-}
-
-// IsAgent reports whether this provider is a coding agent rather than a standard LLM: its kind
-// is not the LLM kind.
-func (p *Provider) IsAgent() bool {
-	return p.EffectiveKind() != ProviderKindLLM
-}
-
-// EffectiveKind returns the provider kind; an empty Kind is the LLM kind.
-func (p *Provider) EffectiveKind() string {
-	if p.Kind == "" {
-		return ProviderKindLLM
-	}
-	return p.Kind
-}
-
-// APIKeyValue returns the API key as a string; nil is the empty string.
-func (p *Provider) APIKeyValue() string {
-	if p.APIKey == nil {
-		return ""
-	}
-	return *p.APIKey
-}
-
-// PortForward specifies a container port to forward. Host port is auto-assigned at runtime.
-type PortForward struct {
-	ContainerPort int `json:"container_port"`
-	// HostIP is the host address to bind. Empty means every interface.
-	HostIP string `json:"host_ip,omitempty"`
-}
-
-// AssignedPort is a runtime host→container port mapping assigned during sandbox creation.
-type AssignedPort struct {
-	HostPort      int `json:"host_port"`
-	ContainerPort int `json:"container_port"`
-	// HostIP is the bound address. Empty means every interface.
-	HostIP string `json:"host_ip,omitempty"`
-}
-
-// SandboxMemoryStats reports a task's live sandbox memory; LimitMB 0 means no enforced limit.
-type SandboxMemoryStats struct {
-	Running   bool   `json:"running"`
-	CurrentMB int64  `json:"memory_current_mb"`
-	LimitMB   int64  `json:"memory_limit_mb"`
-	PeakMB    int64  `json:"memory_peak_mb"`
-	OOMKills  uint64 `json:"oom_kills"`
-}
-
-// NewSandboxMemoryStats is one container's measured usage in the form a client reads. A container
-// whose cgroup could not be read is reported as not running.
-func NewSandboxMemoryStats(usage sandboxruntime.MemoryUsageMB) *SandboxMemoryStats {
-	return &SandboxMemoryStats{
-		Running:   usage.Known,
-		CurrentMB: usage.Current,
-		LimitMB:   usage.Limit,
-		PeakMB:    usage.Peak,
-		OOMKills:  usage.OOMKills,
-	}
-}
-
-// LSPSandboxMemory is the editor footer's view of the container holding a language server: the cgroup
-// numbers while it lives, and how it ended once it has. The second half cannot come from the cgroup, which
-// goes away with the container (docs/sandbox-runtime.md), and LimitMB is then the configured limit — the
-// only one still knowable.
-type LSPSandboxMemory struct {
-	SandboxMemoryStats
-	Ended         bool   `json:"ended,omitzero"`
-	OOMKilled     bool   `json:"oom_killed,omitzero"`
-	ExtensionName string `json:"extension_name,omitzero"` // the name Settings shows
-}
-
-// MemoryAlertAck is a dismissed alert and the numbers it showed. Counters only rise,
-// so numbers replace a timestamp.
-type MemoryAlertAck struct {
-	PeakMB   int64 `json:"peak_mb"`
-	OOMKills int64 `json:"oom_kills"`
-	LimitMB  int64 `json:"limit_mb"`
-}
-
-// SandboxMount specifies a custom host path bind mount for sandbox containers.
-type SandboxMount struct {
-	HostPath      string `json:"host_path"`
-	ContainerPath string `json:"container_path"`
-	Mode          string `json:"mode"` // "rw" or "ro"
-}
-
-// SandboxEnv specifies an environment variable to set in sandbox containers.
-type SandboxEnv struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
-// DefaultSandboxMemoryLimitMB is the cap Store.CreateProject gives a row that arrives without one;
-// a stored 0 means no cap. frontend/src/lib/utils/memory-stats.ts mirrors this number.
-const DefaultSandboxMemoryLimitMB = 1024
-
 // Project represents a workspace project.
 type Project struct {
 	ID                      string `json:"id"`
@@ -405,26 +162,6 @@ type ProjectCounts struct {
 	Review     int `json:"review"`
 }
 
-// GitCommit represents a git commit in the log.
-type GitCommit struct {
-	Hash     string   `json:"hash"`
-	Short    string   `json:"short"`
-	Subject  string   `json:"subject"`
-	Body     string   `json:"body,omitempty"` // full commit message body (excluding subject)
-	Author   string   `json:"author"`
-	Date     string   `json:"date"`
-	Parents  []string `json:"parents,omitempty"`
-	Branches []string `json:"branches,omitempty"` // branch names pointing at this commit
-}
-
-// GitLogResponse wraps the commit log with branch/origin metadata.
-type GitLogResponse struct {
-	Commits       []GitCommit `json:"commits"`
-	CurrentBranch string      `json:"current_branch"`       // name of the checked-out branch
-	OriginTip     string      `json:"origin_tip,omitempty"` // commit hash where origin/<branch> points
-	HasMore       bool        `json:"has_more,omitzero"`    // true if more commits available beyond this batch
-}
-
 // TaskMessage represents a chat message for a task.
 type TaskMessage struct {
 	ID               string    `json:"id"`
@@ -454,32 +191,38 @@ type TaskMessage struct {
 	CreatedAt        time.Time `json:"created_at"`
 }
 
-// ProjectStats holds aggregated token usage for a project.
-type ProjectStats struct {
-	TotalTasks           int          `json:"total_tasks"`
-	TotalPromptTokens    int          `json:"total_prompt_tokens"`
-	TotalCacheTokens     int          `json:"total_cache_tokens"`
-	TotalProcessedTokens int          `json:"total_processed_tokens"`
-	TotalGeneratedTokens int          `json:"total_generated_tokens"`
-	AvgPromptTps         float64      `json:"avg_prompt_tps"`
-	AvgGenerationTps     float64      `json:"avg_generation_tps"`
-	TotalPowerKwh        float64      `json:"total_power_kwh"` // kWh
-	ByModel              []ModelStats `json:"by_model"`
-	TotalCost            float64      `json:"total_cost"` // USD (API + electricity)
+// KeyboardShortcuts holds the shortcut bindings a person customizes. A nil binding means "use
+// the default"; "" means disabled. Values are normalized: modifiers in fixed order (control,
+// meta, shift, alt) joined with "+" then the key, which may be the pseudo-key "click"
+// ("meta+click").
+type KeyboardShortcuts struct {
+	// CreateTask opens the create-task dialog on the project board.
+	CreateTask *string `json:"create_task,omitzero"`
+	// CreateTaskSubmit creates the task inside the create-task dialog.
+	CreateTaskSubmit *string `json:"create_task_submit,omitzero"`
+	// OpenTerminal opens the terminal panel on pages with a terminal button.
+	OpenTerminal *string `json:"open_terminal,omitzero"`
+	// StartTask starts the task in the task view while the Start Task button is shown.
+	StartTask *string `json:"start_task,omitzero"`
+	// ToggleFullscreen maximizes or minimizes the focused area (chat, diff, file editor, terminal
+	// panel) in the task view / explorer views.
+	ToggleFullscreen *string `json:"toggle_fullscreen,omitzero"`
+	// MultiSelectClick is the modifier+click combo that toggles task-card multi-select (e.g.
+	// "meta+click"). Other modifier clicks on a card are left to the browser, which opens the
+	// card's link in a new tab or window.
+	MultiSelectClick *string `json:"multi_select_click,omitzero"`
+	// HideHints hides the keycap hints on shortcut buttons (tooltips stay).
+	HideHints *bool `json:"hide_hints,omitzero"`
 }
 
-// ModelStats holds token usage aggregated by provider/model.
-type ModelStats struct {
-	ModelName        string  `json:"model_name"`
-	ProviderName     string  `json:"provider_name,omitempty"`
-	PromptTokens     int     `json:"prompt_tokens"`
-	CacheTokens      int     `json:"cache_tokens"`
-	ProcessedTokens  int     `json:"processed_tokens"`
-	GeneratedTokens  int     `json:"generated_tokens"`
-	AvgPromptTps     float64 `json:"avg_prompt_tps"`
-	AvgGenerationTps float64 `json:"avg_generation_tps"`
-	PredictedMs      int64   `json:"predicted_ms"` // Cumulative generation time in milliseconds
-	PowerKwh         float64 `json:"power_kwh"`    // kWh
-	TaskCount        int     `json:"task_count"`
-	Cost             float64 `json:"cost"` // USD (API + electricity)
+// Empty reports whether no binding is set at all, which is how "all defaults" reaches the API: a
+// caller drops the whole object rather than answering an empty one. A binding counts by presence, not
+// by value — HideHints=false is a preference someone chose. TestKeyboardShortcutsEmptyCoversEveryField
+// fails when a field joins the struct and is left out here. A nil receiver is empty.
+func (k *KeyboardShortcuts) Empty() bool {
+	if k == nil {
+		return true
+	}
+	return k.CreateTask == nil && k.CreateTaskSubmit == nil && k.OpenTerminal == nil &&
+		k.StartTask == nil && k.ToggleFullscreen == nil && k.MultiSelectClick == nil && k.HideHints == nil
 }

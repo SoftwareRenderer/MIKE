@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json/v2"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -191,5 +193,189 @@ func TestConfigRowKeysComeFromTheTable(t *testing.T) {
 	}
 	for key := range inTable {
 		t.Errorf("table entry %q is absent from configRowKeys, so a full read never fetches its row", key)
+	}
+}
+
+// TestAutoSummarizeThreshold reads the one Settings value both summarization triggers share: unset is
+// the compiled-in default, a stored value is sent as stored, and a stored value outside the range reads
+// as unset — which is why the PUT clamps rather than refusing, keeping what the UI displays equal to what
+// gets stored.
+func TestAutoSummarizeThreshold(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		store *int
+		want  int
+	}{
+		{name: "unset is the default", want: 90},
+		{name: "a stored value is sent as stored", store: new(60), want: 60},
+		{name: "a stored value outside the range reads as unset", store: new(0), want: 90},
+		{name: "a stored value above the range reads as unset", store: new(101), want: 90},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := testConfigStore(t)
+			if tc.store != nil {
+				cfg, err := cs.GetConfig()
+				if err != nil {
+					t.Fatalf("get config: %v", err)
+				}
+				cfg.DefaultAutoSummarizeThreshold = tc.store
+				if err := cs.UpdateConfig(cfg); err != nil {
+					t.Fatalf("update config: %v", err)
+				}
+			}
+			if got := cs.AutoSummarizeThreshold(); got != tc.want {
+				t.Fatalf("AutoSummarizeThreshold() = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestUIFlagPreferences covers every *bool preference in the config in one place, because they share one
+// storage rule and its three failure modes:
+//
+//   - unset must stay nil, so /api/config OMITS the key and the client default applies;
+//   - true must round-trip;
+//   - an explicit false must come back PRESENT: collapsing it to nil would restore the behaviour the
+//     person switched off.
+func TestUIFlagPreferences(t *testing.T) {
+	flags := []struct {
+		name string
+		set  func(cfg *types.Config, v *bool)
+		get  func(cfg *types.Config) *bool
+		// accessor is the read path some preferences expose; nil when there is none.
+		accessor func(cs *ConfigStore) bool
+		// unset is the answer that accessor owes while the row is absent: off, unless the preference is on
+		// by default.
+		unset bool
+	}{
+		{
+			name: "hide_model_badge",
+			set:  func(c *types.Config, v *bool) { c.HideModelBadge = v },
+			get:  func(c *types.Config) *bool { return c.HideModelBadge },
+		},
+		{
+			name:     "run_siblings_parallel",
+			set:      func(c *types.Config, v *bool) { c.RunSiblingsParallel = v },
+			get:      func(c *types.Config) *bool { return c.RunSiblingsParallel },
+			accessor: func(cs *ConfigStore) bool { return cs.GetRunSiblingsParallel() },
+		},
+		{
+			name: "sort_oldest_first",
+			set:  func(c *types.Config, v *bool) { c.SortOldestFirst = v },
+			get:  func(c *types.Config) *bool { return c.SortOldestFirst },
+		},
+		{
+			// The client default is ON, so a stored false is the only thing that turns it off.
+			name: "auto_maximize_chat_mobile",
+			set:  func(c *types.Config, v *bool) { c.AutoMaximizeChatMobile = v },
+			get:  func(c *types.Config) *bool { return c.AutoMaximizeChatMobile },
+		},
+		{
+			// Reasoning stays off the wire until a person asks for the streamed text.
+			name:     "collapse_reasoning",
+			set:      func(c *types.Config, v *bool) { c.CollapseReasoning = v },
+			get:      func(c *types.Config) *bool { return c.CollapseReasoning },
+			accessor: func(cs *ConfigStore) bool { return cs.GetCollapseReasoning() },
+			unset:    true,
+		},
+		{
+			// The chat folds a turn's tool work until a person asks for every row.
+			name: "focus_on_messages",
+			set:  func(c *types.Config, v *bool) { c.FocusOnMessages = v },
+			get:  func(c *types.Config) *bool { return c.FocusOnMessages },
+		},
+		{
+			// Off until a person turns it on.
+			name:     "reclaim_idle_sandbox",
+			set:      func(c *types.Config, v *bool) { c.ReclaimIdleSandbox = v },
+			get:      func(c *types.Config) *bool { return c.ReclaimIdleSandbox },
+			accessor: func(cs *ConfigStore) bool { return cs.GetReclaimIdleSandbox() },
+		},
+		{
+			// A run that hit its failed-turn limit is handed back until this is on.
+			name:     "loop_breaker",
+			set:      func(c *types.Config, v *bool) { c.LoopBreaker = v },
+			get:      func(c *types.Config) *bool { return c.LoopBreaker },
+			accessor: func(cs *ConfigStore) bool { return cs.GetLoopBreaker() },
+		},
+		{
+			// A run keeps its provider's slot until this is on.
+			name:     "unpin_llm_slots",
+			set:      func(c *types.Config, v *bool) { c.UnpinLLMSlots = v },
+			get:      func(c *types.Config) *bool { return c.UnpinLLMSlots },
+			accessor: func(cs *ConfigStore) bool { return cs.GetUnpinLLMSlots() },
+		},
+		{
+			// Unset is "never asked", not "off": a stored answer must not dissolve back into
+			// never-asked, and only the round-trip rows tell them apart.
+			name: "update_check_enabled",
+			set:  func(c *types.Config, v *bool) { c.UpdateCheckEnabled = v },
+			get:  func(c *types.Config) *bool { return c.UpdateCheckEnabled },
+		},
+	}
+
+	for _, f := range flags {
+		t.Run(f.name+" is unset and omitted from the response", func(t *testing.T) {
+			cs := testConfigStore(t)
+			cfg, err := cs.GetConfig()
+			if err != nil {
+				t.Fatalf("get config: %v", err)
+			}
+			if got := f.get(cfg); got != nil {
+				t.Fatalf("expected nil %s when unset, got %v", f.name, *got)
+			}
+			b, err := json.Marshal(cs.buildConfigResponse(cfg))
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			// Match the JSON key, not the bare name: the temp database path in this very
+			// response contains the subtest name, which mentions the key.
+			if strings.Contains(string(b), `"`+f.name+`":`) {
+				t.Fatalf("expected %q omitted from the response when nil, got %s", f.name, b)
+			}
+			if f.accessor != nil {
+				if got := f.accessor(cs); got != f.unset {
+					t.Errorf("accessor = %t while %s is unset, want %t", got, f.name, f.unset)
+				}
+			}
+		})
+
+		t.Run(f.name+" round-trips true and an explicit false", func(t *testing.T) {
+			cs := testConfigStore(t)
+			// true → false → true also proves an explicit value overwrites the previous one.
+			for _, want := range []bool{true, false, true} {
+				cfg, err := cs.GetConfig()
+				if err != nil {
+					t.Fatalf("get config: %v", err)
+				}
+				f.set(cfg, new(want))
+				if err := cs.UpdateConfig(cfg); err != nil {
+					t.Fatalf("update config: %v", err)
+				}
+
+				read, err := cs.GetConfig()
+				if err != nil {
+					t.Fatalf("get config: %v", err)
+				}
+				got := f.get(read)
+				if got == nil {
+					t.Fatalf("%s=%t came back as nil (unset) — it must stay present", f.name, want)
+				}
+				if *got != want {
+					t.Fatalf("%s = %t, want %t", f.name, *got, want)
+				}
+
+				b, err := json.Marshal(cs.buildConfigResponse(read))
+				if err != nil {
+					t.Fatalf("marshal: %v", err)
+				}
+				if wantJSON := `"` + f.name + `":` + strconv.FormatBool(want); !strings.Contains(string(b), wantJSON) {
+					t.Fatalf("expected %s in the response, got %s", wantJSON, b)
+				}
+				if f.accessor != nil && f.accessor(cs) != want {
+					t.Errorf("accessor = %t, want %t for %s", f.accessor(cs), want, f.name)
+				}
+			}
+		})
 	}
 }

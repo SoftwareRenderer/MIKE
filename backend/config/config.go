@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 
 	"mike/backend/crypto"
@@ -20,8 +19,9 @@ import (
 	"mike/backend/llmadapter"
 	"mike/backend/store"
 	"mike/backend/types"
-	"mike/pkg/logging"
 )
+
+import ()
 
 // AgentProviderLister lists the agent provider entries an extension contributes.
 // agent.AgentRegistry satisfies it; the interface keeps config from importing agent.
@@ -105,15 +105,6 @@ type ConfigStore struct {
 
 	snapMu sync.Mutex
 	snap   *configSnapshot
-}
-
-// configSnapshot is the read-side cache. It holds providers exactly as stored, so no plaintext
-// secret sits in it.
-type configSnapshot struct {
-	generation uint64
-	rows       map[string]string
-	providers  []types.Provider
-	mcpServers []types.MCPServer
 }
 
 // SetLLMAdapter wires the adapter that maps an outgoing request to the format its provider expects.
@@ -229,40 +220,6 @@ func NewConfigStore(s configDB, dbPath, version string, box *crypto.Box, mcpLock
 	// from it cannot be; an unqualified path still resolves against that directory.
 	abs, _ := filepath.Abs(dbPath)
 	return &ConfigStore{db: s, dbPath: abs, version: version, box: box, mcpLocked: mcpLocked, statResetLocked: statResetLocked}
-}
-
-func (cs *ConfigStore) snapshot() (*configSnapshot, error) {
-	generation := cs.db.ConfigGeneration()
-	cs.snapMu.Lock()
-	defer cs.snapMu.Unlock()
-	if cs.snap != nil && cs.snap.generation == generation {
-		return cs.snap, nil
-	}
-	rows, err := cs.db.GetConfigValues(append(append([]string{}, configRowKeys...), "providers", mcpServersRow)...)
-	if err != nil {
-		return nil, err
-	}
-	providers := make([]types.Provider, 0)
-	if raw := rows["providers"]; raw != "" {
-		if err := json.Unmarshal([]byte(raw), &providers); err != nil {
-			return nil, err
-		}
-	}
-	cs.snap = &configSnapshot{generation: generation, rows: rows, providers: providers, mcpServers: parseMCPServers(rows[mcpServersRow])}
-	return cs.snap, nil
-}
-
-// copyProviders returns a writable copy, so a caller patching a model's context window or dropping a
-// secret cannot reach the cached row behind it.
-func copyProviders(src []types.Provider) []types.Provider {
-	out := make([]types.Provider, len(src))
-	copy(out, src)
-	for i := range out {
-		if out[i].Models != nil {
-			out[i].Models = append([]types.ModelConfig{}, out[i].Models...)
-		}
-	}
-	return out
 }
 
 // storedProviders is the provider list as stored, secrets sealed. Every read-modify-write of that row
@@ -410,187 +367,6 @@ func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
 	return nil
 }
 
-// configResponse is the /api/config body. A field documented as a fact about the process reports this
-// build's resolved decision; a stored preference never sets it.
-type configResponse struct {
-	WorkspaceDir                  string                   `json:"workspace_dir"`
-	DatabasePath                  string                   `json:"database_path"`
-	Version                       string                   `json:"version"`
-	Providers                     []types.Provider         `json:"providers"`
-	WorkerProvider                string                   `json:"worker_provider"`
-	WorkerModel                   string                   `json:"worker_model"`
-	UtilityProvider               string                   `json:"utility_provider"`
-	UtilityModel                  string                   `json:"utility_model"`
-	DefaultAutoCommit             *bool                    `json:"default_auto_commit"`
-	DefaultAutoMerge              *bool                    `json:"default_auto_merge"`
-	DefaultSubtasksAutoMerge      *bool                    `json:"default_subtasks_auto_merge"`
-	DefaultOperatingMode          *string                  `json:"default_operating_mode"`
-	DefaultMaxFailedTurns         *int                     `json:"default_max_failed_turns,omitzero"`
-	DefaultAutoSummarizeThreshold *int                     `json:"default_auto_summarize_threshold,omitzero"`
-	HideModelBadge                *bool                    `json:"hide_model_badge,omitzero"`
-	UpdateCheckEnabled            *bool                    `json:"update_check_enabled,omitzero"`
-	RunSiblingsParallel           *bool                    `json:"run_siblings_parallel,omitzero"`
-	SortOldestFirst               *bool                    `json:"sort_oldest_first,omitzero"`
-	AutoMaximizeChatMobile        *bool                    `json:"auto_maximize_chat_mobile,omitzero"`
-	CollapseReasoning             *bool                    `json:"collapse_reasoning,omitzero"`
-	FocusOnMessages               *bool                    `json:"focus_on_messages,omitzero"`
-	ReclaimIdleSandbox            *bool                    `json:"reclaim_idle_sandbox,omitzero"`
-	LoopBreaker                   *bool                    `json:"loop_breaker,omitzero"`
-	UnpinLLMSlots                 *bool                    `json:"unpin_llm_slots,omitzero"`
-	KeyboardShortcuts             *types.KeyboardShortcuts `json:"keyboard_shortcuts,omitzero"`
-	// MCPServers is the registry with every header value masked. A project's own selection is on the
-	// project row, not here.
-	MCPServers []types.MCPServer `json:"mcp_servers,omitempty"`
-	// MCPRestricted is MIKE_RESTRICT_MCP: the registry is listed and offered but frozen, so Settings
-	// shows it read-only.
-	MCPRestricted bool `json:"mcp_restricted"`
-	// StatsResetRestricted is MIKE_RESTRICT_STAT_RESET: Settings hides the reset because the server
-	// refuses it. Read by frontend/src/lib/components/StatsModal.svelte.
-	StatsResetRestricted bool `json:"stats_reset_restricted"`
-	// TLSCAAvailable tells the UI to offer the CA download (GET /api/tls/ca). The CA's path is not
-	// published: the route already knows where it lives. Read by ConfigModal.svelte's System Info row
-	// and by lib/api/auth.ts's pairing notice.
-	TLSCAAvailable bool `json:"tls_ca_available"`
-	// MemoryBudgetMB is the ceiling every sandbox MIKE started shares, MemoryTotalMB the installed RAM
-	// it was computed from and MemoryBudgetPct the configured percentage. A budget of 0 means the gate
-	// is disabled and the UI says nothing about memory. ConfigModal.svelte draws the ceiling alone: the
-	// other two are its provenance, and the row prints no figure of this machine.
-	MemoryBudgetMB  int64 `json:"memory_budget_mb"`
-	MemoryTotalMB   int64 `json:"memory_total_mb"`
-	MemoryBudgetPct int   `json:"memory_budget_pct"`
-	// GVisorVersion is the runsc release installed on this host. Its two absences read differently: nil
-	// means this build never probed (a config cached from an older server) and the UI prints no row; ""
-	// means no runsc prints a version, and the row says "Not installed".
-	GVisorVersion *string `json:"gvisor_version,omitzero"`
-	// FileSizeLimitMB is the ceiling one file moves under here, in megabytes: the figure a too-large
-	// refusal quotes. A 0 means no decision was injected.
-	FileSizeLimitMB int64 `json:"file_size_limit_mb"`
-	// ServerNetworkExtensions are the extensions whose contributed tools reach the network from this
-	// process. Read-only: a project's isolation bounds its container, and these calls never enter it.
-	ServerNetworkExtensions []types.NetworkedExtension `json:"server_network_extensions,omitempty"`
-}
-
-// storedAPIKey is the stored key of the provider whose URL matches serverURL, plus the record identity
-// it was sealed under, or "" for none. A trailing slash is ignored on both sides.
-func storedAPIKey(providers []types.Provider, serverURL string) (sealed, record string) {
-	serverURL = strings.TrimRight(serverURL, "/")
-	for _, p := range providers {
-		if strings.TrimRight(p.URL, "/") == serverURL {
-			if v := p.APIKeyValue(); v != "" {
-				return v, strconv.Itoa(p.ID)
-			}
-			return "", ""
-		}
-	}
-	return "", ""
-}
-
-// maskedAPIKey stands in for a stored key in a response. The browser omits it from what it sends back,
-// and one that comes back reads as "unchanged".
-const maskedAPIKey = types.MaskedSecret
-
-// providerKeyPurpose is the record kind a provider API key is sealed under, so a value from an
-// extension or another provider cannot open here.
-const providerKeyPurpose = "provider"
-
-// maskAPIKeys masks the providers that hold a stored key. That list comes from the row, not from the
-// list being masked, which may be the keyless config view.
-func maskAPIKeys(providers []types.Provider, storedKeys map[int]string) {
-	for i := range providers {
-		if _, ok := storedKeys[providers[i].ID]; ok {
-			masked := maskedAPIKey
-			providers[i].APIKey = &masked
-		}
-	}
-}
-
-// storedKeysByProviderID maps provider id to its stored secret, so a response can say a key is set
-// without carrying it and a write can keep a key the payload did not repeat.
-func (cs *ConfigStore) storedKeysByProviderID() (map[int]string, error) {
-	snap, err := cs.snapshot()
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[int]string, len(snap.providers))
-	for _, p := range snap.providers {
-		if v := p.APIKeyValue(); v != "" {
-			out[p.ID] = v
-		}
-	}
-	return out, nil
-}
-
-// buildConfigResponse builds the /api/config body from the config view, adding the agent providers the
-// registry discovers and masking every stored secret before the response leaves.
-func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
-	providers := cfg.Providers
-	for _, ap := range cs.agentProviders() {
-		if !slices.ContainsFunc(providers, func(ep types.Provider) bool { return ep.URL == ap.URL }) {
-			providers = append(providers, ap)
-		}
-	}
-	// The frontend assumes an array, so a nil models list must serialize as [].
-	for i := range providers {
-		if providers[i].Models == nil {
-			providers[i].Models = []types.ModelConfig{}
-		}
-	}
-	// An unreadable row masks nothing: this list already carries no keys, so the worst case is a field
-	// shown empty.
-	stored, _ := cs.storedKeysByProviderID()
-	maskAPIKeys(providers, stored)
-	// The MCP registry is masked here as well as in `GetConfig()`, because a PUT responds from the list
-	// the request sent, which held plaintext headers on its way in. An unreadable row masks nothing here
-	// either.
-	mcpServers := copyMCPServers(cfg.MCPServers)
-	storedServers, _ := cs.storedMCPServers()
-	maskMCPServerSecrets(mcpServers, storedServers)
-	return configResponse{
-		WorkspaceDir:                  cfg.WorkspaceDir,
-		DatabasePath:                  cfg.DatabasePath,
-		Version:                       cs.version,
-		Providers:                     providers,
-		MCPServers:                    mcpServers,
-		MCPRestricted:                 cs.mcpLocked,
-		StatsResetRestricted:          cs.statResetLocked,
-		WorkerProvider:                cfg.WorkerProvider,
-		WorkerModel:                   cfg.WorkerModel,
-		UtilityProvider:               cfg.UtilityProvider,
-		UtilityModel:                  cfg.UtilityModel,
-		DefaultAutoCommit:             cfg.DefaultAutoCommit,
-		DefaultAutoMerge:              cfg.DefaultAutoMerge,
-		DefaultSubtasksAutoMerge:      cfg.DefaultSubtasksAutoMerge,
-		DefaultOperatingMode:          operatingModePtr(cfg.DefaultOperatingMode),
-		DefaultMaxFailedTurns:         cfg.DefaultMaxFailedTurns,
-		DefaultAutoSummarizeThreshold: cfg.DefaultAutoSummarizeThreshold,
-		HideModelBadge:                cfg.HideModelBadge,
-		UpdateCheckEnabled:            cfg.UpdateCheckEnabled,
-		RunSiblingsParallel:           cfg.RunSiblingsParallel,
-		SortOldestFirst:               cfg.SortOldestFirst,
-		AutoMaximizeChatMobile:        cfg.AutoMaximizeChatMobile,
-		CollapseReasoning:             cfg.CollapseReasoning,
-		FocusOnMessages:               cfg.FocusOnMessages,
-		ReclaimIdleSandbox:            cfg.ReclaimIdleSandbox,
-		LoopBreaker:                   cfg.LoopBreaker,
-		UnpinLLMSlots:                 cfg.UnpinLLMSlots,
-		KeyboardShortcuts:             normalizeKeyboardShortcuts(cfg.KeyboardShortcuts),
-		TLSCAAvailable:                cs.tlsCAAvailable,
-		FileSizeLimitMB:               cs.fileSizeLimitMB,
-		MemoryBudgetMB:                cs.memoryBudgetMB,
-		MemoryTotalMB:                 cs.memoryTotalMB,
-		MemoryBudgetPct:               cs.memoryBudgetPct,
-		GVisorVersion:                 cs.gvisorVersion,
-		ServerNetworkExtensions:       cs.serverNetworkExtensions(),
-	}
-}
-
-func (cs *ConfigStore) serverNetworkExtensions() []types.NetworkedExtension {
-	if cs.serverTools == nil {
-		return nil
-	}
-	return cs.serverTools.NetworkedExtensions()
-}
-
 // HandleConfig handles GET and PUT /api/config.
 func (cs *ConfigStore) HandleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -665,6 +441,137 @@ func (cs *ConfigStore) HandleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// configResponse is the /api/config body. A field documented as a fact about the process reports this
+// build's resolved decision; a stored preference never sets it.
+type configResponse struct {
+	WorkspaceDir                  string                   `json:"workspace_dir"`
+	DatabasePath                  string                   `json:"database_path"`
+	Version                       string                   `json:"version"`
+	Providers                     []types.Provider         `json:"providers"`
+	WorkerProvider                string                   `json:"worker_provider"`
+	WorkerModel                   string                   `json:"worker_model"`
+	UtilityProvider               string                   `json:"utility_provider"`
+	UtilityModel                  string                   `json:"utility_model"`
+	DefaultAutoCommit             *bool                    `json:"default_auto_commit"`
+	DefaultAutoMerge              *bool                    `json:"default_auto_merge"`
+	DefaultSubtasksAutoMerge      *bool                    `json:"default_subtasks_auto_merge"`
+	DefaultOperatingMode          *string                  `json:"default_operating_mode"`
+	DefaultMaxFailedTurns         *int                     `json:"default_max_failed_turns,omitzero"`
+	DefaultAutoSummarizeThreshold *int                     `json:"default_auto_summarize_threshold,omitzero"`
+	HideModelBadge                *bool                    `json:"hide_model_badge,omitzero"`
+	UpdateCheckEnabled            *bool                    `json:"update_check_enabled,omitzero"`
+	RunSiblingsParallel           *bool                    `json:"run_siblings_parallel,omitzero"`
+	SortOldestFirst               *bool                    `json:"sort_oldest_first,omitzero"`
+	AutoMaximizeChatMobile        *bool                    `json:"auto_maximize_chat_mobile,omitzero"`
+	CollapseReasoning             *bool                    `json:"collapse_reasoning,omitzero"`
+	FocusOnMessages               *bool                    `json:"focus_on_messages,omitzero"`
+	ReclaimIdleSandbox            *bool                    `json:"reclaim_idle_sandbox,omitzero"`
+	LoopBreaker                   *bool                    `json:"loop_breaker,omitzero"`
+	UnpinLLMSlots                 *bool                    `json:"unpin_llm_slots,omitzero"`
+	KeyboardShortcuts             *types.KeyboardShortcuts `json:"keyboard_shortcuts,omitzero"`
+	// MCPServers is the registry with every header value masked. A project's own selection is on the
+	// project row, not here.
+	MCPServers []types.MCPServer `json:"mcp_servers,omitempty"`
+	// MCPRestricted is MIKE_RESTRICT_MCP: the registry is listed and offered but frozen, so Settings
+	// shows it read-only.
+	MCPRestricted bool `json:"mcp_restricted"`
+	// StatsResetRestricted is MIKE_RESTRICT_STAT_RESET: Settings hides the reset because the server
+	// refuses it. Read by frontend/src/lib/components/StatsModal.svelte.
+	StatsResetRestricted bool `json:"stats_reset_restricted"`
+	// TLSCAAvailable tells the UI to offer the CA download (GET /api/tls/ca). The CA's path is not
+	// published: the route already knows where it lives. Read by ConfigModal.svelte's System Info row
+	// and by lib/api/auth.ts's pairing notice.
+	TLSCAAvailable bool `json:"tls_ca_available"`
+	// MemoryBudgetMB is the ceiling every sandbox MIKE started shares, MemoryTotalMB the installed RAM
+	// it was computed from and MemoryBudgetPct the configured percentage. A budget of 0 means the gate
+	// is disabled and the UI says nothing about memory. ConfigModal.svelte draws the ceiling alone: the
+	// other two are its provenance, and the row prints no figure of this machine.
+	MemoryBudgetMB  int64 `json:"memory_budget_mb"`
+	MemoryTotalMB   int64 `json:"memory_total_mb"`
+	MemoryBudgetPct int   `json:"memory_budget_pct"`
+	// GVisorVersion is the runsc release installed on this host. Its two absences read differently: nil
+	// means this build never probed (a config cached from an older server) and the UI prints no row; ""
+	// means no runsc prints a version, and the row says "Not installed".
+	GVisorVersion *string `json:"gvisor_version,omitzero"`
+	// FileSizeLimitMB is the ceiling one file moves under here, in megabytes: the figure a too-large
+	// refusal quotes. A 0 means no decision was injected.
+	FileSizeLimitMB int64 `json:"file_size_limit_mb"`
+	// ServerNetworkExtensions are the extensions whose contributed tools reach the network from this
+	// process. Read-only: a project's isolation bounds its container, and these calls never enter it.
+	ServerNetworkExtensions []types.NetworkedExtension `json:"server_network_extensions,omitempty"`
+}
+
+// buildConfigResponse builds the /api/config body from the config view, adding the agent providers the
+// registry discovers and masking every stored secret before the response leaves.
+func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
+	providers := cfg.Providers
+	for _, ap := range cs.agentProviders() {
+		if !slices.ContainsFunc(providers, func(ep types.Provider) bool { return ep.URL == ap.URL }) {
+			providers = append(providers, ap)
+		}
+	}
+	// The frontend assumes an array, so a nil models list must serialize as [].
+	for i := range providers {
+		if providers[i].Models == nil {
+			providers[i].Models = []types.ModelConfig{}
+		}
+	}
+	// An unreadable row masks nothing: this list already carries no keys, so the worst case is a field
+	// shown empty.
+	stored, _ := cs.storedKeysByProviderID()
+	maskAPIKeys(providers, stored)
+	// The MCP registry is masked here as well as in `GetConfig()`, because a PUT responds from the list
+	// the request sent, which held plaintext headers on its way in. An unreadable row masks nothing here
+	// either.
+	mcpServers := copyMCPServers(cfg.MCPServers)
+	storedServers, _ := cs.storedMCPServers()
+	maskMCPServerSecrets(mcpServers, storedServers)
+	return configResponse{
+		WorkspaceDir:                  cfg.WorkspaceDir,
+		DatabasePath:                  cfg.DatabasePath,
+		Version:                       cs.version,
+		Providers:                     providers,
+		MCPServers:                    mcpServers,
+		MCPRestricted:                 cs.mcpLocked,
+		StatsResetRestricted:          cs.statResetLocked,
+		WorkerProvider:                cfg.WorkerProvider,
+		WorkerModel:                   cfg.WorkerModel,
+		UtilityProvider:               cfg.UtilityProvider,
+		UtilityModel:                  cfg.UtilityModel,
+		DefaultAutoCommit:             cfg.DefaultAutoCommit,
+		DefaultAutoMerge:              cfg.DefaultAutoMerge,
+		DefaultSubtasksAutoMerge:      cfg.DefaultSubtasksAutoMerge,
+		DefaultOperatingMode:          operatingModePtr(cfg.DefaultOperatingMode),
+		DefaultMaxFailedTurns:         cfg.DefaultMaxFailedTurns,
+		DefaultAutoSummarizeThreshold: cfg.DefaultAutoSummarizeThreshold,
+		HideModelBadge:                cfg.HideModelBadge,
+		UpdateCheckEnabled:            cfg.UpdateCheckEnabled,
+		RunSiblingsParallel:           cfg.RunSiblingsParallel,
+		SortOldestFirst:               cfg.SortOldestFirst,
+		AutoMaximizeChatMobile:        cfg.AutoMaximizeChatMobile,
+		CollapseReasoning:             cfg.CollapseReasoning,
+		FocusOnMessages:               cfg.FocusOnMessages,
+		ReclaimIdleSandbox:            cfg.ReclaimIdleSandbox,
+		LoopBreaker:                   cfg.LoopBreaker,
+		UnpinLLMSlots:                 cfg.UnpinLLMSlots,
+		KeyboardShortcuts:             normalizeKeyboardShortcuts(cfg.KeyboardShortcuts),
+		TLSCAAvailable:                cs.tlsCAAvailable,
+		FileSizeLimitMB:               cs.fileSizeLimitMB,
+		MemoryBudgetMB:                cs.memoryBudgetMB,
+		MemoryTotalMB:                 cs.memoryTotalMB,
+		MemoryBudgetPct:               cs.memoryBudgetPct,
+		GVisorVersion:                 cs.gvisorVersion,
+		ServerNetworkExtensions:       cs.serverNetworkExtensions(),
+	}
+}
+
+func (cs *ConfigStore) serverNetworkExtensions() []types.NetworkedExtension {
+	if cs.serverTools == nil {
+		return nil
+	}
+	return cs.serverTools.NetworkedExtensions()
+}
+
 // DefaultAutoSummarizeThreshold is the auto-summarization threshold, as a percent of the context window.
 const DefaultAutoSummarizeThreshold = 90
 
@@ -707,76 +614,4 @@ func (cs *ConfigStore) GetLoopBreaker() bool {
 // the per-request gate bounds the provider. An unset row keeps the slot pinned.
 func (cs *ConfigStore) GetUnpinLLMSlots() bool {
 	return cs.storedFlag(prefUnpinLLMSlots)
-}
-
-// GetProviderAPIKey is the key stored for a provider URL, or "" when no provider matches or none is
-// set. It is one of the two places a stored key is opened.
-func (cs *ConfigStore) GetProviderAPIKey(serverURL string) string {
-	sealed, record := cs.sealedKeyFor(serverURL)
-	if sealed == "" || cs.box == nil {
-		return ""
-	}
-	plain, err := cs.box.Decrypt(providerKeyPurpose, record, sealed)
-	if err != nil {
-		// An unreadable key is no key: the run continues as if none were set, and Settings is where a
-		// person types it again.
-		logging.For(logging.LLM).Warnf("provider API key for %s did not open: %s", serverURL, err)
-		return ""
-	}
-	return plain
-}
-
-// sealedKeyFor is the stored key for a provider URL and the record it was sealed under.
-func (cs *ConfigStore) sealedKeyFor(serverURL string) (sealed, record string) {
-	snap, err := cs.snapshot()
-	if err != nil {
-		return "", ""
-	}
-	return storedAPIKey(snap.providers, serverURL)
-}
-
-// ProvidersWithUnreadableKeys names the providers whose stored secret this build cannot open. Startup
-// says it once, so a run with no key is not silent.
-func (cs *ConfigStore) ProvidersWithUnreadableKeys() []string {
-	providers, err := cs.storedProviders()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, p := range providers {
-		v := p.APIKeyValue()
-		if v == "" {
-			continue
-		}
-		if cs.box == nil || !cs.box.Opens(providerKeyPurpose, strconv.Itoa(p.ID), v) {
-			out = append(out, p.Name)
-		}
-	}
-	return out
-}
-
-// SaveModelContextWindow persists a discovered context window for a model in the config. The write is
-// best-effort: a row that will not land leaves the window undiscovered, and the next request probes
-// again.
-func (cs *ConfigStore) SaveModelContextWindow(modelName, providerURL string, contextWindow int) {
-	// The stored row, not the config view: this writes the list back, and the view has no keys to write.
-	providers, err := cs.storedProviders()
-	if err != nil {
-		return
-	}
-
-	for i := range providers {
-		if providers[i].URL == providerURL {
-			for j := range providers[i].Models {
-				if providers[i].Models[j].Name == modelName {
-					providers[i].Models[j].ContextWindow = &contextWindow
-					break
-				}
-			}
-			break
-		}
-	}
-
-	providersJSON, _ := json.Marshal(providers)
-	_ = cs.db.SetConfigValue("providers", string(providersJSON))
 }

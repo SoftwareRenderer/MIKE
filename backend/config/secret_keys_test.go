@@ -239,3 +239,43 @@ func TestSaveModelContextWindowKeepsTheSealedKey(t *testing.T) {
 		t.Errorf("GetProviderAPIKey = %q after the save, want the original key", got)
 	}
 }
+
+func TestBuildConfigResponseMasksAPIKeys(t *testing.T) {
+	cs, db := testConfigStoreWithStore(t)
+
+	saveProviders(t, cs, []types.Provider{
+		{Name: "llm", Kind: "llm", URL: "http://localhost:8080/v1", Concurrency: 1, APIKey: new("super-secret-key")},
+	})
+	readCfg, err := cs.GetConfig()
+	if err != nil {
+		t.Fatalf("get config: %v", err)
+	}
+	// GetConfig hands out no key; the response masking below is a second line, not the only one.
+	if len(readCfg.Providers) != 1 || readCfg.Providers[0].APIKey != nil {
+		t.Fatalf("expected a provider with no APIKey, got %+v", readCfg.Providers)
+	}
+	// The key is still there for the one caller allowed to have it.
+	if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != "super-secret-key" {
+		t.Fatalf("GetProviderAPIKey = %q, want the stored key", got)
+	}
+
+	// The HTTP response masks it.
+	resp := cs.buildConfigResponse(readCfg)
+	if len(resp.Providers) != 1 || resp.Providers[0].APIKey == nil {
+		t.Fatalf("expected 1 provider with an APIKey field, got %+v", resp.Providers)
+	}
+	if got := *resp.Providers[0].APIKey; got != maskedAPIKey {
+		t.Fatalf("API key not masked in response: got %q, want %q", got, maskedAPIKey)
+	}
+	// Neither the plaintext nor the stored ciphertext may appear anywhere in the response body.
+	sealed := firstStoredKey(t, db)
+	body, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("marshal response: %v", err)
+	}
+	for _, leak := range []string{"super-secret-key", sealed} {
+		if leak != "" && strings.Contains(string(body), leak) {
+			t.Errorf("config response body leaks %q", leak)
+		}
+	}
+}
