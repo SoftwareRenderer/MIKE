@@ -130,6 +130,8 @@ func newPreviewStore() *previewStore {
 	return &previewStore{docs: make(map[string]*previewDoc), stop: make(chan struct{})}
 }
 
+// startSweeper starts the one goroutine that expires documents. It runs until stopSweeper closes stop,
+// which is the preview sweeper's registered shutdown step.
 func (ps *previewStore) startSweeper() {
 	go func() {
 		ticker := time.NewTicker(previewSweepPeriod)

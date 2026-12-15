@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"mike/backend/exec"
 	"mike/backend/testutil/testgit"
-
-	"github.com/coder/websocket"
 )
 
 // These tests read the commit_status frames a board receives. The browser that shows the commit badge is

@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"mike/backend/types"
 	"mike/pkg/logging"
-
-	"github.com/coder/websocket"
 )
 
 // tokenEvent builds a token frame of roughly the size a streaming turn writes.

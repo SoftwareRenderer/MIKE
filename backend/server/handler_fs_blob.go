@@ -65,7 +65,9 @@ func gitInDir(ctx context.Context, dir string) func(args ...string) (string, err
 		var out, errOut cappedBuffer
 		cmd.Stdout, cmd.Stderr = &out, &errOut
 		if err := cmd.Run(); err != nil {
-			return "", fmt.Errorf("%v: %s", err, errOut.String())
+			// %w keeps the child's own classification (a cancelled context stays one) while git's stderr
+			// rides along as the detail the log reads.
+			return "", fmt.Errorf("%w: %s", err, errOut.String())
 		}
 		return out.String(), nil
 	}
@@ -133,7 +135,8 @@ func gitBlobStream(ctx context.Context, dir, spec string) (io.ReadCloser, func()
 		// is the only way Wait returns for a caller that read past (or never reached) the object's length.
 		_ = pipe.Close()
 		if err := cmd.Wait(); err != nil {
-			return fmt.Errorf("%v: %s", err, errOut.String())
+			// As in `gitInDir()`: the chain survives, and git's stderr is the detail.
+			return fmt.Errorf("%w: %s", err, errOut.String())
 		}
 		return nil
 	}

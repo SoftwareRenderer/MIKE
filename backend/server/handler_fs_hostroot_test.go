@@ -10,9 +10,8 @@ import (
 
 	"mike/backend/fsutil"
 	"mike/backend/git"
-	"mike/backend/types"
-
 	"mike/backend/startup"
+	"mike/backend/types"
 )
 
 // The host-root jail on the three no-project file endpoints: the picker (GET /api/fs), its mkdir,

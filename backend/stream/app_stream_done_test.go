@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"mike/backend/store"
-
 	"github.com/coder/websocket"
+
+	"mike/backend/store"
 )
 
 // streamInitialFrames dials a real HandleStream server, subscribes to the

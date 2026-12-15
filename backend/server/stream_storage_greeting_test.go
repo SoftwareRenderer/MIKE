@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"mike/backend/types"
-
 	"github.com/coder/websocket"
+
+	"mike/backend/types"
 )
 
 // TestTheStreamGreetsAConnectionWithTheFilesystemsReading uses the real probe: the tests of the stream package

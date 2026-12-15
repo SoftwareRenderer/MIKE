@@ -34,7 +34,8 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 		buckets: make(map[string]*clientBucket),
 		stopCh:  make(chan struct{}),
 	}
-	// The buckets of idle clients are dropped, so the map cannot grow without bound.
+	// The buckets of idle clients are dropped, so the map cannot grow without bound. This one goroutine
+	// runs until Stop closes stopCh, which the login rate limiter's shutdown step does.
 	go rl.cleanupLoop()
 	return rl
 }

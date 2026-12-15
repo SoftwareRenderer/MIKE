@@ -267,6 +267,7 @@ func (h *GitHandler) getOriginTip(path, branch string) string {
 }
 
 // branchRef is one row of the branch listing: the short ref, and the worktree holding it checked out.
+// The browser's copy of these keys is BranchRef in frontend/src/lib/api/git.ts.
 type branchRef struct {
 	Name     string `json:"name"`
 	Worktree string `json:"worktree,omitempty"`
@@ -1180,7 +1181,8 @@ type gitBatchFailure struct {
 }
 
 // gitBatchAnswer is what a batch write answers. A refusal on some paths is still a 200, because the panel
-// reports the counts and rereads git's own state; Applied and Failed are never null.
+// reports the counts and rereads git's own state; Applied and Failed are never null. The browser's copy of
+// these keys is GitBatchResult in frontend/src/lib/api/git.ts.
 type gitBatchAnswer struct {
 	Status  string            `json:"status"`
 	Action  string            `json:"action"`

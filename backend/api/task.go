@@ -281,7 +281,11 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 			if attachments != "" {
 				tm.Attachments = attachments
 			}
-			_ = h.store.CreateTaskMessage(tm)
+			// The task exists whatever this write costs; the log is the only signal its first prompt row
+			// is missing.
+			if err := h.store.CreateTaskMessage(tm); err != nil {
+				logging.For(logging.HTTP).With(logging.TaskID, task.ID).Warnf("created task's prompt row went unwritten: %v", err)
+			}
 		}
 		if task.TitleGenerating {
 			h.startTitleGeneration(projectID, task.ID, task.Prompt)
@@ -568,7 +572,10 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if task.ParentTaskID != "" && (targetStatus == types.StatusReview || targetStatus == types.StatusDone) {
-		_ = h.executor.AutoStartNextSibling(projectID, taskID, task.ParentTaskID)
+		// A chain that did not continue is invisible on the board: the next sibling simply never starts.
+		if err := h.executor.AutoStartNextSibling(projectID, taskID, task.ParentTaskID); err != nil {
+			logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("next sibling not started: %v", err)
+		}
 	}
 
 	h.refreshTaskPorts(task)
@@ -629,6 +636,7 @@ func (h *TaskHandler) moveAllDescendants(taskID string, targetStatus types.Statu
 			return false
 		}
 		if d.Status == types.StatusInProgress && targetStatus != types.StatusInProgress && h.executor != nil {
+			// StopTask's only error is the row read after the cancel, and this loop writes that row next.
 			_ = h.executor.StopTask(d.ID)
 		}
 		d.Status = targetStatus
@@ -769,29 +777,37 @@ func (h *TaskHandler) handConflictToAgent(w http.ResponseWriter, projectID, task
 	}
 
 	// The executor loop's HasMergeConflict path handles the post-resolution
-	// merge (stage resolved files, commit, pop stash, MergeBranch, mark done).
-	h.store.CreateTaskMessage(&types.TaskMessage{
+	// merge (stage resolved files, commit, pop stash, MergeBranch, mark done). A row that went unwritten
+	// costs the transcript its explanation of the turn, not the turn itself, so the log is the report.
+	if err := h.store.CreateTaskMessage(&types.TaskMessage{
 		ID:        uuid.New().String(),
 		TaskID:    taskID,
 		ThreadID:  task.CurrentThreadID,
 		Role:      "system",
 		Content:   "Merge conflict detected during commit — resolving with agent",
 		CreatedAt: time.Now().UTC(),
-	})
+	}); err != nil {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("conflict notice row went unwritten: %v", err)
+	}
 
-	h.store.CreateTaskMessage(&types.TaskMessage{
+	if err := h.store.CreateTaskMessage(&types.TaskMessage{
 		ID:        uuid.New().String(),
 		TaskID:    taskID,
 		ThreadID:  task.CurrentThreadID,
 		Role:      "user",
 		Content:   userContent,
 		CreatedAt: time.Now().UTC(),
-	})
+	}); err != nil {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("conflict prompt row went unwritten: %v", err)
+	}
 
-	// The board shows the row as In Progress while the resolver works.
+	// The board shows the row as In Progress while the resolver works; a write that failed leaves the
+	// badge stale and the resolver running either way.
 	task.Status = types.StatusInProgress
 	task.UpdatedAt = time.Now()
-	_ = h.store.UpdateTask(task)
+	if err := h.store.UpdateTask(task); err != nil {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("row did not move to In Progress: %v", err)
+	}
 
 	// Release commit lock BEFORE starting LLM (defer release handles this on return)
 	if h.executor != nil {
@@ -890,6 +906,9 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 	// A refused commit is not a no-op: merging on past it marks the task Done and deletes the
 	// worktree holding the work.
 	if commitErr != nil {
+		// git's own words are the cause and stay the cause: errs.Operation answers the click with "commit
+		// staged work failed" and logs this chain, so the cut here is what keeps commit output — paths, a
+		// lock file's name — out of the browser.
 		httputil.Fail(w, errs.Operation("commit staged work", fmt.Errorf("%s (%v)", strings.TrimSpace(commitOut), commitErr)), "commit staged work", "task not found")
 		return
 	}
@@ -969,8 +988,11 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		h.executor.StopSandbox(taskID)
 	}
 
-	if task.ParentTaskID != "" {
-		_ = h.executor.AutoStartNextSibling(projectID, taskID, task.ParentTaskID)
+	if task.ParentTaskID != "" && h.executor != nil {
+		// A chain that did not continue is invisible on the board: the next sibling simply never starts.
+		if err := h.executor.AutoStartNextSibling(projectID, taskID, task.ParentTaskID); err != nil {
+			logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("next sibling not started: %v", err)
+		}
 	}
 
 	h.refreshTaskPorts(task)
@@ -1102,6 +1124,10 @@ func (h *TaskHandler) cleanupSingleTask(task *types.Task) {
 }
 
 // startTitleGeneration asks the model for a title in the background.
+//
+// The context is detached rather than the request's: the title belongs to the task, so the tab that
+// posted the create must be able to close while the model is still thinking. The timeout is what keeps a
+// provider that never answers from holding the goroutine.
 func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

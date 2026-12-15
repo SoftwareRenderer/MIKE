@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"mike/backend/types"
-
 	"github.com/coder/websocket"
+
+	"mike/backend/types"
 )
 
 // TestTaskReplayBuffersStayInsideTheirByteAndKeyLimits: a task that streams forever trims

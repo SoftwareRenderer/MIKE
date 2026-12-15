@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"mike/backend/store"
 	"mike/backend/testutil/teststore"
-
-	"github.com/coder/websocket"
 )
 
 // writeTestStore gives the manager a store. A subscription reads its project through it, and the counts

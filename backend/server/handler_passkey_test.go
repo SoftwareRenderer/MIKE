@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
+
 	"mike/backend/auth"
 	"mike/backend/startup"
 	"mike/backend/testutil/testwebauthn"
 	"mike/pkg/logging"
-
-	"github.com/go-webauthn/webauthn/protocol"
 )
 
 // The ceremony tests drive each route pair with a real credential: a key minted by testwebauthn, a

@@ -57,13 +57,16 @@ func archiveRequestOptions() archive.Options {
 //
 // Query: project (required), task (which working tree), path, ref (optional — the committed object).
 func (s *Server) handleFSArchive(w http.ResponseWriter, r *http.Request) {
-	read, ok := s.archiveRequest(w, r)
+	// One walk budget for the whole answer: the open and the listing share it.
+	ctx, cancel := context.WithTimeout(r.Context(), archiveWalkBudget)
+	defer cancel()
+	read, ok := s.archiveRequest(w, r, ctx)
 	if !ok {
 		return
 	}
 	defer read.close()
 
-	listing, err := read.reader.List(read.ctx)
+	listing, err := read.reader.List(ctx)
 	if err != nil {
 		failArchive(w, err)
 		return
@@ -81,13 +84,16 @@ func (s *Server) handleFSArchiveEntry(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusBadRequest, "entry is required")
 		return
 	}
-	read, ok := s.archiveRequest(w, r)
+	// One walk budget for the whole answer: the open and the member read share it.
+	ctx, cancel := context.WithTimeout(r.Context(), archiveWalkBudget)
+	defer cancel()
+	read, ok := s.archiveRequest(w, r, ctx)
 	if !ok {
 		return
 	}
 	defer read.close()
 
-	body, err := read.reader.ReadEntry(read.ctx, name)
+	body, err := read.reader.ReadEntry(ctx, name)
 	if err != nil {
 		failArchive(w, err)
 		return
@@ -96,24 +102,25 @@ func (s *Server) handleFSArchiveEntry(w http.ResponseWriter, r *http.Request) {
 }
 
 // archiveRead is one archive request settled into something readable, with what to release once the
-// answer is out.
+// answer is out. No context lives here: each read is passed the caller's, and the walk budget belongs to
+// the handler that made it.
 type archiveRead struct {
 	reader *archive.Reader
-	ctx    context.Context
-	cancel context.CancelFunc
 	file   *os.File
 }
 
 func (a *archiveRead) close() {
 	if a.file != nil {
+		// The answer is already on its way, and a failed close of a file this server only read changes
+		// nothing the caller can act on.
 		_ = a.file.Close()
 	}
-	a.cancel()
 }
 
 // archiveRequest settles an archive request: the path it names, jailed and opened, recognised as one of
-// the containers this reads. ok is false after the response has been written.
-func (s *Server) archiveRequest(w http.ResponseWriter, r *http.Request) (*archiveRead, bool) {
+// the containers this reads. ok is false after the response has been written. ctx is the caller's, bound
+// by the walk budget its handler chose.
+func (s *Server) archiveRequest(w http.ResponseWriter, r *http.Request, ctx context.Context) (*archiveRead, bool) {
 	path := r.URL.Query().Get("path")
 	if path == "" {
 		JSONError(w, http.StatusBadRequest, "path is required")
@@ -142,10 +149,8 @@ func (s *Server) archiveRequest(w http.ResponseWriter, r *http.Request) (*archiv
 		return nil, false
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), archiveWalkBudget)
 	src, file, ok := s.archiveSource(w, r, scope, target, ctx)
 	if !ok {
-		cancel()
 		if file != nil {
 			_ = file.Close()
 		}
@@ -153,14 +158,13 @@ func (s *Server) archiveRequest(w http.ResponseWriter, r *http.Request) (*archiv
 	}
 	reader, err := archive.Open(ctx, src, archiveRequestOptions())
 	if err != nil {
-		cancel()
 		if file != nil {
 			_ = file.Close()
 		}
 		failArchive(w, err)
 		return nil, false
 	}
-	return &archiveRead{reader: reader, ctx: ctx, cancel: cancel, file: file}, true
+	return &archiveRead{reader: reader, file: file}, true
 }
 
 // archiveSource is where the archive's bytes come from: the file on disk, or the object a commit holds. A
