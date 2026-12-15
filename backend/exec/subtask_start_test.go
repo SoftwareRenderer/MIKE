@@ -46,7 +46,7 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 	}
 
 	// Preparing the subtask creates the parent's branch; the parent stays in backlog.
-	setup, err := te.prepareTaskExecution(projectID, subtask1ID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, subtask1ID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestStartTaskUserInitiatedNotAutostarted(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	if err := te.StartTask(projectID, taskID, false); err != nil {
+	if err := te.StartTask(projectID, taskID, StartedByPerson); err != nil {
 		t.Fatalf("StartTask failed: %v", err)
 	}
 	defer te.StopTask(taskID)
@@ -185,7 +185,7 @@ func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 	}
 
 	// StartSubtask takes the model config from the parent.
-	err := te.StartSubtask(projectID, subtaskID, false)
+	err := te.StartSubtask(projectID, subtaskID, StartedByPerson)
 	if err != nil {
 		t.Fatalf("StartSubtask failed: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestAutoStartNextSibling_AllDoneParentStaysInBacklog(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	setup, err := te.prepareTaskExecution(projectID, subtaskID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, subtaskID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
 	}
@@ -672,7 +672,7 @@ func TestStartReadySubtasks_StartsReadyBranchesAndLeavesQueuedAlone(t *testing.T
 // in_progress+idle row acquireTaskSlot writes while it waits. The returned function cancels it.
 func queueSubtaskForSlot(t *testing.T, te *TaskExecutor, projectID, taskID string) func() {
 	t.Helper()
-	setup, err := te.prepareTaskExecution(projectID, taskID, "", "", true)
+	setup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
 	}

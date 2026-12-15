@@ -38,7 +38,7 @@ func testConfigStoreWithStore(t *testing.T) (*ConfigStore, *store.Store) {
 	if err != nil {
 		t.Fatalf("create test store: %v", err)
 	}
-	return NewConfigStore(db, dir+"/test.db", "test", sharedSecretBox(), false, false), db
+	return NewConfigStore(db, dir+"/test.db", "test", sharedSecretBox(), Restrictions{}), db
 }
 
 // configServer serves the config handler over HTTP, for the tests that read a response body rather

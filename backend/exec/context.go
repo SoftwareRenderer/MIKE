@@ -659,13 +659,23 @@ func ExtractLastTurns(messages []types.ChatMessage) []types.ChatMessage {
 
 // FormatConversationTurns renders chat messages as readable text for prompts.
 func FormatConversationTurns(messages []types.ChatMessage) string {
-	return formatTurns(messages, false)
+	return formatTurns(messages, oneRowPerTurn)
 }
 
 // commitContextText builds the context the commit message generator reads.
 func commitContextText(conversation []types.ChatMessage) string {
-	return formatTurns(ExtractCommitContext(conversation), true)
+	return formatTurns(ExtractCommitContext(conversation), foldedRows)
 }
+
+// turnRender is how the renderer lays a run of assistant rows out. The two readers of the text want
+// different shapes: the conversation prompt re-reads each row as the message the model sent, and the
+// commit-message prompt reads the run as one passage of work.
+type turnRender int
+
+const (
+	oneRowPerTurn turnRender = iota // every assistant row carries its own "Assistant:" label
+	foldedRows                      // consecutive assistant rows share one label
+)
 
 // commitWindow is what a commit message is written from: the thread rows written after the task's last
 // commit, and that commit's instant. A task with no instant was never committed, so its whole thread is
@@ -705,7 +715,7 @@ func sinceLastCommit(rows []types.TaskMessage, since *time.Time) []types.TaskMes
 }
 
 // formatTurns renders messages as prompt text.
-func formatTurns(messages []types.ChatMessage, consolidate bool) string {
+func formatTurns(messages []types.ChatMessage, render turnRender) string {
 	// Map tool IDs to results for status lookup.
 	toolResults := make(map[string]string)
 	for _, m := range messages {
@@ -736,7 +746,7 @@ func formatTurns(messages []types.ChatMessage, consolidate bool) string {
 			continue
 		}
 
-		if !consolidate {
+		if render == oneRowPerTurn {
 			sb.WriteString("Assistant: ")
 		}
 		// Reasoning rides in its own field after the rebuild (groupTaskMessages keeps it there
@@ -747,7 +757,7 @@ func formatTurns(messages []types.ChatMessage, consolidate bool) string {
 			text = m.ReasoningContent + "\n" + m.Content
 		}
 		if text != "" {
-			if consolidate {
+			if render == foldedRows {
 				if inBlock {
 					sb.WriteString("\n\n")
 				} else {
@@ -760,7 +770,7 @@ func formatTurns(messages []types.ChatMessage, consolidate bool) string {
 		for _, tc := range m.ToolCalls {
 			action := formatToolAction(tc.Function.Name, tc.Function.Arguments)
 			if tc.Function.Name == types.ToolRequestReview {
-				if consolidate {
+				if render == foldedRows {
 					summary := reviewSummary(tc.Function.Arguments)
 					if summary == "" {
 						continue
@@ -780,7 +790,7 @@ func formatTurns(messages []types.ChatMessage, consolidate bool) string {
 			status := formatToolStatus(tc.ID, toolResults)
 			result := formatToolResult(tc.Function.Name, tc.ID, status, toolResults)
 			// This line carries its own label.
-			if consolidate {
+			if render == foldedRows {
 				if inBlock {
 					sb.WriteString("\n")
 				}
@@ -789,7 +799,7 @@ func formatTurns(messages []types.ChatMessage, consolidate bool) string {
 			sb.WriteString(fmt.Sprintf("Assistant: (I used the %s tool to %s %s)",
 				tc.Function.Name, action, result))
 		}
-		if !consolidate {
+		if render == oneRowPerTurn {
 			sb.WriteString("\n\n")
 		}
 	}

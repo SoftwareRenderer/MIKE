@@ -300,8 +300,21 @@ type modelSwitchResult struct {
 	contextWindow *int
 }
 
+// modelSwitchKind is whose choice a model switch is, which decides what the row keeps and whether the
+// new model's context window is looked up.
+type modelSwitchKind int
+
+const (
+	// switchFromMessage names the pair a person's queued message chose: the row keeps it, and the run
+	// keeps the window it already has.
+	switchFromMessage modelSwitchKind = iota
+	// switchWithinRun names the pair the run moved to itself: the row keeps what the person chose, and
+	// the window is looked up, because nothing asked for this model by name.
+	switchWithinRun
+)
+
 // applyModelSwitch creates a new LlamaClient and updates the model configuration.
-func (te *TaskExecutor) applyModelSwitch(mc *modelConfig, task *types.Task, projectID, serverURL, modelName string, persistToDB, discoverContext bool, silence *streamSilenceWatcher) modelSwitchResult {
+func (te *TaskExecutor) applyModelSwitch(mc *modelConfig, task *types.Task, projectID, serverURL, modelName string, kind modelSwitchKind, silence *streamSilenceWatcher) modelSwitchResult {
 	reasoningEffort := task.ReasoningEffort
 	if reasoningEffort == "" {
 		reasoningEffort = te.configStore.ModelReasoningEffort(modelName)
@@ -311,7 +324,7 @@ func (te *TaskExecutor) applyModelSwitch(mc *modelConfig, task *types.Task, proj
 	providerName := te.configStore.ProviderIDByURL(serverURL)
 
 	var contextWindow *int
-	if discoverContext {
+	if kind == switchWithinRun {
 		contextWindow = te.configStore.ModelContextWindow(modelName, serverURL)
 		if contextWindow == nil {
 			if discovered := te.configStore.DiscoverContextWindow(modelName, serverURL); discovered != nil {
@@ -323,7 +336,7 @@ func (te *TaskExecutor) applyModelSwitch(mc *modelConfig, task *types.Task, proj
 	}
 
 	mc.set(serverURL, modelName)
-	if persistToDB {
+	if kind == switchFromMessage {
 		task.LlamaServerURL = serverURL
 		task.ModelName = modelName
 		task.ReasoningEffort = reasoningEffort

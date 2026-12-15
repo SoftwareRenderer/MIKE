@@ -581,11 +581,18 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	httputil.JSONResponse(w, http.StatusOK, task)
 }
 
-// eachDescendant walks a row's descendants and saves every one mutate changed. reverse walks leaves
-// first, the order a column move needs so a child is written before its parent. A row is broadcast to
+// descendantOrder is the order a descendant walk writes its rows in.
+type descendantOrder int
+
+const (
+	parentsFirst descendantOrder = iota // a parent before its children
+	leavesFirst                         // a child before its parent — the order a column move needs
+)
+
+// eachDescendant walks a row's descendants and saves every one mutate changed. A row is broadcast to
 // its own project's board: Children selects by parent_task_id alone, so the row, not the request,
 // names the board that has to repaint.
-func (h *TaskHandler) eachDescendant(taskID string, reverse bool, mutate func(*types.Task) bool) {
+func (h *TaskHandler) eachDescendant(taskID string, order descendantOrder, mutate func(*types.Task) bool) {
 	descendants, err := h.store.AllDescendants(taskID)
 	if err != nil {
 		logging.For(logging.Merge).Warnf("failed to get descendants of %s: %v", taskID, err)
@@ -593,7 +600,7 @@ func (h *TaskHandler) eachDescendant(taskID string, reverse bool, mutate func(*t
 	}
 	for n := range descendants {
 		i := n
-		if reverse {
+		if order == leavesFirst {
 			i = len(descendants) - 1 - n
 		}
 		d := &descendants[i]
@@ -610,7 +617,7 @@ func (h *TaskHandler) eachDescendant(taskID string, reverse bool, mutate func(*t
 
 // moveAllDescendantsToInProgress recursively moves descendants to in_progress/idle.
 func (h *TaskHandler) moveAllDescendantsToInProgress(taskID string) {
-	h.eachDescendant(taskID, false, func(d *types.Task) bool {
+	h.eachDescendant(taskID, parentsFirst, func(d *types.Task) bool {
 		if d.Status == types.StatusBacklog || (d.Status == types.StatusInProgress && d.ExecutionState != types.ExecStateRunning && d.ExecutionState != types.ExecStateFailed) {
 			d.Status = types.StatusInProgress
 			d.ExecutionState = types.ExecStateIdle
@@ -623,7 +630,7 @@ func (h *TaskHandler) moveAllDescendantsToInProgress(taskID string) {
 
 // moveAllDescendants recursively moves descendants to target status, leaves first.
 func (h *TaskHandler) moveAllDescendants(taskID string, targetStatus types.Status) {
-	h.eachDescendant(taskID, true, func(d *types.Task) bool {
+	h.eachDescendant(taskID, leavesFirst, func(d *types.Task) bool {
 		if d.ExecutionState.InFlight() {
 			return false
 		}
@@ -695,7 +702,7 @@ func (h *TaskHandler) checkAncestorInProgress(task *types.Task) error {
 
 // propagateSubtasksAutoMerge recursively sets auto_merge on descendants.
 func (h *TaskHandler) propagateSubtasksAutoMerge(taskID string, enabled bool) {
-	h.eachDescendant(taskID, false, func(d *types.Task) bool {
+	h.eachDescendant(taskID, parentsFirst, func(d *types.Task) bool {
 		if d.AutoMerge == enabled {
 			return false // already matches
 		}
@@ -1264,9 +1271,9 @@ func (h *TaskHandler) startUnderSchedule(projectID string, task *types.Task, chi
 
 	var err error
 	if task.ParentTaskID != "" {
-		err = h.executor.StartSubtask(projectID, task.ID, false)
+		err = h.executor.StartSubtask(projectID, task.ID, exec.StartedByPerson)
 	} else {
-		err = h.executor.StartTask(projectID, task.ID, false)
+		err = h.executor.StartTask(projectID, task.ID, exec.StartedByPerson)
 	}
 	if err != nil {
 		out.selfStartErr = err

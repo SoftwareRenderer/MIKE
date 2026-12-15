@@ -139,7 +139,7 @@ func TestAutoSummarizePublishesCompressedContextUsed(t *testing.T) {
 
 	// Captured while it runs: the marker and its note are rows, so once they land the trim drops both frames.
 	frame := summarizationFrame(t, taskStreamFramesDuring(t, te.appStreamMgr, setup.projectID, setup.task.ID, func() {
-		te.summarize.maybeAutoSummarize(setup, lc, "test-model", false)
+		te.summarize.maybeAutoSummarize(setup, lc, "test-model", compactionOnly)
 	}))
 	used := contextUsedOf(t, frame)
 	summary := lastSummaryRow(t, te, setup.task.ID, setup.task.CurrentThreadID)

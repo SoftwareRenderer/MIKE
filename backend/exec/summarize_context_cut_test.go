@@ -72,7 +72,7 @@ func TestContextCutNoteIsReadBesideItsMarker(t *testing.T) {
 	defer server.Close()
 	lc.mc.serverURL = server.URL
 
-	te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	rows := mustMessages(t, te, setup.task.ID, "thread-1")
 	marker, note := summarizationIndex(t, rows), cutNoteIndex(t, rows)
@@ -104,7 +104,7 @@ func TestSummarizationRedatesNothingThatPredatesIt(t *testing.T) {
 		}
 	}
 
-	te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	rows := mustMessages(t, te, setup.task.ID, "thread-1")
 	marker := summarizationIndex(t, rows)
@@ -139,7 +139,7 @@ func TestContextCutNoteIsStoredAfterTheSummaryItExplains(t *testing.T) {
 		types.ChatMessage{Role: "tool", ToolCallID: "c1", Content: "the read that filled the window"},
 	)
 
-	te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	rows := mustMessages(t, te, setup.task.ID, "thread-1")
 	summaryIdx, noteIdx := summarizationIndex(t, rows), cutNoteIndex(t, rows)
@@ -176,7 +176,7 @@ func TestManualSummarizationRecordsNoCutNote(t *testing.T) {
 	te, setup, lc, _ := summarizeSetup(t, "MANUAL-SUMMARY")
 	lc.messages = append(lc.messages, types.ChatMessage{Role: "assistant", Content: "TURN-IN-PROGRESS"})
 
-	messages, summary, _ := te.summarize.applySummarization(setup, setup.ctx, lc.messages, setup.serverURL, "test-model", nil, false)
+	messages, summary, _ := te.summarize.applySummarization(setup, setup.ctx, lc.messages, setup.serverURL, "test-model", nil, conversationIntact)
 
 	if summary == "" {
 		t.Fatal("the manual summarization installed nothing")

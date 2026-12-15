@@ -131,10 +131,14 @@ func (te *TaskExecutor) startSubtask(projectID, taskID string) error {
 	return te.StartSubtask(projectID, taskID, te.resumeProvenance(taskID))
 }
 
-// resumeProvenance reports whether a person's click started the task, read from the row's provenance.
-func (te *TaskExecutor) resumeProvenance(taskID string) bool {
+// resumeProvenance reads the origin a stopped run recorded, so a continuation carries on answering the
+// way the run that stopped was answering. A row that cannot be read is treated as a person's own.
+func (te *TaskExecutor) resumeProvenance(taskID string) StartOrigin {
 	task, err := te.store.TaskByID(taskID)
-	return err == nil && task.Autostarted
+	if err == nil && task.Autostarted {
+		return StartedByServer
+	}
+	return StartedByPerson
 }
 
 // executionState holds the state of one running task. Locking:
@@ -656,8 +660,7 @@ func (te *TaskExecutor) getAgentRunner(projectID, taskID string) (*agent.AgentRu
 		return nil, errs.Conflict(fmt.Sprintf("agent %q is not installed", agentName))
 	}
 
-	// Prepare the execution environment without writing a task status.
-	setup, err := te.prepareTaskExecution(projectID, taskID, "", "", false)
+	setup, err := te.prepareUnclaimedExecution(projectID, taskID)
 	if err != nil {
 		return nil, fmt.Errorf("prepare execution: %w", err)
 	}
@@ -713,17 +716,29 @@ func (te *TaskExecutor) getAgentRunner(projectID, taskID string) (*agent.AgentRu
 	return runner, nil
 }
 
-// StartTask begins execution for a task. autostarted records whether a parent started this execution
-// autonomously, as a sibling continuation, rather than a direct user action.
-func (te *TaskExecutor) StartTask(projectID, taskID string, autostarted bool) error {
-	execSetup, err := te.prepareTaskExecution(projectID, taskID, "", "", true)
+// StartOrigin is who began a run. It is stored as the row's Autostarted provenance, and it decides
+// whether a stop that waits on a person is answered from the parent's context. docs/auto-answer.md.
+type StartOrigin int
+
+const (
+	// StartedByPerson is a click on this task: a person is waiting on it, so an ask_question stops for
+	// them to answer.
+	StartedByPerson StartOrigin = iota
+	// StartedByServer is a run no person began on this task — a sibling continuation, a parent's wave.
+	// Nobody is present to answer, so the parent's context does.
+	StartedByServer
+)
+
+// StartTask begins execution for a task and records who began it.
+func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) error {
+	execSetup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
 	if err != nil {
 		return err
 	}
 	task := execSetup.task
 
 	// Record how this execution was started; the flag is backend-only provenance.
-	task.Autostarted = autostarted
+	task.Autostarted = origin == StartedByServer
 	if err := te.storeTask(task, projectID); err != nil {
 		te.releasePrepared(execSetup)
 		return fmt.Errorf("persist autostarted flag: %w", err)
@@ -1079,7 +1094,7 @@ func (te *TaskExecutor) RetryTask(projectID, taskID string) error {
 	}
 	task.ExecutionState = types.ExecStateIdle
 	te.storeTask(task, projectID)
-	return te.StartTask(projectID, taskID, false)
+	return te.StartTask(projectID, taskID, StartedByPerson)
 }
 
 // handleLazyStart runs when a user message arrives for a task with no active executor. It is launched with
@@ -1105,7 +1120,7 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 		te.storeTask(task, projectID)
 	}
 
-	execSetup, err := te.prepareTaskExecution(projectID, taskID, serverURL, modelName, true)
+	execSetup, err := te.prepareClaimedExecution(projectID, taskID, serverURL, modelName)
 	if err != nil {
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("setup failed: %v", err)
 		task.ExecutionState = types.ExecStateFailed

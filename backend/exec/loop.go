@@ -496,7 +496,7 @@ func (te *TaskExecutor) foldQueuedUserMessage(setup *taskExecSetup, lc *loopCont
 
 // adoptMessageModel points the run at the provider and model a queued message names.
 func (te *TaskExecutor) adoptMessageModel(setup *taskExecSetup, lc *loopContext, um stream.UserMessage) {
-	switched := te.applyModelSwitch(lc.mc, setup.task, setup.projectID, um.ServerURL, um.ModelName, true, false, lc.silence)
+	switched := te.applyModelSwitch(lc.mc, setup.task, setup.projectID, um.ServerURL, um.ModelName, switchFromMessage, lc.silence)
 	lc.client = switched.client
 	lc.providerName = switched.providerName
 }
@@ -601,7 +601,7 @@ idleWait:
 			// that arrived while it ran.
 			queuedThread := setup.task.CurrentThreadID
 			queuedBefore, _ := te.store.LastUserMessageInThread(queuedThread)
-			lc.messages, _, _ = te.summarize.applySummarization(setup, req.ctx, lc.messages, sumURL, activeModel, req.resultCh, false)
+			lc.messages, _, _ = te.summarize.applySummarization(setup, req.ctx, lc.messages, sumURL, activeModel, req.resultCh, conversationIntact)
 			lc.detector.reset() // context changed, clear stale text window
 			lc.detector.clearHints()
 			// Read the DB again to pick up messages queued during summarization, and any deleted ones.
@@ -611,7 +611,7 @@ idleWait:
 			lc.summarizedAtLen = len(lc.messages)
 			queuedNow, _ := te.store.LastUserMessageInThread(queuedThread)
 			hasQueuedInput := queuedNow != "" && queuedNow != queuedBefore
-			setSummarizing(te.store, te.appStreamMgr, setup.projectID, setup.task, false, false)
+			setSummarizing(te.store, te.appStreamMgr, setup.projectID, setup.task, false)
 			if !hasQueuedInput {
 				// No new user input: stay idle, and do not call the LLM with just the summary.
 				te.finishIdleTask(setup)
@@ -650,13 +650,17 @@ idleWait:
 	}
 }
 
-// sendAndPersistError reports an error that ends the current run.
+// sendAndPersistError reports an error that ends the current run: the turn's streamed buffer is withdrawn
+// with it.
 func (te *TaskExecutor) sendAndPersistError(taskID, message, code string) {
-	te.persistAndSendError(taskID, message, code, true)
+	if projectID := te.persistAndSendError(taskID, message, code); projectID != "" {
+		te.appStreamMgr.ClearTaskBuffer(projectID, taskID)
+	}
 }
 
-// persistAndSendError stores the error and streams it with the stored row's id.
-func (te *TaskExecutor) persistAndSendError(taskID, message, code string, turnOver bool) {
+// persistAndSendError stores the error and streams it with the stored row's id, answering the row's
+// project — "" when there is no row to stream to.
+func (te *TaskExecutor) persistAndSendError(taskID, message, code string) string {
 	task, _ := te.store.TaskByID(taskID)
 	errMsg := &types.TaskMessage{
 		ID: uuid.New().String(), TaskID: taskID, Role: "error",
@@ -669,14 +673,12 @@ func (te *TaskExecutor) persistAndSendError(taskID, message, code string, turnOv
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("failed to persist error: %v", err)
 	}
 	if task == nil {
-		return
+		return ""
 	}
 	te.appStreamMgr.SendTaskEvent(task.ProjectID, taskID, types.StreamEvent{Type: types.WSTypeError, Data: map[string]string{
 		"message": message, "code": code, "message_id": errMsg.ID,
 	}})
-	if turnOver {
-		te.appStreamMgr.ClearTaskBuffer(task.ProjectID, taskID)
-	}
+	return task.ProjectID
 }
 
 // conversationFromDB rebuilds the loop's conversation from the newest summarization row onward, which is all
@@ -805,32 +807,48 @@ func logStatsSpeed(taskID, model string, processedTokens, predictedTokens, promp
 	logging.For(logging.Exec).With(logging.TaskID, taskID).Infof("model=%s prompt=%.0f t/s, gen=%.0f t/s (prompt_tokens=%d, gen_tokens=%d, prompt_ms=%d, gen_ms=%d)", model, promptTps, genTps, processedTokens, predictedTokens, promptMs, predictedMs)
 }
 
+// toolResultFrame is what one finished tool call says about itself. Each field is the frame key it is
+// written under; streamed and messageID are read only for the two tools whose output is previewed.
+type toolResultFrame struct {
+	toolID      string
+	toolName    string
+	result      string
+	success     bool
+	interrupted bool
+	duration    int64
+	args        map[string]any
+	rawArgs     string
+	path        string
+	sandbox     bool
+	streamed    bool
+	messageID   string
+}
+
 // buildToolResultEvent builds the data payload of a WSTypeToolResult event. bash and read_file send a preview
 // of about 1KB over 10 lines plus the full output's line and byte counts; every other tool sends its whole
 // output.
-func buildToolResultEvent(toolID, toolName, result string, success, interrupted bool, duration int64,
-	args map[string]any, rawArgs, path string, sandbox, streamed bool, messageID string) map[string]any {
+func buildToolResultEvent(f toolResultFrame) map[string]any {
 	data := map[string]any{
-		"tool_id":     toolID,
-		"success":     success,
-		"interrupted": interrupted,
-		"duration":    duration,
-		"args":        args,
-		"raw_args":    rawArgs,
-		"path":        path,
-		"sandbox":     sandbox,
+		"tool_id":     f.toolID,
+		"success":     f.success,
+		"interrupted": f.interrupted,
+		"duration":    f.duration,
+		"args":        f.args,
+		"raw_args":    f.rawArgs,
+		"path":        f.path,
+		"sandbox":     f.sandbox,
 	}
 
-	if toolName == types.ToolBash || toolName == types.ToolReadFile {
-		preview, originalLines, originalBytes, truncated := toolresult.Truncate(result)
+	if f.toolName == types.ToolBash || f.toolName == types.ToolReadFile {
+		preview, originalLines, originalBytes, truncated := toolresult.Truncate(f.result)
 		data["output"] = preview
 		data["result_truncated"] = truncated
 		data["original_lines"] = originalLines
 		data["original_bytes"] = originalBytes
-		data["streamed"] = streamed
-		data["message_id"] = messageID
+		data["streamed"] = f.streamed
+		data["message_id"] = f.messageID
 	} else {
-		data["output"] = result
+		data["output"] = f.result
 	}
 
 	return data

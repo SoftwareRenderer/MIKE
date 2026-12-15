@@ -29,12 +29,20 @@ const (
 // whitespace git would complain about from being read as a refusal.
 var revertApplyFlags = []string{"--unidiff-zero", "--whitespace=nowarn"}
 
-// revertHalf reads one half of a file's change as git wrote it: HEAD against the index, or the index against
-// the files on disk. The flags turn off every route by which a repository can rewrite its own patch text —
-// an external diff driver, a textconv filter — because the cut patch has to be the bytes git applies back.
-func revertHalf(dir, path string, cached bool) (string, error) {
+// changeHalf names which half of a file's change a git read answers.
+type changeHalf int
+
+const (
+	indexHalf changeHalf = iota // HEAD against the index
+	diskHalf                    // the index against the files on disk
+)
+
+// revertHalf reads one half of a file's change as git wrote it. The flags turn off every route by which
+// a repository can rewrite its own patch text — an external diff driver, a textconv filter — because
+// the cut patch has to be the bytes git applies back.
+func revertHalf(dir, path string, half changeHalf) (string, error) {
 	argv := []string{"-C", dir, "diff", "--no-ext-diff", "--no-textconv", "--no-color"}
-	if cached {
+	if half == indexHalf {
 		argv = append(argv, "--cached")
 	}
 	out, err := git.Command("", append(argv, "--", path)...).CombinedOutput()
@@ -44,17 +52,24 @@ func revertHalf(dir, path string, cached bool) (string, error) {
 	return string(out), nil
 }
 
-// applyReverted runs `git apply` over dir with patch on stdin. cached writes the index and leaves the files
-// on disk alone; check asks whether it would land, which is what makes a refused request cost nothing.
-func applyReverted(dir, patch string, cached, reverse, check bool) error {
+// applyPatch is which `git apply` flags one call turns on. Each field is one of the command's own flags,
+// so a call site reads as the command it runs.
+type applyPatch struct {
+	Cached  bool // --cached: write the index, leave the files on disk alone
+	Reverse bool // --reverse: put the patch's lines back
+	Check   bool // --check: say whether it would land, write nothing — what makes a refused request cost nothing
+}
+
+// applyReverted runs `git apply` over dir with patch on stdin.
+func applyReverted(dir, patch string, opts applyPatch) error {
 	argv := append([]string{"-C", dir, "apply"}, revertApplyFlags...)
-	if cached {
+	if opts.Cached {
 		argv = append(argv, "--cached")
 	}
-	if reverse {
+	if opts.Reverse {
 		argv = append(argv, "--reverse")
 	}
-	if check {
+	if opts.Check {
 		argv = append(argv, "--check")
 	}
 	cmd := git.Command("", argv...)
@@ -90,11 +105,11 @@ func revertBlocks(dir, path string, staged bool, blocks []git.DiffBlock) ([]reve
 	if !inHead[path] {
 		return nil, revertRefusalShape, nil
 	}
-	indexSide, err := revertHalf(dir, path, true)
+	indexSide, err := revertHalf(dir, path, indexHalf)
 	if err != nil {
 		return nil, nil, err
 	}
-	diskSide, err := revertHalf(dir, path, false)
+	diskSide, err := revertHalf(dir, path, diskHalf)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -142,13 +157,13 @@ func revertBlocks(dir, path string, staged bool, blocks []git.DiffBlock) ([]reve
 	// Nothing is written until every step is known to land, so a refused request leaves the tree as the panel
 	// drew it rather than half-reverted.
 	for _, s := range steps {
-		if err := applyReverted(dir, s.patch, s.cached, true, true); err != nil {
+		if err := applyReverted(dir, s.patch, applyPatch{Cached: s.cached, Reverse: true, Check: true}); err != nil {
 			log.Warnf("git revert refused %s: %v", path, err)
 			return nil, revertRefusalStale, nil
 		}
 	}
 	for _, s := range steps {
-		if err := applyReverted(dir, s.patch, s.cached, true, false); err != nil {
+		if err := applyReverted(dir, s.patch, applyPatch{Cached: s.cached, Reverse: true}); err != nil {
 			// The check passed under the same lock, so this is a fault rather than a refusal.
 			return nil, nil, gitStepError("git revert", err, nil)
 		}

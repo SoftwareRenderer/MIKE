@@ -147,7 +147,7 @@ func (te *TaskExecutor) refreshRunConfig(setup *taskExecSetup, lc *loopContext, 
 				if newModel == "" {
 					newModel = curModel
 				}
-				switched := te.applyModelSwitch(lc.mc, setup.task, setup.projectID, newURL, newModel, false, true, lc.silence)
+				switched := te.applyModelSwitch(lc.mc, setup.task, setup.projectID, newURL, newModel, switchWithinRun, lc.silence)
 				lc.client = switched.client
 				lc.providerName = switched.providerName
 				if switched.contextWindow != nil {

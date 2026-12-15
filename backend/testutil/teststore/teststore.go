@@ -47,5 +47,5 @@ func StoreIn(t testing.TB, dbPath string) *store.Store {
 // config snapshot reports as DatabasePath; a fixture with no database file of its own passes "".
 func ConfigStore(t testing.TB, s *store.Store, dbPath string) *config.ConfigStore {
 	t.Helper()
-	return config.NewConfigStore(s, dbPath, "test", nil, false, false)
+	return config.NewConfigStore(s, dbPath, "test", nil, config.Restrictions{})
 }

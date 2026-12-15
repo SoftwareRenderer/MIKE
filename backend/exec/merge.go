@@ -753,12 +753,15 @@ func (m *mergeOrchestrator) mergeInWorktree(projectID, worktreePath, targetBranc
 // mergeInto merges taskBranch into targetBranch in dir. restoreRef, when it differs from targetBranch, is the
 // checkout restored after the merge.
 //
-// landed separates the bracket's two failures: restore conflicts are only reachable if the merge succeeded.
+// The bracket's two failures are told apart by mergeStage: restore conflicts are only reachable if the
+// merge succeeded.
 func (m *mergeOrchestrator) mergeInto(projectID, dir, targetBranch, taskBranch, taskID, restoreRef string) error {
-	landed := false
+	stage := beforeLanding
 	bracketErr := m.worktreeMgr.WithStash(projectID, dir, git.StashMessageForAutoMerge(taskID), func() error {
 		mergeErr := m.mergeOnTargetBranch(projectID, dir, targetBranch, taskBranch, taskID)
-		landed = mergeErr == nil
+		if mergeErr == nil {
+			stage = afterLanding
+		}
 		// Leave the caller's checkout before the bracket restores the stashed work, so the work lands on
 		// the branch the directory belongs to rather than on the merge target.
 		if restoreRef != "" && restoreRef != targetBranch {
@@ -769,12 +772,12 @@ func (m *mergeOrchestrator) mergeInto(projectID, dir, targetBranch, taskBranch, 
 		return mergeErr
 	})
 	var conflict *git.RestoreConflictError
-	if landed && errors.As(bracketErr, &conflict) {
+	if stage == afterLanding && errors.As(bracketErr, &conflict) {
 		m.logConflictedRestore(taskID, targetBranch, conflict)
 		return fmt.Errorf("%w: %w", errMergedWithConflictedRestore, bracketErr)
 	}
 	if bracketErr != nil {
-		if refusal := parkedWorkRefusal(m.workingCopyName(projectID, dir), targetBranch, git.StashMessageForAutoMerge(taskID), landed, bracketErr); refusal != nil {
+		if refusal := parkedWorkRefusal(m.workingCopyName(projectID, dir), targetBranch, git.StashMessageForAutoMerge(taskID), stage, bracketErr); refusal != nil {
 			return refusal
 		}
 	}
@@ -788,12 +791,21 @@ const (
 	refusalPathsMax  = 5
 )
 
+// mergeStage says whether the merge had landed when the stash bracket failed, which is the difference the
+// refusal has to state: work that never merged, or a merge whose parked work is still in the stash.
+type mergeStage int
+
+const (
+	beforeLanding mergeStage = iota // the merge never happened
+	afterLanding                    // the merge landed; only the parked work is missing
+)
+
 // parkedWorkRefusal is the person's own state stopping a stash bracket: the working copy is already
 // conflicted so nothing could be parked, or the work the bracket parked cannot be put back. Neither is a
 // server fault, so both answer 409 naming what to open — the conflicted files, or the stash entry that still
 // holds the parked work. subject names whose working copy it is, because that is the directory to open. It
 // returns nil when err holds neither refusal, leaving the failure to mergeFault.
-func parkedWorkRefusal(subject, targetBranch, stashLabel string, landed bool, err error) error {
+func parkedWorkRefusal(subject, targetBranch, stashLabel string, stage mergeStage, err error) error {
 	if push, ok := errors.AsType[*git.PushConflictError](err); ok {
 		listed := push.Paths
 		if len(listed) > refusalPathsMax {
@@ -805,7 +817,7 @@ func parkedWorkRefusal(subject, targetBranch, stashLabel string, landed bool, er
 	}
 	if refused, ok := errors.AsType[*git.RestoreRefusedError](err); ok {
 		failure := fmt.Sprintf("%s could not take back its parked work", subject)
-		if landed {
+		if stage == afterLanding {
 			failure = fmt.Sprintf("merged into %s, but %s could not take back its parked work", targetBranch, subject)
 		}
 		return errs.Conflict(fmt.Sprintf("%s: %s — it is still in the stash (%s)",
@@ -889,15 +901,15 @@ func (m *mergeOrchestrator) mergeOnTargetBranch(projectID, dir, targetBranch, ta
 					mergeDetail = mergeErr.Error()
 				}
 				logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge failed (not a conflict): %s", mergeDetail)
-				m.persistAndBroadcastMergeMessage(taskID, task.CurrentThreadID,
-					fmt.Sprintf("Merge failed: %s", mergeDetail), "Merge failed", true)
+				m.persistAndBroadcastMergeFailure(taskID, task.CurrentThreadID,
+					fmt.Sprintf("Merge failed: %s", mergeDetail), "Merge failed")
 				return fmt.Errorf("merge failed (not a conflict): %s", mergeDetail)
 			}
 			// Flag it and abandon this merge: the model resolves the conflicts in a later turn.
 			_ = m.store.SetTaskMergeConflict(taskID, projectID, true)
 			_ = m.worktreeMgr.GitRunInDir(dir, "merge", "--abort")
-			m.persistAndBroadcastMergeMessage(taskID, task.CurrentThreadID,
-				fmt.Sprintf("Merge failed: %v", resolveErr), "Merge failed", true)
+			m.persistAndBroadcastMergeFailure(taskID, task.CurrentThreadID,
+				fmt.Sprintf("Merge failed: %v", resolveErr), "Merge failed")
 			return fmt.Errorf("merge conflict detected (will resolve via LLM): %w", resolveErr)
 		}
 	} else {
@@ -1028,7 +1040,7 @@ func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetRef, tas
 	if errors.Is(syncErr, git.ErrKeepStash) {
 		return nil
 	}
-	if refusal := parkedWorkRefusal("the task's worktree", targetRef, git.StashMessageForSyncMerge(taskID), false, syncErr); refusal != nil {
+	if refusal := parkedWorkRefusal("the task's worktree", targetRef, git.StashMessageForSyncMerge(taskID), beforeLanding, syncErr); refusal != nil {
 		return refusal
 	}
 	return syncErr
@@ -1073,12 +1085,22 @@ func (m *mergeOrchestrator) tryResolveMergeConflicts(dir, taskID, targetBranch, 
 
 func (m *mergeOrchestrator) logMergeComplete(taskID, threadID, taskBranch, targetBranch string) {
 	content := fmt.Sprintf("Branch %s merged into %s", taskBranch, targetBranch)
-	m.persistAndBroadcastMergeMessage(taskID, threadID, content, "Merged", false)
+	m.persistAndBroadcastMergeMessage(taskID, threadID, content, "Merged")
 }
 
 // persistAndBroadcastMergeMessage creates and broadcasts a merge_resolution message. A thread is required for
 // the message to be recorded.
-func (m *mergeOrchestrator) persistAndBroadcastMergeMessage(taskID, threadID, content, label string, isError bool) {
+func (m *mergeOrchestrator) persistAndBroadcastMergeMessage(taskID, threadID, content, label string) {
+	m.writeMergeMessage(taskID, threadID, content, label, false)
+}
+
+// persistAndBroadcastMergeFailure records the same row for a merge that did not happen, which the panel
+// shows as a failure rather than as work delivered.
+func (m *mergeOrchestrator) persistAndBroadcastMergeFailure(taskID, threadID, content, label string) {
+	m.writeMergeMessage(taskID, threadID, content, label, true)
+}
+
+func (m *mergeOrchestrator) writeMergeMessage(taskID, threadID, content, label string, isError bool) {
 	if threadID == "" {
 		return
 	}

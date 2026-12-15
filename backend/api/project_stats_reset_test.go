@@ -15,7 +15,7 @@ import (
 
 func lockStatReset(t *testing.T, h *ProjectHandler, locked bool) {
 	t.Helper()
-	h.configStore = config.NewConfigStore(h.store, "", "test", nil, false, locked)
+	h.configStore = config.NewConfigStore(h.store, "", "test", nil, config.Restrictions{StatReset: locked})
 }
 
 // resetStats sends the reset through the registered route: the handler reads the project from the path

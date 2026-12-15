@@ -252,8 +252,8 @@ func TestSummarizeNowAnswersOneConversationStateOnce(t *testing.T) {
 			{Role: "user", Content: filler(3000, "aa")},
 		}
 
-		te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
-		te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
+		te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+		te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 		if got := summarizationRows(t, te, setup.task.ID, "thread-1"); got != 1 {
 			t.Errorf("%d summarization rows, want 1: the conversation never grew between the two asks", got)

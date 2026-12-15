@@ -19,7 +19,7 @@ func TestDecodeJSONBoundsTheBody(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/api/anything", strings.NewReader(body))
 		w := httptest.NewRecorder()
 		var v map[string]any
-		return decodeJSON(w, r, &v, limit, false), w
+		return decodeJSON(w, r, &v, limit), w
 	}
 
 	if ok, w := post(`{"a":1}`); !ok || w.Body.Len() != 0 {

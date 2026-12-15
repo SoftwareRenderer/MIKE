@@ -351,7 +351,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		return nil, fmt.Errorf("derive secret key: %w", err)
 	}
 
-	cfgStore := config.NewConfigStore(store, dbPath, Version, secretBox, settings.RestrictMCP, settings.RestrictStatReset)
+	cfgStore := config.NewConfigStore(store, dbPath, Version, secretBox, config.Restrictions{MCP: settings.RestrictMCP, StatReset: settings.RestrictStatReset})
 	cfgStore.SetRegistryURL(settings.RegistryURL)
 	cfg, err := cfgStore.Config()
 	if err != nil {

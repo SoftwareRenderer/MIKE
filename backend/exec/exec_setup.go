@@ -91,10 +91,24 @@ var ErrTaskAlreadyRunning = errs.Conflict("task already running")
 // sandboxed project — so it declares a conflict and its sentence reaches the browser.
 var errAgentNeedsNetwork = errs.Conflict("agent requires network to be enabled")
 
-// prepareTaskExecution sets up the shared infrastructure for one task execution: worktree creation, branch
-// watching, status updates and sandbox configuration. StartTask and handleLazyStart both use it. It
-// returns nil when the task is already actively running, which the caller checks as execSetup == nil.
-func (te *TaskExecutor) prepareTaskExecution(projectID, taskID string, overrideServerURL, overrideModelName string, updateStatus bool) (*taskExecSetup, error) {
+// prepareClaimedExecution sets up the shared infrastructure for one task execution — worktree creation,
+// branch watching, sandbox configuration — and claims the row as running. StartTask and handleLazyStart
+// both use it. It returns nil when the task is already actively running, which the caller checks as
+// execSetup == nil.
+func (te *TaskExecutor) prepareClaimedExecution(projectID, taskID, overrideServerURL, overrideModelName string) (*taskExecSetup, error) {
+	return te.prepareTaskExecution(projectID, taskID, overrideServerURL, overrideModelName, true)
+}
+
+// prepareUnclaimedExecution is the same setup for a run that has no status to move: the caller leaves the
+// row as the board last saw it.
+func (te *TaskExecutor) prepareUnclaimedExecution(projectID, taskID string) (*taskExecSetup, error) {
+	return te.prepareTaskExecution(projectID, taskID, "", "", false)
+}
+
+// prepareTaskExecution is the shared setup. claim moves the row to in_progress/running and takes it from any
+// earlier executor of this task; only the two entry points above choose it, so no caller picks it
+// positionally.
+func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerURL, overrideModelName string, claim bool) (*taskExecSetup, error) {
 	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return nil, err
@@ -176,7 +190,7 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID string, overrideS
 	// its stale copy cannot land after the "running" this start writes.
 	waitForExecutorExit(taskID, te.cancelExistingExecutor(taskID), executorExitGrace)
 
-	if updateStatus {
+	if claim {
 		// A user-initiated start always clears the flag, so the supervisor will not resume a task the
 		// user restarted.
 		task.MemorySupervisorPaused = false

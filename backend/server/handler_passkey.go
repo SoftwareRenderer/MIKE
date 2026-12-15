@@ -76,19 +76,26 @@ type ceremonyRequestPayload struct {
 }
 
 // decodeCeremonyRequest reads the envelope within the bound the verifier needs applied before its bytes
-// are read. responseRequired is false only for the sign-in a pairing code opens, which carries the receipt
-// and no credential.
-func decodeCeremonyRequest(w http.ResponseWriter, r *http.Request, responseRequired bool) (ceremonyRequestPayload, bool) {
+// are read. Whether the body has to carry the browser's credential is each ceremony half's own policy:
+// a sign-in always needs one, and a registration needs one only while the pairing-login exception is
+// closed — see refuseIncompleteCeremony().
+func decodeCeremonyRequest(w http.ResponseWriter, r *http.Request) (ceremonyRequestPayload, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxCeremonyBodyBytes)
 	var req ceremonyRequestPayload
 	if !httputil.DecodeJSON(w, r, &req) {
 		return req, false
 	}
-	if req.Ticket == "" || (responseRequired && !req.hasResponse()) {
-		JSONError(w, http.StatusBadRequest, "ticket and response are required")
+	if req.Ticket == "" {
+		refuseIncompleteCeremony(w)
 		return req, false
 	}
 	return req, true
+}
+
+// refuseIncompleteCeremony is the 400 both ceremony halves answer a body that cannot finish the
+// ceremony it was posted to.
+func refuseIncompleteCeremony(w http.ResponseWriter) {
+	JSONError(w, http.StatusBadRequest, "ticket and response are required")
 }
 
 // hasResponse reports whether the body carries the browser's credential. A JSON null says the same thing
@@ -137,8 +144,12 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 // browser that claimed its code at begin and could not create a passkey, and that code is what it signs in
 // with. Closed, that body stays the 400 it was.
 func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeCeremonyRequest(w, r, !s.settings.AllowPairingLogin)
+	req, ok := decodeCeremonyRequest(w, r)
 	if !ok {
+		return
+	}
+	if !req.hasResponse() && !s.settings.AllowPairingLogin {
+		refuseIncompleteCeremony(w)
 		return
 	}
 	host, err := s.relyingHost(r)
@@ -186,8 +197,13 @@ func (s *Server) handlePasskeyAssertBegin(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handlePasskeyAssertFinish(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeCeremonyRequest(w, r, true)
+	req, ok := decodeCeremonyRequest(w, r)
 	if !ok {
+		return
+	}
+	// A sign-in is a credential or nothing: the pairing-code door belongs to registration alone.
+	if !req.hasResponse() {
+		refuseIncompleteCeremony(w)
 		return
 	}
 	host, err := s.relyingHost(r)

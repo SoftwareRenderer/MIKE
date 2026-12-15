@@ -106,7 +106,7 @@ func TestAHolderArrivingAfterAConnectionWasPublishedUnheld(t *testing.T) {
 	installed := newSandboxClient(&bridge.Client{}, "/work/tree", "go", "gopls", nil)
 	m.installConnection(key, installed, 0) // published by a tool call, with no holder
 
-	if m.liveClient(key, true) == nil {
+	if m.holdLiveClient(key) == nil {
 		t.Fatal("the file the editor opened found no server to take")
 	}
 
@@ -136,7 +136,7 @@ func TestIdleTTLIsCancelledByAHolder(t *testing.T) {
 	m.clients[key] = installed
 
 	m.Release("/work/tree", "go") // the last holder out: retirement armed
-	if m.liveClient(key, true) == nil {
+	if m.holdLiveClient(key) == nil {
 		t.Fatal("the reopened file found no server to take")
 	}
 

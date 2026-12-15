@@ -218,7 +218,7 @@ func (m *ExtensionLSPManager) EnsureProcess(ctx context.Context, workspacePath, 
 
 	workspaceKey := ProcessKey(workspacePath, language)
 
-	if m.liveClient(workspaceKey, true) != nil {
+	if m.holdLiveClient(workspaceKey) != nil {
 		return &LSPProcess{
 			Workspace: workspacePath,
 			Language:  language,
@@ -359,8 +359,20 @@ func serverMessageInWorkspace(msg jsontext.Value, client *sandboxClient) bool {
 	return false
 }
 
+// holdLiveClient returns the usable connection and takes a reference on it, so it cannot be retired
+// during use; the holder hands that reference back with Release.
+func (m *ExtensionLSPManager) holdLiveClient(workspaceKey string) *sandboxClient {
+	return m.liveClient(workspaceKey, true)
+}
+
+// peekLiveClient returns the usable connection without a reference, for a caller that has no lifetime to
+// release one at — a tool call holding a reference would keep every workspace's server alive forever.
+func (m *ExtensionLSPManager) peekLiveClient(workspaceKey string) *sandboxClient {
+	return m.liveClient(workspaceKey, false)
+}
+
 // liveClient returns the usable connection or nil, and retires an unusable one at once. hold takes a
-// reference so the connection is not retired during use.
+// reference so the connection is not retired during use; only the two named entry points above choose it.
 func (m *ExtensionLSPManager) liveClient(workspaceKey string, hold bool) *sandboxClient {
 	m.mu.Lock()
 	sc := m.clients[workspaceKey]
@@ -628,7 +640,7 @@ func (m *ExtensionLSPManager) sandboxMountPlan(ext *extensions.Extension, worksp
 func (m *ExtensionLSPManager) SendToServer(ctx context.Context, process *LSPProcess, msg jsontext.Value) error {
 	workspaceKey := ProcessKey(process.Workspace, process.Language)
 
-	sc := m.liveClient(workspaceKey, false)
+	sc := m.peekLiveClient(workspaceKey)
 	if sc == nil {
 		// Stale or dead. liveClient() has retired it, giving the sandbox reference back, and the caller
 		// reconnects through EnsureProcess().
@@ -890,7 +902,7 @@ func (m *ExtensionLSPManager) LSPRequest(ctx context.Context, workspacePath, fil
 	// server alive forever. The connection a tool call publishes is retired by its own emptiness — see
 	// installConnection().
 	workspaceKey := ProcessKey(workspacePath, language)
-	sc := m.liveClient(workspaceKey, false)
+	sc := m.peekLiveClient(workspaceKey)
 	if sc == nil {
 		var err error
 		sc, err = m.startSession(ctx, ext, workspacePath, language, 0)
@@ -963,7 +975,7 @@ func (m *ExtensionLSPManager) EnsureInitialized(ctx context.Context, workspacePa
 		return fmt.Errorf("no server config for workspace=%s", workspacePath)
 	}
 	language := cfg.Language
-	sc := m.liveClient(ProcessKey(workspacePath, language), false)
+	sc := m.peekLiveClient(ProcessKey(workspacePath, language))
 	if sc == nil {
 		return fmt.Errorf("no live LSP connection for workspace=%s lang=%s", workspacePath, language)
 	}
@@ -987,7 +999,7 @@ func (m *ExtensionLSPManager) EnsureInitialized(ctx context.Context, workspacePa
 // has given one. A language server answers one initialize ever and refuses the next, so whoever
 // registers a workspace on an already-initialized connection replays this instead of forwarding.
 func (m *ExtensionLSPManager) InitReply(workspacePath, language string) (jsontext.Value, bool) {
-	sc := m.liveClient(ProcessKey(workspacePath, language), false)
+	sc := m.peekLiveClient(ProcessKey(workspacePath, language))
 	if sc == nil {
 		return nil, false
 	}
@@ -1006,7 +1018,7 @@ func (m *ExtensionLSPManager) RecordInitReply(workspacePath, language string, re
 	if len(reply) == 0 {
 		return
 	}
-	sc := m.liveClient(ProcessKey(workspacePath, language), false)
+	sc := m.peekLiveClient(ProcessKey(workspacePath, language))
 	if sc == nil {
 		return
 	}
@@ -1027,7 +1039,7 @@ func (m *ExtensionLSPManager) SyncDocument(ctx context.Context, workspacePath, f
 		return "", false, fmt.Errorf("no server config for workspace=%s", workspacePath)
 	}
 	language := cfg.Language
-	sc := m.liveClient(ProcessKey(workspacePath, language), false)
+	sc := m.peekLiveClient(ProcessKey(workspacePath, language))
 	if sc == nil {
 		return "", false, fmt.Errorf("no LSP connection for workspace=%s lang=%s", workspacePath, language)
 	}
