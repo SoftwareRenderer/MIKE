@@ -20,6 +20,8 @@ const LISTING: Record<string, { name: string; isDir: boolean; path: string }[]> 
 
 let opened: string[] = [];
 let paths: string[] = [];
+// The paths each Info request asked for, in the order it asked for them.
+let statAsked: string[][] = [];
 
 beforeEach(() => {
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -36,6 +38,17 @@ beforeEach(() => {
         if (url.pathname === '/api/fs') {
             return json({ path: url.searchParams.get('path'), entries: LISTING[url.searchParams.get('path') || ''] || [] });
         }
+        if (url.pathname === '/api/fs/stat') {
+            const asked = url.searchParams.getAll('path');
+            statAsked.push(asked);
+            const listed = Object.values(LISTING).flat();
+            return json({
+                entries: asked.map(p => ({
+                    name: p.slice(p.lastIndexOf('/') + 1), path: p,
+                    kind: listed.find(e => e.path === p)?.isDir ? 'dir' : 'file',
+                })),
+            });
+        }
         return json({ error: 'unexpected request' }, 404);
     }));
 });
@@ -45,6 +58,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
     opened = [];
     paths = [];
+    statAsked = [];
 });
 
 function openBrowser() {
@@ -126,7 +140,8 @@ describe('the file list selection', () => {
         expect(barEl!.querySelector('.selection-count')?.textContent).toBe(t('explorer.shared.selectedCount', { count: 2 }));
         expect([...barEl!.querySelectorAll('button')].map(b => b.getAttribute('aria-label')))
             .toEqual([t('explorer.shared.menuCut'), t('explorer.shared.menuCopy'),
-                t('explorer.shared.menuDownloadArchive'), t('explorer.shared.menuDelete'),
+                t('explorer.shared.menuDownloadArchive'), t('explorer.shared.menuInfo'),
+                t('explorer.shared.menuDelete'),
                 t('explorer.shared.selectionClear')]);
     });
 
@@ -290,5 +305,80 @@ describe('the file list selection', () => {
         expect(selectedTitles(container)).toEqual([]);
         expect(bar(container)).toBeNull();
         expect(seenByTheApp, 'the explorer closes its panels on the same key').not.toHaveBeenCalled();
+    });
+});
+
+describe('the selection bar is the menu a finger can open', () => {
+    // A held finger's `contextmenu` is refused, so the bar is the only menu a phone has. These cases require
+    // the bar to carry what the row menu offers a selection.
+
+    const infoNames = (container: HTMLElement) =>
+        [...container.querySelectorAll('.fi-name')].map(e => e.textContent?.trim());
+
+    async function openInfoThroughTheBar(container: HTMLElement) {
+        const info = bar(container)?.querySelector<HTMLButtonElement>(
+            `.selection-btn[aria-label="${t('explorer.shared.menuInfo')}"]`);
+        expect(info, 'a phone has no right button, so the bar must carry Info').toBeTruthy();
+        await fireEvent.click(info!);
+        await waitFor(() => expect(container.querySelector('.fi-table')).toBeTruthy());
+    }
+
+    it('asks what one held row is', async () => {
+        const { container } = openBrowser();
+        await loadRoot(container);
+        await hold(rowEl(container, `${ROOT}/a.txt`)!);
+
+        await openInfoThroughTheBar(container);
+
+        expect(statAsked).toEqual([[`${ROOT}/a.txt`]]);
+        expect(infoNames(container)).toEqual(['a.txt']);
+    });
+
+    it('asks what every held row is, in the order the finger held them', async () => {
+        const { container } = openBrowser();
+        await loadRoot(container);
+        await hold(rowEl(container, `${ROOT}/c.txt`)!);
+        await hold(rowEl(container, `${ROOT}/src`)!);
+
+        await openInfoThroughTheBar(container);
+
+        expect(statAsked).toEqual([[`${ROOT}/c.txt`, `${ROOT}/src`]]);
+        expect(infoNames(container)).toEqual(['c.txt', 'src']);
+    });
+
+    it('offers the whole batch the row menu offers, for one held row and for two', async () => {
+        const { container } = openBrowser();
+        await loadRoot(container);
+
+        // The bar carries none of these three: a tap on a row opens it, a tap in a row can open it in a
+        // window, and a paste targets the empty space below the rows. The bar must carry every other action
+        // the menu offers this selection.
+        const tapOrBackgroundOnly = [
+            t('explorer.shared.menuOpen'), t('explorer.shared.menuOpenWindow'), t('explorer.shared.menuPaste'),
+        ];
+
+        async function agreeOnTheBatch(held: string[]) {
+            const last = rowEl(container, held[held.length - 1])!;
+            // The hold must be over, or its `contextmenu` reads as the hold's own gesture and no menu opens.
+            await fireEvent.pointerUp(last, { pointerType: 'touch' });
+            await fireEvent.contextMenu(last, { clientX: 30, clientY: 30 });
+            await waitFor(() => expect(menuEl(container)).toBeTruthy());
+            const menu = [...(menuEl(container)?.querySelectorAll('.menu-label') ?? [])]
+                .map(e => e.textContent?.trim() ?? '')
+                .filter(label => !tapOrBackgroundOnly.includes(label));
+            await fireEvent.keyDown(menuEl(container)!, { key: 'Escape' });
+            await waitFor(() => expect(menuEl(container)).toBeNull());
+
+            const offered = [...bar(container)!.querySelectorAll<HTMLButtonElement>('button')]
+                .map(b => b.getAttribute('aria-label') ?? '')
+                .filter(label => label !== t('explorer.shared.selectionClear'));
+            expect(offered.sort(), `${held.length} held row(s): the bar carries the menu`).toEqual(menu.sort());
+        }
+
+        await hold(rowEl(container, `${ROOT}/a.txt`)!);
+        await agreeOnTheBatch([`${ROOT}/a.txt`]);
+
+        await hold(rowEl(container, `${ROOT}/c.txt`)!);
+        await agreeOnTheBatch([`${ROOT}/a.txt`, `${ROOT}/c.txt`]);
     });
 });

@@ -1574,13 +1574,22 @@ byte count, permissions, modified instant and MIME type come from.
   which is the opposite of how the archive listing decides its format.
 - **git answers nothing here.** The Explorer holds `ignored` from its listing, which runs one
   `check-ignore` per directory, and hands it to the dialog beside the rows.
+- **Both of the Explorer's controls offer it.** The row menu answers a right button. The selection bar is
+  that menu for a finger, because `handleContextmenu` refuses a touch `contextmenu`: an action the bar lacks
+  is one no phone can reach. Open, open in a new window and paste stay in the menu only, because a tap on a
+  row and the empty space below the rows already give them. The held-row cases of
+  `file-browser-multi-select.unit.svelte.ts` fail when the two disagree about one selection.
+- **The bar folds rather than squeezes.** These actions are too many buttons for one phone-width line, so the
+  row wraps and each button keeps its square, with the count line still readable.
 - **The batch cap and the jail are the download route's:** `maxFSOpsBatch` paths, each through
   `fsRequestScope`, `fsScopeTarget` and `requireNoGitSegment`, all of them refused before any row is taken.
   A missing `path`, a missing `project` or an over-long batch is a 400.
 
 Tests: `go test ./backend/server/ -run TestFSStat`, `backend/fsutil/treesize_test.go`,
-`frontend/src/lib/components/__tests__/file-info-modal.unit.svelte.ts`, and
-`frontend/tests/e2e/explorer-file-info.spec.ts`.
+`frontend/src/lib/components/__tests__/file-info-modal.unit.svelte.ts`, the held-row cases of
+`frontend/src/lib/components/__tests__/file-browser-multi-select.unit.svelte.ts`,
+`frontend/tests/e2e/explorer-file-info.spec.ts`, and the phone-width bar case of
+`frontend/tests/e2e/explorer-header-overflow.spec.ts`.
 
 ## The Explorer's file batch
 
