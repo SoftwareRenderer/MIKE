@@ -114,7 +114,7 @@ func commitStatuses(t *testing.T, frames chan map[string]any, taskID string, wan
 func TestCommitAndDoneAnnouncesTheCommitSlotReleased(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestCommitAndDoneAnnouncesTheCommitSlotReleased(t *testing.T) {
 func TestCommitAndDoneReleasesTheSlotWhenGitRefusesTheCommit(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	h.commitQueue = exec.NewCommitQueue()
-	proj, err := s.GetProject(projID)
+	proj, err := s.Project(projID)
 	if err != nil {
 		t.Fatal(err)
 	}

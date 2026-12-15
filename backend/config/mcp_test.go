@@ -41,7 +41,7 @@ func header(t *testing.T, name, value string) types.MCPHeader {
 // is about what is stored. No row and an empty row are both "nothing registered".
 func storedMCPRow(t *testing.T, cs *ConfigStore) string {
 	t.Helper()
-	rows, err := cs.db.GetConfigValues(mcpServersRow)
+	rows, err := cs.db.ConfigValues(mcpServersRow)
 	if err != nil {
 		t.Fatalf("read the %s row: %v", mcpServersRow, err)
 	}
@@ -109,15 +109,15 @@ func TestGetConfigAndResponseHandOutNoMCPHeader(t *testing.T) {
 		t.Fatalf("update config: %v", err)
 	}
 
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
 	if len(cfg.MCPServers) != 1 {
-		t.Fatalf("GetConfig returned %d servers, want 1", len(cfg.MCPServers))
+		t.Fatalf("Config returned %d servers, want 1", len(cfg.MCPServers))
 	}
 	if v := mcpHeaderOf(cfg.MCPServers[0], "Authorization"); v != maskedAPIKey {
-		t.Errorf("GetConfig handed out %q, want the masked placeholder", v)
+		t.Errorf("Config handed out %q, want the masked placeholder", v)
 	}
 
 	// The shape that reaches a browser: serialise the response and look for the token anywhere in it.
@@ -300,7 +300,7 @@ func TestUnreadableMCPRowReadsAsNoServers(t *testing.T) {
 	if err := db.SetConfigValue(mcpServersRow, "{not an array"); err != nil {
 		t.Fatalf("write an unreadable row: %v", err)
 	}
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("an unreadable registry row failed the config read: %v", err)
 	}
@@ -319,12 +319,12 @@ func TestConfigViewSurvivesASaveRoundTrip(t *testing.T) {
 	if err := cs.UpdateConfig(mcpConfig(types.MCPServer{Name: "One", URL: "https://a.example.com"})); err != nil {
 		t.Fatalf("update config: %v", err)
 	}
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
 	if len(cfg.MCPServers) != 1 {
-		t.Fatalf("GetConfig returned %d servers, want 1", len(cfg.MCPServers))
+		t.Fatalf("Config returned %d servers, want 1", len(cfg.MCPServers))
 	}
 	if err := cs.UpdateConfig(cfg); err != nil {
 		t.Fatalf("save the config view back: %v", err)
@@ -368,7 +368,7 @@ func TestRestrictedRegistryRoundTripsAndOtherPrefsStillSave(t *testing.T) {
 	registerMCPServer(t, cs)
 	locked := restrictedOver(t, db, cs.dbPath)
 
-	cfg, err := locked.GetConfig()
+	cfg, err := locked.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -376,7 +376,7 @@ func TestRestrictedRegistryRoundTripsAndOtherPrefsStillSave(t *testing.T) {
 		t.Fatalf("a save that changed nothing was refused: %v", err)
 	}
 
-	cfg, err = locked.GetConfig()
+	cfg, err = locked.Config()
 	if err != nil {
 		t.Fatalf("get config again: %v", err)
 	}
@@ -386,7 +386,7 @@ func TestRestrictedRegistryRoundTripsAndOtherPrefsStillSave(t *testing.T) {
 	if err := locked.UpdateConfig(cfg); err != nil {
 		t.Fatalf("an unrelated preference was refused: %v", err)
 	}
-	read, err := locked.GetConfig()
+	read, err := locked.Config()
 	if err != nil {
 		t.Fatalf("get config after the preference save: %v", err)
 	}

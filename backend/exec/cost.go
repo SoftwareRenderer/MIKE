@@ -40,7 +40,7 @@ func (te *TaskExecutor) PriceCall(taskID, serverURL, model string, usage *types.
 		te.writeSessionCost(taskID, ledger.addCost(cost))
 		return
 	}
-	task, err := te.store.GetTaskByID(taskID)
+	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("price call: read task: %v", err)
 		return

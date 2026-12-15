@@ -29,7 +29,7 @@ type fakeProjects struct {
 	byID map[string][]string
 }
 
-func (f fakeProjects) GetProject(id string) (*types.Project, error) {
+func (f fakeProjects) Project(id string) (*types.Project, error) {
 	return &types.Project{ID: id, Name: id, MCPServerIDs: f.byID[id]}, nil
 }
 

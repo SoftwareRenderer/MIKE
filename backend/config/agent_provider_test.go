@@ -39,7 +39,7 @@ func TestIsAgentProvider(t *testing.T) {
 func TestGetAgentProvider(t *testing.T) {
 	cs := testConfigStore(t)
 
-	if p := cs.GetAgentProvider(); p != nil {
+	if p := cs.AgentProvider(); p != nil {
 		t.Errorf("expected nil, got %v", p)
 	}
 
@@ -50,7 +50,7 @@ func TestGetAgentProvider(t *testing.T) {
 		{Name: "my-agent", Kind: "agent", URL: "agent://my-agent", Concurrency: 1},
 		{Name: "claude-https", Kind: "claude", URL: "https://api.claude.com/v1", Concurrency: 1},
 	})
-	if p := cs.GetAgentProvider(); p == nil || p.Name != "claude-https" {
+	if p := cs.AgentProvider(); p == nil || p.Name != "claude-https" {
 		t.Errorf("expected persisted agent-kind provider claude-https, got %v", p)
 	}
 
@@ -60,7 +60,7 @@ func TestGetAgentProvider(t *testing.T) {
 			{Name: "pi", Kind: "agent", DisplayName: "Pi Coding Agent", URL: "agent://pi", Concurrency: 1},
 		},
 	})
-	if p := cs.GetAgentProvider(); p == nil || p.Name != "claude-https" {
+	if p := cs.AgentProvider(); p == nil || p.Name != "claude-https" {
 		t.Errorf("expected persisted provider to win over registry, got %v", p)
 	}
 
@@ -68,7 +68,7 @@ func TestGetAgentProvider(t *testing.T) {
 	saveProviders(t, cs, []types.Provider{
 		{Name: "llm", Kind: "llm", URL: "http://localhost:8080/v1", Concurrency: 1},
 	})
-	if p := cs.GetAgentProvider(); p == nil || p.Name != "pi" {
+	if p := cs.AgentProvider(); p == nil || p.Name != "pi" {
 		t.Errorf("expected registry agent pi, got %v", p)
 	}
 }
@@ -139,7 +139,7 @@ func TestBuildConfigResponseServesTheRegistryAgentSet(t *testing.T) {
 				cs.SetAgentRegistry(&mockAgentLister{providers: tc.registry})
 			}
 
-			cfg, err := cs.GetConfig()
+			cfg, err := cs.Config()
 			if err != nil {
 				t.Fatalf("get config: %v", err)
 			}
@@ -189,7 +189,7 @@ func TestGetConfigPrunesOrphanAgentProviders(t *testing.T) {
 		{Name: "claude-https", Kind: "claude", URL: "https://api.claude.com/v1", Concurrency: 1},
 	})
 
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -264,14 +264,14 @@ func TestAgentProviderRowsNeverReachStorage(t *testing.T) {
 			if len(served) != 1 || served[0].URL != "http://localhost:8080/v1" {
 				t.Fatalf("the caller was served %v, want only the LLM provider", served)
 			}
-			read, err := cs.GetConfig()
+			read, err := cs.Config()
 			if err != nil {
 				t.Fatalf("get config: %v", err)
 			}
 			if len(read.Providers) != 1 || read.Providers[0].URL != "http://localhost:8080/v1" {
 				t.Fatalf("expected only the LLM provider to persist, got %v", read.Providers)
 			}
-			raw, err := cs.db.GetConfigValue("providers")
+			raw, err := cs.db.ConfigValue("providers")
 			if err != nil {
 				t.Fatalf("get raw providers: %v", err)
 			}

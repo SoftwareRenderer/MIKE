@@ -148,7 +148,7 @@ func TestGitBlobSize(t *testing.T) {
 // projectDirOf reads back the checkout a project row was created with.
 func projectDirOf(t *testing.T, s *Server, projectID string) string {
 	t.Helper()
-	p, err := s.store.GetProject(projectID)
+	p, err := s.store.Project(projectID)
 	if err != nil {
 		t.Fatal(err)
 	}

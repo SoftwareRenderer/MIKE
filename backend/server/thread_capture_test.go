@@ -180,7 +180,7 @@ func TestThreadForkRefusesToDiscardWorkItCouldNotSave(t *testing.T) {
 func TestRefusedSwitchReportsTheTaskItStopped(t *testing.T) {
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "capture-running")
-	task, err := s.store.GetTask(fx.projID, fx.taskID)
+	task, err := s.store.Task(fx.projID, fx.taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestRefusedSwitchReportsTheTaskItStopped(t *testing.T) {
 	if body := rr.Body.String(); !strings.Contains(body, "stopped") {
 		t.Errorf("the reply hides that the task was stopped: %s", body)
 	}
-	after, err := s.store.GetTask(fx.projID, fx.taskID)
+	after, err := s.store.Task(fx.projID, fx.taskID)
 	if err != nil {
 		t.Fatalf("reload task: %v", err)
 	}

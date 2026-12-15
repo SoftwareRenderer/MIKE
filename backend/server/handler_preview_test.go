@@ -527,7 +527,7 @@ func TestPreviewServe_WorkspaceOnlyPathIsRefused(t *testing.T) {
 	cookie, csrfToken := loginTestCSRF(t, s)
 	projectID, _ := previewTestProject(t, s)
 
-	cfg, err := s.configStore.GetConfig()
+	cfg, err := s.configStore.Config()
 	if err != nil || cfg.WorkspaceDir == "" {
 		t.Fatalf("need a configured workspace dir, got %+v / %v", cfg.WorkspaceDir, err)
 	}

@@ -22,7 +22,7 @@ func (cs *ConfigStore) snapshot() (*configSnapshot, error) {
 	if cs.snap != nil && cs.snap.generation == generation {
 		return cs.snap, nil
 	}
-	rows, err := cs.db.GetConfigValues(append(append([]string{}, configRowKeys...), "providers", mcpServersRow)...)
+	rows, err := cs.db.ConfigValues(append(append([]string{}, configRowKeys...), "providers", mcpServersRow)...)
 	if err != nil {
 		return nil, err
 	}

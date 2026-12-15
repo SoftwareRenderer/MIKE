@@ -475,7 +475,7 @@ func (s *Server) handleFSSearch(w http.ResponseWriter, r *http.Request) {
 
 	if taskID != "" {
 		// The task must exist and belong to this project.
-		if _, taskErr := s.store.GetTask(projectID, taskID); taskErr != nil {
+		if _, taskErr := s.store.Task(projectID, taskID); taskErr != nil {
 			Fail(w, taskErr, "get task", "task not found")
 			return
 		}
@@ -748,7 +748,7 @@ func (s *Server) optionalProject(r *http.Request) (*types.Project, error) {
 	if projectID == "" {
 		return nil, nil
 	}
-	project, err := s.store.GetProject(projectID)
+	project, err := s.store.Project(projectID)
 	if err != nil {
 		return nil, fmt.Errorf("project not found")
 	}
@@ -815,7 +815,7 @@ func (s *Server) requireTaskOwnership(project *types.Project, taskID string) err
 	if project == nil {
 		return fmt.Errorf("the task parameter requires a project")
 	}
-	if _, err := s.store.GetTask(project.ID, taskID); err != nil {
+	if _, err := s.store.Task(project.ID, taskID); err != nil {
 		return fmt.Errorf("task %q not found in project %q: %w", taskID, project.ID, err)
 	}
 	return nil

@@ -336,7 +336,7 @@ func TestCommitConflictResolution_MergeFollowsTheClick(t *testing.T) {
 				fx.te.ArmCommitAndDone(fx.taskID)
 			}
 
-			task, err := fx.te.store.GetTaskByID(fx.taskID)
+			task, err := fx.te.store.TaskByID(fx.taskID)
 			if err != nil {
 				t.Fatalf("get task: %v", err)
 			}
@@ -384,7 +384,7 @@ func TestCommitConflictResolution_StillConflictedKeepsTheClick(t *testing.T) {
 	testgit.Git(t, fx.repoDir, "commit", "-m", "master moved")
 
 	fx.te.ArmCommitAndDone(fx.taskID)
-	task, err := fx.te.store.GetTaskByID(fx.taskID)
+	task, err := fx.te.store.TaskByID(fx.taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -405,7 +405,7 @@ func TestCommitConflictResolution_StillConflictedKeepsTheClick(t *testing.T) {
 
 	// The click survives, so resolving the new conflict completes it.
 	os.WriteFile(filepath.Join(fx.wtPath, "shared.txt"), []byte(syncResolved), 0o644)
-	task, err = fx.te.store.GetTaskByID(fx.taskID)
+	task, err = fx.te.store.TaskByID(fx.taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

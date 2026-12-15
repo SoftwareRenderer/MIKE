@@ -158,24 +158,24 @@ func TestBootDeclinesTheHostSweepByDefault(t *testing.T) {
 	}
 }
 
-// TestGetAgentBinaryPathPrefersTheWiredPath: the override is used when the file is there and ignored
+// TestAgentBinaryPathPrefersTheWiredPath: the override is used when the file is there and ignored
 // when it is not, so a stale MIKE_AGENT_PATH-style override cannot point a task at the wrong binary.
-func TestGetAgentBinaryPathPrefersTheWiredPath(t *testing.T) {
+func TestAgentBinaryPathPrefersTheWiredPath(t *testing.T) {
 	bridge := filepath.Join(t.TempDir(), "sandbox-bridge")
 	if err := os.WriteFile(bridge, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := NewRuntimeWithBoot(Boot{AgentPath: bridge}).GetAgentBinaryPath()
+	got, err := NewRuntimeWithBoot(Boot{AgentPath: bridge}).AgentBinaryPath()
 	if err != nil {
-		t.Fatalf("GetAgentBinaryPath with the wired path: %v", err)
+		t.Fatalf("AgentBinaryPath with the wired path: %v", err)
 	}
 	if got != bridge {
-		t.Errorf("GetAgentBinaryPath = %q, want the wired path %q", got, bridge)
+		t.Errorf("AgentBinaryPath = %q, want the wired path %q", got, bridge)
 	}
 
 	missing := filepath.Join(t.TempDir(), "not-here")
-	if got, err := NewRuntimeWithBoot(Boot{AgentPath: missing}).GetAgentBinaryPath(); err == nil && got == missing {
+	if got, err := NewRuntimeWithBoot(Boot{AgentPath: missing}).AgentBinaryPath(); err == nil && got == missing {
 		t.Error("a wired path that does not exist was used instead of the search fallback")
 	}
 }

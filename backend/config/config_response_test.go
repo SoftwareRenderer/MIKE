@@ -14,7 +14,7 @@ import (
 // what each one says.
 func marshalConfigResponse(t *testing.T, cs *ConfigStore) map[string]any {
 	t.Helper()
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}

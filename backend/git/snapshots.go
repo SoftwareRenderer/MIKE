@@ -76,11 +76,11 @@ func (wm *WorktreeManager) snapshotRepoPath(taskID string) (string, error) {
 			return p, nil
 		}
 	}
-	task, err := wm.store.GetTaskByID(taskID)
+	task, err := wm.store.TaskByID(taskID)
 	if err != nil || task == nil {
 		return "", fmt.Errorf("%w: no worktree or project for task %s", ErrWorktreeNotFound, taskID)
 	}
-	project, err := wm.store.GetProject(task.ProjectID)
+	project, err := wm.store.Project(task.ProjectID)
 	if err != nil || project == nil || project.Path == "" {
 		return "", fmt.Errorf("%w: no project path for task %s", ErrWorktreeNotFound, taskID)
 	}
@@ -100,7 +100,7 @@ func (wm *WorktreeManager) PinTaskSnapshot(taskID, ownerID, hash string) error {
 // DeleteTaskSnapshots unpins every snapshot of a task, letting git reclaim their objects. It takes projectID
 // because task cleanup runs it after the task row may already be gone.
 func (wm *WorktreeManager) DeleteTaskSnapshots(projectID, taskID string) (int, error) {
-	project, err := wm.store.GetProject(projectID)
+	project, err := wm.store.Project(projectID)
 	if err != nil || project == nil || project.Path == "" {
 		return 0, fmt.Errorf("%w: no project path for project %s", ErrWorktreeNotFound, projectID)
 	}

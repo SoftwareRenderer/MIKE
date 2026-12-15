@@ -142,11 +142,11 @@ func (te *TaskExecutor) WriteTaskFile(projectID, taskID, rawName string, data []
 		return "", fmt.Errorf("file is %d bytes, the limit is %d", len(data), te.fileSizeLimitBytes)
 	}
 
-	task, err := te.store.GetTask(projectID, taskID)
+	task, err := te.store.Task(projectID, taskID)
 	if err != nil {
 		return "", err
 	}
-	project, err := te.store.GetProject(projectID)
+	project, err := te.store.Project(projectID)
 	if err != nil {
 		return "", err
 	}

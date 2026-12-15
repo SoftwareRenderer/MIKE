@@ -387,7 +387,7 @@ func (te *TaskExecutor) toolDefinitionsFor(ctx context.Context, task *types.Task
 	default:
 		tools = llama.GetToolDefinitions()
 	}
-	if te.lspMgr != nil && te.lspMgr.GetRegistry().HasAnyLSPToolCallsExtension() {
+	if te.lspMgr != nil && te.lspMgr.Registry().HasAnyLSPToolCallsExtension() {
 		tools = append(tools, llama.GetLSPToolDefinitions()...)
 	}
 	tools = append(tools, llama.ContributedToolDefinitions(te.contributedSpecs())...)
@@ -600,7 +600,7 @@ idleWait:
 			// cannot answer this, because the summarization writes a row of its own and re-dates anything
 			// that arrived while it ran.
 			queuedThread := setup.task.CurrentThreadID
-			queuedBefore, _ := te.store.GetLastUserMessageInThread(queuedThread)
+			queuedBefore, _ := te.store.LastUserMessageInThread(queuedThread)
 			lc.messages, _, _ = te.summarize.applySummarization(setup, req.ctx, lc.messages, sumURL, activeModel, req.resultCh, false)
 			lc.detector.reset() // context changed, clear stale text window
 			lc.detector.clearHints()
@@ -609,7 +609,7 @@ idleWait:
 			// This conversation is what that summarization produced, so the auto triggers wait for it to
 			// grow.
 			lc.summarizedAtLen = len(lc.messages)
-			queuedNow, _ := te.store.GetLastUserMessageInThread(queuedThread)
+			queuedNow, _ := te.store.LastUserMessageInThread(queuedThread)
 			hasQueuedInput := queuedNow != "" && queuedNow != queuedBefore
 			setSummarizing(te.store, te.appStreamMgr, setup.projectID, setup.task, false, false)
 			if !hasQueuedInput {
@@ -657,7 +657,7 @@ func (te *TaskExecutor) sendAndPersistError(taskID, message, code string) {
 
 // persistAndSendError stores the error and streams it with the stored row's id.
 func (te *TaskExecutor) persistAndSendError(taskID, message, code string, turnOver bool) {
-	task, _ := te.store.GetTaskByID(taskID)
+	task, _ := te.store.TaskByID(taskID)
 	errMsg := &types.TaskMessage{
 		ID: uuid.New().String(), TaskID: taskID, Role: "error",
 		Content: fmt.Sprintf("[%s] %s", code, message), CreatedAt: time.Now(),
@@ -685,10 +685,10 @@ func (te *TaskExecutor) persistAndSendError(taskID, message, code string, turnOv
 // outside the run. The token count it returns is the provider's own last measurement of this conversation,
 // which is the one number a resumed run cannot estimate for itself.
 func (te *TaskExecutor) conversationFromDB(task *types.Task, worktreePath string, scope promptScope) ([]types.ChatMessage, *types.Task, int) {
-	if updated, err := te.store.GetTaskByID(task.ID); err == nil && updated != nil {
+	if updated, err := te.store.TaskByID(task.ID); err == nil && updated != nil {
 		task = updated
 	}
-	rows, _ := te.store.GetTaskMessagesFromSummary(task.ID, task.CurrentThreadID)
+	rows, _ := te.store.TaskMessagesFromSummary(task.ID, task.CurrentThreadID)
 	return buildMessagesFromDB(task, rows, worktreePath, scope), task, lastReportedPrompt(rows)
 }
 

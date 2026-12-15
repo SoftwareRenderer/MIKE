@@ -67,7 +67,7 @@ func (u *configUpdates) ptrOr[T any](key string, cur *T) *T {
 }
 
 // modeOr refuses a mode it does not recognise, so neither the UI echo nor a task run carries one. A row
-// read from the database is coerced instead; see `GetConfig()`.
+// read from the database is coerced instead; see `Config()`.
 func (u *configUpdates) modeOr(key string, cur *types.OperatingMode) *types.OperatingMode {
 	var s string
 	if !u.field(key, &s) {

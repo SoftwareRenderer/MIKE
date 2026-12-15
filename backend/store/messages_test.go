@@ -21,7 +21,7 @@ func TestCreateAndGetTaskMessages(t *testing.T) {
 		}
 	}
 
-	got, err := s.GetTaskMessages("task-1", "")
+	got, err := s.TaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestGetTaskMessagesByThread(t *testing.T) {
 		}
 	}
 
-	thread1Msgs, err := s.GetTaskMessages("task-1", "thread-1")
+	thread1Msgs, err := s.TaskMessages("task-1", "thread-1")
 	if err != nil {
 		t.Fatalf("get messages for thread-1: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestGetTaskMessagesByThread(t *testing.T) {
 		t.Fatalf("unexpected thread-1 messages: %+v", thread1Msgs)
 	}
 
-	allMsgs, err := s.GetTaskMessages("task-1", "")
+	allMsgs, err := s.TaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get all messages: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestEditTaskMessageWritesOnlyTheColumnsItNames(t *testing.T) {
 
 	read := func() types.TaskMessage {
 		t.Helper()
-		got, err := s.GetTaskMessages("task-1", "")
+		got, err := s.TaskMessages("task-1", "")
 		if err != nil {
 			t.Fatalf("get messages: %v", err)
 		}
@@ -149,7 +149,7 @@ func TestUpdateTaskMessageToolResult(t *testing.T) {
 		t.Fatalf("create message: %v", err)
 	}
 
-	got, err := s.GetTaskMessages("task-1", "")
+	got, err := s.TaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestUpdateTaskMessageToolResult(t *testing.T) {
 		t.Fatalf("update tool result: %v", err)
 	}
 
-	got, err = s.GetTaskMessages("task-1", "")
+	got, err = s.TaskMessages("task-1", "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestGetLastUserMessageInThread(t *testing.T) {
 		}
 	}
 
-	lastID, err := s.GetLastUserMessageInThread("thread-1")
+	lastID, err := s.LastUserMessageInThread("thread-1")
 	if err != nil {
 		t.Fatalf("get last user message: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestMessageColumnsRoundTrip(t *testing.T) {
 				t.Fatalf("create message: %v", err)
 			}
 
-			got, err := s.GetTaskMessages("task-1", "")
+			got, err := s.TaskMessages("task-1", "")
 			if err != nil {
 				t.Fatalf("get messages: %v", err)
 			}
@@ -298,7 +298,7 @@ func TestMessageColumnsRoundTrip(t *testing.T) {
 			}
 			tc.check(t, got[0])
 
-			single, err := s.GetTaskMessageByID(tc.id)
+			single, err := s.TaskMessageByID(tc.id)
 			if err != nil {
 				t.Fatalf("get message by id: %v", err)
 			}
@@ -323,7 +323,7 @@ func TestGetTaskMessagesByThreadEmptyTaskID(t *testing.T) {
 		t.Fatalf("create message: %v", err)
 	}
 
-	got, err := s.GetTaskMessages("", "thread-1")
+	got, err := s.TaskMessages("", "thread-1")
 	if err != nil {
 		t.Fatalf("get messages by thread with empty taskID: %v", err)
 	}
@@ -338,11 +338,11 @@ func TestGetLastMessageInThread(t *testing.T) {
 	s := testStoreWithTask(t, "proj-lm", "task-lm")
 
 	// Empty thread: no message, no error.
-	last, err := s.GetLastMessageInThread("thread-empty")
+	last, err := s.LastMessageInThread("thread-empty")
 	if err != nil || last != nil {
 		t.Fatalf("empty thread: last=%v err=%v, want nil,nil", last, err)
 	}
-	if last, err := s.GetLastMessageInThread(""); err != nil || last != nil {
+	if last, err := s.LastMessageInThread(""); err != nil || last != nil {
 		t.Fatalf("empty thread id: last=%v err=%v, want nil,nil", last, err)
 	}
 
@@ -361,7 +361,7 @@ func TestGetLastMessageInThread(t *testing.T) {
 			t.Fatalf("create message %d: %v", i, err)
 		}
 	}
-	last, err = s.GetLastMessageInThread("thread-lm")
+	last, err = s.LastMessageInThread("thread-lm")
 	if err != nil {
 		t.Fatalf("get last message: %v", err)
 	}
@@ -381,7 +381,7 @@ func TestGetLastMessageInThread(t *testing.T) {
 			t.Fatalf("create tie message: %v", err)
 		}
 	}
-	if last, err = s.GetLastMessageInThread("thread-lm"); err != nil {
+	if last, err = s.LastMessageInThread("thread-lm"); err != nil {
 		t.Fatalf("get last message after tie: %v", err)
 	}
 	if last == nil || last.ID != "m-tie-tool" {
@@ -394,7 +394,7 @@ func TestGetLastMessageInThread(t *testing.T) {
 	if err := s.CreateTaskMessage(other); err != nil {
 		t.Fatalf("create other message: %v", err)
 	}
-	if last, err = s.GetLastMessageInThread("thread-lm"); err != nil || last == nil || last.ID != "m-tie-tool" {
+	if last, err = s.LastMessageInThread("thread-lm"); err != nil || last == nil || last.ID != "m-tie-tool" {
 		t.Fatalf("thread filter broken: %+v err=%v", last, err)
 	}
 }
@@ -431,7 +431,7 @@ func TestLastSummarizationMessageID(t *testing.T) {
 	in("summary-old", "thread-1", "summarization", "old summary", time.Second)
 	in("turn-2", "thread-1", "user", "second", 2*time.Second)
 	// A created_at tie, as one turn writes several rows with the same instant: rowid
-	// breaks it, which is the rule GetTaskMessages reads the thread in.
+	// breaks it, which is the rule TaskMessages reads the thread in.
 	in("summary-first", "thread-1", "summarization", "tied summary", 3*time.Second)
 	in("summary-tied", "thread-1", "summarization", "newest summary", 3*time.Second)
 	in("fork-summary", "thread-2", "summarization", "fork summary", 9*time.Second)

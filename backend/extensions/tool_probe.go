@@ -42,7 +42,7 @@ func probeTarget(ext *Extension, key string) (*ToolConfig, string) {
 	if key == "" {
 		return nil, "key is required"
 	}
-	prop := ext.Manifest.ConfigSchema.GetProperty(key)
+	prop := ext.Manifest.ConfigSchema.Property(key)
 	if prop == nil {
 		return nil, fmt.Sprintf("config key %q is not a property of this extension", key)
 	}
@@ -155,7 +155,7 @@ func (e *Extension) withOverlayConfig(values map[string]any) *Extension {
 	copied.Config = make(map[string]any, len(e.Config))
 	maps.Copy(copied.Config, e.Config)
 	for k, v := range values {
-		if e.Manifest.ConfigSchema.GetProperty(k) == nil {
+		if e.Manifest.ConfigSchema.Property(k) == nil {
 			continue
 		}
 		copied.Config[k] = v

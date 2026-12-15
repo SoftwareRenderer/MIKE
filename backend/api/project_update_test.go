@@ -65,7 +65,7 @@ func TestProjectWritesRefuseAnUnqualifiedSandboxImage(t *testing.T) {
 				}
 				rr := httptest.NewRecorder()
 				mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/api/projects/"+projID, strings.NewReader(string(body))))
-				p, err := h.store.GetProject(projID)
+				p, err := h.store.Project(projID)
 				if err != nil {
 					t.Fatalf("read the row back: %v", err)
 				}
@@ -162,7 +162,7 @@ func TestProjectWritesValidateAndCanonicalizeForwardPorts(t *testing.T) {
 				}
 				rr := httptest.NewRecorder()
 				mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/api/projects/"+projID, strings.NewReader(string(body))))
-				p, err := h.store.GetProject(projID)
+				p, err := h.store.Project(projID)
 				if err != nil {
 					t.Fatalf("read the row back: %v", err)
 				}
@@ -365,14 +365,14 @@ func TestApplyPricingPricesEachModelAgainstItsProvider(t *testing.T) {
 				createTestTaskWithMessages(t, s, projID, m.taskID, m.model, m.provider,
 					m.promptTokens, m.predictedTokens, m.cacheTokens, m.promptMs, m.predictedMs)
 			}
-			cfg, err := h.configStore.GetConfig()
+			cfg, err := h.configStore.Config()
 			if err != nil {
 				t.Fatalf("read config: %v", err)
 			}
 			cfg.Providers = tt.providers
 			h.configStore.UpdateConfig(cfg)
 
-			stats, err := h.store.GetProjectStats(projID)
+			stats, err := h.store.ProjectStats(projID)
 			if err != nil {
 				t.Fatalf("get stats: %v", err)
 			}
@@ -429,7 +429,7 @@ func TestUpdateProjectCommitTrailerLine(t *testing.T) {
 	}
 	stored := func() string {
 		t.Helper()
-		p, err := h.store.GetProject(projID)
+		p, err := h.store.Project(projID)
 		if err != nil {
 			t.Fatalf("get project: %v", err)
 		}
@@ -501,7 +501,7 @@ func TestUpdateProjectPushLane(t *testing.T) {
 	}
 	stored := func() *types.Project {
 		t.Helper()
-		p, err := s.GetProject(projID)
+		p, err := s.Project(projID)
 		if err != nil {
 			t.Fatalf("get project: %v", err)
 		}

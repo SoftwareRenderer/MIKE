@@ -18,7 +18,7 @@ func TestSandboxMemoryPeakSurvivesFullRowUpdate(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	stale, err := s.GetTaskByID("task-peak")
+	stale, err := s.TaskByID("task-peak")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestSandboxMemoryPeakSurvivesFullRowUpdate(t *testing.T) {
 		t.Fatalf("full-row update from a stale copy: %v", err)
 	}
 
-	got, err := s.GetTaskByID("task-peak")
+	got, err := s.TaskByID("task-peak")
 	if err != nil {
 		t.Fatalf("get task after update: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestSandboxMemoryColumnsPersistAcrossReopen(t *testing.T) {
 	}
 	defer s2.Close()
 
-	got, err := s2.GetTask("proj-reopen", "task-reopen")
+	got, err := s2.Task("proj-reopen", "task-reopen")
 	if err != nil {
 		t.Fatalf("get task after reopen: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestDismissTaskMemoryAlertLandsOnTheRow(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	untouched, err := s.GetTaskByID("task-ack")
+	untouched, err := s.TaskByID("task-ack")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestDismissTaskMemoryAlertLandsOnTheRow(t *testing.T) {
 	if err := s.DismissTaskMemoryAlert("task-ack", 1024, 2, 1024); err != nil {
 		t.Fatalf("dismiss alert: %v", err)
 	}
-	got, err := s.GetTaskByID("task-ack")
+	got, err := s.TaskByID("task-ack")
 	if err != nil {
 		t.Fatalf("get task after dismiss: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestDismissTaskMemoryAlertLandsOnTheRow(t *testing.T) {
 	if err := s.DismissTaskMemoryAlert("task-ack", 2048, 5, 1024); err != nil {
 		t.Fatalf("dismiss the re-armed alert: %v", err)
 	}
-	again, err := s.GetTaskByID("task-ack")
+	again, err := s.TaskByID("task-ack")
 	if err != nil {
 		t.Fatalf("get task after second dismiss: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestDismissTaskMemoryAlertLandsOnTheRow(t *testing.T) {
 	if stale.MemoryAlertAck == nil || stale.MemoryAlertAck.OOMKills != 5 {
 		t.Errorf("the written-back copy carries ack %+v, want the stored one — its broadcast would clear an unseen alert", stale.MemoryAlertAck)
 	}
-	kept, err := s.GetTaskByID("task-ack")
+	kept, err := s.TaskByID("task-ack")
 	if err != nil {
 		t.Fatalf("get task after the stale update: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestDismissTaskMemoryAlertRecordsADismissalOfNothingButKills(t *testing.T) 
 	if err := s.DismissTaskMemoryAlert("task-ack-zero", 0, 2, 0); err != nil {
 		t.Fatalf("dismiss alert: %v", err)
 	}
-	got, err := s.GetTaskByID("task-ack-zero")
+	got, err := s.TaskByID("task-ack-zero")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestSetMemoryPressurePausedOutputGuard(t *testing.T) {
 	if !changed {
 		t.Fatal("a paused row carrying the flag must accept the text")
 	}
-	got, err := s.GetTaskByID("sup-paused")
+	got, err := s.TaskByID("sup-paused")
 	if err != nil {
 		t.Fatal(err)
 	}

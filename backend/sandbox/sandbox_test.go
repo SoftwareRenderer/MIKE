@@ -118,7 +118,7 @@ func TestGetMemoryStats(t *testing.T) {
 	})
 
 	// Untracked task reports not-running.
-	if stats := sm.GetMemoryStats("no-such-task"); stats.Running {
+	if stats := sm.MemoryStats("no-such-task"); stats.Running {
 		t.Error("expected not-running for untracked task")
 	}
 
@@ -134,7 +134,7 @@ func TestGetMemoryStats(t *testing.T) {
 	var stats *types.SandboxMemoryStats
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		stats = sm.GetMemoryStats(taskID)
+		stats = sm.MemoryStats(taskID)
 		if stats.Running && stats.CurrentMB >= 60 {
 			break
 		}
@@ -157,7 +157,7 @@ func TestGetMemoryStats(t *testing.T) {
 	if err := sm.Stop(taskID); err != nil {
 		t.Fatalf("stop sandbox: %v", err)
 	}
-	if stats := sm.GetMemoryStats(taskID); stats.Running {
+	if stats := sm.MemoryStats(taskID); stats.Running {
 		t.Error("expected not-running after Stop")
 	}
 	if len(reported) != 1 || reported[0] < 60 {

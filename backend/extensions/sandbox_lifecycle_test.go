@@ -309,15 +309,15 @@ func TestGetMemoryStats_NotCreated(t *testing.T) {
 	reg := NewRegistryClient()
 	sm := NewExtensionSandboxManager(reg, nil, sandboxruntime.Boot{})
 
-	stats := sm.GetMemoryStats("no-such-ext")
+	stats := sm.MemoryStats("no-such-ext")
 	if stats == nil {
-		t.Fatal("GetMemoryStats() = nil, want zero stats")
+		t.Fatal("MemoryStats() = nil, want zero stats")
 	}
 	if stats.Running {
 		t.Error("Running = true, want false for unknown extension")
 	}
 	if stats.CurrentMB != 0 || stats.LimitMB != 0 || stats.PeakMB != 0 || stats.OOMKills != 0 {
-		t.Errorf("GetMemoryStats() = %+v, want all-zero stats", stats)
+		t.Errorf("MemoryStats() = %+v, want all-zero stats", stats)
 	}
 }
 
@@ -328,8 +328,8 @@ func TestGetMemoryStats_CreatedButNotRunning(t *testing.T) {
 	// ContainerCgroupDir must fail → zero stats, no panic.
 	sm.states["ext1"] = &extensionSandboxState{containerName: "kanban-ext-nonexistent"}
 
-	stats := sm.GetMemoryStats("ext1")
+	stats := sm.MemoryStats("ext1")
 	if stats == nil || stats.Running {
-		t.Errorf("GetMemoryStats() = %+v, want Running=false", stats)
+		t.Errorf("MemoryStats() = %+v, want Running=false", stats)
 	}
 }

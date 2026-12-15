@@ -55,7 +55,7 @@ func createOneProject(t *testing.T, h *ProjectHandler, st *store.Store, req type
 	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	stored, err := st.GetProject(created.ID)
+	stored, err := st.Project(created.ID)
 	if err != nil {
 		t.Fatalf("read the row back: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestProjectDeleteTakesTheFolderItInitialized(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the folder this server initialized survived the delete it was named into (%v)", err)
 	}
-	if _, err := st.GetProject("init-proj"); err == nil {
+	if _, err := st.Project("init-proj"); err == nil {
 		t.Error("the row survived the delete")
 	}
 }

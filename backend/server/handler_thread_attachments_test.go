@@ -28,11 +28,11 @@ func forkQuestion(t *testing.T, s *Server, projID, taskID, fromThread, fromMsg, 
 	}
 	threadID := mustJSON[map[string]any](t, rr.Body)["id"].(string)
 
-	id, err := s.store.GetLastUserMessageInThread(threadID)
+	id, err := s.store.LastUserMessageInThread(threadID)
 	if err != nil || id == "" {
 		t.Fatalf("the fork holds no user message (err=%v)", err)
 	}
-	question, err := s.store.GetTaskMessageByID(id)
+	question, err := s.store.TaskMessageByID(id)
 	if err != nil {
 		t.Fatalf("read the fork's question: %v", err)
 	}
@@ -42,12 +42,12 @@ func forkQuestion(t *testing.T, s *Server, projID, taskID, fromThread, fromMsg, 
 // mainThreadAndQuestion returns the task's own thread and the message it opens with.
 func mainThreadAndQuestion(t *testing.T, s *Server, projID, taskID string) (string, string) {
 	t.Helper()
-	threads, err := s.store.GetThreadsByTask(taskID)
+	threads, err := s.store.ThreadsByTask(taskID)
 	if err != nil || len(threads) == 0 {
 		t.Fatalf("the task has no thread to fork from (err=%v)", err)
 	}
 	main := threads[0].ID
-	question, err := s.store.GetLastUserMessageInThread(main)
+	question, err := s.store.LastUserMessageInThread(main)
 	if err != nil || question == "" {
 		t.Fatalf("the thread has no opening question (err=%v)", err)
 	}
@@ -103,7 +103,7 @@ func TestForkRefusesATrayThatIsNotAnArray(t *testing.T) {
 	taskID := createTestTask(t, s, projID, "the original question")
 	main, question := mainThreadAndQuestion(t, s, projID, taskID)
 
-	before, err := s.store.GetThreadsByTask(taskID)
+	before, err := s.store.ThreadsByTask(taskID)
 	if err != nil {
 		t.Fatalf("read the task's threads: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestForkRefusesATrayThatIsNotAnArray(t *testing.T) {
 		t.Fatalf("an object where the array was expected: got %d, want 400: %s", rr.Code, rr.Body.String())
 	}
 
-	after, err := s.store.GetThreadsByTask(taskID)
+	after, err := s.store.ThreadsByTask(taskID)
 	if err != nil {
 		t.Fatalf("read the task's threads: %v", err)
 	}

@@ -110,7 +110,7 @@ func TestTitleGenerationDoesNotClobberTaskStatus(t *testing.T) {
 		t.Fatal("title call never reached the mock LLM")
 	}
 
-	task, err := s.GetTask("title-clobber-proj", taskID)
+	task, err := s.Task("title-clobber-proj", taskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,14 +125,14 @@ func TestTitleGenerationDoesNotClobberTaskStatus(t *testing.T) {
 	mock.Release()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		done, _ := s.GetTask("title-clobber-proj", taskID)
+		done, _ := s.Task("title-clobber-proj", taskID)
 		if done != nil && !done.TitleGenerating && done.Title == "Generated Title" {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	task, err = s.GetTask("title-clobber-proj", taskID)
+	task, err = s.Task("title-clobber-proj", taskID)
 	if err != nil {
 		t.Fatal(err)
 	}

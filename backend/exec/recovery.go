@@ -10,8 +10,8 @@ import (
 
 // bridgeSandboxManager is the part of SandboxManager bridge recovery uses, so a test needs no gVisor.
 type bridgeSandboxManager interface {
-	// GetClient returns the agent client for a task, reconnecting if needed.
-	GetClient(taskID string) (*bridge.Client, error)
+	// Client returns the agent client for a task, reconnecting if needed.
+	Client(taskID string) (*bridge.Client, error)
 	// ContainerIsRunning reports whether the task's sandbox container is running.
 	ContainerIsRunning(taskID string) bool
 	// Stop tears down the task's sandbox container, agent, and client.
@@ -38,7 +38,7 @@ func (te *TaskExecutor) recoverBridgeForTask(mgr bridgeSandboxManager, setup *ta
 	te.taskMu.Unlock()
 
 	logging.For(logging.Bridge).With(logging.TaskID, setup.task.ID).Infof("attempt %d: trying client reconnect", attempt)
-	newClient, err := mgr.GetClient(setup.task.ID)
+	newClient, err := mgr.Client(setup.task.ID)
 	if err == nil {
 		probeErr := newClient.Ping(setup.ctx)
 		if probeErr == nil {
@@ -72,7 +72,7 @@ func (te *TaskExecutor) recoverBridgeForTask(mgr bridgeSandboxManager, setup *ta
 		logging.For(logging.Bridge).With(logging.TaskID, setup.task.ID).Warnf("failed to recreate sandbox: %v", createErr)
 		return false
 	}
-	newClient, clientErr := mgr.GetClient(setup.task.ID)
+	newClient, clientErr := mgr.Client(setup.task.ID)
 	if clientErr != nil {
 		logging.For(logging.Bridge).With(logging.TaskID, setup.task.ID).Warnf("failed to connect after recreation: %v", clientErr)
 		return false

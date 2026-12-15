@@ -102,9 +102,9 @@ func trimNum(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
-// GetModelSampling returns the sampler overrides stored for a model, or nil for an unknown model,
+// ModelSampling returns the sampler overrides stored for a model, or nil for an unknown model,
 // provider or config. A nil answer means the request body carries no override.
-func (cs *ConfigStore) GetModelSampling(modelName, providerURL string) *types.ModelSampling {
+func (cs *ConfigStore) ModelSampling(modelName, providerURL string) *types.ModelSampling {
 	m, ok := cs.providerModel(modelName, providerURL)
 	if !ok {
 		return nil

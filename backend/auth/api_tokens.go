@@ -81,7 +81,7 @@ func (m *APITokenManager) Validate(ctx context.Context, token string) (store.API
 	if token == "" {
 		return store.APITokenInfo{}, ErrInvalidToken
 	}
-	info, err := m.store.GetAPITokenByToken(ctx, token)
+	info, err := m.store.APIToken(ctx, token)
 	if err != nil {
 		return store.APITokenInfo{}, ErrInvalidToken
 	}

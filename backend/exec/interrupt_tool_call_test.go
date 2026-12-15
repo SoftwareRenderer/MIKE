@@ -289,7 +289,7 @@ func (r *interruptRun) awaitStreamCalls(t *testing.T, n int) {
 // toolRows returns every tool_call row's stored result, in creation order.
 func (r *interruptRun) toolRows(t *testing.T) []types.TaskMessage {
 	t.Helper()
-	msgs, err := r.te.store.GetTaskMessages(r.taskID, "thread-1")
+	msgs, err := r.te.store.TaskMessages(r.taskID, "thread-1")
 	if err != nil {
 		t.Fatalf("read messages: %v", err)
 	}
@@ -472,7 +472,7 @@ func TestInterruptedTurnDoesNotCommitOrFinish(t *testing.T) {
 	if after := testgit.GitOutput(t, run.repoDir, "rev-list", "--count", "HEAD"); after != before {
 		t.Errorf("the repository went from %s to %s commits: an interrupted turn committed", before, after)
 	}
-	row, err := run.te.store.GetTaskByID(run.taskID)
+	row, err := run.te.store.TaskByID(run.taskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +503,7 @@ func TestInterruptIsNotATurnFailure(t *testing.T) {
 	}
 
 	// A counted failure ends the run at maxTurns identical turns and stores an error row.
-	msgs, err := run.te.store.GetTaskMessages(run.taskID, "thread-1")
+	msgs, err := run.te.store.TaskMessages(run.taskID, "thread-1")
 	if err != nil {
 		t.Fatal(err)
 	}

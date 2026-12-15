@@ -12,12 +12,12 @@ import (
 
 // ConfigStore is the part of the configuration an agent extension reads for its settings.
 type ConfigStore interface {
-	GetAgentProvider() *types.Provider
+	AgentProvider() *types.Provider
 }
 
 // ExtensionStore is the part of the extension table the registry scans for agent rows.
 type ExtensionStore interface {
-	GetByType(extType string) ([]ext.Extension, error)
+	ExtensionsByType(extType string) ([]ext.Extension, error)
 }
 
 // AgentRegistry holds the enabled agent extensions and maps an agent://<name> URL to its row.
@@ -77,9 +77,9 @@ func (r *AgentRegistry) ToProviders() []types.Provider {
 	return providers
 }
 
-// GetAgentSandbox returns the sandbox a granted agent runs in, or nil when no mount was approved in
+// SandboxFor returns the sandbox a granted agent runs in, or nil when no mount was approved in
 // Settings → Extensions.
-func (r *AgentRegistry) GetAgentSandbox(agentName string) *types.AgentSandbox {
+func (r *AgentRegistry) SandboxFor(agentName string) *types.AgentSandbox {
 	r.mu.RLock()
 	installed, ok := r.agents[agentName]
 	r.mu.RUnlock()
@@ -166,14 +166,14 @@ func (r *AgentRegistry) AgentSandboxForURL(providerURL string) *types.AgentSandb
 	if !ok {
 		return nil
 	}
-	return r.GetAgentSandbox(name)
+	return r.SandboxFor(name)
 }
 
 func (r *AgentRegistry) agentConfigDir() string {
 	if r.configStore == nil {
 		return ""
 	}
-	provider := r.configStore.GetAgentProvider()
+	provider := r.configStore.AgentProvider()
 	if provider == nil {
 		return ""
 	}
@@ -208,7 +208,7 @@ func (r *AgentRegistry) Reload() {
 
 // reload is `Reload()` with r.mu already held for writing.
 func (r *AgentRegistry) reload() {
-	extList, err := r.store.GetByType(ext.ExtensionTypeAgent)
+	extList, err := r.store.ExtensionsByType(ext.ExtensionTypeAgent)
 	if err != nil {
 		logging.For(logging.Agent).Warnf("failed to query agent extensions: %v", err)
 		return

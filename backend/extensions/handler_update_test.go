@@ -71,9 +71,9 @@ func TestHandleUpdate_ConfigMemoryLimitSync(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	got, err := h.store.GetByID("test-ext")
+	got, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if got.SandboxConfig.MemoryLimit != 512 {
 		t.Errorf("SandboxConfig.MemoryLimit = %d, want 512", got.SandboxConfig.MemoryLimit)
@@ -109,9 +109,9 @@ func TestHandleUpdate_MemoryLimitZeroClearsLimit(t *testing.T) {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 
-	got, err := h.store.GetByID("test-ext")
+	got, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if got.SandboxConfig.MemoryLimit != 0 {
 		t.Errorf("SandboxConfig.MemoryLimit = %d, want 0 (cleared)", got.SandboxConfig.MemoryLimit)
@@ -144,9 +144,9 @@ func TestHandleUpdate_MemoryLimitNegativeClampedToZero(t *testing.T) {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 
-	got, err := h.store.GetByID("test-ext")
+	got, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if got.SandboxConfig.MemoryLimit != 0 {
 		t.Errorf("SandboxConfig.MemoryLimit = %d, want 0 (negative clamped)", got.SandboxConfig.MemoryLimit)
@@ -210,9 +210,9 @@ func TestHandleUpdate_LSPConfig(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	updated, err := h.store.GetByID("test-ext")
+	updated, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if updated.Manifest.Capabilities.GetLSP() == nil {
 		t.Fatal("LSP config is nil after update")
@@ -265,9 +265,9 @@ func TestHandleUpdate_LSPConfig_BoolFlags(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	updated, err := h.store.GetByID("test-ext")
+	updated, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	lspCfg := updated.Manifest.Capabilities.GetLSP()
 	if lspCfg == nil {
@@ -303,9 +303,9 @@ func TestHandleUpdate_LSPConfig_BoolFlags(t *testing.T) {
 	if offW.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", offW.Code)
 	}
-	switched, err := h.store.GetByID("test-ext")
+	switched, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if got := switched.Manifest.Capabilities.GetLSP(); got.ChatDiagnosticsEnabled == nil || *got.ChatDiagnosticsEnabled {
 		t.Error("ChatDiagnosticsEnabled = nil or true, want false (an explicit false must land)")
@@ -350,9 +350,9 @@ func TestHandleUpdate_LSPConfig_BoolFlags_PartialUpdate(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	updated, err := h.store.GetByID("test-ext")
+	updated, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	lspCfg := updated.Manifest.Capabilities.GetLSP()
 	if lspCfg == nil {
@@ -404,9 +404,9 @@ func TestHandleUpdate_LSPConfig_CreateNilLSP(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	updated, err := h.store.GetByID("test-ext")
+	updated, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if updated.Manifest.Capabilities.GetLSP() == nil {
 		t.Fatal("LSP config is nil after update")
@@ -484,9 +484,9 @@ func TestHandleUpdate_RejectsSandboxWidening(t *testing.T) {
 
 			// Nothing was persisted — a rejected value must not linger in the DB
 			// to be re-read by the next container create.
-			got, err := h.store.GetByID("test-ext")
+			got, err := h.store.ExtensionByID("test-ext")
 			if err != nil {
-				t.Fatalf("GetByID: %v", err)
+				t.Fatalf("ExtensionByID: %v", err)
 			}
 			if len(got.SandboxConfig.Mounts) != 0 {
 				t.Errorf("mounts were persisted: %+v", got.SandboxConfig.Mounts)
@@ -511,9 +511,9 @@ func TestHandleUpdate_RejectsSandboxWidening(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200 (%s)", w.Code, w.Body.String())
 		}
-		got, err := h.store.GetByID("test-ext")
+		got, err := h.store.ExtensionByID("test-ext")
 		if err != nil {
-			t.Fatalf("GetByID: %v", err)
+			t.Fatalf("ExtensionByID: %v", err)
 		}
 		if len(got.SandboxConfig.Capabilities) != 3 || got.SandboxConfig.Capabilities[0] != "SYS_ADMIN" {
 			t.Errorf("capabilities = %v, want the three requested names as given", got.SandboxConfig.Capabilities)
@@ -546,9 +546,9 @@ func TestHandleUpdate_AcceptsAllowedSandboxAdditions(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body: %s)", w.Code, w.Body.String())
 	}
-	got, err := h.store.GetByID("test-ext")
+	got, err := h.store.ExtensionByID("test-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if len(got.SandboxConfig.Mounts) != 1 || got.SandboxConfig.Mounts[0].ContainerPath != "/workspace/node_modules" {
 		t.Errorf("mounts = %+v, want the allowed mount stored", got.SandboxConfig.Mounts)

@@ -249,14 +249,14 @@ func Fault(w http.ResponseWriter, operation string, err error) {
 
 // ProjectGetter is the store call the project preamble needs.
 type ProjectGetter interface {
-	GetProject(id string) (*types.Project, error)
+	Project(id string) (*types.Project, error)
 }
 
 // ResolveProjectID answers the failure of a project lookup a handler cannot do without,
 // and returns false so the handler stops. The caller does the lookup: the id comes from
 // a path segment, a query parameter, or a row already in hand.
 func ResolveProjectID(w http.ResponseWriter, store ProjectGetter, id string) (*types.Project, bool) {
-	project, err := store.GetProject(id)
+	project, err := store.Project(id)
 	if err != nil {
 		Fail(w, err, "get project", "project not found")
 		return nil, false

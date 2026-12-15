@@ -57,7 +57,7 @@ type fakeStore struct {
 	sets   int
 }
 
-func (f *fakeStore) GetConfigValue(key string) (string, error) {
+func (f *fakeStore) ConfigValue(key string) (string, error) {
 	if f.fail != nil {
 		return "", f.fail
 	}

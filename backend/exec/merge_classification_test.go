@@ -45,7 +45,7 @@ func TestMergeBranchRefusesToParkAConflictedCheckout(t *testing.T) {
 	te, repoDir, projectID, _ := setupCommitAndMergeTest(t)
 	leaveCheckoutMidConflict(t, repoDir)
 
-	task, err := te.store.GetTaskByID("test-task")
+	task, err := te.store.TaskByID("test-task")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestMergeBranchReportsAnOrdinaryGitRefusalAsAFault(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Remove(lock) })
 
-	task, err := te.store.GetTaskByID("test-task")
+	task, err := te.store.TaskByID("test-task")
 	if err != nil {
 		t.Fatal(err)
 	}

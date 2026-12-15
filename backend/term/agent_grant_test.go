@@ -14,7 +14,7 @@ import (
 
 type agentGrantStore struct{}
 
-func (agentGrantStore) GetByType(_ string) ([]ext.Extension, error) {
+func (agentGrantStore) ExtensionsByType(_ string) ([]ext.Extension, error) {
 	return []ext.Extension{{
 		Name: "pi", Type: ext.ExtensionTypeAgent, Enabled: true,
 		Config: map[string]any{"sandbox_mount": []any{

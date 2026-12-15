@@ -36,8 +36,8 @@ const (
 // failure. The wait ends when the call finishes, when the run is stopped, or when a user message
 // replaces the turn; each of those returns the gate slot before it reports.
 func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateURL, activeModel string) streamOutcome {
-	concurrency := te.configStore.GetProviderConcurrency(gateURL)
-	maxRPS := te.configStore.GetProviderMaxRequestsPerSecond(gateURL)
+	concurrency := te.configStore.ProviderConcurrency(gateURL)
+	maxRPS := te.configStore.ProviderMaxRequestsPerSecond(gateURL)
 
 	// Queue status polling reports the call's own position while it waits for a gate slot; the queue
 	// entry is handed to the poller by the onEnqueued callback as soon as it is enqueued.

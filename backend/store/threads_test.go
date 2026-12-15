@@ -23,7 +23,7 @@ func TestCreateAndGetThread(t *testing.T) {
 		t.Fatalf("create thread: %v", err)
 	}
 
-	got, err := s.GetThread("thread-1")
+	got, err := s.Thread("thread-1")
 	if err != nil {
 		t.Fatalf("get thread: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestGetThreadsByTask(t *testing.T) {
 		}
 	}
 
-	got, err := s.GetThreadsByTask("task-1")
+	got, err := s.ThreadsByTask("task-1")
 	if err != nil {
 		t.Fatalf("get threads: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestSetActiveThread(t *testing.T) {
 		t.Fatalf("set active thread: %v", err)
 	}
 
-	threads, err := s.GetThreadsByTask("task-1")
+	threads, err := s.ThreadsByTask("task-1")
 	if err != nil {
 		t.Fatalf("get threads: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestDeleteThread(t *testing.T) {
 		t.Fatalf("delete thread: %v", err)
 	}
 
-	_, err := s.GetThread("th-1")
+	_, err := s.Thread("th-1")
 	if err == nil {
 		t.Fatal("expected error for deleted thread")
 	}
@@ -151,7 +151,7 @@ func TestGetThreadsByCheckpointMessageID(t *testing.T) {
 		}
 	}
 
-	got, err := s.GetThreadsByCheckpointMessageID("checkpoint-msg-1")
+	got, err := s.ThreadsByCheckpointMessageID("checkpoint-msg-1")
 	if err != nil {
 		t.Fatalf("get threads by checkpoint: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestGetThreadsByCheckpointMessageTime(t *testing.T) {
 		t.Fatalf("create th-3: %v", err)
 	}
 
-	got, err := s.GetThreadsByCheckpointMessageTime(checkpointTime.Format(time.RFC3339))
+	got, err := s.ThreadsByCheckpointMessageTime(checkpointTime.Format(time.RFC3339))
 	if err != nil {
 		t.Fatalf("get threads by checkpoint time: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestCopyMessagesToThread_EntryBoundary(t *testing.T) {
 		if _, err := s.CopyMessagesToThread("src-thread", tgt, tc.forkAt); err != nil {
 			t.Fatalf("fork at %s: %v", tc.forkAt, err)
 		}
-		msgs, err := s.GetTaskMessages("task-1", tgt)
+		msgs, err := s.TaskMessages("task-1", tgt)
 		if err != nil {
 			t.Fatalf("get copied messages: %v", err)
 		}
@@ -309,7 +309,7 @@ func TestCopyMessagesToThread_PayloadFidelity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("copy: %v", err)
 	}
-	got, err := s.GetTaskMessages("task-1", "tgt-thread")
+	got, err := s.TaskMessages("task-1", "tgt-thread")
 	if err != nil {
 		t.Fatalf("get copied: %v", err)
 	}
@@ -423,7 +423,7 @@ func TestCopyMessagesToThread_CutRowNotInSourceThread(t *testing.T) {
 	if err := copyInto("o1"); err != nil {
 		t.Fatalf("copy cut at a row of another thread: %v", err)
 	}
-	msgs, err := s.GetTaskMessages("task-1", "tgt-thread")
+	msgs, err := s.TaskMessages("task-1", "tgt-thread")
 	if err != nil {
 		t.Fatalf("read the copy: %v", err)
 	}
@@ -435,7 +435,7 @@ func TestCopyMessagesToThread_CutRowNotInSourceThread(t *testing.T) {
 	if err := copyInto("no-such-row"); err == nil {
 		t.Fatal("a copy cut at a row that does not exist should answer an error")
 	}
-	if _, err := s.GetTaskMessages("task-1", "src-thread"); err != nil {
+	if _, err := s.TaskMessages("task-1", "src-thread"); err != nil {
 		t.Fatalf("the store stopped answering after a refused copy: %v", err)
 	}
 }

@@ -24,7 +24,7 @@ func (tm *TerminalManager) agentGrantForShell(projectID, taskID string) *types.A
 	if tm.agentRegistry == nil || sandbox.IsProjectKey(taskID) {
 		return nil
 	}
-	task, err := tm.store.GetTask(projectID, taskID)
+	task, err := tm.store.Task(projectID, taskID)
 	if err != nil {
 		return nil
 	}

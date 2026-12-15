@@ -54,7 +54,7 @@ func (wm *WorktreeManager) ResolveMainBranch(projectID, taskID, title, canonical
 
 // ListProjectBranches lists the branch names in one project that match the prefix.
 func (wm *WorktreeManager) ListProjectBranches(projectID, prefix string) ([]string, error) {
-	project, err := wm.store.GetProject(projectID)
+	project, err := wm.store.Project(projectID)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}

@@ -114,7 +114,7 @@ func (h *ProjectHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 
 // HandleCounts returns task counts for all projects.
 func (h *ProjectHandler) HandleCounts(w http.ResponseWriter, r *http.Request) {
-	counts := h.store.GetAllProjectCounts()
+	counts := h.store.AllProjectCounts()
 	httputil.JSONResponse(w, http.StatusOK, counts)
 }
 
@@ -594,7 +594,7 @@ func (h *ProjectHandler) HandleStats(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("projectID")
 	switch r.Method {
 	case http.MethodGet:
-		stats, err := h.store.GetProjectStats(id)
+		stats, err := h.store.ProjectStats(id)
 		if err != nil {
 			httputil.JSONError(w, http.StatusInternalServerError, "failed to get project stats")
 			return
@@ -638,7 +638,7 @@ func findModelConfig(p types.Provider, modelName string) *types.ModelConfig {
 
 // applyPricing computes cost per model; overrides win, provider values fall back.
 func (h *ProjectHandler) applyPricing(stats *types.ProjectStats) {
-	cfg, err := h.configStore.GetConfig()
+	cfg, err := h.configStore.Config()
 	if err != nil {
 		return // no config, skip pricing
 	}
@@ -658,7 +658,7 @@ func (h *ProjectHandler) applyPricing(stats *types.ProjectStats) {
 		}
 
 		// Agent providers report their own cost — keep the DB-accumulated value.
-		// GetProjectStats already scanned cost into m.Cost and stats.TotalCost.
+		// ProjectStats already scanned cost into m.Cost and stats.TotalCost.
 		if p.EffectiveKind() == types.ProviderKindAgent {
 			continue
 		}
@@ -844,7 +844,7 @@ func (h *ProjectHandler) handleGetProject(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if h.terminalMgr != nil {
-		p.ActiveTerminalPorts = h.terminalMgr.GetProjectPorts(p.ID)
+		p.ActiveTerminalPorts = h.terminalMgr.ProjectPorts(p.ID)
 	}
 	httputil.JSONResponse(w, http.StatusOK, p)
 }
@@ -1105,7 +1105,7 @@ func (h *ProjectHandler) applySandboxFields(id string, req types.UpdateProjectRe
 
 // stopProjectSandbox stops project's sandbox container and terminal sessions.
 func (h *ProjectHandler) stopProjectSandbox(projectID string) {
-	tasks, _ := h.store.GetTasksByProject(projectID)
+	tasks, _ := h.store.TasksByProject(projectID)
 	taskIDs := make([]string, 0, len(tasks))
 	for _, task := range tasks {
 		taskIDs = append(taskIDs, task.ID)
@@ -1137,7 +1137,7 @@ func (h *ProjectHandler) handleDeleteProject(w http.ResponseWriter, id string, r
 		}
 		project = p
 	}
-	tasks, err := h.store.GetTasksByProject(id)
+	tasks, err := h.store.TasksByProject(id)
 	if err != nil {
 		httputil.JSONError(w, http.StatusInternalServerError, "failed to list tasks for cleanup")
 		return

@@ -123,7 +123,7 @@ func TestTaskHandler_POST_RefusesTheRetiredPlanMode(t *testing.T) {
 	}
 
 	// The retired field is refused before anything is written: the four bodies above created no rows.
-	tasks, err := s.GetTasksByProject("pm-proj")
+	tasks, err := s.TasksByProject("pm-proj")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestTaskHandler_PUT_RefValidation(t *testing.T) {
 				return
 			}
 
-			task, err := s.GetTask("task-val-proj", "task-val-task")
+			task, err := s.Task("task-val-proj", "task-val-task")
 			if err != nil {
 				t.Fatalf("get task: %v", err)
 			}
@@ -275,7 +275,7 @@ func TestTaskHandler_PUT_EveryFieldIsValidatedBeforeAnyIsWritten(t *testing.T) {
 				t.Fatalf("body %v: status = %d, want %d; body: %s", tt.fields, rr.Code, tt.want, rr.Body.String())
 			}
 
-			task, err := s.GetTask("task-val-proj", "task-val-task")
+			task, err := s.Task("task-val-proj", "task-val-task")
 			if err != nil {
 				t.Fatalf("get task: %v", err)
 			}
@@ -480,7 +480,7 @@ func TestTaskHandler_POST_CannotClaimAFieldTheProductOwns(t *testing.T) {
 				t.Fatalf("parse created task: %v", err)
 			}
 
-			stored, err := s.GetTask(proj.ID, created.ID)
+			stored, err := s.Task(proj.ID, created.ID)
 			if err != nil {
 				t.Fatalf("read back: %v", err)
 			}
@@ -605,7 +605,7 @@ func TestNestingATaskDropsItsBaseBranch(t *testing.T) {
 
 			id := tt.nest(t, h, s, "nest-parent")
 
-			stored, err := s.GetTask("task-val-proj", id)
+			stored, err := s.Task("task-val-proj", id)
 			if err != nil {
 				t.Fatalf("get task: %v", err)
 			}

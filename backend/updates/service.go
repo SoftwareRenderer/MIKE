@@ -22,7 +22,7 @@ const stateKey = "update_check_result"
 
 // Store is the persistence this package needs: one row of its own.
 type Store interface {
-	GetConfigValue(key string) (string, error)
+	ConfigValue(key string) (string, error)
 	SetConfigValue(key, value string) error
 }
 
@@ -462,7 +462,7 @@ func (s *Service) load() (string, error) {
 	if s.store == nil {
 		return "", nil
 	}
-	return s.store.GetConfigValue(stateKey)
+	return s.store.ConfigValue(stateKey)
 }
 
 // refusal returns an error that the user can resolve; the message is passed to the browser unchanged.

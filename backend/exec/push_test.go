@@ -136,7 +136,7 @@ func localHead(t *testing.T, repo, ref string) string {
 
 func threadNotes(t *testing.T, s *store.Store, taskID, threadID string) []string {
 	t.Helper()
-	rows, err := s.GetTaskMessages(taskID, threadID)
+	rows, err := s.TaskMessages(taskID, threadID)
 	if err != nil {
 		t.Fatalf("read the thread: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestPushBranchLeavesTheConflictToTheResolver(t *testing.T) {
 	if err := f.te.MergeBranch(pushProjectID, pushTaskID, f.task); err != nil {
 		t.Fatalf("a conflict interrupts the click rather than failing it: %v", err)
 	}
-	stored, err := f.s.GetTaskByID(pushTaskID)
+	stored, err := f.s.TaskByID(pushTaskID)
 	if err != nil {
 		t.Fatalf("reload the task: %v", err)
 	}

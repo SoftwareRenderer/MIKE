@@ -72,7 +72,7 @@ func TestMessagesRouteAnswersTheNewestWindow(t *testing.T) {
 			path := "/api/projects/" + projID + "/tasks/" + taskID + "/messages"
 			seedWindow(t, s, projID, taskID, tc.seed)
 			// The task's own row (its prompt) is part of the thread.
-			all, err := s.store.GetTaskMessages(taskID, "")
+			all, err := s.store.TaskMessages(taskID, "")
 			if err != nil || len(all) < tc.seed+1 {
 				t.Fatalf("seed a thread: %d rows, %v", len(all), err)
 			}
@@ -108,7 +108,7 @@ func TestMessagesRoutePagesByCursor(t *testing.T) {
 	taskID := createTestTask(t, s, projID, "Paged")
 	path := "/api/projects/" + projID + "/tasks/" + taskID + "/messages"
 	seedWindow(t, s, projID, taskID, 10)
-	all, err := s.store.GetTaskMessages(taskID, "")
+	all, err := s.store.TaskMessages(taskID, "")
 	if err != nil {
 		t.Fatalf("read the thread: %v", err)
 	}

@@ -64,10 +64,10 @@ func TestSealedConfigReadsBackOnEveryPath(t *testing.T) {
 	}
 
 	want := sealedConfig()
-	t.Run("GetByID", func(t *testing.T) {
-		got, err := es.GetByID("enc-ext")
+	t.Run("ExtensionByID", func(t *testing.T) {
+		got, err := es.ExtensionByID("enc-ext")
 		if err != nil {
-			t.Fatalf("GetByID: %v", err)
+			t.Fatalf("ExtensionByID: %v", err)
 		}
 		assertConfigReadsBack(t, got.Config, want)
 	})
@@ -114,9 +114,9 @@ func TestNoWritePathLeavesASecretInTheClear(t *testing.T) {
 	}
 	assertRowHoldsNoPlaintext(t, es, "db-ext", "new-token")
 
-	got, err := es.GetByID("db-ext")
+	got, err := es.ExtensionByID("db-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	if got.Config["token"] != "new-token" || got.Config["username"] != "bob" {
 		t.Errorf("read back = %v, want the updated values", got.Config)
@@ -158,9 +158,9 @@ func TestConfigEncryption_NoKey(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	got, err := es.GetByID("nokey-ext")
+	got, err := es.ExtensionByID("nokey-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 
 	if got.Config["api_key"] == "plain-without-key" {
@@ -198,9 +198,9 @@ func TestConfigEncryption_NonStringSensitiveValue(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	got, err := es.GetByID("num-ext")
+	got, err := es.ExtensionByID("num-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 
 	if got.Config["port"] != "8080" {
@@ -286,9 +286,9 @@ func TestMaskConfig_PreservedOnUpdate(t *testing.T) {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
 	}
 
-	got, err := h.store.GetByID("preserve-ext")
+	got, err := h.store.ExtensionByID("preserve-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 
 	if got.Config["token"] != "original-secret" {
@@ -316,9 +316,9 @@ func TestMaskConfig_PublishedChoiceIsNotMasked(t *testing.T) {
 	}
 	assertRowHoldsNoPlaintext(t, es, "choice-ext", "ashburn")
 
-	stored, err := es.GetByID("choice-ext")
+	stored, err := es.ExtensionByID("choice-ext")
 	if err != nil {
-		t.Fatalf("GetByID: %v", err)
+		t.Fatalf("ExtensionByID: %v", err)
 	}
 	masked := maskConfig(stored.Config, schema)
 	if masked["region"] != "ashburn" {

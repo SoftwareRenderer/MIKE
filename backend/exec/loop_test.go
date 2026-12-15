@@ -34,7 +34,7 @@ func TestSendRetryHint_SystemRole(t *testing.T) {
 	e.sendRetryHint(proj.ID, task.ID, task, errors.New("EOF"))
 
 	// The retry message must be persisted with role=system.
-	msgs, err := e.store.GetTaskMessages(task.ID, task.CurrentThreadID)
+	msgs, err := e.store.TaskMessages(task.ID, task.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("get task messages: %v", err)
 	}

@@ -253,9 +253,9 @@ func TestExtensionLSPManager_GetOrCreate_NoExtension(t *testing.T) {
 	sandbox := extensions.NewExtensionSandboxManager(reg, store, sandboxruntime.Boot{})
 	mgr := NewExtensionLSPManager(store, sandbox, nil, 0)
 
-	_, err := mgr.GetOrCreate(t.Context(), "/tmp/workspace", "go")
+	_, err := mgr.EnsureProcess(t.Context(), "/tmp/workspace", "go")
 	if err == nil {
-		t.Error("GetOrCreate() = nil, want error (no extension)")
+		t.Error("EnsureProcess() = nil, want error (no extension)")
 	}
 }
 
@@ -280,17 +280,17 @@ func TestExtensionLSPManager_GetOrCreate_ContextCancelled(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := mgr.GetOrCreate(ctx, "/tmp/workspace", "typescript")
+		_, err := mgr.EnsureProcess(ctx, "/tmp/workspace", "typescript")
 		done <- err
 	}()
 
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
-			t.Errorf("GetOrCreate() error = %v, want context.Canceled", err)
+			t.Errorf("EnsureProcess() error = %v, want context.Canceled", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("GetOrCreate ignored a cancelled context")
+		t.Fatal("EnsureProcess ignored a cancelled context")
 	}
 }
 

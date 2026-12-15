@@ -22,7 +22,7 @@ func TestTaskDiffSnapshot_RoundTrip(t *testing.T) {
 		t.Fatalf("upsert: %v", err)
 	}
 
-	got, err := s.GetTaskDiffSnapshot("task-1")
+	got, err := s.DiffSnapshot("task-1")
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestTaskDiffSnapshot_RoundTrip(t *testing.T) {
 	if err := s.DeleteTaskDiffSnapshot("task-1"); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	got, err = s.GetTaskDiffSnapshot("task-1")
+	got, err = s.DiffSnapshot("task-1")
 	if err != nil {
 		t.Fatalf("get after delete: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestTaskDiffSnapshot_RoundTrip(t *testing.T) {
 
 func TestTaskDiffSnapshot_GetMissing(t *testing.T) {
 	s := testStore(t)
-	got, err := s.GetTaskDiffSnapshot("nope")
+	got, err := s.DiffSnapshot("nope")
 	if err != nil {
 		t.Fatalf("expected no error for missing snapshot, got %v", err)
 	}
@@ -78,7 +78,7 @@ func TestTaskDiffSnapshot_UpsertReplaces(t *testing.T) {
 		t.Fatalf("upsert 2: %v", err)
 	}
 
-	got, err := s.GetTaskDiffSnapshot("task-1")
+	got, err := s.DiffSnapshot("task-1")
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestTaskDiffSnapshot_CascadeOnTaskDelete(t *testing.T) {
 	if err := s.DeleteTask("proj-1", "task-1"); err != nil {
 		t.Fatalf("delete task: %v", err)
 	}
-	got, err := s.GetTaskDiffSnapshot("task-1")
+	got, err := s.DiffSnapshot("task-1")
 	if err != nil {
 		t.Fatalf("get after task delete: %v", err)
 	}

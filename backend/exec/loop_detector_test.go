@@ -780,7 +780,7 @@ func TestLoopDetector_ResetClearsStreak(t *testing.T) {
 			t.Fatalf("hint %d should not terminate (fresh streak, %d/3)", i+1, i+2)
 		}
 	}
-	taskAfter, _ := te.store.GetTaskByID(task.ID)
+	taskAfter, _ := te.store.TaskByID(task.ID)
 	if taskAfter.ExecutionState == types.ExecStateFailed {
 		t.Error("task should not be failed — reset cleared the old streak")
 	}

@@ -86,7 +86,7 @@ func TestQuietStreamCeilingIsReportedAsSilence(t *testing.T) {
 	const taskID = "quiet-ceiling"
 	worktreePath := crashTask(t, te, projectID, initialSHA, taskID, srv.URL)
 
-	cfg, err := te.configStore.GetConfig()
+	cfg, err := te.configStore.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}

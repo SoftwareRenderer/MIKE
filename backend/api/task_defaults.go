@@ -18,13 +18,13 @@ func applyTaskDefaults(task *types.Task, configStore *config.ConfigStore, parent
 	if configStore == nil {
 		return
 	}
-	cfg, err := configStore.GetConfig()
+	cfg, err := configStore.Config()
 	if err != nil {
 		return
 	}
 
 	if task.LlamaServerURL == "" && task.ModelName == "" {
-		if url, model, ok := configStore.GetWorkerTarget(); ok {
+		if url, model, ok := configStore.WorkerTarget(); ok {
 			task.LlamaServerURL, task.ModelName = url, model
 		}
 	}

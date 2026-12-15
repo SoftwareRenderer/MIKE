@@ -46,7 +46,7 @@ func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 		{"default_max_failed_turns is a string", `{"default_max_failed_turns":"many"}`},
 		{"default_auto_summarize_threshold is a string", `{"default_auto_summarize_threshold":"half"}`},
 		// A default nothing dispatches on would be echoed back by the UI and ignored, so it is refused
-		// on the way in, even though reading one back is coerced; see `GetConfig`.
+		// on the way in, even though reading one back is coerced; see `Config`.
 		{"default_operating_mode unknown", `{"default_operating_mode":"autocomplete"}`},
 		{"default_operating_mode wrong type", `{"default_operating_mode":3}`},
 		// These two decode straight into their own types, not through a preference row.
@@ -57,7 +57,7 @@ func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cs, _ := testConfigStoreWithStore(t)
-			before, err := cs.GetConfig()
+			before, err := cs.Config()
 			if err != nil {
 				t.Fatalf("get config: %v", err)
 			}
@@ -72,7 +72,7 @@ func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 				t.Errorf("error %q does not name the offending field %q", w.Body.String(), field)
 			}
 
-			after, err := cs.GetConfig()
+			after, err := cs.Config()
 			if err != nil {
 				t.Fatalf("get config after rejection: %v", err)
 			}
@@ -95,7 +95,7 @@ func TestPUTConfig_NullMeansAbsent(t *testing.T) {
 	if w := putConfigRaw(t, cs, `{"providers":null,"worker_provider":null,"default_auto_commit":null}`); w.Code != http.StatusOK {
 		t.Fatalf("null PUT: status %d body %s", w.Code, w.Body.String())
 	}
-	after, err := cs.GetConfig()
+	after, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -125,15 +125,15 @@ func TestPUTConfig_PreservesStoredAPIKeysWhenNotSent(t *testing.T) {
 	if w := putConfigRaw(t, cs, `{"providers":[{"id":1,"name":"llm","kind":"llm","url":"http://localhost:8080/v1","models":[{"name":"m"}],"concurrency":1}]}`); w.Code != http.StatusOK {
 		t.Fatalf("update PUT: status %d body %s", w.Code, w.Body.String())
 	}
-	after, err := cs.GetConfig()
+	after, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
-	// The preserve is about the stored row, and GetConfig is not where a key is visible any more.
+	// The preserve is about the stored row, and Config is not where a key is visible any more.
 	if len(after.Providers) != 1 || after.Providers[0].APIKey != nil {
-		t.Fatalf("GetConfig handed a key out: %+v", after.Providers)
+		t.Fatalf("Config handed a key out: %+v", after.Providers)
 	}
-	if got := cs.GetProviderAPIKey("http://localhost:8080/v1"); got != "secret-key" {
+	if got := cs.ProviderAPIKey("http://localhost:8080/v1"); got != "secret-key" {
 		t.Fatalf("stored API key did not survive a providers payload that omitted it: %q", got)
 	}
 }
@@ -147,7 +147,7 @@ func TestPUTConfig_ThresholdIsClampedNotRejected(t *testing.T) {
 	if w := putConfigRaw(t, cs, `{"default_auto_summarize_threshold":5000}`); w.Code != http.StatusOK {
 		t.Fatalf("PUT: status %d body %s", w.Code, w.Body.String())
 	}
-	after, err := cs.GetConfig()
+	after, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestGetConfig_CoercesStoredModeOnly(t *testing.T) {
 	if err := db.SetConfigValue("default_operating_mode", "autocomplete"); err != nil {
 		t.Fatalf("seed mode: %v", err)
 	}
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestPUTConfig_AbsentFieldsKeepStoredValues(t *testing.T) {
 	if w := putConfigRaw(t, cs, seed); w.Code != http.StatusOK {
 		t.Fatalf("seed PUT: status %d body %s", w.Code, w.Body.String())
 	}
-	before, err := cs.GetConfig()
+	before, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestPUTConfig_AbsentFieldsKeepStoredValues(t *testing.T) {
 	if w := putConfigRaw(t, cs, `{"worker_model":"wm2"}`); w.Code != http.StatusOK {
 		t.Fatalf("PUT: status %d body %s", w.Code, w.Body.String())
 	}
-	after, err := cs.GetConfig()
+	after, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestPUTConfig_AbsentFieldsKeepStoredValues(t *testing.T) {
 	if w := putConfigRaw(t, cs, `{"hide_model_badge":false}`); w.Code != http.StatusOK {
 		t.Fatalf("PUT: status %d body %s", w.Code, w.Body.String())
 	}
-	after, err = cs.GetConfig()
+	after, err = cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}

@@ -101,7 +101,7 @@ func (h *GitHandler) UpdateDiffCache(taskID string, taskDiff *git.TaskDiff) {
 // currentTaskDiff computes the diff the Changes panel shows, in the truncated per-file shape.
 func (h *GitHandler) currentTaskDiff(task *types.Task) (*git.TaskDiff, string, error) {
 	baseRef := h.worktreeMgr.TaskDiffBaseline(task)
-	taskDiff, err := h.worktreeMgr.GetTaskDiff(task.ID, baseRef, "")
+	taskDiff, err := h.worktreeMgr.Diff(task.ID, baseRef, "")
 	if err != nil {
 		return nil, baseRef, err
 	}
@@ -111,8 +111,8 @@ func (h *GitHandler) currentTaskDiff(task *types.Task) (*git.TaskDiff, string, e
 	return taskDiff, baseRef, nil
 }
 
-// GetDiffManifest builds the diff manifest a broadcast carries.
-func (h *GitHandler) GetDiffManifest(task *types.Task) (any, error) {
+// DiffManifest builds the diff manifest a broadcast carries.
+func (h *GitHandler) DiffManifest(task *types.Task) (any, error) {
 	taskDiff, baseRef, err := h.currentTaskDiff(task)
 	if err != nil {
 		return nil, err
@@ -278,7 +278,7 @@ type branchRef struct {
 // attachTaskIDs names the task whose row claims each branch, so a screen can offer the task for a branch
 // this checkout cannot take. A store failure leaves the rows unlabelled rather than failing the listing.
 func attachTaskIDs(refs []branchRef, s *store.Store, projectID string) {
-	tasks, err := s.GetTasksByProject(projectID)
+	tasks, err := s.TasksByProject(projectID)
 	if err != nil {
 		logging.For(logging.Managers).Warnf("branches: task lookup for project %s failed: %v", projectID, err)
 		return
@@ -753,7 +753,7 @@ func (h *GitHandler) HandleTaskCommits(w http.ResponseWriter, r *http.Request) {
 	}
 	baseRef := h.worktreeMgr.TaskDiffBaseline(task)
 
-	result, err := h.worktreeMgr.GetTaskCommits(taskID, baseRef)
+	result, err := h.worktreeMgr.TaskCommits(taskID, baseRef)
 	if err != nil && task.Branch != "" && errors.Is(err, git.ErrWorktreeNotFound) {
 		result, err = h.getTaskCommitsFromProject(projectID, task, baseRef)
 	}
@@ -769,7 +769,7 @@ func (h *GitHandler) HandleTaskCommits(w http.ResponseWriter, r *http.Request) {
 // getTaskCommitsFromProject answers the commit list of a task whose worktree is gone, with the same
 // refs and parser the worktree path uses.
 func (h *GitHandler) getTaskCommitsFromProject(projectID string, task *types.Task, baseRef string) (*git.TaskCommitsResult, error) {
-	project, err := h.store.GetProject(projectID)
+	project, err := h.store.Project(projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -874,7 +874,7 @@ func (h *GitHandler) diffBaseline(task *types.Task, customBase string) string {
 // taskDiffBetween compares two trees, taking the task's baseline when baseRef is empty.
 func (h *GitHandler) taskDiffBetween(task *types.Task, baseRef, headRef string, full bool) (*git.TaskDiff, string, error) {
 	base := h.diffBaseline(task, baseRef)
-	taskDiff, err := h.worktreeMgr.GetTaskDiff(task.ID, base, headRef, full)
+	taskDiff, err := h.worktreeMgr.Diff(task.ID, base, headRef, full)
 	if err != nil && task.Branch != "" && errors.Is(err, git.ErrWorktreeNotFound) {
 		taskDiff, err = h.getTaskDiffFromProject(task, base, headRef, full)
 	}
@@ -992,7 +992,7 @@ func (h *GitHandler) HandleTaskDiffFile(w http.ResponseWriter, r *http.Request) 
 
 // getTaskDiffFromProject answers the diff of a task whose worktree is gone.
 func (h *GitHandler) getTaskDiffFromProject(task *types.Task, baseRef, headRef string, fullDiff bool) (*git.TaskDiff, error) {
-	project, err := h.store.GetProject(task.ProjectID)
+	project, err := h.store.Project(task.ProjectID)
 	if err != nil {
 		return nil, err
 	}

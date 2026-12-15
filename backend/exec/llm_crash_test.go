@@ -232,7 +232,7 @@ func TestLLMCrashMidTurnWithToolCallLeavesNoPartialTurn(t *testing.T) {
 		t.Errorf("streaming calls = %d, want the aborted call retried", calls.Load())
 	}
 
-	msgs, err := te.store.GetTaskMessages(taskID, "thread-"+taskID)
+	msgs, err := te.store.TaskMessages(taskID, "thread-"+taskID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -363,7 +363,7 @@ func assertPromptStillUnanswered(t *testing.T, msgs []types.TaskMessage) {
 // mustMessages reads a thread's rows or fails the test.
 func mustMessages(t *testing.T, te *TaskExecutor, taskID, threadID string) []types.TaskMessage {
 	t.Helper()
-	msgs, err := te.store.GetTaskMessages(taskID, threadID)
+	msgs, err := te.store.TaskMessages(taskID, threadID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -402,7 +402,7 @@ func TestAbortedStreamIsRetriedAndTheTurnCompletes(t *testing.T) {
 
 	roles := rolesInOrder(t, te, taskID, "thread-"+taskID)
 	var answered, interrupted, partial int
-	msgs, err := te.store.GetTaskMessages(taskID, "thread-"+taskID)
+	msgs, err := te.store.TaskMessages(taskID, "thread-"+taskID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}

@@ -7,9 +7,9 @@ import (
 	"mike/pkg/logging"
 )
 
-// GetProjectStats returns aggregated token usage for a project, grouped by model/provider.
+// ProjectStats returns aggregated token usage for a project, grouped by model/provider.
 // Reads from the cumulative project_token_stats table (survives task deletion).
-func (s *Store) GetProjectStats(projectID string) (*types.ProjectStats, error) {
+func (s *Store) ProjectStats(projectID string) (*types.ProjectStats, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

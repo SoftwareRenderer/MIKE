@@ -353,7 +353,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 
 	cfgStore := config.NewConfigStore(store, dbPath, Version, secretBox, settings.RestrictMCP, settings.RestrictStatReset)
 	cfgStore.SetRegistryURL(settings.RegistryURL)
-	cfg, err := cfgStore.GetConfig()
+	cfg, err := cfgStore.Config()
 	if err != nil {
 		return nil, fmt.Errorf("get config: %w", err)
 	}
@@ -449,7 +449,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		ManifestURL:    settings.UpdateManifestURL,
 		Version:        Version,
 		Store:          updateStateStore{store},
-		Bridge:         sandboxruntime.NewRuntimeWithBoot(boot).GetAgentBinaryPath,
+		Bridge:         sandboxruntime.NewRuntimeWithBoot(boot).AgentBinaryPath,
 		DisableUpdates: settings.DisableUpdates,
 		Restart: func() error {
 			select {
@@ -513,7 +513,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 			logging.For(logging.Terminal).Warnf("failed to store port assignment for task %s: %v", taskID, err)
 			return
 		}
-		task, err := store.GetTaskByID(taskID)
+		task, err := store.TaskByID(taskID)
 		if err != nil {
 			logging.For(logging.Terminal).Warnf("failed to get task %s for port assignment: %v", taskID, err)
 			return
@@ -620,7 +620,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 			kanbanexec.DefaultMemSupervisorInterval,
 			// The stored preference and the terminal hold; see `kanbanexec.SandboxReclaim()`.
 			kanbanexec.SandboxReclaim{
-				Enabled: cfgStore.GetReclaimIdleSandbox,
+				Enabled: cfgStore.ReclaimIdleSandbox,
 				Holds:   s.terminalMgr.HasSession,
 			})
 		memSup.Start()
@@ -1172,7 +1172,7 @@ func (s *Server) logHostRootPolicy() {
 // goes through fsutil.Contained rather than a prefix comparison: a symlink planted in a worktree a task
 // can write to resolves against the host, and a lexical check reads straight through it.
 func (s *Server) lspWorkspaceAllowed(workspace string) bool {
-	cfg, err := s.configStore.GetConfig()
+	cfg, err := s.configStore.Config()
 	if err != nil {
 		return false
 	}
@@ -1215,9 +1215,9 @@ type devSources struct {
 	worktrees *git.WorktreeManager
 }
 
-func (d devSources) GetProject(id string) (*types.Project, error) { return d.store.GetProject(id) }
-func (d devSources) ListProjects() ([]types.Project, error)       { return d.store.ListProjects() }
-func (d devSources) GetTask(id string) (*types.Task, error)       { return d.store.GetTaskByID(id) }
+func (d devSources) Project(id string) (*types.Project, error) { return d.store.Project(id) }
+func (d devSources) ListProjects() ([]types.Project, error)    { return d.store.ListProjects() }
+func (d devSources) Task(id string) (*types.Task, error)       { return d.store.TaskByID(id) }
 
 func (d devSources) WorktreePath(taskID string) (string, error) {
 	if d.worktrees == nil {

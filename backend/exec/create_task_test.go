@@ -85,7 +85,7 @@ func TestHandleCreateTask_Basic(t *testing.T) {
 	}
 
 	childID := resp["task_id"]
-	child, err := te.store.GetTaskByID(childID)
+	child, err := te.store.TaskByID(childID)
 	if err != nil {
 		t.Fatalf("get created task: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestHandleCreateTask_InheritsSettings(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	children, _ := te.store.GetChildren("parent-task-2")
+	children, _ := te.store.Children("parent-task-2")
 	if len(children) != 1 {
 		t.Fatalf("expected 1 child, got %d", len(children))
 	}
@@ -164,7 +164,7 @@ func TestHandleCreateTask_CreatedTaskIsRunnable(t *testing.T) {
 	}
 	childID := resp["task_id"]
 
-	threads, err := te.store.GetThreadsByTask(childID)
+	threads, err := te.store.ThreadsByTask(childID)
 	if err != nil {
 		t.Fatalf("get threads: %v", err)
 	}
@@ -175,14 +175,14 @@ func TestHandleCreateTask_CreatedTaskIsRunnable(t *testing.T) {
 		t.Errorf("thread = %q active=%v, want the active Main thread", threads[0].Name, threads[0].IsActive)
 	}
 
-	child, err := te.store.GetTaskByID(childID)
+	child, err := te.store.TaskByID(childID)
 	if err != nil {
 		t.Fatalf("get created task: %v", err)
 	}
 	if child.CurrentThreadID != threads[0].ID {
 		t.Errorf("the task points at thread %q, not the thread it was given (%q)", child.CurrentThreadID, threads[0].ID)
 	}
-	messages, err := te.store.GetTaskMessages(childID, child.CurrentThreadID)
+	messages, err := te.store.TaskMessages(childID, child.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestHandleCreateTask_ParentStatusPlacesChild(t *testing.T) {
 			if err := json.Unmarshal([]byte(result), &resp); err != nil {
 				t.Fatalf("expected JSON response, got: %s", result)
 			}
-			child, err := te.store.GetTaskByID(resp["task_id"])
+			child, err := te.store.TaskByID(resp["task_id"])
 			if err != nil {
 				t.Fatalf("created child is missing: %v", err)
 			}
@@ -397,7 +397,7 @@ func TestExecuteTool_CreateTask_ErrorFeedback(t *testing.T) {
 	if err := json.Unmarshal([]byte(result), &created); err != nil || created.TaskID == "" {
 		t.Fatalf("expected a task_id in %s (%v)", result, err)
 	}
-	child, err := te.store.GetTaskByID(created.TaskID)
+	child, err := te.store.TaskByID(created.TaskID)
 	if err != nil {
 		t.Fatalf("created child is missing: %v", err)
 	}
@@ -443,7 +443,7 @@ func createdTask(t *testing.T, s *store.Store, result string) *types.Task {
 	if err := json.Unmarshal([]byte(result), &resp); err != nil {
 		t.Fatalf("expected a JSON response, got: %s", result)
 	}
-	task, err := s.GetTaskByID(resp["task_id"])
+	task, err := s.TaskByID(resp["task_id"])
 	if err != nil {
 		t.Fatalf("get created task %q: %v", resp["task_id"], err)
 	}
@@ -462,7 +462,7 @@ func (s planGateSeed) run(t *testing.T, te *TaskExecutor, planID string) *execut
 	t.Helper()
 	state := &executionState{}
 	if s.createInRun {
-		plan, err := te.store.GetTaskByID(planID)
+		plan, err := te.store.TaskByID(planID)
 		if err != nil {
 			t.Fatalf("reload plan: %v", err)
 		}
@@ -514,7 +514,7 @@ func TestRequestReview_PlanModeNeedsACreatedSubtask(t *testing.T) {
 				t.Fatalf("set mode: %v", err)
 			}
 			state := tc.seed.run(t, te, plan.ID)
-			plan, err := te.store.GetTask(plan.ProjectID, plan.ID)
+			plan, err := te.store.Task(plan.ProjectID, plan.ID)
 			if err != nil {
 				t.Fatalf("reload plan: %v", err)
 			}

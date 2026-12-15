@@ -14,7 +14,9 @@ import (
 // stubExtensionStore answers the one question an agent registry asks of an extension store.
 type stubExtensionStore struct{ rows []extensions.Extension }
 
-func (s *stubExtensionStore) GetByType(string) ([]extensions.Extension, error) { return s.rows, nil }
+func (s *stubExtensionStore) ExtensionsByType(string) ([]extensions.Extension, error) {
+	return s.rows, nil
+}
 
 // TestAgentRunPanicStopsTheRowItRan: an agent run recovers its own panic inside executeTaskWithAgent, so
 // executeTask's cleanup recovers nothing and no transition happens there. The row leaves flight only if
@@ -52,7 +54,7 @@ func TestAgentRunPanicStopsTheRowItRan(t *testing.T) {
 		t.Errorf("output = %q, want %q: a server fault must not be recorded as a person's pause", row.Output, crashedOutput)
 	}
 
-	msgs, err := s.GetTaskMessages("agent-crash-task", row.CurrentThreadID)
+	msgs, err := s.TaskMessages("agent-crash-task", row.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("read messages: %v", err)
 	}

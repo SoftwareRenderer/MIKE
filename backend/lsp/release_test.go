@@ -16,8 +16,8 @@ import (
 // connection per (workspace, language), every holder that can outlive a call takes a reference,
 // and only the last one to hand it back starts its retirement.
 //
-// GetOrCreate does the counting on the live path; setting refs directly here stands in for the
-// extension sandbox a real GetOrCreate would have to start.
+// EnsureProcess does the counting on the live path; setting refs directly here stands in for the
+// extension sandbox a real EnsureProcess would have to start.
 func TestReleaseHandsTheConnectionBackOnlyToTheLastHolder(t *testing.T) {
 	m := &ExtensionLSPManager{clients: map[string]*sandboxClient{}, idleTTL: time.Hour}
 	key := ProcessKey("/work/tree", "go")

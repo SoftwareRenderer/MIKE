@@ -31,7 +31,7 @@ func TestCloseStopsTheProjectWatcher(t *testing.T) {
 	shutdown := func() { once.Do(asm.Close) }
 	t.Cleanup(shutdown)
 
-	project, err := asm.store.GetProject(projectID)
+	project, err := asm.store.Project(projectID)
 	if err != nil || project == nil {
 		t.Fatalf("project %s: %v", projectID, err)
 	}

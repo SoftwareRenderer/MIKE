@@ -65,7 +65,7 @@ func spawnMockBridge() (*bridge.Client, func()) {
 }
 
 // fakeSandboxMgr models SandboxManager's task-sandbox lifecycle for unit tests:
-//   - GetClient returns the cached client while its agent is alive, otherwise
+//   - Client returns the cached client while its agent is alive, otherwise
 //     fails ("no agent process") — mirroring the real manager after Stop.
 //   - Stop closes the client and marks the sandbox gone (container stopped).
 //   - Create provisions a fresh agent+client (container recreated from scratch).
@@ -98,7 +98,7 @@ func (f *fakeSandboxMgr) spawnLocked() *bridge.Client {
 	return client
 }
 
-func (f *fakeSandboxMgr) GetClient(taskID string) (*bridge.Client, error) {
+func (f *fakeSandboxMgr) Client(taskID string) (*bridge.Client, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.getCalls++
@@ -108,7 +108,7 @@ func (f *fakeSandboxMgr) GetClient(taskID string) (*bridge.Client, error) {
 	if f.client != nil && f.client.IsAlive() {
 		return f.client, nil
 	}
-	// Fresh client on existing (alive) agent pipes — mirrors real GetClient.
+	// Fresh client on existing (alive) agent pipes — mirrors real Client.
 	return f.spawnLocked(), nil
 }
 
@@ -192,9 +192,9 @@ func TestRecoverBridgeForTask_Tier1ClientReconnect(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	initialCreateCalls := f.createCalls
-	client0, err := f.GetClient(setup.task.ID)
+	client0, err := f.Client(setup.task.ID)
 	if err != nil {
-		t.Fatalf("GetClient: %v", err)
+		t.Fatalf("Client: %v", err)
 	}
 	state.sandboxExec, state.sandboxExecStream, state.sandboxRead, state.sandboxWrite, state.sandboxEdit = makeSandboxCallbacks(setup.task.ID, client0)
 
@@ -245,9 +245,9 @@ func TestRecoverBridgeForTask_Tier2RecreateRunningContainer(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	initialCreateCalls := f.createCalls
-	client0, err := f.GetClient(setup.task.ID)
+	client0, err := f.Client(setup.task.ID)
 	if err != nil {
-		t.Fatalf("GetClient: %v", err)
+		t.Fatalf("Client: %v", err)
 	}
 	state.sandboxExec, state.sandboxExecStream, state.sandboxRead, state.sandboxWrite, state.sandboxEdit = makeSandboxCallbacks(setup.task.ID, client0)
 
@@ -305,9 +305,9 @@ func TestRecoverBridgeForTaskRecordsTheRecreatedContainersPorts(t *testing.T) {
 	if _, err := f.Create(setup.task.ID, setup.worktreePath, setup.project, sandbox.SandboxOpts{}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	client0, err := f.GetClient(setup.task.ID)
+	client0, err := f.Client(setup.task.ID)
 	if err != nil {
-		t.Fatalf("GetClient: %v", err)
+		t.Fatalf("Client: %v", err)
 	}
 	state.sandboxExec, state.sandboxExecStream, state.sandboxRead, state.sandboxWrite, state.sandboxEdit = makeSandboxCallbacks(setup.task.ID, client0)
 
@@ -324,7 +324,7 @@ func TestRecoverBridgeForTaskRecordsTheRecreatedContainersPorts(t *testing.T) {
 		t.Fatal("expected recovery to succeed")
 	}
 
-	row, err := s.GetTask(projID, setup.task.ID)
+	row, err := s.Task(projID, setup.task.ID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -351,9 +351,9 @@ func TestRecoverBridgeForTask_CreatesSandboxFromScratchWhenStopped(t *testing.T)
 		t.Fatalf("Create: %v", err)
 	}
 	initialCreateCalls := f.createCalls
-	client0, err := f.GetClient(setup.task.ID)
+	client0, err := f.Client(setup.task.ID)
 	if err != nil {
-		t.Fatalf("GetClient: %v", err)
+		t.Fatalf("Client: %v", err)
 	}
 	state.sandboxExec, state.sandboxExecStream, state.sandboxRead, state.sandboxWrite, state.sandboxEdit = makeSandboxCallbacks(setup.task.ID, client0)
 

@@ -80,11 +80,11 @@ func TestDeletingAProjectTakesItsDevelopmentRowAndNoFile(t *testing.T) {
 		}
 	}
 
-	if _, err := extStore.GetByID("dev-my-ext"); !errors.Is(err, extensions.ErrExtensionNotFound) {
+	if _, err := extStore.ExtensionByID("dev-my-ext"); !errors.Is(err, extensions.ErrExtensionNotFound) {
 		t.Errorf("the development row outlived its project (%v), so its name stays claimed", err)
 	}
 	// A non-development row naming the project is not this project's to take.
-	if _, err := extStore.GetByID("acme-pack"); err != nil {
+	if _, err := extStore.ExtensionByID("acme-pack"); err != nil {
 		t.Errorf("an installed row went with a project that only named it: %v", err)
 	}
 	// Nothing on disk goes with a project.

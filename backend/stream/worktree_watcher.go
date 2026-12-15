@@ -447,7 +447,7 @@ func (ww *WorktreeWatcher) computeAndBroadcast(taskID, projectID string) {
 
 	// A job can outlive its task: deletion unwatches the worktree, but a job queued before that is
 	// already in the channel. A nil task then reads as "no baseline, no merge check".
-	task, err := ww.worktreeMgr.GetTaskByID(taskID)
+	task, err := ww.worktreeMgr.TaskByID(taskID)
 	if err != nil {
 		task = nil
 	}
@@ -459,7 +459,7 @@ func (ww *WorktreeWatcher) computeAndBroadcast(taskID, projectID string) {
 			headRef = task.Branch
 		}
 	}
-	diffResult, err := ww.worktreeMgr.GetTaskDiff(taskID, baseRef, headRef)
+	diffResult, err := ww.worktreeMgr.Diff(taskID, baseRef, headRef)
 	if err != nil {
 		return
 	}
@@ -542,7 +542,7 @@ func computeDiffDelta(taskID string, newHashes map[string]string, newDiff *git.T
 	prevRaw, hasPrev := cache.Load(taskID)
 	prevHashes := map[string]string{}
 	if hasPrev {
-		prevHashes = prevRaw.(*git.TaskDiff).GetPerFileHashes()
+		prevHashes = prevRaw.(*git.TaskDiff).PerFileHashes()
 	}
 
 	filteredNew := make(map[string]string, len(newHashes))

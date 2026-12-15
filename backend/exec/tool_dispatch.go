@@ -474,7 +474,7 @@ func (r *toolRunner) runRequestReview(_ context.Context, _ map[string]any, env *
 		independentCount := 0
 		nestedCount := 0
 		for _, id := range createdIDs {
-			t, err := r.store.GetTaskByID(id)
+			t, err := r.store.TaskByID(id)
 			if err != nil {
 				continue
 			}

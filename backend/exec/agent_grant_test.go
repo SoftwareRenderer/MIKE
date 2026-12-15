@@ -17,7 +17,7 @@ const (
 // whether the user approved it, which is the only difference between the two cases the tests use.
 type grantStore struct{ granted bool }
 
-func (g grantStore) GetByType(_ string) ([]ext.Extension, error) {
+func (g grantStore) ExtensionsByType(_ string) ([]ext.Extension, error) {
 	e := ext.Extension{
 		Name: "pi", Type: ext.ExtensionTypeAgent, Enabled: true,
 		Config: map[string]any{},

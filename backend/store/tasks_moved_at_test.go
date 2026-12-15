@@ -23,7 +23,7 @@ func TestCreateTaskSetsMovedAtFromCreated(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "task-1")
+	got, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestUpdateTaskSameStatusKeepsMovedAt(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "task-1")
+	got, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestUpdateTaskSameStatusKeepsMovedAt(t *testing.T) {
 		t.Fatalf("update task: %v", err)
 	}
 
-	after, err := s.GetTask("proj-1", "task-1")
+	after, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task after update: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestUpdateTaskColumnChangeBumpsMovedAt(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "task-1")
+	got, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestUpdateTaskColumnChangeBumpsMovedAt(t *testing.T) {
 		t.Fatalf("update task: %v", err)
 	}
 
-	after, err := s.GetTask("proj-1", "task-1")
+	after, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task after move: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestUpdateTaskColumnChangeBumpsMovedAt(t *testing.T) {
 	if err := s.UpdateTask(after); err != nil {
 		t.Fatalf("second update task: %v", err)
 	}
-	second, err := s.GetTask("proj-1", "task-1")
+	second, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task after second move: %v", err)
 	}

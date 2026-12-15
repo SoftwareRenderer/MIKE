@@ -40,9 +40,9 @@ var loadedSkip = map[string]bool{
 // DevSources is what the load path needs to turn a stored row into bytes on disk. Every directory it
 // hands back is derived from a row this server wrote, never from a request.
 type DevSources interface {
-	GetProject(id string) (*types.Project, error)
+	Project(id string) (*types.Project, error)
 	ListProjects() ([]types.Project, error)
-	GetTask(id string) (*types.Task, error)
+	Task(id string) (*types.Task, error)
 	WorktreePath(taskID string) (string, error)
 }
 
@@ -55,7 +55,7 @@ func (h *ExtensionHandler) SetDevSources(src DevSources) { h.devSources = src }
 // validate, or that `consentRefusal()` rejects because nobody has acknowledged what it asks for, leaves
 // the running version in place; `ack` is the fingerprint the browser echoes back after the dialog.
 func (h *ExtensionHandler) LoadDev(id, taskID, ack string) (*Extension, error) {
-	ext, err := h.store.GetByID(id)
+	ext, err := h.store.ExtensionByID(id)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (h *ExtensionHandler) LoadDev(id, taskID, ack string) (*Extension, error) {
 // stored path, which must sit in the namespace; the task's worktree is that task's, and only a task of
 // the same project has one.
 func (h *ExtensionHandler) devSourceDir(root string, ext *Extension, taskID string) (dir, slug string, err error) {
-	project, err := h.devSources.GetProject(ext.ProjectID)
+	project, err := h.devSources.Project(ext.ProjectID)
 	if err != nil {
 		return "", "", fmt.Errorf("the project this extension was created for is gone: %w", err)
 	}
@@ -153,7 +153,7 @@ func (h *ExtensionHandler) devSourceDir(root string, ext *Extension, taskID stri
 	if taskID == "" {
 		return repo, slug, nil
 	}
-	task, err := h.devSources.GetTask(taskID)
+	task, err := h.devSources.Task(taskID)
 	if err != nil {
 		return "", "", fmt.Errorf("%s is not a task: %w", taskID, err)
 	}
@@ -445,7 +445,7 @@ func (h *ExtensionHandler) devRowIsLeftover(slug string, row *Extension) (bool, 
 		return false, nil
 	}
 	if row.ProjectID != "" {
-		if _, err := h.devSources.GetProject(row.ProjectID); err == nil {
+		if _, err := h.devSources.Project(row.ProjectID); err == nil {
 			return false, nil
 		} else if !errs.IsNotFound(err) {
 			return false, err
@@ -478,7 +478,7 @@ func (h *ExtensionHandler) ReserveDevName(name string) error {
 	if err != nil {
 		return err
 	}
-	row, err := h.store.GetByAuthorName(devAuthor, slug)
+	row, err := h.store.ExtensionByAuthorName(devAuthor, slug)
 	if errs.IsNotFound(err) {
 		return nil
 	}
@@ -541,7 +541,7 @@ func (h *ExtensionHandler) PruneDevStaging(taskID string) {
 	if taskID == "" {
 		return
 	}
-	exts, err := h.store.GetByType("")
+	exts, err := h.store.ExtensionsByType("")
 	if err != nil {
 		return
 	}

@@ -139,7 +139,7 @@ func TestStickyJumpReadsOneFlooredWindow(t *testing.T) {
 	}
 
 	// The floored read answers exactly the rows between the two cursors: no gap, no overshoot.
-	whole, err := s.store.GetTaskMessages(taskID, "")
+	whole, err := s.store.TaskMessages(taskID, "")
 	if err != nil {
 		t.Fatalf("read the thread: %v", err)
 	}

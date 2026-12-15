@@ -118,7 +118,7 @@ func TestForkInsideForkKeepsTheCheckpointItInherited(t *testing.T) {
 	// The copied rows carry the hash, and the fork pins the snapshot under its own rows — pinned only by
 	// the parent's refs, it would become prunable the day the parent is deleted.
 	var copied *types.TaskMessage
-	msgs, err := s.store.GetTaskMessages(fx.taskID, innerID)
+	msgs, err := s.store.TaskMessages(fx.taskID, innerID)
 
 	if err != nil {
 		t.Fatalf("fork messages: %v", err)
@@ -149,7 +149,7 @@ func TestForkInsideForkKeepsTheCheckpointItInherited(t *testing.T) {
 	if refExists(t, fx.worktreePath, ref) {
 		t.Errorf("%s outlived the thread whose message pinned it", ref)
 	}
-	parentMsgs, err := s.store.GetTaskMessages(fx.taskID, fx.forkID)
+	parentMsgs, err := s.store.TaskMessages(fx.taskID, fx.forkID)
 	if err != nil {
 		t.Fatalf("parent fork messages: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestDeletingActiveThreadDeletesItsBranch(t *testing.T) {
 	if got := gitCurrentBranch(t, fx.worktreePath); got != want {
 		t.Errorf("worktree is on %q, want the replacement thread's branch %q", got, want)
 	}
-	task, err := s.store.GetTask(fx.projID, fx.taskID)
+	task, err := s.store.Task(fx.projID, fx.taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

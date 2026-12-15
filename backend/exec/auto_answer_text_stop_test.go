@@ -225,7 +225,7 @@ func startTextStopRun(t *testing.T, m *textStopMock, mutate func(*types.Task)) *
 
 func (r *textStopRun) task(t *testing.T) *types.Task {
 	t.Helper()
-	row, err := r.te.store.GetTaskByID(r.setup.task.ID)
+	row, err := r.te.store.TaskByID(r.setup.task.ID)
 	if err != nil {
 		t.Fatalf("read task row: %v", err)
 	}
@@ -236,7 +236,7 @@ func (r *textStopRun) task(t *testing.T) *types.Task {
 // auto-answer kind.
 func (r *textStopRun) autoAnswerRows(t *testing.T) []string {
 	t.Helper()
-	msgs, err := r.te.store.GetTaskMessages(r.setup.task.ID, "thread-1")
+	msgs, err := r.te.store.TaskMessages(r.setup.task.ID, "thread-1")
 	if err != nil {
 		t.Fatalf("read messages: %v", err)
 	}

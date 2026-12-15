@@ -89,7 +89,7 @@ func TestDoneTaskInitialStatsFollowsWhatTheClientSays(t *testing.T) {
 		{
 			name: "the connection holds the stats of the row it read",
 			known: func(t *testing.T, s *store.Store) map[string]string {
-				fresh, err := s.GetTaskByID("task-1")
+				fresh, err := s.TaskByID("task-1")
 				if err != nil {
 					t.Fatalf("reload task: %v", err)
 				}

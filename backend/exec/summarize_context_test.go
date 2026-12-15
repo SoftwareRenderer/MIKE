@@ -154,7 +154,7 @@ func TestMaybeAutoSummarize_RestartResumesWithSameSummary(t *testing.T) {
 
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", true)
 
-	rows, err := te.store.GetTaskMessages(setup.task.ID, "thread-1")
+	rows, err := te.store.TaskMessages(setup.task.ID, "thread-1")
 	if err != nil {
 		t.Fatalf("get task messages: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestMaybeAutoSummarize_RestartResumesWithSameSummary(t *testing.T) {
 	}
 
 	// Fresh process: rebuild the conversation from the DB, exactly as a restart does.
-	reloaded, err := te.store.GetTaskByID(setup.task.ID)
+	reloaded, err := te.store.TaskByID(setup.task.ID)
 	if err != nil {
 		t.Fatalf("reload task: %v", err)
 	}
@@ -610,7 +610,7 @@ func TestMaybeAutoSummarize(t *testing.T) {
 					proceedIdx = i
 				}
 			}
-			msgs, err := s.GetTaskMessages(task.ID, "thread-1")
+			msgs, err := s.TaskMessages(task.ID, "thread-1")
 			if err != nil {
 				t.Fatalf("get messages: %v", err)
 			}

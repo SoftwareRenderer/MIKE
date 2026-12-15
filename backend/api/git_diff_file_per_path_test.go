@@ -70,7 +70,7 @@ func TestTaskDiffFileFullMatchesTheWholeTaskDiff(t *testing.T) {
 	f := perPathFixture(t, "perpath")
 
 	manifest := f.manifest(t)
-	full, err := f.h.worktreeMgr.GetTaskDiff(f.taskID, f.base, "", true)
+	full, err := f.h.worktreeMgr.Diff(f.taskID, f.base, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

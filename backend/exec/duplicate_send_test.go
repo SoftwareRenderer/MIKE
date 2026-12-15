@@ -67,7 +67,7 @@ func sendUserMessage(t *testing.T, te *TaskExecutor, projectID, taskID, content 
 
 func countUserMessages(t *testing.T, te *TaskExecutor, taskID, threadID, content string) int {
 	t.Helper()
-	msgs, err := te.store.GetTaskMessages(taskID, threadID)
+	msgs, err := te.store.TaskMessages(taskID, threadID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -82,7 +82,7 @@ func countUserMessages(t *testing.T, te *TaskExecutor, taskID, threadID, content
 
 func taskRow(t *testing.T, te *TaskExecutor, projectID, taskID string) *types.Task {
 	t.Helper()
-	task, err := te.store.GetTask(projectID, taskID)
+	task, err := te.store.Task(projectID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

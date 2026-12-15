@@ -132,7 +132,7 @@ func TestRefusedSamplerWritesNothing(t *testing.T) {
 		t.Fatalf("bad save err = %v, want an ErrInvalidConfig", err)
 	}
 
-	cfg, err := cs.GetConfig()
+	cfg, err := cs.Config()
 	if err != nil {
 		t.Fatalf("read back: %v", err)
 	}
@@ -172,9 +172,9 @@ func TestGetModelSampling(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
-	got := cs.GetModelSampling("model-a", "http://llm:8010/v1")
+	got := cs.ModelSampling("model-a", "http://llm:8010/v1")
 	if got == nil {
-		t.Fatal("GetModelSampling = nil, want the saved overrides")
+		t.Fatal("ModelSampling = nil, want the saved overrides")
 	}
 	if got.Temperature == nil || *got.Temperature != 0 {
 		t.Errorf("temperature = %v, want the 0 that was stored (a zero is a value)", got.Temperature)
@@ -190,13 +190,13 @@ func TestGetModelSampling(t *testing.T) {
 	}
 
 	// The URL is compared ignoring a trailing slash, like every other provider lookup.
-	if cs.GetModelSampling("model-a", "http://llm:8010/v1/") == nil {
+	if cs.ModelSampling("model-a", "http://llm:8010/v1/") == nil {
 		t.Error("a trailing slash on the provider URL lost the overrides")
 	}
-	if got := cs.GetModelSampling("model-z", "http://llm:8010/v1"); got != nil {
+	if got := cs.ModelSampling("model-z", "http://llm:8010/v1"); got != nil {
 		t.Errorf("an unknown model answered %+v, want nil", got)
 	}
-	if got := cs.GetModelSampling("model-a", "http://elsewhere:9/v1"); got != nil {
+	if got := cs.ModelSampling("model-a", "http://elsewhere:9/v1"); got != nil {
 		t.Errorf("an unknown provider answered %+v, want nil", got)
 	}
 }

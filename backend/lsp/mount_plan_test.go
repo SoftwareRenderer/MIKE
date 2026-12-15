@@ -45,7 +45,7 @@ func planFixture(t *testing.T, grant string, projectMounts []types.SandboxMount)
 	}
 
 	mgr := NewExtensionLSPManager(extStore, extensions.NewExtensionSandboxManager(extensions.NewRegistryClient(), extStore, sandboxruntime.Boot{}), projDB, 0)
-	stored, err := extStore.GetByID("go-gopls")
+	stored, err := extStore.ExtensionByID("go-gopls")
 	if err != nil {
 		t.Fatal(err)
 	}

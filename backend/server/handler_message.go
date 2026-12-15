@@ -26,7 +26,7 @@ func (s *Server) messageInTask(w http.ResponseWriter, projectID, taskID, message
 	if _, ok := s.taskInPath(w, projectID, taskID); !ok {
 		return nil, false
 	}
-	msg, err := s.store.GetTaskMessageByID(messageID)
+	msg, err := s.store.TaskMessageByID(messageID)
 	if err != nil {
 		Fail(w, err, "get message", "message not found")
 		return nil, false
@@ -54,11 +54,11 @@ func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID str
 	defer unlockWorktree()
 
 	// Read before the delete below: the fork cleanup and every broadcast speak for this row.
-	task, err := s.store.GetTask(projectID, taskID)
+	task, err := s.store.Task(projectID, taskID)
 	if err != nil {
 		return err
 	}
-	msgCreatedAt, err := s.store.GetMessageCreatedAt(msg.ID)
+	msgCreatedAt, err := s.store.MessageCreatedAt(msg.ID)
 	if err != nil {
 		// The by-timestamp fork lookup has no instant to ask with; the lookup by row id still runs.
 		msgCreatedAt = nil
@@ -91,7 +91,7 @@ func (s *Server) truncateMessagesFrom(ctx context.Context, projectID, taskID str
 // rewindConversationForRow is the executor's way onto the delete path above: it names a row and the
 // truncation stays in truncateMessagesFrom. A row of another task is refused.
 func (s *Server) rewindConversationForRow(projectID, taskID, messageID string) error {
-	msg, err := s.store.GetTaskMessageByID(messageID)
+	msg, err := s.store.TaskMessageByID(messageID)
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 			s.releaseMessageSnapshots(taskID, released)
 			// Only a running executor is told; see `truncateMessagesFrom()` for why an idle one is left alone.
 			if s.executor != nil {
-				task, _ := s.store.GetTask(projectID, taskID)
+				task, _ := s.store.Task(projectID, taskID)
 				if task != nil && task.ExecutionState == types.ExecStateRunning {
 					s.executor.NotifyContextChanged(taskID)
 				}
@@ -184,7 +184,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 		msg.ID = uuid.New().String()
 		msg.CreatedAt = time.Now().UTC()
 		if msg.ThreadID == "" {
-			task, _ := s.store.GetTask(projectID, taskID)
+			task, _ := s.store.Task(projectID, taskID)
 			if task != nil {
 				msg.ThreadID = task.CurrentThreadID
 			}
@@ -200,7 +200,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 		httputil.MethodNotAllowed(w)
 		return
 	}
-	task, taskErr := s.store.GetTask(projectID, taskID)
+	task, taskErr := s.store.Task(projectID, taskID)
 	threadID := ""
 	if taskErr == nil && task != nil {
 		threadID = task.CurrentThreadID
@@ -226,7 +226,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 		}
 		// No paging header: a head answer is not a step of a walk, and a client that read a cursor out of it
 		// would page in the wrong direction.
-		head, err := s.store.GetTaskMessageHeadPage(taskID, threadID, limit)
+		head, err := s.store.TaskMessageHeadPage(taskID, threadID, limit)
 		if err != nil {
 			Fail(w, err, "get messages", "task not found")
 			return
@@ -238,7 +238,7 @@ func (s *Server) handleTaskMessages(w http.ResponseWriter, r *http.Request) {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		page, err := s.store.GetTaskMessagePage(taskID, threadID, limit, q.Get("before"), floor)
+		page, err := s.store.TaskMessagePage(taskID, threadID, limit, q.Get("before"), floor)
 		if err != nil {
 			if errors.Is(err, store.ErrMessageCursor) {
 				JSONError(w, http.StatusBadRequest, "before is not a cursor this endpoint issued")
@@ -303,7 +303,7 @@ func (s *Server) handleTaskTurns(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	page, err := s.store.GetUserTurnPage(taskID, task.CurrentThreadID, limit, r.URL.Query().Get("before"))
+	page, err := s.store.UserTurns(taskID, task.CurrentThreadID, limit, r.URL.Query().Get("before"))
 	if err != nil {
 		if errors.Is(err, store.ErrMessageCursor) {
 			JSONError(w, http.StatusBadRequest, "before is not a cursor this endpoint issued")
@@ -358,10 +358,10 @@ func (s *Server) handleTaskMessageByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// A delete that would take a fork's branch is warned about in the delete dialog.
-		checkpointThreads, _ := s.store.GetThreadsByCheckpointMessageID(messageID)
+		checkpointThreads, _ := s.store.ThreadsByCheckpointMessageID(messageID)
 		if len(checkpointThreads) == 0 {
-			if msgTime, err := s.store.GetMessageCreatedAt(messageID); err == nil && msgTime != nil {
-				checkpointThreads, _ = s.store.GetThreadsByCheckpointMessageTime(msgTime.Format(time.RFC3339))
+			if msgTime, err := s.store.MessageCreatedAt(messageID); err == nil && msgTime != nil {
+				checkpointThreads, _ = s.store.ThreadsByCheckpointMessageTime(msgTime.Format(time.RFC3339))
 			}
 		}
 		willDeleteBranch := false
@@ -377,7 +377,7 @@ func (s *Server) handleTaskMessageByID(w http.ResponseWriter, r *http.Request) {
 		// and a pinned base commit together are what say there is a worktree and a state to rewind to.
 		resetsFiles := msg.Role != "summarization"
 		if resetsFiles {
-			task, taskErr := s.store.GetTask(projectID, taskID)
+			task, taskErr := s.store.Task(projectID, taskID)
 			resetsFiles = taskErr == nil && task != nil && task.Branch != "" && task.BaseCommit != ""
 		}
 		JSONResponse(w, http.StatusOK, map[string]any{
@@ -483,7 +483,7 @@ func (s *Server) publishSummaryEdit(projectID, taskID string, msg *types.TaskMes
 	if latest != msg.ID {
 		return
 	}
-	task, _ := s.store.GetTask(projectID, taskID)
+	task, _ := s.store.Task(projectID, taskID)
 	if task != nil && task.ExecutionState == types.ExecStateRunning {
 		s.executor.NotifyContextChanged(taskID)
 	}
@@ -500,9 +500,9 @@ func (s *Server) cleanupDeletedMessageForks(task *types.Task, threadID, messageI
 	projectID, taskID := task.ProjectID, task.ID
 	// A fork's copied messages carry new ids but keep the checkpoint row's timestamp, so a miss by id is
 	// asked again by created_at.
-	checkpointThreads, _ := s.store.GetThreadsByCheckpointMessageID(messageID)
+	checkpointThreads, _ := s.store.ThreadsByCheckpointMessageID(messageID)
 	if len(checkpointThreads) == 0 && msgCreatedAt != nil {
-		checkpointThreads, _ = s.store.GetThreadsByCheckpointMessageTime(msgCreatedAt.Format(time.RFC3339))
+		checkpointThreads, _ = s.store.ThreadsByCheckpointMessageTime(msgCreatedAt.Format(time.RFC3339))
 	}
 	if len(checkpointThreads) == 0 {
 		// No fork thread was affected; the file state still follows the remaining conversation.
@@ -528,7 +528,7 @@ func (s *Server) cleanupDeletedMessageForks(task *types.Task, threadID, messageI
 		// The task moves onto a thread that survived the delete: the nearest ancestor still standing, else
 		// the root. A deleted ancestor took its own parent with it, so a chain broken below the root has
 		// nothing left to walk.
-		allThreads, _ := s.store.GetThreadsByTask(taskID)
+		allThreads, _ := s.store.ThreadsByTask(taskID)
 		threadMap := make(map[string]types.TaskThread, len(allThreads))
 		for i := range allThreads {
 			threadMap[allThreads[i].ID] = allThreads[i]
@@ -574,7 +574,7 @@ func (s *Server) resolveRollbackCommit(task *types.Task, threadID string) string
 	if c := s.getLastCommitHashInThread(threadID); c != "" {
 		return c
 	}
-	if th, err := s.store.GetThread(threadID); err == nil && th != nil && th.CheckpointCommitHash != "" {
+	if th, err := s.store.Thread(threadID); err == nil && th != nil && th.CheckpointCommitHash != "" {
 		return th.CheckpointCommitHash
 	}
 	if task.BaseCommit != "" {

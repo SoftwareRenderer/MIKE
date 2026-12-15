@@ -139,7 +139,7 @@ func (r *ToolRegistry) toolExtensions() ([]Extension, error) {
 	if r == nil || r.store == nil {
 		return nil, nil
 	}
-	return r.store.GetByType(ExtensionTypeTool)
+	return r.store.ExtensionsByType(ExtensionTypeTool)
 }
 
 // unconfiguredReason reports why this tool's required origin is not configured, or "" when it is.

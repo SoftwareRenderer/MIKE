@@ -133,7 +133,7 @@ func TestHandleDelete_CleansStorage(t *testing.T) {
 	}
 
 	// Extension gone.
-	if _, err := h.store.GetByID("test-ext"); err == nil {
+	if _, err := h.store.ExtensionByID("test-ext"); err == nil {
 		t.Fatal("extension should be deleted")
 	}
 	// Storage gone too — no orphaned data.

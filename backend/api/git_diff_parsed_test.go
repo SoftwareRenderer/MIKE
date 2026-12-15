@@ -67,7 +67,7 @@ func TestTaskDiffDoneTaskServesParsedFilesFromTheSnapshot(t *testing.T) {
 				label, rr.Body.String())
 		}
 		if i == 0 {
-			snap, err := s.GetTaskDiffSnapshot(task.ID)
+			snap, err := s.DiffSnapshot(task.ID)
 			if err != nil || snap == nil {
 				t.Fatalf("expected a persisted snapshot: %v", err)
 			}

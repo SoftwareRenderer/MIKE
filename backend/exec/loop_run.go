@@ -68,12 +68,12 @@ func (te *TaskExecutor) newLoopContext(setup *taskExecSetup) *loopContext {
 	mc := &modelConfig{serverURL: setup.serverURL, modelName: setup.modelName}
 	// A provider switch during the run changes mc, and container creation reads mc.
 	setup.provider = mc
-	providerName := te.configStore.GetProviderIDByURL(setup.serverURL)
+	providerName := te.configStore.ProviderIDByURL(setup.serverURL)
 	reasoningEffort := setup.task.ReasoningEffort
 	if reasoningEffort == "" {
-		reasoningEffort = te.configStore.GetModelReasoningEffort(setup.modelName)
+		reasoningEffort = te.configStore.ModelReasoningEffort(setup.modelName)
 	}
-	apiKey := te.configStore.GetProviderAPIKey(setup.serverURL)
+	apiKey := te.configStore.ProviderAPIKey(setup.serverURL)
 	// One watcher for the whole run, so a provider switch mid-run keeps announcing instead of
 	// leaving the last notice standing.
 	silence := te.newStreamSilenceWatcher(setup.projectID, setup.task.ID)
@@ -84,7 +84,7 @@ func (te *TaskExecutor) newLoopContext(setup *taskExecSetup) *loopContext {
 	// a network round trip, so it runs before the conversation is read — reading first would leave
 	// the rows stale by however long it took.
 	var contextWindow *int
-	if cw := te.configStore.GetModelContextWindow(setup.modelName, setup.serverURL); cw != nil {
+	if cw := te.configStore.ModelContextWindow(setup.modelName, setup.serverURL); cw != nil {
 		contextWindow = cw
 	} else if discovered := te.configStore.DiscoverContextWindow(setup.modelName, setup.serverURL); discovered != nil {
 		contextWindow = discovered
@@ -111,7 +111,7 @@ func (te *TaskExecutor) newLoopContext(setup *taskExecSetup) *loopContext {
 		providerName:       providerName,
 		contextWindow:      contextWindow,
 		sandboxEnabled:     setup.sandboxEnabled,
-		collapsedReasoning: te.configStore.GetCollapseReasoning(),
+		collapsedReasoning: te.configStore.CollapseReasoning(),
 		reportedPrompt:     storedPrompt,
 		tools:              tools,
 	}
@@ -132,7 +132,7 @@ func (te *TaskExecutor) newLoopContext(setup *taskExecSetup) *loopContext {
 // the tool set follows the mode, so a rebuild that landed is what decides lc.tools.
 func (te *TaskExecutor) refreshRunConfig(setup *taskExecSetup, lc *loopContext, state *executionState, imageToUse string) (stop bool) {
 	// Check for model/provider changes before each LLM call.
-	if updatedTask, err := te.store.GetTaskByID(setup.task.ID); err == nil {
+	if updatedTask, err := te.store.TaskByID(setup.task.ID); err == nil {
 		newURL := updatedTask.LlamaServerURL
 		newModel := updatedTask.ModelName
 		curURL, curModel := lc.mc.get()

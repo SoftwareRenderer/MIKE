@@ -17,14 +17,14 @@ func TestProjectClonedRoundTrips(t *testing.T) {
 		t.Fatalf("create the added project: %v", err)
 	}
 
-	got, err := s.GetProject("proj-cloned")
+	got, err := s.Project("proj-cloned")
 	if err != nil {
 		t.Fatalf("get the cloned project: %v", err)
 	}
 	if !got.Cloned {
 		t.Error("a row stored cloned read back uncloned")
 	}
-	if got, err = s.GetProject("proj-added"); err != nil {
+	if got, err = s.Project("proj-added"); err != nil {
 		t.Fatalf("get the added project: %v", err)
 	}
 	if got.Cloned {
@@ -59,7 +59,7 @@ func TestProjectInitializedRoundTrips(t *testing.T) {
 		t.Fatalf("create the initialized project: %v", err)
 	}
 
-	got, err := s.GetProject("proj-init")
+	got, err := s.Project("proj-init")
 	if err != nil {
 		t.Fatalf("get the initialized project: %v", err)
 	}

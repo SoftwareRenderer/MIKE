@@ -249,7 +249,7 @@ func TestHandleSetEnabled(t *testing.T) {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
 
-	got, _ := h.store.GetByID("test-ext")
+	got, _ := h.store.ExtensionByID("test-ext")
 	if got.Enabled {
 		t.Error("Enabled = true, want false")
 	}
@@ -476,9 +476,9 @@ func TestHandleInstallLocal(t *testing.T) {
 		t.Errorf("Type = %q, want lsp", last.Result.Type)
 	}
 
-	stored, err := h.store.GetByID(last.Result.ID)
+	stored, err := h.store.ExtensionByID(last.Result.ID)
 	if err != nil {
-		t.Fatalf("GetByID(%s): %v", last.Result.ID, err)
+		t.Fatalf("ExtensionByID(%s): %v", last.Result.ID, err)
 	}
 	if stored.InstallSource != "local" {
 		t.Errorf("stored InstallSource = %q, want local", stored.InstallSource)
@@ -527,7 +527,7 @@ func TestHandleInstallLocal_RefusesAFolderNothingCanReadBack(t *testing.T) {
 		t.Errorf("error does not name both the folder and the slug: %q", last.Error)
 	}
 	// And nothing was stored: a refused install leaves no row to repair or delete.
-	if stored, _ := h.store.GetByAuthorName("testvendor", "theme"); stored != nil {
+	if stored, _ := h.store.ExtensionByAuthorName("testvendor", "theme"); stored != nil {
 		t.Errorf("refused install left a row behind: %s", stored.ID)
 	}
 }

@@ -37,9 +37,10 @@ func (wm *WorktreeManager) commitToCommitDiff(dir, baseRef, headRef string) (dif
 	return diff, shortStat, annotations, nil
 }
 
-// GetTaskDiff returns the diff of a task's worktree. With headRef it compares two refs; without it,
-// the worktree against baseRef (or HEAD).
-func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTruncate ...bool) (*TaskDiff, error) {
+// Diff returns the diff of a task's worktree. With headRef it compares two refs; without it,
+// the worktree against baseRef (or HEAD). The method is not named `TaskDiff`: that name belongs
+// to the type it returns.
+func (wm *WorktreeManager) Diff(taskID, baseRef, headRef string, skipTruncate ...bool) (*TaskDiff, error) {
 	worktreePath, err := wm.taskWorktree(taskID)
 	if err != nil {
 		return nil, err
@@ -257,7 +258,7 @@ func literalPathspec(path string) string {
 	return ":(literal)" + path
 }
 
-// TaskDiffFile answers one path's un-truncated diff, computed the way GetTaskDiff computes that path's
+// TaskDiffFile answers one path's un-truncated diff, computed the way Diff computes that path's
 // entry: the same working-tree comparison against HEAD, the same binary and size filter, and the
 // baseRef..HEAD half only when the working tree is one of the two trees being compared. It exists because
 // un-truncating one file by recomputing the whole task charges every file the reader is not looking at for
@@ -297,7 +298,7 @@ func (wm *WorktreeManager) TaskDiffFile(taskID, baseRef, path, origPath string) 
 	}
 
 	// The committed half belongs to the working-tree comparison, where HEAD is one of the two trees —
-	// the same rule GetTaskDiff applies, so the two answers agree on what this file's rows are.
+	// the same rule Diff applies, so the two answers agree on what this file's rows are.
 	if baseRef != "" && entry != nil {
 		committed, err := diffRun(worktreePath, append([]string{"diff", baseRef + "..HEAD", "--"}, specs...)...)
 		if err == nil && committed != "" {
@@ -917,12 +918,12 @@ func (wm *WorktreeManager) TaskDiffBaseline(task *types.Task) string {
 		return ""
 	}
 	projectPath, originBranch := "", ""
-	if project, err := wm.store.GetProject(task.ProjectID); err == nil && project != nil {
+	if project, err := wm.store.Project(task.ProjectID); err == nil && project != nil {
 		projectPath, originBranch = project.Path, project.OriginBranch
 	}
 	baseRef := wm.resolveTaskBaseline(projectPath, originBranch, task)
 	forkBranch := ""
-	if thread, err := wm.store.GetThread(task.CurrentThreadID); err == nil && thread != nil {
+	if thread, err := wm.store.Thread(task.CurrentThreadID); err == nil && thread != nil {
 		forkBranch = thread.GitBranch
 	}
 	return wm.resolveDiffBaseline(task.ID, baseRef, task.Branch, forkBranch)
@@ -1209,9 +1210,9 @@ func ComputeFileHash(f *TrackedDiffFile) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(sb.String())))
 }
 
-// GetPerFileHashes returns one hash per file path for the tracked and untracked files. A tracked entry
+// PerFileHashes returns one hash per file path for the tracked and untracked files. A tracked entry
 // wins: an untracked file the tracked section already holds is skipped.
-func (d *TaskDiff) GetPerFileHashes() map[string]string {
+func (d *TaskDiff) PerFileHashes() map[string]string {
 	hashes := make(map[string]string)
 	for path, f := range d.Tracked {
 		hashes[path] = ComputeFileHash(f)

@@ -159,7 +159,7 @@ func TestTaskDiffAtCheckpointUsesTheForkBaseline(t *testing.T) {
 		Name: "forked", IsActive: true, GitBranch: "thread/forked"}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := f.s.GetTaskByID(f.taskID)
+	task, err := f.s.TaskByID(f.taskID)
 	if err != nil {
 		t.Fatal(err)
 	}

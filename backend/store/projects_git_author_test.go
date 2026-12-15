@@ -18,7 +18,7 @@ func TestProjectGitAuthorRoundTrip(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	got, err := s.GetProject("proj-author")
+	got, err := s.Project("proj-author")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestProjectGitAuthorRoundTrip(t *testing.T) {
 	if err := s.CreateProject(newProject("proj-unset", "Unset", "/tmp/unset")); err != nil {
 		t.Fatalf("create the untouched project: %v", err)
 	}
-	unset, err := s.GetProject("proj-unset")
+	unset, err := s.Project("proj-unset")
 	if err != nil {
 		t.Fatalf("get the untouched project: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestUpdateProjectGitAuthorWritesOneHalfAtATime(t *testing.T) {
 	if err := s.UpdateProjectGitAuthorName("proj-author", "Ada Lovelace"); err != nil {
 		t.Fatalf("set the name: %v", err)
 	}
-	got, err := s.GetProject("proj-author")
+	got, err := s.Project("proj-author")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestUpdateProjectGitAuthorWritesOneHalfAtATime(t *testing.T) {
 	if err := s.UpdateProjectGitAuthorEmail("proj-author", ""); err != nil {
 		t.Fatalf("clear the email: %v", err)
 	}
-	got, err = s.GetProject("proj-author")
+	got, err = s.Project("proj-author")
 	if err != nil {
 		t.Fatalf("get project after clearing: %v", err)
 	}

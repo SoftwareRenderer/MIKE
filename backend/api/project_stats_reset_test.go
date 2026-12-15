@@ -42,7 +42,7 @@ func seededHandler(t *testing.T) (*ProjectHandler, string) {
 
 func promptTokens(t *testing.T, h *ProjectHandler, projID string) int {
 	t.Helper()
-	stats, err := h.store.GetProjectStats(projID)
+	stats, err := h.store.ProjectStats(projID)
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}

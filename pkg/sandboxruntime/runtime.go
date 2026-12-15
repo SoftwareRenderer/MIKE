@@ -216,11 +216,11 @@ func (r *Runtime) IsRunning(name string) (bool, error) {
 	return strings.TrimSpace(string(out)) == "true", nil
 }
 
-// GetContainerMountSource answers the host source path of the bind mount whose destination (the path
+// ContainerMountSource answers the host source path of the bind mount whose destination (the path
 // inside the container) equals dest. No matching mount answers the empty string, and only an unreadable
 // container is an error. It is how a stale container is detected: its worktree bind mount does not
 // match the project's current path.
-func (r *Runtime) GetContainerMountSource(name, dest string) (string, error) {
+func (r *Runtime) ContainerMountSource(name, dest string) (string, error) {
 	out, err := r.PodmanExec("inspect", "-f", "{{json .Mounts}}", name)
 	if err != nil {
 		return "", err
@@ -242,10 +242,10 @@ func (r *Runtime) GetContainerMountSource(name, dest string) (string, error) {
 	return "", nil
 }
 
-// GetAgentBinaryPath resolves the path to the sandbox-bridge binary: the path this Runtime was built
+// AgentBinaryPath resolves the path to the sandbox-bridge binary: the path this Runtime was built
 // with (startup.Config.AgentPath, for a host where the bridge is not beside the executable), then the
 // locations relative to the executable.
-func (r *Runtime) GetAgentBinaryPath() (string, error) {
+func (r *Runtime) AgentBinaryPath() (string, error) {
 	if p := r.boot.AgentPath; p != "" {
 		if _, err := os.Stat(p); err == nil {
 			return p, nil

@@ -650,7 +650,7 @@ func TestHeldStateStaysBetweenMIKEAndTheServer(t *testing.T) {
 	if logged := buf.String(); strings.Contains(logged, "state-") {
 		t.Errorf("the server's state token reached the log: %q", logged)
 	}
-	rows, err := f.store.GetTaskMessages(task.ID, "")
+	rows, err := f.store.TaskMessages(task.ID, "")
 	if err != nil {
 		t.Fatalf("read the transcript: %v", err)
 	}

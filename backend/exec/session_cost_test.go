@@ -117,7 +117,7 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 		t.Fatalf("timed out waiting for executor to finish")
 	}
 
-	got, err := s.GetTaskByID(taskID)
+	got, err := s.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 
 	// The same task started again, after a provider or model change, accumulates on top of the preserved
 	// cost.
-	task2, _ := s.GetTaskByID(taskID)
+	task2, _ := s.TaskByID(taskID)
 	ctx2, cancel2 := context.WithCancel(t.Context())
 	defer cancel2()
 	done2 := make(chan struct{})
@@ -178,7 +178,7 @@ func TestExecuteTask_PreservesSessionCostAcrossRun(t *testing.T) {
 		t.Fatalf("timed out waiting for executor to finish (second run)")
 	}
 
-	got2, err := s.GetTaskByID(taskID)
+	got2, err := s.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task after second run: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestStreamTurn_WritesSessionCostToTheRowBeforeTheRunEnds(t *testing.T) {
 			ssePricedToolCall(w, "call_1", "notes.txt")
 			return
 		}
-		if row, err := s.GetTaskByID(taskID); err == nil {
+		if row, err := s.TaskByID(taskID); err == nil {
 			select {
 			case costWhileAlive <- row.SessionCost:
 			default:
@@ -257,7 +257,7 @@ func TestStreamTurn_WritesSessionCostToTheRowBeforeTheRunEnds(t *testing.T) {
 		t.Fatalf("timed out waiting for executor to finish")
 	}
 	// The exit write may add what a later call priced, but never walk back what the row already held.
-	final, err := s.GetTaskByID(taskID)
+	final, err := s.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task after the run: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestAccumulateAgentSessionCost_InheritsCarriedOverCost(t *testing.T) {
 	if task.SessionCost != 1.75 {
 		t.Fatalf("task session cost = %f, want 1.75 (carried 1.25 + run 0.5)", task.SessionCost)
 	}
-	stored, err := s.GetTaskByID(task.ID)
+	stored, err := s.TaskByID(task.ID)
 	if err != nil {
 		t.Fatalf("read task back: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestAccumulateAgentSessionCost_InheritsCarriedOverCost(t *testing.T) {
 		t.Fatalf("stored session cost = %f, want 1.75 — the badge reads the row, not the caller's copy", stored.SessionCost)
 	}
 
-	stats, err := s.GetProjectStats(proj.ID)
+	stats, err := s.ProjectStats(proj.ID)
 	if err != nil {
 		t.Fatalf("project stats: %v", err)
 	}
@@ -340,7 +340,7 @@ func TestAccumulateAgentSessionCost_ZeroCostRunKeepsTheCarriedValue(t *testing.T
 	if task.SessionCost != 0.75 {
 		t.Fatalf("task session cost = %f, want the carried 0.75 untouched", task.SessionCost)
 	}
-	stats, err := s.GetProjectStats(proj.ID)
+	stats, err := s.ProjectStats(proj.ID)
 	if err != nil {
 		t.Fatalf("project stats: %v", err)
 	}
@@ -421,7 +421,7 @@ func TestPriceCall_ChargesTheLiveRunsLedgerAndTheRow(t *testing.T) {
 	if got := ledger.totalCost(); math.Abs(got-(carried+wantCallPrice)) > 1e-9 {
 		t.Fatalf("live ledger = %f, want %f — a call outside the loop must reach the number the loop writes", got, carried+wantCallPrice)
 	}
-	stored, err := s.GetTaskByID(task.ID)
+	stored, err := s.TaskByID(task.ID)
 	if err != nil {
 		t.Fatalf("read task: %v", err)
 	}
@@ -446,7 +446,7 @@ func TestPriceCall_ChargesTheRowWithNoRunLive(t *testing.T) {
 
 	te.PriceCall(task.ID, "http://pricing.test/v1", "test-model", usageOfOneCall())
 
-	stored, err := s.GetTaskByID(task.ID)
+	stored, err := s.TaskByID(task.ID)
 	if err != nil {
 		t.Fatalf("read task: %v", err)
 	}
@@ -469,7 +469,7 @@ func TestPriceCall_ChargesNothingForAnUnpricedModel(t *testing.T) {
 
 	te.PriceCall(task.ID, "http://no-pricing.test/v1", "test-model", usageOfOneCall())
 
-	stored, err := s.GetTaskByID(task.ID)
+	stored, err := s.TaskByID(task.ID)
 	if err != nil {
 		t.Fatalf("read task: %v", err)
 	}
@@ -506,7 +506,7 @@ func TestStreamTurn_PricesEveryAttempt(t *testing.T) {
 		case n == 2:
 			ssePricedAnswer(w, "the thing is done")
 		default:
-			if row, err := s.GetTaskByID(taskID); err == nil {
+			if row, err := s.TaskByID(taskID); err == nil {
 				select {
 				case costAfterOneCall <- row.SessionCost:
 				default:
@@ -539,7 +539,7 @@ func TestStreamTurn_PricesEveryAttempt(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatalf("timed out waiting for executor to finish")
 	}
-	final, err := s.GetTaskByID(taskID)
+	final, err := s.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task after the run: %v", err)
 	}

@@ -26,7 +26,7 @@ func editMessage(t *testing.T, s *Server, projectID, taskID, messageID string, b
 
 func storedMessage(t *testing.T, s *Server, messageID string) *types.TaskMessage {
 	t.Helper()
-	msg, err := s.store.GetTaskMessageByID(messageID)
+	msg, err := s.store.TaskMessageByID(messageID)
 	if err != nil {
 		t.Fatalf("read message: %v", err)
 	}

@@ -55,7 +55,7 @@ func (te *TaskExecutor) turnDiagnosticFiles(setup *taskExecSetup, lc *loopContex
 	if (!shellRan && len(toolPaths) == 0) || te.lspMgr == nil {
 		return nil
 	}
-	registry := te.lspMgr.GetRegistry()
+	registry := te.lspMgr.Registry()
 	if registry == nil {
 		return nil
 	}
@@ -156,7 +156,7 @@ type turnLanguageServer struct {
 	workspace string
 	language  string
 	cfg       *lsp.ServerConfig
-	// held tracks if the pass owes a reference from GetOrCreate.
+	// held tracks if the pass owes a reference from EnsureProcess.
 	held bool
 }
 
@@ -303,7 +303,7 @@ func (p *diagnosticsPass) run(ctx context.Context, registry *lsp.ExtensionRegist
 
 // open attaches to a language server and performs handshake.
 func (p *diagnosticsPass) open(ctx context.Context, cfg *lsp.ServerConfig) (*turnLanguageServer, error) {
-	if _, err := p.mgr.GetOrCreate(ctx, p.worktree, cfg.Language); err != nil {
+	if _, err := p.mgr.EnsureProcess(ctx, p.worktree, cfg.Language); err != nil {
 		return nil, err
 	}
 	srv := &turnLanguageServer{sub: p.mgr.Subscribe(), workspace: p.worktree, language: cfg.Language, cfg: cfg, held: true}
@@ -436,7 +436,7 @@ func (te *TaskExecutor) collectTurnDiagnostics(setup *taskExecSetup, lc *loopCon
 	if len(files) == 0 {
 		return
 	}
-	registry := te.lspMgr.GetRegistry()
+	registry := te.lspMgr.Registry()
 	if registry == nil {
 		return
 	}

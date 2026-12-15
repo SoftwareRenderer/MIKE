@@ -42,7 +42,7 @@ func contextUsedOf(t *testing.T, frame taskStreamFrame) float64 {
 
 func lastSummaryRow(t *testing.T, te *TaskExecutor, taskID, threadID string) *types.TaskMessage {
 	t.Helper()
-	msgs, err := te.store.GetTaskMessages(taskID, threadID)
+	msgs, err := te.store.TaskMessages(taskID, threadID)
 	if err != nil {
 		t.Fatalf("read messages: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestManualSummarizePublishesCompressedContextUsed(t *testing.T) {
 		t.Fatalf("summarize endpoint returned %d: %s", rec.Code, rec.Body.String())
 	}
 	waitFor(t, 20*time.Second, "the manual summarization to persist its summary", func() bool {
-		msgs, err := te.store.GetTaskMessages(taskID, "thread-1")
+		msgs, err := te.store.TaskMessages(taskID, "thread-1")
 		if err != nil {
 			return false
 		}

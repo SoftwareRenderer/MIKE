@@ -85,7 +85,7 @@ func gitTestStore(t *testing.T) *store.Store {
 }
 
 // newTestGitHandler creates a GitHandler backed by a temporary store, config, and
-// worktree manager with config values set so ConfigStore.GetConfig() succeeds.
+// worktree manager with config values set so ConfigStore.Config() succeeds.
 func newTestGitHandler(t *testing.T) (*GitHandler, *store.Store, *git.WorktreeManager, string) {
 	t.Helper()
 	dir := t.TempDir()

@@ -17,7 +17,7 @@ func TestProjectCommitAssistedByDefaultsOff(t *testing.T) {
 	}
 
 	for _, id := range []string{"proj-new", "proj-old"} {
-		got, err := s.GetProject(id)
+		got, err := s.Project(id)
 		if err != nil {
 			t.Fatalf("get %s: %v", id, err)
 		}
@@ -39,7 +39,7 @@ func TestProjectCommitAssistedByLineRoundTrip(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	got, err := s.GetProject("proj-line")
+	got, err := s.Project("proj-line")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestProjectCommitAssistedByLineRoundTrip(t *testing.T) {
 		t.Fatalf("insert row without the column: %v", err)
 	}
 	for _, id := range []string{"proj-untouched", "proj-old"} {
-		row, err := s.GetProject(id)
+		row, err := s.Project(id)
 		if err != nil {
 			t.Fatalf("get %s: %v", id, err)
 		}
@@ -71,7 +71,7 @@ func TestProjectCommitAssistedByLineRoundTrip(t *testing.T) {
 	if err := s.UpdateProjectCommitAssistedByLine("proj-line", "Assisted-by: MyTool:v2"); err != nil {
 		t.Fatalf("set the line: %v", err)
 	}
-	if got, err = s.GetProject("proj-line"); err != nil {
+	if got, err = s.Project("proj-line"); err != nil {
 		t.Fatalf("get project: %v", err)
 	}
 	wantText(t, "commit_assisted_by_line", got.CommitAssistedByLine, "Assisted-by: MyTool:v2")
@@ -79,7 +79,7 @@ func TestProjectCommitAssistedByLineRoundTrip(t *testing.T) {
 	if err := s.UpdateProjectCommitAssistedByLine("proj-line", ""); err != nil {
 		t.Fatalf("clear the line: %v", err)
 	}
-	if got, err = s.GetProject("proj-line"); err != nil {
+	if got, err = s.Project("proj-line"); err != nil {
 		t.Fatalf("get project: %v", err)
 	}
 	wantText(t, "commit_assisted_by_line", got.CommitAssistedByLine, "")
@@ -103,7 +103,7 @@ func TestUpdateProjectCommitAssistedBy(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
-	got, err := s.GetProject("proj-1")
+	got, err := s.Project("proj-1")
 	if err != nil {
 		t.Fatalf("get project: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestUpdateProjectCommitAssistedBy(t *testing.T) {
 	if err := s.UpdateProjectCommitAssistedBy("proj-1", true); err != nil {
 		t.Fatalf("turn trailer on: %v", err)
 	}
-	if got, err = s.GetProject("proj-1"); err != nil {
+	if got, err = s.Project("proj-1"); err != nil {
 		t.Fatalf("get project: %v", err)
 	}
 	if got.CommitAssistedBy == nil || !*got.CommitAssistedBy {

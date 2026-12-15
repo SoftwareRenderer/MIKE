@@ -47,7 +47,7 @@ func TestGetTaskMessagePageWalksTheThreadOnce(t *testing.T) {
 		if page > len(ids) {
 			t.Fatalf("pages did not terminate after %d reads", page)
 		}
-		got, err := s.GetTaskMessagePage("task-1", "thread-1", 6, cursor, "")
+		got, err := s.TaskMessagePage("task-1", "thread-1", 6, cursor, "")
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
@@ -86,7 +86,7 @@ func TestGetTaskMessagePageNeverOpensOnAToolCall(t *testing.T) {
 	seedThread(t, s, "task-1", "thread-1", 21)
 
 	for limit := 1; limit <= 12; limit++ {
-		got, err := s.GetTaskMessagePage("task-1", "thread-1", limit, "", "")
+		got, err := s.TaskMessagePage("task-1", "thread-1", limit, "", "")
 		if err != nil {
 			t.Fatalf("limit %d: %v", limit, err)
 		}
@@ -101,7 +101,7 @@ func TestGetTaskMessagePageNeverOpensOnAToolCall(t *testing.T) {
 	// Paging to the end keeps the rule.
 	cursor := ""
 	for page := range 12 {
-		got, err := s.GetTaskMessagePage("task-1", "thread-1", 4, cursor, "")
+		got, err := s.TaskMessagePage("task-1", "thread-1", 4, cursor, "")
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
@@ -149,7 +149,7 @@ func TestGetTaskMessagePageCutsInsideAnAnswerLongerThanTheCeiling(t *testing.T) 
 				floor = cursorOfRow(t, s, "task-1", "thread-1", tc.floor)
 			}
 
-			first, err := s.GetTaskMessagePage("task-1", "thread-1", 1, "", floor)
+			first, err := s.TaskMessagePage("task-1", "thread-1", 1, "", floor)
 			if err != nil {
 				t.Fatalf("first page: %v", err)
 			}
@@ -163,7 +163,7 @@ func TestGetTaskMessagePageCutsInsideAnAnswerLongerThanTheCeiling(t *testing.T) 
 				t.Fatalf("the rows left behind must be one cursor away: more=%v cursor=%q", first.HasMore, first.Before)
 			}
 
-			second, err := s.GetTaskMessagePage("task-1", "thread-1", 1, first.Before, floor)
+			second, err := s.TaskMessagePage("task-1", "thread-1", 1, first.Before, floor)
 			if err != nil {
 				t.Fatalf("second page: %v", err)
 			}
@@ -208,7 +208,7 @@ func TestGetTaskMessagePageCountsAnswersNotRows(t *testing.T) {
 		}
 	}
 
-	got, err := s.GetTaskMessagePage("task-1", "thread-1", 5, "", "")
+	got, err := s.TaskMessagePage("task-1", "thread-1", 5, "", "")
 	if err != nil {
 		t.Fatalf("window: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestGetTaskMessagePageCountsAnswersNotRows(t *testing.T) {
 		if page > 40 {
 			t.Fatal("paging did not terminate")
 		}
-		older, err := s.GetTaskMessagePage("task-1", "thread-1", 5, cursor, "")
+		older, err := s.TaskMessagePage("task-1", "thread-1", 5, cursor, "")
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
@@ -269,7 +269,7 @@ func TestGetTaskMessagePageRefusesACursorItDidNotIssue(t *testing.T) {
 	seedThread(t, s, "task-1", "thread-1", 3)
 
 	for _, bad := range []string{"not-a-cursor", "AAAA", "e30", "aaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA-"} {
-		if _, err := s.GetTaskMessagePage("task-1", "thread-1", 2, bad, ""); !errors.Is(err, ErrMessageCursor) {
+		if _, err := s.TaskMessagePage("task-1", "thread-1", 2, bad, ""); !errors.Is(err, ErrMessageCursor) {
 			t.Errorf("cursor %q: got %v, want ErrMessageCursor", bad, err)
 		}
 	}
@@ -293,7 +293,7 @@ func TestGetTaskMessagePageCutsATurnSharedAcrossOneInstant(t *testing.T) {
 	cursor := ""
 	var first []types.TaskMessage
 	for page := range 8 {
-		got, err := s.GetTaskMessagePage("task-1", "thread-1", 2, cursor, "")
+		got, err := s.TaskMessagePage("task-1", "thread-1", 2, cursor, "")
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
@@ -419,13 +419,13 @@ func TestGetTaskMessagePageStopsAtTheFloorItWasGiven(t *testing.T) {
 	ids := seedThread(t, s, "task-1", "thread-1", 20)
 
 	t.Run("a floor inside the span is answered", func(t *testing.T) {
-		first, err := s.GetTaskMessagePage("task-1", "thread-1", 4, "", "")
+		first, err := s.TaskMessagePage("task-1", "thread-1", 4, "", "")
 		if err != nil {
 			t.Fatalf("newest window: %v", err)
 		}
 		// A floor inside what this page answers.
 		floor := cursorOfRow(t, s, "task-1", "thread-1", ids[len(ids)-8])
-		page, err := s.GetTaskMessagePage("task-1", "thread-1", 25, first.Before, floor)
+		page, err := s.TaskMessagePage("task-1", "thread-1", 25, first.Before, floor)
 		if err != nil {
 			t.Fatalf("floored page: %v", err)
 		}
@@ -443,12 +443,12 @@ func TestGetTaskMessagePageStopsAtTheFloorItWasGiven(t *testing.T) {
 	})
 
 	t.Run("a floor above the span changes nothing", func(t *testing.T) {
-		unfloored, err := s.GetTaskMessagePage("task-1", "thread-1", 2, "", "")
+		unfloored, err := s.TaskMessagePage("task-1", "thread-1", 2, "", "")
 		if err != nil {
 			t.Fatalf("unfloored page: %v", err)
 		}
 		floor := cursorOfRow(t, s, "task-1", "thread-1", "msg-000")
-		floored, err := s.GetTaskMessagePage("task-1", "thread-1", 2, "", floor)
+		floored, err := s.TaskMessagePage("task-1", "thread-1", 2, "", floor)
 		if err != nil {
 			t.Fatalf("floored page: %v", err)
 		}
@@ -474,7 +474,7 @@ func TestGetTaskMessagePagesToAFloorHandOverEveryRowOnce(t *testing.T) {
 		if page > len(ids) {
 			t.Fatalf("floored pages did not terminate after %d reads", page)
 		}
-		got, err := s.GetTaskMessagePage("task-1", "thread-1", 2, cursor, floor)
+		got, err := s.TaskMessagePage("task-1", "thread-1", 2, cursor, floor)
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
@@ -510,7 +510,7 @@ func TestGetTaskMessagePageRefusesAFloorItDidNotIssue(t *testing.T) {
 	seedThread(t, s, "task-1", "thread-1", 3)
 
 	for _, bad := range []string{"not-a-cursor", "e30"} {
-		if _, err := s.GetTaskMessagePage("task-1", "thread-1", 2, "", bad); !errors.Is(err, ErrMessageFloor) {
+		if _, err := s.TaskMessagePage("task-1", "thread-1", 2, "", bad); !errors.Is(err, ErrMessageFloor) {
 			t.Errorf("floor %q: got %v, want ErrMessageFloor", bad, err)
 		}
 	}

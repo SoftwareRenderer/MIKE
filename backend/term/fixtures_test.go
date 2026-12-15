@@ -159,7 +159,7 @@ func (m *mockSandbox) Stop(taskID string) error {
 	return nil
 }
 
-func (m *mockSandbox) GetContainerPorts(string) ([]types.AssignedPort, error) { return nil, nil }
+func (m *mockSandbox) ContainerPorts(string) ([]types.AssignedPort, error) { return nil, nil }
 
 func (m *mockSandbox) wasStopped(taskID string) bool {
 	m.stopMu.Lock()

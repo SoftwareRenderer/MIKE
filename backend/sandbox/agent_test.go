@@ -20,7 +20,7 @@ func TestAgentClient(t *testing.T) {
 	}
 	defer sm.Stop(taskID)
 
-	client, err := sm.GetClient(taskID)
+	client, err := sm.Client(taskID)
 	if err != nil {
 		t.Fatalf("get client: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestAgentClient(t *testing.T) {
 		t.Errorf("bash output = %q, want %q", out, "hello from sandbox\n")
 	}
 
-	client2, err := sm.GetClient(taskID)
+	client2, err := sm.Client(taskID)
 	if err != nil {
 		t.Fatalf("get client again: %v", err)
 	}

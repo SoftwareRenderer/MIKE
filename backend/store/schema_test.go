@@ -79,7 +79,7 @@ func TestFreshSchemaServesTheReadsWithoutAColumnList(t *testing.T) {
 	if err := s.CreateTask(running); err != nil {
 		t.Fatalf("create the running task: %v", err)
 	}
-	pool, err := s.GetRunningSandboxedTasks()
+	pool, err := s.RunningSandboxedTasks()
 	if err != nil {
 		t.Errorf("the supervisor's pool read failed: %v", err)
 	}
@@ -87,20 +87,20 @@ func TestFreshSchemaServesTheReadsWithoutAColumnList(t *testing.T) {
 		t.Errorf("the supervisor's pool = %v, want only %s", pool, running.ID)
 	}
 
-	if _, err := s.GetProjectStats("schema-proj"); err != nil {
+	if _, err := s.ProjectStats("schema-proj"); err != nil {
 		t.Errorf("the cumulative stats read failed: %v", err)
 	}
 	if err := s.DeleteProjectStats("schema-proj", "m-1", "1"); err != nil {
 		t.Errorf("zeroing a model's stats failed: %v", err)
 	}
-	if _, err := s.GetConfigValues("worker_provider", "worker_model"); err != nil {
+	if _, err := s.ConfigValues("worker_provider", "worker_model"); err != nil {
 		t.Errorf("the config read failed: %v", err)
 	}
 
 	if err := s.CreateSession(ctx, storeSession("schema-session")); err != nil {
 		t.Fatalf("create session: %v", err)
 	}
-	if _, _, _, err := s.GetSessionByToken(ctx, "schema-token"); err != nil {
+	if _, _, _, err := s.SessionByToken(ctx, "schema-token"); err != nil {
 		t.Errorf("a session read by its token failed: %v", err)
 	}
 	if _, err := s.ListSessions(ctx); err != nil {
@@ -113,7 +113,7 @@ func TestFreshSchemaServesTheReadsWithoutAColumnList(t *testing.T) {
 	if err := s.CreateAPIToken(ctx, NewAPIToken{ID: "schema-token-row", Token: "schema-secret", Label: "ci"}); err != nil {
 		t.Fatalf("create api token: %v", err)
 	}
-	if _, err := s.GetAPITokenByToken(ctx, "schema-secret"); err != nil {
+	if _, err := s.APIToken(ctx, "schema-secret"); err != nil {
 		t.Errorf("an api token read by its secret failed: %v", err)
 	}
 	if _, err := s.ListAPITokens(ctx); err != nil {
@@ -216,7 +216,7 @@ func TestSchemaReopensQuietlyAndKeepsItsRows(t *testing.T) {
 		t.Fatalf("final reopen: %v", err)
 	}
 	defer func() { _ = verified.Close() }()
-	if _, err := verified.GetProject("reopen-proj"); err != nil {
+	if _, err := verified.Project("reopen-proj"); err != nil {
 		t.Errorf("the row written before the restart is gone: %v", err)
 	}
 }

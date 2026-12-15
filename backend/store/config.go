@@ -20,7 +20,7 @@ const installationSaltBytes = 16
 // InstallationSalt returns the salt the process's data key is derived from, writing a fresh one on
 // first use.
 func (s *Store) InstallationSalt() ([]byte, error) {
-	raw, err := s.GetConfigValue(installationSaltKey)
+	raw, err := s.ConfigValue(installationSaltKey)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("read installation salt: %w", err)
 	}
@@ -43,10 +43,10 @@ func (s *Store) InstallationSalt() ([]byte, error) {
 	return salt, nil
 }
 
-// GetConfigValues reads several config rows in one pass, which beats one query per key on a store that
+// ConfigValues reads several config rows in one pass, which beats one query per key on a store that
 // runs one connection. A key with no row is absent from the map; a value stored as the empty string is
 // present and empty.
-func (s *Store) GetConfigValues(keys ...string) (map[string]string, error) {
+func (s *Store) ConfigValues(keys ...string) (map[string]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -74,8 +74,8 @@ func (s *Store) GetConfigValues(keys ...string) (map[string]string, error) {
 	return out, rows.Err()
 }
 
-// GetConfigValue retrieves a single config value by key.
-func (s *Store) GetConfigValue(key string) (string, error) {
+// ConfigValue retrieves a single config value by key.
+func (s *Store) ConfigValue(key string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var value string

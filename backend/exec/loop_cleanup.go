@@ -57,7 +57,7 @@ func (te *TaskExecutor) forgetTaskSetup(setup *taskExecSetup) {
 // releaseAssignedPorts clears host port forwards. It checks the store directly to avoid
 // using a stale local copy of the task.
 func (te *TaskExecutor) releaseAssignedPorts(setup *taskExecSetup) {
-	row, err := te.store.GetTaskByID(setup.task.ID)
+	row, err := te.store.TaskByID(setup.task.ID)
 	if !((err == nil && len(row.AssignedPorts) > 0) || len(setup.task.AssignedPorts) > 0) {
 		return
 	}

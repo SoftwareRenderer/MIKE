@@ -34,7 +34,7 @@ func TestSyncTargetIntoTask_CleanMerge(t *testing.T) {
 	testgit.Git(t, repoDir, "commit", "-m", "task change file A")
 	testgit.Git(t, repoDir, "checkout", "master")
 
-	wtPath := filepath.Join(func() string { cfg, _ := te.configStore.GetConfig(); return cfg.WorkspaceDir }(), projectID, taskID)
+	wtPath := filepath.Join(func() string { cfg, _ := te.configStore.Config(); return cfg.WorkspaceDir }(), projectID, taskID)
 	os.MkdirAll(wtPath, 0o755)
 	testgit.Git(t, repoDir, "worktree", "add", "--detach", wtPath, "task/clean-branch")
 	testgit.Git(t, wtPath, "checkout", "task/clean-branch")
@@ -84,7 +84,7 @@ func TestSyncTargetIntoTask_Conflict_EntersMergeConflictState(t *testing.T) {
 	testgit.Git(t, repoDir, "commit", "-m", "task change shared")
 	testgit.Git(t, repoDir, "checkout", "master")
 
-	wtPath := filepath.Join(func() string { cfg, _ := te.configStore.GetConfig(); return cfg.WorkspaceDir }(), projectID, taskID)
+	wtPath := filepath.Join(func() string { cfg, _ := te.configStore.Config(); return cfg.WorkspaceDir }(), projectID, taskID)
 	os.MkdirAll(wtPath, 0o755)
 	testgit.Git(t, repoDir, "worktree", "add", "--detach", wtPath, "task/conflict-branch")
 	testgit.Git(t, wtPath, "checkout", "task/conflict-branch")
@@ -99,7 +99,7 @@ func TestSyncTargetIntoTask_Conflict_EntersMergeConflictState(t *testing.T) {
 		t.Fatalf("syncTargetIntoTask should return nil (enters merge_conflict state): %v", err)
 	}
 
-	taskFromDB, _ := te.store.GetTaskByID(taskID)
+	taskFromDB, _ := te.store.TaskByID(taskID)
 	if !taskFromDB.HasMergeConflict {
 		t.Fatalf("expected has_merge_conflict=true, got false")
 	}
@@ -177,7 +177,7 @@ func TestSyncTargetIntoTask_KeepsUnstagedWorkWhenTheStashFails(t *testing.T) {
 	testgit.Git(t, repoDir, "commit", "-m", "task change file A")
 	testgit.Git(t, repoDir, "checkout", "master")
 
-	wtPath := filepath.Join(func() string { cfg, _ := te.configStore.GetConfig(); return cfg.WorkspaceDir }(), projectID, taskID)
+	wtPath := filepath.Join(func() string { cfg, _ := te.configStore.Config(); return cfg.WorkspaceDir }(), projectID, taskID)
 	os.MkdirAll(wtPath, 0o755)
 	testgit.Git(t, repoDir, "worktree", "add", "--detach", wtPath, "task/refuse-branch")
 	testgit.Git(t, wtPath, "checkout", "task/refuse-branch")
@@ -218,7 +218,7 @@ func TestSyncTargetIntoTask_KeepsUnstagedWorkWhenTheStashFails(t *testing.T) {
 	if isMergeInProgress(wtPath) {
 		t.Error("a merge is in progress in a worktree whose sync was refused")
 	}
-	if refreshed, _ := te.store.GetTaskByID(taskID); refreshed.HasMergeConflict {
+	if refreshed, _ := te.store.TaskByID(taskID); refreshed.HasMergeConflict {
 		t.Error("the task entered merge_conflict state without a merge having been attempted")
 	}
 }

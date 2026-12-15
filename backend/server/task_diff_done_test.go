@@ -134,7 +134,7 @@ func TestDoneTaskDiffServedFromSnapshot(t *testing.T) {
 	if first.Code != http.StatusOK {
 		t.Fatalf("first diff fetch returned %d: %s", first.Code, first.Body.String())
 	}
-	snap, err := s.store.GetTaskDiffSnapshot("done-snap-task")
+	snap, err := s.store.DiffSnapshot("done-snap-task")
 	if err != nil {
 		t.Fatalf("get snapshot: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestDoneTaskDiffSnapshotBypassedForFullAndCustomRefs(t *testing.T) {
 	if rr = testResponse(t, s, req); rr.Code != http.StatusOK {
 		t.Fatalf("canonical diff fetch returned %d: %s", rr.Code, rr.Body.String())
 	}
-	if snap, err := s.store.GetTaskDiffSnapshot("done-bypass-task"); err != nil || snap == nil {
+	if snap, err := s.store.DiffSnapshot("done-bypass-task"); err != nil || snap == nil {
 		t.Fatalf("expected a persisted snapshot (err=%v snap=%+v)", err, snap)
 	}
 

@@ -202,14 +202,14 @@ func windowLimit(limit int) int {
 	return limit
 }
 
-// GetTaskMessagePage answers one window: the newest `limit` answers, oldest first, with before naming a
+// TaskMessagePage answers one window: the newest `limit` answers, oldest first, with before naming a
 // cursor an earlier call returned and `from` an optional floor — the oldest row this page may answer.
 // Positions are read before rows, so the cut and the sort run over index entries rather than the
 // conversation's bytes.
 //
 // Together the pages hand over every row of the thread exactly once, which is why the cursor names the
 // oldest row this page holds. A floor stops a page there; the rows below it come on a later page.
-func (s *Store) GetTaskMessagePage(taskID, threadID string, limit int, before, from string) (*MessagePage, error) {
+func (s *Store) TaskMessagePage(taskID, threadID string, limit int, before, from string) (*MessagePage, error) {
 	limit = windowLimit(limit)
 	cursor, err := messageCursor(before, ErrMessageCursor)
 	if err != nil {
@@ -251,10 +251,10 @@ func (s *Store) GetTaskMessagePage(taskID, threadID string, limit int, before, f
 	return page, nil
 }
 
-// GetTaskMessageHeadPage answers the conversation's opening page: the oldest `limit` answers, oldest first.
+// TaskMessageHeadPage answers the conversation's opening page: the oldest `limit` answers, oldest first.
 // The page is cut at an answer boundary, so the rows below it reach a later read whole, and no cursor rides
 // back: the walk's cursor keeps naming the oldest row of the newest window.
-func (s *Store) GetTaskMessageHeadPage(taskID, threadID string, limit int) (*MessageHead, error) {
+func (s *Store) TaskMessageHeadPage(taskID, threadID string, limit int) (*MessageHead, error) {
 	limit = windowLimit(limit)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -333,11 +333,12 @@ const userTurnCols = `SELECT id, created_at, rowid, substr(content, 1, ?) FROM t
 // answers between them stay unread.
 const userTurnOnly = ` AND role = 'user'`
 
-// GetUserTurnPage answers where the prompts are without reading the answers under them. The chat's sticky
+// UserTurns answers where the prompts are without reading the answers under them. The chat's sticky
 // header names the prompt above the rows it holds, and a turn counted in answers keeps that prompt out of
 // the window. `role = 'user'` is the partial user-row index's predicate, so the read costs the prompts it
-// returns rather than the rows between them.
-func (s *Store) GetUserTurnPage(taskID, threadID string, limit int, before string) (*UserTurnPage, error) {
+// returns rather than the rows between them. The page is not itself named `UserTurnPage`: that name
+// belongs to the type.
+func (s *Store) UserTurns(taskID, threadID string, limit int, before string) (*UserTurnPage, error) {
 	// The route refuses a page outside 1..TurnWindowMax; this covers a caller that is not a request.
 	if limit <= 0 || limit > TurnWindowMax {
 		limit = TurnWindowDefault

@@ -57,7 +57,7 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	parentFromDB, _ := te.store.GetTaskByID(parentID)
+	parentFromDB, _ := te.store.TaskByID(parentID)
 	if parentFromDB.Status != types.StatusBacklog {
 		t.Errorf("parent should stay in backlog, got status %q", parentFromDB.Status)
 	}
@@ -65,7 +65,7 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		t.Fatal("parent should have a branch")
 	}
 
-	subtask1, _ := te.store.GetTaskByID(subtask1ID)
+	subtask1, _ := te.store.TaskByID(subtask1ID)
 	subtask1.Status = types.StatusReview
 	subtask1.ExecutionState = types.ExecStateIdle
 	te.store.UpdateTask(subtask1)
@@ -86,7 +86,7 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		t.Error("subtask2 should NOT be registered in executor task map when parent is in backlog")
 	}
 
-	subtask2, _ := te.store.GetTaskByID(subtask2ID)
+	subtask2, _ := te.store.TaskByID(subtask2ID)
 	if subtask2.ExecutionState == types.ExecStateRunning {
 		t.Error("subtask2 should NOT be running — sibling should not auto-start when parent is in backlog")
 	}
@@ -97,7 +97,7 @@ func TestAutoStartNextSibling_ParentInBacklog(t *testing.T) {
 		t.Errorf("subtask2 should be idle, got execution_state %q", subtask2.ExecutionState)
 	}
 
-	parentFromDB, _ = te.store.GetTaskByID(parentID)
+	parentFromDB, _ = te.store.TaskByID(parentID)
 	if parentFromDB.Status != types.StatusBacklog {
 		t.Errorf("parent should still be in backlog, got %q", parentFromDB.Status)
 	}
@@ -132,7 +132,7 @@ func TestStartTaskUserInitiatedNotAutostarted(t *testing.T) {
 	}
 	defer te.StopTask(taskID)
 
-	got, err := te.store.GetTaskByID(taskID)
+	got, err := te.store.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
+	subtaskFromDB, _ := te.store.TaskByID(subtaskID)
 	if subtaskFromDB.LlamaServerURL != "" {
 		t.Fatalf("subtask should have no LlamaServerURL initially, got %q", subtaskFromDB.LlamaServerURL)
 	}
@@ -190,7 +190,7 @@ func TestStartSubtask_InheritsModelConfig(t *testing.T) {
 		t.Fatalf("StartSubtask failed: %v", err)
 	}
 
-	subtaskFromDB, _ = te.store.GetTaskByID(subtaskID)
+	subtaskFromDB, _ = te.store.TaskByID(subtaskID)
 	if subtaskFromDB.LlamaServerURL != "http://localhost:8080" {
 		t.Errorf("subtask should inherit LlamaServerURL from parent, got %q", subtaskFromDB.LlamaServerURL)
 	}
@@ -253,7 +253,7 @@ func TestAutoStartNextSibling_AllDoneParentStaysInBacklog(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	subtask, _ = te.store.GetTaskByID(subtaskID)
+	subtask, _ = te.store.TaskByID(subtaskID)
 	subtask.Status = types.StatusDone
 	subtask.ExecutionState = types.ExecStateCompleted
 	te.store.UpdateTask(subtask)
@@ -266,7 +266,7 @@ func TestAutoStartNextSibling_AllDoneParentStaysInBacklog(t *testing.T) {
 		t.Fatalf("AutoStartNextSibling failed: %v", err)
 	}
 
-	parentFromDB, _ := te.store.GetTaskByID(parentID)
+	parentFromDB, _ := te.store.TaskByID(parentID)
 	if parentFromDB.Status != types.StatusBacklog {
 		t.Errorf("parent should stay in backlog after all children done, got status %q", parentFromDB.Status)
 	}
@@ -298,8 +298,8 @@ func TestFindDeepestStartableSubtasks_DeepestFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c1, _ := te.store.GetTaskByID(c1ID)
-	c2, _ := te.store.GetTaskByID(c2ID)
+	c1, _ := te.store.TaskByID(c1ID)
+	c2, _ := te.store.TaskByID(c2ID)
 
 	// Deepest startable subtasks: G1 and G2 (C2, a shallower startable leaf,
 	// waits for C1's subtree).
@@ -313,13 +313,13 @@ func TestFindDeepestStartableSubtasks_DeepestFirst(t *testing.T) {
 
 	// Once C1's children are done, C1 itself becomes startable at its level.
 	for _, id := range []string{g1ID, g2ID} {
-		tk, _ := te.store.GetTaskByID(id)
+		tk, _ := te.store.TaskByID(id)
 		tk.Status = types.StatusDone
 		tk.ExecutionState = types.ExecStateCompleted
 		te.store.UpdateTask(tk)
 	}
-	c1, _ = te.store.GetTaskByID(c1ID)
-	c2, _ = te.store.GetTaskByID(c2ID)
+	c1, _ = te.store.TaskByID(c1ID)
+	c2, _ = te.store.TaskByID(c2ID)
 	deepest = te.FindDeepestStartableSubtasks([]types.Task{*c1, *c2})
 	if len(deepest) != 2 || !containsTaskID(deepest, c1ID) || !containsTaskID(deepest, c2ID) {
 		t.Fatalf("deepest = %v, want [c1 c2]", idsOf(deepest))
@@ -342,7 +342,7 @@ func TestFindDeepestStartableSubtasks_SkipsReviewBlocked(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c1, _ := te.store.GetTaskByID(c1ID)
+	c1, _ := te.store.TaskByID(c1ID)
 
 	// C1 has a child in review — neither C1 nor R1 is startable.
 	deepest := te.FindDeepestStartableSubtasks([]types.Task{*c1})
@@ -354,7 +354,7 @@ func TestFindDeepestStartableSubtasks_SkipsReviewBlocked(t *testing.T) {
 	if err := te.store.CreateTask(&types.Task{ID: r2ID, ProjectID: projectID, Title: "R2", Prompt: "r2", Status: types.StatusInProgress, ExecutionState: types.ExecStateIdle, ParentTaskID: c1ID}); err != nil {
 		t.Fatal(err)
 	}
-	c1, _ = te.store.GetTaskByID(c1ID)
+	c1, _ = te.store.TaskByID(c1ID)
 	deepest = te.FindDeepestStartableSubtasks([]types.Task{*c1})
 	if len(deepest) != 1 || !containsTaskID(deepest, r2ID) {
 		t.Fatalf("deepest = %v, want [r2]", idsOf(deepest))
@@ -387,7 +387,7 @@ func TestFindStartableSubtasks_AllDepths(t *testing.T) {
 
 	var roots []types.Task
 	for _, id := range []string{aID, bID, cID, revID} {
-		tk, err := te.store.GetTaskByID(id)
+		tk, err := te.store.TaskByID(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -428,7 +428,7 @@ func TestAutoStartNextSibling_ParallelStartsEachBranch(t *testing.T) {
 	}
 
 	for _, id := range []string{fixture.leafID, fixture.deepID} {
-		tk, err := te.store.GetTaskByID(id)
+		tk, err := te.store.TaskByID(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -436,7 +436,7 @@ func TestAutoStartNextSibling_ParallelStartsEachBranch(t *testing.T) {
 			t.Errorf("%s should have started autostarted: state=%q", id, tk.ExecutionState)
 		}
 	}
-	waiter, _ := te.store.GetTaskByID(fixture.waitID)
+	waiter, _ := te.store.TaskByID(fixture.waitID)
 	if waiter.Autostarted || te.hasLiveExecutor(fixture.waitID) {
 		t.Errorf("%s must stay unstarted while its own child is unfinished", fixture.waitID)
 	}
@@ -454,11 +454,11 @@ func TestAutoStartNextSibling_SequentialStartsOneBranch(t *testing.T) {
 		t.Fatalf("AutoStartNextSibling failed: %v", err)
 	}
 
-	leaf, _ := te.store.GetTaskByID(fixture.leafID)
+	leaf, _ := te.store.TaskByID(fixture.leafID)
 	if leaf.Autostarted || te.hasLiveExecutor(fixture.leafID) {
 		t.Errorf("%s must not start in sequential mode", fixture.leafID)
 	}
-	deep, _ := te.store.GetTaskByID(fixture.deepID)
+	deep, _ := te.store.TaskByID(fixture.deepID)
 	if !deep.Autostarted {
 		t.Errorf("%s should have started (deepest ready task): state=%q", fixture.deepID, deep.ExecutionState)
 	}
@@ -491,11 +491,11 @@ func TestAutoStartNextSibling_NeverRestartsALiveExecutor(t *testing.T) {
 		if liveExecutor(te, fixture.deepID) != before {
 			t.Errorf("queued task %s had its executor replaced", fixture.deepID)
 		}
-		reloaded, _ := te.store.GetTaskByID(fixture.deepID)
+		reloaded, _ := te.store.TaskByID(fixture.deepID)
 		if reloaded.Autostarted {
 			t.Errorf("queued task %s was started again", fixture.deepID)
 		}
-		leaf, _ := te.store.GetTaskByID(fixture.leafID)
+		leaf, _ := te.store.TaskByID(fixture.leafID)
 		if !leaf.Autostarted {
 			t.Errorf("%s should still start alongside the skipped candidate", fixture.leafID)
 		}
@@ -529,7 +529,7 @@ func TestAutoStartNextSibling_NeverRestartsALiveExecutor(t *testing.T) {
 		}
 
 		for _, id := range []string{b.ID, c.ID} {
-			db, _ := te.store.GetTaskByID(id)
+			db, _ := te.store.TaskByID(id)
 			if db.ExecutionState != types.ExecStateIdle {
 				t.Fatalf("sibling %s was restarted (exec state %q); expected it to stay idle", id, db.ExecutionState)
 			}
@@ -600,7 +600,7 @@ func TestSubtasksToStart(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			children, err := te.store.GetChildren(parent.ID)
+			children, err := te.store.Children(parent.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -662,7 +662,7 @@ func TestStartReadySubtasks_StartsReadyBranchesAndLeavesQueuedAlone(t *testing.T
 	if got[queuedID] {
 		t.Errorf("queued subtask %s was started a second time", queuedID)
 	}
-	reloaded, _ := te.store.GetTaskByID(queuedID)
+	reloaded, _ := te.store.TaskByID(queuedID)
 	if reloaded.Autostarted {
 		t.Errorf("queued subtask %s was started again", queuedID)
 	}
@@ -676,7 +676,7 @@ func queueSubtaskForSlot(t *testing.T, te *TaskExecutor, projectID, taskID strin
 	if err != nil {
 		t.Fatalf("prepareTaskExecution failed: %v", err)
 	}
-	row, err := te.store.GetTaskByID(taskID)
+	row, err := te.store.TaskByID(taskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -718,7 +718,7 @@ func TestAllChildrenDone(t *testing.T) {
 	}
 
 	// One child in review — not done.
-	tk, _ := te.store.GetTaskByID("cd-2")
+	tk, _ := te.store.TaskByID("cd-2")
 	tk.Status = types.StatusReview
 	tk.ExecutionState = types.ExecStateIdle
 	te.store.UpdateTask(tk)
@@ -759,7 +759,7 @@ func TestAutoStartNextSibling_ReviewBlocksChainThenUnblocks(t *testing.T) {
 	}
 
 	// R1 finishes without auto-merge → Review (human gate).
-	r1, _ := te.store.GetTaskByID(r1ID)
+	r1, _ := te.store.TaskByID(r1ID)
 	r1.Status = types.StatusReview
 	r1.ExecutionState = types.ExecStateIdle
 	te.store.UpdateTask(r1)
@@ -769,62 +769,62 @@ func TestAutoStartNextSibling_ReviewBlocksChainThenUnblocks(t *testing.T) {
 	if err := te.AutoStartNextSibling(projectID, r1ID, c1ID); err != nil {
 		t.Fatalf("AutoStartNextSibling (review) failed: %v", err)
 	}
-	c1, _ := te.store.GetTaskByID(c1ID)
+	c1, _ := te.store.TaskByID(c1ID)
 	if c1.ExecutionState == types.ExecStateRunning {
 		t.Fatal("C1 must not start while its child R1 is in review")
 	}
-	p, _ := te.store.GetTaskByID(pID)
+	p, _ := te.store.TaskByID(pID)
 	if p.ExecutionState == types.ExecStateRunning {
 		t.Fatal("P must not start while its subtree is blocked on review")
 	}
-	c2, _ := te.store.GetTaskByID(c2ID)
+	c2, _ := te.store.TaskByID(c2ID)
 	if c2.Status != types.StatusReview || c2.ExecutionState != types.ExecStateIdle || !c2.Autostarted {
 		t.Fatalf("C2 (G's other branch) should have started via bubble-up: status=%q state=%q autostarted=%v", c2.Status, c2.ExecutionState, c2.Autostarted)
 	}
 
 	// 2) R1 moved to Done → C1 starts.
-	r1, _ = te.store.GetTaskByID(r1ID)
+	r1, _ = te.store.TaskByID(r1ID)
 	r1.Status = types.StatusDone
 	r1.ExecutionState = types.ExecStateCompleted
 	te.store.UpdateTask(r1)
 	if err := te.AutoStartNextSibling(projectID, r1ID, c1ID); err != nil {
 		t.Fatalf("AutoStartNextSibling (r1 done) failed: %v", err)
 	}
-	c1, _ = te.store.GetTaskByID(c1ID)
+	c1, _ = te.store.TaskByID(c1ID)
 	if c1.Status != types.StatusReview || c1.ExecutionState != types.ExecStateIdle || !c1.Autostarted {
 		t.Fatalf("C1 should start (autostarted) once R1 is done: status=%q state=%q autostarted=%v", c1.Status, c1.ExecutionState, c1.Autostarted)
 	}
-	p, _ = te.store.GetTaskByID(pID)
+	p, _ = te.store.TaskByID(pID)
 	if p.ExecutionState == types.ExecStateRunning {
 		t.Fatal("P must not start while C1 is still running")
 	}
 
 	// 3) C1 done → P starts.
-	c1, _ = te.store.GetTaskByID(c1ID)
+	c1, _ = te.store.TaskByID(c1ID)
 	c1.Status = types.StatusDone
 	c1.ExecutionState = types.ExecStateCompleted
 	te.store.UpdateTask(c1)
 	if err := te.AutoStartNextSibling(projectID, c1ID, pID); err != nil {
 		t.Fatalf("AutoStartNextSibling (c1 done) failed: %v", err)
 	}
-	p, _ = te.store.GetTaskByID(pID)
+	p, _ = te.store.TaskByID(pID)
 	if p.Status != types.StatusReview || p.ExecutionState != types.ExecStateIdle || !p.Autostarted {
 		t.Fatalf("P should start (autostarted) once C1 is done: status=%q state=%q autostarted=%v", p.Status, p.ExecutionState, p.Autostarted)
 	}
 
 	// 4) C2 done and P done → G starts (root runs last).
-	c2, _ = te.store.GetTaskByID(c2ID)
+	c2, _ = te.store.TaskByID(c2ID)
 	c2.Status = types.StatusDone
 	c2.ExecutionState = types.ExecStateCompleted
 	te.store.UpdateTask(c2)
-	p, _ = te.store.GetTaskByID(pID)
+	p, _ = te.store.TaskByID(pID)
 	p.Status = types.StatusDone
 	p.ExecutionState = types.ExecStateCompleted
 	te.store.UpdateTask(p)
 	if err := te.AutoStartNextSibling(projectID, pID, gID); err != nil {
 		t.Fatalf("AutoStartNextSibling (p done) failed: %v", err)
 	}
-	g, _ := te.store.GetTaskByID(gID)
+	g, _ := te.store.TaskByID(gID)
 	if g.Status != types.StatusReview || g.ExecutionState != types.ExecStateIdle || !g.Autostarted {
 		t.Fatalf("G should start (autostarted) once all children are done: status=%q state=%q autostarted=%v", g.Status, g.ExecutionState, g.Autostarted)
 	}

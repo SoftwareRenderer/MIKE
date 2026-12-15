@@ -111,7 +111,7 @@ func (rc *RegistryClient) BuildExtensionImage(dockerfileContent, imageRef string
 // Resolved up front because otherwise a missing bridge fails inside buildah as a glob error naming
 // a temp directory nobody is looking at.
 func (rc *RegistryClient) extensionBridgeBinary() (string, error) {
-	p, err := rc.rt.GetAgentBinaryPath()
+	p, err := rc.rt.AgentBinaryPath()
 	if err != nil {
 		return "", fmt.Errorf("no sandbox-bridge to build the extension image with: %w", err)
 	}

@@ -51,7 +51,7 @@ func TestGetUserTurnPageNamesThePromptTheWindowLeftOut(t *testing.T) {
 	s := testStore(t)
 	seedTurns(t, s, "task-1", "thread-1", 3, 40)
 
-	window, err := s.GetTaskMessagePage("task-1", "thread-1", MessageWindowDefault, "", "")
+	window, err := s.TaskMessagePage("task-1", "thread-1", MessageWindowDefault, "", "")
 	if err != nil {
 		t.Fatalf("window: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestGetUserTurnPageNamesThePromptTheWindowLeftOut(t *testing.T) {
 		}
 	}
 
-	page, err := s.GetUserTurnPage("task-1", "thread-1", TurnWindowDefault, "")
+	page, err := s.UserTurns("task-1", "thread-1", TurnWindowDefault, "")
 	if err != nil {
 		t.Fatalf("turns: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestGetUserTurnPageWalksPromptsWithoutRepeatingOne(t *testing.T) {
 		if page > len(prompts) {
 			t.Fatalf("pages did not terminate after %d reads", page)
 		}
-		got, err := s.GetUserTurnPage("task-1", "thread-1", 2, cursor)
+		got, err := s.UserTurns("task-1", "thread-1", 2, cursor)
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
@@ -130,7 +130,7 @@ func TestGetUserTurnPageBoundsTheQuotedLine(t *testing.T) {
 		t.Fatalf("create the long prompt: %v", err)
 	}
 
-	page, err := s.GetUserTurnPage("task-1", "thread-1", TurnWindowDefault, "")
+	page, err := s.UserTurns("task-1", "thread-1", TurnWindowDefault, "")
 	if err != nil {
 		t.Fatalf("turns: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestGetUserTurnPageAnswersAnEmptyPageWhenNoPromptExists(t *testing.T) {
 		t.Fatalf("create the answer: %v", err)
 	}
 
-	page, err := s.GetUserTurnPage("task-1", "thread-1", TurnWindowDefault, "")
+	page, err := s.UserTurns("task-1", "thread-1", TurnWindowDefault, "")
 	if err != nil {
 		t.Fatalf("turns: %v", err)
 	}
@@ -175,11 +175,11 @@ func TestGetUserTurnPageReadsOneThreadOrTheWholeTask(t *testing.T) {
 		t.Fatalf("create the other thread's prompt: %v", err)
 	}
 
-	thread, err := s.GetUserTurnPage("task-1", "thread-1", TurnWindowDefault, "")
+	thread, err := s.UserTurns("task-1", "thread-1", TurnWindowDefault, "")
 	if err != nil {
 		t.Fatalf("thread page: %v", err)
 	}
-	task, err := s.GetUserTurnPage("task-1", "", TurnWindowDefault, "")
+	task, err := s.UserTurns("task-1", "", TurnWindowDefault, "")
 	if err != nil {
 		t.Fatalf("task page: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestGetUserTurnPageRefusesACursorItDidNotIssue(t *testing.T) {
 	seedTurns(t, s, "task-1", "thread-1", 2, 1)
 
 	for _, bad := range []string{"not-a-cursor", "AAAA", "e30", "aaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA-"} {
-		if _, err := s.GetUserTurnPage("task-1", "thread-1", 2, bad); !errors.Is(err, ErrMessageCursor) {
+		if _, err := s.UserTurns("task-1", "thread-1", 2, bad); !errors.Is(err, ErrMessageCursor) {
 			t.Errorf("cursor %q: got %v, want ErrMessageCursor", bad, err)
 		}
 	}

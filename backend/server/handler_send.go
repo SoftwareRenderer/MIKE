@@ -61,7 +61,7 @@ func (s *Server) handleTaskSend(w http.ResponseWriter, r *http.Request) {
 // answerClaimedSend answers a send the server already wrote, and reports whether it answered. A row that cannot
 // be read is one the conversation no longer holds, so the send goes through as the new message it is.
 func (s *Server) answerClaimedSend(w http.ResponseWriter, messageID string) bool {
-	msg, err := s.store.GetTaskMessageByID(messageID)
+	msg, err := s.store.TaskMessageByID(messageID)
 	if err != nil {
 		if !errors.Is(err, store.ErrMessageNotFound) {
 			logging.For(logging.HTTP).Warnf("claimed send row %s unreadable: %v", messageID, err)
@@ -88,7 +88,7 @@ func (s *Server) truncateForReplace(ctx context.Context, w http.ResponseWriter, 
 	if !ok {
 		return false
 	}
-	lastUserID, err := s.store.GetLastUserMessageInThread(task.CurrentThreadID)
+	lastUserID, err := s.store.LastUserMessageInThread(task.CurrentThreadID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		Fail(w, err, "read thread", "thread not found")
 		return false

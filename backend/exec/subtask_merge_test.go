@@ -38,7 +38,7 @@ func TestEnsureParentBranch_Idempotent(t *testing.T) {
 	}
 	firstBranch := parent.Branch
 
-	parent, _ = te.store.GetTaskByID(parentID)
+	parent, _ = te.store.TaskByID(parentID)
 
 	err = te.EnsureParentBranch(projectID, parent)
 	if err != nil {
@@ -92,7 +92,7 @@ func TestPrepareTaskExecution_SubtaskCreatesParentBranch(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	parentFromDB, _ := te.store.GetTaskByID(parentID)
+	parentFromDB, _ := te.store.TaskByID(parentID)
 	if parentFromDB.Branch == "" {
 		t.Fatal("parent branch should be created when subtask is prepared")
 	}
@@ -575,19 +575,19 @@ func TestMergeBranch_SubtaskNeverMergesIntoOrigin(t *testing.T) {
 	testgit.Git(t, repoDir, "add", "no_fallback_file.txt")
 	testgit.Git(t, repoDir, "commit", "-m", "no fallback work")
 
-	parentFromDB, _ := te.store.GetTaskByID(parentID)
+	parentFromDB, _ := te.store.TaskByID(parentID)
 	if parentFromDB.Branch != "" {
 		t.Fatalf("parent should have no branch initially, got %q", parentFromDB.Branch)
 	}
 
 	// The merge creates the parent branch on demand and does not fall back to origin.
-	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
+	subtaskFromDB, _ := te.store.TaskByID(subtaskID)
 	err := te.MergeBranch(projectID, subtaskID, subtaskFromDB)
 	if err != nil {
 		t.Fatalf("MergeBranch failed: %v", err)
 	}
 
-	parentFromDB, _ = te.store.GetTaskByID(parentID)
+	parentFromDB, _ = te.store.TaskByID(parentID)
 	if parentFromDB.Branch == "" {
 		t.Fatal("parent should have a branch after merge (created on demand)")
 	}
@@ -653,7 +653,7 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	parentFromDB, _ := te.store.GetTaskByID(parentID)
+	parentFromDB, _ := te.store.TaskByID(parentID)
 	if parentFromDB.Branch == "" {
 		t.Fatal("parent branch should be created")
 	}
@@ -663,7 +663,7 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 	testgit.Git(t, setup.worktreePath, "add", "-A")
 	testgit.Git(t, setup.worktreePath, "commit", "-m", "subtask work")
 
-	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
+	subtaskFromDB, _ := te.store.TaskByID(subtaskID)
 	err = te.MergeBranch(projectID, subtaskID, subtaskFromDB)
 	if err != nil {
 		t.Fatalf("MergeBranch (subtask → parent) failed: %v", err)
@@ -702,7 +702,7 @@ func TestSubtaskMergeFullFlow(t *testing.T) {
 	testgit.Git(t, parentSetup.worktreePath, "add", "-A")
 	testgit.Git(t, parentSetup.worktreePath, "commit", "-m", "parent work")
 
-	parentFromDB, _ = te.store.GetTaskByID(parentID)
+	parentFromDB, _ = te.store.TaskByID(parentID)
 	err = te.MergeBranch(projectID, parentID, parentFromDB)
 	if err != nil {
 		t.Fatalf("MergeBranch (parent → origin) failed: %v", err)
@@ -764,7 +764,7 @@ func TestMergeBranch_ConflictDetection(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	parentFromDB, _ := te.store.GetTaskByID(parentID)
+	parentFromDB, _ := te.store.TaskByID(parentID)
 	if parentFromDB.Branch == "" {
 		t.Fatal("parent branch should exist")
 	}
@@ -784,7 +784,7 @@ func TestMergeBranch_ConflictDetection(t *testing.T) {
 
 	// The sync merge (target→task) conflicts, so resolution enters the merge_conflict
 	// state instead of returning an error.
-	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
+	subtaskFromDB, _ := te.store.TaskByID(subtaskID)
 	err = te.MergeBranch(projectID, subtaskID, subtaskFromDB)
 
 	// MergeBranch returns nil while the sync holds the task in merge_conflict, and the
@@ -793,7 +793,7 @@ func TestMergeBranch_ConflictDetection(t *testing.T) {
 		t.Fatalf("mergeBranch should return nil when sync enters merge_conflict state: %v", err)
 	}
 
-	subtaskFromDB, _ = te.store.GetTaskByID(subtaskID)
+	subtaskFromDB, _ = te.store.TaskByID(subtaskID)
 	if !subtaskFromDB.HasMergeConflict {
 		t.Fatalf("expected has_merge_conflict=true, got false")
 	}
@@ -845,11 +845,11 @@ func TestMergeBranch_ParentDiffStatsAfterSubtaskMerge(t *testing.T) {
 
 	// Parent branch + worktree are auto-created (parent never started — no
 	// base_ref/base_commit recorded).
-	parentFromDB, _ := te.store.GetTaskByID(parentID)
+	parentFromDB, _ := te.store.TaskByID(parentID)
 	if err := te.EnsureParentBranch(projectID, parentFromDB); err != nil {
 		t.Fatalf("EnsureParentBranch failed: %v", err)
 	}
-	parentFromDB, _ = te.store.GetTaskByID(parentID)
+	parentFromDB, _ = te.store.TaskByID(parentID)
 	if parentFromDB.Branch == "" {
 		t.Fatal("parent should have a branch after EnsureParentBranch")
 	}
@@ -858,7 +858,7 @@ func TestMergeBranch_ParentDiffStatsAfterSubtaskMerge(t *testing.T) {
 		t.Fatalf("expected no diff stats before the merge, got %+v", ev)
 	}
 
-	subtaskFromDB, _ := te.store.GetTaskByID(subtaskID)
+	subtaskFromDB, _ := te.store.TaskByID(subtaskID)
 	if err := te.MergeBranch(projectID, subtaskID, subtaskFromDB); err != nil {
 		t.Fatalf("MergeBranch failed: %v", err)
 	}
@@ -997,7 +997,7 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 	}
 	te.store.CreateTask(subtask)
 
-	staleTask, _ := te.store.GetTaskByID(subtaskID)
+	staleTask, _ := te.store.TaskByID(subtaskID)
 	if staleTask.Branch != "" {
 		t.Fatalf("subtask should have no branch initially, got %q", staleTask.Branch)
 	}
@@ -1016,14 +1016,14 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 		te.releasePrepared(setup)
 	}()
 
-	taskFromDB, _ := te.store.GetTaskByID(subtaskID)
+	taskFromDB, _ := te.store.TaskByID(subtaskID)
 	if taskFromDB.Branch == "" {
 		t.Fatal("branch should be set in DB after prepareTaskExecution")
 	}
 	branch := taskFromDB.Branch
 
 	// The handler reloads the row before UpdateTask, which is what keeps the branch.
-	reloaded, err := te.store.GetTaskByID(subtaskID)
+	reloaded, err := te.store.TaskByID(subtaskID)
 	if err != nil {
 		t.Fatalf("reload failed: %v", err)
 	}
@@ -1032,7 +1032,7 @@ func TestPrepareTaskExecution_BranchPersists(t *testing.T) {
 		t.Fatalf("UpdateTask failed: %v", err)
 	}
 
-	taskFromDB, _ = te.store.GetTaskByID(subtaskID)
+	taskFromDB, _ = te.store.TaskByID(subtaskID)
 	if taskFromDB.Branch == "" {
 		t.Fatal("branch should NOT be cleared by reload-and-update")
 	}
@@ -1136,7 +1136,7 @@ func TestMergeBranch_RecoverMissingBranch(t *testing.T) {
 		t.Fatalf("MergeBranch should succeed after recovery: %v", err)
 	}
 
-	reloaded, _ := te.store.GetTaskByID(parentID)
+	reloaded, _ := te.store.TaskByID(parentID)
 	if reloaded.Branch != oldBranch {
 		t.Fatalf("branch should be updated to old branch: expected %q, got %q", oldBranch, reloaded.Branch)
 	}

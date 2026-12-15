@@ -382,7 +382,7 @@ func setSummarizing(st *store.Store, appStreamMgr *stream.AppStreamManager, proj
 	}
 	published := task
 	if reloadRow {
-		if fresh, err := st.GetTask(projectID, task.ID); err == nil && fresh != nil {
+		if fresh, err := st.Task(projectID, task.ID); err == nil && fresh != nil {
 			fresh.Summarizing = on
 			published = fresh
 		}
@@ -435,7 +435,7 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 
 	// Read the task again, because a field the prompt needs may have moved. `started` still bounds the
 	// rows the compaction moves.
-	if updated, err := s.store.GetTaskByID(taskID); err == nil && updated != nil {
+	if updated, err := s.store.TaskByID(taskID); err == nil && updated != nil {
 		task = updated
 	}
 	messages, compressedUsed := installSummary(messages, task, setup.worktreePath, setup.promptScope(), sumResult.summary)
@@ -516,7 +516,7 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
 
-	task, err := s.store.GetTask(projectID, taskID)
+	task, err := s.store.Task(projectID, taskID)
 	if err != nil {
 		httputil.Fail(w, err, "get task", "task not found")
 		return
@@ -609,8 +609,8 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 			task = setSummarizing(s.store, s.appStreamMgr, projectID, task, false, true)
 		}
 
-		taskMsgs, _ := s.store.GetTaskMessages(task.ID, task.CurrentThreadID)
-		project, _ := s.store.GetProject(projectID)
+		taskMsgs, _ := s.store.TaskMessages(task.ID, task.CurrentThreadID)
+		project, _ := s.store.Project(projectID)
 		scope := promptScopeOf(project)
 		worktreePath, _ := s.worktreeMgr.WorktreePath(taskID)
 

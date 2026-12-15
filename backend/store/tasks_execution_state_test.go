@@ -13,7 +13,7 @@ func TestUpdateTaskExecutionState(t *testing.T) {
 		t.Fatalf("update status state: %v", err)
 	}
 
-	got, err := s.GetTask("proj-1", "task-1")
+	got, err := s.Task("proj-1", "task-1")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestUpdateTaskGuardBlocksInFlightPromotion(t *testing.T) {
 			id := "task-" + string(stored) + "-" + string(wanted)
 			newTaskInState(t, s, id, "proj-guard", "in_progress", stored)
 
-			got, err := s.GetTaskByID(id)
+			got, err := s.TaskByID(id)
 			if err != nil {
 				t.Fatalf("get task: %v", err)
 			}
@@ -51,7 +51,7 @@ func TestUpdateTaskGuardBlocksInFlightPromotion(t *testing.T) {
 				t.Fatalf("update task (%s -> %s): %v", stored, wanted, err)
 			}
 
-			after, err := s.GetTaskByID(id)
+			after, err := s.TaskByID(id)
 			if err != nil {
 				t.Fatalf("get task after update: %v", err)
 			}
@@ -80,7 +80,7 @@ func TestUpdateTaskGuardAllowsOtherExecutionStateWrites(t *testing.T) {
 
 	newTaskInState(t, s, "task-live", "proj-guard2", "in_progress", "running")
 
-	got, err := s.GetTaskByID("task-live")
+	got, err := s.TaskByID("task-live")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestUpdateTaskGuardAllowsOtherExecutionStateWrites(t *testing.T) {
 	if err := s.UpdateTask(got); err != nil {
 		t.Fatalf("re-write running: %v", err)
 	}
-	if after, _ := s.GetTaskByID("task-live"); after.ExecutionState != types.ExecStateRunning {
+	if after, _ := s.TaskByID("task-live"); after.ExecutionState != types.ExecStateRunning {
 		t.Fatalf("running -> running: got %s", after.ExecutionState)
 	}
 
@@ -98,7 +98,7 @@ func TestUpdateTaskGuardAllowsOtherExecutionStateWrites(t *testing.T) {
 		if err := s.UpdateTask(got); err != nil {
 			t.Fatalf("settle to %s: %v", want, err)
 		}
-		if after, _ := s.GetTaskByID("task-live"); after.ExecutionState != want {
+		if after, _ := s.TaskByID("task-live"); after.ExecutionState != want {
 			t.Fatalf("running -> %s: got %s", want, after.ExecutionState)
 		}
 		got.ExecutionState = types.ExecStateRunning
@@ -118,7 +118,7 @@ func TestUpdateTaskClaimingExecutionPromotes(t *testing.T) {
 
 	newTaskInState(t, s, "task-claim", "proj-guard3", "in_progress", "paused")
 
-	got, err := s.GetTaskByID("task-claim")
+	got, err := s.TaskByID("task-claim")
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestUpdateTaskClaimingExecutionPromotes(t *testing.T) {
 	if err := s.UpdateTaskClaimingExecution(got); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	after, err := s.GetTaskByID("task-claim")
+	after, err := s.TaskByID("task-claim")
 	if err != nil {
 		t.Fatalf("get task after claim: %v", err)
 	}

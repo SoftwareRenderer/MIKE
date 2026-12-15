@@ -44,7 +44,7 @@ func TestGetTaskMessagesOrdersNearbyTimestamps(t *testing.T) {
 		second = second.Add(time.Second)
 	}
 
-	got, err := s.GetTaskMessages("task-t", "")
+	got, err := s.TaskMessages("task-t", "")
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestCreateTaskMessageStoresSortableTimestamps(t *testing.T) {
 	if want := "2026-03-04T05:06:07.389212100Z"; stored != want {
 		t.Errorf("stored created_at = %q, want %q — a trimmed fraction sorts against a padded one", stored, want)
 	}
-	parsed, err := s.GetMessageCreatedAt("msg-k")
+	parsed, err := s.MessageCreatedAt("msg-k")
 	if err != nil {
 		t.Fatalf("read back the timestamp: %v", err)
 	}

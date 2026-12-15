@@ -183,7 +183,7 @@ func TestUpdateConfigRefusesNegativePrices(t *testing.T) {
 		if err := cs.UpdateConfig(&types.Config{Providers: bad}); err == nil {
 			t.Fatal("a negative output_price was accepted")
 		}
-		cfg, err := cs.GetConfig()
+		cfg, err := cs.Config()
 		if err != nil {
 			t.Fatalf("read config: %v", err)
 		}

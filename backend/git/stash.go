@@ -146,7 +146,7 @@ func (wm *WorktreeManager) listStashEntries(repoPath string) ([]StashEntry, erro
 // dropMatchingStashes lists the project's stashes, filters by predicate, and drops each match by ref, in
 // reverse order: dropping a high index first leaves the lower refs naming the same entries.
 func (wm *WorktreeManager) dropMatchingStashes(projectID string, filter func(subject string) bool) error {
-	project, err := wm.store.GetProject(projectID)
+	project, err := wm.store.Project(projectID)
 	if err != nil {
 		return fmt.Errorf("get project: %w", err)
 	}

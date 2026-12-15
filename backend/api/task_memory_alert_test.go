@@ -25,7 +25,7 @@ func TestDismissMemoryAlertWritesTheAckTheClientDismissed(t *testing.T) {
 	if err := s.RecordTaskSandboxMemory("task-val-task", 1024, 2); err != nil {
 		t.Fatalf("record the run's memory: %v", err)
 	}
-	before, err := s.GetTask("task-val-proj", "task-val-task")
+	before, err := s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read stored task: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestDismissMemoryAlertWritesTheAckTheClientDismissed(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", rr.Code, rr.Body.String())
 	}
 
-	stored, err := s.GetTask("task-val-proj", "task-val-task")
+	stored, err := s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read stored task after dismiss: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestDismissMemoryAlertRefusesATaskOutsideTheProject(t *testing.T) {
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rr.Code)
 	}
-	other, err := s.GetTask("other-proj", "task-val-task-2")
+	other, err := s.Task("other-proj", "task-val-task-2")
 	if err != nil {
 		t.Fatalf("read the other task: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestDismissMemoryAlertRejectsAnIncompleteBody(t *testing.T) {
 			if msg := rr.Body.String(); !strings.Contains(msg, tc.want) {
 				t.Errorf("the 400 does not name %q: %s", tc.want, msg)
 			}
-			task, err := s.GetTask("task-val-proj", "task-val-task")
+			task, err := s.Task("task-val-proj", "task-val-task")
 			if err != nil {
 				t.Fatalf("read stored task: %v", err)
 			}
@@ -147,7 +147,7 @@ func TestDismissMemoryAlertOnATaskWithNoRun(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rr.Code, rr.Body.String())
 	}
-	task, err := s.GetTask("task-val-proj", "task-val-task")
+	task, err := s.Task("task-val-proj", "task-val-task")
 	if err != nil {
 		t.Fatalf("read stored task: %v", err)
 	}

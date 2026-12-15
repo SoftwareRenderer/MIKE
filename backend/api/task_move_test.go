@@ -16,7 +16,7 @@ import (
 func createChildWithoutModelConfig(t *testing.T, s *store.Store, projectID, id, parentID string) {
 	t.Helper()
 	createChainTask(t, s, projectID, id, id, "backlog", "idle", parentID, "thread-"+id, true)
-	child, err := s.GetTaskByID(id)
+	child, err := s.TaskByID(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func requireStartedOnParentsConfig(t *testing.T, route string, rr *httptest.Resp
 	if rr.Code != http.StatusOK {
 		t.Fatalf("%s status = %d, body=%s", route, rr.Code, rr.Body.String())
 	}
-	child, err := s.GetTaskByID(id)
+	child, err := s.TaskByID(id)
 	if err != nil {
 		t.Fatalf("get %s: %v", id, err)
 	}
@@ -73,7 +73,7 @@ func TestHandleMove_AwaitingUserLeafReturnsToReview(t *testing.T) {
 		t.Fatalf("HandleMove status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 
-	leaf, _ := s.GetTaskByID("leaf-await")
+	leaf, _ := s.TaskByID("leaf-await")
 	if leaf.Status != types.StatusReview || leaf.ExecutionState != types.ExecStateIdle {
 		t.Errorf("task awaiting the user must return to review, not sit Pending in In Progress: status=%q state=%q", leaf.Status, leaf.ExecutionState)
 	}
@@ -106,12 +106,12 @@ func TestHandleMove_AwaitingUserParentKeepsDoneChildren(t *testing.T) {
 		t.Fatalf("HandleMove status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 
-	parent, _ := s.GetTaskByID("par-await")
+	parent, _ := s.TaskByID("par-await")
 	if parent.Status != types.StatusReview || parent.ExecutionState != types.ExecStateIdle {
 		t.Errorf("parent with nothing to run should wait in review: status=%q state=%q", parent.Status, parent.ExecutionState)
 	}
 	for _, id := range []string{"child-await-done1", "child-await-done2"} {
-		child, err := s.GetTaskByID(id)
+		child, err := s.TaskByID(id)
 		if err != nil {
 			t.Fatalf("get %s: %v", id, err)
 		}
@@ -138,20 +138,20 @@ func TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace(t *testing.T) {
 		t.Fatalf("HandleMove status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 
-	parent, _ := s.GetTaskByID("par-gate")
+	parent, _ := s.TaskByID("par-gate")
 	if parent.Status != types.StatusInProgress || parent.ExecutionState != types.ExecStateIdle {
 		t.Errorf("parent should stay started-but-pending: status=%q state=%q", parent.Status, parent.ExecutionState)
 	}
-	backlog, _ := s.GetTaskByID("child-gate-backlog")
+	backlog, _ := s.TaskByID("child-gate-backlog")
 	// it followed its parent out of Backlog, then waited in review (nothing to run)
 	if backlog.Status != types.StatusReview {
 		t.Errorf("backlog child should leave Backlog and wait in review (nothing to run): status=%q", backlog.Status)
 	}
-	review, _ := s.GetTaskByID("child-gate-review")
+	review, _ := s.TaskByID("child-gate-review")
 	if review.Status != types.StatusReview {
 		t.Errorf("review child must not be dragged into In Progress: status=%q", review.Status)
 	}
-	done, _ := s.GetTaskByID("child-gate-done")
+	done, _ := s.TaskByID("child-gate-done")
 	if done.Status != types.StatusDone {
 		t.Errorf("done child must not be dragged into In Progress: status=%q", done.Status)
 	}
@@ -163,7 +163,7 @@ func TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace(t *testing.T) {
 func TestHandleMove_PausedToBacklogRestsIdle(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)
 	createChainTask(t, s, projID, "move-paused", "Paused", "in_progress", "paused", "", "thread-move-paused", false)
-	task, err := s.GetTaskByID("move-paused")
+	task, err := s.TaskByID("move-paused")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestHandleMove_PausedToBacklogRestsIdle(t *testing.T) {
 		t.Fatalf("HandleMove status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 
-	moved, err := s.GetTaskByID("move-paused")
+	moved, err := s.TaskByID("move-paused")
 	if err != nil {
 		t.Fatalf("get moved task: %v", err)
 	}

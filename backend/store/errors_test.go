@@ -20,31 +20,31 @@ func TestSingleRowReadersClassifyMissingRows(t *testing.T) {
 	}{
 		{
 			name:     "task by project",
-			lookup:   func() error { _, err := s.GetTask("proj-1", "missing-task"); return err },
+			lookup:   func() error { _, err := s.Task("proj-1", "missing-task"); return err },
 			sentinel: ErrTaskNotFound,
 			message:  "task not found",
 		},
 		{
 			name:     "task by id alone",
-			lookup:   func() error { _, err := s.GetTaskByID("missing-task"); return err },
+			lookup:   func() error { _, err := s.TaskByID("missing-task"); return err },
 			sentinel: ErrTaskNotFound,
 			message:  "task not found",
 		},
 		{
 			name:     "project",
-			lookup:   func() error { _, err := s.GetProject("missing-project"); return err },
+			lookup:   func() error { _, err := s.Project("missing-project"); return err },
 			sentinel: ErrProjectNotFound,
 			message:  "project not found",
 		},
 		{
 			name:     "thread",
-			lookup:   func() error { _, err := s.GetThread("missing-thread"); return err },
+			lookup:   func() error { _, err := s.Thread("missing-thread"); return err },
 			sentinel: ErrThreadNotFound,
 			message:  "thread not found",
 		},
 		{
 			name:     "message",
-			lookup:   func() error { _, err := s.GetTaskMessageByID("missing-message"); return err },
+			lookup:   func() error { _, err := s.TaskMessageByID("missing-message"); return err },
 			sentinel: ErrMessageNotFound,
 			message:  "task message not found",
 		},
@@ -79,7 +79,7 @@ func TestDatabaseFaultIsNotReportedAsNotFound(t *testing.T) {
 		t.Fatalf("drop table: %v", err)
 	}
 
-	_, err := s.GetTask("proj-1", "any-task")
+	_, err := s.Task("proj-1", "any-task")
 	if err == nil {
 		t.Fatal("expected a database error after dropping the table")
 	}

@@ -98,7 +98,7 @@ func TestHandleCloneStreamsProgress(t *testing.T) {
 	if !git.IsGitRepo(wantPath) {
 		t.Fatal("clone target is not a git repository")
 	}
-	if _, err := h.store.GetProject(proj["id"].(string)); err != nil {
+	if _, err := h.store.Project(proj["id"].(string)); err != nil {
 		t.Fatalf("project not persisted: %v", err)
 	}
 }

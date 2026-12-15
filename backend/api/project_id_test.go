@@ -78,7 +78,7 @@ func TestProjectRenameToADirectoryThatIsNotOneIsRefused(t *testing.T) {
 			t.Errorf("rename to %q = %d, want 400: %s", name, rr.Code, rr.Body.String())
 		}
 	}
-	stored, err := s.GetProject(p.ID)
+	stored, err := s.Project(p.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

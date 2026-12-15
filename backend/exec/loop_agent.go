@@ -131,7 +131,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 		logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("sessionFile=%s", sessionFile)
 	}
 
-	taskMsgs, _ := te.store.GetTaskMessages(task.ID, task.CurrentThreadID)
+	taskMsgs, _ := te.store.TaskMessages(task.ID, task.CurrentThreadID)
 
 	if len(taskMsgs) == 0 {
 		te.store.CreateTaskMessage(&types.TaskMessage{
@@ -198,7 +198,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	var totalPromptTokens, totalPredictedTokens int
 
 	// The collapsed-reasoning decision is read once for the run, so a run never changes its own wire.
-	collapsedReasoning := te.configStore.GetCollapseReasoning()
+	collapsedReasoning := te.configStore.CollapseReasoning()
 	reasoningFeed := newAgentReasoningFeed(func(event types.StreamEvent) {
 		te.sendAgentStreamEvent(projectID, task.ID, event)
 	}, collapsedReasoning)
@@ -383,7 +383,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	duration := time.Since(startTime)
 	logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("completed stopReason=%s duration=%s", stopReason, duration)
 
-	task, _ = te.store.GetTaskByID(task.ID)
+	task, _ = te.store.TaskByID(task.ID)
 	if task.ExecutionState == types.ExecStateRunning {
 		task.ExecutionState = types.ExecStateFailed
 		task.Status = types.StatusReview
@@ -498,7 +498,7 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 		}
 		commitMsg := te.merge.GenerateCommitMessage(context.Background(), task)
 		mergeErr := te.merge.CommitAndMerge(projectID, task.ID, worktreePath, commitMsg, task.AutoMerge || commitDone)
-		task, _ = te.store.GetTaskByID(task.ID)
+		task, _ = te.store.TaskByID(task.ID)
 		if task.HasMergeConflict {
 			conflictedFiles := GetConflictedFiles(worktreePath)
 			prompt, promptErr := prompts.RenderMergeConflictPrompt(te.mergeConflictData(task, projectID, conflictedFiles))
@@ -914,7 +914,7 @@ func (te *TaskExecutor) validateAgentStart(ctx context.Context, runner *agent.Ag
 	startupValidated := false
 	startupReasoning := newAgentReasoningFeed(func(event types.StreamEvent) {
 		te.sendAgentStreamEvent(projectID, task.ID, event)
-	}, te.configStore.GetCollapseReasoning())
+	}, te.configStore.CollapseReasoning())
 	for !startupValidated {
 		select {
 		case event, ok := <-runner.EventChan():

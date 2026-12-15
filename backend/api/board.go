@@ -19,7 +19,7 @@ type BoardHandler struct {
 
 // sandboxOps is the container port reading the board refreshes from.
 type sandboxOps interface {
-	GetContainerPorts(taskID string) ([]types.AssignedPort, error)
+	ContainerPorts(taskID string) ([]types.AssignedPort, error)
 }
 
 func NewBoardHandler(store *store.Store, configStore *config.ConfigStore, sandboxMgr sandboxOps) *BoardHandler {
@@ -33,7 +33,7 @@ func (h *BoardHandler) HandleBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tasks, err := h.store.GetTasksByProject(projectID)
+	tasks, err := h.store.TasksByProject(projectID)
 	if err != nil {
 		httputil.JSONError(w, http.StatusInternalServerError, "failed to get tasks")
 		return
@@ -43,14 +43,14 @@ func (h *BoardHandler) HandleBoard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.configStore != nil {
-		if cfg, err := h.configStore.GetConfig(); err == nil {
+		if cfg, err := h.configStore.Config(); err == nil {
 			EnrichWorktreeExists(tasks, cfg.WorkspaceDir)
 		}
 	}
 
 	if h.sandboxMgr != nil {
 		for i := range tasks {
-			ports, err := h.sandboxMgr.GetContainerPorts(tasks[i].ID)
+			ports, err := h.sandboxMgr.ContainerPorts(tasks[i].ID)
 			if err == nil && ports != nil {
 				tasks[i].AssignedPorts = ports
 			}

@@ -44,9 +44,9 @@ func TestGetAllDescendantsReturnsEachRowOnce(t *testing.T) {
 	}
 	parents := seedTree(t, s, "p1", 4) // root + 2 + 4 + 8 + 16 = 30 descendants
 
-	got, err := s.GetAllDescendants("root")
+	got, err := s.AllDescendants("root")
 	if err != nil {
-		t.Fatalf("GetAllDescendants: %v", err)
+		t.Fatalf("AllDescendants: %v", err)
 	}
 
 	seen := map[string]bool{}
@@ -86,7 +86,7 @@ func TestGetAllDescendantsPutsAParentBeforeItsDescendants(t *testing.T) {
 	// label is joined to a parent id that contains the separator itself.
 	parents := seedTree(t, s, "p1", 4)
 
-	got, err := s.GetAllDescendants("root")
+	got, err := s.AllDescendants("root")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestGetAllDescendantsFollowsAParentAcrossProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := s.GetAllDescendants("root")
+	got, err := s.AllDescendants("root")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestGetAllDescendantsTerminatesOnAParentCycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := s.GetAllDescendants("a")
+	got, err := s.AllDescendants("a")
 	if err != nil {
 		t.Fatalf("a cycle is a data fault, not a failed read: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestGetAllDescendantsOfAMissingTaskIsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetAllDescendants("no-such-task")
+	got, err := s.AllDescendants("no-such-task")
 	if err != nil {
 		t.Fatalf("a missing task reads empty, not as an error: %v", err)
 	}

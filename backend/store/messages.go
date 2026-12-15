@@ -106,8 +106,8 @@ const (
 	taskMessagesAllSQL    = `SELECT ` + taskMessageCols + ` FROM task_messages WHERE task_id = ? ` + messageOrder
 )
 
-// GetTaskMessages retrieves all messages for a task, optionally filtered by thread.
-func (s *Store) GetTaskMessages(taskID, threadID string) ([]types.TaskMessage, error) {
+// TaskMessages retrieves all messages for a task, optionally filtered by thread.
+func (s *Store) TaskMessages(taskID, threadID string) ([]types.TaskMessage, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var rows *sql.Rows
@@ -159,19 +159,19 @@ func (s *Store) newestSummarization(threadID string) (*messageKey, error) {
 // conversationRowsSQL opens a conversation read over the whole column list.
 const conversationRowsSQL = `SELECT ` + taskMessageCols + ` FROM task_messages WHERE `
 
-// GetTaskMessagesFromSummary reads a thread from its newest summarization row onward, or the whole
+// TaskMessagesFromSummary reads a thread from its newest summarization row onward, or the whole
 // thread when it has none: everything older was folded into that row. A caller that counts rows
-// rather than sending them wants GetTaskMessages.
-func (s *Store) GetTaskMessagesFromSummary(taskID, threadID string) ([]types.TaskMessage, error) {
+// rather than sending them wants TaskMessages.
+func (s *Store) TaskMessagesFromSummary(taskID, threadID string) ([]types.TaskMessage, error) {
 	floor, err := s.newestSummarization(threadID)
 	if err != nil {
 		// The window is an optimisation over the whole-thread read, so a failed lookup answers
 		// with that read rather than with an empty conversation.
 		logging.For(logging.Store).Warnf("summarization row of thread %s unreadable, reading the whole thread: %v", threadID, err)
-		return s.GetTaskMessages(taskID, threadID)
+		return s.TaskMessages(taskID, threadID)
 	}
 	if floor == nil {
-		return s.GetTaskMessages(taskID, threadID)
+		return s.TaskMessages(taskID, threadID)
 	}
 
 	where, args := conversationWhere(taskID, threadID, nil, floor)
@@ -199,8 +199,8 @@ func (s *Store) CountTaskMessages(taskID string) (int, error) {
 	return n, nil
 }
 
-// GetTaskMessageByID retrieves a single message by its ID.
-func (s *Store) GetTaskMessageByID(messageID string) (*types.TaskMessage, error) {
+// TaskMessageByID retrieves a single message by its ID.
+func (s *Store) TaskMessageByID(messageID string) (*types.TaskMessage, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	row := s.db.QueryRow(`SELECT `+taskMessageCols+` FROM task_messages WHERE id = ?`, messageID)
@@ -307,8 +307,8 @@ func (s *Store) EditTaskMessage(messageID string, content, attachments *string) 
 	return err
 }
 
-// GetLastUserMessageInThread returns the ID of the last user message in a thread.
-func (s *Store) GetLastUserMessageInThread(threadID string) (string, error) {
+// LastUserMessageInThread returns the ID of the last user message in a thread.
+func (s *Store) LastUserMessageInThread(threadID string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var id string
@@ -334,11 +334,11 @@ func (s *Store) LastSummarizationMessageID(threadID string) (string, error) {
 // lastMessageInThreadSQL is the newest row of a thread.
 const lastMessageInThreadSQL = `SELECT ` + taskMessageCols + ` FROM task_messages WHERE thread_id = ? ` + newestFirstOrder + ` LIMIT 1`
 
-// GetLastMessageInThread returns the newest row of a thread, or nil when it has none.
+// LastMessageInThread returns the newest row of a thread, or nil when it has none.
 // It ignores role, so callers can ask "has anything happened since this message?". rowid
 // breaks ties inside one turn, where an assistant row and its tool_call rows share a
 // created_at.
-func (s *Store) GetLastMessageInThread(threadID string) (*types.TaskMessage, error) {
+func (s *Store) LastMessageInThread(threadID string) (*types.TaskMessage, error) {
 	if threadID == "" {
 		return nil, nil
 	}
@@ -354,8 +354,8 @@ func (s *Store) GetLastMessageInThread(threadID string) (*types.TaskMessage, err
 	return &m, nil
 }
 
-// GetMessageCreatedAt returns the created_at time of a message by ID.
-func (s *Store) GetMessageCreatedAt(messageID string) (*time.Time, error) {
+// MessageCreatedAt returns the created_at time of a message by ID.
+func (s *Store) MessageCreatedAt(messageID string) (*time.Time, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var createdAt string
@@ -389,10 +389,10 @@ func (s *Store) UpdateTaskMessageToolResult(messageID, toolResult string) error 
 	return err
 }
 
-// GetLastCommitHashBeforeMessage walks backward from the given message to the last message
+// LastCommitHashBeforeMessage walks backward from the given message to the last message
 // (in any role) with a non-empty git_commit_hash. The answer is the empty string when none is
 // found.
-func (s *Store) GetLastCommitHashBeforeMessage(messageID, threadID string) (string, error) {
+func (s *Store) LastCommitHashBeforeMessage(messageID, threadID string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var cutoffTime string

@@ -92,7 +92,7 @@ func TestHandleLoopDetected_IdeationModeSuppressesHints(t *testing.T) {
 	if detector.loopStreak != 0 {
 		t.Errorf("expected loopStreak=0 in explore mode, got %d", detector.loopStreak)
 	}
-	taskAfter, _ := e.store.GetTaskByID(task.ID)
+	taskAfter, _ := e.store.TaskByID(task.ID)
 	if taskAfter.ExecutionState == types.ExecStateFailed {
 		t.Error("task should not be in failed state in explore mode")
 	}
@@ -127,7 +127,7 @@ func TestHandleLoopDetected_HintBroadcastCarriesMessageID(t *testing.T) {
 	}
 
 	// The hint must be persisted with IsLoopHint set.
-	hintMsgs, err := e.store.GetTaskMessages(task.ID, task.CurrentThreadID)
+	hintMsgs, err := e.store.TaskMessages(task.ID, task.CurrentThreadID)
 	if err != nil {
 		t.Fatalf("get task messages: %v", err)
 	}

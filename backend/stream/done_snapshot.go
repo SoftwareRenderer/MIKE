@@ -49,7 +49,7 @@ func MaterializeDoneTaskDiff(st *store.Store, wm *git.WorktreeManager, projectID
 
 	// An empty diff is never persisted, so a stored snapshot always has changes.
 	if cacheable {
-		if snap, err := st.GetTaskDiffSnapshot(task.ID); err == nil && snap != nil &&
+		if snap, err := st.DiffSnapshot(task.ID); err == nil && snap != nil &&
 			snap.BaseCommit == baseRef && snap.BranchTip == headRef {
 			return &DoneTaskDiff{
 				StatsJSON:  snap.StatsJSON,
@@ -120,14 +120,14 @@ func resolveDoneTaskBaseRef(wm *git.WorktreeManager, task *types.Task) string {
 // computeDoneTaskDiff computes the canonical commit-to-commit diff. It reads the task worktree when it
 // exists and the project repository after the worktree is deleted.
 func computeDoneTaskDiff(wm *git.WorktreeManager, st *store.Store, projectID string, task *types.Task, baseRef, headRef string) (*git.TaskDiff, error) {
-	diffResult, err := wm.GetTaskDiff(task.ID, baseRef, headRef)
+	diffResult, err := wm.Diff(task.ID, baseRef, headRef)
 	if err == nil {
 		return diffResult, nil
 	}
 	if !errors.Is(err, git.ErrWorktreeNotFound) {
 		return nil, err
 	}
-	project, perr := st.GetProject(projectID)
+	project, perr := st.Project(projectID)
 	if perr != nil || project == nil || project.Path == "" {
 		return nil, err
 	}

@@ -93,7 +93,7 @@ func newGitFixture(t *testing.T, spec fixtureSpec) *gitFixture {
 
 	cfgStore := config.NewConfigStore(s, dbPath, "test", nil, false, false)
 	cfgStore.SetWorkspaceDirOverride(worktreesDir)
-	cfg, err := cfgStore.GetConfig()
+	cfg, err := cfgStore.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}

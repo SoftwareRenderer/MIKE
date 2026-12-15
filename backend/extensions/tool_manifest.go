@@ -251,7 +251,7 @@ func validateURLTemplate(raw string, schema *ConfigSchema, params map[string]boo
 	if name == "" {
 		return fmt.Errorf("%s: the origin must be a bare {{config.<key>}} placeholder, not {{%s}}", where, body)
 	}
-	prop := schema.GetProperty(name)
+	prop := schema.Property(name)
 	if prop == nil {
 		return fmt.Errorf("%s: config.%s is not a property of this extension's config_schema", where, name)
 	}
@@ -334,7 +334,7 @@ func validatePlaceholders(tmpl string, schema *ConfigSchema, params map[string]b
 		switch {
 		case strings.HasPrefix(key, "config."):
 			name := strings.TrimPrefix(key, "config.")
-			if name == "" || schema == nil || schema.GetProperty(name) == nil {
+			if name == "" || schema == nil || schema.Property(name) == nil {
 				return fmt.Errorf("%s: config.%s is not a property of this extension's config_schema", where, name)
 			}
 		case strings.HasPrefix(key, "args."):

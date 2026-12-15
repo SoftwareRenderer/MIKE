@@ -66,7 +66,7 @@ func newDiffBaselineEnv(t *testing.T) *diffBaselineEnv {
 		store:      s,
 		wm:         wm,
 	}
-	task, err := s.GetTaskByID(taskID)
+	task, err := s.TaskByID(taskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestTaskDiffBaselineLiveBaseRefMeasuresFromTheForkPoint(t *testing.T) {
 			base, f.forkPoint, f.mainBranch)
 	}
 
-	diff, err := f.wm.GetTaskDiff(f.parent.ID, base, "")
+	diff, err := f.wm.Diff(f.parent.ID, base, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestTaskDiffBaselineLiveBaseRefCountsTheSubtasksWorkAsCommitted(t *testing.
 	f.landOnMain(t, "subtask-feature.txt", "authored by the subtask\n")
 	f.parent.BaseRef = f.mainBranch
 
-	diff, err := f.wm.GetTaskDiff(f.parent.ID, f.wm.TaskDiffBaseline(f.parent), "")
+	diff, err := f.wm.Diff(f.parent.ID, f.wm.TaskDiffBaseline(f.parent), "")
 	if err != nil {
 		t.Fatal(err)
 	}

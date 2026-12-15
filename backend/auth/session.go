@@ -80,7 +80,7 @@ func (m *SessionManager) Validate(ctx context.Context, token string) (id, csrfTo
 		return "", "", ErrInvalidToken
 	}
 
-	id, csrfToken, expiresAt, err := m.store.GetSessionByToken(ctx, token)
+	id, csrfToken, expiresAt, err := m.store.SessionByToken(ctx, token)
 	if err != nil {
 		return "", "", ErrInvalidToken
 	}

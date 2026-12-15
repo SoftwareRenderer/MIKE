@@ -81,7 +81,7 @@ func TestClickStartsTheDeepestReadyDescendant(t *testing.T) {
 				t.Fatalf("%s status = %d, body=%s", tt.route, rr.Code, rr.Body.String())
 			}
 
-			clicked, err := s.GetTaskByID(tt.click)
+			clicked, err := s.TaskByID(tt.click)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +89,7 @@ func TestClickStartsTheDeepestReadyDescendant(t *testing.T) {
 				t.Errorf("the clicked row should be started-but-pending: status=%q state=%q", clicked.Status, clicked.ExecutionState)
 			}
 
-			leaf, err := s.GetTaskByID(deepest)
+			leaf, err := s.TaskByID(deepest)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -118,7 +118,7 @@ func TestClickRunsItsOwnTurnWhenNothingUnderItIsLeft(t *testing.T) {
 				t.Fatalf("%s status = %d, body=%s", route, rr.Code, rr.Body.String())
 			}
 
-			parent, err := s.GetTaskByID("par-aod")
+			parent, err := s.TaskByID("par-aod")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -147,11 +147,11 @@ func TestHandleStart_BlockedChildrenStayPending(t *testing.T) {
 		t.Fatalf("HandleStart status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 
-	parent, _ := s.GetTaskByID("par-blk")
+	parent, _ := s.TaskByID("par-blk")
 	if parent.Status != types.StatusInProgress || parent.ExecutionState != types.ExecStateIdle {
 		t.Errorf("parent should be started-but-pending: status=%q state=%q", parent.Status, parent.ExecutionState)
 	}
-	child, _ := s.GetTaskByID("child-blk")
+	child, _ := s.TaskByID("child-blk")
 	if child.Status != types.StatusReview {
 		t.Errorf("child should stay in review, got %q", child.Status)
 	}

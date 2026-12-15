@@ -279,7 +279,7 @@ func TestBuildExtensionCreateArgs_MemoryLimit(t *testing.T) {
 	})
 }
 
-// ─── GetMemoryStats ──────────────────────────────────────────────────────────
+// ─── MemoryStats ──────────────────────────────────────────────────────────
 
 // flagValues returns the value of every occurrence of a flag in a create arg list, in order.
 func flagValues(args []string, flag string) []string {

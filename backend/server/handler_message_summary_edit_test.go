@@ -29,7 +29,7 @@ func TestSummaryEditRefusesBlankContent(t *testing.T) {
 		if rr.Code != http.StatusBadRequest {
 			t.Errorf("content %q: got %d, want 400: %s", blank, rr.Code, rr.Body.String())
 		}
-		msg, err := s.store.GetTaskMessageByID(msgID)
+		msg, err := s.store.TaskMessageByID(msgID)
 		if err != nil {
 			t.Fatalf("read message: %v", err)
 		}
@@ -54,7 +54,7 @@ func TestSummaryEditRefusesBlankContent(t *testing.T) {
 // task reads back into its system prompt — and returns its id.
 func createSummaryMessage(t *testing.T, s *Server, taskID, content string) string {
 	t.Helper()
-	task, err := s.store.GetTaskByID(taskID)
+	task, err := s.store.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}

@@ -64,7 +64,7 @@ func TestProjectDeleteWithoutTheOptionLeavesTheFolder(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.Path, "main.go")); err != nil {
 		t.Errorf("the folder did not survive a plain delete: %v", err)
 	}
-	if _, err := st.GetProject("stay-proj"); err == nil {
+	if _, err := st.Project("stay-proj"); err == nil {
 		t.Error("the row survived the delete")
 	}
 }
@@ -79,7 +79,7 @@ func TestProjectDeleteWithDataTakesTheFolderItCloned(t *testing.T) {
 	if _, err := os.Stat(p.Path); !os.IsNotExist(err) {
 		t.Errorf("the folder survived the delete it was named into (%v)", err)
 	}
-	if _, err := st.GetProject("gone-proj"); err == nil {
+	if _, err := st.Project("gone-proj"); err == nil {
 		t.Error("the row survived the delete")
 	}
 }
@@ -111,7 +111,7 @@ func TestProjectDeleteWithDataRefusesANameThatDoesNotMatch(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.Path, "main.go")); err != nil {
 		t.Errorf("the folder did not survive a refused delete: %v", err)
 	}
-	if _, err := st.GetProject("wrong-name-proj"); err != nil {
+	if _, err := st.Project("wrong-name-proj"); err != nil {
 		t.Errorf("the row did not survive a refused delete: %v", err)
 	}
 	if len(rec.stoppedProjects) != 0 {
@@ -130,7 +130,7 @@ func TestProjectDeleteWithDataRefusesAFolderItNeverCloned(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.Path, "main.go")); err != nil {
 		t.Errorf("a folder MIKE never wrote did not survive: %v", err)
 	}
-	if _, err := st.GetProject("added-proj"); err != nil {
+	if _, err := st.Project("added-proj"); err != nil {
 		t.Errorf("the row did not survive the refused delete: %v", err)
 	}
 }
@@ -158,7 +158,7 @@ func TestProjectDeleteWithDataRefusesAFolderOutsideTheJail(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.Path, "main.go")); err != nil {
 		t.Errorf("the folder outside the jail did not survive: %v", err)
 	}
-	if _, err := st.GetProject("outside-proj"); err != nil {
+	if _, err := st.Project("outside-proj"); err != nil {
 		t.Errorf("the row did not survive the refused delete: %v", err)
 	}
 }
@@ -207,7 +207,7 @@ func TestProjectDeleteWithDataRefusesAFolderHoldingTheDatabase(t *testing.T) {
 	if _, err := os.Stat(dbDir); err != nil {
 		t.Errorf("the server's own directory did not survive its project's deletion: %v", err)
 	}
-	if _, err := st.GetProject("self-proj"); err != nil {
+	if _, err := st.Project("self-proj"); err != nil {
 		t.Errorf("the row did not survive the refused delete: %v", err)
 	}
 }

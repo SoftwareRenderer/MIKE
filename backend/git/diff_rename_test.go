@@ -28,9 +28,9 @@ func TestGetTaskDiff_ListsAMoveThatChangedNoContent(t *testing.T) {
 	}
 	runGit(t, wt, "mv", "notes.txt", "docs/notes.txt")
 
-	res, err := wm.GetTaskDiff(taskID, base, "")
+	res, err := wm.Diff(taskID, base, "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 	moved := res.Tracked["docs/notes.txt"]
 	if moved == nil {
@@ -45,7 +45,7 @@ func TestGetTaskDiff_ListsAMoveThatChangedNoContent(t *testing.T) {
 	if len(moved.Rows) != 0 {
 		t.Errorf("Rows = %d on a move that changed no line; git has no hunk to give", len(moved.Rows))
 	}
-	if _, ok := res.GetPerFileHashes()["docs/notes.txt"]; !ok {
+	if _, ok := res.PerFileHashes()["docs/notes.txt"]; !ok {
 		t.Error("the stats frame names no hash for the moved path, so a panel holding nothing never asks for it")
 	}
 	if res.ShortStat != "1 file changed" {
@@ -82,9 +82,9 @@ func TestGetTaskDiff_ListsACommittedMoveWithNothingElse(t *testing.T) {
 	runGit(t, wt, "mv", "notes.txt", "docs/notes.txt")
 	runGit(t, wt, "commit", "-m", "moved the note")
 
-	res, err := wm.GetTaskDiff(taskID, base, "")
+	res, err := wm.Diff(taskID, base, "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 	moved := res.Tracked["docs/notes.txt"]
 	if moved == nil {

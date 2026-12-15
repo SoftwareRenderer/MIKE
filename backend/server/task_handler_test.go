@@ -291,7 +291,7 @@ func TestTaskOperatingModeRemount(t *testing.T) {
 		// The row stops reporting running only after the executor goroutine exits and its deferred
 		// cleanup writes the database.
 		for i := 0; i < 100; i++ {
-			task, _ := s.store.GetTask(projID, taskID)
+			task, _ := s.store.Task(projID, taskID)
 			if task != nil && task.ExecutionState != types.ExecStateRunning {
 				break
 			}

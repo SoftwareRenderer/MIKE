@@ -78,7 +78,7 @@ func tmpPrefixes(s *Server, fixtureRepo string) []string {
 	prefixes := make([]string, 0, 2)
 	// The workspace dir of the server comes back from its configuration: the resolved --worktrees-dir
 	// decision is handed to NewServer(), and a test never writes it into this process's environment.
-	if cfg, err := s.configStore.GetConfig(); err == nil && cfg.WorkspaceDir != "" {
+	if cfg, err := s.configStore.Config(); err == nil && cfg.WorkspaceDir != "" {
 		prefixes = append(prefixes, filepath.Dir(cfg.WorkspaceDir))
 	}
 	if fixtureRepo != "" {
@@ -267,7 +267,7 @@ func setupGoldenFixture(t *testing.T) (tmpRoots []string, s *Server) {
 	yes, apiKey := true, goldenAPIKey
 	plan := types.ModePlan
 	disabled, ctxWindow := "", 128000
-	cfg, err := s.configStore.GetConfig()
+	cfg, err := s.configStore.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}

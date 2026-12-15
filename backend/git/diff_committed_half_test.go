@@ -49,9 +49,9 @@ func TestGetTaskDiff_RefComparisonExcludesWorkCommittedAfterItsHead(t *testing.T
 	runGit(t, wt, "add", "-A")
 	runGit(t, wt, "commit", "-m", "later work")
 
-	res, err := wm.GetTaskDiff(taskID, base, at)
+	res, err := wm.Diff(taskID, base, at)
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 	if _, ok := res.Tracked["late.txt"]; ok {
 		t.Errorf("the comparison listed a file committed after its head ref: %v", keysOf(res.Tracked))
@@ -75,9 +75,9 @@ func TestGetTaskDiff_RefComparisonExcludesWorkCommittedAfterItsHead(t *testing.T
 
 	// The control: the working-tree comparison keeps the committed half of a file it also holds dirty.
 	writeFile(t, wt, "early.txt", "early\nmore\n")
-	working, err := wm.GetTaskDiff(taskID, base, "")
+	working, err := wm.Diff(taskID, base, "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff (working tree): %v", err)
+		t.Fatalf("Diff (working tree): %v", err)
 	}
 	if working.CommittedDiff == "" {
 		t.Error("the working-tree comparison lost its committed diff")
@@ -121,9 +121,9 @@ func TestGetTaskDiff_CommittedHalfKeepsWhatOnlyTheCommittedSideKnows(t *testing.
 	// dirty.png is changed again after the commit, so its change lives in both halves.
 	writePNG(t, wt, "dirty.png", 'W', 'W', 'W')
 
-	res, err := wm.GetTaskDiff(taskID, base, "")
+	res, err := wm.Diff(taskID, base, "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 
 	type want struct {

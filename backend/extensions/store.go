@@ -186,7 +186,7 @@ CREATE TABLE IF NOT EXISTS extension_storage (
 
 // List returns all extensions ordered by name.
 func (es *ExtensionStore) List() ([]Extension, error) {
-	return es.GetByType("")
+	return es.ExtensionsByType("")
 }
 
 // allProjects reads the project table for mount paths, and answers nil when no accessor is wired.
@@ -234,8 +234,8 @@ func (es *ExtensionStore) ListProjectSandboxMountPaths() ([]string, error) {
 // scanExtension's argument order.
 const extensionColumns = `id, name, author, version, type, manifest, config, container_config, sandbox_config, install_source, image_ref, enabled, installed_at, built_at, repo, commit_sha, subdir, project_id, task_id, loaded_dir, network_ack`
 
-// GetByType returns extensions filtered by type (empty = all).
-func (es *ExtensionStore) GetByType(extType string) ([]Extension, error) {
+// ExtensionsByType returns extensions filtered by type (empty = all).
+func (es *ExtensionStore) ExtensionsByType(extType string) ([]Extension, error) {
 	var query string
 	var args []any
 	if extType != "" {
@@ -268,8 +268,8 @@ func (es *ExtensionStore) GetByType(extType string) ([]Extension, error) {
 // ErrExtensionNotFound is an extension-specific instance of errs.ErrNotFound.
 var ErrExtensionNotFound = fmt.Errorf("extension %w", errs.ErrNotFound)
 
-// GetByID retrieves an extension by ID.
-func (es *ExtensionStore) GetByID(id string) (*Extension, error) {
+// ExtensionByID retrieves an extension by ID.
+func (es *ExtensionStore) ExtensionByID(id string) (*Extension, error) {
 	ext, err := es.queryOne(`WHERE id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrExtensionNotFound, id)
@@ -280,9 +280,9 @@ func (es *ExtensionStore) GetByID(id string) (*Extension, error) {
 	return ext, nil
 }
 
-// GetByAuthorName retrieves extension by author/name; this pair is the stable
+// ExtensionByAuthorName retrieves extension by author/name; this pair is the stable
 // identity across timestamped IDs.
-func (es *ExtensionStore) GetByAuthorName(author, name string) (*Extension, error) {
+func (es *ExtensionStore) ExtensionByAuthorName(author, name string) (*Extension, error) {
 	ext, err := es.queryOne(`WHERE author = ? AND name = ?`, author, name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s/%s", ErrExtensionNotFound, author, name)

@@ -27,7 +27,7 @@ func (te *TaskExecutor) HandleRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Read task again; a 200 with null would cause the client to blank the task card.
-	task, err := te.store.GetTask(projectID, taskID)
+	task, err := te.store.Task(projectID, taskID)
 	if err != nil {
 		httputil.Fail(w, err, "get task", "task not found")
 		return
@@ -57,7 +57,7 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := te.store.GetTask(projectID, taskID)
+	task, err := te.store.Task(projectID, taskID)
 	if err != nil {
 		httputil.Fail(w, err, "get task", "task not found")
 		return
@@ -74,7 +74,7 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 	// Regenerate requests are not duplicates; they rerun the thread as it stands. For a "New Thread", the fork writes the question and this handler starts execution.
 	msgID := uuid.New().String()
 	lastRowIsThisMessage := false
-	if last, err := te.store.GetLastMessageInThread(threadID); err == nil && last != nil &&
+	if last, err := te.store.LastMessageInThread(threadID); err == nil && last != nil &&
 		last.Role == "user" && last.Content == req.Content && last.Attachments == req.Attachments {
 		lastRowIsThisMessage = true
 		msgID = last.ID
@@ -152,7 +152,7 @@ func (te *TaskExecutor) HandleCompact(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
 
-	task, err := te.store.GetTask(projectID, taskID)
+	task, err := te.store.Task(projectID, taskID)
 	if err != nil {
 		httputil.Fail(w, err, "get task", "task not found")
 		return

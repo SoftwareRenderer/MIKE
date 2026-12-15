@@ -27,7 +27,7 @@ type recordingLSPManager struct {
 	mu           sync.Mutex
 	initCalls    []string // language of each EnsureInitialized that reached the server
 	syncCalls    []string // file each SyncDocument was asked about
-	created      []string // language of each GetOrCreate
+	created      []string // language of each EnsureProcess
 	released     []string // language of each Release
 	held         map[string]string
 	sub          chan lsp.ServerMessage
@@ -50,7 +50,7 @@ func newRecordingLSPManager(registry *lsp.ExtensionRegistry) *recordingLSPManage
 	return &recordingLSPManager{registry: registry, held: map[string]string{}}
 }
 
-func (m *recordingLSPManager) GetRegistry() *lsp.ExtensionRegistry { return m.registry }
+func (m *recordingLSPManager) Registry() *lsp.ExtensionRegistry { return m.registry }
 
 func (m *recordingLSPManager) FilesChanged(_ string, changed []string) bool {
 	m.mu.Lock()
@@ -61,7 +61,7 @@ func (m *recordingLSPManager) FilesChanged(_ string, changed []string) bool {
 	return false
 }
 
-func (m *recordingLSPManager) GetOrCreate(_ context.Context, _, language string) (*lsp.LSPProcess, error) {
+func (m *recordingLSPManager) EnsureProcess(_ context.Context, _, language string) (*lsp.LSPProcess, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.created = append(m.created, language)

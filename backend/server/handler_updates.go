@@ -19,9 +19,9 @@ import (
 // forget it.
 func (s *Server) updateSettings() updates.Settings {
 	var pref *bool
-	cfg, err := s.configStore.GetConfig()
+	cfg, err := s.configStore.Config()
 	if err != nil {
-		// A config read that fails is not "off forever"; GetConfig logs its own cause.
+		// A config read that fails is not "off forever"; Config logs its own cause.
 		logging.For(logging.Updates).Warnf("update preference unavailable: %v", err)
 	} else {
 		pref = cfg.UpdateCheckEnabled
@@ -84,7 +84,7 @@ func (s *Server) handleUpdatePrepare(w http.ResponseWriter, r *http.Request) {
 // It refuses while a task turn is running. The swap replaces the binary that drives every worktree's
 // commits, merges and container starts, so a swap in the middle of a turn replaces the program mid-run.
 func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
-	if running, err := s.store.GetInFlightTasks(); err != nil {
+	if running, err := s.store.InFlightTasks(); err != nil {
 		httputil.Fault(w, "check for running tasks", err)
 		return
 	} else if len(running) > 0 {
@@ -157,8 +157,8 @@ func describeRunning(running []types.Task) string {
 // with sql.ErrNoRows, which for a cache means "nothing stored yet", not a warning worth logging.
 type updateStateStore struct{ store *store.Store }
 
-func (u updateStateStore) GetConfigValue(key string) (string, error) {
-	value, err := u.store.GetConfigValue(key)
+func (u updateStateStore) ConfigValue(key string) (string, error) {
+	value, err := u.store.ConfigValue(key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

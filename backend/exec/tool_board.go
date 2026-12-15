@@ -32,7 +32,7 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 	var parentTask *types.Task
 	if actualParentID != "" {
 		var err error
-		parentTask, err = r.store.GetTaskByID(actualParentID)
+		parentTask, err = r.store.TaskByID(actualParentID)
 		if err != nil {
 			return "", fmt.Errorf("parent task %s not found", actualParentID)
 		}
@@ -70,7 +70,7 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 
 	// Config defaults and parent inheritance follow the same rule the UI applies when it creates a task.
 	if r.configStore != nil {
-		if cfg, err := r.configStore.GetConfig(); err == nil {
+		if cfg, err := r.configStore.Config(); err == nil {
 			types.ApplyTaskCreationDefaults(newTask, cfg, parentTask, nil)
 		}
 	}
@@ -138,7 +138,7 @@ func (r *toolRunner) planCreatedTaskIDs(task *types.Task, state *executionState)
 		}
 	}
 	// threadID "" returns all messages for the task (all threads + legacy).
-	msgs, err := r.store.GetTaskMessages(task.ID, "")
+	msgs, err := r.store.TaskMessages(task.ID, "")
 	if err != nil {
 		logging.For(logging.Exec).With(logging.TaskID, task.ID).Warnf("history scan failed: %v", err)
 		return ids
@@ -175,7 +175,7 @@ func (r *toolRunner) planCreatedTaskIDs(task *types.Task, state *executionState)
 // handleViewTasks lists the project's backlog tasks as a JSON array of id, title, prompt and
 // parent_task_id.
 func (r *toolRunner) handleViewTasks(currentTask *types.Task) (string, error) {
-	tasks, err := r.store.GetTasksByProject(currentTask.ProjectID)
+	tasks, err := r.store.TasksByProject(currentTask.ProjectID)
 	if err != nil {
 		return "", fmt.Errorf("failed to list tasks: %w", err)
 	}
@@ -228,7 +228,7 @@ func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task
 		return "", errors.New("at least one of title, prompt, or parent_task_id must be provided")
 	}
 
-	target, err := r.store.GetTaskByID(taskID)
+	target, err := r.store.TaskByID(taskID)
 	if err != nil {
 		return "", fmt.Errorf("task %s not found", taskID)
 	}
@@ -245,7 +245,7 @@ func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task
 	// The target above stays backlog-only: editing started work would rewrite a run.
 	if hasParent {
 		if parentTaskID != "" {
-			parent, err := r.store.GetTaskByID(parentTaskID)
+			parent, err := r.store.TaskByID(parentTaskID)
 			if err != nil {
 				return "", fmt.Errorf("parent task %s not found", parentTaskID)
 			}
@@ -287,7 +287,7 @@ func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task
 func (r *toolRunner) applyAutoMergeOnParentChange(target *types.Task, parent *types.Task) {
 	var cfg *types.Config
 	if r.configStore != nil {
-		if c, err := r.configStore.GetConfig(); err == nil {
+		if c, err := r.configStore.Config(); err == nil {
 			cfg = c
 		}
 	}

@@ -31,7 +31,7 @@ func fsProject(t *testing.T, s *Server, projectID string) *types.Project {
 	if projectID == "" {
 		return nil // directory-picker flow: no project constraint
 	}
-	p, err := s.store.GetProject(projectID)
+	p, err := s.store.Project(projectID)
 	if err != nil {
 		t.Fatalf("get project %s: %v", projectID, err)
 	}
@@ -93,7 +93,7 @@ func TestValidateFSPathSandboxMountScoping(t *testing.T) {
 // not reach another project's worktrees.
 func TestValidateFSPathWorktreeRoot(t *testing.T) {
 	s := testServer(t)
-	cfg, err := s.configStore.GetConfig()
+	cfg, err := s.configStore.Config()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,8 +13,8 @@ import (
 func (te *TaskExecutor) newLlamaClient(serverURL, modelName, reasoningEffort, apiKey string, silence *streamSilenceWatcher) *llama.LlamaClient {
 	client := llama.NewLlamaClient(serverURL, modelName, reasoningEffort, apiKey)
 	client.SetAdapter(te.llmAdapter)
-	client.SetSilencePolicy(te.configStore.GetProviderStreamIdle(serverURL), silence.onWait())
-	client.SetSampling(te.configStore.GetModelSampling(modelName, serverURL))
+	client.SetSilencePolicy(te.configStore.ProviderStreamIdle(serverURL), silence.onWait())
+	client.SetSampling(te.configStore.ModelSampling(modelName, serverURL))
 	return client
 }
 
@@ -47,7 +47,7 @@ type ChatCompletionOpts struct {
 // utilityTarget resolves the configured Utility provider and model, falling back to the task's own
 // values when unset. ok reports whether the Utility pair was used.
 func (te *TaskExecutor) utilityTarget(task *types.Task) (serverURL, model string, ok bool) {
-	providerName, utilModel := te.configStore.GetUtility()
+	providerName, utilModel := te.configStore.Utility()
 	if providerName != "" {
 		if p := te.configStore.ResolveProvider(providerName); p != nil {
 			return p.URL, utilModel, true
@@ -75,7 +75,7 @@ func (te *TaskExecutor) ChatCompletion(ctx context.Context, serverURL, modelName
 			MaxTokens: opts.MaxTokens,
 		}
 	}
-	apiKey := te.configStore.GetProviderAPIKey(serverURL)
+	apiKey := te.configStore.ProviderAPIKey(serverURL)
 	client := te.newLlamaClient(serverURL, modelName, reasoningEffort, apiKey, nil)
 	var usage *types.ChatUsage
 	var text string
@@ -91,7 +91,7 @@ func (te *TaskExecutor) ChatCompletion(ctx context.Context, serverURL, modelName
 // messages and receives tokens through the callback; queue management stays out of view. It uses the same
 // provider concurrency limits as ChatCompletion.
 func (te *TaskExecutor) StreamCompletion(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, cb types.StreamCallback, onProgress types.PromptProgressCallback) (*types.ChatUsage, error) {
-	apiKey := te.configStore.GetProviderAPIKey(serverURL)
+	apiKey := te.configStore.ProviderAPIKey(serverURL)
 	client := te.newLlamaClient(serverURL, modelName, "off", apiKey, nil)
 	var usage *types.ChatUsage
 	err := te.RunWithGate(ctx, serverURL, func() error {

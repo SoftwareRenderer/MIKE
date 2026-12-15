@@ -24,7 +24,7 @@ func seedMessage(t *testing.T, s *Server, projID, taskID string, msg *types.Task
 		msg.TaskID = taskID
 	}
 	if msg.ThreadID == "" {
-		if task, _ := s.store.GetTask(projID, taskID); task != nil {
+		if task, _ := s.store.Task(projID, taskID); task != nil {
 			msg.ThreadID = task.CurrentThreadID
 		}
 	}
@@ -197,7 +197,7 @@ func TestPatchMessageWritesOnlyTheFieldItNames(t *testing.T) {
 // got would otherwise pass.
 func storedMessageContent(t *testing.T, s *Server, messageID string) string {
 	t.Helper()
-	msg, err := s.store.GetTaskMessageByID(messageID)
+	msg, err := s.store.TaskMessageByID(messageID)
 	if err != nil {
 		t.Fatalf("read message: %v", err)
 	}
@@ -663,7 +663,7 @@ func TestDeleteAfterNamedRowCutsTheThreadAtItsEntry(t *testing.T) {
 				t.Fatalf("delete = %d: %s", rr.Code, rr.Body.String())
 			}
 
-			all, err := s.store.GetTaskMessages(taskID, "")
+			all, err := s.store.TaskMessages(taskID, "")
 			if err != nil {
 				t.Fatalf("read the thread: %v", err)
 			}
@@ -715,7 +715,7 @@ func TestMessageDeleteCheckReportsFileRewind(t *testing.T) {
 		t.Errorf("branch_name = %v, want the empty string beside a false will_delete_branch", check["branch_name"])
 	}
 
-	task, err := s.store.GetTaskByID(taskID)
+	task, err := s.store.TaskByID(taskID)
 	if err != nil {
 		t.Fatalf("read task: %v", err)
 	}
@@ -745,14 +745,14 @@ func TestMessageDeleteNeverRewindsAParentsSubtaskWork(t *testing.T) {
 	projID, _ := createTestProjectWithPath(t, s)
 	taskID := createTestTask(t, s, projID, "parent task")
 
-	parent, err := s.store.GetTask(projID, taskID)
+	parent, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
 	if err := s.executor.EnsureParentBranch(projID, parent); err != nil {
 		t.Fatalf("ensure parent branch: %v", err)
 	}
-	parent, err = s.store.GetTask(projID, taskID)
+	parent, err = s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("reload task: %v", err)
 	}

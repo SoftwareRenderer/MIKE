@@ -133,15 +133,15 @@ func memoryAlertAck(acked int, peakMB, oomKills, limitMB int64) *types.MemoryAle
 	return &types.MemoryAlertAck{PeakMB: peakMB, OOMKills: oomKills, LimitMB: limitMB}
 }
 
-// GetTask retrieves a task by ID within a project.
-func (s *Store) GetTask(projectID, taskID string) (*types.Task, error) {
+// Task retrieves a task by ID within a project.
+func (s *Store) Task(projectID, taskID string) (*types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryTask(`id = ? AND project_id = ?`, taskID, projectID)
 }
 
-// GetTaskByID retrieves a task by its ID alone (without project ID).
-func (s *Store) GetTaskByID(taskID string) (*types.Task, error) {
+// TaskByID retrieves a task by its ID alone (without project ID).
+func (s *Store) TaskByID(taskID string) (*types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryTask(`id = ?`, taskID)
@@ -162,9 +162,9 @@ func (s *Store) queryTask(where string, args ...any) (*types.Task, error) {
 	return &t, nil
 }
 
-// GetTasksByProject returns all tasks for a project, newest created first. The board
+// TasksByProject returns all tasks for a project, newest created first. The board
 // re-orders by moved_at and uses this order to break ties.
-func (s *Store) GetTasksByProject(projectID string) ([]types.Task, error) {
+func (s *Store) TasksByProject(projectID string) ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryTasks(`project_id = ? ORDER BY created_at DESC, rowid DESC`, projectID)
@@ -180,19 +180,19 @@ func (s *Store) queryTasks(where string, args ...any) ([]types.Task, error) {
 	return scanRows(rows, scanInto(scanTask))
 }
 
-// GetInFlightTasks returns all tasks whose execution state indicates an
+// InFlightTasks returns all tasks whose execution state indicates an
 // active run (running/pulling_image). Executors live in memory and die with
 // the process, so at startup every such row is stale and needs recovery.
-func (s *Store) GetInFlightTasks() ([]types.Task, error) {
+func (s *Store) InFlightTasks() ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryTasks(`execution_state IN ('running', 'pulling_image')`)
 }
 
-// GetPendingIdleTasks returns the tasks shown as "In Progress + Pending". Nothing may rest
+// PendingIdleTasks returns the tasks shown as "In Progress + Pending". Nothing may rest
 // in that pair, so at startup — with no live executors — every row here needs a look; see
 // TaskExecutor.normalizePendingTasks.
-func (s *Store) GetPendingIdleTasks() ([]types.Task, error) {
+func (s *Store) PendingIdleTasks() ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryTasks(`status = 'in_progress' AND execution_state = 'idle' ORDER BY updated_at ASC`)
@@ -249,9 +249,9 @@ func (s *Store) SetMemoryPressurePausedOutput(taskID, text string) (bool, error)
 	return rowsAffected(res) > 0, nil
 }
 
-// GetRunningSandboxedTasks returns running/pulling_image tasks in sandbox-enabled projects,
+// RunningSandboxedTasks returns running/pulling_image tasks in sandbox-enabled projects,
 // ordered by sandbox_memory_peak_mb ascending — the pause order the supervisor uses.
-func (s *Store) GetRunningSandboxedTasks() ([]types.Task, error) {
+func (s *Store) RunningSandboxedTasks() ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	// Bare column names would be ambiguous after the JOIN with projects.
@@ -267,8 +267,8 @@ func (s *Store) GetRunningSandboxedTasks() ([]types.Task, error) {
 	return scanRows(rows, scanInto(scanTask))
 }
 
-// GetMemorySupervisorPausedTasks returns supervisor-paused tasks still startable, ascending by peak.
-func (s *Store) GetMemorySupervisorPausedTasks() ([]types.Task, error) {
+// MemorySupervisorPausedTasks returns supervisor-paused tasks still startable, ascending by peak.
+func (s *Store) MemorySupervisorPausedTasks() ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryTasks(`memory_supervisor_paused = 1 AND status = 'in_progress' AND execution_state = 'paused' ORDER BY sandbox_memory_peak_mb ASC`)
@@ -490,18 +490,18 @@ func (s *Store) DeleteTask(projectID, taskID string) error {
 	return err
 }
 
-// GetAllTaskIDs returns all task IDs across all projects.
-func (s *Store) GetAllTaskIDs() ([]string, error) {
+// AllTaskIDs returns all task IDs across all projects.
+func (s *Store) AllTaskIDs() ([]string, error) {
 	return s.queryColumn(`SELECT id FROM tasks`)
 }
 
-// GetAllTaskBranches returns all non-empty branch names referenced by tasks.
-func (s *Store) GetAllTaskBranches() ([]string, error) {
+// AllTaskBranches returns all non-empty branch names referenced by tasks.
+func (s *Store) AllTaskBranches() ([]string, error) {
 	return s.queryColumn(`SELECT DISTINCT branch FROM tasks WHERE branch != ''`)
 }
 
-// GetChildren returns all tasks whose parent_task_id matches the given taskID.
-func (s *Store) GetChildren(taskID string) ([]types.Task, error) {
+// Children returns all tasks whose parent_task_id matches the given taskID.
+func (s *Store) Children(taskID string) ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.queryTasks(`parent_task_id = ? ORDER BY created_at DESC, rowid DESC`, taskID)
@@ -509,7 +509,7 @@ func (s *Store) GetChildren(taskID string) ([]types.Task, error) {
 
 // ParentTaskIDs returns the task IDs that have at least one child. A caller uses it to skip the
 // subtree walk for a task that has no child. It is not scoped to a project: a task can name a parent
-// in another project (see GetAllDescendants).
+// in another project (see AllDescendants).
 func (s *Store) ParentTaskIDs() (map[string]bool, error) {
 	ids, err := s.queryColumn(`SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL`)
 	if err != nil {
@@ -545,13 +545,13 @@ const descendantsSQL = `
 	WHERE nearest.depth > 0
 	ORDER BY nearest.depth, tasks.created_at DESC, tasks.rowid DESC`
 
-// GetAllDescendants returns every task below taskID, nearest generation first. A parent therefore
+// AllDescendants returns every task below taskID, nearest generation first. A parent therefore
 // precedes its own descendants, so reversing the list gives leaves first. eachDescendant() and
 // branchRows() write a branch in that reversed order.
 //
 // The walk follows parent_task_id only, not project_id. edit_task and the extension tool store a
 // caller's parent ID without checking its project, so one branch can cross projects.
-func (s *Store) GetAllDescendants(taskID string) ([]types.Task, error) {
+func (s *Store) AllDescendants(taskID string) ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	rows, err := s.db.Query(descendantsSQL, taskID, maxDescendantDepth)

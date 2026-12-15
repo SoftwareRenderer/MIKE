@@ -24,7 +24,7 @@ func TestProjectDeleteTearsDownEveryTaskEnvironment(t *testing.T) {
 		if _, _, err := wm.CreateWorktree(projID, taskID, branch, ""); err != nil {
 			t.Fatalf("create worktree for %s: %v", taskID, err)
 		}
-		task, err := s.store.GetTask(projID, taskID)
+		task, err := s.store.Task(projID, taskID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,12 +66,12 @@ func TestProjectDeleteTearsDownEveryTaskEnvironment(t *testing.T) {
 		if _, err := os.Stat(worktrees[taskID]); !os.IsNotExist(err) {
 			t.Errorf("%s: the worktree directory survived its project (%v)", taskID, err)
 		}
-		if _, err := s.store.GetTask(projID, taskID); err == nil {
+		if _, err := s.store.Task(projID, taskID); err == nil {
 			t.Errorf("%s: the task row survived its project", taskID)
 		}
 	}
 
-	if _, err := s.store.GetProject(projID); err == nil {
+	if _, err := s.store.Project(projID); err == nil {
 		t.Error("the project row survived the delete")
 	}
 }

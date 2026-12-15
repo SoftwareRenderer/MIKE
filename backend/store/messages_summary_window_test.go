@@ -50,7 +50,7 @@ func TestGetTaskMessagesFromSummaryStartsAtTheNewestSummary(t *testing.T) {
 	seedSummary(t, s, "task-1", "thr-1", "sum-2", summarySeedBase.Add(9*time.Second))
 	last := seedMessages(t, s, "task-1", "thr-1", 9, 2)
 
-	got, err := s.GetTaskMessagesFromSummary("task-1", "thr-1")
+	got, err := s.TaskMessagesFromSummary("task-1", "thr-1")
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestGetTaskMessagesFromSummaryStartsAtTheNewestSummary(t *testing.T) {
 			t.Errorf("row %d is %s, want %s", i+1, got[i+1].ID, id)
 		}
 	}
-	if whole, err := s.GetTaskMessages("task-1", "thr-1"); err != nil || len(whole) != 13 {
+	if whole, err := s.TaskMessages("task-1", "thr-1"); err != nil || len(whole) != 13 {
 		t.Errorf("the whole-thread read changed: %d rows, err %v", len(whole), err)
 	}
 }
@@ -102,7 +102,7 @@ func TestGetTaskMessagesFromSummaryCutsOnlyItsOwnScope(t *testing.T) {
 			s := testStoreWithTask(t, "proj-1", "task-1")
 			want := tc.seed(t, s)
 
-			got, err := s.GetTaskMessagesFromSummary("task-1", tc.thread)
+			got, err := s.TaskMessagesFromSummary("task-1", tc.thread)
 			if err != nil {
 				t.Fatalf("read: %v", err)
 			}

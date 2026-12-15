@@ -53,7 +53,7 @@ func (wm *WorktreeManager) GitRunInWorktreeOutputAs(taskID string, id Identity, 
 
 // GitRunInProject runs a git command in the project's main directory.
 func (wm *WorktreeManager) GitRunInProject(projectID string, args ...string) error {
-	project, err := wm.store.GetProject(projectID)
+	project, err := wm.store.Project(projectID)
 	if err != nil {
 		return fmt.Errorf("get project: %w", err)
 	}
@@ -62,7 +62,7 @@ func (wm *WorktreeManager) GitRunInProject(projectID string, args ...string) err
 
 // GitRunInProjectOutput runs a git command in the project's main directory and returns its output.
 func (wm *WorktreeManager) GitRunInProjectOutput(projectID string, args ...string) (string, error) {
-	project, err := wm.store.GetProject(projectID)
+	project, err := wm.store.Project(projectID)
 	if err != nil {
 		return "", fmt.Errorf("get project: %w", err)
 	}

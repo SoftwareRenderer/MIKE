@@ -238,7 +238,7 @@ func TestCreateWorktreeExcludesTheWorktreesDirOnlyFromTheInside(t *testing.T) {
 	t.Run("worktrees outside the project", func(t *testing.T) {
 		repoDir, taskID, s, _, wm := setupTestRepo(t)
 
-		proj, err := s.GetProject("test-project")
+		proj, err := s.Project("test-project")
 		if err != nil {
 			t.Fatalf("get project: %v", err)
 		}

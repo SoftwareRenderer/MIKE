@@ -74,7 +74,7 @@ func newMockProcessManager() *mockProcessManager {
 	}
 }
 
-func (m *mockProcessManager) GetOrCreate(_ context.Context, workspacePath, language string) (*LSPProcess, error) {
+func (m *mockProcessManager) EnsureProcess(_ context.Context, workspacePath, language string) (*LSPProcess, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := ProcessKey(workspacePath, language)

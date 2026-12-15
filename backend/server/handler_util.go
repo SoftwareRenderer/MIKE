@@ -12,7 +12,7 @@ import (
 //
 // ok is false after writing the response.
 func (s *Server) taskInPath(w http.ResponseWriter, projectID, taskID string) (*types.Task, bool) {
-	task, err := s.store.GetTask(projectID, taskID)
+	task, err := s.store.Task(projectID, taskID)
 	if err != nil {
 		Fail(w, err, "get task", "task not found")
 		return nil, false

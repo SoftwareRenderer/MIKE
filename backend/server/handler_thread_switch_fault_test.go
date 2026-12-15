@@ -67,7 +67,7 @@ func loggedSwitchFault(log, loggedOperation string) bool {
 // activeThreadsOf lists the threads the store still flags active for a task.
 func activeThreadsOf(t *testing.T, s *Server, taskID string) []string {
 	t.Helper()
-	threads, err := s.store.GetThreadsByTask(taskID)
+	threads, err := s.store.ThreadsByTask(taskID)
 	if err != nil {
 		t.Fatalf("read the task's threads: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestThreadDeleteThatCannotSwitchTheActiveThreadAnswersAFault(t *testing.T) 
 	taskID := createTestTask(t, s, projID, "count to 10")
 
 	wt := addTaskWorktree(t, s, projID, taskID)
-	task, err := s.store.GetTask(projID, taskID)
+	task, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("get task: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestThreadDeleteThatCannotSwitchTheActiveThreadAnswersAFault(t *testing.T) 
 		map[string]any{"thread_id": secondID}))
 	assertSwitchFaulted(t, rr, sink, "switch active thread failed")
 
-	after, err := s.store.GetTask(projID, taskID)
+	after, err := s.store.Task(projID, taskID)
 	if err != nil {
 		t.Fatalf("read the task back: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestDeletedForkThreadThatCannotSwitchToItsParentAnswersAFault(t *testing.T)
 	s := testServer(t)
 	fx := setupForkWithCheckpoint(t, s, "fork-switch-fault")
 
-	fork, err := s.store.GetThread(fx.forkID)
+	fork, err := s.store.Thread(fx.forkID)
 	if err != nil {
 		t.Fatalf("read the fork: %v", err)
 	}
@@ -157,10 +157,10 @@ func TestDeletedForkThreadThatCannotSwitchToItsParentAnswersAFault(t *testing.T)
 		map[string]any{"message_id": fork.CheckpointMessageID}))
 	assertSwitchFaulted(t, rr, sink, "delete messages failed")
 
-	if _, err := s.store.GetThread(fx.forkID); !errors.Is(err, store.ErrThreadNotFound) {
+	if _, err := s.store.Thread(fx.forkID); !errors.Is(err, store.ErrThreadNotFound) {
 		t.Errorf("the fork survived the delete that was asked for, so the fault came from somewhere else: %v", err)
 	}
-	after, err := s.store.GetTask(fx.projID, fx.taskID)
+	after, err := s.store.Task(fx.projID, fx.taskID)
 	if err != nil {
 		t.Fatalf("read the task back: %v", err)
 	}

@@ -68,7 +68,7 @@ func TestGetTaskMessageHeadPageAnswersTheOpeningPage(t *testing.T) {
 	s := testStore(t)
 	ids := seedThread(t, s, "task-1", "thread-1", 30)
 
-	got, err := s.GetTaskMessageHeadPage("task-1", "thread-1", 2)
+	got, err := s.TaskMessageHeadPage("task-1", "thread-1", 2)
 	if err != nil {
 		t.Fatalf("head: %v", err)
 	}
@@ -82,13 +82,13 @@ func TestGetTaskMessageHeadPageAnswersTheOpeningPage(t *testing.T) {
 func TestGetTaskMessageHeadPageEndsWhereAnAnswerEnds(t *testing.T) {
 	s := testStore(t)
 	seedLongAnswers(t, s, "task-long", "thread-long", 6, 5)
-	all, err := s.GetTaskMessages("task-long", "thread-long")
+	all, err := s.TaskMessages("task-long", "thread-long")
 	if err != nil {
 		t.Fatalf("read thread: %v", err)
 	}
 
 	for limit := 1; limit <= 12; limit++ {
-		head, err := s.GetTaskMessageHeadPage("task-long", "thread-long", limit)
+		head, err := s.TaskMessageHeadPage("task-long", "thread-long", limit)
 		if err != nil {
 			t.Fatalf("limit %d: %v", limit, err)
 		}
@@ -124,7 +124,7 @@ func TestGetTaskMessageHeadPageAndTheWalkHandOverEveryRowOnce(t *testing.T) {
 	s := testStore(t)
 	ids := seedThread(t, s, "task-1", "thread-1", 20)
 
-	head, err := s.GetTaskMessageHeadPage("task-1", "thread-1", 3)
+	head, err := s.TaskMessageHeadPage("task-1", "thread-1", 3)
 	if err != nil {
 		t.Fatalf("head: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestGetTaskMessageHeadPageAndTheWalkHandOverEveryRowOnce(t *testing.T) {
 	var pages [][]string
 	cursor := ""
 	for {
-		page, err := s.GetTaskMessagePage("task-1", "thread-1", 3, cursor, "")
+		page, err := s.TaskMessagePage("task-1", "thread-1", 3, cursor, "")
 		if err != nil {
 			t.Fatalf("walk: %v", err)
 		}
@@ -165,7 +165,7 @@ func TestGetTaskMessageHeadPageOnAThreadShorterThanAPage(t *testing.T) {
 	s := testStore(t)
 	ids := seedThread(t, s, "task-1", "thread-1", 4)
 
-	got, err := s.GetTaskMessageHeadPage("task-1", "thread-1", MessageWindowMax)
+	got, err := s.TaskMessageHeadPage("task-1", "thread-1", MessageWindowMax)
 	if err != nil {
 		t.Fatalf("head: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestGetTaskMessageHeadPageCountsAnswersAndBoundsTheLimit(t *testing.T) {
 
 	// A limit the route would refuse is the default, not an error: same rule as the window read.
 	for _, limit := range []int{0, -1, MessageWindowMax + 1} {
-		got, err := s.GetTaskMessageHeadPage("task-1", "thread-1", limit)
+		got, err := s.TaskMessageHeadPage("task-1", "thread-1", limit)
 		if err != nil {
 			t.Fatalf("limit %d: %v", limit, err)
 		}
@@ -190,7 +190,7 @@ func TestGetTaskMessageHeadPageCountsAnswersAndBoundsTheLimit(t *testing.T) {
 	}
 
 	// Answers, not rows: five cards under one answer are still one answer.
-	got, err := s.GetTaskMessageHeadPage("task-1", "thread-1", 1)
+	got, err := s.TaskMessageHeadPage("task-1", "thread-1", 1)
 	if err != nil {
 		t.Fatalf("head: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestGetTaskMessageHeadPageKeepsWhatTheThreadOpensWith(t *testing.T) {
 		ids = append(ids, m.ID)
 	}
 
-	got, err := s.GetTaskMessageHeadPage("task-open", "thread-open", 5)
+	got, err := s.TaskMessageHeadPage("task-open", "thread-open", 5)
 	if err != nil {
 		t.Fatalf("head: %v", err)
 	}

@@ -28,9 +28,9 @@ func TestGetTaskDiff_UntrackedDirectory(t *testing.T) {
 
 	writeFile(t, worktreePath, "index.html", "<html></html>\n")
 
-	result, err := wm.GetTaskDiff(taskID, "", "")
+	result, err := wm.Diff(taskID, "", "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 
 	if len(result.Untracked) != 3 {
@@ -75,9 +75,9 @@ func TestGetTaskDiff_BinaryUntrackedFile_NoDiff(t *testing.T) {
 		t.Fatalf("write binary file: %v", err)
 	}
 
-	result, err := wm.GetTaskDiff(taskID, "", "")
+	result, err := wm.Diff(taskID, "", "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 
 	if len(result.Untracked) != 1 {
@@ -118,9 +118,9 @@ func TestGetTaskDiff_TrackedBinaryFile(t *testing.T) {
 		t.Fatalf("write binary file: %v", err)
 	}
 
-	result, err := wm.GetTaskDiff(taskID, "", "")
+	result, err := wm.Diff(taskID, "", "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 
 	if result.Tracked == nil {
@@ -159,9 +159,9 @@ func TestGetTaskDiff_DeletedBinaryFile(t *testing.T) {
 		t.Fatalf("remove binary file: %v", err)
 	}
 
-	result, err := wm.GetTaskDiff(taskID, "", "")
+	result, err := wm.Diff(taskID, "", "")
 	if err != nil {
-		t.Fatalf("GetTaskDiff: %v", err)
+		t.Fatalf("Diff: %v", err)
 	}
 
 	if result.Tracked == nil {
@@ -219,9 +219,9 @@ func TestGetTaskDiffTruncatesLargeUntrackedFiles(t *testing.T) {
 	t.Run("over the limit", func(t *testing.T) {
 		wm, taskID := worktreeWith(t, 80)
 
-		result, err := wm.GetTaskDiff(taskID, "", "")
+		result, err := wm.Diff(taskID, "", "")
 		if err != nil {
-			t.Fatalf("GetTaskDiff: %v", err)
+			t.Fatalf("Diff: %v", err)
 		}
 		if len(result.Untracked) != 1 {
 			t.Fatalf("expected 1 untracked file, got %d", len(result.Untracked))
@@ -240,9 +240,9 @@ func TestGetTaskDiffTruncatesLargeUntrackedFiles(t *testing.T) {
 			t.Errorf("expected %d lines, got %d", defaultMaxChangeLines, len(untracked.Lines))
 		}
 
-		full, err := wm.GetTaskDiff(taskID, "", "", true)
+		full, err := wm.Diff(taskID, "", "", true)
 		if err != nil {
-			t.Fatalf("GetTaskDiff(full): %v", err)
+			t.Fatalf("Diff(full): %v", err)
 		}
 		if len(full.Untracked) != 1 || full.Untracked[0].Truncated || len(full.Untracked[0].Lines) != 80 {
 			t.Errorf("expected the full diff to hold all 80 untruncated lines, got %+v", full.Untracked)
@@ -252,9 +252,9 @@ func TestGetTaskDiffTruncatesLargeUntrackedFiles(t *testing.T) {
 	t.Run("under the limit", func(t *testing.T) {
 		wm, taskID := worktreeWith(t, 3)
 
-		result, err := wm.GetTaskDiff(taskID, "", "")
+		result, err := wm.Diff(taskID, "", "")
 		if err != nil {
-			t.Fatalf("GetTaskDiff: %v", err)
+			t.Fatalf("Diff: %v", err)
 		}
 		if len(result.Untracked) != 1 {
 			t.Fatalf("expected 1 untracked file, got %d", len(result.Untracked))
@@ -288,9 +288,9 @@ func TestGetTaskDiffClassifiesUntrackedContent(t *testing.T) {
 				t.Fatalf("write file: %v", err)
 			}
 
-			result, err := wm.GetTaskDiff(taskID, "", "")
+			result, err := wm.Diff(taskID, "", "")
 			if err != nil {
-				t.Fatalf("GetTaskDiff: %v", err)
+				t.Fatalf("Diff: %v", err)
 			}
 			if len(result.Untracked) != 1 {
 				t.Fatalf("expected 1 untracked file, got %d", len(result.Untracked))

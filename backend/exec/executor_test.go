@@ -162,7 +162,7 @@ func TestInitTask_CreatesWorktree(t *testing.T) {
 	}
 
 	// Init leaves the status alone: it does not move the task to in_progress.
-	reloaded, _ := te.store.GetTaskByID(taskID)
+	reloaded, _ := te.store.TaskByID(taskID)
 	if reloaded.Status != types.StatusBacklog {
 		t.Errorf("Status should remain backlog after init, got %q", reloaded.Status)
 	}
@@ -482,7 +482,7 @@ func TestPersistAgentTurnEntries_SandboxField(t *testing.T) {
 		{Role: "tool_call", ToolCallsJSON: testPayload},
 	}, time.Now(), true, false)
 
-	msgs, err := e.store.GetTaskMessages(taskID, threadID)
+	msgs, err := e.store.TaskMessages(taskID, threadID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -512,7 +512,7 @@ func TestPersistAgentTurnEntries_SandboxField(t *testing.T) {
 		{Role: "tool_call", ToolCallsJSON: pkgagentPersistEntry("bash", `{"command":"ls"}`)},
 	}, time.Now(), false, false)
 
-	msgs2, err := e.store.GetTaskMessages(taskID, threadID)
+	msgs2, err := e.store.TaskMessages(taskID, threadID)
 	if err != nil {
 		t.Fatalf("get messages: %v", err)
 	}
@@ -620,7 +620,7 @@ func TestInitTask_ClearsOrphanedBranchOnWorktreeFailure(t *testing.T) {
 		t.Fatal("InitTask should fail when git repo is corrupted")
 	}
 
-	reloaded, _ := te.store.GetTaskByID(taskID)
+	reloaded, _ := te.store.TaskByID(taskID)
 	if reloaded.Branch != "" {
 		t.Fatalf("branch should be cleared after worktree failure, got %q", reloaded.Branch)
 	}
@@ -771,11 +771,11 @@ func TestStopProjectTasks(t *testing.T) {
 		t.Error("expected orphan task executor to still exist (different project)")
 	}
 
-	t1, _ := te.store.GetTaskByID(task1.ID)
+	t1, _ := te.store.TaskByID(task1.ID)
 	if t1.ExecutionState != types.ExecStateIdle {
 		t.Errorf("expected task1 execution_state='idle', got %q", t1.ExecutionState)
 	}
-	t2, _ := te.store.GetTaskByID(task2.ID)
+	t2, _ := te.store.TaskByID(task2.ID)
 	if t2.ExecutionState != types.ExecStateIdle {
 		t.Errorf("expected task2 execution_state='idle', got %q", t2.ExecutionState)
 	}
@@ -807,12 +807,12 @@ func TestStopProjectTasks_DoesNotAffectNonRunningTasks(t *testing.T) {
 		t.Fatalf("expected 1 task stopped, got %d", stopped)
 	}
 
-	runningTaskAfter, _ := te.store.GetTaskByID(runningTask.ID)
+	runningTaskAfter, _ := te.store.TaskByID(runningTask.ID)
 	if runningTaskAfter.ExecutionState != types.ExecStateIdle {
 		t.Errorf("expected running task execution_state='idle', got %q", runningTaskAfter.ExecutionState)
 	}
 
-	reviewTaskAfter, _ := te.store.GetTaskByID(reviewTask.ID)
+	reviewTaskAfter, _ := te.store.TaskByID(reviewTask.ID)
 	if reviewTaskAfter.Status != types.StatusReview {
 		t.Errorf("expected review task status='review', got %q", reviewTaskAfter.Status)
 	}

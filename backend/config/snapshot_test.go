@@ -14,14 +14,14 @@ type countingStore struct {
 	singleReads int
 }
 
-func (c *countingStore) GetConfigValues(keys ...string) (map[string]string, error) {
+func (c *countingStore) ConfigValues(keys ...string) (map[string]string, error) {
 	c.batchReads++
-	return c.Store.GetConfigValues(keys...)
+	return c.Store.ConfigValues(keys...)
 }
 
-func (c *countingStore) GetConfigValue(key string) (string, error) {
+func (c *countingStore) ConfigValue(key string) (string, error) {
 	c.singleReads++
-	return c.Store.GetConfigValue(key)
+	return c.Store.ConfigValue(key)
 }
 
 func newCountingStore(t *testing.T) (*ConfigStore, *countingStore) {
@@ -39,7 +39,7 @@ func newCountingStore(t *testing.T) (*ConfigStore, *countingStore) {
 func TestConfigReadIsOneQueryAndCached(t *testing.T) {
 	cs, counter := newCountingStore(t)
 
-	if _, err := cs.GetConfig(); err != nil {
+	if _, err := cs.Config(); err != nil {
 		t.Fatalf("get config: %v", err)
 	}
 	if counter.batchReads != 1 || counter.singleReads != 0 {
@@ -47,7 +47,7 @@ func TestConfigReadIsOneQueryAndCached(t *testing.T) {
 	}
 
 	for range 5 {
-		if _, err := cs.GetConfig(); err != nil {
+		if _, err := cs.Config(); err != nil {
 			t.Fatalf("get config: %v", err)
 		}
 	}
@@ -61,11 +61,11 @@ func TestConfigReadIsOneQueryAndCached(t *testing.T) {
 func TestSnapshotSeesAWrite(t *testing.T) {
 	t.Run("saved through this package", func(t *testing.T) {
 		cs, counter := newCountingStore(t)
-		if _, err := cs.GetConfig(); err != nil {
+		if _, err := cs.Config(); err != nil {
 			t.Fatalf("get config: %v", err)
 		}
 
-		cfg, err := cs.GetConfig()
+		cfg, err := cs.Config()
 		if err != nil {
 			t.Fatalf("get config: %v", err)
 		}
@@ -75,7 +75,7 @@ func TestSnapshotSeesAWrite(t *testing.T) {
 			t.Fatalf("update config: %v", err)
 		}
 
-		read, err := cs.GetConfig()
+		read, err := cs.Config()
 		if err != nil {
 			t.Fatalf("get config after the save: %v", err)
 		}
@@ -89,7 +89,7 @@ func TestSnapshotSeesAWrite(t *testing.T) {
 
 	t.Run("written outside this package", func(t *testing.T) {
 		cs, counter := newCountingStore(t)
-		if _, err := cs.GetConfig(); err != nil {
+		if _, err := cs.Config(); err != nil {
 			t.Fatalf("get config: %v", err)
 		}
 		before := counter.batchReads
@@ -97,7 +97,7 @@ func TestSnapshotSeesAWrite(t *testing.T) {
 		if err := counter.SetConfigValue("worker_model", "written-by-another-package"); err != nil {
 			t.Fatalf("set config value: %v", err)
 		}
-		read, err := cs.GetConfig()
+		read, err := cs.Config()
 		if err != nil {
 			t.Fatalf("get config: %v", err)
 		}
@@ -118,13 +118,13 @@ func TestCachedProvidersAreNotSharedMutable(t *testing.T) {
 		t.Fatalf("update config: %v", err)
 	}
 
-	first, err := cs.GetConfig()
+	first, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}
 	first.Providers[0].URL = "http://mutated/v1"
 
-	second, err := cs.GetConfig()
+	second, err := cs.Config()
 	if err != nil {
 		t.Fatalf("get config: %v", err)
 	}

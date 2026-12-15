@@ -303,7 +303,7 @@ func TestResolveMainBranch(t *testing.T) {
 	t.Run("recovers the slug branch when the canonical one is gone", func(t *testing.T) {
 		repoDir, taskID, s, _, wm := setupTestRepo(t)
 
-		task, err := s.GetTask("test-project", taskID)
+		task, err := s.Task("test-project", taskID)
 		if err != nil {
 			t.Fatalf("get task: %v", err)
 		}
