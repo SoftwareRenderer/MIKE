@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"mike/backend/git"
 	"mike/backend/lsp"
+
 	"mike/pkg/logging"
 )
 
@@ -225,8 +227,10 @@ type diagnosticsPass struct {
 	mgr      lspManager
 	taskID   string
 	worktree string
-	passCtx  context.Context
-	taskCtx  context.Context
+	// taskCtx is the run's context — the same handle executionState.ctx holds — not this pass's: the pass
+	// must keep answering whether the person stopped the task, which is what tells a silent server from a
+	// task that ended. The pass's own budget arrives as run's context.
+	taskCtx context.Context
 	// 0 means lspLoaderSettleGrace. A pass that wants a shorter one sets this, because several passes
 	// run at once and the package default is shared by all of them.
 	loaderSettleGrace time.Duration
@@ -242,16 +246,17 @@ func (p *diagnosticsPass) settleGrace() time.Duration {
 
 func (p *diagnosticsPass) stopped() bool { return p.taskCtx.Err() != nil }
 
-// run asks language servers about files and returns findings and report.
-func (p *diagnosticsPass) run(registry *lsp.ExtensionRegistry, files []string) ([]string, diagnosticsPassReport) {
+// run asks language servers about files and returns findings and report. ctx bounds the whole pass; the
+// servers are asked within it, each file on its own slice of the budget.
+func (p *diagnosticsPass) run(ctx context.Context, registry *lsp.ExtensionRegistry, files []string) ([]string, diagnosticsPassReport) {
 	report := diagnosticsPassReport{asked: len(files)}
 	var blocks []string
 
 	for _, group := range groupByServerLanguage(registry, files) {
-		if p.passCtx.Err() != nil {
+		if ctx.Err() != nil {
 			break
 		}
-		srv, err := p.open(group.cfg)
+		srv, err := p.open(ctx, group.cfg)
 		if err != nil {
 			// Nothing this language's files can be asked about. Other languages still get
 			// their own server, their own handshake and their own chance.
@@ -264,7 +269,7 @@ func (p *diagnosticsPass) run(registry *lsp.ExtensionRegistry, files []string) (
 			if p.stopped() {
 				break
 			}
-			hint, outcome := p.diagnoseFile(srv, file)
+			hint, outcome := p.diagnoseFile(ctx, srv, file)
 			switch outcome {
 			case fileReported:
 				blocks = append(blocks, hint)
@@ -297,12 +302,12 @@ func (p *diagnosticsPass) run(registry *lsp.ExtensionRegistry, files []string) (
 }
 
 // open attaches to a language server and performs handshake.
-func (p *diagnosticsPass) open(cfg *lsp.ServerConfig) (*turnLanguageServer, error) {
-	if _, err := p.mgr.GetOrCreate(p.passCtx, p.worktree, cfg.Language); err != nil {
+func (p *diagnosticsPass) open(ctx context.Context, cfg *lsp.ServerConfig) (*turnLanguageServer, error) {
+	if _, err := p.mgr.GetOrCreate(ctx, p.worktree, cfg.Language); err != nil {
 		return nil, err
 	}
 	srv := &turnLanguageServer{sub: p.mgr.Subscribe(), workspace: p.worktree, language: cfg.Language, cfg: cfg, held: true}
-	if err := p.mgr.EnsureInitialized(p.passCtx, p.worktree, cfg); err != nil {
+	if err := p.mgr.EnsureInitialized(ctx, p.worktree, cfg); err != nil {
 		srv.close(p.mgr)
 		return nil, err
 	}
@@ -310,8 +315,8 @@ func (p *diagnosticsPass) open(cfg *lsp.ServerConfig) (*turnLanguageServer, erro
 }
 
 // diagnoseFile asks language server about a file using its own budget.
-func (p *diagnosticsPass) diagnoseFile(srv *turnLanguageServer, relPath string) (string, fileOutcome) {
-	fileCtx, cancel := context.WithTimeout(p.passCtx, lspDiagnosticsBudget)
+func (p *diagnosticsPass) diagnoseFile(ctx context.Context, srv *turnLanguageServer, relPath string) (string, fileOutcome) {
+	fileCtx, cancel := context.WithTimeout(ctx, lspDiagnosticsBudget)
 	defer cancel()
 
 	uri, synced, err := p.mgr.SyncDocument(fileCtx, srv.workspace, relPath, srv.cfg)
@@ -453,10 +458,9 @@ func (te *TaskExecutor) collectTurnDiagnostics(setup *taskExecSetup, lc *loopCon
 		mgr:      te.lspMgr,
 		taskID:   setup.task.ID,
 		worktree: worktreePath,
-		passCtx:  passCtx,
 		taskCtx:  setup.ctx,
 	}
-	blocks, report := pass.run(registry, files)
+	blocks, report := pass.run(passCtx, registry, files)
 	// Every pass reports its stats. This helps distinguish between clean files and silent servers.
 	logging.For(logging.LSP).With(logging.TaskID, setup.task.ID).Warnf("pass: asked=%d servers=%d reported=%d clean=%d unchanged=%d failed=%d silent=%d unloaded=%d unasked=%d", report.asked, report.servers, report.reported, report.clean, report.unchanged, report.failed, len(report.silent), report.unloaded, report.unasked)
 	if w := report.warning(); w != "" {
@@ -483,4 +487,86 @@ func diagnosticsChanged(lc *loopContext, text string) bool {
 	}
 	lc.lastDiagnosticsText = text
 	return true
+}
+
+// LSPDiagnosticPosition is one point of a diagnostic's range, in the LSP wire
+// shape (line and character, both 0-based) the language server publishes.
+type LSPDiagnosticPosition struct {
+	Line      int `json:"line"`
+	Character int `json:"character"`
+}
+
+// LSPDiagnosticRange is the span a diagnostic covers, in the same wire shape.
+type LSPDiagnosticRange struct {
+	Start LSPDiagnosticPosition `json:"start"`
+	End   LSPDiagnosticPosition `json:"end"`
+}
+
+// LSPRelatedInformation is one related location attached to a diagnostic, in the same wire shape.
+type LSPRelatedInformation struct {
+	Location struct {
+		URI   string             `json:"uri"`
+		Range LSPDiagnosticRange `json:"range"`
+	} `json:"location"`
+	Message string `json:"message"`
+}
+
+// LSPDiagnostic is one diagnostic as the language server publishes it, in the LSP wire shape.
+type LSPDiagnostic struct {
+	Range              LSPDiagnosticRange      `json:"range"`
+	Message            string                  `json:"message"`
+	Severity           int                     `json:"severity"`
+	Source             string                  `json:"source"`
+	Code               any                     `json:"code"`
+	RelatedInformation []LSPRelatedInformation `json:"relatedInformation"`
+}
+
+// formatLSPDiagnostics renders a file's diagnostics as follow-up work for the model to act on.
+func (te *TaskExecutor) formatLSPDiagnostics(filePath string, diagnostics []LSPDiagnostic) string {
+	var issues []string
+	for i, d := range diagnostics {
+		// Errors (1) and warnings (2) are work; info (3) and hints (4) are not.
+		if d.Severity > 2 {
+			continue
+		}
+		label := "error"
+		if d.Severity == 2 {
+			label = "warning"
+		}
+		// The source and code tag reads "[gopls S1002]" or "[eslint]".
+		var tag string
+		parts := []string{}
+		if d.Source != "" {
+			parts = append(parts, d.Source)
+		}
+		if d.Code != nil {
+			switch c := d.Code.(type) {
+			case string:
+				parts = append(parts, c)
+			case float64:
+				parts = append(parts, fmt.Sprintf("%d", int(c)))
+			}
+		}
+		if len(parts) > 0 {
+			tag = " [" + strings.Join(parts, " ") + "]"
+		}
+		var msg strings.Builder
+		msg.WriteString(d.Message)
+		// A related location says where the cause sits, e.g. " (see foo.go:10: type defined here)".
+		if len(d.RelatedInformation) > 0 {
+			for _, r := range d.RelatedInformation {
+				if r.Message != "" {
+					relLine := r.Location.Range.Start.Line + 1
+					relFile := filepath.Base(r.Location.URI)
+					msg.WriteString(fmt.Sprintf(" (see %s:%d: %s)", relFile, relLine, r.Message))
+				}
+			}
+		}
+		issues = append(issues, fmt.Sprintf("%d. line %d, col %d %s: %s (%s)", i+1, d.Range.Start.Line+1, d.Range.Start.Character+1, tag, msg.String(), label))
+	}
+	if len(issues) == 0 {
+		return ""
+	}
+	header := fmt.Sprintf("Fix issues in %s:", filePath)
+	return header + "\n" + strings.Join(issues, "\n")
 }

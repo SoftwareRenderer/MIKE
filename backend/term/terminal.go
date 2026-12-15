@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"mike/backend/agent"
@@ -21,145 +20,21 @@ import (
 	"mike/backend/sandbox"
 	"mike/backend/store"
 	"mike/backend/types"
+	"mike/pkg/logging"
 
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
-	"mike/pkg/logging"
 )
 
 const (
-	// TerminalBufferSize is the max number of output frames to keep when no clients are connected.
-	TerminalBufferSize = 4096
+	// terminalBufferSize is the max number of output frames to keep when no clients are connected.
+	terminalBufferSize = 4096
 
 	// DefaultMaxConnections bounds live terminal sockets across every session. Sessions are per
 	// task or project and reused, so connections are what a client can multiply: each one costs a
 	// read loop and a pinger.
 	DefaultMaxConnections = 64
 )
-
-// connSize tracks the terminal dimensions reported by a connected client.
-type connSize struct {
-	rows uint16
-	cols uint16
-}
-
-// taskTerminal holds a persistent PTY session for a single task.
-type taskTerminal struct {
-	cmd       *exec.Cmd
-	ptmx      *os.File
-	shell     *sandbox.ShellProcess // non-nil when running in sandbox
-	mu        sync.Mutex
-	conns     map[*websocket.Conn]bool
-	connSizes map[*websocket.Conn]connSize // per-client terminal dimensions
-	buf       [][]byte
-	onExit    func() // called when shell process exits, to remove session from manager
-	// closed says the shell is gone. The connection maps stay valid either way.
-	closed bool
-}
-
-// attach registers a connection and returns what the shell has already printed. It reports false for a
-// closing session: the manager can still hand one out until its PTY is killed, and a client registered
-// with it would hear nothing at all.
-func (t *taskTerminal) attach(conn *websocket.Conn) (live bool, backlog [][]byte) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.closed {
-		return false, nil
-	}
-	t.conns[conn] = true
-	backlog = make([][]byte, len(t.buf))
-	copy(backlog, t.buf)
-	return true, backlog
-}
-
-// defaultRows and defaultCols are the fallback PTY size when no client has reported dimensions.
-const (
-	defaultRows = 40
-	defaultCols = 120
-)
-
-// minSize returns the smallest rows and cols across connected clients, or the defaults when none has
-// reported any. The PTY is sized so it fits inside every client's viewport.
-func (t *taskTerminal) minSize() (rows, cols uint16) {
-	minRows, minCols := uint16(0), uint16(0)
-	for _, sz := range t.connSizes {
-		if sz.rows == 0 || sz.cols == 0 {
-			continue
-		}
-		if minRows == 0 || sz.rows < minRows {
-			minRows = sz.rows
-		}
-		if minCols == 0 || sz.cols < minCols {
-			minCols = sz.cols
-		}
-	}
-	if minRows == 0 {
-		minRows = defaultRows
-	}
-	if minCols == 0 {
-		minCols = defaultCols
-	}
-	return minRows, minCols
-}
-
-// clampDim bounds a client-reported dimension to 1..1000, so a malformed value cannot wrap through
-// uint16.
-func clampDim(v int) uint16 {
-	return uint16(min(max(v, 1), 1000))
-}
-
-// applySize sets the PTY to the given rows and cols when they differ from its current size. The lock is
-// held across the ioctls: close() drops the PTY under it, and an ioctl on a file another goroutine is
-// closing races os.File.Fd against os.File.Close.
-func (t *taskTerminal) applySize(rows, cols uint16) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.closed {
-		return // the PTY is already gone
-	}
-	curRows, curCols, err := pty.Getsize(t.ptmx)
-	if err != nil {
-		logging.For(logging.Terminal).Warnf("terminal getsz error: %v", err)
-		return
-	}
-	if uint16(curRows) == rows && uint16(curCols) == cols {
-		return
-	}
-	if err := pty.Setsize(t.ptmx, &pty.Winsize{Rows: rows, Cols: cols}); err != nil {
-		logging.For(logging.Terminal).Warnf("terminal resize error: %v", err)
-	}
-}
-
-// hostShellEnv is the environment of a host terminal — the one terminal outside a container, for a
-// project with sandboxing disabled. DANGER_ZONE=1 also means "this is the operator's own shell", so that
-// shell gets the operator's environment, credentials included. Without the flag it gets SafeAgentEnv,
-// because a project row is not a grant of MIKE_ENCRYPTION_KEY to a shell.
-func hostShellEnv(dz sandbox.DangerZone) []string {
-	if dz.Allows() {
-		return append(os.Environ(), "TERM=xterm-256color")
-	}
-	return agent.SafeAgentEnv("TERM=xterm-256color")
-}
-
-// handleResize records a client's size and applies the smallest rows and cols across all connected
-// clients, so a narrow device decides the PTY size.
-func (t *taskTerminal) handleResize(conn *websocket.Conn, rows, cols uint16) {
-	t.mu.Lock()
-	t.connSizes[conn] = connSize{rows: rows, cols: cols}
-	r, c := t.minSize()
-	t.mu.Unlock()
-	t.applySize(r, c)
-}
-
-// removeConnSize drops a client's size and re-applies the smallest among the remaining clients.
-func (t *taskTerminal) removeConnSize(conn *websocket.Conn) {
-	t.mu.Lock()
-	delete(t.conns, conn)
-	delete(t.connSizes, conn)
-	rows, cols := t.minSize()
-	t.mu.Unlock()
-	t.applySize(rows, cols)
-}
 
 // sandboxOps exists so tests can mock the sandbox without depending on gVisor.
 type sandboxOps interface {
@@ -207,29 +82,6 @@ func (tm *TerminalManager) SetAgentRegistry(ar *agent.AgentRegistry) {
 	tm.agentRegistry = ar
 }
 
-// shellSandboxOpts is what a sandboxed shell's container is created with, kept in step with the task
-// container's own options. A dependency directory granted to an LSP extension is not in it: a shell sees
-// the host only through the project's Sandbox Configuration mounts, like every other container here.
-func (tm *TerminalManager) shellSandboxOpts(image string, proj *types.Project, agentSandbox *types.AgentSandbox) sandbox.SandboxOpts {
-	opts := sandbox.ProjectOpts(proj)
-	opts.BaseImage = image
-	opts.AgentSandbox = agentSandbox
-	return opts
-}
-
-// agentGrantForShell is the agent sandbox a shell is given. A project-level terminal has no task, so it
-// gets no folders.
-func (tm *TerminalManager) agentGrantForShell(projectID, taskID string) *types.AgentSandbox {
-	if tm.agentRegistry == nil || sandbox.IsProjectKey(taskID) {
-		return nil
-	}
-	task, err := tm.store.GetTask(projectID, taskID)
-	if err != nil {
-		return nil
-	}
-	return tm.agentRegistry.AgentSandboxForURL(task.LlamaServerURL)
-}
-
 // SetOnPortsAssigned sets a callback invoked when sandbox ports are assigned during terminal shell creation.
 func (tm *TerminalManager) SetOnPortsAssigned(fn func(taskID, projectID string, ports []types.AssignedPort)) {
 	tm.onPortsAssigned = fn
@@ -238,49 +90,6 @@ func (tm *TerminalManager) SetOnPortsAssigned(fn func(taskID, projectID string, 
 // SetOnProjectPortsAssigned sets a callback invoked when project-level terminal ports are assigned.
 func (tm *TerminalManager) SetOnProjectPortsAssigned(fn func(projectID string, ports []types.AssignedPort)) {
 	tm.onProjectPortsAssigned = fn
-}
-
-// termStatusMessage encodes status text for the terminal's WebSocket channel with CR-LF line breaks, and
-// terminates it. This channel is not a PTY, so nothing applies the ONLCR the shell's own bytes get, and
-// xterm.js reads a lone LF as "down one row, same column".
-func termStatusMessage(data string) []byte {
-	msg, _ := json.Marshal(types.TerminalMessage{Type: "status", Data: statusLines(data)})
-	return msg
-}
-
-// statusLines puts status text on whole rows. A lone CR is left as written: podman uses one to rewrite its
-// own progress line in place.
-func statusLines(s string) string {
-	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
-	if !strings.HasSuffix(s, "\r\n") {
-		s += "\r\n"
-	}
-	return s
-}
-
-// termClosedMessage tells a client its shell is gone.
-func termClosedMessage() []byte {
-	msg, _ := json.Marshal(types.TerminalMessage{Type: "closed"})
-	return msg
-}
-
-// imageStatusLabel names what an image-preparation event is doing, for the terminal's text channel, or
-// reports false when the event carries nothing the reader needs, such as the completion marker or a
-// failure the caller reports itself.
-func imageStatusLabel(status types.SandboxImageStatus) (string, bool) {
-	switch status.Phase {
-	case types.SandboxImagePhaseBuilding:
-		if status.Line != "" {
-			return status.Line, true
-		}
-		return "Building sandbox image " + status.Image + "...", true
-	case types.SandboxImagePhasePulling:
-		if status.Line != "" {
-			return status.Line, true
-		}
-		return "Pulling " + status.Image + "...", true
-	}
-	return "", false
 }
 
 // GetProjectPorts returns the assigned ports for a project-level terminal, if active.
@@ -337,8 +146,6 @@ func (tm *TerminalManager) getOrCreate(sessionKey string, taskID string, worktre
 			return nil, fmt.Errorf("sandbox not available: %w", imgErr)
 		}
 		agentSandbox := tm.agentGrantForShell(projectID, taskID)
-		var shell *sandbox.ShellProcess
-		var err error
 		// The container is created on demand: a terminal may be opened before the task starts.
 		// Only .git/ is mounted for a task-level container, never for a project-level terminal.
 		shellProject := proj
@@ -474,88 +281,6 @@ func (tm *TerminalManager) RemoveProjectSessions(projectID string) {
 		tm.RemoveSession(task.ID)
 	}
 	tm.RemoveSession(sandbox.ProjectKey(projectID))
-}
-
-// readLoop reads from the PTY, buffers every output frame, and broadcasts to connected clients. When the
-// shell process exits it sends a "closed" message to every client and cleans up.
-func (t *taskTerminal) readLoop() {
-	buf := make([]byte, 32768)
-	for {
-		n, err := t.ptmx.Read(buf)
-		if err != nil {
-			// The shell process exited.
-			closedMsg := termClosedMessage()
-			t.mu.Lock()
-			conns := make([]*websocket.Conn, 0, len(t.conns))
-			for c := range t.conns {
-				conns = append(conns, c)
-			}
-			t.closed = true
-			t.mu.Unlock()
-
-			ctx := context.Background()
-			for _, c := range conns {
-				_ = httputil.WriteText(ctx, c, closedMsg, httputil.WriteTimeout)
-				c.Close(websocket.StatusNormalClosure, "shell exited")
-			}
-			logging.For(logging.Terminal).Infof("shell exited, notified %d client(s)", len(conns))
-			if t.onExit != nil {
-				t.onExit()
-			}
-			return
-		}
-		data := types.TerminalMessage{Type: "output", Data: string(buf[:n])}
-		encoded, _ := json.Marshal(data)
-
-		t.mu.Lock()
-		t.buf = append(t.buf, encoded)
-		if len(t.buf) > TerminalBufferSize {
-			t.buf = t.buf[len(t.buf)-TerminalBufferSize:]
-		}
-		conns := make([]*websocket.Conn, 0, len(t.conns))
-		for c := range t.conns {
-			conns = append(conns, c)
-		}
-		t.mu.Unlock()
-
-		if len(conns) > 0 {
-			ctx := context.Background()
-			for _, c := range conns {
-				if err := httputil.WriteText(ctx, c, encoded, httputil.WriteTimeout); err != nil {
-					// The write deadline closed that connection. Retire it: this loop is the only
-					// thing draining the PTY.
-					t.removeConnSize(c)
-				}
-			}
-		}
-	}
-}
-
-// close kills the PTY and releases the session's clients.
-func (t *taskTerminal) close() {
-	t.mu.Lock()
-	for c := range t.conns {
-		c.Close(websocket.StatusNormalClosure, "closed")
-	}
-	// Dropping the clients here keeps the read loop's own exit path from announcing connections that
-	// are already hung up.
-	clear(t.conns)
-	clear(t.connSizes)
-	t.closed = true
-	// The fd goes away under the lock that guards the resize ioctls, so a client leaving at this
-	// moment cannot size a PTY that is gone. The sandbox path closes it again through shell.Close,
-	// which an os.File answers as already closed.
-	if t.ptmx != nil {
-		_ = t.ptmx.Close()
-	}
-	t.mu.Unlock()
-
-	if t.shell != nil {
-		_ = t.shell.Close()
-	} else {
-		t.cmd.Process.Kill()
-		t.cmd.Wait()
-	}
 }
 
 // HandleTerminal handles WebSocket connections for a task terminal.
@@ -695,9 +420,115 @@ func (tm *TerminalManager) handleTerminalWSWithSetup(w http.ResponseWriter, r *h
 
 		switch msg.Type {
 		case "input":
-			session.ptmx.Write([]byte(msg.Data))
+			// A write that fails is a keystroke the shell never saw, which the browser cannot tell
+			// from a shell that ignored it. The read loop reports the shell's own exit; this is the
+			// only place the other direction can fail quietly.
+			if _, err := session.ptmx.Write([]byte(msg.Data)); err != nil {
+				logging.For(logging.Terminal).Warnf("terminal input for %s dropped: %v", sessionKey, err)
+			}
 		case "resize":
 			session.handleResize(conn, clampDim(msg.Rows), clampDim(msg.Cols))
 		}
 	}
+}
+
+// close kills the PTY and releases the session's clients.
+func (t *taskTerminal) close() {
+	t.mu.Lock()
+	for c := range t.conns {
+		_ = c.Close(websocket.StatusNormalClosure, "closed")
+	}
+	// Dropping the clients here keeps the read loop's own exit path from announcing connections that
+	// are already hung up.
+	clear(t.conns)
+	clear(t.connSizes)
+	t.closed = true
+	// The fd goes away under the lock that guards the resize ioctls, so a client leaving at this
+	// moment cannot size a PTY that is gone. The sandbox path closes it again through shell.Close,
+	// which an os.File answers as already closed.
+	if t.ptmx != nil {
+		_ = t.ptmx.Close()
+	}
+	t.mu.Unlock()
+
+	if t.shell != nil {
+		_ = t.shell.Close()
+	} else if t.cmd != nil && t.cmd.Process != nil {
+		// The host shell is this process's own child, so a kill that fails leaves a shell alive on
+		// the operator's machine. The leftover is reported by name, as the sandbox path reports its own.
+		if err := t.cmd.Process.Kill(); err != nil {
+			logging.For(logging.Terminal).Warnf("host shell pid %d survived the session close: %v", t.cmd.Process.Pid, err)
+		}
+		if err := t.cmd.Wait(); err != nil && t.cmd.ProcessState == nil {
+			logging.For(logging.Terminal).Warnf("host shell pid %d was never reaped: %v", t.cmd.Process.Pid, err)
+		}
+	}
+}
+
+// readLoop reads from the PTY, buffers every output frame, and broadcasts to connected clients. When the
+// shell process exits it sends a "closed" message to every client and cleans up.
+func (t *taskTerminal) readLoop() {
+	buf := make([]byte, 32768)
+	for {
+		n, err := t.ptmx.Read(buf)
+		if err != nil {
+			// The shell process exited.
+			closedMsg := termClosedMessage()
+			t.mu.Lock()
+			conns := make([]*websocket.Conn, 0, len(t.conns))
+			for c := range t.conns {
+				conns = append(conns, c)
+			}
+			t.closed = true
+			t.mu.Unlock()
+
+			ctx := context.Background()
+			for _, c := range conns {
+				_ = httputil.WriteText(ctx, c, closedMsg, httputil.WriteTimeout)
+				// A close frame that cannot be written is the peer already being gone, which is the
+				// state this loop is announcing.
+				_ = c.Close(websocket.StatusNormalClosure, "shell exited")
+			}
+			logging.For(logging.Terminal).Infof("shell exited, notified %d client(s)", len(conns))
+			if t.onExit != nil {
+				t.onExit()
+			}
+			return
+		}
+		data := types.TerminalMessage{Type: "output", Data: string(buf[:n])}
+		encoded, _ := json.Marshal(data)
+
+		t.mu.Lock()
+		t.buf = append(t.buf, encoded)
+		if len(t.buf) > terminalBufferSize {
+			t.buf = t.buf[len(t.buf)-terminalBufferSize:]
+		}
+		conns := make([]*websocket.Conn, 0, len(t.conns))
+		for c := range t.conns {
+			conns = append(conns, c)
+		}
+		t.mu.Unlock()
+
+		if len(conns) > 0 {
+			ctx := context.Background()
+			for _, c := range conns {
+				if err := httputil.WriteText(ctx, c, encoded, httputil.WriteTimeout); err != nil {
+					// The write deadline closed that connection. Retire it: this loop is the only
+					// thing draining the PTY.
+					t.removeConnSize(c)
+				}
+			}
+		}
+	}
+}
+
+// hostShellEnv is the environment of a host terminal — the one terminal outside a container, for a
+// project with sandboxing disabled. DANGER_ZONE=1 also means "this is the operator's own shell", so that
+// shell gets the operator's environment, credentials included. Without the flag it gets SafeAgentEnv,
+// because a project row is not a grant of MIKE_ENCRYPTION_KEY to a shell.
+func hostShellEnv(dz sandbox.DangerZone) []string {
+	if dz.Allows() {
+		return append(os.Environ(), "TERM=xterm-256color")
+	}
+	return agent.SafeAgentEnv("TERM=xterm-256color")
 }

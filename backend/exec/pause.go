@@ -1,9 +1,11 @@
 package exec
 
 import (
-	"mike/backend/types"
-	"mike/pkg/logging"
 	"slices"
+
+	"mike/backend/types"
+
+	"mike/pkg/logging"
 )
 
 // A pause is stored on rows: paused on a task stops it and all descendants. The scheduler reads these

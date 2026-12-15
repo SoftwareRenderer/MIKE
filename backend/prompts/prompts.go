@@ -15,30 +15,33 @@ import (
 	"mike/backend/fsutil"
 )
 
-// PromptData holds the variables passed to system prompt templates.
+// PromptData holds the variables passed to system prompt templates. text/template selects these by
+// name, so a field no Go file reads is still live when a template asks for it — prompts/base.tmpl and
+// every translation pack's copy of it are the readers named below. The one exception is Locale, which
+// overlay_test.go keeps unread.
 type PromptData struct {
 	WorktreePath string
 	CurrentDate  string // e.g. "2025-07-08"
-	PlanMode     bool
-	ExploreMode  bool
+	PlanMode     bool   // base.tmpl's gate on the plan-mode sub-template
+	ExploreMode  bool   // base.tmpl's gate on the explore-mode sub-template
 	Tools        []ToolInfo
 	AgentsMd     string  // contents of AGENTS.md from worktree root, empty if not found
-	Skills       []Skill // discovered skills with name, description, and location
-	Summary      string  // prior conversation summary
-	Locale       string  `json:"-"`
+	Skills       []Skill // base.tmpl's skill list: name, description, and location
+	Summary      string  // base.tmpl's prior conversation summary
+	Locale       string  `json:"-"` // which overlay pack rendered; no template reads it
 }
 
 // ToolInfo holds the name and description of a tool for rendering in prompts.
 type ToolInfo struct {
-	Name        string
-	Description string
+	Name        string // base.tmpl's tool heading
+	Description string // base.tmpl's tool line
 }
 
 // Skill holds the metadata of a discovered skill for rendering in prompts.
 type Skill struct {
-	Name        string // skill name from frontmatter
-	Description string // skill description from frontmatter
-	Location    string // path to the SKILL.md file
+	Name        string // skill name from frontmatter; base.tmpl's heading
+	Description string // skill description from frontmatter; base.tmpl's line
+	Location    string // the path base.tmpl tells the agent to open
 }
 
 // ProjectSkillsSubdir is the project directory's skill packages, used by both the prompt's scan and
@@ -291,13 +294,14 @@ func RenderSystemPrompt(data PromptData) (string, error) {
 	return renderSet(names, "base.tmpl", data)
 }
 
-// MergeConflictData holds the variables for the merge conflict resolution prompt.
+// MergeConflictData holds the variables for the merge conflict resolution prompt. merge_conflict.tmpl
+// selects each of these by name.
 type MergeConflictData struct {
 	TaskBranch      string
 	TargetBranch    string
-	ReviewContext   string // what each request_review reported; when empty the two fields below are used instead
-	TaskTitle       string
-	TaskDescription string
+	ReviewContext   string   // what each request_review reported; when empty the two fields below are used instead
+	TaskTitle       string   // merge_conflict.tmpl's task line
+	TaskDescription string   // merge_conflict.tmpl's description line, used when ReviewContext is empty
 	ConflictedFiles []string // list of conflicted file paths
 }
 
@@ -309,11 +313,12 @@ func RenderMergeConflictPrompt(data MergeConflictData) (string, error) {
 	return render("merge_conflict.tmpl", data)
 }
 
-// SummarizeData holds the variables for the context summarization prompt.
+// SummarizeData holds the variables for the context summarization prompt. summarize.tmpl and
+// summarize_user.tmpl select these by name.
 type SummarizeData struct {
-	ChatHistory     string // formatted conversation history
+	ChatHistory     string // summarize_user.tmpl's <chat_history>
 	PreviousSummary string // summary from a prior summarization, empty if first
-	Interrupted     bool   // the run was cut off by the context limit, not summarized on request
+	Interrupted     bool   // summarize_user.tmpl's switch to the cut-off instructions
 }
 
 // RenderSummarizePrompt renders the context summarization prompt pair: the
@@ -323,11 +328,12 @@ func RenderSummarizePrompt(data SummarizeData) (string, string, error) {
 	return renderPair("summarize.tmpl", "summarize_user.tmpl", data)
 }
 
-// AnswerQuestionData is the input for the automated answer prompt.
+// AnswerQuestionData is the input for the automated answer prompt. answer_question.tmpl and
+// answer_question_user.tmpl select these by name.
 type AnswerQuestionData struct {
-	ParentTitle  string   // parent task title
-	ParentPrompt string   // parent task description/prompt (the context to answer from)
-	Questions    []string // all questions asked in this turn, in order
+	ParentTitle  string   // answer_question.tmpl's title line
+	ParentPrompt string   // answer_question.tmpl's context block
+	Questions    []string // answer_question_user.tmpl's numbered list, in the order asked
 }
 
 // RenderAnswerQuestionPrompt renders the automated answer prompt pair: the
@@ -339,8 +345,9 @@ func RenderAnswerQuestionPrompt(data AnswerQuestionData) (string, string, error)
 }
 
 // CommitMessageData is the input for the commit-message prompt.
+// CommitMessageData is the input for the commit-message prompt.
 type CommitMessageData struct {
-	Conversation string // the turns the message is written from, already rendered as text
+	Conversation string // commit_message_user.tmpl's transcript, already rendered as text
 }
 
 // RenderCommitMessagePrompt renders the commit-message prompt pair: the system prompt (what a message

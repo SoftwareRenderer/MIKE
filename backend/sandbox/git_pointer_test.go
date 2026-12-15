@@ -101,15 +101,6 @@ func TestGitPointerMountArgsPinsWhenProjectHasNoGitDir(t *testing.T) {
 	}
 }
 
-// taskWorktreeDir is the fixture every task-container test needs, because `Create` refuses a task
-// worktree with no git pointer. A bare `t.TempDir()` is not the shape of one.
-func taskWorktreeDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	writePointer(t, dir, "gitdir: /worktrees/admin/task\n")
-	return dir
-}
-
 // writeSubmodule makes worktreePath hold a populated submodule at subPath, its gitdir under the project's
 // shared store.
 func writeSubmodule(t *testing.T, worktreePath, gitDir, subPath string) {

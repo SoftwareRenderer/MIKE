@@ -1,6 +1,4 @@
-package main
-
-// i18nparity verifies that a locale message+prompt pack is a complete, faithful mirror of the
+// Command i18nparity verifies that a locale message+prompt pack is a complete, faithful mirror of the
 // English contract before it is ever installed.
 //
 // It exists because both failure modes of a translation pack are silent. A missing key falls back
@@ -16,6 +14,7 @@ package main
 //	go run ./scripts/i18nparity                       # en.ts <-> ../MIKE-extensions/i18n/zh
 //	go run ./scripts/i18nparity --pack ../MIKE-extensions/i18n/fr
 //	go run ./scripts/i18nparity --strict              # warnings fail too
+package main
 
 import (
 	"encoding/json/v2"
@@ -185,7 +184,7 @@ func Run(o Options, f *Findings) (inputsMissing bool, cs CatalogStats, ps Prompt
 	}
 
 	if o.Registry != "" && manifest != nil {
-		CheckRegistry(o.Registry, extType, packName, manifest.Version, o.Pack, f)
+		checkRegistry(o.Registry, extType, packName, manifest.Version, o.Pack, f)
 	}
 	return false, cs, ps
 }
@@ -549,9 +548,9 @@ func ComparePromptSets(en, pack *TmplSet, f *Findings, maxList int) PromptStats 
 	return PromptStats{ENFiles: len(en.Files), PackFiles: len(pack.Files), ENDefines: len(enDefs), PackDefines: len(packDefs)}
 }
 
-// CheckRegistry confirms the pack is published through the generated registry and not hand-inserted
+// checkRegistry confirms the pack is published through the generated registry and not hand-inserted
 // into it, which is the rule scripts/gen-registry.py exists to enforce.
-func CheckRegistry(path, extType, name, version, pack string, f *Findings) {
+func checkRegistry(path, extType, name, version, pack string, f *Findings) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		f.Warnf("registry: %v", err)

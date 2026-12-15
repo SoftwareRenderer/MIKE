@@ -12,6 +12,8 @@ import (
 
 // This file alone reads a tool's request templates and answer shape, so offering and running match.
 
+// FilledRequest is one contributed tool's call, resolved against the extension's configuration: the
+// origin it is granted, plus the manifest's path and parameters.
 type FilledRequest struct {
 	Method string
 	// The configured origin plus the extension's path; for a GET the parameters are already in it.
@@ -155,7 +157,7 @@ func configString(v any) (string, bool) {
 		}
 		return strconv.FormatFloat(typed, 'f', -1, 64), true
 	default:
-		return fmt.Sprintf("%v", v), true
+		return fmt.Sprint(v), true
 	}
 }
 
@@ -166,6 +168,7 @@ func (r ToolResponse) RenderAnswer(body []byte, isJSON bool) (string, error) {
 	}
 	var doc any
 	if err := json.Unmarshal(body, &doc); err != nil {
+		// The sentence is the product here: no caller unwraps a tool's rendering failure.
 		return "", fmt.Errorf("the upstream's JSON does not parse: %v", err)
 	}
 	found := lookupPath(doc, r.Results)
@@ -305,7 +308,7 @@ func flattenText(v any) string {
 		}
 		return strings.Join(parts, " · ")
 	default:
-		return oneLine(fmt.Sprintf("%v", v))
+		return oneLine(fmt.Sprint(v))
 	}
 }
 

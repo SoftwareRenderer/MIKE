@@ -1,13 +1,13 @@
 package git
 
-// TaskDiffBaseline names the ref a task's diff is computed against. Each case here is one link in that chain.
-
 import (
 	"testing"
 
 	"mike/backend/store"
 	"mike/backend/types"
 )
+
+// TaskDiffBaseline names the ref a task's diff is computed against. Each case here is one link in that chain.
 
 type diffBaselineEnv struct {
 	repoDir    string
@@ -305,5 +305,15 @@ func TestResolveTaskBaselineKeepsOnlyAMeaningfulRecordedBase(t *testing.T) {
 	noBranch := &types.Task{BaseRef: "explore/idea"}
 	if got := wm.resolveTaskBaseline(repoDir, mainBranch, noBranch); got != "explore/idea" {
 		t.Errorf("no-branch baseline = %q, want pass-through %q", got, "explore/idea")
+	}
+}
+
+func TestResolveDiffBaseline_RejectsFatalBaseRef(t *testing.T) {
+	_, taskID, _, _, wm := setupTestRepo(t)
+
+	// A "fatal:" baseRef should be treated as empty
+	result := wm.resolveDiffBaseline(taskID, "fatal: Needed a single revision", "task/test-task", "")
+	if result != "" {
+		t.Errorf("expected empty string for fatal baseRef, got %q", result)
 	}
 }

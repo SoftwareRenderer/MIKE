@@ -8,8 +8,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"strconv"
@@ -20,6 +18,7 @@ import (
 
 	"mike/backend/agent"
 	"mike/backend/config"
+	"mike/backend/errs"
 	"mike/backend/extensions"
 	"mike/backend/git"
 	"mike/backend/llama"
@@ -33,7 +32,6 @@ import (
 	"mike/backend/stream"
 	"mike/backend/types"
 
-	"mike/backend/errs"
 	"mike/pkg/keylock"
 	"mike/pkg/logging"
 )
@@ -139,16 +137,6 @@ func (te *TaskExecutor) resumeProvenance(taskID string) bool {
 	return err == nil && task.Autostarted
 }
 
-// newLlamaClient builds a llama client carrying the extension adapter, the provider's silence policy
-// and the model's sampler overrides.
-func (te *TaskExecutor) newLlamaClient(serverURL, modelName, reasoningEffort, apiKey string, silence *streamSilenceWatcher) *llama.LlamaClient {
-	client := llama.NewLlamaClient(serverURL, modelName, reasoningEffort, apiKey)
-	client.SetAdapter(te.llmAdapter)
-	client.SetSilencePolicy(te.configStore.GetProviderStreamIdle(serverURL), silence.onWait())
-	client.SetSampling(te.configStore.GetModelSampling(modelName, serverURL))
-	return client
-}
-
 // executionState holds the state of one running task. Locking:
 //
 //   - sandboxMu: guards the sandbox callbacks and config. It is a leaf lock — taken under
@@ -156,7 +144,10 @@ func (te *TaskExecutor) newLlamaClient(serverURL, modelName, reasoningEffort, ap
 //     setSandbox().
 //   - activeSummarize.mu: guards the in-flight summarize request.
 //   - taskMu (TaskExecutor): guards every other field and the tasks map.
-//   - Immutable fields: ctx, cancel and the channels need no lock.
+//   - Immutable fields: ctx, cancel and the channels need no lock. ctx is one run's lifetime, and
+//     cancel is the handle a stop reaches the running loop through; prepareTaskExecution makes the pair
+//     once per run, so ctx also identifies it — releasePrepared compares it to tell its own run from a
+//     newer one on the same task.
 type executionState struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -204,23 +195,6 @@ type executionState struct {
 	done chan struct{}
 	// finished is the last thing the executor defer closes.
 	finished chan struct{}
-}
-
-// releasePrepared gives back a task prepared for execution that will never run: the context is
-// cancelled, the executor entry goes, and the exit channel closes. Cancelling alone leaves the row
-// reading as running, because an entry is what a run is, and leaves anyone already waiting on finished
-// to sleep the whole exit grace for a write that will never arrive.
-func (te *TaskExecutor) releasePrepared(setup *taskExecSetup) {
-	if setup == nil {
-		return
-	}
-	setup.cancel()
-	te.taskMu.Lock()
-	if state, ok := te.tasks[setup.task.ID]; ok && state.ctx == setup.ctx {
-		delete(te.tasks, setup.task.ID)
-	}
-	te.taskMu.Unlock()
-	setup.finish()
 }
 
 // sandboxState is a consistent snapshot of the sandbox fields of an executionState. Setup, an
@@ -288,58 +262,6 @@ func (st *executionState) sandboxLocked() sandboxState {
 	}
 }
 
-// LSPDiagnosticPosition is one point of a diagnostic's range, in the LSP wire
-// shape (line and character, both 0-based) the language server publishes.
-type LSPDiagnosticPosition struct {
-	Line      int `json:"line"`
-	Character int `json:"character"`
-}
-
-// LSPDiagnosticRange is the span a diagnostic covers, in the same wire shape.
-type LSPDiagnosticRange struct {
-	Start LSPDiagnosticPosition `json:"start"`
-	End   LSPDiagnosticPosition `json:"end"`
-}
-
-// LSPRelatedInformation is one related location attached to a diagnostic, in the same wire shape.
-type LSPRelatedInformation struct {
-	Location struct {
-		URI   string             `json:"uri"`
-		Range LSPDiagnosticRange `json:"range"`
-	} `json:"location"`
-	Message string `json:"message"`
-}
-
-// LSPDiagnostic is one diagnostic as the language server publishes it, in the LSP wire shape.
-type LSPDiagnostic struct {
-	Range              LSPDiagnosticRange      `json:"range"`
-	Message            string                  `json:"message"`
-	Severity           int                     `json:"severity"`
-	Source             string                  `json:"source"`
-	Code               any                     `json:"code"`
-	RelatedInformation []LSPRelatedInformation `json:"relatedInformation"`
-}
-
-// modelConfig holds the model and provider an executor uses, which a running turn may change.
-type modelConfig struct {
-	mu        sync.Mutex
-	serverURL string
-	modelName string
-}
-
-func (mc *modelConfig) get() (string, string) {
-	mc.mu.Lock()
-	defer mc.mu.Unlock()
-	return mc.serverURL, mc.modelName
-}
-
-func (mc *modelConfig) set(serverURL, modelName string) {
-	mc.mu.Lock()
-	defer mc.mu.Unlock()
-	mc.serverURL = serverURL
-	mc.modelName = modelName
-}
-
 // Deps is everything a TaskExecutor needs from the rest of the server. AppStreamMgr is required —
 // every task reports over it — and the rest may be nil: an executor with no sandbox, no LSP manager
 // or no agent registry answers "not available" instead of starting one.
@@ -356,9 +278,6 @@ type Deps struct {
 	// MCP is the registered-server registry: what a project may offer, and which server runs a name.
 	// Nil means no MCP support was wired, which offers nothing and dispatches nothing.
 	MCP *mcp.Registry
-	// LLMBackoff decides how long a failed stream waits before its next attempt. Nil is the
-	// production ladder.
-	LLMBackoff func(attempt int, err error) time.Duration
 	// RewindConversation deletes one message and every row after it in its thread, undoing what that
 	// implies for the pinned snapshots, the fork threads and the worktree — steps that belong to the
 	// server's "delete message" path alone. Nil means nothing can rewind, so the loop breaker never fires.
@@ -368,8 +287,6 @@ type Deps struct {
 	AllowPrivateSubmoduleHosts bool
 	// Secrets opens the project credential a draft pull request spends. Nil opens no draft.
 	Secrets *store.ProjectSecrets
-	// OpenPullRequest opens the draft a push-mode project asked for. Nil is the GitHub API call.
-	OpenPullRequest PullRequestOpener
 	// FileSizeLimitBytes bounds one uploaded file. Zero is "not given", not "unlimited":
 	// NewTaskExecutor falls to the default ceiling.
 	FileSizeLimitBytes int64
@@ -378,10 +295,6 @@ type Deps struct {
 // NewTaskExecutor wires an executor and the collaborators split out of it. Every TaskExecutor in
 // the repo, tests included, is built here: the worktree lock's slow-wait report is configured here.
 func NewTaskExecutor(deps Deps) *TaskExecutor {
-	llmBackoff := deps.LLMBackoff
-	if llmBackoff == nil {
-		llmBackoff = backoffFor
-	}
 	// Normalize a nil concrete value to a nil interface, so the te.lspMgr == nil guards hold.
 	var lspMgrI lspManager
 	if deps.LSPMgr != nil {
@@ -397,11 +310,6 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 	if fileSizeLimitBytes <= 0 {
 		fileSizeLimitBytes = startup.DefaultFileSizeLimitBytes
 	}
-	// githubPullRequests answers when nobody injected an opener.
-	openPR := deps.OpenPullRequest
-	if openPR == nil {
-		openPR = githubPullRequests{}
-	}
 	te := &TaskExecutor{
 		store:              deps.Store,
 		configStore:        deps.ConfigStore,
@@ -415,11 +323,11 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 		mcpReg:             deps.MCP,
 		commitQueue:        deps.CommitQueue,
 		fileSizeLimitBytes: fileSizeLimitBytes,
-		llmBackoff:         llmBackoff,
+		llmBackoff:         backoffFor,
 		rewindConversation: deps.RewindConversation,
 		submoduleFetch:     git.SubmoduleFetch{AllowPrivateHosts: deps.AllowPrivateSubmoduleHosts},
 		secrets:            deps.Secrets,
-		openPR:             openPR,
+		openPR:             githubPullRequests{},
 		gate:               NewConcurrencyGate(),
 		taskGate:           NewConcurrencyGate(),
 		memGate:            &MemoryGate{},
@@ -509,31 +417,6 @@ func (te *TaskExecutor) RunWithGate(ctx context.Context, serverURL string, fn fu
 	}
 	defer te.gate.Release(serverURL)
 	return fn()
-}
-
-// ChatCompletionOpts carries optional parameters for ChatCompletion.
-type ChatCompletionOpts struct {
-	MaxTokens       *int   // MaxTokens caps the response. nil = server default (no cap).
-	ReasoningEffort string // effort override; "" = "off" (no provider lookup)
-}
-
-// utilityTarget resolves the configured Utility provider and model, falling back to the task's own
-// values when unset. ok reports whether the Utility pair was used.
-func (te *TaskExecutor) utilityTarget(task *types.Task) (serverURL, model string, ok bool) {
-	providerName, utilModel := te.configStore.GetUtility()
-	if providerName != "" {
-		if p := te.configStore.ResolveProvider(providerName); p != nil {
-			return p.URL, utilModel, true
-		}
-	}
-	return task.LlamaServerURL, task.ModelName, false
-}
-
-// ResolveUtilityTarget returns the URL and model for utility-type LLM calls, routed through the Utility
-// provider and model with the task's own pair as fallback.
-func (te *TaskExecutor) ResolveUtilityTarget(task *types.Task) (serverURL, model string) {
-	serverURL, model, _ = te.utilityTarget(task)
-	return serverURL, model
 }
 
 // automatedAnswers answers an auto-started subtask's questions in one LLM call using the parent's prompt
@@ -665,471 +548,6 @@ func splitNumberedAnswers(response string, n int) ([]string, error) {
 	return segments[:n], nil
 }
 
-// ChatCompletion sends one non-streaming chat request through the concurrency gate.
-func (te *TaskExecutor) ChatCompletion(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, opts *ChatCompletionOpts) (*types.ChatUsage, string, error) {
-	reasoningEffort := "off"
-	var llamaOpts *llama.ChatCompletionOptions
-	if opts != nil {
-		if opts.ReasoningEffort != "" {
-			reasoningEffort = opts.ReasoningEffort
-		}
-		llamaOpts = &llama.ChatCompletionOptions{
-			MaxTokens: opts.MaxTokens,
-		}
-	}
-	apiKey := te.configStore.GetProviderAPIKey(serverURL)
-	client := te.newLlamaClient(serverURL, modelName, reasoningEffort, apiKey, nil)
-	var usage *types.ChatUsage
-	var text string
-	err := te.RunWithGate(ctx, serverURL, func() error {
-		var err error
-		usage, text, err = client.ChatCompletion(ctx, messages, llamaOpts)
-		return err
-	})
-	return usage, text, err
-}
-
-// StreamCompletion sends one streaming chat request through the concurrency gate. The caller passes
-// messages and receives tokens through the callback; queue management stays out of view. It uses the same
-// provider concurrency limits as ChatCompletion.
-func (te *TaskExecutor) StreamCompletion(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, cb types.StreamCallback, onProgress types.PromptProgressCallback) (*types.ChatUsage, error) {
-	apiKey := te.configStore.GetProviderAPIKey(serverURL)
-	client := te.newLlamaClient(serverURL, modelName, "off", apiKey, nil)
-	var usage *types.ChatUsage
-	err := te.RunWithGate(ctx, serverURL, func() error {
-		var err error
-		// onUsage nil: the only caller streams tokens and ignores usage.
-		usage, err = client.ChatStream(ctx, messages, nil, cb, onProgress, nil)
-		return err
-	})
-	return usage, err
-}
-
-// -- Subtask auto-start methods --
-
-// ChildrenAllDone reports whether every child in the slice has the "done" status. An empty slice, which
-// means no children, counts as done.
-func ChildrenAllDone(children []types.Task) bool {
-	for i := range children {
-		if children[i].Status != types.StatusDone {
-			return false
-		}
-	}
-	return true
-}
-
-// AllChildrenDone reports whether the task's direct children are all done; ChildrenAllDone gives the
-// rule, including that no children counts as done.
-func (te *TaskExecutor) AllChildrenDone(taskID string) (bool, error) {
-	children, err := te.store.GetChildren(taskID)
-	if err != nil {
-		return false, err
-	}
-	return ChildrenAllDone(children), nil
-}
-
-// IsStartableNow reports whether the task can run its own execution now: a startable board state and all
-// children done.
-func (te *TaskExecutor) IsStartableNow(t types.Task) bool {
-	if !isIncompleteForStart(t) {
-		return false
-	}
-	done, err := te.AllChildrenDone(t.ID)
-	return err == nil && done
-}
-
-// startableSubtask is a task able to run and the depth it was found at.
-type startableSubtask struct {
-	task  types.Task
-	depth int
-}
-
-// startableSubtasks collects the tasks able to run now: a startable board state and all children done. A
-// task with unfinished children is descended into instead of collected, so no member is an ancestor of
-// another and starting the set cannot put a parent beside its own child.
-func (te *TaskExecutor) startableSubtasks(tasks []types.Task) []startableSubtask {
-	var found []startableSubtask
-	var walk func(tasks []types.Task, depth int)
-	walk = func(tasks []types.Task, depth int) {
-		for _, t := range tasks {
-			if !isIncompleteForStart(t) {
-				// Not startable (review, failed, done) — its subtree contributes nothing.
-				continue
-			}
-			children, err := te.store.GetChildren(t.ID)
-			if err != nil || len(children) == 0 {
-				// A leaf, or children that cannot be read — startable as it stands.
-				found = append(found, startableSubtask{t, depth})
-				continue
-			}
-			if ChildrenAllDone(children) {
-				found = append(found, startableSubtask{t, depth})
-				continue
-			}
-			walk(children, depth+1)
-		}
-	}
-	walk(tasks, 1)
-	return found
-}
-
-// FindStartableSubtasks returns every startable descendant at any depth: a task once its children are
-// done, otherwise the ready tasks inside it.
-func (te *TaskExecutor) FindStartableSubtasks(tasks []types.Task) []types.Task {
-	found := te.startableSubtasks(tasks)
-	out := make([]types.Task, 0, len(found))
-	for _, s := range found {
-		out = append(out, s.task)
-	}
-	return out
-}
-
-// FindDeepestStartableSubtasks returns the startable subtasks at the deepest level, so a shallower
-// sibling waits while a deeper branch still has work.
-func (te *TaskExecutor) FindDeepestStartableSubtasks(tasks []types.Task) []types.Task {
-	found := te.startableSubtasks(tasks)
-	if len(found) == 0 {
-		return nil
-	}
-	maxDepth := 0
-	for _, s := range found {
-		if s.depth > maxDepth {
-			maxDepth = s.depth
-		}
-	}
-	var deepest []types.Task
-	for _, s := range found {
-		if s.depth == maxDepth {
-			deepest = append(deepest, s.task)
-		}
-	}
-	return deepest
-}
-
-// isIncompleteForStart reports whether a task sits in a startable board state: backlog, or in_progress
-// and not running, failed or paused — a paused row waits for the start that answers it (pause.go). Board
-// state only. An unstartable row contributes no descendants, so a paused branch never enters the set.
-func isIncompleteForStart(t types.Task) bool {
-	if t.Status == types.StatusBacklog {
-		return true
-	}
-	if t.Status == types.StatusInProgress {
-		switch t.ExecutionState {
-		case types.ExecStateRunning, types.ExecStateFailed, types.ExecStatePaused:
-			return false
-		}
-		return true
-	}
-	return false
-}
-
-// SelectSubtaskToStart picks the subtask to start: the sole deepest startable one, or the LLM's choice
-// when several tie, with the first as the fallback when the LLM call fails. It returns the empty string
-// when none is startable.
-//
-// It does not honour the "run subtasks in parallel" setting; a start path that honours it uses
-// StartReadySubtasks or subtasksToStart.
-func (te *TaskExecutor) SelectSubtaskToStart(parent *types.Task, subtasks []types.Task) string {
-	deepest := te.FindDeepestStartableSubtasks(subtasks)
-	if len(deepest) == 0 {
-		return ""
-	}
-	if len(deepest) == 1 {
-		return deepest[0].ID
-	}
-
-	// Several deepest subtasks — the LLM picks one.
-	var subtaskParts []string
-	for i, s := range deepest {
-		promptPreview := types.ClipMark(s.Prompt, 300, "...")
-		subtaskParts = append(subtaskParts, fmt.Sprintf("Subtask %d (ID: %s):\n  Title: %s\n  Description: %s",
-			i+1, s.ID, s.Title, promptPreview))
-	}
-
-	promptPreview := types.Clip(parent.Prompt, 500)
-	prompt := fmt.Sprintf(`You are a task scheduler. Given a parent task and its deepest-level incomplete subtasks, select the ONE subtask that should be started first. Consider dependencies, complexity, and logical ordering.
-
-Parent task:
-  Title: %s
-  Description: %s
-
-Incomplete subtasks (deepest level):
-%s
-
-Return ONLY the subtask ID (e.g. "frost-amber-quartz"), nothing else.`,
-		parent.Title, promptPreview, strings.Join(subtaskParts, "\n\n"))
-
-	serverURL := parent.LlamaServerURL
-	modelName := parent.ModelName
-	if serverURL == "" || modelName == "" {
-		logging.For(logging.Exec).With(logging.TaskID, parent.ID).Infof("no LLM config, using fallback")
-		return deepest[0].ID
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	messages := []types.ChatMessage{
-		{Role: "system", Content: "You are a task scheduler. Return only a task ID."},
-		{Role: "user", Content: prompt},
-	}
-
-	usage, response, err := te.ChatCompletion(ctx, serverURL, modelName, messages, nil)
-	// The pick is the parent's decision, so the call is charged to the parent.
-	te.PriceCall(parent.ID, serverURL, modelName, usage)
-	if err != nil {
-		logging.For(logging.Exec).With(logging.TaskID, parent.ID).Warnf("LLM call failed: %v, using fallback", err)
-		return deepest[0].ID
-	}
-
-	selectedID := strings.TrimSpace(response)
-	// Check the returned ID against the deepest subtasks.
-	for _, s := range deepest {
-		if s.ID == selectedID {
-			logging.For(logging.Exec).With(logging.TaskID, parent.ID).Infof("LLM selected subtask %s", selectedID)
-			return selectedID
-		}
-	}
-
-	logging.For(logging.Exec).With(logging.TaskID, parent.ID).Warnf("LLM returned invalid ID %q, using fallback", selectedID)
-	return deepest[0].ID
-}
-
-// StartSubtask starts the executor for one subtask, inheriting the parent's LLM config and ensuring the
-// parent's branch. It does not move the parent or its siblings — the caller places the chain.
-// autostarted is true when the subtask runs on its parent's behalf, with no human present to answer
-// ask_question, and false when a user started this task and is waiting on it.
-func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, autostarted bool) error {
-	subtask, err := te.store.GetTaskByID(subtaskID)
-	if err != nil {
-		return fmt.Errorf("get subtask: %w", err)
-	}
-	if subtask.ParentTaskID == "" {
-		return fmt.Errorf("task has no parent")
-	}
-
-	parent, err := te.store.GetTaskByID(subtask.ParentTaskID)
-	if err != nil {
-		return fmt.Errorf("get parent: %w", err)
-	}
-
-	// A subtask made by plan-mode decomposition may carry no model settings, so it inherits the
-	// parent's.
-	if subtask.LlamaServerURL == "" && parent.LlamaServerURL != "" {
-		subtask.LlamaServerURL = parent.LlamaServerURL
-	}
-	if subtask.ModelName == "" && parent.ModelName != "" {
-		subtask.ModelName = parent.ModelName
-	}
-	if subtask.LlamaServerURL != "" || subtask.ModelName != "" {
-		if err := te.storeTask(subtask, projectID); err != nil {
-			return fmt.Errorf("update subtask model config: %w", err)
-		}
-	}
-
-	// The parent needs a branch to act as the subtask's merge target. This does not change the
-	// parent's status — it stays in its current column.
-	if parent.Branch == "" {
-		if err := te.merge.EnsureParentBranch(projectID, parent); err != nil {
-			return fmt.Errorf("ensure parent branch: %w", err)
-		}
-		parent, _ = te.store.GetTaskByID(subtask.ParentTaskID)
-		te.appStreamMgr.BroadcastTaskUpdated(projectID, parent)
-	} else {
-		// The stored branch may be stale, for example set before collision resolution, so sync it to
-		// the branch the worktree actually holds.
-		if parentWtPath, wtErr := te.worktreeMgr.WorktreePath(parent.ID); wtErr == nil {
-			if _, statErr := os.Stat(parentWtPath); statErr == nil {
-				if actualBranch, gitErr := te.worktreeMgr.GitRunInDirOutput(parentWtPath, "rev-parse", "--abbrev-ref", "HEAD"); gitErr == nil {
-					actualBranch = strings.TrimSpace(actualBranch)
-					if actualBranch != "" && actualBranch != parent.Branch {
-						parent.Branch = actualBranch
-						parent.UpdatedAt = time.Now().UTC()
-						_ = te.storeTask(parent, projectID)
-						te.appStreamMgr.BroadcastTaskUpdated(projectID, parent)
-					}
-				}
-			}
-		}
-	}
-
-	te.appStreamMgr.BroadcastTaskUpdated(projectID, subtask)
-
-	return te.StartTask(projectID, subtaskID, autostarted)
-}
-
-// AutoStartNextSibling continues the autostart chain after a task finishes: it starts the subtasks
-// subtasksToStart picks under the parent, or the parent itself once all its children are done and it was
-// already in_progress. A child in review or failed halts that branch while the scheduler bubbles up to an
-// ancestor's other branches, and so does a paused parent.
-func (te *TaskExecutor) AutoStartNextSibling(projectID, finishedTaskID, parentTaskID string) error {
-	parent, err := te.store.GetTaskByID(parentTaskID)
-	if err != nil {
-		return fmt.Errorf("get parent task: %w", err)
-	}
-	// Only continue under an in_progress or backlog parent that has not completed.
-	if parent.Status != types.StatusInProgress && parent.Status != types.StatusBacklog {
-		return nil
-	}
-	if parent.ExecutionState == types.ExecStateCompleted {
-		return nil
-	}
-	// A paused parent is a branch someone stopped: nothing starts under it, and it is not autostarted
-	// once its children are done. Bubble up, because its siblings belong to another branch.
-	if parent.ExecutionState == types.ExecStatePaused {
-		return te.autoStartAncestorSiblings(projectID, parent, finishedTaskID)
-	}
-
-	children, err := te.store.GetChildren(parent.ID)
-	if err != nil {
-		return fmt.Errorf("get children: %w", err)
-	}
-
-	// Pending siblings (startable board state; the finished task excluded).
-	var pending []types.Task
-	for _, c := range children {
-		if c.ID == finishedTaskID {
-			continue
-		}
-		// Skip a sibling that already has a live executor (running, or queued as "Pending"
-		// in_progress+idle in parallel mode): restarting it would cancel its slot and drop its queue
-		// position. Sequential mode never pre-starts siblings, so the check answers false there.
-		if te.hasLiveExecutor(c.ID) {
-			continue
-		}
-		if isIncompleteForStart(c) {
-			pending = append(pending, c)
-		}
-	}
-
-	allDone := ChildrenAllDone(children)
-
-	if len(pending) > 0 {
-		// A Backlog parent was never started by the user, so no sibling autostart.
-		if parent.Status == types.StatusBacklog {
-			logging.For(logging.Startup).Infof("parent %s is in backlog, skipping sibling auto-start (%d pending siblings)", parentTaskID, len(pending))
-			return nil
-		}
-
-		ids := te.subtasksToStart(parent, pending)
-		if len(ids) == 0 {
-			// Nothing startable: the branch is blocked, for example by a child in review. Bubble up so
-			// the ancestor's other branches can progress.
-			return te.autoStartAncestorSiblings(projectID, parent, finishedTaskID)
-		}
-		_, err = te.startSubtasks(projectID, parent, ids, finishedTaskID)
-		return err
-	}
-
-	if allDone {
-		// All children are done: autostart the parent only if the user started it.
-		if parent.Status == types.StatusInProgress {
-			logging.For(logging.Startup).With(logging.TaskID, finishedTaskID).Infof("all children done, starting parent %s", parent.ID)
-			if err := te.StartTask(projectID, parent.ID, true); err != nil {
-				logging.For(logging.Startup).With(logging.TaskID, finishedTaskID).Warnf("failed to start parent %s: %v", parent.ID, err)
-			} else {
-				started, _ := te.store.GetTaskByID(parent.ID)
-				if started != nil {
-					te.appStreamMgr.BroadcastTaskUpdated(projectID, started)
-				}
-			}
-		} else {
-			logging.For(logging.Startup).With(logging.TaskID, finishedTaskID).Infof("all children done, parent %s in backlog — waiting for user to start", parent.ID)
-		}
-		return nil
-	}
-
-	return te.autoStartAncestorSiblings(projectID, parent, finishedTaskID)
-}
-
-// subtasksToStart makes the scheduling decision under a parent: every startable descendant at any depth
-// with "run subtasks in parallel", otherwise the single deepest pick. startSubtasks carries it out.
-func (te *TaskExecutor) subtasksToStart(parent *types.Task, subtasks []types.Task) []string {
-	if te.configStore.GetRunSiblingsParallel() {
-		startable := te.FindStartableSubtasks(subtasks)
-		ids := make([]string, 0, len(startable))
-		for _, s := range startable {
-			ids = append(ids, s.ID)
-		}
-		return ids
-	}
-	if id := te.SelectSubtaskToStart(parent, subtasks); id != "" {
-		return []string{id}
-	}
-	return nil
-}
-
-// StartReadySubtasks starts the subtasks ready under a parent and reports which ones started. No result
-// and no error means nothing is ready, which is not a failure: the caller decides whether the parent then
-// runs. Every caller asks for this branch to run, so a pause on it is cleared here first.
-func (te *TaskExecutor) StartReadySubtasks(projectID, parentID string) (started []string, firstErr error) {
-	te.resumeBranch(parentID)
-	parent, err := te.store.GetTaskByID(parentID)
-	if err != nil {
-		return nil, fmt.Errorf("get parent task: %w", err)
-	}
-	subtasks, err := te.store.GetChildren(parentID)
-	if err != nil {
-		return nil, fmt.Errorf("get children: %w", err)
-	}
-	return te.startSubtasks(projectID, parent, te.subtasksToStart(parent, subtasks), "")
-}
-
-// startSubtasks starts the chosen subtasks autostarted; a failed start does not stop the others. It skips
-// a task with a live executor: StartTask refuses only a running task, so restarting one queued for a slot
-// would leave two executors for one task, and only the second reachable by StopTask.
-func (te *TaskExecutor) startSubtasks(projectID string, parent *types.Task, ids []string, triggeredBy string) (started []string, firstErr error) {
-	for _, id := range ids {
-		if te.hasLiveExecutor(id) {
-			continue
-		}
-		// Read the row again: it may have moved since the schedule was built. prepareTaskExecution
-		// carries its own guard.
-		fresh, err := te.store.GetTaskByID(id)
-		if err != nil || !te.IsStartableNow(*fresh) {
-			logging.For(logging.Startup).With(logging.TaskID, id).Infof("no longer startable, skipping (parent=%s)", parent.ID)
-			continue
-		}
-		if err := te.StartSubtask(projectID, id, true); err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			logging.For(logging.Startup).With(logging.TaskID, id).Warnf("failed to start subtask (parent=%s): %v", parent.ID, err)
-			continue
-		}
-		started = append(started, id)
-	}
-
-	if len(started) == 0 {
-		return nil, firstErr
-	}
-	if triggeredBy != "" {
-		logging.For(logging.Startup).With(logging.TaskID, triggeredBy).Infof("finished, starting %d subtask(s) %v (parent=%s)", len(started), started, parent.ID)
-	} else {
-		logging.For(logging.Startup).With(logging.TaskID, parent.ID).Infof("starting %d subtask(s) %v", len(started), started)
-	}
-	return started, firstErr
-}
-
-// autoStartAncestorSiblings bubbles up one level so the waiting parent's sibling branches can progress.
-// The parent is passed as finishedTaskID to exclude it from its own sibling list. Bubbling stops at a
-// Backlog ancestor, which the user never started.
-func (te *TaskExecutor) autoStartAncestorSiblings(projectID string, parent *types.Task, finishedTaskID string) error {
-	if parent.ParentTaskID == "" {
-		return nil // root parent, no more levels
-	}
-	grandparent, err := te.store.GetTaskByID(parent.ParentTaskID)
-	if err != nil {
-		return nil
-	}
-	if grandparent.Status == types.StatusBacklog {
-		logging.For(logging.Startup).Infof("ancestor %s is in backlog, skipping auto-start", grandparent.ID)
-		return nil
-	}
-	logging.For(logging.Startup).With(logging.TaskID, finishedTaskID).Infof("parent %s starts nothing now, recursing up to %s", parent.ID, parent.ParentTaskID)
-	return te.AutoStartNextSibling(projectID, parent.ID, parent.ParentTaskID)
-}
-
 // InitTask creates the worktree and branch for a task without starting LLM execution, which enables the
 // terminal and the file explorer before the task is started. It is idempotent: calling it on an
 // already-initialized task changes nothing.
@@ -1205,224 +623,6 @@ func (te *TaskExecutor) pinBaselineAndWatch(projectID string, task *types.Task) 
 	}
 
 	te.appStreamMgr.WatchWorktree(task.ID, projectID)
-}
-
-// taskExecSetup holds the shared state prepared for task execution.
-type taskExecSetup struct {
-	task      *types.Task
-	project   *types.Project
-	projectID string
-	// cost is the run's price ledger, set by newLoopContext(). syncCost() writes this copy from it before a
-	// whole-row write.
-	cost           *sessionCostLedger
-	worktreePath   string
-	serverURL      string
-	modelName      string
-	ctx            context.Context
-	cancel         context.CancelFunc
-	userMsgChan    chan stream.UserMessage
-	msgWake        chan struct{}          // hints that userMsgChan grew; see executionState.msgWake
-	summarizeCh    chan *summarizeRequest // channel for manual summarization requests
-	initialContent string                 // user message content for lazy-start (empty for normal start)
-	regenerate     bool
-	provider       *modelConfig
-	sandboxEnabled bool
-	sandboxOpts    sandbox.SandboxOpts
-	done           chan struct{} // closed by executor defer; see executionState.done
-	finished       chan struct{} // closed after the executor's last DB write
-	finish         func()        // closes finished once, from whichever owner ends the ownership
-	// taskSlotURL is the provider URL whose running-task slot this execution holds ("" = none).
-	// LLM providers only; agent providers manage their own concurrency.
-	taskSlotURL string
-	// memAcquiredMB is the amount held in the MemoryGate by this execution (0 = not held).
-	// executeTask releases exactly this amount, so an estimate change mid-run cannot over-release.
-	memAcquiredMB int64
-}
-
-// projectName gives the project name used for prompt assembly. A nil project answers with the empty
-// string, which the unit-test setups rely on; only the sandboxed container cwd uses it.
-func (s *taskExecSetup) projectName() string {
-	if s.project == nil {
-		return ""
-	}
-	return s.project.Name
-}
-
-func (s *taskExecSetup) providerURL() string {
-	if s.provider != nil {
-		if url, _ := s.provider.get(); url != "" {
-			return url
-		}
-	}
-	return s.serverURL
-}
-
-// ErrTaskAlreadyRunning means another executor holds this task right now. It classifies as
-// errs.ErrConflict, which the transport maps to 409.
-var ErrTaskAlreadyRunning = errs.Conflict("task already running")
-
-// ErrAgentNeedsNetwork names a configuration the person using MIKE can change — enable network for the
-// sandboxed project — so it declares a conflict and its sentence reaches the browser.
-var ErrAgentNeedsNetwork = errs.Conflict("agent requires network to be enabled")
-
-// prepareTaskExecution sets up the shared infrastructure for one task execution: worktree creation, branch
-// watching, status updates and sandbox configuration. StartTask and handleLazyStart both use it. It
-// returns nil when the task is already actively running, which the caller checks as execSetup == nil.
-func (te *TaskExecutor) prepareTaskExecution(projectID, taskID string, overrideServerURL, overrideModelName string, updateStatus bool) (*taskExecSetup, error) {
-	task, err := te.store.GetTaskByID(taskID)
-	if err != nil {
-		return nil, err
-	}
-
-	if task.Summarizing {
-		te.summarize.dbSummarizeCancel.mu.Lock()
-		_, inFlight := te.summarize.dbSummarizeCancel.tasks[taskID]
-		te.summarize.dbSummarizeCancel.mu.Unlock()
-		if !inFlight {
-			task.Summarizing = false
-		}
-	}
-
-	// A row left as running by a crashed executor or a restarted server is not a live run.
-	if task.ExecutionState == types.ExecStateRunning {
-		te.taskMu.Lock()
-		_, activelyRunning := te.tasks[taskID]
-		te.taskMu.Unlock()
-		if activelyRunning {
-			return nil, ErrTaskAlreadyRunning
-		}
-		logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("stale running state detected, resetting")
-		task.ExecutionState = types.ExecStateIdle
-	}
-
-	serverURL := overrideServerURL
-	if serverURL == "" {
-		serverURL = task.LlamaServerURL
-	}
-	if serverURL == "" {
-		return nil, fmt.Errorf("llama server URL not configured")
-	}
-
-	modelName := overrideModelName
-	if modelName == "" {
-		modelName = task.ModelName
-	}
-
-	branchName := task.Branch
-	if branchName == "" {
-		branchName = te.merge.generateBranchName(task, projectID)
-	}
-	// A child branches from its parent, which also gives the parent a branch when it has none.
-	sourceBranch, err := te.merge.branchChildFrom(projectID, task)
-	if err != nil {
-		return nil, err
-	}
-	worktreePath, baseRef, err := te.worktreeMgr.CreateWorktree(projectID, taskID, branchName, sourceBranch)
-	if err != nil {
-		return nil, fmt.Errorf("create worktree: %w", err)
-	}
-
-	task.Branch = branchName
-	// BaseRef is the merge target and the diff baseline, so it is set on first start and kept after:
-	// CreateWorktree returns the same value either way.
-	if task.BaseRef == "" {
-		task.BaseRef = baseRef
-	}
-	te.pinBaselineAndWatch(projectID, task)
-
-	if task.CurrentThreadID != "" {
-		thread, terr := te.store.GetThread(task.CurrentThreadID)
-		if terr == nil && thread.GitBranch != "" && thread.GitBranch != branchName {
-			_ = te.worktreeMgr.GitRunInWorktree(taskID, "checkout", "-B", thread.GitBranch)
-			task.Branch = thread.GitBranch
-		}
-	}
-
-	// Record the model and provider on the row before persisting, so the DB holds them even when the
-	// frontend's updateTask call has not arrived — the race during an executor switch.
-	if serverURL != "" {
-		task.LlamaServerURL = serverURL
-	}
-	if modelName != "" {
-		task.ModelName = modelName
-	}
-	// Cancel any earlier executor for this task and let it finish writing before claiming the row, so
-	// its stale copy cannot land after the "running" this start writes.
-	waitForExecutorExit(taskID, te.cancelExistingExecutor(taskID), executorExitGrace)
-
-	if updateStatus {
-		// A user-initiated start always clears the flag, so the supervisor will not resume a task the
-		// user restarted.
-		task.MemorySupervisorPaused = false
-		_ = te.store.SetMemorySupervisorPaused(taskID, false)
-		task.ExecutionState = types.ExecStateRunning
-		task.Status = types.StatusInProgress
-		if err := te.storeTaskClaiming(task, projectID); err != nil {
-			return nil, err
-		}
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	userMsgChan := make(chan stream.UserMessage, 16)
-	msgWake := make(chan struct{}, 1)
-	summarizeCh := make(chan *summarizeRequest, 16)
-
-	project, err := te.store.GetProject(projectID)
-	if err != nil {
-		cancel()
-		te.taskMu.Lock()
-		delete(te.tasks, taskID)
-		te.taskMu.Unlock()
-		return nil, fmt.Errorf("get project for sandbox check: %w", err)
-	}
-
-	// An agent provider cannot reach its service through network isolation. Keep the worktree and the
-	// branch — the task is being prepared for work, not deleted — so the person can enable the network
-	// and restart.
-	if project.SandboxNetworkIsolation && te.configStore.IsAgentProvider(serverURL) {
-		cancel()
-		te.taskMu.Lock()
-		delete(te.tasks, taskID)
-		te.taskMu.Unlock()
-		task.ExecutionState = types.ExecStateIdle
-		task.Status = types.StatusBacklog
-		task.UpdatedAt = time.Now().UTC()
-		_ = te.storeTask(task, projectID)
-		return nil, ErrAgentNeedsNetwork
-	}
-
-	te.taskMu.Lock()
-	execType := "llm"
-	if te.configStore.IsAgentProvider(serverURL) {
-		execType = "agent"
-	}
-	doneCh := make(chan struct{})
-	finishedCh := make(chan struct{})
-	// One closure beside the channel, handed to every owner of it: the loop that ran and a caller that
-	// gives the preparation back both end the wait, and neither may close it twice.
-	var finishOnce sync.Once
-	finish := func() { finishOnce.Do(func() { close(finishedCh) }) }
-	te.tasks[taskID] = &executionState{ctx: ctx, cancel: cancel, userMsgChan: userMsgChan, msgWake: msgWake, summarizeCh: summarizeCh, projectName: project.Name, sandboxEnabled: project.SandboxEnabled, executorType: execType, done: doneCh, finished: finishedCh}
-	te.taskMu.Unlock()
-
-	return &taskExecSetup{
-		task:           task,
-		project:        project,
-		projectID:      projectID,
-		worktreePath:   worktreePath,
-		serverURL:      serverURL,
-		modelName:      modelName,
-		ctx:            ctx,
-		cancel:         cancel,
-		userMsgChan:    userMsgChan,
-		msgWake:        msgWake,
-		summarizeCh:    summarizeCh,
-		sandboxEnabled: project.SandboxEnabled,
-		sandboxOpts:    sandbox.ProjectOpts(project),
-		done:           doneCh,
-		finished:       finishedCh,
-		finish:         finish,
-	}, nil
 }
 
 // getAgentRunner returns a live agent runner for the task, starting one when needed. A runner started for
@@ -1882,7 +1082,8 @@ func (te *TaskExecutor) RetryTask(projectID, taskID string) error {
 	return te.StartTask(projectID, taskID, false)
 }
 
-// handleLazyStart runs when a user message arrives for a task with no active executor.
+// handleLazyStart runs when a user message arrives for a task with no active executor. It is launched with
+// `go` and ends once the run is launched — executeTask owns it from there — or refused.
 func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, serverURL, reasoningEffort string, regenerate bool) {
 	logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("project=%s (override: model=%s, url=%s, effort=%s, regenerate=%v)", projectID, modelName, serverURL, reasoningEffort, regenerate)
 
@@ -1921,14 +1122,7 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 	// covers the sync-merge path where no user message was persisted.
 	if task.HasMergeConflict && !strings.Contains(content, "merge conflict occurred") {
 		conflictedFiles := GetConflictedFiles(execSetup.worktreePath)
-		conflictContext, pErr := prompts.RenderMergeConflictPrompt(prompts.MergeConflictData{
-			TaskBranch:      task.Branch,
-			TargetBranch:    te.merge.ResolveMergeTarget(projectID, task),
-			ReviewContext:   te.ReviewContextFor(task),
-			TaskTitle:       task.Title,
-			TaskDescription: task.Prompt,
-			ConflictedFiles: conflictedFiles,
-		})
+		conflictContext, pErr := prompts.RenderMergeConflictPrompt(te.mergeConflictData(task, projectID, conflictedFiles))
 		if pErr != nil {
 			logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("failed to render merge conflict prompt: %v", pErr)
 		}
@@ -1954,70 +1148,6 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 
 // -- Helper functions --
 
-// promptScope decides whether the prompt points at container paths or host paths.
-type promptScope struct {
-	projectName    string
-	projectPath    string
-	sandboxEnabled bool
-}
-
-// promptScopeOf gives the scope a project row decides; a missing row has no project skills.
-func promptScopeOf(project *types.Project) promptScope {
-	if project == nil {
-		return promptScope{}
-	}
-	return promptScope{projectName: project.Name, projectPath: project.Path, sandboxEnabled: project.SandboxEnabled}
-}
-
-// promptScope reports the setup's own sandbox decision, not the row's.
-func (s *taskExecSetup) promptScope() promptScope {
-	scope := promptScopeOf(s.project)
-	scope.sandboxEnabled = s.sandboxEnabled
-	return scope
-}
-
-func skillRoots(scope promptScope) []prompts.SkillRoot {
-	// A Prefix the container did not mount names a file the agent cannot open.
-	roots := []prompts.SkillRoot{
-		{Dir: prompts.SkillsDir(), Prefix: sandbox.SkillsMount, Origin: prompts.SkillOriginBundled},
-		{Dir: prompts.ProjectSkillsDir(scope.projectPath), Prefix: sandbox.ProjectSkillsMount, Origin: prompts.SkillOriginProject},
-	}
-	// A host task reads the host directory, so it gets no prefix.
-	scanned := make([]prompts.SkillRoot, 0, len(roots))
-	for _, root := range roots {
-		if root.Dir == "" {
-			continue
-		}
-		if !scope.sandboxEnabled {
-			root.Prefix = ""
-		}
-		scanned = append(scanned, root)
-	}
-	return scanned
-}
-
-// composeSystemPrompt builds a task's system prompt, embedding the most recent conversation summary, which
-// is empty for a task that was never summarized.
-func composeSystemPrompt(task *types.Task, worktreePath string, scope promptScope, summary string) string {
-	cwd := worktreePath
-	if scope.sandboxEnabled {
-		cwd = sandbox.MountPath(scope.projectName)
-	}
-	return llama.BuildSystemPrompt(worktreePath, cwd, summary, skillRoots(scope), task.OperatingMode)
-}
-
-// buildMessagesFromDB loads persisted messages and builds the system prompt. The summary in effect comes
-// out of the rebuilt conversation, so it is read by the one rule (extractPrevSummary) rather than by a
-// second walk over the stored rows.
-func buildMessagesFromDB(task *types.Task, taskMsgs []types.TaskMessage, worktreePath string, scope promptScope) []types.ChatMessage {
-	// One rebuild path serves every consumer of persisted rows (see groupTaskMessages): the conversation —
-	// tool calls with their assistant row, tool results right after, advisories under their own role —
-	// with the system prompt in front, carrying that conversation's summary.
-	conversation := groupTaskMessages(taskMsgs)
-	prompt := composeSystemPrompt(task, worktreePath, scope, extractPrevSummary(conversation))
-	return append([]types.ChatMessage{{Role: "system", Content: prompt}}, conversation...)
-}
-
 // runningState returns the executionState of a running task, or nil. Its body takes taskMu here so a
 // collaborator can reach a running task without seeing the lock; what it may read through the result is the
 // collaborator's own contract.
@@ -2035,54 +1165,4 @@ func (te *TaskExecutor) agentGrantHash(providerURL string) string {
 		Grant    *types.AgentSandbox `json:"grant"`
 	}{providerURL, te.agentRegistry.AgentSandboxForURL(providerURL)})
 	return string(b)
-}
-
-// formatLSPDiagnostics renders a file's diagnostics as follow-up work for the model to act on.
-func (te *TaskExecutor) formatLSPDiagnostics(filePath string, diagnostics []LSPDiagnostic) string {
-	var issues []string
-	for i, d := range diagnostics {
-		// Errors (1) and warnings (2) are work; info (3) and hints (4) are not.
-		if d.Severity > 2 {
-			continue
-		}
-		label := "error"
-		if d.Severity == 2 {
-			label = "warning"
-		}
-		// The source and code tag reads "[gopls S1002]" or "[eslint]".
-		var tag string
-		parts := []string{}
-		if d.Source != "" {
-			parts = append(parts, d.Source)
-		}
-		if d.Code != nil {
-			switch c := d.Code.(type) {
-			case string:
-				parts = append(parts, c)
-			case float64:
-				parts = append(parts, fmt.Sprintf("%d", int(c)))
-			}
-		}
-		if len(parts) > 0 {
-			tag = " [" + strings.Join(parts, " ") + "]"
-		}
-		var msg strings.Builder
-		msg.WriteString(d.Message)
-		// A related location says where the cause sits, e.g. " (see foo.go:10: type defined here)".
-		if len(d.RelatedInformation) > 0 {
-			for _, r := range d.RelatedInformation {
-				if r.Message != "" {
-					relLine := r.Location.Range.Start.Line + 1
-					relFile := filepath.Base(r.Location.URI)
-					msg.WriteString(fmt.Sprintf(" (see %s:%d: %s)", relFile, relLine, r.Message))
-				}
-			}
-		}
-		issues = append(issues, fmt.Sprintf("%d. line %d, col %d %s: %s (%s)", i+1, d.Range.Start.Line+1, d.Range.Start.Character+1, tag, msg.String(), label))
-	}
-	if len(issues) == 0 {
-		return ""
-	}
-	header := fmt.Sprintf("Fix issues in %s:", filePath)
-	return header + "\n" + strings.Join(issues, "\n")
 }

@@ -2,6 +2,7 @@ package updates
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -71,13 +72,13 @@ func ParseManifest(body []byte, from string) (*Manifest, error) {
 		return nil, fmt.Errorf("manifest is not a JSON object: %w", dec)
 	}
 	if raw.Schema == nil {
-		return nil, fmt.Errorf("manifest has no \"schema\"")
+		return nil, errors.New("manifest has no \"schema\"")
 	}
 	if *raw.Schema != SchemaVersion {
 		return nil, fmt.Errorf("manifest schema %d is not the schema %d this build reads", *raw.Schema, SchemaVersion)
 	}
 	if raw.Latest == nil {
-		return nil, fmt.Errorf("manifest has no \"latest\"")
+		return nil, errors.New("manifest has no \"latest\"")
 	}
 	want, err := normalizeVersion(*raw.Latest)
 	if err != nil {
@@ -101,7 +102,7 @@ func ParseManifest(body []byte, from string) (*Manifest, error) {
 		m.NotesURL = notes
 	}
 	if raw.Assets == nil {
-		return nil, fmt.Errorf("manifest has no \"assets\"")
+		return nil, errors.New("manifest has no \"assets\"")
 	}
 	for key, asset := range *raw.Assets {
 		if !assetKey.MatchString(key) {
@@ -202,7 +203,7 @@ func manifestHost(from string) (string, error) {
 func sameHostURL(raw, host string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", fmt.Errorf("URL is empty")
+		return "", errors.New("URL is empty")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {

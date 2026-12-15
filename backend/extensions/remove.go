@@ -69,7 +69,8 @@ func removeInstalledDir(extID, absRoot, dir string) string {
 		return fmt.Sprintf("%s could not be removed: %v", dir, err)
 	}
 
-	// An empty author folder is noise in the listing and nothing can be installed from it.
+	// An empty author folder is noise in the listing and nothing can be installed from it, so it goes
+	// when it can; one that stays is still empty.
 	if parent := filepath.Dir(dir); parent != absRoot {
 		if entries, err := os.ReadDir(parent); err == nil && len(entries) == 0 {
 			_ = os.Remove(parent)

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 	"uuid"
@@ -26,6 +27,27 @@ func (s *Store) CreateThread(th *types.TaskThread) error {
 // threadColumns lists the task_threads columns in the exact order scanTaskThread
 // reads them. The two must stay in step; projectColumns states why.
 const threadColumns = `id, task_id, parent_thread_id, name, is_active, git_branch, checkpoint_message_id, checkpoint_message_time, checkpoint_commit_hash, worktree_stash_hash, created_at`
+
+// scanTaskThread scans a row into a TaskThread.
+func scanTaskThread(s scanner, th *types.TaskThread) error {
+	var parentThreadID, gitBranch, checkpointMsgID, checkpointMsgTime, checkpointCommitHash, worktreeStashHash sql.NullString
+	var createdAt string
+	err := s.Scan(&th.ID, &th.TaskID, &parentThreadID, &th.Name, &th.IsActive, &gitBranch, &checkpointMsgID, &checkpointMsgTime, &checkpointCommitHash, &worktreeStashHash, &createdAt)
+	if err != nil {
+		return err
+	}
+	th.ParentThreadID = parentThreadID.String
+	th.GitBranch = gitBranch.String
+	th.CheckpointMessageID = checkpointMsgID.String
+	if checkpointMsgTime.Valid {
+		t := scanTime(checkpointMsgTime.String)
+		th.CheckpointMessageTime = &t
+	}
+	th.CheckpointCommitHash = checkpointCommitHash.String
+	th.WorktreeStashHash = worktreeStashHash.String
+	th.CreatedAt = scanTime(createdAt)
+	return nil
+}
 
 // queryThreads reads every thread matching a `WHERE <where>` clause. Callers must
 // hold s.mu.
@@ -72,7 +94,7 @@ func (s *Store) GetThread(threadID string) (*types.TaskThread, error) {
 func (s *Store) getThreadLocked(db execer, threadID string) (*types.TaskThread, error) {
 	var th types.TaskThread
 	err := scanTaskThread(db.QueryRow(`SELECT `+threadColumns+` FROM task_threads WHERE id = ?`, threadID), &th)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrThreadNotFound
 	}
 	return &th, err
@@ -83,21 +105,14 @@ func (s *Store) getThreadLocked(db execer, threadID string) (*types.TaskThread, 
 // The row is read first and returned so the caller can clean up the git branch it names.
 // Deleting an absent thread is not an error: the endpoint may be replayed.
 func (s *Store) DeleteThreadWithMessages(threadID string) (*types.TaskThread, error) {
-	var thread *types.TaskThread
-	err := s.tx(func(tx *sql.Tx) error {
-		var err error
-		thread, err = s.deleteThreadWithMessagesLocked(tx, threadID)
-		return err
+	return txValue(s, func(tx *sql.Tx) (*types.TaskThread, error) {
+		return s.deleteThreadWithMessagesLocked(tx, threadID)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return thread, nil
 }
 
 func (s *Store) deleteThreadWithMessagesLocked(db execer, threadID string) (*types.TaskThread, error) {
 	thread, err := s.getThreadLocked(db, threadID)
-	if err == ErrThreadNotFound {
+	if errors.Is(err, ErrThreadNotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -158,7 +173,7 @@ func (s *Store) SwitchActiveThread(t *types.Task, threadID string) error {
 func (s *Store) threadTaskIDLocked(db execer, threadID string) (string, error) {
 	var taskID string
 	err := db.QueryRow(`SELECT task_id FROM task_threads WHERE id = ?`, threadID).Scan(&taskID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrThreadNotFound
 	}
 	if err != nil {
@@ -196,13 +211,7 @@ func (s *Store) DeleteThread(threadID string) error {
 // fails the call rather than being skipped: the branch GC reads a missing id as an
 // orphan and deletes the branch.
 func (s *Store) GetAllThreadIDs() ([]string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	rows, err := s.db.Query(`SELECT id FROM task_threads`)
-	if err != nil {
-		return nil, err
-	}
-	return scanColumn[string](rows)
+	return s.queryColumn(`SELECT id FROM task_threads`)
 }
 
 // UpdateThreadWorktreeStashHash saves the worktree stash hash for a thread.
@@ -360,16 +369,9 @@ func (s *Store) entryCutoffLocked(db execer, sourceThreadID, upToMessageID strin
 // and reaches the model as an empty turn, a loop hint without its flag becomes real conversation input,
 // and rows without a checkpoint hash leave the fork with no recorded file state.
 func (s *Store) CopyMessagesToThread(sourceThreadID, targetThreadID, upToMessageID string) ([]CopiedCheckpoint, error) {
-	var inherited []CopiedCheckpoint
-	err := s.tx(func(tx *sql.Tx) error {
-		var err error
-		inherited, err = s.copyMessagesToThreadLocked(tx, sourceThreadID, targetThreadID, upToMessageID)
-		return err
+	return txValue(s, func(tx *sql.Tx) ([]CopiedCheckpoint, error) {
+		return s.copyMessagesToThreadLocked(tx, sourceThreadID, targetThreadID, upToMessageID)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return inherited, nil
 }
 
 // copyMessagesToThreadLocked runs the whole copy against one handle. A fork is read out of one snapshot and
@@ -443,10 +445,8 @@ func (s *Store) copyMessagesToThreadLocked(db execer, sourceThreadID, targetThre
 				assistantMsgID = ptrStr(mapped)
 			}
 		}
-		_, err := db.Exec(`
-			INSERT INTO task_messages (id, task_id, thread_id, role, severity, content, reasoning_content, tool_calls, tool_result, attachments, model_name, provider_name, prompt_tokens, predicted_tokens, cache_tokens, prompt_ms, predicted_ms, duration, git_commit_hash, is_loop_hint, assistant_msg_id, kind, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, newID, taskID, targetThreadID, m.role, m.severity, m.content,
+		_, err := db.Exec(`INSERT INTO task_messages (`+taskMessageCols+`) VALUES (`+messageInsertPlaceholders+`)`,
+			newID, taskID, targetThreadID, m.role, m.severity, m.content,
 			m.reasoningContent, m.toolCalls, m.toolResult, m.attachments,
 			m.modelName, m.providerName,
 			m.promptTokens, m.predictedTokens, m.cacheTokens, m.promptMs, m.predictedMs, m.duration,
@@ -462,11 +462,4 @@ func (s *Store) copyMessagesToThreadLocked(db execer, sourceThreadID, targetThre
 		}
 	}
 	return inherited, nil
-}
-
-func nullStr(n sql.NullString) *string {
-	if !n.Valid {
-		return nil
-	}
-	return &n.String
 }

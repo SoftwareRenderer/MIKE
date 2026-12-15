@@ -23,9 +23,9 @@ type TaskCommitsResult struct {
 // because a commit subject may hold a pipe.
 const taskCommitFormat = "--format=%H%x1f%h%x1f%s%x1f%aI"
 
-// ParseTaskCommits turns that output into commits, newest first. A line missing any of the four fields is
+// parseTaskCommits turns that output into commits, newest first. A line missing any of the four fields is
 // dropped rather than half-parsed.
-func ParseTaskCommits(out string) []TaskCommit {
+func parseTaskCommits(out string) []TaskCommit {
 	commits := []TaskCommit{}
 	for line := range strings.SplitSeq(out, "\n") {
 		line = strings.TrimSpace(line)
@@ -58,7 +58,7 @@ func TaskCommitsIn(dir, baseRef, headRef string) (*TaskCommitsResult, error) {
 	// showing.
 	if baseRef != "" {
 		if baseOut, err := Run(dir, "log", taskCommitFormat, "-1", "--end-of-options", baseRef); err == nil {
-			if base := ParseTaskCommits(baseOut); len(base) > 0 {
+			if base := parseTaskCommits(baseOut); len(base) > 0 {
 				result.BaseCommit = &base[0]
 			}
 		}
@@ -72,6 +72,27 @@ func TaskCommitsIn(dir, baseRef, headRef string) (*TaskCommitsResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git log: %w", err)
 	}
-	result.Commits = ParseTaskCommits(out)
+	result.Commits = parseTaskCommits(out)
 	return result, nil
+}
+
+// GetTaskCommits returns the commit log of a task's branch. With a baseRef it returns only the commits
+// after the divergence from that ref (baseRef..HEAD), plus the commit at baseRef for display.
+func (wm *WorktreeManager) GetTaskCommits(taskID, baseRef string) (*TaskCommitsResult, error) {
+	worktreePath, err := wm.taskWorktree(taskID)
+	if err != nil {
+		return nil, err
+	}
+
+	return TaskCommitsIn(worktreePath, baseRef, "")
+}
+
+// IsHeadAncestor reports whether the worktree's HEAD is an ancestor of, or equal to, descendant.
+func (wm *WorktreeManager) IsHeadAncestor(taskID, descendant string) bool {
+	worktreePath, err := wm.WorktreePath(taskID)
+	if err != nil {
+		return false
+	}
+	cmd := Command("", "-C", worktreePath, "merge-base", "--is-ancestor", "HEAD", descendant)
+	return cmd.Run() == nil
 }

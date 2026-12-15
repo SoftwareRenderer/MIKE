@@ -27,7 +27,7 @@ func TestListBranchNamesStripsGitsDecoration(t *testing.T) {
 		runGit(t, repoDir, "branch", "task/plain")
 		runGit(t, repoDir, "worktree", "add", "-b", "task/held-by-worktree", filepath.Join(t.TempDir(), "wt"))
 
-		if listed := strings.TrimSpace(runGitOutput(t, repoDir, "branch", "--list", "task/*")); !strings.Contains(listed, "+ task/held-by-worktree") {
+		if listed := strings.TrimSpace(runGit(t, repoDir, "branch", "--list", "task/*")); !strings.Contains(listed, "+ task/held-by-worktree") {
 			t.Fatalf("git stopped decorating a worktree checkout, so this test is measuring nothing:\n%s", listed)
 		}
 
@@ -45,7 +45,7 @@ func TestListBranchNamesStripsGitsDecoration(t *testing.T) {
 		repoDir, _, _, _, wm := setupTestRepo(t)
 		runGit(t, repoDir, "checkout", "-b", types.TaskBranchPrefix+"is-checked-out")
 
-		if listed := strings.TrimSpace(runGitOutput(t, repoDir, "branch", "--list", "task/*")); !strings.HasPrefix(listed, "* task/is-checked-out") {
+		if listed := strings.TrimSpace(runGit(t, repoDir, "branch", "--list", "task/*")); !strings.HasPrefix(listed, "* task/is-checked-out") {
 			t.Fatalf("git stopped marking the current branch, so this test is measuring nothing:\n%s", listed)
 		}
 
@@ -105,7 +105,7 @@ func TestGitCurrentBranchRefusesWhatGitWouldReadAsMoreThanOneArgument(t *testing
 		checkoutNamed(t, repoDir, "--delete-me")
 
 		// The fixture has to be real, or the refusal below measures nothing.
-		if raw := strings.TrimSpace(runGitOutput(t, repoDir, "rev-parse", "--abbrev-ref", "HEAD")); raw != "--delete-me" {
+		if raw := strings.TrimSpace(runGit(t, repoDir, "rev-parse", "--abbrev-ref", "HEAD")); raw != "--delete-me" {
 			t.Fatalf("fixture left HEAD on %q, want --delete-me", raw)
 		}
 
@@ -230,7 +230,7 @@ func TestDivergenceBaseAnswersTheForkPointOrNothing(t *testing.T) {
 		repoDir, _, _, _, wm := setupTestRepo(t)
 		runGit(t, repoDir, "branch", "task/one")
 		// Which branch a fresh repo starts on is git's own default, so it is read rather than assumed.
-		initial := strings.TrimSpace(runGitOutput(t, repoDir, "rev-parse", "--abbrev-ref", "HEAD"))
+		initial := strings.TrimSpace(runGit(t, repoDir, "rev-parse", "--abbrev-ref", "HEAD"))
 		checkoutNamed(t, repoDir, "--delete-me")
 
 		if got := wm.DivergenceBase(repoDir, "", "task/one"); got != "" {
@@ -251,13 +251,7 @@ func TestIsMergedInto(t *testing.T) {
 	// mergedFixture is one repo holding master plus a task-branch with a commit of its own.
 	mergedFixture := func(t *testing.T) string {
 		t.Helper()
-		repoDir := t.TempDir()
-		runGit(t, repoDir, "init")
-		runGit(t, repoDir, "config", "user.email", "test@test.com")
-		runGit(t, repoDir, "config", "user.name", "Test")
-		writeFile(t, repoDir, "README.md", "# Test\n")
-		runGit(t, repoDir, "add", "README.md")
-		runGit(t, repoDir, "commit", "-m", "Initial")
+		repoDir := newGitRepo(t)
 		runGit(t, repoDir, "checkout", "-b", "task-branch")
 		writeFile(t, repoDir, "feature.txt", "feature content\n")
 		runGit(t, repoDir, "add", "feature.txt")

@@ -18,6 +18,7 @@ import (
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
+
 	"mike/pkg/logging"
 	"mike/pkg/subproc"
 )
@@ -534,7 +535,11 @@ func (m *mergeOrchestrator) CommitAndMerge(projectID, taskID, worktreePath, comm
 	release := m.commitQueue.Acquire(projectID)
 	defer release()
 
-	_, _ = git.RunWithIdentity(worktreePath, m.authorIdentity(projectID), "commit", "-m", commitMsg, "--allow-empty")
+	if _, commitErr := git.RunWithIdentity(worktreePath, m.authorIdentity(projectID), "commit", "-m", commitMsg, "--allow-empty"); commitErr != nil {
+		// Reported, not fatal: the merge below runs on whatever the branch already holds, and its own
+		// failure is what decides the task's fate.
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("commit of the staged work did not land: %v", commitErr)
+	}
 
 	if autoMerge {
 		task, _ := m.store.GetTaskByID(taskID)
@@ -1029,34 +1034,6 @@ func (m *mergeOrchestrator) syncTargetIntoTask(projectID, taskID, targetRef, tas
 	return syncErr
 }
 
-// conflictResolution is the outcome of commitConflictResolution, used to decide the task's fate.
-type conflictResolution struct {
-	// task is the task as the store holds it now. Never nil.
-	task *types.Task
-	// committed records that the resolution became a commit. Nothing merges without it.
-	committed bool
-	// mergeErr is the error from the merge into the target branch, nil when it ran cleanly or was not
-	// wanted (see mergeWanted).
-	mergeErr error
-	// commitDone says a "Commit and move to done" click produced this conflict.
-	commitDone bool
-	// publishes is the project's push answer while this resolution ran: where it is on, a run publishes
-	// nothing and only the person's click does.
-	publishes bool
-}
-
-// mergeWanted reports whether the work should land in the target branch: a user click always, auto_merge
-// only where the project merges.
-func (r conflictResolution) mergeWanted() bool {
-	return r.commitDone || (r.task != nil && r.task.AutoMerge && !r.publishes)
-}
-
-// finishesTask reports whether the resolution delivered the requested merge: committed, landed in target, and
-// not re-conflicted.
-func (r conflictResolution) finishesTask() bool {
-	return r.committed && r.mergeWanted() && MergedDelivered(r.mergeErr) && r.task != nil && !r.task.HasMergeConflict
-}
-
 // tryResolveMergeConflicts classifies a failed merge in dir. With no conflicted files it tries merge
 // --continue; otherwise it reports the conflict and aborts.
 func (m *mergeOrchestrator) tryResolveMergeConflicts(dir, taskID, targetBranch, taskBranch string, task *types.Task) error {
@@ -1077,7 +1054,9 @@ func (m *mergeOrchestrator) tryResolveMergeConflicts(dir, taskID, targetBranch, 
 		}
 		statusOutput := getMergeStatusOutput(dir)
 		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge --continue failed: %v. Status: %s", continueErr, statusOutput)
-		_, _ = git.Run(dir, "merge", "--abort")
+		if _, abortErr := git.Run(dir, "merge", "--abort"); abortErr != nil {
+			logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge --abort after a failed --continue left the merge in place: %v", abortErr)
+		}
 		return fmt.Errorf("merge conflict but no conflicted files found (status: %s)", statusOutput)
 	}
 
@@ -1086,7 +1065,9 @@ func (m *mergeOrchestrator) tryResolveMergeConflicts(dir, taskID, targetBranch, 
 	m.logSystemMessage(taskID, task.CurrentThreadID, "error",
 		fmt.Sprintf("Merge conflict detected in: %s", strings.Join(conflictedFiles, ", ")))
 
-	_, _ = git.Run(dir, "merge", "--abort")
+	if _, abortErr := git.Run(dir, "merge", "--abort"); abortErr != nil {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge --abort left the conflicted merge in place: %v", abortErr)
+	}
 	return fmt.Errorf("merge conflict in %d file(s): %s", len(conflictedFiles), strings.Join(conflictedFiles, ", "))
 }
 

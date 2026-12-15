@@ -82,9 +82,7 @@ func ignoredPathsRepo(t *testing.T) string {
 			t.Fatalf("mkdir: %v", err)
 		}
 	}
-	runGit(t, repo, "init")
-	runGit(t, repo, "config", "user.email", "test@test.com")
-	runGit(t, repo, "config", "user.name", "Test")
+	initGitRepo(t, repo)
 
 	writeFile(t, repo, ".gitignore", "*.log\n/build/\nnode_modules/\n!keep.log\nweird*\n")
 	writeFile(t, repo, "sub/.gitignore", "secret.txt\n")
