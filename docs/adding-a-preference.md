@@ -37,7 +37,7 @@ Example: `hide_model_badge` gates `.model-badge` in `Card.svelte` (`appStore.con
 1. **Backend Setup**: 
    - Add `*bool` to `types.Config`.
    - Add one `flagPref` entry to `configPrefs` (`backend/config/preferences.go`): the key, and the two
-     closures that read and write the field. `configRowKeys`, `GetConfig`, `UpdateConfig` and the PUT
+     closures that read and write the field. `configRowKeys`, `ConfigStore.Config`, `UpdateConfig` and the PUT
      merge in `HandleConfig` all come out of that entry, so the read, the save and the merge follow the
      table. `TestPreferenceTableCoversEveryPreference` (`backend/config/preferences_test.go`) walks
      `types.Config` by reflection and fails when a preference there has no entry here.
@@ -45,7 +45,7 @@ Example: `hide_model_badge` gates `.model-badge` in `Card.svelte` (`appStore.con
      hand-written on purpose: the response is not the row set — it carries what the process knows and
      leaves `registry_url` out.
    - Add a `ConfigStore` accessor returning a plain `bool` for Go consumers, reading the row through
-     `storedFlag` so its key comes from the table (e.g., `GetReclaimIdleSandbox`).
+     `storedFlag` so its key comes from the table (e.g., `ReclaimIdleSandbox`).
 2. **Frontend Type**: Add a field to `Config` (`$lib/types`).
 3. **UI Integration**: Add state/hydration/save logic in `ConfigModal.svelte`.
 4. **UI Row**: Add a toggle to `ConfigModal/PreferencesTab.svelte` (UI) or `ConfigModal/TaskDefaults.svelte` (behaviour defaults like `run_siblings_parallel`).

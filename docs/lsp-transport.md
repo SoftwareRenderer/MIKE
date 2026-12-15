@@ -57,7 +57,7 @@ It does **not** handle:
     words. A queue left waiting for a request nobody will answer strands every later editor of that
     workspace.
 13. **A Removed Entry Hands Its Server Back**: `dropWorkspaceLocked` is where a registration ends and where
-    its `GetOrCreate` reference goes back — unless the entry already detached, which returned it then. A
+    its `EnsureProcess` reference goes back — unless the entry already detached, which returned it then. A
     count left behind is a language server, and the sandbox behind it, that nobody can retire.
 14. **The Initialize Answer Belongs to the Connection**: A language server answers one `initialize` ever
     and refuses the next, so the answer lives on the connection (`ExtensionLSPManager.InitReply` and

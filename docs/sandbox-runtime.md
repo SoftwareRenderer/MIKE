@@ -22,7 +22,7 @@ refusal is the whole boundary, so a fallback is the bug that removes it. `DANGER
 - An image build needs the bridge path too (the registry client stages it into the build context), which
   is why the boot reaches `NewRegistryClientWithBoot` and not only the two managers.
 - Tests: `pkg/sandboxruntime/runtime_test.go`
-  (`TestBootDeclinesTheHostSweepByDefault`, `TestGetAgentBinaryPathPrefersTheWiredPath`).
+  (`TestBootDeclinesTheHostSweepByDefault`, `TestAgentBinaryPathPrefersTheWiredPath`).
 
 ## Two availability probes, one sweep
 
@@ -63,7 +63,7 @@ refusal is the whole boundary, so a fallback is the bug that removes it. `DANGER
 
 ## The container environment
 
-`containerEnvArgs` (`backend/sandbox/sandbox.go`) turns the project's Sandbox Configuration envs plus an
+`containerEnvArgs` (`backend/sandbox/containerenv.go`) turns the project's Sandbox Configuration envs plus an
 agent extension's declared `sandbox_env` into `-e` flags, project config appended last so it wins a
 clash.
 
@@ -504,7 +504,7 @@ This section is the mechanism.
 - **A non-sandboxed run books the same number and keeps it to the end of the run**, because its agent CLI is
   memory MIKE started with no cgroup to measure. An uncapped project reserves 0 and is admitted only while
   the budget is *under* the ceiling.
-- `GetRunningSandboxedTasks` lists only sandbox-enabled projects, so a host run's reservation is one the
+- `RunningSandboxedTasks` lists only sandbox-enabled projects, so a host run's reservation is one the
   supervisor cannot give back — it returns when the run ends, and only then.
 - **An unread host is never read as an empty one.** If `MemTotal` or `MemAvailable` is missing, the tick
   reports "not measured" and the gate admits on its reservation ledger rather than admitting everything.
@@ -518,7 +518,7 @@ This section is the mechanism.
   is coming, and the pause pool (`inFlightStates`) has no victim.
 - **The supervisor can take such a container back, and `reclaim_idle_sandbox` decides whether it may.**
   The preference lives in Settings → Task and is off unless stored true.
-  `ConfigStore.GetReclaimIdleSandbox` is read on the tick that decides, so the setting needs no restart.
+  `ConfigStore.ReclaimIdleSandbox` is read on the tick that decides, so the setting needs no restart.
 - **It runs only after the in-flight pause branch declined for want of a victim**, one container per tick,
   the idle-longest first. A candidate comes off the supervisor's clock alone: idle past
   `defaultIdleSandboxGrace` (5 min) and held by no terminal session.

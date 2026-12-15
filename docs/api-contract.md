@@ -19,7 +19,7 @@ or git route goes there, constructed in `NewServer` and registered on the `*Serv
 holds the transport: the listener, TLS, session/CSRF middleware, the shutdown stage table, and the detached
 base context. It therefore holds the endpoints that are *about the listener* — the `(*Server)` methods in
 `handler_*.go` (`handleFS…`, `handleThread…`, `handleSessions…`), which are methods on `Server` because they
-access `s.broadcastTaskDiff`, `s.lockWorktree`, `s.fsWriteTarget` and use the `s.gitTask` lock.
+access `s.broadcastTaskDiff`, `s.lockWorktree`, `s.fsWriteTarget` and use the `s.gitProject` lock.
 `handleTaskSend` is one of them for the same reason: the truncation it may perform releases the checkpoints
 the discarded turns pinned and the forks keyed on their rows, which is `handler_message.go`'s responsibility.
 
@@ -87,7 +87,7 @@ goes. Bytes from any other foreign source (a commit message, a provider's own re
 error, and a request body carrying one fails to build.
 
 **An encoder refusal is a 500, never a success with a short body.** `JSONResponse` and `JSONError` marshal
-into a buffer, and write status and headers only once the whole body exists. `SetHeader` and `WriteHeader`
+into a buffer, and write status and headers only once the whole body exists. `Header().Set` and `WriteHeader`
 reach the wire the moment they are called, so the old order set the status, found the value unencodable,
 logged the failure and returned — a `200 OK` with nothing behind it, which the browser reads as JSON and
 reports as `Unexpected end of JSON input`. A value the server cannot encode is the server's fault: the
@@ -247,8 +247,8 @@ still reads fast for a few seconds, until its own average pulls it down. Nothing
 guess about the provider, and the number is the reader's clue that the wire really sent that much at once.
 
 `chars` is cumulative for one LLM call and resets with it — the boundary that resets `newStreamFlusher`
-(`backend/exec/loop.go`) — because the client accumulates per assistant entry and an entry is one call. It is
-a **state** frame, not a content frame: `bufferContentFrames` (`backend/stream/app_stream.go`) leaves it out,
+(`backend/exec/loop_stream.go`) — because the client accumulates per assistant entry and an entry is one call. It is
+a **state** frame, not a content frame: `bufferContentFrames` (`backend/stream/app_stream_buffer.go`) leaves it out,
 so a reconnect replays the newest count and rebuilds the rate from one frame rather than a transcript of them.
 
 When the call ends the reader is shown what the rules say they must see. `types.ShouldHideReasoning`
@@ -286,7 +286,7 @@ The client also closes the counts the buffer never closed, once it is told the *
 naming one of the five `terminalTurnStates` (`backend/stream/app_stream.go`) is that instruction.
 `StreamState.endOpenTurn()` (`frontend/src/lib/services/stream-state.svelte.ts`) is its one implementation: the
 open `reasoningPending` counts go, the wait line and the retry notice go with them, and an entry left with
-nothing to render goes too. That last rule is `withoutStalePendingCards`'s (`rendersAnything`) in
+nothing to render goes too. That last rule is `withoutPendingCalls`'s (`rendersAnything`) in
 `frontend/src/lib/utils/chat-entries.ts`. The client owns this cleanup rather than each button doing its own, so
 a stopped task reads the same whoever asked for the stop.
 
@@ -408,13 +408,13 @@ on the board and then reads the review bar.
 
 - `worker_provider`/`worker_model` — chat, and the model a task runs on when nobody chose one. The
   browser resolves it with `resolveWorker` in `$lib/utils/providers.ts`. The server resolves it with
-  `GetWorkerTarget()` in `backend/config/llm.go`, which `applyTaskDefaults()`
+  `WorkerTarget()` in `backend/config/llm.go`, which `applyTaskDefaults()`
   (`backend/api/task_defaults.go`) writes onto a created task that named neither half of the pair. A
   request naming one half is left as sent: the worker's model may belong to another provider. A task
   created with no provider at all is still created, pairless, and refuses to start until one exists.
   Tests: `backend/api/task_defaults_test.go`, `backend/config/worker_target_test.go`.
 - `utility_provider`/`utility_model` — titles, summaries, commit messages, checkpoint labels;
-  `utilityTarget()` in `backend/exec/executor.go`, falling back to the task's own URL/model.
+  `utilityTarget()` in `backend/exec/model_slot.go`, falling back to the task's own URL/model.
 
 ## Partial updates decode into pointer fields
 
@@ -608,10 +608,10 @@ after its own first arrival still lands. `backend/store/claims_test.go` holds th
 
 A route under `/api/projects/{projectID}/tasks/{taskID}/` names a task, but threads, messages and the
 diff cache are keyed by task or message id alone, so the lookup that fetches one never learns which task
-asked. Each of these resolves the task in the path first (`store.GetTask(projectID, taskID)`). Where
+asked. Each of these resolves the task in the path first (`store.Task(projectID, taskID)`). Where
 the row carries a task of its own it compares its `TaskID` with the path before anything is read or
 deleted; `server.messageInTask` is the helper for the message routes, and `HandleTaskDiffFile` settles
-the pair before the cache. A handler that hands `{messageID}` straight to `GetTaskMessageByID` answers
+the pair before the cache. A handler that hands `{messageID}` straight to `TaskMessageByID` answers
 for another project's row.
 
 Tests: `backend/server/handler_message_ownership_test.go`, `backend/api/git_diff_file_ownership_test.go`.
@@ -677,7 +677,7 @@ bubble floors one page at the prompt it names. The go-to-first control reads the
 (`?head=1`) and lands that, then fills the rows between it and the window with the ordinary `before` walk.
 
 **The head read is the other direction, not a window with a floor.** `?head=1` answers the oldest `limit`
-answers, oldest first, cut at an answer boundary like any page — `store.GetTaskMessageHeadPage` reads it and
+answers, oldest first, cut at an answer boundary like any page — `store.TaskMessageHeadPage` reads it and
 `oldestUnits` cuts it. It refuses `before` and `from` with a 400 naming the parameter: the two directions cut
 from opposite ends, and honouring both would return rows the reader holds while skipping the ones between.
 It carries neither `X-Messages-Before` nor `X-Messages-More`, because it is not a step of a walk and a client
@@ -967,11 +967,11 @@ would write a PNG where a GIF was asked for reports nothing.
 the task's `.mike-uploads/` and inserts the path, exactly as a dropped archive does. A toast names the reason.
 Where the surface has no task to write into, that is the sentence instead — an upload was not claimed.
 
-**The bound that follows is the message bound.** `httputil.MaxMessageBodyBytes` is *derived* from the file
+**The bound that follows is the message bound.** `httputil.MessageBodyBytes` is *derived* from the file
 limit — four attachments, plus the third base64 adds — never written beside it. A raised limit that left a
 hand-written body cap behind refuses the attachment in `MaxBodyMiddleware` before any handler sees it, with no
 route naming the cause. Every route
-that carries a user message therefore reads at `httputil.MaxMessageBodyBytes`. There are four: creating a task
+that carries a user message therefore reads at `httputil.MessageBodyBytes(fileLimit)`. There are four: creating a task
 with a first prompt, `POST …/tasks/{taskID}/send`, `PATCH …/messages/{messageID}`, and
 `POST …/tasks/{taskID}/threads/fork`. The last two are what an edit writes, the fork being where an edited
 question lands when it opens a new thread. `MaxBodyMiddleware` carries the same number, so the largest
@@ -1134,7 +1134,7 @@ path from the other comparison — `/diff/file` answers the worktree against the
 immutable done-task diff the reader asked for. Tests:
 `frontend/src/lib/services/__tests__/diff-cache.unit.ts`.
 
-**A ref comparison carries no committed half.** `GetTaskDiff` (`backend/git/diff.go`) attaches the
+**A ref comparison carries no committed half.** `git.WorktreeManager.Diff` (`backend/git/diff.go`) attaches the
 `baseRef..HEAD` patch as each file's committed rows to the working-tree comparison only, where HEAD is one
 of the two trees being compared. A request that names a head ref already names both trees, and HEAD is a
 third thing: attaching it lists files the head ref never saw. `git.WorktreeManager.TaskDiffFromRepo`, the
@@ -1183,7 +1183,7 @@ A file no browser can read as text still answers `isBinary` and `file_size` with
 
 **A file says which half it changed in.** A text file's rows say that; a binary or oversized file has none,
 so `git.TrackedDiffFile.HasWorking` and `HasCommitted` say it, and the manifest and `/diff/file` carry both
-names. `GetTaskDiff` sets the working half for every entry the working-tree comparison produced, and the
+names. `git.WorktreeManager.Diff` sets the working half for every entry the working-tree comparison produced, and the
 committed half when `baseRef..HEAD` named the path. The merge copies `IsNew`, `IsDeleted` and `OrigPath` too:
 a file with no rows has nothing else to say what happened to it. A file annotation records the `a/` path for
 every file it annotates, moved or not, so `renamedFrom` decides whether the file actually moved. A file's
@@ -1400,7 +1400,7 @@ the size, then the bytes.
   memory plus a brotli pass over bytes a codec already finished with, and the buffer sits outside the
   route's cap so the cap stops being the bound. The escape is by `image/` content type and bare
   `application/octet-stream`, beside the SSE one, and it keeps the handler's `Content-Length`.
-  `TestGetImageResponseIsPassedThrough`, `TestFSImageIsNotBufferedOrRecompressed` and
+  `TestGetImageResponseIsPassedThrough`, `TestFSImageImageIsNotBufferedOrRecompressed` and
   `TestFSBytesIsNotBufferedOrRecompressed` hold the halves.
 - `ref` reads the committed object instead of the file on disk, for every kind, with `types.ValidateGitRef`
   and `--end-of-options` like every other client-supplied ref. The **read** runs in **`project.Path`**, not

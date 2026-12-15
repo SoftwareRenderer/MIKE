@@ -35,7 +35,7 @@ projects too because the server process enforces them.
   worktrees, so a workspace root would let one project-scoped read, write or mkdir reach any task on the
   host.
 - `?project=` and `?task=` arrive uncorrelated, so `requireTaskOwnership` ties them
-  (`store.GetTask(project.ID, taskID)`) before either is honoured. `resolveWorktreeForFile` calls it too,
+  (`store.Task(project.ID, taskID)`) before either is honoured. `resolveWorktreeForFile` calls it too,
   because the preview asset root is derived from the same resolution and a preview token is read without
   a session.
 - **`GET /api/fs/search` chooses its own search directory.** When the request names a task it walks that
@@ -263,7 +263,7 @@ Tests: `backend/api/git_diff_file_path_test.go`, `git_diff_file_full_test.go`,
   refused up front, a chunked one by the wrapped reader. Most handlers (`git`, `fs`, `task`, `thread`)
   decode `r.Body` directly rather than through `httputil.DecodeJSON`, which has its own limit and answers
   **413** rather than "invalid request body" when the body was simply big. The routes that carry a message's
-  attachments read at `httputil.MaxMessageBodyBytes` instead, which boot derives from this deployment's file
+  attachments read at `httputil.MessageBodyBytes(fileLimit)` instead, which boot derives from this deployment's file
   limit, so the body a middleware admits and the body a handler refuses are one number.
 - Outbound reads are capped too: an extension's answer (`httputil.ReadUpstream`, applied by
   `httputil.DoOutbound`) buffers a bounded response and answers it with a type of MIKE's own

@@ -13,7 +13,7 @@ DOM APIs and `createElement('style')` for UI.
 
 ## Serving and Listing
 
-`ui.module_url` is served by the Go static handler under `/extensions/...`. This tree uses
+An extension's own `index.html` is served by the Go static handler under `/extensions/...`. This tree uses
 `noListingFS` (`backend/server/routes.go`), so `/extensions/` and `/extensions/<author>/` always 404
 to prevent unauthenticated directory listing. Only directories containing an `index.html` are opened.
 `manifest.json` defines metadata, `ui.injection_points`, optional `config_schema`, and `priority`

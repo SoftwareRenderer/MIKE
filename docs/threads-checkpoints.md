@@ -52,7 +52,7 @@ The copied `git_commit_hash` is not decoration: a fork of a fork resolves its br
 
 Editing a non-last user message offers **New Thread**: the fork copies the conversation up to that message, replaces the copied user row with the edited text, stops the executor, and then the client *sends the same text* to start the new thread. That send would look like a double submit to `HandleSend`'s dedup — the thread's last row is already that identical user message — and a deduped send starts nothing, which is how a new thread sat idle with its question never answered.
 
-So the follow-up send carries `regenerate: true`, and `HandleSend` separates two things it used to conflate: `lastRowIsThisMessage` (the row exists, do not store it again) and `isDuplicate` (this submit adds nothing, do not start the run). A regenerate is never the latter. A plain repeated submit still is — `TestHandleSend_DoubleSubmit_IsDeduped_AndLeavesReview` holds that, and the client swallows send errors, so a wrong answer here is a silent dead end rather than an error message.
+So the follow-up send carries `regenerate: true`, and `HandleSend` separates two things it used to conflate: `lastRowIsThisMessage` (the row exists, do not store it again) and `isDuplicate` (this submit adds nothing, do not start the run). A regenerate is never the latter. A plain repeated submit still is — `TestSendWithoutReplaceStillDedupesTheLastRow` (`backend/server/handler_send_replace_test.go`) holds that, and the client swallows send errors, so a wrong answer here is a silent dead end rather than an error message.
 
 ## What a checkpoint looks like in the task view
 
@@ -112,7 +112,7 @@ Deferred, not rejected: what it costs is disk (an agent's `node_modules` per thr
 - `backend/server/fork_response_test.go` — a fork whose provider never answers still answers, naming the thread from its question; the checkpoint label is generated after the response.
 - `backend/server/snapshot_lifecycle_test.go` — task deletion unpins its snapshots, nobody else's, and no user ref.
 - `backend/server/worktree_lock_test.go` — a conversation rewind waits behind the task's worktree lock and says what it waits behind; the stop before a switch lands while someone else still holds that lock; a refusal leaves HEAD, the files and the stash alone.
-- `backend/store/messages_test.go` — `TestDeleteTaskMessagesAfter_ReportsDeletedCheckpoints`: an earlier checkpoint and the surviving summarization row are not reported, the deleted turn's tool_call rows add nothing.
+- `backend/store/messages_delete_test.go` — `TestDeleteTaskMessagesAfter_ReportsDeletedCheckpoints`: an earlier checkpoint and the surviving summarization row are not reported, the deleted turn's tool_call rows add nothing.
 - `backend/server/fork_snapshot_test.go` — deleting a turn inside a fork releases its pin and keeps the surviving one; `delete_single` releases the dismissed row's pin; deleting the **active** thread removes its branch, forces the worktree onto the replacement's branch and updates `task.Branch`.
 - `backend/server/fork_snapshot_test.go` also asserts that deleting a fork releases the pins its own rows held and leaves the parent's and Main's intact.
 - `backend/api/checkpoint_diff_test.go` — the diff at a checkpoint lists the files it captured, including the binary one, none that a later commit brought in, and none another thread committed before this one forked. A truncated file read at that ref answers the snapshot, not the worktree.

@@ -34,7 +34,7 @@ Stage `runtime` installs Debian stable's podman (5.x, which this app's global `-
 needs), crun, netavark and aardvark-dns, then the gVisor bundle.
 
 The layout is what the binary's sibling lookups require: `WORKDIR /mike`, the bridge beside the
-executable (`GetAgentBinaryPath`), `prompts/` beside it (`resolvePromptDir`), and `extensions/`
+executable (`AgentBinaryPath`), `prompts/` beside it (`resolvePromptDir`), and `extensions/`
 relative to the working directory. `/mike/data` is `0700`: `kanban.db`, the local CA and its key.
 
 `scripts/docker-entrypoint.sh` is the part that cannot be a build-time check. It refuses a missing

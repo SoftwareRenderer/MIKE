@@ -43,7 +43,7 @@ What stays outside `tx` states its reason at its definition:
 
 - `TransitionInFlightTask` is one statement.
 - `CreateTaskMessage` must not lose a turn's message because a token counter failed.
-- `GetSessionByToken`'s second statement is a throttled `last_seen` touch (60 s, `lastSeenInterval`) —
+- `SessionByToken`'s second statement is a throttled `last_seen` touch (60 s, `lastSeenInterval`) —
   the store serialises on one connection, so an unthrottled write makes every authenticated request a DB
   write.
 - `initSchema` is one `Exec` of the DDL and it returns the error: a database whose tables cannot be
@@ -202,8 +202,8 @@ sorts above every digit, so the earlier `…:07.3892121Z` came back **after** th
 which is how a chat could read its own turns the wrong way round. A zone offset is the other half of the
 same fault: it repeats an hour of wall-clock time at a fall-back. `task_messages.created_at` is stored through `formatMessageTime`
 (`messageTimeLayout`); `task_threads.checkpoint_message_time` through `ptrTime`, because
-`GetThreadsByCheckpointMessageTime` matches that column against a message's `created_at` rendered by its
-caller. `rowid` breaks an exact tie, as `GetLastMessageInThread` already did; the listing queries do the
+`ThreadsByCheckpointMessageTime` matches that column against a message's `created_at` rendered by its
+caller. `rowid` breaks an exact tie, as `LastMessageInThread` already did; the listing queries do the
 same. Tests: `backend/store/messages_time_test.go`.
 
 The two sides of a comparison must also carry the same precision. `tasks.updated_at` is stored at whole
@@ -222,14 +222,14 @@ a floor captures the instant at the moment it decides, and
 are what every `ORDER BY created_at, rowid` on `task_messages` reads through.
 A single-column index on `thread_id` or `task_id` satisfies the `WHERE` and leaves SQLite to sort the whole
 thread — every content column of it — in a temp B-tree, so the read costs the thread before it returns a row.
-The windowed read (`GetTaskMessagePage`, `docs/api-contract.md → The conversation is a window`) is bounded by
+The windowed read (`TaskMessagePage`, `docs/api-contract.md → The conversation is a window`) is bounded by
 its window only because these two carry the order.
 A composite index covers what a
 single-column one covers, so the DDL declares the composite alone and no insert pays for a second copy.
 `EXPLAIN QUERY PLAN` is asserted, not assumed: `backend/store/messages_window_test.go`.
 
 `idx_task_messages_user_thread(thread_id, created_at) WHERE role = 'user'` and its `task_id` twin are that
-order cut to prompts, and `GetUserTurnPage` reads through them
+order cut to prompts, and `UserTurns` reads through them
 (`docs/api-contract.md → The conversation is a window, not the thread`). Over the shared index the same read passes
 every row of the turn below the prompt it is looking for, so its cost is the turn's length. A partial index
 keeps `rowid` as its last key column, which is what lets the role filter keep the tie rule; putting `role`
