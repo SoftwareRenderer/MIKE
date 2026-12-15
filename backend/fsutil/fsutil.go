@@ -120,11 +120,11 @@ func OpenVerified(p string, before os.FileInfo) (*os.File, os.FileInfo, error) {
 	}
 	info, err := f.Stat()
 	if err != nil {
-		f.Close()
+		_ = f.Close() // a refused read-only descriptor has nothing left to report
 		return nil, nil, err
 	}
 	if !os.SameFile(before, info) {
-		f.Close()
+		_ = f.Close()
 		return nil, nil, ErrSwapped
 	}
 	return f, info, nil

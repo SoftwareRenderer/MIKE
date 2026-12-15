@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -640,10 +641,14 @@ func (sm *SandboxManager) loadBuiltImage(plan *buildPlan, result *BuildResult, e
 	}
 
 	// The build record is read off the loaded image before the project's name is moved onto it, because that
-	// name is a claim the project can boot from.
+	// name is a claim the project can boot from. A refused read and an empty label are separated because
+	// `%w` on a nil err renders `%!w(<nil>)`.
 	key, err := sm.imageLabel(loaded, buildCacheKeyLabel)
-	if err != nil || key == "" {
-		return fmt.Errorf("the built image carries no build record: %v", err)
+	if err != nil {
+		return fmt.Errorf("the built image carries no build record: %w", err)
+	}
+	if key == "" {
+		return errors.New("the built image carries no build record")
 	}
 	if key != plan.cacheKey {
 		return fmt.Errorf("the built image is labelled for a different build (%s); refusing to use it", key)
@@ -672,8 +677,13 @@ func (sm *SandboxManager) loadBuiltImage(plan *buildPlan, result *BuildResult, e
 	}
 	// Every removal above may fail, so the caller's one guarantee is checked here: the project's name resolves to
 	// the image this build produced.
-	if settled, idErr := sm.imageIDOf(result.Image); idErr != nil || settled != loadedID {
-		return fmt.Errorf("the project image %s does not resolve to the image just built (%s): %v", result.Image, loadedID, idErr)
+	settled, idErr := sm.imageIDOf(result.Image)
+	if idErr != nil {
+		return fmt.Errorf("the project image %s cannot be read back after the build: %w", result.Image, idErr)
+	}
+	if settled != loadedID {
+		// Both reads came from podman and simply disagree, so there is no cause to carry.
+		return fmt.Errorf("the project image %s does not resolve to the image just built (%s)", result.Image, loadedID)
 	}
 	emit(fmt.Sprintf("image %s ready", result.Image))
 	return nil

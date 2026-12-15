@@ -600,11 +600,13 @@ type TrackedDiffFile struct {
 	IsBinary      bool      `json:"isBinary,omitzero"`  // true when file is binary (git-detected)
 	IsNew         bool      `json:"isNew,omitzero"`     // true when file is newly created (from "new file mode" marker)
 	IsDeleted     bool      `json:"isDeleted,omitzero"` // true when file is deleted (from "deleted file mode" marker)
-	Truncated     bool      `json:"truncated,omitzero"`
-	OrigAdded     int       `json:"origAdded,omitzero"`
-	OrigRemoved   int       `json:"origRemoved,omitzero"`
-	HasWorking    bool      `json:"hasWorking,omitzero"`   // true when the working tree changes this file
-	HasCommitted  bool      `json:"hasCommitted,omitzero"` // true when the branch changes this file since the base
+	// Truncated and the two original counts are the truncation record: when the rows were cut to
+	// maxChangeLines, they are what the full patch held. No Go reader — the panel shows "N of M" from them.
+	Truncated    bool `json:"truncated,omitzero"`
+	OrigAdded    int  `json:"origAdded,omitzero"`
+	OrigRemoved  int  `json:"origRemoved,omitzero"`
+	HasWorking   bool `json:"hasWorking,omitzero"`   // true when the working tree changes this file
+	HasCommitted bool `json:"hasCommitted,omitzero"` // true when the branch changes this file since the base
 	// BlobHash is the blob git names as the new side in the patch's index line. ComputeFileHash() hashes it.
 	BlobHash string `json:"-"`
 }

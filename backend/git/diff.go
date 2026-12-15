@@ -99,7 +99,7 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 					// Extension first, then the null-byte scan: the scan reads bytes.
 					isBin := isBinaryExtension(filePath) || isBinaryContent(file, fileSize)
 					if fileSize > maxDiffSize || isBin {
-						file.Close()
+						_ = file.Close()
 						untracked = append(untracked, UntrackedFile{
 							Path:     filePath,
 							FileSize: fileSize,
@@ -108,7 +108,9 @@ func (wm *WorktreeManager) GetTaskDiff(taskID, baseRef, headRef string, skipTrun
 						continue
 					}
 					data, err := io.ReadAll(io.LimitReader(file, maxDiffSize))
-					file.Close()
+					// A read-only descriptor's Close reports nothing a diff can act on, and the bytes
+					// it read are already the answer or already discarded.
+					_ = file.Close()
 					if err != nil {
 						continue
 					}
@@ -834,7 +836,7 @@ func walkUntrackedEntries(worktreePath, path string) []string {
 // for a task with no worktree.
 func (wm *WorktreeManager) TaskDiffFromRepo(repoPath, baseRef, headRef string, skipTruncate bool) (*TaskDiff, error) {
 	if repoPath == "" || headRef == "" {
-		return nil, fmt.Errorf("TaskDiffFromRepo: repoPath and headRef are required")
+		return nil, errors.New("a commit-to-commit diff needs both a repository path and a head ref")
 	}
 	diffOut, shortStat, annotations, err := wm.commitToCommitDiff(repoPath, baseRef, headRef)
 	if err != nil {

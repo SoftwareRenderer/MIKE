@@ -8,10 +8,10 @@ import (
 // GitHubHost is github.com, the server a public repository lives on.
 const GitHubHost = "github.com"
 
-// GitHubAPIHost serves the REST API of github.com repositories. An Enterprise Cloud Server serves its own
+// gitHubAPIHost serves the REST API of github.com repositories. An Enterprise Cloud Server serves its own
 // API under /api/v3 on its own host, so where a stored token is spent is always a host the project's own
-// origin names — see Remote.APIBase.
-const GitHubAPIHost = "api.github.com"
+// origin names — the exported contract is Remote.APIBase(), the only reader.
+const gitHubAPIHost = "api.github.com"
 
 // githubEnterpriseSuffix ends the clone host of a GitHub Enterprise Cloud Server: <instance>.ghe.com. Only
 // one label before the suffix is a server — ghe.com itself is not one, and neither is a name delegated
@@ -38,7 +38,7 @@ type Remote struct {
 func (r Remote) APIBase() (string, bool) {
 	switch {
 	case r.Host == GitHubHost:
-		return "https://" + GitHubAPIHost, true
+		return "https://" + gitHubAPIHost, true
 	case isGitHubEnterpriseHost(r.Host):
 		return "https://" + r.Host + "/api/v3", true
 	}
