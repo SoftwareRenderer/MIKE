@@ -110,6 +110,7 @@
     let missingDirRetries = 0;
     let rootEl = $state<HTMLDivElement | null>(null);
     let listEl = $state<HTMLDivElement | null>(null);
+    let pathInput: HTMLInputElement | null = $state(null);
 
     // New file and new folder: one row under the header each, one failure each.
     let showNewFile = $state(false);
@@ -140,11 +141,19 @@
 
     // Every row the server listed is drawn; git-ignored ones are dimmed, never hidden.
 
-    // Seed-on-change: navigating the folder tree writes this.
+    /** adoptedSeed is the folder the caller last handed this listing. The listing follows that folder, and
+     *  reports only a move away from it: the caller answers a report by handing the same folder back, and a
+     *  report of that would write a history entry for a folder nobody clicked. */
+    let adoptedSeed = '';
+
+    // The folder belongs to the address bar: it seeds the first listing, and the listing follows it when
+    // Back, Forward or a folder link arriving in this tab moves it.
     $effect(() => {
-        if (!currentPath) {
-            currentPath = initialPath || rootPath;
-        }
+        const seed = initialPath || rootPath;
+        if (seed === adoptedSeed) return;
+        adoptedSeed = seed;
+        if (!currentPath) currentPath = seed;
+        else if (seed !== currentPath) void loadDir(seed);
     });
 
     /**
@@ -161,7 +170,8 @@
         loading = true;
         error = '';
         currentPath = target;
-        onPathChange(target);
+        // Away from what the caller named is a move the person made; see `adoptedSeed`.
+        if (!sameDir && target !== adoptedSeed) onPathChange(target);
         let retrying = false;
         try {
             const listing = await listFsDirectory({ path: target, files: true, project: projectId, task: taskId });
@@ -310,22 +320,29 @@
         );
     }
 
-    /** Resolve a typed path against the root, so `..` cannot walk out of the project. */
+    /** resolveWithinRoot resolves a typed path against the root, so `..` cannot walk out of the project. The
+     *  path may be spelled from `/` or under the root; the answer keeps the leading `/` `loadDir` needs. */
     function resolveWithinRoot(typed: string) {
-        const rootParts = rootPath.replace(/\/$/, '').split('/').filter(Boolean);
+        const root = rootPath.replace(/\/$/, '');
+        const rootParts = root.split('/').filter(Boolean);
+        const clean = typed.replace(/\/+/g, '/').replace(/\/$/, '');
+        const underRoot = clean === root ? ''
+            : clean.startsWith(root + '/') ? clean.slice(root.length + 1)
+            : clean;
         const stack = [...rootParts];
-        for (const part of typed.replace(/\/+/g, '/').replace(/\/$/, '').split('/').filter(Boolean)) {
+        for (const part of underRoot.split('/').filter(Boolean)) {
             if (part === '..') {
                 if (stack.length > rootParts.length) stack.pop();
             } else if (part !== '.') {
                 stack.push(part);
             }
         }
-        return stack.join('/') || rootPath;
+        return stack.length ? '/' + stack.join('/') : (rootPath || '/');
     }
 
-    function handlePathInput() {
-        const p = currentPath.trim();
+    function handlePathInput(): void {
+        // The field's own text: an edit is the person's draft until Enter or blur commits it.
+        const p = (pathInput?.value ?? currentPath).trim();
         if (p) loadDir(resolveWithinRoot(p));
     }
 
@@ -876,11 +893,11 @@
             <input
                 type="text"
                 class="file-browser-path-input"
+                bind:this={pathInput}
                 value={currentPath}
                 enterkeyhint="go"
                 autocapitalize="none"
                 spellcheck={false}
-                oninput={(e) => { currentPath = (e.target as HTMLInputElement).value; onPathChange(currentPath); }}
                 aria-label={t('explorer.shared.filePathAria')}
                 onkeydown={(e) => e.key === 'Enter' && handlePathInput()}
                 onblur={handlePathInput}

@@ -8,6 +8,7 @@
     import { explorerRecordKey } from '$lib/storage';
     import { ExplorerCore, type ExplorerProps } from '$lib/services/explorer-core.svelte';
     import { ExplorerLayout } from '$lib/services/explorer-layout.svelte';
+    import { urlRouter } from '$lib/services/url-router.svelte';
     import { t } from '$lib/i18n';
     import ExplorerHeader from './ExplorerHeader.svelte';
     import ExplorerWorkspace from './ExplorerWorkspace.svelte';
@@ -29,7 +30,6 @@
     let mountPath = $derived(sandboxEnabled ? sandboxMountPath(projectName) : '');
 
     let selectedBranch = $state('');
-    let navigatedFolder = $state('');
 
     const core = new ExplorerCore({
         storageKey: () => explorerRecordKey(projectId, taskId),
@@ -55,8 +55,8 @@
         return core.isPathSafe(target.path) ? target : { path: '', isDir: false };
     });
     let urlFolder = $derived(urlTarget.isDir ? urlTarget.path : parentDir(urlTarget.path));
-    /** The folder the listing shows: the URL's until the user navigates, then theirs. */
-    let currentFolderPath = $derived(navigatedFolder || urlFolder || (sandboxEnabled ? mountPath : taskPath));
+    /** currentFolderPath is the folder the address bar names, or the task's root when it names no file. */
+    let currentFolderPath = $derived(urlFolder || (sandboxEnabled ? mountPath : taskPath));
 
     /** An unassigned task has no worktree yet, and there is nothing to read until it gets one. */
     async function ensureWorktree(): Promise<boolean> {
@@ -179,7 +179,7 @@
                 onFileSelected={core.handleFileSelected}
                 onFileCreated={core.handleFileCreated}
                 onDeleted={core.handleFilesDeleted}
-                onPathChange={(p) => navigatedFolder = p}
+                onPathChange={(p) => urlRouter.navigateFolder(projectId, p)}
                 onToggleFind={core.toggleFind}
             />
         {/snippet}
