@@ -121,6 +121,9 @@ func (l *Logger) With(key string, value any) *Logger {
 // detail goes in the message, and detail worth filtering becomes a component.
 
 func (l *Logger) logf(level slog.Level, format string, args ...any) {
+	// The handler is asked with the background root: a logger is reached from the read loop, the
+	// executor and the shutdown steps alike, and a record must survive the end of the request that
+	// wrote it.
 	if !l.inner.Enabled(context.Background(), level) {
 		return
 	}

@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -125,36 +124,8 @@ func runExecTask(t *testing.T, te *TaskExecutor, proj *types.Project, taskID, se
 		t.Fatalf("create message: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	done := make(chan struct{})
-	finished := make(chan struct{})
-	setup := &taskExecSetup{
-		task:           task,
-		project:        proj,
-		projectID:      proj.ID,
-		worktreePath:   t.TempDir(),
-		serverURL:      serverURL,
-		modelName:      "test-model",
-		ctx:            ctx,
-		cancel:         cancel,
-		userMsgChan:    make(chan stream.UserMessage, 16),
-		summarizeCh:    make(chan *summarizeRequest, 16),
-		sandboxEnabled: false,
-		done:           done,
-		finished:       finished,
-	}
-	te.taskMu.Lock()
-	te.tasks[taskID] = &executionState{
-		ctx:          ctx,
-		cancel:       cancel,
-		userMsgChan:  setup.userMsgChan,
-		summarizeCh:  setup.summarizeCh,
-		executorType: "llm",
-		done:         done,
-		finished:     finished,
-	}
-	te.taskMu.Unlock()
+	setup := newExecRun(t, te, task, proj, serverURL, "test-model", t.TempDir(), make(chan struct{}))
+	t.Cleanup(setup.cancel)
 
 	go te.executeTask(setup)
 	return setup

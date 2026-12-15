@@ -9,13 +9,13 @@ import (
 // A project image build runs in a container of its own (docs/adr/0002), and this file owns what that
 // container is called and the flags every later command about it needs.
 
-// BuildContainerPrefix is the name family a one-shot build container lives in. It sits inside the swept
+// buildContainerPrefix is the name family a one-shot build container lives in. It sits inside the swept
 // families on purpose: a build that died with the server leaves a stopped container behind, and
 // CleanupStaleContainers is exactly the rule that reclaims one (running containers stay).
-const BuildContainerPrefix = "kanban-build"
+const buildContainerPrefix = "kanban-build"
 
 // StaleBuildFilter is podman's name filter for the containers an interrupted build left behind.
-const StaleBuildFilter = BuildContainerPrefix + "-"
+const StaleBuildFilter = buildContainerPrefix + "-"
 
 // BuildOutputMount is the guest path of a build container's one writable directory, whose host side is the
 // build's scratch output directory that the size sampler walks. It lives here rather than in backend/sandbox
@@ -55,7 +55,7 @@ func RuntimeFlagsForExistingContainer() []string {
 func BuildContainerName(scratchID string) string {
 	safe := strings.NewReplacer("/", "-", "\\", "-", " ", "-", ":", "-").Replace(scratchID)
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s-", BuildContainerPrefix)
+	fmt.Fprintf(&b, "%s-", buildContainerPrefix)
 	for _, r := range safe {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':

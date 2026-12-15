@@ -19,6 +19,8 @@ import (
 // httputil.NewExtensionEgressClientGranting).
 
 type (
+	// EgressRequest is one outbound request an extension asks for: the address, the shape of its body,
+	// and the hosts its configuration granted.
 	EgressRequest struct {
 		URL    string
 		Method string
@@ -31,6 +33,7 @@ type (
 		Source       string
 	}
 
+	// EgressResult is the answer, in the shape the egress client gives every outbound call.
 	EgressResult = httputil.OutboundAnswer
 )
 
@@ -64,6 +67,8 @@ func Egress(ctx context.Context, ext *Extension, req EgressRequest) (*EgressResu
 
 	u, err := url.Parse(strings.TrimSpace(req.URL))
 	if err != nil {
+		// The parse error is quoted for the operator, and ErrEgressUnusable is the inspectable half: a
+		// url.Parse message is Go's wording about an address the person typed.
 		return nil, fmt.Errorf("%w: invalid url: %v", ErrEgressUnusable, err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
@@ -105,6 +110,8 @@ func Egress(ctx context.Context, ext *Extension, req EgressRequest) (*EgressResu
 		if errors.Is(err, httputil.ErrUpstreamTooLarge) {
 			return nil, fmt.Errorf("%w: response too large", ErrEgressUpstream)
 		}
+		// Cut on purpose: the cause is another program's sentence about itself, and it goes to the log
+		// line above. ErrEgressUpstream is the half a caller inspects.
 		return nil, fmt.Errorf("%w: %v", ErrEgressUpstream, err)
 	}
 	logging.For(logging.Extensions).Infof("extension=%s source=%s method=%s url=%s status=%d bytes=%d",

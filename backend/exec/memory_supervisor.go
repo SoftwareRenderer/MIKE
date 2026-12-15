@@ -2,13 +2,14 @@ package exec
 
 import (
 	"slices"
-
-	"mike/backend/store"
-	"mike/backend/types"
-	"mike/pkg/logging"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"mike/backend/store"
+	"mike/backend/types"
+
+	"mike/pkg/logging"
 )
 
 // DefaultMemSupervisorInterval is how often MemorySupervisor.TickOnce runs in production.

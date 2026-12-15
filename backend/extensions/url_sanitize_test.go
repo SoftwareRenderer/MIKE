@@ -106,14 +106,8 @@ func TestInstall_SanitizesTheCheckedOutManifestURLs(t *testing.T) {
 		Name: "x", Version: "1.0.0", Type: ExtensionTypeUI, DisplayName: "X",
 		Author: "Acme", Repo: repo, Commit: commit, Subdir: "ui/x",
 	}}
-	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.MarshalWrite(w, index)
-	}))
-	defer mockServer.Close()
-
 	h := testHandler(t)
-	h.config.RegistryURL = mockServer.URL
+	h.config.RegistryURL = mockRegistry(t, index)
 	h.config.ExtensionsDir = t.TempDir()
 
 	body, _ := json.Marshal(map[string]any{"name": "x"})

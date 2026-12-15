@@ -157,7 +157,7 @@ func TestRunCleanPackPasses(t *testing.T) {
 	if cs.ENKeys != cs.PackKeys || cs.Compared != cs.ENKeys {
 		t.Fatalf("key counts must be equal: %+v", cs)
 	}
-	if ps.ENFiles != 8 || ps.PackFiles != 8 || ps.PackDefines != 2 {
+	if ps.ENFiles != len(promptTemplates) || ps.PackFiles != len(promptTemplates) || ps.PackDefines != 2 {
 		t.Fatalf("prompt stats = %+v", ps)
 	}
 }
@@ -306,7 +306,7 @@ func TestRunManifestAssetPathsLocateTheFiles(t *testing.T) {
 	}
 	f, cs, ps := fx.run(t)
 	requireNoErrors(t, f)
-	if cs.Compared != len(fixtureEN) || ps.PackFiles != 8 {
+	if cs.Compared != len(fixtureEN) || ps.PackFiles != len(promptTemplates) {
 		t.Fatalf("manifest asset paths not followed: %+v %+v", cs, ps)
 	}
 }

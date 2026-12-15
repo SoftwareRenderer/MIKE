@@ -11,6 +11,7 @@ package main
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -362,7 +363,7 @@ func (r *tsReader) findObjectStart() (int, error) {
 			}
 		}
 	}
-	return 0, fmt.Errorf("no exported object literal found (expected `export const ... = {`)")
+	return 0, errors.New("no exported object literal found (expected `export const ... = {`)")
 }
 
 // scanStringLiteral returns the index of the closing quote, with escapes handled.
