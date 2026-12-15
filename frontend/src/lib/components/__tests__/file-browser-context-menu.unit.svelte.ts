@@ -80,7 +80,7 @@ function openBrowser({ taskId = TASK }: { taskId?: string } = {}) {
     });
 }
 
-// Load the root listing. onMount is stubbed in the vitest setup, and a typed path lands on the root.
+// Load the root listing. onMount is stubbed in the vitest setup, so the root is typed into the path field and committed.
 async function loadRoot(container: HTMLElement) {
     const input = container.querySelector('.file-browser-path-input') as HTMLInputElement;
     input.value = ROOT;

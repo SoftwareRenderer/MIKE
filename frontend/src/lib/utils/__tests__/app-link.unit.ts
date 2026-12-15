@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     projectTerminalHref, taskTerminalHref, taskViewHref, asksForTerminal,
-    explorerPathHref, parseExplorerFile, explorerPathRoots, fileWithinRoots,
+    explorerPathHref, parseExplorerFile, folderFileParam, explorerPathRoots, fileWithinRoots,
 } from '../app-link';
 
 const path = location.pathname;
@@ -69,6 +69,21 @@ describe('the link a file row hands a new window', () => {
         expect(parseExplorerFile('/home/dev/proj/src/')).toEqual({ path: '/home/dev/proj/src', isDir: true });
         expect(parseExplorerFile('/home/dev/proj/src/a.ts')).toEqual({ path: '/home/dev/proj/src/a.ts', isDir: false });
         expect(parseExplorerFile('')).toEqual({ path: '', isDir: false });
+    });
+});
+
+describe('the folder the address bar names while browsing', () => {
+    it('writes a folder in the form the reader calls a directory, and nothing for no folder', () => {
+        expect(folderFileParam('/home/dev/proj/src')).toBe('/home/dev/proj/src/');
+        expect(folderFileParam('/home/dev/proj/src/')).toBe('/home/dev/proj/src/');
+        expect(folderFileParam('')).toBe('');
+    });
+
+    it('encodes a folder name the same way the file rows do', () => {
+        const written = folderFileParam('/home/dev/proj/a b&x');
+        expect(written).toBe('/home/dev/proj/a%20b%26x/');
+        const readBack = new URLSearchParams('file=' + written).get('file') ?? '';
+        expect(parseExplorerFile(readBack)).toEqual({ path: '/home/dev/proj/a b&x', isDir: true });
     });
 });
 

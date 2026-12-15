@@ -19,7 +19,6 @@ const LISTING: Record<string, { name: string; isDir: boolean; path: string }[]> 
 };
 
 let opened: string[] = [];
-let paths: string[] = [];
 // The paths each Info request asked for, in the order it asked for them.
 let statAsked: string[][] = [];
 
@@ -57,7 +56,6 @@ afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
     opened = [];
-    paths = [];
     statAsked = [];
 });
 
@@ -72,7 +70,7 @@ function openBrowser() {
             emptyMessage: 'empty',
             pendingMessage: 'pending',
             onFileSelected: (path: string) => { opened.push(path); },
-            onPathChange: (path: string) => { paths.push(path); },
+            onPathChange: () => {},
         },
     });
 }
@@ -80,6 +78,8 @@ function openBrowser() {
 // The rows in the order they were rendered.
 const rowEls = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('.file-browser-item')];
+const rowNames = (container: HTMLElement) =>
+    rowEls(container).map(r => r.querySelector('.file-name')?.textContent ?? '');
 const rowEl = (container: HTMLElement, path: string) =>
     container.querySelector<HTMLElement>(`.file-browser-item[title="${path}"]`);
 // The selected paths, read from the rows rather than from the component.
@@ -88,7 +88,7 @@ const selectedTitles = (container: HTMLElement) =>
 const bar = (container: HTMLElement) => container.querySelector<HTMLElement>('.file-selection-bar');
 const list = (container: HTMLElement) => container.querySelector<HTMLElement>('.file-browser-list')!;
 
-// Load the root listing. onMount is stubbed in the vitest setup, and a typed path lands on the root.
+// Load the root listing. onMount is stubbed in the vitest setup, so the root is typed into the path field and committed.
 async function loadRoot(container: HTMLElement) {
     const input = container.querySelector('.file-browser-path-input') as HTMLInputElement;
     input.value = ROOT;
@@ -177,7 +177,7 @@ describe('the file list selection', () => {
 
         // It still navigates: refusing to select it must not cost the click.
         await fireEvent.click(rowEl(container, ROOT)!);
-        expect(paths[paths.length - 1]).toBe(ROOT);
+        await waitFor(() => expect(rowNames(container)).toEqual(LISTING[ROOT].map(e => e.name)));
     });
 
     it('selects a row held under a finger without opening it', async () => {
@@ -282,8 +282,7 @@ describe('the file list selection', () => {
         expect(selectedTitles(container)).toEqual([`${ROOT}/src/main.go`]);
 
         await tap(rowEl(container, ROOT)!);
-        await waitFor(() => expect(rowEls(container).length).toBe(LISTING[ROOT].length));
-        expect(paths[paths.length - 1]).toBe(ROOT);
+        await waitFor(() => expect(rowNames(container)).toEqual(LISTING[ROOT].map(e => e.name)));
         expect(bar(container)).toBeNull();
 
         // The mode went with the folder, so a tap opens again.

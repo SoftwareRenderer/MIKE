@@ -1152,24 +1152,42 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         return !isMobileCtx.isMobile && window.innerWidth <= 1024;
     }
 
-    /** Collapse sidebar on tablet when a file is opened in the Explorer; restore when closed. */
+    /** handleExplorerFileChange keeps the address naming what the project explorer has open — the file the
+     *  person opened, or the folder its row was clicked in once the last tab closes — and takes the tablet
+     *  sidebar along with the editor. */
     function handleExplorerFileChange(path: string | null) {
+        const subject = {
+            project: appStore.selectedProject?.id,
+            view: urlRouter.changesOpen ? 'review' : 'explorer',
+        };
         const isFileOpen = path != null && fileWithinRoots(path, explorerRootsFor(appStore.selectedProject?.id ?? '', '') ?? []);
         if (isFileOpen) {
-            urlRouter.write({ project: appStore.selectedProject?.id, view: urlRouter.changesOpen ? 'review' : 'explorer', file: path });
+            urlRouter.write({ ...subject, file: path }, false, true);
             // Auto-collapse sidebar on tablet to give editor more space
             if (isTablet() && !collapsed) {
                 appStore.sidebarCollapsed = true;
                 sidebarAutoCollapsed = true;
             }
         } else {
-            urlRouter.write({ project: appStore.selectedProject?.id, view: urlRouter.changesOpen ? 'review' : 'explorer', file: null });
+            urlRouter.closeFile(subject);
             // Restore sidebar when file is closed
             if (sidebarAutoCollapsed) {
                 appStore.sidebarCollapsed = false;
                 sidebarAutoCollapsed = false;
             }
         }
+    }
+
+    /** handleTaskExplorerFileChange is the same rule for the task's explorer, whose address also names the
+     *  task. */
+    function handleTaskExplorerFileChange(path: string | null) {
+        const subject = {
+            project: appStore.selectedProject?.id,
+            task: appStore.selectedTask?.id,
+            view: urlRouter.changesOpen ? 'task-review' : 'task-explorer',
+        };
+        if (path) urlRouter.write({ ...subject, file: path }, false, true);
+        else urlRouter.closeFile(subject);
     }
 
     /** Restore sidebar if it was auto-collapsed for the Explorer. */
@@ -1384,7 +1402,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                         sandboxEnabled={appStore.selectedProject.sandbox_enabled ?? false}
                         fsEventQueue={fsEventQueue}
                         onOpenTerminal={openTerminal}
-                        onUpdateFile={(path: string | null) => urlRouter.write({ project: appStore.selectedProject?.id, task: appStore.selectedTask?.id, view: urlRouter.changesOpen ? 'task-review' : 'task-explorer', file: path }, false, !!path)}
+                        onUpdateFile={handleTaskExplorerFileChange}
                         changesOpen={urlRouter.changesOpen}
                         onChangesOpen={(open: boolean) => urlRouter.write({ project: appStore.selectedProject?.id, task: appStore.selectedTask?.id, view: open ? 'task-review' : 'task-explorer' }, false, open)}
                         onClose={closeTaskExplorer}

@@ -201,6 +201,29 @@ question has one home: `explorerRootsFor` in `App.svelte`. `handlePopState` call
 task cannot show. A switch of subject therefore drops the file the old subject held, and the explorer that
 lands writes the one it restored. The `..` row is refused by both entrances through `rowIsSelectable`.
 
+## The folder being browsed
+
+The folder an explorer's listing shows is the address bar's, in the directory form a folder link already
+uses: `…&view=explorer&file=<dir>/`. `navigateFolder` in `$lib/services/url-router.svelte.ts` writes it, and
+`closeFile` there leaves the address naming the folder of the file that just closed — closing a tab is not a
+move out of the folder.
+
+**Every folder move the person makes is a Back entry**, so the browser's Back walks the trail one folder per
+press and Forward walks it back. `FileBrowserView.svelte` holds no copy of the folder: it lists what
+`initialPath` names and follows that prop when it moves, so Back, Forward and a folder link arriving in this
+tab all come in through one door. It reports a move only when the person made it — a row, a crumb, a created
+folder, a committed path field — and never for a reload of the folder it already shows. `ExplorerView.svelte`
+and `TaskExplorerView.svelte` answer that report with `navigateFolder` and hold nothing of their own.
+
+- The root writes no `file` at all, so an explorer nobody navigated keeps the address it arrived with, and
+  Back from the first folder leaves the explorer instead of climbing out of the project.
+- A file open is a Back entry in both screens, so Back returns to the folder the row was clicked in. Opening
+  a file elsewhere therefore reveals that file's folder in the listing, which is what a Find-in-Files hit or
+  a definition jump now does.
+- The path field's text is the person's draft until Enter or blur commits it, which is what keeps a keystroke
+  off the trail. `resolveWithinRoot` reads a committed edit as absolute when it starts with `/` and as under
+  the root otherwise, and `..` cannot climb above the root.
+
 ## Tests
 
 - `components/__tests__/link-rows.unit.svelte.ts` — hrefs, click/modifier routing, Space, cloning, and
@@ -213,9 +236,10 @@ lands writes the one it restored. The `..` row is refused by both entrances thro
 - `components/__tests__/file-browser-context-menu.unit.svelte.ts` — the file rows' window item, the URL it
   carries, and the middle-button gesture.
 - `services/__tests__/url-router.unit.svelte.ts` — the address bar ↔ router state mapping: the param
-  order, what an omitted param means, which navigation is a Back entry, and the `file=` a destination
-  cannot show.
-- `utils/__tests__/app-link.unit.ts` — the hrefs, the reader, and the file param's roots.
+  order, what an omitted param means, which navigation is a Back entry, the `file=` a destination
+  cannot show, and the folder `navigateFolder` and `closeFile` leave in the address bar.
+- `utils/__tests__/app-link.unit.ts` — the hrefs, the reader, the `file=` a folder is written as, and the
+  file param's roots.
 - `utils/__tests__/keyboard.unit.ts` — click bindings.
 - `link-like-rows.spec.ts` (e2e) — middle click opens a real tab, left click navigates no document, the
   drag source is the card not the link, a second tab lands on the linked project/task/explorer, and a
@@ -224,6 +248,10 @@ lands writes the one it restored. The `..` row is refused by both entrances thro
 - `task-explorer-close.spec.ts` (e2e) — a task explorer's × lands on that task's detail whichever way the
   explorer arrived, the Review Changes × keeps its explorer, and Back returns to the explorer the close
   left.
+- `components/__tests__/file-browser-folder-url.unit.svelte.ts` — the listing follows the folder the address
+  bar names, a folder click reports one move, and the path field reaches the folder that was typed.
+- `explorer-folder-back.spec.ts` (e2e, isolated) — Back walks the folder trail in both explorers, Forward
+  re-enters it, and the Review Changes round trip comes back to the same folder.
 
 ## Markup and stacking contract
 

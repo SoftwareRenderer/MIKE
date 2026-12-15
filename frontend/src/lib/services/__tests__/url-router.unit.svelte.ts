@@ -177,6 +177,45 @@ describe('the file an address may name', () => {
     });
 });
 
+describe('the folder an explorer is browsing', () => {
+    it('names the folder with the trailing slash that makes the reader list it', () => {
+        at('?project=p1&view=explorer');
+        urlRouter.read();
+        urlRouter.navigateFolder('p1', '/srv/p1/src');
+        expect(location.search).toBe('?project=p1&view=explorer&file=/srv/p1/src/');
+    });
+
+    it('gives each folder its own Back entry and keeps the subject the bar names', () => {
+        at('?project=p1&task=t7&view=task-explorer&thread=th3');
+        urlRouter.read();
+        const before = history.length;
+        urlRouter.navigateFolder('p1', '/work/p1/t7');
+        urlRouter.navigateFolder('p1', '/work/p1/t7/src');
+        expect(history.length).toBe(before + 2);
+        expect(location.search).toBe('?project=p1&task=t7&view=task-explorer&file=/work/p1/t7/src/&thread=th3');
+    });
+
+    it('leaves the address naming the folder of the tab that closed, and adds no Back entry', () => {
+        at('?project=p1&task=t7&view=task-explorer&file=/work/p1/t7/src/a.go');
+        urlRouter.read();
+        const before = history.length;
+        urlRouter.closeFile({ project: 'p1', task: 't7', view: 'task-explorer' });
+        expect(location.search).toBe('?project=p1&task=t7&view=task-explorer&file=/work/p1/t7/src/');
+        expect(history.length).toBe(before);
+    });
+
+    it('keeps a folder the bar already names, and names nothing where it named nothing', () => {
+        at('?project=p1&view=explorer&file=/srv/p1/src/');
+        urlRouter.read();
+        urlRouter.closeFile({ project: 'p1', view: 'explorer' });
+        expect(location.search).toBe('?project=p1&view=explorer&file=/srv/p1/src/');
+        at('?project=p1&view=explorer');
+        urlRouter.read();
+        urlRouter.closeFile({ project: 'p1', view: 'explorer' });
+        expect(location.search).toBe('?project=p1&view=explorer');
+    });
+});
+
 describe('the screen a view names', () => {
     it('opens the project explorer for view=explorer and the Review panel for view=review', () => {
         for (const [view, changes] of [['explorer', false], ['review', true]] as const) {
