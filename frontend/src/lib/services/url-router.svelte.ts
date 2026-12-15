@@ -14,7 +14,8 @@
  * those flags — a project switch remounts the explorer behind an unchanged URL, and that has to stay
  * possible — so a caller whose navigation opens a screen calls `applyView()` after `write()`.
  */
-import { TERMINAL_VIEW, asksForTerminal, fileWithinRoots } from '$lib/utils/app-link';
+import { TERMINAL_VIEW, asksForTerminal, fileWithinRoots, folderFileParam } from '$lib/utils/app-link';
+import { parentDir } from '$lib/utils/path';
 
 /** The screens `view` names besides `terminal`. The Review Changes panel is an explorer with its panel
  *  open, which is why each explorer has two names. */
@@ -265,6 +266,22 @@ class UrlRouter {
     restoreProjectExplorer(): void {
         if (this.view !== PROJECT_EXPLORER_VIEW && this.view !== PROJECT_REVIEW_VIEW) return;
         this.applyView();
+    }
+
+    /** navigateFolder makes the folder an explorer's listing moved into a Back entry of its own, so one
+     *  press of the browser's Back walks one folder back. The subject stays what the bar says it is: a
+     *  folder is not a new project, task, screen or thread. */
+    navigateFolder(projectId: string, dir: string): void {
+        const task = new URLSearchParams(location.search).get('task') ?? '';
+        this.write({ project: projectId, task, file: folderFileParam(dir) }, false, true);
+    }
+
+    /** closeFile reports that no file is open. The address keeps naming the folder the closed file sat in, so
+     *  closing a tab does not drop a step from the Back trail; a `file` naming nothing reads as the root. */
+    closeFile(params: Omit<UrlWrite, 'file'>): void {
+        const named = new URLSearchParams(location.search).get('file') ?? '';
+        const folder = named.endsWith('/') ? named : parentDir(named);
+        this.write({ ...params, file: folderFileParam(folder) }, false, false);
     }
 }
 

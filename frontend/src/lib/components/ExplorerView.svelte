@@ -10,6 +10,7 @@
     import { explorerRecordKey } from '$lib/storage';
     import { ExplorerCore, type ExplorerProps } from '$lib/services/explorer-core.svelte';
     import { ExplorerLayout } from '$lib/services/explorer-layout.svelte';
+    import { urlRouter } from '$lib/services/url-router.svelte';
     import { t } from '$lib/i18n';
     import BranchFileBrowser from './BranchFileBrowser.svelte';
     import ExplorerHeader from './ExplorerHeader.svelte';
@@ -35,7 +36,6 @@
     let heldBranches = $state<HeldBranch[]>([]);
     let checkoutLoading = $state(false);
     let showDropdown = $state(false);
-    let navigatedFolder = $state('');
 
     const core = new ExplorerCore({
         storageKey: () => explorerRecordKey(projectId),
@@ -65,8 +65,8 @@
         return core.isPathSafe(target.path) ? target : { path: '', isDir: false };
     });
     let urlFolder = $derived(urlTarget.isDir ? urlTarget.path : parentDir(urlTarget.path));
-    /** The folder the listing shows: the URL's until the person navigates, then theirs. */
-    let currentFolderPath = $derived(navigatedFolder || urlFolder || (sandboxEnabled ? mountPath : projectPath));
+    /** currentFolderPath is the folder the address bar names, or the project's root when it names no file. */
+    let currentFolderPath = $derived(urlFolder || (sandboxEnabled ? mountPath : projectPath));
 
     // selectedBranch follows the branch the parent updates through the WebSocket.
     // Seed-on-change: the selector writes this when the reader picks another branch.
@@ -169,17 +169,6 @@
         }
     });
 
-    // The browsed folder belongs to a project, and this component outlives a project switch.
-    // Without the reset, /api/fs (which resolves the project from the path) is asked for the old
-    // project's folder: refused or wrong, and the panel sits on an error nothing retries.
-    let seededForProject = $state<string | null>(null);
-    $effect(() => {
-        if (projectPath && seededForProject !== projectPath) {
-            seededForProject = projectPath;
-            navigatedFolder = '';
-        }
-    });
-
     onMount(() => {
         void core.loadCommits();
         void loadBranches();
@@ -254,7 +243,7 @@
                 onFileSelected={core.handleFileSelected}
                 onFileCreated={core.handleFileCreated}
                 onDeleted={core.handleFilesDeleted}
-                onPathChange={(p) => navigatedFolder = p}
+                onPathChange={(p) => urlRouter.navigateFolder(projectId, p)}
                 onToggleFind={core.toggleFind}
             />
         {/snippet}
