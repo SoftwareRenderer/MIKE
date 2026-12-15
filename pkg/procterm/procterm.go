@@ -18,11 +18,11 @@ import (
 )
 
 const (
-	// DrainGrace is how long readers may keep flushing after the command exited.
-	DrainGrace = 250 * time.Millisecond
+	// drainGrace is how long readers may keep flushing after the command exited.
+	drainGrace = 250 * time.Millisecond
 
-	// DrainCap is the hard stop of that flush.
-	DrainCap = 2 * time.Second
+	// drainCap is the hard stop of that flush.
+	drainCap = 2 * time.Second
 )
 
 // KillGroup sends SIGKILL to the process group of the command. Commands run with Setpgid, so the
@@ -71,7 +71,7 @@ func ProcessGone(pid int) bool {
 // the grace deadline and again at the hard stop. That close is what frees a reader stuck on a pipe a
 // detached child still holds. Closing twice is an error, ignored here.
 func Drain(done <-chan struct{}, readers ...*os.File) {
-	drain(done, DrainGrace, DrainCap, readers...)
+	drain(done, drainGrace, drainCap, readers...)
 }
 
 // drain is Drain with its bounds injected, so a test can choose them.

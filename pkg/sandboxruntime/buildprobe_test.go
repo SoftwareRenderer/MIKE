@@ -10,7 +10,7 @@ import (
 // is the point — the argv is the claim, and a real container only confirms it.
 
 func TestBuildProbeStageAsksForTheProductPrefaceAndNothingElse(t *testing.T) {
-	st := BuildProbeStage{Name: "offline-sys-chroot", Caps: []string{"SYS_CHROOT"}}
+	st := buildProbeStage{Name: "offline-sys-chroot", Caps: []string{"SYS_CHROOT"}}
 	hostTmp := t.TempDir()
 	args, err := buildProbeCreateArgs("mike-build-probe-1-offline", "quay.io/buildah/stable:latest", st, hostTmp)
 	if err != nil {
@@ -60,7 +60,7 @@ func TestBuildProbeTempHostIsWhatTheGuestIsToldToExpect(t *testing.T) {
 func TestBuildProbeCapabilityGrantRefusesACapabilityThatIsNotAName(t *testing.T) {
 	// The one path to a grant checks the shape, so a stage cannot inject arguments through its own
 	// capability list: the refusal comes with the argument list unchanged.
-	st := BuildProbeStage{Name: "offline", Caps: []string{"SYS_ADMIN ALL"}}
+	st := buildProbeStage{Name: "offline", Caps: []string{"SYS_ADMIN ALL"}}
 	args, err := buildProbeCreateArgs("mike-build-probe-1", "img:1", st, t.TempDir())
 	if err == nil {
 		t.Fatalf("a capability list carrying a space was accepted: %v", args)
@@ -177,7 +177,7 @@ func TestBuildGrantIsTheMeasuredSet(t *testing.T) {
 }
 
 func TestBuildProbeStagingQuotesEveryLineOfTheDockerfile(t *testing.T) {
-	st := BuildProbeStage{Dockerfile: "FROM scratch\nRUN echo 'hi' > /x\n"}
+	st := buildProbeStage{Dockerfile: "FROM scratch\nRUN echo 'hi' > /x\n"}
 	cmds := buildProbeStageCommands(st.Dockerfile)
 	if len(cmds) != 3 {
 		t.Fatalf("staging is %d commands, want mkdir, Dockerfile, payload: %v", len(cmds), cmds)

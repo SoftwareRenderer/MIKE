@@ -8,6 +8,7 @@ package sandboxruntime
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,7 +20,6 @@ import (
 	"time"
 
 	"mike/pkg/logging"
-
 	"mike/pkg/subproc"
 )
 
@@ -36,14 +36,14 @@ var imageRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9/._:@-]*$`)
 // downstream callers validate again.
 func ValidateProjectName(name string) error {
 	if name == "" {
-		return fmt.Errorf("project name must not be empty")
+		return errors.New("project name must not be empty")
 	}
 	if len(name) > 256 {
-		return fmt.Errorf("project name must not exceed 256 characters")
+		return errors.New("project name must not exceed 256 characters")
 	}
 	for _, r := range name {
 		if r < ' ' || r == '\x7f' {
-			return fmt.Errorf("project name must not contain control characters")
+			return errors.New("project name must not contain control characters")
 		}
 		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
 			(r >= '0' && r <= '9') || r == ' ' || r == '-' || r == '_' || r == '.' || r == '/') {
@@ -51,14 +51,14 @@ func ValidateProjectName(name string) error {
 		}
 	}
 	if name[0] == '-' {
-		return fmt.Errorf("project name must not start with a dash")
+		return errors.New("project name must not start with a dash")
 	}
 	// The name is interpolated into the container mount path (/home/sandbox/<name>), so a ".." segment
 	// would relocate the mount — and with it the read-write worktree bind — elsewhere in the container.
 	// Dots inside a segment ("my..project") stay fine; only whole segments count.
 	for _, seg := range strings.Split(name, "/") {
 		if seg == ".." {
-			return fmt.Errorf("project name must not contain '..' path segments")
+			return errors.New("project name must not contain '..' path segments")
 		}
 	}
 	// MountPath is Join(mountRoot, name), so a name that cleans to nothing makes this project's mount the
@@ -76,7 +76,7 @@ func ValidateProjectName(name string) error {
 // as a flag. ValidateConfiguredImageRef is the stricter rule for a reference a person typed.
 func ValidateImageRef(image string) error {
 	if image == "" {
-		return fmt.Errorf("image reference must not be empty")
+		return errors.New("image reference must not be empty")
 	}
 	if !imageRefPattern.MatchString(image) {
 		return fmt.Errorf("invalid image reference: %q", image)
@@ -221,10 +221,19 @@ func (r *Runtime) cleanOverlayMergedDir(name string) {
 	}
 	files, err := os.ReadDir(merged)
 	if err != nil {
+		logging.For(logging.Runtime).Infof("overlay cleanup skipped for %s: cannot read %s: %v", name, merged, err)
 		return
 	}
+	var leftovers []string
 	for _, f := range files {
-		_ = os.RemoveAll(filepath.Join(merged, f.Name()))
+		if err := os.RemoveAll(filepath.Join(merged, f.Name())); err != nil {
+			leftovers = append(leftovers, f.Name())
+		}
+	}
+	if len(leftovers) > 0 {
+		// Reported, not fatal: the caller is removing a container, and a leftover in a merged directory
+		// the server does not own is the operator's to see rather than a reason to stop the removal.
+		logging.For(logging.Runtime).Warnf("overlay cleanup left entries in %s: %s", merged, strings.Join(leftovers, ", "))
 	}
 }
 
@@ -475,7 +484,7 @@ func (r *Runtime) GetAgentBinaryPath() (string, error) {
 			return name, nil
 		}
 	}
-	return "", fmt.Errorf("sandbox-bridge binary not found")
+	return "", errors.New("sandbox-bridge binary not found")
 }
 
 // SanitizeID rewrites id into a valid podman container name, or refuses when nothing valid is left.
@@ -494,7 +503,7 @@ func (r *Runtime) SanitizeID(id string) (string, error) {
 		s = s[1:]
 	}
 	if s == "" {
-		return "", fmt.Errorf("ID %q contains no valid container name characters", id)
+		return "", fmt.Errorf("%q contains no valid container name characters", id)
 	}
 	return s, nil
 }
@@ -516,7 +525,7 @@ func parseUnifiedCgroupPath(contents string) (string, error) {
 			return path, nil
 		}
 	}
-	return "", fmt.Errorf("no cgroup v2 (unified) entry found")
+	return "", errors.New("no cgroup v2 (unified) entry found")
 }
 
 // ContainerCgroupDir answers the host cgroup v2 directory of the container's init process, for example

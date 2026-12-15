@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/binary"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 )
 
@@ -23,11 +24,11 @@ func ParseBashResult(payload []byte) (BashResult, error) {
 		return BashResult{ExitCode: exitCode}, nil
 	}
 	if len(payload) < 8 {
-		return BashResult{}, fmt.Errorf("bash result meta header too short")
+		return BashResult{}, errors.New("bash result meta header too short")
 	}
 	metaLen := binary.BigEndian.Uint32(payload[4:8])
 	if uint32(len(payload)) < 8+metaLen {
-		return BashResult{}, fmt.Errorf("bash result meta truncated")
+		return BashResult{}, errors.New("bash result meta truncated")
 	}
 	return BashResult{
 		ExitCode: exitCode,
@@ -55,7 +56,7 @@ type BashChunk struct {
 // Format: [stream:1][data bytes]
 func ParseBashChunk(payload []byte) (BashChunk, error) {
 	if len(payload) < 1 {
-		return BashChunk{}, fmt.Errorf("bash chunk too short")
+		return BashChunk{}, errors.New("bash chunk too short")
 	}
 	return BashChunk{
 		Stream: payload[0],
@@ -112,7 +113,9 @@ type WriteParams struct {
 // BashParams are the parameters of a bash request.
 type BashParams struct {
 	Command string `json:"command"`
-	Timeout int64  `json:"timeout"`
+	// Timeout is a whole number of seconds, not a time.Duration: it crosses the wire as a JSON
+	// number, and 0 means "the bridge's own default" rather than no timeout.
+	Timeout int64 `json:"timeout"`
 }
 
 // LSPParams are the parameters of an LSP request.

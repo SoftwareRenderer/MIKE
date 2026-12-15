@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 )
 
@@ -125,7 +126,7 @@ type BashCancelParams struct {
 func ParseBashCancelParams(frame *Frame) (BashCancelParams, error) {
 	payload := frame.Payload
 	if len(payload) < 10 {
-		return BashCancelParams{}, fmt.Errorf("bash_cancel payload too short")
+		return BashCancelParams{}, errors.New("bash_cancel payload too short")
 	}
 	method := payload[0]
 	if method != MethodBashCancel {

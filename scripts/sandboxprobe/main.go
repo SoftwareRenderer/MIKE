@@ -1,12 +1,11 @@
-package main
-
-// sandboxprobe answers one question about this host: can it run a gVisor container?
+// Command sandboxprobe answers one question about this host: can it run a gVisor container?
 //
 // An installed runsc is not the answer, so this starts one throwaway container with the product's own create
 // arguments and reports what came back. It touches nothing else and reads no MIKE_* variable; the image is a flag.
 //
 // With --build it asks the next question — can such a container build an image? — and runs the ladder in
 // pkg/sandboxruntime, reporting every stage because a failed stage answers a different question than a passed one.
+package main
 
 import (
 	"context"
@@ -68,6 +67,8 @@ func main() {
 	}
 
 	if *jsonOut {
+		// The exit code carries the verdict too, so a stdout this process cannot write costs the human
+		// reading the detail, never the answer `make sandbox-probe` acts on.
 		_ = json.MarshalWrite(os.Stdout, v)
 		fmt.Println()
 	} else if v.Usable {
@@ -90,9 +91,9 @@ func runBuildProbe(ctx context.Context, builder string, jsonOut bool) int {
 
 	rt := sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{})
 
-	// 	// Each stage removes its own container, but a deferred call cannot run if this command is killed. So this
-	// 	// command sweeps its own family first and leaves running containers alone: a second probe must not stop
-	// 	// another's.
+	// Each stage removes its own container, but a deferred call cannot run if this command is killed. So
+	// this command sweeps its own family first and leaves running containers alone: a second probe must
+	// not stop another's.
 	swept := rt.CleanupStaleContainers("build-probe", sandboxruntime.StaleBuildProbeFilter)
 	for _, name := range swept {
 		fmt.Printf("  removed leftover stage container %s\n", name)
@@ -111,6 +112,7 @@ func runBuildProbe(ctx context.Context, builder string, jsonOut bool) int {
 	}
 
 	if jsonOut {
+		// As in main: the returned exit code is the answer, the printed report is the detail.
 		_ = json.MarshalWrite(os.Stdout, v)
 		fmt.Println()
 		return buildExitCode(v)

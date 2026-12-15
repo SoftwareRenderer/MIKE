@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,8 +18,8 @@ const (
 	bashStreamStdout = 0
 	bashStreamStderr = 1
 
-	defaultBashTimeout = 5   // seconds
-	maxBashTimeout     = 300 // seconds
+	defaultBashTimeout = 5 * time.Second
+	maxBashTimeout     = 300 * time.Second
 )
 
 // handleBash runs a shell command, streams its output as Chunk frames and sends a Result frame
@@ -33,15 +34,15 @@ func handleBash(h *handler, out io.Writer, req *protocol.Request) error {
 		return fmt.Errorf("parse bash params: %w", err)
 	}
 	if p.Command == "" {
-		return fmt.Errorf("command is required")
+		return errors.New("command is required")
 	}
 
 	timeout := time.Duration(p.Timeout) * time.Second
 	if timeout == 0 {
-		timeout = defaultBashTimeout * time.Second
+		timeout = defaultBashTimeout
 	}
-	if timeout > maxBashTimeout*time.Second {
-		timeout = maxBashTimeout * time.Second
+	if timeout > maxBashTimeout {
+		timeout = maxBashTimeout
 	}
 
 	// The command runs under bash when the image provides it, and under /bin/sh otherwise. Some
