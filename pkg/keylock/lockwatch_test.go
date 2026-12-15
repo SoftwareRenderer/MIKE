@@ -180,6 +180,24 @@ func TestLockWatchedSurvivesItsZeroValues(t *testing.T) {
 	}
 }
 
+// abandonedWaiter stands up one watched wait on a key somebody else already holds, and returns the
+// function that calls it off with the channel that closes when the waiter has given up. What a
+// called-off wait must leave behind is each test's own claim, so the waiter only accuses it of taking
+// the lock when it was refused.
+func abandonedWaiter(t *testing.T, tbl *Table, key string, log *noticeLog) (cancel func(), givenUp <-chan struct{}) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	down := make(chan struct{})
+	go func() {
+		release, ok := tbl.LockWatchedCtx(ctx, key, 5*time.Millisecond, log.notice)
+		if ok || release != nil {
+			t.Errorf("%s: a cancelled wait returned ok=%v with a release function, want it refused as abandoned", key, ok)
+		}
+		close(down)
+	}()
+	return cancel, down
+}
+
 // TestACalledOffWaitEndsItsOwnNotice: a called-off wait stops announcing itself, so the screen watching
 // the task does not keep a spinner for a wait nobody is making.
 func TestACalledOffWaitEndsItsOwnNotice(t *testing.T) {
@@ -188,16 +206,8 @@ func TestACalledOffWaitEndsItsOwnNotice(t *testing.T) {
 		const key = "abandoned"
 
 		holder := tbl.Lock(key)
-		ctx, cancel := context.WithCancel(t.Context())
-		givenUp := make(chan struct{})
 		var log noticeLog
-		go func() {
-			release, ok := tbl.LockWatchedCtx(ctx, key, 5*time.Millisecond, log.notice)
-			if ok || release != nil {
-				t.Errorf("a cancelled wait returned ok=%v release=%v, want it refused as abandoned", ok, release != nil)
-			}
-			close(givenUp)
-		}()
+		cancel, givenUp := abandonedWaiter(t, &tbl, key, &log)
 
 		waitForNotices(t, &log, 2)
 		cancel()
@@ -232,16 +242,8 @@ func TestACalledOffWaitTakesNothingAndHoldsNothing(t *testing.T) {
 		const key = "abandoned-reusable"
 
 		holder := tbl.Lock(key)
-		ctx, cancel := context.WithCancel(t.Context())
-		givenUp := make(chan struct{})
 		var log noticeLog
-		go func() {
-			release, ok := tbl.LockWatchedCtx(ctx, key, 5*time.Millisecond, log.notice)
-			if ok || release != nil {
-				t.Errorf("a cancelled wait returned ok=%v with a release function, want it refused as abandoned", ok)
-			}
-			close(givenUp)
-		}()
+		cancel, givenUp := abandonedWaiter(t, &tbl, key, &log)
 
 		waitForNotices(t, &log, 1)
 		cancel()

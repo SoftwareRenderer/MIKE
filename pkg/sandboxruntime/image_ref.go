@@ -1,7 +1,9 @@
 package sandboxruntime
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"mike/pkg/logging"
@@ -166,4 +168,21 @@ func (r *Runtime) imageExists(image string) bool {
 		return false
 	}
 	return true
+}
+
+// imageRefPattern matches a valid OCI/Docker image reference. The first character must be alphanumeric,
+// not a dash, and every later character must be alphanumeric or one of / . _ - : @.
+var imageRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9/._:@-]*$`)
+
+// ValidateImageRef rejects image references with characters that are invalid in an OCI
+// image ref, so a reference like "-v /etc:/host" or "$(rm -rf /)" never reaches podman
+// as a flag. ValidateConfiguredImageRef is the stricter rule for a reference a person typed.
+func ValidateImageRef(image string) error {
+	if image == "" {
+		return errors.New("image reference must not be empty")
+	}
+	if !imageRefPattern.MatchString(image) {
+		return fmt.Errorf("invalid image reference: %q", image)
+	}
+	return nil
 }
