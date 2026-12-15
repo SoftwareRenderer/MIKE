@@ -14,7 +14,7 @@ func TestGetTaskDiff_ListsAMoveThatChangedNoContent(t *testing.T) {
 	writeFile(t, repoDir, "keep.txt", "keep\n")
 	runGit(t, repoDir, "add", "-A")
 	runGit(t, repoDir, "commit", "-m", "base")
-	base := strings.TrimSpace(runGitOutput(t, repoDir, "rev-parse", "HEAD"))
+	base := strings.TrimSpace(runGit(t, repoDir, "rev-parse", "HEAD"))
 
 	if _, _, err := wm.CreateWorktree("test-project", taskID, "task/test-task", ""); err != nil {
 		t.Fatalf("create worktree: %v", err)
@@ -67,7 +67,7 @@ func TestGetTaskDiff_ListsACommittedMoveWithNothingElse(t *testing.T) {
 	writeFile(t, repoDir, "notes.txt", "one\ntwo\nthree\n")
 	runGit(t, repoDir, "add", "-A")
 	runGit(t, repoDir, "commit", "-m", "base")
-	base := strings.TrimSpace(runGitOutput(t, repoDir, "rev-parse", "HEAD"))
+	base := strings.TrimSpace(runGit(t, repoDir, "rev-parse", "HEAD"))
 
 	if _, _, err := wm.CreateWorktree("test-project", taskID, "task/test-task", ""); err != nil {
 		t.Fatalf("create worktree: %v", err)

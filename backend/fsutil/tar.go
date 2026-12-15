@@ -16,9 +16,9 @@ import (
 // with the size of what is copied.
 const copyBufSize = 32 * 1024
 
-// ErrTreeChanged reports an entry that stopped being what its header promised while the archive was
-// going out. The response is already streaming, so the caller can only log it.
-var ErrTreeChanged = errors.New("the tree changed while it was being archived")
+// errTreeChanged reports an entry that stopped being what its header promised while the archive was
+// going out. The response is already streaming, so no caller classifies it — it can only log it.
+var errTreeChanged = errors.New("the tree changed while it was being archived")
 
 // WriteTarGz streams the named paths as one gzip'd tar archive, each entry named relative to root and
 // accepted by walkTree. Nothing is buffered: bytes move through one buffer into w, and ctx is checked
@@ -66,7 +66,7 @@ func writeTarEntry(ctx context.Context, tw *tar.Writer, path, name string, info 
 }
 
 // writeTarOne writes one entry walkTree accepted. A file is written at exactly the size its header
-// promised, so a file still being written ends the archive with ErrTreeChanged instead of breaking its
+// promised, so a file still being written ends the archive with errTreeChanged instead of breaking its
 // framing.
 func writeTarOne(tw *tar.Writer, path, name string, info fs.FileInfo, buf []byte) error {
 	header, err := tar.FileInfoHeader(info, "")
@@ -104,7 +104,7 @@ func writeTarOne(tw *tar.Writer, path, name string, info fs.FileInfo, buf []byte
 			return err
 		}
 		if copied != header.Size {
-			return ErrTreeChanged
+			return errTreeChanged
 		}
 		return nil
 	}

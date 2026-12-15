@@ -17,7 +17,7 @@ import (
 // checkout too, so a test built on it passes even when the bracket proceeds and loses work.
 func blockStashRef(t *testing.T, dir string) (release func()) {
 	t.Helper()
-	commonDir := strings.TrimSpace(runGitOutput(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+	commonDir := strings.TrimSpace(runGit(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 	blocked := filepath.Join(commonDir, "refs", "stash")
 	if err := os.MkdirAll(blocked, 0o755); err != nil {
 		t.Fatalf("block the stash ref: %v", err)
@@ -50,7 +50,7 @@ func TestWithStashDoesNotRunTheWorkWhenTheStashFails(t *testing.T) {
 		t.Fatal("the work ran with no stash behind it — the checkout inside it discards the tree")
 	}
 
-	if status := runGitOutput(t, repoDir, "status", "--porcelain"); !strings.Contains(status, "README.md") {
+	if status := runGit(t, repoDir, "status", "--porcelain"); !strings.Contains(status, "README.md") {
 		t.Errorf("the edit is gone from the working tree: status=%q", status)
 	}
 	if content, readErr := os.ReadFile(filepath.Join(repoDir, "README.md")); readErr != nil ||

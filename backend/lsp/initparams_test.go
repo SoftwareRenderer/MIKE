@@ -3,7 +3,6 @@ package lsp
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -53,13 +52,11 @@ const okInitializeReply = `{"jsonrpc":"2.0","id":1,"result":{}}`
 
 func capturingClient(t *testing.T, captured *captureBridge, reply string) *bridge.Client {
 	t.Helper()
-	bridgeRead, hostWrite := io.Pipe()
-	hostRead, bridgeWrite := io.Pipe()
-	cl := bridge.NewClient(hostWrite, hostRead)
+	cl, fromClient, toClient := stubBridge(t)
 
 	go func() {
 		for {
-			frame, err := protocol.ReadFrame(bridgeRead)
+			frame, err := protocol.ReadFrame(fromClient)
 			if err != nil {
 				return
 			}
@@ -74,14 +71,9 @@ func capturingClient(t *testing.T, captured *captureBridge, reply string) *bridg
 			captured.lspReqs++
 			captured.mu.Unlock()
 			captured.record(req.Params)
-			_ = protocol.WriteFrame(bridgeWrite, protocol.NewResult(frame.MsgID, []byte(reply)))
+			_ = protocol.WriteFrame(toClient, protocol.NewResult(frame.MsgID, []byte(reply)))
 		}
 	}()
-	t.Cleanup(func() {
-		_ = cl.Close()
-		_ = hostWrite.Close()
-		_ = bridgeWrite.Close()
-	})
 	return cl
 }
 

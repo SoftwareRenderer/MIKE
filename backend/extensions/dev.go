@@ -219,6 +219,7 @@ func (h *ExtensionHandler) RemoveDevRepo(projectPath string) string {
 	}
 	devRoot := DevRoot(root)
 	if entries, err := os.ReadDir(devRoot); err == nil && len(entries) == 0 {
+		// The tidy-up is best-effort: an empty root left behind names no extension to anyone.
 		_ = os.Remove(devRoot)
 	}
 	logging.For(logging.Extensions).Infof("removed the development repository %s created by a failed create", abs)

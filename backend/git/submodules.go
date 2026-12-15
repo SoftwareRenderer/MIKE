@@ -738,8 +738,12 @@ func remoteOf(store string) string {
 type checkoutState int
 
 const (
+	// checkoutUnknown is the state nothing decided. It is the zero value on purpose: a caller that
+	// never ran the check falls into initCheckouts' `default:` and is reported rather than fetched,
+	// so git's `submodule update --init` is never reached on an undecided value.
+	checkoutUnknown checkoutState = iota
 	// checkoutAbsent is the state a fresh clone and `git worktree add` leave: no working copy at all.
-	checkoutAbsent checkoutState = iota
+	checkoutAbsent
 	// checkoutAtCommit holds the recorded commit and nothing of the person's own on top of it.
 	checkoutAtCommit
 	checkoutDirty
@@ -750,14 +754,18 @@ const (
 
 func (s checkoutState) String() string {
 	switch s {
+	case checkoutUnknown:
+		return "its state was never read"
 	case checkoutDirty:
 		return "it holds uncommitted work of the person's own"
 	case checkoutElsewhere:
 		return "it stands on a commit of the person's own, not the one the superproject records"
 	case checkoutNotASubmodule:
 		return "its directory holds files with no git pointer in it"
+	case checkoutAbsent:
+		return "its working copy is missing"
 	}
-	return "its working copy is missing"
+	return "its state was never read"
 }
 
 // SubmoduleFetch is what the operator and the person decided about reaching the network for a submodule. Its

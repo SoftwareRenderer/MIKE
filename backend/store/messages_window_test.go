@@ -18,12 +18,7 @@ import (
 // the assistant's created_at — the tie rowid breaks.
 func seedThread(t *testing.T, s *Store, taskID, threadID string, count int) []string {
 	t.Helper()
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask(taskID, "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	seedTask(t, s, "proj-1", taskID)
 	base := time.Now().UTC().Add(-time.Hour)
 	ids := make([]string, 0, count)
 	for i := range count {
@@ -132,13 +127,7 @@ func TestGetTaskMessagePageCutsInsideAnAnswerLongerThanTheCeiling(t *testing.T) 
 		{"a cut with the answer's own row as the floor", "head-1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := testStore(t)
-			if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-				t.Fatalf("create project: %v", err)
-			}
-			if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-				t.Fatalf("create task: %v", err)
-			}
+			s := testStoreWithTask(t, "proj-1", "task-1")
 			// Every row shares the assistant's instant, so rowid is what orders them.
 			at := time.Now().UTC().Add(-time.Hour)
 			head := newMessage("head-1", "task-1", "assistant", "one answer, too many calls")
@@ -198,13 +187,7 @@ func TestGetTaskMessagePageCutsInsideAnAnswerLongerThanTheCeiling(t *testing.T) 
 // A page is counted in answers: the newest five assistant rows and their tool calls, however many rows
 // that is, and the answers older than the fifth are one cursor away.
 func TestGetTaskMessagePageCountsAnswersNotRows(t *testing.T) {
-	s := testStore(t)
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 	base := time.Now().UTC().Add(-time.Hour)
 	// One turn: a user row, then 40 answers, each carrying two tool calls.
 	turn := []*types.TaskMessage{newMessage("turn-head", "task-1", "user", "the turn's prompt")}
@@ -295,13 +278,7 @@ func TestGetTaskMessagePageRefusesACursorItDidNotIssue(t *testing.T) {
 // Rows sharing one instant still hand over exactly once, and a window of two over a four-row turn still
 // opens on a row that starts an answer.
 func TestGetTaskMessagePageCutsATurnSharedAcrossOneInstant(t *testing.T) {
-	s := testStore(t)
-	if err := s.CreateProject(newProject("proj-1", "test", "/tmp/test")); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 	stamp := time.Now().UTC()
 	for i, role := range []string{"user", "assistant", "tool_call", "tool_call"} {
 		m := newMessage(fmt.Sprintf("msg-%d", i), "task-1", role, "same instant")

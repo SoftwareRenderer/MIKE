@@ -15,10 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"mike/backend/httputil"
 	"mike/backend/llmadapter"
 	"mike/backend/types"
-
-	"mike/backend/httputil"
 	"mike/pkg/logging"
 )
 
@@ -40,6 +39,8 @@ func (e *LlamaError) IsRateLimit() bool {
 	return e.StatusCode == http.StatusTooManyRequests
 }
 
+// IsRequestRejected reports a 4xx that blames the request itself, so a retry with the same body cannot
+// succeed. A timeout and a rate limit are the provider's, not the request's.
 func (e *LlamaError) IsRequestRejected() bool {
 	return e.StatusCode >= 400 && e.StatusCode < 500 &&
 		e.StatusCode != http.StatusRequestTimeout && e.StatusCode != http.StatusTooManyRequests
@@ -389,10 +390,10 @@ func hasUserMessage(messages []types.ChatMessage) bool {
 // it changes; see types.UsageCallback.
 func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessage, tools []types.ChatTool, cb types.StreamCallback, onProgress types.PromptProgressCallback, onUsage types.UsageCallback) (*types.ChatUsage, error) {
 	if c.baseURL == "" {
-		return nil, fmt.Errorf("llama server URL not configured")
+		return nil, errors.New("llama server URL not configured")
 	}
 	if !hasUserMessage(messages) {
-		return nil, fmt.Errorf("no user message in chat request; chat templates require at least one")
+		return nil, errors.New("no user message in chat request; chat templates require at least one")
 	}
 
 	reqBody := map[string]any{
@@ -420,7 +421,8 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 	}
 	defer resp.Body.Close()
 
-	// Close body on context cancellation to unblock the scanner.
+	// Unblocks the scanner when the caller gives up. It parks until ctx is done, which outlives this
+	// call whenever the caller's own deadline is longer than the turn.
 	go func() {
 		<-ctx.Done()
 		resp.Body.Close()
@@ -582,7 +584,7 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 		}
 		logging.For(logging.LLM).Infof("final usage: prompt_tokens=%d, completion_tokens=%d, cache_tokens=%d, prompt_ms=%d, predicted_ms=%d", usage.PromptTokens, usage.CompletionTokens, usage.PromptTokensDetails.CachedTokens, usage.PromptMs, usage.PredictedMs)
 	} else {
-		logging.For(logging.LLM).Infof("no usage data received")
+		logging.For(logging.LLM).Info("no usage data received")
 	}
 	return usage, nil
 }
@@ -597,10 +599,10 @@ type ChatCompletionOptions struct {
 // Pass nil for opts to use all defaults.
 func (c *LlamaClient) ChatCompletion(ctx context.Context, messages []types.ChatMessage, opts *ChatCompletionOptions) (*types.ChatUsage, string, error) {
 	if c.baseURL == "" {
-		return nil, "", fmt.Errorf("llama server URL not configured")
+		return nil, "", errors.New("llama server URL not configured")
 	}
 	if !hasUserMessage(messages) {
-		return nil, "", fmt.Errorf("no user message in chat request; chat templates require at least one")
+		return nil, "", errors.New("no user message in chat request; chat templates require at least one")
 	}
 
 	var maxTokens int
@@ -641,7 +643,7 @@ func (c *LlamaClient) ChatCompletion(ctx context.Context, messages []types.ChatM
 	}
 
 	if len(result.Choices) == 0 {
-		return nil, "", fmt.Errorf("no choices in response")
+		return nil, "", errors.New("no choices in response")
 	}
 
 	normalizeReasoning(&result.Choices[0])

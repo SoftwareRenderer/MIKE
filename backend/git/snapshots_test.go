@@ -2,25 +2,20 @@ package git
 
 import (
 	"errors"
-	"os/exec"
 	"strings"
 	"testing"
 )
 
-// gitIn runs git against repoDir directly, so assertions read what git recorded, not what MIKE's own
-// helpers report.
+// gitIn runs git against repoDir, so assertions read what git recorded, not what MIKE's own helpers
+// report. It goes through the package's own constructor, so it is the same process a task's git call is.
 func gitIn(t *testing.T, repoDir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", repoDir}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %s: %v", args, out, err)
-	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(runGit(t, repoDir, args...))
 }
 
 // gitInFails runs git and reports whether it failed (no fatal).
 func gitInFails(repoDir string, args ...string) bool {
-	return exec.Command("git", append([]string{"-C", repoDir}, args...)...).Run() != nil
+	return Command(repoDir, args...).Run() != nil
 }
 
 // refPinned reports whether ref exists — asked of git, not of MIKE's own helpers.

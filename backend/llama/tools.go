@@ -29,7 +29,8 @@ func GetToolDisplayName(toolName string) string {
 	return toolName
 }
 
-// The JSON Schema structs below serialize their fields in declaration order.
+// The JSON Schema structs below serialize their fields in declaration order. Nothing selects these
+// fields by name: encoding/json writes them, under the tag, into the schema the model is offered.
 
 type paramSchema struct {
 	Type        string          `json:"type"`

@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -139,11 +140,11 @@ func TestImageOpJoinersShareTheInFlightResult(t *testing.T) {
 	if runs != 1 {
 		t.Fatalf("prepare ran %d times, want 1 — concurrent callers must share one build", runs)
 	}
-	if err1 != boom {
+	if !errors.Is(err1, boom) {
 		t.Errorf("the caller that ran the build got %v, want its own error", err1)
 	}
 	for i, err := range joined {
-		if err != boom {
+		if !errors.Is(err, boom) {
 			t.Errorf("joiner %d got %v, want the in-flight call's error", i, err)
 		}
 	}
@@ -251,7 +252,7 @@ func TestEnsureImageForProjectWaitsForTheImagePreparationAlreadyRunning(t *testi
 
 	boom := fmt.Errorf("boom")
 	sm.finishImageOp(image, op, nil, boom)
-	if err := <-done; err != boom {
+	if err := <-done; !errors.Is(err, boom) {
 		t.Errorf("error = %v, want the waiting build's own error", err)
 	}
 	if got := <-phase; got != types.SandboxImagePhaseFailed {
@@ -572,4 +573,28 @@ func TestWatchImagePreparationDropsRatherThanStallingTheBuild(t *testing.T) {
 		t.Fatal("an unread watcher stalled the build emitting into it")
 	}
 	sm.finishImageOp(image, op, nil, nil)
+}
+
+func TestProjectImageName(t *testing.T) {
+	name := ProjectImageName("my-project")
+	if name != "localhost/sandbox-my-project" {
+		t.Fatalf("unexpected image name: %q", name)
+	}
+	name2 := ProjectImageName("my project name")
+	if name2 != "localhost/sandbox-my-project-name" {
+		t.Fatalf("unexpected image name with spaces: %q", name2)
+	}
+	name3 := ProjectImageName("my/project")
+	if name3 != "localhost/sandbox-my-project" {
+		t.Fatalf("unexpected image name with slashes: %q", name3)
+	}
+	// A dotted project name still has to produce a qualified ref: "sandbox-getmike.dev" looks
+	// like a host but podman treats it as a short name.
+	name4 := ProjectImageName("getmike.dev")
+	if name4 != "localhost/sandbox-getmike.dev" {
+		t.Fatalf("unexpected image name for a dotted project: %q", name4)
+	}
+	if !sandboxruntime.IsQualifiedImageRef(name4) {
+		t.Fatalf("project image name %q is not fully qualified", name4)
+	}
 }

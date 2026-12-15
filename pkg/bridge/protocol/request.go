@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 )
 
@@ -125,7 +126,7 @@ type BashCancelParams struct {
 func ParseBashCancelParams(frame *Frame) (BashCancelParams, error) {
 	payload := frame.Payload
 	if len(payload) < 10 {
-		return BashCancelParams{}, fmt.Errorf("bash_cancel payload too short")
+		return BashCancelParams{}, errors.New("bash_cancel payload too short")
 	}
 	method := payload[0]
 	if method != MethodBashCancel {
@@ -142,4 +143,42 @@ func ParseBashCancelParams(frame *Frame) (BashCancelParams, error) {
 // whose request carried targetMsgID.
 func NewBashCancelRequest(msgID uint32, targetMsgID uint32) *Frame {
 	return newBinaryRequest(msgID, MethodBashCancel, targetMsgID)
+}
+
+// Edit is one text replacement as it travels on the wire. textedit.Edit is the same pair once decoded.
+type Edit struct {
+	OldText string `json:"oldText"`
+	NewText string `json:"newText"`
+}
+
+// EditParams are the parameters of an edit request.
+type EditParams struct {
+	Path  string `json:"path"`
+	Edits []Edit `json:"edits"`
+}
+
+// ReadParams are the parameters of a read request.
+type ReadParams struct {
+	Path string `json:"path"`
+}
+
+// WriteParams are the parameters of a write request.
+type WriteParams struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// BashParams are the parameters of a bash request.
+type BashParams struct {
+	Command string `json:"command"`
+	// Timeout is a whole number of seconds, not a time.Duration: it crosses the wire as a JSON
+	// number, and 0 means "the bridge's own default" rather than no timeout.
+	Timeout int64 `json:"timeout"`
+}
+
+// LSPParams are the parameters of an LSP request.
+type LSPParams struct {
+	Raw     jsontext.Value `json:"raw"`               // raw JSON-RPC message
+	Command string         `json:"command,omitempty"` // LSP server command (first request only)
+	Args    []string       `json:"args,omitempty"`    // LSP server args (first request only)
 }

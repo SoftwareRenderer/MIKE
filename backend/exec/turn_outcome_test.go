@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"time"
 	"uuid"
 
-	"mike/backend/stream"
 	"mike/backend/types"
 )
 
@@ -95,39 +93,15 @@ func startMockedTurn(t *testing.T, te *TaskExecutor, projectID, taskID, branch, 
 		t.Fatalf("create worktree: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	done := make(chan struct{})
-	setup := &taskExecSetup{
-		task:           mustGetTask(t, te, taskID),
-		project:        mustGetProject(t, te, projectID),
-		projectID:      projectID,
-		worktreePath:   worktreePath,
-		serverURL:      srvURL,
-		modelName:      "test-model",
-		ctx:            ctx,
-		cancel:         cancel,
-		userMsgChan:    make(chan stream.UserMessage, 16),
-		summarizeCh:    make(chan *summarizeRequest, 16),
-		sandboxEnabled: false,
-		done:           done,
-	}
-	te.taskMu.Lock()
-	te.tasks[taskID] = &executionState{
-		ctx:          ctx,
-		cancel:       cancel,
-		userMsgChan:  setup.userMsgChan,
-		summarizeCh:  setup.summarizeCh,
-		executorType: "llm",
-		done:         done,
-	}
-	te.taskMu.Unlock()
+	setup := newExecRun(t, te, mustGetTask(t, te, taskID), mustGetProject(t, te, projectID),
+		srvURL, "test-model", worktreePath, nil)
+	t.Cleanup(setup.cancel)
 
 	go te.executeTask(setup)
 	t.Cleanup(func() {
-		cancel()
+		setup.cancel()
 		select {
-		case <-done:
+		case <-setup.done:
 		case <-time.After(10 * time.Second):
 			t.Error("executor did not exit after cancel")
 		}

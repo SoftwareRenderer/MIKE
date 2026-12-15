@@ -1,7 +1,9 @@
 package sandboxruntime
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"mike/pkg/logging"
@@ -15,12 +17,12 @@ import (
 // "It usually works" is not a rule either (busybox:latest resolves, library/busybox:1.36 does not), so
 // Runtime.ResolveImageRef is the seam every image reference passes through.
 
-// DefaultImageRegistry is the registry a docker-style short ref belongs to.
-const DefaultImageRegistry = "docker.io"
+// defaultImageRegistry is the registry a docker-style short ref belongs to.
+const defaultImageRegistry = "docker.io"
 
-// DefaultImageNamespace holds the single-component names ("ubuntu:24.04") that docker-style refs keep out
+// defaultImageNamespace holds the single-component names ("ubuntu:24.04") that docker-style refs keep out
 // of the registry path.
-const DefaultImageNamespace = "library"
+const defaultImageNamespace = "library"
 
 // LocalImageRegistry is where podman stores images built on this host: `podman build -t foo` tags the
 // result `localhost/foo`. Everything MIKE builds is named under it.
@@ -68,9 +70,9 @@ func QualifyDockerImageRef(image string) string {
 	if name, tail, hasTag := strings.CutLast(image, ":"); hasTag && !strings.Contains(tail, "/") {
 		tag, image = ":"+tail, name
 	}
-	prefix := DefaultImageRegistry + "/"
+	prefix := defaultImageRegistry + "/"
 	if !strings.Contains(image, "/") {
-		prefix += DefaultImageNamespace + "/"
+		prefix += defaultImageNamespace + "/"
 	}
 	return prefix + image + tag + rest
 }
@@ -166,4 +168,21 @@ func (r *Runtime) imageExists(image string) bool {
 		return false
 	}
 	return true
+}
+
+// imageRefPattern matches a valid OCI/Docker image reference. The first character must be alphanumeric,
+// not a dash, and every later character must be alphanumeric or one of / . _ - : @.
+var imageRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9/._:@-]*$`)
+
+// ValidateImageRef rejects image references with characters that are invalid in an OCI
+// image ref, so a reference like "-v /etc:/host" or "$(rm -rf /)" never reaches podman
+// as a flag. ValidateConfiguredImageRef is the stricter rule for a reference a person typed.
+func ValidateImageRef(image string) error {
+	if image == "" {
+		return errors.New("image reference must not be empty")
+	}
+	if !imageRefPattern.MatchString(image) {
+		return fmt.Errorf("invalid image reference: %q", image)
+	}
+	return nil
 }

@@ -31,6 +31,14 @@ func scanRows[T any](rows *sql.Rows, scan func(*sql.Rows) (T, error)) ([]T, erro
 	return out, nil
 }
 
+// rowsAffected is the row count one statement reported, for the callers that act on "did anything
+// move". Only a driver that answers no count at all reports an error here, and its work reads the same
+// as having moved nothing.
+func rowsAffected(res sql.Result) int64 {
+	n, _ := res.RowsAffected()
+	return n
+}
+
 // scanInto adapts a scanX(row, *T) helper to scanRows.
 func scanInto[T any](scan func(scanner, *T) error) func(*sql.Rows) (T, error) {
 	return func(rows *sql.Rows) (T, error) {
@@ -48,4 +56,16 @@ func scanColumn[T any](rows *sql.Rows) ([]T, error) {
 		err := r.Scan(&v)
 		return v, err
 	})
+}
+
+// queryColumn runs a single-column string query and collects its rows. These are the ID and name
+// lists the worktree and branch GC asks for, and the read takes the same lock as any other.
+func (s *Store) queryColumn(query string, args ...any) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanColumn[string](rows)
 }

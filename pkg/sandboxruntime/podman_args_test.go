@@ -134,16 +134,22 @@ func TestGVisorIsolationForCaps(t *testing.T) {
 		t.Errorf("GVisorIsolationForCaps(%v) = %v, want nil", isolated, err)
 	}
 
-	cases := map[string][]string{
+	for name, args := range unisolatedCreateArgs() {
+		if err := GVisorIsolationForCaps(args); err == nil {
+			t.Errorf("%s: GVisorIsolationForCaps(%v) = nil, want a refusal", name, args)
+		}
+	}
+}
+
+// unisolatedCreateArgs are the command lines a capability grant must be refused on: none of them is
+// runsc-isolated with every capability dropped, so each would turn `--cap-add SYS_ADMIN` into a
+// host-kernel privilege. Both the pairing check and the append path answer for the same set.
+func unisolatedCreateArgs() map[string][]string {
+	return map[string][]string{
 		"no runtime selected":    {"create", "--cap-drop", "ALL"},
 		"a different runtime":    {"create", "--runtime", "crun", "--cap-drop", "ALL"},
 		"caps not dropped":       {"create", "--runtime", "runsc"},
 		"caps partially dropped": {"create", "--runtime", "runsc", "--cap-drop", "SYS_ADMIN"},
-	}
-	for name, args := range cases {
-		if err := GVisorIsolationForCaps(args); err == nil {
-			t.Errorf("%s: GVisorIsolationForCaps(%v) = nil, want a refusal", name, args)
-		}
 	}
 }
 
@@ -202,13 +208,7 @@ func TestGVisorCreateArgsIsTheIsolatedShape(t *testing.T) {
 // or without the full drop, no --cap-add may land, and the argument list comes back exactly as it went in —
 // a partial grant is a privilege set nobody asked for.
 func TestAppendCapabilitiesRefusesAnUnisolatedGrant(t *testing.T) {
-	cases := map[string][]string{
-		"no runtime selected":    {"create", "--cap-drop", "ALL"},
-		"a different runtime":    {"create", "--runtime", "crun", "--cap-drop", "ALL"},
-		"caps not dropped":       {"create", "--runtime", "runsc"},
-		"caps partially dropped": {"create", "--runtime", "runsc", "--cap-drop", "SYS_ADMIN"},
-	}
-	for name, args := range cases {
+	for name, args := range unisolatedCreateArgs() {
 		out, err := AppendCapabilities(args, []string{"CHOWN", "SYS_ADMIN"})
 		if err == nil {
 			t.Errorf("%s: AppendCapabilities = nil error, want a refusal", name)

@@ -198,6 +198,8 @@ func (h *HostRoot) Stat(p string) (fs.FileInfo, error) {
 func (h *HostRoot) resolvedFallback(p string, cause error) (string, error) {
 	resolved, err := h.resolveInside(p)
 	if err != nil {
+		// `cause` is quoted, not chained: the jail refusal is the one error a handler classifies, and an
+		// os.Root error in the chain would answer `errors.Is` for a path this process never agreed to open.
 		return "", fmt.Errorf("%w (a symlink in the path is the reason: %v)", h.Err(p), cause)
 	}
 	return resolved, nil

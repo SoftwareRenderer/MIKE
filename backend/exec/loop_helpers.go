@@ -15,7 +15,6 @@ import (
 	"mike/backend/types"
 
 	"mike/pkg/bridge"
-
 	"mike/pkg/logging"
 )
 
@@ -126,8 +125,29 @@ func (te *TaskExecutor) persistTaskClaiming(setup *taskExecSetup) {
 	te.storeTaskClaiming(setup.task, setup.projectID)
 }
 
+// markTaskRunning says the row is running and tells the board, for the moment just before the loop talks
+// to a provider: a stale idle row makes the browser hold the tokens it is about to receive.
+func (te *TaskExecutor) markTaskRunning(setup *taskExecSetup) {
+	setup.task.Status = types.StatusInProgress
+	setup.task.ExecutionState = types.ExecStateRunning
+	te.persistTaskClaiming(setup)
+	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+}
+
+// finishIdleTask applies the transition of a turn that ended with nothing left to run: the running-task
+// slot goes back, so an idle task stops blocking other tasks, and the row goes to Review/idle for every
+// viewer. It is the mirror of handleCancelledTask, which applies the transition of a run someone stopped.
+func (te *TaskExecutor) finishIdleTask(setup *taskExecSetup) {
+	te.releaseTaskSlot(setup)
+	setup.task.Status = types.StatusReview
+	setup.task.ExecutionState = types.ExecStateIdle
+	te.persistTask(setup)
+	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+}
+
 // startGateQueuePoller reports queue position and wait estimate once a second.
-// The returned onEnqueued callback must be passed to gate.Acquire.
+// The returned onEnqueued callback must be passed to gate.Acquire. The poller goroutine it starts ends when
+// the caller closes done, or when ctx ends first — an unclosed done outlives the call it was reporting.
 func (te *TaskExecutor) startGateQueuePoller(gate *ConcurrencyGate, providerURL, projectID, taskID string, ctx context.Context) (onEnqueued func(*queueEntry), done chan struct{}) {
 	entries := make(chan *queueEntry, 1)
 	done = make(chan struct{})
@@ -482,13 +502,9 @@ func (te *TaskExecutor) autoAnswerTextStop(setup *taskExecSetup, lc *loopContext
 
 	// The turn released the running-task slot on its way to idle; reclaim it before
 	// claiming the run again.
-	if curURL, _ := lc.mc.get(); curURL != "" && !te.syncTaskSlot(setup, curURL) {
-		te.handleCancelledTask(setup.task.ID, setup.projectID)
+	if te.reclaimRunning(setup, lc) {
 		return turnStop
 	}
-	setup.task.Status = types.StatusInProgress
-	setup.task.ExecutionState = types.ExecStateRunning
-	te.persistTaskClaiming(setup)
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Automated answer from parent context"))
 	logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("automated answer to a text-only stop from parent context, continuing")
 	return turnNextLLMCall
@@ -507,14 +523,7 @@ func (te *TaskExecutor) ReviewContextFor(task *types.Task) string {
 // prepareMergeConflictTurn prepares the model to resolve a conflict and resets turn state.
 // The note is flushed immediately so the model sees it before the next call.
 func (te *TaskExecutor) prepareMergeConflictTurn(setup *taskExecSetup, lc *loopContext, conflictedFiles []string) {
-	prompt, err := prompts.RenderMergeConflictPrompt(prompts.MergeConflictData{
-		TaskBranch:      setup.task.Branch,
-		TargetBranch:    te.merge.ResolveMergeTarget(setup.projectID, setup.task),
-		ReviewContext:   te.ReviewContextFor(setup.task),
-		TaskTitle:       setup.task.Title,
-		TaskDescription: setup.task.Prompt,
-		ConflictedFiles: conflictedFiles,
-	})
+	prompt, err := prompts.RenderMergeConflictPrompt(te.mergeConflictData(setup.task, setup.projectID, conflictedFiles))
 	if err != nil {
 		// No instructions, but still continue: the conflict is in the worktree either way,
 		// and the model can read `git status` for itself.

@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -99,7 +100,7 @@ func (cs *ConfigStore) OpenMCPServers() ([]types.MCPServer, error) {
 // openMCPHeader returns the sealed text unchanged when it is not sealed at all.
 func (cs *ConfigStore) openMCPHeader(serverID, name, sealed string) (string, error) {
 	if cs.box == nil {
-		return "", fmt.Errorf("no encryption key configured")
+		return "", errors.New("no encryption key configured")
 	}
 	record := mcpRecord(serverID, name)
 	if !cs.box.Opens(mcpKeyPurpose, record, sealed) {
@@ -249,7 +250,7 @@ func validateMCPServers(servers []types.MCPServer) error {
 	for _, s := range servers {
 		name := strings.TrimSpace(s.Name)
 		if name == "" {
-			return fmt.Errorf("an MCP server needs a name")
+			return errors.New("an MCP server needs a name")
 		}
 		key := strings.ToLower(name)
 		if seen[key] {

@@ -15,18 +15,19 @@ import (
 	"mike/backend/sandbox"
 	"mike/backend/toolresult"
 	"mike/backend/types"
+
 	"mike/pkg/bridge"
 	"mike/pkg/bridge/protocol"
-
 	"mike/pkg/logging"
 )
 
-// execFunc runs a shell command. Provided by the sandbox in container mode.
-type execFunc func(ctx context.Context, command string, timeout int64) (string, error)
+// execFunc runs a shell command. Provided by the sandbox in container mode. timeoutSecs is the bridge's
+// unit — whole seconds — so it stays an int64 where a time.Duration would read as nanoseconds.
+type execFunc func(ctx context.Context, command string, timeoutSecs int64) (string, error)
 
 // execStreamFunc runs a shell command with streaming output.
-// outputCallback is called for each chunk of output as it arrives.
-type execStreamFunc func(ctx context.Context, command string, timeout int64, outputCallback func(text string)) (string, error)
+// outputCallback is called for each chunk of output as it arrives; timeoutSecs is execFunc's unit.
+type execStreamFunc func(ctx context.Context, command string, timeoutSecs int64, outputCallback func(text string)) (string, error)
 
 // readFunc reads a file. Provided by the sandbox in container mode.
 type readFunc func(ctx context.Context, path string) ([]byte, error)

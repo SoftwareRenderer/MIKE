@@ -8,14 +8,7 @@ import (
 // One snapshot per task, read whole and replaced whole: the cached diff a reviewer sees is the bytes that
 // were written, and deleting it is what makes the next run recompute rather than re-show.
 func TestTaskDiffSnapshot_RoundTrip(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	snap := &TaskDiffSnapshot{
 		TaskID:     "task-1",
@@ -67,14 +60,7 @@ func TestTaskDiffSnapshot_GetMissing(t *testing.T) {
 }
 
 func TestTaskDiffSnapshot_UpsertReplaces(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 
 	first := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	if err := s.UpsertTaskDiffSnapshot(&TaskDiffSnapshot{
@@ -108,14 +94,7 @@ func TestTaskDiffSnapshot_UpsertReplaces(t *testing.T) {
 }
 
 func TestTaskDiffSnapshot_CascadeOnTaskDelete(t *testing.T) {
-	s := testStore(t)
-	proj := newProject("proj-1", "test", "/tmp/test")
-	if err := s.CreateProject(proj); err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-	if err := s.CreateTask(newTask("task-1", "proj-1")); err != nil {
-		t.Fatalf("create task: %v", err)
-	}
+	s := testStoreWithTask(t, "proj-1", "task-1")
 	if err := s.UpsertTaskDiffSnapshot(&TaskDiffSnapshot{
 		TaskID: "task-1", ProjectID: "proj-1", BaseCommit: "aaa", BranchTip: "bbb",
 		StatsJSON: `{}`, DiffJSON: `{}`,
