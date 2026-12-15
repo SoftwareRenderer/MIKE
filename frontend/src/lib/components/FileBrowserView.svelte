@@ -1044,6 +1044,17 @@
                         <path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>
                     </svg>
                 </button>
+                <button
+                    type="button"
+                    class="selection-btn btn-ghost"
+                    title={t('explorer.shared.menuInfo')}
+                    aria-label={t('explorer.shared.menuInfo')}
+                    onclick={() => showInfo(selectedPaths)}
+                >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>
+                    </svg>
+                </button>
                 {#if selectedPaths.length === 1}
                     <button
                         type="button"

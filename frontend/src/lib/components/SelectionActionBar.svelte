@@ -39,6 +39,8 @@
         bottom: 8px;
         display: flex;
         align-items: center;
+        /* The host supplies the buttons, so their number varies and their row must be able to fold. */
+        flex-wrap: wrap;
         gap: 6px;
         padding: 6px 8px;
         background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-1));
@@ -48,7 +50,8 @@
     }
 
     .selection-count {
-        flex: 1;
+        /* Measured at its own width, so a fold moves the buttons instead of ellipsising the count. */
+        flex: 1 1 max-content;
         padding-left: 4px;
         border-right: 1px solid rgb(from var(--color-accent) r g b / 0.35);
         font-size: var(--text-sm);
@@ -68,6 +71,8 @@
         width: 26px;
         height: 26px;
         padding: 0;
+        /* Without it a button shrinks below its square instead of wrapping. */
+        flex-shrink: 0;
         border-radius: var(--radius-sm);
         font-size: var(--text-sm);
     }

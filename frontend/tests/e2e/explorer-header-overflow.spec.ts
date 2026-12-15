@@ -1,12 +1,15 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execSync } from 'child_process';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
     isolatedProject, gotoProject, ownProjectId, ownProjectPath, csrfFetch, descenderProblems,
     getTaskData, waitForTaskState,
 } from './helpers';
 
 // Overflow is layout, so it is measured in a real browser: jsdom has no layout engine. Both Explorer headers
-// carry the same markup, so both are measured.
+// carry the same markup, so both are measured, and the selection bar is measured here for the same reason:
+// a fold is a line break, and no unit lane can see one.
 
 // The title route answers with the selected fixture, so this is the one whose text is long enough to fill the
 // branch-name budget. The spec reads the branch back from the task row, so the fixture owns the words.
@@ -22,6 +25,13 @@ const WIDTHS = [280, 320, 420, 480, 768, 1024, 1440];
 // `@container explorer-header` block in styles/explorer.css.
 const NARROW_PX = 420;
 const TAP_PX = 44;
+// The phone size `SelectionActionBar.svelte` gives a bar button; below it a button was squeezed, not folded.
+const BAR_TAP_PX = 36;
+// Phone widths, up to the media query's edge, where the bar's buttons no longer fit on one line.
+const BAR_WIDTHS = [280, 320, 375, 420, 768];
+// LONG_PRESS_MS in `use-file-selection.svelte.ts` is 450; a real browser needs the margin.
+const HOLD_MS = 600;
+const BAR_FILES = ['bar-a.txt', 'bar-b.txt', 'bar-c.txt'];
 
 /** headerOverflow names what is drawn outside the viewport or outside its panel, and returns '' when nothing is. */
 async function headerOverflow(page: Page): Promise<string> {
@@ -147,8 +157,65 @@ async function narrowListProblems(page: Page, tapPx: number): Promise<string> {
     }, tapPx);
 }
 
+/** holdRow holds a row under a finger until the listing selects it. This is the gesture that opens the bar:
+ *  a tap would open the file, and a finger's own `contextmenu` is refused. */
+async function holdRow(page: Page, name: string): Promise<void> {
+    const row = page.locator('.file-browser-item', { hasText: name }).first();
+    await expect(row, `row ${name} is listed`).toBeVisible({ timeout: 10000 });
+    await row.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, clientX: 30, clientY: 30 });
+    await page.waitForTimeout(HOLD_MS);
+    await row.dispatchEvent('pointerup', { pointerType: 'touch' });
+}
+
+/** selectionBarProblems names what a thumb could not reach, and answers '' when every button is whole. */
+async function selectionBarProblems(page: Page): Promise<string> {
+    return page.evaluate((minTap) => {
+        const bar = document.querySelector('.file-selection-bar');
+        const listing = document.querySelector('.file-browser');
+        if (!bar || !listing) return 'no .file-selection-bar over a .file-browser';
+        const problems: string[] = [];
+        if (bar.scrollWidth > bar.clientWidth) {
+            problems.push(`bar overflows the listing: scrollWidth ${bar.scrollWidth} > ${bar.clientWidth}`);
+        }
+        // The count is all the bar says about the selection, so a fold must not cut it.
+        const count = bar.querySelector('.selection-count');
+        if (count && count.scrollWidth > count.clientWidth) {
+            problems.push(`count "${count.textContent}" is cut to ${count.clientWidth}px of its ${count.scrollWidth}px`);
+        }
+        // The bar is placed against the listing, and a thumb must reach the button from the viewport.
+        const box = listing.getBoundingClientRect();
+        const left = Math.max(box.left, 0);
+        const right = Math.min(box.right, window.innerWidth);
+        const buttons = Array.from(bar.querySelectorAll<HTMLButtonElement>('button'));
+        if (!buttons.some(b => b.getAttribute('aria-label') === 'Info')) {
+            problems.push('the bar offers no Info button, and a phone has no other way to it');
+        }
+        for (const b of buttons) {
+            const r = b.getBoundingClientRect();
+            const label = b.getAttribute('aria-label') || b.className;
+            if (r.width < minTap || r.height < minTap) {
+                problems.push(`${label} is ${Math.round(r.width)}x${Math.round(r.height)}, below the ${minTap}px tap minimum`);
+            }
+            if (r.left < left - 1 || Math.round(r.right) > Math.round(right) + 1) {
+                problems.push(`${label} drawn at ${Math.round(r.left)}..${Math.round(r.right)}, outside `
+                    + `${Math.round(left)}..${Math.round(right)}`);
+            }
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            if (!hit || !b.contains(hit)) problems.push(`${label} is not the element at its own centre`);
+        }
+        return problems.join('; ');
+    }, BAR_TAP_PX);
+}
+
 test.describe.serial('Explorer header with a long branch name', () => {
     isolatedProject();
+
+    // The bar test's own files, taken out again so the project leaves no leftover behind.
+    test.afterAll(() => {
+        const repo = ownProjectPath();
+        if (!repo) return;
+        for (const rel of BAR_FILES) rmSync(join(repo, rel), { force: true });
+    });
 
     test('task explorer keeps its buttons on screen at every width', async ({ page }) => {
         const projectId = ownProjectId();
@@ -238,6 +305,31 @@ test.describe.serial('Explorer header with a long branch name', () => {
             await expect(page.locator('.explorer-dropdown-list'), `${width}px: Escape closed the list`)
                 .toHaveCount(0);
             await expect(page.locator('.explorer-selector'), `${width}px: explorer still open`).toBeVisible();
+        }
+    });
+
+    test('the selection bar folds its buttons instead of running past the listing', async ({ page }) => {
+        const projectId = ownProjectId();
+        const repo = ownProjectPath();
+        expect(repo, 'isolatedProject() did not claim a repo').toBeTruthy();
+        for (const name of BAR_FILES) writeFileSync(join(repo!, name), 'body');
+
+        for (const width of BAR_WIDTHS) {
+            await page.setViewportSize({ width, height: 800 });
+            await gotoProject(page, `/?project=${projectId}&view=explorer`);
+            await expect(page.locator('.file-browser-list'), `${width}px: listing open`)
+                .toBeVisible({ timeout: 10000 });
+            // Both shapes the bar takes: one held row, which adds Rename and is the widest, and three, whose
+            // count line is the longest.
+            await holdRow(page, BAR_FILES[0]);
+            await expect(page.locator('.file-selection-bar'), `${width}px: the bar came up`)
+                .toBeVisible({ timeout: 10000 });
+            await expect(() => selectionBarProblems(page), `${width}px: one held row`).resolves.toBe('');
+            for (const name of BAR_FILES.slice(1)) await holdRow(page, name);
+            await expect(
+                () => selectionBarProblems(page),
+                `${width}px: three held rows`,
+            ).resolves.toBe('');
         }
     });
 });
