@@ -173,8 +173,7 @@ func (s *Store) RenamePasskey(ctx context.Context, credentialID, name string) (b
 	if err != nil {
 		return false, fmt.Errorf("rename passkey: %w", err)
 	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	return rowsAffected(res) > 0, nil
 }
 
 // UsePasskey records a verified ceremony: the credential record moves (the signature counter and the

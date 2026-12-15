@@ -2,8 +2,9 @@ package store
 
 import (
 	"math"
-	"mike/backend/types"
 	"testing"
+
+	"mike/backend/types"
 )
 
 func TestGetProjectStatsEmpty(t *testing.T) {

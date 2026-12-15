@@ -1,6 +1,7 @@
 package types
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/mail"
@@ -37,10 +38,10 @@ var allowedBranchChars = charTable('-', '_', '.', '/', '+')
 // option such as "-f", and ".." is git range syntax and invalid in a branch name.
 func ValidateBranchName(name string) error {
 	if len(name) == 0 {
-		return fmt.Errorf("branch name is empty")
+		return errors.New("branch name is empty")
 	}
 	if name[0] == '-' {
-		return fmt.Errorf("branch name must not start with a hyphen")
+		return errors.New("branch name must not start with a hyphen")
 	}
 	for i := range len(name) {
 		if !allowedBranchChars[name[i]] {
@@ -48,7 +49,7 @@ func ValidateBranchName(name string) error {
 		}
 	}
 	if strings.Contains(name, "..") {
-		return fmt.Errorf("branch name must not contain '..'")
+		return errors.New("branch name must not contain '..'")
 	}
 	return nil
 }
@@ -68,16 +69,16 @@ var allowedRefChars = charTable('-', '_', '.', '/')
 // through is never parsed as an option.
 func ValidateGitRef(ref string) error {
 	if len(ref) == 0 {
-		return fmt.Errorf("ref is empty")
+		return errors.New("ref is empty")
 	}
 	if ref[0] == '-' {
-		return fmt.Errorf("ref must not start with a hyphen")
+		return errors.New("ref must not start with a hyphen")
 	}
 	if strings.ContainsAny(ref, " \t\n\r\v\f\x00") {
-		return fmt.Errorf("ref must not contain whitespace")
+		return errors.New("ref must not contain whitespace")
 	}
 	if strings.Contains(ref, "..") {
-		return fmt.Errorf("ref must not contain '..'")
+		return errors.New("ref must not contain '..'")
 	}
 	for i := range len(ref) {
 		if !allowedRefChars[ref[i]] {
@@ -96,7 +97,7 @@ func ValidateGitRef(ref string) error {
 // discards the task's work to restore a different commit.
 func ValidateCommitHash(hash string) error {
 	if hash == "" {
-		return fmt.Errorf("commit hash is empty")
+		return errors.New("commit hash is empty")
 	}
 	if len(hash) < 4 || len(hash) > 64 {
 		return fmt.Errorf("commit hash %q must be 4 to 64 hexadecimal characters", hash)
@@ -181,7 +182,7 @@ func ValidateGitHubToken(token string) error {
 		return fmt.Errorf("github token must be at most %d characters", gitTokenMaxLen)
 	}
 	if strings.IndexFunc(token, gitIdentityControl) >= 0 {
-		return fmt.Errorf("github token contains a control character")
+		return errors.New("github token contains a control character")
 	}
 	return nil
 }
@@ -206,10 +207,10 @@ func ValidateAssistedByLine(line string) error {
 // when the ID is used in a branch name.
 func ValidateTaskID(id string) error {
 	if len(id) == 0 {
-		return fmt.Errorf("task ID is empty")
+		return errors.New("task ID is empty")
 	}
 	if id[0] == '-' {
-		return fmt.Errorf("task ID must not start with a hyphen")
+		return errors.New("task ID must not start with a hyphen")
 	}
 	return nil
 }
@@ -260,6 +261,7 @@ func NormalizeSandboxForwardPorts(ports []PortForward) ([]PortForward, error) {
 	}
 	out := make([]PortForward, len(ports))
 	for i, pf := range ports {
+		// ValidateSandboxForwardPorts accepted this address above, so no error is left to report here.
 		ip, _ := NormalizeSandboxHostIP(pf.HostIP)
 		out[i] = PortForward{ContainerPort: pf.ContainerPort, HostIP: ip}
 	}
@@ -278,7 +280,7 @@ func ValidateSandboxMount(m SandboxMount) error {
 		return err
 	}
 	if m.HostPath == "" {
-		return fmt.Errorf("mount host path is empty")
+		return errors.New("mount host path is empty")
 	}
 	if !filepath.IsAbs(m.HostPath) {
 		return fmt.Errorf("mount host path %q is not absolute", m.HostPath)

@@ -17,11 +17,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"mike/backend/types"
-
-	"mike/pkg/logging"
-
 	_ "modernc.org/sqlite"
+
+	"mike/backend/types"
+	"mike/pkg/logging"
 )
 
 // Store provides thread-safe access to the SQLite database.
@@ -407,8 +406,7 @@ func (s *Store) deleteRows(ctx context.Context, query, op string, arg string) (i
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", op, err)
 	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	return rowsAffected(res), nil
 }
 
 // execer is satisfied by both *sql.DB and *sql.Tx for the three entry points this package uses. A

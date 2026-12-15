@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"reflect"
 	"time"
 
@@ -106,7 +107,7 @@ func (s *Store) GetProject(id string) (*types.Project, error) {
 func (s *Store) queryProject(id string) (*types.Project, error) {
 	var p types.Project
 	err := scanProject(s.db.QueryRow(`SELECT `+projectColumns+` FROM projects WHERE id = ?`, id), &p)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrProjectNotFound
 	}
 	if err != nil {

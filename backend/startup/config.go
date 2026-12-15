@@ -16,7 +16,9 @@ import (
 // The environment variable names this ladder reads. A consumer keeps a constant of its own only where
 // the name is part of a refusal it prints (fsutil.AllowRootFSEnv, updates.EnvDisableUpdates).
 // TestEnvNamesMatchTheirOwners holds this copy and those together, because two spellings of one
-// variable drift in the way that ends with a documented flag doing nothing.
+// variable drift in the way that ends with a documented flag doing nothing. Each name is a documented
+// operator variable, so the whole block is the registry of what the ladder reads; a name no consumer
+// selects is exported for that reason, not because a package reaches for it.
 const (
 	EnvPort              = "MIKE_PORT"
 	EnvListen            = "MIKE_LISTEN"
@@ -44,9 +46,9 @@ const (
 	EnvGCDryRun          = "MIKE_GC_DRY_RUN"
 	EnvPProf             = "MIKE_PPROF"
 	EnvMemoryBudgetPct   = "MIKE_MEMORY_BUDGET_PCT"
-	// EnvAllowPrivateSubmoduleHosts is named here and mirrored by git.AllowPrivateSubmoduleHostsEnv,
+	// envAllowPrivateSubmoduleHosts is named here and mirrored by git.AllowPrivateSubmoduleHostsEnv,
 	// which is the sentence a refusal prints.
-	EnvAllowPrivateSubmoduleHosts = "MIKE_ALLOW_PRIVATE_SUBMODULE_HOSTS"
+	envAllowPrivateSubmoduleHosts = "MIKE_ALLOW_PRIVATE_SUBMODULE_HOSTS"
 	// EnvBuildOutputLimitMB caps the disk one image build may write into its output directory.
 	EnvBuildOutputLimitMB = "MIKE_BUILD_OUTPUT_LIMIT_MB"
 	// EnvFileSizeLimitMB is the variable twin of --file-size-limit-mb; DefaultFileSizeLimitMB says what it
@@ -54,13 +56,13 @@ const (
 	EnvFileSizeLimitMB = "MIKE_FILE_SIZE_LIMIT_MB"
 )
 
-// DefaultPort and DefaultListenAddr are the built-in defaults of the ladder. Loopback by default
-// because the API is RCE-complete (terminal WebSocket, git operations, file writes) and must never
-// land on a public interface by accident; an explicit 0.0.0.0 / :: is the deliberate escape hatch.
+// The ladder's built-in defaults. Loopback by default because the API is RCE-complete (terminal
+// WebSocket, git operations, file writes) and must never land on a public interface by accident; an
+// explicit 0.0.0.0 / :: is the deliberate escape hatch.
 const (
-	DefaultPort       = 3000
-	DefaultListenAddr = "127.0.0.1"
-	DefaultDataDir    = "./data"
+	defaultPort       = 3000
+	defaultListenAddr = "127.0.0.1"
+	defaultDataDir    = "./data"
 	DefaultFrontend   = "./frontend/dist"
 	defaultLogLevel   = "info"
 
@@ -225,17 +227,17 @@ func Resolve(f Flags) (Config, error) {
 	c := Config{}
 	var err error
 
-	c.Port, err = resolvePort(f.Port, "--port", EnvPort, DefaultPort)
+	c.Port, err = resolvePort(f.Port, "--port", EnvPort, defaultPort)
 	if err != nil {
 		return Config{}, err
 	}
-	c.Listen = resolveString(f.Listen, EnvListen, DefaultListenAddr)
+	c.Listen = resolveString(f.Listen, EnvListen, defaultListenAddr)
 	c.Addr = listenAddr(c.Listen, c.Port)
 	if _, err := net.ResolveTCPAddr("tcp", c.Addr); err != nil {
 		return Config{}, fmt.Errorf("invalid listen address %q (from --listen / %s): %w", c.Addr, EnvListen, err)
 	}
 
-	c.DataDir = resolveString(f.DataDir, EnvDataDir, DefaultDataDir)
+	c.DataDir = resolveString(f.DataDir, EnvDataDir, defaultDataDir)
 	c.DBPath = c.DataDir + string(os.PathSeparator) + "kanban.db"
 	c.WorktreesOverride = resolveString(f.WorktreesDir, EnvWorktreesDir, "")
 
@@ -280,7 +282,7 @@ func Resolve(f Flags) (Config, error) {
 	c.RestrictMCP = isOne(EnvRestrictMCP)
 	c.RestrictStatReset = isOne(EnvRestrictStatReset)
 	c.AllowPairingLogin = isOne(EnvAllowPairingLogin)
-	c.AllowPrivateSubmoduleHosts = isOne(EnvAllowPrivateSubmoduleHosts)
+	c.AllowPrivateSubmoduleHosts = isOne(envAllowPrivateSubmoduleHosts)
 	c.ExtMountRoots = splitPathList(os.Getenv(EnvExtMountRoots))
 	c.AgentPath = resolveString("", EnvAgentPath, "")
 	c.SweepStaleContainersAtBoot = os.Getenv(EnvSkipSandboxSweep) == ""
@@ -314,7 +316,7 @@ func Resolve(f Flags) (Config, error) {
 
 	// A switch set to anything but "1" stays closed, and says so: an operator who typed
 	// MIKE_ALLOW_ROOT_FS=true and got the jail would otherwise discover it by being refused.
-	for _, name := range []string{EnvAllowRootFS, EnvDangerZone, EnvTrustProxy, EnvGCDryRun, EnvPProf, EnvRestrictMCP, EnvRestrictStatReset, EnvAllowPrivateSubmoduleHosts, EnvAllowPairingLogin} {
+	for _, name := range []string{EnvAllowRootFS, EnvDangerZone, EnvTrustProxy, EnvGCDryRun, EnvPProf, EnvRestrictMCP, EnvRestrictStatReset, envAllowPrivateSubmoduleHosts, EnvAllowPairingLogin} {
 		if v := os.Getenv(name); v != "" && v != "1" {
 			c.Warnings = append(c.Warnings, fmt.Sprintf("%s=%q is not the exact value 1, so it does nothing; set %s=1 to enable it or unset it to keep the current behaviour", name, v, name))
 		}
@@ -327,7 +329,7 @@ func Resolve(f Flags) (Config, error) {
 // operator hears about it at boot rather than in an incident. An unset secret is not "weak" — the boot
 // already refused the ones that must be present. The result is sorted because it is printed as one
 // block, and map order is not a thing to print in.
-func (c Config) WeakSecrets() []string {
+func (c *Config) WeakSecrets() []string {
 	var weak []string
 	for _, s := range []struct {
 		name  string
@@ -460,7 +462,7 @@ func resolveFileSizeLimitMB(flagValue int64, flagName, envName string, fallback 
 // FileSizeLimitBytes is FileSizeLimitMB as the byte count the routes compare against. A zero or negative
 // limit is the absence of a decision, not a cap of zero: a Config assembled without walking the ladder
 // takes the default ceiling.
-func (c Config) FileSizeLimitBytes() int64 {
+func (c *Config) FileSizeLimitBytes() int64 {
 	if c.FileSizeLimitMB <= 0 {
 		return DefaultFileSizeLimitBytes
 	}
@@ -468,7 +470,7 @@ func (c Config) FileSizeLimitBytes() int64 {
 }
 
 // FileSizeLimitMegabytes is the figure a refusal quotes, derived from the bytes the route compared.
-func (c Config) FileSizeLimitMegabytes() int64 { return c.FileSizeLimitBytes() >> 20 }
+func (c *Config) FileSizeLimitMegabytes() int64 { return c.FileSizeLimitBytes() >> 20 }
 
 // isOne is the shape of an opt-in switch: only the exact value "1" turns it on. A truthy-looking
 // typo (true, yes, on) is not the opt-in it was meant to be, and a set-but-empty value keeps the
@@ -519,7 +521,7 @@ func resolveUpdateURL(raw string) (string, error) {
 func listenAddr(listen string, port int) string {
 	switch listen {
 	case "":
-		return net.JoinHostPort(DefaultListenAddr, strconv.Itoa(port))
+		return net.JoinHostPort(defaultListenAddr, strconv.Itoa(port))
 	case "0.0.0.0", "::":
 		return fmt.Sprintf(":%d", port)
 	default:

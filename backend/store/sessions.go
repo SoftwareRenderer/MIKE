@@ -132,7 +132,10 @@ func (s *Store) DeleteExpiredSessions(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("delete expired sessions: %w", err)
 	}
-	n, _ := result.RowsAffected()
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete expired sessions: %w", err)
+	}
 	return int(n), nil
 }
 

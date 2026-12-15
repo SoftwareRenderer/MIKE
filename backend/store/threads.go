@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 	"uuid"
@@ -72,7 +73,7 @@ func (s *Store) GetThread(threadID string) (*types.TaskThread, error) {
 func (s *Store) getThreadLocked(db execer, threadID string) (*types.TaskThread, error) {
 	var th types.TaskThread
 	err := scanTaskThread(db.QueryRow(`SELECT `+threadColumns+` FROM task_threads WHERE id = ?`, threadID), &th)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrThreadNotFound
 	}
 	return &th, err
@@ -97,7 +98,7 @@ func (s *Store) DeleteThreadWithMessages(threadID string) (*types.TaskThread, er
 
 func (s *Store) deleteThreadWithMessagesLocked(db execer, threadID string) (*types.TaskThread, error) {
 	thread, err := s.getThreadLocked(db, threadID)
-	if err == ErrThreadNotFound {
+	if errors.Is(err, ErrThreadNotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -158,7 +159,7 @@ func (s *Store) SwitchActiveThread(t *types.Task, threadID string) error {
 func (s *Store) threadTaskIDLocked(db execer, threadID string) (string, error) {
 	var taskID string
 	err := db.QueryRow(`SELECT task_id FROM task_threads WHERE id = ?`, threadID).Scan(&taskID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrThreadNotFound
 	}
 	if err != nil {

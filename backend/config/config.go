@@ -225,6 +225,8 @@ func assignProviderIDs(providers []types.Provider) {
 // NewConfigStore creates a ConfigStore. box comes from crypto.New at startup, and mcpLocked and
 // statResetLocked are the resolved MIKE_RESTRICT_MCP and MIKE_RESTRICT_STAT_RESET decisions.
 func NewConfigStore(s configDB, dbPath, version string, box *crypto.Box, mcpLocked, statResetLocked bool) *ConfigStore {
+	// Abs reports an error only where the working directory is unreadable, which a server that booted
+	// from it cannot be; an unqualified path still resolves against that directory.
 	abs, _ := filepath.Abs(dbPath)
 	return &ConfigStore{db: s, dbPath: abs, version: version, box: box, mcpLocked: mcpLocked, statResetLocked: statResetLocked}
 }
@@ -443,14 +445,16 @@ type configResponse struct {
 	// shows it read-only.
 	MCPRestricted bool `json:"mcp_restricted"`
 	// StatsResetRestricted is MIKE_RESTRICT_STAT_RESET: Settings hides the reset because the server
-	// refuses it.
+	// refuses it. Read by frontend/src/lib/components/StatsModal.svelte.
 	StatsResetRestricted bool `json:"stats_reset_restricted"`
 	// TLSCAAvailable tells the UI to offer the CA download (GET /api/tls/ca). The CA's path is not
-	// published: the route already knows where it lives.
+	// published: the route already knows where it lives. Read by ConfigModal.svelte's System Info row
+	// and by lib/api/auth.ts's pairing notice.
 	TLSCAAvailable bool `json:"tls_ca_available"`
 	// MemoryBudgetMB is the ceiling every sandbox MIKE started shares, MemoryTotalMB the installed RAM
 	// it was computed from and MemoryBudgetPct the configured percentage. A budget of 0 means the gate
-	// is disabled and the UI says nothing about memory.
+	// is disabled and the UI says nothing about memory. ConfigModal.svelte draws the ceiling alone: the
+	// other two are its provenance, and the row prints no figure of this machine.
 	MemoryBudgetMB  int64 `json:"memory_budget_mb"`
 	MemoryTotalMB   int64 `json:"memory_total_mb"`
 	MemoryBudgetPct int   `json:"memory_budget_pct"`
@@ -536,7 +540,8 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 	stored, _ := cs.storedKeysByProviderID()
 	maskAPIKeys(providers, stored)
 	// The MCP registry is masked here as well as in `GetConfig()`, because a PUT responds from the list
-	// the request sent, which held plaintext headers on its way in.
+	// the request sent, which held plaintext headers on its way in. An unreadable row masks nothing here
+	// either.
 	mcpServers := copyMCPServers(cfg.MCPServers)
 	storedServers, _ := cs.storedMCPServers()
 	maskMCPServerSecrets(mcpServers, storedServers)
@@ -750,7 +755,9 @@ func (cs *ConfigStore) ProvidersWithUnreadableKeys() []string {
 	return out
 }
 
-// SaveModelContextWindow persists a discovered context window for a model in the config.
+// SaveModelContextWindow persists a discovered context window for a model in the config. The write is
+// best-effort: a row that will not land leaves the window undiscovered, and the next request probes
+// again.
 func (cs *ConfigStore) SaveModelContextWindow(modelName, providerURL string, contextWindow int) {
 	// The stored row, not the config view: this writes the list back, and the view has no keys to write.
 	providers, err := cs.storedProviders()

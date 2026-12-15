@@ -7,6 +7,7 @@ import (
 
 	"mike/backend/config"
 	"mike/backend/fsutil"
+	"mike/backend/git"
 	"mike/backend/tls"
 	"mike/backend/updates"
 	"mike/pkg/logging"
@@ -190,7 +191,7 @@ var resolverEnv = []string{
 	EnvAgentPath, EnvSkipSandboxSweep, EnvTrustProxy, EnvLoginRateLimit, EnvAllowRootFS,
 	EnvDangerZone, EnvGCDryRun, EnvPProf, EnvMemoryBudgetPct, EnvUpdateURL, EnvDisableUpdates,
 	EnvRestrictMCP, EnvRestrictStatReset, EnvTLSCert, EnvTLSKey, EnvBuildOutputLimitMB,
-	EnvFileSizeLimitMB, EnvAllowPairingLogin,
+	EnvFileSizeLimitMB, EnvAllowPairingLogin, envAllowPrivateSubmoduleHosts,
 }
 
 func clearResolverEnv(t testing.TB) {
@@ -659,6 +660,9 @@ func TestEnvNamesMatchTheirOwners(t *testing.T) {
 	}
 	if tls.EnvTLSKey != EnvTLSKey {
 		t.Errorf("tls.EnvTLSKey = %q, startup says %q", tls.EnvTLSKey, EnvTLSKey)
+	}
+	if git.AllowPrivateSubmoduleHostsEnv != envAllowPrivateSubmoduleHosts {
+		t.Errorf("git.AllowPrivateSubmoduleHostsEnv = %q, startup says %q", git.AllowPrivateSubmoduleHostsEnv, envAllowPrivateSubmoduleHosts)
 	}
 }
 

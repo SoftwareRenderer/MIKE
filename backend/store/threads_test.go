@@ -2,10 +2,11 @@ package store
 
 import (
 	"fmt"
-	"mike/backend/types"
 	"strings"
 	"testing"
 	"time"
+
+	"mike/backend/types"
 )
 
 func TestCreateAndGetThread(t *testing.T) {

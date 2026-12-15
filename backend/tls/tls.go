@@ -14,13 +14,14 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"mike/pkg/logging"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"mike/pkg/logging"
 )
 
 // Config names the certificate, key and CA files this server presents.
@@ -224,7 +225,7 @@ func loadCA(certPath, keyPath string) (*certificateAuthority, error) {
 	}
 	pub, ok := caCert.PublicKey.(*ecdsa.PublicKey)
 	if !ok || !pub.Equal(&caKey.PublicKey) {
-		return nil, fmt.Errorf("CA key does not match CA certificate")
+		return nil, errors.New("CA key does not match CA certificate")
 	}
 
 	return &certificateAuthority{cert: caCert, key: caKey, certPath: certPath}, nil
@@ -416,7 +417,7 @@ func writeKeyPEM(path string, key *ecdsa.PrivateKey) error {
 func parseCertificatePEM(pemBytes []byte) (*x509.Certificate, error) {
 	block, _ := pem.Decode(pemBytes)
 	if block == nil || block.Type != "CERTIFICATE" {
-		return nil, fmt.Errorf("no CERTIFICATE PEM block found")
+		return nil, errors.New("no CERTIFICATE PEM block found")
 	}
 	return x509.ParseCertificate(block.Bytes)
 }
@@ -425,7 +426,7 @@ func parseCertificatePEM(pemBytes []byte) (*x509.Certificate, error) {
 func parseKeyPEM(pemBytes []byte) (*ecdsa.PrivateKey, error) {
 	block, _ := pem.Decode(pemBytes)
 	if block == nil {
-		return nil, fmt.Errorf("no PEM block found")
+		return nil, errors.New("no PEM block found")
 	}
 	if block.Type == "PRIVATE KEY" {
 		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
@@ -434,7 +435,7 @@ func parseKeyPEM(pemBytes []byte) (*ecdsa.PrivateKey, error) {
 		}
 		ecKey, ok := parsed.(*ecdsa.PrivateKey)
 		if !ok {
-			return nil, fmt.Errorf("PKCS8 key is not an ECDSA key")
+			return nil, errors.New("PKCS8 key is not an ECDSA key")
 		}
 		return ecKey, nil
 	}
