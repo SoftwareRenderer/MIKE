@@ -71,7 +71,7 @@ nothing.
 
 It is a text reproduction rather than the real rows because the conversation a resumed run reads back opens at
 its newest summarization row: rows sitting before that marker would be sent while the run lives and lost on
-resume. The advisory is written after the marker, so `GetTaskMessagesFromSummary` hands both reads the same
+resume. The advisory is written after the marker, so `TaskMessagesFromSummary` hands both reads the same
 conversation, and an advisory is the role that says *the model had to see this and the person never said it*.
 
 Marker and note are one event, and the transcript reads them that way. The note carries the marker row's own

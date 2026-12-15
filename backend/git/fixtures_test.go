@@ -186,8 +186,6 @@ func newEmptyGitRepo(t *testing.T) string {
 }
 
 // runGit runs one git command in dir through the package's own constructor and answers what it printed.
-
-// runGit runs one git command in dir through the package's own constructor and answers what it printed.
 // It is the only way a test starts git, so the fence and the environment allowlist a task's git calls
 // carry are the ones the fixture carries.
 func runGit(t *testing.T, dir string, args ...string) string {

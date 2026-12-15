@@ -252,7 +252,8 @@ Neither agent-side gate routes anything: which server a file reaches is the mani
 (`LSPConfig.MatchesFile`), and a per-extension flag only filters that answer. With gopls off and tsserver
 on, a turn touching Go and TypeScript files diagnoses the TypeScript ones alone. An LSP tool call needs
 nothing from this gate either — `LSPRequest` calls `ensureDocSync` for itself, so `references`, `hover`
-and `rename` still see the on-disk text with chat diagnostics off. Test: `TestFilterDiagnosticFiles_OnlyOptedInExtensions`.
+and `rename` still see the on-disk text with chat diagnostics off. Test: `TestFilterDiagnosticFiles`
+(`backend/exec/diagnostics_test.go`), whose case "an extension that did not opt in contributes nothing" holds the flag.
 
 ## Changelogs
 

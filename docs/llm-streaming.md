@@ -27,7 +27,7 @@ The client's own read operation is the only reliable signal to reset these clock
 
 The transport measures silence, but `backend/exec` decides the policy via `SetSilencePolicy(ceiling, onWait)`. 
 
-- **Policy**: The ceiling is fetched per provider (`GetProviderStreamIdle`). This allows different limits for a fast hosted API versus a slower self-hosted model.
+- **Policy**: The ceiling is fetched per provider (`ProviderStreamIdle`). This allows different limits for a fast hosted API versus a slower self-hosted model.
 - **Reporting**: If a ceiling is reached, the system returns `llama.ErrStreamSilent`, which is rendered as `llm_stream_silent`. This is distinct from `llm_connection_failed` (a transport fault) to prevent users from troubleshooting their network when the issue is provider latency.
 
 ## Retrying Quiet Providers
@@ -56,13 +56,13 @@ Sampling parameters (e.g., `temperature`, `top_p`, `seed`) are sourced exclusive
 ## Collapsed Reasoning
 
 `collapse_reasoning` (Settings → Preferences) is a bandwidth decision, because reasoning is usually the bulk
-of a turn's output. It is on unless the stored row says `false`: `GetCollapseReasoning`
+of a turn's output. It is on unless the stored row says `false`: `CollapseReasoning`
 (`backend/config/config.go`) answers an absent row as on, and so does the client. It is read
 once per run into `loopContext.collapsedReasoning`
 (`backend/exec/loop.go`) and once per agent run, so a turn never changes its own wire midway. The frame it
 sends is contracted in `docs/api-contract.md → A collapsed turn's reasoning rides as a count, never as text`.
 
-- **Suppressed at the buffer, not at the socket.** A collapsed `streamFlusher` (`backend/exec/loop.go`) never
+- **Suppressed at the buffer, not at the socket.** A collapsed `streamFlusher` (`backend/exec/loop_stream.go`) never
   buffers the text: `appendReasoning` counts characters and `flush` announces the total once per tick, and
   only while it grew. `agentReasoningFeed` (`backend/exec/loop_agent.go`) does the same for an adapter that
   reports its thinking a word at a time, floored at `agentReasoningProgressInterval`.

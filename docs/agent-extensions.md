@@ -20,12 +20,13 @@ The backend is agnostic to agent protocols; the adapter handles all protocol-spe
 `Init(config)`, `SubprocessConfig()`, `EncodeCommand(cmd, data)`, `ParseOutput(bytes) → []Event`,
 `HandleUIRequest(id, method)`, `Close()`.
 
-Event types: `token`, `reasoning`, `tool_call`, `tool_result`, `status`, `stats`, `error`, `persist`,
-`turn_complete`.
+Event types: `token`, `reasoning`, `tool_call`, `tool_result`, `status`, `stats`, `error`, `persist`.
 
 - **Persistence:** `EventTypePersist` uses `[]PersistEntry` to save assistant text, reasoning, and tool calls to the database. This is the only way to persist data, allowing the backend to remain protocol-agnostic.
 
 **Stats:** `EventTypeStats` provides `SessionStatsData` (context, input/output tokens, and cost) for the task card via `sendAgentStats` in `backend/exec/loop_agent.go`. Cache figures (`TotalCacheRead`/`TotalCacheWrite`) arrive from the adapters and are read by nothing. The task card's stats frame carries no cache key, and `PersistEntry` has no cache field, so the stored row the stats panel reads holds 0. Enabling them needs two changes: a per-message cache figure on `PersistEntry` from the adapter, and a reader for it in the task card and the stats panel.
+
+**`pkg/agent`'s exported surface is read from outside the module.** The two adapters import it, and each writes the two cache counters no Go file here names. The package is exempt from the dead-code gate's over-broad pass for that reason: `CONTRACT_PACKAGES` in `scripts/deadcode-check.sh` holds the exemption, and `make test-deadcode` fails when an entry stops matching a declaration. Unexporting a name there is a two-repo change, made together with the adapter that reads it.
 
 ## WASM Memory Model
 
@@ -82,13 +83,13 @@ An agent extension that only appears in the list after a browser refresh is a bu
 
 ## Sandbox Mounts: Proposal vs Grant
 
-`capabilities.agent.sandbox.mount` defines the desired configuration path inside the container and the requested host path. This is a request from the registry, not a grant: `agent.Registry.GetAgentSandbox` only mounts what the user has approved.
+`capabilities.agent.sandbox.mount` defines the desired configuration path inside the container and the requested host path. This is a request from the registry, not a grant: `agent.Registry.SandboxFor` only mounts what the user has approved.
 
 - The host path is set via `PUT /api/extensions/{id}/agent-mount`, which writes the extension's `sandbox_mount` config field. `extensions.AgentMountConfigKey` is the shared name. `PUT /api/extensions/{id}` refuses this key to prevent accidental edits via the general form.
 - The container path is defined by the agent. The install dialog and editor show the proposed path and mode; only the host path is user-editable. `extensions.ValidateAgentMountGrant` expands `~`, resolves symlinks, and applies `checkGrantShape` to prevent mounting sensitive directories (e.g., root, SSH keys).
 - The directory does not need to exist beforehand; the agent creates it on first login. The server ensures the parent directory exists. Ownership is managed as described in `docs/sandbox-runtime.md → Extension sandbox mounts`.
-- `GetAgentSandbox` re-verifies the grant upon reading (`refuseMount`) to handle stale records.
-- Only the agent assigned as the task's provider gets the mount: `AgentSandboxForURL(task.LlamaServerURL)`, via `taskExecSetup.providerURL()` during task creation, `Server.agentGrantForTask` for file endpoints, and `TerminalManager.agentGrantForShell` for shells.
+- `SandboxFor` re-verifies the grant upon reading (`refuseMount`) to handle stale records.
+- Only the agent assigned as the task's provider gets the mount, and only where a container starts: `AgentSandboxForURL(task.LlamaServerURL)` answers for task creation (via `taskExecSetup.providerURL()`) and for shells (`TerminalManager.agentGrantForShell`). A file endpoint reads the host tree, so it takes no grant.
 - `TaskExecutor.agentGrantHash` hashes both the provider URL and the grant. Any change to either recreates the mount to ensure the container is up to date.
 - The adapter still receives the manifest-defined sandbox path (`runner.go`) for internal variable resolution; this is extension-side metadata, not a host grant.
 - **Two declaration shapes, one reader**: The registry index projects `capabilities.agent.sandbox.mount` for pre-install views, while `GET /api/extensions/local` provides the raw manifest. Both are resolved by `resolvedSandboxManifest`. `agentMountDeclaration()` is the sole reader.

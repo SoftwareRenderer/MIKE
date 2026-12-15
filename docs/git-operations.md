@@ -71,7 +71,7 @@ left behind. `--worktrees-dir` overrides `WorkspaceDir` at runtime and is not pe
 
 Two things are MIKE's own and must never show in a project's status or be swept into a stash: the worktrees
 directory when it lives inside the project, and a task's `.mike-uploads/`. Both are declared by appending a
-pattern to the repository's **local** `.git/info/exclude` through `EnsureExcluded` (`backend/git/gc.go`),
+pattern to the repository's **local** `.git/info/exclude` through `EnsureExcluded` (`backend/git/exclude.go`),
 which writes each pattern once and never touches the project's own `.gitignore`.
 
 Two facts about that file, both measured:
@@ -110,7 +110,7 @@ after git wrote the directory, and a worktree whose row lost its name still hold
 is what keeps the branch undeletable
 (`TestTaskDeleteRemovesTheWorktreeOfATaskWhoseRowNamesNoBranch`).
 `deleteTaskTrees` sweeps the branches of every project its rows lived in — a subtask may name a parent in
-another one (`store.GetAllDescendants`) — and deletes a descendant's row itself, because `parent_task_id`
+another one (`store.AllDescendants`) — and deletes a descendant's row itself, because `parent_task_id`
 is `ON DELETE SET NULL` and cascades nothing.
 
 Branch names come back from `listBranchNames`/`ListProjectBranches` (`backend/git/branches.go`),
@@ -407,7 +407,7 @@ task's diff, commit list and diff stats are computed against. It reads the task,
 thread, and returns one string. The chain is the commit pinned in `BaseCommit` at task start else the point
 where the task's branch left the branch `BaseRef` names. A name that resolves to nothing falls back to the
 divergence point, and a thread forked off the task branch takes the merge-base with the thread's branch. No
-caller composes those steps, and none takes a `baseRef` argument for a task diff — `GetDiffManifest(task)` and
+caller composes those steps, and none takes a `baseRef` argument for a task diff — `DiffManifest(task)` and
 `WorktreeWatcher.Watch(taskID, projectID)` resolve it at compute time, because both outlive the moment they
 were told about the task. A request naming a head ref — a checkpoint's diff — asks the same method; only a
 caller's own `?base=` overrides it.

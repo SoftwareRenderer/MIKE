@@ -43,7 +43,7 @@ create's response: a task the board does not hold is fetched for rather than ren
 
 **A clone's row is selected before its project exists.** The placeholder id (`clone-pending-…`) is this
 browser's own, so for a project whose `cloning` is set `selectProject` asks the server nothing: no board,
-no cached mirror, no project subscription, no `last_project` setting. When the clone answers, the real
+no cached mirror, no project subscription, no `lastProjectId` setting. When the clone answers, the real
 project is selected with `push = false` — an address the server never served is a dead entry under the
 back button.
 

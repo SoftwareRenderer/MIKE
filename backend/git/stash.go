@@ -225,8 +225,8 @@ func (wm *WorktreeManager) DropStashEntriesForBranch(projectID string, branchNam
 const (
 	stashLabelSwitch = "mike-switch-"
 	stashLabelFork   = "mike-fork-"
-	// Nothing writes this any more: a checkpoint is a snapshot pinned under a ref (snapshots.go). The
-	// sweep still needs the prefix to clear the entries an older build left behind.
+	// A checkpoint is a snapshot pinned under a ref (snapshots.go), so no write path puts this
+	// prefix on a stash; the deletion sweep still needs it to recognise a subject as MIKE's own.
 	stashLabelCheckpoint = "mike-checkpoint-"
 	stashLabelSyncMerge  = "mike-sync-merge-"
 	stashLabelAutoMerge  = "mike-auto-merge-"

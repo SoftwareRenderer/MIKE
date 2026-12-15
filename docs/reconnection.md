@@ -217,12 +217,12 @@ answers — and:
 
 A task view re-reads both drafts whenever a board frame moves under it, and a streaming turn delivers those
 frames, so a deletion often races a read. The tray answers that by writing where the change was made —
-`writeDraftAttachments` (`frontend/src/lib/components/Chat/TaskChat.svelte`) is its only writer, reached
-through the form's binding rather than an effect — which leaves an untouched tray as the one thing a read may
+`writeAttachments` (`frontend/src/lib/composables/use-chat-drafts.svelte.ts`) is its only writer, reached
+through the tray's binding rather than an effect — which leaves an untouched tray as the one thing a read may
 fill. The box cannot, because its write is debounced and during the wait only the box records the change, so
 the box is judged against the belief instead.
 
-On a send, or when a task read answers 404, the tray and its record both go (`dropDraftAttachments`) — the
+On a send, or when a task read answers 404, the tray and its record both go (`clearDraftAttachments`) — the
 images went with the message, or the task went. `chat-draft-persistence.spec.ts` and
 `chat-draft-attachments-stay-deleted.spec.ts` hold each half, the text one also with a case that deletes
 while a re-read is provably in flight.
