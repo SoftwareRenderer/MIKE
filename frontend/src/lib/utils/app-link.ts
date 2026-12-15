@@ -63,6 +63,12 @@ export function explorerPathHref(projectId: string, taskId: string, path: string
     return location.pathname + '?' + params;
 }
 
+/** folderFileParam writes the folder a listing shows as the `file` param holds it — the form
+ *  `parseExplorerFile` reads back as a directory. Empty in, empty out: no folder is not the root folder. */
+export function folderFileParam(dir: string): string {
+    return dir ? fileParam(dir, true) : '';
+}
+
 /** parseExplorerFile reads what a `file` param names: a folder when it ends in `/`, the path without it otherwise. */
 export function parseExplorerFile(file: string): { path: string; isDir: boolean } {
     const isDir = file.endsWith('/');
