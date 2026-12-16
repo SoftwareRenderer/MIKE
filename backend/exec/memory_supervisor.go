@@ -194,6 +194,15 @@ func (s *MemorySupervisor) TickOnce() {
 	}
 	used := s.gate.InUse()
 	candidate := paused[0]
+	// A pause by a person outranks the flag, which records only a pause of this supervisor's own.
+	if s.store.HasPausedAncestor(candidate.ID) {
+		if err := s.store.SetMemorySupervisorPaused(candidate.ID, false); err != nil {
+			logging.For(logging.Exec).With(logging.TaskID, candidate.ID).Warnf("memory supervisor: clearing the flag of a row on a paused branch: %v", err)
+			return
+		}
+		logging.For(logging.Exec).With(logging.TaskID, candidate.ID).Debugf("memory supervisor: left stopped — the branch belongs to the person who paused it")
+		return
+	}
 	candEst := reserveForTask(s.store, candidate) // use the same reserve as acquireMemSlot
 	if used+candEst > capacity {
 		return // would immediately re-queue

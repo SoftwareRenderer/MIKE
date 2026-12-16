@@ -12,7 +12,7 @@
     import { diffStatsStore } from '$lib/stores/diff-stats.svelte';
     import Card from './Card.svelte';
     import { moveTask, stopTask, resumeTask, deleteTask, commitAndDone, getQueuedTaskIds, getQueuedDeleteTaskIds, onQueueChanged } from '$lib/api';
-    import { ancestorsOf, mergeQueuedUpdate } from '$lib/utils/task-utils';
+    import { ancestorsOf, mergeQueuedUpdate, hasInFlightDescendant, taskIsInFlight } from '$lib/utils/task-utils';
     import { commitTargetFor } from '$lib/utils/commit-target';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { memoryAlertSentences, projectMemoryLimitMB } from '$lib/utils/memory-stats';
@@ -172,20 +172,6 @@
 
     // The Board owns expand/collapse, which keeps it stable across re-renders.
     let expanded = $derived(expandedTasks?.has(task.id) ?? false);
-
-    // A parent offers pause while any descendant is running.
-    let hasRunningDescendant = $derived.by(() => {
-        const isActive = (s: string) => s === 'running' || s === 'pulling_image';
-        if (children.length === 0) return isActive(task.execution_state);
-        for (const child of children) {
-            if (isActive(child.execution_state)) return true;
-            const grandChildren = childrenMap?.get(child.id) ?? [];
-            for (const gc of grandChildren) {
-                if (isActive(gc.execution_state)) return true;
-            }
-        }
-        return isActive(task.execution_state);
-    });
 
     let thirdAction = $derived.by(() => {
         if (isPausable) return 'pause';
@@ -690,10 +676,13 @@
         appStore.board?.tasks.find(t => t.id === task.id)?.execution_state ?? task.execution_state
     );
 
-    // For a parent task, pause/resume is decided by the descendants' state.
-    let isPausable = $derived(columnId === 'in_progress' && hasRunningDescendant);
+    // The pause stops the whole branch, so what offers it reads the whole branch.
+    let branchIsInFlight = $derived(
+        taskIsInFlight(liveExecutionState) || hasInFlightDescendant(task.id, childrenMap ?? new Map()),
+    );
+    let isPausable = $derived(columnId === 'in_progress' && branchIsInFlight);
     let isResumable = $derived(columnId === 'in_progress' && STOPPED_STATES.includes(liveExecutionState));
-    let isIdle = $derived(columnId === 'in_progress' && liveExecutionState === 'idle' && !hasRunningDescendant);
+    let isIdle = $derived(columnId === 'in_progress' && liveExecutionState === 'idle' && !branchIsInFlight);
 
     async function handlePause(e: MouseEvent) {
         e.stopPropagation();

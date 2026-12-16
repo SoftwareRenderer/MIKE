@@ -76,6 +76,29 @@ func TestPauseTaskAndDescendants_StopsEveryRowThatCouldRun(t *testing.T) {
 	}
 }
 
+// TestPauseTaskAndDescendants_RevokesTheSupervisorsResume: pausing a branch leaves the memory supervisor no
+// flag to resume by. `StopTask()` clears it for a row that held a run; the row already at rest is the one no
+// stop reaches.
+func TestPauseTaskAndDescendants_RevokesTheSupervisorsResume(t *testing.T) {
+	t.Parallel()
+	te, _, projectID := setupExecutorWithGitForSubtask(t)
+	s := te.store
+
+	makeTaskRow(t, s, projectID, "ms-parent", "", "in_progress", "idle")
+	makeTaskRow(t, s, projectID, "ms-child", "ms-parent", "in_progress", "paused")
+	if err := s.SetMemorySupervisorPaused("ms-child", true); err != nil {
+		t.Fatalf("flag the supervisor's pause: %v", err)
+	}
+
+	if err := te.PauseTaskAndDescendants("ms-parent"); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+
+	if got := mustTask(t, s, "ms-child"); got.MemorySupervisorPaused {
+		t.Error("the supervisor still holds a resume promise on a row whose branch a person paused")
+	}
+}
+
 // TestAutoStartNextSibling_LeavesPausedSiblingPaused: another subtask finishing does not restart a paused
 // sibling.
 func TestAutoStartNextSibling_LeavesPausedSiblingPaused(t *testing.T) {

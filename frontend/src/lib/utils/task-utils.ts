@@ -16,6 +16,24 @@ export function taskIsInFlight(executionState: string): boolean {
 }
 
 /**
+ * hasInFlightDescendant is true while any descendant of taskId holds a run, however deep it sits. It
+ * carries its own `seen` set: `parent_task_id` is written by a person or an agent, and a cycle must end
+ * rather than hang the render that walked it.
+ */
+export function hasInFlightDescendant(taskId: string, childrenMap: Map<string, Task[]>): boolean {
+    const seen = new Set<string>([taskId]);
+    const queue = [...(childrenMap.get(taskId) ?? [])];
+    while (queue.length > 0) {
+        const row = queue.pop()!;
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        if (taskIsInFlight(row.execution_state)) return true;
+        queue.push(...(childrenMap.get(row.id) ?? []));
+    }
+    return false;
+}
+
+/**
  * countWithDescendants counts a task plus the descendants that match `status`, walking only through a
  * matching task: a parent in another column hides its matching child, which is what a column's count
  * means. Every task counts once, however the `parent_task_id` graph is shaped.

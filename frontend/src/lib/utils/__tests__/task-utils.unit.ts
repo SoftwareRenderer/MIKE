@@ -4,6 +4,7 @@ import {
     ancestorInProgress,
     countWithDescendants,
     filterTopLevelTaskIds,
+    hasInFlightDescendant,
     mergeTaskUpdateIntoBoard,
     planBulkMove,
     resolveBoardLandingColumn,
@@ -303,6 +304,47 @@ describe('ancestorInProgress', () => {
 
     it('ends at a parent the board does not hold', () => {
         expect(ancestorInProgress([makeTask('child', 'aboard-gone', 'in_progress')], 'child')).toBe(false);
+    });
+});
+
+describe('hasInFlightDescendant', () => {
+    /** branch answers a chain root → child → … with the execution states arriving shallowest first. */
+    function branch(states: string[]): Map<string, Task[]> {
+        const map = new Map<string, Task[]>();
+        for (let i = 1; i < states.length; i++) {
+            const child = makeTask(`n${i}`, `n${i - 1}`, 'in_progress');
+            child.execution_state = states[i];
+            map.set(`n${i - 1}`, [...(map.get(`n${i - 1}`) ?? []), child]);
+        }
+        return map;
+    }
+
+    it('finds the run a great-grandchild holds', () => {
+        expect(hasInFlightDescendant('n0', branch(['idle', 'idle', 'idle', 'running']))).toBe(true);
+    });
+
+    it('counts building the container as the run', () => {
+        expect(hasInFlightDescendant('n0', branch(['idle', 'idle', 'pulling_image', 'idle']))).toBe(true);
+    });
+
+    it('says nothing runs when every descendant rests', () => {
+        expect(hasInFlightDescendant('n0', branch(['idle', 'paused', 'completed', 'failed']))).toBe(false);
+    });
+
+    it('judges the descendants, never the row the caller named', () => {
+        expect(hasInFlightDescendant('n0', branch(['running']))).toBe(false);
+    });
+
+    it('reaches a run below a row that rests paused', () => {
+        // A failed stop can leave a run under a paused row, and this card's pause is how it is taken back.
+        expect(hasInFlightDescendant('n0', branch(['idle', 'paused', 'running']))).toBe(true);
+    });
+
+    it('ends a parent_task_id cycle instead of spinning', () => {
+        const child = makeTask('n1', 'n0', 'in_progress');
+        const grandchild = makeTask('n2', 'n1', 'in_progress');
+        const map = new Map<string, Task[]>([['n0', [child]], ['n1', [grandchild]], ['n2', [child]]]);
+        expect(hasInFlightDescendant('n0', map)).toBe(false);
     });
 });
 

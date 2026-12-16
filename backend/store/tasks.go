@@ -561,6 +561,33 @@ func (s *Store) AllDescendants(taskID string) ([]types.Task, error) {
 	return scanRows(rows, scanInto(scanTask))
 }
 
+// HasPausedAncestor reports whether an ancestor of taskID rests paused, which is how a stop a person wrote
+// on a branch reaches the rows inside it. The walk reads one row per generation and answers false when it
+// cannot read one, or when parent_task_id forms a cycle: it never claims a pause it did not see.
+func (s *Store) HasPausedAncestor(taskID string) bool {
+	task, err := s.TaskByID(taskID)
+	if err != nil {
+		return false
+	}
+	visited := make(map[string]struct{})
+	visited[taskID] = struct{}{}
+	for id := task.ParentTaskID; id != ""; {
+		if _, seen := visited[id]; seen {
+			return false
+		}
+		visited[id] = struct{}{}
+		ancestor, err := s.TaskByID(id)
+		if err != nil {
+			return false
+		}
+		if ancestor.ExecutionState == types.ExecStatePaused {
+			return true
+		}
+		id = ancestor.ParentTaskID
+	}
+	return false
+}
+
 // clearStaleFlag sets a 0/1 tasks flag column to 0 for all tasks where it is 1.
 // Called on server startup to clear flags left by crashed/restarted goroutines.
 func (s *Store) clearStaleFlag(column string) error {
