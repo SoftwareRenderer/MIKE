@@ -177,7 +177,7 @@ var toolRequestReview = newTool(types.ToolRequestReview, "Done",
 var toolRequestReviewPlan = newTool(types.ToolRequestReview, "Done",
 	"Request review of completed work. This must be used if the work has been completed.",
 	requestReviewProps{
-		Summary: paramSchema{Type: "string", Description: "Optional: Concise summary of accomplishments, any issues encountered"},
+		Summary: paramSchema{Type: "string", Description: "Concise summary of accomplishments, any issues encountered"},
 	},
 	[]string{"summary"})
 

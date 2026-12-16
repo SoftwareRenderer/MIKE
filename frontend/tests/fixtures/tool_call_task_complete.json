@@ -8,7 +8,7 @@
               "id": "call_complete001",
               "function": {
                 "name": "request_review",
-                "arguments": "{}"
+                "arguments": "{\"summary\":\"All requested changes are in place and verified.\"}"
               },
               "type": "function"
             }
