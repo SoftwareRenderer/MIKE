@@ -49,6 +49,11 @@
     // workspace/file context (and the LSP footer section is rendered).
     const lspMemoryRowVisible = $derived(!!lspWorkspace && !!lspFile);
 
+    /** Every fault that stops this file's language server working, so the button's border and the
+     *  tooltip's status row cannot disagree about what is broken. The OOM verdict comes from the
+     *  tooltip's memory fetch, so a sandbox the kernel killed is known only once it has been opened. */
+    const lspFault = $derived(!!lspError || lspSandboxOOM);
+
     async function toggleLspTooltip() {
         lspTooltipVisible = !lspTooltipVisible;
         if (lspTooltipVisible && lspMemoryRowVisible) {
@@ -81,6 +86,7 @@
                 type="button"
                 class="footer-btn footer-toggle"
                 class:active={lspTooltipVisible}
+                class:lsp-error={lspFault}
                 onclick={toggleLspTooltip}
                 aria-label={t('lsp.statusAria')}
             >
@@ -99,7 +105,7 @@
                     </div>
                     <div class="lsp-tooltip-row">
                         <span class="lsp-tooltip-label">{t('lsp.status')}</span>
-                        <span class="lsp-tooltip-value" class:lsp-ready={lspReady} class:lsp-error={!!lspError || lspSandboxOOM}>
+                        <span class="lsp-tooltip-value" class:lsp-ready={lspReady} class:lsp-error={lspFault}>
                             {#if lspOOMSentence}{lspOOMSentence}{:else if lspError}{lspError}{:else if lspReady}{t('lsp.connected')}{:else}{t('lsp.connecting')}{/if}
                         </span>
                     </div>
@@ -225,8 +231,10 @@
         display: flex;
         align-items: center;
         gap: 4px;
-        padding: 2px 8px;
-        border: none;
+        /* The transparent border reserves the space the fault's red fills, so the colour arriving never
+           changes the button's size. */
+        padding: 1px 7px;
+        border: 1px solid transparent;
         border-radius: var(--radius-sm);
         background: var(--color-surface-3);
         color: var(--color-text-secondary);
@@ -256,5 +264,10 @@
     :global(.ext-footer-btn.footer-toggle.active) {
         outline: 1px solid var(--color-accent-light);
         outline-offset: -1px;
+    }
+    /* The fault is a border, not the `.active` outline: while the tooltip is open the accent outline is
+       spent on the open state, and a border keeps the fault visible beside it. */
+    .footer-btn.lsp-error {
+        border-color: var(--color-status-red);
     }
 </style>
