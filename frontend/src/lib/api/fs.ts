@@ -15,6 +15,11 @@ export interface FsEntry {
 export interface FsListing {
     path: string;
     isGitRepo: boolean;
+    /**
+     * Whether the folder holds no entries at all. `entries` may list directories only, so the
+     * rows cannot answer this; the add-project picker chooses its button from it.
+     */
+    isEmpty: boolean;
     entries: FsEntry[];
 }
 

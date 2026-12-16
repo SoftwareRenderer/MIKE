@@ -316,7 +316,11 @@ import { slide } from 'svelte/transition';
     async function highlightFile(path: string, rows: DiffRow[]) {
         if (rows.length === 0) return;
         const htmls = await highlightLinesAsync(rows.map(r => r.text ?? ''), path);
-        const byText = highlightCache.getOrInsertComputed(path, () => new SvelteMap<string, string>());
+        let byText = highlightCache.get(path);
+        if (!byText) {
+            byText = new SvelteMap<string, string>();
+            highlightCache.set(path, byText);
+        }
         rows.forEach((row, i) => {
             const html = htmls[i];
             if (html) storeBounded(byText, row.text ?? '', html, HIGHLIGHTS_PER_FILE);

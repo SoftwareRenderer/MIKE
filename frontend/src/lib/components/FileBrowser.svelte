@@ -34,6 +34,7 @@
     let currentPath = $state('');
     let entries = $state<FsEntry[]>([]);
     let isGitRepo = $state(false);
+    let listingIsEmpty = $state(false);
     let loading = $state(false);
     let error = $state('');
     let initGitLoading = $state(false);
@@ -64,11 +65,12 @@
     );
 
     /**
-     * A directory with nothing in it holds no file of the person's, so the server may write the repository
-     * there and own the folder — which is what lets the Remove dialog delete it with the project. The
-     * listing decides which button to show; the server measures the folder again before it writes.
+     * A directory with nothing in it holds no file of the person's, so the server writes the
+     * repository there and may delete the folder with the project. The rows cannot decide this:
+     * a directories-only listing hides files. The server's `isEmpty` measures the folder the way
+     * the create does, so it decides.
      */
-    const isEmptyDir = $derived(!isGitRepo && entries.every(e => e.name === '..'));
+    const isEmptyDir = $derived(!isGitRepo && listingIsEmpty);
 
     async function loadDir(path: string) {
         const seq = ++loadSeq;
@@ -80,10 +82,12 @@
             if (seq !== loadSeq) return; // a newer load won — keep its result
             entries = listing.entries;
             isGitRepo = listing.isGitRepo;
+            listingIsEmpty = listing.isEmpty;
         } catch (e) {
             if (seq !== loadSeq) return;
             error = errorText(e, t('explorer.shared.errReadDir'));
             entries = [];
+            listingIsEmpty = false;
         } finally {
             if (seq === loadSeq) loading = false;
         }
@@ -377,15 +381,15 @@
                 <button type="button" class="btn" onclick={handleClose} title={t('app.cancel')}>{t('app.cancel')}</button>
                 {#if activeTab === 'browse'}
                     {#if isGitRepo}
-                        <button type="button" class="btn btn-primary" onclick={handleSelect} title={t('explorer.fileBrowser.selectTitle')}>
+                        <button type="button" class="btn btn-primary" onclick={handleSelect} disabled={loading} title={t('explorer.fileBrowser.selectTitle')}>
                             {t('explorer.fileBrowser.select')}
                         </button>
                     {:else if isEmptyDir}
-                        <button type="button" class="btn btn-primary" onclick={handleCreateProjectHere} disabled={createFolderLoading} title={t('explorer.fileBrowser.createProjectTitle')}>
+                        <button type="button" class="btn btn-primary" onclick={handleCreateProjectHere} disabled={loading || createFolderLoading} title={t('explorer.fileBrowser.createProjectTitle')}>
                             {createFolderLoading ? t('explorer.fileBrowser.creating') : t('explorer.fileBrowser.createProject')}
                         </button>
                     {:else}
-                        <button type="button" class="btn btn-primary" onclick={handleInitGit} disabled={initGitLoading} title={t('explorer.fileBrowser.initGitTitle')}>
+                        <button type="button" class="btn btn-primary" onclick={handleInitGit} disabled={loading || initGitLoading} title={t('explorer.fileBrowser.initGitTitle')}>
                             {initGitLoading ? t('explorer.fileBrowser.initializing') : t('explorer.fileBrowser.initGit')}
                         </button>
                     {/if}
