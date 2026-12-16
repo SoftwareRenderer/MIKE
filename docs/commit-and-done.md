@@ -6,6 +6,12 @@ What the click does, how merge conflicts are handled, and which files are exclud
 - **Only staged changes are committed.** "Commit and move to done" (`HandleCommitAndDone`, `backend/api/task.go`) ignores untracked files. These files stay in the worktree and are discarded when the task is deleted.
 - **Conflicts are handed to the model.** If a worktree has conflicts, it is not refused. `StageIndexedFiles` (`backend/git/stage.go`) ignores unmerged paths to prevent committing conflict markers. `HandleCommitAndDone` then arms the task via `ArmCommitAndDone` and prompts the model to resolve the conflicts.
 - **Review summaries provide context.** The model uses `request_review` summaries to resolve conflicts. `ReviewContextFor` (`backend/exec/loop_helpers.go`) extracts these summaries for `prompts/merge_conflict.tmpl`. If no reviews exist, the task's title and description are used.
+- **A review arrives with a summary, or it is not a review.** `runRequestReview` (`backend/exec/tool_dispatch.go`)
+  refuses a call whose `summary` is absent or blank. `hadRequestReview` (`backend/exec/loop_turn.go`) is set only
+  for an accepted call, so a refused one commits nothing and marks nothing Done. The turn runs on so the model can
+  call again, and the consecutive-failed-turns breaker bounds that loop.
+  `TestSummaryLessReviewSettlesNothing` and `TestExecuteTool_ConversationToolsAnswerTheModel` fail when either
+  half is dropped.
 - **Conflict resolution uses `git add -u`.** The commit that resolves a merge conflict (`commitConflictResolution` in `backend/exec/merge.go`) stages tracked files only, not untracked files.
 - **Conflicts interrupt, but do not cancel, the click.** If a merge conflict occurs, the process pauses. Once resolved, the system merges into the target branch regardless of the `auto_merge` setting.
 - **Click state is tracked in memory.** The server uses `ArmCommitAndDone` (`backend/exec/merge.go`) to remember that a merge was triggered by a user click. A task is marked Done only if it successfully reaches the target branch.
