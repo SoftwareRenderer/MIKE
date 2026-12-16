@@ -212,7 +212,15 @@ func TestExecuteTool_ConversationToolsAnswerTheModel(t *testing.T) {
 		want   string
 		wantOK bool
 	}{
-		{name: "request_review outside plan mode", tool: "request_review", args: map[string]any{}, want: "Task complete", wantOK: true},
+		{name: "request_review outside plan mode", tool: "request_review",
+			args: map[string]any{"summary": "Renamed the flag and updated its callers."},
+			want: "Task complete", wantOK: true},
+		{name: "request_review with no summary", tool: "request_review", args: map[string]any{},
+			want: "Error: summary is required", wantOK: false},
+		{name: "request_review with a blank summary", tool: "request_review", args: map[string]any{"summary": "   "},
+			want: "Error: summary is required", wantOK: false},
+		{name: "request_review with a summary that is not text", tool: "request_review", args: map[string]any{"summary": 7},
+			want: "Error: summary is required", wantOK: false},
 		{name: "ask_question echoes the question", tool: "ask_question",
 			args: map[string]any{"question": "What framework should I use?"},
 			want: "What framework should I use?", wantOK: true},

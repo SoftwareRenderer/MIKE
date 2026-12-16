@@ -119,7 +119,7 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 
 // runTurnToolCalls runs one turn's tool calls in the order the model asked for them and reports what they
 // left behind: the results the provider is answered with, the per-call failures the turn is scored on,
-// whether any bash call ran git, and whether the model asked for a review. The git flag matters because
+// whether any bash call ran git, and whether a review request was accepted. The git flag matters because
 // fsnotify cannot detect a diff-state change from a commit, checkout or merge — the branch pointer moves
 // without any working tree file changing. An incomplete call is skipped rather than run, so the results are
 // not index-aligned with lc.pendingToolCalls.
@@ -267,7 +267,8 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 			}
 		}
 
-		if tc.Function.Name == types.ToolRequestReview {
+		// hadRequestReview is what commits, merges and marks Done, so a refused call must not set it.
+		if tc.Function.Name == types.ToolRequestReview && success {
 			hadRequestReview = true
 		}
 	}

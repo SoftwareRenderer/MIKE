@@ -67,6 +67,18 @@ func (te *TaskExecutor) PauseTaskAndDescendants(taskID string) error {
 		return err
 	}
 
+	// The flag is the memory supervisor's promise to resume this row, and a branch a person stopped is not
+	// the supervisor's to start. Only `StopTask()` clears it, and a row already at rest is reached by no
+	// stop, so the pause takes it here.
+	for _, row := range order {
+		if !row.MemorySupervisorPaused {
+			continue
+		}
+		if err := te.store.SetMemorySupervisorPaused(row.ID, false); err != nil {
+			logging.For(logging.Exec).With(logging.TaskID, row.ID).Warnf("pause: clearing the supervisor's flag: %v", err)
+		}
+	}
+
 	// The rows holding a run to cancel; a provider-queued run is in_progress+idle.
 	held := make(map[string]bool, len(order))
 	var waiting []types.Task
