@@ -310,17 +310,54 @@ func TestMergeBranchStillMergesASubtaskInPushMode(t *testing.T) {
 	}
 }
 
-// TestPushBranchSkipsABranchThatIsNotACommit: a stale branch name is a skipped push, not a failure — the
-// same answer the merge path gives.
-func TestPushBranchSkipsABranchThatIsNotACommit(t *testing.T) {
+// TestPushBranchFailsWhenTheBranchIsGone: a name that is no longer a commit publishes nothing, and the person
+// asked for this task's work to be published — so the answer has to reach them rather than close the card.
+func TestPushBranchFailsWhenTheBranchIsGone(t *testing.T) {
 	f := setupPush(t)
 	stored := f.task
 	stored.Branch = "task/never-made-abc123"
 
-	if err := f.te.MergeBranch(pushProjectID, pushTaskID, stored); err != nil {
-		t.Fatalf("a missing branch must skip, not fail: %v", err)
+	err := f.te.MergeBranch(pushProjectID, pushTaskID, stored)
+	if !errs.IsConflict(err) {
+		t.Fatalf("MergeBranch = %v, want an errs.Conflict naming the branch that is gone", err)
+	}
+	if !strings.Contains(errs.Message(err), stored.Branch) {
+		t.Errorf("the answer does not name the branch it could not read: %q", errs.Message(err))
 	}
 	if remoteHead(t, f.origin, stored.Branch) != "" {
-		t.Error("a branch that is not a commit was published")
+		t.Error("a name that is not a commit was published")
+	}
+}
+
+// TestPushBranchFailsWhenTheTaskHasNoBranch: publishing was asked for, and a task that never got a branch
+// has nothing to publish under any name.
+func TestPushBranchFailsWhenTheTaskHasNoBranch(t *testing.T) {
+	f := setupPush(t)
+	stored := f.task
+	stored.Branch = ""
+
+	err := f.te.MergeBranch(pushProjectID, pushTaskID, stored)
+	if !errs.IsConflict(err) {
+		t.Fatalf("MergeBranch = %v, want an errs.Conflict", err)
+	}
+	if remoteHead(t, f.origin, pushBranch) != "" {
+		t.Error("a task with no branch published one of its own")
+	}
+}
+
+// TestPushBranchReportsARefusedRepository: the publish lane reads the task's branch by the same reading the
+// merge lane does, so a git that refused the project's folder is a fault the person sees, never a branch that
+// went missing.
+func TestPushBranchReportsARefusedRepository(t *testing.T) {
+	f := setupPush(t)
+	// git's own hook for pretending a directory belongs to someone else.
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+
+	err := f.te.MergeBranch(pushProjectID, pushTaskID, f.task)
+	if !errs.IsOperation(err) {
+		t.Fatalf("MergeBranch = %v, want an errs.Operation: no push ran, so the task must not read as published", err)
+	}
+	if msg := errs.Message(err); !strings.Contains(msg, pushBranch) {
+		t.Errorf("the answer %q does not name the branch whose reading git refused", msg)
 	}
 }

@@ -20,9 +20,9 @@ import (
 // Mounts: the worktree at /home/sandbox/<project.Name> (read-only in plan mode) with its git
 // pointer pinned read-only over it for a task container (see gitPointerMountArgs);
 // project.Path/.git read-only at its own absolute path, so git can resolve refs and
-// worktree metadata; opts.AgentSandbox mounts and envs; skillsDir read-only at SkillsMount
-// and opts.ProjectSkillsDir read-only at ProjectSkillsMount, each when non-empty and present;
-// opts.SandboxMounts appended last.
+// worktree metadata; a task container's git is granted that worktree (see gitTrustArgs); opts.AgentSandbox
+// mounts and envs; skillsDir read-only at SkillsMount and opts.ProjectSkillsDir read-only at
+// ProjectSkillsMount, each when non-empty and present; opts.SandboxMounts appended last.
 //
 // Configuration: opts.BaseImage or the BaseImage constant; --network none when
 // networkIsolation; --memory=<limit>M when memoryLimit > 0; environment limited to what was
@@ -203,6 +203,12 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	}
 	createArgs = append(createArgs, envArgs...)
 
+	gitTrust, err := gitTrustArgs(taskID, opts, mountPath)
+	if err != nil {
+		return nil, fmt.Errorf("cannot grant git the task worktree for %s: %w", taskID, err)
+	}
+	createArgs = append(createArgs, gitTrust...)
+
 	// The container's only work is to stay up; the bridge is started by `podman exec` below.
 	createArgs = append(createArgs, image,
 		"/bin/sh", "-c",
@@ -327,6 +333,33 @@ func gitPointerMountArgs(taskID, worktreePath, mountPath, projectPath, worktreeM
 		return nil, err
 	}
 	return append(args, subArgs...), nil
+}
+
+// gitTrustArgs grants a task container's git the worktree the container was given to work in. The entry's
+// numbering continues the git configuration the project and the agent extension set, and a numbering this
+// cannot read refuses the create.
+//
+// A project container gets none: its shell is a person's own, where a repository git refuses is news they
+// want.
+func gitTrustArgs(taskID string, opts SandboxOpts, mountPath string) ([]string, error) {
+	if IsProjectKey(taskID) {
+		return nil, nil
+	}
+	var configuredNames []string
+	for _, e := range opts.SandboxEnvs {
+		configuredNames = append(configuredNames, e.Key)
+	}
+	if opts.AgentSandbox != nil {
+		for _, e := range opts.AgentSandbox.Envs {
+			configuredNames = append(configuredNames, e.Key)
+		}
+	}
+	args, err := sandboxruntime.GitTrustArgs(configuredNames, mountPath)
+	if err != nil {
+		return nil, err
+	}
+	logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof("granted git the worktree at %s", mountPath)
+	return args, nil
 }
 
 // mountMode answers the mode to mount with. A blank or unknown mode means fallback.

@@ -521,7 +521,7 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 			logging.For(logging.Agent).With(logging.TaskID, task.ID).Warnf("merge failed, moving to review: %v", mergeErr)
 			task.ExecutionState = types.ExecStateIdle
 			task.Status = types.StatusReview
-			task.Output = "Merge failed: " + mergeErr.Error()
+			task.Output = mergeFailureNote(mergeErr)
 			if te.sandboxMgr != nil {
 				_ = te.sandboxMgr.Stop(task.ID)
 			}
@@ -577,7 +577,7 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 				_ = te.sandboxMgr.Stop(task.ID)
 			}
 			if res.mergeErr != nil {
-				task.Output = "Merge failed: " + res.mergeErr.Error()
+				task.Output = mergeFailureNote(res.mergeErr)
 			} else {
 				task.Output = fmt.Sprintf("Agent finished (%s)", stopReason)
 			}

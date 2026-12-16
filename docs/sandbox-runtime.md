@@ -156,6 +156,27 @@ create and `PUT` (400 naming the field).
   `TestWorktreeGitPointerMountRefusesWithoutAPointer`, `TestVerifyWorktreeGitPointer` in
   `pkg/sandboxruntime/podman_args_test.go`, plus `pkg/sandboxruntime/submodule_mounts_test.go`.
 
+### A task container's git is granted the worktree it mounted
+
+- **Every task container gets the grant.** `sandboxruntime.GitTrustArgs` returns the `-e` entries that name the
+  worktree's in-container path as a trusted directory, and `Create` appends them after the container's own
+  environment. `gitTrustArgs` (`backend/sandbox/create.go`) is its only caller.
+- The worktree reaches the guest as a bind mount, so its owner is whoever wrote it on the host — the server's uid, or
+  the root of an earlier container. A git in the guest under another uid refuses every command it is given with
+  `detected dubious ownership`, taking the model's diff, its staging and its log at once.
+- **The grant names the path git names.** git compares a trusted directory exactly, so a parent of the repository does
+  not cover it. The entry is the container's worktree path (`MountPath`), never the host path it was mounted from.
+- **It continues the operator's numbering instead of restarting it.** A project that configured numbered git entries of
+  its own keeps them, because podman keeps only the last `-e` for a name. `GIT_CONFIG_COUNT` is derived from the entries
+  that will be read. A numbering this cannot read refuses the container: guessing costs either the operator's keys or
+  the grant.
+- **A project container gets none.** Its mount is the checkout itself and the terminal around it is a person's own, where
+  a repository git refuses is news they want. `IsProjectKey` is the switch, as it is for the pointer pin.
+- **This is not the server's grant.** The image grants the server's git every repository uid in `/etc/gitconfig`
+  (`docs/docker.md`); that file is not in the sandbox image, so the container answers for its own git here.
+- Tests: `pkg/sandboxruntime/git_trust_test.go` for the numbered form, the merge with a configured numbering, and the
+  refusal; `backend/sandbox/git_trust_test.go` for a task container carrying it and a project container not carrying it.
+
 ### Capabilities are judged by shape, not name
 
 `capabilityPattern` (`pkg/sandboxruntime/podman_args.go`) accepts `^[A-Za-z][A-Za-z0-9_]*$` and nothing
