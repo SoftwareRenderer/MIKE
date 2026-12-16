@@ -458,7 +458,7 @@ func TestInterruptedTurnDoesNotCommitOrFinish(t *testing.T) {
 	run := newInterruptRun(t, &types.Task{Title: "Interrupt review", Prompt: "Work", AutoCommit: true, AutoMerge: true},
 		toolCallsScript(
 			scriptToolCall{id: "call_1", name: "bash", args: `{"command":"` + bashSleepThen + `","timeout":90}`},
-			scriptToolCall{id: "call_2", name: "request_review", args: `{}`},
+			scriptToolCall{id: "call_2", name: "request_review", args: `{"summary":"Added the file the task asked for."}`},
 		),
 		textScript("Stopping. Shall I try the other approach?"),
 	)
@@ -478,6 +478,38 @@ func TestInterruptedTurnDoesNotCommitOrFinish(t *testing.T) {
 	}
 	if row.Status == types.StatusDone {
 		t.Error("the task is Done although its turn was interrupted")
+	}
+}
+
+// TestSummaryLessReviewSettlesNothing: a request_review the runner refused must not commit the work or
+// mark the task Done.
+func TestSummaryLessReviewSettlesNothing(t *testing.T) {
+	t.Parallel()
+	run := newInterruptRun(t, &types.Task{Title: "Review without a summary", Prompt: "Work", AutoCommit: true},
+		toolCallsScript(
+			scriptToolCall{id: "call_1", name: "write_file", args: `{"path":"reviewed.txt","content":"written\n"}`},
+			scriptToolCall{id: "call_2", name: "request_review", args: `{}`},
+		),
+		textScript("Writing the summary now."),
+	)
+
+	review := storedResult(t, run.awaitResultRows(t, 2)[1])
+	if review["success"] != false {
+		t.Errorf("request_review success = %v, want false", review["success"])
+	}
+	if output, _ := review["output"].(string); !strings.Contains(output, "summary is required") {
+		t.Errorf("request_review answered %q, want the refusal that asks for a summary", output)
+	}
+
+	row, err := run.te.store.TaskByID(run.taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Status == types.StatusDone {
+		t.Error("the task is Done although its only review request was refused")
+	}
+	if tip := gitRevParse(t, run.worktreePath, "HEAD"); tip != row.BaseCommit {
+		t.Errorf("the task branch moved from %s to %s: a refused review committed the work", row.BaseCommit, tip)
 	}
 }
 

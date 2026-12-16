@@ -487,6 +487,42 @@ func TestSupervisorResumeKeepsRunProvenance(t *testing.T) {
 	}
 }
 
+// TestSupervisorResumesNothingInsideAPausedBranch: a flag standing on a row of a branch a person paused
+// starts nothing, and the tick that sees it clears the flag.
+func TestSupervisorResumesNothingInsideAPausedBranch(t *testing.T) {
+	t.Parallel()
+	s := newMemSupTestStore(t)
+	now := time.Now().UTC()
+	seedWaitingTask(t, s, "branch-paused-parent", types.StatusInProgress, types.ExecStatePaused)
+	child := "branch-paused-child"
+	if err := s.CreateTask(&types.Task{
+		ID: child, ProjectID: "proj-mem", Title: child, ParentTaskID: "branch-paused-parent",
+		Status: types.StatusInProgress, ExecutionState: types.ExecStatePaused,
+		MemorySupervisorPaused: true, SandboxMemoryPeakMB: 40, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("create the paused descendant: %v", err)
+	}
+
+	gate := &MemoryGate{}
+	gate.SetCapacity(4096)
+	actions := &recordingSupervisorActions{}
+	NewMemorySupervisor(s, gate, fixedCharges{}, actions, time.Second, SandboxReclaim{}).TickOnce()
+
+	if got := actions.startedIDs(); len(got) != 0 {
+		t.Errorf("the supervisor started %v inside a branch a person paused", got)
+	}
+	got, err := s.TaskByID(child)
+	if err != nil {
+		t.Fatalf("read the descendant: %v", err)
+	}
+	if got.ExecutionState != types.ExecStatePaused {
+		t.Errorf("the row left the pause without a person: %s", got.ExecutionState)
+	}
+	if got.MemorySupervisorPaused {
+		t.Error("the row still promises a resume the supervisor no longer owns")
+	}
+}
+
 func TestSupervisorNotesOnlyFollowASuccessfulTransition(t *testing.T) {
 	t.Parallel()
 	t.Run("failed stop leaves no pause note", func(t *testing.T) {

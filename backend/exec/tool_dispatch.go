@@ -463,14 +463,17 @@ func (r *toolRunner) runAskQuestion(_ context.Context, args map[string]any, _ *t
 	return question, true
 }
 
-func (r *toolRunner) runRequestReview(_ context.Context, _ map[string]any, env *toolEnv) (string, bool) {
-	// In plan mode, require at least one task created via create_task
+// runRequestReview accepts a completed-work request only when the model says what to review: the card
+// body, the commit message and the merge-conflict prompt all read that one argument.
+func (r *toolRunner) runRequestReview(_ context.Context, args map[string]any, env *toolEnv) (string, bool) {
+	if strings.TrimSpace(argStr(args, "summary")) == "" {
+		return failed(errors.New("summary is required"))
+	}
 	if env.task.IsPlanMode() {
 		createdIDs := r.planCreatedTaskIDs(env.task, env.state)
 		if len(createdIDs) == 0 {
 			return "Error: Cannot complete planning without creating tasks. Use create_task() to add at least one task first.", false
 		}
-		// Count independent tasks vs nested subtasks
 		independentCount := 0
 		nestedCount := 0
 		for _, id := range createdIDs {
@@ -484,7 +487,6 @@ func (r *toolRunner) runRequestReview(_ context.Context, _ map[string]any, env *
 				nestedCount++
 			}
 		}
-		// Build accurate summary
 		var summary string
 		if independentCount > 0 && nestedCount > 0 {
 			summary = fmt.Sprintf("Plan created with %d task%s and %d subtask%s. Awaiting approval.",
