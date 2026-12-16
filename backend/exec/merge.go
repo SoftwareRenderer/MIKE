@@ -529,16 +529,29 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 	}
 }
 
-// CommitAndMerge commits staged changes and optionally merges the task branch. Unstaged and untracked work is
-// ignored. The commit queue serializes calls per project.
+// CommitAndMerge commits the task's work and merges the task branch when the task asked for one. It is the
+// run's commit, so it stages first: the checkpoint that otherwise stages a turn's work runs after the turn,
+// and the turn that ends in request_review never reaches it. A commit git refused stops the attempt — the
+// merge runs on whatever the branch already holds, so merging on past it delivers the previous state and
+// calls the task done.
+//
+// The click's commit (HandleCommitAndDone) stays staged-only: there the operator's index is the instruction.
+//
+// The commit queue serializes calls per project.
 func (m *mergeOrchestrator) CommitAndMerge(projectID, taskID, worktreePath, commitMsg string, autoMerge bool) error {
 	release := m.commitQueue.Acquire(projectID)
 	defer release()
 
-	if _, commitErr := git.RunWithIdentity(worktreePath, m.authorIdentity(projectID), "commit", "-m", commitMsg, "--allow-empty"); commitErr != nil {
-		// Reported, not fatal: the merge below runs on whatever the branch already holds, and its own
-		// failure is what decides the task's fate.
-		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("commit of the staged work did not land: %v", commitErr)
+	// No worktree lock — the reason is the one written at commitConflictResolution, and MergeBranch below
+	// takes that lock itself.
+	if out, err := git.Run(worktreePath, "add", "-A"); err != nil {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("staging the task's work did not land: %s", out)
+		return gitFault("stage the task's work", out, err)
+	}
+
+	if out, commitErr := git.RunWithIdentity(worktreePath, m.authorIdentity(projectID), "commit", "-m", commitMsg, "--allow-empty"); commitErr != nil {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("commit of the task's work did not land: %s", out)
+		return gitFault("commit the task's work", out, commitErr)
 	}
 
 	if autoMerge {
@@ -561,6 +574,36 @@ func (m *mergeOrchestrator) CommitAndMerge(projectID, taskID, worktreePath, comm
 	return nil
 }
 
+// branchToDeliver answers which branch of the task holds the work this call was asked to deliver, and why
+// none does. Every caller arrives because the person's click or the task's own setting asked for the work to
+// land, so "nothing" is an answer they can act on, never a delivery that quietly succeeded — and a stale
+// branch under the same slug is tried before that answer is given.
+//
+// A git that refused to read the project's folder is the other failure, and is never read as an absent
+// branch: see GitNamesNothing.
+func (m *mergeOrchestrator) branchToDeliver(project *types.Project, taskID string, task *types.Task) (string, error) {
+	branch := task.Branch
+	if branch == "" {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("no task branch set, so nothing can be delivered")
+		return "", errs.Conflict("this task has no branch yet, so there is nothing to deliver")
+	}
+
+	cmd := git.Command(project.Path, "rev-parse", "--verify", branch)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if !git.GitNamesNothing(string(out)) {
+			return "", gitFault(fmt.Sprintf("read the task branch %s", branch), string(out), err)
+		}
+		if recovered := m.recoverMissingBranch(project.ID, taskID, branch); recovered != "" {
+			branch = recovered
+		}
+		if !m.branchExists(project.ID, branch) {
+			logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("branch %q is no longer a commit: %s", branch, strings.TrimSpace(string(out)))
+			return "", errs.Conflict(fmt.Sprintf("branch %s no longer exists, so this task has nothing to deliver", branch))
+		}
+	}
+	return branch, nil
+}
+
 // MergeBranch merges the task's branch into the target. Child tasks merge into their parent's branch; root
 // tasks merge into origin. When the target is checked out in another worktree, the merge runs there, because
 // git refuses to check out a branch another worktree holds.
@@ -576,23 +619,9 @@ func (m *mergeOrchestrator) MergeBranch(projectID, taskID string, task *types.Ta
 		return m.PushBranch(projectID, taskID, task, project)
 	}
 
-	taskBranch := task.Branch
-	if taskBranch == "" {
-		logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("no task branch set, skipping merge")
-		return nil
-	}
-
-	// A branch that no longer resolves is a skipped merge, not a failure; try a stale sibling first.
-	cmd := git.Command(project.Path, "rev-parse", "--verify", "--quiet", taskBranch)
-	if err := cmd.Run(); err != nil {
-		recovered := m.recoverMissingBranch(projectID, taskID, taskBranch)
-		if recovered != "" {
-			taskBranch = recovered
-		}
-		if taskBranch == "" || !m.branchExists(projectID, taskBranch) {
-			logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("branch %q is not a valid commit, skipping merge: %v", taskBranch, err)
-			return nil
-		}
+	taskBranch, err := m.branchToDeliver(project, taskID, task)
+	if err != nil {
+		return err
 	}
 
 	// Where the merge runs. A child task's target is always its parent's branch, never origin.
@@ -653,8 +682,8 @@ func (m *mergeOrchestrator) MergeBranch(projectID, taskID string, task *types.Ta
 			var err error
 			targetBranch, err = m.worktreeMgr.GitRunInProjectOutput(projectID, "rev-parse", "--abbrev-ref", "HEAD")
 			if err != nil {
-				logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("not a git repo, skipping merge: %v", err)
-				return nil
+				logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("the project checkout answers no branch: %v", err)
+				return errs.Conflict("the project's folder is not a git checkout, so this task's work has nowhere to land")
 			}
 		}
 	}
@@ -687,8 +716,9 @@ func (m *mergeOrchestrator) MergeBranch(projectID, taskID string, task *types.Ta
 		}
 	}
 	if targetBranch == "" || targetBranch == "HEAD" {
-		logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("no branch (detached HEAD), skipping merge")
-		return nil
+		// A detached checkout holds no branch, so a merge into it delivers nothing anyone can read back.
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("no branch to merge into (target=%q)", targetBranch)
+		return errs.Conflict("the branch this task's work merges into is not checked out as a branch, so nothing was merged")
 	}
 	logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("merging %s into %s (parent_task_id=%s)", taskBranch, targetBranch, task.ParentTaskID)
 
@@ -845,6 +875,12 @@ func mergeFault(operation string, err error) error {
 	return errs.Operation(operation, err)
 }
 
+// gitFault is mergeFault's decision for a git command that refused: git's own output is the cause, so the
+// person reads the step and the log reads what git said.
+func gitFault(operation, out string, err error) error {
+	return mergeFault(operation, fmt.Errorf("%s (%w)", strings.TrimSpace(out), err))
+}
+
 // MergeCause is what a failed merge logs: an operation keeps its cause beside the sentence the browser reads,
 // and an unclassified error is its own cause.
 func MergeCause(err error) error {
@@ -852,6 +888,16 @@ func MergeCause(err error) error {
 		return cause
 	}
 	return err
+}
+
+// mergeFailureNote is what the card says when a run's commit or merge did not land. A classified error
+// already names what failed — staging, the commit, the merge into a named branch — so its own sentence is
+// used; anything else is reported as the merge the run was doing.
+func mergeFailureNote(err error) string {
+	if msg := errs.Message(err); msg != "" {
+		return msg
+	}
+	return "Merge failed: " + err.Error()
 }
 
 // errMergedWithConflictedRestore is a merge that delivered the work to the target branch, followed by a restore

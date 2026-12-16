@@ -2,8 +2,52 @@
 
 What the click does, how merge conflicts are handled, and which files are excluded from commits. Read before editing `HandleCommitAndDone` (`backend/api/task.go`) or the merge/commit logic in `backend/exec/merge.go`.
 
-### Commit and Move to Done — unstaged/untracked files
-- **Only staged changes are committed.** "Commit and move to done" (`HandleCommitAndDone`, `backend/api/task.go`) ignores untracked files. These files stay in the worktree and are discarded when the task is deleted.
+### What a commit takes — the run's and the click's
+
+- **A run's commit stages the task's work before it commits.** `CommitAndMerge` (`backend/exec/merge.go`) runs `git add -A`
+  in the task's worktree, so the files the model changed and the files it created both land on the branch.
+  Gitignored paths and the MIKE-owned excludes (`.mike-uploads/`, the worktrees dir) stay out.
+- **Nothing else stages it, and the order is the reason.** The checkpoint is the only other writer of the index, and it
+  runs *after* a turn (`createCheckpoint`, `backend/exec/context.go`). The turn that ends with `request_review` never
+  reaches it (`backend/exec/loop_turn.go`), so without this the last turn's work is left behind: an `--allow-empty`
+  commit, a merge of nothing, and a task marked Done.
+  Tests: `TestReviewTurnCommitDeliversTheReviewTurnsOwnWork`, `TestReviewTurnStopsInReviewWhenGitRefusesTheWorktree`,
+  `TestCommitAndMergeReportsARefusedCommit` (`backend/exec/review_turn_commit_test.go`).
+- **A refused commit or a refused `git add` stops the attempt.** Neither is a `Warnf` any more: the merge does not run on
+  top of a commit that never landed, and the run lands in Review naming what failed.
+- **The click commits the index the person left.** "Commit and move to done" (`HandleCommitAndDone`, `backend/api/task.go`)
+  ignores untracked files and unstaged edits to them. That is the operator's choice to make, not MIKE's: the Changes panel
+  stages per file and stages all, so the index is what they wrote.
+  `git add -A` in this path is the bug the first bullet's rule exists to keep out of it.
+  These files stay in the worktree and are discarded when the task is deleted.
+- **A task nobody ever started has neither branch nor worktree, and the click still closes it.** Nothing was ever written,
+  so there is nothing to hand over; `HandleCommitAndDone` skips the merge for that shape alone.
+
+### A merge or a publish that did not run is never reported as delivered
+
+- **`branchToDeliver` (`backend/exec/merge.go`) is the one reading of the task's branch, and both lanes run it.**
+  A task with no branch, and a branch that is gone with no stale sibling under its slug to recover, answer
+  `errs.Conflict` naming the branch. A lane that answered `nil` here closed the card over work that never left
+  the repository.
+- **`git.GitNamesNothing` (`backend/git/errors.go`) is the one place that tells the two apart.** Git's own wording for a
+  name that resolves to nothing is the only answer that means "this branch is gone". Everything else git printed is a
+  refusal — an unreadable repository, a lock it could not take, `detected dubious ownership`.
+- **Read the other way, a refusal is silent loss.** A git refusal mistaken for a missing branch answers "branch is not a
+  valid commit, skipping merge" with no error, and every caller reads no error as delivered: `MergedDelivered(nil)` is
+  true, so the task goes Done holding nothing on the target branch.
+- **The three answers.** A git that refused the repository is a fault whose browser text is MIKE's sentence and whose
+  log keeps git's. A branch that is gone with no stale sibling to recover is `errs.Conflict`, naming the branch. A merge
+  still waiting on a flagged conflict, and a run in a project that publishes its branches, are the two skips that stay
+  `nil`. Tests: `TestMergeBranchReportsARefusedRepository`, and in `backend/git/ref_names_nothing_test.go`,
+  `TestGitNamesNothingSeparatesAGoneBranchFromARefusedRepository`.
+- **The publish lane answers the same two questions.** A branch that cannot be published is refused, not skipped, and a
+  refused repository is a fault there too. Tests in `backend/exec/push_test.go`:
+  `TestPushBranchFailsWhenTheBranchIsGone`, `TestPushBranchFailsWhenTheTaskHasNoBranch`,
+  `TestPushBranchReportsARefusedRepository`.
+- **What the card says.** `mergeFailureNote` is the sentence the task's output carries, so a staging failure is not written
+  up as a failed merge. An error that already names its own operation keeps that sentence.
+
+### Commit and Move to Done — the rest of the click
 - **Conflicts are handed to the model.** If a worktree has conflicts, it is not refused. `StageIndexedFiles` (`backend/git/stage.go`) ignores unmerged paths to prevent committing conflict markers. `HandleCommitAndDone` then arms the task via `ArmCommitAndDone` and prompts the model to resolve the conflicts.
 - **Review summaries provide context.** The model uses `request_review` summaries to resolve conflicts. `ReviewContextFor` (`backend/exec/loop_helpers.go`) extracts these summaries for `prompts/merge_conflict.tmpl`. If no reviews exist, the task's title and description are used.
 - **Conflict resolution uses `git add -u`.** The commit that resolves a merge conflict (`commitConflictResolution` in `backend/exec/merge.go`) stages tracked files only, not untracked files.
@@ -41,7 +85,7 @@ What the click does, how merge conflicts are handled, and which files are exclud
 - **A refused restore leaves the task out of Done.** The merge landed, but the person's copy of a file is
   still only in the stash. The click names the stranded work, and the task waits in Review.
 
-**Tests:** `task_test.go`, `backend/exec/merge_restore_test.go`, `backend/exec/merge_classification_test.go`, `merge_conflict_resolution_test.go`, `commit_and_done_test.go`, `backend/exec/commit_message_test.go`, `backend/store/tasks_committed_at_test.go`, `backend/git/worktree_test.go`, `backend/git/push_stash_test.go`, and e2e `commit-and-done-unstaged.spec.ts`.
+**Tests:** `task_test.go`, `backend/exec/merge_restore_test.go`, `backend/exec/merge_classification_test.go`, `merge_conflict_resolution_test.go`, `commit_and_done_test.go`, `backend/exec/review_turn_commit_test.go`, `backend/git/ref_names_nothing_test.go`, `backend/exec/commit_message_test.go`, `backend/store/tasks_committed_at_test.go`, `backend/git/worktree_test.go`, `backend/git/push_stash_test.go`, and e2e `commit-and-done-unstaged.spec.ts`.
 
 ### Where the work lands — the base branch
 
@@ -90,14 +134,18 @@ merge. Repositories that only take changes through a review answer this way; `pr
   The preview stream's `metadata` frame carries the server's answer and re-labels the dialog. A screen that
   guessed wrong has mislabelled a button; the server's answer is what runs.
 
-**Tests:** `backend/exec/push_test.go` for the publish, the catch-up, the two refusals and the subtask that
+**Tests:** `backend/exec/push_test.go` for the publish, the catch-up, the refusals and the subtask that
 still merges; `backend/exec/draft_pr_test.go` for the request and the four answers that ask for it;
 `backend/git/remote_test.go` for every clone form; and `backend/store/project_secrets_test.go` for what
 reaches disk.
 
 ## Checking this
 
-- `go test ./backend/exec/` verifies the arming rule, the Done conditions, and which turns the commit message is written from.
+- `go test ./backend/exec/` verifies the arming rule, the Done conditions, and which turns the commit message is written
+  from. It also verifies that the review turn's own work reaches its merge target, and that a refused git or a gone branch
+  is never delivered — by the merge or by the publish.
+- `go test ./backend/git/` verifies `GitNamesNothing` against git's own two answers, so a git that rewords a refusal is
+  caught here rather than in a task that silently stopped merging.
 - `go test ./backend/types/ ./backend/api/` verifies base branch ownership.
 - `cd frontend && npx playwright test commit-and-done-unstaged` tests the UI interaction.
 - `cd frontend && npx playwright test commit-status-released` tests that a click on the board leaves the review bar's commit button idle.

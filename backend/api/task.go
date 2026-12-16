@@ -954,19 +954,23 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 	}
 
 	// The click asked for commit + merge + done, and a landed merge delivered it — see MergedDelivered.
-	if mergeErr := h.executor.MergeBranch(projectID, taskID, task); !exec.MergedDelivered(mergeErr) {
-		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge failed: %v", exec.MergeCause(mergeErr))
-		// Reload to check for merge conflict flag set by MergeBranch
-		reloaded, ok := h.reloadTask(w, projectID, taskID)
-		if !ok {
-			return
-		}
-		task = reloaded
-		if !task.HasMergeConflict {
-			// Non-conflict merge failure (e.g., branch creation failed) — return error
-			h.boardStreamMgr.BroadcastTaskUpdated(projectID, task)
-			httputil.Fail(w, mergeErr, "merge branch", "task not found")
-			return
+	// A task with neither a branch nor a worktree holds nothing to hand over — nobody ever started it — so
+	// the click's job there is to close the card.
+	if task.Branch != "" || worktreeExists {
+		if mergeErr := h.executor.MergeBranch(projectID, taskID, task); !exec.MergedDelivered(mergeErr) {
+			logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("merge failed: %v", exec.MergeCause(mergeErr))
+			// Reload to check for merge conflict flag set by MergeBranch
+			reloaded, ok := h.reloadTask(w, projectID, taskID)
+			if !ok {
+				return
+			}
+			task = reloaded
+			if !task.HasMergeConflict {
+				// Non-conflict merge failure (e.g., branch creation failed) — return error
+				h.boardStreamMgr.BroadcastTaskUpdated(projectID, task)
+				httputil.Fail(w, mergeErr, "merge branch", "task not found")
+				return
+			}
 		}
 	}
 

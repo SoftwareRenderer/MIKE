@@ -52,6 +52,32 @@ func (e *RestoreRefusedError) Error() string {
 		shortHash(e.Hash), e.GitMessage)
 }
 
+// gitNamesNothingMarkers are git's own wordings for a name that resolves to no object. Each is measured
+// against the git this repo runs with: `rev-parse --verify` on a gone branch says "Needed a single
+// revision", an object-shaped name it cannot resolve says "not a valid object name", and a log or diff
+// handed a gone branch says the name is an ambiguous argument. Anything git prints besides these — an
+// unreadable repository, dubious ownership, a lock it could not take — is a refusal, not an absent ref.
+var gitNamesNothingMarkers = []string{
+	"needed a single revision",
+	"not a valid object name",
+	"ambiguous argument",
+	"unknown revision",
+}
+
+// GitNamesNothing reports whether git's failure output says the name it was handed resolves to nothing.
+// A caller deciding between "this branch is gone" and "git would not read this repository" asks this
+// first: read as a missing branch, a refusal skips the work and reports success, so the task is marked
+// done holding nothing on the target branch.
+func GitNamesNothing(out string) bool {
+	lowered := strings.ToLower(out)
+	for _, marker := range gitNamesNothingMarkers {
+		if strings.Contains(lowered, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // gitMessage returns git's failure message on one line, falling back to the exit status.
 func gitMessage(out string, err error) string {
 	msg := strings.Join(strings.Fields(strings.TrimSpace(out)), " ")

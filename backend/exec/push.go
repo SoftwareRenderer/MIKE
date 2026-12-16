@@ -44,22 +44,9 @@ func (m *mergeOrchestrator) pushesInsteadOfMerge(project *types.Project, task *t
 //
 // Nothing is forced, and no remote is created: a project without an origin is refused in git's own words.
 func (m *mergeOrchestrator) PushBranch(projectID, taskID string, task *types.Task, project *types.Project) error {
-	taskBranch := task.Branch
-	if taskBranch == "" {
-		logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("no task branch set, nothing to publish")
-		return nil
-	}
-
-	// A branch that no longer resolves is a skipped push, not a failure; a stale branch under the same slug
-	// is tried first.
-	if !m.branchExists(projectID, taskBranch) {
-		if recovered := m.recoverMissingBranch(projectID, taskID, taskBranch); recovered != "" {
-			taskBranch = recovered
-		}
-		if taskBranch == "" || !m.branchExists(projectID, taskBranch) {
-			logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("branch %q is not a valid commit, skipping the push", task.Branch)
-			return nil
-		}
+	taskBranch, err := m.branchToDeliver(project, taskID, task)
+	if err != nil {
+		return err
 	}
 
 	base, err := m.baseBranchForPush(projectID, task)

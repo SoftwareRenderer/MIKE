@@ -57,14 +57,16 @@ runs on the operator's own machine against real repositories.
 The server owns the click, the commit and the merge. The lines below state its guarantees and the
 invariants to keep when editing that code.
 
-- **The commit takes staged changes only.** `HandleCommitAndDone` ignores untracked files, and the
-  commit that resolves a merge conflict stages tracked files with
-  `git add -u`. Untracked work never reaches the branch, and goes with the task.
-  **`docs/commit-and-done.md`**.
-- **The commit path never stages everything.**
-  `git add -A` there is the bug. The checkpoint snapshot runs it on purpose, because
-  `git stash create` skips untracked files.
-  **`docs/threads-checkpoints.md → The two layers`**.
+- **A run's commit stages the task's work; the click's commit takes the index the person left.**
+  `CommitAndMerge` runs `git add -A` in the task's worktree, because the checkpoint that otherwise stages
+  a turn never runs for the turn that ends in `request_review`. `HandleCommitAndDone` stages nothing:
+  there the operator's index is the instruction, and `git add -A` is the bug.
+  **`docs/commit-and-done.md → What a commit takes — the run's and the click's`**.
+- **A merge or a publish that did not run is never reported as delivered.**
+  Both lanes read the task's branch through `branchToDeliver`. Only git's own wording for a name that resolves
+  to nothing may skip one; a git that refused the repository is a failure the person sees.
+  `git.GitNamesNothing` is that one decision.
+  **`docs/commit-and-done.md → A merge or a publish that did not run is never reported as delivered`**.
 - **A merge conflict interrupts the click; it does not cancel it.** Only the recorded click
   (`ArmCommitAndDone`) authorizes that merge.
 - **A task is marked Done only when its work reaches where it lands.** A merge delivers it to the target

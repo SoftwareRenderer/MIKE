@@ -346,8 +346,8 @@ func TestCommitAndMerge_SerializesPerProject(t *testing.T) {
 	var order []string
 	var mu sync.Mutex
 
-	// The two calls write separate files, so the recorded order of their
-	// completions is the evidence that the commit queue serialized them.
+	// The two calls write separate files, so the recorded order of their completions is the evidence that the
+	// commit queue serialized them. Nothing stages them here: a run's commit stages the worktree itself.
 	startFirst := make(chan struct{})
 	startSecond := make(chan struct{})
 	firstDone := make(chan struct{})
@@ -356,9 +356,10 @@ func TestCommitAndMerge_SerializesPerProject(t *testing.T) {
 
 	wg.Go(func() {
 		os.WriteFile(filepath.Join(wtPath, "file-a"), []byte("content-a\n"), 0o644)
-		testgit.Git(t, wtPath, "add", "file-a")
 		close(startFirst)
-		te.merge.CommitAndMerge(projectID, taskID, wtPath, "commit-a", false)
+		if err := te.merge.CommitAndMerge(projectID, taskID, wtPath, "commit-a", false); err != nil {
+			t.Errorf("the first commit did not land: %v", err)
+		}
 		mu.Lock()
 		order = append(order, "first")
 		mu.Unlock()
@@ -371,9 +372,10 @@ func TestCommitAndMerge_SerializesPerProject(t *testing.T) {
 	// The second call blocks until the first releases the queue.
 	wg.Go(func() {
 		os.WriteFile(filepath.Join(wtPath, "file-b"), []byte("content-b\n"), 0o644)
-		testgit.Git(t, wtPath, "add", "file-b")
 		close(startSecond)
-		te.merge.CommitAndMerge(projectID, taskID, wtPath, "commit-b", false)
+		if err := te.merge.CommitAndMerge(projectID, taskID, wtPath, "commit-b", false); err != nil {
+			t.Errorf("the second commit did not land: %v", err)
+		}
 		mu.Lock()
 		order = append(order, "second")
 		mu.Unlock()

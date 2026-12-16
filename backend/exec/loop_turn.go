@@ -401,7 +401,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 			} else {
 				// No merge, or a failed one: the work is not in the target branch.
 				if res.mergeErr != nil {
-					setup.task.Output = "Merge failed: " + res.mergeErr.Error()
+					setup.task.Output = mergeFailureNote(res.mergeErr)
 				}
 				setup.task.ExecutionState = types.ExecStateIdle
 				setup.task.Status = types.StatusReview
@@ -432,7 +432,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 			logging.For(logging.Merge).With(logging.TaskID, setup.task.ID).Warnf("merge failed, moving to review: %v", mergeErr)
 			setup.task.ExecutionState = types.ExecStateIdle
 			setup.task.Status = types.StatusReview
-			setup.task.Output = "Merge failed: " + mergeErr.Error()
+			setup.task.Output = mergeFailureNote(mergeErr)
 			if te.sandboxMgr != nil {
 				_ = te.sandboxMgr.Stop(setup.task.ID)
 			}
@@ -467,7 +467,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 			}
 		} else {
 			if res.mergeErr != nil {
-				setup.task.Output = "Merge failed: " + res.mergeErr.Error()
+				setup.task.Output = mergeFailureNote(res.mergeErr)
 			}
 			setup.task.ExecutionState = types.ExecStateIdle
 			setup.task.Status = types.StatusReview
