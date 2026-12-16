@@ -1310,7 +1310,11 @@ overwriting, and `frontend/src/lib/api/__tests__/fs.unit.ts` for the flag on the
 ## The directory listing's ignored rows
 
 `GET /api/fs?project=&task=&path=&files=1` answers one directory. Every `entry` carries `name`,
-`isDir`, `path`, `isGitRepo` and `ignored`.
+`isDir`, `path`, `isGitRepo` and `ignored`. The answer also carries `isEmpty`: whether the directory
+holds any entry before filtering. A directories-only `entries` list cannot say whether a folder holds
+files. The add-project picker must not offer its Create button where `POST /api/projects` with
+`init_repo` will refuse it. `go test ./backend/server/ -run
+TestFSListIsEmptyMatchesTheInitRepoCreateCheck` keeps the two answers agreeing.
 
 - **`ignored` is git's answer, never this server's guess at a name.** One
   `git check-ignore --stdin -z` process judges the whole directory (`git.IgnoredPaths`), run in the

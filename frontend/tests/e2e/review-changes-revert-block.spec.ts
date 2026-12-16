@@ -108,7 +108,7 @@ test.describe.serial('Review Changes: revert one change block', () => {
         await expect(toast).toBeVisible({ timeout: 15000 });
 
         await toast.locator('button.toast-action', { hasText: 'Undo' }).click();
-        await expect(page.locator('.toast.success', { hasText: 'Change put back' })).toBeVisible({ timeout: 15000 });
+        await expect(page.locator('.toast.success', { hasText: 'Change restored' })).toBeVisible({ timeout: 15000 });
 
         expect(readFileSync(join(REPO, FILE), 'utf-8')).toBe(EDITED);
         // The offer retires with the click, so the same token is never offered twice.
