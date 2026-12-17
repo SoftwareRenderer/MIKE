@@ -119,6 +119,29 @@ func (wm *WorktreeManager) WorktreePath(taskID string) (string, error) {
 	return wm.taskWorktreePath(task.ProjectID, taskID), nil
 }
 
+// WorktreeHolder returns the path git registered for the worktree that has branch checked out, or ""
+// when no registration names it. The answer is git's whether or not the directory is still on disk, and
+// the two states ask for different things: a missing directory is what `worktree prune` clears.
+func WorktreeHolder(repoPath, branch string) string {
+	out, err := Run(repoPath, "worktree", "list", "--porcelain")
+	if err != nil {
+		return ""
+	}
+	var path, ref string
+	for _, line := range strings.Split(out, "\n") {
+		switch line = strings.TrimSpace(line); {
+		case strings.HasPrefix(line, "worktree "):
+			path, ref = strings.TrimPrefix(line, "worktree "), ""
+		case ref == "" && strings.HasPrefix(line, "branch "):
+			ref = strings.TrimPrefix(line, "branch refs/heads/")
+			if ref == branch {
+				return path
+			}
+		}
+	}
+	return ""
+}
+
 // CreateWorktree creates the task's worktree and its branch, and returns the worktree path, the branch
 // to merge back into, and an error. A worktree starts from a committed ref: an uncommitted edit in the
 // project checkout is not carried into it.
@@ -173,21 +196,26 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 
 	cmd := Command(project.Path, "worktree", "add", "--detach", worktreePath, sourceRef)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", "", fmt.Errorf("create worktree: %s: %w", string(out), err)
+		return "", "", newWorktreeCreateError(project.Path, "create the task's worktree", branchName, string(out), err)
 	}
 
 	// A branch ensureParentBranch already made for a parent whose subtask started first is checked out
 	// rather than recreated: -B would move it off the commit that branch holds.
-	branchExists := wm.branchExistsInRepo(project.Path, branchName)
-	var branchErr error
-	if branchExists {
-		_, branchErr = Run(worktreePath, "checkout", branchName)
-	} else {
-		_, branchErr = Run(worktreePath, "checkout", "-B", branchName)
+	checkout := []string{"checkout", "-B", branchName}
+	if wm.branchExistsInRepo(project.Path, branchName) {
+		checkout = []string{"checkout", branchName}
 	}
-	if branchErr != nil {
-		wm.gitRun(project.Path, "worktree", "remove", "--force", worktreePath)
-		return "", "", fmt.Errorf("create branch %s: %w", branchName, branchErr)
+	if out, err := Run(worktreePath, checkout...); err != nil {
+		logging.For(logging.Git).With(logging.TaskID, taskID).Debugf("checkout of %s refused (%s); pruning dead registrations and trying once", branchName, gitMessage(out, err))
+		// `worktree prune` drops only registrations whose directory is missing, so the worktree of a
+		// running task is never swept. One retry, then report.
+		_ = wm.gitRun(project.Path, "worktree", "prune")
+		out, retryErr := Run(worktreePath, checkout...)
+		if retryErr != nil {
+			logging.For(logging.Git).With(logging.TaskID, taskID).Warnf("checkout of %s refused: %s", branchName, gitMessage(out, retryErr))
+			wm.gitRun(project.Path, "worktree", "remove", "--force", worktreePath)
+			return "", "", newWorktreeCreateError(project.Path, "check out the task's branch", branchName, out, retryErr)
+		}
 	}
 
 	// The returned ref is the merge target and diff baseline: the parent's branch for a child task,

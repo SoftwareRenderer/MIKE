@@ -75,6 +75,14 @@ func Operation(operation string, cause error) error {
 	return &classifiedError{message: operation + " failed", class: errOperation, cause: cause}
 }
 
+// OperationNaming states a server fault and names the reason to the caller too, for the faults a person
+// can only act on once they read what the subprocess said — a branch another checkout holds has to be
+// released by them. `Operation()` is the rule for a fault the caller can do nothing with, and keeps the
+// reason in the log alone.
+func OperationNaming(operation, reason string, cause error) error {
+	return &classifiedError{message: operation + " failed: " + reason, class: errOperation, cause: cause}
+}
+
 // Cause returns what `Operation()` wrapped, or nil when err carries no cause. A
 // transport logs this; a handler must not answer with it.
 func Cause(err error) error {

@@ -14,6 +14,24 @@ import (
 	"mike/pkg/logging"
 )
 
+// taskBranchAndWorktree settles the branch a task runs on and makes its worktree. A child branches from
+// its parent, which also gives the parent a branch and a worktree when it has none, so the parent's is
+// part of what starting a child can fail on.
+func (te *TaskExecutor) taskBranchAndWorktree(projectID string, task *types.Task, branchName string) (worktreePath, baseRef string, err error) {
+	// One home for the note: the parent's worktree can be what git refused, and the row that waits on it
+	// is the one passed in.
+	defer func() { te.noteWorktreeRefusal(task.ID, err) }()
+	sourceBranch, err := te.merge.branchChildFrom(projectID, task)
+	if err != nil {
+		return "", "", err
+	}
+	worktreePath, baseRef, err = te.worktreeMgr.CreateWorktree(projectID, task.ID, branchName, sourceBranch)
+	if err != nil {
+		return "", "", fmt.Errorf("create worktree: %w", err)
+	}
+	return worktreePath, baseRef, nil
+}
+
 // releasePrepared gives back a task prepared for execution that will never run: the context is
 // cancelled, the executor entry goes, and the exit channel closes. Cancelling alone leaves the row
 // reading as running, because an entry is what a run is, and leaves anyone already waiting on finished
@@ -152,14 +170,9 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	if branchName == "" {
 		branchName = te.merge.generateBranchName(task, projectID)
 	}
-	// A child branches from its parent, which also gives the parent a branch when it has none.
-	sourceBranch, err := te.merge.branchChildFrom(projectID, task)
+	worktreePath, baseRef, err := te.taskBranchAndWorktree(projectID, task, branchName)
 	if err != nil {
 		return nil, err
-	}
-	worktreePath, baseRef, err := te.worktreeMgr.CreateWorktree(projectID, taskID, branchName, sourceBranch)
-	if err != nil {
-		return nil, fmt.Errorf("create worktree: %w", err)
 	}
 
 	task.Branch = branchName

@@ -167,6 +167,27 @@ describe('Start', () => {
             llama_server_url: 'https://provider',
         });
     });
+
+    // The toast is this button's only surface for a refused start: the card slides back on its own.
+    it('toasts the reason the server gave when the move is refused', async () => {
+        api.moveTask.mockRejectedValue(new Error("check out the task's branch failed: fatal: 'task/x' is already checked out at '/worktrees/p/t1'"));
+        const { press, stream, flag } = mount();
+
+        await press('start');
+
+        expect(dialog.showToast).toHaveBeenCalledWith(expect.stringContaining('already checked out at'), 'error');
+        expect(stream.state.awaitingResponse).toBe(false);
+        expect(flag('starting')).toBe('false');
+    });
+
+    it('toasts the reason when an answered task is refused its column move', async () => {
+        api.moveTask.mockRejectedValue(new Error('the branch is held by another checkout'));
+        const { press } = mount({ lastAnswer: () => entry('a1', 'assistant') });
+
+        await press('start');
+
+        expect(dialog.showToast).toHaveBeenCalledWith('Error: the branch is held by another checkout', 'error');
+    });
 });
 
 describe('Commit and Done', () => {

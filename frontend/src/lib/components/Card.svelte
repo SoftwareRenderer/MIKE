@@ -664,6 +664,7 @@
                     updateTaskInBoard(appStore, task.id, task);
                 } catch (err) {
                     console.error('Failed to move task:', err);
+                    dialogStore.showToast(t('board.toast.moveFailed', { error: String(err) }), 'error');
                 }
             })();
         }
@@ -742,6 +743,7 @@
             updateTaskInBoard(appStore, thisTask.id, thisTask);
         } catch (err) {
             console.error('Failed to move task:', err);
+            dialogStore.showToast(t('board.toast.moveFailed', { error: String(err) }), 'error');
         }
     }
 

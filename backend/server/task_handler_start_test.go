@@ -54,7 +54,8 @@ func TestStartedTaskLandsInProgress(t *testing.T) {
 }
 
 // TestTaskMoveAutoStartFailReverts returns the row to the backlog when the start a move to in_progress
-// asks for cannot run.
+// asks for cannot run, and answers the click with the failure rather than the reverted row — the board
+// learns the revert from the broadcast.
 func TestTaskMoveAutoStartFailReverts(t *testing.T) {
 	s := testServer(t)
 	projID := createTestProject(t, s)
@@ -65,16 +66,15 @@ func TestTaskMoveAutoStartFailReverts(t *testing.T) {
 		"status": "in_progress",
 	})
 	rr := testResponseAuth(t, s, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	if rr.Code == http.StatusOK {
+		t.Fatalf("a start that never began answered 200: %s", rr.Body.String())
 	}
 
-	result := mustJSON[map[string]any](t, rr.Body)
-	if result["status"] != "backlog" {
-		t.Fatalf("expected status=backlog (reverted on auto-start failure), got %s", result["status"])
+	if got := getTaskStatus(t, s, projID, taskID); got != "backlog" {
+		t.Fatalf("expected status=backlog (reverted on auto-start failure), got %s", got)
 	}
-	if result["execution_state"] != "idle" {
-		t.Fatalf("expected execution_state=idle, got %s", result["execution_state"])
+	if got := getTaskExecutionState(t, s, projID, taskID); got != "idle" {
+		t.Fatalf("expected execution_state=idle, got %s", got)
 	}
 }
 
