@@ -167,6 +167,11 @@ A screen writes nothing before it has read its record: the empty list a fresh sc
 saved over the one it is about to restore. The listing's offset goes back to the first listing that can scroll,
 and to no later one.
 
+**A file's offset goes back on its pane's first showing.** The record holds an offset for every open file, not
+only the active one. The inactive tab is `display: none`, so its pane holds no offset: `restoresSavedOffset`
+waits for the click that shows the pane, and `restoreScrollTop` counts the frames before that click as the pane
+still arriving. The offset is applied once per reopen. A later showing never moves a pane the reader moved.
+
 ### The wipe takes the task's files with its record
 
 What a task's explorer holds is temporary: its worktree is not read again until the person goes looking for
@@ -376,7 +381,10 @@ The server does not time out slow clients. Instead:
   `task-sync.unit.ts` and `queue-replay-alarm.unit.ts`. The first two hold the deadline on the reads a screen
   reconciles with; the third sends a failed write again with nothing else happening in the tab.
 - **Unit Tests for what an explorer remembers**: `storage-explorer-records.unit.ts`,
-  `explorer-records.unit.ts` and `explorer-core.unit.svelte.ts`. `make test-e2e SPECS=editor-tabs` runs
+  `explorer-records.unit.ts` and `explorer-core.unit.svelte.ts`.
+  `editor-pane-scroll-restore.unit.svelte.ts` and `editor-scroll-restore.unit.ts` hand a pane its saved offset
+  after it was built, and are red when an open file comes back at the top because its tab was not the shown
+  one. `make test-e2e SPECS=editor-tabs` runs
   `editor-tabs.spec.ts`, whose last two specs keep two task records and the project's apart across a switch,
   and take a finished task's files away on the move into Done — red when either half stops holding.
 - **Backend Tests**: `app_stream_test.go`, `app_stream_subscribe_race_test.go`,
