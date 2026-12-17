@@ -304,48 +304,55 @@ async function openFile(page: Page, parts: string[]): Promise<void> {
     listingFailures.push(`${res.status()} ${u.searchParams.get('path')} ${res.status() >= 400 ? u.searchParams.get('project') : ''}`);
   });
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await page.locator('.explorer-btn').click();
-    await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 20000 });
-    // The listing follows the folder the address bar names (docs/link-rows.md → The folder being
-    // browsed), and an arriving explorer restores its saved tabs, so a reopened explorer can name
-    // the last file's folder instead of the root. Committing the path field moves the listing the
-    // way a person's own move does.
-    const pathInput = page.locator('.file-browser-path-input');
-    let shownPath = '';
+  const row = (part: string) => page.locator('.file-browser-item', { hasText: part }).first();
+  // A folder click fetches its children with the same unreliable listing, so every row is waited for
+  // before it is clicked, and a wait that expires closes the explorer and re-walks from the root.
+  // A blind click on an absent row burns the whole test timeout instead of failing one attempt.
+  let lastError: Error | null = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
     try {
+      await page.locator('.explorer-btn').click();
+      await expect(page.locator('.explorer-view')).toBeVisible({ timeout: 20000 });
+      // The listing follows the folder the address bar names (docs/link-rows.md → The folder being
+      // browsed), and an arriving explorer restores its saved tabs, so a reopened explorer can name
+      // the last file's folder instead of the root. Committing the path field moves the listing the
+      // way a person's own move does.
+      const pathInput = page.locator('.file-browser-path-input');
       await pathInput.waitFor({ timeout: 10000 });
       await pathInput.fill(TEST_REPO);
       await pathInput.press('Enter');
       await expect(pathInput).toHaveValue(TEST_REPO, { timeout: 10000 });
       // The rows update after the address bar, so the listing may still hold the restored tab's
-      // folder; wait for the row this walk starts from. The field is read again because the
-      // restored tab can claim the address again while the rows update. A stale project selection
-      // never lets the committed root arrive, so these waits time out and the attempt retries.
-      await expect(page.locator('.file-browser-item', { hasText: parts[0] }).first()).toBeVisible({ timeout: 10000 });
-      await expect(pathInput).toHaveValue(TEST_REPO, { timeout: 10000 });
-      shownPath = await pathInput.inputValue();
-    } catch { /* the throw below reports the last value the field held */ }
-    lastPath = shownPath || lastPath;
-    if (shownPath === TEST_REPO) {
-      await openParts(page, parts);
+      // folder; wait for the row this walk starts from, then read the field again because the
+      // restored tab can claim the address back while the rows update.
+      await expect(row(parts[0])).toBeVisible({ timeout: 10000 });
+      lastPath = await pathInput.inputValue();
+      if (lastPath !== TEST_REPO) throw new Error(`path field held ${lastPath}, not the committed root`);
+      for (let i = 0; i < parts.length; i++) {
+        await expect(row(parts[i])).toBeVisible({ timeout: 10000 });
+        if (i === parts.length - 1) {
+          await row(parts[i]).click(); // the file itself; its editor is awaited below
+          break;
+        }
+        // Only expand a folder whose child is not already listed, so a re-walk of a tree the last
+        // attempt left expanded does not click its way back to collapsed.
+        if (!(await row(parts[i + 1]).isVisible())) {
+          await row(parts[i]).click();
+          await expect(row(parts[i + 1])).toBeVisible({ timeout: 10000 });
+        }
+      }
+      await expect(page.locator('.file-editor.active .cm-editor')).toBeVisible({ timeout: 10000 });
       return;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      await page.locator('.close-btn, [aria-label="Close explorer"]').first().click().catch(() => {});
+      await page.waitForTimeout(500);
     }
-    await page.locator('.close-btn, [aria-label="Close explorer"]').first().click().catch(() => {});
-    await page.waitForTimeout(500);
   }
   throw new Error(
-    `explorer never listed ${TEST_REPO} (last path shown: ${lastPath}); ` +
-    `/api/fs failures: ${listingFailures.join(' | ') || 'none reported'}`,
+    `explorer never opened ${parts.join('/')}: ${lastError?.message ?? 'unknown'} ` +
+    `(last path shown: ${lastPath}); /api/fs failures: ${listingFailures.join(' | ') || 'none reported'}`,
   );
-}
-
-async function openParts(page: Page, parts: string[]): Promise<void> {
-  for (const part of parts) {
-    await page.locator('.file-browser-item', { hasText: part }).first().click();
-    await page.waitForTimeout(150); // tree expands / editor loads
-  }
-  await expect(page.locator('.file-editor.active .cm-editor')).toBeVisible({ timeout: 10000 });
 }
 
 function previewButton(page: Page) {
