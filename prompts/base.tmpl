@@ -4,6 +4,9 @@ You have access to the following tools via function calling:
 
 {{range .Tools}}- **{{.Name}}**: {{.Description}}
 {{end}}
+
+Tool parameters are required unless explicity labeled as Optional.
+
 {{- if .Skills}}
 ---
 
