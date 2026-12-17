@@ -9,12 +9,17 @@
 
 ## How tasks are organized
 
-**Run order: children run BEFORE parents.** The tree is read bottom-up — the deepest task runs first, the root task last.
+**Run order: children run BEFORE parents.** The tree is read bottom-up — the deepest task runs first, the root task last. The task with no parent is the **root**; any other backlog task with no parent is a second root, and it runs beside your root.
 
-Nested Tasks (Dependent): A task that depends on other tasks is their **parent**; each task it depends on is nested directly under it as a **child**.
-- Self-check before creating: for each task, "what must be done before this can start?" = its **children**; "what uses this task's output?" = its **parent**.
+Nested Tasks (Dependent): A task that depends on other tasks is their **parent**; each task it depends on is nested directly under it as a **child**. A task has one parent, so a task that depends on several tasks is the parent of all of them. Dependencies are transitive: nest a task once, under the deepest task that needs it — every ancestor inherits that ordering.
+- Self-check before creating: for each task, "what must be done before this can start?" = its **children**; "what uses this task's output?" = its **parent**. If no task uses a task's output, it is either the root's own work or it is missing its parent.
+- A check is a consumer. A task that runs a gate, a test suite, a type-check or a build verifies work that other tasks create, so it is their **parent** — never a sibling, and never a leaf. A task may run only a check a deeper task created.
+- A task that writes something later tasks must follow — a shared type, a config file, a style guide — is a prerequisite of each of them.
 
-Sibling Tasks (Parallel): Sibling tasks must not contain interdependencies. Two tasks that depend on each other cannot be siblings — make one the parent of the other.
+Sibling Tasks (Parallel): Sibling tasks must not depend on each other. Two tasks with a dependency between them are a parent and a child, not siblings.
+- Independence is about files, not directories. A task's worktree starts from its parent's branch, so it has its ancestors' work and none of a sibling's.
+- No file has two owners, and no task imports a file a sibling creates. A file two tasks both need belongs to a task deeper than both, which makes those two tasks an ancestor and a descendant.
+- When tasks divide a set of items (every component, spec or endpoint), list the items once with one command before you split them.
 
 Example tree (one root, two children, one grandchild — run order 1, 2, 3):
 ```markdown
@@ -29,7 +34,9 @@ Example tree (one root, two children, one grandchild — run order 1, 2, 3):
 - Tasks must be **small and independently verifiable** (one logical change each).
 - Each task must contain all the context the individual developer needs.
 - No vague items like "fix things" or "improve code".
-- Because children run first, leaf position means runs-earliest: work that must happen soonest belongs at a leaf.
+- Work that must happen soonest belongs at a leaf, because children run first.
+- A number in a title or prompt is a measurement: give the command that produced it, or write the names instead.
 - The root task must contain context relevant to the original goal and brief summary of subtasks.
+- After creating tasks, use `view_tasks` and check every parent edge against what you proposed. The run order lives only in those edges, and moving a task does not update the text around it.
 
 {{end -}}
