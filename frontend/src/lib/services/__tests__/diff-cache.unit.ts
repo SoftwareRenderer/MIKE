@@ -108,6 +108,16 @@ describe('DiffCache', () => {
         expect(cache.fileHashes).toEqual({});
     });
 
+    it('applyStagedPaths drops an untracked entry for a path the frame stages, which git cannot both hold', () => {
+        const cache = new DiffCache(makeApis(), () => 'proj-1', () => 'task-1');
+        cache.state.files = { 'late.txt': { path: 'late.txt', rows: [], added: 1, removed: 0, staged: false, hasWorking: true } };
+        cache.state.untracked = { 'late.txt': { fileSize: 4 }, 'free.txt': { fileSize: 2 } };
+        cache.applyStagedPaths(['late.txt']);
+        expect(cache.state.files['late.txt'].staged).toBe(true);
+        expect(cache.state.untracked['late.txt']).toBeUndefined();
+        expect(cache.state.untracked['free.txt']).toBeDefined();
+    });
+
     it('applyStagedPaths replaces the files record and each entry, which is what Svelte reads', () => {
         const cache = new DiffCache(makeApis(), () => 'proj-1', () => 'task-1');
         cache.state.files = {
@@ -307,6 +317,89 @@ describe('DiffCache', () => {
 
         await vi.waitFor(() => expect(cache.state.files['new.txt']?.staged).toBe(true));
         expect(cache.state.files['new.txt']?.hasWorking).toBe(true);
+    });
+
+    // A file staged outside the panel — the task's own terminal runs `git add` for a file created after
+    // the panel loaded — arrives on a frame whose hash did not move: only the staged list says it exists,
+    // and flags alone cannot add a row the manifest never named.
+    it('processStats re-reads the manifest when a same-hash frame stages a path the list does not hold', async () => {
+        const getTaskDiff = vi.fn(async () => ({
+            files: {
+                'a.ts': { hash: 'h1', type: 'tracked', added: 1, removed: 0, staged: true, hasWorking: true },
+                'staged-later.txt': { hash: 'h2', type: 'tracked', added: 1, removed: 0, staged: true, hasWorking: true },
+            },
+        }));
+        const cache = new DiffCache(makeApis({ getTaskDiff }), () => 'proj-1', () => 'task-1');
+        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [], added: 1, removed: 0, staged: true } };
+        cache.fileHashes = { 'a.ts': 'h1' };
+        cache.tracker.hash = 'same-hash';
+        cache.tracker.stagedPathsKey = 'a.ts';
+        cache.processStats({
+            hash: 'same-hash', files: 2, additions: 2, deletions: 0,
+            staged_paths: ['a.ts', 'staged-later.txt'],
+        }, false);
+
+        await vi.waitFor(() => expect(cache.state.files['staged-later.txt']?.staged).toBe(true));
+    });
+
+    it('processStats flags a same-hash staged frame that agrees with the rows without a re-read', async () => {
+        const getTaskDiff = vi.fn(async () => ({ files: {} }));
+        const cache = new DiffCache(makeApis({ getTaskDiff }), () => 'proj-1', () => 'task-1');
+        cache.state.files = { 'a.ts': { path: 'a.ts', rows: [], added: 1, removed: 0, staged: true } };
+        cache.fileHashes = { 'a.ts': 'h1' };
+        cache.tracker.hash = 'same-hash';
+        cache.tracker.stagedPathsKey = '';
+        cache.processStats({ hash: 'same-hash', files: 1, additions: 1, deletions: 0, staged_paths: ['a.ts'] }, false);
+
+        expect(cache.state.files['a.ts'].staged).toBe(true);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(getTaskDiff).not.toHaveBeenCalled();
+    });
+
+    // The panel's own read can sit behind the index: it listed the file before the stage landed, so the
+    // row holds no flag. Flags alone cannot say the work is in the index, and the review bar's commit
+    // button hangs on that answer.
+    it('processStats re-reads the manifest when a same-hash frame stages a listed row the rows hold unflagged', async () => {
+        const getTaskDiff = vi.fn(async () => ({
+            files: {
+                'late-stage.txt': { hash: 'h1', type: 'tracked', added: 1, removed: 0, staged: true, hasWorking: true },
+            },
+        }));
+        const cache = new DiffCache(makeApis({ getTaskDiff }), () => 'proj-1', () => 'task-1');
+        cache.state.files = { 'late-stage.txt': { path: 'late-stage.txt', rows: [], added: 1, removed: 0, staged: false } };
+        cache.fileHashes = { 'late-stage.txt': 'h1' };
+        cache.tracker.hash = 'same-hash';
+        cache.tracker.stagedPathsKey = '';
+        cache.processStats({ hash: 'same-hash', files: 1, additions: 1, deletions: 0, staged_paths: ['late-stage.txt'] }, false);
+
+        await vi.waitFor(() => expect(cache.state.files['late-stage.txt']?.staged).toBe(true));
+        expect(getTaskDiff).toHaveBeenCalled();
+    });
+
+    // A read behind the index files the staged path as untracked; a frame staging it must not read as
+    // "already listed" — the untracked bucket is the wrong side of the index, and reconciling against
+    // it changes nothing.
+    it('processStats re-reads the manifest when the frame stages a path the panel holds as untracked', async () => {
+        const getTaskDiff = vi.fn(async () => ({
+            files: {
+                'slot.txt': { hash: 'h1', type: 'tracked', added: 1, removed: 0, staged: true, hasWorking: true },
+                'slot-again.txt': { hash: 'h2', type: 'tracked', added: 1, removed: 0, staged: true, hasWorking: true },
+            },
+        }));
+        const cache = new DiffCache(makeApis({ getTaskDiff }), () => 'proj-1', () => 'task-1');
+        cache.state.files = { 'slot.txt': { path: 'slot.txt', rows: [], added: 1, removed: 0, staged: true } };
+        cache.state.untracked = { 'slot-again.txt': { fileSize: 10 } };
+        cache.fileHashes = { 'slot.txt': 'h1' };
+        cache.tracker.hash = 'old-hash';
+        cache.processStats({
+            hash: 'new-hash', files: 2, additions: 2, deletions: 0, untracked_n: 0,
+            file_hashes: { 'slot.txt': 'h1', 'slot-again.txt': 'h2' },
+            staged_paths: ['slot.txt', 'slot-again.txt'],
+        }, false);
+
+        await vi.waitFor(() => expect(cache.state.files['slot-again.txt']?.staged).toBe(true));
+        expect(cache.state.untracked['slot-again.txt']).toBeUndefined();
     });
 
     // A vim swap file is dropped from every manifest, so a read asked for one could never answer.
