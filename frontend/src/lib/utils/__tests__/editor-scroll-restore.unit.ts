@@ -41,15 +41,17 @@ describe('restoreScrollTop', () => {
         expect(state.writes).toBe(1);
     });
 
-    it('waits out a pane that has no height yet instead of landing at the top', async () => {
+    // A hidden tab's pane is this pane: `display: none` gives it no height, and the click that shows the
+    // tab can come long after the settle window a measured pane is given.
+    it('waits out a pane that has no height, however long, and lands the offset once it is measured', async () => {
         const { el, state } = makeScroller({ clientHeight: 0, scrollHeight: 0 });
 
         restoreScrollTop(() => el, 2000);
-        await frames(4);
+        await frames(45); // past the settle window, so a settle budget would have given up here
         expect(state.scrollTop).toBe(0);
         expect(state.writes).toBe(0); // nothing written while the pane cannot hold the offset
 
-        state.clientHeight = 600; // the tab becomes the active one
+        state.clientHeight = 600; // the tab becomes the shown one
         state.scrollHeight = 8000;
         await frames(4);
 
@@ -140,7 +142,7 @@ describe('restoreScrollTop', () => {
 });
 
 describe('restoresSavedOffset', () => {
-    const pane = { top: 2000, targetLine: 0, mode: 'explorer' };
+    const pane = { top: 2000, targetLine: 0, mode: 'explorer', active: true };
 
     it('restores the offset of a plain explorer reopen', () => {
         expect(restoresSavedOffset(pane)).toBe(true);
@@ -154,5 +156,9 @@ describe('restoresSavedOffset', () => {
     it('refuses when there is nothing to restore, or the pane is not an explorer pane', () => {
         expect(restoresSavedOffset({ ...pane, top: 0 })).toBe(false);
         expect(restoresSavedOffset({ ...pane, mode: 'diff' })).toBe(false);
+    });
+
+    it('refuses a pane that is not the shown one', () => {
+        expect(restoresSavedOffset({ ...pane, active: false })).toBe(false);
     });
 });

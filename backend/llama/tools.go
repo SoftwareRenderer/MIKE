@@ -167,17 +167,17 @@ var toolAskQuestion = newTool(types.ToolAskQuestion, "Question",
 	[]string{"question"})
 
 var toolRequestReview = newTool(types.ToolRequestReview, "Done",
-	"Request review of completed work. This must be used if the work has been completed.",
+	"Request review of completed work. This must be used if the work has been completed. Never restate summaries.",
 	requestReviewProps{
-		Summary: paramSchema{Type: "string", Description: "Brief summary of the changes made or issues encountered. Explain key decisions ONLY IF changes include complex logic. Never restate summaries. Markdown supported."},
+		Summary: paramSchema{Type: "string", Description: "Brief summary of the changes made or issues encountered. Explain key decisions ONLY IF changes include complex logic. Markdown supported."},
 	},
 	[]string{"summary"})
 
 // toolRequestReviewPlan is the plan-mode variant with a shorter description.
 var toolRequestReviewPlan = newTool(types.ToolRequestReview, "Done",
-	"Request review of completed work. This must be used if the work has been completed.",
+	"Request review of completed work. This must be used if the work has been completed. Never restate summaries.",
 	requestReviewProps{
-		Summary: paramSchema{Type: "string", Description: "Concise summary of accomplishments, any issues encountered. Never restate summaries. Markdown supported."},
+		Summary: paramSchema{Type: "string", Description: "Concise summary of accomplishments, any issues encountered. Markdown supported."},
 	},
 	[]string{"summary"})
 
