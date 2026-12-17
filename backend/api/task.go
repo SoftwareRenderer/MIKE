@@ -512,6 +512,8 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	started := false
 	// set when the start had nothing to run; the move must not cascade into children then
 	awaitingUser := false
+	// startErr is answered at the end, after the row is written back and the board told.
+	var startErr error
 	if targetStatus == types.StatusInProgress && task.ExecutionState != types.ExecStateRunning {
 		children, childErr := h.store.Children(taskID)
 		if childErr != nil {
@@ -529,11 +531,13 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 				// asked for this start; the error is recorded for visibility.
 				task.ExecutionState = types.ExecStateIdle
 				task.Output = out.childStartErr.Error()
+				startErr = out.childStartErr
 			case out.selfStartErr != nil:
 				logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("start failed: %v", out.selfStartErr)
 				task.ExecutionState = types.ExecStateIdle
 				task.Status = originalStatus
 				task.Output = out.selfStartErr.Error()
+				startErr = out.selfStartErr
 			default:
 				// Nothing failed: either this row's own turn started, or its children are
 				// still finishing (review/failed) and it rests started-but-pending
@@ -578,6 +582,10 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 
 	h.refreshTaskPorts(task)
 	h.boardStreamMgr.BroadcastTaskUpdated(projectID, task)
+	if startErr != nil {
+		httputil.Fail(w, startErr, "start task", "task not found")
+		return
+	}
 	httputil.JSONResponse(w, http.StatusOK, task)
 }
 
@@ -1149,6 +1157,7 @@ func (h *TaskHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	from := task.Status
 
 	children, err := h.store.Children(taskID)
 	if err != nil {
@@ -1165,7 +1174,7 @@ func (h *TaskHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out := h.startUnderSchedule(projectID, task, children)
-	h.respondScheduleOutcome(w, projectID, taskID, out, "start task")
+	h.respondScheduleOutcome(w, projectID, taskID, out, "start task", from)
 }
 
 // HandleStop pauses a task and its descendants.
@@ -1297,6 +1306,7 @@ func (h *TaskHandler) HandleStartSubtask(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	from := task.Status
 	if task.Status == types.StatusBacklog {
 		task.ExecutionState = types.ExecStateIdle
 	}
@@ -1310,13 +1320,14 @@ func (h *TaskHandler) HandleStartSubtask(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	out := h.startUnderSchedule(projectID, task, children)
-	h.respondScheduleOutcome(w, projectID, taskID, out, "start subtask")
+	h.respondScheduleOutcome(w, projectID, taskID, out, "start subtask", from)
 }
 
 // respondScheduleOutcome answers a startUnderSchedule result: the child it started, the refusal that
 // stopped a start, or the row resting on children still finishing. `operation` names the clicked row in
-// the error sentence, because the row that failed to start is the one a person clicked.
-func (h *TaskHandler) respondScheduleOutcome(w http.ResponseWriter, projectID, taskID string, out startOutcome, operation string) {
+// the error sentence, because the row that failed to start is the one a person clicked. `from` is the
+// column that row stood on before its click wrote it In Progress.
+func (h *TaskHandler) respondScheduleOutcome(w http.ResponseWriter, projectID, taskID string, out startOutcome, operation string, from types.Status) {
 	if len(out.startedChildren) > 0 {
 		h.respondWithTask(w, projectID, out.startedChildren[len(out.startedChildren)-1])
 		return
@@ -1327,6 +1338,7 @@ func (h *TaskHandler) respondScheduleOutcome(w http.ResponseWriter, projectID, t
 		return
 	}
 	if out.selfStartErr != nil {
+		h.revertUnstartedRow(projectID, taskID, from)
 		// Already-running arrives as errs.ErrConflict and answers 409 with its own sentence;
 		// a genuine fault answers 500 without echoing its text.
 		httputil.Fail(w, out.selfStartErr, operation, "task not found")
@@ -1347,6 +1359,23 @@ func (h *TaskHandler) markRowInProgress(w http.ResponseWriter, projectID string,
 	}
 	h.boardStreamMgr.BroadcastTaskUpdated(projectID, task)
 	return true
+}
+
+// revertUnstartedRow puts a clicked row back on the column its click came from after a start of its own
+// that never began: markRowInProgress wrote it In Progress first, and a row left there runs nothing.
+// A row whose turn is in flight is left alone.
+func (h *TaskHandler) revertUnstartedRow(projectID, taskID string, from types.Status) {
+	task, err := h.store.Task(projectID, taskID)
+	if err != nil || task.ExecutionState.InFlight() {
+		return
+	}
+	task.Status = from
+	task.UpdatedAt = time.Now().UTC()
+	if err := h.store.UpdateTask(task); err != nil {
+		logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("row not returned to %s: %v", from, err)
+		return
+	}
+	h.boardStreamMgr.BroadcastTaskUpdated(projectID, task)
 }
 
 // reloadTask reads the row again after an operation that may have rewritten it. The row can be gone — a

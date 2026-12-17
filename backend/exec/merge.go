@@ -972,28 +972,15 @@ func (m *mergeOrchestrator) findWorktreeForBranch(projectID, branch string) stri
 	if err != nil {
 		return ""
 	}
-	cmd := git.Command(project.Path, "worktree", "list", "--porcelain")
-	out, err := cmd.Output()
-	if err != nil {
+	path := git.WorktreeHolder(project.Path, branch)
+	if path == "" {
 		return ""
 	}
-	worktrees := strings.Split(string(out), "\n")
-	var currentPath, currentBranch string
-	for _, line := range worktrees {
-		line = strings.TrimSpace(line)
-		if after, ok := strings.CutPrefix(line, "worktree "); ok {
-			currentPath = after
-			currentBranch = ""
-		} else if strings.HasPrefix(line, "branch ") {
-			currentBranch = strings.TrimPrefix(line, "branch refs/heads/")
-		}
-		if currentBranch == branch && currentPath != "" {
-			if _, err := os.Stat(currentPath); err == nil {
-				return currentPath
-			}
-		}
+	// This caller runs git in the checkout, so a registration whose directory is gone is no answer.
+	if _, err := os.Stat(path); err != nil {
+		return ""
 	}
-	return ""
+	return path
 }
 
 // currentCheckoutRef returns dir's HEAD as a branch name or a SHA.

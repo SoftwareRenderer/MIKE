@@ -587,17 +587,12 @@ func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) 
 		return nil, fmt.Errorf("branch was not set by concurrent caller")
 	}
 
-	sourceBranch, err := te.merge.branchChildFrom(projectID, task)
-	if err != nil {
-		return nil, err
-	}
-
-	_, baseRef, err := te.worktreeMgr.CreateWorktree(projectID, taskID, branchName, sourceBranch)
+	_, baseRef, err := te.taskBranchAndWorktree(projectID, task, branchName)
 	if err != nil {
 		// This path persists the branch name before the worktree exists, so the name is rolled back:
 		// a stale one later reads as "not a valid commit, skipping merge".
 		_ = te.store.ClearTaskBranch(taskID, projectID)
-		return nil, fmt.Errorf("create worktree: %w", err)
+		return nil, err
 	}
 
 	task.Branch = branchName

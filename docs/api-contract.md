@@ -1706,6 +1706,12 @@ absolute worktree path, and logs nothing.
   a non-error, which is what `gitMessage(out, err)` returns.
 - A handler whose callee can refuse with an `errs.Conflict`/`ErrNotFound` sentinel uses `Fail`, not
   `Fault` — `RetryTask` propagates `ErrTaskAlreadyRunning`, so retrying a running task answers 409.
+- **A start whose worktree git refused answers with git's reason, and 409 when a checkout holds the
+  branch.** The person can act only if they read what git said, so `WorktreeCreateError` carries it.
+  MIKE's own arm for that is `errs.OperationNaming`, which lets a server fault name its cause. The click's
+  answer is not the whole surface: `noteWorktreeRefusal` keeps a system row on the task's history, which a
+  reload, a board drag or a queued replay reads. See
+  `docs/git-operations.md → A start whose worktree git refused`.
 - A **merge the person's own working copy blocks answers 409, not 500.** The bracket that parks the
   checkout can be refused by a directory already holding conflict markers. The parked work can also come
   back refused rather than conflicted. Either sentence names the files, or the stash entry that still holds

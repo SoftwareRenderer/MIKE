@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"mike/backend/errs"
 )
 
 // ErrWorktreeNotFound says a task's worktree is missing. Callers classify it with errors.Is.
@@ -77,6 +79,60 @@ func GitNamesNothing(out string) bool {
 	}
 	return false
 }
+
+// gitHeldByWorktreeMarkers are git's wordings for a branch another checkout holds. Measured: git 2.43
+// says "already used by worktree at", earlier git said "already checked out at". A wording neither
+// marker matches loses only the holder name — git's own reason is still reported.
+var gitHeldByWorktreeMarkers = []string{
+	"already checked out",
+	"used by worktree",
+}
+
+// gitSaysHeldByWorktree reports whether git refused because the branch stands in another checkout —
+// the one refusal shape that has a holder to look up.
+func gitSaysHeldByWorktree(out string) bool {
+	lowered := strings.ToLower(out)
+	for _, marker := range gitHeldByWorktreeMarkers {
+		if strings.Contains(lowered, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// WorktreeCreateError is a task's worktree, or the branch that goes on it, that git would not make. It
+// carries the sentence the person reads and the classification the transport answers with — a held
+// branch is a conflict naming the holder, anything else is MIKE's fault. Callers classify with
+// errors.As.
+type WorktreeCreateError struct {
+	// reason is what git printed, collapsed onto one line.
+	reason string
+	// holder is the checkout that has the branch; "" when no registration names one.
+	holder string
+	// classified holds the wording, so Error and the transport read one sentence.
+	classified error
+}
+
+// newWorktreeCreateError words the refusal: `operation` names the step, `out` is what git printed and
+// `err` the subprocess failure the log keeps.
+func newWorktreeCreateError(repoPath, operation, branch, out string, err error) *WorktreeCreateError {
+	e := &WorktreeCreateError{reason: gitMessage(out, err)}
+	if gitSaysHeldByWorktree(out) {
+		e.holder = WorktreeHolder(repoPath, branch)
+	}
+	if e.holder != "" {
+		e.classified = errs.Conflict(fmt.Sprintf("%s: branch %s is checked out at %s — that checkout has to be released first", operation, branch, e.holder))
+	} else {
+		e.classified = errs.OperationNaming(operation, e.reason, err)
+	}
+	return e
+}
+
+func (e *WorktreeCreateError) Error() string { return e.classified.Error() }
+
+// Unwrap hands the chain to the classification, so errs.IsConflict, errs.Message and errs.Cause reach
+// this error's answer through any wrapping above it.
+func (e *WorktreeCreateError) Unwrap() error { return e.classified }
 
 // gitMessage returns git's failure message on one line, falling back to the exit status.
 func gitMessage(out string, err error) string {

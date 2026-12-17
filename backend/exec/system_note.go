@@ -1,10 +1,12 @@
 package exec
 
 import (
+	"errors"
 	"maps"
 	"time"
 	"uuid"
 
+	"mike/backend/git"
 	"mike/backend/store"
 	"mike/backend/stream"
 	"mike/backend/types"
@@ -19,6 +21,9 @@ const (
 	memoryPauseNoteKind  = "memory_pressure"
 	memoryResumeNoteKind = "memory_resumed"
 	loopBreakerNoteKind  = "loop_breaker"
+	// worktreeFailedNoteKind's sentence comes from git, so it stays out of systemNoteText's switch: the
+	// row's own text is what the person reads.
+	worktreeFailedNoteKind = "worktree_failed"
 )
 
 // systemNote is a note about the run in the task's own history. Role "system" is display-only:
@@ -76,4 +81,25 @@ func (n systemNote) show(asm *stream.AppStreamManager, projectID, taskID, msgID 
 	}
 	maps.Copy(data, extra)
 	asm.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeHint, Data: data})
+}
+
+// noteWorktreeRefusal records the reason git would not make a task's worktree on the task's own history
+// and shows it to its clients. The click's toast is gone after a reload, and a start the server made on
+// its own, or one replayed from the offline queue, has no toast at all — the row is their only account.
+// Only a refusal git answered is noted; every other start failure has its own reporter.
+func (te *TaskExecutor) noteWorktreeRefusal(taskID string, err error) {
+	var refusal *git.WorktreeCreateError
+	if !errors.As(err, &refusal) {
+		return
+	}
+	task, terr := te.store.TaskByID(taskID)
+	if terr != nil {
+		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("worktree refusal not noted (task unreadable): %v", terr)
+		return
+	}
+	note := systemNote{kind: worktreeFailedNoteKind, severity: "error", content: "Task did not start: " + refusal.Error()}
+	// record, not recordOnThread: a first start may hold no thread, and the empty thread is where its
+	// messages show from.
+	id := note.record(te.store, taskID, task.CurrentThreadID)
+	note.show(te.appStreamMgr, task.ProjectID, taskID, id, nil)
 }

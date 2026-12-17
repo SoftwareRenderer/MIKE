@@ -127,6 +127,28 @@ branches kept), `backend/git/branches_test.go` (both markers, slug prefix, one s
 `backend/server/task_delete_branches_test.go` (single delete, a worktree with no branch name, Clear-all,
 fork thread branch, and the sweep that keeps a live task's branch).
 
+### A start whose worktree git refused
+
+`CreateWorktree` makes the directory and the branch, and the branch is the command git refuses: `worktree
+add` reaches the detached directory, then the checkout of the branch fails. An exit code alone tells the
+person nothing they can act on, and the card simply goes back where it came from.
+
+- **The reason reaches the person, not only the log.** `WorktreeCreateError` carries git's own line, and
+  the route answers the click with it. A start that never began is never answered as one that did —
+  `docs/api-contract.md → Errors`.
+- **MIKE recovers once, and only from a registration whose directory is gone.** The checkout is retried
+  after `git worktree prune`, which drops exactly those — what a worktrees volume replaced under a
+  surviving repository leaves behind. `WorktreeHolder` is the question that tells the two states apart.
+- **A branch held by a live checkout is someone's work.** It is reported as a conflict naming the path to
+  release, and never moved by MIKE.
+- **The refusal is written where the person finds it again.** `noteWorktreeRefusal` records a system row on
+  the task's own history: the toast is gone after a reload, and a start the server made on its own has no
+  toast at all. It notes the row whose start was asked for, which is the child when the parent's worktree
+  is what git refused.
+
+**Tests:** `backend/git/worktree_refusal_test.go` (the holder named, the prune that recovers, the reason
+carried), `backend/api/task_start_worktree_test.go` (the move answered, the card reverted, the row kept).
+
 ## Submodules: share the person's copy, never re-fetch
 
 The worktree is given its submodules from the repository the person already populated. A fetch of a
