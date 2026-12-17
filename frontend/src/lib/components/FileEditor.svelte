@@ -1494,12 +1494,15 @@
         }
     }
 
-    // Restore the scroll offset of a reopened file, on the pane the offset belongs to. The offset can
-    // arrive after the view was built, and the view is not reactive, so the scroller is looked up again
-    // each frame rather than captured here; leaving the pane ends the lookup.
+    // The scroller is read again each frame rather than captured here: the offset can arrive after the
+    // view was built, and the view is not reactive. Leaving the pane ends the lookup. The saved offset is
+    // spent once per reopen, on the pane's first showing that can hold it — a hidden pane cannot, and a
+    // tab that returns to the old position on every click cannot be read.
+    let savedOffsetSpent = false;
     function restoreReopenedOffset() {
         const top = initialScrollTop;
-        if (!restoresSavedOffset({ top, targetLine, mode })) return;
+        if (savedOffsetSpent || !restoresSavedOffset({ top, targetLine, mode, active })) return;
+        savedOffsetSpent = true;
         let gone = false;
         restoreScrollTop(() => (gone ? null : view?.scrollDOM ?? null), top);
         return () => { gone = true; };

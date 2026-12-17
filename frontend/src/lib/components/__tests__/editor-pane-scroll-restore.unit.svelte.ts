@@ -50,11 +50,22 @@ interface Geometry {
     clientHeight: number;
     scrollHeight: number;
     scrollTop: number;
+    writes: number;
 }
 
 /**
- * The geometry jsdom cannot give a pane, which is a 600px window on an 8000px document. `scrollTop` clamps
- * the way a browser clamps it, so an offset lost for want of height is lost here the way it is lost there.
+ * The two sizes a pane's scroller can have: a 600px window on an 8000px document, or nothing at all while
+ * its tab is the hidden one. `show` moves a pane's geometry with its tab, so no test can hold a hidden
+ * pane that measures itself.
+ */
+const SIZES = {
+    shown: { clientHeight: 600, scrollHeight: 8000 },
+    hidden: { clientHeight: 0, scrollHeight: 0 },
+};
+
+/**
+ * The geometry jsdom cannot give a pane. `scrollTop` clamps the way a browser clamps it, so an offset lost
+ * for want of height is lost here the way it is lost there.
  */
 function giveGeometry(el: HTMLElement, state: Geometry) {
     Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => state.clientHeight });
@@ -63,12 +74,14 @@ function giveGeometry(el: HTMLElement, state: Geometry) {
         configurable: true,
         get: () => state.scrollTop,
         set: (value: number) => {
+            state.writes++;
             state.scrollTop = Math.max(0, Math.min(value, state.scrollHeight - state.clientHeight));
         },
     });
 }
 
-const measurable = (): Geometry => ({ clientHeight: 600, scrollHeight: 8000, scrollTop: 0 });
+const measurable = (): Geometry => ({ ...SIZES.shown, scrollTop: 0, writes: 0 });
+const unmeasurable = (): Geometry => ({ ...SIZES.hidden, scrollTop: 0, writes: 0 });
 
 function useFrameClock() {
     vi.useFakeTimers({
@@ -83,23 +96,38 @@ async function settle(ms = 200) {
     });
 }
 
-/** `scroller()` answers after the load. The pane's element belongs to the view, and the view arrives a frame
- * or two after the mount. */
-async function openPane(): Promise<{ scroller: () => HTMLElement | null; setTop: (top: number) => void }> {
-    let setTop: (top: number) => void = () => {};
+interface Pane {
+    scroller: HTMLElement;
+    /** Hand the pane its saved offset after it was built, as the record read does. */
+    savedOffset: (top: number) => Promise<void>;
+    /** Show the pane, or hide it, moving its geometry with it. */
+    show: (shown: boolean, geom: Geometry) => Promise<void>;
+}
+
+async function openPane(shown = true): Promise<Pane> {
+    let controls: { top: (value: number) => void; shown: (value: boolean) => void } =
+        { top: () => {}, shown: () => {} };
     const { container } = render(EditorScrollProbe, {
         props: {
             projectId: 'p1',
             projectPath: '/repo',
             filePath: PATH,
-            register: (set: (top: number) => void) => { setTop = set; },
+            initiallyShown: shown,
+            register: (c: typeof controls) => { controls = c; },
         },
     });
     await settle();
-    expect(container.querySelector('.cm-content')).toBeTruthy();
+    const scroller = container.querySelector<HTMLElement>('.cm-scroller');
+    expect(scroller, 'the editor view never arrived').toBeTruthy();
     return {
-        scroller: () => container.querySelector<HTMLElement>('.cm-scroller'),
-        setTop: (top) => { void act(async () => { setTop(top); }); },
+        scroller: scroller!,
+        savedOffset: async (top) => { await act(async () => { controls.top(top); }); },
+        show: async (value, geom) => {
+            await act(async () => {
+                Object.assign(geom, value ? SIZES.shown : SIZES.hidden);
+                controls.shown(value);
+            });
+        },
     };
 }
 
@@ -116,15 +144,48 @@ afterEach(() => {
 
 describe('the offset a reopened editor pane lands on', () => {
     it('applies the offset the pane learns about after it was built', async () => {
-        const { scroller, setTop } = await openPane();
-        const el = scroller()!;
+        const pane = await openPane();
         const geom = measurable();
-        giveGeometry(el, geom);
+        giveGeometry(pane.scroller, geom);
 
-        setTop(2000);
+        await pane.savedOffset(2000);
         await settle();
 
         expect(geom.scrollTop).toBe(2000);
     });
 
+    // The tab that was not on screen at the close is `display: none`, so its pane cannot hold an offset.
+    // Giving up on it there answers the tab at the top of the file whenever the reader reaches it.
+    it('lands the offset on a tab the reader reaches long after the reopen', async () => {
+        const pane = await openPane(false);
+        const geom = unmeasurable();
+        giveGeometry(pane.scroller, geom);
+
+        await pane.savedOffset(2000);
+        await settle(700); // far past the frames a pane that can measure itself is given
+        expect(geom.writes).toBe(0); // nothing is written into a pane that cannot hold it
+
+        await pane.show(true, geom);
+        await settle();
+
+        expect(geom.scrollTop).toBe(2000);
+    });
+
+    // The saved offset is spent on one showing, so a reader who moved the pane keeps their own position.
+    it('leaves the reader where they moved when the tab is reached again', async () => {
+        const pane = await openPane();
+        const geom = measurable();
+        giveGeometry(pane.scroller, geom);
+
+        await pane.savedOffset(2000);
+        await settle(700);
+        expect(geom.scrollTop).toBe(2000);
+
+        geom.scrollTop = 320; // the reader moves on their own
+        await pane.show(false, geom);
+        await pane.show(true, geom);
+        await settle();
+
+        expect(geom.scrollTop).toBe(320);
+    });
 });
