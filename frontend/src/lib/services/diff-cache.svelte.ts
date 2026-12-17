@@ -149,6 +149,15 @@ export class DiffCache {
             updated[path] = { ...file, staged: stagedSet.has(path) };
         }
         this.state.files = updated;
+        // git stages no untracked path: a frame that stages one holds an untracked entry left by a
+        // read behind the index, and it must go, or the row is filtered out of the staged section
+        // — and off the review bar's commit button — forever.
+        const stale = Object.keys(this.state.untracked).filter(p => stagedSet.has(p) && this.state.files[p]);
+        if (stale.length > 0) {
+            const next: Record<string, UntrackedMeta> = { ...this.state.untracked };
+            for (const p of stale) delete next[p];
+            this.state.untracked = next;
+        }
     }
 
     /**
@@ -235,15 +244,29 @@ export class DiffCache {
                 return;
             }
 
-            if (untrackedChanged || !this.listsEveryPath(fileHashes, stagedPaths)) {
+            const listed = this.listsEveryPath(fileHashes, stagedPaths);
+            if (untrackedChanged || !listed) {
                 this.fetchFullManifest(oldHashes);
             } else if (!diffLoading) {
                 const stagedSet = stagedPaths ? new Set(stagedPaths) : undefined;
                 this.reconcileRows(Object.keys(fileHashes), stagedSet);
             }
         } else if (stagedChanged) {
-            this.applyStagedPaths(stagedPaths);
+            // The frame knows the index moved; the panel's rows learned it at their own last read, which
+            // can sit behind it — a file staged while a read computed arrives unflagged. A manifest that
+            // disagrees with the frame's staged list cannot be settled by flags alone: flags cannot add a
+            // row, and they cannot say the work is in the index, which is what the review bar's commit
+            // button hangs on. A manifest that agrees needs the no-op flags write.
+            const frameStaged = new Set(stagedPaths || []);
+            const cacheStaged = new Set(Object.keys(this.state.files).filter(p => this.state.files[p].staged && !this.state.untracked[p]));
+            const agree = frameStaged.size === cacheStaged.size
+                && [...frameStaged].every(path => cacheStaged.has(path));
             this.tracker.stagedPathsKey = stagedKey;
+            if (!agree) {
+                void this.fetchFullManifest({ ...this.fileHashes });
+                return;
+            }
+            this.applyStagedPaths(stagedPaths);
         }
     }
 
@@ -454,8 +477,13 @@ export class DiffCache {
      * demand, so a path the list never carried is the only notice that the manifest is behind. A vim swap
      * file is in no manifest, so it never counts as missing. */
     private listsEveryPath(fileHashes: Record<string, string>, stagedPaths?: string[]): boolean {
-        for (const path of [...Object.keys(fileHashes), ...(stagedPaths || [])]) {
+        for (const path of Object.keys(fileHashes)) {
             if (!this.stillListed(path) && !isVimSwapFile(path)) return false;
+        }
+        // A staged path must sit in the tracked rows. A behind-the-index read classifies it as
+        // untracked, and a panel that calls that listed reconciles nothing and stays behind the index.
+        for (const path of stagedPaths || []) {
+            if (!(path in this.state.files) && !isVimSwapFile(path)) return false;
         }
         return true;
     }
