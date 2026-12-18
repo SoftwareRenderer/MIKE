@@ -5,15 +5,21 @@
     import Icon from '../Icon.svelte';
     import closeIcon from '$lib/assets/icons/close.svg?raw';
     import type { ModelEntry, SamplingKey } from './drafts';
+    import { frozenAttrs } from './frozen';
 
-    let { models, onAdd, onRemove, currencySymbol = '$', index = 0, onDirty }: {
+    let { models, onAdd, onRemove, currencySymbol = '$', index = 0, locked = false, lockedNoticeId = '', onDirty }: {
         models: ModelEntry[];
         onAdd: () => void;
         onRemove: (modelIdx: number) => void;
         currencySymbol?: string;
         index?: number;
+        /** The operator's provider file is in force: every control that would edit a row is frozen. */
+        locked?: boolean;
+        lockedNoticeId?: string;
         onDirty?: () => void;
     } = $props();
+
+    const frozen = $derived(frozenAttrs(locked, lockedNoticeId));
 
     // Expanded rows (by model index).
     let expandedRows = $state<Set<number>>(new Set());
@@ -110,12 +116,14 @@
 <div class="models-section">
     <div class="models-header">
         <span class="models-label">{t('settings.models.title')} <span class="model-count">{models.filter(m => m.name.trim()).length}</span></span>
-        <button type="button" class="btn-add-model" onclick={onAdd} title={t('settings.models.addModelHint')}>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-            </svg>
-            {t('settings.models.addModel')}
-        </button>
+        {#if !locked}
+            <button type="button" class="btn-add-model" onclick={onAdd} title={t('settings.models.addModelHint')}>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+                    <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+                {t('settings.models.addModel')}
+            </button>
+        {/if}
     </div>
     <div class="models-list">
         {#if models.length > 0}
@@ -134,7 +142,7 @@
                         {#if model.readonly}
                             <span class="model-name-label" title={model.name}>{model.name}</span>
                         {:else}
-                            <input type="text" bind:value={model.name} placeholder={t('settings.models.nameField')} class="model-input" aria-label={t('settings.models.nameField')} oninput={() => onDirty?.()} />
+                            <input type="text" bind:value={model.name} placeholder={t('settings.models.nameField')} class="model-input" aria-label={t('settings.models.nameField')} oninput={() => onDirty?.()} {...frozen} />
                         {/if}
                     </div>
                     <div class="ctx-field" title={t('settings.models.ctxHint')}>
@@ -148,6 +156,7 @@
                             value={model.context_window ? String(model.context_window) : ''}
                             oninput={(e) => { model.context_window = parseIntOrNull((e.target as HTMLInputElement).value); onDirty?.(); }}
                             aria-label={t('settings.models.ctxAria', { model: model.name || t('settings.models.thisModel') })}
+                            {...frozen}
                         />
                     </div>
                     <div class="reasoning-effort-field">
@@ -166,6 +175,7 @@
                             aria-activedescendant={effortOpen === mi ? `reasoning-effort-opt-${index}-${mi}-${Math.min(effortActive, Math.max(visibleEffortOptions().length - 1, 0))}` : undefined}
                             aria-label={t('settings.models.effortAria', { model: model.name || t('settings.models.thisModel') })}
                             title={t('settings.models.effortHint')}
+                            {...frozen}
                         />
                         {#if effortOpen === mi && visibleEffortOptions().length > 0}
                             <div class="reasoning-effort-list" role="listbox" id={`reasoning-effort-list-${index}-${mi}`}>
@@ -195,9 +205,11 @@
                             <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                         </svg>
                     </button>
-                    <button type="button" class="btn-remove-model" onclick={() => onRemove(mi)} aria-label={t('settings.models.removeAria', { model: model.name || t('settings.models.modelWord') })} title={t('settings.models.removeAria', { model: model.name || t('settings.models.modelWord') })}>
-                        <Icon src={closeIcon} width={12} height={12} />
-                    </button>
+                    {#if !locked}
+                        <button type="button" class="btn-remove-model" onclick={() => onRemove(mi)} aria-label={t('settings.models.removeAria', { model: model.name || t('settings.models.modelWord') })} title={t('settings.models.removeAria', { model: model.name || t('settings.models.modelWord') })}>
+                            <Icon src={closeIcon} width={12} height={12} />
+                        </button>
+                    {/if}
                 </div>
                 {#if expandedRows.has(mi)}
                     <div class="model-details">
@@ -210,33 +222,33 @@
                                 <label for={`model-input-price-${index}-${mi}`}>{t('settings.pricing.input')}</label>
                                 <div class="mp-input-wrap">
                                     <span class="mp-prefix">{currencySymbol}</span>
-                                    <input id={`model-input-price-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.input_price ?? ''} oninput={(e) => { model.input_price = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} />
+                                    <input id={`model-input-price-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.input_price ?? ''} oninput={(e) => { model.input_price = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} {...frozen} />
                                 </div>
                             </div>
                             <div class="mp-field">
                                 <label for={`model-output-price-${index}-${mi}`}>{t('settings.pricing.output')}</label>
                                 <div class="mp-input-wrap">
                                     <span class="mp-prefix">{currencySymbol}</span>
-                                    <input id={`model-output-price-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.output_price ?? ''} oninput={(e) => { model.output_price = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} />
+                                    <input id={`model-output-price-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.output_price ?? ''} oninput={(e) => { model.output_price = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} {...frozen} />
                                 </div>
                             </div>
                             <div class="mp-field">
                                 <label for={`model-cache-read-price-${index}-${mi}`}>{t('settings.pricing.cacheRead')}</label>
                                 <div class="mp-input-wrap">
                                     <span class="mp-prefix">{currencySymbol}</span>
-                                    <input id={`model-cache-read-price-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.cache_read_price ?? ''} oninput={(e) => { model.cache_read_price = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} />
+                                    <input id={`model-cache-read-price-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.cache_read_price ?? ''} oninput={(e) => { model.cache_read_price = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} {...frozen} />
                                 </div>
                             </div>
                             <div class="mp-field">
                                 <label for={`model-cache-write-price-${index}-${mi}`}>{t('settings.pricing.cacheWrite')}</label>
                                 <div class="mp-input-wrap">
                                     <span class="mp-prefix">{currencySymbol}</span>
-                                    <input id={`model-cache-write-price-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.cache_write_price ?? ''} oninput={(e) => { model.cache_write_price = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} />
+                                    <input id={`model-cache-write-price-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.cache_write_price ?? ''} oninput={(e) => { model.cache_write_price = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} {...frozen} />
                                 </div>
                             </div>
                             <div class="mp-field">
                                 <label for={`model-power-w-${index}-${mi}`}>{t('settings.models.power')}</label>
-                                <input id={`model-power-w-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input mp-power-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.power_consumption_w ?? ''} oninput={(e) => { model.power_consumption_w = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} title={t('settings.models.powerHint')} />
+                                <input id={`model-power-w-${index}-${mi}`} type="number" inputmode="decimal" min="0" step="any" class="mp-input mp-power-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.power_consumption_w ?? ''} oninput={(e) => { model.power_consumption_w = parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} title={t('settings.models.powerHint')} {...frozen} />
                             </div>
                             <div class="mp-field mp-note-field">
                                 <span class="mp-note">{t('settings.models.note')}</span>
@@ -250,7 +262,7 @@
                             {#each samplerFields() as field}
                                 <div class="mp-field">
                                     <label for={`model-sampler-${field.key}-${index}-${mi}`}>{field.label}</label>
-                                    <input id={`model-sampler-${field.key}-${index}-${mi}`} type="number" inputmode={field.whole ? 'numeric' : 'decimal'} min={field.min} max={field.max || undefined} step={field.step} class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.sampling[field.key] ?? ''} oninput={(e) => { model.sampling[field.key] = field.whole ? parseIntOrNull((e.target as HTMLInputElement).value) : parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} title={field.hint} />
+                                    <input id={`model-sampler-${field.key}-${index}-${mi}`} type="number" inputmode={field.whole ? 'numeric' : 'decimal'} min={field.min} max={field.max || undefined} step={field.step} class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.sampling[field.key] ?? ''} oninput={(e) => { model.sampling[field.key] = field.whole ? parseIntOrNull((e.target as HTMLInputElement).value) : parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} title={field.hint} {...frozen} />
                                 </div>
                             {/each}
                         </div>

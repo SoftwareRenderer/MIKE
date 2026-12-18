@@ -39,6 +39,7 @@ func main() {
 	allowedHosts := flag.String("allowed-hosts", "", "Hostnames accepted in the Host header, comma-separated (default: $MIKE_ALLOWED_HOSTS; required behind a reverse proxy that forwards a public domain)")
 	logLevel := flag.String("log-level", "", "Log verbosity: debug, info, warn or error (default: $MIKE_LOG_LEVEL or info)")
 	fileSizeLimitMB := flag.Int64("file-size-limit-mb", 0, "Largest file this server moves, in megabytes: an upload, a picture read, an extension's byte read, a committed archive (default: $MIKE_FILE_SIZE_LIMIT_MB or 20)")
+	providersFile := flag.String("providers-file", "", "Operator-supplied provider list that freezes the provider settings: its providers are the only ones a run may dial, and their keys come from the environment variables the file names (default: $MIKE_PROVIDERS_FILE or <data-dir>/providers.json; only its absence there leaves the settings open)")
 	resetFlag := flag.Bool("reset-passkeys", false, "Delete every registered passkey and every active session, then exit. For a device that is lost or a passkey that is gone; the server does not start.")
 	flag.Parse()
 
@@ -53,6 +54,7 @@ func main() {
 		AllowedHosts:    *allowedHosts,
 		LogLevel:        *logLevel,
 		FileSizeLimitMB: *fileSizeLimitMB,
+		ProvidersFile:   *providersFile,
 		ResetPasskeys:   *resetFlag,
 	})
 	if err != nil {

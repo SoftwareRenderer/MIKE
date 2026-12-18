@@ -2,6 +2,7 @@ package startup
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -140,13 +141,20 @@ var resolverEnv = []string{
 	EnvAgentPath, EnvSkipSandboxSweep, EnvTrustProxy, EnvLoginRateLimit, EnvAllowRootFS,
 	EnvDangerZone, EnvGCDryRun, EnvPProf, EnvMemoryBudgetPct, EnvUpdateURL, EnvDisableUpdates,
 	EnvRestrictMCP, EnvRestrictStatReset, EnvTLSCert, EnvTLSKey, EnvBuildOutputLimitMB,
-	EnvFileSizeLimitMB, EnvAllowPairingLogin, envAllowPrivateSubmoduleHosts,
+	EnvFileSizeLimitMB, EnvAllowPairingLogin, envAllowPrivateSubmoduleHosts, EnvProvidersFile,
 }
 
 func clearResolverEnv(t testing.TB) {
 	t.Helper()
 	for _, name := range resolverEnv {
 		t.Setenv(name, "")
+	}
+	// The provider key family is a prefix rather than a list, so the operator's own environment is walked
+	// for it: a captured key would otherwise make a defaults test depend on the host that runs it.
+	for _, kv := range os.Environ() {
+		if name, _, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(name, EnvProviderKeyPrefix) {
+			t.Setenv(name, "")
+		}
 	}
 }
 
@@ -174,6 +182,15 @@ func TestResolveDefaults(t *testing.T) {
 	if c.DataDir != "./data" || !strings.HasSuffix(c.DBPath, "kanban.db") {
 		t.Errorf("DataDir = %q, DBPath = %q", c.DataDir, c.DBPath)
 	}
+	if want := filepath.Join("./data", DefaultProvidersFileName); c.ProvidersFile != want {
+		t.Errorf("ProvidersFile = %q, want the default location %q", c.ProvidersFile, want)
+	}
+	if c.ProvidersFileExplicit {
+		t.Error("a provider file nobody named is not explicit, so its absence leaves the settings open")
+	}
+	if len(c.ProviderKeys) != 0 {
+		t.Errorf("ProviderKeys = %v, want none captured", c.ProviderKeys)
+	}
 	if c.LoginRateLimit != DefaultLoginRateLimit {
 		t.Errorf("LoginRateLimit = %d, want %d", c.LoginRateLimit, DefaultLoginRateLimit)
 	}
@@ -185,6 +202,65 @@ func TestResolveDefaults(t *testing.T) {
 	}
 	if len(c.Warnings) != 0 {
 		t.Errorf("a clean environment produces no warnings, got %v", c.Warnings)
+	}
+}
+
+// The provider file is the one setting whose absence answers two different questions, so which decision
+// the path carries has to survive resolution: an operator-named file that cannot be read stops the boot,
+// while the default location staying absent means the provider settings are open.
+func TestProvidersFileResolvesFlagOverEnvironment(t *testing.T) {
+	cases := []struct {
+		name    string
+		env     string
+		flag    string
+		want    string
+		wantSet bool
+	}{
+		{name: "nothing set", want: filepath.Join("./data", DefaultProvidersFileName)},
+		{name: "the variable", env: "/etc/mike/providers.json", want: "/etc/mike/providers.json", wantSet: true},
+		{name: "the flag", flag: "/flag/providers.json", want: "/flag/providers.json", wantSet: true},
+		{name: "flag wins", env: "/etc/mike/providers.json", flag: "/flag/providers.json", want: "/flag/providers.json", wantSet: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clearResolverEnv(t)
+			t.Setenv(EnvProvidersFile, tc.env)
+			c := mustResolve(t, Flags{ProvidersFile: tc.flag})
+			if c.ProvidersFile != tc.want {
+				t.Errorf("ProvidersFile = %q, want %q", c.ProvidersFile, tc.want)
+			}
+			if c.ProvidersFileExplicit != tc.wantSet {
+				t.Errorf("ProvidersFileExplicit = %v, want %v", c.ProvidersFileExplicit, tc.wantSet)
+			}
+		})
+	}
+}
+
+// A provider key's home is the operator's environment, and the file names it by its whole variable name.
+// The family is captured once here so the loader never reads a variable at request time; a set-but-empty
+// member is kept, because the file asked for that name and an empty secret is a mistake to report.
+func TestProviderKeyFamilyIsCapturedOnce(t *testing.T) {
+	clearResolverEnv(t)
+	t.Setenv(EnvProviderKeyPrefix+"OPENROUTER", "sk-or-test")
+	t.Setenv(EnvProviderKeyPrefix+"EMPTY", "")
+	t.Setenv("UNRELATED_KEY", "not-mine")
+	c := mustResolve(t, Flags{})
+
+	if got := c.ProviderKeys[EnvProviderKeyPrefix+"OPENROUTER"]; got != "sk-or-test" {
+		t.Errorf("%s = %q, want the value the environment holds", EnvProviderKeyPrefix+"OPENROUTER", got)
+	}
+	v, ok := c.ProviderKeys[EnvProviderKeyPrefix+"EMPTY"]
+	if !ok || v != "" {
+		t.Errorf("an empty family member reads present-%v value %q, want present and empty so the loader can name it", ok, v)
+	}
+	if _, ok := c.ProviderKeys["UNRELATED_KEY"]; ok {
+		t.Error("the capture took a variable outside the family")
+	}
+
+	// The snapshot is a snapshot: what the process started with is what a request gets.
+	t.Setenv(EnvProviderKeyPrefix+"OPENROUTER", "sk-or-swapped")
+	if got := c.ProviderKeys[EnvProviderKeyPrefix+"OPENROUTER"]; got != "sk-or-test" {
+		t.Errorf("ProviderKeys moved to %q after resolution; the capture must hold what boot saw", got)
 	}
 }
 

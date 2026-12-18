@@ -212,8 +212,9 @@
         }
     }
 
-    let totalAdded = $derived(diffFiles.reduce((sum, f) => sum + f.added, 0));
-    let totalRemoved = $derived(diffFiles.reduce((sum, f) => sum + f.removed, 0));
+    // git's whole-file counts, so the summary matches the numbers beside the files below it.
+    let totalAdded = $derived(diffFiles.reduce((sum, f) => sum + (f.origAdded ?? f.added), 0));
+    let totalRemoved = $derived(diffFiles.reduce((sum, f) => sum + (f.origRemoved ?? f.removed), 0));
 
     let showFullMessage = $state(false);
     // svelte-ignore non_reactive_update — DOM ref via bind:this
@@ -379,6 +380,8 @@
                     {@const cleanPath = formatPath(file.path)}
                     {@const image = imageRequest(file, cleanPath)}
                     {@const archive = archiveRequest(file, cleanPath)}
+                    {@const addedCount = file.origAdded ?? file.added}
+                    {@const removedCount = file.origRemoved ?? file.removed}
                     <section class="diff-file-section">
                         <button
                             type="button"
@@ -391,11 +394,11 @@
                             </svg>
                             <span class="diff-file-path" title={cleanPath}>{truncatePath(cleanPath)}</span>
                             <span class="diff-file-stats">
-                                {#if file.added > 0}
-                                    <span class="diff-stat-added">+{file.added}</span>
+                                {#if addedCount > 0}
+                                    <span class="diff-stat-added">+{addedCount}</span>
                                 {/if}
-                                {#if file.removed > 0}
-                                    <span class="diff-stat-removed">-{file.removed}</span>
+                                {#if removedCount > 0}
+                                    <span class="diff-stat-removed">-{removedCount}</span>
                                 {/if}
                             </span>
                         </button>

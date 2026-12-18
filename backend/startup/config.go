@@ -54,6 +54,12 @@ const (
 	// EnvFileSizeLimitMB is the variable twin of --file-size-limit-mb; DefaultFileSizeLimitMB says what it
 	// bounds.
 	EnvFileSizeLimitMB = "MIKE_FILE_SIZE_LIMIT_MB"
+	// EnvProvidersFile is the variable twin of --providers-file, the operator-supplied provider list that
+	// freezes the provider settings. Its default is DefaultProvidersFileName inside the data directory.
+	EnvProvidersFile = "MIKE_PROVIDERS_FILE"
+	// EnvProviderKeyPrefix names the family whose members carry a provider API key. A providers file row
+	// names one of these variables by its whole name; nothing else reads the family.
+	EnvProviderKeyPrefix = "MIKE_PROVIDER_KEY_"
 )
 
 // The ladder's built-in defaults. Loopback by default because the API is RCE-complete (terminal
@@ -92,6 +98,11 @@ const (
 
 	// DefaultFileSizeLimitBytes is DefaultFileSizeLimitMB in the unit the routes compare against.
 	DefaultFileSizeLimitBytes = DefaultFileSizeLimitMB << 20
+
+	// DefaultProvidersFileName is the provider list looked for inside the data directory when neither the
+	// flag nor MIKE_PROVIDERS_FILE names one. Its absence there means the provider settings are open;
+	// contents decide the list and freeze it. docs/configuration.md → Operator-supplied provider file.
+	DefaultProvidersFileName = "providers.json"
 )
 
 // Flags carries what the command line provided. The zero value means "not given", which is what makes
@@ -115,6 +126,8 @@ type Flags struct {
 	// It has no environment spelling on purpose — a credential-destroying command a stale environment
 	// variable can select is one that runs at every restart.
 	ResetPasskeys bool
+	// ProvidersFile is --providers-file.
+	ProvidersFile string
 }
 
 // Config is written once at resolution and never again: the answer a request gets does not depend on
@@ -202,6 +215,16 @@ type Config struct {
 	// FileSizeLimitMB is the largest file this server moves, in megabytes. Always > 0.
 	FileSizeLimitMB int64
 
+	// ProvidersFile is the operator-supplied provider list this process reads, from --providers-file,
+	// MIKE_PROVIDERS_FILE or DefaultProvidersFileName inside the data directory.
+	ProvidersFile string
+	// ProvidersFileExplicit reports that the operator named the file rather than taking the default
+	// location: an unreadable named file is then a boot refusal, not a quietly unlocked server.
+	ProvidersFileExplicit bool
+	// ProviderKeys is the EnvProviderKeyPrefix family as this process started it, name to value. A providers
+	// file row names one of these for its API key.
+	ProviderKeys map[string]string
+
 	// DangerZone is the operator's permission to turn sandboxing off. It is not a permission to
 	// execute anywhere: a project's sandbox_enabled column answers that.
 	DangerZone bool
@@ -240,6 +263,15 @@ func Resolve(f Flags) (Config, error) {
 	c.DataDir = resolveString(f.DataDir, EnvDataDir, defaultDataDir)
 	c.DBPath = c.DataDir + string(os.PathSeparator) + "kanban.db"
 	c.WorktreesOverride = resolveString(f.WorktreesDir, EnvWorktreesDir, "")
+
+	// An empty resolution is the default location, not an absence: ProvidersFileExplicit is what separates
+	// "the operator named this file" from "look beside the database", and the loader refuses on it.
+	c.ProvidersFile = resolveString(f.ProvidersFile, EnvProvidersFile, "")
+	c.ProvidersFileExplicit = c.ProvidersFile != ""
+	if c.ProvidersFile == "" {
+		c.ProvidersFile = filepath.Join(c.DataDir, DefaultProvidersFileName)
+	}
+	c.ProviderKeys = providerKeys()
 
 	// A `-tags release` build serves the copy it carries, so it refuses both spellings rather than
 	// accepting and ignoring them.
@@ -476,6 +508,19 @@ func (c *Config) FileSizeLimitMegabytes() int64 { return c.FileSizeLimitBytes() 
 // typo (true, yes, on) is not the opt-in it was meant to be, and a set-but-empty value keeps the
 // safe behaviour.
 func isOne(envName string) bool { return os.Getenv(envName) == "1" }
+
+// providerKeys captures the key family once, so a providers file's api_key_env resolves against what this
+// process started with. A set-but-empty member is kept: the file named that variable, so an empty one is a
+// mistake to report by name rather than the same thing as an unset one.
+func providerKeys() map[string]string {
+	out := map[string]string{}
+	for _, kv := range os.Environ() {
+		if name, value, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(name, EnvProviderKeyPrefix) {
+			out[name] = value
+		}
+	}
+	return out
+}
 
 // resolveDisable reads a switch whose only job is to turn a capability off. It follows the opt-in shape —
 // only the exact value "1" disables, a set-but-empty value means unset — and says out loud when a

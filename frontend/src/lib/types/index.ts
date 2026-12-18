@@ -374,6 +374,9 @@ export interface Config {
     mcp_restricted?: boolean;
     /** MIKE_RESTRICT_STAT_RESET: Token Usage hides the reset because the server refuses it. */
     stats_reset_restricted?: boolean;
+    /** The operator's provider file is in force: this list is what its file says, so Settings shows it and
+     *  writes nothing. The default model pairs stay the person's to choose. */
+    providers_restricted?: boolean;
 }
 
 /** KeyboardShortcuts is the server-side binding map. One binding is modifiers in fixed order

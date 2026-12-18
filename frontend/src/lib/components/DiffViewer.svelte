@@ -200,8 +200,17 @@ import { slide } from 'svelte/transition';
     let stagedDeletions = $derived(sortedStagedFiles.reduce((s: number, f: DiffFile) => s + (f.origRemoved ?? f.removed ?? 0), 0));
     let unstagedAdditions = $derived(sortedUnstagedFiles.reduce((s: number, f: DiffFile) => s + (f.origAdded ?? f.added ?? 0), 0) + sortedUnstagedUntracked.reduce((s: number, e: UntrackedEntry) => s + (e.file.origAdded ?? e.file.added ?? 0), 0));
     let unstagedDeletions = $derived(sortedUnstagedFiles.reduce((s: number, f: DiffFile) => s + (f.origRemoved ?? f.removed ?? 0), 0));
-    let committedAdditions = $derived(sortedCommittedFiles.reduce((s: number, f: DiffFile) => s + mergedHalf(f).added, 0));
-    let committedDeletions = $derived(sortedCommittedFiles.reduce((s: number, f: DiffFile) => s + mergedHalf(f).removed, 0));
+    // The header prices each file by the numbers the badge under it wears, so the two never disagree.
+    let committedTotals = $derived.by(() => {
+        let added = 0;
+        let removed = 0;
+        for (const f of sortedCommittedFiles) {
+            const half = mergedHalf(f);
+            added += half.origAdded ?? half.added ?? 0;
+            removed += half.origRemoved ?? half.removed ?? 0;
+        }
+        return { added, removed };
+    });
 
     // Read this view's collapsed files back. The scope is a literal at every call site, but reading it in an
     // effect is what keeps the record and the view that owns it in step.
@@ -970,8 +979,8 @@ import { slide } from 'svelte/transition';
                 </svg>
                 <span class="diff-section-title">{mergedLabel}</span>
                 <span class="diff-section-stats">
-                    <span class="diff-added">+{committedAdditions}</span>
-                    <span class="diff-removed">-{committedDeletions}</span>
+                    <span class="diff-added">+{committedTotals.added}</span>
+                    <span class="diff-removed">-{committedTotals.removed}</span>
                 </span>
                 <span class="diff-section-count">{t('diff.shared.file', { count: sortedCommittedFiles.length })}</span>
             </button>

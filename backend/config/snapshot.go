@@ -32,8 +32,31 @@ func (cs *ConfigStore) snapshot() (*configSnapshot, error) {
 			return nil, err
 		}
 	}
+	if cs.providerFile != nil {
+		// The file owns the list, so the row is not read: every provider read path — the config view, the
+		// masked response, the key that opens for an outbound call — answers from the file.
+		providers = cs.providerFile.Providers()
+		cs.seedProviderFileDefaults(rows)
+	}
 	cs.snap = &configSnapshot{generation: generation, rows: rows, providers: providers, mcpServers: parseMCPServers(rows[mcpServersRow])}
 	return cs.snap, nil
+}
+
+// seedProviderFileDefaults lets the file answer the two model pairs this install has not chosen for itself.
+// A pair the person picked outranks it; a pair left empty, or one naming a provider the file does not offer,
+// is stale, and the file's pair answers it rather than a default that resolves to nothing.
+func (cs *ConfigStore) seedProviderFileDefaults(rows map[string]string) {
+	for _, kind := range []string{"worker", "utility"} {
+		providerRow, modelRow := kind+"_provider", kind+"_model"
+		ref, model := cs.providerFile.DefaultPair(kind)
+		if ref == "" {
+			continue
+		}
+		if stored := rows[providerRow]; stored != "" && cs.providerFile.offers(stored, rows[modelRow]) {
+			continue
+		}
+		rows[providerRow], rows[modelRow] = ref, model
+	}
 }
 
 // copyProviders returns a writable copy, so a caller patching a model's context window or dropping a
