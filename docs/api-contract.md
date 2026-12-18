@@ -1162,15 +1162,26 @@ truthiness. Tests:
 `frontend/src/lib/services/__tests__/diff-cache.unit.ts`.
 
 **The half a section draws is the half it counts.** A file carries two comparisons at once — `Rows` against
-HEAD and `CommittedRows` against the baseline — and `Added`/`Removed` are counted from the worktree half
-alone. `DiffViewer.mergedHalf` prices the "Merged from Subtasks" section by counting the rows it draws there,
-so work merged in from a subtask says how many lines it changed even though it took no part in the worktree
-comparison. The committed patch is never truncated, so counting it is git's own count. `/diff/file` answers a
-file with no worktree half with `rows: []`, so an empty array there is the absence of that half, not a half of
-its own. The panel picks which half a file's answer is by length, not truthiness, for the same reason; that is
-how a binary file keeps its size and `isBinary`. Tests:
+HEAD and `CommittedRows` against the baseline. `Added`/`Removed` come from the patch that produced the entry:
+the worktree comparison, or the committed patch when the worktree left the file alone.
+`CommittedAdded`/`CommittedRemoved` are the committed patch's own counts, filled by `adoptCommittedHalf`
+wherever `CommittedRows` is filled. `DiffViewer.mergedHalf` prices the "Merged from Subtasks" section by
+counting the rows it draws there, so work merged in from a subtask says how many lines it changed even though
+it took no part in the worktree comparison. Where a file has no committed rows to recount, that section prices
+it by the counts its own badge wears. The committed patch is never truncated, so counting it is git's own
+count. The card's `+a -d` is the sum of the three section headers: `git.TrackedDiffFile.ChangedLines` adds the
+two halves, and each half is git's count of the whole file — the row budget cuts rows, never a number a reader
+is told. `/diff/file` answers a file with no worktree half with `rows: []`, so an empty array there is the
+absence of that half, not a half of its own. The panel picks which half a file's answer is by length, not
+truthiness, for the same reason; that is how a binary file keeps its size and `isBinary`. Tests:
 `frontend/src/lib/components/__tests__/diff-merged-committed-half.unit.svelte.ts`,
-`frontend/src/lib/services/__tests__/diff-cache.unit.ts`.
+`frontend/src/lib/services/__tests__/diff-cache.unit.ts`,
+`backend/stream/diff_stats_test.go`.
+
+**A commit panel wears the same counts.** `CommitDiffOverlay.svelte` prices its summary row and each file row
+from the same whole-file counts the task panel wears, so one commit says the same numbers in both places. The
+collapse decision is priced differently, by the rows the panel draws — `$lib/utils/diff-fit.ts`. Tests:
+`frontend/src/lib/components/__tests__/commit-diff-counters.unit.svelte.ts`.
 
 **Text a person only reads is repaired, not refused.** `fsutil.ToText` turns every run of bytes that was
 not decodable into one `U+FFFD`. It is applied where file or patch bytes become a JSON string — an

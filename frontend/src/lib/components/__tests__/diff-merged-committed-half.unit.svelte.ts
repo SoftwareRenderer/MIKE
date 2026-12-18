@@ -101,6 +101,19 @@ describe('the Merged section', () => {
         expect(section(container, 'unstaged')?.total).toBe('+5 -4');
     });
 
+    // A done task's snapshot arrives as one comparison, so there are no committed rows to recount: the header
+    // prices the file by the whole-file counts its badge wears.
+    it('prices the section total by the counts the files under it wear', () => {
+        const truncated = file('big.go', {
+            rows: Array.from({ length: 60 }, (_, i) => ({ lineNumber: i + 1, variant: 'added' as const, text: `line ${i}` })),
+            added: 59, removed: 1, origAdded: 200, origRemoved: 4, truncated: true,
+        });
+        const { container } = openMerged([truncated, file('small.go', { rows: rows('one', 'two'), added: 2, removed: 0 })]);
+
+        expect(section(container, 'merged')?.files).toEqual(['+200 -4', '+2 -0']);
+        expect(section(container, 'merged')?.total).toBe('+202 -4');
+    });
+
     // A parent whose subtasks did the work: the merge broadcasts the parent's diff stats, which re-reads
     // every listed file. Re-reading must not move the numbers of the half this section draws.
     it('says how many lines a merged file changed after the diff stats update', async () => {

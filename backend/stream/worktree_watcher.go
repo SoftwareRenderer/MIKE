@@ -25,8 +25,8 @@ type DiffStatsEvent struct {
 	FilesN              int
 	UntrackedN          int
 	UntrackedLines      int // additions living in untracked files, never folded into TrackedAdd
-	TrackedAdd          int // additions in tracked files only (for card display)
-	TrackedDel          int // deletions in tracked files only (for card display)
+	TrackedAdd          int // additions in tracked files only, worktree plus committed (for card display)
+	TrackedDel          int // deletions in tracked files only, worktree plus committed (for card display)
 	ChangedHashes       map[string]string
 	RemovedFiles        []string
 	StagedPaths         []string

@@ -193,28 +193,27 @@ func (wm *WorktreeManager) Diff(taskID, baseRef, headRef string, skipTruncate ..
 			committedOut, committedAnnotations := wm.filterLargeBinaryDiffs(worktreePath, committedOut)
 			committedFiles := parseUnifiedDiffToFiles(committedOut, nil, nil, committedAnnotations)
 			for path, cf := range committedFiles {
-				if tf, ok := tracked[path]; ok {
-					tf.CommittedRows = cf.Rows
-					tf.HasCommitted = true
-				} else {
-					tracked[path] = &TrackedDiffFile{
-						Path:          path,
-						OrigPath:      cf.OrigPath,
-						Rows:          nil,
-						CommittedRows: cf.Rows,
-						Added:         cf.Added,
-						Removed:       cf.Removed,
-						FileSize:      cf.FileSize,
-						IsBinary:      cf.IsBinary,
-						IsNew:         cf.IsNew,
-						IsDeleted:     cf.IsDeleted,
-						Truncated:     cf.Truncated,
-						OrigAdded:     cf.OrigAdded,
-						OrigRemoved:   cf.OrigRemoved,
-						BlobHash:      cf.BlobHash,
-						HasCommitted:  true,
+				tf, ok := tracked[path]
+				if !ok {
+					// The worktree patch produced nothing for this path, so the committed patch's
+					// counts stand as the entry's own.
+					tf = &TrackedDiffFile{
+						Path:        path,
+						OrigPath:    cf.OrigPath,
+						Added:       cf.Added,
+						Removed:     cf.Removed,
+						FileSize:    cf.FileSize,
+						IsBinary:    cf.IsBinary,
+						IsNew:       cf.IsNew,
+						IsDeleted:   cf.IsDeleted,
+						Truncated:   cf.Truncated,
+						OrigAdded:   cf.OrigAdded,
+						OrigRemoved: cf.OrigRemoved,
+						BlobHash:    cf.BlobHash,
 					}
+					tracked[path] = tf
 				}
+				tf.adoptCommittedHalf(cf)
 			}
 		}
 	}
@@ -304,8 +303,7 @@ func (wm *WorktreeManager) TaskDiffFile(taskID, baseRef, path, origPath string) 
 		if err == nil && committed != "" {
 			committed, committedAnnotations := wm.filterLargeBinaryDiffs(worktreePath, committed)
 			if cf, ok := parseUnifiedDiffToFiles(committed, nil, nil, committedAnnotations)[key]; ok {
-				entry.CommittedRows = cf.Rows
-				entry.HasCommitted = true
+				entry.adoptCommittedHalf(cf)
 			}
 		}
 	}
@@ -1122,10 +1120,15 @@ type TrackedDiffFile struct {
 	Rows          []DiffRow `json:"rows"`
 	Added         int       `json:"added"`
 	Removed       int       `json:"removed"`
-	FileSize      *int64    `json:"fileSize,omitzero"`  // set for binary/large files
-	IsBinary      bool      `json:"isBinary,omitzero"`  // true when file is binary (git-detected)
-	IsNew         bool      `json:"isNew,omitzero"`     // true when file is newly created (from "new file mode" marker)
-	IsDeleted     bool      `json:"isDeleted,omitzero"` // true when file is deleted (from "deleted file mode" marker)
+	// CommittedAdded and CommittedRemoved are the committed patch's own counts, written by
+	// adoptCommittedHalf beside CommittedRows, so pricing a task need not walk those rows. A ref comparison
+	// has no committed patch, so both stay 0 there.
+	CommittedAdded   int    `json:"-"`
+	CommittedRemoved int    `json:"-"`
+	FileSize         *int64 `json:"fileSize,omitzero"`  // set for binary/large files
+	IsBinary         bool   `json:"isBinary,omitzero"`  // true when file is binary (git-detected)
+	IsNew            bool   `json:"isNew,omitzero"`     // true when file is newly created (from "new file mode" marker)
+	IsDeleted        bool   `json:"isDeleted,omitzero"` // true when file is deleted (from "deleted file mode" marker)
 	// Truncated and the two original counts are the truncation record: when the rows were cut to
 	// maxChangeLines, they are what the full patch held. No Go reader — the panel shows "N of M" from them.
 	Truncated    bool `json:"truncated,omitzero"`
@@ -1159,6 +1162,38 @@ type TaskDiff struct {
 	BaseRef     string   `json:"base_ref,omitempty"`
 	StagedHash  string   `json:"-"` // SHA-256 of staged state; changes diff hash when files are staged/unstaged
 	StagedPaths []string `json:"-"` // paths currently staged in the index
+}
+
+// adoptCommittedHalf takes one file's committed patch — the rows the committed section draws, the counts
+// parsed beside them, and the flag naming that half — so the counts can never lag the rows they came from.
+func (f *TrackedDiffFile) adoptCommittedHalf(cf *TrackedDiffFile) {
+	f.CommittedRows = cf.Rows
+	f.CommittedAdded = cf.Added
+	f.CommittedRemoved = cf.Removed
+	f.HasCommitted = true
+}
+
+// ChangedLines counts the lines this file changed against the baseline: what the worktree comparison
+// counted, plus what the committed patch counted — what the diff panel's sections add up to. A file the
+// commit alone changed holds one number in both pairs, so it is counted once. The row budget cuts rows,
+// never a count a reader is told. **docs/api-contract.md → The half a section draws is the half it counts**.
+func (f *TrackedDiffFile) ChangedLines() (added, removed int) {
+	added = wholeFileCount(f.OrigAdded, f.Added)
+	removed = wholeFileCount(f.OrigRemoved, f.Removed)
+	if len(f.CommittedRows) > 0 && (len(f.Rows) > 0 || f.HasWorking) {
+		added += f.CommittedAdded
+		removed += f.CommittedRemoved
+	}
+	return added, removed
+}
+
+// wholeFileCount is the panel's `origAdded ?? added`: a file whose patch was cut keeps the counts of the
+// patch before the cut, and 0 there means no cut happened.
+func wholeFileCount(whole, kept int) int {
+	if whole > 0 {
+		return whole
+	}
+	return kept
 }
 
 // CommittedHalf is the patch that counts as committed work: the baseRef..HEAD overlay of a

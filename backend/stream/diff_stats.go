@@ -16,6 +16,8 @@ type diffStats struct {
 	TrackedDel       int
 }
 
+// computeDiffStats prices each tracked file by git.TaskDiffFile.ChangedLines, so the card's `+a -d` is the
+// sum of the three headers the diff panel puts over its sections.
 func computeDiffStats(diffResult *git.TaskDiff) *diffStats {
 	var untrackedLines, trackedAdd, trackedDel, visibleTracked, visibleUntracked int
 	for path, f := range diffResult.Tracked {
@@ -23,8 +25,9 @@ func computeDiffStats(diffResult *git.TaskDiff) *diffStats {
 			continue
 		}
 		visibleTracked++
-		trackedAdd += f.Added
-		trackedDel += f.Removed
+		added, removed := f.ChangedLines()
+		trackedAdd += added
+		trackedDel += removed
 	}
 	for _, u := range diffResult.Untracked {
 		if git.IsInternalFile(u.Path) {
