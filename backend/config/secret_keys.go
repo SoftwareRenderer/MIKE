@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json/v2"
 	"strconv"
 	"strings"
 
@@ -105,6 +106,48 @@ func (cs *ConfigStore) ProvidersWithUnreadableKeys() []string {
 		}
 	}
 	return out
+}
+
+// ProvidersWithKeysTheFileIgnores names the providers whose stored key the operator's file leaves unused:
+// an endpoint the file does not list, or one it lists without a key of its own. While the file is in force
+// a stored key is not read, so a run reaching that provider with no key would otherwise be silent about it.
+// Startup says it once, beside ProvidersWithUnreadableKeys.
+func (cs *ConfigStore) ProvidersWithKeysTheFileIgnores() []string {
+	if cs.providerFile == nil {
+		return nil
+	}
+	stored, err := cs.storedRowProviders()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range stored {
+		if p.APIKeyValue() == "" {
+			continue
+		}
+		if cs.providerFile.allows(p.URL) && cs.providerFile.hasKeyFor(p.URL) {
+			continue
+		}
+		out = append(out, p.Name)
+	}
+	return out
+}
+
+// storedRowProviders is the `providers` row itself, which storedProviders replaces with the file's list
+// while a file is in force. Only a read that must see what the person stored before the lock goes here.
+func (cs *ConfigStore) storedRowProviders() ([]types.Provider, error) {
+	raw, err := cs.db.ConfigValue("providers")
+	if err != nil {
+		return nil, err
+	}
+	providers := make([]types.Provider, 0)
+	if raw == "" {
+		return providers, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &providers); err != nil {
+		return nil, err
+	}
+	return providers, nil
 }
 
 // ResolveAPIKey returns the API key an outbound call uses: the provided one, or the stored key when

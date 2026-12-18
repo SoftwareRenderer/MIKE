@@ -41,6 +41,7 @@
       "url": "https://llm.invalid/v1"
     }
   ],
+  "providers_restricted": false,
   "reclaim_idle_sandbox": true,
   "run_siblings_parallel": true,
   "sort_oldest_first": true,

@@ -99,6 +99,9 @@ type ConfigStore struct {
 	box *crypto.Box
 	// mcpLocked is the resolved MIKE_RESTRICT_MCP decision.
 	mcpLocked bool
+	// providerFile is the operator's provider list, wired once by SetProviderFile. nil means the stored
+	// `providers` row owns the list, the settings are open, and a run dials the endpoint its row names.
+	providerFile *ProviderFile
 	// statResetLocked is the resolved MIKE_RESTRICT_STAT_RESET decision. One field feeds both the route
 	// that refuses the reset and the config view that hides it, so the two cannot disagree.
 	statResetLocked bool
@@ -110,6 +113,25 @@ type ConfigStore struct {
 // SetLLMAdapter wires the adapter that maps an outgoing request to the format its provider expects.
 func (cs *ConfigStore) SetLLMAdapter(a *llmadapter.Adapter) {
 	cs.llmAdapter = a
+}
+
+// SetProviderFile wires the operator's provider list. Call it before `Config()`: the list is read once, so
+// a store that served a config before this landed would have answered from the row it is no longer reading.
+func (cs *ConfigStore) SetProviderFile(pf *ProviderFile) {
+	cs.providerFile = pf
+}
+
+// ProvidersLocked reports that the operator's provider file is in force: Settings shows the list and writes
+// nothing, and the probes that dial a provider answer a refusal.
+func (cs *ConfigStore) ProvidersLocked() bool { return cs.providerFile != nil }
+
+// ProviderAllowed refuses model traffic that dials an endpoint the operator's file does not list. What a
+// file does allow, agent URLs included, is ProviderFile.allows.
+func (cs *ConfigStore) ProviderAllowed(serverURL string) error {
+	if cs.providerFile == nil || cs.providerFile.allows(serverURL) {
+		return nil
+	}
+	return ErrProvidersLocked
 }
 
 // SetWorkspaceDirOverride sets the worktrees directory. Call it before `Config()`.
@@ -194,6 +216,21 @@ func filterPersistedProviders(providers []types.Provider) []types.Provider {
 		filtered = append(filtered, p)
 	}
 	return filtered
+}
+
+// clampProviderLimits puts one provider's numbers inside the range the executor expects: a concurrency of
+// less than one would admit no request at all, and a negative rate or idle ceiling is read as no ceiling.
+// The save path and the operator's provider file both run it.
+func clampProviderLimits(p *types.Provider) {
+	if p.Concurrency < 1 {
+		p.Concurrency = 1
+	}
+	if p.MaxRequestsPerSecond < 0 {
+		p.MaxRequestsPerSecond = 0
+	}
+	if p.StreamIdleSeconds < 0 {
+		p.StreamIdleSeconds = 0
+	}
 }
 
 // assignProviderIDs gives each provider without an ID a new integer, one above the highest ID present.
@@ -310,15 +347,7 @@ func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
 		return err
 	}
 	for i := range c.Providers {
-		if c.Providers[i].Concurrency < 1 {
-			c.Providers[i].Concurrency = 1
-		}
-		if c.Providers[i].MaxRequestsPerSecond < 0 {
-			c.Providers[i].MaxRequestsPerSecond = 0
-		}
-		if c.Providers[i].StreamIdleSeconds < 0 {
-			c.Providers[i].StreamIdleSeconds = 0
-		}
+		clampProviderLimits(&c.Providers[i])
 		// A value is a new key to seal, an omitted one or the masked placeholder keeps what is stored,
 		// and an empty string clears it.
 		switch {
@@ -343,16 +372,25 @@ func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
 			c.Providers[i].DisplayName = ""
 		}
 	}
-	providersJSON, err := json.Marshal(c.Providers)
-	if err != nil {
-		return err
-	}
 	mcpJSON, err := json.Marshal(mcpServers)
 	if err != nil {
 		return err
 	}
-	if err := cs.db.SetConfigValue("providers", string(providersJSON)); err != nil {
-		return err
+	// While the operator's file is in force it owns the list: a save that restates it changes no row, and
+	// one that differs is refused here, before any row is written. The stored row keeps what the person had
+	// before the file arrived, so removing the file returns the install to it.
+	if cs.ProvidersLocked() {
+		if !cs.providerFile.matches(c.Providers) {
+			return ErrProvidersLocked
+		}
+	} else {
+		providersJSON, err := json.Marshal(c.Providers)
+		if err != nil {
+			return err
+		}
+		if err := cs.db.SetConfigValue("providers", string(providersJSON)); err != nil {
+			return err
+		}
 	}
 	// The whole list, every time: an MCP server absent from this write is a server that was deleted.
 	if err := cs.db.SetConfigValue(mcpServersRow, string(mcpJSON)); err != nil {
@@ -434,6 +472,11 @@ func (cs *ConfigStore) HandleConfig(w http.ResponseWriter, r *http.Request) {
 				httputil.JSONError(w, http.StatusForbidden, err.Error())
 				return
 			}
+			// The provider list is the operator's to own; a person asking to change it is refused, not faulted.
+			if errors.Is(err, ErrProvidersLocked) {
+				httputil.JSONError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			// Whoever typed the value can correct it, so name the field rather than log a fault.
 			if errors.Is(err, ErrInvalidConfig) {
 				httputil.JSONError(w, http.StatusBadRequest, err.Error())
@@ -486,6 +529,10 @@ type configResponse struct {
 	// StatsResetRestricted is MIKE_RESTRICT_STAT_RESET: Settings hides the reset because the server
 	// refuses it. Read by frontend/src/lib/components/StatsModal.svelte.
 	StatsResetRestricted bool `json:"stats_reset_restricted"`
+	// ProvidersRestricted is the operator's provider file being in force: Settings shows the list and deadens
+	// every control that would change a provider. Read by
+	// frontend/src/lib/components/ConfigModal.svelte.
+	ProvidersRestricted bool `json:"providers_restricted"`
 	// TLSCAAvailable tells the UI to offer the CA download (GET /api/tls/ca). The CA's path is not
 	// published: the route already knows where it lives. Read by ConfigModal.svelte's System Info row
 	// and by lib/api/auth.ts's pairing notice.
@@ -542,6 +589,7 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 		MCPServers:                    mcpServers,
 		MCPRestricted:                 cs.mcpLocked,
 		StatsResetRestricted:          cs.statResetLocked,
+		ProvidersRestricted:           cs.ProvidersLocked(),
 		WorkerProvider:                cfg.WorkerProvider,
 		WorkerModel:                   cfg.WorkerModel,
 		UtilityProvider:               cfg.UtilityProvider,

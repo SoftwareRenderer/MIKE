@@ -109,6 +109,11 @@
     // MIKE_RESTRICT_MCP: the registry is shown read-only and leaves the save payload entirely, because the
     // server refuses any write that would change it. A project's own enable list is untouched.
     const mcpLocked = $derived(config?.mcp_restricted === true);
+    // The operator's provider file: the list is read-only and leaves the save payload, because the server
+    // refuses a write to it. The two default model pairs stay writable — a person's own choice outranks the
+    // pair the file seeds.
+    const providersLocked = $derived(config?.providers_restricted === true);
+    const providersLockedNoticeId = 'providers-locked';
     let loading = $state(false);
     let error = $state('');
 
@@ -753,7 +758,9 @@
                 });
             const body = updateCheckPayload({
                 workspace_dir: config?.workspace_dir || '',
-                providers: savedProviders,
+                // The whole list on every save: a provider missing from this body is a deleted one. Under the
+                // provider file, nothing is sent.
+                ...(providersLocked ? {} : { providers: savedProviders }),
                 default_auto_commit: defaultAutoCommit,
                 default_auto_merge: defaultAutoMerge,
                 default_subtasks_auto_merge: defaultSubtasksAutoMerge,
@@ -990,7 +997,13 @@
                 <div class="section-header">
                     <h3 class="settings-section-title">{t('settings.providers')}</h3>
                     <div class="settings-section-actions">
-                        <button type="button" class="settings-btn-small" onclick={addProvider} title={t('settings.addProviderHint')}>{t('settings.addProvider')}</button>
+                        {#if providersLocked}
+                            <p class="settings-note" id={providersLockedNoticeId} role="note" data-testid="providers-locked">
+                                {t('settings.providers.adminConfigured')}
+                            </p>
+                        {:else}
+                            <button type="button" class="settings-btn-small" onclick={addProvider} title={t('settings.addProviderHint')}>{t('settings.addProvider')}</button>
+                        {/if}
                     </div>
                 </div>
                 <div class="providers-list">
@@ -1000,6 +1013,8 @@
                             provider={p}
                             index={i}
                             {currencySymbol}
+                            locked={providersLocked}
+                            lockedNoticeId={providersLockedNoticeId}
                             isDragging={dragIndex === i}
                             onDragStart={(e: PointerEvent) => handleDragStart(e, i)}
                             onRemove={() => removeProvider(i)}

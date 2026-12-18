@@ -160,6 +160,13 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	if serverURL == "" {
 		return nil, fmt.Errorf("llama server URL not configured")
 	}
+	// A row naming an endpoint the operator's provider file does not list — one written before the file
+	// arrived, or a subtask that inherited such a parent — is refused here rather than silently re-pointed at
+	// the worker default. Every LLM client sits behind this check: both switch paths run after a start that
+	// passed it.
+	if err := te.configStore.ProviderAllowed(serverURL); err != nil {
+		return nil, err
+	}
 
 	modelName := overrideModelName
 	if modelName == "" {

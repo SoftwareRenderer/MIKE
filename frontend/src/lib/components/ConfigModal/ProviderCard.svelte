@@ -11,12 +11,17 @@
     import PricingSection from './PricingSection.svelte';
     import Icon from '../Icon.svelte';
     import discardIcon from '$lib/assets/icons/discard.svg?raw';
+    import { frozenAttrs } from './frozen';
 
-    let { providers, provider, index, currencySymbol, onDragStart, onRemove, onFetchModels, onTestConnection, onAddModel, onRemoveModel, isDragging, onDirty }: {
+    let { providers, provider, index, currencySymbol, locked = false, lockedNoticeId = '', onDragStart, onRemove, onFetchModels, onTestConnection, onAddModel, onRemoveModel, isDragging, onDirty }: {
         providers: ProviderDraft[];
         provider: ProviderDraft;
         index: number;
         currencySymbol: string;
+        /** The operator's provider file is in force: every write this card offers is frozen, and each dead
+         *  control points at `lockedNoticeId` for the one reason. */
+        locked?: boolean;
+        lockedNoticeId?: string;
         onDragStart: (e: PointerEvent) => void;
         onRemove: () => void;
         onFetchModels: () => void;
@@ -29,6 +34,8 @@
 
     /** Both actions wait on this field, so the reason is said once, beside them, not twice in a tooltip. */
     let needsUrl = $derived(!provider.url.trim());
+
+    const frozen = $derived(frozenAttrs(locked, lockedNoticeId));
 
     function handleToggle() {
         provider.expanded = !provider.expanded;
@@ -50,16 +57,18 @@
 <div class="provider-card" data-index={index} class:dragging={isDragging}>
     <div class="provider-card-header" onclick={handleToggle} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleToggle(); } }} role="button" aria-expanded={provider.expanded} aria-label={t('settings.provider.toggleAria', { name: provider.name || provider.url ? getProviderDisplayName(provider, providers) : t('settings.provider.newProvider') })} tabindex="0">
         <div class="reorder-buttons">
-            <button type="button" class="btn-drag-handle" onpointerdown={onDragStart} title={t('settings.provider.dragHint')} aria-label={t('settings.provider.dragAria')}>
-                <svg width="16" height="16" viewBox="0 0 16 20" fill="currentColor">
-                    <circle cx="5" cy="3" r="1.5"/>
-                    <circle cx="11" cy="3" r="1.5"/>
-                    <circle cx="5" cy="10" r="1.5"/>
-                    <circle cx="11" cy="10" r="1.5"/>
-                    <circle cx="5" cy="17" r="1.5"/>
-                    <circle cx="11" cy="17" r="1.5"/>
-                </svg>
-            </button>
+            {#if !locked}
+                <button type="button" class="btn-drag-handle" onpointerdown={onDragStart} title={t('settings.provider.dragHint')} aria-label={t('settings.provider.dragAria')}>
+                    <svg width="16" height="16" viewBox="0 0 16 20" fill="currentColor">
+                        <circle cx="5" cy="3" r="1.5"/>
+                        <circle cx="11" cy="3" r="1.5"/>
+                        <circle cx="5" cy="10" r="1.5"/>
+                        <circle cx="11" cy="10" r="1.5"/>
+                        <circle cx="5" cy="17" r="1.5"/>
+                        <circle cx="11" cy="17" r="1.5"/>
+                    </svg>
+                </button>
+            {/if}
         </div>
         <div class="provider-title-section">
             <div class="provider-title-main">
@@ -77,7 +86,7 @@
             </div>
         </div>
         <div class="provider-actions">
-            {#if provider.kind !== 'agent'}
+            {#if provider.kind !== 'agent' && !locked}
                 <!-- An agent provider comes from an enabled agent extension, so it cannot be
                      removed here — disabling/uninstalling the extension removes the provider. -->
                 <button type="button" class="btn-remove-provider" onclick={handleRemove} title={t('settings.provider.removeHint')} aria-label={t('settings.provider.removeHint')}>
@@ -100,7 +109,7 @@
                 <div class="url-and-key-row">
                     <div class="url-field">
                         <label class="url-label" for={`provider-url-${index}`}>{t('settings.provider.url')}</label>
-                        <input id={`provider-url-${index}`} type="text" bind:value={provider.url} placeholder="http://localhost:8080/v1" oninput={() => onDirty?.()} onclick={(e) => e.stopPropagation()} aria-label={t('settings.provider.url')} />
+                        <input id={`provider-url-${index}`} type="text" bind:value={provider.url} placeholder="http://localhost:8080/v1" oninput={() => onDirty?.()} onclick={(e) => e.stopPropagation()} aria-label={t('settings.provider.url')} {...frozen} />
                     </div>
                     <div class="api-key-field">
                         <label class="api-key-label" for={`provider-key-${index}`}>{t('settings.provider.apiKey')} <span class="optional-text">{t('settings.provider.optional')}</span></label>
@@ -111,12 +120,13 @@
                             placeholder={t('settings.provider.apiKeyPlaceholder')}
                             onclick={(e) => e.stopPropagation()}
                             onchange={() => onDirty?.()}
+                            {...frozen}
                         />
                     </div>
                 </div>
 
                 <div class="details-actions">
-                    <button type="button" class="btn-fetch" onclick={onFetchModels} disabled={provider.fetchingModels || needsUrl} title={t('settings.provider.fetchHint')} aria-describedby={needsUrl ? `provider-url-required-${index}` : undefined}>
+                    <button type="button" class="btn-fetch" onclick={onFetchModels} disabled={provider.fetchingModels || needsUrl || locked} title={locked ? t('settings.provider.lockedHint') : t('settings.provider.fetchHint')} aria-describedby={locked ? lockedNoticeId : (needsUrl ? `provider-url-required-${index}` : undefined)}>
                         {#if provider.fetchingModels}
                             <Spinner decorative />
                             {t('settings.provider.fetching')}
@@ -127,7 +137,7 @@
                             {t('settings.provider.fetchModels')}
                         {/if}
                     </button>
-                    <button type="button" class="btn-test" onclick={onTestConnection} disabled={provider.testingConnection || needsUrl} title={t('settings.provider.testHint')} aria-describedby={needsUrl ? `provider-url-required-${index}` : undefined}>
+                    <button type="button" class="btn-test" onclick={onTestConnection} disabled={provider.testingConnection || needsUrl || locked} title={locked ? t('settings.provider.lockedHint') : t('settings.provider.testHint')} aria-describedby={locked ? lockedNoticeId : (needsUrl ? `provider-url-required-${index}` : undefined)}>
                         {#if provider.testingConnection}
                             <Spinner decorative />
                             {t('settings.provider.testing')}
@@ -173,21 +183,21 @@
                             <label class="option-label" for={`concurrency-${index}`}>{t('settings.provider.concurrency')}</label>
                             <HelpIcon label={t('settings.provider.concurrency')} text={t('settings.provider.concurrencyHelp')} />
                         </div>
-                        <input id={`concurrency-${index}`} type="number" bind:value={provider.concurrency} min="1" max="20" class="option-input" onchange={() => onDirty?.()} />
+                        <input id={`concurrency-${index}`} type="number" bind:value={provider.concurrency} min="1" max="20" class="option-input" onchange={() => onDirty?.()} {...frozen} />
                     </div>
                     <div class="option-row">
                         <div class="option-label-group">
                             <label class="option-label" for={`max-rps-${index}`}>{t('settings.provider.maxRps')}</label>
                             <HelpIcon label={t('settings.provider.maxRps')} text={t('settings.provider.maxRpsHelp')} />
                         </div>
-                        <input id={`max-rps-${index}`} type="number" min="0" step="1" bind:value={provider.max_requests_per_second} class="option-input" onchange={() => onDirty?.()} />
+                        <input id={`max-rps-${index}`} type="number" min="0" step="1" bind:value={provider.max_requests_per_second} class="option-input" onchange={() => onDirty?.()} {...frozen} />
                     </div>
                     <div class="option-row">
                         <div class="option-label-group">
                             <label class="option-label" for={`stream-idle-${index}`}>{t('settings.provider.streamIdle')}</label>
                             <HelpIcon label={t('settings.provider.streamIdle')} text={t('settings.provider.streamIdleHelp')} />
                         </div>
-                        <input id={`stream-idle-${index}`} type="number" min="0" step="1" bind:value={provider.stream_idle_seconds} class="option-input" onchange={() => onDirty?.()} />
+                        <input id={`stream-idle-${index}`} type="number" min="0" step="1" bind:value={provider.stream_idle_seconds} class="option-input" onchange={() => onDirty?.()} {...frozen} />
                     </div>
                 </div>
 
@@ -197,10 +207,12 @@
                     onRemove={onRemoveModel}
                     {currencySymbol}
                     {index}
+                    {locked}
+                    {lockedNoticeId}
                     onDirty={onDirty}
                 />
 
-                <PricingSection {provider} {currencySymbol} {index} onDirty={onDirty} />
+                <PricingSection {provider} {currencySymbol} {index} {locked} {lockedNoticeId} onDirty={onDirty} />
             {/if}
         </div>
     {/if}

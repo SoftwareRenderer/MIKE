@@ -17,7 +17,7 @@ Configuration is resolved **once** at startup. Consumers receive the final decis
 
 ## Variables with a `--flag` twin
 
-Nine of the eleven flags have environment twins; **flags win**:
+Eleven of the twelve flags have environment twins; **flags win**:
 - `--port`/`MIKE_PORT`
 - `--listen`/`MIKE_LISTEN`
 - `--data-dir`/`MIKE_DATA_DIR`
@@ -28,6 +28,7 @@ Nine of the eleven flags have environment twins; **flags win**:
 - `--tls-cert`/`MIKE_TLS_CERT`
 - `--tls-key`/`MIKE_TLS_KEY`
 - `--file-size-limit-mb`/`MIKE_FILE_SIZE_LIMIT_MB`
+- `--providers-file`/`MIKE_PROVIDERS_FILE`
 
 One flag has no environment twin:
 - `--reset-passkeys` (one-shot operation; deletes credentials)
@@ -51,6 +52,8 @@ environment.
 | `MIKE_RESTRICT_MCP` | Exactly `1` freezes the MCP server registry; no servers can be added, edited, or removed via Settings. **`docs/mcp.md`**. |
 | `MIKE_RESTRICT_STAT_RESET` | Exactly `1` prevents resetting cumulative token counters via API or Settings. |
 | `MIKE_ALLOW_PRIVATE_SUBMODULE_HOSTS` | Exactly `1` widens the address screen a submodule URL is checked against to the private ranges, for a host whose git server lives on one. The loopback, link-local and unspecified refusals stay. **`docs/git-operations.md → Submodules`**. |
+| `MIKE_PROVIDERS_FILE` | Path to the operator's provider file, which owns the provider list and freezes the provider settings. Defaults to `providers.json` inside the data directory — see Operator-supplied provider file below. |
+| `MIKE_PROVIDER_KEY_<NAME>` | A provider API key, named by a provider file row's `api_key_env`. The family is captured once at boot; a file that asks for one that is unset or empty stops the boot naming it — see Operator-supplied provider file below. |
 | `MIKE_LISTEN` | Socket address for the API. Defaults to `127.0.0.1`. Use `0.0.0.0` or `::` for all interfaces. |
 | `MIKE_ALLOWED_HOSTS` | Extra comma-separated hostnames accepted in the `Host` header. `localhost`, `127.0.0.1`, `::1` and the listen host are accepted without being listed, so unset means loopback-only; the container entrypoint defaults it to `localhost`. Rejections result in HTTP 421. **`docs/tls.md`**. |
 | `MIKE_EXT_MOUNT_ROOTS` | `os.PathList` of extra host roots that extension sandboxes may bind-mount. |
@@ -69,6 +72,66 @@ environment.
 | `MIKE_ALLOW_ROOT_FS` | Exactly `1` allows no-project file endpoints (e.g., directory picker) to reach any host path. Otherwise jailed to `$HOME` and workspace/extensions dirs. |
 | `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` | Who commits are authored as, as this server's identity. A project's `git_author_name` / `git_author_email` answers ahead of it; an unset half leaves the repository's own `user.name`/`user.email` to decide. **`docs/confinement.md → The git author identity`**. |
 | `GIT_COMMITTER_NAME` / `GIT_COMMITTER_EMAIL` | The committer half of the same identity, taken before `GIT_AUTHOR_*` variable by variable. |
+
+## Operator-supplied provider file
+
+`providers.json` is a provider list the operator writes and the server reads once, at boot. While it
+exists it is the provider list: the `providers` row of the config table is neither read nor written, so
+removing the file and restarting returns what the install held before. Its path comes from
+`--providers-file` → `MIKE_PROVIDERS_FILE` → `<data-dir>/providers.json`. Only an absent file at the
+default location means unlocked. A file that the flag or the variable names, and then cannot be opened,
+parsed or validated, stops the boot naming the path. The file carries no secret, so it is safe to
+commit, back up, or bake into an image.
+
+```json
+{
+  "providers": [
+    {
+      "url": "https://openrouter.ai/api/v1",
+      "api_key_env": "MIKE_PROVIDER_KEY_OPENROUTER",
+      "models": ["anthropic/claude-sonnet-4.5"],
+      "concurrency": 2
+    },
+    { "url": "http://localhost:8080/v1", "models": ["llama-3.1-8b"] }
+  ],
+  "worker_provider": "http://localhost:8080/v1",
+  "worker_model": "llama-3.1-8b",
+  "utility_provider": "http://localhost:8080/v1",
+  "utility_model": "llama-3.1-8b"
+}
+```
+
+- A bare top-level array is the provider list with no default pair. An unknown top-level key is refused
+  by name, and so is a file that lists no provider.
+- `url` is required and must be `http` or `https`; a row needs at least one model; two rows may not share
+  a url or an id. `agent://` rows belong to the extension registry and are refused here.
+- **No plaintext key.** `api_key` is refused by name, pointing at `api_key_env` as the only spelling. Its
+  value is a variable of the `MIKE_PROVIDER_KEY_` family, spelled in full. `backend/startup` captures the
+  family once, by iterating the process environment there; `backend/config/providers_file.go` reads no
+  variable itself.
+- An `api_key_env` whose variable is unset or empty stops the boot, naming the variable, the provider and
+  the file. What it holds is re-sealed with the box under the purpose the stored rows use, so the masking
+  and `ProviderAPIKey` answer a file row exactly as they answer a stored one, and no plaintext copy sits
+  in the cached snapshot.
+- `worker_provider` / `utility_provider` match a row's `id`, `url`, `name` or `display_name`. Half a pair,
+  a pair naming nothing the file offers, or a model the named provider does not list is a boot refusal
+  naming the file. A row must list at least one model, so every pair can be checked.
+- **Frozen surfaces.** `POST /api/config/test-connection` and a non-`agent://`
+  `POST /api/config/fetch-models` answer 403. `PUT /api/config` still saves preferences but refuses a
+  changed provider list, and `SaveModelContextWindow` returns without writing. `PUT /api/tasks/{id}` and
+  the queued-message handler refuse a `llama_server_url` the file does not list.
+- **A run dials only a listed endpoint.** `ProviderAllowed` is the one decision, and it is taken where the
+  pair is chosen: `prepareTaskExecution` before the task row is claimed, and `applyModelSwitch` before the
+  client is swapped. Every client, and the context-window probe behind it, then sits downstream of a
+  checked resolution. A row written before the file arrived refuses at start rather than being re-pointed
+  at the worker default; a person re-picks from the model selector.
+- The browser reads `providers_restricted` from `/api/config` and shows the list read-only — no add,
+  remove, drag, edit, Fetch Models or Test Connection — each dead control carrying the reason in its
+  title. The chat and utility model selectors stay live, because a person may pick any provider the file
+  offers.
+
+`go test ./backend/config/ -count=1` holds the loader, the graft and the probes; `go test ./backend/exec/`
+holds the dial fence.
 
 ## Reachability is not the certificate
 

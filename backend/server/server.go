@@ -321,6 +321,33 @@ func (s *Server) reg(st stage, name string, run func()) func() error {
 	return func() error { return nil }
 }
 
+// adoptProviderFile reads the operator's provider list once and grafts it onto the store, before the first
+// config read. A file the operator named that cannot be read returns the error: a deployment whose named
+// file is a missing mount must not come up with the provider settings open.
+func adoptProviderFile(cfgStore *config.ConfigStore, settings startup.Config, secretBox *crypto.Box) error {
+	providerFile, err := config.LoadProviderFile(settings.ProvidersFile, settings.ProvidersFileExplicit, secretBox, settings.ProviderKeys)
+	if err != nil {
+		return err
+	}
+	cfgStore.SetProviderFile(providerFile)
+	if providerFile != nil {
+		logging.For(logging.Startup).Infof("the operator's provider file is in force: its providers are the only ones a run may dial, and Settings writes no provider")
+	}
+	reportStoredKeys(cfgStore)
+	return nil
+}
+
+// reportStoredKeys says once at boot which stored API keys a run cannot spend, so a provider with no key is
+// not silent about it.
+func reportStoredKeys(cfgStore *config.ConfigStore) {
+	for _, name := range cfgStore.ProvidersWithUnreadableKeys() {
+		logging.For(logging.Startup).Warnf("provider %q has a stored API key this version cannot read; re-enter it under Settings", name)
+	}
+	for _, name := range cfgStore.ProvidersWithKeysTheFileIgnores() {
+		logging.For(logging.Startup).Warnf("provider %q has a stored API key the operator's provider file does not use; a file row takes its key from the environment variable its api_key_env names", name)
+	}
+}
+
 // NewServer opens the database, wires every component, and registers a teardown step beside each
 // component that needs one.
 // authoring is the bundle a new custom extension is scaffolded from, embedded by the caller the way
@@ -353,13 +380,12 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 
 	cfgStore := config.NewConfigStore(store, dbPath, Version, secretBox, config.Restrictions{MCP: settings.RestrictMCP, StatReset: settings.RestrictStatReset})
 	cfgStore.SetRegistryURL(settings.RegistryURL)
+	if err := adoptProviderFile(cfgStore, settings, secretBox); err != nil {
+		return nil, err
+	}
 	cfg, err := cfgStore.Config()
 	if err != nil {
 		return nil, fmt.Errorf("get config: %w", err)
-	}
-	// Report it once here: otherwise a run has no API key and nothing points the operator at Settings.
-	for _, name := range cfgStore.ProvidersWithUnreadableKeys() {
-		logging.For(logging.Startup).Warnf("provider %q has a stored API key this version cannot read; re-enter it under Settings", name)
 	}
 
 	if worktreesDir == "" {
@@ -754,6 +780,13 @@ func (s *Server) handleFetchModels(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.LlamaServerURL == "" {
 		httputil.JSONError(w, http.StatusBadRequest, "llama_server_url is required")
+		return
+	}
+
+	// The frozen list owns this probe; an agent URL stays open because the chat model selector reads its
+	// models through this route.
+	if err := s.configStore.ProviderAllowed(req.LlamaServerURL); err != nil {
+		httputil.JSONError(w, http.StatusForbidden, err.Error())
 		return
 	}
 
