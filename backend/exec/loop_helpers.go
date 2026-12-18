@@ -315,6 +315,13 @@ const (
 
 // applyModelSwitch creates a new LlamaClient and updates the model configuration.
 func (te *TaskExecutor) applyModelSwitch(mc *modelConfig, task *types.Task, projectID, serverURL, modelName string, kind modelSwitchKind, silence *streamSilenceWatcher) modelSwitchResult {
+	// A switch to an endpoint the operator's provider file does not list keeps the client the run already has:
+	// the pair falls back to what the run holds, so the caller swaps in an identical client. The row and the
+	// start refuse such a pair too; this is what makes the dial unreachable from a switch.
+	if err := te.configStore.ProviderAllowed(serverURL); err != nil {
+		logging.For(logging.Exec).With(logging.TaskID, task.ID).Warnf("declined a switch to %s: %v", serverURL, err)
+		serverURL, modelName = mc.get()
+	}
 	reasoningEffort := task.ReasoningEffort
 	if reasoningEffort == "" {
 		reasoningEffort = te.configStore.ModelReasoningEffort(modelName)

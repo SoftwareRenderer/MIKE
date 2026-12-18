@@ -327,6 +327,14 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 			httputil.JSONError(w, http.StatusBadRequest, "request body required")
 			return
 		}
+		// An empty value asks for the worker default, which the provider file already decides, so it is not
+		// refused here.
+		if req.LlamaServerURL != nil && *req.LlamaServerURL != "" && h.configStore != nil {
+			if err := h.configStore.ProviderAllowed(*req.LlamaServerURL); err != nil {
+				httputil.JSONError(w, http.StatusForbidden, err.Error())
+				return
+			}
+		}
 		// Captured before any field moves: both are compared against the stored row
 		// afterwards to decide what else has to change.
 		originalSubtasksAutoMerge := task.SubtasksAutoMerge

@@ -56,6 +56,14 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 		httputil.JSONError(w, http.StatusBadRequest, "content or attachments required")
 		return
 	}
+	// The refusal lands here, where the pair was typed, rather than as a declined switch mid-run; an empty
+	// value asks for the pair the run holds, so it is not refused.
+	if req.LlamaServerURL != "" {
+		if err := te.configStore.ProviderAllowed(req.LlamaServerURL); err != nil {
+			httputil.JSONError(w, http.StatusForbidden, err.Error())
+			return
+		}
+	}
 
 	task, err := te.store.Task(projectID, taskID)
 	if err != nil {

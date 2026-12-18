@@ -1,8 +1,9 @@
 <script lang="ts">
     import { t } from '$lib/i18n';
+    import { frozenAttrs } from './frozen';
 
     /** Provider draft with pricing fields (mutated in place via Svelte 5 deep reactivity). */
-    let { provider, currencySymbol, index, onDirty }: {
+    let { provider, currencySymbol, index, locked = false, lockedNoticeId = '', onDirty }: {
         provider: {
             input_price: number;
             output_price: number;
@@ -13,8 +14,13 @@
         };
         currencySymbol: string;
         index: number;
+        /** The operator's provider file is in force: the figures are read, not typed. */
+        locked?: boolean;
+        lockedNoticeId?: string;
         onDirty?: () => void;
     } = $props();
+
+    const frozen = $derived(frozenAttrs(locked, lockedNoticeId));
 
     function parsePrice(e: Event): number {
         return parseFloat((e.target as HTMLInputElement).value) || 0;
@@ -51,28 +57,28 @@
             <label for={`input-price-${index}`}>{t('settings.pricing.input')}</label>
             <div class="currency-input-wrap">
                 <span class="currency-prefix">{currencySymbol}</span>
-                <input id={`input-price-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.input_price > 0 ? provider.input_price : ''} oninput={(e) => { provider.input_price = parsePrice(e); onDirty?.(); }} class="currency-input" />
+                <input id={`input-price-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.input_price > 0 ? provider.input_price : ''} oninput={(e) => { provider.input_price = parsePrice(e); onDirty?.(); }} class="currency-input" {...frozen} />
             </div>
         </div>
         <div class="currency-field">
             <label for={`output-price-${index}`}>{t('settings.pricing.output')}</label>
             <div class="currency-input-wrap">
                 <span class="currency-prefix">{currencySymbol}</span>
-                <input id={`output-price-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.output_price > 0 ? provider.output_price : ''} oninput={(e) => { provider.output_price = parsePrice(e); onDirty?.(); }} class="currency-input" />
+                <input id={`output-price-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.output_price > 0 ? provider.output_price : ''} oninput={(e) => { provider.output_price = parsePrice(e); onDirty?.(); }} class="currency-input" {...frozen} />
             </div>
         </div>
         <div class="currency-field">
             <label for={`cache-read-price-${index}`}>{t('settings.pricing.cacheRead')}</label>
             <div class="currency-input-wrap">
                 <span class="currency-prefix">{currencySymbol}</span>
-                <input id={`cache-read-price-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.cache_read_price > 0 ? provider.cache_read_price : ''} oninput={(e) => { provider.cache_read_price = parsePrice(e); onDirty?.(); }} class="currency-input" />
+                <input id={`cache-read-price-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.cache_read_price > 0 ? provider.cache_read_price : ''} oninput={(e) => { provider.cache_read_price = parsePrice(e); onDirty?.(); }} class="currency-input" {...frozen} />
             </div>
         </div>
         <div class="currency-field">
             <label for={`cache-write-price-${index}`}>{t('settings.pricing.cacheWrite')}</label>
             <div class="currency-input-wrap">
                 <span class="currency-prefix">{currencySymbol}</span>
-                <input id={`cache-write-price-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.cache_write_price > 0 ? provider.cache_write_price : ''} oninput={(e) => { provider.cache_write_price = parsePrice(e); onDirty?.(); }} class="currency-input" />
+                <input id={`cache-write-price-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.cache_write_price > 0 ? provider.cache_write_price : ''} oninput={(e) => { provider.cache_write_price = parsePrice(e); onDirty?.(); }} class="currency-input" {...frozen} />
             </div>
         </div>
     </div>
@@ -98,13 +104,13 @@
     <div class="currency-grid">
         <div class="currency-field">
             <label for={`power-w-${index}`}>{t('settings.pricing.power')}</label>
-            <input id={`power-w-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.power_consumption_w > 0 ? provider.power_consumption_w : ''} oninput={(e) => { provider.power_consumption_w = parsePrice(e); onDirty?.(); }} class="field-input" />
+            <input id={`power-w-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.power_consumption_w > 0 ? provider.power_consumption_w : ''} oninput={(e) => { provider.power_consumption_w = parsePrice(e); onDirty?.(); }} class="field-input" {...frozen} />
         </div>
         <div class="currency-field">
             <label for={`elec-cost-${index}`}>{t('settings.pricing.electricity', { currency: currencySymbol })}</label>
             <div class="currency-input-wrap">
                 <span class="currency-prefix">{currencySymbol}</span>
-                <input id={`elec-cost-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.electricity_cost_per_kwh > 0 ? provider.electricity_cost_per_kwh : ''} oninput={(e) => { provider.electricity_cost_per_kwh = parsePrice(e); onDirty?.(); }} class="currency-input" />
+                <input id={`elec-cost-${index}`} type="number" inputmode="decimal" min="0" step="any" value={provider.electricity_cost_per_kwh > 0 ? provider.electricity_cost_per_kwh : ''} oninput={(e) => { provider.electricity_cost_per_kwh = parsePrice(e); onDirty?.(); }} class="currency-input" {...frozen} />
             </div>
         </div>
     </div>

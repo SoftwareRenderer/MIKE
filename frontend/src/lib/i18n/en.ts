@@ -316,6 +316,8 @@ const catalog = {
     'settings.loadingModels': 'Loading models...',
     'settings.addProvider': '+ Add Provider',
     'settings.addProviderHint': 'Add a new LLM provider',
+    'settings.providers.adminConfigured': 'Providers are configured by your administrator.',
+    'settings.provider.lockedHint': 'Providers are configured by your administrator',
     'settings.noLlmWarning.before': 'No LLM provider configured.',
     'settings.noLlmWarning.labels': 'commit label generation',
     'settings.noLlmWarning.between': 'and',

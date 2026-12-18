@@ -131,6 +131,12 @@ A certificate pair the operator owns arrives as `MIKE_TLS_CERT` and `MIKE_TLS_KE
 the files — a path inside the image is not a path on the host. The leaf under `/mike/data/tls` then
 goes unused. **`docs/tls.md`**.
 
+An operator's provider file arrives the same way: mounted, or baked into the image, at the path the
+ladder resolves. The default is `providers.json` inside `/mike/data`, so a file dropped into the data
+volume needs no variable. Each row's `api_key_env` names a variable, and `compose.yaml` lists its
+environment explicitly — a key reaches the container only after its line is added there, or after
+`-e MIKE_PROVIDER_KEY_OPENROUTER` takes it from the shell. **`docs/configuration.md → Operator-supplied provider file`**.
+
 ### docker run
 
 ```bash

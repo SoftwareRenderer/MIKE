@@ -94,6 +94,12 @@ func (cs *ConfigStore) TestConnection(req TestConnectionRequest) TestConnectionR
 
 // HandleTestConnection handles POST /api/config/test-connection.
 func (cs *ConfigStore) HandleTestConnection(w http.ResponseWriter, r *http.Request) {
+	if cs.ProvidersLocked() {
+		// The probe dials an address the request typed, using a key the file owns. This is the same refusal
+		// MIKE_RESTRICT_MCP puts on an MCP Test.
+		httputil.JSONError(w, http.StatusForbidden, ErrProvidersLocked.Error())
+		return
+	}
 
 	var req TestConnectionRequest
 	if !httputil.DecodeJSON(w, r, &req) {
@@ -498,6 +504,11 @@ func (cs *ConfigStore) ModelContextWindow(modelName, providerURL string) *int {
 // best-effort: a row that will not land leaves the window undiscovered, and the next request probes
 // again.
 func (cs *ConfigStore) SaveModelContextWindow(modelName, providerURL string, contextWindow int) {
+	if cs.ProvidersLocked() {
+		// The row this writes is not read while the operator's file exists, so a discovered window belongs to
+		// the file's author, not to this process.
+		return
+	}
 	// The stored row, not the config view: this writes the list back, and the view has no keys to write.
 	providers, err := cs.storedProviders()
 	if err != nil {
