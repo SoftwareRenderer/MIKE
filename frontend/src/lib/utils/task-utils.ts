@@ -34,6 +34,24 @@ export function hasInFlightDescendant(taskId: string, childrenMap: Map<string, T
 }
 
 /**
+ * descendantIdsOf returns every task id below `taskId`, each one once. Its `seen` set ends a
+ * `parent_task_id` cycle: `docs/subtask-outline.md → Every branch walk reaches the whole branch`.
+ */
+export function descendantIdsOf(taskId: string, childrenMap: Map<string, Task[]>): string[] {
+    const seen = new Set<string>([taskId]);
+    const ids: string[] = [];
+    const queue = [...(childrenMap.get(taskId) ?? [])];
+    while (queue.length > 0) {
+        const task = queue.pop()!;
+        if (seen.has(task.id)) continue;
+        seen.add(task.id);
+        ids.push(task.id);
+        queue.push(...(childrenMap.get(task.id) ?? []));
+    }
+    return ids;
+}
+
+/**
  * countWithDescendants counts a task plus the descendants that match `status`, walking only through a
  * matching task: a parent in another column hides its matching child, which is what a column's count
  * means. Every task counts once, however the `parent_task_id` graph is shaped.

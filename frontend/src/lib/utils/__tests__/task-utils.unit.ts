@@ -3,6 +3,7 @@ import {
     ancestorsOf,
     ancestorInProgress,
     countWithDescendants,
+    descendantIdsOf,
     filterTopLevelTaskIds,
     hasInFlightDescendant,
     mergeTaskUpdateIntoBoard,
@@ -345,6 +346,43 @@ describe('hasInFlightDescendant', () => {
         const grandchild = makeTask('n2', 'n1', 'in_progress');
         const map = new Map<string, Task[]>([['n0', [child]], ['n1', [grandchild]], ['n2', [child]]]);
         expect(hasInFlightDescendant('n0', map)).toBe(false);
+    });
+});
+
+describe('descendantIdsOf', () => {
+    /** root holds `a` and `b`; `a` holds `a1`, which holds `a1a`. */
+    function plan(): Map<string, Task[]> {
+        const tasks = [
+            makeTask('a', 'root'),
+            makeTask('b', 'root'),
+            makeTask('a1', 'a'),
+            makeTask('a1a', 'a1'),
+        ];
+        const map = new Map<string, Task[]>();
+        for (const t of tasks) map.set(t.parent_task_id!, [...(map.get(t.parent_task_id!) ?? []), t]);
+        return map;
+    }
+
+    const sorted = (ids: string[]) => [...ids].sort();
+
+    it('names every descendant however deep it sits, and never the row the caller named', () => {
+        expect(sorted(descendantIdsOf('root', plan()))).toEqual(['a', 'a1', 'a1a', 'b']);
+    });
+
+    it('names the branch below the row it was called on', () => {
+        expect(sorted(descendantIdsOf('a', plan()))).toEqual(['a1', 'a1a']);
+    });
+
+    it('names nothing below a leaf or an unknown id', () => {
+        expect(descendantIdsOf('a1a', plan())).toEqual([]);
+        expect(descendantIdsOf('missing', plan())).toEqual([]);
+    });
+
+    it('ends a parent_task_id cycle instead of spinning', () => {
+        const child = makeTask('n1', 'n0');
+        const grandchild = makeTask('n2', 'n1');
+        const map = new Map<string, Task[]>([['n0', [child]], ['n1', [grandchild]], ['n2', [child]]]);
+        expect(sorted(descendantIdsOf('n0', map))).toEqual(['n1', 'n2']);
     });
 });
 

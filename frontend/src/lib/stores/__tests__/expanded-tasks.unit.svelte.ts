@@ -22,11 +22,16 @@ describe('ExpandedTasksStore', () => {
         expect(store.has('t1')).toBe(false);
     });
 
-    it('toggles a task in and back out', () => {
-        store.toggle('t1');
-        expect(store.has('t1')).toBe(true);
-        store.toggle('t1');
-        expect(store.has('t1')).toBe(false);
+    it('expands every id it is handed, whichever state it was in', () => {
+        store.replace(new Set(['keep']));
+        store.setExpanded(['t1', 'keep'], true);
+        expect([...store.all].sort()).toEqual(['keep', 't1']);
+    });
+
+    it('collapses every id it is handed, including one it never held', () => {
+        store.replace(new Set(['keep', 't1']));
+        store.setExpanded(['t1', 't2'], false);
+        expect([...store.all]).toEqual(['keep']);
     });
 
     it('writes the parents it does not hold as collapsed', async () => {

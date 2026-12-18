@@ -2,7 +2,7 @@ import type { Task } from '$lib/types';
 import { appStore } from '$lib/stores';
 import { expandedTasksStore } from '$lib/stores/expanded-tasks.svelte';
 import { sortByLastMoved } from '$lib/utils/sort-tasks';
-import { ancestorsOf } from '$lib/utils/task-utils';
+import { ancestorsOf, descendantIdsOf } from '$lib/utils/task-utils';
 
 /**
  * useSubtaskHierarchy holds the expanded and collapsed state of parent cards, the consolidation of
@@ -28,8 +28,6 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         }
         return map;
     });
-    const subtaskIds = $derived(new Set(getAllTasks().filter(t => t.parent_task_id).map(t => t.id)));
-
     // consolidatedSubtaskIds are the subtasks hidden because an ancestor sits in the same column.
     const consolidatedSubtaskIds = $derived.by(() => {
         const tasks = getAllTasks();
@@ -84,15 +82,21 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         }
     });
 
+    /**
+     * toggleTaskExpanded folds or unfolds a card's whole branch: the card's own state decides the
+     * direction, and every descendant with children follows it. A descendant's own card in another
+     * column reads the same set, so a branch folds in both places at once.
+     */
     function toggleTaskExpanded(taskId: string) {
-        expandedTasksStore.toggle(taskId);
+        const willExpand = !expandedTasksStore.has(taskId);
+        const branch = [taskId, ...descendantIdsOf(taskId, childrenMap).filter(id => childrenMap.has(id))];
+        expandedTasksStore.setExpanded(branch, willExpand);
         const allIds = new Set(getAllTasks().map(t => t.id));
         expandedTasksStore.persist(parentTaskIds, allIds).catch(() => {});
     }
 
     return {
         get childrenMap() { return childrenMap; },
-        get subtaskIds() { return subtaskIds; },
         get consolidatedSubtaskIds() { return consolidatedSubtaskIds; },
         get parentTaskIds() { return parentTaskIds; },
         get expandedTasks() { return expandedTasksStore.all; },

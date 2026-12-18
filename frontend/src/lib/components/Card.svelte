@@ -12,7 +12,7 @@
     import { diffStatsStore } from '$lib/stores/diff-stats.svelte';
     import Card from './Card.svelte';
     import { moveTask, stopTask, resumeTask, deleteTask, commitAndDone, getQueuedTaskIds, getQueuedDeleteTaskIds, onQueueChanged } from '$lib/api';
-    import { ancestorsOf, mergeQueuedUpdate, hasInFlightDescendant, taskIsInFlight } from '$lib/utils/task-utils';
+    import { ancestorsOf, descendantIdsOf, mergeQueuedUpdate, hasInFlightDescendant, taskIsInFlight } from '$lib/utils/task-utils';
     import { commitTargetFor } from '$lib/utils/commit-target';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { memoryAlertSentences, projectMemoryLimitMB } from '$lib/utils/memory-stats';
@@ -111,21 +111,10 @@
         }));
     });
 
-    /** collectDescendantIds answers every descendant task id below a task. */
-    function collectDescendantIds(taskId: string): string[] {
-        const ids: string[] = [];
-        const directChildren = childrenMap?.get(taskId) ?? [];
-        for (const child of directChildren) {
-            ids.push(child.id);
-            ids.push(...collectDescendantIds(child.id));
-        }
-        return ids;
-    }
-
     /** toggleWithDescendants flips a task's multi-select state and every descendant with it. */
     function toggleWithDescendants(taskId: string) {
         if (!multiSelect) return;
-        const descendantIds = collectDescendantIds(taskId);
+        const descendantIds = descendantIdsOf(taskId, childrenMap ?? new Map());
         const willSelect = !multiSelect.isSelected(taskId);
         multiSelect.toggle(taskId);
         // Descendants are added or removed to match.
@@ -793,7 +782,6 @@
     class:selected={showSelected}
     class:multi-selected={multiSelect?.isSelected(task.id) ?? false}
     class:has-children={hasChildren}
-    class:is-expanded={expanded}
     class:is-subtask={inline && !!task.parent_task_id && !isOutlineRow}
     class:is-sidebar-subtask={showSubtaskBorder && !!task.parent_task_id && !isOutlineRow}
     class:is-outline-row={isOutlineRow}
@@ -1016,7 +1004,7 @@
                 <div class="subtask-group" style={`--group-color: ${group.color}`}>
                     {#each group.rows as row (row.task.id)}
                         <div class="subtask-wrapper" transition:fade={{ duration: 200 }}>
-                            <Card task={row.task} {columnId} {projectId} {childrenMap} {expandedTasks} {onToggleExpanded} {onCreateChildTask} columnColor={columnColor} inline={true} parentSelected={showSelected} {showSubtaskBorder} {onSelect} {multiSelect} {onRefreshBoard} outline={{ parentModel: row.parentModel }} />
+                            <Card task={row.task} {columnId} {projectId} {childrenMap} {onCreateChildTask} columnColor={columnColor} inline={true} parentSelected={showSelected} {showSubtaskBorder} {onSelect} {multiSelect} {onRefreshBoard} outline={{ parentModel: row.parentModel }} />
                         </div>
                     {/each}
                 </div>
@@ -1474,5 +1462,4 @@
         align-items: center;
         margin-right: 3px;
     }
-    /* Expanded state indicated by progress bar, not border */
 </style>

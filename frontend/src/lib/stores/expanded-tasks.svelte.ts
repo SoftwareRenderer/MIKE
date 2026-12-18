@@ -12,18 +12,21 @@ import { IdSet } from './id-set.svelte';
  * @knipignore The tests build their own instance.
  */
 export class ExpandedTasksStore extends IdSet {
-    toggle(taskId: string): void {
-        if (this.has(taskId)) {
-            this.delete(taskId);
-        } else {
-            this.add(taskId);
-        }
-    }
-
     /** replace makes the set exactly `next`. */
     replace(next: Set<string>): void {
         this.ids.clear();
         for (const id of next) this.ids.add(id);
+    }
+
+    /** setExpanded makes every id in `ids` expanded, or collapsed when `expanded` is false. */
+    setExpanded(ids: Iterable<string>, expanded: boolean): void {
+        for (const id of ids) {
+            if (expanded) {
+                this.ids.add(id);
+            } else {
+                this.ids.delete(id);
+            }
+        }
     }
 
     /** load starts from what this browser left: drop the stored entries whose task is gone
