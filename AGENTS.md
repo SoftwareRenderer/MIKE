@@ -288,6 +288,10 @@ The server process enforces these, so they hold for non-sandboxed projects too.
 - **Where a task runs is one column, `project.sandbox_enabled`, and it is not re-checked.** A
   sandboxed task with a missing bridge gets an error, never a host fallback. That refusal is the
   whole boundary. `DANGER_ZONE=1` permits *disabling* sandboxing; it never gates execution.
+- **The Network Allow-list confines only the task's agent container**, by a per-container guard on its
+  `connect()` calls: a guard that cannot start refuses the container, a guard that dies stops it, and
+  network isolation ignores the list entirely.
+  **`docs/sandbox-runtime.md → The Network Allow-list is enforced by one guard per container`**.
 - **Container arguments come from one package.** `pkg/sandboxruntime` owns validation and the only
   way to add a capability. **A capability is judged by its shape, never its name:** `--privileged`
   is an argument, and it is refused.
@@ -424,7 +428,7 @@ tests this file leaves out.
 | `docs/adr/README.md` | what belongs in a decision record, its shape, and the index of the records that exist |
 | `docs/configuration.md` | every env var, the flag twins, startup resolution, the archgate exceptions, the release packages |
 | `docs/docker.md` | the three build stages, the gVisor bundle and its sidecar tree, the flags and volumes a container needs, first boot, the limits an operator meets |
-| `docs/sandbox-runtime.md` | where a task runs, boot injection, the stale sweep, container environment, podman args, capabilities, mount policy, the git pointer pin, memory caps and admission, podman subprocesses |
+| `docs/sandbox-runtime.md` | where a task runs, boot injection, the stale sweep, container environment, podman args, capabilities, mount policy, the git pointer pin, memory caps and admission, network accounting, the network allow-list guard, podman subprocesses |
 | `docs/sandbox-bridge.md` | bridge connections, LSP session binding, wire IDs, payload limits, upload lifetime |
 | `docs/skills.md` | the two skill roots a task is listed from, the paths it is told to open, same-named packages |
 | `docs/confinement.md` | path jails, the no-project host jail, size and output caps, subprocess environments |

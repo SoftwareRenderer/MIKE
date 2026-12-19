@@ -11,6 +11,7 @@
     import { isAnyModalOpen } from '$lib/utils/modal-state';
     import { connectionStore } from '$lib/stores/connection.svelte';
     import { sandboxStatsStore } from '$lib/stores/sandbox-stats.svelte';
+    import { sandboxNetworkStore } from '$lib/stores/sandbox-network.svelte';
     import { diffStatsStore } from '$lib/stores/diff-stats.svelte';
     import { commitQueueStore } from '$lib/stores/commit-queue.svelte';
     import { taskEventStore } from '$lib/stores/task-events.svelte';
@@ -34,7 +35,7 @@
     import { useBoardArrowNav } from '$lib/composables/use-board-arrow-nav';
     import { createTabReturn } from '$lib/composables/use-tab-return';
     import mikeIcon from '$lib/assets/icons/mike.svg';
-    import type { Project, Task, StreamEvent, SandboxMemoryStats, DiffStatsEntry, CommitQueueStatus, Board as BoardData } from '$lib/types';
+    import type { Project, Task, StreamEvent, SandboxMemoryStats, SandboxNetworkStats, DiffStatsEntry, CommitQueueStatus, Board as BoardData } from '$lib/types';
     import CardDetail from './CardDetail.svelte';
     import { setAppStreamRef } from '$lib/stream-ref';
     import { extensionManager } from '$lib/services/extension-manager.svelte';
@@ -500,6 +501,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                     }
                 }
                 sandboxStatsStore.remove(task_id);
+                sandboxNetworkStore.remove(task_id);
                 if (appStore.selectedTask && appStore.selectedTask.id === task_id) {
                     clearTaskDetail();
                 }
@@ -528,6 +530,10 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                     // Sandbox memory stats live in their own store (keyed by
                     // task) — not in the single-slot task event store.
                     sandboxStatsStore.set(task_id, event.data as SandboxMemoryStats);
+                    return;
+                }
+                if (event.type === 'sandbox_network_stats') {
+                    sandboxNetworkStore.set(task_id, event.data as SandboxNetworkStats);
                     return;
                 }
                 const floatingId = uiStore.floatingTask?.taskId;

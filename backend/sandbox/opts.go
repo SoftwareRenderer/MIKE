@@ -19,6 +19,10 @@ import (
 type SandboxOpts struct {
 	BaseImage        string
 	NetworkIsolation bool
+	// NetworkAllowlist is the destination list; NetworkEnforce decides whether it is judged. Under
+	// NetworkIsolation neither has effect — that removes the network instead.
+	NetworkAllowlist []types.SandboxNetworkRule
+	NetworkEnforce   bool
 	MemoryLimit      int
 	ForwardPorts     []types.PortForward
 	AgentSandbox     *types.AgentSandbox // mounts and envs for agent sandbox
@@ -43,6 +47,8 @@ type SandboxOpts struct {
 func ProjectOpts(project *types.Project) SandboxOpts {
 	return SandboxOpts{
 		NetworkIsolation: project.SandboxNetworkIsolation,
+		NetworkAllowlist: project.SandboxNetworkAllowlist,
+		NetworkEnforce:   project.SandboxNetworkEnforce,
 		MemoryLimit:      project.SandboxMemoryLimit,
 		ForwardPorts:     project.ForwardPorts,
 		SkillsDir:        prompts.SkillsDir(),

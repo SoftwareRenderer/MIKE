@@ -12,18 +12,22 @@ type CreateProjectRequest struct {
 	// InitRepo asks this server to create the repository at Path with `git init`, which it does only when
 	// the folder is absent or empty. The project's deletion grant comes from that write, not from this
 	// field.
-	InitRepo                bool           `json:"init_repo,omitzero"`
-	Name                    string         `json:"name,omitempty"`
-	SandboxEnabled          bool           `json:"sandbox_enabled"`
-	SandboxNetworkIsolation *bool          `json:"sandbox_network_isolation"`
-	SandboxImage            string         `json:"sandbox_image,omitempty"`
-	SandboxDockerfilePath   string         `json:"sandbox_dockerfile_path,omitempty"`
-	SandboxBuildContext     string         `json:"sandbox_build_context,omitempty"`
-	SandboxMemoryLimit      int            `json:"sandbox_memory_limit"`
-	SandboxForwardPorts     []PortForward  `json:"sandbox_forward_ports,omitempty"`
-	SandboxMounts           []SandboxMount `json:"sandbox_mounts,omitempty"`
-	SandboxEnvs             []SandboxEnv   `json:"sandbox_envs,omitempty"`
-	SandboxCapabilities     []string       `json:"sandbox_capabilities,omitempty"`
+	InitRepo                bool          `json:"init_repo,omitzero"`
+	Name                    string        `json:"name,omitempty"`
+	SandboxEnabled          bool          `json:"sandbox_enabled"`
+	SandboxNetworkIsolation *bool         `json:"sandbox_network_isolation"`
+	SandboxImage            string        `json:"sandbox_image,omitempty"`
+	SandboxDockerfilePath   string        `json:"sandbox_dockerfile_path,omitempty"`
+	SandboxBuildContext     string        `json:"sandbox_build_context,omitempty"`
+	SandboxMemoryLimit      int           `json:"sandbox_memory_limit"`
+	SandboxForwardPorts     []PortForward `json:"sandbox_forward_ports,omitempty"`
+	// SandboxNetworkAllowlist is the destination list; SandboxNetworkEnforce decides whether it is
+	// judged. Both are stored while isolation is off; enforcement is the operator's explicit switch.
+	SandboxNetworkAllowlist []SandboxNetworkRule `json:"sandbox_network_allowlist,omitempty"`
+	SandboxNetworkEnforce   bool                 `json:"sandbox_network_enforce,omitzero"`
+	SandboxMounts           []SandboxMount       `json:"sandbox_mounts,omitempty"`
+	SandboxEnvs             []SandboxEnv         `json:"sandbox_envs,omitempty"`
+	SandboxCapabilities     []string             `json:"sandbox_capabilities,omitempty"`
 }
 
 // DeleteProjectRequest is the optional body of a project deletion. delete_data is the person's decision to
@@ -35,18 +39,22 @@ type DeleteProjectRequest struct {
 
 // UpdateProjectRequest is the request body for updating a project.
 type UpdateProjectRequest struct {
-	Name                    string         `json:"name,omitempty"`
-	SandboxEnabled          *bool          `json:"sandbox_enabled,omitzero"`
-	SandboxNetworkIsolation *bool          `json:"sandbox_network_isolation,omitzero"`
-	SandboxImage            *string        `json:"sandbox_image,omitzero"`
-	SandboxDockerfilePath   *string        `json:"sandbox_dockerfile_path,omitzero"`
-	SandboxBuildContext     *string        `json:"sandbox_build_context,omitzero"`
-	SandboxMemoryLimit      *int           `json:"sandbox_memory_limit,omitzero"`
-	SandboxForwardPorts     []PortForward  `json:"sandbox_forward_ports,omitempty"`
-	SandboxMounts           []SandboxMount `json:"sandbox_mounts,omitempty"`
-	SandboxEnvs             []SandboxEnv   `json:"sandbox_envs,omitempty"`
-	SandboxCapabilities     []string       `json:"sandbox_capabilities,omitempty"`
-	CommitAssistedBy        *bool          `json:"commit_assisted_by,omitzero"`
+	Name                    string        `json:"name,omitempty"`
+	SandboxEnabled          *bool         `json:"sandbox_enabled,omitzero"`
+	SandboxNetworkIsolation *bool         `json:"sandbox_network_isolation,omitzero"`
+	SandboxImage            *string       `json:"sandbox_image,omitzero"`
+	SandboxDockerfilePath   *string       `json:"sandbox_dockerfile_path,omitzero"`
+	SandboxBuildContext     *string       `json:"sandbox_build_context,omitzero"`
+	SandboxMemoryLimit      *int          `json:"sandbox_memory_limit,omitzero"`
+	SandboxForwardPorts     []PortForward `json:"sandbox_forward_ports,omitempty"`
+	// SandboxNetworkAllowlist is written whole: nil leaves the stored list alone, an empty list clears it.
+	SandboxNetworkAllowlist []SandboxNetworkRule `json:"sandbox_network_allowlist,omitzero"`
+	// SandboxNetworkEnforce is a switch write: nil leaves it alone, true or false sets it.
+	SandboxNetworkEnforce *bool          `json:"sandbox_network_enforce,omitzero"`
+	SandboxMounts         []SandboxMount `json:"sandbox_mounts,omitempty"`
+	SandboxEnvs           []SandboxEnv   `json:"sandbox_envs,omitempty"`
+	SandboxCapabilities   []string       `json:"sandbox_capabilities,omitempty"`
+	CommitAssistedBy      *bool          `json:"commit_assisted_by,omitzero"`
 	// CommitAssistedByLine is the project's own Assisted-by trailer line, written verbatim. The empty
 	// string takes the per-model defaults back.
 	CommitAssistedByLine *string `json:"commit_assisted_by_line,omitzero"`

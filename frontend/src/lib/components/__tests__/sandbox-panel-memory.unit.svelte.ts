@@ -45,6 +45,7 @@ function renderPanel(stats: SandboxMemoryStats | null, taskOverrides: Partial<Ta
         props: {
             task: { ...task, ...taskOverrides },
             stats,
+            netStats: null,
             onClose: () => {},
         },
     });

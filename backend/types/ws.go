@@ -29,6 +29,7 @@ const (
 	WSTypeMergeResolution    WSMessageType = "merge_resolution"
 	WSTypeBuildProgress      WSMessageType = "build_progress"
 	WSTypeSandboxStats       WSMessageType = "sandbox_stats"
+	WSTypeSandboxNetStats    WSMessageType = "sandbox_network_stats"
 	WSTypePromptProgress     WSMessageType = "prompt_progress"
 	WSTypeHint               WSMessageType = "hint"
 	WSTypeAdvisory           WSMessageType = "advisory"

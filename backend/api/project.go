@@ -442,6 +442,13 @@ func (h *ProjectHandler) createProjectFromRequest(req types.CreateProjectRequest
 		return nil, http.StatusBadRequest, err.Error()
 	}
 
+	// The allow-list is canonicalized where it is accepted; the enforcement path reads the stored
+	// value and never re-checks it.
+	networkAllowlist, err := types.NormalizeSandboxNetworkAllowlist(req.SandboxNetworkAllowlist)
+	if err != nil {
+		return nil, http.StatusBadRequest, err.Error()
+	}
+
 	// One mount of "/" or one CAP_SYS_ADMIN would undo the gVisor boundary around every
 	// task in the project, so a project is measured by the rules an extension manifest
 	// already has to meet.
@@ -497,6 +504,8 @@ func (h *ProjectHandler) createProjectFromRequest(req types.CreateProjectRequest
 		SandboxBuildContext:     contextRoot,
 		SandboxMemoryLimit:      req.SandboxMemoryLimit,
 		ForwardPorts:            forwardPorts,
+		SandboxNetworkAllowlist: networkAllowlist,
+		SandboxNetworkEnforce:   req.SandboxNetworkEnforce,
 		SandboxMounts:           req.SandboxMounts,
 		SandboxEnvs:             req.SandboxEnvs,
 		SandboxCapabilities:     req.SandboxCapabilities,
@@ -881,6 +890,15 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 		}
 		forwardPorts = normalized
 	}
+	var networkAllowlist []types.SandboxNetworkRule
+	if req.SandboxNetworkAllowlist != nil {
+		normalized, err := types.NormalizeSandboxNetworkAllowlist(req.SandboxNetworkAllowlist)
+		if err != nil {
+			httputil.JSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		networkAllowlist = normalized
+	}
 	// Validate before anything is written or any task is stopped: a refused request
 	// must leave the project as it was.
 	if req.SandboxMounts != nil || req.SandboxCapabilities != nil {
@@ -950,7 +968,8 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 	// mid-tool-call, causing "broken pipe" errors.
 	hasSandboxChange := req.SandboxEnabled != nil || req.SandboxNetworkIsolation != nil ||
 		req.SandboxImage != nil || req.SandboxDockerfilePath != nil || req.SandboxBuildContext != nil ||
-		req.SandboxMemoryLimit != nil || req.SandboxForwardPorts != nil ||
+		req.SandboxMemoryLimit != nil || req.SandboxForwardPorts != nil || req.SandboxNetworkAllowlist != nil ||
+		req.SandboxNetworkEnforce != nil ||
 		req.SandboxMounts != nil || req.SandboxEnvs != nil ||
 		req.SandboxCapabilities != nil
 
@@ -972,7 +991,7 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 		httputil.JSONError(w, http.StatusForbidden, "cannot disable sandbox isolation — set DANGER_ZONE=1 to allow")
 		return
 	}
-	if err := h.applySandboxFields(id, req, forwardPorts); err != nil {
+	if err := h.applySandboxFields(id, req, forwardPorts, networkAllowlist); err != nil {
 		httputil.Fail(w, err, "update project", "project not found")
 		return
 	}
@@ -1045,7 +1064,7 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 }
 
 // applySandboxFields writes the validated sandbox fields to the row.
-func (h *ProjectHandler) applySandboxFields(id string, req types.UpdateProjectRequest, forwardPorts []types.PortForward) error {
+func (h *ProjectHandler) applySandboxFields(id string, req types.UpdateProjectRequest, forwardPorts []types.PortForward, networkAllowlist []types.SandboxNetworkRule) error {
 	if req.SandboxEnabled != nil {
 		if updateErr := h.store.UpdateProjectSandboxEnabled(id, *req.SandboxEnabled); updateErr != nil {
 			return errs.Operation("update sandbox setting", updateErr)
@@ -1083,6 +1102,16 @@ func (h *ProjectHandler) applySandboxFields(id string, req types.UpdateProjectRe
 	if req.SandboxForwardPorts != nil {
 		if updateErr := h.store.UpdateProjectSandboxForwardPorts(id, forwardPorts); updateErr != nil {
 			return errs.Operation("update sandbox forward ports setting", updateErr)
+		}
+	}
+	if req.SandboxNetworkAllowlist != nil {
+		if updateErr := h.store.UpdateProjectSandboxNetworkAllowlist(id, networkAllowlist); updateErr != nil {
+			return errs.Operation("update sandbox network allow-list setting", updateErr)
+		}
+	}
+	if req.SandboxNetworkEnforce != nil {
+		if updateErr := h.store.UpdateProjectSandboxNetworkEnforce(id, *req.SandboxNetworkEnforce); updateErr != nil {
+			return errs.Operation("update sandbox network allow-list enforcement", updateErr)
 		}
 	}
 	if req.SandboxMounts != nil {

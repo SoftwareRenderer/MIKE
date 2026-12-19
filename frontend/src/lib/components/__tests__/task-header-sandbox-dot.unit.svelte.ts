@@ -29,6 +29,7 @@ beforeAll(() => {
 
 import TaskHeader from '$lib/components/CardDetail/TaskHeader.svelte';
 import { sandboxStatsStore } from '$lib/stores/sandbox-stats.svelte';
+import { sandboxNetworkStore } from '$lib/stores/sandbox-network.svelte';
 import type { Task, SandboxMemoryStats } from '$lib/types';
 import { t } from '$lib/i18n';
 
@@ -79,6 +80,7 @@ describe('TaskHeader sandbox memory dot', () => {
 
     afterEach(() => {
         sandboxStatsStore.remove('task-1');
+        sandboxNetworkStore.remove('task-1');
         cleanup();
     });
 
@@ -157,5 +159,32 @@ describe('TaskHeader sandbox memory dot', () => {
         const { container } = renderHeader(task({ memory_alert_ack: ack({ peak_mb: 2048 }) }));
         sandboxStatsStore.set('task-1', stats({ memory_current_mb: 10, memory_peak_mb: 2048, memory_limit_mb: 1024 }));
         await vi.waitFor(() => expect(titleOf(container)).toContain(t('task.sandboxTip.peakReachedLimit')));
+    });
+});
+
+describe('TaskHeader sandbox network tooltip', () => {
+    afterEach(() => {
+        sandboxNetworkStore.remove('task-1');
+        cleanup();
+    });
+
+    it('names the connections and the run bytes the network frame carries', async () => {
+        const { container } = renderHeader();
+        sandboxNetworkStore.set('task-1', {
+            running: true,
+            flows: [{ state: 'established', local: '10.0.2.100:5000', remote: '151.101.0.81:80', rx_bytes: 2048, tx_bytes: 512 }],
+            rx_total: 2048,
+            tx_total: 576,
+        });
+        await vi.waitFor(() => expect(titleOf(container)).toContain('1 connection'));
+        expect(titleOf(container)).toContain('\u21932.0 KB');
+        expect(titleOf(container)).toContain('\u2191576 B');
+    });
+
+    it('stays out of the tooltip until the run has networked', async () => {
+        const { container } = renderHeader();
+        sandboxNetworkStore.set('task-1', { running: true, rx_total: 0, tx_total: 0 });
+        await vi.waitFor(() => expect(titleOf(container)).toContain(t('settings.extensions.sandbox')));
+        expect(titleOf(container)).not.toContain('connection');
     });
 });

@@ -1,10 +1,12 @@
 <script lang="ts">
 
-    import type { Task, Project, SandboxMemoryStats } from '$lib/types';
+    import type { Task, Project, SandboxMemoryStats, SandboxNetworkStats } from '$lib/types';
     import { getProject } from '$lib/api';
     import Icon from '$lib/components/Icon.svelte';
     import shieldIcon from '$lib/assets/icons/shield.svg?raw';
     import { isNearMemoryLimit, isMemoryLimitReached, formatSandboxMemory, formatMemoryLimitMB, memoryAlertAction, memoryAlertSentences, projectMemoryLimitMB, taskSandboxMemoryFallback } from '$lib/utils/memory-stats';
+    import { sandboxNetworkTotals } from '$lib/utils/network-stats';
+    import { formatBytes } from '$lib/utils/format';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { formatAssignedHost } from '$lib/utils/sandbox-ports';
 import BaseModal from './BaseModal.svelte';
@@ -13,9 +15,10 @@ import { t } from '$lib/i18n';
 import { appStore } from '$lib/stores';
 import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers } from '$lib/utils/server-tool-network';
 
-    let { task, stats, onClose }: {
+    let { task, stats, netStats, onClose }: {
         task: Task;
         stats: SandboxMemoryStats | null;
+        netStats: SandboxNetworkStats | null;
         onClose: () => void;
     } = $props();
 
@@ -109,6 +112,46 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                         <div class="oom-warning" role="alert">
                             <span class="oom-warning-count">{shownStats.oom_kills}</span> {t('sandbox.oomKilled', { count: shownStats.oom_kills })}
                         </div>
+                    {/if}
+                </div>
+            {/if}
+
+            {#if netStats}
+                <div class="network-section">
+                    <div class="memory-row">
+                        <span class="memory-label">{t('sandbox.networkUsage')}</span>
+                        <span class="memory-value">{sandboxNetworkTotals(netStats)}</span>
+                    </div>
+                    {#if netStats.flows?.length}
+                        <table class="net-flows">
+                            <thead>
+                                <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
+                            </thead>
+                            <tbody>
+                                {#each netStats.flows as flow}
+                                    <tr>
+                                        <td class="net-peer">{#if flow.host}<span class="net-peer-host">{flow.host}</span> <span class="net-peer-addr">{flow.remote}</span>{:else}{flow.remote}{/if}</td>
+                                        <td>{flow.state}</td>
+                                        <td class="net-bytes">↓ {formatBytes(flow.rx_bytes)}</td>
+                                        <td class="net-bytes">↑ {formatBytes(flow.tx_bytes)}</td>
+                                    </tr>
+                                {/each}
+                            </tbody>
+                        </table>
+                    {:else}
+                        <div class="net-none">{t('sandbox.networkNone')}</div>
+                    {/if}
+                    {#if netStats.closed?.length}
+                        <div class="net-closed-title">{t('sandbox.net.closed', { count: netStats.closed.length })}</div>
+                        {#each netStats.closed as flow}
+                            <div class="net-closed-row">{#if flow.host}<span class="net-peer-host">{flow.host}</span> {/if}{flow.remote} · ↓ {formatBytes(flow.rx_bytes)} ↑ {formatBytes(flow.tx_bytes)}</div>
+                        {/each}
+                    {/if}
+                    {#if netStats.blocked?.length}
+                        <div class="net-closed-title net-blocked-title">{t('sandbox.net.blocked', { count: netStats.blocked.length })}</div>
+                        {#each netStats.blocked as blocked}
+                            <div class="net-closed-row net-blocked-row">{#if blocked.host}<span class="net-peer-host">{blocked.host}</span> {/if}{blocked.dest}{#if blocked.count > 1}<span class="net-blocked-count"> ×{blocked.count}</span>{/if}</div>
+                        {/each}
                     {/if}
                 </div>
             {/if}
@@ -210,13 +253,74 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         line-height: 1.4;
     }
 
-    .memory-section {
+    .memory-section,
+    .network-section {
         display: flex;
         flex-direction: column;
         gap: 6px;
         padding: 10px 12px;
         background: var(--color-surface-2);
         border-radius: var(--radius-md);
+    }
+
+    .net-flows {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: var(--text-xs);
+        color: var(--color-text-secondary);
+    }
+
+    .net-flows th {
+        text-align: left;
+        font-weight: normal;
+        color: var(--color-text-tertiary);
+        padding: 2px 6px 2px 0;
+    }
+
+    .net-flows td {
+        padding: 2px 6px 2px 0;
+    }
+
+    .net-peer {
+        overflow-wrap: anywhere;
+    }
+
+    /* A name the container resolved itself is the label; the address stays visible beside it —
+       the address, never the name, is what blocked rows and triage work against. */
+    .net-peer-addr {
+        opacity: 0.65;
+        font-size: 0.9em;
+    }
+
+    .net-bytes {
+        text-align: right;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .net-none {
+        font-size: var(--text-xs);
+        color: var(--color-text-tertiary);
+    }
+
+    .net-closed-title {
+        font-size: var(--text-xs);
+        color: var(--color-text-tertiary);
+        margin-top: 4px;
+    }
+
+    .net-closed-row {
+        font-size: var(--text-xs);
+        color: var(--color-text-tertiary);
+        overflow-wrap: anywhere;
+    }
+
+    .net-blocked-title {
+        color: var(--color-warning);
+    }
+
+    .net-blocked-row {
+        color: var(--color-warning);
     }
 
     .memory-row {

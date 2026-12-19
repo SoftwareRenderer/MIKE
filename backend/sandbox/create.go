@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"time"
 
 	"mike/backend/types"
 	"mike/pkg/logging"
@@ -246,6 +247,20 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 		}
 	}
 
+	// The guard supervises every networked task container: with the operator's enforce switch on it
+	// judges the stored list, and a guard that failed to start is a container that is not created,
+	// never a container that runs open. With the switch off the same guard only observes — labels,
+	// no refusals — and its failure costs labels alone, never the task.
+	if !opts.NetworkIsolation {
+		if err := sm.startNetGuard(taskID, containerName, opts.NetworkAllowlist, opts.NetworkEnforce); err != nil {
+			if opts.NetworkEnforce {
+				_, _ = sm.podmanExec("rm", "-f", containerName)
+				return nil, fmt.Errorf("network allow-list could not be enforced: %w", err)
+			}
+			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("network label supervision unavailable (%v); flows will be addressed only", err)
+		}
+	}
+
 	// The bridge needs the bound most: its child (an LSP server) inherits the pipes carrying the
 	// connection, so a dead bridge with a live server is a Wait that never returns.
 	agentCmd := podmanCommand(append(sandboxruntime.RuntimeFlagsForExistingContainer(),
@@ -273,6 +288,10 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	}
 
 	sm.active[taskID] = containerName
+	if sm.netRunID == nil {
+		sm.netRunID = map[string]int64{}
+	}
+	sm.netRunID[taskID] = time.Now().UnixNano() // must differ per run: the sampler keys its flow history on it
 	if sm.capsMB == nil {
 		sm.capsMB = map[string]int64{}
 	}

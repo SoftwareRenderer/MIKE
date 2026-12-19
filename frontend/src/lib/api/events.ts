@@ -31,6 +31,7 @@ export type AppStreamEventType =
     | 'merge_resolution'
     | 'build_progress'
     | 'sandbox_stats'
+    | 'sandbox_network_stats'
     | 'prompt_progress'
     | 'hint'
     | 'advisory'

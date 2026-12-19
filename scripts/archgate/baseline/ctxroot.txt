@@ -31,3 +31,6 @@ backend/lsp/extension_manager.go|ExtensionLSPManager.forwardServerMessages|detac
 backend/exec/push.go|mergeOrchestrator.fetchBaseBranch|detached|x1
 backend/exec/push.go|mergeOrchestrator.runPush|detached|x1
 backend/exec/draft_pr.go|mergeOrchestrator.draftPullRequest|detached|x1
+backend/sandbox/netguard.go|SandboxManager.defaultNetWarm|legacy|x1
+backend/sandbox/netguard.go|SandboxManager.defaultNetCanary|legacy|x1
+pkg/sandboxruntime/netstats.go|Runtime.containerNetID|legacy|x1

@@ -1,6 +1,8 @@
 package stream
 
 import (
+	"encoding/json"
+	"sort"
 	"sync"
 	"time"
 
@@ -13,6 +15,9 @@ const (
 	DefaultSandboxSampleInterval = 500 * time.Millisecond
 	// DefaultSandboxStatsInterval is how often a changed value is pushed to clients.
 	DefaultSandboxStatsInterval = 2 * time.Second
+	// DefaultSandboxNetworkSampleInterval is how often the host's socket table is read per container.
+	// It is slower than the memory tick: one pass costs a podman inspect and a full sock_diag dump.
+	DefaultSandboxNetworkSampleInterval = 2 * time.Second
 )
 
 // SandboxStatsSource provides live sandbox memory stats.
@@ -20,6 +25,7 @@ const (
 type SandboxStatsSource interface {
 	ActiveTaskIDs() []string
 	MemoryStats(taskID string) *types.SandboxMemoryStats
+	NetworkStats(taskID string) *types.SandboxNetworkStats
 }
 
 // TaskStatusLookup looks up a task by ID. Satisfied by *store.Store.
@@ -48,11 +54,22 @@ type SandboxStatsSampler struct {
 	broadcaster    SandboxStatsBroadcaster
 	sampleInterval time.Duration
 	sendInterval   time.Duration
+	netInterval    time.Duration
 
 	mu        sync.Mutex
 	lastSent  map[string]types.SandboxMemoryStats // taskID -> last pushed value
 	latest    map[string]types.SandboxMemoryStats // taskID -> most recent sample
 	projectOf map[string]string                   // taskID -> project, from the first sample
+
+	// The network lane accumulates what one read of the host's socket table cannot show: flows that
+	// closed between ticks, and the run's totals. netSeen holds each live flow by its 4-tuple, netClosed
+	// the last seen value of flows that vanished, both per task; netRun is the run generation those maps
+	// belong to.
+	lastNetSent map[string]types.SandboxNetworkStats
+	latestNet   map[string]types.SandboxNetworkStats
+	netSeen     map[string]map[string]types.SandboxNetworkFlow
+	netClosed   map[string]map[string]types.SandboxNetworkFlow
+	netRun      map[string]int64
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -73,24 +90,34 @@ func (s *SandboxStatsSampler) SetBudget(measure BudgetMeasure, sink func(mikeMB,
 
 // NewSandboxStatsSampler creates a sampler that reads nothing until Start. A zero interval disables that
 // ticker, so a test drives SampleOnce and publish by hand.
-func NewSandboxStatsSampler(source SandboxStatsSource, tasks TaskStatusLookup, broadcaster SandboxStatsBroadcaster, sampleInterval, sendInterval time.Duration) *SandboxStatsSampler {
+func NewSandboxStatsSampler(source SandboxStatsSource, tasks TaskStatusLookup, broadcaster SandboxStatsBroadcaster, sampleInterval, sendInterval, netInterval time.Duration) *SandboxStatsSampler {
 	return &SandboxStatsSampler{
 		source:         source,
 		tasks:          tasks,
 		broadcaster:    broadcaster,
 		sampleInterval: sampleInterval,
 		sendInterval:   sendInterval,
+		netInterval:    netInterval,
 		lastSent:       make(map[string]types.SandboxMemoryStats),
 		latest:         make(map[string]types.SandboxMemoryStats),
 		projectOf:      make(map[string]string),
+		lastNetSent:    make(map[string]types.SandboxNetworkStats),
+		latestNet:      make(map[string]types.SandboxNetworkStats),
+		netSeen:        make(map[string]map[string]types.SandboxNetworkFlow),
+		netClosed:      make(map[string]map[string]types.SandboxNetworkFlow),
+		netRun:         make(map[string]int64),
 		stopCh:         make(chan struct{}),
 	}
 }
 
-// Start launches the sampling ticker and the slower broadcast ticker.
+// Start launches the sampling tickers and the slower broadcast ticker.
 func (s *SandboxStatsSampler) Start() {
 	s.run(s.sampleInterval, s.SampleOnce)
-	s.run(s.sendInterval, s.publish)
+	s.run(s.netInterval, s.SampleNetworkOnce)
+	s.run(s.sendInterval, func() {
+		s.publish()
+		s.publishNet()
+	})
 }
 
 func (s *SandboxStatsSampler) run(every time.Duration, fn func()) {
@@ -111,7 +138,7 @@ func (s *SandboxStatsSampler) run(every time.Duration, fn func()) {
 	})
 }
 
-// Stop stops both tickers and waits for their goroutines to exit. It is safe before Start.
+// Stop stops all tickers and waits for their goroutines to exit. It is safe before Start.
 func (s *SandboxStatsSampler) Stop() {
 	s.stopOnce.Do(func() { close(s.stopCh) })
 	s.wg.Wait()
@@ -188,6 +215,128 @@ func (s *SandboxStatsSampler) Latest(taskID string) *types.SandboxMemoryStats {
 		return nil
 	}
 	return &stats
+}
+
+// closedFlowsCap bounds how many closed flows one run's history carries, keeping the frame small on a
+// container that dials a lot.
+const closedFlowsCap = 32
+
+// SampleNetworkOnce reads each live container's host flows and merges them into the run's history: a
+// flow seen last tick and missing now moves to the closed ledger with its last bytes, which is also how
+// a socket that left sock_diag (closed, or TIME_WAIT without accounting) keeps counting.
+func (s *SandboxStatsSampler) SampleNetworkOnce() {
+	for _, taskID := range s.source.ActiveTaskIDs() {
+		task, err := s.tasks.TaskByID(taskID)
+		if err != nil || task == nil {
+			continue // the project's terminal container, or a task deleted mid-sample
+		}
+		stats := s.source.NetworkStats(taskID)
+		if stats == nil || !stats.Running {
+			continue
+		}
+
+		s.mu.Lock()
+		if s.netRun[taskID] != stats.RunID {
+			s.netRun[taskID] = stats.RunID
+			s.netSeen[taskID] = nil
+			s.netClosed[taskID] = nil
+		}
+		if s.netSeen[taskID] == nil {
+			s.netSeen[taskID] = map[string]types.SandboxNetworkFlow{}
+		}
+		if s.netClosed[taskID] == nil {
+			s.netClosed[taskID] = map[string]types.SandboxNetworkFlow{}
+		}
+		current := make(map[string]types.SandboxNetworkFlow, len(stats.Flows))
+		for _, f := range stats.Flows {
+			current[f.Local+"|"+f.Remote] = f
+		}
+		for key, last := range s.netSeen[taskID] {
+			if _, live := current[key]; !live {
+				s.netClosed[taskID][key] = last
+			}
+		}
+		s.netSeen[taskID] = current
+
+		merged := types.SandboxNetworkStats{Running: true, RunID: stats.RunID, Blocked: stats.Blocked}
+		for _, f := range current {
+			merged.Flows = append(merged.Flows, f)
+			merged.RxTotal += f.RxBytes
+			merged.TxTotal += f.TxBytes
+		}
+		for _, f := range s.netClosed[taskID] {
+			merged.Closed = append(merged.Closed, f)
+			merged.RxTotal += f.RxBytes
+			merged.TxTotal += f.TxBytes
+		}
+		byAddress := func(a []types.SandboxNetworkFlow) {
+			sort.Slice(a, func(i, j int) bool {
+				if a[i].Remote != a[j].Remote {
+					return a[i].Remote < a[j].Remote
+				}
+				return a[i].Local < a[j].Local
+			})
+		}
+		byAddress(merged.Flows)
+		byAddress(merged.Closed)
+		if len(merged.Closed) > closedFlowsCap {
+			merged.Closed = merged.Closed[:closedFlowsCap]
+		}
+		s.latestNet[taskID] = merged
+		s.projectOf[taskID] = task.ProjectID
+		s.mu.Unlock()
+	}
+}
+
+// publishNet sends one sandbox_network_stats event per task whose merged value differs from what was
+// last sent. The flows list makes JSON bytes the change test; it is small and this tick is slow.
+func (s *SandboxStatsSampler) publishNet() {
+	type pendingNet struct {
+		projectID, taskID string
+		stats             *types.SandboxNetworkStats
+	}
+	var out []pendingNet
+
+	s.mu.Lock()
+	for taskID, stats := range s.latestNet {
+		if prev, sent := s.lastNetSent[taskID]; sent {
+			if a, err := json.Marshal(prev); err == nil {
+				if b, err := json.Marshal(stats); err == nil && string(a) == string(b) {
+					continue
+				}
+			}
+		}
+		s.lastNetSent[taskID] = stats
+		snapshot := stats
+		out = append(out, pendingNet{projectID: s.projectOf[taskID], taskID: taskID, stats: &snapshot})
+	}
+	s.mu.Unlock()
+
+	for _, p := range out {
+		s.broadcaster.SendTaskEvent(p.projectID, p.taskID, types.StreamEvent{
+			Type: types.WSTypeSandboxNetStats,
+			Data: p.stats,
+		})
+	}
+}
+
+// LatestNetwork returns the most recent merged network sample for a task, or nil when it was never
+// sampled. Like the memory sample, it persists while the task is idle.
+func (s *SandboxStatsSampler) LatestNetwork(taskID string) *types.SandboxNetworkStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stats, ok := s.latestNet[taskID]
+	if !ok {
+		return nil
+	}
+	return &stats
+}
+
+// LatestNetworkStatsProvider returns the function AppStreamManager.SetSandboxNetworkStatsProvider takes.
+func (s *SandboxStatsSampler) LatestNetworkStatsProvider() func(projectID, taskID string) *types.SandboxNetworkStats {
+	return func(projectID, taskID string) *types.SandboxNetworkStats {
+		return s.LatestNetwork(taskID)
+	}
 }
 
 // LatestStatsProvider returns the function AppStreamManager.SetSandboxStatsProvider takes, so a client

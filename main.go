@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 	"mike/backend/store"
 	"mike/backend/tls"
 	"mike/pkg/logging"
+	"mike/pkg/netguard"
 )
 
 func main() {
@@ -41,7 +43,17 @@ func main() {
 	fileSizeLimitMB := flag.Int64("file-size-limit-mb", 0, "Largest file this server moves, in megabytes: an upload, a picture read, an extension's byte read, a committed archive (default: $MIKE_FILE_SIZE_LIMIT_MB or 20)")
 	providersFile := flag.String("providers-file", "", "Operator-supplied provider list that freezes the provider settings: its providers are the only ones a run may dial, and their keys come from the environment variables the file names (default: $MIKE_PROVIDERS_FILE or <data-dir>/providers.json; only its absence there leaves the settings open)")
 	resetFlag := flag.Bool("reset-passkeys", false, "Delete every registered passkey and every active session, then exit. For a device that is lost or a passkey that is gone; the server does not start.")
+	netguardMode := flag.Bool("netguard", false, "internal: supervise one container's network process; started by the server, not by hand")
+	netguardPID := flag.Int("netguard-pid", 0, "internal: pid of the container's network process")
+	netguardPolicy := flag.String("netguard-policy", "", "internal: path of the compiled allow-list file")
+	netguardLog := flag.String("netguard-log", "", "internal: path of the refusal log")
 	flag.Parse()
+
+	// The internal mode runs before configuration: its whole instruction set is its arguments, and
+	// it must not touch the data directory, the certificates, or the listener (docs/sandbox-runtime.md).
+	if *netguardMode {
+		os.Exit(runNetGuard(*netguardPID, *netguardPolicy, *netguardLog, os.Getenv("MIKE_NETGUARD_DEBUG") != ""))
+	}
 
 	cfg, err := startup.Resolve(startup.Flags{
 		Port:            *port,
@@ -245,6 +257,26 @@ func stampCommitIdentity(lookup func(string) string) {
 
 func openTraceFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+}
+
+// runNetGuard answers the internal `mike --netguard` mode: the supervisor of one container's
+// network process. The sandbox manager starts it, watches it, and stops the container if it dies
+// while still supposed to be watching (docs/sandbox-runtime.md).
+func runNetGuard(pid int, policyPath, logPath string, debug bool) int {
+	if pid <= 0 || policyPath == "" || logPath == "" {
+		fmt.Fprintln(os.Stderr, "--netguard requires --netguard-pid, --netguard-policy and --netguard-log")
+		return 2
+	}
+	policy, err := netguard.LoadPolicy(policyPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := netguard.Watch(pid, policy, logPath, nil, debug); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
 }
 
 // resetPasskeys answers `mike --reset-passkeys`: clear every credential and every session, report the

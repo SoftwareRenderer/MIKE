@@ -225,6 +225,45 @@ func TestProjectSandboxColumnsRoundTrip(t *testing.T) {
 			},
 		},
 		{
+			name: "sandbox_network_allowlist",
+			bare: func(t *testing.T, p *types.Project) {
+				if len(p.SandboxNetworkAllowlist) != 0 {
+					t.Errorf("SandboxNetworkAllowlist = %v on a project created without one", p.SandboxNetworkAllowlist)
+				}
+			},
+			seed: func(p *types.Project) {
+				p.SandboxNetworkAllowlist = []types.SandboxNetworkRule{"example.com", "10.0.0.0/8"}
+			},
+			want: func(t *testing.T, p *types.Project) {
+				if len(p.SandboxNetworkAllowlist) != 2 || p.SandboxNetworkAllowlist[0] != "example.com" || p.SandboxNetworkAllowlist[1] != "10.0.0.0/8" {
+					t.Errorf("SandboxNetworkAllowlist = %v, want the seeded pair", p.SandboxNetworkAllowlist)
+				}
+			},
+			writes: []struct {
+				apply func(*Store) error
+				want  func(*testing.T, *types.Project)
+			}{
+				{
+					apply: func(s *Store) error {
+						return s.UpdateProjectSandboxNetworkAllowlist("proj-col", []types.SandboxNetworkRule{"api.example.com:443"})
+					},
+					want: func(t *testing.T, p *types.Project) {
+						if len(p.SandboxNetworkAllowlist) != 1 || p.SandboxNetworkAllowlist[0] != "api.example.com:443" {
+							t.Errorf("SandboxNetworkAllowlist = %v, want the single rule the write stored", p.SandboxNetworkAllowlist)
+						}
+					},
+				},
+				{
+					apply: func(s *Store) error { return s.UpdateProjectSandboxNetworkAllowlist("proj-col", nil) },
+					want: func(t *testing.T, p *types.Project) {
+						if len(p.SandboxNetworkAllowlist) != 0 {
+							t.Errorf("SandboxNetworkAllowlist = %v after the clear, want none", p.SandboxNetworkAllowlist)
+						}
+					},
+				},
+			},
+		},
+		{
 			name: "sandbox_mounts",
 			bare: func(t *testing.T, p *types.Project) {
 				if len(p.SandboxMounts) != 0 {

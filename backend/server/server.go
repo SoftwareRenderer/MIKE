@@ -519,10 +519,12 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	sandbox.SweepScratch()
 	defer s.reg(stageImageBuilds, "image builds", sandbox.CancelBuilds)()
 	defer s.reg(stageSandboxContainers, "sandbox containers", s.sandboxMgr.Cleanup)()
-	// Emits a sandbox_stats task event only when usage changes.
+	// Emits a sandbox_stats task event only when usage changes, and a sandbox_network_stats event when
+	// a task's flow table or run totals change.
 	s.sandboxStatsSampler = stream.NewSandboxStatsSampler(s.sandboxMgr, store, s.appStreamMgr,
-		stream.DefaultSandboxSampleInterval, stream.DefaultSandboxStatsInterval)
+		stream.DefaultSandboxSampleInterval, stream.DefaultSandboxStatsInterval, stream.DefaultSandboxNetworkSampleInterval)
 	s.appStreamMgr.SetSandboxStatsProvider(s.sandboxStatsSampler.LatestStatsProvider())
+	s.appStreamMgr.SetSandboxNetworkStatsProvider(s.sandboxStatsSampler.LatestNetworkStatsProvider())
 	s.sandboxStatsSampler.Start()
 	defer s.reg(stageSandboxStatsSampler, "sandbox stats sampler", s.sandboxStatsSampler.Stop)()
 	// The sampler only sees a live container; this sink is what outlives it.

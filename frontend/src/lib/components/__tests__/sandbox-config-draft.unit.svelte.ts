@@ -208,6 +208,87 @@ describe('the sandbox draft', () => {
         });
     });
 
+    describe('network allow-list', () => {
+        it('writes the enforce switch only when the person moves it, never from the list alone', () => {
+            const row = storedRow({ sandbox_network_allowlist: ['example.com'] });
+            const draft = draftOf(row);
+
+            // A staged list without the switch is not a change, and neither is the stored switch.
+            expect(projectChanges(row, draft.snapshot()).changes).toEqual({});
+            draft.networkEnforce = true;
+            expect(projectChanges(row, draft.snapshot()).changes).toEqual({ sandbox_network_enforce: true });
+            draft.networkEnforce = false;
+            expect(projectChanges(row, draft.snapshot()).changes).toEqual({});
+        });
+
+        it('refuses the shapes the editor knows are wrong, and accepts a bare IPv6', () => {
+            const draft = draftOf(storedRow({ sandbox_network_allowlist: [] }));
+
+            draft.newNetworkRule = '   ';
+            draft.addNetworkRule();
+            expect(draft.networkRuleError).toBe(t('sandbox.netRuleEmpty'));
+
+            draft.newNetworkRule = '*';
+            draft.addNetworkRule();
+            expect(draft.networkRuleError).toBe(t('sandbox.netRuleStar'));
+
+            draft.newNetworkRule = 'a b.com';
+            draft.addNetworkRule();
+            expect(draft.networkRuleError).toBe(t('sandbox.netRuleSpaces'));
+
+            draft.newNetworkRule = 'example.com:http';
+            draft.addNetworkRule();
+            expect(draft.networkRuleError).toBe(t('sandbox.netRulePort'));
+
+            draft.newNetworkRule = '2001:db8::1';
+            draft.addNetworkRule();
+            expect(draft.networkRuleError).toBe('');
+            expect(draft.networkAllowlist).toEqual(['2001:db8::1']);
+        });
+
+        it('folds the typed case and refuses a second entry naming the same address', () => {
+            const draft = draftOf(storedRow({ sandbox_network_allowlist: ['Example.COM'] }));
+
+            draft.newNetworkRule = ' example.com ';
+            draft.addNetworkRule();
+            expect(draft.networkRuleError).toBe(t('sandbox.netRuleDuplicate'));
+            expect(draft.networkAllowlist).toEqual(['Example.COM']);
+        });
+
+        it('edits a row in place rather than appending a second one', () => {
+            const draft = draftOf(storedRow({ sandbox_network_allowlist: ['old.example.com'] }));
+
+            draft.editNetworkRule(0);
+            expect(draft.newNetworkRule).toBe('old.example.com');
+            draft.newNetworkRule = 'api.example.com:443';
+            draft.addNetworkRule();
+
+            expect(draft.networkAllowlist).toEqual(['api.example.com:443']);
+            expect(draft.editingRuleIndex).toBeNull();
+        });
+
+        it('writes the list into the PUT only when it changed, and writes the cleared list when emptied', () => {
+            const row = storedRow({ sandbox_network_allowlist: ['example.com'] });
+            const draft = draftOf(row);
+
+            expect(projectChanges(row, draft.snapshot()).changes.sandbox_network_allowlist).toBeUndefined();
+
+            draft.removeNetworkRule(0);
+            expect(projectChanges(row, draft.snapshot()).changes.sandbox_network_allowlist).toEqual([]);
+
+            draft.newNetworkRule = '10.0.0.0/8';
+            draft.addNetworkRule();
+            expect(projectChanges(row, draft.snapshot()).changes.sandbox_network_allowlist).toEqual(['10.0.0.0/8']);
+        });
+
+        it('counts an unadded rule as a row a save would drop', () => {
+            const draft = draftOf(storedRow({ sandbox_network_allowlist: [] }));
+            expect(draft.hasPendingRow).toBe(false);
+            draft.newNetworkRule = 'example.com';
+            expect(draft.hasPendingRow).toBe(true);
+        });
+    });
+
     describe('capabilities', () => {
         it('adds a name whatever case it was typed in, once', () => {
             const draft = draftOf(storedRow({ sandbox_capabilities: [] }));

@@ -8,6 +8,8 @@ package sandbox
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +63,21 @@ type SandboxManager struct {
 	clients       map[string]*bridge.Client  // taskID -> agent client (cached)
 	livenessCache map[string]time.Time       // taskID -> last time running was confirmed
 	mem           sandboxruntime.MemoryUsage // taskID -> container memory, via containerName
+	// net reads each live container's host-side flows; netRunID is the run generation, so the sampler
+	// zeroes its per-run history when a container is recreated under the same task ID.
+	net      sandboxruntime.NetUsage
+	netRunID map[string]int64
+	// netGuards is one supervisor child per restricted container, keyed by task.
+	netGuards map[string]*netGuardProc
+	// netTracker is the concrete tracker behind net, kept for the pasta lookup the guard needs.
+	netTracker *sandboxruntime.NetTracker
+	// exePath is this server's own binary: netguard is a mode of it. pastaFinder and guardStart are
+	// the test seams of startNetGuard.
+	exePath    string
+	pastaList  func(containerName string) []int
+	guardStart func(exe string, pid int, policyPath, logPath string) (*exec.Cmd, error)
+	netWarm    func(containerName string) error
+	netCanary  func(containerName, logPath string) error
 	// capsMB is each live container's limit in MB as it was created, or 0 when it is unlimited. It is
 	// recorded here because the project's configured limit can change while the container is running.
 	capsMB map[string]int64
@@ -80,6 +97,8 @@ type SandboxManager struct {
 // NewSandboxManager builds a manager and asks the shared probe whether this host runs gVisor.
 func NewSandboxManager(boot sandboxruntime.Boot) *SandboxManager {
 	rt := sandboxruntime.NewRuntimeWithBoot(boot)
+	netTracker := sandboxruntime.NewNetTracker(rt)
+	exe, _ := os.Executable()
 	sm := &SandboxManager{
 		rt:            rt,
 		active:        make(map[string]string),
@@ -88,8 +107,16 @@ func NewSandboxManager(boot sandboxruntime.Boot) *SandboxManager {
 		clients:       make(map[string]*bridge.Client),
 		livenessCache: make(map[string]time.Time),
 		mem:           sandboxruntime.NewMemoryTracker(rt),
+		net:           netTracker,
+		netTracker:    netTracker,
+		netRunID:      make(map[string]int64),
 		imageOps:      make(map[string]*imageOp),
 	}
+	sm.exePath = exe
+	sm.pastaList = netTracker.ContainerPastaPIDs
+	sm.guardStart = defaultGuardStart
+	sm.netWarm = sm.defaultNetWarm
+	sm.netCanary = sm.defaultNetCanary
 	sm.available = sm.checkAvailable()
 	sm.gvisorVersion = sm.rt.RunscVersion()
 	if sm.available {

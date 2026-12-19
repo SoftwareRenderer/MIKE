@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS projects (
     sandbox_mounts           TEXT DEFAULT NULL,
     sandbox_envs             TEXT DEFAULT NULL,
     sandbox_capabilities     TEXT DEFAULT NULL,
+    sandbox_network_allowlist TEXT DEFAULT NULL,
+    sandbox_network_enforce  INTEGER NOT NULL DEFAULT 0,
     commit_assisted_by       INTEGER NOT NULL DEFAULT 0,
     commit_assisted_by_line  TEXT DEFAULT NULL,
     mcp_server_ids           TEXT DEFAULT NULL,

@@ -2,6 +2,7 @@ import { getBoard, getProject, updateProject, buildSandboxImageStream, watchSand
 import { t } from '$lib/i18n';
 import type { AssignedPort, PortForward, Project, SandboxEnv, SandboxMount, Task } from '$lib/types';
 import { bindForInput, normalizeBind, portRowError } from '$lib/utils/sandbox-ports';
+import { networkRuleRowError } from '$lib/utils/network-stats';
 import { capSuggestionsFor, capabilitiesToAdd, normalizeCapability } from './capabilities';
 import { dockerfileSourceChanges, draftFromProject, type ImageSource, type SandboxDraft } from './drafts';
 
@@ -34,12 +35,15 @@ export class SandboxDraftOwner {
     buildContext = $state('');
     imageSource = $state<ImageSource>('image');
     forwardPorts = $state<PortForward[]>([]);
+    networkAllowlist = $state<string[]>([]);
+    networkEnforce = $state(false);
     mounts = $state<SandboxMount[]>([]);
     envs = $state<SandboxEnv[]>([]);
     capabilities = $state<string[]>([]);
 
     // ── Which sections are open ──────────────────────────────────────────────
     portsExpanded = $state(false);
+    allowlistExpanded = $state(false);
     mountsExpanded = $state(false);
     envsExpanded = $state(false);
     capsExpanded = $state(false);
@@ -49,6 +53,9 @@ export class SandboxDraftOwner {
     newContainerPort = $state('');
     newHostIP = $state('');
     portError = $state('');
+    editingRuleIndex = $state<number | null>(null);
+    newNetworkRule = $state('');
+    networkRuleError = $state('');
     editingMountIndex = $state<number | null>(null);
     newMountHostPath = $state('');
     newMountContainerPath = $state('');
@@ -109,10 +116,13 @@ export class SandboxDraftOwner {
         this.buildContext = draft.buildContext;
         this.imageSource = draft.imageSource;
         this.forwardPorts = draft.forwardPorts;
+        this.networkAllowlist = draft.networkAllowlist;
+        this.networkEnforce = draft.networkEnforce;
         this.mounts = draft.mounts;
         this.envs = draft.envs;
         this.capabilities = draft.capabilities;
         this.portsExpanded = !!project.forward_ports && project.forward_ports.length > 0;
+        this.allowlistExpanded = !!project.sandbox_network_allowlist && project.sandbox_network_allowlist.length > 0;
         this.mountsExpanded = !!project.sandbox_mounts && project.sandbox_mounts.length > 0;
         this.envsExpanded = !!project.sandbox_envs && project.sandbox_envs.length > 0;
         this.capsExpanded = !!project.sandbox_capabilities && project.sandbox_capabilities.length > 0;
@@ -136,6 +146,8 @@ export class SandboxDraftOwner {
             buildContext: this.buildContext,
             imageSource: this.imageSource,
             forwardPorts: this.forwardPorts,
+            networkAllowlist: this.networkAllowlist,
+            networkEnforce: this.networkEnforce,
             mounts: this.mounts,
             envs: this.envs,
             capabilities: this.capabilities,
@@ -190,6 +202,8 @@ export class SandboxDraftOwner {
 
     get hasPendingPort(): boolean { return String(this.newContainerPort).trim() !== ''; }
 
+    get hasPendingRule(): boolean { return this.newNetworkRule.trim() !== ''; }
+
     get hasPendingMount(): boolean {
         return this.newMountHostPath.trim() !== '' || this.newMountContainerPath.trim() !== '';
     }
@@ -198,7 +212,7 @@ export class SandboxDraftOwner {
 
     /** Anything typed but not added, which a save would silently drop. */
     get hasPendingRow(): boolean {
-        return this.hasPendingPort || this.hasPendingMount || this.hasPendingEnv;
+        return this.hasPendingPort || this.hasPendingMount || this.hasPendingEnv || this.hasPendingRule;
     }
 
     // ── Forwarded ports ──────────────────────────────────────────────────────
@@ -269,6 +283,46 @@ export class SandboxDraftOwner {
 
     removePortForward(index: number): void {
         this.forwardPorts = this.forwardPorts.filter((_, i) => i !== index);
+    }
+
+    // ── Network allow-list ───────────────────────────────────────────────
+
+    editNetworkRule(index: number): void {
+        this.editingRuleIndex = index;
+        this.newNetworkRule = this.networkAllowlist[index];
+        this.networkRuleError = '';
+    }
+
+    cancelRuleEdit(): void {
+        this.editingRuleIndex = null;
+        this.newNetworkRule = '';
+        this.networkRuleError = '';
+    }
+
+    /**
+     * The shape check here is a courtesy: the server canonicalizes each entry again on save and
+     * refuses what it cannot use, and the container reads only the stored value.
+     */
+    addNetworkRule(): void {
+        this.networkRuleError = '';
+        this.saveWarning = '';
+        const rule = this.newNetworkRule.trim().toLowerCase();
+        const message = networkRuleRowError(rule);
+        if (message) {
+            this.networkRuleError = message;
+            return;
+        }
+        if (this.editingRuleIndex === null && this.networkAllowlist.some((r) => r.toLowerCase() === rule)) {
+            this.networkRuleError = t('sandbox.netRuleDuplicate');
+            return;
+        }
+        this.networkAllowlist = putRow(this.networkAllowlist, this.editingRuleIndex, rule);
+        this.editingRuleIndex = null;
+        this.newNetworkRule = '';
+    }
+
+    removeNetworkRule(index: number): void {
+        this.networkAllowlist = this.networkAllowlist.filter((_, i) => i !== index);
     }
 
     // ── Bind mounts ──────────────────────────────────────────────────────────

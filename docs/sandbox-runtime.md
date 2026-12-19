@@ -624,3 +624,90 @@ This section is the mechanism.
   configured that low is answered by the container's exit, and `TestMemoryLimitEnforced` holds the floor.
 - Tests: `TestMemoryLimitEnforced` (asserts the process-dies-not-the-sandbox behaviour at 128 MB),
   `backend/sandbox/memory_peak_test.go`.
+
+## A container's network record, and what the user is told
+
+- **The gVisor guest answers no `NETLINK_SOCK_DIAG`**, so per-flow bytes come from the host. gVisor's
+  hostinet mode and pasta both make every relayed flow a real host socket.
+  `pkg/sandboxruntime/netstats.go` enumerates the host table with `netlink.SocketDiagTCPInfo` (v4 and
+  v6) and keeps the ones whose socket inode is owned by the container.
+- **Attribution is by ownership, never by address**: a container owns a socket when its sandbox pid
+  (or a descendant) or its pasta holds the fd, and the container's pasta is the `pasta`/`pasta.avx2`
+  process whose cmdline names the container's SandboxKey. The `netlink` library reports these ports in
+  host byte order; nothing is swapped.
+- **The sampler is the memory sampler's second clock** (`backend/stream/sandbox_stats.go`,
+  `DefaultSandboxNetworkSampleInterval`). A flow that vanishes from `sock_diag` banks its last counters
+  as closed, run totals merge live and closed, and the per-container history is keyed on the run token
+  `Create` stamps (`netRunID`), so a restarted container starts at zero. The frame is
+  `sandbox_network_stats`; a subscriber gets the latest frame beside the memory one.
+- **No data, no section.** A host whose `sock_diag` or `/proc` read answers nothing shows an empty
+  network panel; a zero is never emitted for a flow nobody measured.
+- Tests: `pkg/sandboxruntime/netstats_test.go` (two containers, one host table — the attribution case),
+  `backend/sandbox/network_test.go`, `backend/stream/sandbox_stats_test.go`. Gate:
+  `go test ./pkg/sandboxruntime/ ./backend/stream/ ./backend/sandbox/`.
+
+## The Network Allow-list is enforced by one guard per container
+
+- **One column, one container, one guard.** `project.sandbox_network_allowlist` stores rule strings,
+  and `project.sandbox_network_enforce` is the operator's switch deciding whether that list judges
+  the container. Off — the default — the stored entries stage what would be allowed and the guard
+  only observes; on, the list is enforced and a supervision failure refuses the container.
+  Validation and normalization are `types.NormalizeSandboxNetworkAllowlist`: hostnames, one leftmost
+  wildcard, addresses, CIDRs, optional port or range. Refused: a lone `*`, loopback, unspecified,
+  multicast, link-local, and pasta's own gateway and resolver addresses or any network swallowing
+  them. The guard watches only the task's agent container — contributed tools, MCP calls and image
+  builds run outside it. With network isolation on, `--network none` is the whole story and the
+  allow-list is neither shown nor enforced.
+- **The guard is this binary in `--netguard` mode**, started by `Create` before the agent runs. It
+  ptrace-attaches the container's pasta and judges every `connect()` at its entry stop. It denies by
+  spoiling the fd argument so the call returns `EBADF` before the SYN leaves the host. Denials land as
+  JSON lines in the guard's log, which `BlockedAttempts` folds per destination and the stats lane
+  carries to the panel. `pkg/netguard` owns policy and watch; `backend/sandbox/netguard.go` owns the
+  child's lifecycle. The child gets no environment.
+- **pasta's first-ever relayed TCP flow is invisible to a tracer that attaches afterwards**, and the
+  blindness persists. So the manager warms pasta — a guest dial to the mapped gateway address on port
+  9, tried with bash, python3, or nc — before the attach, and dials again after it: the canary. No
+  verdict for the probe in the guard's log within four seconds is a container that is not created.
+  The probe is recognised by port 9, never by an address (the mapped gateway reads back as the host's
+  own address), and MIKE's own probe never reads back as an operator-visible refusal. Both proofs run
+  only under enforcement; observing has no verdict to prove and skips them.
+- **The watch is one OS thread, and its `wait4` must be the tracee's only consumer.** Three host-measured
+  rules, each of which breaks the same way when violated: `ESRCH` against a tracee every other view
+  shows stopped and ours. `Watch` pins itself with `runtime.LockOSThread`: the stop and the resume
+  request that must follow it are judged against the relationship of one tracer thread to the tracee,
+  and a goroutine that migrated between the two hangs or loses the tracee. `wait4` runs as a short
+  `WNOHANG` poll, and the guard owns `SIGCHLD` (ignored): Go's runtime child reaper waits
+  `wait4(-1, __WALL)`, and a tracer's tracees answer to such a wait — it steals their stops. A stop
+  already pending at attach is drained and its signal suppressed, because pasta quits the whole
+  process on a SIGHUP or SIGTERM. The attach recipe itself (SEIZE with the options as its fourth
+  argument, the `PTRACE_LISTEN` trap, the singlestep parity bootstrap) is held in the header comment
+  of `pkg/netguard/watch.go`.
+- **The guard also runs unenforced, observing.** With the enforce switch off the file is
+  `{"observe":true}` whatever the stored list says — staged entries are neither resolved nor sent —
+  the guard denies nothing and its only product is the labels below. A guard that fails to start
+  or dies in observe mode is logged and costs labels, never a stopped container — fail-closed
+  stays exactly where enforcement lives. An observing policy that also carries rules is refused
+  at load: a file claiming to enforce nothing beside an allow-list is a writer bug, not input.
+- **Flow and blocked labels are the container's own DNS answers, never a guess.** pasta carries the
+  container's resolver traffic through the host. The response frame holds both the asked name and
+  the answered addresses, and it leaves pasta by `writev` — readable at the syscall's entry stop.
+  `captureWritev` gathers the iovecs there and `dns.go` parses ethernet/IP/UDP/DNS strictly
+  (guest bytes: bounded walks, compression-pointer hop limits, refusal of fragments, truncation and
+  extension headers). The lines land in the same guard log as the denials; `DNSLabels` turns them
+  into a per-run address→name table, and the stats lane sets `host` on flows and blocked rows. A name
+  is display only — verdicts, folding and matching stay on the address. A destination that never
+  went through the resolver (a literal address, or encrypted DNS) keeps its address as its label;
+  there are no reverse lookups anywhere.
+- **Fail closed in both directions — where enforcement lives**: with the switch on, a guard that
+  cannot start refuses the create, and a guard that dies while its container is expected to run
+  stops that container. The task pays for the host's malfunction, with the reason in the log. With
+  the switch off the same failures cost labels alone.
+- **DNS and loopback pass unmetered by policy**: pasta's own resolver traffic must work or no name
+  resolves, so port 53 and loopback destinations are infrastructure, not allow-list entries.
+- Tests: `pkg/netguard/policy_test.go` covers observe refusal and allow-all; `pkg/netguard/dns_test.go`
+  the captured wire frames, malformed sets, and 4000 random bytes that must not panic.
+  `backend/sandbox/netguard_test.go` holds policy build, canary refusal, probe folding and stop
+  sweep. `backend/sandbox/netguard_e2e_test.go` runs two real sandboxed containers: one refusing a
+  TEST-NET destination off an enforced list (and hiding MIKE's own probe), one under observe supervision
+  arriving labeled with the name the guest resolved. Both skip when the sandbox or a yama
+  `ptrace_scope` above 0 cannot run them. Gate: `go test ./pkg/netguard/ ./backend/sandbox/`.

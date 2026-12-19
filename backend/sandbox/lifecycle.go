@@ -29,6 +29,7 @@ func (sm *SandboxManager) Stop(taskID string) error {
 	if ok {
 		delete(sm.active, taskID)
 		delete(sm.capsMB, taskID)
+		delete(sm.netRunID, taskID)
 	}
 	client := sm.clients[taskID]
 	if client != nil {
@@ -42,6 +43,7 @@ func (sm *SandboxManager) Stop(taskID string) error {
 	sm.mu.Unlock()
 	if ok {
 		sm.recordFinalPeak(taskID, containerName)
+		sm.stopNetGuard(taskID, containerName)
 	}
 
 	// The bridge client is closed first: it holds the pipes the bridge reads.

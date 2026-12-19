@@ -106,6 +106,14 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
 - **Outbound** frames are sent as flat maps built where they're broadcast, with no shared envelope struct in
   Go. A `task_event` carries `task_id`/`event` beside `data`, so the client reads `msg.task_id`, **not**
   `msg.data.task_id`.
+- `sandbox_network_stats` is one of those frames: `flows` and `closed` carry host-side relay sockets
+  (`local`, `remote`, `state`, `rx_bytes`, `tx_bytes` — host `sock_diag` reads them, never the guest),
+  `blocked` carries folded guard refusals, and `run_id` resets per container run. A `host` beside a
+  flow or a refusal is the name the container's own resolver answered that address with — display
+  text only, absent when no DNS exchange was seen; the client shows it beside the address, which
+  stays the row's identity. The client keys a flow
+  by its `local`+`remote`, never by array index, and a container nobody measured emits no frame at all.
+  `docs/sandbox-runtime.md → A container's network record` owns the measurement.
 - `subscribe_task` carries `no_rows`: this connection holds no conversation rows of its own, so the task's
   replay buffer is kept whole for it. `docs/reconnection.md → The Replay Buffer` owns that
   rule and what clears the claim.

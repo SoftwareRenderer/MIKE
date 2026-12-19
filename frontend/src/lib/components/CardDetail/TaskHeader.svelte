@@ -9,6 +9,8 @@
     import type { Task } from '$lib/types';
     import { appStore } from '$lib/stores';
     import { sandboxStatsStore } from '$lib/stores/sandbox-stats.svelte';
+    import { sandboxNetworkStore } from '$lib/stores/sandbox-network.svelte';
+    import { sandboxNetworkSummary } from '$lib/utils/network-stats';
     import { isNearMemoryLimit, isMemoryLimitReached, memoryAlertSentences, projectMemoryLimitMB, taskMemoryStats } from '$lib/utils/memory-stats';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { openTerminalTitle, handleLinkClick, handleLinkKeydown } from '$lib/utils/keyboard';
@@ -51,6 +53,7 @@
     const project = $derived(appStore.projects.find(p => p.id === task.project_id));
     const limitMB = $derived(projectMemoryLimitMB(project));
     const stats = $derived(taskMemoryStats(task, limitMB, sandboxStatsStore.get(task.id)));
+    const netStats = $derived(sandboxNetworkStore.get(task.id));
     const memory = useMemoryAlert(() => task, () => limitMB);
     const memAlert = $derived(memory.alert);
     // Red means act or dismiss; orange is live pressure, which ends with the number.
@@ -64,6 +67,8 @@
                 ? ` · ${stats.memory_current_mb} / ${stats.memory_limit_mb} MB`
                 : ` · ${stats.memory_current_mb} MB`;
         }
+        const net = sandboxNetworkSummary(netStats);
+        if (net) title += net;
         if (memAlert) {
             title += memoryAlertSentences(memAlert.alert).map(s => ` · ${s}`).join('');
         } else if (isMemoryLimitReached(stats)) {
@@ -274,7 +279,7 @@
 </div>
 
 {#if showSandboxPanel}
-    <SandboxPanel {task} {stats} onClose={() => { showSandboxPanel = false; }} />
+    <SandboxPanel {task} {stats} netStats={netStats} onClose={() => { showSandboxPanel = false; }} />
 {/if}
 
 {#if pathTip}
