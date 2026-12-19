@@ -445,6 +445,7 @@ export interface Provider {
     name?: string;             // agent provider name (from manifest); empty for LLM providers
     display_name?: string;    // only populated for agent providers (from manifest); LLM display names are derived from URL
     kind?: 'llm' | 'agent';    // "llm" (default) or "agent"
+    interface?: ProviderInterface; // the wire requests are written in; absent is the OpenAI-compatible one
     url: string;
     api_key?: string;          // masked ("••••••••••") when read from config, full value when sent
     models: ProviderModel[];
@@ -458,6 +459,19 @@ export interface Provider {
     cache_write_price?: number; // USD per 1M cache-write tokens (overrides input_price when set)
     power_consumption_w?: number;        // Watts
     electricity_cost_per_kwh?: number;   // USD per kWh
+}
+
+/** ProviderInterface is the wire a provider's requests are written in. An absent field is the
+ *  OpenAI-compatible one. */
+export type ProviderInterface = 'openai' | 'anthropic';
+
+/** providerInterfaceOptions lists the wires a provider may be dialled on. A function, not a const array:
+ *  its labels come from the locale. */
+export function providerInterfaceOptions(): Array<{ value: ProviderInterface; label: string }> {
+    return [
+        { value: 'openai', label: t('settings.provider.interfaceOpenAI') },
+        { value: 'anthropic', label: t('settings.provider.interfaceAnthropic') },
+    ];
 }
 
 /** AGENT_URL_PREFIX is the URL prefix an agent provider is reached through, e.g. 'agent://pi'. */

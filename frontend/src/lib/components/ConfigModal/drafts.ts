@@ -4,7 +4,7 @@
  * edits one row.
  */
 
-import type { ProviderSampling } from '$lib/types';
+import type { ProviderSampling, ProviderInterface } from '$lib/types';
 
 /** One model's sampler overrides as Settings edits them: a blank field is null and is never sent. */
 interface ModelSamplingDraft {
@@ -82,6 +82,8 @@ export interface ProviderDraft {
     name: string; // agent provider name (manifest-derived); empty for LLM providers
     display_name?: string; // only agent providers carry a manifest-derived display name
     kind: 'llm' | 'agent';
+    /** The wire this provider's requests are written in; a new card starts on the OpenAI-compatible one. */
+    interface: ProviderInterface;
     url: string;
     api_key: string; // full value when editing, masked ("••••••••••") when loaded from config
     agent_config_dir?: string;

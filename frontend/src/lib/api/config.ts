@@ -1,4 +1,4 @@
-import type { Config } from '../types';
+import type { Config, ProviderInterface } from '../types';
 import { API_BASE, apiFetch, apiError, MASKED_SECRET } from './helpers';
 import {
     getOfflineStatus,
@@ -62,23 +62,23 @@ export async function setUpdateCheckConsent(enabled: boolean): Promise<void> {
     await updateConfig({ update_check_enabled: enabled } as Config);
 }
 
-/** testConnection sends a minimal chat completion request to an LLM provider. */
-export async function testConnection(llamaServerUrl: string, modelName: string, apiKey?: string): Promise<{ success: boolean; message: string }> {
+/** testConnection sends a minimal completion request to an LLM provider, on the wire its card names. */
+export async function testConnection(llamaServerUrl: string, modelName: string, apiKey?: string, iface?: ProviderInterface): Promise<{ success: boolean; message: string }> {
     const res = await apiFetch(`${API_BASE}/config/test-connection`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ llama_server_url: llamaServerUrl, model_name: modelName, api_key: apiKey }),
+        body: JSON.stringify({ llama_server_url: llamaServerUrl, model_name: modelName, api_key: apiKey, interface: iface }),
     });
     if (!res.ok) throw await apiError(res, t('api.testConnection'));
     return res.json();
 }
 
-/** fetchModels reads an LLM provider's /models endpoint. */
-export async function fetchModels(llamaServerUrl: string, apiKey?: string): Promise<{ models: Array<{ name: string; context_window?: number }>; error?: string }> {
+/** fetchModels reads an LLM provider's model list from the endpoint its wire keeps it behind. */
+export async function fetchModels(llamaServerUrl: string, apiKey?: string, iface?: ProviderInterface): Promise<{ models: Array<{ name: string; context_window?: number }>; error?: string }> {
     const res = await apiFetch(`${API_BASE}/config/fetch-models`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ llama_server_url: llamaServerUrl, api_key: apiKey }),
+        body: JSON.stringify({ llama_server_url: llamaServerUrl, api_key: apiKey, interface: iface }),
     });
     if (!res.ok) throw await apiError(res, t('api.fetchModels'));
     return res.json();

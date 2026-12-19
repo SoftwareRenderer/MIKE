@@ -25,6 +25,7 @@
       "electricity_cost_per_kwh": 0,
       "id": 1,
       "input_price": 1.5,
+      "interface": "openai",
       "kind": "llm",
       "max_requests_per_second": 0,
       "models": [

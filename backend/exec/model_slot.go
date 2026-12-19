@@ -4,18 +4,32 @@ import (
 	"context"
 	"sync"
 
+	"mike/backend/config"
 	"mike/backend/llama"
 	"mike/backend/types"
 )
 
-// newLlamaClient builds a llama client carrying the extension adapter, the provider's silence policy
-// and the model's sampler overrides.
+// newLlamaClient builds a client for one provider: its wire, its silence policy, and the model's sampler
+// overrides and output budget.
 func (te *TaskExecutor) newLlamaClient(serverURL, modelName, reasoningEffort, apiKey string, silence *streamSilenceWatcher) *llama.LlamaClient {
 	client := llama.NewLlamaClient(serverURL, modelName, reasoningEffort, apiKey)
 	client.SetAdapter(te.llmAdapter)
 	client.SetSilencePolicy(te.configStore.ProviderStreamIdle(serverURL), silence.onWait())
 	client.SetSampling(te.configStore.ModelSampling(modelName, serverURL))
+	client.SetInterface(te.configStore.ProviderInterface(serverURL))
+	client.SetOutputBudget(outputBudget(te.configStore, modelName, serverURL))
 	return client
+}
+
+// outputBudget is what the answer may take of the model's context window, the sibling of promptBudget's
+// share of the same window. Messages requires a number where the other wire is sent none; a model with no
+// reported window is handed 0 here and answers with the client's own floor.
+func outputBudget(cfg *config.ConfigStore, modelName, serverURL string) int {
+	window := cfg.ModelContextWindow(modelName, serverURL)
+	if window == nil || *window <= 0 {
+		return 0
+	}
+	return max(*window-promptBudget(*window, cfg.AutoSummarizeThreshold()), 0)
 }
 
 // modelConfig holds the model and provider an executor uses, which a running turn may change.

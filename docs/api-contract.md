@@ -416,6 +416,16 @@ on the board and then reads the review bar.
 - `utility_provider`/`utility_model` — titles, summaries, commit messages, checkpoint labels;
   `utilityTarget()` in `backend/exec/model_slot.go`, falling back to the task's own URL/model.
 
+**The two probes dial the wire the card names.** `POST /api/config/test-connection` and
+`POST /api/config/fetch-models` each take `interface` beside `llama_server_url`. It is what the person is
+testing, not what was stored — the card being tested is usually one that has not been saved. An empty value
+falls back to the stored row through `ProbeInterface` (`backend/config/provider_interface.go`), the same way
+a masked key falls back to the stored key. `probeChatEndpoint` and `probeModelsEndpoint` compose the URL and
+the credential headers from the helpers the client itself uses, so a probe cannot drift from the requests that
+run a turn. `docs/llm-streaming.md → Provider Interfaces` owns what each wire is. A failed test stays a 200
+whose message carries the reason; only the provider-file lock answers 403. Tests:
+`backend/config/probe_interface_test.go`.
+
 ## Partial updates decode into pointer fields
 
 Never a `map[string]any` read behind type assertions. `PUT /api/projects/{projectID}/tasks/{taskID}` uses
@@ -431,6 +441,14 @@ A `providers` payload is judged by value as well as by shape: a sampler override
 the field, and the stored configuration is untouched. Test: `backend/config/sampling_test.go`.
 `docs/llm-streaming.md → Sampler overrides: a blank field sends nothing` owns what each field means
 on the wire.
+
+A row's `interface` is judged the same way. `validateProviderInterface`
+(`backend/config/provider_interface.go`) refuses a value that names neither wire, naming the provider. Nothing
+clamps a mistyped one into the default: a row read as `openai` would send Messages-shaped bytes at a
+chat-completions endpoint, and the operator would read the provider's refusal as an outage. The same check
+runs on the operator's provider file, where it is a boot refusal. An absent key is not a refusal — a row
+built in Go carries no interface and speaks the OpenAI-compatible wire. Tests:
+`backend/config/provider_interface_test.go`.
 
 ## The acknowledged memory alert
 

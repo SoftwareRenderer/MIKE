@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mike/backend/httputil"
+	"mike/backend/llama"
 	"mike/backend/types"
 )
 
@@ -18,6 +19,9 @@ type TestConnectionRequest struct {
 	LlamaServerURL string `json:"llama_server_url"`
 	ModelName      string `json:"model_name"`
 	APIKey         string `json:"api_key"`
+	// Interface is the wire the card has chosen — what the person is testing, not what was stored, since
+	// the card is usually unsaved. Empty falls back to the stored row.
+	Interface string `json:"interface"`
 }
 
 // TestConnectionResponse is the result of one connection test.
@@ -26,10 +30,36 @@ type TestConnectionResponse struct {
 	Message string `json:"message"`
 }
 
+// probeChatEndpoint is where Test Connection dials. Endpoint and credential headers come from the helpers
+// the client itself uses, so a probe cannot drift from the requests that run a turn.
+func probeChatEndpoint(iface, baseURL, apiKey string) (string, map[string]string) {
+	if iface == types.ProviderInterfaceAnthropic {
+		return llama.AnthropicEndpoint(baseURL, "messages"), llama.AnthropicHeaders(apiKey)
+	}
+	return strings.TrimRight(baseURL, "/") + "/chat/completions", bearerHeaders(apiKey)
+}
+
+// probeModelsEndpoint is where Fetch Models dials; both wires keep the list under one path, and Messages
+// hangs it under /v1.
+func probeModelsEndpoint(iface, baseURL, apiKey string) (string, map[string]string) {
+	if iface == types.ProviderInterfaceAnthropic {
+		return llama.AnthropicEndpoint(baseURL, "models"), llama.AnthropicHeaders(apiKey)
+	}
+	return strings.TrimRight(baseURL, "/") + "/models", bearerHeaders(apiKey)
+}
+
+// bearerHeaders is how the OpenAI-compatible wire reads a key.
+func bearerHeaders(apiKey string) map[string]string {
+	if apiKey == "" {
+		return nil
+	}
+	return map[string]string{"Authorization": "Bearer " + apiKey}
+}
+
 // TestConnection sends a minimal chat request to the LLM server and returns the result.
 func (cs *ConfigStore) TestConnection(req TestConnectionRequest) TestConnectionResponse {
-	baseURL := strings.TrimRight(req.LlamaServerURL, "/")
-	url := baseURL + "/chat/completions"
+	anthropic := req.Interface == types.ProviderInterfaceAnthropic
+	url, headers := probeChatEndpoint(req.Interface, req.LlamaServerURL, req.APIKey)
 
 	model := req.ModelName
 	if model == "" {
@@ -42,8 +72,15 @@ func (cs *ConfigStore) TestConnection(req TestConnectionRequest) TestConnectionR
 	}
 	var adapterHeaders map[string]string
 	if cs.llmAdapter != nil {
-		if headers, _, ok := cs.llmAdapter.Adapt(baseURL, model, "", reqBody); ok {
-			adapterHeaders = headers
+		baseURL := strings.TrimRight(req.LlamaServerURL, "/")
+		// A Messages request takes the mapping's headers only: its body rules rewrite a chat-completions
+		// body, which Messages answers with a refusal. docs/llm-streaming.md.
+		if anthropic {
+			if h, _, ok := cs.llmAdapter.Headers(baseURL, model, ""); ok {
+				adapterHeaders = h
+			}
+		} else if h, _, ok := cs.llmAdapter.Adapt(baseURL, model, "", reqBody); ok {
+			adapterHeaders = h
 		}
 	}
 	payload, err := json.Marshal(reqBody)
@@ -57,8 +94,8 @@ func (cs *ConfigStore) TestConnection(req TestConnectionRequest) TestConnectionR
 		return TestConnectionResponse{Success: false, Message: fmt.Sprintf("Failed to build request: %v", err)}
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	if req.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+	for k, v := range headers {
+		httpReq.Header.Set(k, v)
 	}
 	for k, v := range adapterHeaders {
 		httpReq.Header.Set(k, v)
@@ -112,6 +149,7 @@ func (cs *ConfigStore) HandleTestConnection(w http.ResponseWriter, r *http.Reque
 
 	// A masked or empty key means "use the stored key for this provider".
 	req.APIKey = cs.ResolveAPIKey(req.LlamaServerURL, req.APIKey)
+	req.Interface = cs.ProbeInterface(req.LlamaServerURL, req.Interface)
 
 	result := cs.TestConnection(req)
 	// A failed test is a result, not a fault: the status stays 200 and the message carries the reason.
@@ -122,6 +160,7 @@ func (cs *ConfigStore) HandleTestConnection(w http.ResponseWriter, r *http.Reque
 type FetchModelsRequest struct {
 	LlamaServerURL string `json:"llama_server_url"`
 	APIKey         string `json:"api_key"`
+	Interface      string `json:"interface"`
 }
 
 // FetchedModel is one model a server's /models endpoint reported.
@@ -136,23 +175,22 @@ type FetchModelsResponse struct {
 	Error  string         `json:"error,omitempty"`
 }
 
-// FetchModels calls GET {url}/v1/models on an OpenAI-compatible endpoint and returns the model list.
+// FetchModels lists the models of one provider, on the endpoint its wire keeps them behind.
 func (cs *ConfigStore) FetchModels(req FetchModelsRequest) FetchModelsResponse {
-	baseURL := strings.TrimRight(req.LlamaServerURL, "/")
-	url := baseURL + "/models"
+	url, headers := probeModelsEndpoint(req.Interface, req.LlamaServerURL, req.APIKey)
 
 	client := httputil.NewClient(60 * time.Second)
 	httpReq, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return FetchModelsResponse{Models: nil, Error: fmt.Sprintf("Failed to build request: %v", err)}
 	}
-	if req.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+	for k, v := range headers {
+		httpReq.Header.Set(k, v)
 	}
-	// Provider adaptation covers headers only: /models sends no request body.
+	// Provider adaptation covers headers only: a model list sends no request body.
 	if cs.llmAdapter != nil {
-		if headers, _, ok := cs.llmAdapter.Adapt(baseURL, "", "", map[string]any{}); ok {
-			for k, v := range headers {
+		if adapterHeaders, _, ok := cs.llmAdapter.Headers(strings.TrimRight(req.LlamaServerURL, "/"), "", ""); ok {
+			for k, v := range adapterHeaders {
 				httpReq.Header.Set(k, v)
 			}
 		}
@@ -171,7 +209,8 @@ func (cs *ConfigStore) FetchModels(req FetchModelsRequest) FetchModelsResponse {
 		return FetchModelsResponse{Models: nil, Error: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(body))}
 	}
 
-	// The OpenAI-compatible shape: { "object": "list", "data": [{ "id": "model-name", ... }] }
+	// Both wires answer the list as { "data": [ { "id": ... } ] }. The fields naming a model's window are
+	// the self-hosted servers' — a Messages model reports none, and its row keeps the typed window.
 	var oaiResp struct {
 		Data []struct {
 			ID          string         `json:"id"`

@@ -16,6 +16,15 @@ const (
 	ProviderKindAgent = "agent"
 )
 
+// ProviderInterface names the wire a request to an LLM provider is written in. These two are the whole
+// set: a save or a provider file carrying anything else is refused.
+const (
+	// ProviderInterfaceOpenAI posts {base}/chat/completions; an absent Interface reads as this one.
+	ProviderInterfaceOpenAI = "openai"
+	// ProviderInterfaceAnthropic posts {base}/v1/messages.
+	ProviderInterfaceAnthropic = "anthropic"
+)
+
 // ModelSampling holds a model's sampler overrides. A nil field is left out of the request body, so
 // the provider samples its own way; the bounds on a typed value are judged where the row is saved.
 type ModelSampling struct {
@@ -46,7 +55,8 @@ type Provider struct {
 	ID                    int           `json:"id"`   // stable identifier for LLM providers (agents use Name); URL stays editable
 	Name                  string        `json:"name"` // agent provider name (manifest-derived); empty for LLM providers
 	DisplayName           string        `json:"display_name"`
-	Kind                  string        `json:"kind"` // "llm" (default) or "agent"
+	Kind                  string        `json:"kind"`      // "llm" (default) or "agent"
+	Interface             string        `json:"interface"` // "openai" (default) or "anthropic"; the wire a request is written in
 	URL                   string        `json:"url"`
 	APIKey                *string       `json:"api_key,omitzero"` // nil=preserve, ""=clear, value=set; encrypted in DB, masked in API responses
 	Models                []ModelConfig `json:"models"`
@@ -76,6 +86,15 @@ func (p *Provider) EffectiveKind() string {
 	return p.Kind
 }
 
+// EffectiveInterface returns the wire protocol this provider is dialed on; an empty Interface is the
+// OpenAI-compatible one.
+func (p *Provider) EffectiveInterface() string {
+	if p.Interface == "" {
+		return ProviderInterfaceOpenAI
+	}
+	return p.Interface
+}
+
 // APIKeyValue returns the API key as a string; nil is the empty string.
 func (p *Provider) APIKeyValue() string {
 	if p.APIKey == nil {
@@ -103,6 +122,12 @@ func (p *Provider) UnmarshalJSON(data []byte) error {
 		p.Kind = ProviderKindLLM
 	} else if p.Kind == "pi" {
 		p.Kind = ProviderKindAgent
+	}
+
+	// Normalized here, so a stored row, a provider file row and a save all state the compatible wire the
+	// same way.
+	if p.Interface == "" {
+		p.Interface = ProviderInterfaceOpenAI
 	}
 
 	// A provider with no model list is a provider that answers nothing: an agent extension's row

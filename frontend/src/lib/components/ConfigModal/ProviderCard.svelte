@@ -2,6 +2,7 @@
     import { slide } from 'svelte/transition';
     import { dialogStore } from '$lib/stores';
     import { getProviderDisplayName } from '$lib/utils/providers';
+    import { providerInterfaceOptions } from '$lib/types';
     import { t } from '$lib/i18n';
     import type { ProviderDraft } from './drafts';
     import AgentSection from './AgentSection.svelte';
@@ -34,6 +35,11 @@
 
     /** Both actions wait on this field, so the reason is said once, beside them, not twice in a tooltip. */
     let needsUrl = $derived(!provider.url.trim());
+
+    /** The two wires are dialled at different addresses, so the example follows the choice above it. */
+    const urlPlaceholder = $derived(
+        provider.interface === 'anthropic' ? 'https://api.anthropic.com/v1' : 'http://localhost:8080/v1',
+    );
 
     const frozen = $derived(frozenAttrs(locked, lockedNoticeId));
 
@@ -109,7 +115,7 @@
                 <div class="url-and-key-row">
                     <div class="url-field">
                         <label class="url-label" for={`provider-url-${index}`}>{t('settings.provider.url')}</label>
-                        <input id={`provider-url-${index}`} type="text" bind:value={provider.url} placeholder="http://localhost:8080/v1" oninput={() => onDirty?.()} onclick={(e) => e.stopPropagation()} aria-label={t('settings.provider.url')} {...frozen} />
+                        <input id={`provider-url-${index}`} type="text" bind:value={provider.url} placeholder={urlPlaceholder} oninput={() => onDirty?.()} onclick={(e) => e.stopPropagation()} aria-label={t('settings.provider.url')} {...frozen} />
                     </div>
                     <div class="api-key-field">
                         <label class="api-key-label" for={`provider-key-${index}`}>{t('settings.provider.apiKey')} <span class="optional-text">{t('settings.provider.optional')}</span></label>
@@ -178,6 +184,25 @@
                     </div>
                 {/if}
                 <div class="provider-options">
+                    <div class="option-row">
+                        <div class="option-label-group">
+                            <label class="option-label" for={`provider-interface-${index}`}>{t('settings.provider.interface')}</label>
+                            <HelpIcon label={t('settings.provider.interface')} text={t('settings.provider.interfaceHelp')} />
+                        </div>
+                        <select
+                            id={`provider-interface-${index}`}
+                            class="option-select"
+                            bind:value={provider.interface}
+                            onchange={() => onDirty?.()}
+                            onclick={(e) => e.stopPropagation()}
+                            aria-label={t('settings.provider.interface')}
+                            {...frozen}
+                        >
+                            {#each providerInterfaceOptions() as opt (opt.value)}
+                                <option value={opt.value}>{opt.label}</option>
+                            {/each}
+                        </select>
+                    </div>
                     <div class="option-row">
                         <div class="option-label-group">
                             <label class="option-label" for={`concurrency-${index}`}>{t('settings.provider.concurrency')}</label>
@@ -465,6 +490,19 @@
         text-align: center;
     }
     .option-input:focus {
+        outline: none;
+        border-color: var(--color-accent);
+    }
+    .option-select {
+        min-width: 140px;
+        font-size: var(--text-sm);
+        padding: 3px 6px;
+        background: var(--color-surface-2);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        color: var(--color-text-primary);
+    }
+    .option-select:focus {
         outline: none;
         border-color: var(--color-accent);
     }

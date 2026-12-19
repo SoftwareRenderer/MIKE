@@ -105,6 +105,9 @@ commit, back up, or bake into an image.
   by name, and so is a file that lists no provider.
 - `url` is required and must be `http` or `https`; a row needs at least one model; two rows may not share
   a url or an id. `agent://` rows belong to the extension registry and are refused here.
+- `interface` is optional and names the wire that row's requests are written in: `openai` (the default) or
+  `anthropic`. Anything else stops the boot, naming the provider. An absent key means `openai`, so a file
+  written before the field exists loads unchanged. **`docs/llm-streaming.md → Provider Interfaces`**.
 - **No plaintext key.** `api_key` is refused by name, pointing at `api_key_env` as the only spelling. Its
   value is a variable of the `MIKE_PROVIDER_KEY_` family, spelled in full. `backend/startup` captures the
   family once, by iterating the process environment there; `backend/config/providers_file.go` reads no

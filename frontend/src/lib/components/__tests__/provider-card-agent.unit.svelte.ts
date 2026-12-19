@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
 import ProviderCard from '$lib/components/ConfigModal/ProviderCard.svelte';
+import type { ProviderDraft } from '$lib/components/ConfigModal/drafts';
 import { extensionManager } from '$lib/services/extension-manager.svelte';
 import type { Extension } from '$lib/types';
 import { t } from '$lib/i18n';
@@ -54,7 +55,7 @@ function makeAgentExtension(): Extension {
     };
 }
 
-function makeProvider(kind: 'llm' | 'agent') {
+function makeProvider(kind: 'llm' | 'agent'): ProviderDraft {
     return {
         // The same uid rule buildProviderDraft uses: an agent is keyed by name, a new LLM has no id yet.
         uid: kind === 'agent' ? 'pi' : 'new-1',
@@ -62,6 +63,7 @@ function makeProvider(kind: 'llm' | 'agent') {
         name: kind === 'agent' ? 'pi' : '',
         display_name: kind === 'agent' ? 'Pi Coding Agent' : '',
         kind,
+        interface: 'openai',
         url: kind === 'agent' ? 'agent://pi' : 'http://localhost:8080/v1',
         api_key: '',
         models: [],
