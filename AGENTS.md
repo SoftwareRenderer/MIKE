@@ -461,7 +461,7 @@ tests this file leaves out.
 | `docs/subtask-outline.md` | subtask row order and shape, the wave rule, the row's two lines, the row badge rule |
 | `docs/link-rows.md` | project-row/task-card markup, click routing, known limitation |
 | `docs/reconnection.md` | WS reconnect, the offline queue and mirror, which reads are bounded, in-flight truth |
-| `docs/llm-streaming.md` | provider silence and what measures it, the per-provider ceiling, retrying a quiet provider, keeping the socket honest, the model's sampler overrides and what a blank one sends |
+| `docs/llm-streaming.md` | provider silence and what measures it, the per-provider ceiling, retrying a quiet provider, keeping the socket honest, the wire a provider is dialled on and what both lanes owe the caller, the model's sampler overrides and what a blank one sends |
 | `docs/frontend-updates.md` | stale-asset detection, the build-id tag contract, prompt-mode worker, the day gate |
 | `docs/auto-update.md` | the release manifest, the opt-in ladder, the install shapes that refuse, staging and restart |
 | `docs/licensing.md` | the licence policy, what MIKE links, and the commands that regenerate the notices |

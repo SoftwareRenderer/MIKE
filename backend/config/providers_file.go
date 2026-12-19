@@ -159,12 +159,13 @@ func LoadProviderFile(path string, named bool, box *crypto.Box, providerKeys map
 	if err != nil {
 		return nil, err
 	}
-	// The same two screens a save passes, so a file that would be refused on write is refused at boot.
-	if err := validateModelSampling(providers); err != nil {
-		return nil, fmt.Errorf("providers file %s: %w", path, err)
-	}
-	if err := validateProviderPricing(providers); err != nil {
-		return nil, fmt.Errorf("providers file %s: %w", path, err)
+	// The same screens a save passes, so a file that would be refused on write is refused at boot.
+	for _, validate := range []func([]types.Provider) error{
+		validateModelSampling, validateProviderPricing, validateProviderInterface,
+	} {
+		if err := validate(providers); err != nil {
+			return nil, fmt.Errorf("providers file %s: %w", path, err)
+		}
 	}
 	canonical, err := json.Marshal(providers)
 	if err != nil {

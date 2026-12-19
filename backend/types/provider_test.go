@@ -135,6 +135,41 @@ func TestProviderUnmarshalNormalizesReasoningEffort(t *testing.T) {
 	}
 }
 
+// TestProviderInterfaceDefaultsToTheOpenAIWire pins the two spellings of the compatible wire, and the
+// re-marshal: a save and a provider file both compare the marshaled bytes, so a decode that left the field
+// empty would make one row read as two.
+func TestProviderInterfaceDefaultsToTheOpenAIWire(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "absent", body: `{"url":"http://x/v1"}`, want: ProviderInterfaceOpenAI},
+		{name: "empty", body: `{"url":"http://x/v1","interface":""}`, want: ProviderInterfaceOpenAI},
+		{name: "openai stated", body: `{"url":"http://x/v1","interface":"openai"}`, want: ProviderInterfaceOpenAI},
+		{name: "anthropic", body: `{"url":"https://api.anthropic.com/v1","interface":"anthropic"}`, want: ProviderInterfaceAnthropic},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var p Provider
+			if err := json.Unmarshal([]byte(tc.body), &p); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if got := p.EffectiveInterface(); got != tc.want {
+				t.Errorf("EffectiveInterface() = %q, want %q", got, tc.want)
+			}
+			out, err := json.Marshal(p)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if want := `"interface":"` + tc.want + `"`; !strings.Contains(string(out), want) {
+				t.Errorf("re-marshaled row %s does not state %s", out, want)
+			}
+		})
+	}
+}
+
 // TestProviderUnmarshalAcceptsAProviderWithNoModelList: an agent extension's row carries no model
 // list, so a provider whose `models` key is absent or null is a provider, not a malformed one.
 func TestProviderUnmarshalAcceptsAProviderWithNoModelList(t *testing.T) {

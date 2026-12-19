@@ -1,5 +1,8 @@
-// Package llama provides an OpenAI-compatible chat client supporting streaming
-// and non-streaming completion, tool definitions, and usage statistics.
+// Package llama is how MIKE talks to an LLM provider. One client speaks the two wires a provider row
+// names: the OpenAI-compatible chat-completions request, and the Anthropic Messages request in
+// anthropic.go. SetInterface chooses between them, and both hand back the same chat frames, usage, silence
+// notices and LlamaError, so nothing downstream of a call knows which one it read.
+// docs/llm-streaming.md → Provider Interfaces.
 package llama
 
 import (
@@ -9,6 +12,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -162,7 +166,93 @@ func (e *ErrStreamSilent) Error() string {
 	return fmt.Sprintf("the provider sent nothing for %s after streaming a response", e.Silent.Round(time.Second))
 }
 
-// LlamaClient handles communication with llama.cpp OpenAI-compatible API.
+// streamScanner is the line reader both wires read a provider's event stream with. One line is one event,
+// and a single tool call's arguments can exceed a default buffer.
+func streamScanner(body io.Reader) *bufio.Scanner {
+	scanner := bufio.NewScanner(body)
+	buf := make([]byte, 0, 64*1024)
+	scanner.Buffer(buf, 1024*1024)
+	return scanner
+}
+
+// silenceWatch is the clock one LLM call runs against, beside whichever reader is drawing the stream.
+// Silence is measured from the last line the reader took; only a configured ceiling ends the call.
+type silenceWatch struct {
+	lastByte  atomic.Int64
+	streaming atomic.Bool // a token has arrived, so the phase is mid-response
+	silenced  atomic.Pointer[ErrStreamSilent]
+	done      chan struct{}
+}
+
+// watchSilence starts that clock over body. Closing body when ctx is given up is the only way a reader
+// parked on a silent provider returns. Call touch for every line read and token when the first output
+// arrives; call stop when the reader is done.
+func (c *LlamaClient) watchSilence(ctx context.Context, body io.ReadCloser) *silenceWatch {
+	w := &silenceWatch{done: make(chan struct{})}
+	w.lastByte.Store(time.Now().UnixNano())
+
+	go func() {
+		<-ctx.Done()
+		body.Close()
+	}()
+
+	go func() {
+		noticeFirst, noticeMid, tick := c.noticeFirstTok, c.noticeMidResp, c.waitTick
+		if noticeFirst == 0 {
+			noticeFirst = streamNoticeFirstToken
+		}
+		if noticeMid == 0 {
+			noticeMid = streamNoticeMidResponse
+		}
+		if tick == 0 {
+			tick = streamWaitTick
+		}
+		timer := time.NewTicker(tick)
+		defer timer.Stop()
+		for {
+			select {
+			case <-w.done:
+				return
+			case <-timer.C:
+			}
+			silent := time.Since(time.Unix(0, w.lastByte.Load()))
+			notice, phase := noticeFirst, StreamPhaseFirstToken
+			if w.streaming.Load() {
+				notice, phase = noticeMid, StreamPhaseMidResponse
+			}
+			// The ceiling stands on its own: a caller who set one below the notice floor still
+			// gets the stream ended, and one above it still gets the notices first.
+			if c.ceiling > 0 && silent >= c.ceiling {
+				w.silenced.Store(&ErrStreamSilent{Silent: silent, Phase: phase})
+				_ = body.Close()
+				return
+			}
+			if silent >= notice && c.onWait != nil {
+				c.onWait(silent, phase)
+			}
+		}
+	}()
+	return w
+}
+
+// touch says the provider sent something.
+func (w *silenceWatch) touch() { w.lastByte.Store(time.Now().UnixNano()) }
+
+// token says the answer has started, so a later silence is measured against the mid-response floor.
+func (w *silenceWatch) token() { w.streaming.Store(true) }
+
+// result is ErrStreamSilent when the ceiling ended the call, and nil otherwise.
+func (w *silenceWatch) result() error {
+	if e := w.silenced.Load(); e != nil {
+		return e
+	}
+	return nil
+}
+
+// stop ends the clock's goroutine.
+func (w *silenceWatch) stop() { close(w.done) }
+
+// LlamaClient handles communication with one LLM provider, on whichever of the two wires its row names.
 type LlamaClient struct {
 	baseURL         string
 	modelName       string
@@ -176,11 +266,25 @@ type LlamaClient struct {
 	noticeMidResp   time.Duration        // 0 means streamNoticeMidResponse
 	waitTick        time.Duration        // 0 means streamWaitTick
 	adapter         *llmadapter.Adapter
+	iface           string // types.ProviderInterfaceOpenAI or ProviderInterfaceAnthropic
+	outputBudget    int    // tokens the answer may take; 0 lets the Messages lane choose its floor
 }
 
 // SetSampling sets the sampler overrides. A nil value sends none, and the provider uses its defaults.
 func (c *LlamaClient) SetSampling(s *types.ModelSampling) {
 	c.sampling = s
+}
+
+// SetInterface chooses the wire this client writes requests in. Anything but the Anthropic value is the
+// OpenAI-compatible one, which is what a client built for an endpoint the config cannot see must assume.
+func (c *LlamaClient) SetInterface(iface string) {
+	c.iface = iface
+}
+
+// SetOutputBudget states how many tokens the answer may take. Messages requires a number where the
+// chat-completions wire is sent none; a client given none sends the floor every Claude model accepts.
+func (c *LlamaClient) SetOutputBudget(tokens int) {
+	c.outputBudget = tokens
 }
 
 // SetSilencePolicy sets silence reporting and its ceiling. onWait runs periodically during silence, and
@@ -200,21 +304,54 @@ func (c *LlamaClient) SetAdapter(a *llmadapter.Adapter) {
 // postChat sends one chat request with the auth header and the headers the provider mapping asked for.
 // The mapping runs first, because it rewrites the body that is then marshalled.
 func (c *LlamaClient) postChat(ctx context.Context, reqBody map[string]any) (*http.Response, error) {
-	adapterHeaders := c.applyAdapter(reqBody)
+	return c.post(ctx, c.baseURL+"/chat/completions", reqBody, c.setAuthHeader, c.applyAdapter(reqBody))
+}
 
+// postAnthropic sends one Messages request to resource and hands back its body; a non-200 answers as a
+// LlamaError carrying the provider's own reason. A provider mapping contributes its headers only: its body
+// rules rewrite a chat-completions body, which Messages would refuse for a field it does not know.
+func (c *LlamaClient) postAnthropic(ctx context.Context, resource string, reqBody map[string]any) (io.ReadCloser, error) {
+	var headers map[string]string
+	if c.adapter != nil {
+		if h, match, ok := c.adapter.Headers(c.baseURL, c.modelName, c.reasoningEffort); ok {
+			headers = h
+			logging.For(logging.LLM).Infof("request adapted for provider %s (mapping %s)", c.baseURL, match)
+		}
+	}
+	resp, err := c.post(ctx, AnthropicEndpoint(c.baseURL, resource), reqBody, c.setAnthropicAuth, headers)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		return nil, newLlamaError(resp.StatusCode, resp.Header, errorBody(resp))
+	}
+	return resp.Body, nil
+}
+
+// setAnthropicAuth writes this wire's credential headers.
+func (c *LlamaClient) setAnthropicAuth(req *http.Request) {
+	for k, v := range AnthropicHeaders(c.apiKey) {
+		req.Header.Set(k, v)
+	}
+}
+
+// post marshals reqBody and sends it to url. setAuth writes the credential headers of the wire being
+// written, and addHeaders carries what a provider mapping asked for.
+func (c *LlamaClient) post(ctx context.Context, url string, reqBody map[string]any, setAuth func(*http.Request), addHeaders map[string]string) (*http.Response, error) {
 	// The JSON must be deterministic, or an inference provider's KV cache is invalidated
 	data, err := json.Marshal(reqBody, json.Deterministic(true))
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	c.setAuthHeader(req)
-	for k, v := range adapterHeaders {
+	setAuth(req)
+	for k, v := range addHeaders {
 		req.Header.Set(k, v)
 	}
 
@@ -290,9 +427,9 @@ func toAPIMessage(m types.ChatMessage) map[string]any {
 	return result
 }
 
-// apiContentParts builds the multi-modal content array in the OpenAI shape. A part that is neither text
-// nor a valid image is omitted.
-func apiContentParts(m types.ChatMessage) []any {
+// mapContentParts walks a message's content parts, handing each text part and each image part to the
+// builder for the wire being written. A part that is neither is reported once, here.
+func mapContentParts(m types.ChatMessage, text func(string) any, image func(*types.ImageSource) any) []any {
 	if len(m.ContentParts) == 0 {
 		return nil
 	}
@@ -300,18 +437,26 @@ func apiContentParts(m types.ChatMessage) []any {
 	for i, p := range m.ContentParts {
 		switch {
 		case p.Type == "text":
-			parts = append(parts, map[string]any{"type": "text", "text": p.Text})
+			parts = append(parts, text(p.Text))
 		case p.ImageSource != nil && p.ImageSource.Data != "":
-			dataURL := "data:" + p.ImageSource.MediaType + ";base64," + p.ImageSource.Data
-			parts = append(parts, map[string]any{
-				"type":      "image_url",
-				"image_url": map[string]any{"url": dataURL},
-			})
+			parts = append(parts, image(p.ImageSource))
 		default:
 			logging.For(logging.LLM).Warnf("dropped content part %d of a %s message: neither text nor an image with data", i, m.Role)
 		}
 	}
 	return parts
+}
+
+// apiContentParts builds the multi-modal content array in the OpenAI shape.
+func apiContentParts(m types.ChatMessage) []any {
+	return mapContentParts(m,
+		func(s string) any { return map[string]any{"type": "text", "text": s} },
+		func(src *types.ImageSource) any {
+			return map[string]any{
+				"type":      "image_url",
+				"image_url": map[string]any{"url": "data:" + src.MediaType + ";base64," + src.Data},
+			}
+		})
 }
 
 // apiToolCalls builds an assistant message's tool calls. Arguments that are not valid JSON become an
@@ -323,11 +468,7 @@ func apiToolCalls(m types.ChatMessage) []map[string]any {
 			logging.For(logging.LLM).Warnf("dropped a tool call with no id or name (id=%q name=%q)", tc.ID, tc.Function.Name)
 			continue
 		}
-		args := tc.Function.Arguments
-		if !isJSONObject(args) {
-			logging.For(logging.LLM).Warnf("tool call %s carries %d bytes of arguments that are not a JSON object; sending {} in their place", tc.Function.Name, len(args))
-			args = "{}"
-		}
+		args := toolCallArguments(tc.Function.Name, tc.Function.Arguments)
 		calls = append(calls, map[string]any{
 			"id":       tc.ID,
 			"type":     "function",
@@ -337,10 +478,15 @@ func apiToolCalls(m types.ChatMessage) []map[string]any {
 	return calls
 }
 
-// isJSONObject reports whether s is JSON that decodes to an object, which is what `arguments` holds.
-func isJSONObject(s string) bool {
+// toolCallArguments is a tool call's arguments as either wire sends them; arguments that are not a JSON
+// object become an empty object.
+func toolCallArguments(name, arguments string) string {
 	var probe map[string]any
-	return json.Unmarshal([]byte(s), &probe) == nil
+	if json.Unmarshal([]byte(arguments), &probe) != nil {
+		logging.For(logging.LLM).Warnf("tool call %s carries %d bytes of arguments that are not a JSON object; sending {} in their place", name, len(arguments))
+		return "{}"
+	}
+	return arguments
 }
 
 // requestMessages parses a tool call's arguments to render the chat template
@@ -395,7 +541,13 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 	if !hasUserMessage(messages) {
 		return nil, errors.New("no user message in chat request; chat templates require at least one")
 	}
+	if c.iface == types.ProviderInterfaceAnthropic {
+		return c.chatStreamAnthropic(ctx, messages, tools, cb, onUsage)
+	}
+	return c.chatStreamOpenAI(ctx, messages, tools, cb, onProgress, onUsage)
+}
 
+func (c *LlamaClient) chatStreamOpenAI(ctx context.Context, messages []types.ChatMessage, tools []types.ChatTool, cb types.StreamCallback, onProgress types.PromptProgressCallback, onUsage types.UsageCallback) (*types.ChatUsage, error) {
 	reqBody := map[string]any{
 		"model":           c.modelName,
 		"messages":        requestMessages(messages),
@@ -421,13 +573,6 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 	}
 	defer resp.Body.Close()
 
-	// Unblocks the scanner when the caller gives up. It parks until ctx is done, which outlives this
-	// call whenever the caller's own deadline is longer than the turn.
-	go func() {
-		<-ctx.Done()
-		resp.Body.Close()
-	}()
-
 	if resp.StatusCode != http.StatusOK {
 		return nil, newLlamaError(resp.StatusCode, resp.Header, errorBody(resp))
 	}
@@ -438,59 +583,13 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 	var firstTokenTime time.Time
 	var sawDone, sawFinish bool
 	var dataFrames int
-	scanner := bufio.NewScanner(resp.Body)
-	buf := make([]byte, 0, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
-
-	// One clock for both phases, running beside the scanner. Silence is measured from the last line
-	// read and reported as it grows; only a configured ceiling ends the call, and closing resp.Body
-	// (the only way to unblock scanner.Scan()) records why before it closes.
-	var lastByte atomic.Int64
-	lastByte.Store(time.Now().UnixNano())
-	var streaming atomic.Bool // a token has arrived, so the phase is mid-response
-	var silenced atomic.Pointer[ErrStreamSilent]
-	watchDone := make(chan struct{})
-	defer close(watchDone)
-	go func() {
-		noticeFirst, noticeMid, tick := c.noticeFirstTok, c.noticeMidResp, c.waitTick
-		if noticeFirst == 0 {
-			noticeFirst = streamNoticeFirstToken
-		}
-		if noticeMid == 0 {
-			noticeMid = streamNoticeMidResponse
-		}
-		if tick == 0 {
-			tick = streamWaitTick
-		}
-		timer := time.NewTicker(tick)
-		defer timer.Stop()
-		for {
-			select {
-			case <-watchDone:
-				return
-			case <-timer.C:
-			}
-			silent := time.Since(time.Unix(0, lastByte.Load()))
-			notice, phase := noticeFirst, StreamPhaseFirstToken
-			if streaming.Load() {
-				notice, phase = noticeMid, StreamPhaseMidResponse
-			}
-			// The ceiling stands on its own: a caller who set one below the notice floor still
-			// gets the stream ended, and one above it still gets the notices first.
-			if c.ceiling > 0 && silent >= c.ceiling {
-				silenced.Store(&ErrStreamSilent{Silent: silent, Phase: phase})
-				_ = resp.Body.Close()
-				return
-			}
-			if silent >= notice && c.onWait != nil {
-				c.onWait(silent, phase)
-			}
-		}
-	}()
+	scanner := streamScanner(resp.Body)
+	watch := c.watchSilence(ctx, resp.Body)
+	defer watch.stop()
 
 	for scanner.Scan() {
 		line := scanner.Text()
-		lastByte.Store(time.Now().UnixNano())
+		watch.touch()
 		if !strings.HasPrefix(line, "data: ") {
 			continue
 		}
@@ -544,7 +643,7 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 			}
 			normalizeReasoning(&cr.Choices[i])
 			if hasContent(cr.Choices[i]) {
-				streaming.Store(true)
+				watch.token()
 				if firstTokenTime.IsZero() {
 					firstTokenTime = time.Now()
 				}
@@ -553,7 +652,7 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 		}
 	}
 
-	if e := silenced.Load(); e != nil {
+	if e := watch.result(); e != nil {
 		return usage, e
 	}
 
@@ -564,29 +663,46 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 		return usage, fmt.Errorf("%w: %d frame(s) read", ErrStreamAborted, dataFrames)
 	}
 
-	// Fill missing timings: provider metrics first, then wall-clock.
-	if usage != nil {
+	// Fill missing timings: provider metrics first, then the wall clock.
+	if usage != nil && metrics != nil {
 		// == 0 guards keep timings priority when a server sends both.
-		if metrics != nil {
-			if usage.PromptMs == 0 {
-				usage.PromptMs = int64(metrics.TimeToFirstTokenMs)
-			}
-			if usage.PredictedMs == 0 {
-				usage.PredictedMs = int64(metrics.GenerationTimeMs)
-			}
+		if usage.PromptMs == 0 {
+			usage.PromptMs = int64(metrics.TimeToFirstTokenMs)
 		}
-		streamEnd := time.Now()
-		if usage.PromptMs == 0 && !firstTokenTime.IsZero() {
+		if usage.PredictedMs == 0 {
+			usage.PredictedMs = int64(metrics.GenerationTimeMs)
+		}
+	}
+	return finishUsage(usage, callStart, firstTokenTime), nil
+}
+
+// finishUsage fills the two timings a provider never reported and says what the call cost. A stream's
+// prompt phase ends at its first token; a non-streaming call leaves no such mark, so its wall clock is
+// split by what each side costs — a generated token takes about five times what a processed one does.
+func finishUsage(usage *types.ChatUsage, callStart, firstTokenTime time.Time) *types.ChatUsage {
+	if usage == nil {
+		logging.For(logging.LLM).Info("no usage data received")
+		return nil
+	}
+	if !firstTokenTime.IsZero() {
+		if usage.PromptMs == 0 {
 			usage.PromptMs = firstTokenTime.Sub(callStart).Milliseconds()
 		}
-		if usage.PredictedMs == 0 && !firstTokenTime.IsZero() {
-			usage.PredictedMs = streamEnd.Sub(firstTokenTime).Milliseconds()
+		if usage.PredictedMs == 0 {
+			usage.PredictedMs = time.Since(firstTokenTime).Milliseconds()
 		}
-		logging.For(logging.LLM).Infof("final usage: prompt_tokens=%d, completion_tokens=%d, cache_tokens=%d, prompt_ms=%d, predicted_ms=%d", usage.PromptTokens, usage.CompletionTokens, usage.PromptTokensDetails.CachedTokens, usage.PromptMs, usage.PredictedMs)
-	} else {
-		logging.For(logging.LLM).Info("no usage data received")
+	} else if usage.PromptMs == 0 && usage.PredictedMs == 0 {
+		if total := time.Since(callStart).Milliseconds(); total > 0 {
+			promptWeight := float64(usage.PromptTokens)
+			genWeight := float64(usage.CompletionTokens) * 5
+			if promptWeight+genWeight > 0 {
+				usage.PromptMs = int64(float64(total) * promptWeight / (promptWeight + genWeight))
+				usage.PredictedMs = total - usage.PromptMs
+			}
+		}
 	}
-	return usage, nil
+	logging.For(logging.LLM).Infof("final usage: prompt_tokens=%d, completion_tokens=%d, cache_tokens=%d, prompt_ms=%d, predicted_ms=%d", usage.PromptTokens, usage.CompletionTokens, usage.PromptTokensDetails.CachedTokens, usage.PromptMs, usage.PredictedMs)
+	return usage
 }
 
 // ChatCompletionOptions holds optional parameters for ChatCompletion.
@@ -604,7 +720,13 @@ func (c *LlamaClient) ChatCompletion(ctx context.Context, messages []types.ChatM
 	if !hasUserMessage(messages) {
 		return nil, "", errors.New("no user message in chat request; chat templates require at least one")
 	}
+	if c.iface == types.ProviderInterfaceAnthropic {
+		return c.chatCompletionAnthropic(ctx, messages, opts)
+	}
+	return c.chatCompletionOpenAI(ctx, messages, opts)
+}
 
+func (c *LlamaClient) chatCompletionOpenAI(ctx context.Context, messages []types.ChatMessage, opts *ChatCompletionOptions) (*types.ChatUsage, string, error) {
 	var maxTokens int
 	if opts != nil && opts.MaxTokens != nil {
 		maxTokens = *opts.MaxTokens
@@ -676,30 +798,17 @@ func (c *LlamaClient) ChatCompletion(ctx context.Context, messages []types.ChatM
 		usage.PromptTokensDetails.CachedTokens = result.Timings.CacheN
 	}
 
-	if usage != nil {
+	if usage != nil && result.Metrics != nil {
 		// Provider metrics beat the wall-clock split below.
-		if result.Metrics != nil {
-			if usage.PromptMs == 0 {
-				usage.PromptMs = int64(result.Metrics.TimeToFirstTokenMs)
-			}
-			if usage.PredictedMs == 0 {
-				usage.PredictedMs = int64(result.Metrics.GenerationTimeMs)
-			}
+		if usage.PromptMs == 0 {
+			usage.PromptMs = int64(result.Metrics.TimeToFirstTokenMs)
 		}
-		// Estimate missing timing from wall-clock (gen ~5x slower per token than prompt).
-		totalDuration := time.Since(callStart).Milliseconds()
-		if usage.PromptMs == 0 && usage.PredictedMs == 0 && totalDuration > 0 {
-			promptWeight := float64(usage.PromptTokens)
-			genWeight := float64(usage.CompletionTokens) * 5
-			if promptWeight+genWeight > 0 {
-				usage.PromptMs = int64(float64(totalDuration) * promptWeight / (promptWeight + genWeight))
-				usage.PredictedMs = totalDuration - usage.PromptMs
-			}
+		if usage.PredictedMs == 0 {
+			usage.PredictedMs = int64(result.Metrics.GenerationTimeMs)
 		}
-		logging.For(logging.LLM).Infof("non-streaming usage: prompt_tokens=%d, completion_tokens=%d, cache_tokens=%d, prompt_ms=%d, predicted_ms=%d", usage.PromptTokens, usage.CompletionTokens, usage.PromptTokensDetails.CachedTokens, usage.PromptMs, usage.PredictedMs)
 	}
 
-	return usage, content, nil
+	return finishUsage(usage, callStart, time.Time{}), content, nil
 }
 
 // normalizeReasoning copies the alternate reasoning field (vLLM's "reasoning")

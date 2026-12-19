@@ -110,7 +110,24 @@ func (a *Adapter) Adapt(baseURL, model, effort string, body map[string]any) (hea
 	}
 	vars := map[string]string{varReasoningEffort: effort, varModel: model}
 	applyBody(m.Body, body, vars)
-	headers = make(map[string]string, len(m.Headers))
+	return a.headers(m, vars), m.Match, true
+}
+
+// Headers returns the headers the mapping matching baseURL adds, and the match it was chosen by, without
+// touching the request body.
+func (a *Adapter) Headers(baseURL, model, effort string) (headers map[string]string, match string, ok bool) {
+	a.mu.RLock()
+	m := a.match(baseURL)
+	a.mu.RUnlock()
+	if m == nil {
+		return nil, "", false
+	}
+	return a.headers(m, map[string]string{varReasoningEffort: effort, varModel: model}), m.Match, true
+}
+
+// headers resolves one mapping's header templates.
+func (a *Adapter) headers(m *Mapping, vars map[string]string) map[string]string {
+	headers := make(map[string]string, len(m.Headers))
 	for k, tpl := range m.Headers {
 		v := resolveTemplate(tpl, vars)
 		if v == "" || strings.Contains(v, "{{") {
@@ -120,7 +137,7 @@ func (a *Adapter) Adapt(baseURL, model, effort string, body map[string]any) (hea
 		}
 		headers[k] = v
 	}
-	return headers, m.Match, true
+	return headers
 }
 
 func (a *Adapter) match(baseURL string) *Mapping {

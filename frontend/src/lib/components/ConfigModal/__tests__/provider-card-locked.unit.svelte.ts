@@ -21,7 +21,7 @@ const NOTICE_ID = 'providers-locked';
 
 function draft(overrides: Partial<ProviderDraft> = {}): ProviderDraft {
     return {
-        uid: 'uid-1', id: 7, name: '', display_name: undefined, kind: 'llm',
+        uid: 'uid-1', id: 7, name: '', display_name: undefined, kind: 'llm', interface: 'openai',
         url: 'https://first.example.com/v1', api_key: '••••••••••',
         models: [{ name: 'gpt-test', readonly: false, reasoning_effort: '', context_window: null, input_price: null, output_price: null, cache_read_price: null, cache_write_price: null, power_consumption_w: null, sampling: { temperature: null, top_p: null, top_k: null, min_p: null, frequency_penalty: null, presence_penalty: null, repetition_penalty: null, seed: null } }],
         concurrency: 3, max_requests_per_second: 2, stream_idle_seconds: 90,

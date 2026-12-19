@@ -161,6 +161,7 @@
             name: p.name || '',
             ...p,
             kind: isAgent ? 'agent' : (p.kind || 'llm'),
+            interface: p.interface || 'openai',
             api_key: p.api_key || '',
             concurrency: p.concurrency || 1,
             max_requests_per_second: p.max_requests_per_second || 0,
@@ -305,7 +306,7 @@
                 }
                 const defaultModelName = p.models.find(m => m.name)?.name || '';
                 const apiKey = p.api_key || '';
-                const result = await testConnectionApi(p.url.trim(), defaultModelName, apiKey);
+                const result = await testConnectionApi(p.url.trim(), defaultModelName, apiKey, p.interface);
                 p.testResult = {
                     success: result.success,
                     message: result.message,
@@ -338,6 +339,7 @@
             id: 0,
             name: '',
             kind: 'llm',
+            interface: 'openai',
             url: '',
             api_key: '',
             models: [],
@@ -442,7 +444,7 @@
         p.fetchError = '';
         try {
             const apiKey = p.api_key || '';
-            const result = await fetchModelsApi(p.url.trim(), apiKey);
+            const result = await fetchModelsApi(p.url.trim(), apiKey, p.interface);
             if (result.error) {
                 p.fetchError = result.error;
             } else {
@@ -721,6 +723,7 @@
                         id: p.id || undefined,
                         name: p.kind === 'agent' ? p.name.trim() : '',
                         kind: p.kind,
+                        interface: p.interface,
                         url: p.url.trim(),
                         models: p.models.filter(m => m.name.trim()).map(m => ({
                             name: m.name.trim(),

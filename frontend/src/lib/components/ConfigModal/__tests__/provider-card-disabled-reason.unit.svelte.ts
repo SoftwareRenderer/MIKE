@@ -20,7 +20,7 @@ window.matchMedia = () => mq;
 
 function draft(overrides: Partial<ProviderDraft> = {}): ProviderDraft {
     return {
-        uid: 'uid-1', id: 7, name: '', display_name: undefined, kind: 'llm',
+        uid: 'uid-1', id: 7, name: '', display_name: undefined, kind: 'llm', interface: 'openai',
         url: '', api_key: '', models: [],
         concurrency: 1, max_requests_per_second: 0, stream_idle_seconds: 0,
         input_price: 0, output_price: 0, cache_read_price: 0, cache_write_price: 0,

@@ -839,6 +839,7 @@ func (s *Server) handleFetchModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req.APIKey = s.configStore.ResolveAPIKey(req.LlamaServerURL, req.APIKey)
+	req.Interface = s.configStore.ProbeInterface(req.LlamaServerURL, req.Interface)
 	result := s.configStore.FetchModels(req)
 	httputil.JSONResponse(w, http.StatusOK, result)
 }

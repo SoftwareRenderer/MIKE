@@ -795,8 +795,6 @@ TEXT_ATTR_ALLOW: dict[tuple[str, str, str], str] = {
         'a path shape to type, not a sentence to translate',
     ('src/lib/components/ConfigModal/ExtensionEditModal.svelte', 'placeholder', '/path/to/the/agent/folder'):
         'the fallback beside an extension\'s own suggestion: a path shape, not copy',
-    ('src/lib/components/ConfigModal/ProviderCard.svelte', 'placeholder', 'http://localhost:8080/v1'):
-        'an example URL — translating it teaches the wrong shape',
     ('src/lib/components/ConfigModal/MCPServerCard.svelte', 'placeholder', 'https://mcp.example.com/mcp'):
         'an example URL — translating it teaches the wrong shape',
     ('src/lib/components/ConfigModal/MCPServerCard.svelte', 'placeholder', 'Authorization'):
