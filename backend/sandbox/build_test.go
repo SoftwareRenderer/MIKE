@@ -140,7 +140,7 @@ func TestBuildContainerUsesProjectOptsButNeverTheProjectsCapabilities(t *testing
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
-		"--runtime runsc", "--cap-drop ALL",
+		"--runtime " + sm.rt.RunscPath(), "--cap-drop ALL",
 		"--memory 1536M", "BUILD_TRACE=1",
 		"--security-opt no-new-privileges", "--pull never",
 		plan.ContextDir() + ":" + buildContextMount + ":rprivate,ro",
@@ -535,7 +535,7 @@ func TestBuildHasANetworkEvenForAnIsolatedProject(t *testing.T) {
 	isolated := *project
 	isolated.SandboxNetworkIsolation = true
 
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	for name, p := range map[string]*types.Project{"networked": project, "isolated": &isolated} {
 		args, err := sm.buildContainerArgs(testPlan(t, p))
 		if err != nil {

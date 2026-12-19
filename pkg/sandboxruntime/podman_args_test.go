@@ -170,7 +170,7 @@ func indexOfArg(args []string, want string) int {
 // container environment crept into it — an `-e PATH` override dropped a custom image's own tooling,
 // and TERM belongs to the TTY session that asks for it.
 func TestGVisorCreateArgsIsTheIsolatedShape(t *testing.T) {
-	got := GVisorCreateArgs("kanban-sandbox-task-1")
+	got := GVisorCreateArgs("kanban-sandbox-task-1", "runsc", "")
 	want := []string{
 		"--runtime-flag=overlay2=root:self",
 		"--runtime-flag=ignore-cgroups",
@@ -197,9 +197,9 @@ func TestGVisorCreateArgsIsTheIsolatedShape(t *testing.T) {
 	}
 	// Every builder appends to what this returns, so a caller's append must not reach another
 	// caller's command line.
-	first, second := GVisorCreateArgs("a"), GVisorCreateArgs("b")
+	first, second := GVisorCreateArgs("a", "runsc", ""), GVisorCreateArgs("b", "runsc", "")
 	first = append(first, "--network", "none")
-	if !reflect.DeepEqual(second, GVisorCreateArgs("b")) {
+	if !reflect.DeepEqual(second, GVisorCreateArgs("b", "runsc", "")) {
 		t.Errorf("appending to one preface changed another's: first=%v second=%v", first, second)
 	}
 }
@@ -219,7 +219,7 @@ func TestAppendCapabilitiesRefusesAnUnisolatedGrant(t *testing.T) {
 	}
 
 	// On the isolated shape the grant lands, in order, after the drop.
-	isolated := GVisorCreateArgs("kanban-ext-x")
+	isolated := GVisorCreateArgs("kanban-ext-x", "runsc", "")
 	out, err := AppendCapabilities(isolated, []string{"CHOWN", "SYS_ADMIN"})
 	if err != nil {
 		t.Fatalf("AppendCapabilities on an isolated command line = %v", err)
@@ -236,7 +236,7 @@ func TestAppendCapabilitiesRefusesAnUnisolatedGrant(t *testing.T) {
 // TestAppendCapabilitiesRefusesACapabilityThatIsNotAName holds the append path's own promise: a stored project row
 // is not the only caller, and `--privileged` written as a capability is an argument, not a grant.
 func TestAppendCapabilitiesRefusesACapabilityThatIsNotAName(t *testing.T) {
-	isolated := GVisorCreateArgs("kanban-sandbox-x")
+	isolated := GVisorCreateArgs("kanban-sandbox-x", "runsc", "")
 	// "ALL" is deliberately absent: it is a plain name, the policy judges shape rather than names, and
 	// the measurement behind GVisorIsolationForCaps is what makes a wide guest set survivable.
 	for _, cap := range []string{"", "  ", "SYS_ADMIN ALL", "--privileged", "--cap-add", "NET_RAW,CHOWN"} {

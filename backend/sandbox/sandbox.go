@@ -16,6 +16,7 @@ import (
 
 	"mike/pkg/bridge"
 	"mike/pkg/logging"
+	"mike/pkg/netrelay"
 	"mike/pkg/sandboxruntime"
 )
 
@@ -63,26 +64,24 @@ type SandboxManager struct {
 	clients       map[string]*bridge.Client  // taskID -> agent client (cached)
 	livenessCache map[string]time.Time       // taskID -> last time running was confirmed
 	mem           sandboxruntime.MemoryUsage // taskID -> container memory, via containerName
-	// net reads each live container's host-side flows; netRunID is the run generation, so the sampler
-	// zeroes its per-run history when a container is recreated under the same task ID.
-	net      sandboxruntime.NetUsage
-	netRunID map[string]int64
-	// netGuards is one supervisor child per restricted container, keyed by task.
-	netGuards map[string]*netGuardProc
-	// netTracker is the concrete tracker behind net, kept for the pasta lookup the guard needs.
-	netTracker *sandboxruntime.NetTracker
-	// exePath is this server's own binary: netguard is a mode of it. pastaFinder and guardStart are
-	// the test seams of startNetGuard.
+	netRunID      map[string]int64           // run generation, so the panel can tell one container's ledger from the next
+	// netRelays is one relay child per networked container, and netSnap the newest ledger each
+	// child pushed. The host's socket table is read nowhere: the relay is the only network path, so
+	// it is also the only meter (docs/sandbox-runtime.md).
+	netRelays map[string]*netRelayProc
+	netSnap   map[string]netrelay.Event
+	// exePath is this server's own binary: netrelay is a mode of it. relayStart is the
+	// test seam of startNetRelay.
 	exePath    string
-	pastaList  func(containerName string) []int
-	guardStart func(exe string, pid int, policyPath, logPath string) (*exec.Cmd, error)
-	netWarm    func(containerName string) error
-	netCanary  func(containerName, logPath string) error
+	relayStart func(exe, socketPath, policyPath, runscPath string) (*exec.Cmd, error)
 	// capsMB is each live container's limit in MB as it was created, or 0 when it is unlimited. It is
 	// recorded here because the project's configured limit can change while the container is running.
 	capsMB map[string]int64
 	// Set under mu; never called with mu held — the sink writes to SQLite.
 	peakSink func(taskID string, peakMB int64, oomKills int64)
+	// netTotalsSink receives a relayed run's final byte totals, beside the peak sink: the ledger is
+	// live, these outlive the server.
+	netTotalsSink func(taskID string, rxTotal, txTotal uint64)
 	// imageOps holds in-flight image builds/pulls by image ref, so concurrent sandbox starts share
 	// one build. imageOpsMu is separate from mu: a build runs for minutes and must not block the
 	// container maps.
@@ -97,7 +96,6 @@ type SandboxManager struct {
 // NewSandboxManager builds a manager and asks the shared probe whether this host runs gVisor.
 func NewSandboxManager(boot sandboxruntime.Boot) *SandboxManager {
 	rt := sandboxruntime.NewRuntimeWithBoot(boot)
-	netTracker := sandboxruntime.NewNetTracker(rt)
 	exe, _ := os.Executable()
 	sm := &SandboxManager{
 		rt:            rt,
@@ -107,16 +105,11 @@ func NewSandboxManager(boot sandboxruntime.Boot) *SandboxManager {
 		clients:       make(map[string]*bridge.Client),
 		livenessCache: make(map[string]time.Time),
 		mem:           sandboxruntime.NewMemoryTracker(rt),
-		net:           netTracker,
-		netTracker:    netTracker,
 		netRunID:      make(map[string]int64),
 		imageOps:      make(map[string]*imageOp),
 	}
 	sm.exePath = exe
-	sm.pastaList = netTracker.ContainerPastaPIDs
-	sm.guardStart = defaultGuardStart
-	sm.netWarm = sm.defaultNetWarm
-	sm.netCanary = sm.defaultNetCanary
+	sm.relayStart = defaultRelayStart
 	sm.available = sm.checkAvailable()
 	sm.gvisorVersion = sm.rt.RunscVersion()
 	if sm.available {

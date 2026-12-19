@@ -627,87 +627,120 @@ This section is the mechanism.
 
 ## A container's network record, and what the user is told
 
-- **The gVisor guest answers no `NETLINK_SOCK_DIAG`**, so per-flow bytes come from the host. gVisor's
-  hostinet mode and pasta both make every relayed flow a real host socket.
-  `pkg/sandboxruntime/netstats.go` enumerates the host table with `netlink.SocketDiagTCPInfo` (v4 and
-  v6) and keeps the ones whose socket inode is owned by the container.
-- **Attribution is by ownership, never by address**: a container owns a socket when its sandbox pid
-  (or a descendant) or its pasta holds the fd, and the container's pasta is the `pasta`/`pasta.avx2`
-  process whose cmdline names the container's SandboxKey. The `netlink` library reports these ports in
-  host byte order; nothing is swapped.
-- **The sampler is the memory sampler's second clock** (`backend/stream/sandbox_stats.go`,
-  `DefaultSandboxNetworkSampleInterval`). A flow that vanishes from `sock_diag` banks its last counters
-  as closed, run totals merge live and closed, and the per-container history is keyed on the run token
-  `Create` stamps (`netRunID`), so a restarted container starts at zero. The frame is
-  `sandbox_network_stats`; a subscriber gets the latest frame beside the memory one.
-- **No data, no section.** A host whose `sock_diag` or `/proc` read answers nothing shows an empty
-  network panel; a zero is never emitted for a flow nobody measured.
-- Tests: `pkg/sandboxruntime/netstats_test.go` (two containers, one host table — the attribution case),
-  `backend/sandbox/network_test.go`, `backend/stream/sandbox_stats_test.go`. Gate:
-  `go test ./pkg/sandboxruntime/ ./backend/stream/ ./backend/sandbox/`.
+- **Every networked task container carries its own relay, and the relay is the measurement.** The
+  gVisor guest answers no `NETLINK_SOCK_DIAG`, and the host sees only bytes the relay already
+  counted. So the old host-poll lane (`sock_diag` attribution over pasta's relayed sockets) is
+  deleted together with the ptrace guard it read beside: one path in, one ledger. The relay is
+  `pkg/netrelay`, run as `mike --netrelay` in a supervised child process per container — never in
+  the server process. runsc attaches to it over `--network-proxy-path`: one SOCK_SEQPACKET Unix
+  socket at `/tmp/mike-netrelay/<container>.sock`. Each read or write is exactly one raw IPv4 frame
+  of the container's primary interface. L3 only — no ARP, no Ethernet, no L2 byte inflation.
+  A networked container whose relay is not listening fails to start at `podman start` with runsc's
+  own UDS refusal; MIKE removes the container and refuses the create. There is no degraded mode:
+  a container is never left running with networking the relay does not carry.
+- **The peer at the socket is verified, because the socket is the whole boundary.** `SO_PEERCRED`
+  must answer the server's own uid, and `/proc/<pid>/cmdline` must name the pinned runsc binary
+  (`Boot.RunscPath`, `MIKE_RUNSC_PATH` — `docs/configuration.md`) carrying the exact
+  `--network-proxy-path=<this socket>` argument. Podman is told to execute that same binary via
+  `--runtime`, and `make sandbox-probe` reports the runsc that answers on this host and whether it
+  understands the flag. A stale runtime that lacks the flag cannot silently carry the task: the
+  create fails at the flag, not at the boundary.
+- **The ledger is the record.** `pkg/netrelay/table.go` keys one flow by
+  `(proto, guest ip:port, peer ip:port)`. A row is born at its first byte, never at a bind: a
+  listener with no traffic produces no rows. `rx_bytes` is what the guest received and `tx_bytes`
+  what the guest sent, counted at packet time; run totals are the sum of live and closed rows.
+  Closed flows stay in a bounded history and refusals in a blocked list (folded per destination by
+  `BlockedAttempts`). Every cap that bites — flow-table, fragment, session, pending-open, malformed
+  — carries an overflow counter in the snapshot, and `stopNetRelay` logs them at stop so a
+  truncated list reports itself twice.
+- **The child pushes, the server forwards.** One JSON line per event on the child's stdout:
+  `ready` (the create may start the container only after it), `snapshot` every
+  `netrelay.SnapshotInterval` with the whole ledger, `dead` with the reason. The server keeps the
+  newest snapshot per task (`NetworkStats` reads it; the run token `Create` stamps still resets the
+  panel per container run), and the sampler
+  (`backend/stream/sandbox_stats.go`, `DefaultSandboxNetworkSampleInterval`) forwards whole ledgers
+  and publishes only what changed. The frame is `sandbox_network_stats`; a subscriber gets the
+  latest frame beside the memory one. A relay that dies while its container is expected to run is
+  logged and stops that container — a killed relay leaves the guest up with silently dark
+  networking, which the server refuses to present as a quiet container.
+- **No data, no section.** An isolated container, or a task that never touched the network, shows an
+  empty network panel; a zero is never emitted for a flow nobody measured.
+- **Phase 1 carries only traffic the container starts.** A networked task container that asks to
+  publish a container port is refused at create, loudly. A published door the relay never sees
+  through is not published quietly; the isolated lane (`--network none`, no relay) keeps `-p`
+  mapping as before.
+  Inbound accept-and-map for previews is open work, as are IPv6 (v1 is IPv4-only; other ethertypes
+  are refused) and labelling DoH or DNS-over-853 destinations, which the plain-DNS intercept cannot
+  name.
+- Tests: `pkg/netrelay/` (frame fuzzing, the whole-flow table, UDP and TCP round-trips with the
+  refusals, fragment reassembly, DNS labelling, child supervision with an impostor peer).
+  The host-attribution tests of the deleted poll lane are gone with it.
+  `backend/stream/sandbox_stats_test.go` holds the ledger-forwarding rules. Gate:
+  `go test ./pkg/netrelay/ ./backend/sandbox/ ./backend/stream/`.
 
-## The Network Allow-list is enforced by one guard per container
+## The Network Allow-list is carried by one relay per container
 
-- **One column, one container, one guard.** `project.sandbox_network_allowlist` stores rule strings,
+- **One column, one container, one relay.** `project.sandbox_network_allowlist` stores rule strings,
   and `project.sandbox_network_enforce` is the operator's switch deciding whether that list judges
-  the container. Off — the default — the stored entries stage what would be allowed and the guard
-  only observes; on, the list is enforced and a supervision failure refuses the container.
+  the container. Off — the default — the stored entries stage what would be allowed and the relay
+  lets everything through; on, a refused destination never reaches the host.
   Validation and normalization are `types.NormalizeSandboxNetworkAllowlist`: hostnames, one leftmost
   wildcard, addresses, CIDRs, optional port or range. Refused: a lone `*`, loopback, unspecified,
-  multicast, link-local, and pasta's own gateway and resolver addresses or any network swallowing
-  them. The guard watches only the task's agent container — contributed tools, MCP calls and image
-  builds run outside it. With network isolation on, `--network none` is the whole story and the
-  allow-list is neither shown nor enforced.
-- **The guard is this binary in `--netguard` mode**, started by `Create` before the agent runs. It
-  ptrace-attaches the container's pasta and judges every `connect()` at its entry stop. It denies by
-  spoiling the fd argument so the call returns `EBADF` before the SYN leaves the host. Denials land as
-  JSON lines in the guard's log, which `BlockedAttempts` folds per destination and the stats lane
-  carries to the panel. `pkg/netguard` owns policy and watch; `backend/sandbox/netguard.go` owns the
-  child's lifecycle. The child gets no environment.
-- **pasta's first-ever relayed TCP flow is invisible to a tracer that attaches afterwards**, and the
-  blindness persists. So the manager warms pasta — a guest dial to the mapped gateway address on port
-  9, tried with bash, python3, or nc — before the attach, and dials again after it: the canary. No
-  verdict for the probe in the guard's log within four seconds is a container that is not created.
-  The probe is recognised by port 9, never by an address (the mapped gateway reads back as the host's
-  own address), and MIKE's own probe never reads back as an operator-visible refusal. Both proofs run
-  only under enforcement; observing has no verdict to prove and skips them.
-- **The watch is one OS thread, and its `wait4` must be the tracee's only consumer.** Three host-measured
-  rules, each of which breaks the same way when violated: `ESRCH` against a tracee every other view
-  shows stopped and ours. `Watch` pins itself with `runtime.LockOSThread`: the stop and the resume
-  request that must follow it are judged against the relationship of one tracer thread to the tracee,
-  and a goroutine that migrated between the two hangs or loses the tracee. `wait4` runs as a short
-  `WNOHANG` poll, and the guard owns `SIGCHLD` (ignored): Go's runtime child reaper waits
-  `wait4(-1, __WALL)`, and a tracer's tracees answer to such a wait — it steals their stops. A stop
-  already pending at attach is drained and its signal suppressed, because pasta quits the whole
-  process on a SIGHUP or SIGTERM. The attach recipe itself (SEIZE with the options as its fourth
-  argument, the `PTRACE_LISTEN` trap, the singlestep parity bootstrap) is held in the header comment
-  of `pkg/netguard/watch.go`.
-- **The guard also runs unenforced, observing.** With the enforce switch off the file is
-  `{"observe":true}` whatever the stored list says — staged entries are neither resolved nor sent —
-  the guard denies nothing and its only product is the labels below. A guard that fails to start
-  or dies in observe mode is logged and costs labels, never a stopped container — fail-closed
-  stays exactly where enforcement lives. An observing policy that also carries rules is refused
-  at load: a file claiming to enforce nothing beside an allow-list is a writer bug, not input.
-- **Flow and blocked labels are the container's own DNS answers, never a guess.** pasta carries the
-  container's resolver traffic through the host. The response frame holds both the asked name and
-  the answered addresses, and it leaves pasta by `writev` — readable at the syscall's entry stop.
-  `captureWritev` gathers the iovecs there and `dns.go` parses ethernet/IP/UDP/DNS strictly
-  (guest bytes: bounded walks, compression-pointer hop limits, refusal of fragments, truncation and
-  extension headers). The lines land in the same guard log as the denials; `DNSLabels` turns them
-  into a per-run address→name table, and the stats lane sets `host` on flows and blocked rows. A name
-  is display only — verdicts, folding and matching stay on the address. A destination that never
-  went through the resolver (a literal address, or encrypted DNS) keeps its address as its label;
-  there are no reverse lookups anywhere.
-- **Fail closed in both directions — where enforcement lives**: with the switch on, a guard that
-  cannot start refuses the create, and a guard that dies while its container is expected to run
-  stops that container. The task pays for the host's malfunction, with the reason in the log. With
-  the switch off the same failures cost labels alone.
-- **DNS and loopback pass unmetered by policy**: pasta's own resolver traffic must work or no name
-  resolves, so port 53 and loopback destinations are infrastructure, not allow-list entries.
+  multicast, link-local, and the sandbox's own gateway and resolver addresses or any network
+  swallowing them. The relay judges only the task's agent container — contributed tools, MCP calls
+  and image builds run outside it. With network isolation on, `--network none` is the whole story
+  and the allow-list is neither shown nor enforced.
+- **A judgement is a packet decision, not a syscall verdict.** The relay dials the host itself: a
+  flow passes only if `pkg/netguard`'s policy (shared with the old guard: `policy.go` is the kept
+  half; `watch.go` is gone) allows the destination. A refused TCP SYN is answered with a RST and a
+  blocked row; refused UDP sends nothing to the host and is not metered as tx. Traffic that passes
+  is metered; attempted bytes a refusal stopped are not counted as delivered. The policy file is
+  written per container by `buildNetGuardPolicy` and read once by the child; the child gets no
+  environment.
+- **DNS is the relay's own service, and its labels are authoritative on the plain path.** The guest's
+  resolver port never leaves the relay. It forwards the query to the host's own resolv.conf servers
+  (no hardcoded resolver) and injects the answer back into the guest as if the container's resolver
+  sent it. Flows whose destination an address in that answer matches gain its name as their label.
+  The parser is
+  `pkg/netguard.ParseDNSResponse` — bounded walks, compression-pointer hop limits, refusal of
+  malformed names — reused, not re-parsed per lane. A truncated answer is retried over TCP/53.
+  Fragmented or extension-headered DNS frames answer nothing: half a label is worse than none.
+  A destination reached without the plain resolver — a literal address, DoH, DNS-over-853 — keeps
+  its address as its label. There are no reverse lookups anywhere, and a name is display text only:
+  verdicts, folding and matching stay on the address.
+- **ICMP and fragments have one policy each, chosen for what the relay can honour.** Echo requests
+  are answered as the sandbox gateway and other ICMP types are counted and dropped — the guest's
+  ping works and no ICMP tunnels to the host. UDP fragments reassemble under caps before the policy
+  judges them; a TCP fragment is counted and dropped, because a stream proxy has no use for a
+  headerless segment tail and a silent pass would meter bytes it cannot own.
+- **The TCP plane is a stream proxy, not a per-packet forward.** The relay terminates the guest
+  connection as its own server side and dials the peer as its own client. It owns the injected
+  sequence numbers, retransmits unacknowledged guest bytes within a pending bound, honours the
+  MSS from options, respects zero windows, and tears down with FIN/RST. A host dial that fails
+  after an allowed SYN gets a RST, so the guest learns the truth instead of hanging. Caps here —
+  concurrent sessions, pending opens — refuse with counters, never silently.
+- **The relay obeys flow control rather than the guest's enthusiasm.** gVisor's proxy link
+  advertises a scaled window (65535<<7) it does not honour: flooding past what its buffer
+  admits drops segments with no duplicate ack and no SACK, and recovery waits a full retransmit
+  timeout. So the relay caps unacknowledged bytes at 256 KB per connection, applies the SYN's
+  window scale to the advertised mantissa, and pauses its host reads while its own queue is
+  above half a cap. A guest that never drains is back-pressured end to end, not reset; the
+  idle cap closes it. Measured 2026-12-19 through the product binary: a 64 MiB downlink crossed
+  in 1.45 s (371 Mbps) and the uplink in 3.83 s (137 Mbps, the guest's writer gating it), both
+  byte-exact, zero retransmits, 5.8 s of relay CPU over both bulk phases. UDP through the same
+  path measured 5,415 pps of round-trips and 105,865 pps of flood (867 Mbps).
+- **Fail closed where enforcement lives.** A relay that cannot start refuses the create whatever the
+  switch says — the relay is the boundary even when the list is only staged. With the switch on, a
+  relay that dies while its container is expected to run stops that container; the task pays for
+  the host's malfunction, with the reason in the log. With the switch off, container stop still
+  happens for a dead relay (the guest has no networking either way) and refusals never appear.
+  An observing policy that also carries rules is refused at load: a file claiming to enforce
+  nothing beside an allow-list is a writer bug, not input.
+- **DNS and loopback pass unmetered by policy**: the container's resolver traffic must work or no
+  name resolves, so port 53 and loopback destinations are infrastructure, not allow-list entries.
 - Tests: `pkg/netguard/policy_test.go` covers observe refusal and allow-all; `pkg/netguard/dns_test.go`
-  the captured wire frames, malformed sets, and 4000 random bytes that must not panic.
-  `backend/sandbox/netguard_test.go` holds policy build, canary refusal, probe folding and stop
-  sweep. `backend/sandbox/netguard_e2e_test.go` runs two real sandboxed containers: one refusing a
-  TEST-NET destination off an enforced list (and hiding MIKE's own probe), one under observe supervision
-  arriving labeled with the name the guest resolved. Both skip when the sandbox or a yama
-  `ptrace_scope` above 0 cannot run them. Gate: `go test ./pkg/netguard/ ./backend/sandbox/`.
+  the captured wire payloads, malformed sets, and 4000 random bytes that must not panic.
+  `pkg/netrelay/` holds the refusal, labelling, flow-control and supervision cases; `backend/sandbox/netrelay.go`
+  owns the child lifecycle and `BlockedAttempts`; `frontend/tests/e2e/sandbox-network-relay.spec.ts`
+  carries a real container session through the relay and reads its rows back in the panel. Gate:
+  `go test ./pkg/netguard/ ./pkg/netrelay/ ./backend/sandbox/`.

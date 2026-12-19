@@ -4,6 +4,7 @@ import (
 	"bytes"
 	stdtls "crypto/tls"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -26,6 +27,18 @@ import (
 func testServer(t *testing.T) *Server {
 	t.Helper()
 	return testServerWith(t, nil)
+}
+
+// fileExecutable answers whether a path is the regular executable file a test means to run.
+func fileExecutable(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return fmt.Errorf("%s is not an executable file", path)
+	}
+	return nil
 }
 
 // fileLimit is the ceiling this server moves a file at, so a test builds one byte over what is enforced.

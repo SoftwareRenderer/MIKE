@@ -107,6 +107,33 @@ describe('SandboxPanel network section', () => {
         const { container } = renderPanel(null);
         expect(container.querySelector('.network-section')).toBeNull();
     });
+
+    it('paints the totals the stop sink banked on the task row when no relay is alive to push', () => {
+        // The server restarted: no live frame exists, and the panel still answers what the run moved.
+        const savedTask = { ...task, sandbox_net_rx_total: 4096, sandbox_net_tx_total: 1024 } as unknown as Task;
+        const { container } = render(SandboxPanel, { props: { task: savedTask, stats: null, netStats: null, onClose: () => {} } });
+        const section = container.querySelector('.network-section');
+        expect(section).not.toBeNull();
+        expect(section?.textContent).toContain('↓ 4.0 KB');
+        expect(section?.textContent).toContain('↑ 1.0 KB');
+    });
+
+    it('binds one table to the screen, not the ledger: rows past the cap are counted, never dropped', () => {
+        const flows = (n: number, port: number) => Array.from({ length: n }, (_, i) => ({
+            state: 'established', local: `10.0.2.100:${port + i}`, remote: `203.0.113.${i % 250}:443`, rx_bytes: 10, tx_bytes: 5,
+        }));
+        const { container } = renderPanel(netStats({
+            flows: flows(35, 40000),
+            closed: flows(40, 50000),
+            rx_total: 750, tx_total: 375,
+        }));
+        const liveRows = container.querySelectorAll('.net-flows:not(.net-closed-flows) tbody tr');
+        const closedRows = container.querySelectorAll('.net-flows.net-closed-flows tbody tr');
+        expect(liveRows).toHaveLength(30);
+        expect(closedRows).toHaveLength(30);
+        const more = Array.from(container.querySelectorAll('.net-more')).map(el => el.textContent?.trim());
+        expect(more).toEqual([t('sandbox.net.more', { count: 5 }), t('sandbox.net.more', { count: 10 })]);
+    });
     it('names a resolved peer with the name the container resolved, keeping the address visible', () => {
         const { container } = renderPanel(netStats({
             flows: [

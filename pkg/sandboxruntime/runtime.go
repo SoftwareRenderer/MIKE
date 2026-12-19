@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -64,10 +65,10 @@ func ValidateProjectName(name string) error {
 	return nil
 }
 
-// Boot answers how the process started, as far as the container runtime is concerned. Both fields are
+// Boot answers how the process started, as far as the container runtime is concerned. Every field is
 // decided once at startup (backend/startup) and passed down, because each one controls something a
-// per-call re-read gets wrong: whether this process may delete the host's leftover sandbox containers, and
-// where the bridge binary is found.
+// per-call re-read gets wrong: whether this process may delete the host's leftover sandbox containers,
+// where the bridge binary is found, and which runsc binary the containers run on.
 type Boot struct {
 	// SweepStaleContainersAtBoot claims the host's container namespace: it lets the boot sweep delete every
 	// stale kanban-* container family. That is a host-wide delete, so the zero value declines it. A test
@@ -76,20 +77,84 @@ type Boot struct {
 	// AgentPath overrides where the sandbox-bridge binary is looked for. Empty searches beside the
 	// executable, which is where `make bridge` puts it.
 	AgentPath string
+	// RunscPath pins the runsc binary the containers run on. Empty searches PATH once at construction.
+	// Passing it as a decision is the fix for the stale-install class: podman's own `--runtime runsc`
+	// lookup can land on a different, older binary than the one this process probed, and it did on a
+	// real host. Startup refuses a configured path that is not executable.
+	RunscPath string
+	// BuildRunscPath is the runsc binary the image-build lane runs on, for a host where one release
+	// carries task sandboxes and a different one carries buildah under runsc: the current release
+	// refuses buildah's guest-side userns writes that an older one allowed. Empty runs the build
+	// lane on RunscPath. The build probe measures this binary; the relay's peer verification never
+	// sees it.
+	BuildRunscPath string
+	// RelayExePath names the binary that carries the internal --netrelay mode. Empty means this
+	// process's own executable — the product answer, since the relay is a mode of the server.
+	// A server compiled into a test binary has no main flags, and its tests point this at the built
+	// ./mike.
+	RelayExePath string
 }
 
 // Runtime holds the low-level podman and gVisor operations the sandbox managers use. It is built with a
 // Boot, so the decisions about the host are made once, where the process started.
 type Runtime struct {
 	boot Boot
+	// runscPath resolves the runsc binary once per Runtime: the Boot decision when one was configured,
+	// else a single PATH search. Every `--runtime` argument, the version probe and the relay capability
+	// probe read this one answer, so no caller ever asks podman (or PATH) to pick a runtime on its own.
+	runscPath func() string
 	// runscVersion caches the host's runsc release. The probe runs once per Runtime: a host's runsc does
 	// not change while the server runs, and the availability check and the About row must read one answer.
 	runscVersion func() (string, error)
+	// networkProxy caches one probe of the relay attach flag, measured on the same binary the containers
+	// run on.
+	networkProxy func() networkProxyAnswer
 }
 
 // NewRuntimeWithBoot creates a Runtime with the boot decisions this process was started with.
 func NewRuntimeWithBoot(boot Boot) *Runtime {
-	return &Runtime{boot: boot, runscVersion: sync.OnceValues(probeRunscVersion)}
+	r := &Runtime{boot: boot}
+	pathOnce := sync.OnceValues(func() (string, error) { return resolveRunscPath(boot.RunscPath), nil })
+	r.runscPath = func() string { p, _ := pathOnce(); return p }
+	r.runscVersion = sync.OnceValues(func() (string, error) { return probeRunscVersionAt(r.RunscPath()) })
+	proxyOnce := sync.OnceValues(func() (networkProxyAnswer, error) { return r.probeNetworkProxy(), nil })
+	r.networkProxy = func() networkProxyAnswer { a, _ := proxyOnce(); return a }
+	return r
+}
+
+// RunscPath returns the runsc binary this process drives, as resolved once from Boot. It is the only
+// value any `--runtime` argument takes.
+func (r *Runtime) RunscPath() string { return r.runscPath() }
+
+// BuildRunscPath returns the runsc binary the image-build lane drives: the Boot override when the
+// host names one, the task runtime otherwise.
+func (r *Runtime) BuildRunscPath() string {
+	if r.boot.BuildRunscPath != "" {
+		return r.boot.BuildRunscPath
+	}
+	return r.runscPath()
+}
+
+// BuildRunscVersion answers the release of the binary the build lane drives — its own probe when
+// the lane is a different binary than the tasks run on, the cached task answer otherwise.
+func (r *Runtime) BuildRunscVersion() (string, error) {
+	if r.boot.BuildRunscPath == "" || r.boot.BuildRunscPath == r.runscPath() {
+		return r.runscVersion()
+	}
+	return probeRunscVersionAt(r.boot.BuildRunscPath)
+}
+
+// resolveRunscPath answers the binary name for a Boot decision: the configured path verbatim, else a
+// PATH search, else the bare name — which keeps today's behaviour on a host where runsc sits in no PATH
+// at all, and lets the version probe refuse it by name.
+func resolveRunscPath(configured string) string {
+	if configured != "" {
+		return configured
+	}
+	if p, err := exec.LookPath("runsc"); err == nil {
+		return p
+	}
+	return "runsc"
 }
 
 // Boot returns the decisions this Runtime was built with. A consumer receives the value at

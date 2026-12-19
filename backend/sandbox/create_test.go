@@ -22,7 +22,7 @@ import (
 // podman has to accept `AppendCapabilities`' output under runsc, or every capability grant becomes a
 // refused task rather than a wider sandbox.
 func TestCreateAndStop(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)
@@ -57,7 +57,7 @@ func TestCreateAndStop(t *testing.T) {
 }
 
 func TestCreate_OverridesImageEntrypoint(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	// GVisorCreateArgs answers `--entrypoint ""`, and only an image that ships one can tell it is
@@ -94,7 +94,7 @@ func TestCreate_OverridesImageEntrypoint(t *testing.T) {
 // TestATaskContainerFromAnImageThatDeclaresAVolumeLeaksNone fails if a task container leaves a podman volume behind:
 // leftovers consume podman's fixed table of 2048 volume locks, and once they are gone the host refuses every create.
 func TestATaskContainerFromAnImageThatDeclaresAVolumeLeaksNone(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 	// `VOLUME` is the shape that leaks, and it is the shape GVisorCreateArgs' `--image-volume ignore`
 	// exists for, so the image declares one here instead of borrowing a registry image that happens to.
@@ -176,7 +176,7 @@ func TestCreateChecksTheImageRefBeforeTheRuntime(t *testing.T) {
 // A missing sandbox image is named plainly and fast: qualified refs plus --pull=never mean no retries
 // against a guessed registry.
 func TestCreate_MissingImageIsActionable(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	taskID := "test-missing-image-task"
@@ -209,7 +209,7 @@ func TestCreate_MissingImageIsActionable(t *testing.T) {
 }
 
 func TestCreate_CustomMountCreatesHostDir(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	baseDir := taskWorktreeDir(t)
@@ -242,7 +242,7 @@ func TestCreate_CustomMountCreatesHostDir(t *testing.T) {
 }
 
 func TestCreate_PlanModeReadonlyMount(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)
@@ -297,7 +297,7 @@ func TestCreate_AcceptsAgentSandboxMount(t *testing.T) {
 	}
 }
 func TestCleanupStaleContainers(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := t.TempDir()
@@ -307,7 +307,7 @@ func TestCleanupStaleContainers(t *testing.T) {
 	leftover := ContainerNamePrefix + "-stale-task-alpha"
 	running := ContainerNamePrefix + "-stale-task-beta"
 	for _, name := range []string{leftover, running} {
-		_, _ = sm.podmanExec(append(sandboxruntime.GVisorCreateArgs(name),
+		_, _ = sm.podmanExec(append(sandboxruntime.GVisorCreateArgs(name, "runsc", ""),
 			"-v", dir+":/home/sandbox/test:rprivate,rw",
 			BaseImage,
 			"/bin/sh", "-c", "sleep infinity")...)
@@ -315,7 +315,7 @@ func TestCleanupStaleContainers(t *testing.T) {
 			_, _ = sm.podmanExec("rm", "-f", name)
 		})
 	}
-	if _, err := sm.podmanExec(append(sandboxruntime.RuntimeFlagsForExistingContainer(), "start", running)...); err != nil {
+	if _, err := sm.podmanExec(append(sandboxruntime.RuntimeFlagsForExistingContainer(""), "start", running)...); err != nil {
 		t.Fatalf("cannot start a container for the sweep to leave alone: %v", err)
 	}
 
@@ -340,7 +340,7 @@ func TestCleanupStaleContainers(t *testing.T) {
 // TestMemoryLimitEnforced holds the sandbox memory limit to a hard cap: a process that allocates past the
 // limit is OOM-killed by the kernel cgroup OOM killer (exit 137) while the sandbox container survives.
 func TestMemoryLimitEnforced(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)

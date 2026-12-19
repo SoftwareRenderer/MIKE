@@ -172,7 +172,7 @@ func TestStopReportsWhatTheCgroupSaid(t *testing.T) {
 // TestStopRecordsHighWaterNotLastSample: a run records the most its sandbox ever held, not what it
 // held when the container stopped. Held RAM falls back between samples, so these differ.
 func TestStopRecordsHighWaterNotLastSample(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	taskID := "test-peak-highwater"

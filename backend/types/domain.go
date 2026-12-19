@@ -56,6 +56,11 @@ type Task struct {
 	SandboxMemoryPeakMB int64 `json:"sandbox_memory_peak_mb,omitzero"`
 	// Processes the OOM killer took from that same container. Same single writer.
 	SandboxOOMKills int64 `json:"sandbox_oom_kills,omitzero"`
+	// The last relayed run's totals in bytes: what the guest received and sent. The flow ledger is
+	// live-only; these two are what a panel can still show after a server restart. Written only by
+	// Store.RecordTaskSandboxNetTotals.
+	SandboxNetRxTotal uint64 `json:"sandbox_net_rx_total,omitzero"`
+	SandboxNetTxTotal uint64 `json:"sandbox_net_tx_total,omitzero"`
 	// Nil when nobody dismissed the alert. Written only by Store.DismissTaskMemoryAlert.
 	MemoryAlertAck *MemoryAlertAck `json:"memory_alert_ack"`
 	// MemorySupervisorPaused is set when the memory supervisor pauses the task. A start or stop a

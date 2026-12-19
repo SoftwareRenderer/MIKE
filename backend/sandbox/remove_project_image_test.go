@@ -11,7 +11,7 @@ import (
 
 func TestRemoveProjectImageTakesTheProjectsTag(t *testing.T) {
 	sandboxcheck.Require(t, BaseImage)
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 
 	const projectName = "retire-me"
 	ref := ProjectImageName(projectName)
@@ -34,7 +34,7 @@ func TestRemoveProjectImageTakesTheProjectsTag(t *testing.T) {
 
 func TestRemoveProjectImageOfAnImageNeverBuilt(t *testing.T) {
 	sandboxcheck.Require(t, BaseImage)
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 
 	if err := sm.RemoveProjectImage("no-such-project-at-all"); err != nil {
 		t.Errorf("retiring an image that was never built = %v, want no error", err)

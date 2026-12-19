@@ -1,9 +1,7 @@
-// Package netguard enforces a project's network allow-list on the host side of one container's
-// network process (its pasta). gVisor hands every guest TCP connection to pasta as a real host
-// socket, so a supervisor attached to pasta decides, before the SYN leaves, which destinations the
-// container may reach. The rules are judged here; the policy file is written once at container
-// creation, and a rule whose hostname no longer resolves is refused there, not here.
-// docs/sandbox-runtime.md.
+// Package netguard holds the Network Allow-list's judgement and DNS payload parsing, shared by the
+// server that compiles the policy file and the relay child (`mike --netrelay`, pkg/netrelay) that
+// judges every packet. The file is written once at container creation, and a rule whose hostname no
+// longer resolves is refused there, not here. docs/sandbox-runtime.md.
 package netguard
 
 import (
@@ -85,10 +83,9 @@ func parseTarget(target string) (netip.Prefix, error) {
 	return netip.PrefixFrom(addr, addr.BitLen()), nil
 }
 
-// Allowed answers whether a host-side connect to dst:port may proceed. The two infrastructure
-// allowances are pasta's own plumbing, not guest traffic: loopback is how pasta reaches host
-// services, and port 53 is how it answers the guest's resolver — what the container may dial is
-// judged by the rules alone.
+// Allowed answers whether dst:port may be dialled. Loopback and port 53 are infrastructure, not
+// allow-list traffic: loopback dials are host-local services, and the guest's resolver is answered
+// by the relay itself. What the container may reach is judged by the rules alone.
 func (p *Policy) Allowed(dst netip.Addr, port uint16) bool {
 	if p.observe {
 		return true

@@ -15,7 +15,7 @@ import (
 )
 
 func TestExec(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)
@@ -58,7 +58,7 @@ func TestExec(t *testing.T) {
 }
 
 func TestExecWithInput(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)
@@ -103,7 +103,7 @@ func TestExecWithInput(t *testing.T) {
 }
 
 func TestBinaryAvailable(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)
@@ -130,7 +130,7 @@ func TestBinaryAvailable(t *testing.T) {
 }
 
 func TestStartProcess(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)
@@ -177,7 +177,7 @@ func TestStartProcess(t *testing.T) {
 // TestStartProcess_NonexistentTask: a key with no container behind it is refused by name, before
 // anything is asked of podman — so this test needs no container and is not gated on one.
 func TestStartProcess_NonexistentTask(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 
 	_, err := sm.StartProcess("nonexistent-task", "echo", []string{"hello"})
 	if err == nil {
@@ -252,7 +252,7 @@ func TestExecEntryPointsCarryTheWholeSandboxConfig(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sm := NewSandboxManager(bootWithBridge(t))
+			sm := newSandboxForTest(t)
 			out, key, err := tc.run(t, sm)
 			t.Cleanup(func() { _ = sm.Stop(key) })
 			if err != nil {
@@ -276,7 +276,7 @@ func TestEnsureProjectContainerRecreatesAContainerThatNoLongerMatches(t *testing
 	sandboxcheck.Require(t, BaseImage)
 
 	t.Run("a stopped container comes back with the new config", func(t *testing.T) {
-		sm := NewSandboxManager(bootWithBridge(t))
+		sm := newSandboxForTest(t)
 		project := &types.Project{ID: "test-recreate-proj", Name: "test-recreate", Path: t.TempDir()}
 
 		if _, err := sm.ExecProject(project, "echo ok", SandboxOpts{SandboxEnvs: []types.SandboxEnv{{Key: "RECREATE_VAR", Value: "v1"}}}); err != nil {
@@ -296,7 +296,7 @@ func TestEnsureProjectContainerRecreatesAContainerThatNoLongerMatches(t *testing
 	})
 
 	t.Run("a moved checkout is remounted", func(t *testing.T) {
-		sm := NewSandboxManager(bootWithBridge(t))
+		sm := newSandboxForTest(t)
 		projectID := "test-stale-mount-proj"
 		project := &types.Project{ID: projectID, Name: "test-stale-mount"}
 		taskID := "proj:" + projectID

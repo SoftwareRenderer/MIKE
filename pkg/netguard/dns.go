@@ -13,88 +13,49 @@ import (
 // here (no reverse lookups), and a destination that never went through DNS (a literal address, or
 // encrypted DNS on 443) simply keeps its address as its label.
 //
-// The bytes arrive from the network through pasta and are treated as hostile: every walk is
-// bounded, every field is checked before use, and no input may panic the supervisor.
+// The bytes arrive from the guest and are treated as hostile: every walk is bounded, every field
+// is checked before use, and no input may panic the parser.
 
 const (
-	ethTypeIPv4 = 0x0800
-	ethTypeIPv6 = 0x86dd
-	protoUDP    = 17
-	dnsPort     = 53
-	typeA       = 1
-	typeAAAA    = 28
-	maxNameLen  = 253
-	maxAddrs    = 32
+	dnsPort    = 53
+	typeA      = 1
+	typeAAAA   = 28
+	maxNameLen = 253
+	maxAddrs   = 32
 	// maxPointerHops bounds compression-pointer chasing: legal names need two or three hops, and a
 	// cycle needs only one bad pointer. A frame that needs more is not a name, it is an attack.
 	maxPointerHops = 12
 )
 
-// ParseDNSResponseFrame takes one frame copied from pasta's writev at its entry — ethernet through
-// payload, as the container's resolver sees them — and answers the lookup it completed. ok is false
-// for everything that is not a clean DNS response on UDP/53 with at least one addressable answer:
-// queries, fragments, truncation, extended headers, and any malformed walk all answer "nothing".
-func ParseDNSResponseFrame(b []byte) (name string, addrs []netip.Addr, ok bool) {
-	payload, ok := udpPayload(b)
-	if !ok {
-		return "", nil, false
-	}
+// ParseDNSResponse reads a DNS response message from its bytes. The payload-level entry points let
+// a caller that already walked IP and UDP (the relay) reuse this parser without reparsing frames.
+func ParseDNSResponse(payload []byte) (name string, addrs []netip.Addr, ok bool) {
 	return parseDNS(payload)
 }
 
-// udpPayload walks ethernet, one IP header and a UDP header whose source is port 53 (a response),
-// returning the DNS bytes. Each step's length is checked against the buffer before the next offset
-// is trusted.
-func udpPayload(b []byte) ([]byte, bool) {
-	if len(b) < 14 {
-		return nil, false
+// ParseDNSQuery answers the lookup a query message carries: name and transaction id of a clean
+// single-question query. Responses and any malformed walk answer "nothing".
+func ParseDNSQuery(payload []byte) (name string, txid uint16, ok bool) {
+	if len(payload) < 12 || payload[2]&0x80 != 0 {
+		return "", 0, false // too short, or a response
 	}
-	var l3 []byte
-	switch binary.BigEndian.Uint16(b[12:14]) {
-	case ethTypeIPv4:
-		l3 = b[14:]
-		if len(l3) < 20 || l3[0]&0xf0 != 0x40 {
-			return nil, false
-		}
-		ihl := int(l3[0]&0x0f) * 4
-		if ihl < 20 || len(l3) < ihl {
-			return nil, false
-		}
-		if l3[9] != protoUDP || binary.BigEndian.Uint16(l3[6:8])&0x3fff != 0 {
-			// A fragmented response is skipped whole: joining fragments to label one flow is
-			// more state than the label is worth, and half a label is worse than none.
-			return nil, false
-		}
-		total := int(binary.BigEndian.Uint16(l3[2:4]))
-		if total < ihl+8 || total > len(l3) {
-			return nil, false
-		}
-		l3 = l3[ihl:total]
-	case ethTypeIPv6:
-		l3 = b[14:]
-		if len(l3) < 40 || l3[0]&0xf0 != 0x60 || l3[6] != protoUDP {
-			// Extension headers are refused for the same reason fragments are.
-			return nil, false
-		}
-		plen := int(binary.BigEndian.Uint16(l3[4:6])) // the field counts the UDP header already
-		if plen < 8 || len(l3) < 40+plen {
-			return nil, false
-		}
-		l3 = l3[40 : 40+plen]
-	default:
-		return nil, false
+	if int(binary.BigEndian.Uint16(payload[4:6])) != 1 {
+		return "", 0, false // this relay answers exactly one question per query
 	}
-	if len(l3) < 8 {
-		return nil, false
+	name, next, ok := readName(payload, 12, false)
+	if !ok || next+4 > len(payload) || binary.BigEndian.Uint16(payload[next:next+2]) == 0 {
+		return "", 0, false
 	}
-	if binary.BigEndian.Uint16(l3[0:2]) != dnsPort {
-		return nil, false
+	return name, binary.BigEndian.Uint16(payload[0:2]), true
+}
+
+// IsTruncated reports the TC bit of a DNS response message — the signal that the answer needs the
+// TCP path.
+func IsTruncated(payload []byte) bool {
+	if len(payload) < 12 || payload[2]&0x80 == 0 {
+		return false
 	}
-	ulen := int(binary.BigEndian.Uint16(l3[4:6]))
-	if ulen < 8 || ulen > len(l3) {
-		return nil, false
-	}
-	return l3[8:ulen], true
+	return payload[2]&0x02 != 0
 }
 
 // parseDNS reads the response header, the question name and the answer RRs. Only A and AAAA

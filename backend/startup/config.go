@@ -38,14 +38,28 @@ const (
 	EnvAllowPairingLogin = "MIKE_ALLOW_PAIRING_LOGIN"
 	EnvExtMountRoots     = "MIKE_EXT_MOUNT_ROOTS"
 	EnvAgentPath         = "MIKE_AGENT_PATH"
-	EnvSkipSandboxSweep  = "MIKE_SANDBOX_SKIP_STARTUP_CLEANUP"
-	EnvTrustProxy        = "MIKE_TRUST_PROXY"
-	EnvLoginRateLimit    = "MIKE_LOGIN_RATE_LIMIT"
-	EnvAllowRootFS       = "MIKE_ALLOW_ROOT_FS"
-	EnvDangerZone        = "DANGER_ZONE"
-	EnvGCDryRun          = "MIKE_GC_DRY_RUN"
-	EnvPProf             = "MIKE_PPROF"
-	EnvMemoryBudgetPct   = "MIKE_MEMORY_BUDGET_PCT"
+	// EnvNetrelayPath names the binary that carries the internal --netrelay mode. Default: this
+	// server's own executable, which is the product answer. The override exists for a test binary —
+	// one compiled from package server has no main flags, and it points at the built ./mike so the
+	// relay child speaks the mode (docs/sandbox-runtime.md).
+	EnvNetrelayPath = "MIKE_NETRELAY_PATH"
+	// EnvRunscPath pins the runsc binary the containers run on. Without it MIKE searches PATH once and
+	// passes the resolved path to podman as `--runtime <path>`, so the binary MIKE probed and the binary
+	// podman execs cannot drift apart — a host has shipped a stale /usr/local/bin/runsc beside a current
+	// one, and podman's name lookup chose the stale one.
+	EnvRunscPath = "MIKE_RUNSC_PATH"
+	// EnvBuildRunscPath names the runsc binary the image-build lane runs on, for a host where one
+	// release carries task sandboxes and another carries buildah under runsc. Unset runs the build
+	// lane on MIKE_RUNSC_PATH's answer — the single-runtime default.
+	EnvBuildRunscPath   = "MIKE_BUILD_RUNSC_PATH"
+	EnvSkipSandboxSweep = "MIKE_SANDBOX_SKIP_STARTUP_CLEANUP"
+	EnvTrustProxy       = "MIKE_TRUST_PROXY"
+	EnvLoginRateLimit   = "MIKE_LOGIN_RATE_LIMIT"
+	EnvAllowRootFS      = "MIKE_ALLOW_ROOT_FS"
+	EnvDangerZone       = "DANGER_ZONE"
+	EnvGCDryRun         = "MIKE_GC_DRY_RUN"
+	EnvPProf            = "MIKE_PPROF"
+	EnvMemoryBudgetPct  = "MIKE_MEMORY_BUDGET_PCT"
 	// envAllowPrivateSubmoduleHosts is named here and mirrored by git.AllowPrivateSubmoduleHostsEnv,
 	// which is the sentence a refusal prints.
 	envAllowPrivateSubmoduleHosts = "MIKE_ALLOW_PRIVATE_SUBMODULE_HOSTS"
@@ -193,6 +207,16 @@ type Config struct {
 	// AgentPath overrides where the sandbox-bridge binary is found, for a host where it does not sit
 	// beside the server executable.
 	AgentPath string
+	// RunscPath pins the runsc binary the containers run on; see EnvRunscPath. A configured value must
+	// be an executable file — a wrong pin stops startup and names the variable, because silently running
+	// another runtime is the defect this decision exists to kill.
+	RunscPath string
+	// NetrelayPath names the binary carrying the --netrelay mode; see EnvNetrelayPath. A configured
+	// value must be an executable file.
+	NetrelayPath string
+	// BuildRunscPath pins the runsc binary the image-build lane runs on; see EnvBuildRunscPath. The
+	// same executable-file refusal applies.
+	BuildRunscPath string
 	// SweepStaleContainersAtBoot is the server's claim on the host's container namespace: the boot
 	// sweep deletes stale kanban-* container families, which is a host-wide delete.
 	// MIKE_SANDBOX_SKIP_STARTUP_CLEANUP suppresses it for any non-empty value, because a test binary
@@ -317,6 +341,30 @@ func Resolve(f Flags) (Config, error) {
 	c.AllowPrivateSubmoduleHosts = isOne(envAllowPrivateSubmoduleHosts)
 	c.ExtMountRoots = splitPathList(os.Getenv(EnvExtMountRoots))
 	c.AgentPath = resolveString("", EnvAgentPath, "")
+	c.RunscPath = resolveString("", EnvRunscPath, "")
+	c.NetrelayPath = resolveString("", EnvNetrelayPath, "")
+	if c.NetrelayPath != "" {
+		if info, err := os.Stat(c.NetrelayPath); err != nil {
+			return Config{}, fmt.Errorf("%s=%q: %w", EnvNetrelayPath, c.NetrelayPath, err)
+		} else if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			return Config{}, fmt.Errorf("%s=%q is not an executable file", EnvNetrelayPath, c.NetrelayPath)
+		}
+	}
+	c.BuildRunscPath = resolveString("", EnvBuildRunscPath, "")
+	if c.BuildRunscPath != "" {
+		if info, err := os.Stat(c.BuildRunscPath); err != nil {
+			return Config{}, fmt.Errorf("%s=%q: %w", EnvBuildRunscPath, c.BuildRunscPath, err)
+		} else if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			return Config{}, fmt.Errorf("%s=%q is not an executable file", EnvBuildRunscPath, c.BuildRunscPath)
+		}
+	}
+	if c.RunscPath != "" {
+		if info, err := os.Stat(c.RunscPath); err != nil {
+			return Config{}, fmt.Errorf("%s=%q: %w", EnvRunscPath, c.RunscPath, err)
+		} else if info.IsDir() || info.Mode()&0o111 == 0 {
+			return Config{}, fmt.Errorf("%s=%q is not an executable file", EnvRunscPath, c.RunscPath)
+		}
+	}
 	c.SweepStaleContainersAtBoot = os.Getenv(EnvSkipSandboxSweep) == ""
 
 	c.TrustProxy = isOne(EnvTrustProxy)

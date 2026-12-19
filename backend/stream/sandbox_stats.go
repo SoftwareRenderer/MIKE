@@ -2,7 +2,6 @@ package stream
 
 import (
 	"encoding/json"
-	"sort"
 	"sync"
 	"time"
 
@@ -15,8 +14,9 @@ const (
 	DefaultSandboxSampleInterval = 500 * time.Millisecond
 	// DefaultSandboxStatsInterval is how often a changed value is pushed to clients.
 	DefaultSandboxStatsInterval = 2 * time.Second
-	// DefaultSandboxNetworkSampleInterval is how often the host's socket table is read per container.
-	// It is slower than the memory tick: one pass costs a podman inspect and a full sock_diag dump.
+	// DefaultSandboxNetworkSampleInterval is how often each container's relay ledger is read. It is
+	// slower than the memory tick because a read only matters as a push: the ledger itself is
+	// metered at packet time inside the relay child.
 	DefaultSandboxNetworkSampleInterval = 2 * time.Second
 )
 
@@ -61,15 +61,11 @@ type SandboxStatsSampler struct {
 	latest    map[string]types.SandboxMemoryStats // taskID -> most recent sample
 	projectOf map[string]string                   // taskID -> project, from the first sample
 
-	// The network lane accumulates what one read of the host's socket table cannot show: flows that
-	// closed between ticks, and the run's totals. netSeen holds each live flow by its 4-tuple, netClosed
-	// the last seen value of flows that vanished, both per task; netRun is the run generation those maps
-	// belong to.
+	// The network lane forwards what the container's relay last pushed: the child meters every
+	// packet into flows, closed history, and totals at packet time, so the sampler only throttles
+	// sends — it holds no flow history of its own (docs/sandbox-runtime.md).
 	lastNetSent map[string]types.SandboxNetworkStats
 	latestNet   map[string]types.SandboxNetworkStats
-	netSeen     map[string]map[string]types.SandboxNetworkFlow
-	netClosed   map[string]map[string]types.SandboxNetworkFlow
-	netRun      map[string]int64
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -103,9 +99,6 @@ func NewSandboxStatsSampler(source SandboxStatsSource, tasks TaskStatusLookup, b
 		projectOf:      make(map[string]string),
 		lastNetSent:    make(map[string]types.SandboxNetworkStats),
 		latestNet:      make(map[string]types.SandboxNetworkStats),
-		netSeen:        make(map[string]map[string]types.SandboxNetworkFlow),
-		netClosed:      make(map[string]map[string]types.SandboxNetworkFlow),
-		netRun:         make(map[string]int64),
 		stopCh:         make(chan struct{}),
 	}
 }
@@ -217,13 +210,8 @@ func (s *SandboxStatsSampler) Latest(taskID string) *types.SandboxMemoryStats {
 	return &stats
 }
 
-// closedFlowsCap bounds how many closed flows one run's history carries, keeping the frame small on a
-// container that dials a lot.
-const closedFlowsCap = 32
-
-// SampleNetworkOnce reads each live container's host flows and merges them into the run's history: a
-// flow seen last tick and missing now moves to the closed ledger with its last bytes, which is also how
-// a socket that left sock_diag (closed, or TIME_WAIT without accounting) keeps counting.
+// SampleNetworkOnce reads each live container's relay ledger once. The ledger is already the
+// run's complete history — closed rows and totals included — so this tick stores and forwards.
 func (s *SandboxStatsSampler) SampleNetworkOnce() {
 	for _, taskID := range s.source.ActiveTaskIDs() {
 		task, err := s.tasks.TaskByID(taskID)
@@ -236,53 +224,7 @@ func (s *SandboxStatsSampler) SampleNetworkOnce() {
 		}
 
 		s.mu.Lock()
-		if s.netRun[taskID] != stats.RunID {
-			s.netRun[taskID] = stats.RunID
-			s.netSeen[taskID] = nil
-			s.netClosed[taskID] = nil
-		}
-		if s.netSeen[taskID] == nil {
-			s.netSeen[taskID] = map[string]types.SandboxNetworkFlow{}
-		}
-		if s.netClosed[taskID] == nil {
-			s.netClosed[taskID] = map[string]types.SandboxNetworkFlow{}
-		}
-		current := make(map[string]types.SandboxNetworkFlow, len(stats.Flows))
-		for _, f := range stats.Flows {
-			current[f.Local+"|"+f.Remote] = f
-		}
-		for key, last := range s.netSeen[taskID] {
-			if _, live := current[key]; !live {
-				s.netClosed[taskID][key] = last
-			}
-		}
-		s.netSeen[taskID] = current
-
-		merged := types.SandboxNetworkStats{Running: true, RunID: stats.RunID, Blocked: stats.Blocked}
-		for _, f := range current {
-			merged.Flows = append(merged.Flows, f)
-			merged.RxTotal += f.RxBytes
-			merged.TxTotal += f.TxBytes
-		}
-		for _, f := range s.netClosed[taskID] {
-			merged.Closed = append(merged.Closed, f)
-			merged.RxTotal += f.RxBytes
-			merged.TxTotal += f.TxBytes
-		}
-		byAddress := func(a []types.SandboxNetworkFlow) {
-			sort.Slice(a, func(i, j int) bool {
-				if a[i].Remote != a[j].Remote {
-					return a[i].Remote < a[j].Remote
-				}
-				return a[i].Local < a[j].Local
-			})
-		}
-		byAddress(merged.Flows)
-		byAddress(merged.Closed)
-		if len(merged.Closed) > closedFlowsCap {
-			merged.Closed = merged.Closed[:closedFlowsCap]
-		}
-		s.latestNet[taskID] = merged
+		s.latestNet[taskID] = *stats
 		s.projectOf[taskID] = task.ProjectID
 		s.mu.Unlock()
 	}

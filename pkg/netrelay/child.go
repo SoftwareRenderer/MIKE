@@ -1,0 +1,243 @@
+package netrelay
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"os"
+	"time"
+
+	"mike/pkg/netguard"
+)
+
+// The child is `mike --netrelay`: one process per networked task container, owning that
+// container's proxy link. Its arguments carry the whole instruction set and its environment stays
+// clean; the server holds no relay state, so the relay cannot be bypassed through the API and
+// cannot take the server down with it. A child death is reported and costs the container.
+// docs/sandbox-runtime.md.
+
+// snapshotInterval is how often the child pushes the ledger to the server. It matches the panel's
+// current 2 s cadence; the metering itself is at packet time, so this bounds visibility, never
+// accuracy.
+const snapshotInterval = 2 * time.Second
+
+// Event is one child→server line of JSON on stdout.
+type Event struct {
+	Type string `json:"type"` // "ready" | "snapshot" | "dead"
+
+	// Snapshot fields.
+	Flows   []FlowRow  `json:"flows,omitempty"`
+	Closed  []FlowRow  `json:"closed,omitempty"`
+	Blocked []BlockRow `json:"blocked,omitempty"`
+	RxTotal uint64     `json:"rx_total"`
+	TxTotal uint64     `json:"tx_total"`
+	// Bound counters: what the caps refused — a truncated list reports itself.
+	Frames        uint64 `json:"frames,omitzero"`
+	OverflowFlows uint64 `json:"overflow_flows,omitzero"`
+	OverflowFrag  uint64 `json:"overflow_frag,omitzero"`
+	OverflowSess  uint64 `json:"overflow_sessions,omitzero"`
+	OpenTCP       uint64 `json:"open_tcp,omitzero"`
+	Malformed     uint64 `json:"malformed,omitzero"`
+
+	// Dead fields.
+	Reason string `json:"reason,omitempty"`
+}
+
+// FlowRow is one ledger row on the wire; ports ride inside the address strings, mirroring the
+// NetFlow WS contract the panel already speaks.
+type FlowRow struct {
+	Proto  byte   `json:"proto"`
+	Local  string `json:"local"`
+	Remote string `json:"remote"`
+	Host   string `json:"host,omitempty"`
+	State  string `json:"state"`
+	Rx     uint64 `json:"rx"`
+	Tx     uint64 `json:"tx"`
+}
+
+// BlockRow is one refused destination with its repeat count.
+type BlockRow struct {
+	Dest  string `json:"dest"`
+	Host  string `json:"host,omitempty"`
+	TS    int64  `json:"ts"`
+	Count uint64 `json:"count"`
+}
+
+// ChildConfig is the child's whole instruction set, from its arguments.
+type ChildConfig struct {
+	// SocketPath is the proxy socket to bind (its directory must exist with 0700).
+	SocketPath string
+	// PolicyPath is the compiled allow-list file, in the pkg/netguard policy format.
+	PolicyPath string
+	// DNSServers overrides the host resolver configuration; empty means read resolvConf.
+	DNSServers []netip.AddrPort
+	// ResolvConf is the host file to read when DNSServers is empty.
+	ResolvConf string
+	// Expect is what the attaching runsc must prove.
+	Expect ExpectedPeer
+	// Emit receives one event per send; stdout in production, a pipe in tests.
+	Emit func(Event) error
+	// Test seams.
+	NewRelay func(cfg Config) *Relay
+	Now      func() time.Time
+	// AttachTimeout bounds the wait for runsc to connect (a create that never started must not
+	// hang the child forever; the server's own deadline has the final word).
+	AttachTimeout time.Duration
+}
+
+// RunChild is the child's main: bind, announce, attach, judge the peer, then relay until the link
+// ends. Any return is a reason the container's network is over; the server's supervision turns it
+// into a stopped container.
+func RunChild(cfg ChildConfig) error {
+	emit := cfg.Emit
+	if emit == nil {
+		w := bufio.NewWriter(os.Stdout)
+		emit = func(ev Event) error {
+			b, err := json.Marshal(ev)
+			if err != nil {
+				return err
+			}
+			if _, err := w.Write(append(b, '\n')); err != nil {
+				return err
+			}
+			return w.Flush()
+		}
+	}
+	policy, err := netguard.LoadPolicy(cfg.PolicyPath)
+	if err != nil {
+		_ = emit(Event{Type: "dead", Reason: err.Error()})
+		return err
+	}
+	ln, err := ListenProxy(cfg.SocketPath)
+	if err != nil {
+		_ = emit(Event{Type: "dead", Reason: err.Error()})
+		return err
+	}
+	defer ln.Close()
+	if err := emit(Event{Type: "ready"}); err != nil {
+		return err
+	}
+	type accepted struct {
+		conn *ProxyConn
+		err  error
+	}
+	acc := make(chan accepted, 1)
+	go func() {
+		c, err := ln.Accept()
+		acc <- accepted{c, err}
+	}()
+	var conn *ProxyConn
+	select {
+	case a := <-acc:
+		if a.err != nil {
+			return a.err
+		}
+		conn = a.conn
+	case <-time.After(orDefault(cfg.AttachTimeout, 90*time.Second)):
+		err := fmt.Errorf("netrelay: no sandbox attached within the deadline")
+		_ = emit(Event{Type: "dead", Reason: err.Error()})
+		return err
+	}
+	defer conn.Close()
+	if err := VerifyPeer(conn, cfg.Expect); err != nil {
+		_ = emit(Event{Type: "dead", Reason: err.Error()})
+		return err
+	}
+
+	newRelay := cfg.NewRelay
+	if newRelay == nil {
+		newRelay = New
+	}
+	r := newRelay(Config{
+		Decide:     policy.Allowed,
+		Out:        conn.WriteFrame,
+		DNSServers: DNSServersOrRead(cfg.DNSServers, cfg.ResolvConf),
+		Now:        cfg.Now,
+	})
+
+	stop := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(snapshotInterval)
+		defer tick.Stop()
+		sweep := time.NewTicker(time.Second)
+		defer sweep.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case now := <-sweep.C:
+				r.Sweep(now)
+			case <-tick.C:
+				_ = emit(snapshotEvent(r))
+			}
+		}
+	}()
+
+	for {
+		frame, truncated, err := conn.ReadFrame()
+		if truncated {
+			_ = emit(deadEvent(r, "sandbox frame exceeded the link; the relay cannot trust a truncated packet"))
+			return fmt.Errorf("netrelay: truncated frame from the sandbox")
+		}
+		if err != nil || len(frame) == 0 {
+			// A zero-length read is the peer closing a seqpacket socket; an error is the same story
+			// told by errno. Either way the sandbox's network is over.
+			_ = emit(deadEvent(r, fmt.Sprintf("sandbox link closed: %v", err)))
+			close(stop)
+			return nil // the sandbox ended its own link: an ordinary end of the container
+		}
+		r.HandleFrame(frame)
+	}
+}
+
+// snapshotEvent renders the ledger for one push.
+func snapshotEvent(r *Relay) Event {
+	ev := ledgerEvent(r)
+	ev.Type = "snapshot"
+	return ev
+}
+
+// deadEvent closes the stream with the ledger as it stands: the child dies with the container, so
+// this is the last event the server will ever read, and a run's persisted totals come from it.
+func deadEvent(r *Relay, reason string) Event {
+	ev := ledgerEvent(r)
+	ev.Type = "dead"
+	ev.Reason = reason
+	return ev
+}
+
+func ledgerEvent(r *Relay) Event {
+	open, closed, blocked, rx, tx, overflow := r.Table.Snapshot()
+	frames, malformed, fragOverflow, tcpConns, sessOverflow := r.Counters()
+	ev := Event{Frames: frames, RxTotal: rx, TxTotal: tx, OverflowFlows: overflow, OverflowFrag: fragOverflow, OverflowSess: sessOverflow, OpenTCP: tcpConns, Malformed: malformed}
+	for _, f := range open {
+		ev.Flows = append(ev.Flows, rowOf(f))
+	}
+	for _, f := range closed {
+		ev.Closed = append(ev.Closed, rowOf(f))
+	}
+	for _, b := range blocked {
+		ev.Blocked = append(ev.Blocked, BlockRow{Dest: b.Dest, Host: b.Host, TS: b.TS.Unix(), Count: b.Count})
+	}
+	return ev
+}
+
+func rowOf(f Flow) FlowRow {
+	return FlowRow{
+		Proto:  f.Key.Proto,
+		Local:  netip.AddrPortFrom(f.Key.LocalIP, f.Key.LocalPort).String(),
+		Remote: netip.AddrPortFrom(f.Key.RemoteIP, f.Key.RemotePort).String(),
+		Host:   f.Host,
+		State:  f.State,
+		Rx:     f.RxBytes,
+		Tx:     f.TxBytes,
+	}
+}
+
+func orDefault(d, def time.Duration) time.Duration {
+	if d <= 0 {
+		return def
+	}
+	return d
+}

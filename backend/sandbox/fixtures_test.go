@@ -5,11 +5,13 @@ package sandbox
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"mike/backend/testutil/sandboxcheck"
+	"mike/pkg/netrelay"
 	"mike/pkg/sandboxruntime"
 )
 
@@ -63,7 +65,7 @@ func cleanupFixtureImages() {
 func stageFixtureImage(t *testing.T, name, instruction string) string {
 	t.Helper()
 	sandboxcheck.RequireBuild(t)
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	if !sm.ImageReady(BaseImage) {
 		t.Skipf("%s is not in this host's image store, and every container test in this package starts from it", BaseImage)
 	}
@@ -124,4 +126,37 @@ func taskWorktreeDir(t *testing.T) string {
 	dir := t.TempDir()
 	writePointer(t, dir, "gitdir: /worktrees/admin/task\n")
 	return dir
+}
+
+// newSandboxForTest is the container-test manager: the real thing with its relay child replaced by
+// an in-process stand-in that binds the proxy socket, accepts the sandbox, and discards frames.
+// Tests under it start real containers whose network goes nowhere — none of them dials.
+func newSandboxForTest(t *testing.T) *SandboxManager {
+	t.Helper()
+	sm := NewSandboxManager(bootWithBridge(t))
+	sm.relayStart = func(exe, socketPath, policyPath, runscPath string) (*exec.Cmd, error) {
+		ln, err := netrelay.ListenProxy(socketPath)
+		if err != nil {
+			return nil, err
+		}
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					for {
+						if _, _, err := conn.ReadFrame(); err != nil {
+							_ = conn.Close()
+							return
+						}
+					}
+				}()
+			}
+		}()
+		t.Cleanup(func() { _ = ln.Close() })
+		return exec.Command("sh", "-c", `printf '{"type":"ready"}\n'; sleep 3600`), nil
+	}
+	return sm
 }

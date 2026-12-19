@@ -27,7 +27,7 @@ import (
 	"mike/backend/store"
 	"mike/backend/tls"
 	"mike/pkg/logging"
-	"mike/pkg/netguard"
+	"mike/pkg/netrelay"
 )
 
 func main() {
@@ -43,16 +43,22 @@ func main() {
 	fileSizeLimitMB := flag.Int64("file-size-limit-mb", 0, "Largest file this server moves, in megabytes: an upload, a picture read, an extension's byte read, a committed archive (default: $MIKE_FILE_SIZE_LIMIT_MB or 20)")
 	providersFile := flag.String("providers-file", "", "Operator-supplied provider list that freezes the provider settings: its providers are the only ones a run may dial, and their keys come from the environment variables the file names (default: $MIKE_PROVIDERS_FILE or <data-dir>/providers.json; only its absence there leaves the settings open)")
 	resetFlag := flag.Bool("reset-passkeys", false, "Delete every registered passkey and every active session, then exit. For a device that is lost or a passkey that is gone; the server does not start.")
-	netguardMode := flag.Bool("netguard", false, "internal: supervise one container's network process; started by the server, not by hand")
-	netguardPID := flag.Int("netguard-pid", 0, "internal: pid of the container's network process")
-	netguardPolicy := flag.String("netguard-policy", "", "internal: path of the compiled allow-list file")
-	netguardLog := flag.String("netguard-log", "", "internal: path of the refusal log")
+	netguardMode := flag.Bool("netguard", false, "removed: the connect() supervisor; the network relay replaces it (see --netrelay)")
+	netrelayMode := flag.Bool("netrelay", false, "internal: carry one container's network through the userspace relay; started by the server, not by hand")
+	netrelaySocket := flag.String("netrelay-socket", "", "internal: path of this container's proxy socket")
+	netrelayPolicy := flag.String("netrelay-policy", "", "internal: path of the compiled allow-list file")
+	netrelayRunsc := flag.String("netrelay-runsc", "", "internal: the runsc binary the create pinned — the attach is only honoured from it")
 	flag.Parse()
 
-	// The internal mode runs before configuration: its whole instruction set is its arguments, and
-	// it must not touch the data directory, the certificates, or the listener (docs/sandbox-runtime.md).
+	// The internal modes run before configuration: their whole instruction set is their arguments,
+	// and they must not touch the data directory, the certificates, or the listener
+	// (docs/sandbox-runtime.md).
 	if *netguardMode {
-		os.Exit(runNetGuard(*netguardPID, *netguardPolicy, *netguardLog, os.Getenv("MIKE_NETGUARD_DEBUG") != ""))
+		fmt.Fprintln(os.Stderr, "--netguard is gone: task containers now run through the userspace network relay (--netrelay)")
+		os.Exit(2)
+	}
+	if *netrelayMode {
+		os.Exit(runNetRelay(*netrelaySocket, *netrelayPolicy, *netrelayRunsc))
 	}
 
 	cfg, err := startup.Resolve(startup.Flags{
@@ -259,20 +265,20 @@ func openTraceFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 }
 
-// runNetGuard answers the internal `mike --netguard` mode: the supervisor of one container's
-// network process. The sandbox manager starts it, watches it, and stops the container if it dies
-// while still supposed to be watching (docs/sandbox-runtime.md).
-func runNetGuard(pid int, policyPath, logPath string, debug bool) int {
-	if pid <= 0 || policyPath == "" || logPath == "" {
-		fmt.Fprintln(os.Stderr, "--netguard requires --netguard-pid, --netguard-policy and --netguard-log")
+// runNetRelay answers the internal `mike --netrelay` mode: one container's network, carried by the
+// userspace relay. The sandbox manager starts it, watches it, and stops the container if it dies
+// while still supposed to be carrying (docs/sandbox-runtime.md).
+func runNetRelay(socketPath, policyPath, runscPath string) int {
+	if socketPath == "" || policyPath == "" || runscPath == "" {
+		fmt.Fprintln(os.Stderr, "--netrelay requires --netrelay-socket, --netrelay-policy and --netrelay-runsc")
 		return 2
 	}
-	policy, err := netguard.LoadPolicy(policyPath)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	if err := netguard.Watch(pid, policy, logPath, nil, debug); err != nil {
+	if err := netrelay.RunChild(netrelay.ChildConfig{
+		SocketPath: socketPath,
+		PolicyPath: policyPath,
+		ResolvConf: "/etc/resolv.conf",
+		Expect:     netrelay.ExpectedPeer{UID: os.Getuid(), SocketPath: socketPath, RunscPath: runscPath},
+	}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

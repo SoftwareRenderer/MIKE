@@ -27,7 +27,7 @@ func marshalAssignedPorts(ports []types.AssignedPort) string {
 // (and for CreateTask's INSERT). The mapping is positional, so a column added to
 // the schema but not to this list — or listed in a different order than scanTask
 // expects — breaks at scan time rather than at compile time.
-const taskColumns = `id, project_id, title, prompt, status, session_id, branch, base_ref, base_commit, branch_tip, committed_at, output, execution_state, has_merge_conflict, llama_server_url, model_name, reasoning_effort, max_consecutive_failed_turns, auto_commit, auto_merge, subtasks_auto_merge, operating_mode, parent_task_id, autostarted, title_generating, title_llm, summarizing, current_thread_id, created_at, updated_at, moved_at, assigned_ports, session_cost, sandbox_memory_peak_mb, sandbox_oom_kills, memory_supervisor_paused, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`
+const taskColumns = `id, project_id, title, prompt, status, session_id, branch, base_ref, base_commit, branch_tip, committed_at, output, execution_state, has_merge_conflict, llama_server_url, model_name, reasoning_effort, max_consecutive_failed_turns, auto_commit, auto_merge, subtasks_auto_merge, operating_mode, parent_task_id, autostarted, title_generating, title_llm, summarizing, current_thread_id, created_at, updated_at, moved_at, assigned_ports, session_cost, sandbox_memory_peak_mb, sandbox_oom_kills, sandbox_net_rx_total, sandbox_net_tx_total, memory_supervisor_paused, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`
 
 // aliasedTaskColumns is taskColumns with every name qualified by the JOIN's `t` alias, so the one
 // query that needs it qualified does not carry a second column list.
@@ -44,17 +44,19 @@ func scanTask(s scanner, t *types.Task) error {
 	var autoCommit, autoMerge, subtasksAutoMerge, titleGenerating, titleLLM, summarizing, hasMergeConflict, autostarted, memSupPaused int
 	var memAlertAcked int
 	var ackPeakMB, ackOOMKills, ackLimitMB int64
+	var netRx, netTx int64
 	var createdAt, updatedAt, movedAt string
 	var parentTaskID, currentThreadID, reasoningEffort, baseRef, baseCommit, branchTip, committedAt, assignedPortsJSON sql.NullString
 	err := s.Scan(&t.ID, &t.ProjectID, &t.Title, &t.Prompt, &t.Status,
 		&t.SessionID, &t.Branch, &baseRef, &baseCommit, &branchTip, &committedAt, &t.Output, &t.ExecutionState, &hasMergeConflict,
 		&t.LlamaServerURL, &t.ModelName, &reasoningEffort, &t.MaxConsecutiveFailedTurns,
-		&autoCommit, &autoMerge, &subtasksAutoMerge, &t.OperatingMode, &parentTaskID, &autostarted, &titleGenerating, &titleLLM, &summarizing, &currentThreadID, &createdAt, &updatedAt, &movedAt, &assignedPortsJSON, &t.SessionCost, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &memSupPaused,
+		&autoCommit, &autoMerge, &subtasksAutoMerge, &t.OperatingMode, &parentTaskID, &autostarted, &titleGenerating, &titleLLM, &summarizing, &currentThreadID, &createdAt, &updatedAt, &movedAt, &assignedPortsJSON, &t.SessionCost, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &netRx, &netTx, &memSupPaused,
 		&memAlertAcked, &ackPeakMB, &ackOOMKills, &ackLimitMB)
 	if err != nil {
 		return err
 	}
 	t.MemoryAlertAck = memoryAlertAck(memAlertAcked, ackPeakMB, ackOOMKills, ackLimitMB)
+	t.SandboxNetRxTotal, t.SandboxNetTxTotal = uint64(netRx), uint64(netTx)
 	t.AutoCommit = I2B(autoCommit)
 	t.AutoMerge = I2B(autoMerge)
 	t.SubtasksAutoMerge = I2B(subtasksAutoMerge)
@@ -106,12 +108,12 @@ func (s *Store) CreateTask(t *types.Task) error {
 	args := []any{
 		t.ID, t.ProjectID, t.Title, t.Prompt, t.Status, t.SessionID, t.Branch, ptrStr(t.BaseRef), ptrStr(t.BaseCommit), ptrStr(t.BranchTip), ptrMessageTime(t.CommittedAt), t.Output, t.ExecutionState, B2I(t.HasMergeConflict),
 		t.LlamaServerURL, t.ModelName, ptrStr(t.ReasoningEffort), t.MaxConsecutiveFailedTurns, B2I(t.AutoCommit), B2I(t.AutoMerge), B2I(t.SubtasksAutoMerge), t.OperatingMode,
-		ptrStr(t.ParentTaskID), B2I(t.Autostarted), B2I(t.TitleGenerating), B2I(t.TitleLLM), B2I(t.Summarizing), ptrStr(t.CurrentThreadID), t.CreatedAt.Format(time.RFC3339), t.UpdatedAt.Format(time.RFC3339), movedAt.UTC().Format(time.RFC3339), assignedPortsJSON, t.SessionCost, t.SandboxMemoryPeakMB, t.SandboxOOMKills, B2I(t.MemorySupervisorPaused),
+		ptrStr(t.ParentTaskID), B2I(t.Autostarted), B2I(t.TitleGenerating), B2I(t.TitleLLM), B2I(t.Summarizing), ptrStr(t.CurrentThreadID), t.CreatedAt.Format(time.RFC3339), t.UpdatedAt.Format(time.RFC3339), movedAt.UTC().Format(time.RFC3339), assignedPortsJSON, t.SessionCost, t.SandboxMemoryPeakMB, t.SandboxOOMKills, int64(0), int64(0), B2I(t.MemorySupervisorPaused),
 	}
 	args = append(args, ackValues(t.MemoryAlertAck)...)
 	_, err := s.db.Exec(
 		`INSERT INTO tasks (`+taskColumns+`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		args...,
 	)
 	return err
@@ -214,6 +216,15 @@ func (s *Store) RecordTaskSandboxMemory(taskID string, peakMB int64, oomKills in
 	defer s.mu.Unlock()
 	// updated_at stays out: a teardown must not reorder the pending queue.
 	_, err := s.db.Exec(`UPDATE tasks SET sandbox_memory_peak_mb = ?, sandbox_oom_kills = ? WHERE id = ?`, peakMB, oomKills, taskID)
+	return err
+}
+
+// RecordTaskSandboxNetTotals is the only writer of a relayed run's byte totals. An unknown ID is a
+// no-op. updated_at stays out, as in the memory sink: a teardown must not reorder the pending queue.
+func (s *Store) RecordTaskSandboxNetTotals(taskID string, rxTotal, txTotal uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE tasks SET sandbox_net_rx_total = ?, sandbox_net_tx_total = ? WHERE id = ?`, int64(rxTotal), int64(txTotal), taskID)
 	return err
 }
 
@@ -322,10 +333,12 @@ func (s *Store) updateTask(t *types.Task, claim bool) error {
 	// Both writers can run while this copy lives: the sandbox sink and the dismiss route.
 	var memAlerted int
 	var ackPeak, ackKills, ackLimit int64
+	// Same race for the relayed totals: the totals sink may land while this copy lives.
+	var netRx, netTx int64
 	err := s.db.QueryRow(
-		`UPDATE tasks SET moved_at = CASE WHEN status <> ? THEN ? ELSE moved_at END, title = ?, prompt = ?, status = ?, session_id = ?, branch = ?, base_ref = ?, base_commit = ?, branch_tip = ?, output = ?, `+execSet+`, has_merge_conflict = ?, llama_server_url = ?, model_name = ?, reasoning_effort = ?, max_consecutive_failed_turns = ?, auto_commit = ?, auto_merge = ?, subtasks_auto_merge = ?, operating_mode = ?, parent_task_id = ?, autostarted = ?, title_generating = ?, title_llm = ?, current_thread_id = ?, assigned_ports = ?, session_cost = ?, updated_at = ? WHERE id = ? RETURNING moved_at, execution_state, sandbox_memory_peak_mb, sandbox_oom_kills, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`,
+		`UPDATE tasks SET moved_at = CASE WHEN status <> ? THEN ? ELSE moved_at END, title = ?, prompt = ?, status = ?, session_id = ?, branch = ?, base_ref = ?, base_commit = ?, branch_tip = ?, output = ?, `+execSet+`, has_merge_conflict = ?, llama_server_url = ?, model_name = ?, reasoning_effort = ?, max_consecutive_failed_turns = ?, auto_commit = ?, auto_merge = ?, subtasks_auto_merge = ?, operating_mode = ?, parent_task_id = ?, autostarted = ?, title_generating = ?, title_llm = ?, current_thread_id = ?, assigned_ports = ?, session_cost = ?, updated_at = ? WHERE id = ? RETURNING moved_at, execution_state, sandbox_memory_peak_mb, sandbox_oom_kills, sandbox_net_rx_total, sandbox_net_tx_total, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`,
 		args...,
-	).Scan(&movedAt, &storedExec, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &memAlerted, &ackPeak, &ackKills, &ackLimit)
+	).Scan(&movedAt, &storedExec, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &netRx, &netTx, &memAlerted, &ackPeak, &ackKills, &ackLimit)
 	if err != nil {
 		// No row matched (task deleted concurrently): the same outcome as 0 rows affected,
 		// which is not an error.
@@ -337,6 +350,7 @@ func (s *Store) updateTask(t *types.Task, claim bool) error {
 	t.MovedAt = scanTime(movedAt)
 	t.ExecutionState = storedExec
 	t.MemoryAlertAck = memoryAlertAck(memAlerted, ackPeak, ackKills, ackLimit)
+	t.SandboxNetRxTotal, t.SandboxNetTxTotal = uint64(netRx), uint64(netTx)
 	return nil
 }
 

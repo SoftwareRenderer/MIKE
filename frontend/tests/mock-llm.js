@@ -54,6 +54,7 @@ const toolCallLongRunning = loadFixture('tool_call_long_running');
 const toolCallLongArgsSleep = loadFixture('tool_call_long_args_sleep');
 const toolCallSlow = loadFixture('tool_call_slow');
 const toolCallSandboxMemhog = loadFixture('tool_call_sandbox_memhog');
+const toolCallSandboxNet = loadFixture('tool_call_sandbox_net');
 const toolCallAskQuestion = loadFixture('tool_call_ask_question');
 const answerQuestionLong = loadFixture('answer_question_long');
 
@@ -173,6 +174,9 @@ const FIXTURES_BY_NAME = {
     phrase_repeat: [phraseRepeat, 1],
     tool_call_edit_file: [toolCallEditFile, 1],
     tool_call_read_file: [toolCallReadFile, 1],
+    // The sandboxed bash probe of sandbox-network-relay.spec.ts. The keyword route beside the
+    // memory probes serves it too; the pin is what the spec sends.
+    tool_call_sandbox_net: [toolCallSandboxNet, 1],
     tool_call_response: [toolCallResponse, 1],
     tool_call_create_task: [toolCallCreateTask, 1],
     tool_call_complete: [toolCallTaskComplete, 1],
@@ -312,6 +316,7 @@ function selectResponse(parsed) {
     // turn and the task stays in_progress (deterministic in any environment).
     const sandboxProbeFixture =
         /sandbox-memhog-probe/i.test(lastUserMsg) ? toolCallSandboxMemhog :
+        /sandbox-net-relay-probe/i.test(lastUserMsg) ? toolCallSandboxNet :
         /sandbox-sleep-probe/i.test(lastUserMsg) ? toolCallSandboxSleep : null;
     if (hasTools && sandboxProbeFixture) {
         return hasToolResults
@@ -507,6 +512,7 @@ const server = http.createServer((req, res) => {
                                     chunks === toolCallResponse ? 'tool_call' :
                                     chunks === toolCallSandboxSleep ? 'tool_call_sandbox_sleep' :
                                     chunks === toolCallSandboxMemhog ? 'tool_call_sandbox_memhog' :
+                                    chunks === toolCallSandboxNet ? 'tool_call_sandbox_net' :
                                     chunks === toolCallLongArgsSleep ? 'tool_call_long_args_sleep' :
                                     chunks === toolCallAskQuestion ? 'tool_call_ask_question' :
                                     chunks === answerQuestionLong ? 'answer_question_long' :

@@ -45,9 +45,15 @@ func BuildTempHostDir(hostOutput string) string { return filepath.Join(hostOutpu
 //
 // They are not remembered in the container's state: starting a created container without
 // `ignore-cgroups` fails inside runsc at `/sys/fs/cgroup/cgroup.subtree_control`, which reads as a
-// permissions bug and is not one.
-func RuntimeFlagsForExistingContainer() []string {
-	return []string{"--runtime-flag", "ignore-cgroups=true"}
+// permissions bug and is not one. proxySocket re-adds the netrelay attachment for a task
+// container — runsc boots and dials the relay at `start`, and a start without the flag is a
+// sandbox with no network path at all; every other caller passes "".
+func RuntimeFlagsForExistingContainer(proxySocket string) []string {
+	flags := []string{"--runtime-flag", "ignore-cgroups=true"}
+	if proxySocket != "" {
+		flags = append(flags, "--runtime-flag", "network-proxy-path="+proxySocket)
+	}
+	return flags
 }
 
 // BuildContainerName names one build. The scratch id carries the project, the time and a sequence, so a

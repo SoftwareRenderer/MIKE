@@ -8,7 +8,7 @@ import (
 )
 
 func TestAgentClient(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)

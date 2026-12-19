@@ -291,16 +291,18 @@ func (unmeasuredBudget) Measure() (int64, int64, int64, int64, bool) {
 	return 0, 0, 0, 0, false
 }
 
-// TestSandboxStatsSampler_NetworkClosedFlowsKeepCounting: a socket can leave sock_diag holding the only
-// record of its bytes — closing outright, or entering TIME_WAIT without accounting. The tick that misses
-// it must bank its last numbers, not drop them.
+// TestSandboxStatsSampler_NetworkClosedFlowsKeepCounting: the relay child meters every packet at the
+// instant it moves, so its snapshot already carries closed flows and the run's totals. The sampler
+// forwards whole ledgers — the closed history must survive a tick without the sampler owning any
+// flow state of its own, which is what let the old sock_diag lane lose sockets that left between
+// samples.
 func TestSandboxStatsSampler_NetworkClosedFlowsKeepCounting(t *testing.T) {
-	flowA := types.SandboxNetworkFlow{State: "established", Local: "10.0.2.100:5000", Remote: "1.2.3.4:443", RxBytes: 100, TxBytes: 10}
-	flowB := types.SandboxNetworkFlow{State: "established", Local: "10.0.2.100:5001", Remote: "5.6.7.8:80", RxBytes: 200, TxBytes: 20}
+	flowA := types.SandboxNetworkFlow{State: "open", Local: "10.0.2.100:5000", Remote: "1.2.3.4:443", RxBytes: 100, TxBytes: 10}
+	flowB := types.SandboxNetworkFlow{State: "closed", Local: "10.0.2.100:5001", Remote: "5.6.7.8:80", RxBytes: 200, TxBytes: 20}
 	source := &fakeStatsSource{
 		ids: []string{"task-1"},
 		net: map[string]*types.SandboxNetworkStats{
-			"task-1": {Running: true, RunID: 7, Flows: []types.SandboxNetworkFlow{flowA, flowB}},
+			"task-1": {Running: true, RunID: 7, Flows: []types.SandboxNetworkFlow{flowA}, RxTotal: 100, TxTotal: 10},
 		},
 	}
 	tasks := fakeTaskLookup{"task-1": {ID: "task-1", ProjectID: "proj-1", Status: types.StatusInProgress}}
@@ -314,24 +316,24 @@ func TestSandboxStatsSampler_NetworkClosedFlowsKeepCounting(t *testing.T) {
 		t.Fatalf("first net tick: %v", events)
 	}
 	first := events[0].event.Data.(*types.SandboxNetworkStats)
-	if len(first.Flows) != 2 || len(first.Closed) != 0 || first.RxTotal != 300 || first.TxTotal != 30 {
-		t.Fatalf("first sample = %+v, want two live flows and no history", first)
+	if len(first.Flows) != 1 || len(first.Closed) != 0 || first.RxTotal != 100 || first.TxTotal != 10 {
+		t.Fatalf("first sample = %+v, want the live flow only", first)
 	}
 
-	// flowB closes between ticks: it must resurface in Closed with its last bytes.
-	source.net["task-1"] = &types.SandboxNetworkStats{Running: true, RunID: 7, Flows: []types.SandboxNetworkFlow{flowA}}
+	// flowB closed inside the child: the next ledger already carries it, closed and counted.
+	source.net["task-1"] = &types.SandboxNetworkStats{Running: true, RunID: 7, Flows: []types.SandboxNetworkFlow{flowA}, Closed: []types.SandboxNetworkFlow{flowB}, RxTotal: 300, TxTotal: 30}
 	s.SampleNetworkOnce()
 	s.publishNet()
 	events = b.eventsSnapshot()
 	got := events[len(events)-1].event.Data.(*types.SandboxNetworkStats)
 	if len(got.Flows) != 1 || len(got.Closed) != 1 || got.Closed[0].Remote != "5.6.7.8:80" {
-		t.Fatalf("after close = %+v, want flowB banked in Closed", got)
+		t.Fatalf("after close = %+v, want flowB forwarded from the child's ledger", got)
 	}
 	if got.RxTotal != 300 || got.TxTotal != 30 {
 		t.Fatalf("totals after close = %d/%d, want 300/30", got.RxTotal, got.TxTotal)
 	}
 
-	// An unchanged tick re-pushes nothing.
+	// An unchanged ledger re-pushes nothing.
 	before := len(events)
 	s.SampleNetworkOnce()
 	s.publishNet()
@@ -339,23 +341,23 @@ func TestSandboxStatsSampler_NetworkClosedFlowsKeepCounting(t *testing.T) {
 		t.Fatalf("unchanged net tick pushed %d events, want 0", after-before)
 	}
 
-	// A new run generation starts the history clean.
-	source.net["task-1"] = &types.SandboxNetworkStats{Running: true, RunID: 8, Flows: []types.SandboxNetworkFlow{flowA}}
+	// A new run's ledger replaces the last one outright: the child is new, so its history is new.
+	source.net["task-1"] = &types.SandboxNetworkStats{Running: true, RunID: 8, Flows: []types.SandboxNetworkFlow{flowA}, RxTotal: 100, TxTotal: 10}
 	s.SampleNetworkOnce()
-	merged := s.LatestNetwork("task-1")
-	if merged == nil || len(merged.Closed) != 0 || merged.RxTotal != 100 || merged.TxTotal != 10 {
-		t.Fatalf("new run = %+v, want only the live flow counted", merged)
+	latest := s.LatestNetwork("task-1")
+	if latest == nil || len(latest.Closed) != 0 || latest.RxTotal != 100 || latest.TxTotal != 10 {
+		t.Fatalf("new run = %+v, want only the new ledger", latest)
 	}
 }
 
 // A container the manager does not track reports not-running, and the network lane keeps the last
-// merged value rather than inventing an empty one.
+// ledger rather than inventing an empty one — the panel must not blink while the container is gone.
 func TestSandboxStatsSampler_NetworkIgnoresNotRunning(t *testing.T) {
 	source := &fakeStatsSource{
 		ids: []string{"task-1"},
 		net: map[string]*types.SandboxNetworkStats{"task-1": {Running: true, RunID: 1, Flows: []types.SandboxNetworkFlow{
-			{State: "established", Local: "10.0.2.100:5000", Remote: "1.2.3.4:443", RxBytes: 5, TxBytes: 6},
-		}}},
+			{State: "open", Local: "10.0.2.100:5000", Remote: "1.2.3.4:443", RxBytes: 5, TxBytes: 6},
+		}, RxTotal: 5, TxTotal: 6}},
 	}
 	tasks := fakeTaskLookup{"task-1": {ID: "task-1", ProjectID: "proj-1"}}
 	s := newTestSampler(source, tasks, &fakeBroadcaster{})
@@ -364,6 +366,6 @@ func TestSandboxStatsSampler_NetworkIgnoresNotRunning(t *testing.T) {
 	s.SampleNetworkOnce()
 	merged := s.LatestNetwork("task-1")
 	if merged == nil || !merged.Running || merged.RxTotal != 5 {
-		t.Fatalf("sample after not-running = %+v, want the last merged value kept", merged)
+		t.Fatalf("sample after not-running = %+v, want the last ledger kept", merged)
 	}
 }

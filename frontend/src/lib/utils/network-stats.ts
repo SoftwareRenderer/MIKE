@@ -1,4 +1,4 @@
-import type { SandboxNetworkStats } from '$lib/types';
+import type { SandboxNetworkStats, SandboxNetworkFlow, Task } from '$lib/types';
 import { formatBytes } from '$lib/utils/format';
 import { t } from '$lib/i18n';
 
@@ -18,6 +18,34 @@ export function sandboxNetworkSummary(stats: SandboxNetworkStats | null | undefi
  */
 export function sandboxNetworkTotals(stats: SandboxNetworkStats): string {
     return `\u2193 ${formatBytes(stats.rx_total)}  \u2191 ${formatBytes(stats.tx_total)}`;
+}
+
+/**
+ * taskSandboxNetFallback is the panel's last-run network record after a server restart: the two
+ * totals the relay's stop sink banked on the task row. The flow ledger itself was live and is
+ * gone — the same shape a memory bar keeps when its container is.
+ */
+export function taskSandboxNetFallback(task: Task): SandboxNetworkStats | null {
+    const rx = task.sandbox_net_rx_total ?? 0;
+    const tx = task.sandbox_net_tx_total ?? 0;
+    if (rx <= 0 && tx <= 0) return null;
+    return { running: false, rx_total: rx, tx_total: tx };
+}
+
+/**
+ * netFlowDisplayCap is how many rows one flow table paints. The ledger above it is whole (the
+ * relay bounds it and reports its own overflows); this is the screen's bound.
+ */
+export const netFlowDisplayCap = 30;
+
+/**
+ * visibleFlows splits a flow list for one table: the head of the list, and the honest count of
+ * what the panel did not paint — never silently dropped rows. Closed rows arrive last-activity
+ * first from the relay, so the tail this drops is the oldest, never a whole peer's bytes.
+ */
+export function visibleFlows(flows: SandboxNetworkFlow[]): { shown: SandboxNetworkFlow[]; hidden: number } {
+    if (flows.length <= netFlowDisplayCap) return { shown: flows, hidden: 0 };
+    return { shown: flows.slice(0, netFlowDisplayCap), hidden: flows.length - netFlowDisplayCap };
 }
 
 /**

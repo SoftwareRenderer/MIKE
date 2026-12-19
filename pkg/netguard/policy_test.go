@@ -84,53 +84,6 @@ func TestLoadPolicyRefusesBadInput(t *testing.T) {
 	}
 }
 
-func TestParseEventsKeepsDenials(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "guard.log")
-	body := `{"ts":1,"verdict":"deny","dest":"1.1.1.1:443"}
-not json at all
-{"ts":2,"verdict":"allow","dest":"8.8.8.8:53"}
-{"ts":3,"verdict":"deny","dest":"2.2.2.2:80"}
-{"ts":4,"verdict":"deny","dest":"3.3.3.3:80"}
-`
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := ParseEvents(path, 0)
-	if len(got) != 3 || got[0].Dest != "1.1.1.1:443" || got[2].Dest != "3.3.3.3:80" {
-		t.Fatalf("ParseEvents = %+v", got)
-	}
-	tail := ParseEvents(path, 2)
-	if len(tail) != 2 || tail[0].Dest != "2.2.2.2:80" {
-		t.Fatalf("limited ParseEvents = %+v, want the two newest", tail)
-	}
-	if ParseEvents(path+".nope", 10) != nil {
-		t.Error("unreadable log must answer nothing, not panic")
-	}
-}
-
-func TestParseDNSAnswersKeepsOnlyResolutions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "guard.log")
-	body := `{"ts":1,"verdict":"deny","dest":"1.1.1.1:443"}
-{"ts":2,"dest":"kernel.org","addrs":["2600:3c04:e001:324:0:1991:8:25","172.66.147.243"]}
-{"ts":3,"dest":"noaddrs.example"}
-{"ts":4,"dest":"site.example","addrs":["203.0.113.7"]}
-`
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := ParseDNSAnswers(path, 0)
-	if len(got) != 2 || got[0].Dest != "kernel.org" || got[1].Dest != "site.example" {
-		t.Fatalf("ParseDNSAnswers = %+v", got)
-	}
-	if len(got[0].Addrs) != 2 {
-		t.Errorf("kernel.org answered %v", got[0].Addrs)
-	}
-	// The denials stay out, and the dns lines stay out of the denials: one reader each.
-	if denials := ParseEvents(path, 0); len(denials) != 1 || denials[0].Dest != "1.1.1.1:443" {
-		t.Errorf("ParseEvents mixed kinds: %+v", denials)
-	}
-}
-
 func TestLoadPolicyObserveMode(t *testing.T) {
 	dir := t.TempDir()
 	write := func(body string) string {

@@ -101,7 +101,7 @@ func TestContainerIsRunningCachesItsLivenessAnswer(t *testing.T) {
 // TestGetMemoryStats holds live memory sampling from the container's cgroup: a running container reports
 // usage and the applied limit, and an untracked task reports not-running.
 func TestGetMemoryStats(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	dir := taskWorktreeDir(t)

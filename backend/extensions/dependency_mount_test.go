@@ -32,7 +32,7 @@ func TestBuildExtensionCreateArgs_MountsTheGrantedDependencyDirectory(t *testing
 	grant := t.TempDir()
 	policy := newMountPolicyWithReadOnly([]string{grant}, []string{grant})
 
-	args, _ := buildExtensionCreateArgs(grantedExtension(grant), "kanban-ext-ext-dep-mount", "ubuntu:latest", nil, policy)
+	args, _ := buildExtensionCreateArgs(grantedExtension(grant), "kanban-ext-ext-dep-mount", "ubuntu:latest", "runsc", nil, policy)
 	spec := grant + ":/go/pkg/mod:rprivate,ro"
 	if !slices.Contains(mountSpecs(args), spec) {
 		t.Errorf("the granted directory is not mounted read-only: %v", mountSpecs(args))
@@ -56,7 +56,7 @@ func TestBuildExtensionCreateArgs_GrantIsReadOnlyEvenWhereTheAppWouldAllowWrite(
 	grant := t.TempDir()
 
 	free := newMountPolicy([]string{grant})
-	args, _ := buildExtensionCreateArgs(grantedExtension(grant), "kanban-ext-ext-dep-rw", "ubuntu:latest", nil, free)
+	args, _ := buildExtensionCreateArgs(grantedExtension(grant), "kanban-ext-ext-dep-rw", "ubuntu:latest", "runsc", nil, free)
 	if !slices.Contains(mountSpecs(args), grant+":/go/pkg/mod:rprivate,ro") {
 		t.Errorf("the dependency mount must be read-only whatever the policy pins: %v", mountSpecs(args))
 	}
@@ -73,7 +73,7 @@ func TestBuildExtensionCreateArgs_UnmountableGrantIsReportedAndSkipped(t *testin
 	// to start anyway: a missing cache costs it resolved dependencies, whereas refusing to build the
 	// container would leave the editor with nothing at all.
 	ext := grantedExtension(missing)
-	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-dep-missing", "ubuntu:latest", nil, newMountPolicy([]string{grant}))
+	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-dep-missing", "ubuntu:latest", "runsc", nil, newMountPolicy([]string{grant}))
 	if specs := mountSpecs(args); len(specs) != 0 {
 		t.Errorf("an unmountable grant produced a mount: %v", specs)
 	}
@@ -86,13 +86,13 @@ func TestBuildExtensionCreateArgs_UnmountableGrantIsReportedAndSkipped(t *testin
 	// A grant that is not a root for this extension at all (it belongs to another one) binds nothing
 	// either — the policy is the gate, not the stored string.
 	other := t.TempDir()
-	args, _ = buildExtensionCreateArgs(grantedExtension(other), "kanban-ext-ext-dep-other", "ubuntu:latest", nil, newMountPolicy([]string{grant}))
+	args, _ = buildExtensionCreateArgs(grantedExtension(other), "kanban-ext-ext-dep-other", "ubuntu:latest", "runsc", nil, newMountPolicy([]string{grant}))
 	if specs := mountSpecs(args); len(specs) != 0 {
 		t.Errorf("a grant outside the policy still mounted: %v", specs)
 	}
 
 	// No policy at all must be the strictest case, not the loosest.
-	args, _ = buildExtensionCreateArgs(grantedExtension(grant), "kanban-ext-ext-dep-nil", "ubuntu:latest", nil, nil)
+	args, _ = buildExtensionCreateArgs(grantedExtension(grant), "kanban-ext-ext-dep-nil", "ubuntu:latest", "runsc", nil, nil)
 	if specs := mountSpecs(args); len(specs) != 0 {
 		t.Errorf("a nil policy mounted the granted directory: %v", specs)
 	}
@@ -149,7 +149,7 @@ func TestBuildExtensionCreateArgs_BorrowedMountCollidingWithTheCacheIsDropped(t 
 		{HostPath: grant, ContainerPath: "/workspace/share", Mode: "ro"},
 	}
 
-	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-dep-collide", "ubuntu:latest", nil, policy)
+	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-dep-collide", "ubuntu:latest", "runsc", nil, policy)
 	specs := mountSpecs(args)
 	if got := countPrefix(specs, ":"+"/go/pkg/mod:rprivate,"); got != 1 {
 		t.Errorf("the colliding container path appears %d times in %v, want exactly core's mount", got, specs)

@@ -280,9 +280,9 @@ func withDependency[T any](items []T, bind DependencyMount, add T) []T {
 
 // buildExtensionCreateArgs assembles the `podman create` arguments (always `--network none`) and
 // returns the mounted project paths, with mounts and capabilities re-validated.
-func buildExtensionCreateArgs(ext *Extension, containerName, image string, projectMounts map[string]string, policy *MountPolicy) ([]string, []string) {
+func buildExtensionCreateArgs(ext *Extension, containerName, image, runscPath string, projectMounts map[string]string, policy *MountPolicy) ([]string, []string) {
 	// Container runs sleep infinity; sandbox-bridge is started via podman exec when needed.
-	createArgs := append(sandboxruntime.GVisorCreateArgs(containerName), "--network", "none")
+	createArgs := append(sandboxruntime.GVisorCreateArgs(containerName, runscPath, ""), "--network", "none")
 
 	// A malformed NAME is skipped individually so one stale entry does not block the others.
 	var valid []string
@@ -454,7 +454,7 @@ func (sm *ExtensionSandboxManager) Create(ext *Extension, projectMounts map[stri
 
 	// Per-extension on purpose: this is the one place a granted dependency directory becomes a root,
 	// and it is a root for this container only.
-	createArgs, mountedProjects := buildExtensionCreateArgs(ext, containerName, image, projectMounts, sm.MountPolicyForExtension(ext))
+	createArgs, mountedProjects := buildExtensionCreateArgs(ext, containerName, image, sm.rt.RunscPath(), projectMounts, sm.MountPolicyForExtension(ext))
 
 	out, err := sm.rt.PodmanExec(createArgs...)
 	if err != nil {

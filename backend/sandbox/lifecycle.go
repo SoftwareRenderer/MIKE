@@ -43,7 +43,7 @@ func (sm *SandboxManager) Stop(taskID string) error {
 	sm.mu.Unlock()
 	if ok {
 		sm.recordFinalPeak(taskID, containerName)
-		sm.stopNetGuard(taskID, containerName)
+		sm.stopNetRelay(taskID, containerName)
 	}
 
 	// The bridge client is closed first: it holds the pipes the bridge reads.

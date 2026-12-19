@@ -11,24 +11,20 @@ import (
 	"testing"
 )
 
-// The fixtures below were captured on the host with a ptrace probe on a live pasta: the query
-// frames are what the tap's read exit carries, and the response frame is what pasta's writev
-// entry carries back to the container (iovecs joined). They pin the parser to the wire, not to
-// anyone's memory of it.
+// The fixtures below are the DNS messages captured on the host from a live pasta tap — the query
+// as the guest sent it, the response as it arrived. They pin the parser to the wire, not to
+// anyone's memory of it. The relay hands this parser the UDP payload directly (docs/sandbox-runtime.md
+// names the lane that walks frames now), so these bytes start at the DNS header.
 const (
-	// A AAAA query from the guest (kernel.org), carried in by read — must answer nothing:
-	// labels come from responses only.
-	fixtureQueryV4 = "1a109de43733fecaaebd6551080045000038df3b40004011ee85c0a8014ca9fe0101" +
-		"bf5100350024eeb3c6a001000001000000000000066b65726e656c036f726700001c0001"
-	// The response to it, from writev entry: ethernet + IPv4 + UDP (sport 53) + DNS 8180,
-	// qd=1 an=1, AAAA answer for kernel.org, the RR name compressed (c00c).
-	fixtureResponseV4 = "722f68aa28011a109de437330800" +
-		"4500005400004000ff110ea5a9fe0101c0a8014c" +
-		"0035aea70040000057e781800001000100000000066b65726e656c036f726700001c0001" +
+	// A AAAA query from the guest (kernel.org) — must answer nothing: labels come from responses.
+	fixtureQuery = "c6a001000001000000000000066b65726e656c036f726700001c0001"
+	// The response to it: DNS 8180, qd=1 an=1, AAAA answer for kernel.org, the RR name
+	// compressed (c00c).
+	fixtureResponse = "57e781800001000100000000066b65726e656c036f726700001c0001" +
 		"c00c001c00010000012c001026003c04e00103240000199100080025"
 )
 
-func frame(t *testing.T, hexes string) []byte {
+func payload(t *testing.T, hexes string) []byte {
 	t.Helper()
 	b, err := hex.DecodeString(hexes)
 	if err != nil {
@@ -37,8 +33,8 @@ func frame(t *testing.T, hexes string) []byte {
 	return b
 }
 
-func TestParseDNSResponseFrame_CapturedResponse(t *testing.T) {
-	name, addrs, ok := ParseDNSResponseFrame(frame(t, fixtureResponseV4))
+func TestParseDNSResponse_CapturedResponse(t *testing.T) {
+	name, addrs, ok := ParseDNSResponse(payload(t, fixtureResponse))
 	if !ok {
 		t.Fatalf("the captured response did not parse")
 	}
@@ -51,38 +47,40 @@ func TestParseDNSResponseFrame_CapturedResponse(t *testing.T) {
 	}
 }
 
-func TestParseDNSResponseFrame_QuestionsLabelNothing(t *testing.T) {
-	if _, _, ok := ParseDNSResponseFrame(frame(t, fixtureQueryV4)); ok {
+func TestParseDNSResponse_QuestionsLabelNothing(t *testing.T) {
+	if _, _, ok := ParseDNSResponse(payload(t, fixtureQuery)); ok {
 		t.Errorf("a query answered a label; only responses may")
 	}
 }
 
-// buildResponse assembles an eth/ip/udp DNS response around a caller-written DNS payload, so the
-// malformed cases can attack one layer at a time.
-func buildResponse(t *testing.T, v6 bool, dns []byte) []byte {
-	t.Helper()
-	var b []byte
-	if !v6 {
-		b = append(b, frame(t, "722f68aa28011a109de437330800")...)
-		ip := make([]byte, 20)
-		ip[0] = 0x45
-		binary.BigEndian.PutUint16(ip[2:4], uint16(20+8+len(dns)))
-		ip[9] = 17
-		binary.BigEndian.PutUint16(ip[10:12], 0xffff) // checksum position: never verified
-		b = append(b, ip...)
-	} else {
-		b = append(b, frame(t, "722f68aa28011a109de4373386dd")...)
-		ip := make([]byte, 40)
-		ip[0] = 0x60
-		binary.BigEndian.PutUint16(ip[4:6], uint16(8+len(dns)))
-		ip[6] = 17
-		ip[7] = 255
-		b = append(b, ip...)
+func TestParseDNSQuery_AnswersNameAndTxid(t *testing.T) {
+	name, txid, ok := ParseDNSQuery(payload(t, fixtureQuery))
+	if !ok {
+		t.Fatalf("the captured query did not parse")
 	}
-	udp := []byte{0x00, 0x35, 0x22, 0x11, 0x00, 0x00, 0x00, 0x00}
-	binary.BigEndian.PutUint16(udp[4:6], uint16(8+len(dns)))
-	b = append(b, udp...)
-	return append(b, dns...)
+	if name != "kernel.org" || txid != 0xc6a0 {
+		t.Errorf("got %q txid %#x, want kernel.org 0xc6a0", name, txid)
+	}
+}
+
+func TestParseDNSQuery_RefusesResponses(t *testing.T) {
+	if _, _, ok := ParseDNSQuery(payload(t, fixtureResponse)); ok {
+		t.Errorf("a response parsed as a query")
+	}
+}
+
+func TestIsTruncated(t *testing.T) {
+	d := responseDNS("a.example", 1, aRecord(t, "a.example", "203.0.113.1"))
+	if IsTruncated(d) {
+		t.Errorf("a whole response reported truncated")
+	}
+	d[2] |= 0x02 // TC, bit 13
+	if !IsTruncated(d) {
+		t.Errorf("the TC bit went unseen")
+	}
+	if IsTruncated(payload(t, fixtureQuery)) {
+		t.Errorf("a query reported truncated")
+	}
 }
 
 // responseDNS writes a minimal response header + question + answers for the caller's DNS payload.
@@ -115,104 +113,79 @@ func aRecord(t *testing.T, name, ip string) []byte {
 	return append(b, addr[:]...)
 }
 
-func TestParseDNSResponseFrame_SynthesizedV6Response(t *testing.T) {
+func TestParseDNSResponse_SynthesizedResponse(t *testing.T) {
 	dns := responseDNS("site.example", 1, aRecord(t, "site.example", "203.0.113.7"))
-	name, addrs, ok := ParseDNSResponseFrame(buildResponse(t, true, dns))
+	name, addrs, ok := ParseDNSResponse(dns)
 	if !ok {
-		t.Fatalf("synthesized v6 response did not parse")
+		t.Fatalf("synthesized response did not parse")
 	}
 	if name != "site.example" || len(addrs) != 1 || addrs[0].String() != "203.0.113.7" {
 		t.Errorf("got %q %v", name, addrs)
 	}
 }
 
-func TestParseDNSResponseFrame_Refusals(t *testing.T) {
+func TestParseDNSResponse_Refusals(t *testing.T) {
 	cases := []struct {
-		what  string
-		frame []byte
+		what string
+		dns  []byte
 	}{
-		{"too short for ethernet", []byte{0x01, 0x02}},
-		{"arp ethertype", append(frame(t, "722f68aa28011a109de43733" /*type*/ +"0806"), make([]byte, 30)...)},
-		{"truncated ip", frame(t, fixtureResponseV4[:28+40])},
-		{"truncated udp", frame(t, fixtureResponseV4[:28+40+10])},
-		{"dns query bit", buildResponse(t, false, responseDNS("a.example", 1, aRecord(t, "a.example", "203.0.113.1"))[:12])},
+		{"too short", []byte{0x01, 0x02}},
+		{"query bit", responseDNS("a.example", 1, aRecord(t, "a.example", "203.0.113.1"))[:12]},
 		{"truncated flag", func() []byte {
 			d := responseDNS("a.example", 1, aRecord(t, "a.example", "203.0.113.1"))
 			d[2] |= 0x20 // TC, bit 13
-			return buildResponse(t, false, d)
+			return d
 		}()},
-		{"zero answers", func() []byte {
-			d := responseDNS("a.example", 0, nil)
-			return buildResponse(t, false, d)
-		}()},
+		{"zero answers", responseDNS("a.example", 0, nil)},
 		{"two questions", func() []byte {
 			d := responseDNS("a.example", 1, aRecord(t, "a.example", "203.0.113.1"))
 			binary.BigEndian.PutUint16(d[4:6], 2)
-			return buildResponse(t, false, d)
+			return d
 		}()},
 		{"answer rdata cut", func() []byte {
 			d := responseDNS("a.example", 1, aRecord(t, "a.example", "203.0.113.1"))
-			return buildResponse(t, false, d[:len(d)-3])
+			return d[:len(d)-3]
 		}()},
 		{"pointer cycle", func() []byte {
 			// The answer's RNAME is a pointer to its own position: chasing it never terminates,
 			// and the hop bound must end the walk, not the walker.
 			const qsize = 1 + 1 + 1 + 7 + 1 + 4 // "a.example" wire name plus qtype/qclass
-			d := responseDNS("a.example", 1, []byte{0xc0, byte(12 + qsize), 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4})
-			return buildResponse(t, false, d)
+			return responseDNS("a.example", 1, []byte{0xc0, byte(12 + qsize), 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4})
 		}()},
-		{"pointer past end", func() []byte {
-			d := responseDNS("a.example", 1, []byte{0xc0, 0xff, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4})
-			return buildResponse(t, false, d)
-		}()},
-		{"zero rdata A", func() []byte {
-			d := responseDNS("a.example", 1, []byte{0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 0})
-			return buildResponse(t, false, d)
-		}()},
+		{"pointer past end", responseDNS("a.example", 1, []byte{0xc0, 0xff, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4})},
+		{"zero rdata A", responseDNS("a.example", 1, []byte{0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 0})},
 		{"unusable addresses only", func() []byte {
 			d := responseDNS("a.example", 1, aRecord(t, "a.example", "0.0.0.0"))
 			d2 := responseDNS("a.example", 1, aRecord(t, "a.example", "127.0.0.1"))
-			return buildResponse(t, false, append(d, d2[12:]...))
+			return append(d, d2[12:]...)
 		}()},
-		{"control byte in name", buildResponse(t, false, responseDNS("a\x00b.example", 1, nil))},
+		{"control byte in name", responseDNS("a\x00b.example", 1, nil)},
 	}
 	for _, tc := range cases {
-		if name, addrs, ok := ParseDNSResponseFrame(tc.frame); ok {
+		if name, addrs, ok := ParseDNSResponse(tc.dns); ok {
 			t.Errorf("%s: parsed %q %v, want refusal", tc.what, name, addrs)
 		}
 	}
 }
 
-// TestParseDNSResponseFrame_NeverPanicsOnRandomBytes throws shaped garbage at the walker: the
-// bytes are guest-supplied, and a panic in the supervisor is a stopped container.
-func TestParseDNSResponseFrame_NeverPanicsOnRandomBytes(t *testing.T) {
+// TestParseDNSResponse_NeverPanicsOnRandomBytes throws shaped garbage at the walker: the bytes
+// arrive from a guest-sent query's peer, and a panic in the relay is a stopped container.
+func TestParseDNSResponse_NeverPanicsOnRandomBytes(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
-	for i := range 4000 {
-		n := 14 + rng.Intn(220)
-		b := make([]byte, n)
+	for range 4000 {
+		b := make([]byte, rng.Intn(220))
 		rng.Read(b)
-		if n >= 14 {
-			switch rng.Intn(3) {
-			case 0:
-				binary.BigEndian.PutUint16(b[12:14], ethTypeIPv4)
-			case 1:
-				binary.BigEndian.PutUint16(b[12:14], ethTypeIPv6)
-			}
+		if rng.Intn(4) == 0 && len(b) >= 4 {
+			binary.BigEndian.PutUint16(b[2:4], 0x8180)
 		}
-		if rng.Intn(4) == 0 && n > 42 {
-			b[14] = 0x45
-			b[23] = 17
-		}
-		if _, _, ok := ParseDNSResponseFrame(b); ok && i == 0 {
-			t.Logf("a random frame parsed (harmless, but note it)")
-		}
+		ParseDNSResponse(b)
 	}
 }
 
-// TestParseDNSResponseFrame_FixtureRoundTripsTheCapturedName re-checks the exact name from the
+// TestParseDNSResponse_FixtureRoundTripsTheCapturedName re-checks the exact name from the
 // capture, including that the compressed answer name never leaks into the label.
-func TestParseDNSResponseFrame_FixtureRoundTripsTheCapturedName(t *testing.T) {
-	name, _, ok := ParseDNSResponseFrame(frame(t, fixtureResponseV4))
+func TestParseDNSResponse_FixtureRoundTripsTheCapturedName(t *testing.T) {
+	name, _, ok := ParseDNSResponse(payload(t, fixtureResponse))
 	if !ok || name != "kernel.org" {
 		t.Fatalf("captured name lost: %q ok=%v", name, ok)
 	}

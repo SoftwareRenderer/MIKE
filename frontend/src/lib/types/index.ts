@@ -242,6 +242,11 @@ export interface Task {
     sandbox_memory_peak_mb?: number;
     /** Processes the OOM killer took from that same container; absent when none were recorded. */
     sandbox_oom_kills?: number;
+    /** The last relayed run's byte totals: what the guest received. The flow ledger is live-only;
+     *  these outlive a server restart. Absent when no relayed run moved a byte. */
+    sandbox_net_rx_total?: number;
+    /** The same run's bytes the guest sent. Same single writer as the rx total. */
+    sandbox_net_tx_total?: number;
     /** The alert dismissed and its numbers; null when nobody dismissed one. */
     memory_alert_ack?: MemoryAlertAckPayload | null;
 }

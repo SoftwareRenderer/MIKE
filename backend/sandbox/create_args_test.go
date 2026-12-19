@@ -105,7 +105,7 @@ func TestCreateRefusesUnsafeSandboxAdditions(t *testing.T) {
 // command lines share the posture byte for byte and this is what fails the day one of them
 // re-inlines it.
 func sharedPrefaceDiff(args []string, containerName string) string {
-	preface := sandboxruntime.GVisorCreateArgs(containerName)
+	preface := sandboxruntime.GVisorCreateArgs(containerName, "runsc", "")
 	for i, want := range preface {
 		if i >= len(args) {
 			return fmt.Sprintf("args end before the shared preface does (arg %d, %q)", i, want)
@@ -125,11 +125,11 @@ func sharedPrefaceDiff(args []string, containerName string) string {
 // it into this command line. What is pinned here is what the task builder adds around it.
 func TestTaskCreateArgsBeginWithTheSharedPreface(t *testing.T) {
 	const name = "kanban-sandbox-task-preface"
-	args := createContainerArgs(name, "/home/sandbox/proj")
+	args := createContainerArgs(name, "/home/sandbox/proj", "runsc", "")
 	if diff := sharedPrefaceDiff(args, name); diff != "" {
 		t.Errorf("the task builder no longer begins with the shared preface: %s\nargs = %v", diff, args)
 	}
-	if len(args) <= len(sandboxruntime.GVisorCreateArgs(name)) {
+	if len(args) <= len(sandboxruntime.GVisorCreateArgs(name, "runsc", "")) {
 		t.Errorf("a task sandbox adds no argument of its own (workdir): %v", args)
 	}
 
@@ -157,7 +157,7 @@ func TestTaskCreateArgsBeginWithTheSharedPreface(t *testing.T) {
 // task instead of a wider sandbox. The refusal of an option-shaped value itself, and the ordering
 // of that check against the availability probe, is TestCreateRefusesUnsafeSandboxAdditions's.
 func TestTaskSandboxIsolatesWhatACapabilityGrantAssumes(t *testing.T) {
-	args := createContainerArgs("kanban-sandbox-task-args", "/home/sandbox/args-proj")
+	args := createContainerArgs("kanban-sandbox-task-args", "/home/sandbox/args-proj", "runsc", "")
 	if err := sandboxruntime.GVisorIsolationForCaps(args); err != nil {
 		t.Fatalf("a task sandbox no longer isolates what a capability grant assumes: %v\nargs = %v", err, args)
 	}

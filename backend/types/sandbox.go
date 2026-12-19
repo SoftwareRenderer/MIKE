@@ -1,9 +1,6 @@
 package types
 
 import (
-	"net"
-	"strconv"
-
 	"mike/pkg/sandboxruntime"
 )
 
@@ -85,21 +82,6 @@ type SandboxNetworkStats struct {
 	Blocked []SandboxNetworkBlocked `json:"blocked,omitempty"`
 	RxTotal uint64                  `json:"rx_total"`
 	TxTotal uint64                  `json:"tx_total"`
-}
-
-// NewSandboxNetworkStats turns one host-side flow snapshot into the client form.
-func NewSandboxNetworkStats(usage sandboxruntime.ContainerNetUsage) *SandboxNetworkStats {
-	stats := &SandboxNetworkStats{Running: usage.Running, RxTotal: usage.RxTotal, TxTotal: usage.TxTotal}
-	for _, f := range usage.Flows {
-		stats.Flows = append(stats.Flows, SandboxNetworkFlow{
-			State:   sandboxruntime.TCPStateName(f.State),
-			Local:   net.JoinHostPort(f.LocalIP, strconv.Itoa(int(f.LocalPort))),
-			Remote:  net.JoinHostPort(f.RemoteIP, strconv.Itoa(int(f.RemotePort))),
-			RxBytes: f.RxBytes,
-			TxBytes: f.TxBytes,
-		})
-	}
-	return stats
 }
 
 // LSPSandboxMemory is the editor footer's view of the container holding a language server: the cgroup
