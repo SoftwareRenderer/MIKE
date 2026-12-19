@@ -1,6 +1,6 @@
 <script lang="ts">
 
-    import type { Task, Project, SandboxMemoryStats, SandboxNetworkStats } from '$lib/types';
+    import type { Task, Project, SandboxMemoryStats, SandboxNetworkFlow, SandboxNetworkStats } from '$lib/types';
     import { getProject } from '$lib/api';
     import Icon from '$lib/components/Icon.svelte';
     import shieldIcon from '$lib/assets/icons/shield.svg?raw';
@@ -66,6 +66,25 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     });
 </script>
 
+<!-- The run's history reads like its live flows: one row per connection, the same columns. -->
+{#snippet flowTable(flows: SandboxNetworkFlow[], closed: boolean)}
+    <table class="net-flows" class:net-closed-flows={closed}>
+        <thead>
+            <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
+        </thead>
+        <tbody>
+            {#each flows as flow}
+                <tr>
+                    <td class="net-peer">{#if flow.host}<span class="net-peer-host">{flow.host}</span> <span class="net-peer-addr">{flow.remote}</span>{:else}{flow.remote}{/if}</td>
+                    <td>{flow.state}</td>
+                    <td class="net-bytes">↓ {formatBytes(flow.rx_bytes)}</td>
+                    <td class="net-bytes">↑ {formatBytes(flow.tx_bytes)}</td>
+                </tr>
+            {/each}
+        </tbody>
+    </table>
+{/snippet}
+
 <BaseModal title={t('sandbox.infoTitle')} width="480px" onClose={onClose}>
         {#snippet header()}
             <div class="panel-title">
@@ -123,34 +142,18 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                         <span class="memory-value">{sandboxNetworkTotals(netStats)}</span>
                     </div>
                     {#if netStats.flows?.length}
-                        <table class="net-flows">
-                            <thead>
-                                <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
-                            </thead>
-                            <tbody>
-                                {#each netStats.flows as flow}
-                                    <tr>
-                                        <td class="net-peer">{#if flow.host}<span class="net-peer-host">{flow.host}</span> <span class="net-peer-addr">{flow.remote}</span>{:else}{flow.remote}{/if}</td>
-                                        <td>{flow.state}</td>
-                                        <td class="net-bytes">↓ {formatBytes(flow.rx_bytes)}</td>
-                                        <td class="net-bytes">↑ {formatBytes(flow.tx_bytes)}</td>
-                                    </tr>
-                                {/each}
-                            </tbody>
-                        </table>
+                        {@render flowTable(netStats.flows, false)}
                     {:else}
                         <div class="net-none">{t('sandbox.networkNone')}</div>
                     {/if}
                     {#if netStats.closed?.length}
                         <div class="net-closed-title">{t('sandbox.net.closed', { count: netStats.closed.length })}</div>
-                        {#each netStats.closed as flow}
-                            <div class="net-closed-row">{#if flow.host}<span class="net-peer-host">{flow.host}</span> {/if}{flow.remote} · ↓ {formatBytes(flow.rx_bytes)} ↑ {formatBytes(flow.tx_bytes)}</div>
-                        {/each}
+                        {@render flowTable(netStats.closed, true)}
                     {/if}
                     {#if netStats.blocked?.length}
                         <div class="net-closed-title net-blocked-title">{t('sandbox.net.blocked', { count: netStats.blocked.length })}</div>
                         {#each netStats.blocked as blocked}
-                            <div class="net-closed-row net-blocked-row">{#if blocked.host}<span class="net-peer-host">{blocked.host}</span> {/if}{blocked.dest}{#if blocked.count > 1}<span class="net-blocked-count"> ×{blocked.count}</span>{/if}</div>
+                            <div class="net-blocked-row">{#if blocked.host}<span class="net-peer-host">{blocked.host}</span> {/if}{blocked.dest}{#if blocked.count > 1}<span class="net-blocked-count"> ×{blocked.count}</span>{/if}</div>
                         {/each}
                     {/if}
                 </div>
@@ -309,10 +312,8 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         margin-top: 4px;
     }
 
-    .net-closed-row {
-        font-size: var(--text-xs);
+    .net-closed-flows {
         color: var(--color-text-tertiary);
-        overflow-wrap: anywhere;
     }
 
     .net-blocked-title {
@@ -320,7 +321,9 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     }
 
     .net-blocked-row {
+        font-size: var(--text-xs);
         color: var(--color-warning);
+        overflow-wrap: anywhere;
     }
 
     .memory-row {

@@ -68,9 +68,23 @@ describe('SandboxPanel network section', () => {
             tx_total: 288,
         }));
         expect(container.querySelector('.net-closed-title')?.textContent).toContain(t('sandbox.net.closed', { count: 2 }));
-        const rows = Array.from(container.querySelectorAll('.net-closed-row'));
+        const rows = Array.from(container.querySelectorAll('.net-closed-flows tbody tr'));
         expect(rows).toHaveLength(2);
         expect(rows[0].textContent).toContain('1.2.3.4:443');
+    });
+
+    it('reads a closed flow in the columns a live flow is read in, so the two lists stay comparable', () => {
+        const { container } = renderPanel(netStats({
+            flows: [{ state: 'established', local: '10.0.2.100:5000', remote: '1.2.3.4:443', host: 'live.example', rx_bytes: 1024, tx_bytes: 256 }],
+            closed: [{ state: 'time-wait', local: '10.0.2.100:5001', remote: '5.6.7.8:80', rx_bytes: 128, tx_bytes: 32 }],
+            rx_total: 1184,
+            tx_total: 288,
+        }));
+        const live = '.net-flows:not(.net-closed-flows)';
+        const closed = '.net-flows.net-closed-flows';
+        const texts = (selector: string) => Array.from(container.querySelectorAll(selector)).map(el => el.textContent?.trim());
+        expect(texts(`${closed} thead th`)).toEqual(texts(`${live} thead th`));
+        expect(texts(`${closed} tbody tr:first-child td`)).toEqual(['5.6.7.8:80', 'time-wait', '↓ 128 B', '↑ 32 B']);
     });
 
     it('names what the allow-list refused, with the repeats folded', () => {
