@@ -26,7 +26,7 @@ export async function getCachedProjects(): Promise<Project[] | null> {
 }
 
 /** getProjects reads every project, and falls back to the cached copy when the read fails. It
- *  always tries the network first: a read is what releases the queue (`api/queue.ts`). */
+ *  always tries the network first. */
 export async function getProjects(): Promise<Project[]> {
     try {
         const res = await apiFetch(`${API_BASE}/projects`);
@@ -261,7 +261,7 @@ export async function deleteProject(id: string, deletion?: ProjectDeletion): Pro
 
 
 /** getBoard reads one project's board, and falls back to the cached copy when the read fails. It
- *  always tries the network first: a read is what releases the queue (`api/queue.ts`). */
+ *  always tries the network first. */
 export async function getBoard(projectId: string): Promise<Board> {
     try {
         const res = await apiFetchWithin(RECOVERY_READ_TIMEOUT_MS, `${API_BASE}/projects/${projectId}/board`);

@@ -58,9 +58,7 @@ func contains(hay []string, needle string) bool {
 	return false
 }
 
-// ---------------------------------------------------------------------------
 // The baseline mechanism: both directions, because a stale baseline is the silent half.
-// ---------------------------------------------------------------------------
 
 func TestCompare_FlagsNewViolation(t *testing.T) {
 	baseline := map[string]bool{"a.go|imports \"net/http\"": true}
@@ -127,9 +125,7 @@ func TestBaselineRoundTrip(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Wiring and the walker guard.
-// ---------------------------------------------------------------------------
 
 func TestGoFiles_RefusesABrokenWalk(t *testing.T) {
 	root := writeFixture(t, map[string]string{"backend/one.go": "package backend\n"})

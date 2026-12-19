@@ -7,7 +7,7 @@ import { DIAGRAM_NEIGHBOUR_MODULES, MERMAID_MODULES, MERMAID_VENDOR_CHUNK } from
 // runtime included.
 
 /** Chunks that must sit behind a click, by the name the build gives them. */
-export const BOOT_GRAPH_DENY_NAMES: readonly RegExp[] = [
+const BOOT_GRAPH_DENY_NAMES: readonly RegExp[] = [
     /^codemirror-core$/,
     /^codemirror-langs$/,
     /^xterm$/,
@@ -18,7 +18,7 @@ export const BOOT_GRAPH_DENY_NAMES: readonly RegExp[] = [
 ];
 
 /** Modules that must not be evaluated to draw a board, matched against the module's own path. */
-export const BOOT_GRAPH_DENY_MODULES: readonly RegExp[] = [MERMAID_MODULES, DIAGRAM_NEIGHBOUR_MODULES];
+const BOOT_GRAPH_DENY_MODULES: readonly RegExp[] = [MERMAID_MODULES, DIAGRAM_NEIGHBOUR_MODULES];
 
 /**
  * Fails the build when the first load statically reaches a denied chunk or module, or when a pattern

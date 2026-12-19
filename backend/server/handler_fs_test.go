@@ -70,8 +70,11 @@ func TestFSListIsEmptyMatchesTheInitRepoCreateCheck(t *testing.T) {
 	s := testServer(t)
 	cookie, csrf := loginTestCSRF(t, s)
 	// The init_repo create refuses a folder until an identity answers for its first commit.
-	t.Setenv("GIT_AUTHOR_NAME", "MIKE Test")
-	t.Setenv("GIT_AUTHOR_EMAIL", "test@kanban.local")
+	// The identity is the server's own, stamped at startup, so a test sets it rather than the
+	// environment.
+	origName, origEmail := git.AuthorIdentity()
+	t.Cleanup(func() { git.SetAuthorIdentity(origName, origEmail) })
+	git.SetAuthorIdentity("MIKE Test", "test@kanban.local")
 
 	base := t.TempDir()
 	filesOnly := filepath.Join(base, "files-only")

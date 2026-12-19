@@ -13,7 +13,7 @@ export const DEFAULT_BIND = '0.0.0.0';
  * It returns null when the text is not an IP address.
  *
  * The server runs the same rules (types.NormalizeSandboxHostIP) and is the one that decides; this
- * stops an obvious typo before it is saved.
+ * stops a typo before it is saved.
  */
 export function normalizeBind(text: string): string | null {
     const trimmed = text.trim();

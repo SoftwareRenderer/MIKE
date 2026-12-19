@@ -108,7 +108,6 @@
     let filteredToCommits = $derived.by(() => {
         const query = toInputValue.trim().toLowerCase();
         if (!query) return commits;
-        // If query matches the current selection's short hash, show all commits
         const currentTo = commits.find(c => c.hash === toCommit);
         if (currentTo && query === currentTo.short.toLowerCase()) return commits;
         return commits.filter(c =>
@@ -254,7 +253,6 @@
             showFromDropdown = false;
             const trimmed = fromInputValue.trim();
             if (!trimmed) return;
-            // Handle "Current" sentinel
             if (trimmed.toLowerCase() === 'current') {
                 fromCommit = CURRENT_TREE;
                 return;
@@ -281,12 +279,10 @@
 
     function handleToInputBlur() {
         toInputFocused = false;
-        // The delay lets a click on a dropdown item arrive first.
+        // handleFromInputBlur states the rules this mirror follows.
         setTimeout(() => {
-            // The dropdown stays open when focus moved to one of its items (arrow-key navigation).
             if (toDropdownEl && toDropdownEl.contains(document.activeElement)) return;
             showToDropdown = false;
-            // A value no commit matches stays as a raw hash.
             const trimmed = toInputValue.trim();
             if (trimmed) {
                 const matched = commits.find(c => c.hash === trimmed || c.short === trimmed);
@@ -355,8 +351,8 @@
     });
 
     // An input that is not focused follows its commit hash, so a reload can update it; a focused one is
-    // left alone, because typing a hash is the person's.
-    // Seed-on-change: the field holds what the person typed while the focus is in it.
+    // left alone, because typing a hash is the person's: the field holds what the person typed while the
+    // focus is in it.
     $effect(() => {
         fromCommit;
         if (!fromInputFocused) {
@@ -368,7 +364,6 @@
             }
         }
     });
-    // Seed-on-change: the field holds what the person typed while the focus is in it.
     $effect(() => {
         toCommit;
         if (!toInputFocused) {

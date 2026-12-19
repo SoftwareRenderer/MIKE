@@ -21,6 +21,12 @@ allowlist file to forget. knip cannot see the seam: an ignored test file still c
 what it imports. Naming is textual — an identifier anywhere outside a comment, a quoted string or a
 `<style>` block — so a name that only appears in prose or a fixture string is not a user.
 
+The other direction is measured too. A tag on a declaration a production file *other than its own*
+names licenses nothing — the app reads that declaration, so the seam the tag describes is gone and the
+tag keeps explaining a finding that no longer exists. That is a finding, the way a stale allowlist entry
+is one in `scripts/deadcode-check.sh`. A tag is left alone where no other production file names the
+declaration, because some declarations are exported for a reader outside the browser.
+
 Measurement 2 — how many CSS declaration lines are written in more than one stylesheet or `<style>`
 block, counting every copy past the first, with comments, whitespace, string literals and colours
 normalized away and a custom property keeping its name. It is printed on every run, green included, and
@@ -295,18 +301,27 @@ def names_used(files, sources):
 
 
 def measure_seams(root):
-    """(untagged test-only exports, tagged seams, exports nothing names) for the tree at `root`.
+    """(untagged test-only exports, tagged seams, exports nothing names, tags that license nothing)
+    for the tree at `root`.
 
-    An export is test-only when no *other* production file names it and at least one unit file does.
+    An export is test-only when no *other* production file names it and at least one unit file does. A
+    tag on an export some other production file does name is stale: the app reads that declaration, so
+    the permission's subject is gone. Barrels and the catalog are never measured as exports, but a tag
+    is read there too, because a tag is the claim being tested and a barrel can carry a false one.
     """
     measured, namers, unit = classify(root)
+    measured = set(measured)
     sources = {rel: read(os.path.join(root, rel)) for rel in namers + unit}
     prod_names = names_used(namers, sources)
     unit_names = names_used(unit, sources)
-    untagged, seams, unnamed = [], [], []
-    for rel in measured:
+    untagged, seams, unnamed, stale = [], [], [], []
+    for rel in namers:
         for decl in declarations(rel, sources[rel]):
             if any(decl.name in seen for other, seen in prod_names.items() if other != rel):
+                if decl.tagged:
+                    stale.append(decl)
+                continue
+            if rel not in measured:
                 continue
             if not any(decl.name in seen for seen in unit_names.values()):
                 unnamed.append(decl)
@@ -314,7 +329,7 @@ def measure_seams(root):
                 seams.append(decl)
             else:
                 untagged.append(decl)
-    return untagged, seams, unnamed
+    return untagged, seams, unnamed, stale
 
 
 # --- measurement 2: duplicated CSS declarations ------------------------------
@@ -450,18 +465,22 @@ def measure_css(root):
 
 def main(argv, root='.'):
     verbose = '-v' in argv
-    untagged, seams, unnamed = measure_seams(root)
+    untagged, seams, unnamed, stale = measure_seams(root)
     dupes, groups = measure_css(root)
     blocks = len(css_blocks(root))
 
     for d in untagged:
         print(f'  SEAM  {d}  — no other production file names it and a unit file does: either '
               f'un-export it, or tag the declaration with @knipignore and its one-line reason')
+    for d in stale:
+        print(f'  STALE  {d}  — tagged @knipignore while a production file other than its own names '
+              f'it: the app reads this declaration, so delete the tag and its reason')
     if verbose:
         for d in seams:
             print(f'   seam  {d}')
     print('----')
     print(f'{len(untagged):5d}  untagged test-only exports (must be 0)')
+    print(f'{len(stale):5d}  tags that license nothing (must be 0)')
     print(f'{len(seams):5d}  tagged seams, each with its reason')
     print(f'{len(unnamed):5d}  exports nothing in src/ names at all — they reach a consumer through '
           f'a signature, which is check:dead\'s question')
@@ -474,7 +493,7 @@ def main(argv, root='.'):
         if len(groups) > 15:
             print(f'    … {len(groups) - 15} more groups')
 
-    return 1 if untagged else 0
+    return 1 if untagged or stale else 0
 
 
 if __name__ == '__main__':

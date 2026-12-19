@@ -136,7 +136,20 @@ test-frontend-diff: ## vitest files that import a frontend file this working tre
 test-frontend: ## Run frontend unit tests + the gates (~53s: vitest 40, one type-check 8, the rest 5)
 	cd frontend && npm test && npm run check:i18n && npm run check:i18n-surface-test && npm run check:i18n-surface && npm run check:sinks-test && npm run check:sinks && npm run check:css-surface-test && npm run check:css-surface && npm run check:copy-test && npm run check:copy
 	@echo "==> knip (unused files, exports, types, duplicates, dependencies)"
-	cd frontend && npm run check:dead
+	@# A configuration hint never changes knip's exit code, so dead `knip.json` entry has to be read
+	@# out of its output: an `ignore` pattern matching nothing stops nothing from being analyzed, and a
+	@# stale `ignoreDependencies` entry hides a dependency knip already resolves. Both are reported so
+	@# a reader deletes them, and the run fails until they are gone. Tag hints stay off: an ignored test
+	@# file counts as a user, so every legitimate seam tag reads to knip as unused, and
+	@# check:dead-surface is the authority on the tag (docs/testing.md).
+	@out=$$(cd frontend && npm run --silent check:dead 2>&1); rc=$$?; \
+	hints=$$(printf '%s\n' "$$out" | grep -E 'Remove from knip\.json|Remove redundant pattern' || true); \
+	printf '%s\n' "$$out" | grep -vE '^npm notice' || true; \
+	if [ -n "$$hints" ]; then \
+		echo "knip.json holds an entry knip no longer needs — delete the ones it names:"; \
+		printf '%s\n' "$$hints" | sed 's/^/    /'; exit 1; \
+	fi; \
+	if [ $$rc -ne 0 ]; then exit $$rc; fi
 	@echo "==> dead surface (an untagged test-only export; the duplicated-CSS count)"
 	cd frontend && npm run check:dead-surface-test && npm run check:dead-surface
 	@echo "==> type-check (svelte-check with noUnusedLocals + noUnusedParameters)"

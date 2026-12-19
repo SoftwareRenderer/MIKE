@@ -28,7 +28,7 @@ export interface InterleavedLayout<T extends LayoutToolCall = LayoutToolCall> {
  * review summary). They render after the assistant's content message, never inside the reasoning
  * region.
  *
- * @knipignore Which tools end a turn is asserted by name; the layout reads the set.
+ * Which tools end a turn is asserted by name; the layout reads the set.
  */
 export const TURN_ENDING_TOOLS: ReadonlySet<string> = new Set(['ask_question', 'request_review']);
 

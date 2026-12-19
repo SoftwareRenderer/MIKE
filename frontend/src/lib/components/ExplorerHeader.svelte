@@ -71,7 +71,7 @@
     const visibleHeld = $derived(narrowing ? heldBranches.filter(b => matchesBranch(b.name, query)) : []);
 
     // A click outside the open list closes it. The listener is on the document and rides the list, which is
-    // rendered only while the dropdown is open — the list's presence is the gate the effect used to test.
+    // rendered only while the dropdown is open, so the listener needs no gate of its own.
     function watchOutsideTheList() {
         const handleClick = (e: MouseEvent) => {
             const target = e.target;

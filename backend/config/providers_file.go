@@ -324,8 +324,8 @@ func isProviderKeyEnvName(suffix string) bool {
 	return true
 }
 
-// validateProviderFileRow refuses the rows that cannot answer anything, which is how a typo in a row's most
-// important field is heard about at boot rather than in a failed task.
+// validateProviderFileRow refuses the rows that cannot answer anything, which is how an unusable row is heard
+// about at boot rather than in a failed task.
 func validateProviderFileRow(p types.Provider, path string, i int) error {
 	if p.IsAgent() || types.IsAgentURL(p.URL) {
 		return fmt.Errorf("providers file %s: provider %d is an agent provider: those are discovered from the enabled agent extensions and this file cannot contribute one", path, i+1)

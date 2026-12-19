@@ -1,4 +1,3 @@
-// =============================================================================
 // The xterm theme — the data half of the `--color-terminal-*` tokens in `src/app.css`
 //
 // xterm paints its buffer itself, so the theme object must carry real colour strings rather than the
@@ -8,7 +7,6 @@
 //
 // The ANSI 16 stay unset: a program's escape codes were written against xterm's own palette, so
 // retinting those would make `ls --color` report a colour it did not ask for.
-// =============================================================================
 
 import type { ITheme } from '@xterm/xterm';
 

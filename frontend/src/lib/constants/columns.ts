@@ -1,6 +1,5 @@
 import type { MessageKey } from '$lib/i18n';
 
-// =============================================================================
 // The board's columns — the ids, their order, their copy and their colours
 //
 // One table, read by the board, the task view's overview sections and the bulk-move menu. `id` is
@@ -10,7 +9,6 @@ import type { MessageKey } from '$lib/i18n';
 // here and declared there.
 //
 // Kept out of `./index` for the reason that file states: it names catalog keys.
-// =============================================================================
 
 export interface BoardColumn {
     id: string;

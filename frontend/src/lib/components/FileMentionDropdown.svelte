@@ -26,8 +26,7 @@
 
     /**
      * placeMentionDropdown measures the box on the frame it opens: the box is rendered only while a
-     * mention is being typed, so the element's own mount is the opening, and its removal is the closing
-     * that used to reset the placement. The position is measured once on open and then locked, so a result
+     * mention is being typed, so the element's own mount is the opening and its removal the closing. The position is measured once on open and then locked, so a result
      * update moves nothing — and the lock is the attachment's own, because a box that is already placed
      * stays where it was put.
      */

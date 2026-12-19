@@ -121,8 +121,7 @@ func TestHandleMove_AwaitingUserParentKeepsDoneChildren(t *testing.T) {
 	}
 }
 
-// TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace: moving
-// a parent to In Progress (a start) moves backlog descendants along but does
+// Moving a parent to In Progress (a start) moves backlog descendants along but does
 // not drag them out of review (human gate) or done.
 func TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace(t *testing.T) {
 	h, s, projID := newTaskHandlerWithExecutor(t)

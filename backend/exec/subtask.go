@@ -264,7 +264,8 @@ func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, origin StartOr
 // AutoStartNextSibling continues the autostart chain after a task finishes: it starts the subtasks
 // subtasksToStart picks under the parent, or the parent itself once all its children are done and it was
 // already in_progress. A child in review or failed halts that branch while the scheduler bubbles up to an
-// ancestor's other branches, and so does a paused parent.
+// ancestor's other branches, and so does a paused parent. A chain that did not continue is invisible on
+// the board: the next sibling never starts.
 func (te *TaskExecutor) AutoStartNextSibling(projectID, finishedTaskID, parentTaskID string) error {
 	parent, err := te.store.TaskByID(parentTaskID)
 	if err != nil {

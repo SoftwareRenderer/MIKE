@@ -47,20 +47,17 @@ export async function ensureCsrfToken(): Promise<string> {
 const reportedBadFrame = new Set<string>();
 
 /**
- * parseStreamFrame turns one WebSocket frame into the message object every handler expects.
- *
- * A frame the parser cannot read is dropped and reported once per socket, never thrown. A
- * `JSON.parse` throw inside `onmessage` is lost by the browser event loop: the frame vanishes,
- * the socket stays open, and the app believes itself current — a failure with nothing wrong to
- * observe. The server is not the adversary here: a frame it cannot serialize is a bug or a
- * truncated write, so the rule is to keep the live connection and to say so once.
+ * parseStreamFrame turns one WebSocket frame into the message object every handler expects. A frame the
+ * parser cannot read is dropped and reported once per socket, never thrown: a `JSON.parse` throw inside
+ * `onmessage` is lost by the browser event loop, so the frame would vanish, the socket would stay open, and
+ * the app would believe itself current. A frame the server cannot serialize is a bug or a truncated write,
+ * so the rule is to keep the live connection and to say so once.
  */
 export function parseStreamFrame(data: unknown, source: string): any | null {
     const msg = asJsonObject(data);
     if (msg !== null) return msg;
-    // Once per socket name, and the payload is never echoed: a frame carries repository content,
-    // and the log outlives the moment it came from. The set is module-level, so a reconnect does
-    // not re-arm it — one bad frame from `stream` says the thing once for the whole session.
+    // Once per socket name, and the payload is never echoed: a frame carries repository content, and the
+    // log outlives the moment it came from. The set is module-level, so a reconnect does not re-arm it.
     if (!reportedBadFrame.has(source)) {
         reportedBadFrame.add(source);
         console.warn(`[${source}] dropped a WebSocket frame that is not a JSON object; further bad frames are dropped silently`);
@@ -69,9 +66,9 @@ export function parseStreamFrame(data: unknown, source: string): any | null {
 }
 
 /**
- * asJsonObject returns the frame's JSON when it is an object. A truncated write, a plain-text
- * frame and a bare `null`, number or string are one failure to the caller, which needs only to
- * know that the frame carried no message.
+ * asJsonObject returns the frame's JSON when it is an object. A truncated write, a plain-text frame and a
+ * bare `null`, number or string are one failure to the caller, which needs only to know that the frame
+ * carried no message.
  */
 function asJsonObject(data: unknown): any | null {
     let parsed: unknown;
@@ -93,13 +90,11 @@ export function registerSetHttpReachable(fn: (reachable: boolean) => void): void
 }
 
 /**
- * RequestAborted is a request this app cancelled itself: the view unmounted, the reader navigated
- * away, or Stop or Cancel was pressed. It is a different fact from "the server did not answer",
- * and conflating the two makes a cancelled commit mark the whole app offline, which then queues
- * every later write into IndexedDB.
- *
- * `name` stays `AbortError` on purpose, and **the name is the test**: `instanceof DOMException` is
- * not, because this is an `Error` that carries the name. Call `isAborted(err)`, never either alone.
+ * RequestAborted is a request this app cancelled itself: the view unmounted, the reader navigated away, or
+ * Stop or Cancel was pressed. It is a different fact from "the server did not answer", and conflating the
+ * two makes a cancelled commit mark the whole app offline, which then queues every later write into
+ * IndexedDB. `name` stays `AbortError`, and **the name is the test**: `instanceof DOMException` is not,
+ * because this is an `Error` that carries the name. Call `isAborted(err)`, never either alone.
  *
  * @knipignore fetch-failure asserts the class `apiFetch` throws on a cancel; diff-cache throws one.
  */
@@ -111,22 +106,19 @@ export class RequestAborted extends Error {
     }
 }
 
-/** isAborted reports whether the failure is this app cancelling its own request. A cancellation
- *  gets no toast and no offline mark: the reader asked for it. A check that misses a cancellation
- *  makes a loud toast, and one that over-matches makes a real outage silent. */
+/** isAborted reports whether the failure is this app cancelling its own request. A cancellation gets no
+ *  toast and no offline mark. A check that misses one makes a loud toast; one that over-matches makes a real
+ *  outage silent. */
 export function isAborted(err: unknown): boolean {
     return err instanceof RequestAborted || (err as any)?.name === 'AbortError';
 }
 
 /**
- * ConnectionFailure is a request that got no answer at all: the connection failed, so the server is
- * not running, not reachable, or restarted mid-request. Its message is the sentence the toast shows,
- * so it names what to check rather than quoting a `TypeError` nobody can act on.
- *
- * `name` stays `TypeError`, for the same reason `RequestAborted` keeps `AbortError`: the checks that
- * already exist (`isTransientError`, `isDisconnectedError`, the offline queue) read the DOM name, and
- * a class they do not recognise turns "queue it, the server never saw it" into "the request failed".
- * The original error is on `cause`.
+ * ConnectionFailure is a request that got no answer at all: the server is not running, not reachable, or
+ * restarted mid-request. Its message is the sentence the toast shows, so it names what to check rather than
+ * quoting a `TypeError`. `name` stays `TypeError`, for the same reason `RequestAborted` keeps `AbortError`:
+ * the checks that already exist (`isTransientError`, `isDisconnectedError`, the offline queue) read the DOM
+ * name. The original error is on `cause`.
  *
  * @knipignore fetch-failure and editor-save-failure assert the thrown class.
  */
@@ -139,10 +131,9 @@ export class ConnectionFailure extends Error {
 }
 
 /**
- * needsCsrf says whether a request needs the CSRF token. `CSRFMiddleware` skips GET, HEAD and
- * OPTIONS, so a safe request that asked for one would spend a round trip to `/api/auth/session` for
- * a header the server ignores — and that route is what supplies the token, so a safe method asks
- * the question and its answer in two trips.
+ * needsCsrf says whether a request needs the CSRF token. `CSRFMiddleware` skips GET, HEAD and OPTIONS, so a
+ * safe request that asked for one would spend a round trip to `/api/auth/session` — the route that supplies
+ * the token — for a header the server ignores.
  */
 function needsCsrf(method: string | undefined): boolean {
     const m = (method ?? 'GET').toUpperCase();
@@ -152,13 +143,12 @@ function needsCsrf(method: string | undefined): boolean {
 /**
  * apiFetch is fetch with credentials, and with the CSRF token for a method the middleware guards.
  *
- * It sets no deadline. A server that accepts a request and never answers leaves it waiting, and that is what
- * the person asked for by starting the operation. A bound would end the work, not the queue: a big task's
- * diff, a merge on commit-and-done, or a clone replayed from the offline queue would fail at the bound while
- * the server carried on with it. The server reports its own stalls (`subproc.Watch`, the lock slow-wait
- * reports). A caller that has something to cancel passes `init.signal` — the component's lifetime, or a Stop
- * button. `ensureCsrfToken` keeps its 5 s bound because it is best-effort and reports no failure. The bounded
- * reads are in `apiFetchWithin`.
+ * It sets no deadline: a server that accepts a request and never answers leaves it waiting, which is what the
+ * person asked for by starting the operation. A bound would end the work, not the queue — a big task's diff,
+ * a merge on commit-and-done, or a clone replayed from the offline queue would fail at the bound while the
+ * server carried on. The server reports its own stalls (`subproc.Watch`, the lock slow-wait reports). A
+ * caller with something to cancel passes `init.signal`. `ensureCsrfToken` keeps its 5 s bound because it is
+ * best-effort and reports no failure; the bounded reads are in `apiFetchWithin`.
  *
  * Three outcomes are reported, and they are not the same:
  *
@@ -168,8 +158,8 @@ function needsCsrf(method: string | undefined): boolean {
  */
 export async function apiFetch(url: string, init?: RequestInit & { signal?: AbortSignal }): Promise<Response> {
     const headers = new Headers(init?.headers);
-    // The ceremony routes are public and have no token to send yet: the ceremony produces the
-    // session the token belongs to. Asking would spend a round trip to /auth/session on every attempt.
+    // The ceremony routes are public and have no token to send yet: the ceremony produces the session the
+    // token belongs to.
     if (needsCsrf(init?.method) && !url.includes('/api/auth/passkey/')) {
         const token = await ensureCsrfToken();
         if (token) headers.set('X-CSRF-Token', token);
@@ -230,10 +220,9 @@ export async function apiFetchWithin(
     }
 }
 
-/** csrfHeaders builds the headers for a caller that opens its own response instead of going
- *  through `apiFetch` — the progress streams, whose early end is the caller's decision and never
- *  an outage. Nothing else about the request changes. Every such caller posts, so the token is
- *  asked for unless a safe method says otherwise. */
+/** csrfHeaders builds the headers for a caller that opens its own response instead of going through
+ *  `apiFetch` — the progress streams, whose early end is the caller's decision and never an outage. Every
+ *  such caller posts, so the token is asked for unless a safe method says otherwise. */
 export async function csrfHeaders(init?: HeadersInit, method = 'POST'): Promise<Headers> {
     const headers = new Headers(init);
     if (needsCsrf(method)) {
@@ -266,21 +255,17 @@ export interface EventFrame {
 }
 
 /**
- * readEventStream is the one reader of a server progress stream: a `Response` whose body the
- * server writes as blank-line-terminated frames. Every core consumer iterates it rather than
- * splitting the bytes itself — `grep -rn getReader frontend/src` is the count.
+ * readEventStream is the one reader of a server progress stream: a `Response` whose body the server writes
+ * as blank-line-terminated frames. Every core consumer iterates it rather than splitting the bytes itself —
+ * `grep -rn getReader frontend/src` is the count.
  *
- * The frame grammar is a contract with the Go writers: `data: %s\n\n`
- * (`backend/api/project.go`, `backend/extensions/handler.go`) and `event: %s\ndata: %s\n\n`
- * (`backend/exec/merge.go`). The split is on the blank line and never on a single newline — a
- * line split across two chunks is not a boundary. The tail of an unfinished frame is kept for the
- * next chunk, and a tail the stream never completes is dropped: half a frame is not a frame.
- * Whether an early end is a failure is the caller's question, because only it knows which frame it
- * needed (`done`, a build result, a cloned project).
- *
- * No deadline is applied here, and a long wait is not a stalled server. The caller's
- * `AbortSignal` ends a stream, and a rejected read propagates unchanged, so an abort stays a
- * cancellation and never becomes a connection failure.
+ * The frame grammar is a contract with the Go writers: `data: %s\n\n` (`backend/api/project.go`,
+ * `backend/extensions/handler.go`) and `event: %s\ndata: %s\n\n` (`backend/exec/merge.go`). The split is on
+ * the blank line and never on a single newline — a line split across two chunks is not a boundary. The tail
+ * of an unfinished frame is kept for the next chunk, and a tail the stream never completes is dropped: half
+ * a frame is not a frame. Whether an early end is a failure is the caller's question. No deadline is applied
+ * here, and the caller's `AbortSignal` ends a stream, so an abort stays a cancellation and never becomes a
+ * connection failure.
  */
 export async function* readEventStream(res: Response): AsyncGenerator<EventFrame> {
     const reader = res.body?.getReader();
@@ -327,10 +312,10 @@ function parseEventFrame(raw: string): EventFrame | null {
 }
 
 /**
- * MASKED_SECRET is the placeholder the server answers in place of a stored secret —
- * `types.MaskedSecret` in Go, written there as `maskedAPIKey` for a provider key and reused for an
- * MCP header. Sending it back means "keep what is stored", so it is the only header value that is
- * not a secret. The value is written as escapes and compared, never displayed.
+ * MASKED_SECRET is the placeholder the server answers in place of a stored secret — `types.MaskedSecret` in
+ * Go, written there as `maskedAPIKey` for a provider key and reused for an MCP header. Sending it back means
+ * "keep what is stored", so it is the only header value that is not a secret. The value is written as
+ * escapes and compared, never displayed.
  */
 export const MASKED_SECRET = '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022';
 

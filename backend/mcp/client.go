@@ -553,7 +553,7 @@ const (
 // classify turns a transport or protocol error into the kind a person can act on. The upstream text
 // never reaches the message; it is kept as Cause for the log. A JSON-RPC error object is read from the
 // chain rather than guessed at from its wording, because the code is what says whether the server is
-// reachable-and-MCP or simply not MCP.
+// reachable-and-MCP or not MCP.
 func classify(server string, err error) error {
 	if err == nil {
 		return nil

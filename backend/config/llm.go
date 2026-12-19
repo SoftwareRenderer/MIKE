@@ -110,7 +110,6 @@ func (cs *ConfigStore) HandleTestConnection(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// A masked or empty key means "use the stored key for this provider".
 	req.APIKey = cs.ResolveAPIKey(req.LlamaServerURL, req.APIKey)
 
 	result := cs.TestConnection(req)

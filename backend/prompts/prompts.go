@@ -345,7 +345,6 @@ func RenderAnswerQuestionPrompt(data AnswerQuestionData) (string, string, error)
 }
 
 // CommitMessageData is the input for the commit-message prompt.
-// CommitMessageData is the input for the commit-message prompt.
 type CommitMessageData struct {
 	Conversation string // commit_message_user.tmpl's transcript, already rendered as text
 }

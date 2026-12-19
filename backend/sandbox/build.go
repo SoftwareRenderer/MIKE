@@ -682,7 +682,7 @@ func (sm *SandboxManager) loadBuiltImage(plan *buildPlan, result *BuildResult, e
 		return fmt.Errorf("the project image %s cannot be read back after the build: %w", result.Image, idErr)
 	}
 	if settled != loadedID {
-		// Both reads came from podman and simply disagree, so there is no cause to carry.
+		// Both reads came from podman and disagree, so there is no cause to carry.
 		return fmt.Errorf("the project image %s does not resolve to the image just built (%s)", result.Image, loadedID)
 	}
 	emit(fmt.Sprintf("image %s ready", result.Image))

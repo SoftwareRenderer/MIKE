@@ -32,7 +32,7 @@ export interface ChatDrafts {
  * Two rules keep that belief true: every write goes through this file, and a read paints only while no local
  * write overtook it.
  *
- * @knipignore The chat composer is its only caller.
+ * The chat composer is its only caller.
  */
 export function useChatDrafts(taskId: () => string, alive: () => boolean = () => true): ChatDrafts {
     let text = $state('');

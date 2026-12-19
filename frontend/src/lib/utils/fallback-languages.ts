@@ -18,9 +18,9 @@ import { fileSuffix } from './file-suffix';
  * Bare lowercase suffix → grammar.
  *
  * A `Map` rather than an object literal because the key comes off a filename, and an object literal
- * answers inherited keys as well as its own: `foo.constructor` used to resolve to `Object`, which is
- * truthy, so `getLanguageSupport` handed it to CodeMirror and the editor failed to open the file at
- * all ("Unrecognized extension value in extension set"). A Map answers only what is in the table.
+ * answers inherited keys as well as its own: `foo.constructor` resolves to `Object`, which is
+ * truthy, so `getLanguageSupport` would hand it to CodeMirror and the editor would fail to open the
+ * file at all ("Unrecognized extension value in extension set"). A Map answers only what is in the table.
  */
 const GRAMMARS = new Map<string, () => LanguageSupport>([
   ['json', json],

@@ -116,7 +116,7 @@ func (h *ExtensionHandler) repairRefusal(ext *Extension, absRoot, dir string) st
 }
 
 // installFilesMissing reports why this directory is not a usable install, or "" when it is. A missing
-// directory is the obvious case, but not the only one: a half-written checkout has a directory, and a
+// directory is the common case, not the only one: a half-written checkout has a directory, and a
 // manifest.json that does not parse is as unusable as none — scanLocalExtensions offers that same
 // file up as "installable", so without it the directory is not an extension to either side.
 func installFilesMissing(dir string) string {

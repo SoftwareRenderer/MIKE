@@ -111,8 +111,7 @@ test.describe('Pause / Resume', () => {
 
   test('card Pause pauses the task in place; card play resumes it', async ({ page }) => {
     test.setTimeout(60000);
-    // "stop-test" → slow fixture; "slow-start" → +3s initial LLM delay,
-    // widening the in-flight window the pause click must land in.
+    // The fixture words and the paused cleanup are the first test's.
     const taskId = await createTaskViaApi(page, projectId, `stop-test slow-start: pause from card ${Date.now()}`);
 
     // Load the board FIRST, then start the task: the slow mock stream only
@@ -134,7 +133,6 @@ test.describe('Pause / Resume', () => {
 
     await clickCardAction(page, card, pauseBtn, taskId, 'In Progress', 'button[aria-label="Pause task"]');
 
-    // Server truth: stays in In Progress, execution_state = paused.
     await waitForTaskState(
       page, projectId, taskId,
       (t) => t?.status === 'in_progress' && t?.execution_state === 'paused',
@@ -152,8 +150,6 @@ test.describe('Pause / Resume', () => {
     );
     await expect(pauseBtn).toBeVisible({ timeout: 15000 });
 
-    // Cleanup: leave the task paused, so no live executor holds a slot at the
-    // admission gate.
     await clickCardAction(page, card, pauseBtn, taskId, 'In Progress', 'button[aria-label="Pause task"]');
     await waitForTaskState(
       page, projectId, taskId,

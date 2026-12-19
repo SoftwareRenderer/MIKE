@@ -68,7 +68,6 @@ func TestHandleConfig_MaxRequestsPerSecondRoundTrip(t *testing.T) {
 	cs := testConfigStore(t)
 	srv := configServer(t, cs)
 
-	// PUT: send providers with max_requests_per_second
 	putBody := `{"providers":[{"id":1,"url":"http://neptune:8010/v1","concurrency":2,"max_requests_per_second":4,"models":[]}]}`
 	configBody(t, srv, http.MethodPut, putBody)
 

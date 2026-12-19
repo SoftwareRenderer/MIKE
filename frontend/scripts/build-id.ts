@@ -12,7 +12,7 @@ const ASSET_URL = /(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g;
 
 /** `null` when the document loads no hashed asset — `vite dev`, and the reason the client fallback
  *  cannot run against a dev server. */
-export function buildIdOf(html: string): string | null {
+function buildIdOf(html: string): string | null {
     const urls = [...html.matchAll(ASSET_URL)].map((m) => m[1]).sort();
     if (urls.length === 0) return null;
     return createHash('sha256').update(urls.join('\n')).digest('hex').slice(0, 12);

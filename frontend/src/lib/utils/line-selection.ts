@@ -1,11 +1,4 @@
-/**
- * Pure helpers for the "select lines in the editor gutter → create task"
- * flow (gutter clicks in the Explorer file editors; multi-line selections
- * come from the editor's own text selection).
- *
- * No CodeMirror or DOM dependencies — unit tested in
- * `__tests__/line-selection.unit.ts`.
- */
+/** Pure helpers for the "select lines in the editor gutter → create task" flow. */
 
 /** Inclusive 1-based document line range. */
 export interface LineRange {
@@ -14,11 +7,8 @@ export interface LineRange {
 }
 
 /**
- * resolveGutterClickRange answers the inclusive line range a gutter click selects.
- *
- * When the editor's text selection spans more than one line (`highlighted`, the inclusive range of the
- * touched lines) and the clicked line falls inside it, the click selects the whole highlighted range;
- * otherwise it selects the clicked line alone.
+ * resolveGutterClickRange answers the inclusive line range a gutter click selects: a multi-line
+ * selection containing the clicked line, otherwise that line alone.
  */
 export function resolveGutterClickRange(
     clickedLine: number,
@@ -36,14 +26,10 @@ export function resolveGutterClickRange(
 }
 
 /**
- * The path this file's tree knows it by — what `GET /api/fs/read` reads and what a task description header
- * names.
- *
- * The editor holds the path its listing handed over: the host path for a plain project, the container mount
- * `/home/sandbox/<name>/...` for a sandboxed one. The host passes both roots it knows — the checkout, and the
- * mount its listing navigates by, which the project row names and the folder need not. Nothing is guessed from
- * a folder name: a host path under an unrelated `/home/sandbox/...` must not strip. Anything unrecognized is
- * returned as-is, so a description still carries a usable path.
+ * The path this file's tree knows it by — what `GET /api/fs/read` reads and what a task description
+ * header names. The editor holds the path its listing handed over: the host path for a plain project,
+ * the container mount for a sandboxed one, so both roots are offered. Neither root is guessed from a
+ * folder name; an unrecognized path is returned as-is so the description still carries a usable path.
  */
 export function toProjectRelative(filePath: string, hostRoot: string, containerRoot = ''): string {
     if (!filePath) return '';
@@ -55,16 +41,16 @@ export function toProjectRelative(filePath: string, hostRoot: string, containerR
 }
 
 /**
- * Build the prefilled task description for a gutter line selection:
+ * The prefilled description for a gutter line selection — a header line, then one numbered line per
+ * selected line:
  *
  *     src/main.go:10-12
  *     10: func main() {
  *     11: \tfmt.Println("hi")
  *     12: }
  *
- * `startLine` is the 1-based first selected line; `lines` holds the line
- * texts in order (length ≥ 1). A single selected line gets a `path:N`
- * header without a range.
+ * `startLine` is the 1-based first selected line; `lines` holds the line texts in order (length ≥ 1).
+ * One selected line gets a `path:N` header without a range.
  */
 function formatLineSelection(relativePath: string, startLine: number, lines: string[]): string {
     const path = relativePath || 'unknown-file';
@@ -76,9 +62,8 @@ function formatLineSelection(relativePath: string, startLine: number, lines: str
 }
 
 /**
- * Full prefilled task description for a gutter line selection: two leading
- * newlines (a blank space above the reference — the caret starts on top so
- * the description is typed above the code block), then the reference block.
+ * The full prefilled description: two leading newlines, so the caret starts above the reference block
+ * and the operator types the description, not the code.
  */
 export function buildLineSelectionPrompt(sel: { relativePath: string; startLine: number; lines: string[] }): string {
     return '\n\n' + formatLineSelection(sel.relativePath, sel.startLine, sel.lines);

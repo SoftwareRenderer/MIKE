@@ -38,12 +38,11 @@ var internalErrorBody = []byte(`{"error":"internal error"}`)
 // server does not hold the largest response it ever sent.
 var jsonBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
-// writeJSON encodes the whole value before any of the answer is on the wire, because a status
-// already sent cannot be retracted: marshalling straight to the ResponseWriter leaves a success
-// code with a short body behind it whenever the encoder refuses the value. The one class it refuses
-// here is a string holding bytes that are not valid UTF-8 — what a file's contents are when a route
-// reads one as text — and such a value describes no body, so the answer is `Fail()`'s default arm
-// with the cause in the log. Every body here comes from a read already capped.
+// writeJSON encodes the whole value before any of the answer is on the wire, because a status already sent
+// cannot be retracted: marshalling straight to the ResponseWriter leaves a success code with a short body
+// whenever the encoder refuses the value. The one class it refuses here is a string holding bytes that are
+// not valid UTF-8 — a file's contents read as text — so the answer is `Fail()`'s default arm with the cause
+// in the log. Every body here comes from a read already capped.
 // docs/api-contract.md → Reading one file: text, a picture, or bytes.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	body := jsonBuffers.Get().(*bytes.Buffer)
@@ -66,18 +65,18 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(body.Bytes())
 }
 
-// MethodNotAllowed answers 405 with a plain-text body. It stays live even though every route
-// declares its verb: a handler several verbs share needs a default arm, and a `GET` pattern also
-// matches HEAD, so that arm — not the mux — answers a HEAD request. A handler whose client parses
-// error bodies uses JSONError instead. docs/api-contract.md → Route verbs.
+// MethodNotAllowed answers 405 with a plain-text body. It stays live though every route declares its verb: a
+// handler several verbs share needs a default arm, and a `GET` pattern also matches HEAD, so that arm — not
+// the mux — answers a HEAD request. A handler whose client parses error bodies uses JSONError instead.
+// docs/api-contract.md → Route verbs.
 func MethodNotAllowed(w http.ResponseWriter) {
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 }
 
-// MaxRequestBodyBytes bounds one request body that carries no attachments: what every JSON route
-// reads through DecodeJSON. The largest thing the UI sends without an image is a file write's 1 MB
-// `content` field, so this leaves room and nothing more: without a bound any client holding a
-// session can make the server read JSON into memory until it dies.
+// MaxRequestBodyBytes bounds one request body that carries no attachments: what every JSON route reads
+// through DecodeJSON. The largest thing the UI sends without an image is a file write's 1 MB `content` field,
+// so this leaves room and nothing more: without a bound any client holding a session can make the server read
+// JSON into memory until it dies.
 const MaxRequestBodyBytes int64 = 32 << 20
 
 const (
@@ -91,9 +90,9 @@ const (
 	minMessageBodyCeiling = MaxRequestBodyBytes * 2
 )
 
-// MessageBodyBytes is the ceiling a message body earns from the file limit: the attachments at
-// the limit, the third base64 adds, and the framing. It is computed rather than declared, so a
-// raised limit cannot leave a body cap behind that refuses the attachment before a handler sees it.
+// MessageBodyBytes is the ceiling a message body earns from the file limit: the attachments at the limit, the
+// third base64 adds, and the framing. It is computed rather than declared, so a raised limit cannot leave a
+// body cap that refuses the attachment before a handler sees it.
 func MessageBodyBytes(fileLimitBytes int64) int64 {
 	need := fileLimitBytes*messageAttachmentCount + fileLimitBytes*messageAttachmentCount/3 + messageBodySlack
 	if need <= MaxRequestBodyBytes {

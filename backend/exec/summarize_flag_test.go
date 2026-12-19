@@ -117,7 +117,6 @@ func TestHandleSummarize_DBPath_ClearsFlagBeforeLazyStart(t *testing.T) {
 		t.Fatalf("summarize endpoint returned %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// The flag is set while the summarization call is in flight.
 	waitFor(t, 10*time.Second, "flag to be set while summarization is in flight", func() bool {
 		got, err := te.store.TaskByID(taskID)
 		return err == nil && got != nil && got.Summarizing

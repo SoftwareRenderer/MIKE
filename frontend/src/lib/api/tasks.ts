@@ -265,7 +265,7 @@ export interface MessageWindowQuery {
 export const MESSAGE_JUMP_LIMIT = 25;
 
 /** getTaskMessages reads the newest window of a task's conversation, or an older one by cursor.
- *  It always tries the network first: a read is what releases the queue (`api/queue.ts`). */
+ *  It always tries the network first. */
 export async function getTaskMessages(
     projectId: string,
     taskId: string,

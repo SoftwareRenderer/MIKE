@@ -1065,7 +1065,6 @@ func requireNoGitSegment(w http.ResponseWriter, target fsTarget) bool {
 }
 
 // fsWriteTarget is one path through both halves: the request's scope, then the target inside it.
-// ok is false after the response is written.
 func (s *Server) fsWriteTarget(w http.ResponseWriter, r *http.Request, project *types.Project, path string) (fsTarget, bool) {
 	scope, ok := s.fsRequestScope(w, r, project)
 	if !ok {

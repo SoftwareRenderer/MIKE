@@ -582,7 +582,6 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if task.ParentTaskID != "" && (targetStatus == types.StatusReview || targetStatus == types.StatusDone) {
-		// A chain that did not continue is invisible on the board: the next sibling simply never starts.
 		if err := h.executor.AutoStartNextSibling(projectID, taskID, task.ParentTaskID); err != nil {
 			logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("next sibling not started: %v", err)
 		}
@@ -1013,7 +1012,6 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 	}
 
 	if task.ParentTaskID != "" && h.executor != nil {
-		// A chain that did not continue is invisible on the board: the next sibling simply never starts.
 		if err := h.executor.AutoStartNextSibling(projectID, taskID, task.ParentTaskID); err != nil {
 			logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("next sibling not started: %v", err)
 		}

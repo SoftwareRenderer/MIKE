@@ -1,9 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { isolatedProject, ownProjectId, csrfFetch, navigateToTask } from './helpers';
 
-// ============================================================
 // CARD TITLE vs ACTION BUTTONS (the Task View's Board column)
-// ============================================================
 // The buttons are an overlay on the title, so the title must give up exactly the width the card
 // draws — the count is decided in the script, the widths in CSS, and these tests are the seam
 // between them: the title's clip ends left of the first button, and every drawn button answers

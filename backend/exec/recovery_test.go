@@ -15,9 +15,7 @@ import (
 	"mike/pkg/bridge/protocol"
 )
 
-// ---------------------------------------------------------------------------
 // Mock bridge agent + fake sandbox manager (no gVisor required)
-// ---------------------------------------------------------------------------
 
 // spawnMockBridge starts a fake sandbox-bridge agent speaking the real bridge
 // protocol over pipes, and returns a Client connected to it. It answers read
@@ -178,9 +176,7 @@ func runBashThroughState(t *testing.T, state *executionState, cmd string) (strin
 	return state.sandboxExecStream(t.Context(), cmd, 5, func(string) {})
 }
 
-// ---------------------------------------------------------------------------
 // Tier 1: client reconnect on live agent pipes
-// ---------------------------------------------------------------------------
 
 func TestRecoverBridgeForTask_Tier1ClientReconnect(t *testing.T) {
 	t.Parallel()
@@ -231,9 +227,7 @@ func TestRecoverBridgeForTask_Tier1ClientReconnect(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Tier 2: agent died inside a still-running container → recreate sandbox
-// ---------------------------------------------------------------------------
 
 func TestRecoverBridgeForTask_Tier2RecreateRunningContainer(t *testing.T) {
 	t.Parallel()
@@ -336,10 +330,8 @@ func TestRecoverBridgeForTaskRecordsTheRecreatedContainersPorts(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // A container stopped or removed while its task still runs (an image rebuild calls
 // StopProjectContainers) is recovered by creating a new sandbox, not given up on.
-// ---------------------------------------------------------------------------
 
 func TestRecoverBridgeForTask_CreatesSandboxFromScratchWhenStopped(t *testing.T) {
 	t.Parallel()
@@ -391,9 +383,7 @@ func TestRecoverBridgeForTask_CreatesSandboxFromScratchWhenStopped(t *testing.T)
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Recovery failure limits
-// ---------------------------------------------------------------------------
 
 func TestRecoverBridgeForTask_MaxAttemptsLatch(t *testing.T) {
 	t.Parallel()

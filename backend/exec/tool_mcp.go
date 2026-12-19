@@ -50,7 +50,7 @@ type heldAsk struct {
 
 // serverInputCache holds what a server asked a person for, between the turn that asked and the call
 // that answers. It is memory only: a run that ended before the answer came back loses the entry, and
-// the server is simply asked again. Entries are swept as they are written, so a task deleted while it
+// the server is asked again. Entries are swept as they are written, so a task deleted while it
 // waited leaves nothing behind.
 type serverInputCache struct {
 	mu     sync.Mutex

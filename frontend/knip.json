@@ -1,9 +1,8 @@
 {
   "include": ["files", "exports", "types", "duplicates", "dependencies", "unlisted"],
   "exclude": ["nsExports", "nsTypes", "enumMembers"],
-  "entry": ["src/main.ts", "vite.config.ts"],
+  "entry": ["src/main.ts"],
   "project": ["src/**/*.{ts,svelte}"],
-  "ignore": ["src/**/*.unit.ts", "src/**/*.unit.svelte.ts", "src/**/__tests__/**", "tests/**", "scripts/**"],
-  "ignoreDependencies": ["@tsconfig/svelte", "@types/node", "vite-plugin-pwa"],
+  "ignore": ["src/**/__tests__/**"],
   "tags": ["-knipignore"]
 }

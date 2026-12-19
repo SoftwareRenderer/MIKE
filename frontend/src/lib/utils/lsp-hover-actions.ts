@@ -412,7 +412,7 @@ export function armWaitSentence(
  * error frame carries `message` on a plain object, which `String` would print as `[object Object]`. The
  * empty string means nobody gave a cause, so the card closes instead of guessing one.
  *
- * @knipignore The three shapes and the empty answer are asserted directly.
+ * The three shapes and the empty answer are asserted directly.
  */
 export function failureSentence(e: unknown): string {
     if (e && typeof e === 'object' && !(e instanceof Error)) {
@@ -461,7 +461,7 @@ function clearCaches(view: EditorView): void {
  * The per-token memo. A request that failed is not remembered as "no answer": one poisoned entry
  * otherwise strands that identifier for the life of the editor.
  *
- * @knipignore Retry-after-failure and eviction are asserted on a bare Map.
+ * Retry-after-failure and eviction are asserted on a bare Map.
  */
 export function remember<T>(cache: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
     const existing = cache.get(key);

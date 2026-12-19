@@ -1,11 +1,9 @@
-// =============================================================================
 // Badge colours — the data half of the palette in `src/app.css`
 //
 // A board card picks a model badge's colour by hashing the model name, so the value is chosen in JS and
 // written into a `style` attribute: data, not a declaration a theme reaches by retokening `app.css`.
 // Most entries repeat a token's value (`#4C9AFF` is `--color-status-blue`, `#D2A8FF` is `--cm-function`);
 // the last four have no token because no chrome colour looks like them. One home for the list.
-// =============================================================================
 
 /** Hash bucket → badge colour, in the order `getModelColor` indexes it. */
 export const MODEL_BADGE_COLORS: readonly string[] = [

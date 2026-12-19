@@ -41,12 +41,10 @@ func parsePtr[T any](s string, parse func(string) (T, error)) (*T, error) {
 	return &v, nil
 }
 
-// parseBoolPtr parses a string to a *bool.
 func parseBoolPtr(s string) (*bool, error) {
 	return parsePtr(s, strconv.ParseBool)
 }
 
-// parseIntPtr parses a string to a *int.
 func parseIntPtr(s string) (*int, error) {
 	return parsePtr(s, strconv.Atoi)
 }

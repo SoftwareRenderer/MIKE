@@ -15,7 +15,6 @@ import { identityKey } from './extension-identity';
  *     registry cannot ask again on every boot.
  * Core holds one tag (`DEFAULT_LOCALE`) and the shape of a BCP 47 tag, and no language names.
  */
-
 /** LOCALE_OFFER_SETTING_KEY is the key in the IndexedDB `app-settings` store, reached through `$lib/storage`. */
 export const LOCALE_OFFER_SETTING_KEY = 'locale-offer';
 
@@ -57,9 +56,9 @@ export interface LocaleOfferInput {
 
 /**
  * primarySubtag is the primary subtag of a language tag, lowercased: `sr-Latn-RS` → `sr`, `de-AT` → `de`,
- * `pt_BR` → `pt`. It is strict about garbage on purpose — a wildcard (`*`), a private-use singleton
- * (`x-pig`), digits and an empty string all answer `''` — because `navigator.language` is
- * user-agent-controlled. A caller reads `''` as "there is no language to offer against".
+ * `pt_BR` → `pt`. It is strict about garbage — a wildcard (`*`), a private-use singleton (`x-pig`), digits
+ * and an empty string all answer `''` — because `navigator.language` is user-agent-controlled. A caller
+ * reads `''` as "there is no language to offer against".
  */
 export function primarySubtag(tag: unknown): string {
     if (typeof tag !== 'string') return '';
@@ -70,9 +69,8 @@ export function primarySubtag(tag: unknown): string {
 /**
  * offeredLocale is the locale a registry entry offers, or `''` when the entry is not an offerable
  * translation pack. Two readers: the first-run offer here, and the Browse list promotion
- * (`use-browse-order`). It is keyed on the capability *declaration*, not on `type === 'i18n'`;
- * `resolveI18NPack` and `Extension.GetI18N` use the same rule, so the ends cannot disagree about what a
- * pack is.
+ * (`use-browse-order`). It is keyed on the capability *declaration*, not on `type === 'i18n'`, the same
+ * rule `resolveI18NPack` and `Extension.GetI18N` use, so the ends cannot disagree about what a pack is.
  */
 export function offeredLocale(entry: RegistryEntry): string {
     const cfg = entry.capabilities?.i18n as { locale?: unknown } | undefined;
@@ -81,9 +79,9 @@ export function offeredLocale(entry: RegistryEntry): string {
 }
 
 /**
- * isPinned is true when the install path can install the entry. `installExtension(name)` clones `repo` at
- * `commit` and refuses anything unpinned (`validateGitSource`), so an entry without a pin would be a
- * button that can only fail.
+ * isPinned is true when the install path can install the entry: `installExtension(name)` clones `repo` at
+ * `commit` and refuses anything unpinned (`validateGitSource`), so an entry without a pin would be a button
+ * that can only fail.
  */
 function isPinned(entry: RegistryEntry): boolean {
     return !!entry.repo && !!entry.commit;
@@ -104,12 +102,11 @@ export function resolveLocaleOffer(input: LocaleOfferInput): LocaleOfferDecision
     const want = primarySubtag(input.browserLanguage);
     if (!want || want === DEFAULT_LOCALE) return { offer: false, reason: 'english-browser' };
 
-    // Rule 3. A missing or unreachable registry is common offline; it is silence, never an error.
+    // Rule 3. A missing or unreachable registry is common offline; it is silence, never an error. The
+    // comparison is on the primary subtag on both sides: `validateLocale` lets a pack declare a bare
+    // subtag only, because "pt-BR" and "pt-PT" are not one language to the reader, and the index is a
+    // published file, so an entry is read through offeredLocale rather than quieting the offer.
     const installed = new Set(input.extensions.map((e) => identityKey(e.author, e.name)));
-    // One comparison, with the primary subtag on both sides: `validateLocale` lets a pack declare a bare
-    // subtag only, because "pt-BR" and "pt-PT" are not one language to the reader, and a `pt_BR` or
-    // `sr-Latn-RS` browser reduces to the same thing. The index is a published file, not a validated one,
-    // so the entry is read through this same function rather than quieting the offer.
     const matches = (entry: RegistryEntry): boolean => {
         const locale = offeredLocale(entry);
         return !!locale && primarySubtag(locale) === want;
@@ -121,8 +118,8 @@ export function resolveLocaleOffer(input: LocaleOfferInput): LocaleOfferDecision
 
     for (const entry of input.registry ?? []) {
         if (!offeredLocale(entry) || !isPinned(entry) || !matches(entry)) continue;
-        // Installing a pack that is already installed answers 409, and a pack the user *disabled* is a
-        // decision, not an accident: they chose the fallback language, so nothing here re-offers it.
+        // Installing an installed pack answers 409, and a pack the user *disabled* is a decision, not an
+        // accident: they chose the fallback language, so nothing here re-offers it.
         if (installed.has(identityKey(entry.author, entry.name))) {
             matchedInstalled = true;
             continue;

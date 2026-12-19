@@ -12,9 +12,6 @@ const confirmDialog = (page: any) =>
 
 test.describe.configure({ mode: 'parallel' });
 
-// ============================================================
-// Board Layout
-// ============================================================
 
 test.describe('Board Layout', () => {
   test.beforeEach(async ({ page }) => {
@@ -46,9 +43,6 @@ test.describe('Board Layout', () => {
   });
 });
 
-// ============================================================
-// Column Ordering by Last Move
-// ============================================================
 
 test.describe('Column Ordering by Last Move', () => {
   test.beforeEach(async ({ page }) => {
@@ -132,9 +126,6 @@ test.describe('Column Ordering by Last Move', () => {
   });
 });
 
-// ============================================================
-// Drag and Drop Between Columns
-// ============================================================
 
 test.describe('Drag and Drop Between Columns', () => {
   test.beforeEach(async ({ page }) => {
@@ -173,9 +164,6 @@ test.describe('Drag and Drop Between Columns', () => {
   });
 });
 
-// ============================================================
-// Scroll to Current Task in Side Panel
-// ============================================================
 
 test.describe('Scroll to Current Task in Side Panel', () => {
   test.beforeEach(async ({ page }) => {
@@ -239,9 +227,6 @@ test.describe('Scroll to Current Task in Side Panel', () => {
   });
 });
 
-// ============================================================
-// Clear Done Tasks
-// ============================================================
 
 test.describe('Clear Done Tasks', () => {
   test.beforeEach(async ({ page }) => {
@@ -419,9 +404,6 @@ test.describe('Clear Done Tasks', () => {
   });
 });
 
-// ============================================================
-// Mobile Delete Scroll Column
-// ============================================================
 
 test.describe('Mobile Delete Scroll Column', () => {
   test.beforeEach(async ({ page }) => {
@@ -509,9 +491,6 @@ test.describe('Mobile Delete Scroll Column', () => {
   });
 });
 
-// ============================================================
-// Multi-Select
-// ============================================================
 
 test.describe('Multi-Select', () => {
   let taskId1: string;

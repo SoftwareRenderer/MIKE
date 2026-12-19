@@ -1,4 +1,3 @@
-// =============================================================================
 // Stacking tiers — the numeric half of the `--z-*` scale declared in `src/app.css`
 //
 // The two halves must agree key for key: `--z-modal-stacked` is `Z.modalStacked`, and a value that
@@ -10,7 +9,6 @@
 // starts a context of its own, so a tier asked for under a `BaseModal` overlay orders that
 // dialog's siblings and nothing else. Take the lowest rank that clears the siblings in the
 // context the component sits in.
-// =============================================================================
 
 export const Z = {
     /** One layer above the unpositioned content around it. */

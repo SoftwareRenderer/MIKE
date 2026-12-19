@@ -190,16 +190,11 @@ export const lightTheme = EditorView.theme({
         color: '#6E7781',
         background: 'rgba(0,0,0,0.06)',
     },
-    // Gutter line selection: clicking or dragging the line numbers creates a task.
+    // The line-selection selectors and their meaning are stated in the dark theme above.
     '.cm-lineSelGutter': {
         background: 'rgba(9,105,218,0.25)',
         color: '#24292F',
     },
-    // The inner lines of a multi-line selection: a horizontally centered vertical
-    // connector replaces the hidden line number; on hover it yields to the chat
-    // bubble (FileEditor.svelte line-sel CSS). Scoped to the git gutter because
-    // gutterLineClass applies the class in every gutter, and the fold gutter would
-    // render a duplicate line.
     '.cm-gutter.cm-gitGutter .cm-gutterElement.cm-lineSelGutterInner': { position: 'relative' },
     '.cm-gutter.cm-gitGutter .cm-gutterElement.cm-lineSelGutterInner::before': {
         content: '""',

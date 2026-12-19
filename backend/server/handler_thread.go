@@ -451,7 +451,6 @@ func (s *Server) handleThreadFork(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err, "update task", "task not found")
 		return
 	}
-	// The board's copy needs the new currentThreadID before the diff loads.
 	s.appStreamMgr.BroadcastTaskUpdated(projectID, task)
 	s.appStreamMgr.SendTaskEvent(projectID, taskID, types.StreamEvent{Type: types.WSTypeThreadSwitch, Data: map[string]string{"thread_id": newThreadID, "task_id": taskID}})
 	// The fresh diff makes the Changes panel show the forked branch.

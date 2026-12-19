@@ -189,7 +189,7 @@ export function setOfflineStatus(offline: boolean) {
 }
 
 /** setHttpReachable records the HTTP reason: no answer is unreachable, and any answer of any status is not. `apiFetch` is its
- * only writer, through the seam above. */
+ * only writer, through the seam above, so a read is what releases the queue. */
 function setHttpReachable(reachable: boolean) {
     httpUnreachable = !reachable;
     if (!reachable) replaying = false;

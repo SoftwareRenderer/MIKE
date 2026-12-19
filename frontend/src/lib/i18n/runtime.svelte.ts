@@ -59,10 +59,9 @@ function normalizeTag(tag: string | null | undefined): string | null {
 }
 
 /**
- * Fallbacks are a development signal. `import.meta.env.PROD` is a build-time
- * constant, so a production bundle folds these warnings away (verified: the message
- * strings do not survive `npm run build`), while `vite dev` and vitest keep them
- * live — the test suite asserts on them, so a fallback cannot go quiet.
+ * Fallbacks are a development signal. `import.meta.env.PROD` is a build-time constant, so a production
+ * bundle folds these warnings away, while `vite dev` and vitest keep them live — the test suite asserts on
+ * them, so a fallback cannot go quiet.
  */
 const DEV = !import.meta.env.PROD;
 
@@ -107,13 +106,12 @@ export class I18nRuntime {
     locale = $derived(this.tag ?? DEFAULT_LOCALE);
 
     /**
-     * Catalogs installed on this runtime, keyed by lower-cased tag. `en` is the catalog of
-     * record; packs arrive later through `registerCatalog`.
+     * Catalogs installed on this runtime, keyed by lower-cased tag. `en` is the catalog of record; packs
+     * arrive later through `registerCatalog`.
      *
-     * A reactive Map, not a plain one: `boot.ts` applies the cached catalog under a tag and
-     * `load-pack.ts` then hands the same tag the freshly fetched bytes. A plain Map makes
-     * that second write invisible to the UI, which keeps showing a stale catalog until the
-     * locale itself moves.
+     * A reactive Map, not a plain one: `boot.ts` applies the cached catalog under a tag and `load-pack.ts`
+     * then hands the same tag the freshly fetched bytes. A plain Map makes that second write invisible to
+     * the UI, which keeps showing a stale catalog until the locale itself moves.
      */
     private table = new SvelteMap<string, Catalog>([[DEFAULT_LOCALE, en]]);
 
@@ -121,19 +119,17 @@ export class I18nRuntime {
     private listeners = new Set<LocaleListener>();
 
     /**
-     * Keys already warned about for the current pack. A missing key is a defect in the
-     * pack, reported once rather than on every render, and warned about again when the tag
-     * changes: a reloaded pack may answer it.
+     * Keys already warned about for the current pack. A missing key is a defect in the pack, reported once
+     * rather than on every render, and warned about again when the tag changes: a reloaded pack may answer
+     * it.
      */
     private warned = new Set<string>();
 
     /**
-     * Install (or replace) a catalog under a tag. Re-registering replaces, which is
-     * how an update to a pack takes effect.
-     *
-     * Returns false for a malformed tag, so a bad manifest cannot install a catalog
-     * that nothing could ever select. The `en` slot is core's own and not writable
-     * from here: a pack declaring `en` must not shadow the catalog of record.
+     * Install (or replace) a catalog under a tag; re-registering replaces, which is how an update to a pack
+     * takes effect. Returns false for a malformed tag, so a bad manifest cannot install a catalog nothing
+     * could select. The `en` slot is core's own: a pack declaring `en` must not shadow the catalog of
+     * record.
      */
     registerCatalog(tag: string, catalog: Catalog): boolean {
         const normalized = normalizeTag(tag);
@@ -162,15 +158,11 @@ export class I18nRuntime {
     }
 
     /**
-     * Install (or remove) the active pack's catalog — the production write surface,
-     * and the live swap: calling it again with a new catalog for the tag in use
-     * re-renders everything that tag has translated, and everything it has not
-     * still reads English.
-     *
-     * `messages` is a finished, validated object: one assignment plus one tag
-     * write, so the UI can never observe a half-loaded pack. Passing `null` returns
-     * to English, and is what a missing, disabled, or failed-to-load pack looks
-     * like from here.
+     * Install (or remove) the active pack's catalog — the production write surface, and the live swap:
+     * calling it again with a new catalog for the tag in use re-renders everything that tag has translated,
+     * and everything it has not still reads English. `messages` is a finished, validated object: one
+     * assignment plus one tag write, so the UI can never observe a half-loaded pack. Passing `null` returns
+     * to English, and is what a missing, disabled, or failed-to-load pack looks like from here.
      */
     setCatalog(locale: string, messages: Catalog | null): void {
         const tag = normalizeTag(locale);
@@ -180,12 +172,9 @@ export class I18nRuntime {
     }
 
     /**
-     * Choose the active tag with no catalog of its own (test/preview only — the
-     * app's language comes from `setCatalog`). `null` clears the choice, which
-     * restores the pre-i18n behaviour everywhere: `Intl` follows the browser and
-     * `<html lang>` says `en`.
-     *
-     * A malformed tag does nothing at all, so a bad value cannot silently drop the
+     * Choose the active tag with no catalog of its own (test/preview only — the app's language comes from
+     * `setCatalog`). `null` restores the pre-i18n behaviour everywhere: `Intl` follows the browser and
+     * `<html lang>` says `en`. A malformed tag does nothing at all, so a bad value cannot silently drop the
      * reader out of their language. Nothing is persisted: see the header.
      */
     setLocale(tag: string | null): void {
@@ -194,13 +183,10 @@ export class I18nRuntime {
     }
 
     /**
-     * Resolve a message id: `pack → en → the id itself`.
-     *
-     * The last step is the only way a missing key can reach the screen, and it is
-     * always a bug in a pack or in this file. When a pack is active and cannot
-     * answer, the English text is used and the miss is warned once, so a partially
-     * translated pack degrades per key instead of producing a UI of raw ids or a
-     * half-English wall.
+     * Resolve a message id: `pack → en → the id itself`. The last step is the only way a missing key can
+     * reach the screen, and it is always a bug in a pack or in this file. When a pack is active and cannot
+     * answer, the English text is used and the miss is warned once, so a partially translated pack degrades
+     * per key.
      */
     t(key: LocaleKey, params?: MessageParams): string {
         const pack = this.packCatalog();
@@ -291,13 +277,11 @@ export class I18nRuntime {
     }
 
     /**
-     * The catalog `packText`/`hasKey` read. With no tag set this is the `en` catalog
-     * of record; with a tag chosen it is that tag's own pack, **or nothing** — not
-     * English. The gap is the point: a chosen locale with no pack installed answers
-     * nothing, so `Intl` (which does know the chosen tag) takes the job instead of an
-     * English phrase in the wrong language. `t()` does not stop here — it keeps the
-     * English fallback, because a caller with no better answer must still render
-     * something readable.
+     * The catalog `packText`/`hasKey` read. With no tag set this is the `en` catalog of record; with a tag
+     * chosen it is that tag's own pack, **or nothing** — not English. A chosen locale with no pack installed
+     * answers nothing, so `Intl` (which does know the chosen tag) takes the job instead of an English phrase
+     * in the wrong language. `t()` keeps the English fallback, because a caller with no better answer must
+     * still render something readable.
      */
     private catalogInUse(): Catalog | undefined {
         return this.tag === null ? en : this.packCatalog();
@@ -359,12 +343,10 @@ type LocaleListener = (locale: string | undefined) => void;
 export const i18n = new I18nRuntime();
 
 /**
- * The tag the document was painted with, if it is not the fallback. Only the pre-paint
- * script in `index.html` can put a non-`en` tag here before this module runs. Adopting
- * it is what makes that script real: writing the fallback over it leaves `<html lang>`
- * with two writers and undoes the hint one frame later.
- *
- * The document is the only input, so a first run still starts in English.
+ * The tag the document was painted with, if it is not the fallback. Only the pre-paint script in
+ * `index.html` can put a non-`en` tag here before this module runs, and adopting it is what makes that
+ * script real: writing the fallback over it leaves `<html lang>` with two writers. The document is the only
+ * input, so a first run still starts in English.
  */
 function prePaintTag(): string | null {
     if (typeof document === 'undefined') return null;
@@ -378,12 +360,9 @@ if (paintedTag) i18n.setLocale(paintedTag);
 else i18n.syncDocumentLanguage();
 
 /**
- * Translate a message id against the active pack (falling back to English, then to
- * the id). Reads the runtime's `$state`, so a component calling this re-renders
- * when the enabled pack changes.
- *
- * Typed to `MessageKey`: every string the UI renders is a core key, and a typo must
- * be a `svelte-check` error, not text on screen.
+ * Translate a message id against the active pack (falling back to English, then to the id). Reads the
+ * runtime's `$state`, so a component calling this re-renders when the enabled pack changes. Typed to
+ * `MessageKey`: a typo must be a `svelte-check` error, not text on screen.
  */
 export function t(key: MessageKey, params?: MessageParams): string {
     return i18n.t(key, params);

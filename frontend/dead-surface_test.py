@@ -6,9 +6,10 @@ the repository.
 Usage (from frontend/):   python3 dead-surface_test.py
 
 Each rule is pinned in both directions: the seam that must be reported and the lookalike that must not
-(an import from another production file, a template-literal hole, a barrel), the copy that must raise
-the CSS count and the two rules that merely resemble each other (`var(--a)` against `var(--b)`). The
-last cases prove copied CSS is counted and gates nothing, and that an untagged seam fails anyway.
+(an import from another production file, a template-literal hole, a barrel), the tag that licenses
+nothing and the tags that license their own declaration, and the copy that must raise the CSS count
+against the two rules that merely resemble each other (`var(--a)` against `var(--b)`). The last cases
+prove copied CSS is counted and gates nothing, and that an untagged seam fails anyway.
 """
 import contextlib
 import io
@@ -49,11 +50,22 @@ def seam_case(desc, expected, files):
     """Expect exactly `expected` (a list of symbol names) to be reported as untagged test-only."""
     global cases_run
     cases_run += 1
-    untagged, seams, unnamed = ds.measure_seams(tree(files))
+    untagged, seams, unnamed, stale = ds.measure_seams(tree(files))
     got = sorted(d.name for d in untagged)
     if got != sorted(expected):
-        failures.append(f'{desc}: reported {got}, expected {sorted(expected)}'
-                        + (f' (tagged: {[d.name for d in seams]}, unnamed: {[d.name for d in unnamed]})'))
+        extra = (f'tagged: {[d.name for d in seams]}, unnamed: {[d.name for d in unnamed]}, '
+                 f'stale: {[d.name for d in stale]}')
+        failures.append(f'{desc}: reported {got}, expected {sorted(expected)} ({extra})')
+
+
+def stale_case(desc, expected, files):
+    """Expect exactly `expected` (a list of symbol names) to be reported as a tag that licenses nothing."""
+    global cases_run
+    cases_run += 1
+    _, _, _, stale = ds.measure_seams(tree(files))
+    got = sorted(d.name for d in stale)
+    if got != sorted(expected):
+        failures.append(f'{desc}: reported {got}, expected {sorted(expected)}')
 
 
 def dupe_case(desc, expected, files):
@@ -133,6 +145,33 @@ seam_case('a barrel re-export is a use', [],
           pair('export const SEAM = 4;', extra={
               'src/lib/index.ts': "export { SEAM } from './a';\n"}))
 
+# --- the other direction: a tag whose subject the app reads ------------------
+stale_case('a tag on a declaration another production file reads is stale', ['SEAM'],
+           pair('/** @knipignore Its test reads this. */\nexport const SEAM = 4;', extra={
+               'src/lib/b.ts': "import { SEAM } from './a';\nexport const b = SEAM;\n"}))
+stale_case('a tag on a declaration a barrel re-exports is stale', ['SEAM'],
+           pair('/** @knipignore Its test reads this. */\nexport const SEAM = 4;', extra={
+               'src/lib/index.ts': "export { SEAM } from './a';\n"}))
+stale_case('a tag on a declaration a Svelte template reads is stale', ['SEAM'],
+           pair('/** @knipignore Its test reads this. */\nexport function SEAM() { return 4; }', extra={
+               'src/lib/B.svelte':
+                   '<script>\n\timport { SEAM } from \'./a\';\n</script>\n<p>{SEAM()}</p>'}))
+stale_case('a tag inside a barrel is read too', ['SEAM'], {
+    'src/lib/stores/index.ts': '/** @knipignore Its test reads this. */\nexport const SEAM = 4;\n',
+    'src/lib/b.ts': "import { SEAM } from './stores/index';\nexport const x = SEAM;\n"})
+stale_case('a tag on one declaration does not stale the one beside it', ['SEAM'],
+           pair('/** @knipignore Its test reads this. */\nexport const SEAM = 1;\nexport const OTHER = 2;',
+                extra={'src/lib/b.ts':
+                       "import { SEAM, OTHER } from './a';\nexport const b = SEAM + OTHER;\n"}))
+stale_case('a tag on a test-only seam licenses itself', [],
+           pair('/** @knipignore Its test reads this. */\nexport const SEAM = 4;'))
+stale_case('a tag on a declaration only its own module reads is kept for its other reader', [],
+           pair('/** @knipignore The archgate rule locates this union. */\n'
+                'export const SEAM = 4;\nexport const derived = SEAM;'))
+stale_case('an untagged declaration the app reads raises nothing', [],
+           pair('export const SEAM = 4;', extra={
+               'src/lib/b.ts': "import { SEAM } from './a';\nexport const b = SEAM;\n"}))
+
 # --- what is NOT a use ------------------------------------------------------
 seam_case('a comment in another production file is not a use', ['SEAM'],
           pair('export const SEAM = 4;', extra={
@@ -155,8 +194,8 @@ seam_case('a .svelte unit file is the unit side', ['SEAM'],
 # --- what the gate leaves to the other gates --------------------------------
 seam_case('a symbol no unit file names is check:dead\'s, not this gate\'s', [],
           pair('export const SEAM = 4;', unit_body='export const other = 1;'))
-untagged, seams, unnamed = ds.measure_seams(tree(pair('export const SEAM = 4;',
-                                                      unit_body='export const other = 1;')))
+untagged, seams, unnamed, stale = ds.measure_seams(tree(pair('export const SEAM = 4;',
+                                                            unit_body='export const other = 1;')))
 check('the un-named export is counted where a reader can see it', [d.name for d in unnamed] == ['SEAM'])
 seam_case('an index.ts barrel is never measured', [],
           pair('export const SEAM = 4;', module='src/lib/stores/index.ts'))
@@ -248,6 +287,15 @@ with contextlib.redirect_stdout(buffer):
 check('an untagged seam fails the run beside a tree full of copies', seam_exit == 1)
 check('the seam finding prints file:line and the two ways out',
       'src/lib/a.ts:1  SEAM' in buffer.getvalue() and '@knipignore' in buffer.getvalue())
+
+stale_tagged = {'src/lib/a.ts': '/** @knipignore Its test reads this. */\nexport const SEAM = 1;\n',
+                'src/lib/b.ts': "import { SEAM } from './a';\nexport const x = SEAM;\n"}
+buffer = io.StringIO()
+with contextlib.redirect_stdout(buffer):
+    stale_exit = ds.main([], root=tree(stale_tagged))
+check('a tag on a declaration the app reads fails the run', stale_exit == 1)
+check('the stale-tag finding prints file:line and says to delete the tag',
+      'src/lib/a.ts:2  SEAM' in buffer.getvalue() and 'delete the tag' in buffer.getvalue())
 
 if failures:
     print(f'dead-surface_test: {len(failures)} FAILURE(S) of {cases_run} cases')

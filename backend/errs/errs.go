@@ -21,8 +21,7 @@ func IsNotFound(err error) bool {
 }
 
 // ErrConflict is the outcome where the thing exists and its state forbids this action. The caller caused
-// it and can fix it, so the transport answers 409 with the producer's sentence. A handler that reads only
-// `err != nil` answers 500 for a fault the person caused and can act on.
+// it and can fix it, so the transport answers 409 with the producer's sentence.
 var ErrConflict = errors.New("conflict")
 
 // IsConflict reports whether err declares a state clash.
@@ -39,11 +38,9 @@ func Conflict(message string) error {
 	return &classifiedError{message: message, class: ErrConflict}
 }
 
-// ErrCanceled is spelled context.Canceled so a producer that already returns it
-// (a client that went away, a shutdown that cancelled the work) classifies without
-// changing what it returns. Cancellation is not a server fault: it is logged at
-// debug and answered outside the 5xx class, so a closed browser tab is not a
-// failure an operator must chase.
+// ErrCanceled is spelled context.Canceled so a producer that already returns it (a client that went away,
+// a shutdown that cancelled the work) classifies without changing what it returns. Cancellation is not a
+// server fault: it is logged at debug and answered outside the 5xx class.
 var ErrCanceled = context.Canceled
 
 // IsCanceled reports whether the work stopped because it was cancelled.
@@ -53,9 +50,9 @@ func IsCanceled(err error) bool {
 
 // errOperation is the outcome where MIKE could not do what the request asked: a git subprocess failed,
 // the store refused a read, a registry did not answer. It is a server fault, so the transport answers
-// 500, and MIKE writes the browser's sentence itself: the cause carries git's stderr, a driver message and
-// absolute host paths, which belong in the log. Unlike the sentinels above, which a producer wraps onto
-// its own entity name, this one has one producer, `Operation()`, and one read, `IsOperation()`.
+// 500 and MIKE writes the browser's sentence itself — the cause carries git's stderr, a driver message and
+// absolute host paths, which belong in the log. Unlike the sentinels above, it has one producer,
+// `Operation()`, and one read, `IsOperation()`.
 var errOperation = errors.New("operation failed")
 
 // IsOperation reports whether err declares a server fault.
@@ -63,22 +60,20 @@ func IsOperation(err error) bool {
 	return errors.Is(err, errOperation)
 }
 
-// Operation states a server fault in the words the caller may see: "<operation>
-// failed". The cause is kept for the log and is never the response body:
+// Operation states a server fault in the words the caller may see: "<operation> failed". The cause is
+// kept for the log and is never the response body:
 //
 //	return errs.Operation("git log", err)   // browser: "git log failed" — log: git's stderr
 //
-// The cause is not unwrapped: an operation that failed because a lookup found
-// nothing still failed, and answering 404 would report a broken repository as "no
-// such task".
+// The cause is not unwrapped: an operation that failed because a lookup found nothing still failed, and
+// answering 404 would report a broken repository as "no such task".
 func Operation(operation string, cause error) error {
 	return &classifiedError{message: operation + " failed", class: errOperation, cause: cause}
 }
 
 // OperationNaming states a server fault and names the reason to the caller too, for the faults a person
 // can only act on once they read what the subprocess said — a branch another checkout holds has to be
-// released by them. `Operation()` is the rule for a fault the caller can do nothing with, and keeps the
-// reason in the log alone.
+// released by them. `Operation()` is the rule for a fault the caller can do nothing with.
 func OperationNaming(operation, reason string, cause error) error {
 	return &classifiedError{message: operation + " failed: " + reason, class: errOperation, cause: cause}
 }
@@ -103,11 +98,9 @@ type classifiedError struct {
 func (c *classifiedError) Error() string { return c.message }
 func (c *classifiedError) Unwrap() error { return c.class }
 
-// Message returns the sentence a classified error carries for the caller, or ""
-// when err is not one of this package's classified errors. A transport answers
-// with this rather than err.Error(): a wrapped chain ("start task: open
-// /home/x/.git/index.lock: file exists") carries paths and driver text that belong
-// in the log, not the browser.
+// Message returns the sentence a classified error carries for the caller, or "" when err is not one of
+// this package's classified errors. A transport answers with this rather than err.Error(): a wrapped chain
+// carries paths and driver text that belong in the log.
 func Message(err error) string {
 	if c, ok := errors.AsType[*classifiedError](err); ok {
 		return c.message

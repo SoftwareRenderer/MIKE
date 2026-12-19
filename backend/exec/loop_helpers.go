@@ -380,7 +380,6 @@ func (te *TaskExecutor) checkAndBroadcastDiff(projectID, taskID string, task *ty
 		return
 	}
 	state.lastDiffHash = event.DiffHash
-	// Check if task branch commits are already merged into the target branch.
 	if targetBranch, ok := stream.CheckAlreadyMerged(*task); ok {
 		if project, err := te.store.Project(projectID); err == nil && project.Path != "" {
 			event.AlreadyMerged = te.worktreeMgr.IsMergedInto(project.Path, task.Branch, targetBranch)
@@ -415,7 +414,6 @@ func (te *TaskExecutor) computeTaskDiffStats(projectID, taskID string) *stream.D
 		return nil
 	}
 	event := stream.BuildDiffStatsEvent(projectID, taskID, diffResult)
-	// Check if task branch commits are already merged into the target branch.
 	if targetBranch, ok := stream.CheckAlreadyMerged(*task); ok {
 		event.AlreadyMerged = te.worktreeMgr.IsMergedInto(project.Path, task.Branch, targetBranch)
 	}

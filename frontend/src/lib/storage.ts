@@ -1,4 +1,3 @@
-// =============================================================================
 // All client-side storage goes through this module; components never touch IndexedDB.
 // Single database: `kanban-storage` (DB_VERSION).
 //
@@ -20,7 +19,6 @@
 // `gc(allTaskIds, allProjectPaths?)` runs after the board loads and prunes entries whose
 // task no longer exists. It is not a sign-out: `clearAll()` erases every store plus the
 // pre-paint localStorage hints.
-// =============================================================================
 
 // `$lib/i18n` is cycle-free from here: the import surface is `index.ts` →
 // `runtime.svelte.ts` → `en.ts`, and none of those reach this module. The pack

@@ -68,9 +68,9 @@
     /**
      * Current task id as a plain string. The reveal effect must key on the id, not
      * on the task object: App.svelte replaces `selectedTask` with a new object on
-     * every `task_updated` frame — several per turn — and each one used to re-run
-     * the effect, dragging the column back to the running task while you read
-     * another card.
+     * every `task_updated` frame — several per turn — so keying on the object
+     * re-runs the effect on each one and drags the column back to the running
+     * task while you read another card.
      */
     const currentTaskId = $derived(currentTask.id);
 

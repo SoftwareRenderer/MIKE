@@ -56,7 +56,7 @@ export const KNOWN_CAPABILITIES: readonly string[] = [
  * Docker's documented default set. podman defaults to 11 of these and a host may replace them in
  * `containers.conf`, so this names Docker's set rather than asking the host what it defaults to.
  *
- * @knipignore Its tests measure the set and its order; the app reaches it through `capabilitiesToAdd`.
+ * Its tests measure the set and its order; the app reaches it through `capabilitiesToAdd`.
  */
 export const DOCKER_DEFAULT_CAPABILITIES: readonly string[] = [
     'CAP_CHOWN',

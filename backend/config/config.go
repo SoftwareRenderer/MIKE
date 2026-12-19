@@ -116,7 +116,7 @@ func (cs *ConfigStore) SetLLMAdapter(a *llmadapter.Adapter) {
 }
 
 // SetProviderFile wires the operator's provider list. Call it before `Config()`: the list is read once, so
-// a store that served a config before this landed would have answered from the row it is no longer reading.
+// a `Config()` served earlier answers from the stored row instead.
 func (cs *ConfigStore) SetProviderFile(pf *ProviderFile) {
 	cs.providerFile = pf
 }

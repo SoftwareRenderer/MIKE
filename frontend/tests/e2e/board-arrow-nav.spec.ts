@@ -5,9 +5,7 @@ import { getProjectId, createTaskViaApi, csrfFetch, isolatedProject, gotoProject
 isolatedProject();
 
 
-// ============================================================
 // BOARD ARROW-KEY NAVIGATION (cards + project list)
-// ============================================================
 // Arrows move real DOM focus around the 5-column ring [Projects][Backlog][In Progress][Review]
 // [Done]; Down/Up wrap within a column, the first Down anchors to the first backlog card, Enter
 // opens the focused card, Alt+Arrow still moves tasks. Enter on a control *inside* the card belongs
