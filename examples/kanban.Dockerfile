@@ -10,6 +10,10 @@ FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# The `curl ... | bash` installers below read $HOME under `set -u`, and a build RUN carries only what the
+# base image declares -- ubuntu:24.04 declares PATH alone, and the builder adds nothing.
+ENV HOME=/root
+
 # ── Basic tools ──────────────────────────────────────────────
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
@@ -64,7 +68,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
 RUN apt-get update && apt-get install -y --no-install-recommends unzip \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL https://bun.sh/install | bash \
-    && ln -s /root/.bun/bin/bun /usr/local/bin/bun \
+    && ln -s "$HOME/.bun/bin/bun" /usr/local/bin/bun \
     && bun --version
 
 # ── Python 3 (diagnostic scripts) ────────────────────────────
@@ -102,7 +106,7 @@ COPY frontend/package.json frontend/package-lock.json /opt/playwright-pin/
 RUN cd /opt/playwright-pin \
     && npm ci --no-audit --no-fund --ignore-scripts \
     && npx playwright install --with-deps chromium \
-    && rm -rf /opt/playwright-pin /root/.npm
+    && rm -rf /opt/playwright-pin "$HOME/.npm"
 
 # ── Pi coding agent ──────────────────────────────────────────
 RUN curl -fsSL https://pi.dev/install.sh | bash
