@@ -311,6 +311,10 @@ Knip traps, each measured on this tree:
 
 For request-pattern/race investigation, write standalone Playwright scripts in `frontend/tests/` as `.mjs` files run against a live dev server: `make run` then `node frontend/tests/<script>.mjs`. The dev server serves https on the local CA, so a script defaults its `BASE` to `https://localhost:3000` and launches the browser ignoring certificate errors, as the existing scripts do. Use `page.evaluate()` for API calls (CSRF token from `/api/auth/session` for POST/PUT/DELETE), `route.fetch()` + `route.fulfill()` for interception, `Date.now()` offsets for timing, and `page.screenshot({ path: '/tmp/debug.png' })`.
 
+knip's `project` is `frontend/src`, so nothing under `frontend/tests/` is measured: a probe nobody names is dead code no gate sees. A retained probe is named here in one line, and its own header carries how to run it and what only a live browser answers.
+
+- `frontend/tests/paste-intake-check.mjs`: Live check of a real `ClipboardEvent` reaching the chat input, and the three buckets one paste fills.
+
 ## E2E failure patterns
 
 - **`ERR_CONNECTION_REFUSED`** / wrong-protocol response: stale processes from an interrupted run hold the ports — run the cleanup block in `docs/testing.md → A run must leave nothing behind`.

@@ -8,9 +8,9 @@
 //   PUT  /api/projects/<p>/tasks/<t>       {"status":"in_progress"}
 //   PROJECT=<p> TASK=<t> node tests/paste-intake-check.mjs
 //
-// Needs a task past backlog (the backlog hero replaces the chat input). What jsdom cannot answer:
-// whether the event the app listens for is the one a real paste produces, and whether the file
-// bucket's round trip to POST …/uploads inserts a path in the field.
+// Needs a task past backlog (the backlog hero replaces the chat input). It answers what jsdom cannot:
+// whether the event the app listens for is the one a real paste produces, and whether the archive's
+// upload round trip writes its path into the field.
 import { chromium } from 'playwright';
 import { attachVirtualAuthenticator, pairBrowser, pairingCodeFromEnv } from './helpers-auth.mjs';
 
@@ -20,8 +20,7 @@ const TASK = process.env.TASK || 'wander-oath-violet';
 const CODE = pairingCodeFromEnv();
 
 const browser = await chromium.launch();
-// The lane's certificate comes from the CA the server made in its own data dir; this probe measures
-// the paste, not the certificate.
+// The dev server signs its own CA; a certificate error here is expected.
 const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
