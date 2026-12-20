@@ -21,8 +21,7 @@ func TestBuildExtensionCreateArgs_ProjectMountOutsidePolicyIsSkipped(t *testing.
 	ext := &Extension{ID: "ext-proj-mount", Name: "gopls", Type: "lsp"}
 	policy := newMountPolicy([]string{allowed})
 
-	args, mounted := buildExtensionCreateArgs(ext, "kanban-ext-ext-proj-mount", "ubuntu:latest",
-		map[string]string{link: "/mnt/link"}, policy)
+	args, mounted := buildExtensionCreateArgs(ext, "kanban-ext-ext-proj-mount", "ubuntu:latest", "runsc", map[string]string{link: "/mnt/link"}, policy)
 
 	if slices.Contains(mountSpecs(args), link+":/mnt/link:rprivate,ro") {
 		t.Errorf("a workspace resolving to %q was mounted: %v", outside, mountSpecs(args))
@@ -44,8 +43,7 @@ func TestBuildExtensionCreateArgs_ProjectMountInsidePolicyIsMounted(t *testing.T
 	}
 	ext := &Extension{ID: "ext-proj-mount-ok", Name: "gopls", Type: "lsp"}
 
-	args, mounted := buildExtensionCreateArgs(ext, "kanban-ext-ext-proj-mount-ok", "ubuntu:latest",
-		map[string]string{worktree: "/mnt/task-1"}, newMountPolicy([]string{allowed}))
+	args, mounted := buildExtensionCreateArgs(ext, "kanban-ext-ext-proj-mount-ok", "ubuntu:latest", "runsc", map[string]string{worktree: "/mnt/task-1"}, newMountPolicy([]string{allowed}))
 
 	spec := worktree + ":/mnt/task-1:rprivate,ro"
 	if !slices.Contains(mountSpecs(args), spec) {

@@ -295,6 +295,16 @@ func sandboxMemoryPeakSink(st *store.Store) func(taskID string, peakMB int64, oo
 	}
 }
 
+// The task row outlives the relay child exactly as it outlives the cgroup: the totals are the last
+// words of a run the panel can still read after a restart.
+func sandboxNetTotalsSink(st *store.Store) func(taskID string, rxTotal, txTotal uint64) {
+	return func(taskID string, rxTotal, txTotal uint64) {
+		if err := st.RecordTaskSandboxNetTotals(taskID, rxTotal, txTotal); err != nil {
+			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("recording relayed run totals %d/%d bytes: %v", rxTotal, txTotal, err)
+		}
+	}
+}
+
 // reg returns the registration for one shutdown stage: it attaches the step to s and hands back a
 // function reporting a registration failure. A step that went unregistered surfaces as a shutdown that
 // never returns.
@@ -345,6 +355,18 @@ func reportStoredKeys(cfgStore *config.ConfigStore) {
 	}
 	for _, name := range cfgStore.ProvidersWithKeysTheFileIgnores() {
 		logging.For(logging.Startup).Warnf("provider %q has a stored API key the operator's provider file does not use; a file row takes its key from the environment variable its api_key_env names", name)
+	}
+}
+
+// sandboxBootDecisions resolves the sandbox boot once, where every MIKE_* the sandbox family
+// reads lands in config.go — the runtime consumes the decision, never a variable.
+func sandboxBootDecisions(settings startup.Config) sandboxruntime.Boot {
+	return sandboxruntime.Boot{
+		SweepStaleContainersAtBoot: settings.SweepStaleContainersAtBoot,
+		AgentPath:                  settings.AgentPath,
+		RunscPath:                  settings.RunscPath,
+		BuildRunscPath:             settings.BuildRunscPath,
+		RelayExePath:               settings.NetrelayPath,
 	}
 }
 
@@ -464,10 +486,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	defer s.reg(stageWebsocketWatchers, "websocket watchers", s.appStreamMgr.Close)()
 	// The boot decisions both sandbox managers share: whether this process claimed the host's
 	// container namespace, and where the bridge binary lives.
-	boot := sandboxruntime.Boot{
-		SweepStaleContainersAtBoot: settings.SweepStaleContainersAtBoot,
-		AgentPath:                  settings.AgentPath,
-	}
+	boot := sandboxBootDecisions(settings)
 	s.restart = make(chan struct{}, 1)
 	// The one place the update decisions are assembled: the URL and override from the resolved startup
 	// config, the preference from the store, and the two paths only this server knows.
@@ -519,14 +538,17 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	sandbox.SweepScratch()
 	defer s.reg(stageImageBuilds, "image builds", sandbox.CancelBuilds)()
 	defer s.reg(stageSandboxContainers, "sandbox containers", s.sandboxMgr.Cleanup)()
-	// Emits a sandbox_stats task event only when usage changes.
+	// Emits a sandbox_stats task event only when usage changes, and a sandbox_network_stats event when
+	// a task's flow table or run totals change.
 	s.sandboxStatsSampler = stream.NewSandboxStatsSampler(s.sandboxMgr, store, s.appStreamMgr,
-		stream.DefaultSandboxSampleInterval, stream.DefaultSandboxStatsInterval)
+		stream.DefaultSandboxSampleInterval, stream.DefaultSandboxStatsInterval, stream.DefaultSandboxNetworkSampleInterval)
 	s.appStreamMgr.SetSandboxStatsProvider(s.sandboxStatsSampler.LatestStatsProvider())
+	s.appStreamMgr.SetSandboxNetworkStatsProvider(s.sandboxStatsSampler.LatestNetworkStatsProvider())
 	s.sandboxStatsSampler.Start()
 	defer s.reg(stageSandboxStatsSampler, "sandbox stats sampler", s.sandboxStatsSampler.Stop)()
 	// The sampler only sees a live container; this sink is what outlives it.
 	s.sandboxMgr.SetMemoryPeakSink(sandboxMemoryPeakSink(store))
+	s.sandboxMgr.SetNetworkTotalsSink(sandboxNetTotalsSink(store))
 	s.boardHandler = api.NewBoardHandler(store, cfgStore, s.sandboxMgr)
 	s.terminalMgr = term.NewTerminalManager(store, cfgStore, s.sandboxMgr, nil, sandbox.DangerZone(settings.DangerZone)) // agentRegistry wired after creation
 	// Before the sandbox containers: killing a session's shell after its container is gone leaves the

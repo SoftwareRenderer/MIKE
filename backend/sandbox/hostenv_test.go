@@ -19,7 +19,7 @@ import (
 //
 // Gated like every other integration test here. A skip prints why; it is never a pass.
 func TestSandboxContainerSeesNoHostEnv(t *testing.T) {
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 
 	// Secrets the running server genuinely holds. t.Setenv restores them on cleanup, so the

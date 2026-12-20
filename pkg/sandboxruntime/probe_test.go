@@ -116,7 +116,9 @@ func TestProbeSandboxStartsAndRemovesItsOwnContainer(t *testing.T) {
 		switch line := " " + call + " "; {
 		case strings.Contains(line, " create "):
 			created = true
-			for _, want := range []string{"--runtime runsc", "--cap-drop ALL", "--network none", "--security-opt label=disable", probeContainerPrefix} {
+			// The probe container runs on the Runtime's own resolved binary — the same pin every
+			// container MIKE creates gets — never on podman's own name lookup.
+			for _, want := range []string{"--runtime " + rt.RunscPath(), "--cap-drop ALL", "--network none", "--security-opt label=disable", probeContainerPrefix} {
 				if !strings.Contains(call, want) {
 					t.Errorf("probe create is missing %q: %s", want, call)
 				}

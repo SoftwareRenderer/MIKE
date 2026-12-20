@@ -8,12 +8,15 @@ package sandbox
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
 	"mike/pkg/bridge"
 	"mike/pkg/logging"
+	"mike/pkg/netrelay"
 	"mike/pkg/sandboxruntime"
 )
 
@@ -61,11 +64,24 @@ type SandboxManager struct {
 	clients       map[string]*bridge.Client  // taskID -> agent client (cached)
 	livenessCache map[string]time.Time       // taskID -> last time running was confirmed
 	mem           sandboxruntime.MemoryUsage // taskID -> container memory, via containerName
+	netRunID      map[string]int64           // run generation, so the panel can tell one container's ledger from the next
+	// netRelays is one relay child per networked container, and netSnap the newest ledger each
+	// child pushed. The host's socket table is read nowhere: the relay is the only network path, so
+	// it is also the only meter (docs/sandbox-runtime.md).
+	netRelays map[string]*netRelayProc
+	netSnap   map[string]netrelay.Event
+	// exePath is this server's own binary: netrelay is a mode of it. relayStart is the
+	// test seam of startNetRelay.
+	exePath    string
+	relayStart func(exe, socketPath, policyPath, runscPath string) (*exec.Cmd, error)
 	// capsMB is each live container's limit in MB as it was created, or 0 when it is unlimited. It is
 	// recorded here because the project's configured limit can change while the container is running.
 	capsMB map[string]int64
 	// Set under mu; never called with mu held — the sink writes to SQLite.
 	peakSink func(taskID string, peakMB int64, oomKills int64)
+	// netTotalsSink receives a relayed run's final byte totals, beside the peak sink: the ledger is
+	// live, these outlive the server.
+	netTotalsSink func(taskID string, rxTotal, txTotal uint64)
 	// imageOps holds in-flight image builds/pulls by image ref, so concurrent sandbox starts share
 	// one build. imageOpsMu is separate from mu: a build runs for minutes and must not block the
 	// container maps.
@@ -80,6 +96,7 @@ type SandboxManager struct {
 // NewSandboxManager builds a manager and asks the shared probe whether this host runs gVisor.
 func NewSandboxManager(boot sandboxruntime.Boot) *SandboxManager {
 	rt := sandboxruntime.NewRuntimeWithBoot(boot)
+	exe, _ := os.Executable()
 	sm := &SandboxManager{
 		rt:            rt,
 		active:        make(map[string]string),
@@ -88,8 +105,11 @@ func NewSandboxManager(boot sandboxruntime.Boot) *SandboxManager {
 		clients:       make(map[string]*bridge.Client),
 		livenessCache: make(map[string]time.Time),
 		mem:           sandboxruntime.NewMemoryTracker(rt),
+		netRunID:      make(map[string]int64),
 		imageOps:      make(map[string]*imageOp),
 	}
+	sm.exePath = exe
+	sm.relayStart = defaultRelayStart
 	sm.available = sm.checkAvailable()
 	sm.gvisorVersion = sm.rt.RunscVersion()
 	if sm.available {

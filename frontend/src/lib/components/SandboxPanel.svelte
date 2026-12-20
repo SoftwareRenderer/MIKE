@@ -1,10 +1,12 @@
 <script lang="ts">
 
-    import type { Task, Project, SandboxMemoryStats } from '$lib/types';
+    import type { Task, Project, SandboxMemoryStats, SandboxNetworkStats } from '$lib/types';
     import { getProject } from '$lib/api';
     import Icon from '$lib/components/Icon.svelte';
     import shieldIcon from '$lib/assets/icons/shield.svg?raw';
     import { isNearMemoryLimit, isMemoryLimitReached, formatSandboxMemory, formatMemoryLimitMB, memoryAlertAction, memoryAlertSentences, projectMemoryLimitMB, taskSandboxMemoryFallback } from '$lib/utils/memory-stats';
+    import { groupFlowsByPeer, sandboxNetworkTotals, taskSandboxNetFallback, type FlowPeerGroup } from '$lib/utils/network-stats';
+    import { formatBytes } from '$lib/utils/format';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { formatAssignedHost } from '$lib/utils/sandbox-ports';
 import BaseModal from './BaseModal.svelte';
@@ -13,9 +15,10 @@ import { t } from '$lib/i18n';
 import { appStore } from '$lib/stores';
 import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers } from '$lib/utils/server-tool-network';
 
-    let { task, stats, onClose }: {
+    let { task, stats, netStats, onClose }: {
         task: Task;
         stats: SandboxMemoryStats | null;
+        netStats: SandboxNetworkStats | null;
         onClose: () => void;
     } = $props();
 
@@ -49,6 +52,12 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     const alert = $derived(memory.alert);
     const alertAction = $derived(alert ? memoryAlertAction(alert.alert) : null);
 
+    // Live ledger while the relay runs; after it (and after a restart) the totals the stop sink
+    // banked on the task row — the network sibling of the memory fallback above.
+    const shownNet = $derived(netStats ?? taskSandboxNetFallback(task));
+    const liveGroups = $derived(shownNet ? groupFlowsByPeer(shownNet.flows ?? []) : []);
+    const closedGroups = $derived(shownNet ? groupFlowsByPeer(shownNet.closed ?? []) : []);
+
     $effect(() => {
         async function load() {
             try {
@@ -62,6 +71,25 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         load();
     });
 </script>
+
+<!-- The run's history reads like its live flows: one row per peer, the same columns. -->
+{#snippet flowTable(groups: FlowPeerGroup[], closed: boolean)}
+    <table class="net-flows" class:net-closed-flows={closed}>
+        <thead>
+            <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
+        </thead>
+        <tbody>
+            {#each groups as group (`${group.state}:${group.remote}`)}
+                <tr>
+                    <td class="net-peer">{#if group.host}<span class="net-peer-host">{group.host}</span> <span class="net-peer-addr">{group.remote}</span>{:else}{group.remote}{/if}{#if group.connections > 1}<span class="net-fold-count" title={t('sandbox.net.folded', { count: group.connections })}>×{group.connections}</span>{/if}</td>
+                    <td>{group.state}</td>
+                    <td class="net-bytes">↓ {formatBytes(group.rxBytes)}</td>
+                    <td class="net-bytes">↑ {formatBytes(group.txBytes)}</td>
+                </tr>
+            {/each}
+        </tbody>
+    </table>
+{/snippet}
 
 <BaseModal title={t('sandbox.infoTitle')} width="480px" onClose={onClose}>
         {#snippet header()}
@@ -110,6 +138,32 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                             <span class="oom-warning-count">{shownStats.oom_kills}</span> {t('sandbox.oomKilled', { count: shownStats.oom_kills })}
                         </div>
                     {/if}
+                </div>
+            {/if}
+
+            {#if shownNet}
+                <div class="network-section">
+                    <div class="memory-row">
+                        <span class="memory-label">{t('sandbox.networkUsage')}</span>
+                        <span class="memory-value">{sandboxNetworkTotals(shownNet)}</span>
+                    </div>
+                    <div class="net-activity">
+                        {#if liveGroups.length}
+                            {@render flowTable(liveGroups, false)}
+                        {:else}
+                            <div class="net-none">{t('sandbox.networkNone')}</div>
+                        {/if}
+                        {#if closedGroups.length}
+                            <div class="net-closed-title">{t('sandbox.net.closed', { count: shownNet.closed?.length ?? 0 })}</div>
+                            {@render flowTable(closedGroups, true)}
+                        {/if}
+                        {#if shownNet.blocked?.length}
+                            <div class="net-closed-title net-blocked-title">{t('sandbox.net.blocked', { count: shownNet.blocked.length })}</div>
+                            {#each shownNet.blocked as blocked}
+                                <div class="net-blocked-row">{#if blocked.host}<span class="net-peer-host">{blocked.host}</span> {/if}{blocked.dest}{#if blocked.count > 1}<span class="net-fold-count" title={t('sandbox.blocked.folded', { count: blocked.count })}>×{blocked.count}</span>{/if}</div>
+                            {/each}
+                        {/if}
+                    </div>
                 </div>
             {/if}
 
@@ -210,13 +264,93 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         line-height: 1.4;
     }
 
-    .memory-section {
+    .memory-section,
+    .network-section {
         display: flex;
         flex-direction: column;
         gap: 6px;
         padding: 10px 12px;
         background: var(--color-surface-2);
         border-radius: var(--radius-md);
+    }
+
+    .net-flows {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: var(--text-xs);
+        color: var(--color-text-secondary);
+    }
+
+    .net-flows th {
+        text-align: left;
+        font-weight: normal;
+        color: var(--color-text-tertiary);
+        padding: 2px 6px 2px 0;
+    }
+
+    .net-flows td {
+        padding: 2px 6px 2px 0;
+    }
+
+    .net-peer {
+        overflow-wrap: anywhere;
+    }
+
+    /* A name the container resolved itself is the label; the address stays visible beside it —
+       the address, never the name, is what blocked rows and triage work against. */
+    .net-peer-addr {
+        opacity: 0.65;
+        font-size: 0.9em;
+    }
+
+    .net-bytes {
+        text-align: right;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .net-none {
+        font-size: var(--text-xs);
+        color: var(--color-text-tertiary);
+    }
+
+    .net-closed-title {
+        font-size: var(--text-xs);
+        color: var(--color-text-tertiary);
+        margin-top: 4px;
+    }
+
+    /* One scroll region for the whole activity block. contain stops a wheel at the end of this list
+       from scrolling the modal body behind it. */
+    .net-activity {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-height: 240px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    /* A margin, not a space: Svelte keeps no space in front of a count that follows a block boundary. */
+    .net-fold-count {
+        margin-left: 4px;
+        opacity: 0.65;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    .net-closed-flows {
+        color: var(--color-text-tertiary);
+    }
+
+    .net-blocked-title {
+        color: var(--color-warning);
+    }
+
+    .net-blocked-row {
+        font-size: var(--text-xs);
+        color: var(--color-warning);
+        overflow-wrap: anywhere;
     }
 
     .memory-row {

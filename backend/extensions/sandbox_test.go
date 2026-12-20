@@ -176,7 +176,7 @@ func TestBuildExtensionCreateArgs_AlwaysNetworkIsolated(t *testing.T) {
 					NetworkIsolation: name == "isolated",
 				},
 			}
-			args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-network-test", "ubuntu:latest", nil, nil)
+			args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-network-test", "ubuntu:latest", "runsc", nil, nil)
 			if !hasArgPair(args, "--network", "none") {
 				t.Errorf("args missing --network none (NetworkIsolation=%v): %v", ext.SandboxConfig.NetworkIsolation, args)
 			}
@@ -188,7 +188,7 @@ func TestBuildExtensionCreateArgs_EntrypointAndImage(t *testing.T) {
 	// The empty `--entrypoint` the shared preface carries is what makes this command run: an image
 	// with its own ENTRYPOINT (alpine/git -> ["git"]) would read the keep-alive as a subcommand and exit.
 	ext := &Extension{ID: "ext-entry-test"}
-	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-entry-test", "my-custom-image:v1", nil, nil)
+	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-entry-test", "my-custom-image:v1", "runsc", nil, nil)
 
 	if !slices.Contains(args, "my-custom-image:v1") {
 		t.Error("args missing image reference")
@@ -203,7 +203,7 @@ func TestBuildExtensionCreateArgs_EntrypointAndImage(t *testing.T) {
 func TestBuildExtensionCreateArgs_NeverPullsImplicitly(t *testing.T) {
 	ext := &Extension{ID: "ext-pull-test"}
 	image := ExtensionImageRef("gopls", "1.0.0")
-	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-pull-test", image, nil, nil)
+	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-pull-test", image, "runsc", nil, nil)
 
 	if !hasArgPair(args, "--pull", "never") {
 		t.Fatalf("args missing --pull never: %v", args)
@@ -238,7 +238,7 @@ func TestBuildExtensionCreateArgs_MountsProjectsReadOnly(t *testing.T) {
 		"/host/proj-a": "/mnt/proj-a",
 		"/host/proj-b": "/mnt/proj-b",
 	}
-	args, mounted := buildExtensionCreateArgs(ext, "kanban-ext-ext-mount-test", "ubuntu:latest", projectMounts, nil)
+	args, mounted := buildExtensionCreateArgs(ext, "kanban-ext-ext-mount-test", "ubuntu:latest", "runsc", projectMounts, nil)
 
 	for _, m := range []string{"/host/proj-a:/mnt/proj-a:rprivate,ro", "/host/proj-b:/mnt/proj-b:rprivate,ro"} {
 		if !slices.Contains(args, m) {
@@ -256,7 +256,7 @@ func TestBuildExtensionCreateArgs_MemoryLimit(t *testing.T) {
 	t.Run("zero limit omits the memory flag", func(t *testing.T) {
 		// Default (unset) sandbox config = 0 = no limit.
 		ext := &Extension{ID: "ext-mem-zero"}
-		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-mem-zero", "ubuntu:latest", nil, nil)
+		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-mem-zero", "ubuntu:latest", "runsc", nil, nil)
 		if slices.Contains(args, "--memory") {
 			t.Errorf("args should not set --memory for a 0 (no-limit) sandbox: %v", args)
 		}
@@ -264,7 +264,7 @@ func TestBuildExtensionCreateArgs_MemoryLimit(t *testing.T) {
 
 	t.Run("negative limit is clamped to no limit", func(t *testing.T) {
 		ext := &Extension{ID: "ext-mem-neg", SandboxConfig: SandboxConfig{MemoryLimit: -64}}
-		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-mem-neg", "ubuntu:latest", nil, nil)
+		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-mem-neg", "ubuntu:latest", "runsc", nil, nil)
 		if slices.Contains(args, "--memory") {
 			t.Errorf("args should not set --memory for a negative limit: %v", args)
 		}
@@ -272,7 +272,7 @@ func TestBuildExtensionCreateArgs_MemoryLimit(t *testing.T) {
 
 	t.Run("positive limit sets the memory flag", func(t *testing.T) {
 		ext := &Extension{ID: "ext-mem-set", SandboxConfig: SandboxConfig{MemoryLimit: 512}}
-		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-mem-set", "ubuntu:latest", nil, nil)
+		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-mem-set", "ubuntu:latest", "runsc", nil, nil)
 		if !hasArgPair(args, "--memory", "512M") {
 			t.Errorf("args missing --memory 512M: %v", args)
 		}
@@ -323,7 +323,7 @@ func TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman(t *testing.T) {
 	t.Run("an allowed mount is emitted", func(t *testing.T) {
 		args, _ := buildExtensionCreateArgs(ext(types.SandboxMount{
 			HostPath: inside, ContainerPath: "/workspace/node_modules", Mode: "ro",
-		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", nil, policy)
+		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", "runsc", nil, policy)
 		if !slices.Contains(mountSpecs(args), inside+":/workspace/node_modules:rprivate,ro") {
 			t.Errorf("expected the valid mount in %v", mountSpecs(args))
 		}
@@ -332,7 +332,7 @@ func TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman(t *testing.T) {
 	t.Run("an rw mount keeps its mode", func(t *testing.T) {
 		args, _ := buildExtensionCreateArgs(ext(types.SandboxMount{
 			HostPath: inside, ContainerPath: "/workspace/node_modules", Mode: "rw",
-		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", nil, policy)
+		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", "runsc", nil, policy)
 		if !slices.Contains(mountSpecs(args), inside+":/workspace/node_modules:rprivate,rw") {
 			t.Errorf("expected the rw mount in %v", mountSpecs(args))
 		}
@@ -350,7 +350,7 @@ func TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman(t *testing.T) {
 	}
 	for name, mounts := range rejected {
 		t.Run(name, func(t *testing.T) {
-			args, _ := buildExtensionCreateArgs(ext(mounts...), "kanban-ext-ext-mount-reject", "ubuntu:latest", nil, policy)
+			args, _ := buildExtensionCreateArgs(ext(mounts...), "kanban-ext-ext-mount-reject", "ubuntu:latest", "runsc", nil, policy)
 			if specs := mountSpecs(args); len(specs) != 0 {
 				t.Errorf("rejected mount leaked into create args: %v", specs)
 			}
@@ -363,7 +363,7 @@ func TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman(t *testing.T) {
 	t.Run("an unexpected mount mode is clamped to read-only", func(t *testing.T) {
 		args, _ := buildExtensionCreateArgs(ext(types.SandboxMount{
 			HostPath: inside, ContainerPath: "/nm", Mode: "rw,noexec",
-		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", nil, policy)
+		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", "runsc", nil, policy)
 		specs := mountSpecs(args)
 		if len(specs) != 1 || specs[0] != inside+":/nm:rprivate,ro" {
 			t.Errorf("specs = %v, want the mount clamped to rprivate,ro", specs)
@@ -374,7 +374,7 @@ func TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman(t *testing.T) {
 		args, _ := buildExtensionCreateArgs(ext(
 			types.SandboxMount{HostPath: "/", ContainerPath: "/host", Mode: "rw"},
 			types.SandboxMount{HostPath: inside, ContainerPath: "/workspace/node_modules", Mode: "ro"},
-		), "kanban-ext-ext-mount-reject", "ubuntu:latest", nil, policy)
+		), "kanban-ext-ext-mount-reject", "ubuntu:latest", "runsc", nil, policy)
 		specs := mountSpecs(args)
 		if len(specs) != 1 || specs[0] != inside+":/workspace/node_modules:rprivate,ro" {
 			t.Errorf("specs = %v, want only the valid mount", specs)
@@ -384,7 +384,7 @@ func TestBuildExtensionCreateArgs_RejectedMountsNeverReachPodman(t *testing.T) {
 	t.Run("no policy means no custom mount", func(t *testing.T) {
 		args, _ := buildExtensionCreateArgs(ext(types.SandboxMount{
 			HostPath: inside, ContainerPath: "/workspace/node_modules", Mode: "ro",
-		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", nil, nil)
+		}), "kanban-ext-ext-mount-reject", "ubuntu:latest", "runsc", nil, nil)
 		if specs := mountSpecs(args); len(specs) != 0 {
 			t.Errorf("a nil policy must permit nothing, got %v", specs)
 		}
@@ -401,7 +401,7 @@ func TestBuildExtensionCreateArgs_CapabilityPosture(t *testing.T) {
 		"MKNOD", "SETUID", "LINUX_IMMUTABLE", "cap_sys_nice", "fowner",
 	}
 	ext := &Extension{ID: "ext-cap-posture", SandboxConfig: SandboxConfig{Capabilities: requested}}
-	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-cap-posture", "ubuntu:latest", nil, nil)
+	args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-cap-posture", "ubuntu:latest", "runsc", nil, nil)
 
 	// The safety of granting any of those is the runtime's, not the name's.
 	if err := sandboxruntime.GVisorIsolationForCaps(args); err != nil {
@@ -429,7 +429,7 @@ func TestBuildExtensionCreateArgs_CapabilityPosture(t *testing.T) {
 	// makes that safe.
 	for _, bad := range []string{"-v", "--privileged", "SYS_ADMIN ALL", "SYS_ADMIN,ALL", "SYS;ADMIN", ""} {
 		ext := &Extension{ID: "ext-cap-posture", SandboxConfig: SandboxConfig{Capabilities: []string{"CHOWN", bad}}}
-		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-cap-posture", "ubuntu:latest", nil, nil)
+		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-cap-posture", "ubuntu:latest", "runsc", nil, nil)
 		if got := capAdds(args); len(got) != 1 || got[0] != "CHOWN" {
 			t.Errorf("capability %q reached the argument list: %v", bad, got)
 		}
@@ -441,7 +441,7 @@ func TestBuildExtensionCreateArgs_CapabilityPosture(t *testing.T) {
 // command lines share the posture byte for byte and this is what fails the day one of them
 // re-inlines it.
 func sharedPrefaceDiff(args []string, containerName string) string {
-	preface := sandboxruntime.GVisorCreateArgs(containerName)
+	preface := sandboxruntime.GVisorCreateArgs(containerName, "runsc", "")
 	for i, want := range preface {
 		if i >= len(args) {
 			return fmt.Sprintf("args end before the shared preface does (arg %d, %q)", i, want)
@@ -460,11 +460,11 @@ func sharedPrefaceDiff(args []string, containerName string) string {
 func TestBuildExtensionCreateArgsBeginWithTheSharedPreface(t *testing.T) {
 	const name = "kanban-ext-ext-preface"
 	ext := &Extension{ID: "ext-preface", SandboxConfig: SandboxConfig{Capabilities: []string{"CHOWN"}}}
-	args, _ := buildExtensionCreateArgs(ext, name, "ubuntu:latest", nil, nil)
+	args, _ := buildExtensionCreateArgs(ext, name, "ubuntu:latest", "runsc", nil, nil)
 	if diff := sharedPrefaceDiff(args, name); diff != "" {
 		t.Errorf("the extension builder no longer begins with the shared preface: %s\nargs = %v", diff, args)
 	}
-	if len(args) <= len(sandboxruntime.GVisorCreateArgs(name)) {
+	if len(args) <= len(sandboxruntime.GVisorCreateArgs(name, "runsc", "")) {
 		t.Errorf("an extension sandbox adds no argument of its own (network): %v", args)
 	}
 }

@@ -266,3 +266,43 @@ func TestSetMemoryPressurePausedOutputGuard(t *testing.T) {
 		t.Error("a row whose flag a start cleared is no longer the supervisor's to annotate")
 	}
 }
+
+// TestSandboxNetTotalsSurviveFullRowUpdate is the same guarantee for the relayed totals: the sink
+// owns those two columns, and a full-row write from a stale copy must not clobber or drop them.
+func TestSandboxNetTotalsSurviveFullRowUpdate(t *testing.T) {
+	s := testStore(t)
+	if err := s.CreateProject(newProject("proj-net", "net", "/tmp/net")); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	if err := s.CreateTask(newTask("task-net", "proj-net")); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	if err := s.RecordTaskSandboxNetTotals("task-net", 1<<40, 5678); err != nil {
+		t.Fatalf("record totals: %v", err)
+	}
+	if err := s.RecordTaskSandboxNetTotals("task-nowhere", 1, 1); err != nil {
+		t.Errorf("an unknown task ID must be a no-op, got %v", err)
+	}
+
+	stale, err := s.TaskByID("task-net")
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	stale.Title = "renamed after the run"
+	if err := s.UpdateTask(stale); err != nil {
+		t.Fatalf("full-row update: %v", err)
+	}
+	got, err := s.TaskByID("task-net")
+	if err != nil {
+		t.Fatalf("get task after update: %v", err)
+	}
+	if got.SandboxNetRxTotal != 1<<40 || got.SandboxNetTxTotal != 5678 {
+		t.Errorf("totals = %d/%d after UpdateTask, want 1TB/5678 — UpdateTask must not own these columns", got.SandboxNetRxTotal, got.SandboxNetTxTotal)
+	}
+	if stale.SandboxNetRxTotal != 1<<40 {
+		t.Errorf("the written-back copy carries rx %d, want 1<<40 — a broadcast of it would blank the saved run", stale.SandboxNetRxTotal)
+	}
+	if got.Title != "renamed after the run" {
+		t.Errorf("the totals columns must not block the rest of UpdateTask, title = %q", got.Title)
+	}
+}

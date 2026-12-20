@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"time"
 
 	"mike/backend/types"
 	"mike/pkg/logging"
@@ -107,7 +108,7 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 		return nil, fmt.Errorf("sandbox-bridge binary not found: %w", err)
 	}
 
-	createArgs := createContainerArgs(containerName, mountPath)
+	createArgs := createContainerArgs(containerName, mountPath, sm.rt.RunscPath(), relaySocketFor(opts, containerName))
 	// AppendCapabilities is the only path to a --cap-add; it refuses the whole grant if this
 	// command line stopped isolating as the grant assumes.
 	if len(opts.Capabilities) > 0 {
@@ -133,6 +134,12 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	createArgs = append(createArgs, gitPointerArgs...)
 	if opts.NetworkIsolation {
 		createArgs = append(createArgs, "--network", "none")
+	}
+	// A networked task container's inbound path is the relay's phase-2 accept-and-map, which does
+	// not exist: podman's -p would publish a port the relay never sees traffic on, and the operator
+	// would review a preview that only looked connected. The refusal is the honest answer.
+	if !opts.NetworkIsolation && len(opts.ForwardPorts) > 0 {
+		return nil, fmt.Errorf("a networked task container cannot publish container ports: the network relay only carries traffic the container starts (isolated containers are unaffected)")
 	}
 	// A container port gets an ephemeral host port, chosen by binding one on the address the project
 	// named. That bind reports a missing interface here, against the port the project asked for; podman
@@ -230,7 +237,18 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 		return nil, fmt.Errorf("copy agent to container: %w (%s)", cpErr, cpOut)
 	}
 
-	startOut, err := sm.podmanExec(append(sandboxruntime.RuntimeFlagsForExistingContainer(), "start", containerName)...)
+	// The relay carries the container's whole network: runsc attaches the sandbox's interface to
+	// the child's socket during start, so the child must hold the socket first and every failure
+	// here is a container that is not created. An isolated container has no network to carry.
+	proxySocket := relaySocketFor(opts, containerName)
+	if proxySocket != "" {
+		if err := sm.startNetRelay(taskID, containerName, opts.NetworkAllowlist, opts.NetworkEnforce); err != nil {
+			_, _ = sm.podmanExec("rm", "-f", containerName)
+			return nil, fmt.Errorf("the task network relay could not start: %w", err)
+		}
+	}
+
+	startOut, err := sm.podmanExec(append(sandboxruntime.RuntimeFlagsForExistingContainer(proxySocket), "start", containerName)...)
 	if err != nil {
 		_, _ = sm.podmanExec("rm", "-f", containerName)
 		return nil, fmt.Errorf("start container: %w (%s)", err, startOut)
@@ -248,7 +266,7 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 
 	// The bridge needs the bound most: its child (an LSP server) inherits the pipes carrying the
 	// connection, so a dead bridge with a live server is a Wait that never returns.
-	agentCmd := podmanCommand(append(sandboxruntime.RuntimeFlagsForExistingContainer(),
+	agentCmd := podmanCommand(append(sandboxruntime.RuntimeFlagsForExistingContainer(""),
 		"exec", "-i", "-w", mountPath, containerName,
 		"/sandbox-bridge")...)
 
@@ -273,6 +291,10 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	}
 
 	sm.active[taskID] = containerName
+	if sm.netRunID == nil {
+		sm.netRunID = map[string]int64{}
+	}
+	sm.netRunID[taskID] = time.Now().UnixNano() // must differ per run: the sampler keys its flow history on it
 	if sm.capsMB == nil {
 		sm.capsMB = map[string]int64{}
 	}
@@ -293,9 +315,19 @@ func (sm *SandboxManager) cleanupStaleContainers() {
 }
 
 // createContainerArgs is the task sandbox's head of the create: the shared gVisor posture, plus
-// the one task-only flag.
-func createContainerArgs(containerName, mountPath string) []string {
-	return append(sandboxruntime.GVisorCreateArgs(containerName), "--workdir", mountPath)
+// the one task-only flag. runscPath is the runtime decision this manager was built with; a
+// networked task also carries its relay socket (empty for an isolated container).
+func createContainerArgs(containerName, mountPath, runscPath, proxySocket string) []string {
+	return append(sandboxruntime.GVisorCreateArgs(containerName, runscPath, proxySocket), "--workdir", mountPath)
+}
+
+// relaySocketFor names the container's proxy socket: the relay lane for a networked task, no
+// socket (and no relay) for an isolated one.
+func relaySocketFor(opts SandboxOpts, containerName string) string {
+	if opts.NetworkIsolation {
+		return ""
+	}
+	return relaySocketPath(containerName)
 }
 
 // gitPointerMountArgs pins a task worktree's git pointer and that of every submodule the task was given, and

@@ -36,7 +36,7 @@ func stageBuildProject(t *testing.T, files map[string]string, contextRoot string
 	t.Helper()
 	repo := testRepo(t, files)
 	useScratchRoot(t)
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	project := &types.Project{
 		ID:                    "builde2e",
 		Name:                  "builde2e",
@@ -156,7 +156,7 @@ func TestBuildRemovesItsContainerAndScratchOnEveryExit(t *testing.T) {
 			defer SetScratchRoot(previous)
 
 			repo := testRepo(t, tc.files)
-			sm := NewSandboxManager(bootWithBridge(t))
+			sm := newSandboxForTest(t)
 			project := &types.Project{
 				ID: "buildexit", Name: "buildexit", Path: repo, SandboxEnabled: true,
 				SandboxDockerfilePath: filepath.Join(repo, "Dockerfile"),
@@ -265,7 +265,7 @@ func TestLoadedImageCarriesWhatTheRunStepWrote(t *testing.T) {
 // project's safety: refuse first, retag second, retire the old image last.
 func TestLoadRefusalLeavesTheProjectTheImageItHad(t *testing.T) {
 	requireHostImage(t, "docker.io/library/alpine:3.20")
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	useScratchRoot(t)
 	scratch, err := newBuildScratch("loadrefuse", "loadrefuse")
 	if err != nil {
@@ -340,7 +340,7 @@ func TestLoadRetiresThePreviousImageOnlyAfterTheNewOneIsAccepted(t *testing.T) {
 		{"a rebuild that lands on the same id", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sm := NewSandboxManager(bootWithBridge(t))
+			sm := newSandboxForTest(t)
 			useScratchRoot(t)
 			scratch, err := newBuildScratch("loadok", "loadok")
 			if err != nil {

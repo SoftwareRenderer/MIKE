@@ -23,6 +23,7 @@
     import MountsSection from './SandboxConfigModal/MountsSection.svelte';
     import NetworkRow from './SandboxConfigModal/NetworkRow.svelte';
     import PortsSection from './SandboxConfigModal/PortsSection.svelte';
+    import AllowListSection from './SandboxConfigModal/AllowListSection.svelte';
 
     let { project, inProgressCount: initialInProgressCount, onClose, onSaved }: {
         project: Project;
@@ -138,6 +139,7 @@
                 <!-- Forwarding exists only while the container can be reached at all. -->
                 {#if !draft.networkIsolation}
                     <PortsSection {draft} locked={isLocked} />
+                    <AllowListSection {draft} locked={isLocked} />
                 {/if}
 
                 <MountsSection {draft} locked={isLocked} onBrowse={() => showDirectoryPicker = true} />

@@ -27,6 +27,8 @@ export interface SandboxDraft {
     buildContext: string;
     imageSource: ImageSource;
     forwardPorts: PortForward[];
+    networkAllowlist: string[];
+    networkEnforce: boolean;
     mounts: SandboxMount[];
     envs: SandboxEnv[];
     capabilities: string[];
@@ -50,6 +52,8 @@ export function draftFromProject(project: Project): SandboxDraft {
         buildContext: project.sandbox_build_context ?? '',
         imageSource: dockerfilePath ? 'dockerfile' : 'image',
         forwardPorts: project.forward_ports ?? [],
+        networkAllowlist: project.sandbox_network_allowlist ?? [],
+        networkEnforce: project.sandbox_network_enforce ?? false,
         mounts: project.sandbox_mounts ?? [],
         envs: project.sandbox_envs ?? [],
         capabilities: project.sandbox_capabilities ?? [],
@@ -83,7 +87,9 @@ function envsChanged(stored: SandboxEnv[], draft: SandboxEnv[]): boolean {
         draft.some((e, i) => e.key !== stored[i]?.key || e.value !== stored[i]?.value);
 }
 
-function capabilitiesChanged(stored: string[], draft: string[]): boolean {
+// stringListsChanged compares two string lists by position: the capabilities row and the allow-list
+// row both ask with it.
+function stringListsChanged(stored: string[], draft: string[]): boolean {
     return draft.length !== stored.length || draft.some((c, i) => c !== stored[i]);
 }
 
@@ -157,13 +163,19 @@ export function projectChanges(project: Project, draft: SandboxDraft): SandboxCh
     if (portsChanged(project.forward_ports ?? [], draft.forwardPorts)) {
         changes.sandbox_forward_ports = draft.forwardPorts;
     }
+    if (stringListsChanged(project.sandbox_network_allowlist ?? [], draft.networkAllowlist)) {
+        changes.sandbox_network_allowlist = draft.networkAllowlist;
+    }
+    if (draft.networkEnforce !== (project.sandbox_network_enforce ?? false)) {
+        changes.sandbox_network_enforce = draft.networkEnforce;
+    }
     if (mountsChanged(project.sandbox_mounts ?? [], draft.mounts)) {
         changes.sandbox_mounts = draft.mounts;
     }
     if (envsChanged(project.sandbox_envs ?? [], draft.envs)) {
         changes.sandbox_envs = draft.envs;
     }
-    if (capabilitiesChanged(project.sandbox_capabilities ?? [], draft.capabilities)) {
+    if (stringListsChanged(project.sandbox_capabilities ?? [], draft.capabilities)) {
         changes.sandbox_capabilities = draft.capabilities;
     }
 

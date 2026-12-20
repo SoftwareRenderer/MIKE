@@ -119,7 +119,7 @@ func TestBuildExtensionCreateArgs_SelfGrantedWorkspaceWriteIsRefused(t *testing.
 			SandboxConfig: SandboxConfig{Mounts: []types.SandboxMount{
 				{HostPath: host, ContainerPath: "/borrowed", Mode: "rw"},
 			}}}
-		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-selfgrant", "img:latest", nil,
+		args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-selfgrant", "img:latest", "runsc", nil,
 			sm.MountPolicyForExtension(ext))
 		mounts := mountSpecs(args)
 		if len(mounts) != 1 {
@@ -144,7 +144,7 @@ func TestBuildExtensionCreateArgs_SelfGrantedWorkspaceWriteIsRefused(t *testing.
 		SandboxConfig: SandboxConfig{Mounts: []types.SandboxMount{
 			{HostPath: projectCache, ContainerPath: "/borrowed", Mode: "rw"},
 		}}}
-	if args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-none", "img:latest", nil, nil); len(mountSpecs(args)) != 0 {
+	if args, _ := buildExtensionCreateArgs(ext, "kanban-ext-ext-none", "img:latest", "runsc", nil, nil); len(mountSpecs(args)) != 0 {
 		t.Errorf("a nil policy mounted %v", mountSpecs(args))
 	}
 }

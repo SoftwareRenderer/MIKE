@@ -362,7 +362,7 @@ func TestEnsureImageForProjectUnreadableDockerfile(t *testing.T) {
 // sandbox, from its commit, before anything runs in it — and the second call finds it already there.
 func TestEnsureImageForProjectBuildsProjectImage(t *testing.T) {
 	requireBuilder(t)
-	sm := NewSandboxManager(bootWithBridge(t))
+	sm := newSandboxForTest(t)
 	useScratchRoot(t)
 
 	repo := testRepo(t, map[string]string{

@@ -152,6 +152,7 @@ func TestEveryColumnCanBeGivenToAnOlderDatabase(t *testing.T) {
 	fillsNULL := map[string]bool{
 		"projects.origin_branch": true, "projects.sandbox_image": true,
 		"projects.sandbox_dockerfile_path": true, "projects.sandbox_forward_ports": true,
+		"projects.sandbox_network_allowlist": true, "projects.sandbox_network_enforce": true,
 		"projects.sandbox_mounts": true, "projects.sandbox_envs": true,
 		"projects.sandbox_capabilities": true, "projects.mcp_server_ids": true,
 		"projects.sandbox_build_context":   true,

@@ -75,6 +75,5 @@
 
 
 <style>
-    @import '$lib/styles/sandbox-settings.css';
     @import '$lib/styles/sandbox-config.css';
 </style>

@@ -58,7 +58,7 @@ func (r *Runtime) ProbeSandbox(ctx context.Context, image string) error {
 		}
 	}()
 
-	createArgs := append(GVisorCreateArgs(name), "--network", "none", image, probeCommand)
+	createArgs := append(GVisorCreateArgs(name, r.RunscPath(), ""), "--network", "none", image, probeCommand)
 	out, err := r.PodmanExecContext(ctx, createArgs...)
 	if err != nil {
 		if imgErr := ImageAvailabilityError(image, out); imgErr != nil {
@@ -107,8 +107,8 @@ func clip(s string, max int) string {
 	return s[:max] + "…"
 }
 
-// RunscVersion returns the installed runsc release, such as "release-20261109.0". It returns "" when no
-// runsc on PATH answers `--version`, or answers without a version line.
+// RunscVersion returns the installed runsc release, such as "release-20261109.0". It returns "" when the
+// runsc binary this process drives does not answer `--version`, or answers without a version line.
 //
 // It reports presence only. runsc prints its version even when its gvisor-bin/ sidecars are missing.
 // Runtime.ProbeSandbox() answers whether a container runs.
@@ -120,13 +120,9 @@ func (r *Runtime) RunscVersion() string {
 	return version
 }
 
-// probeRunscVersion runs `runsc --version` once. The error names the failure that left no answer: no
-// binary on PATH, or a binary that did not print. GVisorAvailable logs it.
-func probeRunscVersion() (string, error) {
-	runscPath, err := exec.LookPath("runsc")
-	if err != nil {
-		return "", fmt.Errorf("runsc not found in PATH: %w", err)
-	}
+// probeRunscVersionAt runs `<path> --version`. The error names the binary that left no answer, so a
+// stale install is refused by name and not by a guess. GVisorAvailable logs it.
+func probeRunscVersionAt(runscPath string) (string, error) {
 	runscCmd := exec.Command(runscPath, "--version")
 	// Not PodmanCommand: that constructor pins the binary to podman, and this probe must run runsc
 	// (a host with podman but no runsc is the exact case being detected). The environment is the same
@@ -135,7 +131,7 @@ func probeRunscVersion() (string, error) {
 	subproc.Bind(runscCmd, PodmanEnv(), PodmanWaitDelay)
 	out, err := runscCmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("runsc version check failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("runsc %q did not answer --version: %w (%s)", runscPath, err, strings.TrimSpace(string(out)))
 	}
 	return parseRunscVersion(string(out)), nil
 }
@@ -182,7 +178,7 @@ func (r *Runtime) GVisorAvailable(logTag string) bool {
 		logging.For(logging.Runtime).Warnf("gVisor is not usable (probe %s): %v", logTag, err)
 		return false
 	}
-	logging.For(logging.Runtime).Infof("runsc version (probe %s): %s", logTag, version)
+	logging.For(logging.Runtime).Infof("runsc %s at %s (probe %s)", version, r.RunscPath(), logTag)
 	if _, err := exec.LookPath("podman"); err != nil {
 		logging.For(logging.Runtime).Infof("podman not found in PATH (probe %s): %v", logTag, err)
 		return false

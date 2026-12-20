@@ -46,6 +46,44 @@ func NewSandboxMemoryStats(usage sandboxruntime.MemoryUsageMB) *SandboxMemorySta
 	}
 }
 
+// SandboxNetworkFlow is one TCP connection of a task's sandbox container, named from the guest's side.
+type SandboxNetworkFlow struct {
+	State  string `json:"state"`  // "established", "listen", ...
+	Local  string `json:"local"`  // host:port of the relay socket
+	Remote string `json:"remote"` // host:port of the peer
+	// Host is the name the container's own resolver answered this address with — display only,
+	// empty when no DNS exchange was seen (a literal address, or encrypted DNS). Matching and
+	// verdicts live on the address, never here.
+	Host    string `json:"host,omitempty"`
+	RxBytes uint64 `json:"rx_bytes"`
+	TxBytes uint64 `json:"tx_bytes"`
+}
+
+// SandboxNetworkBlocked is one destination the container's supervisor refused, folded to its newest
+// attempt.
+type SandboxNetworkBlocked struct {
+	Dest  string `json:"dest"` // "1.2.3.4:80"
+	Host  string `json:"host,omitempty"`
+	Time  int64  `json:"ts"`
+	Count int    `json:"count"`
+}
+
+// SandboxNetworkStats reports a task's live sandbox network. The manager's snapshot fills Running, RunID
+// and Flows; the stats sampler fills Closed, RxTotal and TxTotal, which need the run's history and so
+// cannot come from one read of the host's socket table. RunID changes with each container run and is how
+// the sampler knows to zero that history.
+type SandboxNetworkStats struct {
+	Running bool                 `json:"running"`
+	RunID   int64                `json:"run_id,omitzero"`
+	Flows   []SandboxNetworkFlow `json:"flows,omitempty"`
+	Closed  []SandboxNetworkFlow `json:"closed,omitempty"`
+	// Blocked names what the project's allow-list refused this run. It is filled only for an
+	// enforced container, and the sampler keeps it across ticks.
+	Blocked []SandboxNetworkBlocked `json:"blocked,omitempty"`
+	RxTotal uint64                  `json:"rx_total"`
+	TxTotal uint64                  `json:"tx_total"`
+}
+
 // LSPSandboxMemory is the editor footer's view of the container holding a language server: the cgroup
 // numbers while it lives, and how it ended once it has. The second half cannot come from the cgroup, which
 // goes away with the container (docs/sandbox-runtime.md), and LimitMB is then the configured limit — the

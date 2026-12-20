@@ -43,13 +43,14 @@ func (s *Store) CreateProject(p *types.Project) error {
 		}
 	}
 	mcpIDsJSON := marshalColumnJSON(p.MCPServerIDs)
+	allowlistJSON := marshalColumnJSON(p.SandboxNetworkAllowlist)
 	assistedBy := 0
 	if p.AssistedByEnabled() {
 		assistedBy = 1 // the trailer is stored only where a person asked for it
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Path, ptrStr(p.OriginBranch), B2I(p.SandboxEnabled), B2I(p.SandboxNetworkIsolation), ptrStr(p.SandboxImage), ptrStr(p.SandboxDockerfilePath), ptrStr(p.SandboxBuildContext), p.SandboxMemoryLimit, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, assistedBy, ptrStr(p.CommitAssistedByLine), mcpIDsJSON, ptrStr(p.GitAuthorName), ptrStr(p.GitAuthorEmail), B2I(p.Cloned), B2I(p.Initialized), B2I(p.PushInsteadOfMerge), B2I(p.GithubDraftPR), "", p.CreatedAt.Format(time.RFC3339), p.UpdatedAt.Format(time.RFC3339),
+		`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.Path, ptrStr(p.OriginBranch), B2I(p.SandboxEnabled), B2I(p.SandboxNetworkIsolation), ptrStr(p.SandboxImage), ptrStr(p.SandboxDockerfilePath), ptrStr(p.SandboxBuildContext), p.SandboxMemoryLimit, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, allowlistJSON, B2I(p.SandboxNetworkEnforce), assistedBy, ptrStr(p.CommitAssistedByLine), mcpIDsJSON, ptrStr(p.GitAuthorName), ptrStr(p.GitAuthorEmail), B2I(p.Cloned), B2I(p.Initialized), B2I(p.PushInsteadOfMerge), B2I(p.GithubDraftPR), "", p.CreatedAt.Format(time.RFC3339), p.UpdatedAt.Format(time.RFC3339),
 	)
 	return err
 }
@@ -57,21 +58,22 @@ func (s *Store) CreateProject(p *types.Project) error {
 // projectColumns lists the projects table columns in the exact order scanProject
 // reads them. The two must stay in step: a SELECT built from anything else scans
 // wrong values without failing.
-const projectColumns = `id, name, path, origin_branch, sandbox_enabled, sandbox_network_isolation, sandbox_image, sandbox_dockerfile_path, sandbox_build_context, sandbox_memory_limit, sandbox_forward_ports, sandbox_mounts, sandbox_envs, sandbox_capabilities, commit_assisted_by, commit_assisted_by_line, mcp_server_ids, git_author_name, git_author_email, cloned, initialized, push_instead_of_merge, github_draft_pr, github_token, created_at, updated_at`
+const projectColumns = `id, name, path, origin_branch, sandbox_enabled, sandbox_network_isolation, sandbox_image, sandbox_dockerfile_path, sandbox_build_context, sandbox_memory_limit, sandbox_forward_ports, sandbox_mounts, sandbox_envs, sandbox_capabilities, sandbox_network_allowlist, sandbox_network_enforce, commit_assisted_by, commit_assisted_by_line, mcp_server_ids, git_author_name, git_author_email, cloned, initialized, push_instead_of_merge, github_draft_pr, github_token, created_at, updated_at`
 
 // scanProject reads one project row from either a *sql.Row or an *sql.Rows cursor
 // and applies the column conventions (NULL-able text columns collapse to "",
 // 0/1 integers to bools, JSON columns unmarshal best-effort).
 func scanProject(s scanner, p *types.Project) error {
-	var originBranch, sandboxImage, sandboxDockerfilePath, buildContext, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, mcpIDsJSON, gitAuthorName, gitAuthorEmail, commitAssistedByLine, githubToken sql.NullString
-	var sandboxEnabled, sandboxNetworkIsolation, commitAssistedBy, cloned, initialized, pushInsteadOfMerge, githubDraftPR int
+	var originBranch, sandboxImage, sandboxDockerfilePath, buildContext, forwardPortsJSON, mountsJSON, envsJSON, capsJSON, allowlistJSON, mcpIDsJSON, gitAuthorName, gitAuthorEmail, commitAssistedByLine, githubToken sql.NullString
+	var sandboxEnabled, sandboxNetworkIsolation, sandboxNetworkEnforce, commitAssistedBy, cloned, initialized, pushInsteadOfMerge, githubDraftPR int
 	var createdAt, updatedAt string
-	if err := s.Scan(&p.ID, &p.Name, &p.Path, &originBranch, &sandboxEnabled, &sandboxNetworkIsolation, &sandboxImage, &sandboxDockerfilePath, &buildContext, &p.SandboxMemoryLimit, &forwardPortsJSON, &mountsJSON, &envsJSON, &capsJSON, &commitAssistedBy, &commitAssistedByLine, &mcpIDsJSON, &gitAuthorName, &gitAuthorEmail, &cloned, &initialized, &pushInsteadOfMerge, &githubDraftPR, &githubToken, &createdAt, &updatedAt); err != nil {
+	if err := s.Scan(&p.ID, &p.Name, &p.Path, &originBranch, &sandboxEnabled, &sandboxNetworkIsolation, &sandboxImage, &sandboxDockerfilePath, &buildContext, &p.SandboxMemoryLimit, &forwardPortsJSON, &mountsJSON, &envsJSON, &capsJSON, &allowlistJSON, &sandboxNetworkEnforce, &commitAssistedBy, &commitAssistedByLine, &mcpIDsJSON, &gitAuthorName, &gitAuthorEmail, &cloned, &initialized, &pushInsteadOfMerge, &githubDraftPR, &githubToken, &createdAt, &updatedAt); err != nil {
 		return err
 	}
 	p.OriginBranch = originBranch.String
 	p.SandboxEnabled = I2B(sandboxEnabled)
 	p.SandboxNetworkIsolation = I2B(sandboxNetworkIsolation)
+	p.SandboxNetworkEnforce = I2B(sandboxNetworkEnforce)
 	p.Cloned = I2B(cloned)
 	p.Initialized = I2B(initialized)
 	p.PushInsteadOfMerge = I2B(pushInsteadOfMerge)
@@ -90,6 +92,7 @@ func scanProject(s scanner, p *types.Project) error {
 	scanJSONColumn(mountsJSON, &p.SandboxMounts)
 	scanJSONColumn(envsJSON, &p.SandboxEnvs)
 	scanJSONColumn(capsJSON, &p.SandboxCapabilities)
+	scanJSONColumn(allowlistJSON, &p.SandboxNetworkAllowlist)
 	scanJSONColumn(mcpIDsJSON, &p.MCPServerIDs)
 	p.CreatedAt = scanTime(createdAt)
 	p.UpdatedAt = scanTime(updatedAt)
@@ -207,6 +210,18 @@ func (s *Store) UpdateProjectSandboxMemoryLimit(id string, limit int) error {
 // UpdateProjectSandboxForwardPorts updates the sandbox_forward_ports for a project.
 func (s *Store) UpdateProjectSandboxForwardPorts(id string, ports []types.PortForward) error {
 	return s.updateProjectColumn(id, "sandbox_forward_ports", marshalColumnJSON(ports))
+}
+
+// UpdateProjectSandboxNetworkAllowlist updates the sandbox_network_allowlist for a project. The
+// caller stores the normalized list; nil or empty means the container's network is unrestricted.
+func (s *Store) UpdateProjectSandboxNetworkAllowlist(id string, rules []types.SandboxNetworkRule) error {
+	return s.updateProjectColumn(id, "sandbox_network_allowlist", marshalColumnJSON(rules))
+}
+
+// UpdateProjectSandboxNetworkEnforce updates the sandbox_network_enforce switch: whether the stored
+// list decides what the container may reach, or only observes it.
+func (s *Store) UpdateProjectSandboxNetworkEnforce(id string, enforce bool) error {
+	return s.updateProjectColumn(id, "sandbox_network_enforce", B2I(enforce))
 }
 
 // UpdateProjectSandboxMounts updates the sandbox_mounts for a project.

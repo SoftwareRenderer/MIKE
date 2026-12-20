@@ -98,6 +98,9 @@ func (asm *AppStreamManager) subscribeTask(conn *websocket.Conn, projectID, task
 	if statsFrame := asm.latestSandboxStatsFrame(projectID, taskID); statsFrame != nil {
 		buf = append(buf, *statsFrame)
 	}
+	if netFrame := asm.latestSandboxNetworkStatsFrame(projectID, taskID); netFrame != nil {
+		buf = append(buf, *netFrame)
+	}
 	if refused := client.out.pushReplay(buf); refused > 0 {
 		logging.For(logging.Stream).With(logging.TaskID, taskID).With(logging.ProjectID, projectID).
 			Warnf("replay trimmed to the connection's budget: %d frame(s) not sent", refused)

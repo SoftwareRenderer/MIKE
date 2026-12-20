@@ -1,7 +1,9 @@
 // Command sandboxprobe answers one question about this host: can it run a gVisor container?
 //
 // An installed runsc is not the answer, so this starts one throwaway container with the product's own create
-// arguments and reports what came back. It touches nothing else and reads no MIKE_* variable; the image is a flag.
+// arguments and reports what came back. It touches nothing else and reads no MIKE_* variable; the image
+// and the runsc binary are flags. The report names the binary the probe container ran on — podman's own
+// `--runtime runsc` lookup has picked a stale install on a real host, so "which runsc" is part of the answer.
 //
 // With --build it asks the next question — can such a container build an image? — and runs the ladder in
 // pkg/sandboxruntime, reporting every stage because a failed stage answers a different question than a passed one.
@@ -19,9 +21,15 @@ import (
 )
 
 type verdict struct {
-	Usable bool   `json:"usable"`
-	Image  string `json:"image"`
-	Reason string `json:"reason,omitempty"`
+	Usable       bool   `json:"usable"`
+	Image        string `json:"image"`
+	Reason       string `json:"reason,omitempty"`
+	RunscPath    string `json:"runsc_path,omitempty"`
+	RunscVersion string `json:"runsc_version,omitempty"`
+	// NetworkProxy answers whether the probed runsc accepts the relay attach flag; NetworkProxyDetail
+	// carries the measured finding to report.
+	NetworkProxy       bool   `json:"network_proxy"`
+	NetworkProxyDetail string `json:"network_proxy_detail,omitempty"`
 }
 
 // buildVerdict is the ladder's answer plus every stage's, so --json keeps the detail the human
@@ -38,6 +46,7 @@ type buildVerdict struct {
 func main() {
 	image := flag.String("image", sandbox.BaseImage, "image to start the throwaway container from")
 	builder := flag.String("builder", sandboxruntime.BuilderImageDefault, "with --build: the image that carries buildah")
+	runsc := flag.String("runsc", "", "runsc binary the probe container runs on (default: PATH search)")
 	jsonOut := flag.Bool("json", false, "answer as JSON instead of one line")
 	build := flag.Bool("build", false, "ask whether a gVisor container can build an image")
 	flag.Parse()
@@ -52,7 +61,7 @@ func main() {
 	defer cancel()
 
 	if *build {
-		os.Exit(runBuildProbe(ctx, *builder, *jsonOut))
+		os.Exit(runBuildProbe(ctx, *builder, *runsc, *jsonOut))
 	}
 
 	if err := sandboxruntime.ValidateImageRef(*image); err != nil {
@@ -60,8 +69,16 @@ func main() {
 		os.Exit(2)
 	}
 
-	err := sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{}).ProbeSandbox(ctx, *image)
-	v := verdict{Usable: err == nil, Image: *image}
+	rt := sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{RunscPath: *runsc})
+	err := rt.ProbeSandbox(ctx, *image)
+	v := verdict{
+		Usable:             err == nil,
+		Image:              *image,
+		RunscPath:          rt.RunscPath(),
+		RunscVersion:       rt.RunscVersion(),
+		NetworkProxy:       rt.NetworkProxySupported(),
+		NetworkProxyDetail: rt.NetworkProxyDetail(),
+	}
 	if err != nil {
 		v.Reason = err.Error()
 	}
@@ -76,6 +93,9 @@ func main() {
 	} else {
 		fmt.Printf("sandbox: NOT SUPPORTED in this environment — %s\n", v.Reason)
 	}
+	if v.RunscVersion != "" || v.RunscPath != "" {
+		fmt.Printf("  runsc %s at %s; network relay: %s\n", v.RunscVersion, v.RunscPath, v.NetworkProxyDetail)
+	}
 	if !v.Usable {
 		os.Exit(1)
 	}
@@ -83,13 +103,13 @@ func main() {
 
 // runBuildProbe prints one line per stage and returns the exit code: 0 only when a build step ran
 // inside the guest, because that is the capability the ladder exists to measure.
-func runBuildProbe(ctx context.Context, builder string, jsonOut bool) int {
+func runBuildProbe(ctx context.Context, builder, runsc string, jsonOut bool) int {
 	if err := sandboxruntime.ValidateImageRef(builder); err != nil {
 		fmt.Fprintf(os.Stderr, "sandboxprobe: %v\n", err)
 		return 2
 	}
 
-	rt := sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{})
+	rt := sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{RunscPath: runsc})
 
 	// Each stage removes its own container, but a deferred call cannot run if this command is killed. So
 	// this command sweeps its own family first and leaves running containers alone: a second probe must

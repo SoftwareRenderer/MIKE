@@ -171,10 +171,26 @@ func ValidateCapability(cap string) error {
 }
 
 // GVisorCreateArgs is the arguments every `podman create` MIKE builds begins with; callers append their differences.
-func GVisorCreateArgs(containerName string) []string {
-	return []string{
+// runscPath is the runtime binary as resolved once at startup (Runtime.RunscPath) — the only value
+// `--runtime` takes in production, because podman's own name lookup can land on a different, older
+// binary than the one this process probed. An empty runscPath keeps the bare name for a caller that has
+// no startup decision to carry (a test building the preface directly).
+// proxySocket is the per-container netrelay socket: when set, the sandbox's primary network interface
+// attaches to that SEQPACKET socket and the relay is the container's only network path — a task
+// container starts nowhere without it (docs/sandbox-runtime.md). Empty keeps the plain pasta lane
+// (builds and probes), which carries no relay.
+func GVisorCreateArgs(containerName, runscPath, proxySocket string) []string {
+	if runscPath == "" {
+		runscPath = "runsc"
+	}
+	args := []string{
 		"--runtime-flag=overlay2=root:self",
 		"--runtime-flag=ignore-cgroups",
+	}
+	if proxySocket != "" {
+		args = append(args, "--runtime-flag=network-proxy-path="+proxySocket)
+	}
+	return append(args,
 		"create",
 		"--pull", "never",
 		// A `VOLUME` line makes podman create an anonymous volume per container and `rm -f` leaves it behind.
@@ -182,12 +198,12 @@ func GVisorCreateArgs(containerName string) []string {
 		// binds, which `ignore` leaves alone.
 		"--image-volume", "ignore",
 		"--name", containerName,
-		"--runtime", "runsc",
+		"--runtime", runscPath,
 		"--security-opt", "label=disable",
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
 		"--entrypoint", "",
-	}
+	)
 }
 
 // GVisorIsolationForCaps reports whether a `podman create` argument list isolates the container the way
@@ -195,7 +211,7 @@ func GVisorCreateArgs(containerName string) []string {
 // Anywhere else `--cap-add` is a privilege on the host kernel, so a caller that fails this check must not
 // add one.
 func GVisorIsolationForCaps(args []string) error {
-	if !hasArgPair(args, "--runtime", "runsc") {
+	if !hasArgWhere(args, "--runtime", isRunscRuntime) {
 		return errors.New("capabilities may only be granted to a gVisor (runsc) container; this command line does not select that runtime")
 	}
 	if !hasArgPair(args, "--cap-drop", "ALL") {
@@ -221,10 +237,26 @@ func AppendCapabilities(args []string, caps []string) ([]string, error) {
 	return args, nil
 }
 
+// isRunscRuntime accepts the value a `--runtime` pair may carry: the bare name podman looks up, or an
+// absolute path to a binary named runsc — the path form is how MIKE pins the runtime it probed, because
+// podman's name lookup has landed on a stale install elsewhere on the host. An absolute path is required
+// so a relative "./runsc" cannot depend on the working directory podman happens to run in.
+func isRunscRuntime(value string) bool {
+	if value == "runsc" {
+		return true
+	}
+	return filepath.IsAbs(value) && path.Base(value) == "runsc"
+}
+
 // hasArgPair reports whether flag appears immediately followed by value.
 func hasArgPair(args []string, flag, value string) bool {
+	return hasArgWhere(args, flag, func(v string) bool { return v == value })
+}
+
+// hasArgWhere reports whether flag appears immediately followed by a value ok accepts.
+func hasArgWhere(args []string, flag string, ok func(string) bool) bool {
 	for i := 0; i+1 < len(args); i++ {
-		if args[i] == flag && args[i+1] == value {
+		if args[i] == flag && ok(args[i+1]) {
 			return true
 		}
 	}

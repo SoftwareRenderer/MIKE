@@ -278,8 +278,8 @@ func buildProbeTempHost() (string, error) {
 // No port, no inherited environment, no device — a stage that needed one of those would be measuring a
 // container the product cannot make, since a build container is created by the same preface with the project's
 // own configuration.
-func buildProbeCreateArgs(name, image string, st buildProbeStage, tempHost string) ([]string, error) {
-	args := GVisorCreateArgs(name)
+func buildProbeCreateArgs(name, image, runscPath string, st buildProbeStage, tempHost string) ([]string, error) {
+	args := GVisorCreateArgs(name, runscPath, "")
 	var err error
 	if len(st.Caps) > 0 {
 		if args, err = AppendCapabilities(args, st.Caps); err != nil {
@@ -440,7 +440,7 @@ func (r *Runtime) probeBuildStage(ctx context.Context, image string, st buildPro
 	}
 	defer os.RemoveAll(tempHost)
 
-	createArgs, err := buildProbeCreateArgs(name, image, st, tempHost)
+	createArgs, err := buildProbeCreateArgs(name, image, r.BuildRunscPath(), st, tempHost)
 	if err != nil {
 		res.Reason = err.Error()
 		return res

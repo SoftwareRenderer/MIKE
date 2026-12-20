@@ -197,12 +197,22 @@ async function setup(): Promise<void> {
     prepareRegistryIndex();
     await killKanbanServer();
 
+    console.log('[global-setup] Building the relay helper...');
+    // A sandboxed networked task starts `mike --netrelay` as the container's relay child. The server
+    // itself is `go run .` (current sources), so the child is a built copy of this same tree, named
+    // by MIKE_NETRELAY_PATH (docs/sandbox-runtime.md). It lives in the test data dir, which teardown removes.
+    const relayHelper = path.join(TEST_DATA_DIR, 'mike-netrelay');
+    const relayBuild = spawnSync('go', ['build', '-o', relayHelper, '.'], { cwd: PROJECT_ROOT, encoding: 'utf8' });
+    if (relayBuild.status !== 0) {
+        throw new Error(`[global-setup] could not build the --netrelay helper: ${relayBuild.stderr || relayBuild.stdout}`);
+    }
+
     console.log('[global-setup] Starting test kanban server...');
     const serverLog = fs.openSync(SERVER_LOG, 'w');
     kanbanServer = spawn('setsid', [KANBAN_BIN, ...KANBAN_RUN_ARGS, '--data-dir', TEST_DATA_DIR], {
         cwd: PROJECT_ROOT,
         // The fixture repos and worktrees live under /tmp, outside the host directory jail.
-        env: { ...process.env, ...NO_UPDATES_ENV, MIKE_LOGIN_RATE_LIMIT: '120', MIKE_WORKTREES_DIR: TEST_WORKTREES, MIKE_REGISTRY_URL: TEST_REGISTRY_URL, DANGER_ZONE: '1', MIKE_ALLOW_ROOT_FS: '1' },
+        env: { ...process.env, ...NO_UPDATES_ENV, MIKE_LOGIN_RATE_LIMIT: '120', MIKE_WORKTREES_DIR: TEST_WORKTREES, MIKE_REGISTRY_URL: TEST_REGISTRY_URL, DANGER_ZONE: '1', MIKE_ALLOW_ROOT_FS: '1', MIKE_NETRELAY_PATH: relayHelper },
         stdio: ['ignore', serverLog, serverLog],
         detached: true,
     });

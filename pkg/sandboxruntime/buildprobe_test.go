@@ -12,7 +12,7 @@ import (
 func TestBuildProbeStageAsksForTheProductPrefaceAndNothingElse(t *testing.T) {
 	st := buildProbeStage{Name: "offline-sys-chroot", Caps: []string{"SYS_CHROOT"}}
 	hostTmp := t.TempDir()
-	args, err := buildProbeCreateArgs("mike-build-probe-1-offline", "quay.io/buildah/stable:latest", st, hostTmp)
+	args, err := buildProbeCreateArgs("mike-build-probe-1-offline", "quay.io/buildah/stable:latest", "runsc", st, hostTmp)
 	if err != nil {
 		t.Fatalf("buildProbeCreateArgs: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestBuildProbeCapabilityGrantRefusesACapabilityThatIsNotAName(t *testing.T)
 	// The one path to a grant checks the shape, so a stage cannot inject arguments through its own
 	// capability list: the refusal comes with the argument list unchanged.
 	st := buildProbeStage{Name: "offline", Caps: []string{"SYS_ADMIN ALL"}}
-	args, err := buildProbeCreateArgs("mike-build-probe-1", "img:1", st, t.TempDir())
+	args, err := buildProbeCreateArgs("mike-build-probe-1", "img:1", "runsc", st, t.TempDir())
 	if err == nil {
 		t.Fatalf("a capability list carrying a space was accepted: %v", args)
 	}

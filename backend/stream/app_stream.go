@@ -100,6 +100,8 @@ type AppStreamManager struct {
 
 	// sandboxStatsProvider supplies the latest known sandbox memory stats for a task.
 	sandboxStatsProvider func(projectID, taskID string) *types.SandboxMemoryStats
+	// sandboxNetProvider supplies the latest known sandbox network stats for a task.
+	sandboxNetProvider func(projectID, taskID string) *types.SandboxNetworkStats
 
 	// storageProbe feeds storageUsageFrame; a nil probe sends nothing.
 	storageProbe func() (fsutil.DiskUsage, bool)
@@ -218,6 +220,35 @@ func (asm *AppStreamManager) latestSandboxStatsFrame(projectID, taskID string) *
 func (asm *AppStreamManager) SetSandboxStatsProvider(fn func(projectID, taskID string) *types.SandboxMemoryStats) {
 	asm.mu.Lock()
 	asm.sandboxStatsProvider = fn
+	asm.mu.Unlock()
+}
+
+// latestSandboxNetworkStatsFrame returns the task_event frame carrying the provider's latest known
+// sandbox network stats for the task, or nil when there is none to send.
+func (asm *AppStreamManager) latestSandboxNetworkStatsFrame(projectID, taskID string) *outboundFrame {
+	asm.mu.RLock()
+	provider := asm.sandboxNetProvider
+	asm.mu.RUnlock()
+	if provider == nil {
+		return nil
+	}
+	stats := provider(projectID, taskID)
+	if stats == nil {
+		return nil
+	}
+	event := types.StreamEvent{Type: types.WSTypeSandboxNetStats, Data: stats}
+	frame := TaskEventPayload(taskID, event)
+	msg, err := json.Marshal(frame)
+	if err != nil {
+		return nil
+	}
+	return &outboundFrame{data: msg, bucket: string(event.Type)}
+}
+
+// SetSandboxNetworkStatsProvider registers the source of the latest known sandbox network stats.
+func (asm *AppStreamManager) SetSandboxNetworkStatsProvider(fn func(projectID, taskID string) *types.SandboxNetworkStats) {
+	asm.mu.Lock()
+	asm.sandboxNetProvider = fn
 	asm.mu.Unlock()
 }
 

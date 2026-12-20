@@ -132,6 +132,13 @@ func longFuncsInFile(t *testing.T, root, rel string, ceiling int) []string {
 			i++
 			continue
 		}
+		// A top-level function may also be legal written on one line, closing brace and all; there
+		// is no column-0 `}` for such a body, and counting past it would read the rest of the file
+		// as its length.
+		if strings.HasSuffix(strings.TrimSpace(lines[i]), "}") {
+			i++
+			continue
+		}
 		end := i
 		for end < len(lines) && lines[end] != "}" {
 			end++

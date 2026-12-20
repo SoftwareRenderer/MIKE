@@ -2,10 +2,12 @@ package server
 
 import (
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"mike/backend/sandbox"
+	"mike/backend/startup"
 	"mike/backend/testutil/sandboxcheck"
 	"mike/backend/types"
 )
@@ -246,7 +248,14 @@ func getTask(t *testing.T, s *Server, projectID string, taskID string) map[strin
 }
 
 func TestTaskOperatingModeRemount(t *testing.T) {
-	s := testServer(t)
+	// The relay child is a mode of the server binary; this test binary has no main flags, so the
+	// relay runs from the built ./mike beside the repo root. Without it the create refuses — the
+	// prerequisite the skip names.
+	relay, err := filepath.Abs(filepath.Join("..", "..", "mike"))
+	if err != nil || fileExecutable(relay) != nil {
+		t.Skipf("no built relay helper at ../../mike — run `make build` first (%v)", err)
+	}
+	s := testServerWith(t, func(c *startup.Config) { c.NetrelayPath = relay })
 	sandboxcheck.Require(t, sandbox.BaseImage)
 	projID := createTestProject(t, s)
 

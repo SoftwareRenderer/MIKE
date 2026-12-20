@@ -494,7 +494,7 @@ func (sm *SandboxManager) runBuildContainer(ctx context.Context, plan *buildPlan
 		emit(line)
 	}
 	err = sm.streamPodman(
-		podmanCommandContext(ctx, append(sandboxruntime.RuntimeFlagsForExistingContainer(), "start", "-a", name)...),
+		podmanCommandContext(ctx, append(sandboxruntime.RuntimeFlagsForExistingContainer(""), "start", "-a", name)...),
 		"build", plan.fromRef, "build", capture)
 	if err != nil {
 		if outputCapped.Load() {
@@ -524,7 +524,7 @@ func (sm *SandboxManager) buildContainerArgs(plan *buildPlan) ([]string, error) 
 	// rather than filled with values that would do nothing.
 	opts := ProjectOpts(project)
 
-	args := sandboxruntime.GVisorCreateArgs(plan.containerName)
+	args := sandboxruntime.GVisorCreateArgs(plan.containerName, sm.rt.BuildRunscPath(), "")
 
 	args, err := sandboxruntime.AppendCapabilities(args, sandboxruntime.BuilderGrant)
 	if err != nil {
@@ -752,7 +752,7 @@ func (sm *SandboxManager) imageLabel(image, label string) (string, error) {
 // stopBuildContainer stops a build container by name. The runtime flags a gVisor container was created
 // with have to be repeated on the stop, exactly as on the start.
 func (sm *SandboxManager) stopBuildContainer(name string) {
-	args := append(sandboxruntime.RuntimeFlagsForExistingContainer(), "stop", "--time", "5", name)
+	args := append(sandboxruntime.RuntimeFlagsForExistingContainer(""), "stop", "--time", "5", name)
 	if _, err := sm.podmanExec(args...); err != nil {
 		logging.For(logging.Sandbox).With(logging.BuildID, name).Warnf("stopping build container %s: %v", name, err)
 	}

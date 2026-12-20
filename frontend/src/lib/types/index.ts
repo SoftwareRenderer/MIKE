@@ -54,6 +54,38 @@ export interface SandboxMemoryStats {
     oom_kills: number;
 }
 
+/** SandboxNetworkFlow is one TCP connection of a task's sandbox container, named from the guest's side: rx is what the guest received. */
+export interface SandboxNetworkFlow {
+    state: string;
+    local: string;
+    remote: string;
+    /** The name the container's own resolver answered this address with — display only, absent
+     *  when no DNS exchange was seen; the address stays shown beside it. */
+    host?: string;
+    rx_bytes: number;
+    tx_bytes: number;
+}
+
+/** SandboxNetworkBlocked is one destination the project's allow-list refused; count folds repeats. */
+export interface SandboxNetworkBlocked {
+    dest: string;
+    host?: string;
+    ts: number;
+    count: number;
+}
+
+/** SandboxNetworkStats is the `sandbox_network_stats` task event: the container's live flows plus the
+ *  closed-flow history of the current run. rx_total and tx_total cover both lists. */
+export interface SandboxNetworkStats {
+    running: boolean;
+    run_id?: number;
+    flows?: SandboxNetworkFlow[];
+    closed?: SandboxNetworkFlow[];
+    blocked?: SandboxNetworkBlocked[];
+    rx_total: number;
+    tx_total: number;
+}
+
 /** LSPSandboxMemory is what /lsp/memory answers about the container holding a language server. Once the
  *  container has ended its cgroup is gone, so `ended`, `oom_killed` and `extension_name` come from the
  *  container record, and `memory_limit_mb` then carries the limit the extension is configured with. */
@@ -96,6 +128,10 @@ export interface Project {
     sandbox_build_context?: string;
     sandbox_memory_limit?: number;
     forward_ports?: PortForward[];
+    /** The destinations the container may reach while the enforce switch is on; entries are stored canonicalized. */
+    sandbox_network_allowlist?: string[];
+    /** The operator's switch: the list judges the container only when true (docs/sandbox-runtime.md). */
+    sandbox_network_enforce?: boolean;
     sandbox_mounts?: SandboxMount[];
     sandbox_envs?: SandboxEnv[];
     sandbox_capabilities?: string[];
@@ -134,6 +170,8 @@ export interface ProjectUpdates {
     sandbox_build_context?: string;
     sandbox_memory_limit?: number;
     sandbox_forward_ports?: PortForward[];
+    sandbox_network_allowlist?: string[];
+    sandbox_network_enforce?: boolean;
     sandbox_mounts?: SandboxMount[];
     sandbox_envs?: SandboxEnv[];
     sandbox_capabilities?: string[];
@@ -204,6 +242,11 @@ export interface Task {
     sandbox_memory_peak_mb?: number;
     /** Processes the OOM killer took from that same container; absent when none were recorded. */
     sandbox_oom_kills?: number;
+    /** The last relayed run's byte totals: what the guest received. The flow ledger is live-only;
+     *  these outlive a server restart. Absent when no relayed run moved a byte. */
+    sandbox_net_rx_total?: number;
+    /** The same run's bytes the guest sent. Same single writer as the rx total. */
+    sandbox_net_tx_total?: number;
     /** The alert dismissed and its numbers; null when nobody dismissed one. */
     memory_alert_ack?: MemoryAlertAckPayload | null;
 }
@@ -640,6 +683,7 @@ export type StreamEventType =
     | 'diff_changed'
     | 'build_progress'
     | 'sandbox_stats'
+    | 'sandbox_network_stats'
     | 'prompt_progress'
     | 'hint'
     | 'advisory';

@@ -138,7 +138,7 @@ func TestLogLevelResolution(t *testing.T) {
 var resolverEnv = []string{
 	EnvPort, EnvListen, EnvDataDir, EnvWorktreesDir, EnvFrontendDist, EnvAllowedHosts,
 	EnvLogLevel, EnvEncryptionKey, EnvRegistryURL, EnvExtMountRoots,
-	EnvAgentPath, EnvSkipSandboxSweep, EnvTrustProxy, EnvLoginRateLimit, EnvAllowRootFS,
+	EnvAgentPath, EnvRunscPath, EnvNetrelayPath, EnvBuildRunscPath, EnvSkipSandboxSweep, EnvTrustProxy, EnvLoginRateLimit, EnvAllowRootFS,
 	EnvDangerZone, EnvGCDryRun, EnvPProf, EnvMemoryBudgetPct, EnvUpdateURL, EnvDisableUpdates,
 	EnvRestrictMCP, EnvRestrictStatReset, EnvTLSCert, EnvTLSKey, EnvBuildOutputLimitMB,
 	EnvFileSizeLimitMB, EnvAllowPairingLogin, envAllowPrivateSubmoduleHosts, EnvProvidersFile,

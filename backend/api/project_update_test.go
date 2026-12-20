@@ -572,3 +572,124 @@ func TestUpdateProjectPushLane(t *testing.T) {
 		}
 	}
 }
+
+// TestProjectWritesValidateAndCanonicalizeNetworkAllowlist: the allow-list is canonicalized where it
+// is accepted and refused entries leave the row untouched, on both the create and the update lane.
+func TestProjectWritesValidateAndCanonicalizeNetworkAllowlist(t *testing.T) {
+	isolation := false
+	seededRules := []types.SandboxNetworkRule{"seed.example.com"}
+
+	cases := []struct {
+		name   string
+		seeded []types.SandboxNetworkRule
+		wantOK int
+		write  func(t *testing.T, rules []types.SandboxNetworkRule) (int, string, []types.SandboxNetworkRule)
+	}{
+		{
+			name:   "create",
+			seeded: nil,
+			wantOK: http.StatusCreated,
+			write: func(t *testing.T, rules []types.SandboxNetworkRule) (int, string, []types.SandboxNetworkRule) {
+				h, _ := testProjectHandler(t)
+				repo := t.TempDir()
+				createBareRepo(t, repo)
+				proj, code, msg := h.createProjectFromRequest(types.CreateProjectRequest{
+					Path:                    repo,
+					Name:                    "net-proj",
+					SandboxEnabled:          true,
+					SandboxNetworkIsolation: &isolation,
+					SandboxNetworkAllowlist: rules,
+				}, folderNotWritten)
+				if proj == nil {
+					return code, msg, nil
+				}
+				return code, msg, proj.SandboxNetworkAllowlist
+			},
+		},
+		{
+			name:   "update",
+			seeded: seededRules,
+			wantOK: http.StatusOK,
+			write: func(t *testing.T, rules []types.SandboxNetworkRule) (int, string, []types.SandboxNetworkRule) {
+				h, projID := testProjectHandler(t)
+				if err := h.store.UpdateProjectSandboxNetworkAllowlist(projID, seededRules); err != nil {
+					t.Fatalf("seed allow-list: %v", err)
+				}
+				mux := http.NewServeMux()
+				mux.HandleFunc("/api/projects/{projectID}", h.HandleByID)
+				body, err := json.Marshal(map[string]any{"sandbox_network_allowlist": rules})
+				if err != nil {
+					t.Fatal(err)
+				}
+				rr := httptest.NewRecorder()
+				mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/api/projects/"+projID, strings.NewReader(string(body))))
+				p, err := h.store.Project(projID)
+				if err != nil {
+					t.Fatalf("read the row back: %v", err)
+				}
+				return rr.Code, rr.Body.String(), p.SandboxNetworkAllowlist
+			},
+		},
+	}
+
+	values := []struct {
+		name string
+		send []types.SandboxNetworkRule
+		// want is nil for a value the validator must refuse.
+		want []types.SandboxNetworkRule
+	}{
+		{"a hostname folds to lowercase", []types.SandboxNetworkRule{"Example.COM"}, []types.SandboxNetworkRule{"example.com"}},
+		{"a leftmost wildcard is kept", []types.SandboxNetworkRule{"*.CDN.example.com:443"}, []types.SandboxNetworkRule{"*.cdn.example.com:443"}},
+		{"a network is stored masked", []types.SandboxNetworkRule{"192.168.5.9/16"}, []types.SandboxNetworkRule{"192.168.0.0/16"}},
+		{"duplicates fold", []types.SandboxNetworkRule{"a.com", "A.COM", " "}, []types.SandboxNetworkRule{"a.com"}},
+		{"a blank entry names nothing", []types.SandboxNetworkRule{""}, []types.SandboxNetworkRule{}},
+		{"the loopback is refused", []types.SandboxNetworkRule{"127.0.0.1"}, nil},
+		{"pasta's own gateway is refused", []types.SandboxNetworkRule{"10.0.2.2"}, nil},
+		{"the whole internet is refused", []types.SandboxNetworkRule{"*"}, nil},
+		{"a network swallowing the gateway is refused", []types.SandboxNetworkRule{"10.0.0.0/8"}, nil},
+	}
+
+	for _, tc := range cases {
+		for _, v := range values {
+			t.Run(tc.name+"/"+v.name, func(t *testing.T) {
+				code, msg, stored := tc.write(t, v.send)
+				shown := func(rules []types.SandboxNetworkRule) string { return fmt.Sprintf("%v", rules) }
+				if v.want == nil {
+					if code != http.StatusBadRequest {
+						t.Fatalf("%s: status = %d (%s), want 400", v.name, code, msg)
+					}
+					if shown(stored) != shown(tc.seeded) {
+						t.Errorf("a refused %s wrote %v, want the row left as %v", v.name, stored, tc.seeded)
+					}
+					return
+				}
+				if code != tc.wantOK {
+					t.Fatalf("%s: status = %d (%s), want %d", v.name, code, msg, tc.wantOK)
+				}
+				if shown(stored) != shown(v.want) {
+					t.Errorf("stored allow-list = %s, want %s", shown(stored), shown(v.want))
+				}
+			})
+		}
+	}
+
+	// The update lane's other half: a body without the key leaves the stored list alone.
+	h, projID := testProjectHandler(t)
+	if err := h.store.UpdateProjectSandboxNetworkAllowlist(projID, seededRules); err != nil {
+		t.Fatalf("seed allow-list: %v", err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/projects/{projectID}", h.HandleByID)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/api/projects/"+projID, strings.NewReader(`{"name":"renamed"}`)))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("unrelated PUT: status = %d, want 200", rr.Code)
+	}
+	p, err := h.store.Project(projID)
+	if err != nil {
+		t.Fatalf("read the row back: %v", err)
+	}
+	if len(p.SandboxNetworkAllowlist) != 1 || p.SandboxNetworkAllowlist[0] != "seed.example.com" {
+		t.Errorf("allow-list = %v after an unrelated PUT, want the seed untouched", p.SandboxNetworkAllowlist)
+	}
+}

@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS projects (
     sandbox_mounts           TEXT DEFAULT NULL,
     sandbox_envs             TEXT DEFAULT NULL,
     sandbox_capabilities     TEXT DEFAULT NULL,
+    sandbox_network_allowlist TEXT DEFAULT NULL,
+    sandbox_network_enforce  INTEGER NOT NULL DEFAULT 0,
     commit_assisted_by       INTEGER NOT NULL DEFAULT 0,
     commit_assisted_by_line  TEXT DEFAULT NULL,
     mcp_server_ids           TEXT DEFAULT NULL,
@@ -80,6 +82,10 @@ CREATE TABLE IF NOT EXISTS tasks (
     -- written only by RecordTaskSandboxMemory.
     sandbox_memory_peak_mb       INTEGER NOT NULL DEFAULT 0,
     sandbox_oom_kills            INTEGER NOT NULL DEFAULT 0,
+    -- The last relayed run's byte totals. The flow ledger itself is best-effort live; these two
+    -- numbers are what outlive a server restart, written only by RecordTaskSandboxNetTotals.
+    sandbox_net_rx_total         INTEGER NOT NULL DEFAULT 0,
+    sandbox_net_tx_total         INTEGER NOT NULL DEFAULT 0,
     -- Set by the memory supervisor when it pauses a task; cleared by any user action.
     memory_supervisor_paused     INTEGER NOT NULL DEFAULT 0,
     -- The flag carries "nobody dismissed anything": {peak 0, 2 kills, no limit} is a real dismissal.

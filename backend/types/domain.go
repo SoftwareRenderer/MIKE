@@ -56,6 +56,11 @@ type Task struct {
 	SandboxMemoryPeakMB int64 `json:"sandbox_memory_peak_mb,omitzero"`
 	// Processes the OOM killer took from that same container. Same single writer.
 	SandboxOOMKills int64 `json:"sandbox_oom_kills,omitzero"`
+	// The last relayed run's totals in bytes: what the guest received and sent. The flow ledger is
+	// live-only; these two are what a panel can still show after a server restart. Written only by
+	// Store.RecordTaskSandboxNetTotals.
+	SandboxNetRxTotal uint64 `json:"sandbox_net_rx_total,omitzero"`
+	SandboxNetTxTotal uint64 `json:"sandbox_net_tx_total,omitzero"`
 	// Nil when nobody dismissed the alert. Written only by Store.DismissTaskMemoryAlert.
 	MemoryAlertAck *MemoryAlertAck `json:"memory_alert_ack"`
 	// MemorySupervisorPaused is set when the memory supervisor pauses the task. A start or stop a
@@ -106,12 +111,21 @@ type Project struct {
 	// SandboxBuildContext is the repository-relative subtree an image build may read. Empty means the
 	// directory holding the Dockerfile, which is the smallest context that lets a Dockerfile copy its own
 	// files; anything wider is a value a person set.
-	SandboxBuildContext string         `json:"sandbox_build_context,omitempty"`
-	SandboxMemoryLimit  int            `json:"sandbox_memory_limit"`
-	ForwardPorts        []PortForward  `json:"forward_ports,omitempty"`
-	SandboxMounts       []SandboxMount `json:"sandbox_mounts,omitempty"`
-	SandboxEnvs         []SandboxEnv   `json:"sandbox_envs,omitempty"`
-	SandboxCapabilities []string       `json:"sandbox_capabilities,omitempty"`
+	SandboxBuildContext string        `json:"sandbox_build_context,omitempty"`
+	SandboxMemoryLimit  int           `json:"sandbox_memory_limit"`
+	ForwardPorts        []PortForward `json:"forward_ports,omitempty"`
+	// SandboxNetworkAllowlist is the list of destinations the container may reach when the switch
+	// below is on; while it is off the stored entries stage what would be allowed and the guard only
+	// labels. The entries are canonicalized by types.NormalizeSandboxNetworkAllowlist before stored.
+	SandboxNetworkAllowlist []SandboxNetworkRule `json:"sandbox_network_allowlist,omitempty"`
+	// SandboxNetworkEnforce is the operator's switch beside the list: on, the stored list decides
+	// what the container may reach and a supervision failure refuses the container; off — the
+	// default — the guard runs observing, labeling flows and losing labels on failure, never
+	// refusing a dial (docs/sandbox-runtime.md).
+	SandboxNetworkEnforce bool           `json:"sandbox_network_enforce,omitzero"`
+	SandboxMounts         []SandboxMount `json:"sandbox_mounts,omitempty"`
+	SandboxEnvs           []SandboxEnv   `json:"sandbox_envs,omitempty"`
+	SandboxCapabilities   []string       `json:"sandbox_capabilities,omitempty"`
 	// MCPServerIDs is this project's opt-in list: the registered servers whose tools it may offer.
 	// An ID with no registered server behind it is inert, not an error — a server a person deleted
 	// must not fail every project that had it enabled.

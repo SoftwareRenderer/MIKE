@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -13,6 +14,10 @@ const (
 	DefaultSandboxSampleInterval = 500 * time.Millisecond
 	// DefaultSandboxStatsInterval is how often a changed value is pushed to clients.
 	DefaultSandboxStatsInterval = 2 * time.Second
+	// DefaultSandboxNetworkSampleInterval is how often each container's relay ledger is read. It is
+	// slower than the memory tick because a read only matters as a push: the ledger itself is
+	// metered at packet time inside the relay child.
+	DefaultSandboxNetworkSampleInterval = 2 * time.Second
 )
 
 // SandboxStatsSource provides live sandbox memory stats.
@@ -20,6 +25,7 @@ const (
 type SandboxStatsSource interface {
 	ActiveTaskIDs() []string
 	MemoryStats(taskID string) *types.SandboxMemoryStats
+	NetworkStats(taskID string) *types.SandboxNetworkStats
 }
 
 // TaskStatusLookup looks up a task by ID. Satisfied by *store.Store.
@@ -48,11 +54,18 @@ type SandboxStatsSampler struct {
 	broadcaster    SandboxStatsBroadcaster
 	sampleInterval time.Duration
 	sendInterval   time.Duration
+	netInterval    time.Duration
 
 	mu        sync.Mutex
 	lastSent  map[string]types.SandboxMemoryStats // taskID -> last pushed value
 	latest    map[string]types.SandboxMemoryStats // taskID -> most recent sample
 	projectOf map[string]string                   // taskID -> project, from the first sample
+
+	// The network lane forwards what the container's relay last pushed: the child meters every
+	// packet into flows, closed history, and totals at packet time, so the sampler only throttles
+	// sends — it holds no flow history of its own (docs/sandbox-runtime.md).
+	lastNetSent map[string]types.SandboxNetworkStats
+	latestNet   map[string]types.SandboxNetworkStats
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -73,24 +86,31 @@ func (s *SandboxStatsSampler) SetBudget(measure BudgetMeasure, sink func(mikeMB,
 
 // NewSandboxStatsSampler creates a sampler that reads nothing until Start. A zero interval disables that
 // ticker, so a test drives SampleOnce and publish by hand.
-func NewSandboxStatsSampler(source SandboxStatsSource, tasks TaskStatusLookup, broadcaster SandboxStatsBroadcaster, sampleInterval, sendInterval time.Duration) *SandboxStatsSampler {
+func NewSandboxStatsSampler(source SandboxStatsSource, tasks TaskStatusLookup, broadcaster SandboxStatsBroadcaster, sampleInterval, sendInterval, netInterval time.Duration) *SandboxStatsSampler {
 	return &SandboxStatsSampler{
 		source:         source,
 		tasks:          tasks,
 		broadcaster:    broadcaster,
 		sampleInterval: sampleInterval,
 		sendInterval:   sendInterval,
+		netInterval:    netInterval,
 		lastSent:       make(map[string]types.SandboxMemoryStats),
 		latest:         make(map[string]types.SandboxMemoryStats),
 		projectOf:      make(map[string]string),
+		lastNetSent:    make(map[string]types.SandboxNetworkStats),
+		latestNet:      make(map[string]types.SandboxNetworkStats),
 		stopCh:         make(chan struct{}),
 	}
 }
 
-// Start launches the sampling ticker and the slower broadcast ticker.
+// Start launches the sampling tickers and the slower broadcast ticker.
 func (s *SandboxStatsSampler) Start() {
 	s.run(s.sampleInterval, s.SampleOnce)
-	s.run(s.sendInterval, s.publish)
+	s.run(s.netInterval, s.SampleNetworkOnce)
+	s.run(s.sendInterval, func() {
+		s.publish()
+		s.publishNet()
+	})
 }
 
 func (s *SandboxStatsSampler) run(every time.Duration, fn func()) {
@@ -111,7 +131,7 @@ func (s *SandboxStatsSampler) run(every time.Duration, fn func()) {
 	})
 }
 
-// Stop stops both tickers and waits for their goroutines to exit. It is safe before Start.
+// Stop stops all tickers and waits for their goroutines to exit. It is safe before Start.
 func (s *SandboxStatsSampler) Stop() {
 	s.stopOnce.Do(func() { close(s.stopCh) })
 	s.wg.Wait()
@@ -188,6 +208,77 @@ func (s *SandboxStatsSampler) Latest(taskID string) *types.SandboxMemoryStats {
 		return nil
 	}
 	return &stats
+}
+
+// SampleNetworkOnce reads each live container's relay ledger once. The ledger is already the
+// run's complete history — closed rows and totals included — so this tick stores and forwards.
+func (s *SandboxStatsSampler) SampleNetworkOnce() {
+	for _, taskID := range s.source.ActiveTaskIDs() {
+		task, err := s.tasks.TaskByID(taskID)
+		if err != nil || task == nil {
+			continue // the project's terminal container, or a task deleted mid-sample
+		}
+		stats := s.source.NetworkStats(taskID)
+		if stats == nil || !stats.Running {
+			continue
+		}
+
+		s.mu.Lock()
+		s.latestNet[taskID] = *stats
+		s.projectOf[taskID] = task.ProjectID
+		s.mu.Unlock()
+	}
+}
+
+// publishNet sends one sandbox_network_stats event per task whose merged value differs from what was
+// last sent. The flows list makes JSON bytes the change test; it is small and this tick is slow.
+func (s *SandboxStatsSampler) publishNet() {
+	type pendingNet struct {
+		projectID, taskID string
+		stats             *types.SandboxNetworkStats
+	}
+	var out []pendingNet
+
+	s.mu.Lock()
+	for taskID, stats := range s.latestNet {
+		if prev, sent := s.lastNetSent[taskID]; sent {
+			if a, err := json.Marshal(prev); err == nil {
+				if b, err := json.Marshal(stats); err == nil && string(a) == string(b) {
+					continue
+				}
+			}
+		}
+		s.lastNetSent[taskID] = stats
+		snapshot := stats
+		out = append(out, pendingNet{projectID: s.projectOf[taskID], taskID: taskID, stats: &snapshot})
+	}
+	s.mu.Unlock()
+
+	for _, p := range out {
+		s.broadcaster.SendTaskEvent(p.projectID, p.taskID, types.StreamEvent{
+			Type: types.WSTypeSandboxNetStats,
+			Data: p.stats,
+		})
+	}
+}
+
+// LatestNetwork returns the most recent merged network sample for a task, or nil when it was never
+// sampled. Like the memory sample, it persists while the task is idle.
+func (s *SandboxStatsSampler) LatestNetwork(taskID string) *types.SandboxNetworkStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stats, ok := s.latestNet[taskID]
+	if !ok {
+		return nil
+	}
+	return &stats
+}
+
+// LatestNetworkStatsProvider returns the function AppStreamManager.SetSandboxNetworkStatsProvider takes.
+func (s *SandboxStatsSampler) LatestNetworkStatsProvider() func(projectID, taskID string) *types.SandboxNetworkStats {
+	return func(projectID, taskID string) *types.SandboxNetworkStats {
+		return s.LatestNetwork(taskID)
+	}
 }
 
 // LatestStatsProvider returns the function AppStreamManager.SetSandboxStatsProvider takes, so a client

@@ -1,11 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
-import { clearBoardExcept, clearTasksAfterEach, csrfFetch, gotoProject, isolatedProject, ownProjectId } from './helpers';
+import { clearBoardExcept, clearTasksAfterEach, csrfFetch, enText, gotoProject, isolatedProject, ownProjectId } from './helpers';
 
 // The Sandbox Configuration dialog on a phone: the add row needs 434px on one line and a portrait screen has
 // less, so below that width the mount form stacks — and this measures the stacked form, its thumb-sized
-// targets and its un-clippable paths. Everything else about this dialog is decided where it can be staged
-// more cheaply: the draft's own rules (what may be added, what one Save sends, which sections exist at all,
-// when the form is read-only) in
+// targets and its un-clippable paths. At a desk width it measures the margins of the two collapsible blocks
+// under the Network switch. Everything else about this dialog is decided where it can be staged more
+// cheaply: the draft's own rules (what may be added, what one Save sends, which sections exist at all, when
+// the form is read-only) in
 // `src/lib/components/__tests__/sandbox-config-{draft,payload,ports,pair-rows}.unit.svelte.ts`; the request
 // that Save makes in `src/lib/api/__tests__/projects.unit.ts`; and every `sandbox_*` list's trip into the row
 // and back, a mount's mode included, by `TestProjectSandboxListSettingsRoundTrip`. What the saved row then
@@ -62,6 +63,8 @@ async function leaveProjectAsFound(page: Page): Promise<void> {
       sandbox_envs: [],
       sandbox_mounts: [],
       sandbox_forward_ports: [],
+      sandbox_network_allowlist: [],
+      sandbox_network_enforce: false,
     },
   });
   if (!left.ok) {
@@ -70,6 +73,52 @@ async function leaveProjectAsFound(page: Page): Promise<void> {
       'disabling sandboxing needs the lane to start the server with DANGER_ZONE=1',
     );
   }
+}
+
+/** Where each named row of an open block begins. A row is named by the left-most box it shows, so no
+ *  padding is added to a rendered position. */
+async function rowEdges(page: Page, block: string, rows: Record<string, string>): Promise<Record<string, number>> {
+  return page.evaluate(({ block, rows }) => {
+    const edges: Record<string, number> = {};
+    for (const [name, sel] of Object.entries(rows)) {
+      const el = document.querySelector<HTMLElement>(`${block} ${sel}`);
+      if (!el) throw new Error(`the form holds no ${name} at '${block} ${sel}'`);
+      edges[name] = el.getBoundingClientRect().left;
+    }
+    return edges;
+  }, { block, rows });
+}
+
+/** What an open block is padded and ruled with, and where it sits. */
+function blockBox(page: Page, block: string) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el) throw new Error(`the form holds no open block at '${sel}'`);
+    const cs = getComputedStyle(el);
+    return {
+      left: el.getBoundingClientRect().left,
+      padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].join(' '),
+      borderBottom: cs.borderBottomWidth,
+    };
+  }, block);
+}
+
+/** Where a section's own label begins: the column every row of its block lines up under. */
+function labelEdge(page: Page, title: string) {
+  return page.evaluate((text) => {
+    const label = [...document.querySelectorAll<HTMLElement>('.config-row-subsection .config-label')]
+      .find(l => l.textContent?.trim() === text);
+    if (!label) throw new Error(`the form holds no section titled '${text}'`);
+    return label.getBoundingClientRect().left;
+  }, title);
+}
+
+// Chromium snaps each box to the physical pixel nearest its own chain of paddings, so two boxes the same
+// rule indents are reported a fraction apart. The indent this compares is 36.
+const NEAR = 2;
+
+function expectColumn(actual: number, column: number, message: string) {
+  expect(Math.abs(actual - column), message).toBeLessThan(NEAR);
 }
 
 test.describe('Sandbox Configuration form on a phone', () => {
@@ -136,5 +185,60 @@ test.describe('Sandbox Configuration form on a phone', () => {
     // Escape is the dialog's, not the row's.
     await page.keyboard.press('Escape');
     await expect(page.locator('.config-options')).not.toBeVisible({ timeout: 5000 });
+  });
+
+  test('keeps every row of the Network Allow-list block at the full width the form has', async ({ page }) => {
+    await prepareSandboxProject(page, { sandbox_network_allowlist: ['example.com:443'], sandbox_network_enforce: true });
+    await page.click('.sandbox-config-btn');
+    await expect(page.locator('.netallow-content .port-item')).toBeVisible({ timeout: 5000 });
+
+    // The stacked form has no room for the 36px indent the desk layout gives a nested row.
+    const edges = Object.values(await rowEdges(page, '.netallow-content', {
+      'enforce switch': '.net-enforce-row .config-label',
+      'saved row': '.port-item',
+      'add field': '.port-input',
+    }));
+    const spread = Math.max(...edges) - Math.min(...edges);
+    expect(spread, `rows that do not share the stacked form's one edge: ${JSON.stringify(edges)}`).toBeLessThan(NEAR);
+  });
+});
+
+test.describe('Sandbox Configuration form at a desk width', () => {
+  test.beforeEach(async ({ page }) => prepareSandboxProject(page, {
+    sandbox_forward_ports: [{ container_port: 8080 }],
+    sandbox_network_allowlist: ['example.com:443'],
+    sandbox_network_enforce: true,
+  }));
+  test.afterEach(async ({ page }) => leaveProjectAsFound(page));
+
+  test('gives the Network Allow-list block the margins the block beside it has', async ({ page }) => {
+    await page.click('.sandbox-config-btn');
+    await expect(page.locator('.config-options')).toBeVisible({ timeout: 5000 });
+    // A saved entry is what opens a section, and each of the two holds the one this test wrote.
+    await expect(page.locator('.ports-content .port-item')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('.netallow-content .port-item')).toBeVisible({ timeout: 5000 });
+
+    const sections = [
+      { title: enText('sandbox.ports'), block: '.ports-content', rows: { 'saved row': '.port-item', 'add field': '.port-input' } },
+      {
+        title: enText('sandbox.networkAllowlist'),
+        block: '.netallow-content',
+        rows: { 'enforce switch': '.net-enforce-row .config-label', 'saved row': '.port-item', 'add field': '.port-input' },
+      },
+    ];
+
+    for (const section of sections) {
+      const label = await labelEdge(page, section.title);
+      const edges = await rowEdges(page, section.block, section.rows);
+      for (const [name, left] of Object.entries(edges)) {
+        expectColumn(left, label, `${section.title}: the ${name} does not begin under the section's label`);
+      }
+    }
+
+    const [ports, allowlist] = [await blockBox(page, '.ports-content'), await blockBox(page, '.netallow-content')];
+    const sameBlock = 'the allow-list block is not padded and ruled like the block beside it';
+    expect(allowlist.padding, sameBlock).toEqual(ports.padding);
+    expect(allowlist.borderBottom, sameBlock).toEqual(ports.borderBottom);
+    expectColumn(allowlist.left, ports.left, sameBlock);
   });
 });
