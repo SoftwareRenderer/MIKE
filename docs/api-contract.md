@@ -112,8 +112,12 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
   `run_id` resets per container run. A `host` beside a flow or a refusal is the name the container's own
   resolver answered that address with — display
   text only, absent when no DNS exchange was seen; the client shows it beside the address, which
-  stays the row's identity. The client keys a flow
-  by its `local`+`remote`, never by array index, and a container nobody measured emits no frame at all.
+  stays the row's identity. The client folds the rows it is given to one row per peer address and
+  `state`, summing their bytes and counting the connections the row stands for. The relay's key
+  includes the guest's socket too, so one peer reached from several sockets arrives as several rows.
+  `local` is never displayed. The client keys a row by that peer-and-state pair, never by array index,
+  and a container nobody measured emits no frame at all. `groupFlowsByPeer` folds it, and
+  `frontend/src/lib/utils/__tests__/network-stats.unit.ts` holds the rule.
   `docs/sandbox-runtime.md → A container's network record` owns the measurement.
 - `subscribe_task` carries `no_rows`: this connection holds no conversation rows of its own, so the task's
   replay buffer is kept whole for it. `docs/reconnection.md → The Replay Buffer` owns that

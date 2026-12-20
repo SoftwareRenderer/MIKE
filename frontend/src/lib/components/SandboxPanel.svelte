@@ -1,11 +1,11 @@
 <script lang="ts">
 
-    import type { Task, Project, SandboxMemoryStats, SandboxNetworkFlow, SandboxNetworkStats } from '$lib/types';
+    import type { Task, Project, SandboxMemoryStats, SandboxNetworkStats } from '$lib/types';
     import { getProject } from '$lib/api';
     import Icon from '$lib/components/Icon.svelte';
     import shieldIcon from '$lib/assets/icons/shield.svg?raw';
     import { isNearMemoryLimit, isMemoryLimitReached, formatSandboxMemory, formatMemoryLimitMB, memoryAlertAction, memoryAlertSentences, projectMemoryLimitMB, taskSandboxMemoryFallback } from '$lib/utils/memory-stats';
-    import { sandboxNetworkTotals, taskSandboxNetFallback, visibleFlows } from '$lib/utils/network-stats';
+    import { groupFlowsByPeer, sandboxNetworkTotals, taskSandboxNetFallback, type FlowPeerGroup } from '$lib/utils/network-stats';
     import { formatBytes } from '$lib/utils/format';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { formatAssignedHost } from '$lib/utils/sandbox-ports';
@@ -55,6 +55,8 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     // Live ledger while the relay runs; after it (and after a restart) the totals the stop sink
     // banked on the task row — the network sibling of the memory fallback above.
     const shownNet = $derived(netStats ?? taskSandboxNetFallback(task));
+    const liveGroups = $derived(shownNet ? groupFlowsByPeer(shownNet.flows ?? []) : []);
+    const closedGroups = $derived(shownNet ? groupFlowsByPeer(shownNet.closed ?? []) : []);
 
     $effect(() => {
         async function load() {
@@ -70,28 +72,23 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     });
 </script>
 
-<!-- The run's history reads like its live flows: one row per connection, the same columns.
-     A bound ledger is never silently cut: the rows past the cap are counted, not dropped. -->
-{#snippet flowTable(flows: SandboxNetworkFlow[], closed: boolean)}
-    {@const view = visibleFlows(flows)}
+<!-- The run's history reads like its live flows: one row per peer, the same columns. -->
+{#snippet flowTable(groups: FlowPeerGroup[], closed: boolean)}
     <table class="net-flows" class:net-closed-flows={closed}>
         <thead>
             <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
         </thead>
         <tbody>
-            {#each view.shown as flow}
+            {#each groups as group (`${group.state}:${group.remote}`)}
                 <tr>
-                    <td class="net-peer">{#if flow.host}<span class="net-peer-host">{flow.host}</span> <span class="net-peer-addr">{flow.remote}</span>{:else}{flow.remote}{/if}</td>
-                    <td>{flow.state}</td>
-                    <td class="net-bytes">↓ {formatBytes(flow.rx_bytes)}</td>
-                    <td class="net-bytes">↑ {formatBytes(flow.tx_bytes)}</td>
+                    <td class="net-peer">{#if group.host}<span class="net-peer-host">{group.host}</span> <span class="net-peer-addr">{group.remote}</span>{:else}{group.remote}{/if}{#if group.connections > 1}<span class="net-fold-count" title={t('sandbox.net.folded', { count: group.connections })}>×{group.connections}</span>{/if}</td>
+                    <td>{group.state}</td>
+                    <td class="net-bytes">↓ {formatBytes(group.rxBytes)}</td>
+                    <td class="net-bytes">↑ {formatBytes(group.txBytes)}</td>
                 </tr>
             {/each}
         </tbody>
     </table>
-    {#if view.hidden > 0}
-        <div class="net-more">{t('sandbox.net.more', { count: view.hidden })}</div>
-    {/if}
 {/snippet}
 
 <BaseModal title={t('sandbox.infoTitle')} width="480px" onClose={onClose}>
@@ -150,21 +147,23 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                         <span class="memory-label">{t('sandbox.networkUsage')}</span>
                         <span class="memory-value">{sandboxNetworkTotals(shownNet)}</span>
                     </div>
-                    {#if shownNet.flows?.length}
-                        {@render flowTable(shownNet.flows, false)}
-                    {:else}
-                        <div class="net-none">{t('sandbox.networkNone')}</div>
-                    {/if}
-                    {#if shownNet.closed?.length}
-                        <div class="net-closed-title">{t('sandbox.net.closed', { count: shownNet.closed.length })}</div>
-                        {@render flowTable(shownNet.closed, true)}
-                    {/if}
-                    {#if shownNet.blocked?.length}
-                        <div class="net-closed-title net-blocked-title">{t('sandbox.net.blocked', { count: shownNet.blocked.length })}</div>
-                        {#each shownNet.blocked as blocked}
-                            <div class="net-blocked-row">{#if blocked.host}<span class="net-peer-host">{blocked.host}</span> {/if}{blocked.dest}{#if blocked.count > 1}<span class="net-blocked-count"> ×{blocked.count}</span>{/if}</div>
-                        {/each}
-                    {/if}
+                    <div class="net-activity">
+                        {#if liveGroups.length}
+                            {@render flowTable(liveGroups, false)}
+                        {:else}
+                            <div class="net-none">{t('sandbox.networkNone')}</div>
+                        {/if}
+                        {#if closedGroups.length}
+                            <div class="net-closed-title">{t('sandbox.net.closed', { count: shownNet.closed?.length ?? 0 })}</div>
+                            {@render flowTable(closedGroups, true)}
+                        {/if}
+                        {#if shownNet.blocked?.length}
+                            <div class="net-closed-title net-blocked-title">{t('sandbox.net.blocked', { count: shownNet.blocked.length })}</div>
+                            {#each shownNet.blocked as blocked}
+                                <div class="net-blocked-row">{#if blocked.host}<span class="net-peer-host">{blocked.host}</span> {/if}{blocked.dest}{#if blocked.count > 1}<span class="net-fold-count" title={t('sandbox.blocked.folded', { count: blocked.count })}>×{blocked.count}</span>{/if}</div>
+                            {/each}
+                        {/if}
+                    </div>
                 </div>
             {/if}
 
@@ -321,11 +320,23 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         margin-top: 4px;
     }
 
-    /* The rows the cap did not paint, counted — the ledger above stays whole. */
-    .net-more {
-        font-size: var(--text-xs);
-        color: var(--color-text-tertiary);
-        padding: 2px 0 4px;
+    /* One scroll region for the whole activity block. contain stops a wheel at the end of this list
+       from scrolling the modal body behind it. */
+    .net-activity {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-height: 240px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    /* A margin, not a space: Svelte keeps no space in front of a count that follows a block boundary. */
+    .net-fold-count {
+        margin-left: 4px;
+        opacity: 0.65;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
     }
 
     .net-closed-flows {

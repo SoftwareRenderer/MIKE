@@ -33,19 +33,44 @@ export function taskSandboxNetFallback(task: Task): SandboxNetworkStats | null {
 }
 
 /**
- * netFlowDisplayCap is how many rows one flow table paints. The ledger above it is whole (the
- * relay bounds it and reports its own overflows); this is the screen's bound.
+ * FlowPeerGroup is one row of the panel's flow table: the flows the relay reported toward one peer in
+ * one state, with their bytes summed and the number of connections the row stands for.
  */
-export const netFlowDisplayCap = 30;
+export interface FlowPeerGroup {
+    remote: string;
+    host?: string;
+    state: string;
+    rxBytes: number;
+    txBytes: number;
+    connections: number;
+}
 
 /**
- * visibleFlows splits a flow list for one table: the head of the list, and the honest count of
- * what the panel did not paint — never silently dropped rows. Closed rows arrive last-activity
- * first from the relay, so the tail this drops is the oldest, never a whole peer's bytes.
+ * groupFlowsByPeer folds a flow list to one row per peer. The relay keys a flow by the guest's socket
+ * as well as the peer's, so one peer reached from several sockets arrives as several rows — a DNS
+ * server repeats one address per query. The port and the state stay in the key: the port names which
+ * service was reached, and the state keeps a peer's live rows apart from its closed ones. Groups come
+ * back in first-appearance order, which is the relay's own ordering.
  */
-export function visibleFlows(flows: SandboxNetworkFlow[]): { shown: SandboxNetworkFlow[]; hidden: number } {
-    if (flows.length <= netFlowDisplayCap) return { shown: flows, hidden: 0 };
-    return { shown: flows.slice(0, netFlowDisplayCap), hidden: flows.length - netFlowDisplayCap };
+export function groupFlowsByPeer(flows: SandboxNetworkFlow[]): FlowPeerGroup[] {
+    const groups = new Map<string, FlowPeerGroup>();
+    for (const f of flows) {
+        const key = `${f.state}\u0000${f.remote}`;
+        const existing = groups.get(key);
+        if (!existing) {
+            groups.set(key, {
+                remote: f.remote, host: f.host, state: f.state,
+                rxBytes: f.rx_bytes, txBytes: f.tx_bytes, connections: 1,
+            });
+            continue;
+        }
+        existing.rxBytes += f.rx_bytes;
+        existing.txBytes += f.tx_bytes;
+        existing.connections++;
+        // A flow born before the resolver named the address still shows the name a later row carries.
+        if (!existing.host) existing.host = f.host;
+    }
+    return [...groups.values()];
 }
 
 /**

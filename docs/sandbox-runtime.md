@@ -665,6 +665,12 @@ This section is the mechanism.
   networking, which the server refuses to present as a quiet container.
 - **No data, no section.** An isolated container, or a task that never touched the network, shows an
   empty network panel; a zero is never emitted for a flow nobody measured.
+- **The panel paints the whole ledger.** One row per peer address and state: the rows one peer was
+  reached over become a single row with their bytes summed and a `×N` count of the connections it
+  stands for. Nothing is dropped for the screen's sake — live rows, closed rows and refusals share one
+  scroll region — so the table caps above are the only bound on the list. `groupFlowsByPeer` in
+  `frontend/src/lib/utils/network-stats.ts` folds the rows; `make test-frontend-diff` fails when the
+  folding stops holding.
 - **Phase 1 carries only traffic the container starts.** A networked task container that asks to
   publish a container port is refused at create, loudly. A published door the relay never sees
   through is not published quietly; the isolated lane (`--network none`, no relay) keeps `-p`

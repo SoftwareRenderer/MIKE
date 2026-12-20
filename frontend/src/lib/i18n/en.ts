@@ -1565,7 +1565,8 @@ const catalog = {
     'sandbox.net.state': 'State',
     'sandbox.net.closed': 'Closed ({count})',
     'sandbox.net.blocked': 'Blocked by allow-list ({count})',
-    'sandbox.net.more': '+{count} more peers',
+    'sandbox.net.folded': '{count} connections to this peer',
+    'sandbox.blocked.folded': '{count} attempts refused',
     'sandbox.peakMemory': 'Held {mb} MB at peak',
     // The count is marked up in the panel, so it only selects the plural form
     'sandbox.oomKilled': { one: 'process OOM-killed — memory limit reached', other: 'processes OOM-killed — memory limit reached' },

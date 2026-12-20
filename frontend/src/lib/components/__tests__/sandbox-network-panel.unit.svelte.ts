@@ -118,22 +118,44 @@ describe('SandboxPanel network section', () => {
         expect(section?.textContent).toContain('↑ 1.0 KB');
     });
 
-    it('binds one table to the screen, not the ledger: rows past the cap are counted, never dropped', () => {
+    it('paints every peer the relay reported, and folds a peer\'s repeated rows into one counted row', () => {
         const flows = (n: number, port: number) => Array.from({ length: n }, (_, i) => ({
             state: 'established', local: `10.0.2.100:${port + i}`, remote: `203.0.113.${i % 250}:443`, rx_bytes: 10, tx_bytes: 5,
         }));
         const { container } = renderPanel(netStats({
-            flows: flows(35, 40000),
+            flows: [...flows(35, 40000), flows(3, 41000)[0]],
             closed: flows(40, 50000),
+            blocked: [{ dest: '198.51.100.9:443', ts: 1, count: 1 }],
             rx_total: 750, tx_total: 375,
         }));
-        const liveRows = container.querySelectorAll('.net-flows:not(.net-closed-flows) tbody tr');
+        // 36 live rows, 35 peers: one peer was reached over two sockets and paints once.
+        const liveRows = Array.from(container.querySelectorAll('.net-flows:not(.net-closed-flows) tbody tr'));
         const closedRows = container.querySelectorAll('.net-flows.net-closed-flows tbody tr');
-        expect(liveRows).toHaveLength(30);
-        expect(closedRows).toHaveLength(30);
-        const more = Array.from(container.querySelectorAll('.net-more')).map(el => el.textContent?.trim());
-        expect(more).toEqual([t('sandbox.net.more', { count: 5 }), t('sandbox.net.more', { count: 10 })]);
+        expect(liveRows).toHaveLength(35);
+        expect(closedRows).toHaveLength(40);
+        const folded = liveRows.find(r => r.textContent?.includes('×2'));
+        expect(folded?.textContent).toContain('203.0.113.0:443');
+        expect(folded?.textContent).toContain('↓ 20 B');
+        expect(folded?.querySelector('.net-fold-count')?.getAttribute('title')).toContain('2 connections');
     });
+
+    it('keeps live rows, closed rows and refusals in one activity region', () => {
+        const { container } = renderPanel(netStats({
+            flows: [{ state: 'open', local: '10.0.2.100:5000', remote: '1.2.3.4:443', rx_bytes: 1024, tx_bytes: 256 }],
+            closed: [{ state: 'closed', local: '10.0.2.100:5001', remote: '5.6.7.8:80', rx_bytes: 128, tx_bytes: 32 }],
+            blocked: [{ dest: '198.51.100.9:443', ts: 1, count: 2 }],
+            rx_total: 1152,
+            tx_total: 288,
+        }));
+        const activity = container.querySelector('.net-activity');
+        expect(activity).not.toBeNull();
+        expect(activity?.querySelector('.net-flows:not(.net-closed-flows)')).not.toBeNull();
+        expect(activity?.querySelector('.net-flows.net-closed-flows')).not.toBeNull();
+        expect(activity?.querySelectorAll('.net-blocked-row')).toHaveLength(1);
+        // The totals row is the section's own heading and stays above the scroll region.
+        expect(container.querySelector('.network-section > .memory-row')).not.toBeNull();
+    });
+
     it('names a resolved peer with the name the container resolved, keeping the address visible', () => {
         const { container } = renderPanel(netStats({
             flows: [
