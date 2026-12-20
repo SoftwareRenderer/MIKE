@@ -1,6 +1,9 @@
 package netrelay
 
 import (
+	"fmt"
+	"io"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -174,6 +177,208 @@ func waitEvent(t *testing.T, events chan Event, typ string, d time.Duration) {
 		case <-deadline:
 			t.Fatalf("no %q event in time", typ)
 		}
+	}
+}
+
+// TestChildReadyCarriesTheBoundPorts: a published port is bound before ready, and ready names the
+// port the child actually took — an ephemeral request is answered, and the answer is real.
+func TestChildReadyCarriesTheBoundPorts(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, "sbx.sock")
+	events := make(chan Event, 8)
+	done := make(chan error, 1)
+	go func() {
+		done <- RunChild(ChildConfig{
+			SocketPath: sock, PolicyPath: writeObservePolicy(t, dir),
+			ResolvConf: "/nonexistent", AttachTimeout: 2 * time.Second,
+			Forwards: []ForwardSpec{{HostIP: "127.0.0.1", HostPort: 0, ContainerPort: 8080}},
+			Expect:   ExpectedPeer{UID: os.Getuid(), SocketPath: sock, RunscPath: "/usr/bin/runsc"},
+			Emit:     func(ev Event) error { events <- ev; return nil },
+		})
+	}()
+
+	var ready Event
+	deadline := time.After(5 * time.Second)
+	for ready.Type != "ready" {
+		select {
+		case ev := <-events:
+			if ev.Type == "ready" {
+				ready = ev
+			}
+		case <-deadline:
+			t.Fatal("no ready event")
+		}
+	}
+	if len(ready.Mapped) != 1 || ready.Mapped[0].ContainerPort != 8080 || ready.Mapped[0].HostPort < 1 {
+		t.Fatalf("ready mapped = %+v, want one real host port for container port 8080", ready.Mapped)
+	}
+	// The answer is honest: the reported port accepts a connection right now.
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(ready.Mapped[0].HostIP, fmt.Sprint(ready.Mapped[0].HostPort)), 2*time.Second)
+	if err != nil {
+		t.Fatalf("the port ready reported is not listening: %v", err)
+	}
+	conn.Close()
+	if err := <-done; err == nil {
+		t.Fatal("the child outlived its attach deadline")
+	}
+}
+
+// TestChildRefusesAPortTakenByAnother: a listener that cannot bind is the create's refusal, loudly
+// and before ready — an operator never sees a published port that was never listening.
+func TestChildRefusesAPortTakenByAnother(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	port := busy.Addr().(*net.TCPAddr).Port
+
+	sock := filepath.Join(dir, "sbx.sock")
+	events := make(chan Event, 8)
+	err2 := RunChild(ChildConfig{
+		SocketPath: sock, PolicyPath: writeObservePolicy(t, dir),
+		ResolvConf: "/nonexistent", AttachTimeout: time.Second,
+		Forwards: []ForwardSpec{{HostIP: "127.0.0.1", HostPort: port, ContainerPort: 8080}},
+		Expect:   ExpectedPeer{UID: os.Getuid(), SocketPath: sock, RunscPath: "/usr/bin/runsc"},
+		Emit:     func(ev Event) error { events <- ev; return nil },
+	})
+	if err2 == nil || !strings.Contains(err2.Error(), "cannot publish container port 8080") {
+		t.Fatalf("err = %v, want the bind refusal to name the container port", err2)
+	}
+	sawDead, sawReady := false, false
+	for len(events) > 0 {
+		switch ev := <-events; ev.Type {
+		case "dead":
+			sawDead = true
+		case "ready":
+			sawReady = true
+		}
+	}
+	if !sawDead {
+		t.Error("the refusal never reached the server as a dead event")
+	}
+	if sawReady {
+		t.Error("the child announced ready without its published ports")
+	}
+}
+
+// TestChildProxiesAPublishedPortEndToEnd walks the whole inbound path through the child: a real
+// host client connects to the mapped port, the plane active-opens the guest, the scripted guest
+// answers, and bytes flow both ways over the SEQPACKET link.
+func TestChildProxiesAPublishedPortEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, "sbx.sock")
+	events := make(chan Event, 16)
+	done := make(chan error, 1)
+	go func() {
+		done <- RunChild(ChildConfig{
+			SocketPath: sock, PolicyPath: writeObservePolicy(t, dir),
+			ResolvConf: "/nonexistent",
+			Forwards:   []ForwardSpec{{HostIP: "127.0.0.1", HostPort: 0, ContainerPort: 8080}},
+			Expect:     ExpectedPeer{UID: os.Getuid(), SocketPath: sock, RunscPath: "/usr/bin/runsc"},
+			Emit:       func(ev Event) error { events <- ev; return nil },
+		})
+	}()
+
+	var ready Event
+	deadline := time.After(5 * time.Second)
+	for ready.Type != "ready" {
+		select {
+		case ev := <-events:
+			if ev.Type == "ready" {
+				ready = ev
+			}
+		case <-deadline:
+			t.Fatal("no ready event")
+		}
+	}
+
+	restore := stubCmdline(t, []string{"/usr/bin/runsc", "--network-proxy-path=" + sock, "create", "containerid"})
+	defer restore()
+	guest := fakeGuest(t, sock)
+	defer syscall.Close(guest)
+
+	client, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(ready.Mapped[0].HostPort)), 3*time.Second)
+	if err != nil {
+		t.Fatalf("dial the published port: %v", err)
+	}
+	defer client.Close()
+
+	guestFD := int(guest)
+	recv := func() []byte {
+		t.Helper()
+		tv := syscall.Timeval{Sec: 5}
+		if err := syscall.SetsockoptTimeval(guestFD, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, proxyMaxFrame)
+		n, _, err := syscall.Recvfrom(guestFD, buf, 0)
+		if err != nil {
+			t.Fatalf("guest recv: %v", err)
+		}
+		return buf[:n]
+	}
+	send := func(frame []byte) {
+		t.Helper()
+		if err := syscall.Sendto(guestFD, frame, 0, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The plane opens toward the guest; the scripted guest answers.
+	frame := recv()
+	p, syn := mustTCPPacket(t, frame)
+	if syn.Flags != TCPSyn || syn.Dst != 8080 || p.Dst != netip.MustParseAddr(guestIP) {
+		t.Fatalf("first guest-bound frame flags=%02x ports→%d dst %s, want a SYN to the container port", syn.Flags, syn.Dst, p.Dst)
+	}
+	l4, _ := BuildTCP(8080, syn.Src, netip.MustParseAddr(guestIP), RelayPeerAddr, 4242, syn.Seq+1, TCPSyn|TCPAck, 64240, nil)
+	reply, _ := BuildIPv4Reply(netip.MustParseAddr(guestIP), RelayPeerAddr, ProtoTCP, l4)
+	send(reply)
+
+	if _, err := client.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		frame = recv()
+		p, tcp := mustTCPPacket(t, frame)
+		if p.Dst != netip.MustParseAddr(guestIP) {
+			continue
+		}
+		if string(tcp.Data) == "ping" {
+			break
+		}
+	}
+	l4, _ = BuildTCP(8080, syn.Src, netip.MustParseAddr(guestIP), RelayPeerAddr, 4243, syn.Seq+5, TCPAck|TCPPsh, 64240, []byte("pong"))
+	reply, _ = BuildIPv4Reply(netip.MustParseAddr(guestIP), RelayPeerAddr, ProtoTCP, l4)
+	send(reply)
+
+	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(client, buf); err != nil {
+		t.Fatalf("host read: %v", err)
+	}
+	if string(buf) != "pong" {
+		t.Fatalf("host read %q, want \"pong\"", buf)
+	}
+
+	syscall.Close(guest) // the sandbox ended its link: the child ends, listeners and all
+	if err := <-done; err != nil {
+		t.Fatalf("child ended with %v", err)
+	}
+	// And the published port went with it: the relay owns the listener's whole life.
+	if c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(ready.Mapped[0].HostPort)), time.Second); err == nil {
+		c.Close()
+		t.Error("the published port outlived its relay")
 	}
 }
 

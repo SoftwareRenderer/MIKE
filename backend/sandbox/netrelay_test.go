@@ -4,6 +4,7 @@ package sandbox
 // tests pin the stop-time hand-off — the sibling of the memory-peak sink.
 
 import (
+	"fmt"
 	"testing"
 
 	"mike/pkg/netrelay"
@@ -63,5 +64,28 @@ func TestStopNetRelayWithoutTrafficSinksNothing(t *testing.T) {
 
 	if calls != 0 {
 		t.Fatalf("sink fired %d times on a run with no bytes; the previous run's record stands only if nothing wrote", calls)
+	}
+}
+
+// TestDefaultRelayStartCarriesForwards: the child's whole instruction set is its arguments —
+// each published port reaches it as one --netrelay-forward, and nothing else grows.
+func TestDefaultRelayStartCarriesForwards(t *testing.T) {
+	cmd, err := defaultRelayStart("/usr/bin/mike", "/tmp/mnr/x.sock", "/tmp/mnr/x.json", "/usr/bin/runsc",
+		[]netrelay.ForwardSpec{
+			{HostIP: "127.0.0.1", HostPort: 41234, ContainerPort: 8080},
+			{HostPort: 0, ContainerPort: 3000},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"127.0.0.1:41234:8080", ":0:3000"}
+	var got []string
+	for i := 0; i+1 < len(cmd.Args); i++ {
+		if cmd.Args[i] == "--netrelay-forward" {
+			got = append(got, cmd.Args[i+1])
+		}
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("forward args = %v, want %v (full args %v)", got, want, cmd.Args)
 	}
 }

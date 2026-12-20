@@ -31,11 +31,12 @@ type Config struct {
 
 // Relay carries the planes and the ledger.
 type Relay struct {
-	Table *Table
-	UDP   *UDPRelay
-	TCP   *TCPRelay
-	DNS   *DNS
-	Frag  *Fragments
+	Table   *Table
+	UDP     *UDPRelay
+	TCP     *TCPRelay
+	DNS     *DNS
+	Frag    *Fragments
+	Inbound *InboundTCPRelay
 
 	// Frames counted, refused, dropped-malformed — the visible bound counters.
 	frames, droppedMalformed uint64
@@ -45,6 +46,10 @@ type Relay struct {
 	// dispMu serialises HandleFrame and Sweep: fragment reassembly and the frame counters are
 	// dispatcher-only state (the planes carry their own locks for their goroutine-side writers).
 	dispMu sync.Mutex
+	// guestMu guards the address observed from the guest's own frames, read by the inbound
+	// plane's goroutines.
+	guestMu   sync.Mutex
+	guestAddr netip.Addr
 }
 
 // New builds a relay around its outbound link.
@@ -66,7 +71,21 @@ func New(cfg Config) *Relay {
 	r.TCP = NewTCPRelay()
 	r.TCP.Decide, r.TCP.Inject, r.TCP.Table, r.TCP.DialTCP = cfg.Decide, out, r.Table, cfg.DialTCP
 	r.TCP.nowFunc = r.nowFunc
+	r.Inbound = NewInboundTCPRelay()
+	r.Inbound.Inject, r.Inbound.Table, r.Inbound.nowFunc = out, r.Table, r.nowFunc
+	r.Inbound.Target = r.GuestAddr
 	return r
+}
+
+// GuestAddr answers the address to dial toward the guest: the source the guest itself used in its
+// last frame, or the address the pinned runtime is known to assign until the guest has spoken.
+func (r *Relay) GuestAddr() netip.Addr {
+	r.guestMu.Lock()
+	defer r.guestMu.Unlock()
+	if r.guestAddr.IsValid() {
+		return r.guestAddr
+	}
+	return GuestAddr
 }
 
 // HandleFrame takes one frame as it arrived from the sandbox's primary interface: a raw IPv4
@@ -87,6 +106,14 @@ func (r *Relay) HandleFrame(frame []byte) {
 		r.droppedMalformed++
 		return
 	}
+	// The guest names itself on every frame it starts with; the inbound plane dials that address
+	// once known. Frames bearing the relay's own peer or resolver addresses are its own traffic
+	// or forgery, never the guest's self-report.
+	if p.Src.IsValid() && p.Src.Is4() && p.Src != RelayPeerAddr && p.Src != GuestResolverAddr && p.Src != netip.AddrFrom4([4]byte{}) {
+		r.guestMu.Lock()
+		r.guestAddr = p.Src
+		r.guestMu.Unlock()
+	}
 	if p.IsFragment() {
 		switch p.Protocol {
 		case ProtoUDP:
@@ -102,7 +129,14 @@ func (r *Relay) HandleFrame(frame []byte) {
 	}
 	switch p.Protocol {
 	case ProtoTCP:
-		r.TCP.HandleGuest(p, len(frame))
+		// Anything touching the relay's own peer address belongs to the inbound plane — both the
+		// segments it injects (answered by the guest) and the guest's replies. The outbound plane
+		// must not answer them with its unknown-connection RST.
+		if p.Src == RelayPeerAddr || p.Dst == RelayPeerAddr {
+			r.Inbound.HandleGuest(p, len(frame))
+		} else {
+			r.TCP.HandleGuest(p, len(frame))
+		}
 	case ProtoUDP:
 		r.UDP.HandleGuest(p, len(frame), r.now())
 	case ProtoICMP:
@@ -118,22 +152,24 @@ func (r *Relay) Sweep(now time.Time) {
 	defer r.dispMu.Unlock()
 	r.UDP.Sweep(now, udpIdleClose)
 	r.TCP.Sweep(now)
+	r.Inbound.Sweep(now)
 	r.Frag.Sweep(now)
 	r.Table.CloseIdle(udpIdleClose)
 }
 
 // Counters reports the relay's own bound counters for the child's debug lines.
-func (r *Relay) Counters() (frames, malformed, fragOverflow, tcpConns, udpOverflow uint64) {
+func (r *Relay) Counters() (frames, malformed, fragOverflow, tcpConns, udpOverflow, inboundConns, inboundOverflow uint64) {
 	r.TCP.mu.Lock()
 	tcpConns = uint64(len(r.TCP.conns))
 	r.TCP.mu.Unlock()
+	inboundConns, inboundOverflow = r.Inbound.Count()
 	r.dispMu.Lock()
 	frames, malformed, fragOverflow = r.frames, r.droppedMalformed, r.Frag.Overflow
 	r.dispMu.Unlock()
 	r.UDP.mu.Lock()
 	udpOverflow = r.UDP.overflowSessions
 	r.UDP.mu.Unlock()
-	return frames, malformed, fragOverflow, tcpConns, udpOverflow
+	return frames, malformed, fragOverflow, tcpConns, udpOverflow, inboundConns, inboundOverflow
 }
 
 func (r *Relay) now() time.Time { return r.nowFunc() }

@@ -191,6 +191,7 @@ func TestFitRequestSummarizesWhenTheConversationIsTheCause(t *testing.T) {
 	if over := estimatePromptTokens(sent) - promptBudget(1000, defaultSummarizeThreshold); over > 0 {
 		t.Errorf("the request sent is %d tokens over budget", over)
 	}
+	t.Logf("SENT0: %q", sent[0].Content)
 }
 
 // TestFitRequestTrimsWhatTheProviderPricedOverBudget trims the conversation the provider counted larger

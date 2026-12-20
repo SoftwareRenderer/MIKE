@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"time"
@@ -26,6 +27,9 @@ const snapshotInterval = 2 * time.Second
 type Event struct {
 	Type string `json:"type"` // "ready" | "snapshot" | "dead"
 
+	// Ready fields: the ports the child actually bound, read back from the listeners it owns.
+	Mapped []MappedPort `json:"mapped,omitzero"`
+
 	// Snapshot fields.
 	Flows   []FlowRow  `json:"flows,omitempty"`
 	Closed  []FlowRow  `json:"closed,omitempty"`
@@ -33,15 +37,24 @@ type Event struct {
 	RxTotal uint64     `json:"rx_total"`
 	TxTotal uint64     `json:"tx_total"`
 	// Bound counters: what the caps refused — a truncated list reports itself.
-	Frames        uint64 `json:"frames,omitzero"`
-	OverflowFlows uint64 `json:"overflow_flows,omitzero"`
-	OverflowFrag  uint64 `json:"overflow_frag,omitzero"`
-	OverflowSess  uint64 `json:"overflow_sessions,omitzero"`
-	OpenTCP       uint64 `json:"open_tcp,omitzero"`
-	Malformed     uint64 `json:"malformed,omitzero"`
+	Frames          uint64 `json:"frames,omitzero"`
+	OverflowFlows   uint64 `json:"overflow_flows,omitzero"`
+	OverflowFrag    uint64 `json:"overflow_frag,omitzero"`
+	OverflowSess    uint64 `json:"overflow_sessions,omitzero"`
+	OpenTCP         uint64 `json:"open_tcp,omitzero"`
+	Malformed       uint64 `json:"malformed,omitzero"`
+	OverflowInbound uint64 `json:"overflow_inbound,omitzero"`
 
 	// Dead fields.
 	Reason string `json:"reason,omitempty"`
+}
+
+// MappedPort is one published port as the child bound it: the answer to a ForwardSpec whose
+// host port was 0, echoed for one that was not.
+type MappedPort struct {
+	HostIP        string `json:"host_ip,omitempty"`
+	HostPort      int    `json:"host_port"`
+	ContainerPort int    `json:"container_port"`
 }
 
 // FlowRow is one ledger row on the wire; ports ride inside the address strings, mirroring the
@@ -74,8 +87,13 @@ type ChildConfig struct {
 	DNSServers []netip.AddrPort
 	// ResolvConf is the host file to read when DNSServers is empty.
 	ResolvConf string
+	// Forwards are the container's published ports; the child binds one listener each, before
+	// announcing ready, so a create that reached the operator has every door it advertises.
+	Forwards []ForwardSpec
 	// Expect is what the attaching runsc must prove.
 	Expect ExpectedPeer
+	// ListenForward binds one published port; nil binds through net.Listen. Tests inject it.
+	ListenForward func(ForwardSpec) (net.Listener, error)
 	// Emit receives one event per send; stdout in production, a pipe in tests.
 	Emit func(Event) error
 	// Test seams.
@@ -115,7 +133,38 @@ func RunChild(cfg ChildConfig) error {
 		return err
 	}
 	defer ln.Close()
-	if err := emit(Event{Type: "ready"}); err != nil {
+	// The published ports are bound before ready: the server starts the container only once the
+	// child says it is up, so no operator ever sees a port that was never listening. A bind that
+	// fails is the create's refusal, with the child's own reason.
+	listenForward := cfg.ListenForward
+	if listenForward == nil {
+		listenForward = ListenForward
+	}
+	var forwardListeners []net.Listener
+	var mapped []MappedPort
+	for _, f := range cfg.Forwards {
+		fl, err := listenForward(f)
+		if err != nil {
+			for _, open := range forwardListeners {
+				_ = open.Close()
+			}
+			err = fmt.Errorf("netrelay: cannot publish container port %d on %s: %w", f.ContainerPort, f.HostIP, err)
+			_ = emit(Event{Type: "dead", Reason: err.Error()})
+			return err
+		}
+		forwardListeners = append(forwardListeners, fl)
+		hostPort := f.HostPort
+		if hostPort == 0 {
+			hostPort = fl.Addr().(*net.TCPAddr).Port
+		}
+		mapped = append(mapped, MappedPort{HostIP: f.HostIP, HostPort: hostPort, ContainerPort: f.ContainerPort})
+	}
+	defer func() {
+		for _, open := range forwardListeners {
+			_ = open.Close()
+		}
+	}()
+	if err := emit(Event{Type: "ready", Mapped: mapped}); err != nil {
 		return err
 	}
 	type accepted struct {
@@ -155,6 +204,21 @@ func RunChild(cfg ChildConfig) error {
 		DNSServers: DNSServersOrRead(cfg.DNSServers, cfg.ResolvConf),
 		Now:        cfg.Now,
 	})
+
+	// The accept loops start with the relay in place: sockets that arrived earlier wait in the
+	// kernel backlog, handshakes already complete, bytes already buffered — the plane's SYN
+	// retransmits cover the container's boot once they start dialing.
+	for i, fl := range forwardListeners {
+		go func(ln net.Listener, containerPort int) {
+			for {
+				host, err := ln.Accept()
+				if err != nil {
+					return // the deferred Close ends the loop when the relay's own link ends
+				}
+				r.Inbound.Accept(host, containerPort)
+			}
+		}(fl, cfg.Forwards[i].ContainerPort)
+	}
 
 	stop := make(chan struct{})
 	go func() {
@@ -209,8 +273,8 @@ func deadEvent(r *Relay, reason string) Event {
 
 func ledgerEvent(r *Relay) Event {
 	open, closed, blocked, rx, tx, overflow := r.Table.Snapshot()
-	frames, malformed, fragOverflow, tcpConns, sessOverflow := r.Counters()
-	ev := Event{Frames: frames, RxTotal: rx, TxTotal: tx, OverflowFlows: overflow, OverflowFrag: fragOverflow, OverflowSess: sessOverflow, OpenTCP: tcpConns, Malformed: malformed}
+	frames, malformed, fragOverflow, tcpConns, sessOverflow, _, inboundOverflow := r.Counters()
+	ev := Event{Frames: frames, RxTotal: rx, TxTotal: tx, OverflowFlows: overflow, OverflowFrag: fragOverflow, OverflowSess: sessOverflow, OpenTCP: tcpConns, Malformed: malformed, OverflowInbound: inboundOverflow}
 	for _, f := range open {
 		ev.Flows = append(ev.Flows, rowOf(f))
 	}

@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/trace"
+	"strings"
 	"syscall"
 	"time"
 
@@ -48,6 +49,8 @@ func main() {
 	netrelaySocket := flag.String("netrelay-socket", "", "internal: path of this container's proxy socket")
 	netrelayPolicy := flag.String("netrelay-policy", "", "internal: path of the compiled allow-list file")
 	netrelayRunsc := flag.String("netrelay-runsc", "", "internal: the runsc binary the create pinned — the attach is only honoured from it")
+	var netrelayForwards forwardList
+	flag.Var(&netrelayForwards, "netrelay-forward", "internal, repeatable: publish hostIP:hostPort:containerPort into this container (TCP; host port 0 binds an ephemeral, reported in the child's ready)")
 	flag.Parse()
 
 	// The internal modes run before configuration: their whole instruction set is their arguments,
@@ -58,7 +61,7 @@ func main() {
 		os.Exit(2)
 	}
 	if *netrelayMode {
-		os.Exit(runNetRelay(*netrelaySocket, *netrelayPolicy, *netrelayRunsc))
+		os.Exit(runNetRelay(*netrelaySocket, *netrelayPolicy, *netrelayRunsc, netrelayForwards))
 	}
 
 	cfg, err := startup.Resolve(startup.Flags{
@@ -265,10 +268,34 @@ func openTraceFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 }
 
+// forwardList collects repeatable --netrelay-forward arguments. A malformed value is a flag-package
+// refusal at the child's startup that names the argument — the child never half-publishes.
+type forwardList []netrelay.ForwardSpec
+
+func (f *forwardList) String() string {
+	if f == nil {
+		return ""
+	}
+	parts := make([]string, len(*f))
+	for i, spec := range *f {
+		parts[i] = spec.String()
+	}
+	return strings.Join(parts, ",")
+}
+
+func (f *forwardList) Set(v string) error {
+	spec, err := netrelay.ParseForwardSpec(v)
+	if err != nil {
+		return err
+	}
+	*f = append(*f, spec)
+	return nil
+}
+
 // runNetRelay answers the internal `mike --netrelay` mode: one container's network, carried by the
 // userspace relay. The sandbox manager starts it, watches it, and stops the container if it dies
 // while still supposed to be carrying (docs/sandbox-runtime.md).
-func runNetRelay(socketPath, policyPath, runscPath string) int {
+func runNetRelay(socketPath, policyPath, runscPath string, forwards []netrelay.ForwardSpec) int {
 	if socketPath == "" || policyPath == "" || runscPath == "" {
 		fmt.Fprintln(os.Stderr, "--netrelay requires --netrelay-socket, --netrelay-policy and --netrelay-runsc")
 		return 2
@@ -277,6 +304,7 @@ func runNetRelay(socketPath, policyPath, runscPath string) int {
 		SocketPath: socketPath,
 		PolicyPath: policyPath,
 		ResolvConf: "/etc/resolv.conf",
+		Forwards:   forwards,
 		Expect:     netrelay.ExpectedPeer{UID: os.Getuid(), SocketPath: socketPath, RunscPath: runscPath},
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, err)

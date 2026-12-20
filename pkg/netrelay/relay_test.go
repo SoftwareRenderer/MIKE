@@ -755,12 +755,12 @@ func TestTCPRefusingGuestStallsThenIdleResets(t *testing.T) {
 	}
 	// A window-0 guest has no metered bytes, so the ledger holds no row: the connection itself
 	// is the live thing the idle cap must take down.
-	if _, _, _, conns, _ := h.r.Counters(); conns != 1 {
+	if _, _, _, conns, _, _, _ := h.r.Counters(); conns != 1 {
 		t.Fatalf("open conns = %d, want the stalled connection still live", conns)
 	}
 	h.advance(tcpIdleCap + time.Second)
 	h.r.Sweep(h.getNow())
-	if _, _, _, conns, _ := h.r.Counters(); conns != 0 {
+	if _, _, _, conns, _, _, _ := h.r.Counters(); conns != 0 {
 		t.Errorf("open conns = %d after the idle cap, want the stalled connection forced down", conns)
 	}
 }
@@ -1000,7 +1000,7 @@ func TestMalformedFramesCountedNeverPanicked(t *testing.T) {
 		}
 		h.r.HandleFrame(b)
 	}
-	_, malformed, _, _, _ := h.r.Counters()
+	_, malformed, _, _, _, _, _ := h.r.Counters()
 	if malformed == 0 {
 		t.Error("garbage produced no malformed count — nothing was judged")
 	}

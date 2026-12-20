@@ -1,12 +1,12 @@
 package sandbox
 
-// The published ports of a container: the `-p` value it is created with, and the live mappings read
+// The published ports of a container: the podman `-p` value of the isolated lane, the relay
+// child's forwarded arguments and ready-answer on the networked lane, and the live mappings read
 // back from podman.
 
 import (
 	"fmt"
 	"net"
-	"strings"
 	"testing"
 
 	"mike/backend/testutil/sandboxcheck"
@@ -66,27 +66,79 @@ func firstGlobalIPv4(t *testing.T) string {
 	return ""
 }
 
-// The relay lane carries only traffic the container starts, so a networked task refuses published
-// ports rather than publishing a door the relay never sees through. The mapping machinery stays for
-// the one lane that has no relay: an isolated container's forwards are recorded and published
-// exactly as before, on the interface the project named (a stored 0.0.0.0 means no address).
+// Publishing is the lane's decision. The relay lane hands each mapping to the relay child, which
+// owns the listener and answers with the port it took; podman's `-p` never appears there, because
+// the relay is the only network path and a podman-published port would be a door onto nothing. The
+// isolated lane — the one lane with no relay — keeps the `-p` behaviour: an ephemeral host port
+// from a bind probe, published on the interface the project named (a stored 0.0.0.0 means no
+// address).
+func TestForwardLaneArgs(t *testing.T) {
+	// The relay lane: forwards for the child, never a podman argument, and the same skips — an
+	// out-of-range container port and an address that is not an IP are refused on both lanes.
+	podmanPublish, assigned, forwards := forwardLaneArgs("t-lane", SandboxOpts{
+		ForwardPorts: []types.PortForward{{ContainerPort: 8080}, {ContainerPort: 0}, {ContainerPort: 8081, HostIP: "not-an-ip"}},
+	})
+	if len(podmanPublish) != 0 {
+		t.Errorf("relay lane podman args = %v, want none", podmanPublish)
+	}
+	if len(assigned) != 0 {
+		t.Errorf("relay lane assigned = %v, want empty: the child's ready answers the ports", assigned)
+	}
+	if len(forwards) != 1 || forwards[0].ContainerPort != 8080 || forwards[0].HostPort != 0 {
+		t.Errorf("relay lane forwards = %+v, want one ephemeral mapping for container port 8080", forwards)
+	}
+	// An IPv6 bind cannot be honoured on the IPv4 link: the relay lane skips it rather than
+	// publishing a door no client can cross.
+	_, _, v6 := forwardLaneArgs("t-lane", SandboxOpts{
+		ForwardPorts: []types.PortForward{{ContainerPort: 8080, HostIP: "fd00::5"}},
+	})
+	if len(v6) != 0 {
+		t.Errorf("relay lane forwards an IPv6 bind: %+v", v6)
+	}
+
+	// The isolated lane: the same accepted port publishes through podman, with a real host port.
+	podmanPublish, assigned, forwards = forwardLaneArgs("t-lane", SandboxOpts{
+		NetworkIsolation: true,
+		ForwardPorts:     []types.PortForward{{ContainerPort: 8080}, {ContainerPort: 0}},
+	})
+	if len(forwards) != 0 {
+		t.Errorf("isolated lane forwards = %+v, want none: there is no relay to carry them", forwards)
+	}
+	if len(podmanPublish) != 2 || podmanPublish[0] != "-p" {
+		t.Fatalf("isolated lane podman args = %v, want one -p pair", podmanPublish)
+	}
+	if len(assigned) != 1 || assigned[0].ContainerPort != 8080 || assigned[0].HostPort < 1 {
+		t.Errorf("isolated lane assigned = %+v, want one mapping with an assigned host port", assigned)
+	}
+}
+
+// The relay lane publishes through its child: the create returns the ports the child reported in
+// ready, and the container itself carries no podman mapping. The isolated lane's mapping decision
+// is the one TestForwardLaneArgs owns; this is its live half: an isolated container's forwards are
+// recorded and published exactly as before, on the interface the project named.
 func TestCreate_PublishesOnConfiguredInterface(t *testing.T) {
 	sm := newSandboxForTest(t)
 	sandboxcheck.Require(t, BaseImage)
 	hostIP := firstGlobalIPv4(t)
 
-	// The refusal, first: a networked container with forwards is a create error naming the relay.
-	_, err := sm.Create("test-sandbox-relay-ports", taskWorktreeDir(t), &types.Project{Name: "test-proj"}, SandboxOpts{
+	// The relay lane first: a networked container with forwards comes back holding the ports the
+	// child bound, not an error.
+	relayID := "test-sandbox-relay-ports"
+	assigned, err := sm.Create(relayID, taskWorktreeDir(t), &types.Project{Name: "test-proj"}, SandboxOpts{
 		ForwardPorts: []types.PortForward{{ContainerPort: 8080}},
 	})
-	if err == nil || !strings.Contains(err.Error(), "relay") {
-		t.Fatalf("networked publish err = %v, want the relay refusal", err)
+	if err != nil {
+		t.Fatalf("networked publish: %v", err)
+	}
+	t.Cleanup(func() { _ = sm.Stop(relayID) })
+	if len(assigned) != 1 || assigned[0].ContainerPort != 8080 || assigned[0].HostPort < 1 || assigned[0].HostPort > 65535 {
+		t.Errorf("relay-lane assigned ports = %+v, want one mapping for container port 8080 with a real host port", assigned)
 	}
 
 	// The isolated lane keeps the behaviour: same mapping, same interface rules.
 	taskID := "test-sandbox-iface"
 	dir := taskWorktreeDir(t)
-	assigned, err := sm.Create(taskID, dir, &types.Project{Name: "test-proj"}, SandboxOpts{
+	assigned, err = sm.Create(taskID, dir, &types.Project{Name: "test-proj"}, SandboxOpts{
 		NetworkIsolation: true,
 		ForwardPorts: []types.PortForward{
 			{ContainerPort: 8080},
@@ -110,9 +162,6 @@ func TestCreate_PublishesOnConfiguredInterface(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("assigned ports = %v, want %v", got, want)
 	}
-	// No ContainerPorts read-back here: an isolated container has no netns for podman to have
-	// published into, so the live mapping list is legitimately empty — the mapping decision is the
-	// one this test owns. Reading live mappings back is the relay lane's phase-2 claim.
 }
 
 // Lines as printed by `podman port` on this host, including the unbracketed IPv6 form, which is what a

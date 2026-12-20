@@ -73,7 +73,7 @@ type SandboxManager struct {
 	// exePath is this server's own binary: netrelay is a mode of it. relayStart is the
 	// test seam of startNetRelay.
 	exePath    string
-	relayStart func(exe, socketPath, policyPath, runscPath string) (*exec.Cmd, error)
+	relayStart func(exe, socketPath, policyPath, runscPath string, forwards []netrelay.ForwardSpec) (*exec.Cmd, error)
 	// capsMB is each live container's limit in MB as it was created, or 0 when it is unlimited. It is
 	// recorded here because the project's configured limit can change while the container is running.
 	capsMB map[string]int64

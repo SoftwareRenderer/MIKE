@@ -51,37 +51,41 @@ func relaySocketPath(containerName string) string {
 }
 
 // startNetRelay writes the policy, starts the child, and returns only once the child has bound
-// the container's proxy socket and announced ready — the create path may start the container no
-// earlier, because runsc dials the socket during start and a missing socket is a start failure.
-// Every failure is the create path's refusal: a networked task never runs without its relay, with
-// or without the enforce switch (the switch judges destinations; it has never licensed *no* network).
-func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []types.SandboxNetworkRule, enforce bool) error {
+// the container's proxy socket and every published port and announced ready — the create path may
+// start the container no earlier, because runsc dials the socket during start and a missing
+// socket is a start failure, and an operator never sees a published port that was never listening.
+// The child's ready carries the ports it actually bound (an ephemeral request is its answer to
+// bind 0), and they are returned as the container's port table: on the networked lane the relay,
+// not podman, is what listens. Every failure is the create path's refusal: a networked task never
+// runs without its relay, with or without the enforce switch (the switch judges destinations; it
+// has never licensed *no* network).
+func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []types.SandboxNetworkRule, enforce bool, forwards []netrelay.ForwardSpec) ([]types.AssignedPort, error) {
 	policyJSON, err := buildNetGuardPolicy(rules, enforce)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	dir := relayDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("prepare relay directory: %w", err)
+		return nil, fmt.Errorf("prepare relay directory: %w", err)
 	}
 	policyPath := filepath.Join(dir, containerName+".json")
 	if err := os.WriteFile(policyPath, policyJSON, 0o600); err != nil {
-		return fmt.Errorf("write relay policy: %w", err)
+		return nil, fmt.Errorf("write relay policy: %w", err)
 	}
 	stderrPath := filepath.Join(dir, containerName+".relay.err")
-	cmd, err := sm.relayStart(sm.relayExe(), relaySocketPath(containerName), policyPath, sm.rt.RunscPath())
+	cmd, err := sm.relayStart(sm.relayExe(), relaySocketPath(containerName), policyPath, sm.rt.RunscPath(), forwards)
 	if err != nil {
-		return fmt.Errorf("build relay command: %w", err)
+		return nil, fmt.Errorf("build relay command: %w", err)
 	}
 	if f, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
 		cmd.Stderr = f
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return fmt.Errorf("relay stdout: %w", err)
+		return nil, fmt.Errorf("relay stdout: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start relay: %w", err)
+		return nil, fmt.Errorf("start relay: %w", err)
 	}
 
 	proc := &netRelayProc{cmd: cmd, stderrPath: stderrPath, done: make(chan struct{})}
@@ -100,6 +104,7 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 
 	ready := make(chan struct{})
 	var readyOnce sync.Once
+	var mapped []netrelay.MappedPort
 	go func() {
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 1<<20), 4<<20) // a full snapshot row set is one long line
@@ -110,7 +115,10 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 			}
 			switch ev.Type {
 			case "ready":
-				readyOnce.Do(func() { close(ready) })
+				readyOnce.Do(func() {
+					mapped = ev.Mapped // written before close; the reader below synchronises on ready
+					close(ready)
+				})
 			case "snapshot":
 				sm.mu.Lock()
 				if sm.netRelays[taskID] == proc {
@@ -144,12 +152,18 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 	case err := <-waited:
 		close(proc.done)
 		sm.forgetRelay(taskID, proc)
-		return fmt.Errorf("the network relay ended before it was ready: %v%s", err, relayPostmortem(stderrPath))
+		return nil, fmt.Errorf("the network relay ended before it was ready: %v%s", err, relayPostmortem(stderrPath))
 	case <-time.After(20 * time.Second):
 		terminateRelay(cmd, waited)
 		close(proc.done)
 		sm.forgetRelay(taskID, proc)
-		return fmt.Errorf("the network relay did not bind %s within its deadline", relaySocketPath(containerName))
+		return nil, fmt.Errorf("the network relay did not bind %s within its deadline", relaySocketPath(containerName))
+	}
+
+	var ports []types.AssignedPort
+	for _, m := range mapped {
+		ports = append(ports, types.AssignedPort{HostPort: m.HostPort, ContainerPort: m.ContainerPort, HostIP: m.HostIP})
+		logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof("relay publishing %s:%d for container port %d", m.HostIP, m.HostPort, m.ContainerPort)
 	}
 
 	go func() {
@@ -175,7 +189,7 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 		logging.For(logging.Sandbox).With(logging.TaskID, taskID).Errorf("network relay exited (%v)%s; stopping the container it carries", waitErr, reason)
 		_ = sm.Stop(taskID)
 	}()
-	return nil
+	return ports, nil
 }
 
 // forgetRelay drops the manager's reference to a relay that never became ready. Callers hold
@@ -211,10 +225,10 @@ func (sm *SandboxManager) stopNetRelay(taskID, containerName string) {
 	}
 	// The last ledger's cap counters outlive the panel: a container whose flows hit a cap left the
 	// host short of connections without any row saying so, so the stop names them.
-	if snap.OverflowFlows|snap.OverflowFrag|snap.OverflowSess|snap.OpenTCP|snap.Malformed != 0 {
+	if snap.OverflowFlows|snap.OverflowFrag|snap.OverflowSess|snap.OpenTCP|snap.Malformed|snap.OverflowInbound != 0 {
 		logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof(
-			"relay stopped after refusing: %d flow-table overflows, %d fragment overflows, %d session overflows, %d TCP opens over the pending bound, %d malformed frames, %d frames carried",
-			snap.OverflowFlows, snap.OverflowFrag, snap.OverflowSess, snap.OpenTCP, snap.Malformed, snap.Frames)
+			"relay stopped after refusing: %d flow-table overflows, %d fragment overflows, %d session overflows, %d TCP opens over the pending bound, %d malformed frames, %d inbound connections over the cap, %d frames carried",
+			snap.OverflowFlows, snap.OverflowFrag, snap.OverflowSess, snap.OpenTCP, snap.Malformed, snap.OverflowInbound, snap.Frames)
 	}
 	// The run's totals sink beside the memory peak: the ledger dies with the child, these two
 	// numbers are what the panel can still show after a server restart.
@@ -278,20 +292,25 @@ func (sm *SandboxManager) relayExe() string {
 }
 
 // defaultRelayStart launches this binary's own netrelay mode. The child receives no environment
-// beyond the debug switch: its whole instruction set is its arguments.
-func defaultRelayStart(exe, socketPath, policyPath, runscPath string) (*exec.Cmd, error) {
+// beyond the debug switch: its whole instruction set is its arguments, one --netrelay-forward per
+// published port.
+func defaultRelayStart(exe, socketPath, policyPath, runscPath string, forwards []netrelay.ForwardSpec) (*exec.Cmd, error) {
 	if exe == "" {
 		return nil, fmt.Errorf("the server does not know which binary it runs as")
 	}
 	if runscPath == "" {
 		return nil, fmt.Errorf("the relay cannot verify a runtime the server has not pinned")
 	}
-	cmd := exec.Command(exe,
+	args := []string{
 		"--netrelay",
 		"--netrelay-socket", socketPath,
 		"--netrelay-policy", policyPath,
 		"--netrelay-runsc", runscPath,
-	)
+	}
+	for _, f := range forwards {
+		args = append(args, "--netrelay-forward", f.String())
+	}
+	cmd := exec.Command(exe, args...)
 	return subproc.Bind(cmd, subproc.Inherit(func(name string) bool { return name == "MIKE_NETRELAY_DEBUG" }, subproc.KeepEmpty), relayWaitDelay), nil
 }
 

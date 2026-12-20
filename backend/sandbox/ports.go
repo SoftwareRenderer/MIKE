@@ -8,6 +8,7 @@ import (
 
 	"mike/backend/types"
 	"mike/pkg/logging"
+	"mike/pkg/netrelay"
 )
 
 // forwardPortSpec renders the podman `-p` value publishing hostPort on hostIP as a container port.
@@ -21,6 +22,50 @@ func forwardPortSpec(hostIP string, hostPort, containerPort int) string {
 	}
 	// podman needs an IPv6 address bracketed.
 	return net.JoinHostPort(hostIP, strconv.Itoa(hostPort)) + ":" + strconv.Itoa(containerPort)
+}
+
+// forwardLaneArgs decides how each of the project's Forward ports is published, per lane. The
+// isolated lane (`--network none`, no relay) publishes with podman's `-p`: an ephemeral host port
+// is chosen by binding one on the address the project named, which also reports a missing
+// interface here, against the port asked for; podman would report it later as a create failure.
+// The networked lane hands the mapping to the relay child, which owns the listener and reports the
+// port it actually took — podman's `-p` there would publish a port on a NIC the host cannot route
+// to, because the relay is the container's only network path. A port that is skipped on one lane
+// is skipped on both, with the reason logged.
+func forwardLaneArgs(taskID string, opts SandboxOpts) (podmanPublish []string, assigned []types.AssignedPort, forwards []netrelay.ForwardSpec) {
+	log := logging.For(logging.Sandbox).With(logging.TaskID, taskID)
+	for _, pf := range opts.ForwardPorts {
+		if pf.ContainerPort < 1 || pf.ContainerPort > 65535 {
+			log.Warnf("skipping invalid container port: %d", pf.ContainerPort)
+			continue
+		}
+		hostIP, err := types.NormalizeSandboxHostIP(pf.HostIP)
+		if err != nil {
+			log.Infof("skipping port %d: %v", pf.ContainerPort, err)
+			continue
+		}
+		if !opts.NetworkIsolation {
+			if ip := net.ParseIP(hostIP); ip != nil && ip.To4() == nil {
+				// The link is IPv4; an IPv6 bind on this lane would be a door no client can cross.
+				log.Infof("skipping port %d: the relay carries only IPv4, and %q is not it", pf.ContainerPort, hostIP)
+				continue
+			}
+			forwards = append(forwards, netrelay.ForwardSpec{HostIP: hostIP, ContainerPort: pf.ContainerPort})
+			continue
+		}
+		ln, err := net.Listen("tcp", net.JoinHostPort(hostIP, "0"))
+		if err != nil {
+			log.Warnf("failed to assign host port on %q for container port %d: %v", hostIP, pf.ContainerPort, err)
+			continue
+		}
+		hostPort := ln.Addr().(*net.TCPAddr).Port
+		_ = ln.Close()
+		binding := forwardPortSpec(hostIP, hostPort, pf.ContainerPort)
+		podmanPublish = append(podmanPublish, "-p", binding)
+		assigned = append(assigned, types.AssignedPort{HostPort: hostPort, ContainerPort: pf.ContainerPort, HostIP: hostIP})
+		log.Infof("publishing %s for container port %d", binding, pf.ContainerPort)
+	}
+	return podmanPublish, assigned, forwards
 }
 
 // parsePortBinding reads one `podman port` line. IPv6 addresses are printed unbracketed

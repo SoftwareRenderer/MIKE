@@ -12,7 +12,8 @@ import (
 // The TCP plane terminates the guest's connection as its server and re-originates toward the host
 // as its client — a stream proxy, not a per-packet forwarder. The relay assigns what it injects
 // (its own ISN), re-sends what the guest has not acknowledged, owns its unacked buffer, and closes
-// loudly rather than going quiet.
+// loudly rather than going quiet. The sequence bookkeeping lives in tcpCore (core.go), shared
+// with the inbound plane.
 
 const (
 	// tcpConnCap bounds simultaneous proxied connections per container.
@@ -64,22 +65,10 @@ type TCPRelay struct {
 
 // tcpConn is one proxied connection; every field is guarded by TCPRelay.mu.
 type tcpConn struct {
-	key      FlowKey
-	host     HostStreamConn
-	state    string
-	isn      uint32 // our sequence space toward the guest
-	sndNxt   uint32
-	rcvNxt   uint32
-	unacked  []byte // injected data awaiting guest acknowledgement, oldest first
-	pending  []byte // host data awaiting injection
-	preDial  []byte // guest data that arrived while the host dial was still in flight
-	base     uint32 // sequence of unacked[0]
-	window   uint32 // the guest's last advertised window, window scale applied
-	scale    uint8  // the window scale option from the guest's SYN
-	mss      int
-	lastSend time.Time
-	lastAny  time.Time
-	closed   bool
+	key  FlowKey
+	host HostStreamConn
+	tcpCore
+	preDial []byte // guest data that arrived while the host dial was still in flight
 }
 
 const (
@@ -133,6 +122,7 @@ func (r *TCPRelay) HandleGuest(p Packet, frameLen int) {
 	if len(tcp.Data) > 0 && r.Table != nil {
 		r.Table.AddTx(key, uint64(frameLen))
 	}
+	inj := r.seg(key)
 
 	if tcp.Flags&TCPRst != 0 {
 		r.close(c, true)
@@ -145,9 +135,13 @@ func (r *TCPRelay) HandleGuest(p Packet, frameLen int) {
 	// In-order data, or a retransmission we already consumed: either way the guest must see our
 	// ack, and only in-order bytes reach the host.
 	if tcp.Flags&TCPAck != 0 {
-		r.ackUnacked(c, tcp.Ack)
+		finComplete := c.ackUnacked(tcp.Ack)
 		if c.state == stateFinSent && tcp.Ack == c.sndNxt {
 			r.close(c, false) // our FIN is acknowledged: the connection is finished
+			return
+		}
+		if finComplete {
+			r.close(c, false)
 			return
 		}
 	}
@@ -168,10 +162,10 @@ func (r *TCPRelay) HandleGuest(p Packet, frameLen int) {
 			c.preDial = append(c.preDial, tcp.Data...)
 		}
 		c.rcvNxt += uint32(len(tcp.Data))
-		r.ackFrom(c)
+		c.ack(inj)
 	case len(tcp.Data) > 0:
 		// Out of order or a duplicate: re-assert our rcvNxt so the guest retransmits correctly.
-		r.ackFrom(c)
+		c.ack(inj)
 	case tcp.Flags&TCPFin != 0:
 		if tcp.Seq == c.rcvNxt {
 			c.rcvNxt++
@@ -179,12 +173,19 @@ func (r *TCPRelay) HandleGuest(p Packet, frameLen int) {
 		if hw, ok := c.host.(interface{ CloseWrite() error }); ok {
 			_ = hw.CloseWrite()
 		}
-		r.flushPending(c)
-		r.sendFIN(c)
+		c.flush(inj)
+		c.sendFIN(inj)
 	}
 	// A window opening with data waiting gets one flush attempt.
 	if tcp.Window > 0 && len(c.pending) > 0 {
-		r.flushPending(c)
+		c.flush(inj)
+	}
+}
+
+// seg binds the core's inject seam to this connection's wire tuple.
+func (r *TCPRelay) seg(key FlowKey) injectFunc {
+	return func(flags byte, seq, ack uint32, window uint16, payload []byte) {
+		r.injectTCP(key, ack, seq, flags, window, payload)
 	}
 }
 
@@ -203,7 +204,9 @@ func (r *TCPRelay) open(key FlowKey, p Packet, tcp TCPHeader) {
 		return
 	}
 	c := &tcpConn{
-		key: key, state: stateSynth,
+		key: key, preDial: nil,
+		nowFunc: r.nowFunc,
+		state:   stateSynth,
 		isn:     nextISN(),
 		mss:     mssFromOptions(tcp.Options),
 		scale:   scaleFromOptions(tcp.Options),
@@ -251,8 +254,8 @@ func (r *TCPRelay) dial(key FlowKey, c *tcpConn) {
 }
 
 // pump drains the host socket into the guest. pending is appended only by the pump and drained
-// only by flushPending, which the pump calls after appending and the dispatcher after window
-// updates and acks — never both at once for the same bytes.
+// only by flush, which the pump calls after appending and the dispatcher after window updates and
+// acks — never both at once for the same bytes.
 func (r *TCPRelay) pump(key FlowKey, c *tcpConn) {
 	buf := make([]byte, 16<<10)
 	for {
@@ -279,12 +282,12 @@ func (r *TCPRelay) pump(key FlowKey, c *tcpConn) {
 				return
 			}
 			c.pending = append(c.pending, buf[:n]...)
-			r.flushPending(c)
+			c.flush(r.seg(key))
 		}
 		if err != nil {
 			if err == io.EOF {
-				r.flushPending(c)
-				r.sendFIN(c)
+				c.flush(r.seg(key))
+				c.sendFIN(r.seg(key))
 				r.mu.Unlock()
 				return
 			}
@@ -294,66 +297,6 @@ func (r *TCPRelay) pump(key FlowKey, c *tcpConn) {
 		}
 		r.mu.Unlock()
 	}
-}
-
-// flushPending injects up to the guest's advertised window of queued host data.
-func (r *TCPRelay) flushPending(c *tcpConn) {
-	for len(c.pending) > 0 && c.state == stateOpen {
-		inflight := uint32(len(c.unacked))
-		allowed := int(c.window) - int(inflight)
-		if room := tcpInflightCap - int(inflight); room < allowed {
-			allowed = room
-		}
-		if allowed <= 0 {
-			return // the guest asked us to stop; retransmit timers keep the data alive
-		}
-		n := min(allowed, c.mss, len(c.pending))
-		seg := append([]byte(nil), c.pending[:n]...)
-		c.pending = c.pending[n:]
-		r.injectTCP(c.key, c.rcvNxt, c.sndNxt, TCPAck|TCPPsh, advertise(c.window), seg)
-		c.unacked = append(c.unacked, seg...)
-		c.sndNxt += uint32(n)
-		if len(c.unacked) == n {
-			// base is the sequence of unacked[0], set after the increment: the segment carries
-			// the number this side just consumed.
-			c.base = c.sndNxt - uint32(n)
-		}
-		c.lastSend = r.now()
-	}
-}
-
-// ackUnacked drops acknowledged bytes from the retransmit buffer.
-func (r *TCPRelay) ackUnacked(c *tcpConn, ack uint32) {
-	if c.base == 0 || len(c.unacked) == 0 {
-		return
-	}
-	acked := int(ack - c.base)
-	if acked <= 0 || acked > len(c.unacked) {
-		return // an ack ahead of our data is a guest error; the buffer stays
-	}
-	c.unacked = c.unacked[acked:]
-	if len(c.unacked) == 0 {
-		c.base = 0
-	} else {
-		c.base += uint32(acked)
-	}
-	if c.state == stateFinSent && len(c.unacked) == 0 {
-		r.close(c, false)
-	}
-}
-
-func (r *TCPRelay) ackFrom(c *tcpConn) {
-	r.injectTCP(c.key, c.rcvNxt, c.sndNxt, TCPAck, advertise(c.window), nil)
-}
-
-func (r *TCPRelay) sendFIN(c *tcpConn) {
-	if c.state == stateFinSent {
-		return
-	}
-	r.injectTCP(c.key, c.rcvNxt, c.sndNxt, TCPFin|TCPAck, advertise(c.window), nil)
-	c.sndNxt++ // the FIN consumes a sequence number
-	c.state = stateFinSent
-	c.lastSend = r.now()
 }
 
 // Sweep runs the plane's timers: retransmit unacked data older than the RTO, and force idle
@@ -369,20 +312,7 @@ func (r *TCPRelay) Sweep(now time.Time) {
 			r.close(c, true)
 			continue
 		}
-		if len(c.unacked) > 0 && now.Sub(c.lastSend) > tcpRTO {
-			// Resend the unacked run in MSS segments; the guest's stack deduplicates by sequence.
-			data := append([]byte(nil), c.unacked...)
-			base := c.base
-			for len(data) > 0 {
-				n := min(c.mss, len(data))
-				r.injectTCP(key, c.rcvNxt, base, TCPAck|TCPPsh, advertise(c.window), data[:n])
-				base += uint32(n)
-				data = data[n:]
-			}
-			c.lastSend = now
-		} else if len(c.pending) > 0 {
-			r.flushPending(c)
-		}
+		c.retransmit(r.seg(key), now)
 	}
 }
 

@@ -4,6 +4,8 @@ package sandbox
 // containers and images, the staged fixture image, and the boot every container test shares.
 
 import (
+	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,7 +136,7 @@ func taskWorktreeDir(t *testing.T) string {
 func newSandboxForTest(t *testing.T) *SandboxManager {
 	t.Helper()
 	sm := NewSandboxManager(bootWithBridge(t))
-	sm.relayStart = func(exe, socketPath, policyPath, runscPath string) (*exec.Cmd, error) {
+	sm.relayStart = func(exe, socketPath, policyPath, runscPath string, forwards []netrelay.ForwardSpec) (*exec.Cmd, error) {
 		ln, err := netrelay.ListenProxy(socketPath)
 		if err != nil {
 			return nil, err
@@ -156,7 +158,26 @@ func newSandboxForTest(t *testing.T) *SandboxManager {
 			}
 		}()
 		t.Cleanup(func() { _ = ln.Close() })
-		return exec.Command("sh", "-c", `printf '{"type":"ready"}\n'; sleep 3600`), nil
+		// The stand-in answers the published-port contract the real child owes: it binds each port
+		// once to earn a number, then reports it in ready — the frames themselves still go nowhere.
+		var mapped []netrelay.MappedPort
+		for _, f := range forwards {
+			host := f.HostIP
+			if host == "" {
+				host = "127.0.0.1"
+			}
+			fl, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+			if err != nil {
+				return nil, err
+			}
+			defer fl.Close()
+			mapped = append(mapped, netrelay.MappedPort{HostIP: f.HostIP, HostPort: fl.Addr().(*net.TCPAddr).Port, ContainerPort: f.ContainerPort})
+		}
+		arg, err := json.Marshal(netrelay.Event{Type: "ready", Mapped: mapped})
+		if err != nil {
+			return nil, err
+		}
+		return exec.Command("sh", "-c", "printf '"+string(arg)+"\\n'; sleep 3600"), nil
 	}
 	return sm
 }

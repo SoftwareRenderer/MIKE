@@ -6,7 +6,6 @@ package sandbox
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,8 +26,9 @@ import (
 //
 // Configuration: opts.BaseImage or the BaseImage constant; --network none when
 // networkIsolation; --memory=<limit>M when memoryLimit > 0; environment limited to what was
-// configured (see containerEnvArgs). Each opts.ForwardPorts entry gets an ephemeral host port;
-// the returned slice lists those mappings, nil on failure.
+// configured (see containerEnvArgs). Each opts.ForwardPorts entry is published by the lane that
+// owns it — podman `-p` for an isolated container, the relay child for a networked one — and the
+// returned slice lists those mappings, nil on failure.
 func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Project, opts SandboxOpts) ([]types.AssignedPort, error) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -135,38 +135,10 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	if opts.NetworkIsolation {
 		createArgs = append(createArgs, "--network", "none")
 	}
-	// A networked task container's inbound path is the relay's phase-2 accept-and-map, which does
-	// not exist: podman's -p would publish a port the relay never sees traffic on, and the operator
-	// would review a preview that only looked connected. The refusal is the honest answer.
-	if !opts.NetworkIsolation && len(opts.ForwardPorts) > 0 {
-		return nil, fmt.Errorf("a networked task container cannot publish container ports: the network relay only carries traffic the container starts (isolated containers are unaffected)")
-	}
-	// A container port gets an ephemeral host port, chosen by binding one on the address the project
-	// named. That bind reports a missing interface here, against the port the project asked for; podman
-	// would report it later as a create failure.
-	var assignedPorts []types.AssignedPort
-	for _, pf := range opts.ForwardPorts {
-		if pf.ContainerPort < 1 || pf.ContainerPort > 65535 {
-			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("skipping invalid container port: %d", pf.ContainerPort)
-			continue
-		}
-		hostIP, err := types.NormalizeSandboxHostIP(pf.HostIP)
-		if err != nil {
-			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof("skipping port %d: %v", pf.ContainerPort, err)
-			continue
-		}
-		ln, err := net.Listen("tcp", net.JoinHostPort(hostIP, "0"))
-		if err != nil {
-			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("failed to assign host port on %q for container port %d: %v", hostIP, pf.ContainerPort, err)
-			continue
-		}
-		hostPort := ln.Addr().(*net.TCPAddr).Port
-		_ = ln.Close()
-		binding := forwardPortSpec(hostIP, hostPort, pf.ContainerPort)
-		createArgs = append(createArgs, "-p", binding)
-		assignedPorts = append(assignedPorts, types.AssignedPort{HostPort: hostPort, ContainerPort: pf.ContainerPort, HostIP: hostIP})
-		logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof("publishing %s for container port %d", binding, pf.ContainerPort)
-	}
+	// Publishing has two lanes and two mechanisms; the decision and its arguments are built by
+	// one function (see forwardLaneArgs in ports.go).
+	podmanPublish, assignedPorts, forwards := forwardLaneArgs(taskID, opts)
+	createArgs = append(createArgs, podmanPublish...)
 	if opts.MemoryLimit > 0 {
 		createArgs = append(createArgs, "--memory", fmt.Sprintf("%dM", opts.MemoryLimit))
 	}
@@ -242,10 +214,14 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	// here is a container that is not created. An isolated container has no network to carry.
 	proxySocket := relaySocketFor(opts, containerName)
 	if proxySocket != "" {
-		if err := sm.startNetRelay(taskID, containerName, opts.NetworkAllowlist, opts.NetworkEnforce); err != nil {
+		// The child has bound the published ports by the time it reports ready; its answer is the
+		// task's port table, because the relay — not podman — is what listens.
+		mapped, err := sm.startNetRelay(taskID, containerName, opts.NetworkAllowlist, opts.NetworkEnforce, forwards)
+		if err != nil {
 			_, _ = sm.podmanExec("rm", "-f", containerName)
 			return nil, fmt.Errorf("the task network relay could not start: %w", err)
 		}
+		assignedPorts = append(assignedPorts, mapped...)
 	}
 
 	startOut, err := sm.podmanExec(append(sandboxruntime.RuntimeFlagsForExistingContainer(proxySocket), "start", containerName)...)
