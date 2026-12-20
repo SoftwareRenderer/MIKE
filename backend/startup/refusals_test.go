@@ -160,6 +160,40 @@ func TestBuildOutputLimitMBRefusesAnythingButWholeMegabytes(t *testing.T) {
 	}
 }
 
+// How many builds may run at once is a decision about one disk, so an unparseable value refuses the boot.
+// Unlike the cap, `0` is a real answer here: it is the absence of a bound, not the absence of a rule.
+func TestBuildMaxConcurrentAcceptsZeroAndRefusesNonsense(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int
+	}{
+		{"", DefaultBuildMaxConcurrent},
+		{"0", 0},
+		{"1", 1},
+		{"8", 8},
+	} {
+		t.Run("MIKE_BUILD_MAX_CONCURRENT="+tc.raw, func(t *testing.T) {
+			t.Setenv(EnvBuildMaxConcurrent, tc.raw)
+			if got := mustResolve(t, Flags{}).BuildMaxConcurrent; got != tc.want {
+				t.Errorf("bound = %d, want %d", got, tc.want)
+			}
+		})
+	}
+	for _, raw := range []string{"-1", "two", "2.5"} {
+		t.Run("refuses "+raw, func(t *testing.T) {
+			t.Setenv(EnvEncryptionKey, "a-long-enough-test-key")
+			t.Setenv(EnvBuildMaxConcurrent, raw)
+			_, err := Resolve(Flags{})
+			if err == nil {
+				t.Fatalf("Resolve accepted %s=%q", EnvBuildMaxConcurrent, raw)
+			}
+			if !strings.Contains(err.Error(), EnvBuildMaxConcurrent) {
+				t.Errorf("error %q must name %s", err.Error(), EnvBuildMaxConcurrent)
+			}
+		})
+	}
+}
+
 func TestFileSizeLimitMBRefusesAnythingButWholeMegabytes(t *testing.T) {
 	for _, tc := range []struct {
 		raw  string

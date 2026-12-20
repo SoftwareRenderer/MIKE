@@ -370,6 +370,19 @@ func sandboxBootDecisions(settings startup.Config) sandboxruntime.Boot {
 	}
 }
 
+// installImageBuildLimits hands the resolved build limits to the package that enforces them. A bound on how
+// many builds run at once logs itself; its absence is a default, not a state change worth a boot line.
+func installImageBuildLimits(settings startup.Config) {
+	sandbox.SetBuildOutputLimitMB(settings.BuildOutputLimitMB)
+	logging.For(logging.Sandbox).Infof("one image build may write %d MB into its scratch directory (%s)",
+		settings.BuildOutputLimitMB, startup.EnvBuildOutputLimitMB)
+	sandbox.SetMaxConcurrentBuilds(settings.BuildMaxConcurrent)
+	if settings.BuildMaxConcurrent > 0 {
+		logging.For(logging.Sandbox).Infof("%d sandbox image builds may run at once (%s)",
+			settings.BuildMaxConcurrent, startup.EnvBuildMaxConcurrent)
+	}
+}
+
 // NewServer opens the database, wires every component, and registers a teardown step beside each
 // component that needs one.
 // authoring is the bundle a new custom extension is scaffolded from, embedded by the caller the way
@@ -532,9 +545,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	// A build's scratch root sits under the workspace root, outside every checkout and never the data directory.
 	// Sweeping before anything starts means every entry here belongs to the previous process.
 	sandbox.SetScratchRoot(worktreesDir)
-	sandbox.SetBuildOutputLimitMB(settings.BuildOutputLimitMB)
-	logging.For(logging.Sandbox).Infof("one image build may write %d MB into its scratch directory (%s)",
-		settings.BuildOutputLimitMB, startup.EnvBuildOutputLimitMB)
+	installImageBuildLimits(settings)
 	sandbox.SweepScratch()
 	defer s.reg(stageImageBuilds, "image builds", sandbox.CancelBuilds)()
 	defer s.reg(stageSandboxContainers, "sandbox containers", s.sandboxMgr.Cleanup)()

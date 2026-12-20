@@ -277,7 +277,9 @@ This section is the mechanism.
   `HEAD` of the project checkout, read once, and the Dockerfile is read from that same commit
   (`CommitFile`), not from disk. Symlinks, devices, fifos and hard links in the tree are refused rather than
   followed, and both the entry count (`fsutil.CopyMaxEntries`) and the byte total are bounded before a byte
-  is written.
+  is written. The archive is piped from git straight into the extractor rather than held whole, so a large tree
+  costs disk and not the server's memory. The extractor reads to the end of the stream, so an archive cut short
+  fails the build instead of staging a smaller tree (`TestGitArchiveDrainsWhatTheExtractorLeftUnread`).
 - **The default context is the directory holding the Dockerfile.** That is the smallest subtree that
   answers `COPY`, so a `COPY` of anything above it is refused with its line number, its source, and the
   field that would widen it: `sandbox_build_context`. The field holds a repository-relative path, stored in
@@ -298,7 +300,7 @@ This section is the mechanism.
   A guest reaches the internet but **not the host's loopback**: the gateway is the CNI address, so a build
   cannot call MIKE's own API.
 - **Three binds:** the staged context read-only at `/mike-ctx`, the
-  output directory read-write at `/mike-out`, the base archive read-only at `/mike-base`. None of the three
+  output directory read-write at `/mike-out`, the base archives read-only at `/mike-base`. None of the three
   reaches a `RUN` step: the step's filesystem is the image being built, not the container running the builder,
   so a `RUN` that writes to a bind path fails with "nonexistent directory" — measured. The handoff is
   one-way in both directions: `RUN` reads the context only through what a `COPY` put in the image, and writes
@@ -325,9 +327,12 @@ This section is the mechanism.
   `make build-probe` re-runs the whole ladder and reports every grant it tried, its decisive stage measuring
   the shipped set; `pkg/sandboxruntime/buildprobe.go` holds the sets and the reading beside it.
 - **A build books its memory the way a task turn does.** The amount is the limit the container is created
-  with, and a project with no limit books nothing — one rule, not a second ladder. It is taken before
-  anything is staged and released when the build ends. The route in is an injected `MemoryAdmission`, because
+  with, and a project with no limit books nothing — one rule, not a second ladder. It is taken before the
+  container exists and released when the build ends, after the context has been staged: a build that never
+  gets room has started nothing and written one directory. The route in is an injected `MemoryAdmission`, because
   a build belongs to no task and the supervisor that charges a live container to the budget never sees it.
+  A build that has to queue for a slot under `MIKE_BUILD_MAX_CONCURRENT` is waited for ahead of any of it,
+  so a waiting build holds neither memory nor disk.
 - **One preparation per image runs at a time, and whoever arrives mid-build waits for it.** The in-flight
   table in `backend/sandbox/image.go` is keyed by the resolved image ref. All three ways an image gets made
   reach it: a task's `EnsureImageForProject`, a terminal's, and the Build button's `BuildProjectImage`.
@@ -424,10 +429,28 @@ This section is the mechanism.
   the image it just built — with `--pull=never` on container creation, a lost name is a task that cannot
   start. `podman load` is also where the `mike.base-image` digests become durable: they are the answer to
   "which bytes", which a floating tag cannot give.
-- **The base image arrives as an archive.** The guest is never the one that fetches, so the host exports
-  the resolved `FROM` ref with `podman save` into `/mike-base` and the guest imports it. A base the host does
-  not have is pulled by the **host** through the ordinary qualified-ref path and handed in; the guest never
-  pulls, and a base the host cannot fetch is a refusal naming the ref.
+- **A refused load takes its image back out of the person's store.** `podman load` lands the archive under
+  the name the archive carried. A refusal after that — an unreadable report, an unusable name, a missing or
+  mismatching build record — would otherwise leave a whole image under `mike-build:latest`. No name reaches
+  it, and nothing is ever asked to remove it. The removal is deferred, so no refusal path has to remember it,
+  and it stands down the moment the project's own name lands on the image.
+- **Only an image carrying MIKE's build label is MIKE's to delete.** `RemoveProjectImage` removes a project's
+  name when the image under it carries `mike.build-cache-key`, and leaves anything else exactly where it is.
+  The name is a spelling a person can put in `sandbox_image` themselves, and a pull they chose is theirs to
+  keep. That proof is what lets a project be renamed without orphaning the image its old name held. It is
+  also what lets a project whose Dockerfile field was cleared still lose its last build when the row goes.
+- **The base image arrives as a gzipped archive, and leaves the scratch when the guest has read it.** The
+  guest is never the one that fetches, so the host exports the resolved `FROM` ref with `podman save` and the
+  guest imports it. The archive is a docker-archive under a gzip, written by this process rather than by a
+  second subprocess. The plain file holds barely over a third of its own bytes: 138 MB against 52 MB on
+  `node:20-alpine`, 8.1 MB against 3.8 MB on `alpine:3.20`. The gzip costs about 100 MB/s beside a build
+  whose own steps take minutes. The pinned builder's own reader accepts it, because `buildah pull
+  docker-archive:…tar.gz` imports to the id the plain file gives and `podman load` accepts the same file.
+  docs/adr/0002 holds both numbers. Each base prints one marker line when its import finishes, and the host
+  deletes that archive on the word. The guest never opens it again, and a file left there makes the peak the
+  archives *and* the image archive rather than the larger of the two. A base the host does not have
+  is pulled by the **host** through the ordinary qualified-ref path and handed in; the guest never pulls, and
+  a base the host cannot fetch is a refusal naming the ref.
 - **The build's cache key is `(commit, context tree OID, Dockerfile bytes, base refs)`**, stamped on the
   image as the `mike.build-cache-key` label and read back by `ImageCarriesBuild`. A tag that moves on the
   registry does not change that key. `mike.base-image` records the digests the build actually used, which is
@@ -441,14 +464,33 @@ This section is the mechanism.
   empty scratch root a success does, which
   `TestBuildRemovesItsContainerAndScratchOnEveryExit` checks. A cleanup failure is a `Warn` naming the
   leftover, never a fatal.
-- **The output is watched, not trusted.** `Watch` samples the build's output directory every 2 s and stops
-  the build past the cap; the in-guest store is uncapped by design (tmpfs rejected it), so the archive is
-  the number supervised. The builder's temp directory is a subdirectory of that same tree, which is why it
+- **The output is watched, not trusted.** `Watch` samples the build's bytes every 2 s and stops the build
+  past the cap; the in-guest store is uncapped by design (tmpfs rejected it), so the archive is the number
+  supervised. The builder's temp directory is a subdirectory of that same tree, which is why it
   is a bind rather than a tmpfs: its bytes fall under the cap beside the artifact's. The cap is
   `MIKE_BUILD_OUTPUT_LIMIT_MB`, resolved once at boot and injected beside the scratch root; its default is
   8 GiB because that directory holds the image twice over — the archive first, then what the host's store
   grows by when it loads the archive. The build names the number on its own stream when it starts and again
   when the build trips it, because the log line is not on the reader's screen.
+- **Two numbers are reported, because the cap covers one directory and the build writes four.** The capped
+  figure is the output tree; the build's own footprint is the whole scratch directory, which also holds the
+  staged context and the base archives MIKE wrote itself. Reporting only the capped one tells a person their
+  build cost less than it did, so `BuildResult` carries both (`scratch_peak`, `output_peak`). A walk that
+  runs out of its budget never decides the cap — the tick is skipped — and marks the reported figure with a
+  `~`, because a floor is not a measurement. What no host path can report is the nested builder's `vfs` store
+  inside the container's own writable layer: it is the largest write of a build, `podman inspect` has no
+  `Size` field for a created container to ask it, and `ps -s` walks the store per sample. It is outside both
+  numbers, and this is the sentence that says so.
+- **A disk that plainly cannot hold the build is refused before it writes.** The context's bytes are known
+  from `git ls-tree`, and a base's from the store's own `image inspect`. Each is asked of
+  `fsutil.DiskUsageFor`, which reads the filesystem the scratch root lives on, and a refusal names the bytes
+  needed, the bytes free and the path. A filesystem that cannot answer has no opinion rather than a refusal.
+  The cap is not asked for up front: a build needing 200 MB on a machine allowed an 8 GiB cap is a build that
+  should run.
+- **How many builds run at once is unset.** `MIKE_BUILD_MAX_CONCURRENT` bounds it across projects; the
+  default is no bound, because the per-image in-flight table already stops two builds of one image and the
+  memory budget already prices a build. A person watching two builds fill a disk sets it, and a bound logs
+  itself at boot while its absence does not.
 - Tests: `backend/sandbox/build_e2e_test.go` runs a real build and checks three things — committed bytes
   reach the image, a `RUN` step's output survives the load, nothing is left behind. The gate-side tests are
   `backend/sandbox/dockerfile_test.go`, `backend/sandbox/buildcontext_test.go` and

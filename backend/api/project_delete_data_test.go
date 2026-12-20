@@ -229,6 +229,29 @@ func TestProjectDeleteWithDataRetiresTheBuiltImage(t *testing.T) {
 	}
 }
 
+func TestProjectRenameRetiresTheImageFiledUnderTheOldName(t *testing.T) {
+	h, _, st := testProjectHandlerWithStore(t)
+	rec := &recordingSandbox{}
+	h.sandboxMgr = rec
+	folderProject(t, st, "rename-proj", "old-name", false)
+
+	if rr := putProject(t, h, "rename-proj", `{"name":"new-name"}`); rr.Code != http.StatusOK {
+		t.Fatalf("rename = %d: %s", rr.Code, rr.Body.String())
+	}
+	if !slices.Equal(rec.removedImages, []string{"old-name"}) {
+		t.Errorf("retired images = %v, want the name the built image is filed under", rec.removedImages)
+	}
+
+	// Renaming to the name the row already has retires nothing: nothing was orphaned.
+	rec.removedImages = nil
+	if rr := putProject(t, h, "rename-proj", `{"name":"new-name"}`); rr.Code != http.StatusOK {
+		t.Fatalf("rename to the same name = %d: %s", rr.Code, rr.Body.String())
+	}
+	if len(rec.removedImages) != 0 {
+		t.Errorf("a rename that changed nothing retired %v", rec.removedImages)
+	}
+}
+
 func TestProjectDeleteWithoutTheOptionKeepsTheBuiltImage(t *testing.T) {
 	h, _, st := testProjectHandlerWithStore(t)
 	rec := &recordingSandbox{}

@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -239,6 +240,9 @@ func TestBuildContainerScriptPinsTheGuestContract(t *testing.T) {
 		"tag \"$id\" 'docker.io/library/golang:1.23'", "tag \"$id\" 'golang:1.23'",
 		"bud ", "-t " + buildImageTag,
 		"push " + buildImageTag + " docker-archive:" + buildOutputMount + "/image.tar",
+		// Each base echoes this once the guest has imported it; the host deletes the file on reading it.
+		"echo '" + baseImportedMarker + "0'",
+		"echo '" + baseImportedMarker + "1'",
 		"--label " + sandboxruntime.ShellQuote(buildCacheKeyLabel+"=deadbeef"),
 		// The base image's id is the answer to "which bytes was this built on", which a floating tag leaves
 		// the ref unable to give.
@@ -260,6 +264,11 @@ func TestBuildContainerScriptPinsTheGuestContract(t *testing.T) {
 	}
 	if strings.Contains(script, "network") {
 		t.Errorf("the guest command reaches for a network:\n%s", script)
+	}
+	// `--compression-format gzip` measured byte-identical on buildah 1.46.1, so the guest script must not ask
+	// for it.
+	if strings.Contains(script, "--compression-format") {
+		t.Errorf("the guest command asks for push compression, which the measured builder ignores:\n%s", script)
 	}
 
 	// `FROM scratch` needs no base image handed in.
@@ -463,9 +472,172 @@ func TestScratchWatchStopsTheBuildPastTheCap(t *testing.T) {
 		t.Fatal("the output cap was never reached, or nothing was watching")
 	}
 	scratch.StopWatch()
-	if scratch.peak.Load() < 4096 {
-		t.Errorf("the peak was not recorded: %d", scratch.peak.Load())
+	if scratch.outPeak.Load() < 4096 {
+		t.Errorf("the capped peak was not recorded: %d", scratch.outPeak.Load())
 	}
+}
+
+// The cap covers the writable output tree; the build's own footprint is the whole scratch directory.
+func TestScratchPeakReportsTheWholeDirectoryTheCapCoversOnlyTheOutput(t *testing.T) {
+	previous := buildScratchRoot
+	t.Cleanup(func() { SetScratchRoot(previous) })
+	SetScratchRoot(t.TempDir())
+	scratch, err := newBuildScratch("proj", "proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(scratch.Remove)
+
+	// Well inside the cap, so the sampler keeps running and reports rather than stopping anything.
+	fired := make(chan struct{}, 1)
+	scratch.Watch(1<<20, func() { fired <- struct{}{} })
+	defer scratch.StopWatch()
+
+	if err := os.WriteFile(scratch.BaseArchiveAt(0), make([]byte, 8192), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(scratch.Output, "image.tar"), make([]byte, 2048), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.After(15 * time.Second)
+	for {
+		whole, output := scratch.Peaks()
+		if whole != "" && output != "" && scratch.peak.Load() >= 8192 && scratch.outPeak.Load() >= 2048 {
+			break
+		}
+		select {
+		case <-fired:
+			t.Fatal("a build inside its cap was stopped")
+		case <-deadline:
+			t.Fatalf("the sampler never recorded both figures: whole %q, output %q", whole, output)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	whole, output := scratch.Peaks()
+	if scratch.peak.Load() <= scratch.outPeak.Load() {
+		t.Errorf("the whole-scratch peak (%d) does not include the base archive outside the capped tree (%d)",
+			scratch.peak.Load(), scratch.outPeak.Load())
+	}
+	if !strings.HasSuffix(whole, "B") || !strings.HasSuffix(output, "B") {
+		t.Errorf("the peaks are not reported as sizes: whole %q, output %q", whole, output)
+	}
+}
+
+// The guest's marker line is what tells the host to delete the base archive.
+func TestBaseArchiveFreedOnceTheGuestHasTakenItIn(t *testing.T) {
+	project := buildTestProject(t.TempDir())
+	plan := testPlan(t, project)
+	archive := writeBuildBaseArchive(t, plan, 0)
+
+	var lines []string
+	plan.noteGuestLine(baseImportedMarker+"0", func(line string) { lines = append(lines, line) })
+	if _, err := os.Stat(archive); !os.IsNotExist(err) {
+		t.Errorf("the archive the guest said it had imported is still on disk: %v", err)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "freed") {
+		t.Errorf("freeing the archive went unreported: %v", lines)
+	}
+
+	// A line without the marker, and a repeated marker, change nothing.
+	plan.noteGuestLine("STEP 1/3: FROM alpine", func(string) { t.Error("an ordinary guest line took action") })
+	lines = nil
+	plan.noteGuestLine(baseImportedMarker+"0", func(string) { t.Error("a freed archive reported itself twice") })
+	// A marker naming an archive that never existed is not a failure of the build.
+	plan.noteGuestLine(baseImportedMarker+"7", func(string) { t.Error("an archive that was never written was reported as freed") })
+	plan.noteGuestLine(baseImportedMarker+"x", func(string) { t.Error("a marker that names no index took action") })
+	plan.noteGuestLine(baseImportedMarker+"-1", func(string) { t.Error("a marker naming a negative index took action") })
+}
+
+// The disk preflight refuses a build it can prove will not fit, and no more.
+func TestBuildRefusedWhenTheScratchDiskCannotHoldIt(t *testing.T) {
+	useScratchRoot(t)
+	previous := diskUsageFor
+	t.Cleanup(func() { diskUsageFor = previous })
+
+	diskUsageFor = func(string) (fsutil.DiskUsage, error) {
+		return fsutil.DiskUsage{TotalBytes: 10 << 20, AvailBytes: 1 << 20}, nil
+	}
+	err := requireScratchRoom(4<<20, "the archive of a base image")
+	if err == nil {
+		t.Fatal("a build needing 4 MB was accepted onto a disk with 1 MB free")
+	}
+	for _, want := range []string{"4.0 MB", "1.0 MB", buildScratchRoot} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal omits %q: %v", want, err)
+		}
+	}
+
+	if err := requireScratchRoom(1<<20, "the staged build context"); err != nil {
+		t.Errorf("a build that fits was refused: %v", err)
+	}
+
+	diskUsageFor = func(string) (fsutil.DiskUsage, error) {
+		return fsutil.DiskUsage{}, errors.New("statfs: not implemented")
+	}
+	if err := requireScratchRoom(1<<40, "anything at all"); err != nil {
+		t.Errorf("a filesystem that cannot answer refused the build: %v", err)
+	}
+}
+
+// The preflight uses the store's own figure, so an answer that is not a number is an error, not a free pass
+// for the caller that ignores it.
+func TestImageSizeOfRefusesAnAnswerThatIsNotANumber(t *testing.T) {
+	sm := &SandboxManager{rt: sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{})}
+	for _, answer := range []string{"", " ", "alpine", "-1"} {
+		sm.podmanRun = func(...string) ([]byte, error) { return []byte(answer), nil }
+		if _, err := sm.imageSizeOf("docker.io/library/alpine:3.20"); err == nil {
+			t.Errorf("accepted %q as an image's size", answer)
+		}
+	}
+	sm.podmanRun = func(...string) ([]byte, error) { return []byte("8104044\n"), nil }
+	size, err := sm.imageSizeOf("docker.io/library/alpine:3.20")
+	if err != nil || size != 8104044 {
+		t.Errorf("size = %d, %v, want 8104044", size, err)
+	}
+}
+
+// How many builds may run at once is a person's decision about their own disk, so no bound is the default.
+// The unbounded case must hold nothing and wait for nothing.
+func TestBuildSlotsDefaultToNoBound(t *testing.T) {
+	t.Cleanup(func() { SetMaxConcurrentBuilds(0) })
+	SetMaxConcurrentBuilds(0)
+
+	for i := 0; i < 4; i++ {
+		release, err := reserveBuildSlot(t.Context(), func(string) {})
+		if err != nil {
+			t.Fatalf("an unbounded build queue made build %d wait: %v", i, err)
+		}
+		defer release()
+	}
+}
+
+func TestSecondBuildWaitsForTheBuildSlot(t *testing.T) {
+	t.Cleanup(func() { SetMaxConcurrentBuilds(0) })
+	SetMaxConcurrentBuilds(1)
+
+	release, err := reserveBuildSlot(t.Context(), func(string) {})
+	if err != nil {
+		t.Fatalf("the first build was made to wait: %v", err)
+	}
+
+	var waited []string
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := reserveBuildSlot(ctx, func(line string) { waited = append(waited, line) }); err == nil {
+		release()
+		t.Fatal("a second build got a slot while the only one was held")
+	}
+	if len(waited) != 1 {
+		t.Errorf("a build waiting its turn never said so: %v", waited)
+	}
+
+	release()
+	second, err := reserveBuildSlot(t.Context(), func(string) {})
+	if err != nil {
+		t.Fatalf("the slot stayed booked after its holder released it: %v", err)
+	}
+	second()
 }
 
 func TestBuildCancelReachesAnInFlightBuild(t *testing.T) {

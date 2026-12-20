@@ -870,9 +870,20 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 			httputil.JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		// A built image is filed under the project's name, so a rename leaves the image under the old name
+		// unreachable — including by the deletion that would otherwise retire it. Retired here, while the
+		// old value is still readable.
+		previous, nameErr := h.store.Project(id)
+		if nameErr != nil {
+			httputil.JSONError(w, http.StatusInternalServerError, "failed to update project")
+			return
+		}
 		if _, updateErr := h.store.UpdateProject(id, req.Name); updateErr != nil {
 			httputil.JSONError(w, http.StatusInternalServerError, "failed to update project")
 			return
+		}
+		if previous.Name != req.Name {
+			h.retireProjectImage(previous)
 		}
 	}
 	if req.SandboxImage != nil {
@@ -1261,10 +1272,10 @@ func (h *ProjectHandler) protectedRoots() []string {
 	return roots
 }
 
-// retireProjectImage drops the image MIKE built under its own name for this project, and never one the
-// person chose.
+// retireProjectImage drops the image MIKE's own build stamped with this project's name. An image the person
+// chose carries no build label and is left alone, so this is safe for a row that never built one.
 func (h *ProjectHandler) retireProjectImage(p *types.Project) {
-	if h.sandboxMgr == nil || p.SandboxDockerfilePath == "" {
+	if h.sandboxMgr == nil || p == nil {
 		return
 	}
 	if err := h.sandboxMgr.RemoveProjectImage(p.Name); err != nil {

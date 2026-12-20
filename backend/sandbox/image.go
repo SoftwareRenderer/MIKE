@@ -471,6 +471,14 @@ func (sm *SandboxManager) RemoveProjectImage(projectName string) error {
 	if strings.TrimSpace(string(out)) == "" {
 		return nil
 	}
+	// The build's label is the proof these are MIKE's bytes; the name is only a spelling a person can put in
+	// `sandbox_image` themselves, and an image they pulled is theirs to keep. The value being there is the
+	// proof, not the command having answered: podman prints an empty string for a label an image lacks.
+	if value, labelErr := sm.imageLabel(ref, buildCacheKeyLabel); labelErr != nil || value == "" {
+		logging.For(logging.Sandbox).Debugf("image %s carries no %s label, so it is not MIKE's build and is left alone: %v",
+			ref, buildCacheKeyLabel, labelErr)
+		return nil
+	}
 	if out, err := sm.podmanExec("rmi", ref); err != nil {
 		return fmt.Errorf("remove project image %s: %w (%s)", ref, err, strings.TrimSpace(string(out)))
 	}

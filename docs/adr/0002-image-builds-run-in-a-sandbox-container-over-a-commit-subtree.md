@@ -115,7 +115,10 @@ on the container's root filesystem too. `overlay` inside the guest fails at its 
 endpoint is not connected"); `fuse-overlayfs` would need `/dev/fuse`, which this package has no grant shape
 for. `--tmpfs …:size=` is honoured under runsc and is simply unusable for a store, so the disk bound is taken
 from the other side: the output directory is the one artifact visible from the host, `buildScratch.Watch`
-samples it while the build runs, and past the cap the build is stopped.
+samples it while the build runs, and past the cap the build is stopped. What the cap therefore bounds is the
+writable tree, not the build: the staged context, the base archives and the store inside the container's own
+writable layer sit outside it, and the build reports its whole scratch directory beside the capped figure so
+the two are never confused — `docs/sandbox-runtime.md → A project image builds inside a sandbox container`.
 
 **The builder's temp directory is on the bind, never on the container's root.** Since buildah v1.44 every build
 begins by mounting an overlay **over the build context** (`platformSetupContextDirectoryOverlay`,
@@ -150,6 +153,28 @@ would stop nothing while `$HOME` sits inside that root — so a build inherits e
 a missing mount instead of `bindMountArg` creating one on the host.
 
 ## Consequences
+
+**The archive that crosses the host boundary is compressed on the way in, and not on the way out.**
+`podman save` writes a docker-archive whose layers are uncompressed, so the base handoff — the largest file a
+build writes before the image itself — measured 138,177,024 bytes for `node:20-alpine` against 52,642,529 for
+the same archive under level-1 gzip (8,099,840 against 3,773,067 for `alpine:3.20`), at roughly 100 MB/s of
+CPU beside a build whose own steps take minutes. It is written through `compress/gzip` in this process,
+streamed from `podman save`'s stdout, because piping through a `gzip` subprocess would put the whole
+uncompressed archive in memory on its way to becoming the smaller file. The reader is the pinned builder's
+own: measured 2026-12-20 against `quay.io/buildah/stable:latest` (buildah 1.46.1), where
+`buildah pull docker-archive:…tar.gz` imports to the id the plain file gives and `podman load` accepts the
+same file. That measurement was made on the host runtime rather than under runsc, because this is
+containers/image storage behaviour, which the sandbox does not sit between; `make build-probe` remains the
+tripwire for a builder image that moves.
+
+The same flag buys nothing in the other direction, and that is why it is absent. `buildah push
+--compression-format gzip` is *accepted* for a docker-archive destination and writes a byte-identical file
+(20,687,360 bytes with the flag, 20,687,360 without, for a committed image carrying a 12 MB layer) — a flag
+in the guest command that promises a saving the build does not make is worse than no flag at all. The
+destination that does compress, `oci-archive` (16,334,848 bytes for the same image), loads as
+`Loaded image: sha256:…` with no name, and the load ordering above reads the build record off the loaded
+*name* before anything is retagged onto the project's, so a nameless load would either be refused or be
+retagged by digest. The pushed archive stays the plain docker-archive it has always been.
 
 **Cheaper.** A build sees fewer bytes than either container that exists today: no checkout, no task worktree,
 no untracked file, and no `.git` it can write. Its inputs are a commit, so what ran is nameable after the

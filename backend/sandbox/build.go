@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,10 +58,15 @@ type BuildResult struct {
 	Commit string `json:"commit"`
 	From   string `json:"from"`
 	// Bases names every image the Dockerfile asked for, which is what the host fetched and handed in.
-	Bases       []string `json:"bases,omitempty"`
-	CacheKey    string   `json:"cache_key"`
-	Files       int      `json:"files"`
-	ScratchPeak string   `json:"scratch_peak,omitempty"`
+	Bases    []string `json:"bases,omitempty"`
+	CacheKey string   `json:"cache_key"`
+	Files    int      `json:"files"`
+	// ScratchPeak is everything the build wrote in its scratch directory — the capped output tree beside the
+	// staged context and the base archives. OutputPeak is the capped half, the number the disk limit is
+	// decided on. Neither covers the nested builder's store, which lives in the container's own writable
+	// layer and answers to no host path.
+	ScratchPeak string `json:"scratch_peak,omitempty"`
+	OutputPeak  string `json:"output_peak,omitempty"`
 	// BaseImageID is the id of each image the host handed in, in file order — the bytes a floating tag names
 	// only on the day it was fetched.
 	BaseImageID string `json:"base_image_id,omitempty"`
@@ -96,8 +102,8 @@ func (p *buildPlan) ContextDir() string { return p.scratch.ContextDir() }
 func (p *buildPlan) baseImageLabel() string { return strings.Join(p.baseImageIDs, ",") }
 
 // planProjectBuild reads, checks and stages everything a build needs, so a Dockerfile that cannot work fails by
-// line and path rather than three minutes into a container.
-func (sm *SandboxManager) planProjectBuild(ctx context.Context, project *types.Project, emit func(string)) (*buildPlan, error) {
+// line and path rather than three minutes into a container. A refusal takes the scratch directory with it.
+func (sm *SandboxManager) planProjectBuild(ctx context.Context, project *types.Project, emit func(string)) (plan *buildPlan, err error) {
 	if project == nil {
 		return nil, fmt.Errorf("no project")
 	}
@@ -118,12 +124,18 @@ func (sm *SandboxManager) planProjectBuild(ctx context.Context, project *types.P
 	if err != nil {
 		return nil, err
 	}
-	plan := &buildPlan{project: project, scratch: scratch, dockerfileRel: dockerfileRel, contextRoot: contextRoot}
+	plan = &buildPlan{project: project, scratch: scratch, dockerfileRel: dockerfileRel, contextRoot: contextRoot}
+	// One deferred removal covers every refusal, including one a later edit adds; the caller that takes the
+	// plan takes the directory's lifetime instead.
+	defer func() {
+		if err != nil {
+			scratch.Remove()
+		}
+	}()
 
 	emit(fmt.Sprintf("staging the committed files under %s as the build context…", contextRoot))
 	staged, err := StageBuildContext(ctx, project, contextRoot, dockerfileRel, scratch.ContextDir())
 	if err != nil {
-		scratch.Remove()
 		return nil, err
 	}
 	plan.commit = staged.Commit
@@ -131,7 +143,6 @@ func (sm *SandboxManager) planProjectBuild(ctx context.Context, project *types.P
 
 	treeOID, err := contextTreeOID(ctx, project.Path, staged.Commit, contextRoot)
 	if err != nil {
-		scratch.Remove()
 		return nil, fmt.Errorf("the build context has no tree to hash: %w", err)
 	}
 	plan.treeOID = treeOID
@@ -140,26 +151,22 @@ func (sm *SandboxManager) planProjectBuild(ctx context.Context, project *types.P
 
 	content, err := CommitFile(ctx, project.Path, staged.Commit, dockerfileRel)
 	if err != nil {
-		scratch.Remove()
 		return nil, err
 	}
 	file, err := ParseBuildFile(string(content))
 	if err != nil {
-		scratch.Remove()
 		return nil, fmt.Errorf("%s at %s: %w", dockerfileRel, staged.Commit[:min(len(staged.Commit), 12)], err)
 	}
 	plan.file = file
 
 	for _, ref := range file.Bases {
 		if err := validateBuildBase(ref); err != nil {
-			scratch.Remove()
 			return nil, err
 		}
 	}
 	plan.fromRef = file.FirstFrom
 
 	if err := checkBuildMounts(project); err != nil {
-		scratch.Remove()
 		return nil, err
 	}
 
@@ -329,13 +336,20 @@ func (sm *SandboxManager) buildProjectImageDirect(ctx context.Context, project *
 		entry.Errorf("image build of %s failed: %v", ProjectImageName(project.Name), err)
 	}()
 
+	// The slot comes first: a build waiting its turn holds neither disk nor memory.
+	releaseSlot, err := reserveBuildSlot(ctx, emit)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSlot()
+
 	plan, err = sm.planProjectBuild(ctx, project, emit)
 	if err != nil {
 		return nil, err
 	}
 	defer plan.scratch.Remove()
 	defer registerBuild(plan.scratch.ID, cancel)()
-	// The budget is taken before any work, so a build that never gets room has staged nothing and started nothing.
+	// The budget is taken before the container exists, so a build that never gets room has started nothing.
 	releaseMemory, err := reserveBuildMemory(ctx, project, emit)
 	if err != nil {
 		return nil, err
@@ -371,7 +385,7 @@ func (sm *SandboxManager) buildProjectImageDirect(ctx context.Context, project *
 	if err := sm.loadBuiltImage(plan, result, emit); err != nil {
 		return nil, err
 	}
-	result.ScratchPeak = humanBytes(plan.scratch.peak.Load())
+	result.ScratchPeak, result.OutputPeak = plan.scratch.Peaks()
 	return result, nil
 }
 
@@ -392,6 +406,31 @@ func (sm *SandboxManager) ensureBuilderImage(ctx context.Context, emit func(stri
 // buildTailLines bounds how much guest output is kept to read a cause from. A failing buildah names its reason in
 // one line.
 const buildTailLines = 80
+
+// baseImportedMarker is the guest's line saying it has read one base archive into its store. Only the guest can
+// say so, and after that line nothing opens the file again.
+const baseImportedMarker = "mike:base-imported "
+
+// baseImportedLine reads the archive index off a marker line.
+func baseImportedLine(line string) (int, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(line), baseImportedMarker)
+	if !ok {
+		return 0, false
+	}
+	i, err := strconv.Atoi(strings.TrimSpace(rest))
+	return i, err == nil && i >= 0
+}
+
+// noteGuestLine acts on what the guest reported about itself: the imported-base marker frees that archive.
+func (p *buildPlan) noteGuestLine(line string, emit func(string)) {
+	i, ok := baseImportedLine(line)
+	if !ok {
+		return
+	}
+	if freed, removed := p.scratch.FreeBaseArchive(i); removed {
+		emit(fmt.Sprintf("base archive %d taken in; %s freed from the scratch directory", i, humanBytes(freed)))
+	}
+}
 
 // buildFailureHint answers a permission refusal from the guest, whose own lines the caller has already
 // emitted. A build's grant is not a value a person set, so this points at the two things that can still cause
@@ -431,9 +470,16 @@ func (sm *SandboxManager) stageBaseImageArchives(ctx context.Context, plan *buil
 		// No ref validation here: `validateBuildBase` checked every ref the file named at plan time, and
 		// qualification cannot make an invalid ref valid.
 		archive := plan.scratch.BaseArchiveAt(i)
+		// A base's size in the store is the most its archive can need, and this is the largest file written
+		// before the container exists. An image the store cannot size is left to the cap.
+		if size, sizeErr := sm.imageSizeOf(ref); sizeErr == nil {
+			if err := requireScratchRoom(size, fmt.Sprintf("the archive of %s handed to the build", ref)); err != nil {
+				return err
+			}
+		}
 		emit(fmt.Sprintf("handing %s to the build container…", ref))
-		if _, err := sm.podmanExec("save", "--format", "docker-archive", "-o", archive, ref); err != nil {
-			return fmt.Errorf("write the image archive for %s: %w", ref, err)
+		if err := saveImageArchive(ctx, ref, archive); err != nil {
+			return err
 		}
 		plan.baseArchives = append(plan.baseArchives, archive)
 		names := []string{ref}
@@ -492,6 +538,7 @@ func (sm *SandboxManager) runBuildContainer(ctx context.Context, plan *buildPlan
 			tail = append(tail, line)
 		}
 		emit(line)
+		plan.noteGuestLine(line, emit)
 	}
 	err = sm.streamPodman(
 		podmanCommandContext(ctx, append(sandboxruntime.RuntimeFlagsForExistingContainer(""), "start", "-a", name)...),
@@ -499,8 +546,8 @@ func (sm *SandboxManager) runBuildContainer(ctx context.Context, plan *buildPlan
 	if err != nil {
 		if outputCapped.Load() {
 			hint := fmt.Sprintf("the build's output directory passed %s, the limit for one build. That directory holds the "+
-				"image archive beside the builder's temp, so an image near the limit needs %s raised.",
-				humanBytes(outputLimit), startup.EnvBuildOutputLimitMB)
+				"image archive beside the builder's temp, so an image near the limit needs %s raised.%s",
+				humanBytes(outputLimit), startup.EnvBuildOutputLimitMB, scratchFreeNote())
 			emit(hint)
 			return fmt.Errorf("build %s: %w — %s", plan.fromRef, err, hint)
 		}
@@ -583,6 +630,8 @@ func buildContainerScript(plan *buildPlan) string {
 		for _, name := range plan.baseNames[i] {
 			fmt.Fprintf(&b, "%s tag \"$id\" %s > /dev/null\n", store, sandboxruntime.ShellQuote(name))
 		}
+		// The host deletes the archive when it reads this line: the guest has no further use for it.
+		fmt.Fprintf(&b, "echo '%s%d'\n", baseImportedMarker, i)
 	}
 	pairs := [][2]string{
 		{buildCacheKeyLabel, plan.cacheKey},
@@ -600,6 +649,8 @@ func buildContainerScript(plan *buildPlan) string {
 	fmt.Fprintf(&b, "%s bud --isolation chroot --pull=never --format oci%s -t %s -f %s %s\n",
 		store, labels, buildImageTag,
 		sandboxruntime.ShellQuote(path.Join(buildContextMount, plan.dockerfileInContext())), buildContextMount)
+	// Uncompressed on purpose: `--compression-format gzip` measured byte-identical on buildah 1.46.1, and the
+	// destination that does compress loads without the image name the labels and the retag need (docs/adr/0002).
 	fmt.Fprintf(&b, "%s push %s docker-archive:%s/image.tar\n", store, buildImageTag, buildOutputMount)
 	return b.String()
 }
@@ -639,7 +690,18 @@ func (sm *SandboxManager) loadBuiltImage(plan *buildPlan, result *BuildResult, e
 	if err := sandboxruntime.ValidateImageRef(loaded); err != nil {
 		return fmt.Errorf("the build produced %q, which is not a usable image name: %w", loaded, err)
 	}
-
+	// Every refusal between the load and the project's own name landing on the image has to take it back out,
+	// or the store keeps an image no name reaches and nothing is ever asked to retire it.
+	published := false
+	defer func() {
+		if published {
+			return
+		}
+		if _, rmErr := sm.podmanExec("rmi", loaded); rmErr != nil {
+			logging.For(logging.Sandbox).With(logging.BuildID, plan.scratch.ID).Warnf(
+				"the refused build left %s in the image store: %v", loaded, rmErr)
+		}
+	}()
 	// The build record is read off the loaded image before the project's name is moved onto it, because that
 	// name is a claim the project can boot from. A refused read and an empty label are separated because
 	// `%w` on a nil err renders `%!w(<nil>)`.
@@ -660,6 +722,7 @@ func (sm *SandboxManager) loadBuiltImage(plan *buildPlan, result *BuildResult, e
 	if _, err := sm.podmanExec("tag", loaded, result.Image); err != nil {
 		return fmt.Errorf("tag the built image %s: %w", result.Image, err)
 	}
+	published = true
 	loadedID, err := sm.imageIDOf(result.Image)
 	if err != nil {
 		return fmt.Errorf("the retagged image %s cannot be read back: %w", result.Image, err)
@@ -710,6 +773,19 @@ func (sm *SandboxManager) imageIDOf(image string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// imageSizeOf is what the host's store says one image weighs, uncompressed: the most an archive of it can need.
+func (sm *SandboxManager) imageSizeOf(image string) (int64, error) {
+	out, err := sm.podmanExec("image", "inspect", "--format", "{{.Size}}", image)
+	if err != nil {
+		return 0, err
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil || size < 0 {
+		return 0, fmt.Errorf("the host answered %q for the size of %s", strings.TrimSpace(string(out)), image)
+	}
+	return size, nil
 }
 
 // builderVersion is the nested builder's own version as its image records it. The builder ref floats, so a
@@ -772,6 +848,42 @@ var activeBuilds = struct {
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc
 }{}
+
+// buildSlots bounds how many image builds run at once across projects, or is nil when nothing bounds them. The
+// in-flight table stops two builds of one image; this stops N builds each holding a capped scratch directory.
+// No bound is a nil channel rather than a large number, so the unbounded case holds nothing.
+var buildSlots atomic.Pointer[chan struct{}]
+
+// SetMaxConcurrentBuilds decides how many image builds may run at once. Zero is no bound.
+func SetMaxConcurrentBuilds(n int) {
+	if n <= 0 {
+		buildSlots.Store(nil)
+		return
+	}
+	ch := make(chan struct{}, n)
+	buildSlots.Store(&ch)
+}
+
+// reserveBuildSlot waits for room to start a build and reports the wait. It is taken before anything is
+// staged, so a build waiting its turn holds no disk and no memory.
+func reserveBuildSlot(ctx context.Context, emit func(string)) (func(), error) {
+	slots := buildSlots.Load()
+	if slots == nil {
+		return func() {}, nil
+	}
+	select {
+	case *slots <- struct{}{}:
+		return func() { <-*slots }, nil
+	default:
+	}
+	emit("waiting for a free sandbox image build slot…")
+	select {
+	case *slots <- struct{}{}:
+		return func() { <-*slots }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("the build never got a slot to run in: %w", ctx.Err())
+	}
+}
 
 // registerBuild records a build's cancel under its scratch id and returns the function that forgets it.
 func registerBuild(id string, cancel context.CancelFunc) func() {

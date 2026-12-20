@@ -141,6 +141,7 @@ var resolverEnv = []string{
 	EnvAgentPath, EnvRunscPath, EnvNetrelayPath, EnvBuildRunscPath, EnvSkipSandboxSweep, EnvTrustProxy, EnvLoginRateLimit, EnvAllowRootFS,
 	EnvDangerZone, EnvGCDryRun, EnvPProf, EnvMemoryBudgetPct, EnvUpdateURL, EnvDisableUpdates,
 	EnvRestrictMCP, EnvRestrictStatReset, EnvTLSCert, EnvTLSKey, EnvBuildOutputLimitMB,
+	EnvBuildMaxConcurrent,
 	EnvFileSizeLimitMB, EnvAllowPairingLogin, envAllowPrivateSubmoduleHosts, EnvProvidersFile,
 }
 

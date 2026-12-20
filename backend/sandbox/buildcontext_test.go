@@ -3,11 +3,15 @@ package sandbox
 import (
 	"archive/tar"
 	"bytes"
+	"context"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"mike/backend/types"
 )
@@ -344,7 +348,7 @@ func TestArchiveRefusesAnEscapingEntryName(t *testing.T) {
 		}
 	}
 	tw.Close()
-	if err := extractBuildContextArchive(buf.Bytes(), t.TempDir(), "."); err == nil {
+	if err := extractBuildContextArchive(bytes.NewReader(buf.Bytes()), t.TempDir(), "."); err == nil {
 		t.Error("extracted an archive whose entries escape the context")
 	}
 }
@@ -362,9 +366,81 @@ func TestArchiveRefusesAnEntryFromAnotherSubtree(t *testing.T) {
 			t.Fatal(err)
 		}
 		tw.Close()
-		if err := extractBuildContextArchive(buf.Bytes(), t.TempDir(), "services/api"); err == nil {
+		if err := extractBuildContextArchive(bytes.NewReader(buf.Bytes()), t.TempDir(), "services/api"); err == nil {
 			t.Errorf("staged %q into the services/api context", name)
 		}
+	}
+}
+
+// The extractor can stop at the first entry it cannot stage while git is still writing. The unread rest has to
+// be drained: git blocked on a full stdout pipe never exits, and WaitDelay bounds only a child that has exited.
+func TestGitArchiveDrainsWhatTheExtractorLeftUnread(t *testing.T) {
+	// 4 MB is far past the 64 KiB a stdout pipe holds, so git is blocked mid-write, not finished.
+	repo := testRepo(t, map[string]string{"Dockerfile": "FROM alpine\n", "big": strings.Repeat("x", 4<<20)})
+	commit := mustHead(t, repo)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- gitArchive(ctx, repo, commit, ".", func(r io.Reader) error {
+			if _, err := io.ReadFull(r, make([]byte, 1024)); err != nil {
+				return err
+			}
+			return errors.New("the extractor refused")
+		})
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "refused") {
+			t.Errorf("a refusing extractor answered %v, want its own refusal", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("gitArchive is still waiting: git was left blocked on a stdout pipe nobody emptied")
+	}
+}
+
+// A build stopped midway is the caller's cancellation. The extractor's read fails on the killed child, and
+// reporting that instead would hide why the build ended.
+func TestGitArchiveStoppedMidwayReportsTheCancellation(t *testing.T) {
+	repo := testRepo(t, map[string]string{"Dockerfile": "FROM alpine\n", "big": strings.Repeat("x", 4<<20)})
+	commit := mustHead(t, repo)
+	ctx, cancel := context.WithCancel(t.Context())
+	err := gitArchive(ctx, repo, commit, ".", func(io.Reader) error {
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled archive answered %v, want context canceled", err)
+	}
+}
+
+func TestGitArchiveReportsItsOwnFailure(t *testing.T) {
+	repo := testRepo(t, map[string]string{"Dockerfile": "FROM alpine\n"})
+	err := gitArchive(t.Context(), repo, strings.Repeat("0", 40), ".", func(io.Reader) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "git archive") {
+		t.Fatalf("archived a commit that does not exist: %v", err)
+	}
+	if !strings.Contains(err.Error(), "fatal:") {
+		t.Errorf("git's own line did not reach the answer: %v", err)
+	}
+}
+
+// The extractor reads to the end of the stream, so an archive cut short fails the build instead of staging a
+// smaller tree.
+func TestArchiveRefusesATruncatedStream(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: 64 << 10, Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(bytes.Repeat([]byte("x"), 64<<10)); err != nil {
+		t.Fatal(err)
+	}
+	tw.Close()
+	full := buf.Bytes()
+	if err := extractBuildContextArchive(bytes.NewReader(full[:len(full)-1000]), t.TempDir(), "."); err == nil {
+		t.Error("staged a tree whose archive ended mid-entry")
 	}
 }
 

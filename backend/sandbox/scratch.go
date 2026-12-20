@@ -44,9 +44,13 @@ type buildScratch struct {
 	// Output is the subdirectory mounted read-write into the build container.
 	Output string
 
-	peak atomic.Int64
-	stop chan struct{}
-	done chan struct{}
+	// peak is the whole scratch directory and outPeak the capped output tree alone, the number the limit is
+	// decided on. partial says a sample's walk ran out of its budget, so the figures under it are floors.
+	peak    atomic.Int64
+	outPeak atomic.Int64
+	partial atomic.Bool
+	stop    chan struct{}
+	done    chan struct{}
 }
 
 // newBuildScratch makes the per-build directory. Its name is not a secret: the id exists so that a leftover
@@ -95,7 +99,23 @@ func newBuildScratch(projectID, projectName string) (*buildScratch, error) {
 // and the guest is given the exact name. The 0755 mode suits buildah, which is root in the guest though the
 // bind keeps host ownership.
 func (s *buildScratch) BaseArchiveAt(i int) string {
-	return filepath.Join(s.Dir, "base", fmt.Sprintf("base-%d.tar", i))
+	return filepath.Join(s.Dir, "base", fmt.Sprintf("base-%d.tar.gz", i))
+}
+
+// FreeBaseArchive removes base archive i, reporting what came back. The guest reads each archive once, at its
+// own start, and nothing opens it again afterwards.
+func (s *buildScratch) FreeBaseArchive(i int) (int64, bool) {
+	archive := s.BaseArchiveAt(i)
+	info, err := os.Stat(archive)
+	if err != nil {
+		return 0, false
+	}
+	if err := os.Remove(archive); err != nil {
+		logging.For(logging.Sandbox).With(logging.BuildID, s.ID).Warnf("base archive %s (%s) could not be freed: %v",
+			archive, humanBytes(info.Size()), err)
+		return 0, false
+	}
+	return info.Size(), true
 }
 
 // ContextDir is the staged tree, mounted read-only.
@@ -121,12 +141,25 @@ func (s *buildScratch) Remove() {
 		logging.For(logging.Sandbox).With(logging.BuildID, s.ID).Warnf("build scratch directory left behind at %s: %v", s.Dir, err)
 		return
 	}
-	logging.For(logging.Sandbox).With(logging.BuildID, s.ID).Debugf("removed build scratch %s (peak %s)", s.Dir, humanBytes(s.peak.Load()))
+	logging.For(logging.Sandbox).With(logging.BuildID, s.ID).Debugf("removed build scratch %s (peak %s, of which the capped output %s)",
+		s.Dir, humanBytes(s.peak.Load()), humanBytes(s.outPeak.Load()))
 }
 
-// Watch samples the output directory's size, the one build artifact visible from the host: a container's own
-// writable layer is not (docs/adr/0002). Past the cap the stop channel closes, and the caller's cancelled
-// context kills the container.
+// Peaks returns the whole scratch directory and the capped output tree, each formatted, with a `~` prefixing a
+// figure a walk could not finish. The two differ because only the output tree is mounted writable: the staged
+// context and the base archives are MIKE's own writes beside it.
+func (s *buildScratch) Peaks() (whole, output string) {
+	floor := ""
+	if s.partial.Load() {
+		floor = "~"
+	}
+	return floor + humanBytes(s.peak.Load()), floor + humanBytes(s.outPeak.Load())
+}
+
+// Watch samples the build's bytes. The cap is decided on the output tree, the one tree the container can grow
+// without MIKE writing a byte (docs/adr/0002); the whole scratch is sampled only for the figures Peaks reports,
+// and the container's own writable layer reaches neither. Past the cap the stop channel closes, and the
+// caller's cancelled context kills the container.
 func (s *buildScratch) Watch(maxBytes int64, onCancel func()) {
 	if s == nil || maxBytes <= 0 {
 		return
@@ -144,19 +177,32 @@ func (s *buildScratch) Watch(maxBytes int64, onCancel func()) {
 			case <-tick.C:
 				// Counted from the start every sample rather than kept as a running total: the directory
 				// is small next to the walk's cost, and a running total is one more thing to get wrong.
-				usage, err := fsutil.TreeUsageFor(s.Output, fsutil.WalkBudget{})
-				size := usage.Bytes
+				output, err := fsutil.TreeUsageFor(s.Output, fsutil.WalkBudget{Timeout: buildSampleWalkTimeout})
 				if err != nil {
 					continue
 				}
-				if size > s.peak.Load() {
-					s.peak.Store(size)
+				if !output.Complete {
+					// An incomplete sample never decides the cap; the next tick looks again.
+					continue
 				}
-				if size > maxBytes {
+				if output.Bytes > s.outPeak.Load() {
+					s.outPeak.Store(output.Bytes)
+				}
+				if output.Bytes > maxBytes {
 					logging.For(logging.Sandbox).With(logging.BuildID, s.ID).Errorf(
-						"build output reached %s, over the %s limit; stopping the build", humanBytes(size), humanBytes(maxBytes))
+						"build output reached %s, over the %s limit; stopping the build", humanBytes(output.Bytes), humanBytes(maxBytes))
 					onCancel()
 					return
+				}
+				whole, err := fsutil.TreeUsageFor(s.Dir, fsutil.WalkBudget{Timeout: buildSampleWalkTimeout})
+				if err != nil {
+					continue
+				}
+				if !whole.Complete {
+					s.partial.Store(true)
+				}
+				if whole.Bytes > s.peak.Load() {
+					s.peak.Store(whole.Bytes)
 				}
 			}
 		}
@@ -181,6 +227,10 @@ func (s *buildScratch) StopWatch() {
 
 const buildOutputSampleEvery = 2 * time.Second
 
+// buildSampleWalkTimeout bounds one sample's walk: a build's temp tree holds an image's worth of files, and a
+// sampler must not outrun the build it watches. An unfinished walk never decides the cap; it marks the figure.
+const buildSampleWalkTimeout = time.Second
+
 // buildOutputLimitMB is the resolved startup decision, held as megabytes so the default can stay the
 // ladder's own number. It is set once at boot, beside the scratch root.
 var buildOutputLimitMB atomic.Int64
@@ -197,6 +247,41 @@ func buildOutputLimitBytes() int64 {
 		mb = startup.DefaultBuildOutputLimitMB
 	}
 	return mb << 20
+}
+
+// diskUsageFor is a variable so the preflight's refusal is testable: no test can fill a real disk.
+var diskUsageFor = fsutil.DiskUsageFor
+
+// requireScratchRoom refuses a build the scratch filesystem cannot hold, before a byte of it is written. The
+// message names the need and the free space, since a refusal that says only "no space" cannot be acted on. A
+// filesystem that cannot answer has no opinion, and the build proceeds to the cap it can be measured against.
+func requireScratchRoom(needed int64, what string) error {
+	if needed <= 0 || buildScratchRoot == "" {
+		return nil
+	}
+	usage, err := diskUsageFor(buildScratchRoot)
+	if err != nil {
+		logging.For(logging.Sandbox).Debugf("the scratch filesystem could not say how much room it holds, so the build is left to the cap: %v", err)
+		return nil
+	}
+	if uint64(needed) > usage.AvailBytes {
+		return fmt.Errorf("this build needs %s for %s, and the disk holding %s has %s free: free space there, or narrow what the build has to hold on it",
+			humanBytes(needed), what, buildScratchRoot, humanBytes(int64(usage.AvailBytes)))
+	}
+	return nil
+}
+
+// scratchFreeNote is what the scratch filesystem says about itself, for a message about a build that ran out.
+// A filesystem that cannot answer adds nothing rather than a guess.
+func scratchFreeNote() string {
+	if buildScratchRoot == "" {
+		return ""
+	}
+	usage, err := diskUsageFor(buildScratchRoot)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf(" The disk holding %s has %s free.", buildScratchRoot, humanBytes(int64(usage.AvailBytes)))
 }
 
 // SweepScratch removes every entry left under the scratch root. Nothing is running at boot, so every entry

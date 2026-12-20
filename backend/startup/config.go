@@ -65,6 +65,9 @@ const (
 	envAllowPrivateSubmoduleHosts = "MIKE_ALLOW_PRIVATE_SUBMODULE_HOSTS"
 	// EnvBuildOutputLimitMB caps the disk one image build may write into its output directory.
 	EnvBuildOutputLimitMB = "MIKE_BUILD_OUTPUT_LIMIT_MB"
+	// EnvBuildMaxConcurrent bounds how many image builds run at once across projects. Unset or `0` is no
+	// bound; the disk and memory limits are measured per build.
+	EnvBuildMaxConcurrent = "MIKE_BUILD_MAX_CONCURRENT"
 	// EnvFileSizeLimitMB is the variable twin of --file-size-limit-mb; DefaultFileSizeLimitMB says what it
 	// bounds.
 	EnvFileSizeLimitMB = "MIKE_FILE_SIZE_LIMIT_MB"
@@ -104,6 +107,10 @@ const (
 	// caps holds the finished image as an archive beside the builder's own temp tree, so a build costs
 	// about twice the size of the image it produces.
 	DefaultBuildOutputLimitMB = int64(8192)
+
+	// DefaultBuildMaxConcurrent is no bound: the memory budget and the per-image in-flight table already
+	// measure a build, and one build's disk cap is already a decision about a disk.
+	DefaultBuildMaxConcurrent = 0
 
 	// DefaultFileSizeLimitMB is the largest file this server moves in either direction, in megabytes:
 	// what a person attaches, what a diff paints, what an extension renders, what a commit hands the
@@ -235,6 +242,9 @@ type Config struct {
 
 	// BuildOutputLimitMB is the disk cap of one image build's output directory. Always > 0.
 	BuildOutputLimitMB int64
+
+	// BuildMaxConcurrent is how many image builds may run at once across projects. 0 is no bound.
+	BuildMaxConcurrent int
 
 	// FileSizeLimitMB is the largest file this server moves, in megabytes. Always > 0.
 	FileSizeLimitMB int64
@@ -389,6 +399,11 @@ func Resolve(f Flags) (Config, error) {
 		return Config{}, err
 	}
 
+	c.BuildMaxConcurrent, err = resolveBuildMaxConcurrent(os.Getenv(EnvBuildMaxConcurrent))
+	if err != nil {
+		return Config{}, err
+	}
+
 	c.FileSizeLimitMB, err = resolveFileSizeLimitMB(f.FileSizeLimitMB, "--file-size-limit-mb", EnvFileSizeLimitMB, DefaultFileSizeLimitMB)
 	if err != nil {
 		return Config{}, err
@@ -512,6 +527,23 @@ func resolveBuildOutputLimitMB(raw string) (int64, error) {
 	}
 	if n <= 0 {
 		return 0, fmt.Errorf("%s: %d is not a positive number of megabytes", EnvBuildOutputLimitMB, n)
+	}
+	return n, nil
+}
+
+// resolveBuildMaxConcurrent resolves how many image builds may run at once. An unset or empty variable, and
+// `0`, are no bound; anything else that does not parse, or is negative, refuses the boot — a bound silently
+// read as no bound is the failure this ladder exists to avoid.
+func resolveBuildMaxConcurrent(raw string) (int, error) {
+	if raw == "" {
+		return DefaultBuildMaxConcurrent, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s=%q is not a number of builds", EnvBuildMaxConcurrent, raw)
+	}
+	if n < 0 {
+		return 0, fmt.Errorf("%s: %d is not a number of builds to allow at once", EnvBuildMaxConcurrent, n)
 	}
 	return n, nil
 }

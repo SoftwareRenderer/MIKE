@@ -74,6 +74,9 @@ type SandboxManager struct {
 	// test seam of startNetRelay.
 	exePath    string
 	relayStart func(exe, socketPath, policyPath, runscPath string, forwards []netrelay.ForwardSpec) (*exec.Cmd, error)
+	// podmanRun is the test seam of podmanExec, for the decisions a build makes about the host's image
+	// store. Unset everywhere except a test.
+	podmanRun func(args ...string) ([]byte, error)
 	// capsMB is each live container's limit in MB as it was created, or 0 when it is unlimited. It is
 	// recorded here because the project's configured limit can change while the container is running.
 	capsMB map[string]int64

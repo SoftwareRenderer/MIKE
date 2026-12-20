@@ -50,7 +50,11 @@ export interface SandboxBuildResult {
     cache_key: string;
     base_image_id?: string;
     files: number;
+    /** What the build wrote where: `scratch_peak` is the whole scratch directory, `output_peak` the
+     *  subdirectory the disk cap is decided on. Neither covers the builder's store inside the build
+     *  container. `docs/sandbox-runtime.md → Two numbers are reported`. */
     scratch_peak?: string;
+    output_peak?: string;
 }
 
 /**

@@ -3,6 +3,7 @@ package sandbox
 import (
 	"archive/tar"
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -323,6 +324,10 @@ func TestLoadRefusalLeavesTheProjectTheImageItHad(t *testing.T) {
 	if got := imageID(t, projectImage); got != before {
 		t.Errorf("an image with no build record holds the project's image name (%s, was %s)", got, before)
 	}
+	// The refusal has to take back what the load already put into the person's store.
+	if out, err := exec.Command("podman", "image", "exists", plain).CombinedOutput(); err == nil {
+		t.Errorf("the refused load left %s in the image store: %s", plain, out)
+	}
 }
 
 // The success path moves the project's name only onto an accepted image, and its retirement step never
@@ -428,6 +433,61 @@ func saveTo(t *testing.T, image, archive string) {
 	out, err := exec.Command("podman", "save", "--format", "docker-archive", "-o", archive, image).CombinedOutput()
 	if err != nil {
 		t.Fatalf("save %s to %s: %s", image, archive, out)
+	}
+}
+
+// Compression is only worth its bytes if the reader still accepts the file, so this asks podman's load — the
+// tarball reader the guest's buildah shares — to read back exactly what saveImageArchive wrote.
+func TestSaveImageArchiveWritesSmallerBytesTheGuestCanStillRead(t *testing.T) {
+	requireHostImage(t, "docker.io/library/alpine:3.20")
+	const ref = "docker.io/library/alpine:3.20"
+	dir := t.TempDir()
+
+	plain := filepath.Join(dir, "base-0.tar")
+	if out, err := exec.Command("podman", "save", "--format", "docker-archive", "-o", plain, ref).CombinedOutput(); err != nil {
+		t.Fatalf("stage the uncompressed archive: %s", out)
+	}
+	plainInfo, err := os.Stat(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	compressed := filepath.Join(dir, "base-0.tar.gz")
+	if err := saveImageArchive(t.Context(), ref, compressed); err != nil {
+		t.Fatalf("saveImageArchive: %v", err)
+	}
+	head := make([]byte, 2)
+	f, err := os.Open(compressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(f, head); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(head, []byte{0x1f, 0x8b}) {
+		t.Errorf("the archive handed to the guest is not a gzip: %v", head)
+	}
+	info, err := os.Stat(compressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() >= plainInfo.Size() {
+		t.Errorf("compressing the handoff saved nothing: %d against %d bytes", info.Size(), plainInfo.Size())
+	}
+	if out, err := exec.Command("podman", "load", "-i", compressed).CombinedOutput(); err != nil {
+		t.Fatalf("the archive the build writes cannot be read back: %s", out)
+	}
+
+	// An archive that never finished must not survive to be handed over.
+	broken := filepath.Join(dir, "broken.tar.gz")
+	if err := saveImageArchive(t.Context(), "localhost/no-such-image-for-this-test:1", broken); err == nil {
+		t.Fatal("an archive of an image the store never heard of was written")
+	}
+	if _, err := os.Stat(broken); !os.IsNotExist(err) {
+		t.Errorf("the failed archive was left behind: %v", err)
 	}
 }
 

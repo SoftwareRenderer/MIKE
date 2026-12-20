@@ -210,12 +210,16 @@ func StageBuildContext(ctx context.Context, project *types.Project, root, docker
 	if total > buildContextMaxBytes {
 		return nil, fmt.Errorf("build context %s holds %d MB, over the limit of %d MB: narrow the build context", root, total>>20, buildContextMaxBytes>>20)
 	}
-
-	archive, err := gitArchive(ctx, project.Path, commit, root)
-	if err != nil {
+	// A tree inside the bound can still be more than the disk has. Refused here, where the byte count is
+	// known, rather than halfway through writing it out.
+	if err := requireScratchRoom(total, "the staged build context"); err != nil {
 		return nil, err
 	}
-	if err := extractBuildContextArchive(archive, dst, root); err != nil {
+
+	err = gitArchive(ctx, project.Path, commit, root, func(archive io.Reader) error {
+		return extractBuildContextArchive(archive, dst, root)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return &BuildContext{
@@ -272,25 +276,46 @@ func listTree(ctx context.Context, repo, commit, root string) (entries int, tota
 	return entries, total, nil
 }
 
-// gitArchive returns one commit's subtree as a tar stream.
-func gitArchive(ctx context.Context, repo, commit, root string) ([]byte, error) {
+// gitArchive streams one commit's subtree into consume; the tar is never held whole.
+//
+// The reported error is the caller's: consume's refusal first, git's exit status only when consume read the
+// whole stream, and the context's when the build was cancelled.
+func gitArchive(ctx context.Context, repo, commit, root string, consume func(io.Reader) error) error {
 	args := []string{"archive", "--format=tar", commit}
 	if root != "." {
 		args = append(args, "--", root)
 	}
 	cmd := git.CommandContext(ctx, repo, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("git archive: %w: %s", err, lastLine(stderr.String()))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("git archive: %w", err)
 	}
-	return stdout.Bytes(), nil
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("git archive: %w", err)
+	}
+	consumeErr := consume(stdout)
+	// Drain before waiting: an extractor that stopped early leaves git blocked on a full pipe, and WaitDelay
+	// only starts counting once the child exits or the context is done.
+	_, _ = io.Copy(io.Discard, stdout)
+	waitErr := cmd.Wait()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("git archive: %w", ctxErr)
+	}
+	if consumeErr != nil {
+		return consumeErr
+	}
+	if waitErr != nil {
+		return fmt.Errorf("git archive: %w: %s", waitErr, lastLine(stderr.String()))
+	}
+	return nil
 }
 
 // extractBuildContextArchive unpacks the archive into dst, keeping only regular files under the staged prefix. A
 // symlink is why this is not `tar -x`: it would resolve to a host path the builder follows.
-func extractBuildContextArchive(archive []byte, dst, root string) error {
-	tr := tar.NewReader(bytes.NewReader(archive))
+func extractBuildContextArchive(archive io.Reader, dst, root string) error {
+	tr := tar.NewReader(archive)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
