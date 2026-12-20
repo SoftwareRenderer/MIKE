@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // withRealTemplates points promptDir at the repository's prompts/ directory for the test.
@@ -27,10 +28,10 @@ func withRealTemplates(t *testing.T) {
 // reaches the end has exercised each branch's data path.
 func baseSample() PromptData {
 	return PromptData{
-		WorktreePath: "/tmp/kanban-worktree",
-		CurrentDate:  "2026-01-02",
-		Tools:        []ToolInfo{{Name: "read_file", Description: "Read the contents of a file."}},
-		AgentsMd:     "Never commit.",
+		WorktreePath:     "/tmp/kanban-worktree",
+		TaskCreationDate: "2026-01-02",
+		Tools:            []ToolInfo{{Name: "read_file", Description: "Read the contents of a file."}},
+		AgentsMd:         "Never commit.",
 		Skills: []Skill{{
 			Name:        "plan-first",
 			Description: "Structured planning workflow.",
@@ -435,5 +436,20 @@ func TestProjectSkillsDirNamesTheMountedDirectory(t *testing.T) {
 		if got := ProjectSkillsDir(empty); got != "" {
 			t.Errorf("ProjectSkillsDir(%q) = %q, want no directory to scan or mount", empty, got)
 		}
+	}
+}
+
+// TestTaskDate: the day is the row's own, measured in UTC, and a row storing no time is dated today.
+func TestTaskDate(t *testing.T) {
+	// 01:00 at UTC+2 is 23:00 UTC the day before, so this fails if the day is read off the stored offset.
+	created := time.Date(2026, 3, 5, 1, 0, 0, 0, time.FixedZone("UTC+2", 2*3600))
+	if got := TaskDate(created); got != "2026-03-04" {
+		t.Errorf("TaskDate(%s) = %q, want the UTC day 2026-03-04", created, got)
+	}
+
+	// Yesterday answers only when the two reads straddle UTC midnight.
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(dateLayout)
+	if got := TaskDate(time.Time{}); got != time.Now().UTC().Format(dateLayout) && got != yesterday {
+		t.Errorf("TaskDate of a row with no creation time = %q, want today's date", got)
 	}
 }

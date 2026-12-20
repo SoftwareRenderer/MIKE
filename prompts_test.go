@@ -65,9 +65,9 @@ func TestEveryPromptRendersFromTheBinaryAlone(t *testing.T) {
 	t.Cleanup(func() { prompts.SetCoreFS(nil) })
 
 	system, err := prompts.RenderSystemPrompt(prompts.PromptData{
-		WorktreePath: "/tmp/kanban-worktree",
-		CurrentDate:  "2026-01-02",
-		Tools:        []prompts.ToolInfo{{Name: "read_file", Description: "Read the contents of a file."}},
+		WorktreePath:     "/tmp/kanban-worktree",
+		TaskCreationDate: "2026-01-02",
+		Tools:            []prompts.ToolInfo{{Name: "read_file", Description: "Read the contents of a file."}},
 	})
 	if err != nil {
 		t.Fatalf("RenderSystemPrompt: %v", err)

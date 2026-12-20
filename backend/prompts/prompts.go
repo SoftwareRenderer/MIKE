@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"time"
 
 	"mike/backend/fsutil"
 )
@@ -20,15 +21,29 @@ import (
 // every translation pack's copy of it are the readers named below. The one exception is Locale, which
 // overlay_test.go keeps unread.
 type PromptData struct {
-	WorktreePath string
-	CurrentDate  string // e.g. "2025-07-08"
-	PlanMode     bool   // base.tmpl's gate on the plan-mode sub-template
-	ExploreMode  bool   // base.tmpl's gate on the explore-mode sub-template
-	Tools        []ToolInfo
-	AgentsMd     string  // contents of AGENTS.md from worktree root, empty if not found
-	Skills       []Skill // base.tmpl's skill list: name, description, and location
-	Summary      string  // base.tmpl's prior conversation summary
-	Locale       string  `json:"-"` // which overlay pack rendered; no template reads it
+	WorktreePath     string
+	TaskCreationDate string // e.g. "2025-07-08", from TaskDate
+	PlanMode         bool   // base.tmpl's gate on the plan-mode sub-template
+	ExploreMode      bool   // base.tmpl's gate on the explore-mode sub-template
+	Tools            []ToolInfo
+	AgentsMd         string  // contents of AGENTS.md from worktree root, empty if not found
+	Skills           []Skill // base.tmpl's skill list: name, description, and location
+	Summary          string  // base.tmpl's prior conversation summary
+	Locale           string  `json:"-"` // which overlay pack rendered; no template reads it
+}
+
+// dateLayout is the day the system prompt dates the task's work by.
+const dateLayout = "2006-01-02"
+
+// TaskDate renders a task row's creation time as the date base.tmpl's task-creation line shows. The
+// prompt carries the day the task began rather than the clock of the call that rendered it, so a run
+// that crosses midnight, or one resumed days later, names the same date every time. A row storing no
+// creation time is dated today rather than rendering year 1.
+func TaskDate(createdAt time.Time) string {
+	if createdAt.IsZero() {
+		return time.Now().UTC().Format(dateLayout)
+	}
+	return createdAt.UTC().Format(dateLayout)
 }
 
 // ToolInfo holds the name and description of a tool for rendering in prompts.

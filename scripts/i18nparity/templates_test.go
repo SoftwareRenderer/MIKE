@@ -15,7 +15,7 @@ var enTmpl = map[string]string{
 	"base.tmpl": `You are MIKE, an agent working in a git worktree.
 
 Worktree: {{ .WorktreePath }}
-Today: {{ .CurrentDate }}
+Task creation date: {{ .TaskCreationDate }}
 {{if .PlanMode}}{{template "plan-mode" .}}{{end}}
 {{if .ExploreMode}}{{template "explore-mode" .}}{{end}}
 Available tools:
@@ -40,7 +40,7 @@ var zhTmpl = map[string]string{
 	"base.tmpl": `你是 MIKE，一个在 git worktree 中工作的 agent。
 
 工作目录：{{ .WorktreePath }}
-今天：{{ .CurrentDate }}
+任务创建日期：{{ .TaskCreationDate }}
 {{if .PlanMode}}{{template "plan-mode" .}}{{end}}
 {{if .ExploreMode}}{{template "explore-mode" .}}{{end}}
 可用工具：
