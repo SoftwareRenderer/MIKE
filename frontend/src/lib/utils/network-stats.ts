@@ -36,7 +36,7 @@ export function taskSandboxNetFallback(task: Task): SandboxNetworkStats | null {
  * netFlowDisplayCap is how many rows one flow table paints. The ledger above it is whole (the
  * relay bounds it and reports its own overflows); this is the screen's bound.
  */
-export const netFlowDisplayCap = 30;
+const netFlowDisplayCap = 30;
 
 /**
  * visibleFlows splits a flow list for one table: the head of the list, and the honest count of

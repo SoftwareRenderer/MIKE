@@ -81,7 +81,6 @@
 
 
 <style>
-    @import '$lib/styles/sandbox-settings.css';
     @import '$lib/styles/sandbox-config.css';
 
     .net-rule-text {
@@ -93,11 +92,20 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
+        /* The indent the list and the add row carry, so this row's label lands under the section's label. */
+        padding-left: 36px;
         margin-bottom: 10px;
     }
 
     .net-rule-input {
         flex: 1;
         min-width: 0;
+    }
+
+    /* The stacked form has no room for an indent; `sandbox-config.css` zeroes every other row's. */
+    @container sandbox-form (max-width: 480px) {
+        .net-enforce-row {
+            padding-left: 0;
+        }
     }
 </style>
