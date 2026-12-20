@@ -31,13 +31,9 @@
     <div class="net-enforce-row">
         <div class="config-text">
             <span class="config-label">{t('sandbox.netEnforce')}</span>
-            {#if draft.networkEnforce}<span class="config-desc">{t('sandbox.netEnforceOnDesc')}</span>{/if}
         </div>
         <ToggleSwitch bind:checked={draft.networkEnforce} disabled={locked} ariaLabel={t('sandbox.netEnforceAria')} />
     </div>
-    {#if draft.networkEnforce && draft.networkAllowlist.length === 0}
-        <div class="port-hint">{t('sandbox.netEnforceEmpty')}</div>
-    {/if}
     {#if draft.networkAllowlist.length > 0}
         <div class="port-list">
             {#each draft.networkAllowlist as rule, i}

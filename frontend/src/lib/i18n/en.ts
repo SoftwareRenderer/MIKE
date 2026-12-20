@@ -1438,8 +1438,6 @@ const catalog = {
     'sandbox.networkAllowlistDesc': 'Control access to network endpoints.',
     'sandbox.netEnforce': 'Enforce Allow-list',
     'sandbox.netEnforceAria': 'Toggle network allow-list enforcement',
-    'sandbox.netEnforceOnDesc': 'The container may reach only these destinations; everything else is refused.',
-    'sandbox.netEnforceEmpty': 'Enforced with no entries: the container reaches nothing.',
     'sandbox.netRulePlaceholder': 'example.com · *.cdn.example.com · 10.0.0.0/8 · 1.2.3.4:443',
     'sandbox.netRuleHint': 'Hostnames, *.wildcards, addresses and networks; optionally :port or :first-last.',
     'sandbox.addRule': 'Add rule',
