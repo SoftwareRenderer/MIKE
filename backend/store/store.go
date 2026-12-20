@@ -153,19 +153,6 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// RawSQL exposes the three database primitives and nothing else, for packages that own their own
-// tables — today only backend/extensions — which keeps raw SQL to one grep-able caller.
-type RawSQL interface {
-	Exec(query string, args ...any) (sql.Result, error)
-	Query(query string, args ...any) (*sql.Rows, error)
-	QueryRow(query string, args ...any) *sql.Row
-}
-
-// RawSQL returns the store as raw SQL access. It stays behind the store's lock:
-// several accessors hold that lock across statements in place of a transaction, and handing
-// out *sql.DB directly would let raw callers interleave with them.
-func (s *Store) RawSQL() RawSQL { return s }
-
 // DBStats returns the handle's counters as a value, so a caller cannot reach the handle.
 // WaitCount/WaitDuration say whether callers had to queue for the single connection - the
 // only wait here that a context could cut short.
@@ -173,7 +160,10 @@ func (s *Store) DBStats() sql.DBStats {
 	return s.db.Stats()
 }
 
-// Exec runs a raw SQL statement. Outside the store it is reachable only through RawSQL.
+// Exec runs a raw SQL statement. The only production reader is backend/extensions, which owns the
+// extensions table and names these three statements on its own `rawSQL` interface; the handle itself
+// never leaves the store, so a raw caller cannot interleave with the accessors that hold this lock
+// across statements in place of a transaction.
 func (s *Store) Exec(query string, args ...any) (sql.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

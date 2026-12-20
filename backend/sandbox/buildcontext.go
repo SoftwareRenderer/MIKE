@@ -31,16 +31,10 @@ const (
 	buildDockerfileMaxBytes = 1 << 20
 )
 
-// BuildContext is the staged input of one build.
+// BuildContext is what one staging run says it put into the caller's directory.
 type BuildContext struct {
-	// Dir is the staged root on the host, inside this build's scratch directory.
-	Dir string
-	// Root is the repository-relative directory the context covers ("." is the whole repository).
-	Root string
-	// Commit is the pinned object id every byte in Dir came from.
+	// Commit is the pinned object id every staged byte came from.
 	Commit string
-	// Dockerfile is the Dockerfile's path relative to Dir.
-	Dockerfile string
 	// Files and Bytes are what was staged, for the audit line and the progress message.
 	Files int
 	Bytes int64
@@ -195,8 +189,10 @@ func StageBuildContext(ctx context.Context, project *types.Project, root, docker
 		return nil, fmt.Errorf("repository HEAD is not an object id: %w", err)
 	}
 
-	relDockerfile, err := relativeToContext(root, dockerfileRel)
-	if err != nil {
+	// The staged tree must contain the Dockerfile the build will read; build.go asks for the
+	// resulting path again. Refusing here stops a staging run that could only produce a build
+	// whose Dockerfile is missing.
+	if _, err := relativeToContext(root, dockerfileRel); err != nil {
 		return nil, err
 	}
 
@@ -223,12 +219,9 @@ func StageBuildContext(ctx context.Context, project *types.Project, root, docker
 		return nil, err
 	}
 	return &BuildContext{
-		Dir:        dst,
-		Root:       root,
-		Commit:     commit,
-		Dockerfile: relDockerfile,
-		Files:      entries,
-		Bytes:      total,
+		Commit: commit,
+		Files:  entries,
+		Bytes:  total,
 	}, nil
 }
 

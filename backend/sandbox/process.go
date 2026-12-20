@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"syscall"
 
 	"mike/backend/toolresult"
@@ -106,67 +105,6 @@ type ProcessHandle struct {
 type ShellProcess struct {
 	Cmd  *exec.Cmd
 	Ptmx *os.File
-}
-
-// ExecProject runs one command inside the project's sandbox container, creating that container when
-// none exists. It is for the project-level filesystem operations, and returns the combined
-// stdout/stderr.
-func (sm *SandboxManager) ExecProject(project *types.Project, command string, opts SandboxOpts) (string, error) {
-	taskID := ProjectKey(project.ID)
-	if err := sm.ensureProjectContainer(taskID, project, opts); err != nil {
-		return "", err
-	}
-	return sm.Exec(taskID, command)
-}
-
-// ensureProjectContainer makes the project-level sandbox container exist and running: it creates one
-// when none exists and recreates one that stopped or crashed. ContainerIsRunning carries the TTL cache
-// that keeps this off podman inspect on every call.
-func (sm *SandboxManager) ensureProjectContainer(taskID string, project *types.Project, opts SandboxOpts) error {
-	if !sm.ContainerIsRunning(taskID) {
-		_ = sm.Stop(taskID) // clean up stale entry if any
-		if _, err := sm.Create(taskID, project.Path, project, opts); err != nil {
-			return fmt.Errorf("create sandbox container: %w", err)
-		}
-		return nil
-	}
-
-	// A running container can be stale: its worktree bind mount can point at a directory the project
-	// left behind when it moved. The container is reused only while the mounted host path still matches
-	// the project's path, so the terminal and the agent see the project at its current path.
-	absWorktree, err := filepath.Abs(project.Path)
-	if err != nil {
-		return fmt.Errorf("resolve project path: %w", err)
-	}
-	mountPath := MountPath(project.Name)
-	sm.mu.Lock()
-	containerName := sm.active[taskID]
-	sm.mu.Unlock()
-	source, err := sm.rt.ContainerMountSource(containerName, mountPath)
-	if err != nil {
-		// An unreadable mount source is read as a stale one: the container is recreated rather than
-		// served with a mount nobody can verify.
-		logging.For(logging.Sandbox).With(logging.ProjectID, project.ID).Infof("cannot inspect mount source (recreating): %v", err)
-		source = ""
-	}
-	if filepath.Clean(source) != filepath.Clean(absWorktree) {
-		logging.For(logging.Sandbox).With(logging.ProjectID, project.ID).Infof("mount source %q != worktree %q (recreating stale container)", source, absWorktree)
-		_ = sm.Stop(taskID)
-		if _, err := sm.Create(taskID, project.Path, project, opts); err != nil {
-			return fmt.Errorf("create sandbox container: %w", err)
-		}
-	}
-	return nil
-}
-
-// ExecProjectWithInput runs one command inside the project's sandbox container with stdin input,
-// creating that container when none exists.
-func (sm *SandboxManager) ExecProjectWithInput(project *types.Project, command string, stdin []byte, opts SandboxOpts) (string, error) {
-	taskID := ProjectKey(project.ID)
-	if err := sm.ensureProjectContainer(taskID, project, opts); err != nil {
-		return "", err
-	}
-	return sm.ExecWithInput(taskID, command, stdin)
 }
 
 // StartShell starts an interactive shell, creating the sandbox container when none exists. It is for

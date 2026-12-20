@@ -273,13 +273,13 @@ func TestHandleSummarize_AStuckSummarizingCardNamesItsCauseInTheLog(t *testing.T
 	// other task write — and the read-back below — is untouched.
 	refused := "sumflag-write-refused"
 	summarizingTask(refused)
-	if _, err := te.store.RawSQL().Exec(`CREATE TRIGGER refuse_summarizing_clear BEFORE UPDATE ON tasks
+	if _, err := te.store.Exec(`CREATE TRIGGER refuse_summarizing_clear BEFORE UPDATE ON tasks
 		WHEN OLD.summarizing = 1 AND NEW.summarizing = 0
 		BEGIN SELECT RAISE(ABORT, 'injected: the summarizing flag cannot be cleared'); END`); err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
 	defer func() {
-		if _, err := te.store.RawSQL().Exec(`DROP TRIGGER refuse_summarizing_clear`); err != nil {
+		if _, err := te.store.Exec(`DROP TRIGGER refuse_summarizing_clear`); err != nil {
 			t.Errorf("drop trigger: %v", err)
 		}
 	}()

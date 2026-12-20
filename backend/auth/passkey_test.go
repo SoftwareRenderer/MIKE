@@ -161,8 +161,17 @@ func TestRegistrationRegistersAndSignInAccepts(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows = %v, %v; want one", rows, err)
 	}
-	if rows[0].Name != "test laptop" || rows[0].RPID != "localhost" {
-		t.Errorf("row = %+v; want the label and the host the ceremony ran on", rows[0])
+	if rows[0].Name != "test laptop" {
+		t.Errorf("row = %+v; want the label the ceremony was given", rows[0])
+	}
+	// Which host a credential belongs to is what authentication selects on, so the proof is the
+	// rp-scoped read finding it: a row stored under another host would be invisible to this host's
+	// sign-in, which is the per-hostname rule the credential set rests on.
+	if recs, err := s.ListPasskeyRecords(ctx, localHost.RPID); err != nil || len(recs) != 1 {
+		t.Errorf("records for %s = %d rows, %v; want one", localHost.RPID, len(recs), err)
+	}
+	if recs, err := s.ListPasskeyRecords(ctx, "other.example"); err != nil || len(recs) != 0 {
+		t.Errorf("records for another host = %d rows, %v; want none", len(recs), err)
 	}
 	if want := EncodeCredentialID(credential.ID()); rows[0].CredentialID != want {
 		t.Errorf("credential id = %q, want %q", rows[0].CredentialID, want)

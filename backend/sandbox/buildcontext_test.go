@@ -55,10 +55,13 @@ func testRepo(t *testing.T, files map[string]string) string {
 	return repo
 }
 
-func stage(t *testing.T, repo, root, dockerfile string) (*BuildContext, error) {
+// stage stages one context into a directory of its own and answers with it, so the caller can read
+// back what landed there: StageBuildContext reports what it wrote, not where.
+func stage(t *testing.T, repo, root, dockerfile string) (*BuildContext, string, error) {
 	t.Helper()
 	dst := t.TempDir()
-	return StageBuildContext(t.Context(), &types.Project{Path: repo}, root, dockerfile, dst)
+	bc, err := StageBuildContext(t.Context(), &types.Project{Path: repo}, root, dockerfile, dst)
+	return bc, dst, err
 }
 
 func stagedFiles(t *testing.T, dir string) []string {
@@ -182,9 +185,9 @@ func TestTrackedSymlinkAboveTheBuildContextIsNotStaged(t *testing.T) {
 		"@abs":                "/etc/passwd",
 		"subdir/@withinrange": "real.txt",
 	})
-	ctx, err := stage(t, repo, ".", "Dockerfile")
+	_, dst, err := stage(t, repo, ".", "Dockerfile")
 	if err == nil {
-		t.Fatalf("staged a tree containing symlinks; staged=%+v", stagedFiles(t, ctx.Dir))
+		t.Fatalf("staged a tree containing symlinks; staged=%+v", stagedFiles(t, dst))
 	}
 	if !strings.Contains(err.Error(), "symlink") {
 		t.Errorf("the refusal does not name the symlink: %v", err)
@@ -199,11 +202,11 @@ func TestBuildContextSelectsASubtreeOfThePinnedCommit(t *testing.T) {
 		"services/web/index.html": "<html>\n",
 		"secrets.env":             "AWS_SECRET=leak\n",
 	})
-	bc, err := stage(t, repo, "services/api", "services/api/Dockerfile")
+	bc, dst, err := stage(t, repo, "services/api", "services/api/Dockerfile")
 	if err != nil {
 		t.Fatalf("staging failed: %v", err)
 	}
-	got := strings.Join(stagedFiles(t, bc.Dir), " ")
+	got := strings.Join(stagedFiles(t, dst), " ")
 	for _, want := range []string{"Dockerfile", "main.go", "notes.md"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the subtree is missing %s: %s", want, got)
@@ -214,7 +217,7 @@ func TestBuildContextSelectsASubtreeOfThePinnedCommit(t *testing.T) {
 			t.Errorf("the subtree holds %s, which is outside the context root: %s", refuse, got)
 		}
 	}
-	if bc.Files != 3 || bc.Dockerfile != "Dockerfile" || len(bc.Commit) != 40 {
+	if bc.Files != 3 || len(bc.Commit) != 40 {
 		t.Errorf("context = %+v", bc)
 	}
 
@@ -222,7 +225,7 @@ func TestBuildContextSelectsASubtreeOfThePinnedCommit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "services/api/main.go"), []byte("package changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	staged, err := os.ReadFile(filepath.Join(bc.Dir, "main.go"))
+	staged, err := os.ReadFile(filepath.Join(dst, "main.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,11 +273,11 @@ func TestBuildContextNeverContainsUntrackedOrIgnoredFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bc, err := stage(t, repo, ".", "Dockerfile")
+	_, dst, err := stage(t, repo, ".", "Dockerfile")
 	if err != nil {
 		t.Fatalf("staging failed: %v", err)
 	}
-	got := strings.Join(stagedFiles(t, bc.Dir), " ")
+	got := strings.Join(stagedFiles(t, dst), " ")
 	for _, refuse := range []string{".env", "ignored.env", ".worktrees", "wip.go"} {
 		if strings.Contains(got, refuse) {
 			t.Errorf("the staged tree holds %s: %s", refuse, got)
@@ -331,7 +334,7 @@ func TestBuildContextCountsRefuseBeforeWritingAnything(t *testing.T) {
 
 func TestBuildContextEmptyRootIsRefused(t *testing.T) {
 	repo := testRepo(t, map[string]string{"Dockerfile": "FROM alpine\n"})
-	if _, err := stage(t, repo, "nosuchdir", "Dockerfile"); err == nil {
+	if _, _, err := stage(t, repo, "nosuchdir", "Dockerfile"); err == nil {
 		t.Error("staged an empty context without saying so")
 	}
 }

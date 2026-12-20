@@ -113,7 +113,7 @@ func TestDefinitionsCarryTheirName(t *testing.T) {
 			t.Fatalf("tool definition %d has no Function", i)
 		}
 		if def.Name == "" {
-			t.Fatalf("tool definition %d (%s) has an empty Name", i, def.DisplayName)
+			t.Fatalf("tool definition %d has an empty Name", i)
 		}
 		seen[def.Name]++
 	}

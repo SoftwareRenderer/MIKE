@@ -38,6 +38,7 @@ var rules = []Rule{
 	{Name: "ctxroot", Description: "base context (context.Background/TODO) not classified root|detached|legacy", Scan: scanContextRoots},
 	{Name: "execctor", Description: "TaskExecutor built by a composite literal outside its constructor", Scan: scanExecutorConstruction},
 	{Name: "execseam", Description: "a collaborator holds *TaskExecutor, a lock by pointer, or a lock it does not own (a release func, or a mutex the struct itself declares, are the shapes asked for)", Scan: scanExecSeam},
+	{Name: "ifacehandoff", Description: "a method whose whole body returns its receiver as an interface declared beside it", Scan: scanInterfaceHandoff},
 	{Name: "funclen", Description: fmt.Sprintf("function over %d lines", funcLineCeiling), Scan: scanFunctionLength},
 }
 

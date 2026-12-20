@@ -7,7 +7,6 @@ package sandboxruntime
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -279,32 +278,6 @@ func (r *Runtime) IsRunning(name string) (bool, error) {
 		return false, err
 	}
 	return strings.TrimSpace(string(out)) == "true", nil
-}
-
-// ContainerMountSource answers the host source path of the bind mount whose destination (the path
-// inside the container) equals dest. No matching mount answers the empty string, and only an unreadable
-// container is an error. It is how a stale container is detected: its worktree bind mount does not
-// match the project's current path.
-func (r *Runtime) ContainerMountSource(name, dest string) (string, error) {
-	out, err := r.PodmanExec("inspect", "-f", "{{json .Mounts}}", name)
-	if err != nil {
-		return "", err
-	}
-	var mounts []struct {
-		Type        string `json:"Type"`
-		Source      string `json:"Source"`
-		Destination string `json:"Destination"`
-	}
-	if err := json.Unmarshal(out, &mounts); err != nil {
-		return "", fmt.Errorf("parse container mounts: %w", err)
-	}
-	cleanDest := filepath.Clean(dest)
-	for _, m := range mounts {
-		if m.Type == "bind" && filepath.Clean(m.Destination) == cleanDest {
-			return m.Source, nil
-		}
-	}
-	return "", nil
 }
 
 // AgentBinaryPath resolves the path to the sandbox-bridge binary: the path this Runtime was built

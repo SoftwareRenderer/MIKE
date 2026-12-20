@@ -96,18 +96,19 @@ type editTaskProps struct {
 // --- Shared tool definitions ---
 
 // newTool builds one tool definition from its parameter struct. The order of that struct's fields is the
-// order the LLM sees the parameters in.
-func newTool[P any](name, displayName, description string, props P, required []string) types.ChatTool {
+// order the LLM sees the parameters in. A tool's UI label is not here: GetToolDisplayName answers it, so
+// the definition the model is offered carries nothing a provider would only ignore.
+func newTool[P any](name, description string, props P, required []string) types.ChatTool {
 	return types.ChatTool{
 		Type: "function",
 		Function: &types.ToolDef{
-			Name: name, DisplayName: displayName, Description: description,
+			Name: name, Description: description,
 			Parameters: map[string]any{"type": "object", "properties": props, "required": required},
 		},
 	}
 }
 
-var toolReadFile = newTool(types.ToolReadFile, "Read",
+var toolReadFile = newTool(types.ToolReadFile,
 	"Read the contents of a file. Supports offset (1-indexed start line) and limit (max lines to return) for large files. Omit both for full file.",
 	readFileProps{
 		Path:   paramSchema{Type: "string", Description: "Path to the file"},
@@ -116,7 +117,7 @@ var toolReadFile = newTool(types.ToolReadFile, "Read",
 	},
 	[]string{"path"})
 
-var toolWriteFile = newTool(types.ToolWriteFile, "Write",
+var toolWriteFile = newTool(types.ToolWriteFile,
 	"Write content to a file (creates directories as needed)",
 	writeFileProps{
 		Path:    paramSchema{Type: "string", Description: "Relative path to the file"},
@@ -124,7 +125,7 @@ var toolWriteFile = newTool(types.ToolWriteFile, "Write",
 	},
 	[]string{"path", "content"})
 
-var toolEditFile = newTool(types.ToolEditFile, "Edit",
+var toolEditFile = newTool(types.ToolEditFile,
 	"Make precise text replacements in a file. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Each oldText must match exactly (whitespace, indentation)",
 	editFileProps{
 		Path: paramSchema{Type: "string", Description: "Relative path to the file"},
@@ -142,7 +143,7 @@ var toolEditFile = newTool(types.ToolEditFile, "Edit",
 	},
 	[]string{"path", "edits"})
 
-var toolBash = newTool(types.ToolBash, "Execute",
+var toolBash = newTool(types.ToolBash,
 	"Execute a shell command. Always set timeout: 2s for fast commands (ls, cat, grep, git status), 10s for package installs (npm install, pip install), 30s for builds and tests (npm run build, npm test, make), 60s for long-running operations (migrations, large downloads). Max 300s.",
 	bashProps{
 		Command: paramSchema{Type: "string", Description: "Shell command to execute"},
@@ -151,7 +152,7 @@ var toolBash = newTool(types.ToolBash, "Execute",
 	[]string{"command"})
 
 // toolBashReadOnly is the restricted bash tool for plan mode.
-var toolBashReadOnly = newTool(types.ToolBash, "Execute",
+var toolBashReadOnly = newTool(types.ToolBash,
 	"Execute a read-only shell command. Only safe, non-destructive commands are allowed: ls, cat, grep, find, head, tail, wc, diff, git log, git status, git diff, git show, git branch, git remote, env, echo, pwd, tree, file, stat, du, which, man, help. Do NOT use write commands (rm, mv, cp, chmod, chown, touch, install, build, test, etc.). Always set timeout: 2s for fast commands.",
 	bashProps{
 		Command: paramSchema{Type: "string", Description: "Read-only shell command to execute"},
@@ -159,14 +160,14 @@ var toolBashReadOnly = newTool(types.ToolBash, "Execute",
 	},
 	[]string{"command"})
 
-var toolAskQuestion = newTool(types.ToolAskQuestion, "Question",
+var toolAskQuestion = newTool(types.ToolAskQuestion,
 	"Ask the user a question. This must be used when clarification or approval is needed.",
 	askQuestionProps{
 		Question: paramSchema{Type: "string", Description: "The question to ask the user"},
 	},
 	[]string{"question"})
 
-var toolRequestReview = newTool(types.ToolRequestReview, "Done",
+var toolRequestReview = newTool(types.ToolRequestReview,
 	"Request review of completed work. This must be used if the work has been completed. Never restate summaries.",
 	requestReviewProps{
 		Summary: paramSchema{Type: "string", Description: "Brief summary of the changes made or issues encountered. Explain key decisions ONLY IF changes include complex logic. Markdown supported."},
@@ -174,14 +175,14 @@ var toolRequestReview = newTool(types.ToolRequestReview, "Done",
 	[]string{"summary"})
 
 // toolRequestReviewPlan is the plan-mode variant with a shorter description.
-var toolRequestReviewPlan = newTool(types.ToolRequestReview, "Done",
+var toolRequestReviewPlan = newTool(types.ToolRequestReview,
 	"Request review of completed work. This must be used if the work has been completed. Never restate summaries.",
 	requestReviewProps{
 		Summary: paramSchema{Type: "string", Description: "Concise summary of accomplishments, any issues encountered. Markdown supported."},
 	},
 	[]string{"summary"})
 
-var toolCreateTask = newTool(types.ToolCreateTask, "Create Task",
+var toolCreateTask = newTool(types.ToolCreateTask,
 	"Create a new task on the Kanban board. Returns the created task_id, which can be used as parent_task_id for nested subtasks. Tasks are executed independently and the deepest descendent will be executed first.",
 	createTaskProps{
 		Title:        paramSchema{Type: "string", Description: "Short, descriptive title for the task (max 80 characters)"},
@@ -190,7 +191,7 @@ var toolCreateTask = newTool(types.ToolCreateTask, "Create Task",
 	},
 	[]string{"title", "prompt"})
 
-var toolViewTasks = newTool(types.ToolViewTasks, "View Tasks",
+var toolViewTasks = newTool(types.ToolViewTasks,
 	"List all tasks with status 'backlog' in the current project. Returns an array of tasks with id, title, prompt, and parent_task_id fields.", map[string]any{},
 	[]string{})
 
@@ -207,7 +208,7 @@ type lspRenameProps struct {
 	NewName paramSchema `json:"new_name"`
 }
 
-var toolLSPReferences = newTool(types.ToolLSPReferences, "LSP References",
+var toolLSPReferences = newTool(types.ToolLSPReferences,
 	"Find all references to a symbol in a file. Returns an array of locations with file path, line, and character. Use this to find all usages of a variable, function, or type before refactoring.",
 	lspSymbolProps{
 		Path:   paramSchema{Type: "string", Description: "Relative path to the file containing the symbol"},
@@ -215,7 +216,7 @@ var toolLSPReferences = newTool(types.ToolLSPReferences, "LSP References",
 	},
 	[]string{"path", "symbol"})
 
-var toolLSPDefinition = newTool(types.ToolLSPDefinition, "LSP Definition",
+var toolLSPDefinition = newTool(types.ToolLSPDefinition,
 	"Find the definition location of a symbol in a file. Returns the file path, line, and character where the symbol is defined.",
 	lspSymbolProps{
 		Path:   paramSchema{Type: "string", Description: "Relative path to the file containing the symbol"},
@@ -223,7 +224,7 @@ var toolLSPDefinition = newTool(types.ToolLSPDefinition, "LSP Definition",
 	},
 	[]string{"path", "symbol"})
 
-var toolLSPHover = newTool(types.ToolLSPHover, "LSP Hover",
+var toolLSPHover = newTool(types.ToolLSPHover,
 	"Get type signature, documentation for a symbol in a file. Returns the symbol's type, signature, and any attached documentation. Use this as a quick reference before reading full source code. If more clarification or validation is needed, read the source file.",
 	lspSymbolProps{
 		Path:   paramSchema{Type: "string", Description: "Relative path to the file containing the symbol"},
@@ -231,7 +232,7 @@ var toolLSPHover = newTool(types.ToolLSPHover, "LSP Hover",
 	},
 	[]string{"path", "symbol"})
 
-var toolLSPRename = newTool(types.ToolLSPRename, "LSP Rename",
+var toolLSPRename = newTool(types.ToolLSPRename,
 	"Rename a symbol across all files using the language server's rename capability. Applies the language server's multi-file edit (e.g. a Go or TypeScript function, variable, or type rename everywhere it is used). Validates renamability first; refuses edits outside the workspace. Prefer this over manual multi-file edit_file calls for symbol renames.",
 	lspRenameProps{
 		Path:    paramSchema{Type: "string", Description: "Relative path to a file containing the symbol"},
@@ -265,7 +266,6 @@ func ContributedToolDefinitions(specs []types.ToolSpec) []types.ChatTool {
 			Type: "function",
 			Function: &types.ToolDef{
 				Name:        spec.Name,
-				DisplayName: spec.DisplayName,
 				Description: spec.Description,
 				Parameters:  params,
 			},
@@ -274,7 +274,7 @@ func ContributedToolDefinitions(specs []types.ToolSpec) []types.ChatTool {
 	return defs
 }
 
-var toolEditTask = newTool(types.ToolEditTask, "Edit Task",
+var toolEditTask = newTool(types.ToolEditTask,
 	"Edit a task's title, prompt, or parent_task_id. At least one field (title, prompt, parent_task_id) must be provided.",
 	editTaskProps{
 		TaskID:       paramSchema{Type: "string", Description: "ID of the task to edit"},

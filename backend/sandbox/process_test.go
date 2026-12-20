@@ -200,41 +200,6 @@ func TestExecEntryPointsCarryTheWholeSandboxConfig(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "ExecProject carries the mounts and the envs",
-			run: func(t *testing.T, sm *SandboxManager) (string, string, error) {
-				dir := t.TempDir()
-				project := &types.Project{ID: "test-execproj-fullcfg", Name: "test-execproj", Path: dir}
-				mountDir := filepath.Join(dir, "custom-mount")
-				if err := os.MkdirAll(mountDir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(mountDir, "marker"), []byte("on-the-mount\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				opts := SandboxOpts{
-					MemoryLimit:   512,
-					SandboxMounts: []types.SandboxMount{{HostPath: mountDir, ContainerPath: "/mnt/custom", Mode: "rw"}},
-					SandboxEnvs:   []types.SandboxEnv{{Key: "TEST_SANDBOX_VAR", Value: "hello"}},
-				}
-				out, err := sm.ExecProject(project, "echo $TEST_SANDBOX_VAR && cat /mnt/custom/marker", opts)
-				return out, "proj:" + project.ID, err
-			},
-			want: []string{"hello", "on-the-mount"},
-		},
-		{
-			name: "ExecProjectWithInput carries the envs alongside the bytes it pipes in",
-			run: func(t *testing.T, sm *SandboxManager) (string, string, error) {
-				project := &types.Project{ID: "test-execproj-input-fullcfg", Name: "test-execproj-input", Path: t.TempDir()}
-				opts := SandboxOpts{
-					MemoryLimit: 256,
-					SandboxEnvs: []types.SandboxEnv{{Key: "INPUT_TEST_VAR", Value: "works"}},
-				}
-				out, err := sm.ExecProjectWithInput(project, "cat && echo $INPUT_TEST_VAR", []byte("stdin-data\n"), opts)
-				return out, "proj:" + project.ID, err
-			},
-			want: []string{"stdin-data", "works"},
-		},
-		{
 			name: "a task container carries the envs its Create was given",
 			run: func(t *testing.T, sm *SandboxManager) (string, string, error) {
 				const taskID = "test-exectask-fullcfg"
@@ -266,74 +231,4 @@ func TestExecEntryPointsCarryTheWholeSandboxConfig(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestEnsureProjectContainerRecreatesAContainerThatNoLongerMatches: the running project container
-// holds the configuration of its row as it was at creation, so a container that does not match the
-// row is recreated rather than reused — whether the container stopped between calls or the project
-// moved to a new path.
-func TestEnsureProjectContainerRecreatesAContainerThatNoLongerMatches(t *testing.T) {
-	sandboxcheck.Require(t, BaseImage)
-
-	t.Run("a stopped container comes back with the new config", func(t *testing.T) {
-		sm := newSandboxForTest(t)
-		project := &types.Project{ID: "test-recreate-proj", Name: "test-recreate", Path: t.TempDir()}
-
-		if _, err := sm.ExecProject(project, "echo ok", SandboxOpts{SandboxEnvs: []types.SandboxEnv{{Key: "RECREATE_VAR", Value: "v1"}}}); err != nil {
-			t.Fatalf("first ExecProject: %v", err)
-		}
-		_ = sm.Stop("proj:" + project.ID)
-
-		output, err := sm.ExecProject(project, "echo $RECREATE_VAR",
-			SandboxOpts{SandboxEnvs: []types.SandboxEnv{{Key: "RECREATE_VAR", Value: "v2"}}})
-		t.Cleanup(func() { _ = sm.Stop("proj:" + project.ID) })
-		if err != nil {
-			t.Fatalf("second ExecProject (recreate): %v", err)
-		}
-		if !strings.Contains(output, "v2") {
-			t.Fatalf("expected recreated container to have new env var v2, got: %q", output)
-		}
-	})
-
-	t.Run("a moved checkout is remounted", func(t *testing.T) {
-		sm := newSandboxForTest(t)
-		projectID := "test-stale-mount-proj"
-		project := &types.Project{ID: projectID, Name: "test-stale-mount"}
-		taskID := "proj:" + projectID
-		t.Cleanup(func() { _ = sm.Stop(taskID) })
-
-		// Create the project container at dir1, then "move" the project to dir2.
-		dir1, dir2 := t.TempDir(), t.TempDir()
-		project.Path = dir1
-
-		if err := sm.ensureProjectContainer(taskID, project, SandboxOpts{}); err != nil {
-			t.Fatalf("initial ensureProjectContainer: %v", err)
-		}
-
-		mountPath := "/home/sandbox/" + project.Name
-		source := func() string {
-			sm.mu.Lock()
-			containerName := sm.active[taskID]
-			sm.mu.Unlock()
-			got, err := sm.rt.ContainerMountSource(containerName, mountPath)
-			if err != nil {
-				t.Fatalf("ContainerMountSource: %v", err)
-			}
-			return got
-		}
-
-		if got := source(); filepath.Clean(got) != filepath.Clean(dir1) {
-			t.Fatalf("expected mount source %q, got %q", dir1, got)
-		}
-
-		// ensureProjectContainer with the new path must recreate the container
-		// (the old one is still running) so its mount points at dir2.
-		project.Path = dir2
-		if err := sm.ensureProjectContainer(taskID, project, SandboxOpts{}); err != nil {
-			t.Fatalf("ensureProjectContainer after move: %v", err)
-		}
-		if got := source(); filepath.Clean(got) != filepath.Clean(dir2) {
-			t.Fatalf("expected recreated mount source %q, got %q", dir2, got)
-		}
-	})
 }

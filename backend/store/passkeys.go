@@ -67,12 +67,13 @@ func (s *Store) CreatePasskey(ctx context.Context, p NewPasskey) error {
 	return nil
 }
 
-// PasskeyInfo is one passkey row for the management UI. It carries no credential record: a list of
-// devices has no use for the bytes that verify a signature, and a view without them cannot leak one.
+// PasskeyInfo is one passkey row for the management UI. It carries no credential record and no relying
+// party: a list of devices has no use for the bytes that verify a signature or for the hostname a
+// credential belongs to, and a view without them cannot leak either. The rp_id column stays what
+// authentication reads — see ListPasskeyRecords, which selects on it.
 type PasskeyInfo struct {
 	CredentialID string
 	Name         string
-	RPID         string
 	CreatedAt    time.Time
 	LastUsedAt   time.Time // zero when the credential has never signed anything
 }
@@ -82,7 +83,7 @@ func (s *Store) ListPasskeys(ctx context.Context) ([]PasskeyInfo, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT credential_id, rp_id, name, created_at, COALESCE(last_used_at, 0)
+		`SELECT credential_id, name, created_at, COALESCE(last_used_at, 0)
 		   FROM passkeys ORDER BY created_at, credential_id`)
 	if err != nil {
 		return nil, fmt.Errorf("list passkeys: %w", err)
@@ -96,16 +97,15 @@ func (s *Store) ListPasskeys(ctx context.Context) ([]PasskeyInfo, error) {
 
 func scanPasskeyRow(r *sql.Rows) (PasskeyInfo, error) {
 	var (
-		id, rpID, name string
-		createdAt      int64
-		usedAt         int64
+		id, name  string
+		createdAt int64
+		usedAt    int64
 	)
-	if err := r.Scan(&id, &rpID, &name, &createdAt, &usedAt); err != nil {
+	if err := r.Scan(&id, &name, &createdAt, &usedAt); err != nil {
 		return PasskeyInfo{}, fmt.Errorf("scan passkey row: %w", err)
 	}
 	info := PasskeyInfo{
 		CredentialID: id,
-		RPID:         rpID,
 		Name:         name,
 		CreatedAt:    time.Unix(createdAt, 0),
 	}

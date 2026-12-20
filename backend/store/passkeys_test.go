@@ -48,8 +48,8 @@ func TestPasskeyRoundTrip(t *testing.T) {
 		t.Fatalf("list = %v, %v; want one row", list, err)
 	}
 	got := list[0]
-	if got.Name != "device cred-a" || got.RPID != "localhost" {
-		t.Errorf("row = %+v; want the stored name and rp_id", got)
+	if got.Name != "device cred-a" {
+		t.Errorf("row = %+v; want the stored name", got)
 	}
 	if !got.LastUsedAt.IsZero() {
 		t.Errorf("last_used_at = %v; want the zero time for a credential that never signed", got.LastUsedAt)

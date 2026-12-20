@@ -374,7 +374,7 @@ func TestScaffoldRefusesANameWhoseRepositorySurvives(t *testing.T) {
 // row left behind claims the name.
 func TestACreateThatDiesHalfwayLeavesNoRowBehind(t *testing.T) {
 	h, s, extStore, _, extRoot := scaffoldHandler(t)
-	if _, err := s.RawSQL().Exec(`CREATE TRIGGER abort_first_message BEFORE INSERT ON task_messages
+	if _, err := s.Exec(`CREATE TRIGGER abort_first_message BEFORE INSERT ON task_messages
 		BEGIN SELECT RAISE(ABORT, 'injected: the first message cannot be written'); END`); err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
@@ -388,7 +388,7 @@ func TestACreateThatDiesHalfwayLeavesNoRowBehind(t *testing.T) {
 	}
 	assertCreateLeftNothing(t, s, extStore, filepath.Join(extRoot, extensions.DevNamespace, "my-ext"))
 
-	if _, err := s.RawSQL().Exec(`DROP TRIGGER abort_first_message`); err != nil {
+	if _, err := s.Exec(`DROP TRIGGER abort_first_message`); err != nil {
 		t.Fatalf("drop trigger: %v", err)
 	}
 	if rec := postScaffold(t, h, `{"name":"My Ext","description":"count the words on a card"}`); rec.Code != http.StatusCreated {

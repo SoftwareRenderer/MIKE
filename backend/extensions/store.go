@@ -92,7 +92,8 @@ func decryptConfigValues(box *crypto.Box, extID string, config map[string]any, s
 	})
 }
 
-// rawSQL is the database interface for extensions, whose table sits apart from the core store.
+// rawSQL is the three statements this package runs against its own table. *store.Store satisfies it,
+// so the handle stays inside the store and its locking stays the store's.
 type rawSQL interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	Query(query string, args ...any) (*sql.Rows, error)
@@ -114,7 +115,7 @@ type ExtensionStore struct {
 
 // NewExtensionStore creates a new ExtensionStore.
 func NewExtensionStore(s *store.Store, box *crypto.Box) *ExtensionStore {
-	return &ExtensionStore{db: s.RawSQL(), projects: s, box: box}
+	return &ExtensionStore{db: s, projects: s, box: box}
 }
 
 var (

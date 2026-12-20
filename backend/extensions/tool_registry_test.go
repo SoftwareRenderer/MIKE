@@ -28,7 +28,7 @@ func addToolExtension(t *testing.T, es *ExtensionStore, id, name, address string
 
 // What the registry withheld, and why. Production reads only the offered half and logs this one at
 // debug, so the question is asked here.
-func withheld(reg *ToolRegistry) []ToolProblem {
+func withheld(reg *ToolRegistry) []toolProblem {
 	_, problems := reg.survey()
 	return problems
 }

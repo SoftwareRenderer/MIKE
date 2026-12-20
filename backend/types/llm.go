@@ -97,10 +97,10 @@ type ChatTool struct {
 	Function *ToolDef `json:"function"`
 }
 
-// ToolDef defines a tool's schema.
+// ToolDef defines a tool's schema. It carries only what a provider is sent: the UI label a tool call is
+// shown under comes from llama.GetToolDisplayName or the extension that contributed the tool.
 type ToolDef struct {
 	Name        string         `json:"name"`
-	DisplayName string         `json:"-"` // the UI name comes from llama.GetToolDisplayName
 	Description string         `json:"description"`
 	Parameters  map[string]any `json:"parameters"`
 }

@@ -18,8 +18,10 @@ type ContributedTool struct {
 	Tool      ToolConfig
 }
 
-// ToolProblem is a tool an enabled extension does not offer, and why.
-type ToolProblem struct {
+// toolProblem is a tool an enabled extension does not offer, and why. survey returns it beside the
+// offered tools; the only reader is tool_registry_test.go, which fails with the reason a tool was
+// withheld instead of only its count.
+type toolProblem struct {
 	Extension string
 	Tool      string
 	Reason    string
@@ -85,7 +87,7 @@ func (r *ToolRegistry) NetworkedExtensions() []types.NetworkedExtension {
 }
 
 // survey skips duplicate tool names because dispatch resolves tools by name.
-func (r *ToolRegistry) survey() ([]ContributedTool, []ToolProblem) {
+func (r *ToolRegistry) survey() ([]ContributedTool, []toolProblem) {
 	rows, err := r.toolExtensions()
 	if err != nil {
 		logging.For(logging.Extensions).Warnf("list tool extensions: %v", err)
@@ -93,11 +95,11 @@ func (r *ToolRegistry) survey() ([]ContributedTool, []ToolProblem) {
 	}
 	var (
 		offered  []ContributedTool
-		problems []ToolProblem
+		problems []toolProblem
 		taken    = map[string]bool{}
 	)
 	report := func(ext *Extension, toolName, reason string) {
-		problems = append(problems, ToolProblem{Extension: ext.Name, Tool: toolName, Reason: reason})
+		problems = append(problems, toolProblem{Extension: ext.Name, Tool: toolName, Reason: reason})
 		logging.For(logging.Extensions).Debugf("extension=%s tool=%s not offered: %s", ext.Name, toolName, reason)
 	}
 

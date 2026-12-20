@@ -94,10 +94,6 @@ type TaskExecutor struct {
 	summarize *summarizeOrchestrator
 }
 
-func (te *TaskExecutor) AgentRegistry() *agent.AgentRegistry {
-	return te.agentRegistry
-}
-
 // toolDisplayName names a tool for display. A contributed tool and a tool from a registered MCP server
 // bring their own label; every other tool comes from the core table. The MCP lookup reads the listing
 // cache only, so a display name never costs a dial.
