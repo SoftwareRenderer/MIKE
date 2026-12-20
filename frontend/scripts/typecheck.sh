@@ -8,6 +8,23 @@ set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# The lane's files name no runner's API: they `import from 'vitest'` and never reach for a `Bun` global, so
+# one file reads the same whatever runs it. `svelte-check` is what holds that, and it holds it only while
+# this project installs no Bun ambient types — the unresolved name is the error that says "that belongs to
+# the runner, not to the language". Installing the types would silence the rule without touching a test, so
+# their absence is measured rather than assumed (docs/testing.md → The frontend unit suite).
+for pkg in "@types/bun" bun-types; do
+    if grep -q "\"${pkg}\"" package.json || [ -e "node_modules/${pkg}/package.json" ]; then
+        {
+            echo "typecheck: ${pkg} is installed here. The unit lane's files name no runner's API, and these"
+            echo "declarations are what make a \`bun:test\` import or a \`Bun\` global a type error. Remove the"
+            echo "package; the runner's own glue lives in tests/bun/, which is outside tsconfig's include and"
+            echo "is the one place allowed to name Bun (docs/testing.md → The frontend unit suite)."
+        } >&2
+        exit 1
+    fi
+done
+
 machine="$(npx svelte-check --tsconfig ./tsconfig.unused.json --output machine)"
 
 # No summary over a non-empty file set means svelte-check analyzed nothing, which must not read as clean.

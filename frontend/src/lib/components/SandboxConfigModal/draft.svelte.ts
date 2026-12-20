@@ -124,7 +124,13 @@ export class SandboxDraftOwner {
         }
     }
 
-    /** The draft as plain data, for the comparison that writes it. */
+    /**
+     * The draft as plain data, for the comparison that writes it.
+     *
+     * The four row lists are `$state`, so they are read into copies. Handing back the live array would
+     * give the caller the modal's own rows: `projectChanges` puts its result straight into the PUT
+     * body, so a later edit of the draft would be a change to a request already being sent.
+     */
     snapshot(): SandboxDraft {
         return {
             sandboxEnabled: this.sandboxEnabled,
@@ -135,10 +141,10 @@ export class SandboxDraftOwner {
             dockerfilePath: this.dockerfilePath,
             buildContext: this.buildContext,
             imageSource: this.imageSource,
-            forwardPorts: this.forwardPorts,
-            mounts: this.mounts,
-            envs: this.envs,
-            capabilities: this.capabilities,
+            forwardPorts: this.forwardPorts.map((port) => ({ ...port })),
+            mounts: this.mounts.map((mount) => ({ ...mount })),
+            envs: this.envs.map((env) => ({ ...env })),
+            capabilities: [...this.capabilities],
         };
     }
 

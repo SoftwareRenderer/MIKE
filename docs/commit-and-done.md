@@ -155,5 +155,6 @@ reaches disk.
 - `go test ./backend/types/ ./backend/api/` verifies base branch ownership.
 - `cd frontend && npx playwright test commit-and-done-unstaged` tests the UI interaction.
 - `cd frontend && npx playwright test commit-status-released` tests that a click on the board leaves the review bar's commit button idle.
-- `cd frontend && npx vitest run commit-dialog-regenerate` tests when the dialog offers another message and what that click does to the field.
-- `cd frontend && npx vitest run commit-target review-bar-commit-verb card-commit-verb commit-dialog-verb` tests that the button, the card and the dialog name the same hand-off — the branch merged into, or the branch published.
+- `cd frontend && bun test ./src/lib/components/__tests__/commit-dialog-regenerate.unit.svelte.ts` tests when the dialog offers another message and what that click does to the field.
+- `cd frontend && bun test ./src/lib/utils/__tests__/commit-target.unit.ts \
+  ./src/lib/components/__tests__/review-bar-commit-verb.unit.svelte.ts ./src/lib/components/__tests__/card-commit-verb.unit.svelte.ts ./src/lib/components/__tests__/commit-dialog-verb.unit.svelte.ts` tests that the button, the card and the dialog name the same hand-off — the branch merged into, or the branch published.

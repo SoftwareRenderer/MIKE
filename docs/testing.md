@@ -5,18 +5,18 @@ Read this when writing or debugging e2e or unit tests. `AGENTS.md → Testing` k
 ## What each lane proves
 
 Three runners, three sizes, re-measured by their own commands: `go test -list '.+'` over the Go scope, the
-vitest summary from `npm test`, and `npx playwright test --list`.
+bun summary from `npm test`, and `npx playwright test --list`.
 
 - **Go** — 2,753 test functions in 477 `*_test.go` files: the server, the store, git, the sandbox argument
   list, and every decision the browser cannot stage.
-- **vitest** — 4,120 cases in 326 `*.unit.*` files: component state, the api layer's requests, and the pure
-  decisions the app makes.
+- **bun test** — 5,123 cases in 406 `*.unit.*` files: component state, the api layer's requests, and the
+  pure decisions the app makes.
 - **Playwright** — 360 tests in 83 specs: only what needs a browser or the real backend — a real route, a
   real gesture, real git.
 
 ### One rule, one lane
 
-The cheapest runner that can stage the condition owns it. A payload rule belongs in vitest, a server's answer
+The cheapest runner that can stage the condition owns it. A payload rule belongs in the unit lane, a server's answer
 belongs in the handler's Go test, and a browser-only fact stays a spec. A copy in a costlier lane cannot
 fail, so it is deleted rather than kept as insurance.
 
@@ -55,7 +55,7 @@ filter.
 - **The lane's chat is unfolded.** `global-setup` stores `focus_on_messages: false` on both lane servers, because
   the specs here read tool cards and the pending band of a call still running, which "Focus on messages" hides
   behind one counted line (`docs/api-contract.md → A folded turn is one line`). The folded chat stays the
-  fold's own tests: the vitest fold suites and `focus-messages-scroll.spec.ts`, which stores the preference back
+  fold's own tests: the unit-lane fold suites and `focus-messages-scroll.spec.ts`, which stores the preference back
   on. `collapse_reasoning` is left at its default (on), so a spec that wants the streamed text stores `false`
   and waits for the read-back — the way `collapsed-reasoning.spec.ts` already drives it.
 - LSP specs must not depend on a language server being installed. `editor-hover-definition.spec.ts` fakes the `/api/lsp` socket and answers `/api/extensions` internally, requiring no installation.
@@ -76,7 +76,7 @@ filter.
   of its own (`!b.includes('/')`), and it dropped every namespaced local branch. That left row assertions
   running against `master` alone, where they cannot fail. `explorer-header-overflow` now measures its long ref
   through `PROJECT_BRANCH`, a slashed name, so any such filtering is the red it reports.
-- **A rule about what a payload means belongs in vitest, not in a spec.** Staging a payload in the e2e lane
+- **A rule about what a payload means belongs in the unit lane, not in a spec.** Staging a payload in the e2e lane
   takes either a route stub, which asserts against your own fixture rather than the server, or a database row.
   And the lane cannot stage one against a developer's own server. `global-setup` takes port 3000 from
   whatever holds it, boots against the dev data directory, and deletes the `kanban.db` it finds there, sessions
@@ -185,14 +185,65 @@ Four facts about the read model decide whether a turn assertion can pass, and a 
 
 ## The frontend unit suite
 
-`frontend/vitest.config.ts` runs every `*.unit.*` file under jsdom, on a worker thread, one fresh module registry per file. `make test-frontend` runs the suite and then the gates below. The suite is the bulk of its time: the slowest gate is `check:types` at ~8 s, and it is one `svelte-check` pass shared with the type-check.
+`frontend/scripts/run-unit.sh` is the one command for the lane: it names every `*.unit.*` file under
+`src/` to `bun test`, which runs them under jsdom in parallel worker processes, each file with a fresh
+global object and module registry. `make test-frontend`, `make test-frontend-diff` and `npm test` all go
+through it, so there is one command to correct when the lane moves. `frontend/bunfig.toml` holds what Bun
+reads from a file — the jsdom environment, the two preloads, and `root = "src"`. The rest are flags rather
+than `bunfig` keys because Bun accepts an unknown key there and ignores it. `root` is not decoration: the
+ignore patterns are a no-op in Bun 1.5.0 — `--path-ignore-patterns`, and its `bunfig.toml` twin, match
+nothing — so without `root` a bare `bun test` here walks `tests/e2e/` and tries to run the Playwright specs
+as unit tests.
+
+**Bun is a dependency of the gate.** `make test-frontend` runs the lane through `scripts/run-unit.sh`, which
+exits 1 with `no bun on PATH` rather than skipping, so on a machine without the runner `make check` stops at
+the frontend gate. `examples/kanban.Dockerfile` installs it from the latest release, and the installer needs
+`unzip` to do so. On a machine of your own: `curl -fsSL https://bun.sh/install | bash`, or point the build at
+a copy you already have with `make test-frontend BUN=/path/to/bun`.
+
+Two preloads carry what the runner does not provide. `tests/bun/svelte-loader.ts` compiles Svelte: Bun has
+no framework support of its own and lists browser mode as unsupported, so `@sveltejs/vite-plugin-svelte`'s
+work belongs here — `compile()` for `.svelte`, `compileModule()` for the runes in `.svelte.ts`.
+`tests/bun/setup.ts` patches what the lane has always needed and jsdom does not provide: the `<dialog>`
+`showModal`/`close`, `createImageBitmap`, a per-file `BroadcastChannel`, and the clipboard cleared per
+test.
+
+`make test-frontend` runs the suite and then the gates below. The suite is ~35 s of its time; the slowest
+gate is `check:types` at ~8 s, and it is one `svelte-check` pass shared with the type-check.
+
+Two devDependencies outlive the runner that needed them, and each has one reason: `vitest`, because the
+lane's files `import from 'vitest'` and `svelte-check` reads that package's `.d.ts` to type them — Bun
+resolves the name itself, so nothing runs it; and `jsdom`, which the runner's `environment` loads by name.
+
+`frontend/knip.json` names the unit files in its `entry` list. The runner comes from `bunfig.toml`, which
+knip reads. What it does not guess is the `*.unit.ts` name: without those patterns every export that only a
+test reads, and both dependencies above, come back reported as dead.
+
+**The lane's files name no runner's API.** They `import from 'vitest'` and never reach for a `Bun` global, so
+one file reads the same whatever runs it — which is what lets the lane change runner without touching 407
+files. `npm run check:types` holds that: this project installs no Bun ambient types, so `bun:test` and `Bun`
+resolve to nothing and the check fails. `frontend/scripts/typecheck.sh` refuses a run where `@types/bun` or
+`bun-types` has appeared, because installing those types is the one edit that would quiet the rule without
+touching a test. The runner's own glue is the exception, and it says so: `tests/bun/` names Bun freely, and
+`tsconfig.json`'s `include` keeps it out of the check.
 
 ### Which environment a unit file runs in
 
-- **Every unit file gets a browser.** A file may name a different one in a comment above its imports (`// @vitest-environment node`); no file does. Naming `jsdom` beside the config default restates the default and decides nothing.
-- **What makes the claim hard is a guard, not a use.** A module that tests `typeof indexedDB` takes its empty branch where no browser exists: `storage.ts` declines IndexedDB, `utils/diagram.ts` returns `''`, `i18n/runtime.svelte.ts` returns early. Such a test stays green and pins a path no browser ever takes, so the claim has to hold for every module the file reaches, at any depth — including `.svelte` modules and packages whose constructor touches `document`. Two tests passed this way when a file opted out: one with `showModal` throwing into an unhandled rejection, one asserting `-1` where the browser answers `1`.
-- **A unit file that imports a module using Svelte compiler macros must be `.svelte.ts`** (or `.unit.svelte.ts`). Vite transforms only what the Svelte plugin claims, so a plain `.ts` file reaches a `$state`, `$derived` or `$effect` body that never got compiled and the macros do nothing there. The include list in `frontend/vitest.config.ts` accepts both spellings, so the wrong one runs and fails to pin the reactivity it appears to be testing.
-- **`pool: 'threads'` is what shortened the run**, and `isolate` staying on is what makes it safe: no two files share a module registry, so `storage` and the i18n runtime cannot leak between them. Re-measure from `frontend/` with `npx vitest run --pool=forks` beside `npx vitest run`, paired in one run, because this box runs other people's jobs and an unpaired figure is worth nothing.
+- **Every unit file gets a browser, and no file opts out of it.** The environment comes from `bunfig.toml` alone. `bun test` reads no per-file `// @vitest-environment` comment: with the configured default switched to `node`, a file carrying `// @vitest-environment jsdom` still got no `window`. The 47 files that carry the pragma document a need rather than set one.
+- **What makes the claim hard is a guard, not a use.** A module that tests `typeof indexedDB` takes its empty branch where no browser exists: `storage.ts` declines IndexedDB, `utils/diagram.ts` returns `''`, `i18n/runtime.svelte.ts` returns early. Such a test stays green and pins a path no browser ever takes, so the claim has to hold for every module the file reaches, at any depth — including `.svelte` modules and packages whose constructor touches `document`. Two tests passed this way with the browser gone: one with `showModal` throwing into an unhandled rejection, one asserting `-1` where the browser answers `1`.
+- **A unit file that imports a module using Svelte compiler macros must be `.svelte.ts`** (or `.unit.svelte.ts`). The loader compiles only what a `.svelte` name claims, so a plain `.ts` file reaches a `$state`, `$derived` or `$effect` body that never got compiled and the macros do nothing there. The lane accepts both spellings, so the wrong one runs and fails to pin the reactivity it appears to be testing.
+- **Components mount for real.** Mount callbacks run. A suite that needs a component to arrive inert says
+  so itself — `file-browser-folder-url.unit.svelte.ts` mocks `svelte`'s `onMount` — rather than relying on
+  the runner to still every component. Reading a listing that only ever loaded on mount is how a test
+  comes to pin a behaviour the app does not have.
+- **`--parallel=8 --isolate` is what makes the run both fast and safe.** Parallel is the speed; `--isolate`
+  is what keeps `storage` and the i18n runtime from leaking between files. Without `--conditions=browser`
+  Svelte resolves its server build and every mounted component dies on `lifecycle_function_unavailable`.
+  Re-measure from `frontend/` paired in one run — `bash scripts/run-unit.sh --parallel=8` beside
+  `bash scripts/run-unit.sh --parallel=1` — because this box runs other people's jobs and an unpaired
+  figure is worth nothing. A trailing flag overrides the script's own, so `--parallel=1` really is serial.
+  Measured once on this box: the runner alone is 1.7× — 105 s serial against vitest's 180 s — so the eight
+  workers, not the runtime, are most of the speed.
 
 ### A test names the catalog key, never the words
 
@@ -336,4 +387,14 @@ rm -rf /tmp/kanban-test-data /tmp/kanban-test-data-isolated /tmp/kanban-test-wor
   live in those two.
   `backend/httputil`'s `TestKeepalive*` measure the pinger against the socket's one writer. It is serialised by the write mutex, never queues behind a held lock, and resumes when that lock is released.
   `backend/term`'s multi-client resize tests are the terminal's share. Run `-race` over any of them you touch.
+- **The shell's `GIT_CONFIG_*` reach a Go test that builds that very list.** A host that pins `safe.directory`
+  this way makes `backend/git`'s `TestSubmoduleEnvRefusesRedirects` report two `GIT_CONFIG_COUNT` entries, and
+  its message then claims git would fetch with redirects on. That claim is unreachable: `os/exec` keeps the last
+  occurrence of a duplicated key, and `git.Env` appends its own count last, so the child reads the fence's. The
+  run is green with the three variables unset:
+  `env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 go test ./backend/git/ -run TestSubmoduleEnvRefusesRedirects`.
+- **A `t.TempDir()` red naming `directory not empty` is a Go load failure, not an e2e one.** A goroutine still
+  writing into the directory when the test body ends wins the race against cleanup.
+  `backend/server`'s `TestCommitAndDoneLeavesAConflictToBeResolved` was green over 4 runs at `-count=1` and red
+  once inside a full `make check`. Read it the way the load section says: green alone, red under load.
 

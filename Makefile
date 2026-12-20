@@ -72,9 +72,8 @@ GO_SCOPE := ./backend/... ./pkg/... .
 # in a script because make ends `$(shell` at the first parenthesis and reads `$|` as a variable.
 GO_TOUCHED := $(shell bash scripts/touched-packages.sh)
 
-# The frontend files this working tree changed, as `vitest related` takes them — relative to frontend/,
-# which is where the command runs. `make test-frontend-diff` is the same idea as `make test-diff`.
-FRONTEND_TOUCHED := $(shell bash frontend/scripts/touched-files.sh)
+# The frontend source files this working tree changed are found by git itself: `make test-frontend-diff`
+# asks `bun test --changed` for them, and Bun walks the import graph from that list.
 
 # The static half's scope: GO_SCOPE plus the two script mains. `scripts/` is Go this repo owns and
 # nobody else checks — it is outside GO_SCOPE, so a dead declaration there survived every gate until
@@ -116,25 +115,33 @@ test-diff: ## Go tests for the packages this working tree touched (cached)
 	if [ -z "$$pkgs" ]; then echo "test-diff: no changed .go files under $(GO_SCOPE)"; \
 	else echo "==> go test $$pkgs"; go test -parallel 4 $$pkgs; fi
 
-# The same lane on the frontend: `vitest related` runs the unit files that import a touched file, which
-# is the whole saving — vitest keeps no result cache to reuse, so this is a smaller suite, not a cached
-# one. It follows imports, not the other way round: a touched *test* file runs itself and nothing else,
-# and a change to something many files import widens back toward the suite. `test-frontend` stays the
-# gate, and `make check` remains the only claim.
+# The iteration lane: the unit files affected by what this working tree changed. `bun test --changed`
+# walks the import graph from git's list of changed files, so a change to something many files import
+# widens back toward the suite. `test-frontend` stays the gate, and `make check` remains the only claim.
+#
+# The lane's files are named to it explicitly, and that is not redundant: `--changed` filters the files
+# Bun's own discovery found, and discovery wants `.test`/`.spec` names, so without the list it selects
+# nothing and reports a green run over zero tests. Passing the list makes an empty selection mean
+# "nothing imports what you changed", which is the answer it is supposed to be able to give.
 .PHONY: test-frontend-diff
-test-frontend-diff: ## vitest files that import a frontend file this working tree touched
-	@files='$(FRONTEND_TOUCHED)'; \
-	if [ -z "$$files" ]; then echo "test-frontend-diff: no changed source under frontend/src/"; \
-	else echo "==> vitest related, from $(words $(FRONTEND_TOUCHED)) touched file(s)"; \
-		cd frontend && npx vitest related --run --passWithNoTests $$files; fi
+test-frontend-diff: ## bun test files that import a frontend file this working tree touched
+	@echo "==> bun test --changed=HEAD"
+	@cd frontend && BUN=$(BUN) bash scripts/run-unit.sh --changed=HEAD
+
+# The unit lane: the 406 `*.unit.*` files under `src/`, run by `bun test`. The command lives in
+# `frontend/scripts/run-unit.sh` — its flags, why each one is load-bearing, and the file list — so this
+# gate and `npm test` cannot drift apart. The files import from `'vitest'`, which Bun resolves itself; the
+# rule that keeps the lane's source free of a runner's own API, and what measures it, is in
+# `docs/testing.md → The frontend unit suite`.
+BUN ?= bun
 
 # What each frontend gate enforces is in the doc that owns it: docs/markup-sanitizing.md (the HTML
 # sinks, the class-adoption gate), docs/i18n.md (the surface count, the catalogue), docs/testing.md (the
 # component fetch count, the colour literals, the test-only export seam, the duplicated-CSS count, the
 # turn-ownership register, and the copy-literal gate that keeps a test from quoting `en.ts`).
 .PHONY: test-frontend
-test-frontend: ## Run frontend unit tests + the gates (~53s: vitest 40, one type-check 8, the rest 5)
-	cd frontend && npm test && npm run check:i18n && npm run check:i18n-surface-test && npm run check:i18n-surface && npm run check:sinks-test && npm run check:sinks && npm run check:css-surface-test && npm run check:css-surface && npm run check:copy-test && npm run check:copy
+test-frontend: ## Run frontend unit tests + the gates (~60s: bun test 33, one type-check 8, the other gates 18)
+	@cd frontend && BUN=$(BUN) bash scripts/run-unit.sh && npm run check:i18n && npm run check:i18n-surface-test && npm run check:i18n-surface && npm run check:sinks-test && npm run check:sinks && npm run check:css-surface-test && npm run check:css-surface && npm run check:copy-test && npm run check:copy
 	@echo "==> knip (unused files, exports, types, duplicates, dependencies)"
 	@# A configuration hint never changes knip's exit code, so dead `knip.json` entry has to be read
 	@# out of its output: an `ignore` pattern matching nothing stops nothing from being analyzed, and a

@@ -924,7 +924,7 @@ fold back, whether the reader scrolled it into place or a later walk for another
 hiding the line may not cancel the read that removes the hiding.
 
 Tests: `frontend/src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`, which is the one command
-that fails when this stops being true — `cd frontend && npx vitest run chat-focus-messages`.
+that fails when this stops being true — `cd frontend && bun test ./src/lib/components/__tests__/chat-focus-messages.unit.svelte.ts`.
 The prompt the walk names and the bound it walks to are `frontend/src/lib/utils/__tests__/chat-window.unit.ts`.
 `make test-e2e SPECS=focus-messages-scroll` walks the real executor's long turn, because only the executor writes a
 turn longer than the bound: that spec is what fails when the walk asks for a narrower page, or keeps the line over

@@ -1,7 +1,7 @@
 {
   "include": ["files", "exports", "types", "duplicates", "dependencies", "unlisted"],
   "exclude": ["nsExports", "nsTypes", "enumMembers"],
-  "entry": ["src/main.ts"],
+  "entry": ["src/main.ts", "src/**/*.unit.ts", "src/**/*.unit.svelte.ts"],
   "project": ["src/**/*.{ts,svelte}"],
   "ignore": ["src/**/__tests__/**"],
   "tags": ["-knipignore"]

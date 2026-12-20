@@ -9,6 +9,16 @@ import FileBrowserView from '$lib/components/FileBrowserView.svelte';
  * `docs/link-rows.md → The folder being browsed`.
  */
 
+// The component lists its folder once when it mounts. These cases drive the listing by handing down
+// `initialPath`, so a mount that listed first would measure two causes at once: every expectation about
+// `listed` below is about the folder the address bar named, not about the one the component arrived
+// showing. The vitest lane silenced every component's mount for the whole suite; here it is silenced by
+// the one file that depends on it.
+vi.mock('svelte', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('svelte')>()),
+    onMount: () => {},
+}));
+
 const ROOT = '/home/sandbox/proj/browser-back';
 const SRC = `${ROOT}/src`;
 const DEEP = `${SRC}/nested`;

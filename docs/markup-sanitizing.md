@@ -128,9 +128,9 @@ survives is re-read from the DOM it built rather than matched against a pattern.
 - `npm run check:sinks-test`: Verifies that the audit tool itself can detect violations.
 - `npm run check:css-surface`: Fails when a rule a foreign fragment can name pins an element to the viewport.
 - `npm run check:css-surface-test`: Verifies that gate in both directions — a gate that stopped matching prints the same `ok`.
-- `npx vitest run src/lib/components/__tests__/icon-assets-render.unit.ts`: every shipped icon asset passes
+- `bun test ./src/lib/components/__tests__/icon-assets-render.unit.ts`: every shipped icon asset passes
   `singleSvgMarkup`, so a glyph edit cannot silently erase the buttons that name it.
-- `npx vitest run src/lib/utils/__tests__/lsp-doc-highlight.unit.svelte.ts`: reads the editor theme's class
+- `bun test ./src/lib/utils/__tests__/lsp-doc-highlight.unit.svelte.ts`: reads the editor theme's class
   for a tag off a live view and asserts the sanitizer keeps it, so a rename in the pinned library fails
   there rather than losing the coloring quietly.
 - `npm test`: Runs the sanitizer suite (`__tests__/sanitize.unit.ts`) and diagram tests.

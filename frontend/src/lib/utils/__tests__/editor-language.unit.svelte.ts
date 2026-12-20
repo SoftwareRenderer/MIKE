@@ -139,7 +139,10 @@ describe('resolveFile — the wire id and the label', () => {
     // colors and its wire id; only the channel is refused, which is isLSPAvailable's job (and its
     // test).
     const resolved = resolveFile('a.ts');
-    expect(resolved.spec).toStrictEqual(TS_PROFILE);
+    // The spec is compared by content, not by object identity: `lsp.syntax` hands out the manifest's own
+    // object on purpose, because the grammar cache is keyed on it (`grammarForSpec`). A copy here would
+    // miss that cache and rebuild the grammar for every file that shares the spec.
+    expect(resolved.spec).toEqual(TS_PROFILE);
     // A grammar out of the declared profile, not the plain-text fallthrough: `interface` is a keyword
     // because the manifest said so.
     expect(getLanguageSupport('a.ts')?.language.name).toBe('mike-declared');

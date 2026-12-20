@@ -26,9 +26,7 @@
     "check:copy": "python3 copy-literals.py",
     "check:copy-test": "python3 copy-literals_test.py",
     "check:effects": "python3 effects-count.py",
-    "test": "vitest run",
-    "test:related": "vitest related --run",
-    "test:watch": "vitest"
+    "test": "bash scripts/run-unit.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

@@ -1,7 +1,7 @@
 # Kanban Development Environment
 #
 # Full dev stack: Go backend, Svelte/Vite frontend, gVisor sandboxing,
-# Playwright e2e tests, Pi coding agent.
+# Playwright e2e tests, the bun unit lane, Pi coding agent.
 #
 # Build:  docker build -f examples/kanban.Dockerfile -t kanban-dev .
 # Run:    docker run --rm -it -v $(pwd):/app kanban-dev
@@ -54,6 +54,18 @@ RUN go install honnef.co/go/tools/cmd/staticcheck@latest \
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
+
+# ── Bun (the frontend unit lane's runner) ──────────────────────
+# `make check` runs the unit lane through `frontend/scripts/run-unit.sh`, which refuses to run without bun
+# and fails the gate in its own words rather than skipping, so this image needs the runner even though
+# nothing else here uses it. `unzip` is a dependency of the installer, which unzips the release, not of bun.
+# The symlink is what makes `bun` visible to a non-interactive `make`: the installer's own ~/.bun/bin is
+# only ever on an interactive shell's PATH.
+RUN apt-get update && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL https://bun.sh/install | bash \
+    && ln -s /root/.bun/bin/bun /usr/local/bin/bun \
+    && bun --version
 
 # ── Python 3 (diagnostic scripts) ────────────────────────────
 RUN apt-get update && apt-get install -y --no-install-recommends \

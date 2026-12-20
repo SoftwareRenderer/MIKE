@@ -19,8 +19,8 @@ import { t } from '$lib/i18n';
  *    listing and a slow `/api/home` can answer over the directory the person chose — which is
  *    also what "Select" hands to the project create.
  *
- * `onMount` is a no-op under vitest (see vitest-setup.ts), so a test opens the home button or types a
- * path: both go through the same load.
+ * The suite opens the home button or types a path rather than waiting for the listing the component
+ * mounts with: both go through the same load, and the mount's own first load is not what is being pinned.
  */
 
 const HOME = '/home/operator';

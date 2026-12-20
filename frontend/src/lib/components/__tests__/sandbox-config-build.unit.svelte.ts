@@ -286,6 +286,9 @@ describe('the build already running', () => {
     // on the screen. That is where this build is most often read.
     it('shows the running build while the form is locked', async () => {
         const build = runningBuild();
+        // The count is re-read from the board while the screen opens, so a task that is not on the board
+        // is not a task in progress: the row is staged here rather than left to the prop alone.
+        getBoard.mockResolvedValue({ tasks: [{ status: 'in_progress', execution_state: 'idle', assigned_ports: [] }] });
         const { container } = renderModal(projectWith(), 1);
         await waitFor(() => expect(watchSandboxImageBuild).toHaveBeenCalled());
         expect(container.querySelector('.locked-view')).not.toBeNull();

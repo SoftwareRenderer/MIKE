@@ -1,0 +1,23 @@
+# The unit lane's runner configuration.
+#
+# Bun reads few keys from here and accepts an unknown one in silence, so every key listed is one measured
+# to change something. `conditions` and `parallel` are command-line flags in `scripts/run-unit.sh` instead:
+# written here they did nothing, and the lane lost its worker pool and 93 tests came back red with no
+# warning.
+#
+# - `root` keeps discovery inside the lane's tree. A bare `bun test` in this directory would otherwise walk
+#   `tests/e2e/*.spec.ts` — the Playwright suite — and try to run the browser specs as unit tests. An
+#   ignore list cannot do this: `--path-ignore-patterns` and its `bunfig.toml` twin match nothing in
+#   Bun 1.5.0, so the file they name still runs. A path given on the command line is still honoured outside
+#   the root, which is what the diff lane relies on.
+# - `environment` is the only environment, and every unit file gets it: Bun reads no per-file
+#   `// @vitest-environment` comment, so a file carrying that pragma documents a need rather than setting
+#   one. `tests/bun/setup.ts` is what makes the browser real.
+# - `preload` is the setup hook, run before any test file: `tests/bun/svelte-loader.ts` compiles the
+#   `.svelte` imports, and `tests/bun/setup.ts` installs the globals the lane expects.
+#
+# `$lib` needs no entry: Bun reads `paths` from `tsconfig.json`, which already maps `$lib/*`.
+[test]
+root = "src"
+environment = "jsdom"
+preload = ["./tests/bun/svelte-loader.ts", "./tests/bun/setup.ts"]

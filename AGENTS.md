@@ -87,9 +87,9 @@ curl -sk https://localhost:3000/api/config   # 401 JSON = up; -k because the CA 
 make check | make lint | make check-race                 # gate / static half / -race over the lock packages
 make sandbox-probe                                       # can a gVisor container start on this host?
 make build-probe                                         # can one build an image? minutes; pulls a builder image
-make test-go | make test-frontend                        # Go unit / vitest + the frontend gates
+make test-go | make test-frontend                        # Go unit / bun test + the frontend gates
 make test-diff                                           # only the touched Go packages
-make test-frontend-diff                                  # only vitest files importing a touched file
+make test-frontend-diff                                  # only unit files importing a touched file
 make test-e2e [SPECS=chat-messages]                      # e2e lane (mock LLM); needs MIKE_ENCRYPTION_KEY
 make test-e2e-diff                                       # only the e2e specs this tree touched
 cd frontend && npm run check:dead-surface                # untagged test-only exports; duplicated-CSS count
@@ -228,7 +228,7 @@ rivals the added code, the change has too many comments.
 ## Testing
 
 - **A spec exists only if it needs a browser or the real backend.** Component state belongs in
-  vitest. Never write a `readFileSync` + `toContain` "test". A rule that two lanes can stage stays
+  the unit lane. Never write a `readFileSync` + `toContain` "test". A rule that two lanes can stage stays
   in the cheaper lane. Name the surviving test where the deleted one lived.
 - **A spec skips only for a prerequisite global setup cannot provide**, and says which in the skip
   reason.
