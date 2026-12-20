@@ -708,11 +708,16 @@ This section is the mechanism.
 - **No data, no section.** An isolated container, or a task that never touched the network, shows an
   empty network panel; a zero is never emitted for a flow nobody measured.
 - **The panel paints the whole ledger.** One row per peer address and state: the rows one peer was
-  reached over become a single row with their bytes summed and a `×N` count of the connections it
-  stands for. Nothing is dropped for the screen's sake — live rows, closed rows and refusals share one
-  scroll region — so the table caps above are the only bound on the list. `groupFlowsByPeer` in
-  `frontend/src/lib/utils/network-stats.ts` folds the rows; `make test-frontend-diff` fails when the
-  folding stops holding.
+  reached over become a single row with their bytes summed, and the row states the peer and the bytes —
+  never how many sockets it folded. Nothing is dropped for the screen's sake — live rows, closed rows
+  and refusals share one scroll region — so the table caps above are the only bound on the list.
+  `groupFlowsByPeer` in `frontend/src/lib/utils/network-stats.ts` folds the rows; `make
+  test-frontend-diff` fails when the folding stops holding. Live rows, closed rows and refusals are one
+  table shape — one header, one column grid — and a refusal's state and byte cells stay blank. A row
+  whose peer port is 53 — the relay's own resolver, so a lookup rather than a connection the task chose —
+  wears a `DNS` pill.
+  `frontend/src/lib/components/__tests__/sandbox-network-panel.unit.svelte.ts` fails when the three drift
+  or the pill stops marking the resolver's rows.
 - **Phase 1 carries only traffic the container starts.** A networked task container that asks to
   publish a container port is refused at create, loudly. A published door the relay never sees
   through is not published quietly; the isolated lane (`--network none`, no relay) keeps `-p`

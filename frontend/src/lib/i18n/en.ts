@@ -1561,10 +1561,11 @@ const catalog = {
     'sandbox.networkNone': 'No connections',
     'sandbox.net.peer': 'Peer',
     'sandbox.net.state': 'State',
+    // The peer of every name the container resolved is the relay's own resolver, so the row is lookups,
+    // not a connection the task chose.
+    'sandbox.net.dns': 'DNS',
     'sandbox.net.closed': 'Closed ({count})',
     'sandbox.net.blocked': 'Blocked by allow-list ({count})',
-    'sandbox.net.folded': '{count} connections to this peer',
-    'sandbox.blocked.folded': '{count} attempts refused',
     'sandbox.peakMemory': 'Held {mb} MB at peak',
     // The count is marked up in the panel, so it only selects the plural form
     'sandbox.oomKilled': { one: 'process OOM-killed — memory limit reached', other: 'processes OOM-killed — memory limit reached' },

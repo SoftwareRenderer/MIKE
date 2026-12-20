@@ -200,7 +200,7 @@ test('the relay carries and meters a container session, and the enforced list re
 
   // L3 frames are metered whole: 1024 payload + 20 IP + 20 TCP, and 4096 + 20 IP + 8 UDP.
   await expect(panel.locator('.net-closed-title').first()).toBeVisible();
-  const closed = panel.locator('.net-flows.net-closed-flows tbody tr');
+  const closed = panel.locator('.net-closed-flows tbody tr');
   // The UDP flow closes on the relay's 60s idle sweep, not on the guest's word — the wait covers it.
   await expect(closed).toHaveCount(2, { timeout: 90_000 });
   const rowTexts = await closed.allTextContents();
@@ -221,10 +221,11 @@ test('the relay carries and meters a container session, and the enforced list re
   expect(totalsText).toMatch(/↓ 5\.[0-3] KB/);
   expect(totalsText).toMatch(/↑ 5\.[0-3] KB/);
 
-  // The refused destination is a blocked row, not a flow row: it never reached the host.
-  const blocked = panel.locator('.net-blocked-row');
+  // The refused destination is a row of the blocked table and of no flow table: it never reached the host.
+  const blocked = panel.locator('.net-blocked-flows tbody tr');
   await expect(blocked).toHaveCount(1);
   expect(await blocked.textContent()).toContain(`${TEST_NET_DEST}:${TEST_NET_PORT}`);
+  await expect(panel.locator('.net-live-flows tbody tr, .net-closed-flows tbody tr', { hasText: `${TEST_NET_DEST}:${TEST_NET_PORT}` })).toHaveCount(0);
 
   // Leave the project as the file found it: unsandboxed.
   const left = await csrfFetch(page, `/api/projects/${projectId}`, {

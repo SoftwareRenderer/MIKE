@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupFlowsByPeer, sandboxNetworkSummary, sandboxNetworkTotals } from '../network-stats';
+import { groupFlowsByPeer, isDNSPeer, sandboxNetworkSummary, sandboxNetworkTotals } from '../network-stats';
 import type { SandboxNetworkFlow, SandboxNetworkStats } from '$lib/types';
 
 function flow(remote: string, rx: number, tx: number): SandboxNetworkFlow {
@@ -61,7 +61,7 @@ describe('groupFlowsByPeer', () => {
             guestFlow(50002, '169.254.1.1:53', 512, 64),
         ]);
         expect(groups).toHaveLength(1);
-        expect(groups[0]).toMatchObject({ remote: '169.254.1.1:53', state: 'open', rxBytes: 512, txBytes: 192, connections: 3 });
+        expect(groups[0]).toMatchObject({ remote: '169.254.1.1:53', state: 'open', rxBytes: 512, txBytes: 192 });
     });
 
     it('keeps two ports of one address apart, because a port names a different service', () => {
@@ -77,7 +77,7 @@ describe('groupFlowsByPeer', () => {
             guestFlow(50000, '1.2.3.4:443', 10, 5, 'open'),
             guestFlow(50001, '1.2.3.4:443', 10, 5, 'closed'),
         ]);
-        expect(groups.map(g => [g.state, g.connections])).toEqual([['open', 1], ['closed', 1]]);
+        expect(groups.map(g => g.state)).toEqual(['open', 'closed']);
     });
 
     it('keeps the relay\'s order of peers, not an order by folded size', () => {
@@ -98,5 +98,26 @@ describe('groupFlowsByPeer', () => {
         ]);
         expect(groups).toHaveLength(1);
         expect(groups[0]?.host).toBe('example.com');
+    });
+});
+
+describe('isDNSPeer', () => {
+    it('names the relay\'s resolver as the peer of a lookup row', () => {
+        expect(isDNSPeer('169.254.1.1:53')).toBe(true);
+    });
+
+    it('keeps a port that only looks like the resolver port apart, because 5353 is mDNS', () => {
+        expect(isDNSPeer('169.254.1.1:5353')).toBe(false);
+        expect(isDNSPeer('169.254.1.1:153')).toBe(false);
+        expect(isDNSPeer('1.2.3.4:443')).toBe(false);
+    });
+
+    it('reads the port of a bracketed address rather than its last hextet', () => {
+        expect(isDNSPeer('[2001:db8::1]:53')).toBe(true);
+        expect(isDNSPeer('[2001:db8::53]:443')).toBe(false);
+    });
+
+    it('says nothing about a peer with no port', () => {
+        expect(isDNSPeer('example.com')).toBe(false);
     });
 });

@@ -1,11 +1,11 @@
 <script lang="ts">
 
-    import type { Task, Project, SandboxMemoryStats, SandboxNetworkStats } from '$lib/types';
+    import type { Task, Project, SandboxMemoryStats, SandboxNetworkBlocked, SandboxNetworkStats } from '$lib/types';
     import { getProject } from '$lib/api';
     import Icon from '$lib/components/Icon.svelte';
     import shieldIcon from '$lib/assets/icons/shield.svg?raw';
     import { isNearMemoryLimit, isMemoryLimitReached, formatSandboxMemory, formatMemoryLimitMB, memoryAlertAction, memoryAlertSentences, projectMemoryLimitMB, taskSandboxMemoryFallback } from '$lib/utils/memory-stats';
-    import { groupFlowsByPeer, sandboxNetworkTotals, taskSandboxNetFallback, type FlowPeerGroup } from '$lib/utils/network-stats';
+    import { groupFlowsByPeer, isDNSPeer, sandboxNetworkTotals, taskSandboxNetFallback, type FlowPeerGroup } from '$lib/utils/network-stats';
     import { formatBytes } from '$lib/utils/format';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { formatAssignedHost } from '$lib/utils/sandbox-ports';
@@ -72,19 +72,44 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     });
 </script>
 
-<!-- The run's history reads like its live flows: one row per peer, the same columns. -->
-{#snippet flowTable(groups: FlowPeerGroup[], closed: boolean)}
-    <table class="net-flows" class:net-closed-flows={closed}>
-        <thead>
-            <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
-        </thead>
+<!-- The three activity lists are the same table. The column set and the peer cell are written once here
+     so a list cannot drift out of the others' shape. -->
+{#snippet netHead()}
+    <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
+{/snippet}
+
+{#snippet peerCell(host: string | undefined, dest: string)}
+    {#if host}<span class="net-peer-host">{host}</span> <span class="net-peer-addr">{dest}</span>{:else}{dest}{/if}{#if isDNSPeer(dest)}<span class="net-dns-pill">{t('sandbox.net.dns')}</span>{/if}
+{/snippet}
+
+{#snippet flowTable(groups: FlowPeerGroup[], tone: 'live' | 'closed')}
+    <table class="net-flows" class:net-live-flows={tone === 'live'} class:net-closed-flows={tone === 'closed'}>
+        <thead>{@render netHead()}</thead>
         <tbody>
             {#each groups as group (`${group.state}:${group.remote}`)}
                 <tr>
-                    <td class="net-peer">{#if group.host}<span class="net-peer-host">{group.host}</span> <span class="net-peer-addr">{group.remote}</span>{:else}{group.remote}{/if}{#if group.connections > 1}<span class="net-fold-count" title={t('sandbox.net.folded', { count: group.connections })}>×{group.connections}</span>{/if}</td>
+                    <td class="net-peer">{@render peerCell(group.host, group.remote)}</td>
                     <td>{group.state}</td>
                     <td class="net-bytes">↓ {formatBytes(group.rxBytes)}</td>
                     <td class="net-bytes">↑ {formatBytes(group.txBytes)}</td>
+                </tr>
+            {/each}
+        </tbody>
+    </table>
+{/snippet}
+
+<!-- A refusal reached no state and moved no bytes: its trailing cells stay blank instead of showing a
+     measurement the relay never took. -->
+{#snippet blockedTable(blocked: SandboxNetworkBlocked[])}
+    <table class="net-flows net-blocked-flows">
+        <thead>{@render netHead()}</thead>
+        <tbody>
+            {#each blocked as row (row.dest)}
+                <tr>
+                    <td class="net-peer">{@render peerCell(row.host, row.dest)}</td>
+                    <td></td>
+                    <td class="net-bytes"></td>
+                    <td class="net-bytes"></td>
                 </tr>
             {/each}
         </tbody>
@@ -149,19 +174,17 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                     </div>
                     <div class="net-activity">
                         {#if liveGroups.length}
-                            {@render flowTable(liveGroups, false)}
+                            {@render flowTable(liveGroups, 'live')}
                         {:else}
                             <div class="net-none">{t('sandbox.networkNone')}</div>
                         {/if}
                         {#if closedGroups.length}
                             <div class="net-closed-title">{t('sandbox.net.closed', { count: shownNet.closed?.length ?? 0 })}</div>
-                            {@render flowTable(closedGroups, true)}
+                            {@render flowTable(closedGroups, 'closed')}
                         {/if}
                         {#if shownNet.blocked?.length}
                             <div class="net-closed-title net-blocked-title">{t('sandbox.net.blocked', { count: shownNet.blocked.length })}</div>
-                            {#each shownNet.blocked as blocked}
-                                <div class="net-blocked-row">{#if blocked.host}<span class="net-peer-host">{blocked.host}</span> {/if}{blocked.dest}{#if blocked.count > 1}<span class="net-fold-count" title={t('sandbox.blocked.folded', { count: blocked.count })}>×{blocked.count}</span>{/if}</div>
-                            {/each}
+                            {@render blockedTable(shownNet.blocked)}
                         {/if}
                     </div>
                 </div>
@@ -279,6 +302,19 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         border-collapse: collapse;
         font-size: var(--text-xs);
         color: var(--color-text-secondary);
+        table-layout: fixed;
+    }
+
+    /* The column grid is fixed and sits on the header cells, which is the row fixed layout measures, so
+       every list lays its columns out at the same x whatever its own text needs. */
+    .net-flows th:nth-child(1) {
+        width: 46%;
+    }
+
+    .net-flows th:nth-child(2),
+    .net-flows th:nth-child(3),
+    .net-flows th:nth-child(4) {
+        width: 18%;
     }
 
     .net-flows th {
@@ -331,11 +367,14 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         overscroll-behavior: contain;
     }
 
-    /* A margin, not a space: Svelte keeps no space in front of a count that follows a block boundary. */
-    .net-fold-count {
-        margin-left: 4px;
-        opacity: 0.65;
-        font-variant-numeric: tabular-nums;
+    /* A margin, not a space: Svelte keeps no space in front of a pill that follows a block boundary. */
+    .net-dns-pill {
+        margin-left: 6px;
+        padding: 0 6px;
+        border-radius: var(--radius-pill);
+        background: rgb(from var(--color-status-green) r g b / 0.15);
+        color: var(--color-status-green);
+        font-size: 0.9em;
         white-space: nowrap;
     }
 
@@ -347,10 +386,8 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         color: var(--color-warning);
     }
 
-    .net-blocked-row {
-        font-size: var(--text-xs);
+    .net-blocked-flows {
         color: var(--color-warning);
-        overflow-wrap: anywhere;
     }
 
     .memory-row {

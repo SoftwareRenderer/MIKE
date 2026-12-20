@@ -44,7 +44,7 @@ describe('SandboxPanel network section', () => {
             rx_total: 2048,
             tx_total: 576,
         }));
-        const rows = Array.from(container.querySelectorAll('.net-flows tbody tr'));
+        const rows = Array.from(container.querySelectorAll('.net-live-flows tbody tr'));
         expect(rows).toHaveLength(2);
         expect(rows[0].textContent).toContain('151.101.0.81:80');
         expect(rows[0].textContent).toContain('established');
@@ -73,21 +73,26 @@ describe('SandboxPanel network section', () => {
         expect(rows[0].textContent).toContain('1.2.3.4:443');
     });
 
-    it('reads a closed flow in the columns a live flow is read in, so the two lists stay comparable', () => {
+    it('reads a closed flow and a refusal in the columns a live flow is read in, so the lists stay comparable', () => {
         const { container } = renderPanel(netStats({
             flows: [{ state: 'established', local: '10.0.2.100:5000', remote: '1.2.3.4:443', host: 'live.example', rx_bytes: 1024, tx_bytes: 256 }],
             closed: [{ state: 'time-wait', local: '10.0.2.100:5001', remote: '5.6.7.8:80', rx_bytes: 128, tx_bytes: 32 }],
+            blocked: [{ dest: '9.9.9.9:443', ts: 1, count: 1 }],
             rx_total: 1184,
             tx_total: 288,
         }));
-        const live = '.net-flows:not(.net-closed-flows)';
-        const closed = '.net-flows.net-closed-flows';
+        const live = '.net-live-flows';
+        const closed = '.net-closed-flows';
+        const blocked = '.net-blocked-flows';
         const texts = (selector: string) => Array.from(container.querySelectorAll(selector)).map(el => el.textContent?.trim());
         expect(texts(`${closed} thead th`)).toEqual(texts(`${live} thead th`));
+        expect(texts(`${blocked} thead th`)).toEqual(texts(`${live} thead th`));
         expect(texts(`${closed} tbody tr:first-child td`)).toEqual(['5.6.7.8:80', 'time-wait', '↓ 128 B', '↑ 32 B']);
+        // The refusal moved no bytes and reached no state: its trailing cells are blank, never a zero.
+        expect(texts(`${blocked} tbody tr:first-child td`)).toEqual(['9.9.9.9:443', '', '', '']);
     });
 
-    it('names what the allow-list refused, with the repeats folded', () => {
+    it('names each destination the allow-list refused, once, with no attempt count beside it', () => {
         const { container } = renderPanel(netStats({
             flows: [],
             blocked: [
@@ -96,11 +101,11 @@ describe('SandboxPanel network section', () => {
             ],
         }));
         expect(container.querySelector('.net-blocked-title')?.textContent).toContain(t('sandbox.net.blocked', { count: 2 }));
-        const rows = Array.from(container.querySelectorAll('.net-blocked-row'));
+        const rows = Array.from(container.querySelectorAll('.net-blocked-flows tbody tr'));
         expect(rows).toHaveLength(2);
         expect(rows[0].textContent).toContain('1.1.1.1:443');
-        expect(rows[0].textContent).toContain('×3');
-        expect(rows[1].textContent).not.toContain('×');
+        expect(rows[1].textContent).toContain('2.2.2.2:80');
+        expect(container.querySelector('.net-blocked-flows')?.textContent).not.toContain('×');
     });
 
     it('draws no network section before the first frame', () => {
@@ -118,7 +123,7 @@ describe('SandboxPanel network section', () => {
         expect(section?.textContent).toContain('↑ 1.0 KB');
     });
 
-    it('paints every peer the relay reported, and folds a peer\'s repeated rows into one counted row', () => {
+    it('paints every peer the relay reported, and folds a peer\'s repeated sockets into one row of summed bytes', () => {
         const flows = (n: number, port: number) => Array.from({ length: n }, (_, i) => ({
             state: 'established', local: `10.0.2.100:${port + i}`, remote: `203.0.113.${i % 250}:443`, rx_bytes: 10, tx_bytes: 5,
         }));
@@ -128,15 +133,38 @@ describe('SandboxPanel network section', () => {
             blocked: [{ dest: '198.51.100.9:443', ts: 1, count: 1 }],
             rx_total: 750, tx_total: 375,
         }));
-        // 36 live rows, 35 peers: one peer was reached over two sockets and paints once.
-        const liveRows = Array.from(container.querySelectorAll('.net-flows:not(.net-closed-flows) tbody tr'));
-        const closedRows = container.querySelectorAll('.net-flows.net-closed-flows tbody tr');
+        // 36 live rows, 35 peers: one peer was reached over two sockets and paints once, its bytes summed.
+        const liveRows = Array.from(container.querySelectorAll('.net-live-flows tbody tr'));
+        const closedRows = container.querySelectorAll('.net-closed-flows tbody tr');
         expect(liveRows).toHaveLength(35);
         expect(closedRows).toHaveLength(40);
-        const folded = liveRows.find(r => r.textContent?.includes('×2'));
-        expect(folded?.textContent).toContain('203.0.113.0:443');
+        const folded = liveRows.find(r => r.textContent?.includes('203.0.113.0:443'));
         expect(folded?.textContent).toContain('↓ 20 B');
-        expect(folded?.querySelector('.net-fold-count')?.getAttribute('title')).toContain('2 connections');
+        expect(folded?.textContent).toContain('↑ 10 B');
+        expect(container.querySelector('.net-live-flows')?.textContent).not.toContain('×');
+    });
+
+    it('badges the rows whose peer is the relay\'s resolver, in every list, so a lookup reads apart from a connection', () => {
+        const { container } = renderPanel(netStats({
+            flows: [
+                { state: 'open', local: '10.0.2.100:50000', remote: '169.254.1.1:53', rx_bytes: 512, tx_bytes: 64 },
+                { state: 'open', local: '10.0.2.100:50001', remote: '169.254.1.1:5353', rx_bytes: 10, tx_bytes: 10 },
+                { state: 'open', local: '10.0.2.100:50002', remote: '1.2.3.4:443', rx_bytes: 10, tx_bytes: 10 },
+            ],
+            closed: [{ state: 'closed', local: '10.0.2.100:50003', remote: '169.254.1.1:53', rx_bytes: 512, tx_bytes: 64 }],
+            blocked: [{ dest: '8.8.8.8:53', ts: 1, count: 1 }],
+            rx_total: 1044,
+            tx_total: 148,
+        }));
+        const rows = (selector: string) => Array.from(container.querySelectorAll(`${selector} tbody tr`));
+        expect(rows('.net-live-flows')[0]?.textContent).toContain(t('sandbox.net.dns'));
+        // Port 5353 is mDNS: a peer only the digits share with the resolver is not a lookup.
+        expect(rows('.net-live-flows')[1]?.textContent).not.toContain(t('sandbox.net.dns'));
+        expect(rows('.net-live-flows')[2]?.textContent).not.toContain(t('sandbox.net.dns'));
+        expect(rows('.net-closed-flows')[0]?.textContent).toContain(t('sandbox.net.dns'));
+        expect(rows('.net-blocked-flows')[0]?.textContent).toContain(t('sandbox.net.dns'));
+        // The badge is the peer cell's own, so the addresses stay left-aligned.
+        expect(container.querySelectorAll('.net-peer .net-dns-pill')).toHaveLength(3);
     });
 
     it('keeps live rows, closed rows and refusals in one activity region', () => {
@@ -149,9 +177,9 @@ describe('SandboxPanel network section', () => {
         }));
         const activity = container.querySelector('.net-activity');
         expect(activity).not.toBeNull();
-        expect(activity?.querySelector('.net-flows:not(.net-closed-flows)')).not.toBeNull();
-        expect(activity?.querySelector('.net-flows.net-closed-flows')).not.toBeNull();
-        expect(activity?.querySelectorAll('.net-blocked-row')).toHaveLength(1);
+        expect(activity?.querySelector('.net-live-flows')).not.toBeNull();
+        expect(activity?.querySelector('.net-closed-flows')).not.toBeNull();
+        expect(activity?.querySelectorAll('.net-blocked-flows tbody tr')).toHaveLength(1);
         // The totals row is the section's own heading and stays above the scroll region.
         expect(container.querySelector('.network-section > .memory-row')).not.toBeNull();
     });
@@ -168,7 +196,7 @@ describe('SandboxPanel network section', () => {
         expect(peers[0]?.textContent).toContain('example.com');
         expect(peers[0]?.textContent).toContain('104.20.23.154:80'); // the address stays — the name is display, never identity
         expect(peers[1]?.textContent?.trim()).toBe('203.0.113.9:443'); // no name seen: the bare address, nothing guessed
-        const blocked = container.querySelector('.net-blocked-row');
+        const blocked = container.querySelector('.net-blocked-flows tbody tr');
         expect(blocked?.textContent).toContain('blocked.example');
         expect(blocked?.textContent).toContain('198.51.100.9:443');
     });

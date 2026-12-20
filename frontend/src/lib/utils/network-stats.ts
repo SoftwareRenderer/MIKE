@@ -34,7 +34,7 @@ export function taskSandboxNetFallback(task: Task): SandboxNetworkStats | null {
 
 /**
  * FlowPeerGroup is one row of the panel's flow table: the flows the relay reported toward one peer in
- * one state, with their bytes summed and the number of connections the row stands for.
+ * one state, with their bytes summed.
  */
 export interface FlowPeerGroup {
     remote: string;
@@ -42,15 +42,15 @@ export interface FlowPeerGroup {
     state: string;
     rxBytes: number;
     txBytes: number;
-    connections: number;
 }
 
 /**
  * groupFlowsByPeer folds a flow list to one row per peer. The relay keys a flow by the guest's socket
  * as well as the peer's, so one peer reached from several sockets arrives as several rows — a DNS
  * server repeats one address per query. The port and the state stay in the key: the port names which
- * service was reached, and the state keeps a peer's live rows apart from its closed ones. Groups come
- * back in first-appearance order, which is the relay's own ordering.
+ * service was reached, and the state keeps a peer's live rows apart from its closed ones. Only the peer
+ * and the summed bytes reach the screen, so no socket count is kept. Groups come back in first-appearance
+ * order, which is the relay's own ordering.
  */
 export function groupFlowsByPeer(flows: SandboxNetworkFlow[]): FlowPeerGroup[] {
     const groups = new Map<string, FlowPeerGroup>();
@@ -60,17 +60,25 @@ export function groupFlowsByPeer(flows: SandboxNetworkFlow[]): FlowPeerGroup[] {
         if (!existing) {
             groups.set(key, {
                 remote: f.remote, host: f.host, state: f.state,
-                rxBytes: f.rx_bytes, txBytes: f.tx_bytes, connections: 1,
+                rxBytes: f.rx_bytes, txBytes: f.tx_bytes,
             });
             continue;
         }
         existing.rxBytes += f.rx_bytes;
         existing.txBytes += f.tx_bytes;
-        existing.connections++;
         // A flow born before the resolver named the address still shows the name a later row carries.
         if (!existing.host) existing.host = f.host;
     }
     return [...groups.values()];
+}
+
+/**
+ * isDNSPeer says whether a peer is the relay's own resolver service: every name the container resolved
+ * was a flow toward port 53, so that row is name resolution rather than something the task connected to
+ * on purpose. The wire form is "ip:port", an IPv6 bracketed, so the port follows the last colon.
+ */
+export function isDNSPeer(remote: string): boolean {
+    return remote.slice(remote.lastIndexOf(':') + 1) === '53';
 }
 
 /**
