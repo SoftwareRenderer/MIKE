@@ -1058,7 +1058,7 @@ func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
 		}
 
 		messages := []types.ChatMessage{
-			{Role: "system", Content: "You are a title generator. Given a task description, generate a short, descriptive title (max 50 characters). Return only the title, nothing else. No quotes, no explanation."},
+			{Role: "system", Content: "Generate a short, descriptive title (max 50 characters) from the user text. Return only the title, nothing else. No quotes, no explanation."},
 			{Role: "user", Content: prompt},
 		}
 
