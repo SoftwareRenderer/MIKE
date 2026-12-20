@@ -1,8 +1,9 @@
-/* The read-only sandbox settings display — SandboxConfigModal's locked view,
- * SandboxSettingLists and SandboxPanel all write this markup, so the rules live once here as
- * :global() instead of a scoped copy in each of them. A parent's scoped rule does not reach an
- * element a child renders (svelte-check calls such a selector unused), which is the same reason
- * file-drop.css is global; here both modals would need a copy of every row either way.
+/* The read-only sandbox settings display — SandboxConfigModal's locked view, SandboxSettingLists,
+ * SandboxPanel and the Ports and Mounts rows all write this markup, so the rules live once here as
+ * :global() instead of a scoped copy in each of them. A section that writes none of it imports
+ * nothing here. A parent's scoped rule does not reach an element a child renders (svelte-check calls
+ * such a selector unused), which is the same reason file-drop.css is global; here both modals would
+ * need a copy of every row either way.
  *
  * Every name carries the `sandbox-` prefix on purpose. `.section-label`, `.env-equals`,
  * `.caps-list` and `.mount-mode` are already the scoped selectors of ConfigModal, its tabs,

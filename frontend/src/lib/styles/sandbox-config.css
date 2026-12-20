@@ -124,6 +124,7 @@
 }
 
 :global(.sandbox-config .config-row-group.expanded > .ports-content),
+:global(.sandbox-config .config-row-group.expanded > .netallow-content),
 :global(.sandbox-config .config-row-group.expanded > .mounts-content),
 :global(.sandbox-config .config-row-group.expanded > .envs-content),
 :global(.sandbox-config .config-row-group.expanded > .caps-content) {
@@ -145,6 +146,7 @@
 
 /* Expandable content block */
 :global(.sandbox-config .ports-content),
+:global(.sandbox-config .netallow-content),
 :global(.sandbox-config .mounts-content),
 :global(.sandbox-config .envs-content) {
     padding: 0 0 4px;
