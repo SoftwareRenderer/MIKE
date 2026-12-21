@@ -1602,6 +1602,7 @@
         {taskStatus}
         taskExecutionState={knownExecutionState}
         turnInFlight={isLoading}
+        summarizing={isSummarizing}
         {startingTurn}
         {projectId}
         {taskId}

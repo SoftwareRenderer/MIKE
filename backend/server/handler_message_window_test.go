@@ -272,6 +272,58 @@ func TestARepeatingReadIsAnsweredFromARevalidatableCopy(t *testing.T) {
 	}
 }
 
+// TestARewrittenWindowIsAnsweredFromARevalidatableCopy is the same check for the rows the handler
+// rewrites on the way out: a write_file's file body and a long tool output. A rewrite that does not
+// produce the same bytes twice leaves a reopened task refetching the whole conversation, because the
+// ETag only revalidates when the body it digests is stable.
+func TestARewrittenWindowIsAnsweredFromARevalidatableCopy(t *testing.T) {
+	s := testServer(t)
+	projID := createTestProject(t, s)
+	taskID := createTestTask(t, s, projID, "Rewritten")
+	seedWindow(t, s, projID, taskID, 2)
+	seedMessage(t, s, projID, taskID, &types.TaskMessage{
+		Role: "tool_call",
+		ToolCalls: `{` +
+			`"args":{"content":"package main\n\nfunc main() {}\n","path":"main.go"},` +
+			`"raw_args":"{\"content\":\"package main\"}",` +
+			`"tool_id":"call-1","tool_name":"write_file"}`,
+	})
+	seedMessage(t, s, projID, taskID, &types.TaskMessage{
+		Role:       "tool_call",
+		ToolCalls:  `{"args":{"command":"make check"},"tool_name":"bash"}`,
+		ToolResult: `{"exit_code":0,"output":"` + strings.Repeat(`a long line of output\n`, 200) + `"}`,
+	})
+
+	path := "/api/projects/" + projID + "/tasks/" + taskID + "/messages"
+	first := getRevalidating(t, s, path, "")
+	if first.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d: %s", path, first.Code, first.Body.String())
+	}
+	etag := first.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("the read carried no ETag")
+	}
+	body := first.Body.String()
+	if !strings.Contains(body, "[REDACTED]") {
+		t.Fatal("the write_file body survived, so this window holds no rewrite to test")
+	}
+	if !strings.Contains(body, "(truncated)") {
+		t.Fatal("the long output survived, so this window holds no rewrite to test")
+	}
+
+	// Five reads of a thread that has not moved: an order that came from a map would move about
+	// between them, and a client holding one copy would be told it is stale by the next.
+	for round := 2; round <= 5; round++ {
+		if again := getRevalidating(t, s, path, etag); again.Code != http.StatusNotModified {
+			t.Fatalf("round %d: repeating an unmoved window answered %d, want 304 — the rewrite is not byte-stable",
+				round, again.Code)
+		}
+		if fresh := getRevalidating(t, s, path, ""); fresh.Body.String() != body {
+			t.Fatalf("round %d: the same unmoved window answered different bytes", round)
+		}
+	}
+}
+
 func getRevalidating(t *testing.T, s *Server, url, ifNoneMatch string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := testRequest(http.MethodGet, url, nil)

@@ -645,3 +645,185 @@ func brotliCompress(t *testing.T, body []byte, lgwin int) int {
 	}
 	return out.Len()
 }
+
+// ---------------------------------------------------------------------------
+// The pooled brotli writer
+// ---------------------------------------------------------------------------
+
+// reuseBody makes a body whose every byte depends on `seed`, so a writer that came back from the free
+// list still holding the previous response's tables, ring buffer or block state cannot pass.
+func reuseBody(n int, seed byte) []byte {
+	body := make([]byte, n)
+	for i := range body {
+		body[i] = byte(i>>3) + seed
+	}
+	return body
+}
+
+// drainBrotliFreeList empties one window's list, so a test observes what it put there rather than what
+// the rest of the package left behind.
+func drainBrotliFreeList(bits int) {
+	for brotliFreeList[bits].Get() != nil {
+	}
+}
+
+func TestPooledBrotliWriterForgetsThePreviousResponse(t *testing.T) {
+	const size = 300 << 10 // above minCompressSize, below the pooled ceiling
+	seeds := []byte{1, 200, 87, 44}
+	for round, seed := range seeds {
+		body := reuseBody(size, seed)
+		var out bytes.Buffer
+		enc, ok := encodingWriter("br", &out, int64(len(body)))
+		if !ok {
+			t.Fatal("no writer for br")
+		}
+		if _, err := enc.Write(body); err != nil {
+			t.Fatalf("round %d: write: %v", round, err)
+		}
+		if err := enc.Close(); err != nil {
+			t.Fatalf("round %d: close: %v", round, err)
+		}
+		if brotliFreeList[brotliWindowBits(int64(size))].Get() == nil && round > 0 {
+			t.Fatalf("round %d: nothing was pooled, so this test measured no reuse", round)
+		}
+		mustRoundTrip(t, "br", out.Bytes(), string(body))
+	}
+}
+
+func TestBrotliWriterReturnsToItsOwnWindowList(t *testing.T) {
+	const size = 40 << 10
+	bits := brotliWindowBits(int64(size))
+	other := brotliWindowBits(int64(size) * 64)
+	if other == bits {
+		t.Fatalf("the two hints picked the same window (%d), so this test compared nothing", bits)
+	}
+	drainBrotliFreeList(bits)
+	drainBrotliFreeList(other)
+
+	var out bytes.Buffer
+	enc, ok := encodingWriter("br", &out, int64(size))
+	if !ok {
+		t.Fatal("no writer for br")
+	}
+	enc.Write(reuseBody(size, 3))
+	if err := enc.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	if brotliFreeList[bits].Get() == nil {
+		t.Errorf("a %d-bit writer was not pooled", bits)
+	}
+	if brotliFreeList[other].Get() != nil {
+		t.Errorf("a %d-bit writer landed in the %d-bit list", bits, other)
+	}
+}
+
+// TestBrotliWriterIsReturnedOnce covers a writer returned twice, which would serve two responses at
+// once: a correctness failure rather than a slow one.
+func TestBrotliWriterIsReturnedOnce(t *testing.T) {
+	const size = 40 << 10
+	bits := brotliWindowBits(int64(size))
+	drainBrotliFreeList(bits)
+
+	var out bytes.Buffer
+	enc, ok := encodingWriter("br", &out, int64(size))
+	if !ok {
+		t.Fatal("no writer for br")
+	}
+	enc.Write(reuseBody(size, 9))
+	if err := enc.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if err := enc.Close(); err != nil {
+		t.Fatalf("second close: %v", err)
+	}
+
+	if brotliFreeList[bits].Get() == nil {
+		t.Fatal("the writer was never pooled")
+	}
+	if got := brotliFreeList[bits].Get(); got != nil {
+		t.Errorf("Close returned the same writer twice: %v is in the list after both closes", got)
+	}
+}
+
+func TestBrotliWriterRefusesUseAfterClose(t *testing.T) {
+	var out bytes.Buffer
+	enc, ok := encodingWriter("br", &out, 4<<10)
+	if !ok {
+		t.Fatal("no writer for br")
+	}
+	enc.Write(reuseBody(4<<10, 5))
+	if err := enc.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if _, err := enc.Write([]byte("more")); err == nil {
+		t.Error("write after Close reported no error")
+	}
+	if err := enc.Flush(); err == nil {
+		t.Error("flush after Close reported no error")
+	}
+}
+
+// TestWideBrotliWindowIsNotPooled covers a window above the pooled ceiling: it compresses identically and
+// keeps nothing in the pool.
+func TestWideBrotliWindowIsNotPooled(t *testing.T) {
+	if brotliPooledWindowBits >= brotliMaxWindowBits {
+		t.Fatalf("every window is pooled, so the ceiling is not one")
+	}
+	bits := brotliMaxWindowBits
+	drainBrotliFreeList(bits)
+
+	var out bytes.Buffer
+	enc, ok := encodingWriter("br", &out, int64(1<<bits))
+	if !ok {
+		t.Fatal("no writer for br")
+	}
+	body := reuseBody(1<<18, 11)
+	if _, err := enc.Write(body); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := enc.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if got := brotliFreeList[bits].Get(); got != nil {
+		t.Errorf("a %d-bit window parked its buffers: %v", bits, got)
+	}
+	mustRoundTrip(t, "br", out.Bytes(), string(body))
+}
+
+// TestConsecutiveCompressedResponsesDecodeToTheirOwnBodies covers the path that matters: the middleware
+// borrows and returns a writer per response, on one goroutine.
+func TestConsecutiveCompressedResponsesDecodeToTheirOwnBodies(t *testing.T) {
+	s := testServer(t)
+	s.mux.HandleFunc("/test/sequence", func(w http.ResponseWriter, r *http.Request) {
+		seed := byte(1)
+		if r.URL.Query().Get("n") == "2" {
+			seed = 150
+		}
+		w.Write(reuseBody(120<<10, seed))
+	})
+	handler := CompressMiddleware(s.mux)
+
+	for _, n := range []string{"1", "2", "1"} {
+		req := httptest.NewRequest("GET", "/test/sequence?n="+n, nil)
+		req.Header.Set("Accept-Encoding", "br")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		resp := rr.Result()
+		if got := resp.Header.Get("Content-Encoding"); got != "br" {
+			t.Fatalf("n=%s: Content-Encoding = %q, want br", n, got)
+		}
+		want := reuseBody(120<<10, 1)
+		if n == "2" {
+			want = reuseBody(120<<10, 150)
+		}
+		body, err := io.ReadAll(brotli.NewReader(resp.Body))
+		if err != nil {
+			t.Fatalf("n=%s: decode: %v", n, err)
+		}
+		if !bytes.Equal(body, want) {
+			t.Errorf("n=%s: decoded %d bytes, which is not the body that handler wrote", n, len(body))
+		}
+	}
+}

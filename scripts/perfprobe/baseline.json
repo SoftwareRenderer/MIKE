@@ -1,0 +1,92 @@
+{
+  "updated": "2026-12-21T15:05:26Z",
+  "go_version": "go1.27.5",
+  "goos": "linux",
+  "goarch": "amd64",
+  "seed_kind": "fixture",
+  "seed_ref": "/tmp/mike-perf/fixture.jsonl",
+  "seed_digest": "9c625f61d1e58235e2fba3d0fb29ba1a3a3926c8e3e1bbd3de1eb5daa7889500",
+  "scenarios": {
+    "BenchmarkPerfBoardAndTaskList": {
+      "name": "BenchmarkPerfBoardAndTaskList",
+      "ops": 200,
+      "ns_per_op": 386174,
+      "bytes_per_op": 52278,
+      "allocs_per_op": 425,
+      "spread": 5.989114833154676,
+      "worst_ns_per_op": 445654
+    },
+    "BenchmarkPerfCompressed": {
+      "name": "BenchmarkPerfCompressed",
+      "ops": 200,
+      "ns_per_op": 3701353,
+      "bytes_per_op": 428358,
+      "allocs_per_op": 847,
+      "spread": 3.622766068097734,
+      "worst_ns_per_op": 4064227
+    },
+    "BenchmarkPerfFileWatch": {
+      "name": "BenchmarkPerfFileWatch",
+      "ops": 10,
+      "ns_per_op": 462561117,
+      "bytes_per_op": 83178,
+      "allocs_per_op": 1012,
+      "spread": 4.334525621342218,
+      "worst_ns_per_op": 512475571
+    },
+    "BenchmarkPerfGitPanel": {
+      "name": "BenchmarkPerfGitPanel",
+      "ops": 200,
+      "ns_per_op": 13369780,
+      "bytes_per_op": 50129,
+      "allocs_per_op": 577,
+      "spread": 1.948948532375298,
+      "worst_ns_per_op": 14136829
+    },
+    "BenchmarkPerfMessageWindow": {
+      "name": "BenchmarkPerfMessageWindow",
+      "ops": 200,
+      "ns_per_op": 2298534,
+      "bytes_per_op": 907605,
+      "allocs_per_op": 2878,
+      "spread": 2.42312767194074,
+      "worst_ns_per_op": 2443947
+    },
+    "BenchmarkPerfRequestMix": {
+      "name": "BenchmarkPerfRequestMix",
+      "ops": 200,
+      "ns_per_op": 3689713,
+      "bytes_per_op": 419589,
+      "allocs_per_op": 847,
+      "spread": 3.5398881276667313,
+      "worst_ns_per_op": 4015937
+    },
+    "BenchmarkPerfStreamFanout": {
+      "name": "BenchmarkPerfStreamFanout",
+      "ops": 200,
+      "ns_per_op": 217087,
+      "bytes_per_op": 32422,
+      "allocs_per_op": 378,
+      "spread": 7.566637259548608,
+      "worst_ns_per_op": 271808
+    },
+    "BenchmarkPerfThreadPaging": {
+      "name": "BenchmarkPerfThreadPaging",
+      "ops": 200,
+      "ns_per_op": 2373147,
+      "bytes_per_op": 982822,
+      "allocs_per_op": 2629,
+      "spread": 0.9470121023836415,
+      "worst_ns_per_op": 2441251
+    },
+    "BenchmarkPerfUncompressed": {
+      "name": "BenchmarkPerfUncompressed",
+      "ops": 200,
+      "ns_per_op": 3419019,
+      "bytes_per_op": 148929,
+      "allocs_per_op": 842,
+      "spread": 5.25507571596674,
+      "worst_ns_per_op": 3876355
+    }
+  }
+}

@@ -238,6 +238,33 @@ test-deadcode: ## Test the dead-code gate's three passes, both directions (~10s)
 test-i18n-parity: ## Run the i18n parity checker's own tests (~0.2s)
 	go test ./scripts/i18nparity/ -count=1
 
+# The performance lane: the request path, the stream fan-out and the file watcher, measured against the
+# numbers frozen in scripts/perfprobe/baseline.json. It is archgate's ratchet applied to cost instead of
+# shape: a scenario that got slower, or that allocates more, fails the run. A baseline belongs to the
+# machine and the board that produced it, so the machine that runs this gate is the one that freezes it.
+# A board is a live thing — the server writes the data directory the lane reads — so a run is graded only
+# against the board the baseline was frozen from, by digest. DATA_DIR extracts a fresh fixture from a
+# data directory holding kanban.db, which is what `perf-update` is for; plain `perf` re-measures the
+# fixture already in PERF_OUT (docs/performance.md).
+PERF_OUT ?= /tmp/mike-perf
+
+.PHONY: perf
+perf: ## Measure the server against its frozen performance baseline
+	@go run ./scripts/perfprobe --out $(PERF_OUT) $(if $(DATA_DIR),--fixture-from $(DATA_DIR),$(if $(wildcard $(PERF_OUT)/fixture.jsonl),--fixture $(PERF_OUT)/fixture.jsonl,)) $(if $(BENCH),--bench $(BENCH),) $(if $(COUNT),--count $(COUNT),)
+
+.PHONY: perf-update
+perf-update: ## Freeze the current numbers as the performance baseline
+	@go run ./scripts/perfprobe --out $(PERF_OUT) --update $(if $(DATA_DIR),--fixture-from $(DATA_DIR),$(if $(wildcard $(PERF_OUT)/fixture.jsonl),--fixture $(PERF_OUT)/fixture.jsonl,)) $(if $(BENCH),--bench $(BENCH),) $(if $(COUNT),--count $(COUNT),)
+
+.PHONY: perf-profile
+perf-profile: ## Write pprof files for the lane into /tmp/mike-perf (PROFILE=cpu|mem|alloc|all)
+	@go run ./scripts/perfprobe --out $(PERF_OUT) --profile $(or $(PROFILE),cpu) $(if $(BENCH),--bench $(BENCH),) $(if $(DATA_DIR),--fixture-from $(DATA_DIR),)
+	@echo 'profiles in /tmp/mike-perf — read one with: go tool pprof -top /tmp/mike-perf/<file>.out'
+
+.PHONY: test-perfprobe
+test-perfprobe: ## Test the performance gate's own parsing and thresholds (~0.2s)
+	@go test ./scripts/perfprobe/ -count=1
+
 # Documentation has the same failure mode as code: a pointer that names a heading the last trim
 # deleted, an environment variable that was renamed, a line number that now points at a blank
 # line. scripts/docs-check.py measures that rather than arguing about it, and its register
@@ -332,6 +359,8 @@ check: ## THE GATE: lint + archgate + docs-check + bridge-check + build + sandbo
 	@$(MAKE) --no-print-directory test-gen-registry
 	@echo "==> test-podman-state (a /run from an older boot makes podman refuse everything)"
 	@$(MAKE) --no-print-directory test-podman-state
+	@echo "==> test-perfprobe (a performance gate whose parser drops a column grades nothing)"
+	@$(MAKE) --no-print-directory test-perfprobe
 	@echo "==> bridge-check (a stale sandbox-bridge is an edit that never runs)"
 	@$(MAKE) --no-print-directory bridge-check
 	@echo "==> build"

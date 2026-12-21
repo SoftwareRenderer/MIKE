@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -596,60 +598,357 @@ func (s *Server) resolveRollbackCommit(task *types.Task, threadID string) string
 	return ""
 }
 
-// redactWriteFileContent redacts the content field from write_file tool calls.
-func redactWriteFileContent(toolCallsJSON string) string {
-	var tc map[string]any
-	if err := json.Unmarshal([]byte(toolCallsJSON), &tc); err != nil {
-		return toolCallsJSON
-	}
-	if tc["tool_name"] != "write_file" {
-		return toolCallsJSON
-	}
-	if args, ok := tc["args"].(map[string]any); ok {
-		if _, hasContent := args["content"]; hasContent {
-			args["content"] = "[REDACTED]"
-		}
-	}
-	if _, hasRawArgs := tc["raw_args"]; hasRawArgs {
-		tc["raw_args"] = "[REDACTED]"
-	}
-	redacted, err := json.Marshal(tc)
-	if err != nil {
-		return toolCallsJSON
-	}
-	return string(redacted)
+// The tool-call and tool-result blobs a window carries are JSON stored as text. The window reads them
+// to decide two things: which tool ran, and whether the output is too large to send whole. Neither
+// decision needs the blob decoded, and decoding them was where the route spent its bytes, so both are
+// taken from the bytes directly and the rewrites copy what they do not change.
+
+// The members those two decisions read or rewrite.
+const (
+	toolNameKey   = "tool_name"
+	toolArgsKey   = "args"
+	toolRawArgs   = "raw_args"
+	toolContent   = "content"
+	toolOutputKey = "output"
+)
+
+// redactedValue is what a redacted member becomes. The rewrites pass raw JSON around, so it is stored
+// as raw JSON rather than encoded on every call.
+var redactedValue = jsontext.Value(`"[REDACTED]"`)
+
+// jsonWalkers holds the decoders these walks run on.
+//
+// A jsontext.Decoder reads through an io.Reader and keeps its own buffer, so building one per member
+// costs more than the answer: the lane measured about twenty extra allocations per message for the
+// walks alone. Reset clears what a decoder held of the previous blob, and the reader is emptied on the
+// way back so a parked walker does not retain a 400 KB tool result.
+var jsonWalkers = sync.Pool{New: func() any {
+	reader := new(strings.Reader)
+	return &jsonWalker{reader: reader, dec: jsontext.NewDecoder(reader)}
+}}
+
+// jsonWalker is one reusable pass over a tool blob.
+type jsonWalker struct {
+	reader *strings.Reader
+	dec    *jsontext.Decoder
 }
 
-// truncateToolResult replaces a bash or read_file result with the shared preview, and reports whether it
-// changed.
-func truncateToolResult(msg *types.TaskMessage) bool {
-	var tc map[string]any
-	if err := json.Unmarshal([]byte(msg.ToolCalls), &tc); err != nil {
+// walkToolJSON points a borrowed decoder at blob. Every caller defers done() immediately; a walker
+// that is never returned is only slow, never wrong.
+func walkToolJSON(blob string) *jsonWalker {
+	w := jsonWalkers.Get().(*jsonWalker)
+	w.reader.Reset(blob)
+	w.dec.Reset(w.reader)
+	return w
+}
+
+// done releases the blob and hands the walker back.
+func (w *jsonWalker) done() {
+	w.reader.Reset("")
+	jsonWalkers.Put(w)
+}
+
+// The four calls the walks make, passed through so they read like the decoder's own.
+func (w *jsonWalker) ReadToken() (jsontext.Token, error) { return w.dec.ReadToken() }
+func (w *jsonWalker) ReadValue() (jsontext.Value, error) { return w.dec.ReadValue() }
+func (w *jsonWalker) SkipValue() error                   { return w.dec.SkipValue() }
+func (w *jsonWalker) InputOffset() int64                 { return w.dec.InputOffset() }
+
+// wholeJSON reports whether nothing but whitespace follows offset in blob. Without it, a walk that
+// stopped early would let a second value behind the object decide what a reader that stops at the first
+// one sees.
+func wholeJSON(blob string, offset int64) bool {
+	if offset < 0 || offset > int64(len(blob)) {
 		return false
 	}
-	toolName := tc["tool_name"].(string)
-	if toolName != "bash" && toolName != "read_file" {
-		return false
+	return strings.TrimRight(blob[offset:], " \t\n\r") == ""
+}
+
+// toolJSONMember returns the bytes of one member of a top-level JSON object without decoding the values
+// it passes over. The bytes are a copy, because what the decoder returns points into a buffer its next
+// call reuses.
+//
+// ok is false when the blob is not a single well-formed object: not an object, trailing bytes after it,
+// or a member named twice. Such a row is left alone, as the full decode left it. found says whether the
+// member exists.
+func toolJSONMember(blob, member string) (value jsontext.Value, found, ok bool) {
+	dec := walkToolJSON(blob)
+	defer dec.done()
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
+		return nil, false, false
 	}
-	var result map[string]any
-	if err := json.Unmarshal([]byte(msg.ToolResult), &result); err != nil {
-		return false
+	for {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return nil, false, false
+		}
+		if name.Kind() == '}' {
+			if !wholeJSON(blob, dec.InputOffset()) {
+				return nil, false, false
+			}
+			return value, found, true
+		}
+		if name.Kind() != '"' {
+			return nil, false, false
+		}
+		// The name is read here, before the value beside it: the next decoder call voids this token.
+		key := name.String()
+		raw, err := dec.ReadValue()
+		if err != nil {
+			return nil, false, false
+		}
+		if key != member {
+			continue
+		}
+		if found {
+			return nil, false, false // a repeated member: a walk cannot say which one wins
+		}
+		value, found = raw.Clone(), true
 	}
-	output, ok := result["output"].(string)
+}
+
+// toolNameOf reads the tool a call blob names without decoding the blob. An edit_file call carries a
+// file's new contents under "args", and decoding them to find out which tool ran was, after the
+// compressor, the largest allocator on the message-window route. The walk stops at the member it wants
+// and skips every other value as bytes.
+//
+// ok is false when the walk cannot settle the name, and both callers then leave the row as stored. That
+// costs nothing: the walk declines on a blob that is not an object, has bytes after the object, repeats
+// a member, or holds an escape it cannot read, and json.Unmarshal refuses each of those too. It answers
+// for one case the decode rejected, a member whose value cannot be stored in a Go type (1e999), and the
+// safe direction there is to still redact and still preview the row.
+func toolNameOf(toolCalls string) (name string, ok bool) {
+	name, found, ok := toolJSONStringMember(toolCalls, toolNameKey)
+	return name, ok && found && name != ""
+}
+
+// toolJSONStringMember returns the text of a member that is a JSON string. The value is read as a token
+// rather than as raw bytes, so the only work done on it is the unescaping jsontext performs anyway; it
+// is read before the walk continues, because continuing is what voids a token.
+//
+// ok is false for a blob that is not a single well-formed object, and for a member that exists but is
+// not a string; found tells the two apart.
+func toolJSONStringMember(blob, member string) (text string, found, ok bool) {
+	dec := walkToolJSON(blob)
+	defer dec.done()
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
+		return "", false, false
+	}
+	for {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return "", false, false
+		}
+		if name.Kind() == '}' {
+			if !wholeJSON(blob, dec.InputOffset()) {
+				return "", false, false
+			}
+			return text, found, true
+		}
+		if name.Kind() != '"' {
+			return "", false, false
+		}
+		key := name.String() // before the next decoder call, which voids the token
+		if key != member {
+			if err := dec.SkipValue(); err != nil {
+				return "", false, false
+			}
+			continue
+		}
+		if found {
+			return "", false, false
+		}
+		value, err := dec.ReadToken()
+		if err != nil || value.Kind() != '"' {
+			return "", false, false // the member exists and is not a string
+		}
+		text, found = value.String(), true
+	}
+}
+
+// toolJSONEdit names one member of a top-level object to rewrite. A member the blob does not carry is
+// left out unless add is set: neither rewrite below adds a member the stored row did not have.
+type toolJSONEdit struct {
+	member string
+	value  jsontext.Value
+	add    bool
+}
+
+// rewriteToolJSON rebuilds a top-level JSON object with a few members replaced, copying every other
+// member's bytes through unchanged.
+//
+// Decoding into a map and re-marshalling is not equivalent: encoding/json/v2 leaves map order to the
+// map, and Go randomizes it, so one redacted write_file call answered the same unmoved thread with
+// different bytes on every request and the ETag that should make a reopened task revalidate never
+// matched (docs/api-contract.md → Response headers). Copying is also cheaper: no map, no boxed values,
+// no second copy of a read_file result.
+//
+// Members keep the order the row stores, and added ones come last, so a row answers as one byte string
+// however often it is read. ok is false for a blob that is not a single well-formed object or that
+// repeats a member; such a row is left as stored.
+func rewriteToolJSON(blob string, edits ...toolJSONEdit) (string, bool) {
+	dec := walkToolJSON(blob)
+	defer dec.done()
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
+		return "", false
+	}
+
+	var (
+		out     bytes.Buffer
+		seen    = make(map[string]bool, len(edits)+4)
+		applied = make(map[string]bool, len(edits))
+		first   = true
+	)
+	out.WriteByte('{')
+	member := func(name string, raw jsontext.Value) bool {
+		if !first {
+			out.WriteByte(',')
+		}
+		first = false
+		encoded, err := json.Marshal(name)
+		if err != nil {
+			return false
+		}
+		out.Write(encoded)
+		out.WriteByte(':')
+		out.Write(raw)
+		return true
+	}
+
+	for {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return "", false
+		}
+		if name.Kind() == '}' {
+			if !wholeJSON(blob, dec.InputOffset()) {
+				return "", false
+			}
+			break
+		}
+		if name.Kind() != '"' {
+			return "", false
+		}
+		key := name.String() // before the next decoder call, which voids the token
+		raw, err := dec.ReadValue()
+		if err != nil {
+			return "", false
+		}
+		if seen[key] {
+			return "", false
+		}
+		seen[key] = true
+		if edit, wanted := editFor(edits, key); wanted {
+			applied[key] = true
+			if !member(key, edit.value) {
+				return "", false
+			}
+			continue
+		}
+		if !member(key, raw) {
+			return "", false
+		}
+	}
+
+	for _, edit := range edits {
+		if !edit.add || applied[edit.member] || seen[edit.member] {
+			continue
+		}
+		if !member(edit.member, edit.value) {
+			return "", false
+		}
+	}
+
+	out.WriteByte('}')
+	return out.String(), true
+}
+
+// editFor finds the edit naming a member, if one does.
+func editFor(edits []toolJSONEdit, member string) (toolJSONEdit, bool) {
+	for _, edit := range edits {
+		if edit.member == member {
+			return edit, true
+		}
+	}
+	return toolJSONEdit{}, false
+}
+
+// outputOverhead is the smallest tool-result blob that can carry an output member: {"output":""}.
+const outputOverhead = len(`{"output":""}`)
+
+// outputMayBeTruncated reports whether a tool-result blob can hold an output long enough for
+// toolresult.Truncate to cut it, without decoding the blob — for a read_file result that is the whole
+// file the row stored.
+//
+// It answers false only when certain. Truncate leaves an output of at most MaxPreviewLines lines and
+// MaxPreviewBytes bytes alone, and both bounds follow from the blob's own bytes: the encoded output is
+// never longer than the blob carrying it, and a line break inside a JSON string is written \n, so a blob
+// with fewer than MaxPreviewLines-1 of those cannot hold MaxPreviewLines+1 lines. Other members and
+// escaped backslashes only raise the count, which fails safe: the function says yes and Truncate
+// declines.
+func outputMayBeTruncated(blob string) bool {
+	if len(blob) > outputOverhead+toolresult.MaxPreviewBytes {
+		return true
+	}
+	return strings.Count(blob, `\n`) >= toolresult.MaxPreviewLines-1
+}
+
+// redactWriteFileContent removes the file body a write_file call carried and keeps everything else the
+// row stored.
+func redactWriteFileContent(toolCallsJSON string) string {
+	// The name check is what stops a window of bash and edit_file calls from being decoded to discover
+	// that none of them is a write_file. A blob the walk cannot settle is left as stored; see
+	// toolNameOf().
+	if name, known := toolNameOf(toolCallsJSON); !known || name != "write_file" {
+		return toolCallsJSON
+	}
+
+	edits := []toolJSONEdit{{member: toolRawArgs, value: redactedValue}}
+	if args, found, ok := toolJSONMember(toolCallsJSON, toolArgsKey); ok && found && args.Kind() == '{' {
+		redacted, ok := rewriteToolJSON(string(args), toolJSONEdit{member: toolContent, value: redactedValue})
+		if !ok {
+			return toolCallsJSON
+		}
+		edits = append(edits, toolJSONEdit{member: toolArgsKey, value: jsontext.Value(redacted)})
+	}
+
+	redacted, ok := rewriteToolJSON(toolCallsJSON, edits...)
 	if !ok {
+		return toolCallsJSON
+	}
+	return redacted
+}
+
+// truncateToolResult replaces a bash or read_file result with the shared preview and reports whether
+// it changed. The members beside "output" are copied as the row stores them.
+func truncateToolResult(msg *types.TaskMessage) bool {
+	name, known := toolNameOf(msg.ToolCalls)
+	if !known || (name != "bash" && name != "read_file") {
+		return false
+	}
+	if !outputMayBeTruncated(msg.ToolResult) {
+		return false
+	}
+	output, found, ok := toolJSONStringMember(msg.ToolResult, toolOutputKey)
+	if !ok || !found {
 		return false
 	}
 	preview, originalLines, originalBytes, truncated := toolresult.Truncate(output)
 	if !truncated {
 		return false
 	}
-	result["output"] = preview
-	result["original_lines"] = originalLines
-	result["original_bytes"] = originalBytes
-	data, err := json.Marshal(result)
+	previewJSON, err := json.Marshal(preview)
 	if err != nil {
 		return false
 	}
-	msg.ToolResult = string(data)
+	rewritten, ok := rewriteToolJSON(msg.ToolResult,
+		toolJSONEdit{member: toolOutputKey, value: previewJSON},
+		toolJSONEdit{member: "original_lines", value: jsontext.Value(strconv.AppendInt(nil, int64(originalLines), 10)), add: true},
+		toolJSONEdit{member: "original_bytes", value: jsontext.Value(strconv.AppendInt(nil, int64(originalBytes), 10)), add: true},
+	)
+	if !ok {
+		return false
+	}
+	msg.ToolResult = rewritten
 	return true
 }

@@ -98,6 +98,7 @@ python3 scripts/gen-registry.py --check                  # registry.json matches
 make test-gen-registry                                   # the generator's own tests, both directions
 make test-podman-state                                   # the image entrypoint's sweep of podman's transient state
 make test-deadcode                                       # the dead-code gate's three passes, both directions
+make perf | make perf-update                             # performance lane vs its frozen baseline; docs/performance.md
 ```
 
 - **Frontend:** edit `frontend/src/` →
@@ -427,6 +428,7 @@ tests this file leaves out.
 | File | Subsystem |
 |---|---|
 | `docs/adr/README.md` | what belongs in a decision record, its shape, and the index of the records that exist |
+| `docs/performance.md` | the performance lane: what it measures, the board it seeds, the baseline ratchet, and the profiles it writes |
 | `docs/configuration.md` | every env var, the flag twins, startup resolution, the archgate exceptions, the release packages |
 | `docs/docker.md` | the three build stages, the gVisor bundle and its sidecar tree, the flags and volumes a container needs, first boot, the limits an operator meets |
 | `docs/sandbox-runtime.md` | where a task runs, boot injection, the stale sweep, container environment, podman args, capabilities, mount policy, the git pointer pin, memory caps and admission, the per-container network relay and its flow ledger, the network allow-list, podman subprocesses |

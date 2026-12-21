@@ -22,6 +22,9 @@
         trailing?: Snippet;
         queuePosition: number;
         queueEstimatedWait: number;
+        /** True while the executor is rewriting this task's context. It comes from the task row's
+         *  `summarizing` flag: the call that writes the summary streams nothing, so only this flag can name it. */
+        summarizing?: boolean;
         promptProgress: number;
         retryCount: number;
         retryError: string;
@@ -41,6 +44,7 @@
         trailing,
         queuePosition,
         queueEstimatedWait,
+        summarizing = false,
         promptProgress,
         retryCount,
         retryError,
@@ -65,6 +69,9 @@
             const key = LOCK_KEYS[`${lockWait.domain}:${lockWait.phase}`] ?? LOCK_KEYS[lockWait.domain] ?? 'chat.queue.lockOther';
             return t(key, { seconds: lockWait.seconds });
         }
+        // This sentence outranks the three below: the summary call reports no queue position, no retry and
+        // no prompt progress.
+        if (summarizing) return t('chat.queue.compressing');
         const target = isAgentSelected() ? t('chat.queue.targetAgent') : t('chat.queue.targetLlm');
         if (queuePosition > 0) {
             return t('chat.queue.position', { target, position: queuePosition, wait: formatQueueWait(queueEstimatedWait) });

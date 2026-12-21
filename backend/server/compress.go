@@ -5,10 +5,12 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/andybalholm/brotli"
 )
@@ -80,16 +82,90 @@ func brotliWindowBits(n int64) int {
 	return bits
 }
 
+// brotliQuality is the quality every writer is built with. A free list must not mix qualities,
+// because Writer.Reset re-applies the options a writer was created with.
+const brotliQuality = brotli.DefaultCompression
+
+// brotliPooledWindowBits is the widest window kept on a free list.
+//
+// Brotli's buffers dwarf the bodies the board sends: the message window's alloc profile puts 43% of the
+// route's allocations in brotli's hash table, a 200 KB response allocates about 5.5 MB of table and ring
+// buffer, and reusing a writer costs about 18 KB. Only windows up to 1 MiB are pooled, because a pooled
+// writer holds its window's memory until the collector empties the pool; sync.Pool is chosen for that
+// property, so memory pressure discards the buffers instead of pinning them per core. Larger windows
+// are rare enough to keep allocating.
+const brotliPooledWindowBits = 20
+
+// brotliFreeList holds one free list per window width, so a response does not reallocate the buffers its
+// window size costs.
+var brotliFreeList [brotliMaxWindowBits + 1]sync.Pool
+
+// errEncoderClosed reports a write to an encoder that already finished its response.
+var errEncoderClosed = errors.New("compress: encoder is already closed")
+
+// brotliWriter is one response's brotli encoder. Close finishes the stream and returns the writer to
+// the list it came from. Write, Flush and Close after that report a finished encoder rather than writing
+// into the buffers another response has borrowed.
+type brotliWriter struct {
+	w      *brotli.Writer
+	bits   int
+	pooled bool
+	done   bool
+}
+
+// acquireBrotliWriter borrows an encoder for a body of the given window width, creating one only when
+// no free writer of that width is available.
+func acquireBrotliWriter(dst io.Writer, bits int) *brotliWriter {
+	poolable := bits <= brotliPooledWindowBits
+	if poolable {
+		if got := brotliFreeList[bits].Get(); got != nil {
+			w := got.(*brotli.Writer)
+			w.Reset(dst)
+			return &brotliWriter{w: w, bits: bits, pooled: true}
+		}
+	}
+	return &brotliWriter{
+		w:      brotli.NewWriterOptions(dst, brotli.WriterOptions{Quality: brotliQuality, LGWin: bits}),
+		bits:   bits,
+		pooled: poolable,
+	}
+}
+
+func (b *brotliWriter) Write(p []byte) (int, error) {
+	if b.done {
+		return 0, errEncoderClosed
+	}
+	return b.w.Write(p)
+}
+
+func (b *brotliWriter) Flush() error {
+	if b.done {
+		return errEncoderClosed
+	}
+	return b.w.Flush()
+}
+
+// Close finishes the stream; a second Close is a no-op. The buffers are returned only after a clean
+// Close, because a stream that ended in an error is not a stream to hand to a second response.
+func (b *brotliWriter) Close() error {
+	if b.done {
+		return nil
+	}
+	b.done = true
+	err := b.w.Close()
+	if err == nil && b.pooled {
+		brotliFreeList[b.bits].Put(b.w)
+	}
+	b.w = nil
+	return err
+}
+
 // encodingWriter makes the encoder for one response. sizeHint is how many bytes are about to go through
 // it, which is what bounds the window; see `brotliWindowBits()`.
 func encodingWriter(encoding string, w io.Writer, sizeHint int64) (compressEncoder, bool) {
 	switch encoding {
 	case "br":
-		// Quality is named because WriterOptions' zero value is BestSpeed, not the default.
-		return brotli.NewWriterOptions(w, brotli.WriterOptions{
-			Quality: brotli.DefaultCompression,
-			LGWin:   brotliWindowBits(sizeHint),
-		}), true
+		return acquireBrotliWriter(w, brotliWindowBits(sizeHint)), true
 	case "gzip":
 		return gzip.NewWriter(w), true
 	}
