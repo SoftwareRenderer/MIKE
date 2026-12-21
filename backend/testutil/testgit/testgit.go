@@ -30,7 +30,7 @@ const (
 var identityArgs = []string{"-c", "user.name=" + AuthorName, "-c", "user.email=" + AuthorEmail}
 
 // Git runs `git <args>` with dir as the working directory and fails the test on error.
-func Git(t *testing.T, dir string, args ...string) {
+func Git(t testing.TB, dir string, args ...string) {
 	t.Helper()
 	out, err := gitCmd(t, dir, args...).CombinedOutput()
 	if err != nil {
@@ -41,7 +41,7 @@ func Git(t *testing.T, dir string, args ...string) {
 // GitOutput runs `git <args>` in dir and returns trimmed stdout, failing the test on error.
 // It captures stdout only, so a command that writes diagnostics to stderr still yields a
 // clean value (git rev-parse and friends).
-func GitOutput(t *testing.T, dir string, args ...string) string {
+func GitOutput(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	out, err := gitCmd(t, dir, args...).Output()
 	if err != nil {
@@ -54,7 +54,7 @@ func GitOutput(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func gitCmd(t *testing.T, dir string, args ...string) *exec.Cmd {
+func gitCmd(t testing.TB, dir string, args ...string) *exec.Cmd {
 	t.Helper()
 	all := append(append([]string{}, identityArgs...), args...)
 	cmd := git.Command(dir, all...)
@@ -62,7 +62,7 @@ func gitCmd(t *testing.T, dir string, args ...string) *exec.Cmd {
 }
 
 // WriteFile writes content to name inside dir, creating parent directories.
-func WriteFile(t *testing.T, dir, name, content string) {
+func WriteFile(t testing.TB, dir, name, content string) {
 	t.Helper()
 	path := filepath.Join(dir, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -75,7 +75,7 @@ func WriteFile(t *testing.T, dir, name, content string) {
 
 // ReadFile is WriteFile's other direction: the content of name inside dir, failing the test when
 // the file is not there. A test that asserts on a file's absence asserts with os.Stat.
-func ReadFile(t *testing.T, dir, name string) string {
+func ReadFile(t testing.TB, dir, name string) string {
 	t.Helper()
 	content, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
@@ -85,14 +85,14 @@ func ReadFile(t *testing.T, dir, name string) string {
 }
 
 // Init turns dir into a git repository with no commits.
-func Init(t *testing.T, dir string) {
+func Init(t testing.TB, dir string) {
 	t.Helper()
 	Git(t, dir, "init")
 }
 
 // EmptyRepo returns a fresh temp directory holding a repository with no commits, on a branch
 // named "main" (staging tests address files through that name).
-func EmptyRepo(t *testing.T) string {
+func EmptyRepo(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
 	Init(t, dir)
@@ -102,7 +102,7 @@ func EmptyRepo(t *testing.T) string {
 
 // Repo returns a fresh temp directory holding a repository with one commit, and the local
 // identity configured (some code paths read `git config user.*` rather than taking -c flags).
-func Repo(t *testing.T) string {
+func Repo(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
 	RepoAt(t, dir)
@@ -113,7 +113,7 @@ func Repo(t *testing.T) string {
 // alone: several fixtures write extra files into the directory before calling this and commit them
 // themselves, so staging the whole tree would take those files into the first commit and leave the
 // second one empty.
-func RepoAt(t *testing.T, dir string) {
+func RepoAt(t testing.TB, dir string) {
 	t.Helper()
 	RepoAtMessage(t, dir, "Initial commit")
 }
@@ -121,7 +121,7 @@ func RepoAt(t *testing.T, dir string) {
 // RepoAtMessage is RepoAt with an explicit subject for the root commit. Commit subjects are
 // observable (git log output, diff baselines resolved by subject), so a suite that asserts
 // one needs the fixture to write exactly that text.
-func RepoAtMessage(t *testing.T, dir, subject string) {
+func RepoAtMessage(t testing.TB, dir, subject string) {
 	t.Helper()
 	WriteFile(t, dir, "README.md", "# Test\n")
 	Init(t, dir)

@@ -30,3 +30,6 @@ TODO.md
 mike
 backend/kanban_binary
 frontend/test-results-json
+
+# The test binary `go test -bench` leaves beside the package.
+*.test
