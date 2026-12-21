@@ -168,6 +168,29 @@ describe('ChatEntries — list chrome', () => {
         expect(container.querySelector('.build-box-log')?.getAttribute('aria-label')).toBe(t('chat.entries.buildOutput'));
         expect(container.querySelector('.merge-resolution-label')?.textContent).toBe(t('chat.merge.conflictsResolved'));
     });
+
+    it('shows the compaction sentence on the wait line from the row\'s summarizing flag', () => {
+        const entries = [{ id: 'a1', role: 'assistant', content: 'working', isStreaming: false, createdAt: new Date().toISOString() }];
+        const props = {
+            ...baseProps,
+            entries,
+            entryMetas: [{ cpState: null, cpThread: null, isLastUserMessage: false, isFirstUserMessage: false }],
+            follow: createChatFollow(),
+            taskStatus: 'in_progress',
+            taskExecutionState: 'running',
+            turnInFlight: true,
+            stream: transcriptStream({ awaitingResponse: true }),
+        };
+
+        const waiting = render(ChatEntries, { props: { ...props, summarizing: false } });
+        expect(waiting.container.querySelector('.awaiting-llm > span:not(.spinner)')?.textContent)
+            .toBe(t('chat.queue.awaiting', { target: t('chat.queue.targetLlm') }));
+        cleanup();
+
+        const compacting = render(ChatEntries, { props: { ...props, summarizing: true } });
+        expect(compacting.container.querySelector('.awaiting-llm > span:not(.spinner)')?.textContent)
+            .toBe(t('chat.queue.compressing'));
+    });
 });
 
 describe('ToolCall — status and result', () => {
