@@ -19,7 +19,9 @@ that was never written down: write the record now, while the alternatives are st
 
 ## The shape
 
-`NNNN-kebab-case.md`, numbered once and never reused. The next free number is 0007. Six parts, no more:
+`NNNN-kebab-case.md`, numbered once and never reused. The next free number is the lowest one no file in this
+directory carries — read the directory, do not trust a number written here, because a hand-kept counter goes
+stale the first time a record is added or removed. Six parts, no more:
 
 ```markdown
 # ADR-NNNN — The bridge gets no port inside the container
@@ -41,6 +43,12 @@ One paragraph, in the present tense, naming the mechanism.
 What this makes cheap, what it makes impossible, and what would reopen it.
 ```
 
+- **Title**: the heading and the file name carry the two halves between them. The file name states the
+  decision, and it is the citable half — `scripts/docs-check.py` matches the path and reads no heading, and
+  the name is written once alongside the number and kept. The heading may state why the record exists rather
+  than what was chosen, for the reader who arrives by link and wants the purpose first. What stays put is the
+  decision, in the file name and in the index row below; the heading is free prose and can be reworded at any
+  time.
 - **Status** is `accepted`, `proposed` (a decision not yet taken — this is where a plan lives),
   `superseded by NNNN`, or `deprecated`. A record describes the decision **as it stands**: what a later day
   learns replaces the sentence it made false, in the same section, rather than piling underneath it, so a
@@ -67,3 +75,4 @@ What this makes cheap, what it makes impossible, and what would reopen it.
 |---|---|---|
 | [0001](0001-key-decisions-are-recorded.md) | Key decisions get a numbered file, written when the choice is made and never backfilled | accepted |
 | [0002](0002-image-builds-run-in-a-sandbox-container-over-a-commit-subtree.md) | An image build runs in a one-shot gVisor container with the project's own sandbox configuration, over a subtree of a pinned commit | accepted |
+| [0003](0003-board-data-is-keyed-to-a-principal-and-the-deployment-surface-to-an-admin.md) | MIKE keys board data to an opaque principal and holds no user directory | proposed |

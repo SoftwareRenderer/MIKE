@@ -18,6 +18,10 @@
   "history": 0,
   "longsent": 0
  },
+ "docs/adr/0003-board-data-is-keyed-to-a-principal-and-the-deployment-surface-to-an-admin.md": {
+  "history": 0,
+  "longsent": 0
+ },
  "docs/adr/README.md": {
   "history": 0,
   "longsent": 0
