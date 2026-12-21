@@ -91,6 +91,33 @@ describe('QueueIndicator lock wait', () => {
     });
 });
 
+describe('QueueIndicator compaction line', () => {
+    it('names the compaction rather than a bare wait for the provider', () => {
+        const { container } = render(QueueIndicator, { ...base, summarizing: true });
+        expect(said(container)).toEqual([t('chat.queue.compressing')]);
+    });
+
+    it('outranks the queue position, the retry and the prompt progress, which each report a different request', () => {
+        const queued = text({ summarizing: true, queuePosition: 3, queueEstimatedWait: 45 });
+        expect(queued).toContain(t('chat.queue.compressing'));
+        expect(queued).not.toMatch(/position/);
+
+        const retrying = text({ summarizing: true, retryCount: 1, retryError: 'EOF' });
+        expect(retrying).toContain(t('chat.queue.compressing'));
+        expect(retrying).not.toContain('EOF');
+
+        const processing = text({ summarizing: true, promptProgress: 45 });
+        expect(processing).toContain(t('chat.queue.compressing'));
+        expect(processing).not.toContain('45');
+    });
+
+    it('keeps the lock-wait sentence over the compaction sentence', () => {
+        const shown = text({ summarizing: true, lockWait: { domain: 'worktree', seconds: 12 } });
+        expect(shown).toContain(t('chat.queue.lockWorktree', { seconds: 12 }));
+        expect(shown).not.toContain(t('chat.queue.compressing'));
+    });
+});
+
 // The button that asks to go first. Whether the wait is the one this offers is decided upstream
 // (`$lib/utils/queue-priority.ts`); what lives here is that it shows only when told to, and what its
 // answer looks like while the request is out, after a yes, and after a no.

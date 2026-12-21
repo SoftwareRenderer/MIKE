@@ -37,6 +37,7 @@
         taskExecutionState,
         turnInFlight = false,
         startingTurn = false,
+        summarizing = false,
         projectId,
         taskId,
         onDismissError,
@@ -83,6 +84,8 @@
         turnInFlight?: boolean;
         /** The "New Thread" click that asked the last question is still working. */
         startingTurn?: boolean;
+        /** True while the executor is rewriting this task's context. */
+        summarizing?: boolean;
         projectId: string;
         taskId: string;
         onDismissError: (messageId: string) => Promise<void>;
@@ -845,6 +848,7 @@
                 {lockWait}
                 {queuePosition}
                 {queueEstimatedWait}
+                {summarizing}
                 {promptProgress}
                 {retryCount}
                 {retryError}

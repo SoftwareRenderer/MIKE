@@ -1706,6 +1706,7 @@ const catalog = {
     'chat.queue.connectionIssue': 'Connection issue{errPart} — retrying',
     'chat.queue.promptProgress': 'Processing Prompt: {percent}%',
     'chat.queue.awaiting': 'Awaiting {target}...',
+    'chat.queue.compressing': 'Compressing context...',
     'chat.queue.lockWorktree': 'Waiting — this task is still working ({seconds}s)...',
     'chat.queue.lockStash': 'Waiting — another git operation has this project open ({seconds}s)...',
     'chat.queue.lockOther': 'Waiting — the project is busy ({seconds}s)...',
