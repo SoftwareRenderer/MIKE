@@ -221,6 +221,29 @@ func TestDraftPullRequestOpensAfterThePush(t *testing.T) {
 	}
 }
 
+// TestDraftPullRequestOpensOncePerBranch: a branch the remote already carries has the draft its first publish
+// opened, and GitHub's refusal of a second would read as a failure of the push that did land.
+func TestDraftPullRequestOpensOncePerBranch(t *testing.T) {
+	f, stub := draftPRFixture(t, true, "ghp_stored")
+	parent := f.publishedParent(t, "push-parent", "task/parent", true, true)
+	if len(stub.calls) != 1 {
+		t.Fatalf("the parent's own publish opened %d drafts, want one", len(stub.calls))
+	}
+	onRemote := remoteHead(t, f.origin, "task/parent")
+	child := f.adopt(t, parent)
+
+	if err := f.te.MergeBranch(pushProjectID, pushTaskID, child); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+
+	if remoteHead(t, f.origin, "task/parent") == onRemote {
+		t.Fatal("the subtask's work never reached the remote")
+	}
+	if len(stub.calls) != 1 {
+		t.Errorf("a branch that already has a draft was given another: %v", stub.calls)
+	}
+}
+
 // TestDraftPullRequestAskedOfTheRemotesOwnServer: the API address is the one the origin's host answers for,
 // so an Enterprise server's token never travels to github.com.
 func TestDraftPullRequestAskedOfTheRemotesOwnServer(t *testing.T) {

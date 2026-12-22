@@ -524,9 +524,10 @@ lane itself is `docs/commit-and-done.md → The push lane`; these are the git ru
   `refs/heads/<task>:refs/heads/<task>` — so the branch lands under the name the person will look for. A
   remote that already holds a different commit under that name refuses the push, and the refusal is what the
   person reads.
-- **The catch-up fetch is bounded, and a failed one is not a refusal.** `fetchBaseBranch` runs one
-  `git fetch origin +refs/heads/<base>:refs/remotes/origin/<base>` under `pushFetchTimeout`, and `runPush`
-  runs under `pushTimeout`. A cancelled context is what kills the child; `git.GitWaitDelay` only closes its
+- **The catch-up fetch is bounded, and a failed one is not a refusal.** `fetchBranch` runs one
+  `git fetch origin +refs/heads/<name>:refs/remotes/origin/<name>` under `pushFetchTimeout`: the base branch of
+  a publish, and the branch a subtask's work is walked up to. `runPush` runs under `pushTimeout`. A cancelled
+  context is what kills the child; `git.GitWaitDelay` only closes its
   pipes. Neither call rides a request's context, because the same code runs at the end of a turn.
 - **git's own words are the diagnosis, kept in two sizes.** A refused push is logged in full and answered
   with `subproc.Summarize(out, subproc.AnswerMax)`, because the repository is the person's and the remote
@@ -558,7 +559,7 @@ to the completion of the TCP timeout, not of MIKE's patience.
 A cancelled context therefore exists only where a caller has something worth cancelling: `git clone`
 (`CloneContext`, on the request context, so closing the tab stops it), pull/push (`handleGitRemote`, which
 used to hold the per-project mutex for the full ssh timeout), and the extension install's
-`clone`/`checkout`/`rev-parse`. The task branch's catch-up fetch and push (`fetchBaseBranch` and `runPush` in
+`clone`/`checkout`/`rev-parse`. The task branch's catch-up fetch and push (`fetchBranch` and `runPush` in
 `backend/exec/push.go`) join that list, each under its own timeout: the same code runs at the end of a turn,
 where no request is waiting. `HandleFetch` joins that list with a deadline of its own (`gitFetchTimeout`):
 nothing in front of it waits on a click. The other ~60 local git call sites behind the three helpers (`Run`,

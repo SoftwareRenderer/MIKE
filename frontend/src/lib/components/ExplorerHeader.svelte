@@ -2,8 +2,7 @@
     import { appStore } from '$lib/stores';
     import { effectiveOpenTerminalKey, formatShortcut, handleLinkClick, handleLinkKeydown } from '$lib/utils/keyboard';
     import { filterBranches, matchesBranch, nextBranchRow } from '$lib/utils/branch-rows';
-    import { taskViewHref } from '$lib/utils/app-link';
-    import { urlRouter } from '$lib/services/url-router.svelte';
+    import { taskExplorerHref } from '$lib/utils/app-link';
     import type { HeldBranch } from '$lib/api';
     import { t } from '$lib/i18n';
     import Icon from './Icon.svelte';
@@ -18,7 +17,7 @@
     let { pathLabel, pathClamped = false, closeAria, branch, statusColor = '', branches,
         branchesLoading = false, branchesError = false, withheld = 0, heldBranches = [], projectId,
         dropdownOpen = $bindable(false),
-        checkoutLoading = false, onSelectBranch, onRetryBranches, changesOpen, onChangesOpen,
+        checkoutLoading = false, onSelectBranch, onRetryBranches, onOpenHeldBranch, changesOpen, onChangesOpen,
         showReview = false, onCloseRequest, onOpenTerminal, terminalHref }: {
         pathLabel: string;
         /** A workspace-rooted path is long by construction and gets two lines. */
@@ -33,15 +32,17 @@
         branchesError?: boolean;
         /** withheld counts the refs the list left out because another worktree holds them. */
         withheld?: number;
-        /** heldBranches are the refs a task holds; each row opens that task. */
+        /** heldBranches are the refs a task holds; each row opens that task's files. */
         heldBranches?: HeldBranch[];
-        /** The held rows link into a task of this project. */
+        /** The held rows link to tasks of this project. */
         projectId: string;
         /** Bound so the owning screen can fold the dropdown into its Escape order. */
         dropdownOpen?: boolean;
         checkoutLoading?: boolean;
         onSelectBranch?: (branch: string) => void;
         onRetryBranches?: () => void;
+        /** A ref this checkout cannot take is read in the explorer of the task that holds it. */
+        onOpenHeldBranch?: (taskId: string) => void;
         changesOpen: boolean;
         onChangesOpen: (open: boolean) => void;
         showReview?: boolean;
@@ -223,14 +224,13 @@
                             {/if}
                         </div>
                         {#if visibleHeld.length > 0}
-                            <!-- The row links to the task holding this ref, which this checkout cannot check out. -->
                             <div class="explorer-dropdown-held">
                                 {#each visibleHeld as held (held.name)}
                                     <a class="explorer-dropdown-item is-held"
-                                        href={taskViewHref(projectId, held.taskId)}
+                                        href={taskExplorerHref(projectId, held.taskId)}
                                         onclick={(e) => handleLinkClick(e, () => {
                                             dropdownOpen = false;
-                                            urlRouter.openTask(projectId, held.taskId);
+                                            onOpenHeldBranch?.(held.taskId);
                                         })}
                                     >
                                         <span class="explorer-check-empty"></span>

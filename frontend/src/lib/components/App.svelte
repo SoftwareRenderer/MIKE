@@ -365,6 +365,17 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         urlRouter.openTaskExplorer(project.id, task.id);
     }
 
+    /**
+     * Open one task's explorer from a screen that knows only its id. A write is not a navigation: it marks the
+     * address it wrote as already seen, so `restoreTaskFromUrl` has to select the task.
+     */
+    async function openTaskExplorerForTask(projectId: string, taskId: string): Promise<void> {
+        if (!await confirmDiscardUnsavedEdits()) return;
+        urlRouter.write({ project: projectId, task: taskId, view: 'task-explorer', file: null }, false, true);
+        fsEventQueue = [];
+        await restoreTaskFromUrl();
+    }
+
     /** Closing writes the task detail's own address, so the detail has to follow the write.
      *  `docs/link-rows.md → What a close lands on`. */
     function closeTaskExplorer(): void {
@@ -1394,6 +1405,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                         onUpdateFile={handleExplorerFileChange}
                         changesOpen={urlRouter.changesOpen}
                         onChangesOpen={(open: boolean) => urlRouter.write({ project: appStore.selectedProject?.id, view: open ? 'review' : 'explorer' }, false, open)}
+                        onOpenHeldBranch={(taskId: string) => { void openTaskExplorerForTask(appStore.selectedProject?.id ?? '', taskId); }}
                         onClose={() => { restoreExplorerSidebar(); urlRouter.write({ project: appStore.selectedProject?.id, view: null, file: null }, false, true); urlRouter.applyView(); fsEventQueue = []; }}
                     />
                 {:else if urlRouter.taskExplorerOpen && appStore.selectedProject && appStore.selectedTask}

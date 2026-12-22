@@ -13,6 +13,7 @@ const HELD_TASK_BRANCH = 'task/fix-the-login-abc123';
 
 function renderHeader(overrides: Record<string, unknown> = {}) {
     const onSelectBranch = vi.fn();
+    const onOpenHeldBranch = vi.fn();
     const utils = render(ExplorerHeader, {
         props: {
             pathLabel: 'MIKE',
@@ -30,11 +31,12 @@ function renderHeader(overrides: Record<string, unknown> = {}) {
             withheld: 0,
             heldBranches: [],
             onSelectBranch,
+            onOpenHeldBranch,
             ...overrides,
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } as any,
     });
-    return { ...utils, onSelectBranch };
+    return { ...utils, onSelectBranch, onOpenHeldBranch };
 }
 
 /** Open the list. */
@@ -71,7 +73,7 @@ describe('the branch list of the explorer header', () => {
     });
 
     it('opens the task a held branch belongs to, and only lets a query find it', async () => {
-        const { container } = renderHeader({
+        const { container, onOpenHeldBranch } = renderHeader({
             withheld: 1,
             heldBranches: [{ name: HELD_TASK_BRANCH, taskId: 'amber-hall' }],
         });
@@ -87,8 +89,14 @@ describe('the branch list of the explorer header', () => {
 
         const row = container.querySelector('.explorer-dropdown-item.is-held') as HTMLAnchorElement;
         expect(row.textContent?.trim()).toContain(HELD_TASK_BRANCH);
-        expect(row.getAttribute('href')).toBe('/?project=p1&task=amber-hall');
+        // This checkout cannot take the branch, so the row reads it in that task's explorer.
+        // `docs/api-contract.md → The branch listing names its holder`.
+        expect(row.getAttribute('href')).toBe('/?project=p1&task=amber-hall&view=task-explorer');
         expect(await queryRows(container)).not.toContain(HELD_TASK_BRANCH);
+
+        // In-app the navigation belongs to the owning screen.
+        fireEvent.click(row);
+        expect(onOpenHeldBranch).toHaveBeenCalledWith('amber-hall');
     });
 
     it('reports a failed read instead of claiming the repository has no branches', async () => {

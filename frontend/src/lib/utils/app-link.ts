@@ -33,6 +33,14 @@ export function taskViewHref(projectId: string, taskId: string): string {
     return location.pathname + '?project=' + encodeURIComponent(projectId) + '&task=' + encodeURIComponent(taskId);
 }
 
+/** taskExplorerHref is the task's file explorer: `project`, `task` and `view=task-explorer`. A branch another
+ * worktree holds is read there, because this checkout cannot take it. */
+export function taskExplorerHref(projectId: string, taskId: string): string {
+    return location.pathname + '?project=' + encodeURIComponent(projectId)
+        + '&task=' + encodeURIComponent(taskId)
+        + '&view=' + TASK_EXPLORER_VIEW;
+}
+
 /**
  * projectBoardHref is a project's board — the link a sidebar row carries, and the one a notification about
  * several tasks opens, since no single task is what it speaks for.

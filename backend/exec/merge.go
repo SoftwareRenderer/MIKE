@@ -606,8 +606,15 @@ func (m *mergeOrchestrator) branchToDeliver(project *types.Project, taskID strin
 
 // MergeBranch merges the task's branch into the target. Child tasks merge into their parent's branch; root
 // tasks merge into origin. When the target is checked out in another worktree, the merge runs there, because
-// git refuses to check out a branch another worktree holds.
+// git refuses to check out a branch another worktree holds. A child landing on a branch the remote already
+// carries publishes that branch here.
 func (m *mergeOrchestrator) MergeBranch(projectID, taskID string, task *types.Task) error {
+	return m.mergeBranch(projectID, taskID, task, true)
+}
+
+// mergeBranch is MergeBranch. republish=false is for a branch the ancestor walk merges up: that walk publishes
+// the topmost branch itself.
+func (m *mergeOrchestrator) mergeBranch(projectID, taskID string, task *types.Task, republish bool) error {
 	project, err := m.store.Project(projectID)
 	if err != nil {
 		return mergeFault("read the project", err)
@@ -732,22 +739,24 @@ func (m *mergeOrchestrator) MergeBranch(projectID, taskID string, task *types.Ta
 		return nil
 	}
 
+	var mergeErr error
 	if mergeInWorktree != "" {
-		err := mergeFault(fmt.Sprintf("merge %s into %s", taskBranch, targetBranch),
+		mergeErr = mergeFault(fmt.Sprintf("merge %s into %s", taskBranch, targetBranch),
 			m.mergeInWorktree(projectID, mergeInWorktree, targetBranch, taskBranch, taskID, task.ParentTaskID))
-		if err == nil && task.ParentTaskID != "" {
-			m.broadcastDiffStats(projectID, task.ParentTaskID)
-		}
-		return err
+	} else {
+		// Only a root task reaches mergeInProject: a child task always merged into the parent's worktree above.
+		// The worktree routing for the target branch happens inside it, under the project merge lock.
+		mergeErr = mergeFault(fmt.Sprintf("merge %s into %s", taskBranch, targetBranch),
+			m.mergeInProject(projectID, targetBranch, taskBranch, taskID))
 	}
-	// Only a root task reaches mergeInProject: a child task always merged into the parent's worktree above.
-	// The worktree routing for the target branch happens inside it, under the project merge lock.
-	err = mergeFault(fmt.Sprintf("merge %s into %s", taskBranch, targetBranch),
-		m.mergeInProject(projectID, targetBranch, taskBranch, taskID))
-	if err == nil && task.ParentTaskID != "" {
-		m.broadcastDiffStats(projectID, task.ParentTaskID)
+	if mergeErr != nil || task.ParentTaskID == "" {
+		return mergeErr
 	}
-	return err
+	m.broadcastDiffStats(projectID, task.ParentTaskID)
+	if !republish {
+		return nil
+	}
+	return m.republishPublishedAncestors(projectID, task, project)
 }
 
 // mergeInProject merges in the project's main directory.

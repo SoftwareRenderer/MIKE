@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-    projectTerminalHref, taskTerminalHref, taskViewHref, asksForTerminal,
+    projectTerminalHref, taskTerminalHref, taskViewHref, taskExplorerHref, asksForTerminal,
     explorerPathHref, parseExplorerFile, folderFileParam, explorerPathRoots, fileWithinRoots,
 } from '../app-link';
 
@@ -26,6 +26,10 @@ describe('app deep links', () => {
 
     it('encodes a task id so it cannot add params of its own', () => {
         expect(taskViewHref('p1', 'a&x=1')).toBe(`${path}?project=p1&task=a%26x%3D1`);
+    });
+
+    it('names the task explorer the way the router writes it: project, task, then the view', () => {
+        expect(taskExplorerHref('p1', 't2')).toBe(`${path}?project=p1&task=t2&view=task-explorer`);
     });
 
     it('reads the terminal screen back out of a query', () => {

@@ -1,9 +1,11 @@
 package git
 
-// The merge gate tells a branch that is gone from a git that refused the repository; only the first may
-// skip a merge. Both halves are measured against git's own answers.
+// The merge gate tells a branch that is gone from a git that refused the repository; only the first may skip a
+// merge. The publish lane makes the same distinction about a fetch. Both are measured against git's own answers.
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -59,6 +61,63 @@ func TestGitNamesNothingReadsGitsOwnWordings(t *testing.T) {
 	for _, out := range refused {
 		if GitNamesNothing(out) {
 			t.Errorf("git's answer %q is a refusal, and must not read as an absent ref", out)
+		}
+	}
+}
+
+// TestGitSaysNoSuchRefSeparatesAnAbsentRemoteBranchFromAnUnreachableRemote: the publish lane decides a subtask's
+// delivery on which of these two git said, so both answers are taken from git rather than from a transcription.
+func TestGitSaysNoSuchRefSeparatesAnAbsentRemoteBranchFromAnUnreachableRemote(t *testing.T) {
+	repo := newGitRepo(t)
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	runGit(t, filepath.Dir(origin), "init", "--bare", origin)
+	runGit(t, repo, "remote", "add", "origin", origin)
+	runGit(t, repo, "push", "origin", "HEAD")
+
+	const refspec = "+refs/heads/task/gone:refs/remotes/origin/task/gone"
+
+	out, err := Run(repo, "fetch", "--end-of-options", "origin", refspec)
+	if err == nil {
+		t.Fatalf("precondition: the remote took a fetch of a name it does not have: %s", out)
+	}
+	if !GitSaysNoSuchRef(out) {
+		t.Errorf("git's answer for a name the remote does not have is not read as one: %q", out)
+	}
+
+	if err := os.RemoveAll(origin); err != nil {
+		t.Fatalf("remove the remote: %v", err)
+	}
+	out, err = Run(repo, "fetch", "--end-of-options", "origin", refspec)
+	if err == nil {
+		t.Fatal("precondition: a removed remote answered a fetch")
+	}
+	if GitSaysNoSuchRef(out) {
+		t.Errorf("a remote that will not answer is read as a branch the remote never had: %q", out)
+	}
+}
+
+// TestGitSaysNoSuchRefReadsGitsOwnWordings pins the wordings the classifier matches on; anything else is a
+// remote that would not answer.
+func TestGitSaysNoSuchRefReadsGitsOwnWordings(t *testing.T) {
+	absent := []string{
+		"fatal: couldn't find remote ref refs/heads/task/x",
+		"error: no such ref was fetched: refs/heads/task/x",
+	}
+	for _, out := range absent {
+		if !GitSaysNoSuchRef(out) {
+			t.Errorf("git's answer %q should read as a name the remote does not have", out)
+		}
+	}
+
+	unreachable := []string{
+		"fatal: '../origin.git' does not appear to be a git repository",
+		"fatal: Could not read from remote repository.",
+		"fatal: unable to access 'https://github.com/acme/widgets/': Failed to connect",
+		"",
+	}
+	for _, out := range unreachable {
+		if GitSaysNoSuchRef(out) {
+			t.Errorf("git's answer %q is a remote that would not answer, and must not read as an absent ref", out)
 		}
 	}
 }

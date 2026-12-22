@@ -310,6 +310,200 @@ func TestMergeBranchStillMergesASubtaskInPushMode(t *testing.T) {
 	}
 }
 
+// publishedParent puts a parent above the fixture's task on branch. `done` is the state its click left it in,
+// and `publish` is that click: without it the branch never reached the remote.
+func (f *pushFixture) publishedParent(t *testing.T, id, branch string, done, publish bool) *types.Task {
+	t.Helper()
+	status := types.StatusInProgress
+	if done {
+		status = types.StatusDone
+	}
+	parent := &types.Task{
+		ID: id, ProjectID: pushProjectID, Title: "Parent of " + id, Prompt: "the prompt",
+		Status: status, Branch: branch, BaseRef: "main", AutoMerge: true, CurrentThreadID: "thread-" + id,
+	}
+	if err := f.s.CreateTask(parent); err != nil {
+		t.Fatalf("create the parent task: %v", err)
+	}
+	testgit.Git(t, f.repo, "branch", branch, "main")
+	if publish {
+		project, err := f.s.Project(pushProjectID)
+		if err != nil {
+			t.Fatalf("read the project: %v", err)
+		}
+		if err := f.te.merge.PushBranch(pushProjectID, id, parent, project); err != nil {
+			t.Fatalf("publish the parent's branch: %v", err)
+		}
+	}
+	return parent
+}
+
+// adopt makes the fixture's task a child of parent.
+func (f *pushFixture) adopt(t *testing.T, parent *types.Task) *types.Task {
+	t.Helper()
+	child := f.task
+	child.ParentTaskID = parent.ID
+	if err := f.s.UpdateTask(child); err != nil {
+		t.Fatalf("adopt the parent: %v", err)
+	}
+	return child
+}
+
+// TestMergeBranchOfASubtaskPublishesAnAlreadyPublishedParent: the parent's click already published its branch,
+// so the subtask's own delivery is the only one left that can carry its work to the remote, and the thread
+// names the merge and the publish.
+func TestMergeBranchOfASubtaskPublishesAnAlreadyPublishedParent(t *testing.T) {
+	f := setupPush(t)
+	parent := f.publishedParent(t, "push-parent", "task/parent", true, true)
+	parentOnRemoteBefore := remoteHead(t, f.origin, "task/parent")
+	if parentOnRemoteBefore == "" {
+		t.Fatal("the fixture left the parent's branch unpublished")
+	}
+	child := f.adopt(t, parent)
+
+	if err := f.te.MergeBranch(pushProjectID, pushTaskID, child); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+
+	childTip := localHead(t, f.repo, pushBranch)
+	if remoteHead(t, f.origin, "task/parent") == parentOnRemoteBefore {
+		t.Errorf("the remote still holds %s under %s — the subtask's work never left this repository",
+			parentOnRemoteBefore, "task/parent")
+	}
+	if err := git.Command(f.origin, "merge-base", "--is-ancestor", childTip, "refs/heads/task/parent").Run(); err != nil {
+		t.Error("the remote's copy of the parent's branch does not carry the subtask's commits")
+	}
+	if !notePresent(t, f.s, pushTaskID, "Branch task/publish merged into task/parent") {
+		t.Errorf("the thread never said which branch was merged: %v", threadNotes(t, f.s, pushTaskID, "thread-push"))
+	}
+	if !notePresent(t, f.s, pushTaskID, "Branch task/parent pushed to origin") {
+		t.Errorf("the thread never said what was published: %v", threadNotes(t, f.s, pushTaskID, "thread-push"))
+	}
+}
+
+// TestMergeBranchLeavesAnUnpublishedParentToItsOwnClick: a branch the remote never carried is not waiting to be
+// published, and publishing stays the parent's own act.
+func TestMergeBranchLeavesAnUnpublishedParentToItsOwnClick(t *testing.T) {
+	f := setupPush(t)
+	parent := f.publishedParent(t, "push-parent", "task/parent", true, false)
+	child := f.adopt(t, parent)
+
+	if err := f.te.MergeBranch(pushProjectID, pushTaskID, child); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+
+	if err := git.Command(f.repo, "merge-base", "--is-ancestor", pushBranch, "task/parent").Run(); err != nil {
+		t.Error("the subtask's work never reached the parent's branch")
+	}
+	if remoteHead(t, f.origin, "task/parent") != "" || remoteHead(t, f.origin, pushBranch) != "" {
+		t.Error("a branch the remote never carried was published by a subtask's merge")
+	}
+}
+
+// TestMergeBranchStopsAtAParentStillOnTheBoard: an ancestor that is not done has its own click coming, and that
+// click carries every branch below it — so nothing is published past it.
+func TestMergeBranchStopsAtAParentStillOnTheBoard(t *testing.T) {
+	f := setupPush(t)
+	parent := f.publishedParent(t, "push-parent", "task/parent", false, true)
+	onRemote := remoteHead(t, f.origin, "task/parent")
+	child := f.adopt(t, parent)
+
+	if err := f.te.MergeBranch(pushProjectID, pushTaskID, child); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+
+	if got := remoteHead(t, f.origin, "task/parent"); got != onRemote {
+		t.Errorf("the remote's copy of the parent's branch moved from %s to %s — that click has not happened yet",
+			onRemote, got)
+	}
+	if remoteHead(t, f.origin, pushBranch) != "" {
+		t.Error("a subtask published a branch of its own")
+	}
+}
+
+// TestMergeBranchCarriesAGrandchildsWorkUpTwoBranches: the work lands on the parent's branch, that branch is
+// merged up, and the one branch the remote carries is the one published.
+func TestMergeBranchCarriesAGrandchildsWorkUpTwoBranches(t *testing.T) {
+	f := setupPush(t)
+	root := f.publishedParent(t, "push-root", "task/root", true, true)
+
+	middle := &types.Task{
+		ID: "push-middle", ProjectID: pushProjectID, Title: "Middle", Prompt: "the prompt",
+		Status: types.StatusDone, Branch: "task/middle", BaseRef: "main", AutoMerge: true,
+		ParentTaskID: root.ID, CurrentThreadID: "thread-push-middle",
+	}
+	if err := f.s.CreateTask(middle); err != nil {
+		t.Fatalf("create the middle task: %v", err)
+	}
+	testgit.Git(t, f.repo, "branch", "task/middle", "main")
+	if err := f.te.MergeBranch(pushProjectID, middle.ID, middle); err != nil {
+		t.Fatalf("merge the middle task's branch: %v", err)
+	}
+	project, err := f.s.Project(pushProjectID)
+	if err != nil {
+		t.Fatalf("read the project: %v", err)
+	}
+	if err := f.te.merge.PushBranch(pushProjectID, root.ID, root, project); err != nil {
+		t.Fatalf("publish the root's branch: %v", err)
+	}
+
+	child := f.adopt(t, middle)
+	if err := f.te.MergeBranch(pushProjectID, pushTaskID, child); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+
+	childTip := localHead(t, f.repo, pushBranch)
+	if err := git.Command(f.origin, "merge-base", "--is-ancestor", childTip, "refs/heads/task/root").Run(); err != nil {
+		t.Errorf("the remote's %s does not carry the grandchild's work: %v", "task/root", remoteHead(t, f.origin, "task/root"))
+	}
+	if !notePresent(t, f.s, pushTaskID, "Branch task/root pushed to origin") {
+		t.Errorf("the thread never said what was published: %v", threadNotes(t, f.s, pushTaskID, "thread-push"))
+	}
+}
+
+// TestMergeBranchOfASubtaskReportsAPublishThatDidNotRun: the remote cannot be reached, so the work stayed here,
+// and a delivery that stopped short is refused rather than reported as delivered. The remote stays configured:
+// that is what makes this a silent remote rather than a repository with no remote at all.
+func TestMergeBranchOfASubtaskReportsAPublishThatDidNotRun(t *testing.T) {
+	f := setupPush(t)
+	parent := f.publishedParent(t, "push-parent", "task/parent", true, true)
+	child := f.adopt(t, parent)
+	testgit.Git(t, f.repo, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+
+	err := f.te.MergeBranch(pushProjectID, pushTaskID, child)
+	if err == nil {
+		t.Fatal("a subtask was delivered to a remote that could not be reached")
+	}
+	if !errs.IsConflict(err) {
+		t.Errorf("an unreachable remote answers %v, want a refusal the person can act on", err)
+	}
+	if !notePresent(t, f.s, pushTaskID, "Branch task/publish merged into task/parent") {
+		t.Errorf("the merge that did land went unreported: %v", threadNotes(t, f.s, pushTaskID, "thread-push"))
+	}
+}
+
+// TestMergeBranchOfASubtaskPublishesNothingWithoutARemote: a repository with no remote has nothing awaiting it,
+// so the subtask is delivered where its work lands, and no push that could never run is refused on its behalf.
+func TestMergeBranchOfASubtaskPublishesNothingWithoutARemote(t *testing.T) {
+	f := setupPush(t)
+	parent := f.publishedParent(t, "push-parent", "task/parent", true, true)
+	child := f.adopt(t, parent)
+	testgit.Git(t, f.repo, "remote", "remove", "origin")
+
+	if err := f.te.MergeBranch(pushProjectID, pushTaskID, child); err != nil {
+		t.Fatalf("a repository with no remote was refused over a push that could never run: %v", err)
+	}
+	if err := git.Command(f.repo, "merge-base", "--is-ancestor", pushBranch, "task/parent").Run(); err != nil {
+		t.Error("the subtask's work never reached the parent's branch")
+	}
+	if notePresent(t, f.s, pushTaskID, "pushed to origin") {
+		t.Errorf("a repository with no remote claimed a publish: %v", threadNotes(t, f.s, pushTaskID, "thread-push"))
+	}
+	if !notePresent(t, f.s, pushTaskID, "Branch task/publish merged into task/parent") {
+		t.Errorf("the merge that did land went unreported: %v", threadNotes(t, f.s, pushTaskID, "thread-push"))
+	}
+}
+
 // TestPushBranchFailsWhenTheBranchIsGone: a name that is no longer a commit publishes nothing, and the person
 // asked for this task's work to be published — so the answer has to reach them rather than close the card.
 func TestPushBranchFailsWhenTheBranchIsGone(t *testing.T) {

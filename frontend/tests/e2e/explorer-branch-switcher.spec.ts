@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { execSync } from 'node:child_process';
 import { writeFileSync, rmSync } from 'node:fs';
-import { gotoProject, isolatedProject, ownProjectId, ownProjectPath } from './helpers.ts';
+import { apiGetJson, gitIn, gotoProject, isolatedProject, ownProjectId, ownProjectPath, serverApi } from './helpers.ts';
 
 /**
  * Switching branches in the explorer's header, against a real repository: only what git and the server can
@@ -71,6 +71,40 @@ test.describe('Explorer branch switcher', { tag: '@explorer-branch' }, () => {
             execSync(`git -C ${repo} branch -q -D refuse-me`, { stdio: 'ignore' });
             rmSync(`${repo}/${BLOCKER}`, { force: true });
         }
+    });
+
+    test('a filtered branch a task holds opens the task explorer', async ({ page }, testInfo) => {
+        const projectId = ownProjectId();
+        const base = (testInfo.project.use as { baseURL?: string })?.baseURL || 'https://localhost:3000';
+
+        // init makes the worktree — the thing that makes a ref held — without running a turn.
+        const created = await serverApi(base, `/api/projects/${projectId}/tasks`, {
+            method: 'POST', body: { title: 'Holds a branch', prompt: 'holds a branch' },
+        });
+        expect(created.ok, `create task: ${created.status}`).toBe(true);
+        const taskId = created.data.id as string;
+        const init = await serverApi(base, `/api/projects/${projectId}/tasks/${taskId}/init`, { method: 'POST' });
+        expect(init.ok, `init task: ${init.status}`).toBe(true);
+        const branch = init.data.branch as string;
+        expect(branch).toBeTruthy();
+
+        // A file only that branch carries, so the listing proves whose worktree is on screen.
+        const config = await apiGetJson<{ workspace_dir: string }>(page, '/api/config');
+        const worktree = `${config?.workspace_dir}/${projectId}/${taskId}`;
+        const ownFile = 'only-on-task-branch.txt';
+        writeFileSync(`${worktree}/${ownFile}`, 'only here\n');
+        gitIn(worktree, `add ${ownFile}`);
+        gitIn(worktree, 'commit -qm "a file only this branch carries"');
+
+        await gotoProject(page, `/?project=${projectId}&view=explorer`);
+        await page.click('.explorer-dropdown-btn');
+        await page.fill('.explorer-dropdown-filter', branch.split('/').pop() as string);
+        await page.click('.explorer-dropdown-held .explorer-dropdown-item');
+
+        // The task's explorer, not the board: the badge names that branch and the listing carries that file.
+        await expect(page).toHaveURL(/view=task-explorer/);
+        await expect(page.locator('.explorer-view .branch-badge-label')).toHaveText(branch);
+        await expect(page.locator('.file-entry', { hasText: ownFile })).toBeVisible();
     });
 
     test('the keyboard reaches a row and Enter moves the checkout', async ({ page }) => {

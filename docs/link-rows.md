@@ -118,6 +118,24 @@ with the Terminal links. `role="button"` keeps them announced as buttons
 (`getByRole('button', { name: 'Open explorer' })` is used by two specs), and `draggable="false"` stops the
 text inside the top-bar button from becoming a link drag payload.
 
+## The explorer's held-branch row
+
+The branch dropdown of `ExplorerHeader.svelte` lists what this checkout could switch to. A ref another
+worktree holds is not such a choice — `git checkout` refuses it. Its row is a link instead, to the task that
+holds the ref, and to that task's **file explorer**: the screen listing the worktree the branch stands in.
+`taskExplorerHref` builds the address. `docs/api-contract.md → The branch listing names its holder` owns the
+listing; this section owns the click.
+
+The row is an `<a>`. A plain click hands the navigation to the owning screen: `ExplorerView`'s
+`onOpenHeldBranch`, which `App.svelte` answers with `openTaskExplorerForTask`. A modifier click is left to
+the browser, so the href is what a new tab reads.
+
+**A write does not select a task.** `urlRouter.write` marks the address it wrote as already seen, so the
+watcher that restores a task never fires for a navigation the app made itself. `openTaskExplorerForTask`
+therefore awaits `restoreTaskFromUrl`, which is what puts the row on screen.
+`frontend/tests/e2e/explorer-branch-switcher.spec.ts` fails when the press lands anywhere but that task's
+explorer.
+
 ## What a close lands on
 
 The × of an explorer writes the address of the screen behind it, then opens that screen. The close has to
@@ -248,6 +266,8 @@ and `TaskExplorerView.svelte` answer that report with `navigateFolder` and hold 
 - `task-explorer-close.spec.ts` (e2e) — a task explorer's × lands on that task's detail whichever way the
   explorer arrived, the Review Changes × keeps its explorer, and Back returns to the explorer the close
   left.
+- `explorer-branch-switcher.spec.ts` (e2e, isolated) — the held branch row reaches the task's explorer, and
+  lists the file only that branch carries.
 - `components/__tests__/file-browser-folder-url.unit.svelte.ts` — the listing follows the folder the address
   bar names, a folder click reports one move, and the path field reaches the folder that was typed.
 - `explorer-folder-back.spec.ts` (e2e, isolated) — Back walks the folder trail in both explorers, Forward

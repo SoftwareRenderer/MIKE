@@ -1059,10 +1059,11 @@ reason to refuse it.
   held branch per task, so a silent 173-to-5 list would read as work that went missing.
 - **A held ref with a task behind it is a link, and a query is the only way to it.** `attachTaskIDs`
   (`backend/api/git.go`) reads `task_id` from the project's task rows, never from the ref's name. The row is
-  `taskViewHref` to that task: the work on the branch is readable there, and this checkout cannot take the
-  branch at all. It stays out of the default list because it is not a choice the screen can make, and the
-  note says *type to find one* only when such a row exists — a count with nothing reachable must not promise
-  one.
+  `taskExplorerHref`: it opens that task's file explorer, which is the screen listing the worktree the branch
+  stands in, because this checkout cannot take the branch at all. It stays out of the default list because it
+  is not a choice the screen can make, and the note says *type to find one* only when such a row exists — a
+  count with nothing reachable must not promise one.
+  `docs/link-rows.md → The explorer's held-branch row` owns the click.
 
 Tests: `TestHandleBranchesNamesTheWorktreeHoldingEachRef` (`backend/api/git_test.go`),
 `git-local-branches.unit.ts`, `explorer-header-branch-list.unit.svelte.ts`, e2e

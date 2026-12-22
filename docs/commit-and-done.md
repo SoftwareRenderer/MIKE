@@ -112,10 +112,25 @@ merge. Repositories that only take changes through a review answer this way; `pr
   answer. `MergeBranch` consults it, so the click, the end of a run and the turn that finished a conflict
   cannot disagree about whether they merge or publish.
 - **The task's shape decides whether the answer applies.** Only a task whose work would land on the project's
-  base branch is published. A subtask still merges into its parent's branch, because the parent publishes
-  that branch when its own click runs.
+  base branch is published. A subtask still merges into its parent's branch, because the parent publishes that
+  branch when its own click runs. When that click already happened, the subtask's own delivery finishes it —
+  the two bullets below.
+- **A branch the remote already carries is not done publishing.** A subtask's work lands on its parent's
+  branch, and the parent's click published that branch once. That click cannot come again, so the subtask's
+  own delivery finishes it. `republishPublishedAncestors` (`backend/exec/push.go`) walks the ancestors above
+  the finished task. Each ancestor already done merges the branch below into its own — the merge its own click
+  performed, now stale. The topmost branch is then published again.
+- **The walk stops at a click that has not happened.** An ancestor that is not done ends the chain, because
+  its click is still coming and carries every branch below it. A branch the remote never carried is left the
+  same way, to the click that puts it up first. A repository with no `origin` awaits nothing:
+  `remoteConfigured` answers that locally, before any fetch.
+- **The walk asks the remote, and git's wording is the answer.** `fetchBranch` tells git's
+  `couldn't find remote ref` from a remote that will not answer (`git.GitSaysNoSuchRef`). The latter is
+  answered by attempting the publish: a publish that did not run may never be reported as delivered. A refused
+  push keeps the subtask out of Done, as a refused merge does.
 - **`auto_merge` decides nothing for such a task.** A run in a publishing project commits and stops; the
-  branch waits in Review for the person. Publishing is a click, not a run's last act.
+  branch waits in Review for the person. Publishing is a click, not a run's last act. The walk above is the
+  one exception, and it is not a run's act either: it is the delivery the click started.
 - **The catch-up survives, the push does not skip it.** `PushBranch` first merges the base branch into the
   task branch, under the same stash bracket a merge uses, so the review the person opens carries what the
   remote already holds. It reads `origin/<base>` after a fetch; a remote that will not answer is a thread
@@ -131,7 +146,9 @@ merge. Repositories that only take changes through a review answer this way; `pr
 - **The draft is a courtesy, never a condition.** `draftPullRequest` (`backend/exec/draft_pr.go`) opens a
   draft pull request only when the project publishes, asked for a draft, has a GitHub remote and holds a
   token. Its result is one thread note either way, and a draft that failed to open never undoes a push that
-  landed. The credential is spent only on the GitHub server the origin names (`git.Remote.APIBase`), through
+  landed. A publish of a branch the remote already carries asks for none: the first publish opened it, and
+  GitHub's refusal of a second would read as a failure of the push that did land. The credential is spent only
+  on the GitHub server the origin names (`git.Remote.APIBase`), through
   `httputil.DoOutbound`, and is sealed at
   rest: `docs/storage.md → What seals a project's token`.
 - **The button says which of the two the click does.** `commitTargetFor`
@@ -141,9 +158,14 @@ merge. Repositories that only take changes through a review answer this way; `pr
   guessed wrong has mislabelled a button; the server's answer is what runs.
 
 **Tests:** `backend/exec/push_test.go` for the publish, the catch-up, the refusals and the subtask that
-still merges; `backend/exec/draft_pr_test.go` for the request and the four answers that ask for it;
-`backend/git/remote_test.go` for every clone form; and `backend/store/project_secrets_test.go` for what
-reaches disk.
+still merges. The subtask above an already-published parent, the unpublished parent left to its own click, the
+walk that stops at an ancestor still on the board, the two-level chain and the repository with no remote are the
+`TestMergeBranchOfASubtask*` and `TestMergeBranchCarries*` tests there. The refusal that keeps a subtask out of
+Done is `TestMergeBranchOfASubtaskReportsAPublishThatDidNotRun`.
+`backend/exec/draft_pr_test.go` for the request, the four answers that ask for it and
+`TestDraftPullRequestOpensOncePerBranch`; `backend/git/remote_test.go` for every clone form;
+`backend/git/ref_names_nothing_test.go` for the two fetch wordings `git.GitSaysNoSuchRef` tells apart; and
+`backend/store/project_secrets_test.go` for what reaches disk.
 
 ## Checking this
 

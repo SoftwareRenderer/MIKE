@@ -12,7 +12,7 @@ backend/exec/draft_pr.go|mergeOrchestrator.draftPullRequest|detached|x1
 backend/exec/exec_setup.go|TaskExecutor.prepareTaskExecution|legacy|x1
 backend/exec/loop_agent.go|TaskExecutor.handleAgentTurnComplete|detached|x2
 backend/exec/merge.go|mergeOrchestrator.StreamCommitMessage|detached|x1
-backend/exec/push.go|mergeOrchestrator.fetchBaseBranch|detached|x1
+backend/exec/push.go|mergeOrchestrator.fetchBranch|detached|x1
 backend/exec/push.go|mergeOrchestrator.runPush|detached|x1
 backend/exec/subtask.go|TaskExecutor.SelectSubtaskToStart|legacy|x1
 backend/exec/summarize.go|summarizeOrchestrator.HandleSummarize|root|x2

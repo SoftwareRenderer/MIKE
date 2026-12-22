@@ -16,10 +16,11 @@
     import ExplorerHeader from './ExplorerHeader.svelte';
     import ExplorerWorkspace from './ExplorerWorkspace.svelte';
 
-    let { projectId, projectPath, currentBranch, initialFile, sandboxEnabled, onClose, fsEventQueue, onOpenTerminal, onUpdateFile, changesOpen, onChangesOpen }: ExplorerProps & {
+    let { projectId, projectPath, currentBranch, initialFile, sandboxEnabled, onClose, fsEventQueue, onOpenTerminal, onUpdateFile, changesOpen, onChangesOpen, onOpenHeldBranch }: ExplorerProps & {
         projectPath: string;
         currentBranch: string;
         initialFile: string;
+        onOpenHeldBranch?: (taskId: string) => void;
     } = $props();
 
     const isMobileCtx = useIsMobile();
@@ -211,6 +212,7 @@
         bind:dropdownOpen={showDropdown}
         onSelectBranch={handleBranchSelect}
         onRetryBranches={loadBranches}
+        onOpenHeldBranch={onOpenHeldBranch}
         changesOpen={changesOpen}
         onChangesOpen={onChangesOpen}
         showReview

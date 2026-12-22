@@ -100,6 +100,25 @@ func gitSaysHeldByWorktree(out string) bool {
 	return false
 }
 
+// gitNoSuchRefMarkers are git's wordings for a name the remote does not have, measured on git 2.43. A remote
+// that does not answer says something else, and the two mean different things.
+var gitNoSuchRefMarkers = []string{
+	"couldn't find remote ref",
+	"no such ref was fetched",
+}
+
+// GitSaysNoSuchRef reports whether git refused a fetch because the remote holds no such branch, rather than
+// failing to answer at all.
+func GitSaysNoSuchRef(out string) bool {
+	lowered := strings.ToLower(out)
+	for _, marker := range gitNoSuchRefMarkers {
+		if strings.Contains(lowered, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // WorktreeCreateError is a task's worktree, or the branch that goes on it, that git would not make. It
 // carries the sentence the person reads and the classification the transport answers with — a held
 // branch is a conflict naming the holder, anything else is MIKE's fault. Callers classify with

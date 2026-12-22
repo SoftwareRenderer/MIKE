@@ -172,9 +172,9 @@ const catalog = {
         one: '{count} branch is checked out elsewhere',
         other: '{count} branches are checked out elsewhere',
     },
-    // A ref this checkout cannot take belongs to a task, and the row opens it.
+    // A ref this checkout cannot take belongs to a task, and the row opens that task's files.
     'explorer.view.branchesHeldHint': '— type to find one',
-    'explorer.view.branchHeldByTask': 'open its task',
+    'explorer.view.branchHeldByTask': 'open its files',
 
     // ── TaskExplorerView.svelte — same shell, scoped to one task's worktree ──
     'explorer.taskView.aria': 'Task explorer view',
