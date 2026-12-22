@@ -93,11 +93,11 @@ describe('groupFlowsByPeer', () => {
     it('shows the peer name a later flow carried on the row that was born without one', () => {
         const groups = groupFlowsByPeer([
             guestFlow(50000, '104.20.23.154:80', 10, 5),
-            guestFlow(50001, '104.20.23.154:80', 10, 5, 'open', 'example.com'),
+            guestFlow(50001, '104.20.23.154:80', 10, 5, 'open', 'example.org'),
             guestFlow(50002, '104.20.23.154:80', 10, 5),
         ]);
         expect(groups).toHaveLength(1);
-        expect(groups[0]?.host).toBe('example.com');
+        expect(groups[0]?.host).toBe('example.org');
     });
 });
 
@@ -118,6 +118,6 @@ describe('isDNSPeer', () => {
     });
 
     it('says nothing about a peer with no port', () => {
-        expect(isDNSPeer('example.com')).toBe(false);
+        expect(isDNSPeer('example.org')).toBe(false);
     });
 });

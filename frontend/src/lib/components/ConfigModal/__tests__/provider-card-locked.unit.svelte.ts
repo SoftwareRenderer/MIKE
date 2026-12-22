@@ -22,7 +22,7 @@ const NOTICE_ID = 'providers-locked';
 function draft(overrides: Partial<ProviderDraft> = {}): ProviderDraft {
     return {
         uid: 'uid-1', id: 7, name: '', display_name: undefined, kind: 'llm', interface: 'openai',
-        url: 'https://first.example.com/v1', api_key: '••••••••••',
+        url: 'https://first.example.org/v1', api_key: '••••••••••',
         models: [{ name: 'gpt-test', readonly: false, reasoning_effort: '', context_window: null, input_price: null, output_price: null, cache_read_price: null, cache_write_price: null, power_consumption_w: null, sampling: { temperature: null, top_p: null, top_k: null, min_p: null, frequency_penalty: null, presence_penalty: null, repetition_penalty: null, seed: null } }],
         concurrency: 3, max_requests_per_second: 2, stream_idle_seconds: 90,
         input_price: 1, output_price: 2, cache_read_price: 0, cache_write_price: 0,
@@ -68,8 +68,8 @@ describe('ProviderCard under the operator provider file', () => {
     it('still shows the provider it froze', async () => {
         const { container } = renderCard(draft(), true);
 
-        expect(container.querySelector('.provider-display-name')?.textContent).toContain('example.com');
-        expect(input(container, '#provider-url-0')?.value).toBe('https://first.example.com/v1');
+        expect(container.querySelector('.provider-display-name')?.textContent).toContain('example.org');
+        expect(input(container, '#provider-url-0')?.value).toBe('https://first.example.org/v1');
         // A model row opens: its prices and samplers are the provider's own figures, and reading them is
         // what the lock leaves as well.
         fireEvent.click(container.querySelector('.btn-expand-model')!);

@@ -187,13 +187,13 @@ describe('SandboxPanel network section', () => {
     it('names a resolved peer with the name the container resolved, keeping the address visible', () => {
         const { container } = renderPanel(netStats({
             flows: [
-                { state: 'established', local: '10.0.2.100:5000', remote: '104.20.23.154:80', host: 'example.com', rx_bytes: 2048, tx_bytes: 512 },
+                { state: 'established', local: '10.0.2.100:5000', remote: '104.20.23.154:80', host: 'example.org', rx_bytes: 2048, tx_bytes: 512 },
                 { state: 'established', local: '10.0.2.100:5001', remote: '203.0.113.9:443', rx_bytes: 0, tx_bytes: 0 },
             ],
             blocked: [{ dest: '198.51.100.9:443', host: 'blocked.example', ts: 1, count: 1 }],
         }));
         const peers = Array.from(container.querySelectorAll('.net-peer'));
-        expect(peers[0]?.textContent).toContain('example.com');
+        expect(peers[0]?.textContent).toContain('example.org');
         expect(peers[0]?.textContent).toContain('104.20.23.154:80'); // the address stays — the name is display, never identity
         expect(peers[1]?.textContent?.trim()).toBe('203.0.113.9:443'); // no name seen: the bare address, nothing guessed
         const blocked = container.querySelector('.net-blocked-flows tbody tr');

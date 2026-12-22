@@ -4,10 +4,26 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/fsnotify/fsnotify"
 )
+
+// newBranchWatcherOrSkip builds the watcher, skipping a host whose shared fs.inotify.max_user_instances
+// the concurrent run has exhausted — the prerequisite this package's watcher tests skip for. Any other
+// failure is a real one and fails the test.
+func newBranchWatcherOrSkip(t *testing.T, broadcast branchBroadcastFn) *BranchWatcher {
+	t.Helper()
+	bw, err := NewBranchWatcher(broadcast)
+	if err != nil {
+		if strings.Contains(err.Error(), "too many open files") {
+			t.Skipf("skip branch watcher test (inotify limit): %v", err)
+		}
+		t.Fatalf("NewBranchWatcher: %v", err)
+	}
+	return bw
+}
 
 // writeGitHEAD makes a directory look like a project checkout, with a branch to read.
 func writeGitHEAD(t *testing.T, projectPath, branch string) {
@@ -31,10 +47,7 @@ func TestBranchWatcherReWatchReleasesTheDirectoryItMovedAwayFrom(t *testing.T) {
 	writeGitHEAD(t, before, "main")
 	writeGitHEAD(t, after, "main")
 
-	bw, err := NewBranchWatcher(func(string, string) {})
-	if err != nil {
-		t.Fatalf("NewBranchWatcher: %v", err)
-	}
+	bw := newBranchWatcherOrSkip(t, func(string, string) {})
 	defer bw.Close()
 
 	if err := bw.Watch("p1", before); err != nil {
@@ -69,10 +82,7 @@ func TestBranchWatcherRoutesAnEventByDirectoryOwnership(t *testing.T) {
 
 	type change struct{ projectID, branch string }
 	seen := make(chan change, 4)
-	bw, err := NewBranchWatcher(func(projectID, branch string) { seen <- change{projectID, branch} })
-	if err != nil {
-		t.Fatalf("NewBranchWatcher: %v", err)
-	}
+	bw := newBranchWatcherOrSkip(t, func(projectID, branch string) { seen <- change{projectID, branch} })
 	defer bw.Close()
 
 	for _, p := range []struct{ id, path string }{{"one", one}, {"other", other}} {

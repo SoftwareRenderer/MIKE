@@ -210,7 +210,7 @@ describe('the sandbox draft', () => {
 
     describe('network allow-list', () => {
         it('writes the enforce switch only when the person moves it, never from the list alone', () => {
-            const row = storedRow({ sandbox_network_allowlist: ['example.com'] });
+            const row = storedRow({ sandbox_network_allowlist: ['example.org'] });
             const draft = draftOf(row);
 
             // A staged list without the switch is not a change, and neither is the stored switch.
@@ -236,7 +236,7 @@ describe('the sandbox draft', () => {
             draft.addNetworkRule();
             expect(draft.networkRuleError).toBe(t('sandbox.netRuleSpaces'));
 
-            draft.newNetworkRule = 'example.com:http';
+            draft.newNetworkRule = 'example.org:http';
             draft.addNetworkRule();
             expect(draft.networkRuleError).toBe(t('sandbox.netRulePort'));
 
@@ -247,28 +247,28 @@ describe('the sandbox draft', () => {
         });
 
         it('folds the typed case and refuses a second entry naming the same address', () => {
-            const draft = draftOf(storedRow({ sandbox_network_allowlist: ['Example.COM'] }));
+            const draft = draftOf(storedRow({ sandbox_network_allowlist: ['Example.ORG'] }));
 
-            draft.newNetworkRule = ' example.com ';
+            draft.newNetworkRule = ' example.org ';
             draft.addNetworkRule();
             expect(draft.networkRuleError).toBe(t('sandbox.netRuleDuplicate'));
-            expect(draft.networkAllowlist).toEqual(['Example.COM']);
+            expect(draft.networkAllowlist).toEqual(['Example.ORG']);
         });
 
         it('edits a row in place rather than appending a second one', () => {
-            const draft = draftOf(storedRow({ sandbox_network_allowlist: ['old.example.com'] }));
+            const draft = draftOf(storedRow({ sandbox_network_allowlist: ['old.example.org'] }));
 
             draft.editNetworkRule(0);
-            expect(draft.newNetworkRule).toBe('old.example.com');
-            draft.newNetworkRule = 'api.example.com:443';
+            expect(draft.newNetworkRule).toBe('old.example.org');
+            draft.newNetworkRule = 'api.example.org:443';
             draft.addNetworkRule();
 
-            expect(draft.networkAllowlist).toEqual(['api.example.com:443']);
+            expect(draft.networkAllowlist).toEqual(['api.example.org:443']);
             expect(draft.editingRuleIndex).toBeNull();
         });
 
         it('writes the list into the PUT only when it changed, and writes the cleared list when emptied', () => {
-            const row = storedRow({ sandbox_network_allowlist: ['example.com'] });
+            const row = storedRow({ sandbox_network_allowlist: ['example.org'] });
             const draft = draftOf(row);
 
             expect(projectChanges(row, draft.snapshot()).changes.sandbox_network_allowlist).toBeUndefined();
@@ -284,7 +284,7 @@ describe('the sandbox draft', () => {
         it('counts an unadded rule as a row a save would drop', () => {
             const draft = draftOf(storedRow({ sandbox_network_allowlist: [] }));
             expect(draft.hasPendingRow).toBe(false);
-            draft.newNetworkRule = 'example.com';
+            draft.newNetworkRule = 'example.org';
             expect(draft.hasPendingRow).toBe(true);
         });
     });
@@ -429,7 +429,7 @@ describe('the sandbox draft', () => {
                 forward_ports: [{ container_port: 8080, host_ip: '127.0.0.1' }],
                 sandbox_mounts: [{ host_path: '/host', container_path: '/mnt', mode: 'ro' }],
                 sandbox_envs: [{ key: 'A', value: '1' }],
-                sandbox_network_allowlist: ['example.com'],
+                sandbox_network_allowlist: ['example.org'],
                 sandbox_capabilities: ['CAP_NET_RAW'],
             }));
             // What a Save puts on the wire, read before the next edit of the same draft.
@@ -444,7 +444,7 @@ describe('the sandbox draft', () => {
             expect(sent.forwardPorts).toEqual([{ container_port: 8080, host_ip: '127.0.0.1' }]);
             expect(sent.mounts).toEqual([{ host_path: '/host', container_path: '/mnt', mode: 'ro' }]);
             expect(sent.envs).toEqual([{ key: 'A', value: '1' }]);
-            expect(sent.networkAllowlist).toEqual(['example.com']);
+            expect(sent.networkAllowlist).toEqual(['example.org']);
             expect(sent.capabilities).toEqual(['CAP_NET_RAW']);
         });
     });
