@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { apiPutConfig, apiGetConfig, waitForConfig, getProjectId, createTaskViaApi, openSettingsTab } from './helpers';
+import { apiPutConfig, apiGetConfig, waitForConfig, getProjectId, gotoProject, isolatedProject, createTaskViaApi, openSettingsTab } from './helpers';
 
 // Settings → Preferences, and the one Save flow every row on it shares: a control is moved, the form is
 // saved, the server holds the new value, and the app changes without a reload. Keyboard shortcuts are the
@@ -12,6 +12,10 @@ import { apiPutConfig, apiGetConfig, waitForConfig, getProjectId, createTaskViaA
 // is the binding's own life (default, rebind, reset, clear) and the fullscreen toggle.
 //
 // Runs in the `isolated` project: mutates server config via the UI Save flow.
+
+// The tasks created below go to `getProjectId`, which answers the worker's claimed project, so the file
+// claims one and lands on it; `goto('/')` alone would land on the first-created project instead.
+isolatedProject();
 
 // Rows in the Preferences tab (two shortcuts share class/aria names).
 const CREATE_ROW = '.shortcut-row[data-shortcut="create_task"]';
@@ -73,7 +77,7 @@ async function resetShortcuts(page: Page) {
 
 /** Navigate to the board and make sure at least one card shows a model badge. */
 async function ensureCardWithModelBadge(page: Page) {
-    await page.goto('/');
+    await gotoProject(page);
     await page.waitForSelector('.add-task-btn', { timeout: 10000 });
     if (await page.locator(MODEL_BADGE).first().isVisible().catch(() => false)) return;
     const projectId = await getProjectId(page);
@@ -85,7 +89,7 @@ async function ensureCardWithModelBadge(page: Page) {
 test.describe.serial('Keyboard shortcut preferences', () => {
     test.beforeEach(async ({ page }) => {
         await ensureSaveableConfig(page);
-        await page.goto('/');
+        await gotoProject(page);
         await page.waitForSelector(BOARD_BTN, { timeout: 10000 });
     });
 
@@ -456,7 +460,7 @@ test.describe.serial('Keyboard shortcut preferences', () => {
         // Carries over from the previous test: preference is on (badge hidden).
         const projectId = await getProjectId(page);
         await createTaskViaApi(page, projectId, `model-badge-restore-${Date.now()}`);
-        await page.goto('/');
+        await gotoProject(page);
         await page.waitForSelector('.card', { timeout: 10000 });
         await expect(page.locator(MODEL_BADGE)).toHaveCount(0);
 

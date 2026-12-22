@@ -236,7 +236,11 @@ test.describe.serial('Binary preview (a file the core knows nothing about)', () 
 
         const token = await mountToken(page);
         expect(token, 'the mounted frame carries a per-mount channel token').toHaveLength(32);
-        const log = await frameLog(await mountedFrame(page, token));
+        const frame = await mountedFrame(page, token);
+        // The frame appends these lines only after the `fs.getBytes` round-trip answers, and the read below
+        // is a single snapshot: wait for the line the round-trip writes last, then read the whole log once.
+        await expect(frame.locator('#log')).toContainText('BYTES n=', { timeout: 15000 });
+        const log = await frameLog(frame);
 
         // The mount, not the frame, named the file.
         expect(log).toContain('ARMED');

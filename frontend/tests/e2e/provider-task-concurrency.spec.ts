@@ -2,6 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   getProjectId,
   createTaskViaApi,
+  gotoProject,
+  isolatedProject,
   navigateToTask,
   getTaskData,
   apiGetConfig,
@@ -29,6 +31,10 @@ import {
 // fast follow-up response ends the turn). The follow-up message uses a plain
 // prompt → fast text response. Prompts are 6+ words so title generation runs
 // (≤5-word first lines are used as titles verbatim, skipping the LLM call).
+
+// The tasks below go to `getProjectId`, which answers the worker's claimed project, so the file claims
+// one and lands on it; `goto('/')` alone would land on the first-created project and no card would show.
+isolatedProject();
 
 /** Set the mock provider's concurrency and wait for it to persist. */
 async function setMockConcurrency(page: Page, concurrency: number) {
@@ -130,7 +136,7 @@ test.describe.serial('Provider Task Concurrency', () => {
 
   test.beforeEach(async ({ page }) => {
     await setMockConcurrency(page, 1);
-    await page.goto('/');
+    await gotoProject(page);
     await page.waitForSelector('.project-item', { timeout: 10000 });
     projectId = await getProjectId(page);
   });

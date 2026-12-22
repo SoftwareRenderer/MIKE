@@ -1,5 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
-import { apiPutConfig, apiGetConfig, waitForConfig, createTaskViaApi, enText, navigateToTask, waitForChatForm, getTaskData, waitForSendButton, openSettingsTab } from './helpers';
+import { apiPutConfig, apiGetConfig, waitForConfig, createTaskViaApi, enText, gotoProject, isolatedProject, getProjectId, navigateToTask, waitForChatForm, getTaskData, waitForSendButton, openSettingsTab } from './helpers';
+
+// The chat-form tasks below are created on `getProjectId`'s project and opened by `navigateToTask`,
+// which names the worker's claimed project, so the file claims one and lands on it.
+isolatedProject();
 
 /** The reasoning field's own value for no override — the string the form submits, not the label the
  *  catalog gives that choice. */
@@ -67,15 +71,12 @@ test.describe.serial('Model switcher in task view', () => {
         await waitForConfig(page, c =>
             c.providers && c.providers.length >= 2 && c.worker_provider === idByName['provider-a']
         );
-        await page.goto('/');
+        await gotoProject(page);
         await page.waitForSelector('.card', { timeout: 10000 });
     });
 
     test('should update task model when switching provider in chat form', async ({ page }) => {
-        const taskId = await createTaskViaApi(page, await page.evaluate(async () => {
-            const res = await fetch('/api/projects');
-            return (await res.json())[0]?.id;
-        }), `model-switch-test-${Date.now()}`);
+        const taskId = await createTaskViaApi(page, await getProjectId(page), `model-switch-test-${Date.now()}`);
         await navigateToTask(page, taskId);
         await waitForChatForm(page);
 
@@ -108,10 +109,7 @@ test.describe.serial('Model switcher in task view', () => {
     });
 
     test('should update task model when switching model in chat form', async ({ page }) => {
-        const taskId = await createTaskViaApi(page, await page.evaluate(async () => {
-            const res = await fetch('/api/projects');
-            return (await res.json())[0]?.id;
-        }), `model-switch-test-${Date.now()}`);
+        const taskId = await createTaskViaApi(page, await getProjectId(page), `model-switch-test-${Date.now()}`);
         await navigateToTask(page, taskId);
         await waitForChatForm(page);
 
@@ -159,7 +157,7 @@ test.describe.serial('Settings Model Delete', () => {
     await waitForConfig(page, c =>
       c.providers && c.providers.length === 1 && c.providers[0].name === 'delete-test' && c.worker_provider === idByName['delete-test']
     );
-    await page.goto('/');
+    await gotoProject(page);
     await page.waitForSelector('.card', { timeout: 10000 });
   });
 
@@ -246,7 +244,7 @@ test.describe.serial('Reasoning effort setting', () => {
         await waitForConfig(page, c =>
             c.providers && c.providers.length >= 1 && c.worker_provider === idByName['test-localhost-9999']
         );
-        await page.goto('/');
+        await gotoProject(page);
         await page.waitForSelector('.card', { timeout: 10000 });
     });
 
@@ -439,7 +437,7 @@ test.describe.serial('Primary Providers', () => {
         await waitForConfig(page, c =>
             c.providers && c.providers.length >= 2 && c.worker_provider === workerProviderId
         );
-        await page.goto('/');
+        await gotoProject(page);
         await page.waitForSelector('.card', { timeout: 10000 });
     });
 
@@ -533,7 +531,7 @@ test.describe.serial('Provider max requests per second', () => {
         await expect(page.locator('.modal')).not.toBeVisible({ timeout: 2000 }).catch(() => {});
 
         await seedProviderConfig(page, 5);
-        await page.goto('/');
+        await gotoProject(page);
         await page.waitForSelector('.card', { timeout: 10000 });
     });
 
@@ -609,7 +607,7 @@ test.describe.serial('Test connection with empty model list', () => {
         await waitForConfig(page, c =>
             c.providers && c.providers.length === 1 && c.worker_provider === idByName['auto-fetch']
         );
-        await page.goto('/');
+        await gotoProject(page);
         await page.waitForSelector('.card', { timeout: 10000 });
     });
 
@@ -663,7 +661,7 @@ test.describe.serial('Test connection with empty model list', () => {
             utility_provider: id, utility_model: 'model-x',
         });
         await waitForConfig(page, c => c.providers && c.worker_provider === id);
-        await page.goto('/');
+        await gotoProject(page);
         await page.waitForSelector('.card', { timeout: 10000 });
 
         const requestOrder: string[] = [];

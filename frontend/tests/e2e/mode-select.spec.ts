@@ -1,5 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
-import { getProjectId } from './helpers';
+import { getProjectId, gotoProject, isolatedProject } from './helpers';
+
+// The file owns its project because the read-back is `getProjectId`, which answers the worker's claimed
+// project: an earlier serial lane file claims it, while `/` would open the first-created fixture one.
+isolatedProject();
 
 /** Dismiss the Create Task modal. Named by its label: the shared button family carries no class a
  *  restyle has to keep, so a styling class here is a locator that breaks on a rename. */
@@ -14,7 +18,7 @@ const dismissTaskModal = (page: Page) =>
 
 test.describe.serial('Create Task mode select', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/');
+    await gotoProject(page);
     await page.waitForSelector('.card', { timeout: 10000 });
   });
 

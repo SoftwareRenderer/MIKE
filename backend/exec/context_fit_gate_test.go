@@ -174,7 +174,11 @@ func TestFitRequestTrimsADenseResultThatOnlyItsBytesPrice(t *testing.T) {
 
 func TestFitRequestSummarizesWhenTheConversationIsTheCause(t *testing.T) {
 	chdirRepoRoot(t)
-	te, setup, lc := gateSetup(t, 1000, "SUMMARY-GATE")
+	// A summarization cannot shrink the rendered system prompt or the tail reproduction, whose caps are
+	// constants, so the window must leave room for both or the fit assertion measures those instead of
+	// the gate. This one still forces the conversation itself to be the cause.
+	const window = 2048
+	te, setup, lc := gateSetup(t, window, "SUMMARY-GATE")
 	lc.messages = append([]types.ChatMessage{
 		{Role: "system", Content: "the prompt"},
 		{Role: "user", Content: filler(3000, "aa")},
@@ -188,10 +192,9 @@ func TestFitRequestSummarizesWhenTheConversationIsTheCause(t *testing.T) {
 	if got := summarizationRows(t, te, setup.task.ID, "thread-1"); got != 1 {
 		t.Errorf("%d summarization rows, want 1", got)
 	}
-	if over := estimatePromptTokens(sent) - promptBudget(1000, defaultSummarizeThreshold); over > 0 {
+	if over := estimatePromptTokens(sent) - promptBudget(window, defaultSummarizeThreshold); over > 0 {
 		t.Errorf("the request sent is %d tokens over budget", over)
 	}
-	t.Logf("SENT0: %q", sent[0].Content)
 }
 
 // TestFitRequestTrimsWhatTheProviderPricedOverBudget trims the conversation the provider counted larger
