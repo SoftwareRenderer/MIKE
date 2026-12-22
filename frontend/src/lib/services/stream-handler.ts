@@ -40,12 +40,13 @@ function moveCheckpointKey(s: typeof StreamState.prototype.state, from: string, 
 }
 
 /**
- * adoptRowId gives a streaming entry the id of the row it streamed. `complete` names the run's last
- * row; the count frame that closes a collapsed call names that call's, which is what makes every
- * earlier call of a multi-call run openable. A duplicate the read already drew is redundant, so it
- * goes, and its checkpoint key goes with it.
+ * adoptRowId gives a streaming entry the id of the row it streamed, and that row's instant. `complete`
+ * names the run's last row; the count frame that closes a collapsed call names that call's, which is what
+ * makes every earlier call of a multi-call run openable. A duplicate the read already drew is redundant,
+ * so it goes, and its checkpoint key goes with it.
  */
-function adoptRowId(s: typeof StreamState.prototype.state, entry: ChatEntry, rowId: string) {
+function adoptRowId(s: typeof StreamState.prototype.state, entry: ChatEntry, rowId: string, createdAt?: string) {
+    if (createdAt) entry.createdAt = createdAt;
     const from = entry.id;
     if (from === rowId) return;
     if (s.entries.some(e => e.id === rowId)) {
@@ -145,7 +146,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
         if (active) return active;
         const entry: ChatEntry = {
             id: genId(), role: 'system', content: title, isStreaming: false,
-            createdAt: new Date().toISOString(),
+            // The box has no row, so it prints no time; `openedAt` only places it among the stored rows.
+            openedAt: Date.now(),
             buildLog: { title, lines: [] },
         };
         s.entries = [...s.entries, entry];
@@ -194,7 +196,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 stream.clearAwaiting();
                 markStreaming();
                 if (!s.currentAssistantId) s.streamTokenCount = 0;
-                const data = event.data as { chars?: number; message_id?: string };
+                const data = event.data as { chars?: number; message_id?: string; created_at?: string };
                 const chars = Math.max(0, data.chars || 0);
                 const entry = ensureAssistantEntry();
                 const prev = entry.reasoningPending?.chars ?? 0;
@@ -211,7 +213,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     // `complete` renames to the run's last row.
                     entry.reasoningPending = undefined;
                     entry.reasoningRowId = data.message_id;
-                    adoptRowId(s, entry, data.message_id);
+                    adoptRowId(s, entry, data.message_id, data.created_at);
                 } else {
                     entry.reasoningPending = { chars: total };
                 }
@@ -359,24 +361,24 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'user_message': {
-                const data = event.data as { id?: string; role: string; content: string; thread_id?: string; severity?: string; attachments?: Array<{ mimeType: string; data: string }> };
+                const data = event.data as { id?: string; role: string; content: string; thread_id?: string; severity?: string; created_at?: string; attachments?: Array<{ mimeType: string; data: string }> };
                 // Echo handling lives in the component's lastSentMessage check.
                 if (data.id && s.entries.some(e => e.id === data.id)) break;
                 stream.closeCurrentAssistant();
                 // A new prompt starts the conversation afresh: no earlier turn's entry may be the one
                 // this run's `complete` names.
                 s.lastClosedAssistantId = null;
-                s.entries = [...s.entries, { id: data.id || genId(), role: data.role, severity: data.severity, content: data.content, threadId: data.thread_id, isStreaming: false, createdAt: new Date().toISOString() }];
+                s.entries = [...s.entries, { id: data.id || genId(), role: data.role, severity: data.severity, content: data.content, threadId: data.thread_id, isStreaming: false, createdAt: data.created_at }];
                 break;
             }
             case 'complete': {
                 markNotStreaming();
                 s.awaitingResponse = false;
                 stream.clearRetry();
-                const data = event.data as { state: string; model_name: string; prompt_tokens: number; predicted_tokens: number; assistant_message_id?: string };
+                const data = event.data as { state: string; model_name: string; prompt_tokens: number; predicted_tokens: number; assistant_message_id?: string; created_at?: string };
                 if (data.assistant_message_id) {
                     const entry = unnamedStreamingEntry(s);
-                    if (entry) adoptRowId(s, entry, data.assistant_message_id);
+                    if (entry) adoptRowId(s, entry, data.assistant_message_id, data.created_at);
                 }
                 stream.closeCurrentAssistant();
                 for (const e of s.entries) {
@@ -411,7 +413,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     const buildEntry = s.entries.find(e => e.buildLog && !e.buildLog.done);
                     if (buildEntry && buildEntry.buildLog) buildEntry.buildLog.done = true;
                 }
-                const entry: ChatEntry = { id: data.message_id || genId(), role: 'error', content: message, isStreaming: false, error: { code, message }, createdAt: new Date().toISOString() };
+                const entry: ChatEntry = { id: data.message_id || genId(), role: 'error', content: message, isStreaming: false, error: { code, message }, createdAt: data.created_at };
                 s.entries = [...s.entries, entry];
                 break;
             }
@@ -425,7 +427,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 } else if (data.state === 'building_image') {
                     ensureBuildLogEntry(t('chat.stream.buildingImage'));
                 } else if (data.state === 'starting_container') {
-                    s.entries = [...s.entries, { id: genId(), role: 'system', content: t('chat.stream.startingContainer'), isStreaming: false, createdAt: new Date().toISOString() }];
+                    s.entries = [...s.entries, { id: genId(), role: 'system', content: t('chat.stream.startingContainer'), isStreaming: false }];
                 } else if (data.state === 'running') {
                     stream.announceRun();
                     const wasInFlight = s.currentAssistantId !== null || s.activeToolCalls.size > 0;
@@ -486,7 +488,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'hint': {
-                const data = event.data as { id?: string; role: string; content: string; kind?: string; severity?: string; error?: string; created_at: string };
+                const data = event.data as { id?: string; role: string; content: string; kind?: string; severity?: string; error?: string; created_at?: string };
                 if (data.content) {
                     if (data.id && s.entries.some(e => e.id === data.id)) break;
                     if (data.kind === 'retry') {
@@ -503,7 +505,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     }
                     // The backend row id is kept so loadHistory() dedupes against the stored row. Without
                     // `severity` and `kind` a live note is drawn differently from the reloaded row.
-                    s.entries = [...s.entries, { id: data.id || genId(), role: data.role, content: data.content, kind: data.kind, severity: data.severity, isStreaming: false, createdAt: data.created_at || new Date().toISOString() }];
+                    s.entries = [...s.entries, { id: data.id || genId(), role: data.role, content: data.content, kind: data.kind, severity: data.severity, isStreaming: false, createdAt: data.created_at }];
                 }
                 break;
             }
@@ -582,7 +584,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     content: data.text || '',
                     severity: data.severity || '',
                     isStreaming: false,
-                    createdAt: data.created_at || new Date().toISOString(),
+                    createdAt: data.created_at,
                 };
                 // Inserted before a queued message, because the server writes that row after the note's
                 // row and the queued send must stay last. A summarization lands by the same rule. A cut
@@ -604,7 +606,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 }
                 const summaryEntry = {
                     id: data.id || genId(), role: 'summarization' as const, content: data.summary || t('chat.stream.summarized'),
-                    isStreaming: false, createdAt: data.created_at || new Date().toISOString(),
+                    isStreaming: false, createdAt: data.created_at,
                     stats: data.model_name ? { model_name: data.model_name, prompt_tokens: data.prompt_tokens ?? 0, predicted_tokens: data.predicted_tokens ?? 0 } : undefined,
                 };
                 // A send made during the summarization is queued; the divider goes above it.
@@ -623,7 +625,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'merge_resolution': {
-                const data = event.data as { id: string; conflicted_files?: string[]; summary?: string; content: string; created_at: string; label?: string; is_error?: boolean };
+                const data = event.data as { id: string; conflicted_files?: string[]; summary?: string; content: string; created_at?: string; label?: string; is_error?: boolean };
                 // The history read a merge triggers can answer after this frame, so the row may already
                 // be drawn. A second entry with the row's id is a duplicate `each` key, not a second
                 // resolution.
@@ -631,7 +633,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 const content = data.content || t('chat.merge.merged');
                 // `includes('conflict')` reads the server's row text, so it stays English.
                 const label = data.label || (content.includes('conflict') ? t('chat.merge.conflictsResolved') : t('chat.merge.merged'));
-                s.entries = [...s.entries, { id: data.id || genId(), role: 'merge_resolution', content, mergeLabel: label, isError: data.is_error || false, isStreaming: false, createdAt: data.created_at || new Date().toISOString() }];
+                s.entries = [...s.entries, { id: data.id || genId(), role: 'merge_resolution', content, mergeLabel: label, isError: data.is_error || false, isStreaming: false, createdAt: data.created_at }];
                 break;
             }
             case 'git_checkpoint_pending': {

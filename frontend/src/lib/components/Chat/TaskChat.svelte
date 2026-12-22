@@ -408,7 +408,7 @@
      * here, otherwise a re-derive of the queue draws them again. */
     const dismissedNotices = new Set<string>();
 
-    /** appendErrorEntry adds an entry this screen shows and never persists. */
+    /** appendErrorEntry adds an entry this screen shows and never persists, so it is drawn with no instant. */
     function appendErrorEntry(code: string, message: string) {
         stream.state.entries = [...stream.state.entries, {
             id: genId(),
@@ -416,7 +416,6 @@
             content: message,
             isStreaming: false,
             error: { code, message },
-            createdAt: new Date().toISOString(),
             local: true,
         }];
     }
@@ -468,7 +467,7 @@
      * handler. */
     function handleEvent(event: StreamEvent) {
         if (event.type === 'user_message') {
-            const data = event.data as { id?: string; role: string; content: string; thread_id?: string; attachments?: Array<{ mimeType: string; data: string }> };
+            const data = event.data as { id?: string; role: string; content: string; thread_id?: string; created_at?: string; attachments?: Array<{ mimeType: string; data: string }> };
             if (lastSentMessage === data.content) {
                 const entryId = lastSentEntryId;
                 // Read the id before clearing it, so a second echo of one send renames nothing twice.
@@ -477,6 +476,9 @@
                 const entry = takeEchoMatch(stream.state.entries, { entryId, content: data.content });
                 if (entry && data.id) {
                     entry.id = data.id;
+                    // The echo says when the server stored the row, which is the instant the screen
+                    // prints; the optimistic row carried none.
+                    if (data.created_at) entry.createdAt = data.created_at;
                     if (data.thread_id) entry.threadId = data.thread_id;
                     if (data.attachments) entry.attachments = data.attachments;
                 }
@@ -966,7 +968,7 @@
             const entryId = genId();
             const isOfflineNow = getOfflineStatus();
             const isQueuedForSummarize = isSummarizing;
-            stream.state.entries = [...stream.state.entries, { id: entryId, role: 'user', content: msg, attachments: attachments || undefined, threadId: activeThreadId, isStreaming: false, createdAt: new Date().toISOString(), queued: isOfflineNow || isQueuedForSummarize }];
+            stream.state.entries = [...stream.state.entries, { id: entryId, role: 'user', content: msg, attachments: attachments || undefined, threadId: activeThreadId, isStreaming: false, queued: isOfflineNow || isQueuedForSummarize }];
             scroll(true);
             // A send queued for summarization shows no awaiting spinner: the executor has not started, and it
             // processes this message after the summary lands.

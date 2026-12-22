@@ -100,8 +100,8 @@ func (te *TaskExecutor) sendRetryHint(projectID, taskID string, task *types.Task
 	retryMsg := "Connection interrupted, retrying the request."
 	logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("LLM call interrupted: %v", streamErr)
 	note := systemNote{kind: retryNoteKind, content: retryMsg}
-	id := note.record(te.store, taskID, task.CurrentThreadID)
-	note.show(te.appStreamMgr, projectID, taskID, id, map[string]any{"error": streamErr.Error()})
+	row := note.record(te.store, taskID, task.CurrentThreadID)
+	note.show(te.appStreamMgr, projectID, taskID, row, map[string]any{"error": streamErr.Error()})
 }
 
 // jitter returns a random duration between 250ms and 500ms, inclusive.
@@ -432,20 +432,20 @@ func (te *TaskExecutor) rowsDurable(projectID, taskID string) {
 // left no closer reads to a view arriving later as reasoning still arriving. Whether the reader was shown the
 // text decides nothing: the count went out either way. `complete` names only the run's last row, so the row id
 // is also what keeps an earlier call of a multi-call turn openable before the thread is read again.
-func closingReasoningFrame(msgID, reasoning string, collapsed bool) (types.StreamEvent, bool) {
+func closingReasoningFrame(row storedRow, reasoning string, collapsed bool) (types.StreamEvent, bool) {
 	// A call that reasoned nothing announced no count, so there is nothing to close.
 	if !collapsed || reasoning == "" {
 		return types.StreamEvent{}, false
 	}
 	return types.StreamEvent{Type: types.WSTypeReasoningProgress, Data: map[string]any{
-		"chars": len(reasoning), "message_id": msgID,
+		"chars": len(reasoning), "message_id": row.id, "created_at": frameInstant(row.at),
 	}}, true
 }
 
 // announceClosingReasoning asks where the row is written, so the closer is dated after the rows it belongs to
 // are durable and survives the trim they trigger.
-func (te *TaskExecutor) announceClosingReasoning(projectID, taskID, msgID, reasoning string, collapsed bool) {
-	frame, ok := closingReasoningFrame(msgID, reasoning, collapsed)
+func (te *TaskExecutor) announceClosingReasoning(projectID, taskID string, row storedRow, reasoning string, collapsed bool) {
+	frame, ok := closingReasoningFrame(row, reasoning, collapsed)
 	if !ok {
 		return
 	}
@@ -677,6 +677,7 @@ func (te *TaskExecutor) persistAndSendError(taskID, message, code string) string
 	}
 	te.appStreamMgr.SendTaskEvent(task.ProjectID, taskID, types.StreamEvent{Type: types.WSTypeError, Data: map[string]string{
 		"message": message, "code": code, "message_id": errMsg.ID,
+		"created_at": frameInstant(errMsg.CreatedAt),
 	}})
 	return task.ProjectID
 }
@@ -774,16 +775,39 @@ func (te *TaskExecutor) fail(task *types.Task, projectID, output, userMessage, c
 }
 
 // turnStatsFrame builds the WSTypeComplete payload a turn ends with. The frame is a flat map of these keys
-// (docs/api-contract.md); extra carries any sentence an outcome adds. It carries no timing: the row shows
-// none, and the stored message keeps it.
-func turnStatsFrame(state any, msgID string, promptTokens, predictedTokens, cacheTokens int, model string, extra map[string]any) map[string]any {
+// (docs/api-contract.md); extra carries any sentence an outcome adds. It carries the named row's instant and
+// no other timing: the row shows none, and the stored message keeps the call's own.
+func turnStatsFrame(state any, row storedRow, promptTokens, predictedTokens, cacheTokens int, model string, extra map[string]any) map[string]any {
 	frame := map[string]any{
-		"state": state, "assistant_message_id": msgID,
+		"state": state, "assistant_message_id": row.id,
 		"prompt_tokens": promptTokens, "predicted_tokens": predictedTokens,
 		"cache_tokens": cacheTokens, "model_name": model,
 	}
+	// A completion naming no row carries no key at all, so the client prints no time rather than a wrong one.
+	if row.id != "" {
+		frame["created_at"] = frameInstant(row.at)
+	}
 	maps.Copy(frame, extra)
 	return frame
+}
+
+// storedRow is a message row this run wrote: its id and the instant it was stored at. The two travel
+// together because every frame that names the row names it at that instant. Reading the clock again at
+// the frame gives one message two timestamps, and a transcript drawn from both dates an answer before
+// the question that asked for it.
+type storedRow struct {
+	id string
+	at time.Time
+}
+
+// frameInstant renders a stored row's instant for the frame that names it — the text the client prints
+// until the row itself is read back. A row that reads back undated answers "", because the client prints
+// nothing where it has no instant.
+func frameInstant(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 func computeStats(usage *types.ChatUsage) (promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs int) {

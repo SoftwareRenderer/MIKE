@@ -22,18 +22,17 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 	// The assistant row goes in before any call runs, so the DB order matches what the model emitted.
 	promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs := computeStats(lc.usage)
 	logStatsSpeed(setup.task.ID, activeModel, promptTokens-cacheTokens, predictedTokens, promptMs, predictedMs)
-	assistantCreatedAt := time.Now().UTC()
-	assistantMsgID := uuid.New().String()
+	row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
 	if err := te.store.CreateTaskMessage(&types.TaskMessage{
-		ID: assistantMsgID, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID, Role: "assistant",
+		ID: row.id, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID, Role: "assistant",
 		Content: assistantText, ReasoningContent: lc.reasoningContent.String(),
 		ModelName: activeModel, ProviderName: lc.providerName,
 		PromptTokens: promptTokens, PredictedTokens: predictedTokens, CacheTokens: cacheTokens,
 		PromptMs: promptMs, PredictedMs: predictedMs,
-		Duration: time.Since(lc.callStartTime).Milliseconds(), CreatedAt: assistantCreatedAt,
+		Duration: time.Since(lc.callStartTime).Milliseconds(), CreatedAt: row.at,
 	}); err == nil {
 		te.rowsDurable(setup.projectID, setup.task.ID)
-		te.announceClosingReasoning(setup.projectID, setup.task.ID, assistantMsgID, lc.reasoningContent.String(), lc.collapsedReasoning)
+		te.announceClosingReasoning(setup.projectID, setup.task.ID, row, lc.reasoningContent.String(), lc.collapsedReasoning)
 	}
 
 	// What cancelling this kills, and what it must never reach, is in toolCallContext.
@@ -43,7 +42,7 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 	interrupted := func() bool { return toolCtx.Err() != nil && setup.ctx.Err() == nil }
 
 	// Every call gets an answer, including the ones this never runs.
-	toolResults, turnFailures, hadGitCmd, hadRequestReview := te.runTurnToolCalls(setup, lc, toolCtx, interrupted, assistantMsgID)
+	toolResults, turnFailures, hadGitCmd, hadRequestReview := te.runTurnToolCalls(setup, lc, toolCtx, interrupted, row.id)
 
 	if interrupted() {
 		// Nothing this turn started gets settled: no failure counted, no question awaited, no
@@ -56,14 +55,14 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 
 	// ask_question: an auto-started task's questions are answered from the parent's context and the run
 	// continues; any other question stops and waits for the person.
-	if te.settleAskQuestion(setup, lc, toolResults, turnFailures, hadRequestReview) {
+	if te.settleAskQuestion(setup, lc, row, toolResults, turnFailures, hadRequestReview) {
 		return turnStop
 	}
 
 	// request_review handles task completion (commit and merge). It runs after auto-answer, so an
 	// ask_question in the same turn is answered before the task completes.
 	if hadRequestReview {
-		return te.settleReviewTurn(setup, lc, assistantMsgID, activeModel, hadGitCmd)
+		return te.settleReviewTurn(setup, lc, row, activeModel, hadGitCmd)
 	}
 
 	// The failure tracker counts identical failures across whole turns; this is the turn-level score.
@@ -108,7 +107,7 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 	lc.resetTurnOutput()
 
 	// Auto-commit file changes as a checkpoint.
-	te.createCheckpoint(setup.ctx, setup.projectID, setup.task.ID, assistantMsgID)
+	te.createCheckpoint(setup.ctx, setup.projectID, setup.task.ID, row.id)
 
 	te.summarize.maybeAutoSummarize(setup, lc, activeModel, nextCallProceeds)
 
@@ -284,7 +283,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 // context; any other question hands the task back to the person, which also clears an armed
 // commit-and-done click — the merge-conflict prompt invites exactly that question. A question beside
 // a request_review is answered first and does not stop the run, because the review still has to run.
-func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext, toolResults []toolResult, turnFailures []turnResult, hadRequestReview bool) bool {
+func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext, row storedRow, toolResults []toolResult, turnFailures []turnResult, hadRequestReview bool) bool {
 	askResults := askQuestionResults(lc.pendingToolCalls, toolResults)
 	autoAnswered := false
 	if len(askResults) > 0 {
@@ -360,9 +359,11 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 			te.persistTask(setup)
 			te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: map[string]any{
-				"state":    "idle",
-				"question": tr.output,
-				"summary":  "Agent has a question",
+				"state":                "idle",
+				"question":             tr.output,
+				"summary":              "Agent has a question",
+				"assistant_message_id": row.id,
+				"created_at":           frameInstant(row.at),
 			}})
 			logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Infof("stopping executor, awaiting user answer")
 			// Deliver anything the environment said this turn before idling: the answer arrives on a later
@@ -385,7 +386,7 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 //
 // The turn's usage is what the stream reported, and nothing writes it once the stream has ended, so these are
 // the numbers the assistant row was stored with.
-func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, assistantMsgID, activeModel string, hadGitCmd bool) turnOutcome {
+func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, row storedRow, activeModel string, hadGitCmd bool) turnOutcome {
 	promptTokens, predictedTokens, cacheTokens, _, _ := computeStats(lc.usage)
 	if setup.task.AutoCommit {
 		if setup.task.HasMergeConflict {
@@ -412,7 +413,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 			}
 			te.persistTask(setup)
 			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: turnStatsFrame(
-				setup.task.ExecutionState, assistantMsgID, promptTokens, predictedTokens, cacheTokens,
+				setup.task.ExecutionState, row, promptTokens, predictedTokens, cacheTokens,
 				activeModel, nil)})
 			te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 			if setup.task.ParentTaskID != "" {
@@ -482,7 +483,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 	}
 	te.persistTask(setup)
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: turnStatsFrame(
-		setup.task.ExecutionState, assistantMsgID, promptTokens, predictedTokens, cacheTokens,
+		setup.task.ExecutionState, row, promptTokens, predictedTokens, cacheTokens,
 		activeModel, nil)})
 	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
 	if hadGitCmd {
@@ -539,16 +540,16 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 	promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs := computeStats(lc.usage)
 	logStatsSpeed(setup.task.ID, activeModel, promptTokens-cacheTokens, predictedTokens, promptMs, predictedMs)
 	duration := time.Since(lc.callStartTime).Milliseconds()
-	assistantMsgID := uuid.New().String()
+	row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
 	te.store.CreateTaskMessage(&types.TaskMessage{
-		ID: assistantMsgID, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID, Role: "assistant",
+		ID: row.id, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID, Role: "assistant",
 		Content: assistantText, ReasoningContent: lc.reasoningContent.String(),
 		ModelName: activeModel, ProviderName: lc.providerName,
 		PromptTokens: promptTokens, PredictedTokens: predictedTokens, CacheTokens: cacheTokens,
 		PromptMs: promptMs, PredictedMs: predictedMs,
-		Duration: duration, CreatedAt: time.Now().UTC(),
+		Duration: duration, CreatedAt: row.at,
 	})
-	te.announceClosingReasoning(setup.projectID, setup.task.ID, assistantMsgID, lc.reasoningContent.String(), lc.collapsedReasoning)
+	te.announceClosingReasoning(setup.projectID, setup.task.ID, row, lc.reasoningContent.String(), lc.collapsedReasoning)
 	lc.assistantContent.Reset()
 	lc.reasoningContent.Reset()
 
@@ -579,7 +580,7 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 	// is still generating while the summary is produced.
 	te.finishIdleTask(setup)
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: turnStatsFrame(
-		"idle", assistantMsgID, promptTokens, predictedTokens, cacheTokens,
+		"idle", row, promptTokens, predictedTokens, cacheTokens,
 		activeModel, map[string]any{"summary": "Agent finished responding"})})
 
 	// Auto-summarize runs right after the message completes, without waiting for the task transition. The
@@ -636,16 +637,16 @@ func (te *TaskExecutor) finalizeReasoningTurn(setup *taskExecSetup, lc *loopCont
 	// Persist the reasoning-only assistant message
 	promptTokens, predictedTokens, cacheTokens, promptMs, predictedMs := computeStats(lc.usage)
 	logStatsSpeed(setup.task.ID, activeModel, promptTokens-cacheTokens, predictedTokens, promptMs, predictedMs)
-	assistantMsgID := uuid.New().String()
+	row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
 	te.store.CreateTaskMessage(&types.TaskMessage{
-		ID: assistantMsgID, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID, Role: "assistant",
+		ID: row.id, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID, Role: "assistant",
 		Content: "", ReasoningContent: reasoningText,
 		ModelName: activeModel, ProviderName: lc.providerName,
 		PromptTokens: promptTokens, PredictedTokens: predictedTokens, CacheTokens: cacheTokens,
 		PromptMs: promptMs, PredictedMs: predictedMs,
-		Duration: time.Since(lc.callStartTime).Milliseconds(), CreatedAt: time.Now().UTC(),
+		Duration: time.Since(lc.callStartTime).Milliseconds(), CreatedAt: row.at,
 	})
-	te.announceClosingReasoning(setup.projectID, setup.task.ID, assistantMsgID, reasoningText, lc.collapsedReasoning)
+	te.announceClosingReasoning(setup.projectID, setup.task.ID, row, reasoningText, lc.collapsedReasoning)
 
 	// The reasoning joins the conversation history as ReasoningContent, so toAPIMessage sends it as
 	// reasoning_content and the model sees its own thinking.

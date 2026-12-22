@@ -678,6 +678,11 @@ describe('applyMessageEdit', () => {
         expect(after.id).toBe(before.id);
         expect(after.threadId).toBe('th-1');
     });
+
+    it('keeps the instant the row was stored at', () => {
+        const before = { ...entry('user', 'question'), createdAt: '2026-09-10T10:00:00Z' };
+        expect(applyMessageEdit(before, 'the edited question').createdAt).toBe('2026-09-10T10:00:00Z');
+    });
 });
 
 describe('messageEditIsDirty', () => {
@@ -833,6 +838,8 @@ describe('a send that failed for good', () => {
         const notice = after[after.length - 1]!;
         expect([notice.role, notice.error?.code, notice.local]).toEqual(['error', 'send_failed', true]);
         expect(notice.content).toBe(copy.failed);
+        // A notice this browser wrote has no row to date it.
+        expect(notice.createdAt).toBeUndefined();
     });
 });
 

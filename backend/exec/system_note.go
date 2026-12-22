@@ -34,44 +34,46 @@ type systemNote struct {
 	content  string
 }
 
-// record returns the row id, or "" when the write failed. An empty thread is still where a task that has
-// no thread shows its messages from, so a note can be written without one.
-func (n systemNote) record(s *store.Store, taskID, threadID string) string {
-	id := uuid.New().String()
+// record returns the row the note was stored as, or the zero storedRow when the write failed. An empty
+// thread is still where a task that has no thread shows its messages from, so a note can be written
+// without one.
+func (n systemNote) record(s *store.Store, taskID, threadID string) storedRow {
+	row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
 	if err := s.CreateTaskMessage(&types.TaskMessage{
-		ID:        id,
+		ID:        row.id,
 		TaskID:    taskID,
 		ThreadID:  threadID,
 		Role:      "system",
 		Severity:  n.severity,
 		Content:   n.content,
 		Kind:      n.kind,
-		CreatedAt: time.Now().UTC(),
+		CreatedAt: row.at,
 	}); err != nil {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("system note not stored (kind=%q): %v", n.kind, err)
-		return ""
+		return storedRow{}
 	}
-	return id
+	return row
 }
 
 // recordOnThread declines a note with no thread to carry it.
-func (n systemNote) recordOnThread(s *store.Store, taskID, threadID string) string {
+func (n systemNote) recordOnThread(s *store.Store, taskID, threadID string) storedRow {
 	if threadID == "" {
-		return ""
+		return storedRow{}
 	}
 	return n.record(s, taskID, threadID)
 }
 
 // show sends the note to the task's clients, with `extra` merged into the flat frame. A caller holding no
-// row id still sends: a client acting on the signal must not be left holding a dead stream.
-func (n systemNote) show(asm *stream.AppStreamManager, projectID, taskID, msgID string, extra map[string]any) {
+// row still sends: a client acting on the signal must not be left holding a dead stream. A note with no
+// row carries neither id nor instant — no row exists for either to describe.
+func (n systemNote) show(asm *stream.AppStreamManager, projectID, taskID string, row storedRow, extra map[string]any) {
 	data := map[string]any{
-		"role":       "system",
-		"content":    n.content,
-		"created_at": time.Now().UTC().Format(time.RFC3339),
+		"role":    "system",
+		"content": n.content,
 	}
-	if msgID != "" {
-		data["id"] = msgID
+	if row.id != "" {
+		data["id"] = row.id
+		data["created_at"] = frameInstant(row.at)
 	}
 	if n.kind != "" {
 		data["kind"] = n.kind
@@ -100,6 +102,6 @@ func (te *TaskExecutor) noteWorktreeRefusal(taskID string, err error) {
 	note := systemNote{kind: worktreeFailedNoteKind, severity: "error", content: "Task did not start: " + refusal.Error()}
 	// record, not recordOnThread: a first start may hold no thread, and the empty thread is where its
 	// messages show from.
-	id := note.record(te.store, taskID, task.CurrentThreadID)
-	note.show(te.appStreamMgr, task.ProjectID, taskID, id, nil)
+	row := note.record(te.store, taskID, task.CurrentThreadID)
+	note.show(te.appStreamMgr, task.ProjectID, taskID, row, nil)
 }

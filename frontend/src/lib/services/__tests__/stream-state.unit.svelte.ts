@@ -26,7 +26,8 @@ describe('StreamState', () => {
         expect(entry.role).toBe('assistant');
         expect(entry.content).toBe('');
         expect(entry.isStreaming).toBe(true);
-        expect(entry.createdAt).toBeDefined();
+        // A frame names the row it streamed later; until then the entry has no instant.
+        expect(entry.createdAt).toBeUndefined();
         expect(s.state.entries.length).toBe(1);
         expect(s.state.currentAssistantId).toBe('gen-1');
     });

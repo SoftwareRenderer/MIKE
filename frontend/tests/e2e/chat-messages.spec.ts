@@ -123,4 +123,46 @@ test.describe.serial('Chat Message Actions', () => {
       firstText.slice(0, 40),
     );
   });
+
+  // A row's printed label is the instant the server stored that row at; a row the server has not stored
+  // prints none. A label from this browser's clock makes an answer predate its question.
+  test('a typed turn prints its rows’ instants, never this browser’s clock', async ({ page }) => {
+    test.setTimeout(150000);
+    // The clocks are made to disagree — the case this asserts on is a server in a container or on another
+    // host. Playwright's clock reaches a page only from the navigation that follows it, so the task is
+    // opened again here: rows drawn under the host's clock are indistinguishable from the server's.
+    await page.clock.setSystemTime(new Date(Date.now() - 40 * 60 * 1000));
+    await navigateToTask(page, taskId, projectId);
+    await waitForSendButton(page);
+
+    const message = `dated turn ${Date.now()}`;
+    const input = page.locator('#chat-message-input');
+    await input.click();
+    await input.fill(message);
+    await page.locator('.btn-send').click();
+    await expect(page.locator('.chat-message.user', { hasText: message }).first(),
+      'the typed message reached the chat').toBeVisible();
+
+    // The live turn is the unit lane's (`stream-handler.unit.ts`): the mock answers too fast to sample
+    // here. What needs this browser is that nothing survives the turn on a clock of its own.
+    await expect(page.locator('.btn-send'), 'the turn ended').toBeVisible({ timeout: 60000 });
+
+    const stored = await messageRows(page, projectId, taskId);
+    // Labelled in the page, so the locale is the one the transcript used.
+    const storedLabels = await page.evaluate((instants) => instants.map(i =>
+      new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(i)),
+    ), stored.filter(r => !!r.created_at).map(r => r.created_at as string));
+
+    const printed = await page.locator('.message-timestamp').allTextContents();
+    expect(printed.length, 'the transcript printed no timestamp at all').toBeGreaterThan(0);
+
+    // A subsequence walk: a label belonging earlier in the conversation than the row drawing it fails, and
+    // so does a label no stored row carries at all.
+    let next = 0;
+    for (const label of printed) {
+      const at = storedLabels.indexOf(label, next);
+      expect(at, `the transcript prints “${label}”, which no later stored row carries`).toBeGreaterThanOrEqual(0);
+      next = at + 1;
+    }
+  });
 });

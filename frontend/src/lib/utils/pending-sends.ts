@@ -41,7 +41,6 @@ export function pendingSendEntries(args: {
 }): ChatEntry[] {
     const rendered = new Set(args.rendered ?? []);
     const dismissed = new Set(args.dismissed ?? []);
-    // A refusal has been answered, so it carries no clock. Neither kind of row is a server row.
     const row = (send: PendingSend, waiting: boolean): ChatEntry => ({
         id: pendingSendEntryId(send.actionId),
         role: 'user',
@@ -49,36 +48,31 @@ export function pendingSendEntries(args: {
         attachments: send.attachments,
         threadId: args.threadId,
         isStreaming: false,
-        createdAt: new Date(send.timestamp).toISOString(),
         queued: waiting,
         local: true,
     });
 
-    const rows = [
-        ...args.pending.filter(s => !rendered.has(s.actionId)).map(s => row(s, true)),
-        ...args.refused.filter(s => !rendered.has(s.actionId)).map(s => row(s, false)),
-    ].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+    // A waiting send and a refused one interleave by the queue's timestamp, not by kind.
+    const owed = (sends: PendingSend[], waiting: boolean) =>
+        sends.filter(s => !rendered.has(s.actionId)).map(s => ({ at: s.timestamp, entry: row(s, waiting) }));
+    const rows = [...owed(args.pending, true), ...owed(args.refused, false)]
+        .sort((a, b) => a.at - b.at)
+        .map(o => o.entry);
 
     const notices: ChatEntry[] = [];
-    const notice = (code: 'send_queued' | 'send_refused', message: string, newest: number): ChatEntry => ({
+    const notice = (code: 'send_queued' | 'send_refused', message: string): ChatEntry => ({
         id: `${PENDING_SEND_ID_PREFIX}notice:${code}`,
         role: 'error',
         content: message,
         isStreaming: false,
         error: { code, message },
-        createdAt: new Date(newest).toISOString(),
         local: true,
     });
     if (args.pending.some(s => !rendered.has(s.actionId))) {
-        notices.push(notice('send_queued', args.copy.queued, newestOf(args.pending, rendered)));
+        notices.push(notice('send_queued', args.copy.queued));
     }
     if (args.refused.some(s => !rendered.has(s.actionId))) {
-        notices.push(notice('send_refused', args.copy.refused, newestOf(args.refused, rendered)));
+        notices.push(notice('send_refused', args.copy.refused));
     }
     return [...rows, ...notices].filter(e => !dismissed.has(e.id));
-}
-
-function newestOf(sends: PendingSend[], rendered: Set<string>): number {
-    const unseen = sends.filter(s => !rendered.has(s.actionId));
-    return unseen.length ? Math.max(...unseen.map(s => s.timestamp)) : Date.now();
 }

@@ -260,7 +260,7 @@ export function useTaskRunActions(deps: TaskRunActionDeps): TaskRunActions {
                     role: 'summarization',
                     content: result.summary || t('chat.stream.summarized'),
                     isStreaming: false,
-                    createdAt: new Date().toISOString(),
+                    // The agent compacts in its own context and writes no row, so this card prints no time.
                     stats: { model_name: deps.providerName(), prompt_tokens: 0, predicted_tokens: 0 },
                 }];
             } else {

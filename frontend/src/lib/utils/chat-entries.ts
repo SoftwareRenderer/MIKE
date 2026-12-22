@@ -39,7 +39,8 @@ export function trimEntriesForRegenerate(entries: ChatEntry[], entryIndex: numbe
 export type EditSubmit = 'save' | 'send' | 'fork';
 
 /** The row an edit leaves behind: the same row with the words and pictures it now carries. An emptied tray is
- * no tray, the shape the store keeps for a row with nothing attached. */
+ * no tray, the shape the store keeps for a row with nothing attached. The instant stays the row's own: an
+ * edit rewrote the words, not when they were sent. */
 export function applyMessageEdit(
     entry: ChatEntry,
     content: string,
@@ -49,7 +50,6 @@ export function applyMessageEdit(
         ...entry,
         content,
         attachments: attachments?.length ? attachments : undefined,
-        createdAt: new Date().toISOString(),
     };
 }
 
@@ -111,7 +111,6 @@ export function removeFailedSend(
         content: failed,
         isStreaming: false,
         error: { code: 'send_failed', message: failed },
-        createdAt: new Date().toISOString(),
         local: true,
     }];
 }
@@ -320,11 +319,13 @@ export function getCheckpointThreads(
     return checkpointThread;
 }
 
-/** Error event payload as it arrives on the WebSocket. */
+/** Error event payload as it arrives on the WebSocket. `created_at` is the stored row's instant, which is
+ * what dates the card until the row itself is read back. */
 export interface ErrorEventData {
     message_id?: string;
     code?: string;
     message?: string;
+    created_at?: string;
 }
 
 /** Normalize an error event payload for display. */
@@ -545,10 +546,12 @@ export function mergeLoadedHistory(
  * A box never gets a row, so the read cannot say where it goes. Appending it would drop it below the turn that
  * started after the build. A box that is still writing is the newest thing on screen, so that one appends.
  *
- * Row times are whole seconds and the box's time is the browser's clock in milliseconds, so compare them as
- * dates and not as strings (`getCheckpointThreads` explains why). */
+ * `openedAt` is the browser's own clock, which is why it is a field apart from `createdAt`: it orders a row
+ * with no server row, and nothing prints it. Row instants are whole seconds and this one is milliseconds, so
+ * compare them as dates and not as strings (`getCheckpointThreads` explains why). A browser whose clock is
+ * wrong places the box on the strength of that clock — the one placement left to it. */
 function placeFinishedBuildBox(merged: ChatEntry[], box: ChatEntry): void {
-    const opened = box.createdAt ? new Date(box.createdAt).getTime() : NaN;
+    const opened = box.openedAt ?? NaN;
     const newer = Number.isNaN(opened)
         ? -1
         : merged.findIndex(e => !!e.createdAt && new Date(e.createdAt).getTime() > opened);

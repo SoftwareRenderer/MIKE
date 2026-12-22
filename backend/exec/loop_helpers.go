@@ -486,7 +486,7 @@ func (te *TaskExecutor) flushAdvisories(setup *taskExecSetup, lc *loopContext) {
 				"kind":       a.kind,
 				"severity":   a.severity,
 				"text":       a.text,
-				"created_at": at.Format(time.RFC3339Nano),
+				"created_at": frameInstant(at),
 			},
 		})
 	}
@@ -575,19 +575,19 @@ const proceedInstruction = "Proceed"
 // sendProceed writes the instruction as the task's next user message on threadID and shows it. A failed
 // write is returned rather than echoed, because the row is what a restarted run reads back.
 func (te *TaskExecutor) sendProceed(projectID, taskID, threadID string) error {
-	id := uuid.New().String()
+	row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
 	if err := te.store.CreateTaskMessage(&types.TaskMessage{
-		ID:        id,
+		ID:        row.id,
 		TaskID:    taskID,
 		ThreadID:  threadID,
 		Role:      "user",
 		Content:   proceedInstruction,
-		CreatedAt: time.Now().UTC(),
+		CreatedAt: row.at,
 	}); err != nil {
 		return err
 	}
 	te.rowsDurable(projectID, taskID)
-	data := map[string]any{"id": id, "role": "user", "content": proceedInstruction}
+	data := map[string]any{"id": row.id, "role": "user", "content": proceedInstruction, "created_at": frameInstant(row.at)}
 	if threadID != "" {
 		data["thread_id"] = threadID
 	}
@@ -625,9 +625,10 @@ func handleLoopDetected(te *TaskExecutor, task *types.Task, projectID, taskID st
 	detector.recordHintIndex(hintIdx)
 
 	hintMsgID := uuid.New().String()
+	hintAt := time.Now().UTC()
 	te.store.CreateTaskMessage(&types.TaskMessage{
 		ID: hintMsgID, TaskID: taskID, ThreadID: task.CurrentThreadID, Role: "user",
-		Content: hint, IsLoopHint: true, CreatedAt: time.Now().UTC(),
+		Content: hint, IsLoopHint: true, CreatedAt: hintAt,
 	})
 	// Preserve loopStreak across hint cycles so consecutive loops accumulate.
 	// A valid turn (via recordTurn) resets it to 0.
@@ -640,7 +641,7 @@ func handleLoopDetected(te *TaskExecutor, task *types.Task, projectID, taskID st
 		"id":         hintMsgID,
 		"role":       "user",
 		"content":    hint,
-		"created_at": time.Now().UTC().Format(time.RFC3339),
+		"created_at": frameInstant(hintAt),
 	}})
 	te.appStreamMgr.SendTaskEvent(projectID, taskID, types.TurnStatusEvent("running", "Loop detected, steering agent"))
 	return false // continue

@@ -1137,14 +1137,14 @@ func (m *mergeOrchestrator) writeMergeMessage(taskID, threadID, content, label s
 	if threadID == "" {
 		return
 	}
-	msgID := uuid.New().String()
+	row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
 	if err := m.store.CreateTaskMessage(&types.TaskMessage{
-		ID:        msgID,
+		ID:        row.id,
 		TaskID:    taskID,
 		ThreadID:  threadID,
 		Role:      "merge_resolution",
 		Content:   content,
-		CreatedAt: time.Now().UTC(),
+		CreatedAt: row.at,
 	}); err != nil {
 		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("failed to log message: %v", err)
 		return
@@ -1152,10 +1152,10 @@ func (m *mergeOrchestrator) writeMergeMessage(taskID, threadID, content, label s
 	task, _ := m.store.TaskByID(taskID)
 	if task != nil && m.appStreamMgr != nil {
 		data := map[string]any{
-			"id":         msgID,
+			"id":         row.id,
 			"content":    content,
 			"label":      label,
-			"created_at": time.Now().UTC().Format(time.RFC3339),
+			"created_at": frameInstant(row.at),
 		}
 		if isError {
 			data["is_error"] = true

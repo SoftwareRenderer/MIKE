@@ -148,6 +148,20 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
   `backend/api/project_test.go` for the writer, `api/__tests__/project-clone.unit.ts` for the reader.
 - Use optimistic UI for user messages (add immediately, skip the echo).
 - Model/provider changes ride a `user_message` with optional `model_name`/`llama_server_url`.
+- **A frame that names a stored row carries that row's `created_at`.** The instant is the one the row was
+  written with — `storedRow` and `frameInstant` (`backend/exec/loop.go`) hold it from the write to the
+  frame — never a second `time.Now()` beside it. `user_message`, `error`, `complete` and the
+  `reasoning_progress` closer all name a row, so all four carry it. A frame that names no row carries no
+  instant: `frameInstant` answers `""` for the zero time rather than inventing one.
+- **The instant a chat row prints is the server's, or there is none.** `ChatEntry.createdAt` is that
+  instant and nothing else, so a row the server has not stored prints no timestamp. That covers the
+  optimistic send, an entry still streaming, a queued or refused send, `starting_container` and the build
+  box. A browser-only row that must sit among stored rows carries `openedAt`, which orders and is never
+  printed — one field for each clock, so neither is read for the other's purpose. An answer printed a
+  minute before the question that asked for it is this rule breaking.
+  Tests: `backend/exec/turn_stats_test.go`, `backend/exec/system_note_test.go` and
+  `frontend/src/lib/services/__tests__/stream-handler.unit.ts` hold the frames and the client.
+  `make test-e2e SPECS=chat-messages` holds the labels a reader sees, with the two clocks made to disagree.
 
 ### The filesystem reading is pushed, never asked for
 

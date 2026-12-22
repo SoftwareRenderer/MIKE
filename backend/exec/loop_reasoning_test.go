@@ -293,7 +293,7 @@ func TestHeldReasoningFrameClosesEveryCollapsedCount(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			frame, ok := closingReasoningFrame("row-1", tc.reasoning, tc.collapsed)
+			frame, ok := closingReasoningFrame(storedRow{id: "row-1", at: time.Date(2026, 9, 10, 10, 0, 0, 0, time.UTC)}, tc.reasoning, tc.collapsed)
 			if ok != tc.want {
 				t.Fatalf("ok = %v, want %v", ok, tc.want)
 			}
@@ -304,8 +304,8 @@ func TestHeldReasoningFrameClosesEveryCollapsedCount(t *testing.T) {
 				t.Errorf("frame type = %v, want %v", frame.Type, types.WSTypeReasoningProgress)
 			}
 			data, isMap := frame.Data.(map[string]any)
-			if !isMap || data["message_id"] != "row-1" || data["chars"] != len(tc.reasoning) {
-				t.Errorf("frame data = %v, want the row id and the %d characters it holds", frame.Data, len(tc.reasoning))
+			if !isMap || data["message_id"] != "row-1" || data["chars"] != len(tc.reasoning) || data["created_at"] != "2026-09-10T10:00:00Z" {
+				t.Errorf("frame data = %v, want the row id, its instant and the %d characters it holds", frame.Data, len(tc.reasoning))
 			}
 		})
 	}

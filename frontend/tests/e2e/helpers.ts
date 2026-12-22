@@ -770,7 +770,7 @@ export const comeBack = (page: Page): Promise<void> => page.evaluate(() => {
 });
 
 /** A row of a conversation, as the messages route answers it. */
-type MessageRow = { id: string; role: string };
+type MessageRow = { id: string; role: string; created_at?: string };
 
 /**
  * messageRows answers with the rows this task's current thread shows, oldest first. The messages route

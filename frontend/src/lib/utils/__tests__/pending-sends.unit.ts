@@ -13,7 +13,7 @@ const rows = (entries: ChatEntry[]) => entries.filter(e => e.role === 'user');
 const notices = (entries: ChatEntry[]) => entries.filter(e => e.role === 'error');
 
 describe('the pending sends a transcript owes', () => {
-    it('shows a waiting send with the clock and one notice beside it', () => {
+    it('shows a waiting send with no instant of its own, and one notice beside it', () => {
         const entries = pendingSendEntries({
             pending: [send('a1', 'written on the train', 1_700_000_000_000)],
             refused: [],
@@ -24,7 +24,8 @@ describe('the pending sends a transcript owes', () => {
             [`${PENDING_SEND_ID_PREFIX}a1`, 'written on the train', true],
         ]);
         expect(notices(entries).map(e => e.error?.code)).toEqual(['send_queued']);
-        expect(rows(entries)[0].createdAt).toBe(new Date(1_700_000_000_000).toISOString());
+        expect(rows(entries)[0].createdAt).toBeUndefined();
+        expect(notices(entries)[0].createdAt).toBeUndefined();
     });
 
     it('shows a refused send without the clock, under the refusal', () => {
@@ -40,12 +41,12 @@ describe('the pending sends a transcript owes', () => {
 
     it('keeps the order the person wrote them in, across both kinds', () => {
         const entries = pendingSendEntries({
-            pending: [send('a2', 'second', 2)],
-            refused: [send('a1', 'first', 1)],
+            pending: [send('a2', 'second', 2), send('a4', 'fourth', 4)],
+            refused: [send('a1', 'first', 1), send('a3', 'third', 3)],
             copy,
         });
 
-        expect(rows(entries).map(e => e.content)).toEqual(['first', 'second']);
+        expect(rows(entries).map(e => e.content)).toEqual(['first', 'second', 'third', 'fourth']);
     });
 
     it('carries the attachments, so an image sent offline is still there after a reload', () => {

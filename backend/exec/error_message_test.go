@@ -67,6 +67,10 @@ func TestFailTask_PersistsOneErrorAndStopsReplayingIt(t *testing.T) {
 	if sent[0].Data["message_id"] != stored[0].ID {
 		t.Errorf("frame message_id = %v, want stored id %s", sent[0].Data["message_id"], stored[0].ID)
 	}
+	// The frame draws the card before the rows are read back, so it dates it by the stored row.
+	if want := stored[0].CreatedAt.UTC().Format(time.RFC3339); sent[0].Data["created_at"] != want {
+		t.Errorf("frame created_at = %v, want the stored row's instant %v", sent[0].Data["created_at"], want)
+	}
 
 	// Opening the task again must not replay the failure it already reported.
 	replay := taskStreamFrames(t, e.appStreamMgr, proj.ID, task.ID)

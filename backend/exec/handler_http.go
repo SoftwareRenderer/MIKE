@@ -81,11 +81,15 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 	//
 	// Regenerate requests are not duplicates; they rerun the thread as it stands. For a "New Thread", the fork writes the question and this handler starts execution.
 	msgID := uuid.New().String()
+	// rowAt is the instant of the row this send is answered by: the one written here, or the identical row
+	// already at the end of the thread when the send deduped. The echo carries it.
+	var rowAt time.Time
 	lastRowIsThisMessage := false
 	if last, err := te.store.LastMessageInThread(threadID); err == nil && last != nil &&
 		last.Role == "user" && last.Content == req.Content && last.Attachments == req.Attachments {
 		lastRowIsThisMessage = true
 		msgID = last.ID
+		rowAt = last.CreatedAt
 	}
 	isDuplicate := lastRowIsThisMessage && !req.Regenerate
 
@@ -99,13 +103,14 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !lastRowIsThisMessage {
+		rowAt = time.Now().UTC()
 		tm := &types.TaskMessage{
 			ID:        msgID,
 			TaskID:    taskID,
 			ThreadID:  threadID,
 			Role:      "user",
 			Content:   req.Content,
-			CreatedAt: time.Now().UTC(),
+			CreatedAt: rowAt,
 		}
 		if req.Attachments != "" {
 			tm.Attachments = req.Attachments
@@ -117,7 +122,7 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 		logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("send %s went unclaimed: %v", msgID, err)
 	}
 
-	echoData := map[string]any{"id": msgID, "role": "user", "content": req.Content}
+	echoData := map[string]any{"id": msgID, "role": "user", "content": req.Content, "created_at": frameInstant(rowAt)}
 	if threadID != "" {
 		echoData["thread_id"] = threadID
 	}

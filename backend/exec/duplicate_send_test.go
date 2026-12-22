@@ -221,3 +221,67 @@ func waitForExecutor(t *testing.T, te *TaskExecutor, taskID string, want bool) {
 	}
 	t.Fatalf("executor present = %v, want %v", !want, want)
 }
+
+// TestSendEchoDatesItsRow: the echo puts the person's own message on the screen before the rows are read
+// back, so it carries the instant of the row it answers. A send deduped onto an existing row is dated by
+// that row, not by the clock at the second click.
+func TestSendEchoDatesItsRow(t *testing.T) {
+	t.Parallel()
+	te, _, projectID, _ := setupExecutorWithGit(t)
+
+	t.Run("a stored send is echoed with its row's instant", func(t *testing.T) {
+		const taskID, threadID = "echo-new-task", "echo-new-thread"
+		seedReviewTask(t, te, projectID, taskID, threadID,
+			types.TaskMessage{ID: "echo-new-a1", Role: "assistant", Content: "Here's what I found"})
+		t.Cleanup(func() { stopExecutorIfStarted(t, te, taskID) })
+
+		frames := taskStreamFramesDuring(t, te.appStreamMgr, projectID, taskID, func() {
+			if rec := sendUserMessage(t, te, projectID, taskID, "do the thing", false); rec.Code != http.StatusCreated {
+				t.Errorf("send status = %d, want 201 (body=%s)", rec.Code, rec.Body.String())
+			}
+		})
+		frame, found := findTaskStreamEvent(frames, "user_message")
+		if !found {
+			t.Fatalf("no user_message frame echoed: %+v", frames)
+		}
+		msgs, err := te.store.TaskMessages(taskID, threadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stored *types.TaskMessage
+		for i := range msgs {
+			if msgs[i].Role == "user" && msgs[i].Content == "do the thing" {
+				stored = &msgs[i]
+			}
+		}
+		if stored == nil {
+			t.Fatal("the send stored no user row")
+		}
+		if frame.Data["id"] != stored.ID {
+			t.Errorf("echo id = %v, want the stored row %s", frame.Data["id"], stored.ID)
+		}
+		if want := stored.CreatedAt.UTC().Format(time.RFC3339); frame.Data["created_at"] != want {
+			t.Errorf("echo created_at = %v, want the stored row's instant %v", frame.Data["created_at"], want)
+		}
+	})
+
+	t.Run("a deduped send keeps the instant of the row it answers", func(t *testing.T) {
+		const taskID, threadID = "echo-dup-task", "echo-dup-thread"
+		sentAt := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+		seedReviewTask(t, te, projectID, taskID, threadID,
+			types.TaskMessage{ID: "echo-dup-u1", Role: "user", Content: "Yes", CreatedAt: sentAt})
+
+		frames := taskStreamFramesDuring(t, te.appStreamMgr, projectID, taskID, func() {
+			if rec := sendUserMessage(t, te, projectID, taskID, "Yes", false); rec.Code != http.StatusCreated {
+				t.Errorf("send status = %d, want 201 (body=%s)", rec.Code, rec.Body.String())
+			}
+		})
+		frame, found := findTaskStreamEvent(frames, "user_message")
+		if !found {
+			t.Fatalf("no user_message frame echoed: %+v", frames)
+		}
+		if want := sentAt.Format(time.RFC3339); frame.Data["created_at"] != want {
+			t.Errorf("echo created_at = %v, want the row's own instant %v — a duplicate must not re-date the message", frame.Data["created_at"], want)
+		}
+	})
+}

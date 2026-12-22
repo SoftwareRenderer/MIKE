@@ -347,7 +347,13 @@ export interface ChatEntry {
         prompt_tokens: number;
         predicted_tokens: number;
     };
+    /** The instant the server stored this entry's row. It is the server's clock or nothing: a row the
+     *  browser wrote before the server answered stays without one until a frame or a read names it, since
+     *  a row dated here would sit among rows dated by the server. */
     createdAt?: string;
+    /** When this browser opened an entry that has no row — a build box, a queue notice. It orders such a
+     *  row among the stored ones and is never printed. */
+    openedAt?: number;
     queued?: boolean;
     /** The queue action this outgoing entry came from, so re-deriving the queue does not draw it twice. */
     actionId?: string;

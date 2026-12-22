@@ -436,10 +436,11 @@ describe('mergeLoadedHistory — a sandbox build box keeps the place it ran from
             assistantRow('a1', { created_at: '2026-09-10T10:01:00Z', content: 'Reading it now.' }),
         ];
         const live: ChatEntry[] = [
-            { id: 'box-1', role: 'system', content: 'Building', isStreaming: false, createdAt: '2026-09-10T10:00:00Z', buildLog: { title: 'Building', lines: [], done: true } },
-            { id: 'box-2', role: 'system', content: 'Building', isStreaming: false, createdAt: '2026-09-10T10:02:00Z', buildLog: { title: 'Building', lines: [], done: true } },
-            // The server has not answered this send, so it stays last even though its time is older.
-            { id: 'pend-1', role: 'user', content: 'and then commit it', isStreaming: false, queued: true, createdAt: '2026-09-10T09:58:00Z' },
+            // A box has no row: it is placed by the browser's own instant and prints none.
+            { id: 'box-1', role: 'system', content: 'Building', isStreaming: false, openedAt: Date.parse('2026-09-10T10:00:00Z'), buildLog: { title: 'Building', lines: [], done: true } },
+            { id: 'box-2', role: 'system', content: 'Building', isStreaming: false, openedAt: Date.parse('2026-09-10T10:02:00Z'), buildLog: { title: 'Building', lines: [], done: true } },
+            // The server has not answered this send, so it stays last even though it came before box-2.
+            { id: 'pend-1', role: 'user', content: 'and then commit it', isStreaming: false, queued: true },
         ];
 
         const merged = mergeLoadedHistory(buildEntriesFromMessages(messages).entries, messages.map(m => m.id), live, true);

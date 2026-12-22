@@ -216,6 +216,10 @@ a floor captures the instant at the moment it decides, and
 (docs/commit-and-done.md), so the column is stored through `formatMessageTime` rather than `ptrTime`, and
 `backend/store/tasks_committed_at_test.go` pins that text.
 
+The frame that names a message row carries this column's instant for that row — at whole-second precision,
+which is all a printed label shows — rather than a fresh reading of the clock. The wire and the column
+cannot then disagree about one row (`docs/api-contract.md → Frames`).
+
 ## A conversation is read in the order it was written
 
 `idx_task_messages_thread_time(thread_id, created_at)` and `idx_task_messages_task_time(task_id, created_at)`

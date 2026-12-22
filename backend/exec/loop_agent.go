@@ -224,16 +224,14 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 		}})
 	}
 
+	// turnRow is the assistant row the agent's newest turn was stored as; the completion frame names it.
+	var turnRow storedRow
+
 	// The turn's completion goes to the client; the token figures are per-turn sums.
 	sendAgentComplete := func(state types.ExecutionState, promptTokens, predictedTokens int) {
-		te.appStreamMgr.SendTaskEvent(projectID, task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: map[string]any{
-			"state":            state,
-			"summary":          "Agent finished",
-			"model_name":       runner.ModelName(),
-			"prompt_tokens":    promptTokens,
-			"predicted_tokens": predictedTokens,
-			"cache_tokens":     0,
-		}})
+		te.appStreamMgr.SendTaskEvent(projectID, task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: turnStatsFrame(
+			state, turnRow, promptTokens, predictedTokens, 0, runner.ModelName(),
+			map[string]any{"summary": "Agent finished"})})
 	}
 
 	statsCtx, statsCancel := context.WithCancel(ctx)
@@ -299,9 +297,10 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 						event.PersistEntries[i].PredictedMs = predictedMs
 					}
 				}
-				pt, ptok := te.persistAgentTurnEntries(projectID, task.ID, task.CurrentThreadID, event.PersistEntries, turnStartTime, sandboxEnabled, collapsedReasoning)
+				pt, ptok, agentRow := te.persistAgentTurnEntries(projectID, task.ID, task.CurrentThreadID, event.PersistEntries, turnStartTime, sandboxEnabled, collapsedReasoning)
 				totalPromptTokens += pt
 				totalPredictedTokens += ptok
+				turnRow = agentRow
 				firstTokenTime = time.Time{} // reset for next turn
 
 				// The rows are written: say what the rules still owe this turn's reader, then count the next
@@ -615,18 +614,19 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 }
 
 // persistAgentTurnEntries saves agent turns to the database. The sandbox flag goes into ToolCallsJSON so the
-// browser can show which side ran the call.
-func (te *TaskExecutor) persistAgentTurnEntries(projectID, taskID, threadID string, entries []pkgagent.PersistEntry, startTime time.Time, sandbox, collapsed bool) (totalPromptTokens, totalPredictedTokens int) {
+// browser can show which side ran the call. The storedRow it returns is the newest assistant row of the
+// turn, which the turn's completion frame names; the zero value when the turn wrote none.
+func (te *TaskExecutor) persistAgentTurnEntries(projectID, taskID, threadID string, entries []pkgagent.PersistEntry, startTime time.Time, sandbox, collapsed bool) (totalPromptTokens, totalPredictedTokens int, lastAssistant storedRow) {
 	if len(entries) == 0 {
-		return 0, 0
+		return 0, 0, storedRow{}
 	}
 
 	for _, entry := range entries {
 		switch entry.Role {
 		case "assistant":
-			msgID := uuid.New().String()
+			row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
 			te.store.CreateTaskMessage(&types.TaskMessage{
-				ID:               msgID,
+				ID:               row.id,
 				TaskID:           taskID,
 				ThreadID:         threadID,
 				Role:             "assistant",
@@ -639,9 +639,10 @@ func (te *TaskExecutor) persistAgentTurnEntries(projectID, taskID, threadID stri
 				PromptMs:         int(entry.PromptMs),
 				PredictedMs:      int(entry.PredictedMs),
 				Duration:         time.Since(startTime).Milliseconds(),
-				CreatedAt:        time.Now().UTC(),
+				CreatedAt:        row.at,
 			})
-			te.announceClosingReasoning(projectID, taskID, msgID, entry.ReasoningContent, collapsed)
+			te.announceClosingReasoning(projectID, taskID, row, entry.ReasoningContent, collapsed)
+			lastAssistant = row
 			totalPromptTokens += entry.PromptTokens
 			totalPredictedTokens += entry.PredictedTokens
 
@@ -682,7 +683,7 @@ func (te *TaskExecutor) persistAgentTurnEntries(projectID, taskID, threadID stri
 		}
 	}
 
-	return totalPromptTokens, totalPredictedTokens
+	return totalPromptTokens, totalPredictedTokens, lastAssistant
 }
 
 // buildContextReplay creates a text transcript of the history as a fallback.

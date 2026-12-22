@@ -256,11 +256,11 @@ func (te *TaskExecutor) noteMemoryTransition(taskID, kind, severity, content str
 		return
 	}
 	note := systemNote{kind: kind, severity: severity, content: content}
-	id := note.recordOnThread(te.store, taskID, task.CurrentThreadID)
-	if id == "" {
+	row := note.recordOnThread(te.store, taskID, task.CurrentThreadID)
+	if row.id == "" {
 		return
 	}
-	note.show(te.appStreamMgr, task.ProjectID, taskID, id, nil)
+	note.show(te.appStreamMgr, task.ProjectID, taskID, row, nil)
 }
 
 // smallestReserve picks the running task whose pause costs the memory budget least. A task with no

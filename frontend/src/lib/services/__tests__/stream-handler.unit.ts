@@ -1876,3 +1876,91 @@ describe('a tool_call announcement no run will answer', () => {
         expect(toolIdsOn(stream)).toEqual(['tc1']);
     });
 });
+
+// A chat row prints the server's instant (`docs/api-contract.md → Frames`), and no instant at all before a
+// frame or a read names the row behind it.
+describe('the instant a chat row prints', () => {
+    const ROW_AT = '2026-09-10T10:00:00Z';
+
+    function setup() {
+        const stream = new StreamState();
+        const handleEvent = createStreamHandler(stream, makeCallbacks());
+        return { stream, handleEvent };
+    }
+
+    it('dates a streaming answer only when a frame names its row', () => {
+        const { stream, handleEvent } = setup();
+        handleEvent({ type: 'token', data: { text: 'working on it' } }, false);
+        expect(stream.state.entries[0].createdAt).toBeUndefined();
+
+        handleEvent({
+            type: 'complete',
+            data: { state: 'idle', assistant_message_id: 'a1', created_at: ROW_AT, prompt_tokens: 5, predicted_tokens: 7 },
+        }, false);
+
+        expect(stream.state.entries[0].id).toBe('a1');
+        expect(stream.state.entries[0].createdAt).toBe(ROW_AT);
+    });
+
+    it('leaves undated the answer no row has been stored for', () => {
+        const { stream, handleEvent } = setup();
+        handleEvent({ type: 'token', data: { text: 'a question instead' } }, false);
+
+        handleEvent({ type: 'complete', data: { state: 'idle', prompt_tokens: 5, predicted_tokens: 7 } }, false);
+
+        expect(stream.state.entries[0].createdAt).toBeUndefined();
+    });
+
+    it('dates each call of a multi-call run by the row that closed it', () => {
+        const { stream, handleEvent } = setup();
+        handleEvent({ type: 'token', data: { text: 'first' } }, false);
+
+        handleEvent({ type: 'reasoning_progress', data: { chars: 400, message_id: 'a1', created_at: ROW_AT } }, false);
+
+        expect(stream.state.entries[0].id).toBe('a1');
+        expect(stream.state.entries[0].createdAt).toBe(ROW_AT);
+    });
+
+    it('dates a row by its frame, and not at all when the frame names no row', () => {
+        const { stream, handleEvent } = setup();
+
+        handleEvent({ type: 'user_message', data: { id: 'u1', role: 'user', content: 'do it', created_at: ROW_AT } }, false);
+        handleEvent({ type: 'user_message', data: { id: 'u2', role: 'user', content: 'and again' } }, false);
+        handleEvent({ type: 'hint', data: { id: 'h1', role: 'system', content: 'retrying' } }, false);
+        handleEvent({ type: 'advisory', data: { id: 'adv1', kind: 'diagnostics', text: '2 diagnostics' } }, false);
+        handleEvent({ type: 'summarization', data: { id: 's1', summary: 'what happened so far' } }, false);
+        handleEvent({ type: 'merge_resolution', data: { id: 'm1', content: 'Merged into main' } }, false);
+        handleEvent({ type: 'error', data: { message: 'boom', code: 'llm_connection_failed' } }, false);
+
+        const byId = new Map(stream.state.entries.map(e => [e.id, e]));
+        expect(byId.get('u1')!.createdAt).toBe(ROW_AT);
+        for (const id of ['u2', 'h1', 'adv1', 's1', 'm1']) {
+            expect(byId.get(id)!.createdAt, `${id} carries an instant no row named`).toBeUndefined();
+        }
+    });
+
+    it('dates an error card by the row the frame names', () => {
+        const { stream, handleEvent } = setup();
+
+        handleEvent({ type: 'error', data: { message: 'boom', code: 'llm_connection_failed', message_id: 'e1', created_at: ROW_AT } }, false);
+
+        const card = stream.state.entries.find(e => e.role === 'error')!;
+        expect(card.id).toBe('e1');
+        expect(card.createdAt).toBe(ROW_AT);
+    });
+
+    it('prints no instant for the rows the server never wrote', () => {
+        const { stream, handleEvent } = setup();
+
+        handleEvent({ type: 'status', data: { state: 'starting_container' } }, false);
+        handleEvent({ type: 'status', data: { state: 'pulling_image', activity: 'Pulling ubuntu:24.04' } }, false);
+        handleEvent({ type: 'build_progress', data: { line: 'Pulling fs layer' } }, false);
+
+        const system = stream.state.entries.find(e => e.content === t('chat.stream.startingContainer'))!;
+        expect(system.createdAt).toBeUndefined();
+        const box = stream.state.entries.find(e => !!e.buildLog)!;
+        expect(box.createdAt).toBeUndefined();
+        // The box still carries the clock that places it.
+        expect(box.openedAt).toBeTypeOf('number');
+    });
+});

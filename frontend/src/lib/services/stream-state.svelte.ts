@@ -79,7 +79,8 @@ export class StreamState {
         // The run's row name belongs to its last call, so an entry closed before this one began is no
         // longer that entry.
         this.state.lastClosedAssistantId = null;
-        const entry: ChatEntry = { id, role: 'assistant', content: '', isStreaming: true, createdAt: new Date().toISOString() };
+        // No instant of its own: a frame names the row it streamed, and that row's is the only one printed.
+        const entry: ChatEntry = { id, role: 'assistant', content: '', isStreaming: true };
         this.state.entries = [...this.state.entries, entry];
         return entry;
     }
