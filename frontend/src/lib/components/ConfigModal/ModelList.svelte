@@ -93,8 +93,8 @@
         return Number.isNaN(n) ? null : n;
     }
 
-    // The sampler rows, in the order Settings shows them: the bounds the browser steps within, and
-    // the same range the save refuses a value outside (backend/config/sampling.go). Built per call so
+    // The sampler rows, in the order Settings shows them: whole-number bounds for the browser and
+    // the same ranges the save refuses a value outside (backend/config/sampling.go). Built per call so
     // the labels follow the active locale.
     function samplerFields(): Array<{
         key: SamplingKey; label: string; hint: string;
@@ -262,7 +262,32 @@
                             {#each samplerFields() as field}
                                 <div class="mp-field">
                                     <label for={`model-sampler-${field.key}-${index}-${mi}`}>{field.label}</label>
-                                    <input id={`model-sampler-${field.key}-${index}-${mi}`} type="number" inputmode={field.whole ? 'numeric' : 'decimal'} min={field.min} max={field.max || undefined} step={field.step} class="mp-input" placeholder={t('settings.models.defaultPlaceholder')} value={model.sampling[field.key] ?? ''} oninput={(e) => { model.sampling[field.key] = field.whole ? parseIntOrNull((e.target as HTMLInputElement).value) : parseFloatOrNull((e.target as HTMLInputElement).value); onDirty?.(); }} title={field.hint} {...frozen} />
+                                    <input
+                                        id={`model-sampler-${field.key}-${index}-${mi}`}
+                                        type={field.whole ? 'number' : 'text'}
+                                        inputmode={field.whole ? 'numeric' : 'decimal'}
+                                        min={field.whole ? field.min : undefined}
+                                        max={field.whole ? field.max || undefined : undefined}
+                                        step={field.whole ? field.step : undefined}
+                                        class="mp-input"
+                                        placeholder={t('settings.models.defaultPlaceholder')}
+                                        value={model.sampling[field.key] ?? ''}
+                                        oninput={(e) => {
+                                            if (field.whole) {
+                                                model.sampling[field.key] = parseIntOrNull((e.target as HTMLInputElement).value);
+                                                onDirty?.();
+                                            }
+                                        }}
+                                        onchange={(e) => {
+                                            // Commit on change so partial decimals are not rewritten between keystrokes.
+                                            if (!field.whole) {
+                                                model.sampling[field.key] = parseFloatOrNull((e.target as HTMLInputElement).value);
+                                                onDirty?.();
+                                            }
+                                        }}
+                                        title={field.hint}
+                                        {...frozen}
+                                    />
                                 </div>
                             {/each}
                         </div>
